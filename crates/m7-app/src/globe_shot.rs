@@ -1,11 +1,12 @@
 //! The shot of a jump: one camera move from the globe down to the back of the car
 //! (docs/superpowers/specs/2026-12-19-world-globe-design.md, 12).
 //!
-//! 1. **The dive** (`Shot::Dive`): the globe's own camera comes down at a steady rate (its
-//!    height shrinking by the same factor every second) to [`DIVE_TO`] over the place,
-//!    sliding over the point the car lands on once that is known. It waits there only if
-//!    the ground is not drawn yet.
-//! 2. **The descent** (`Shot::Descent`): the game's camera takes over from straight above
+//! 1. **The car put down** (`Shot::Set`): the ground is in memory (`globe_ahead`), the car
+//!    goes onto it and the view round it is drawn, the globe's camera standing still.
+//! 2. **The dive** (`Shot::Dive`): the globe's own camera comes down at a steady rate (its
+//!    height shrinking by the same factor every second) to [`DIVE_TO`] over the car,
+//!    sliding over it on the way.
+//! 3. **The descent** (`Shot::Descent`): the game's camera takes over from straight above
 //!    the car, north up, at that height and with the globe's field of view, so the two
 //!    pictures lie on each other, and the globe's fades out over [`FADE`] seconds while
 //!    both keep coming down together. Then the game's camera alone tilts and turns round

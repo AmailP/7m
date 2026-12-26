@@ -26,7 +26,7 @@ pub(crate) const SKIRT: [f32; 4] = [0.42, 0.36, 0.28, 1.0];
 /// The skirts under a ribbon's formation edges: the earth of the shoulder's cut face (the
 /// terrain sits 0.15 m under the edge there, so a strip of it shows along the whole route;
 /// in `SKIRT`'s dark brown it read as a gap between the verge and the grass).
-const FORMATION_SKIRT: [f32; 4] = [0.56, 0.50, 0.40, 1.0];
+pub(crate) const FORMATION_SKIRT: [f32; 4] = [0.56, 0.50, 0.40, 1.0];
 pub(crate) const PAINT: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
 pub(crate) const PAVEMENT: [f32; 4] = [0.66, 0.64, 0.60, 1.0];
 pub(crate) const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
@@ -142,6 +142,9 @@ pub(crate) struct Tiles {
     cut: i32,
     sink: MeshBuilder,
     split: Option<Split>,
+    /// More borders for `apart` (`with_borders`).
+    #[cfg(test)]
+    borders: Option<(m7_scene::s2frame::S2Frame, u8)>,
     ground: BTreeMap<u8, MeshBuilder>,
     grids: Vec<GridPiece>,
     calls: BTreeMap<(i32, i32, u8), Vec<Call>>,
@@ -319,6 +322,14 @@ impl Tiles {
         self
     }
 
+    /// With the borders of the frame's cells of `level` and of the square chunks beside its
+    /// own, for `apart`: two builds cut in different ways draw the same pieces.
+    #[cfg(test)]
+    pub(crate) fn with_borders(mut self, f: &m7_scene::s2frame::S2Frame, level: u8) -> Tiles {
+        self.borders = Some((*f, level));
+        self
+    }
+
     /// The brick the point (x, z) lies in: of the chunk's cut (numbered over the scene), in
     /// split mode the S2 cell.
     fn brick(&self, x: f64, z: f64) -> (i32, i32) {
@@ -337,6 +348,13 @@ impl Tiles {
     /// Whether the points lie in more bricks than one: what is filed at any of them is then
     /// drawn in its finest pieces, so that two bricks in different details leave no gap.
     pub(crate) fn apart(&self, p: &[[f64; 2]]) -> bool {
+        #[cfg(test)]
+        if let Some((f, level)) = &self.borders {
+            let at = |q: &[f64; 2]| (f.cell(q[0], q[1], *level), (q[0] / CHUNK).floor() as i32, (q[1] / CHUNK).floor() as i32);
+            if p[1..].iter().any(|q| at(q) != at(&p[0])) {
+                return true;
+            }
+        }
         let first = self.brick(p[0][0], p[0][1]);
         p[1..].iter().any(|q| self.brick(q[0], q[1]) != first)
     }

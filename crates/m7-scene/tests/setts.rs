@@ -151,7 +151,7 @@ fn sett_place_same_on_the_piece_and_the_whole() {
             continue;
         }
         world::keyed_pieces(&mut part, &keys);
-        let back = Scene::from_bytes(&world::object_scene_file(&world::object_bytes(&part.to_bytes())).unwrap()).unwrap();
+        let back = Scene::from_bytes(&part.to_bytes()).unwrap();
         let tt = SceneTerrain::new(&back);
         let frame = world::s2frame(&back).expect("a piece of the world");
         pieces += 1;

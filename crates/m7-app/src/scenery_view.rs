@@ -3757,8 +3757,8 @@ mod tests {
         };
         let scene = &road.scene;
         let geo = m7_scene::world::georef(scene);
-        // (a pack's metres up to pack 5, and format v10's frame, touching the earth at the
-        // scene's own point)
+        // (a pack's metres up to pack 5, and a frame touching the earth at the scene's own
+        // point)
         let pack = LocalFrame::utm(scene.origin_utm, scene.zone);
         let t = m7_scene::geo::Tangent::new(scene.origin_latlon[0], scene.origin_latlon[1]);
         let others = [("grid metres", Georef::Utm(pack)), ("a frame of its own", Georef::World(S2Frame::of(&t)))];
@@ -4059,8 +4059,8 @@ mod tests {
         };
         let scene = &road.scene;
         let geo = m7_scene::world::georef(scene);
-        // (a pack's metres up to pack 5, and format v10's frame, touching the earth at the
-        // scene's own point)
+        // (a pack's metres up to pack 5, and a frame touching the earth at the scene's own
+        // point)
         let pack = LocalFrame::utm(scene.origin_utm, scene.zone);
         let t = m7_scene::geo::Tangent::new(scene.origin_latlon[0], scene.origin_latlon[1]);
         let others: [(&str, Georef, Box<dyn Fn(f64, f64) -> P2>); 2] = [

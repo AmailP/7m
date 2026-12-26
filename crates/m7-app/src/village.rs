@@ -1855,9 +1855,8 @@ fn village_every_street_both_ways() {
 
 /// Every street of a scene near one of its places end to end in both directions: the
 /// drives whose path comes within `VILLAGE_RADIUS` metres (default 800) of the place named
-/// `VILLAGE_NEAR`, in the scene `VILLAGE_SCENE` (a scene key) read from `M7_SCENES`. For a
-/// world area's streets, its world bake (`m7-bake --world AREA`, the file the world's tiles
-/// are cut from) under the name of its scene. Without `VILLAGE_SCENE` and `VILLAGE_NEAR` it
+/// `VILLAGE_NEAR`, in the scene `VILLAGE_SCENE` (a scene key) read from `M7_SCENES`
+/// (`m7-bake --scene NAME`, the file its bricks are cut from). Without `VILLAGE_SCENE` and `VILLAGE_NEAR` it
 /// says so and passes; with one of them, or a value it cannot use, or no such scene, place
 /// or street, it fails.
 ///

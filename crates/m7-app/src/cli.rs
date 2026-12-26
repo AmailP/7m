@@ -1242,15 +1242,17 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("FILE"),
         group: Group::Tools,
-        about: "Bake the world scene's files from a baked scene: for format v10 a world area\n\
-                (m7-bake --world), its chunks at low and full geometry as S2 picture objects;\n\
-                for v11 the scene's own file (m7-bake --scene), cut into bricks, or a bake of\n\
-                chosen bricks (m7-bake --scene NAME --bricks), cut into those. No window.",
+        about: "Cut a baked scene into scene bricks, under DIR/v11/ (--bake-out): the map's set\n\
+                in osm/, the heights in open/, the brick lists and the index. FILE: the scene's\n\
+                own file (m7-bake --scene NAME), with its ground as measured beside it\n\
+                (FILE.heights), or a bake of chosen bricks (m7-bake --scene NAME --bricks), cut\n\
+                into those. The folder may hold bricks already: each border with them is\n\
+                measured and reported. No window.",
         values: none,
         default: "",
         needs: None,
         check: any,
-        example: "--bake-world world-busa.m7scene --bake-out tiles",
+        example: "--bake-world busa.m7scene --bake-out world",
     },
     Opt {
         name: "--bake-lot",
@@ -1273,17 +1275,15 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Bake the globe's map of a baked world folder: a picture from straight above of\n\
-                every tile in it, and of the cells above them, written beside them, with a list\n\
-                of them beside each directory (a part per area). DIR: a version folder (holding\n\
-                5/) or a folder holding one (v10/), or a finished folder of scene bricks or\n\
-                one holding it (v11/, taken first): run it again after any brick is baked anew.\n\
-                No window.",
+        about: "Bake the globe's map of a folder of scene bricks: a picture from straight above\n\
+                of every tile in it, and of the cells above them, written beside them, with a\n\
+                list of them beside each brick list. DIR: a finished folder of scene bricks or\n\
+                one holding it (v11/): run it again after any brick is baked anew. No window.",
         values: none,
         default: "",
         needs: None,
         check: any,
-        example: "--bake-top tiles",
+        example: "--bake-top world",
     },
     Opt {
         name: "--top-picture",
@@ -1300,62 +1300,27 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-top world --top-picture jpeg:75,256",
     },
     Opt {
-        name: "--check-world",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "Check a baked world folder, of one area or several: every object its directories\n\
-                reach is there under the checksum its parent lists, and nothing is there unlisted.\n\
-                DIR: a version folder (holding 5/) or a folder holding one (v10/).",
-        values: none,
-        default: "",
-        needs: None,
-        check: any,
-        example: "--check-world tiles",
-    },
-    Opt {
         name: "--bake-out",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Where --bake-world writes the objects: under DIR/v10/, the folder of the map\n\
-                format (one area a folder; --merge-world puts areas together); --bake-lot\n\
-                its region, under DIR/v11/.",
+        about: "Where --bake-world writes the scene bricks and --bake-lot its region: under\n\
+                DIR/v11/.",
         values: none,
         default: "world-out",
         needs: Some("--bake-world or --bake-lot"),
         check: any,
-        example: "--bake-world world-busa.m7scene --bake-out tiles",
-    },
-    Opt {
-        name: "--world-format",
-        short: None,
-        takes: Takes::Value("V"),
-        group: Group::Tools,
-        about: "The format --bake-world writes: v10, the picture objects (DIR/v10/); v11, the\n\
-                scene bricks the game builds the pictures from (DIR/v11/: the map's set in osm/,\n\
-                the heights in open/, the brick lists, the index), from the area file and its\n\
-                ground as measured beside it (FILE.heights, written by m7-bake\n\
-                --scene NAME). A v11 folder may hold bricks already: each border with them\n\
-                is measured and reported.",
-        values: || "v10, v11".into(),
-        default: "v10",
-        needs: Some("--bake-world"),
-        check: |v| one_of(v, &["v10".into(), "v11".into()], v == "v10" || v == "v11"),
-        example: "--bake-world tusa-cefalu.m7scene --bake-out world --world-format v11",
+        example: "--bake-world busa.m7scene --bake-out world",
     },
     Opt {
         name: "--check-bricks",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Check a folder of scene bricks (--world-format v11): the index, every list and\n\
-                every object they name whole and under its own checksum, the places and the\n\
-                licences there. With --against, also against the v10 bake of the same area\n\
-                file: every felt tile equal to its\n\
-                brick read back, the ground node for node, and every level-15 picture built from\n\
-                the bricks equal to the stored one, at low and full geometry; with the build\n\
-                times. DIR, V10DIR: a version folder or a folder holding one. No window.",
+        about: "Check a folder of scene bricks: the index, every list and every object they\n\
+                name whole and under its own checksum, the places and the licences there; a file of\n\
+                another format among them is refused. DIR: the bricks' folder or a folder\n\
+                holding it (v11/). No window.",
         values: none,
         default: "",
         needs: None,
@@ -1363,48 +1328,11 @@ pub static OPTIONS: &[Opt] = &[
         example: "--check-bricks world",
     },
     Opt {
-        name: "--against",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "The v10 folder --check-bricks compares with.",
-        values: none,
-        default: "",
-        needs: Some("--check-bricks"),
-        check: any,
-        example: "--check-bricks world --against world",
-    },
-    Opt {
-        name: "--sample",
-        short: None,
-        takes: Takes::Value("N"),
-        group: Group::Tools,
-        about: "--check-bricks only N tiles, spread over the area (0: every tile).",
-        values: none,
-        default: "0",
-        needs: Some("--against"),
-        check: not_negative,
-        example: "--check-bricks world --against world --sample 12",
-    },
-    Opt {
-        name: "--payloads",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "--check-bricks also writes each brick's payload before compression into DIR (to\n\
-                measure other compressors on them).",
-        values: none,
-        default: "",
-        needs: Some("--against"),
-        check: any,
-        example: "--check-bricks world --against world --payloads /tmp/payloads",
-    },
-    Opt {
         name: "--zip-bricks",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Write the scene bricks in DIR (--world-format v11; DIR/v11/ or that folder itself)\n\
+        about: "Write the scene bricks in DIR (DIR/v11/ or that folder itself)\n\
                 as one zip, --zip-out: a scene pack as one file, which --baked-url and M7_WORLD\n\
                 read as they read the folder. The same folder gives the same bytes. No window.",
         values: none,
@@ -1424,47 +1352,6 @@ pub static OPTIONS: &[Opt] = &[
         needs: Some("--zip-bricks"),
         check: any,
         example: "--zip-bricks world --zip-out coast.zip",
-    },
-    Opt {
-        name: "--merge-world",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "Put the area baked in DIR (--bake-world) into the folder --merge-into names, which\n\
-                may hold other areas of the map format: the objects copied, then the level-5\n\
-                directories and their lists merged (the area's parts replace its own, the other\n\
-                areas' stay) and written last; objects no directory reaches any more deleted;\n\
-                the folder checked. DIR is only read. No window.",
-        values: none,
-        default: "",
-        needs: Some("--merge-into"),
-        check: any,
-        example: "--merge-world world-etna --merge-into world-all",
-    },
-    Opt {
-        name: "--merge-into",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "The folder --merge-world puts an area into (its v10/ is made if not there).",
-        values: none,
-        default: "",
-        needs: Some("--merge-world"),
-        check: any,
-        example: "--merge-world world-etna --merge-into world-all",
-    },
-    Opt {
-        name: "--directories-only",
-        short: None,
-        takes: Takes::Nothing,
-        group: Group::Tools,
-        about: "With --merge-world: merge the level-5 directories and lists only, into a folder\n\
-                holding the bucket's (scripts/publish-world.sh stages them so); no object copied.",
-        values: none,
-        default: "",
-        needs: Some("--merge-world"),
-        check: any,
-        example: "--merge-world world-etna --merge-into stage --directories-only",
     },
     Opt {
         name: "--where",

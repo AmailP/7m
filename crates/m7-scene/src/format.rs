@@ -183,11 +183,6 @@ impl Grid {
         top + (bot - top) * v
     }
 
-    /// Whether (x, z) has fine (2 m) data around it.
-    pub fn fine_at(&self, x: f64, z: f64) -> bool {
-        self.fine.tile_at(x, z).is_some_and(|(i, k)| self.fine.has_tile(i, k))
-    }
-
     /// Round the heights to what the file stores (the baker applies this so its checks see
     /// what the game loads).
     pub fn quantise(&mut self) {

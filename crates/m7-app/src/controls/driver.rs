@@ -4,7 +4,7 @@
 //!
 //! A function of one player (`Scope::Player`: the throttle, the camera) reaches the seat of the
 //! player whose layout gave it. One for the whole game (`Scope::Shared`: pause, the screenshot,
-//! the next scene) counts from any player's.
+//! the next place) counts from any player's.
 
 use super::actions::{DeviceKind, Reading};
 use super::function::{FunctionSet, Scope};

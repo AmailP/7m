@@ -1118,7 +1118,7 @@ mod tests {
             m.bound(Function::RestartRun).collect::<Vec<_>>(),
             restart_run
         );
-        // The globe: Cmd-G (Ctrl-G), G being the next scene's; no key in a browser.
+        // The globe: Cmd-G (Ctrl-G), G being the next place's; no key in a browser.
         let globe = if cfg!(target_arch = "wasm32") {
             vec![]
         } else {

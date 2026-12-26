@@ -320,7 +320,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "body view", "body: solid / translucent / frame"),
         // One for the game.
         row(F::NextScene, "next_scene", Press, Shared, DRIVING,
-            "next scene", "next scene"),
+            "next place", "next place"),
         row(F::Globe, "globe", Press, Shared, When::DRIVING_AND_GLOBE,
             "globe", "open / close the globe"),
         row(F::ChooseScene, "choose_scene", Choice, Shared, CARD,
@@ -487,6 +487,14 @@ impl From<Func> for Function {
             Func::RestartRun => Function::RestartRun,
             Func::StartRun => Function::StartRun,
             Func::CarControl => Function::CarControl,
+            Func::GlobePanWest => Function::GlobePanWest,
+            Func::GlobePanEast => Function::GlobePanEast,
+            Func::GlobePanNorth => Function::GlobePanNorth,
+            Func::GlobePanSouth => Function::GlobePanSouth,
+            Func::GlobeIn => Function::GlobeIn,
+            Func::GlobeOut => Function::GlobeOut,
+            Func::GlobeDrive => Function::GlobeDrive,
+            Func::Back => Function::Back,
         }
     }
 }

@@ -208,7 +208,7 @@ impl TopPicture {
         u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap())
     }
 
-    /// A picture's path under its format's folder (`world::version_folder`):
+    /// A picture's path under its set's folder (`osm/` of the scene bricks):
     /// `<level>/<token>.<checksum>.top.m7p`.
     pub fn path(cell: Cell, sum: u64) -> String {
         format!("{}/{}.{sum:016x}.top.m7p", cell.level, cell.token())
@@ -351,7 +351,7 @@ impl TopList {
         self.made.is_none_or(|(_, of)| of == fnv1a(bricks))
     }
 
-    /// A directory's list's path under its format's folder (`world::version_folder`):
+    /// A level-5 cell's list's path under its set's folder (`osm/` of the scene bricks):
     /// `<level>/<token>.top.m7l`.
     pub fn path(cell: Cell) -> String {
         format!("{}/{}.top.m7l", cell.level, cell.token())

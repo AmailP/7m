@@ -380,12 +380,6 @@ impl MeshObject {
         }
         Ok(MeshObject { cell, kind, reference, parts, grids, calls, kids })
     }
-
-    /// Its path under the format generation's folder:
-    /// `<level>/<token>.<checksum>.<kind>.m7m` (`bytes`: `to_bytes`).
-    pub fn path(&self, bytes: &[u8]) -> String {
-        format!("{}/{}.{:016x}.{}.m7m", self.cell.level, self.cell.token(), u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap()), self.kind.name())
-    }
 }
 
 #[cfg(test)]
@@ -409,7 +403,6 @@ mod tests {
         let b = o.to_bytes();
         assert_eq!(MeshObject::from_bytes(&b).unwrap(), o);
         assert!(MeshObject::from_bytes(&b[..b.len() - 1]).is_err());
-        assert_eq!(o.path(&b), format!("15/{}.{:016x}.full.m7m", o.cell.token(), u64::from_le_bytes(b[b.len() - 8..].try_into().unwrap())));
         assert_eq!(quantise_normal([1.0, -1.0, 0.5]), [32767, -32767, 16384]);
         // A colour stored in 1 / 255 and read back as a fraction comes back the same.
         for v in 0..=255u8 {

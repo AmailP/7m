@@ -22,7 +22,7 @@ pub enum SceneId {
     Busa,
     /// The world scene: the bricks of every world area (the coast road, the Busa, Etna)
     /// in one folder or bucket (`world_store`), not a single file; opened in one area at a
-    /// time (`m7_scene::bake::spec::WORLD`'s first there, or the one a jump goes to).
+    /// time (the folder's first, or the one a jump goes to).
     World,
 }
 
@@ -116,14 +116,14 @@ impl SceneId {
 /// starting brick there, and every challenge on the earth whose start box does and whose
 /// course the world builds (`offered`), in G's order
 /// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
-/// None: not a scene of bricks, or one baked before places were listed.
+/// None: bricks baked before places were listed.
 pub fn places(w: &World) -> Option<Vec<Place>> {
     listed(w).map(|v| offered(v, w))
 }
 
 /// The places of `places` that the bricks themselves list, without the challenges.
 fn listed(w: &World) -> Option<Vec<Place>> {
-    let regions = crate::world_bricks::regions(&w.root)?.ok()?;
+    let regions = crate::world_bricks::regions(&w.root).ok()?;
     let headers = header_places(&regions);
     let lists: Vec<&(Cell, List)> = regions.iter().flat_map(|b| &b.places).collect();
     let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
@@ -134,15 +134,15 @@ fn listed(w: &World) -> Option<Vec<Place>> {
 /// The bricks' own place called `name` (their lists', or the headers' where none is
 /// listed).
 pub fn baked_place(w: &World, name: &str) -> Option<Place> {
-    let regions = crate::world_bricks::regions(&w.root)?.ok()?;
+    let regions = crate::world_bricks::regions(&w.root).ok()?;
     let v = listed(w).unwrap_or_else(|| header_places(&regions));
     v.into_iter().find(|p| p.name == name)
 }
 
 /// The places G stops at in the scene of bricks `w`: of `places`, or, where none are
-/// listed, of the headers'. None: `w` is not a scene of bricks.
+/// listed, of the headers'. None: its bricks cannot be read.
 pub fn stops(w: &World) -> Option<Vec<Place>> {
-    let regions = crate::world_bricks::regions(&w.root)?.ok()?;
+    let regions = crate::world_bricks::regions(&w.root).ok()?;
     let mut v = places(w).unwrap_or_else(|| offered(header_places(&regions), w));
     v.retain(|p| p.stop);
     Some(v)
@@ -390,6 +390,6 @@ mod played_tests {
         }
         assert!(FILE_SCENES, "the tests read them");
         let e = no_file_scene(SceneId::Busa);
-        assert!(e.contains("--scene world") && !e.contains("v10"), "{e}");
+        assert!(e.contains("--scene world"), "{e}");
     }
 }

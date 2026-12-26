@@ -37,15 +37,7 @@
 //! level-5 cell from the cell's centre, its grids on whole multiples of 256 m
 //! (`bake::Options::cells`), its ground as measured written beside it (`NAME.heights`,
 //! `bake::Baked::heights`). The one file is the scene pack's, and what the bricks are cut
-//! from (`7m --bake-world NAME.m7scene --world-format v11`).
-//! `--world AREA` bakes an area of the world scene for format v10 (`bake::spec::WORLD`):
-//! the same spec in a frame touching the earth at the area's point (`geo::Tangent`),
-//! written as `world-AREA.m7scene`; with `--region`, only that preset of it, as
-//! `world-REGION.m7scene`.
-//! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles
-//! (`world::cut`), written as objects `OUT_DIR/v10/13/<token>.<checksum>.m7t` (the folder of the
-//! format, `world::version_folder`).
-//! `--info` reads such an object too.
+//! from (`7m --bake-world NAME.m7scene`).
 //! `--watch` keeps running after the bake and bakes again whenever the feature file or the
 //! data folder's `osm.json`, `osm_extra.json` or `window.json` change, reading the lidar and
 //! the OSM again only when those changed (`bake::InputCache`); every file is written whole
@@ -57,25 +49,21 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu|busa|etna | --world AREA] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--bricks CELL,CELL] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--map-out DIR] [--watch]\n       m7-bake --info FILE.m7scene|FILE.m7t | --osm-content DATA_DIR | --count-buildings BRICKS_DIR [--scene NAME] [DATA_DIR] [--but WAY,WAY] | --cut-world WORLD-AREA.m7scene OUT_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --scene: written with the ground as measured beside it (NAME.heights): the scene pack's file, and what the scene bricks are cut from (`7m --bake-world NAME.m7scene --world-format v11`); in metres of the frame of its level-5 cell\n  --world: the area for format v10, in a frame of its own\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box, in the scene's metres -> tusa-village); with --world, a preset only, baked in the world frame as world-NAME\n  --bricks: bake only the ground round these scene bricks (S2 cells of level 11 by token, such as 478210c), written as NAME-bricks.m7scene for `7m --bake-world` to cut them from\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --own-inputs: bake from a data folder whose window, photo list or map differ from the repository's data/NAME (refused without it; with --watch asked at the start only); a map file with a checksum in the folder's window.json is held to that too\n  --map-out: after the bake, write the map's own folder of the scene bricks too (DIR/osm/, as `m7-osm DIR DATA_DIR` does from the map's files alone; DIR/osm must not be there yet; with --watch, after the first bake only)\n  --count-buildings: the map's buildings against those of a folder of scene bricks, brick by brick; ends with an error naming those missing and counting those whose brick is not in the folder (--but: ways known to lie on a road)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole)");
+        println!("usage: m7-bake [--scene tusa-cefalu|busa|etna] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--bricks CELL,CELL] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--map-out DIR] [--watch]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR | --count-buildings BRICKS_DIR [--scene NAME] [DATA_DIR] [--but WAY,WAY]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --scene: written with the ground as measured beside it (NAME.heights): the scene pack's file, and what the scene bricks are cut from (`7m --bake-world NAME.m7scene`); in metres of the frame of its level-5 cell\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box, in the scene's metres -> tusa-village)\n  --bricks: bake only the ground round these scene bricks (S2 cells of level 11 by token, such as 478210c), written as NAME-bricks.m7scene for `7m --bake-world` to cut them from\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --own-inputs: bake from a data folder whose window, photo list or map differ from the repository's data/NAME (refused without it; with --watch asked at the start only); a map file with a checksum in the folder's window.json is held to that too\n  --map-out: after the bake, write the map's own folder of the scene bricks too (DIR/osm/, as `m7-osm DIR DATA_DIR` does from the map's files alone; DIR/osm must not be there yet; with --watch, after the first bake only)\n  --count-buildings: the map's buildings against those of a folder of scene bricks, brick by brick; ends with an error naming those missing and counting those whose brick is not in the folder (--but: ways known to lie on a road)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole)");
         return;
+    }
+    const OPTIONS: [&str; 21] = [
+        "--bricks", "--but", "--compare-sitr", "--count-buildings", "--features", "--info", "--lidar", "--map-out", "--no-ortho", "--ortho-cache", "--ortho-cache-nearest",
+        "--osm-content", "--own-inputs", "--reference", "--region", "--scene", "--views", "--views-of", "--watch", "--write-ortho-cache", "--help",
+    ];
+    if let Some(a) = args.iter().find(|a| a.starts_with("--") && !OPTIONS.contains(&a.as_str())) {
+        eprintln!("m7-bake: unknown option {a} (--help lists them)");
+        std::process::exit(2);
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
-    if let Some(f) = opt("--cut-world") {
-        let Some(out) = args.iter().position(|a| a == "--cut-world").and_then(|i| args.get(i + 2)) else {
-            eprintln!("m7-bake: --cut-world WORLD-AREA.m7scene OUT_DIR");
-            std::process::exit(2);
-        };
-        if let Err(e) = cut_world(std::path::Path::new(&f), std::path::Path::new(out)) {
-            eprintln!("m7-bake: {e}");
-            std::process::exit(1);
-        }
-        return;
-    }
     if let Some(f) = opt("--info") {
         let read = || -> Result<m7_scene::format::Scene, String> {
             let b = std::fs::read(&f).map_err(|e| format!("{f}: {e}"))?;
-            let b = if b.starts_with(b"M7TILE") { m7_scene::world::object_scene_file(&b)? } else { b };
             m7_scene::format::Scene::from_bytes(&b)
         };
         match read() {
@@ -143,14 +131,10 @@ fn main() {
     let pos: Vec<&String> = args
         .iter()
         .enumerate()
-        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--world" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache" | "--bricks" | "--count-buildings" | "--but" | "--map-out")))
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache" | "--bricks" | "--count-buildings" | "--but" | "--map-out")))
         .map(|(_, a)| a)
         .collect();
     let by_dir = pos.first().and_then(|d| std::path::Path::new(d.as_str()).file_name()).and_then(|n| m7_scene::bake::spec::by_name(&n.to_string_lossy()));
-    if opt("--world-format").is_some() {
-        eprintln!("m7-bake: a scene is baked for the scene bricks with --scene NAME, format v10's areas with --world AREA: no --world-format");
-        std::process::exit(2);
-    }
     if args.iter().any(|a| a == "--map-out") {
         match opt("--map-out") {
             Some(o) if !o.starts_with("--") && !std::path::Path::new(&o).join("osm").exists() => {}
@@ -164,20 +148,6 @@ fn main() {
             }
         }
     }
-    let world = match opt("--world") {
-        None => None,
-        Some(n) => match m7_scene::bake::spec::world_area(&n) {
-            Some(a) if opt("--scene").is_none() => Some(a),
-            Some(_) => {
-                eprintln!("m7-bake: --world names its scene itself: no --scene");
-                std::process::exit(2);
-            }
-            None => {
-                eprintln!("m7-bake: unknown world area '{n}' (known: {})", m7_scene::bake::spec::WORLD.iter().map(|a| a.name).collect::<Vec<_>>().join(", "));
-                std::process::exit(2);
-            }
-        },
-    };
     let spec = match opt("--scene") {
         Some(n) => match m7_scene::bake::spec::by_name(&n) {
             Some(s) => s,
@@ -186,7 +156,7 @@ fn main() {
                 std::process::exit(2);
             }
         },
-        None => world.map(|a| a.spec).or(by_dir).unwrap_or(&m7_scene::bake::spec::TUSA_CEFALU),
+        None => by_dir.unwrap_or(&m7_scene::bake::spec::TUSA_CEFALU),
     };
     let region = match opt("--region").map(|r| m7_scene::bake::region::parse(&r, spec)) {
         None => None,
@@ -196,19 +166,16 @@ fn main() {
             std::process::exit(2);
         }
     };
-    // (every scene is baked in the metres its bricks use, the frame of its level-5 cell;
-    // `--world`, format v10's, in one touching the earth at the area's own point)
-    let Some(at) = world.or_else(|| m7_scene::bake::spec::world_area(spec.name)).map(|a| a.latlon) else {
+    // (every scene is baked in the metres its bricks use, the frame of its level-5 cell)
+    let Some(at) = m7_scene::bake::spec::world_area(spec.name).map(|a| a.latlon) else {
         eprintln!("m7-bake: scene {} has no place on the earth (bake::spec::WORLD)", spec.name);
         std::process::exit(2);
     };
-    let world_name = world.map(|a| format!("world-{}", a.name));
-    // (a world area's region: written under the world area's name for it, `world-<region>`)
-    let region_name = region.as_ref().map(|r| if world.is_some() { format!("world-{}", r.name) } else { r.name.clone() });
+    let region_name = region.as_ref().map(|r| r.name.clone());
     let bricks = match opt("--bricks").map(|l| m7_scene::bricks::chosen(&l)) {
         None => Vec::new(),
-        Some(Ok(_)) if world.is_some() || region.is_some() || args.iter().any(|a| a == "--write-ortho-cache") => {
-            eprintln!("m7-bake: --bricks bakes bricks of a whole scene: no --world, --region or --write-ortho-cache");
+        Some(Ok(_)) if region.is_some() || args.iter().any(|a| a == "--write-ortho-cache") => {
+            eprintln!("m7-bake: --bricks bakes bricks of a whole scene: no --region or --write-ortho-cache");
             std::process::exit(2);
         }
         Some(Ok(v)) => v,
@@ -219,7 +186,7 @@ fn main() {
     };
     let bricks_name = (!bricks.is_empty()).then(|| format!("{}-bricks", spec.name));
     let region_name = region_name.or(bricks_name);
-    let name = region_name.as_deref().unwrap_or(world_name.as_deref().unwrap_or(spec.name));
+    let name = region_name.as_deref().unwrap_or(spec.name);
     let dir = pos.first().map(|s| std::path::PathBuf::from(s.as_str())).unwrap_or_else(|| std::path::PathBuf::from("data").join(spec.name));
     if !args.iter().any(|a| a == "--own-inputs") {
         match m7_scene::bake::input::check_tracked(&dir, spec.name) {
@@ -261,8 +228,7 @@ fn main() {
     // output, else in assets/scenes)
     let reference = region.as_ref().and_then(|_| {
         opt("--reference").map(std::path::PathBuf::from).or_else(|| {
-            // (the full scene in the same frame: a world area's whole file for its region)
-            let file = format!("{}.m7scene", world_name.as_deref().unwrap_or(spec.name));
+            let file = format!("{}.m7scene", spec.name);
             [out.parent().map(|p| p.join(&file)), Some(std::path::PathBuf::from("assets/scenes").join(&file))].into_iter().flatten().find(|p| p.is_file())
         })
     });
@@ -285,7 +251,7 @@ fn main() {
     };
     let watch = flag("--watch");
     let inputs = m7_scene::bake::InputCache::default();
-    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, bricks: &bricks, reference: reference.as_deref(), features: features.as_deref(), ortho, world: Some(at), cells: world.is_none(), inputs: watch.then_some(&inputs) };
+    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, bricks: &bricks, reference: reference.as_deref(), features: features.as_deref(), ortho, world: Some(at), cells: true, inputs: watch.then_some(&inputs) };
     if let Err(e) = bake_and_write(&dir, spec, &options, &out, views.as_deref(), t0, args.iter().any(|a| a == "--compare-sitr")) {
         eprintln!("m7-bake: {e}");
         if !watch {
@@ -369,11 +335,10 @@ fn bake_and_write(
     // The parking rows beside the scene, for the game (`feature_file::sidecar`): first, so a
     // reader of the new scene finds its rows. Written even when
     // there are none, so an edit that removes every row does not leave the old file behind.
-    // (the rows as baked: in a world-frame bake carried into its frame)
     let p = m7_scene::bake::feature_file::write_sidecar(out, &baked.parking)?;
     println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), baked.parking.parallel.len(), baked.parking.nose_in.len());
-    // A world area's ground as measured, beside it (`NAME.heights`): the heights set of its
-    // bricks (`7m --bake-world ... --world-format v11`).
+    // The scene's ground as measured, beside it (`NAME.heights`): the heights set of its
+    // bricks (`7m --bake-world`).
     if let Some(h) = &baked.heights {
         let hb = h.to_bytes();
         let hp = out.with_extension("heights");
@@ -424,42 +389,5 @@ fn bake_and_write(
             Err(e) => eprintln!("m7-bake: views: {e}"),
         }
     }
-    Ok(())
-}
-
-/// `--cut-world`: every felt tile of a baked world area, written as objects.
-fn cut_world(file: &std::path::Path, out: &std::path::Path) -> Result<(), String> {
-    use m7_scene::world;
-    let t0 = std::time::Instant::now();
-    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let whole = m7_scene::format::Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-    if whole.world.frame.is_none() || whole.world.tile.is_some() {
-        return Err(format!("{}: not a whole world area (bake one with --world)", file.display()));
-    }
-    let area = whole.name.strip_prefix("world-").unwrap_or(&whole.name).to_string();
-    let sum = world::file_checksum(&bytes);
-    let cells = world::tile_cells(&whole);
-    let dir = out.join(world::version_folder()).join(world::TILE_LEVEL.to_string());
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut sizes = Vec::new();
-    for &c in &cells {
-        let file = world::cut(&whole, c, &area, sum).to_bytes();
-        let object = world::object_bytes(&file);
-        let path = out.join(world::version_folder()).join(world::object_path(c, &file));
-        std::fs::write(&path, &object).map_err(|e| format!("{}: {e}", path.display()))?;
-        sizes.push(object.len());
-    }
-    sizes.sort();
-    let mb = |v: usize| v as f64 / 1e6;
-    println!(
-        "{} tiles of {area} written to {} in {:.1} s: objects {:.2} / {:.2} / {:.2} MB (smallest / median / largest), {:.1} MB in all",
-        cells.len(),
-        dir.display(),
-        t0.elapsed().as_secs_f64(),
-        mb(sizes[0]),
-        mb(sizes[sizes.len() / 2]),
-        mb(sizes[sizes.len() - 1]),
-        mb(sizes.iter().sum())
-    );
     Ok(())
 }

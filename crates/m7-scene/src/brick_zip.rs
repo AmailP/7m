@@ -343,19 +343,19 @@ mod tests {
         }
     }
 
-    /// A folder holding both formats (`v10/` beside `v11/`): its bricks are packed.
+    /// A folder holding two versions (another's beside `v11/`): its bricks are packed.
     #[test]
-    fn the_bricks_of_a_folder_of_both_formats_are_packed() {
+    fn the_bricks_of_a_folder_of_two_versions_are_packed() {
         let (root, _) = folder("both");
         let world = root.with_extension("world");
         let _ = std::fs::remove_dir_all(&world);
-        std::fs::create_dir_all(world.join("v10")).unwrap();
-        std::fs::write(world.join("v10").join(INDEX), b"another format's index").unwrap();
+        std::fs::create_dir_all(world.join("v9")).unwrap();
+        std::fs::write(world.join("v9").join(INDEX), b"another format's index").unwrap();
         let want = zip_of(&root);
         std::fs::rename(&root, world.join(crate::bricks::FOLDER)).unwrap();
         assert_eq!(zip_of(&world), want);
-        let e = pack(&world.join("v10"), &world.join("no.zip")).unwrap_err();
-        assert!(e.contains("v10") && e.contains("not a 7m brick index"), "{e}");
+        let e = pack(&world.join("v9"), &world.join("no.zip")).unwrap_err();
+        assert!(e.contains("v9") && e.contains("not a 7m brick index"), "{e}");
         std::fs::remove_dir_all(world).unwrap();
     }
 

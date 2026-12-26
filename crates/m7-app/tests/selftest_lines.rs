@@ -7,13 +7,17 @@
 //!
 //! The lines are of a macOS arm64 build: the physics' last bits follow the platform's
 //! maths library (`docs/developing.md`), so a printed figure can round the other way
-//! elsewhere. They are checked there and compared and printed elsewhere.
+//! elsewhere. They are checked letter by letter there; elsewhere each number with a decimal
+//! point may be one unit of its last digit away, and the rest is the same.
 //!
 //! A new car adds its lines at the end: write the file again with
 //! `M7_WRITE_SELFTEST=1 cargo test --release -p m7-app --test selftest_lines` on a macOS
 //! arm64 machine, and see in the diff that only the new car's lines came.
 
 use std::process::Command;
+
+#[path = "../../m7-physics/tests/common/near.rs"]
+mod near;
 
 /// A line as compared: the wall-clock part of a timing line cut out
 /// ("... 41.7 s simulated in 1.23 s wall (456x real time), ..." -> "... 41.7 s simulated,
@@ -59,7 +63,7 @@ fn the_self_test_prints_the_saved_lines() {
     let saved = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/selftest-lines.txt");
     if std::env::var("M7_WRITE_SELFTEST").as_deref() == Ok("1") {
         assert!(
-            cfg!(all(target_os = "macos", target_arch = "aarch64")),
+            near::EXACT_HERE,
             "the saved lines are written on a macOS arm64 build only"
         );
         std::fs::write(saved, got.join("\n") + "\n").unwrap();
@@ -73,7 +77,11 @@ fn the_self_test_prints_the_saved_lines() {
     let mut diff = Vec::new();
     for i in 0..got.len().max(want.len()) {
         let (g, w) = (got.get(i), want.get(i));
-        if g != w {
+        let same = match (g, w) {
+            (Some(g), Some(w)) if !near::EXACT_HERE => near::lines_agree(g, w),
+            _ => g == w,
+        };
+        if !same {
             diff.push(format!(
                 "line {}:\n  saved: {}\n  now:   {}",
                 i + 1,
@@ -82,16 +90,39 @@ fn the_self_test_prints_the_saved_lines() {
             ));
         }
     }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     assert!(
         diff.is_empty(),
         "the self-test's lines differ from the saved ones:\n{}",
         diff.join("\n")
     );
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    println!(
-        "the saved lines are of a macOS arm64 build; here {} differ, not checked:\n{}",
-        diff.len(),
-        diff.join("\n")
-    );
+}
+
+/// What the comparison elsewhere lets through and what it does not.
+#[test]
+fn lines_agree_to_one_unit_of_the_last_digit() {
+    let line = "launch: 3 s -> 59.9 km/h in gear 2, at x = -54.9 m, strain 4.2e-4";
+    for (other, same) in [
+        (
+            "launch: 3 s -> 60.0 km/h in gear 2, at x = -55.0 m, strain 4.3e-4",
+            true,
+        ),
+        (
+            "launch: 3 s -> 60.1 km/h in gear 2, at x = -54.9 m, strain 4.2e-4",
+            false,
+        ),
+        (
+            "launch: 3 s -> 59.9 km/h in gear 3, at x = -54.9 m, strain 4.2e-4",
+            false,
+        ),
+        (
+            "launch: 3 s -> 59.9 km/h in gear 2, at x = -54.9 m, strain 4.4e-4",
+            false,
+        ),
+        (
+            "launch: 3 s -> 59.90 km/h in gear 2, at x = -54.9 m, strain 4.2e-4",
+            false,
+        ),
+    ] {
+        assert_eq!(near::lines_agree(line, other), same, "{other}");
+    }
 }

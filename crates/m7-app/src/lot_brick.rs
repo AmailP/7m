@@ -696,13 +696,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// Today's lot by the guards' fixed hashes (`lot_guard_tests::GOLDEN`, of macOS arm64,
-    /// the platform whose maths library they come from; elsewhere printed only).
-    fn golden(part: &str, have: u64) {
-        let want = g::GOLDEN.iter().find(|x| x.0 == part).unwrap().1;
-        println!("{part}: 0x{have:016x} (held 0x{want:016x})");
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        assert_eq!(have, want, "{part}");
+    /// Today's lot by the guards' fixed values and hashes (`lot_guard_tests::not_todays`).
+    fn golden(part: &str, have: g::Hash) {
+        assert_eq!(g::not_todays(part, &have), None);
     }
 
     /// The sections read back to the same bytes, and their ground is today's lot to the
@@ -742,13 +738,13 @@ pub(crate) mod tests {
         );
         assert_eq!(Between::default(), Between::Bare);
         let t = p.terrain();
-        golden("places", g::places(&t).0);
-        golden("ground", g::ground(&t).0);
+        golden("places", g::places(&t));
+        golden("ground", g::ground(&t));
         let l = Layout {
             obstacles: obs,
             ..Default::default()
         };
-        golden("obstacles", g::obstacles(&l).0);
+        golden("obstacles", g::obstacles(&l));
         // The props: the lot's cones, in its order, placed, the lot's 23 out.
         let none = Placement {
             offset: [0.0, 0.0],
@@ -761,7 +757,7 @@ pub(crate) mod tests {
             slalom_cones: lot.slalom_cones,
             ..Default::default()
         };
-        golden("cones", g::cones(&l).0);
+        golden("cones", g::cones(&l));
         assert!(cones
             .iter()
             .enumerate()
@@ -892,14 +888,14 @@ pub(crate) mod tests {
             let p = shap_of(&get(&SHAP)).unwrap().remove(0);
             assert_eq!(p.between, between);
             let t = p.terrain();
-            golden("places", g::places(&t).0);
-            golden("ground", g::ground(&t).0);
+            golden("places", g::places(&t));
+            golden("ground", g::ground(&t));
             let (_, obs) = obst_of(&get(&OBST)).unwrap();
             let l = Layout {
                 obstacles: obs,
                 ..Default::default()
             };
-            golden("obstacles", g::obstacles(&l).0);
+            golden("obstacles", g::obstacles(&l));
         }
     }
 
@@ -1062,7 +1058,7 @@ pub(crate) mod tests {
             sim.advance(1.0 / 60.0, &raw);
         }
         let low = car_at(sim);
-        assert!(low[1] < SEA_LEVEL, "{what}: not on the seabed: {low:?}");
+        assert!(low[1] < SEA_LEVEL, "{what}: not on the seabed: {low:?}, {:?}", sim.world_said);
         sim.reset_to_start(0);
         settle(sim);
         let c = car_at(sim);
@@ -1565,11 +1561,9 @@ pub(crate) mod tests {
         // (the globe's own gate, Enter, and its list of the tiles on this disk)
         let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
         let g = crate::globe::GlobeTiles {
-            cloud: l.tiles.keys().copied().collect(),
+            cloud: l.tiles.clone(),
             disk: l.on_disk.clone(),
-            sums: l.tiles.clone(),
             fetches: false,
-            bricks: true,
         };
         assert_eq!(
             crate::globe::can_drive_to(&g, w.frame.xyz(spawn[0], spawn[1])),

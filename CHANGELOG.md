@@ -7,7 +7,7 @@
   this machine's bricks, and without any the parking lot is the one scene.
 - The real roads are driven in the world scene only, from scene bricks: `--scene world`, with
   `--at castel`, `--at arco` and the other places. `--scene tusa-cefalu`, `--scene busa`, the
-  region scenes and `--watch-scene` are gone, G goes between the parking lot and the world,
+  region scenes and `--watch-scene` are gone, G goes from the parking lot into the world and on from place to place,
   and the packages carry the bricks in place of the scene files. The web version has the
   parking lot alone until it reads bricks.
 - The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
@@ -62,6 +62,11 @@
   Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
   edge; only a building of which a road leaves less than 3 m² or 1 m
   of depth is left out.
+- For developers: scene bricks (`v11/`) are the one format the tools write, check and publish.
+  `7m --bake-world FILE --bake-out DIR` cuts a scene into them, and `7m --bake-top DIR` then
+  draws the globe's pictures. `--world-format`, `--check-world`, `--merge-world`,
+  `--check-bricks --against`, `m7-bake --world` and `m7-bake --cut-world` are gone: any
+  number of scenes are baked into one folder, and `7m --check-bricks DIR` checks it.
 - For developers: `m7-bake` refuses a data folder whose window, photo list or map differ from
   the repository's `data/NAME` (`--own-inputs` bakes from it all the same; the Busa's and Etna's map files are also held to the
   checksums in the folder's `window.json`), and `m7-bake
@@ -302,8 +307,7 @@
   narrower and with its lines wrapped. It closes as before (a click, Enter or Esc).
 - The help card closes with a click anywhere on it, as the other cards do (H, F1 and
   Start as before). The click is the card's: it does not turn the camera, and the mouse
-  wheel over the card does not zoom. (With the globe open, a click on a card still
-  chooses the place under it, as it did on the other cards.)
+  wheel over the card does not zoom.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
@@ -610,6 +614,19 @@
   by the scene file's own checksum (`docs/developing.md`, "The earth's hash"): scene pack
   3's beside the coast road baked with the town, whose baker since pack 3 (retaining
   walls beside every street on steep ground) changes them all along the coast.
+- The world scene no longer stops for a quarter of a second when the lot's deck comes into
+  memory with ground far from it: the grid the cars' contact is looked up in holds only the
+  16 m squares with something in them (276 ms before, 1 ms now, on the development laptop).
+- The globe zooms about the pointer: the place under it stays under it as you go closer or
+  farther, and two fingers on a touch screen zoom about the middle between them. A gamepad
+  works the globe: the left stick or the d-pad turns the earth, the triggers zoom about a
+  crosshair in the middle, A drives to the place under it, B closes the globe. A steering
+  wheel works it with its paddles and buttons, bound in the Controller tab beside the
+  driving's. The crosshair is shown while a controller is the device in use.
+- A place chosen on the globe has its ground read at once, and Enter dives when it is ready,
+  so the view comes down on finished ground. While it waits, the globe says so, with the
+  bricks still to fetch online. A place whose ground cannot be read leaves the globe open,
+  with the reason, and the car where it was.
 
 ## 0.3.0
 

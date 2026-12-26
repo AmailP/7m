@@ -39,6 +39,9 @@ mod deck_tests;
 mod loop_tests;
 #[cfg(test)]
 mod lot_guard_tests;
+#[cfg(test)]
+#[path = "../../m7-physics/tests/common/near.rs"]
+mod near;
 mod courses;
 mod control;
 mod control_web;
@@ -111,6 +114,7 @@ mod alloc_count {
 mod ffb;
 mod ghost;
 mod globe;
+mod globe_ahead;
 mod globe_jump;
 mod globe_shot;
 mod globe_top;
@@ -216,7 +220,6 @@ mod world;
 mod world_bake;
 mod world_bricks;
 mod world_fetch;
-mod world_merge;
 mod world_store;
 mod world_view;
 
@@ -506,33 +509,10 @@ fn run(args: Vec<String>) {
         // Never touch the player's folders from the self-test.
         std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
     }
-    if let Some(i) = args.iter().position(|a| a == "--check-world") {
-        match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
-            Ok(c) => println!("{c}"),
-            Err(e) => {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     if let Some(i) = args.iter().position(|a| a == "--zip-bricks") {
         // A folder of scene bricks as one file (`m7_scene::brick_zip`); no window.
         let out = args.iter().position(|a| a == "--zip-out").map(|k| std::path::Path::new(&args[k + 1]));
         match out.ok_or("--zip-bricks needs --zip-out FILE".to_string()).and_then(|out| m7_scene::brick_zip::pack(std::path::Path::new(&args[i + 1]), out)) {
-            Ok(said) => println!("{said}"),
-            Err(e) => {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
-    if let Some(i) = args.iter().position(|a| a == "--merge-world") {
-        // An area's baked folder put into a folder of other areas (`world_merge`); no window.
-        let into = args.iter().position(|a| a == "--merge-into").map(|k| args[k + 1].as_str());
-        let only = args.iter().any(|a| a == "--directories-only");
-        match into.ok_or("--merge-world needs --merge-into DIR".to_string()).and_then(|into| world_merge::run(&args[i + 1], into, only)) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
@@ -571,44 +551,26 @@ fn run(args: Vec<String>) {
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--bake-world") {
-        // The world scene's picture, baked from a world area (`world_bake`); no window.
+        // A baked scene cut into scene bricks (`world_bricks`); no window.
         let file = &args[i + 1];
         let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
-        let v11 = args.iter().position(|a| a == "--world-format").is_some_and(|k| args[k + 1] == "v11");
-        // (v11: the scene bricks, `world_bricks`)
-        let some_bricks = std::path::Path::new(file).with_extension(m7_scene::bricks::CHOSEN).is_file();
-        // (The first format stores the parked cars' triangles: they are the models', as drawn.)
+        // (The parked cars are placed by their models' sizes.)
         if let Err(e) = models::install(models::source(&args).as_deref()) {
             eprintln!("7m: {e}");
             std::process::exit(1);
         }
-        let r = if v11 {
-            world_bricks::bake(file, out).map(|said| println!("{said}"))
-        } else if some_bricks {
-            Err(format!("{file} was baked for some scene bricks only: --world-format v11"))
-        } else {
-            world_bake::run(file, out)
-        };
-        if let Err(e) = r {
-            eprintln!("7m: {e}");
-            std::process::exit(1);
+        match world_bricks::bake(file, out) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
         }
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--check-bricks") {
-        // Scene bricks read back and their pictures built, against a v10 bake (`world_bricks`).
-        let arg = |n: &str| args.iter().position(|a| a == n).map(|k| args[k + 1].as_str());
-        let sample = arg("--sample").and_then(|v| v.parse().ok()).unwrap_or(0);
-        // (Its pictures hold parked cars: the models', as the bake's.)
-        if let Err(e) = models::install(models::source(&args).as_deref()) {
-            eprintln!("7m: {e}");
-            std::process::exit(1);
-        }
-        let checked = match arg("--against") {
-            Some(v10) => world_bricks::check(&args[i + 1], v10, sample, arg("--payloads")),
-            None => world_bricks::check_whole(&args[i + 1]),
-        };
-        match checked {
+        // A folder of scene bricks checked whole (`world_bricks`); no window.
+        match world_bricks::check_whole(&args[i + 1]) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");

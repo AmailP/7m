@@ -17,6 +17,7 @@ use bevy::input::gamepad::{
     GamepadAxis, GamepadButton, GamepadConnection, GamepadConnectionEvent,
     RawGamepadAxisChangedEvent, RawGamepadButtonChangedEvent,
 };
+use crate::controls::Function;
 use bevy::prelude::*;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -106,9 +107,19 @@ pub enum Func {
     /// The car's own control (`input::car_control`: the roof, the 4x4 lever); unbound
     /// until the driver binds it.
     CarControl,
+    // On the globe (`globe::Hands`).
+    GlobePanWest,
+    GlobePanEast,
+    GlobePanNorth,
+    GlobePanSouth,
+    GlobeIn,
+    GlobeOut,
+    GlobeDrive,
+    /// Closes the globe.
+    Back,
 }
 
-pub const NFUNC: usize = 12;
+pub const NFUNC: usize = 20;
 
 impl Func {
     pub const ALL: [Func; NFUNC] = [
@@ -124,6 +135,14 @@ impl Func {
         Func::RestartRun,
         Func::StartRun,
         Func::CarControl,
+        Func::GlobePanWest,
+        Func::GlobePanEast,
+        Func::GlobePanNorth,
+        Func::GlobePanSouth,
+        Func::GlobeIn,
+        Func::GlobeOut,
+        Func::GlobeDrive,
+        Func::Back,
     ];
 
     pub fn idx(self) -> usize {
@@ -144,6 +163,14 @@ impl Func {
             Func::RestartRun => "restart_run",
             Func::StartRun => "start_run",
             Func::CarControl => "car_control",
+            Func::GlobePanWest => "globe_pan_west",
+            Func::GlobePanEast => "globe_pan_east",
+            Func::GlobePanNorth => "globe_pan_north",
+            Func::GlobePanSouth => "globe_pan_south",
+            Func::GlobeIn => "globe_in",
+            Func::GlobeOut => "globe_out",
+            Func::GlobeDrive => "globe_drive",
+            Func::Back => "back",
         }
     }
 
@@ -161,6 +188,14 @@ impl Func {
             Func::RestartRun => "Restart run",
             Func::StartRun => "Start run",
             Func::CarControl => "Car's own control",
+            Func::GlobePanWest => "Globe: west",
+            Func::GlobePanEast => "Globe: east",
+            Func::GlobePanNorth => "Globe: north",
+            Func::GlobePanSouth => "Globe: south",
+            Func::GlobeIn => "Globe: closer",
+            Func::GlobeOut => "Globe: farther",
+            Func::GlobeDrive => "Globe: drive",
+            Func::Back => "Globe: close",
         }
     }
 
@@ -175,6 +210,17 @@ impl Func {
     /// Steering is two-sided (−1..1 around the rest position); everything else 0..1.
     pub fn bipolar(self) -> bool {
         self == Func::Steer
+    }
+
+    /// The function whose control this one has while nothing is said of its own: the paddles
+    /// zoom, and "Start run" chooses, as it does on a card (`name_prompt::wheel_picks`).
+    fn follows(self) -> Option<Func> {
+        match self {
+            Func::GlobeIn => Some(Func::ShiftUp),
+            Func::GlobeOut => Some(Func::ShiftDown),
+            Func::GlobeDrive => Some(Func::StartRun),
+            _ => None,
+        }
     }
 
     pub fn prompt(self) -> &'static str {
@@ -287,35 +333,58 @@ impl Binding {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Profile {
     pub binds: [Option<Binding>; NFUNC],
+    /// The functions the player has bound or unbound: the others may follow another's control
+    /// (`Func::follows`) or have the known wheel's (`known_globe`).
+    said: [bool; NFUNC],
     /// Built-in guess, not saved until edited.
     pub guessed: bool,
 }
 
 impl Profile {
     pub fn get(&self, f: Func) -> Option<&Binding> {
-        self.binds[f.idx()].as_ref()
+        let own = self.binds[f.idx()].as_ref();
+        let followed = f.follows().filter(|_| !self.said[f.idx()]);
+        // (a control bound to another function that acts at the same time is that one's)
+        let taken = |s: Source| {
+            Func::ALL.into_iter().any(|o| self.binds[o.idx()].is_some_and(|b| b.source == s) && !Function::from(o).shares_a_control_with(f.into()))
+        };
+        own.or_else(|| self.binds[followed?.idx()].as_ref().filter(|b| !taken(b.source)))
     }
 
     pub fn is_empty(&self) -> bool {
         self.binds.iter().all(|b| b.is_none())
     }
 
-    /// Bind `f`, unbinding the same source from any other function.
+    /// Bind `f`, unbinding the same source from any other function that acts at the same time.
     pub fn set(&mut self, f: Func, b: Binding) {
-        for slot in self.binds.iter_mut() {
-            if slot.is_some_and(|x| x.source == b.source) {
-                *slot = None;
+        for o in Func::ALL {
+            let same = self.binds[o.idx()].is_some_and(|x| x.source == b.source);
+            if same && !Function::from(o).shares_a_control_with(f.into()) {
+                self.clear(o);
             }
         }
         self.binds[f.idx()] = Some(b);
+        self.said[f.idx()] = true;
+        self.guessed = false;
+    }
+
+    /// Unbind `f`, for good.
+    pub fn clear(&mut self, f: Func) {
+        self.binds[f.idx()] = None;
+        self.said[f.idx()] = true;
         self.guessed = false;
     }
 
     fn to_json(&self) -> Value {
         let mut m = Map::new();
         for f in Func::ALL {
-            if let Some(b) = self.get(f) {
-                m.insert(f.key().into(), b.to_json());
+            match self.binds[f.idx()] {
+                Some(b) => _ = m.insert(f.key().into(), b.to_json()),
+                // (Unbound, where silence would give it a control again.)
+                None if self.said[f.idx()] && !Function::from(f).def().when.driving => {
+                    _ = m.insert(f.key().into(), Value::Null)
+                }
+                None => {}
             }
         }
         Value::Object(m)
@@ -325,6 +394,7 @@ impl Profile {
         let mut p = Profile::default();
         for f in Func::ALL {
             p.binds[f.idx()] = v.get(f.key()).and_then(Binding::from_json);
+            p.said[f.idx()] = v.get(f.key()).is_some();
         }
         p
     }
@@ -347,6 +417,37 @@ fn named_like_a_wheel(name: &str) -> bool {
     ]
     .iter()
     .any(|k| n.contains(k))
+}
+
+/// What a known wheel's own buttons do on the globe until the player says otherwise: on a G29
+/// the d-pad turns the earth, cross drives to the crosshair's place, circle closes. Basis: on
+/// the Mac the press log of 21 December 2026 (`controls-from-data` design note); there the
+/// d-pad does not reach the game (the reader has the wheel's 16th to 19th buttons under its
+/// numbers), so the earth is turned with the keys. On Linux cross as in `default_profile`,
+/// circle by the same usual order, the d-pad as the reader names every wheel's hat: assumed,
+/// not tried with a wheel. Elsewhere none is known.
+fn known_globe(name: &str) -> &'static [(Func, GamepadButton)] {
+    let lower = name.to_lowercase();
+    if !(lower.contains("g29") || lower.contains("driving force")) {
+        return &[];
+    }
+    if cfg!(target_os = "macos") {
+        &[
+            (Func::GlobeDrive, GamepadButton::South),
+            (Func::Back, GamepadButton::Other(589827)),
+        ]
+    } else if cfg!(target_os = "linux") {
+        &[
+            (Func::GlobePanWest, GamepadButton::DPadLeft),
+            (Func::GlobePanEast, GamepadButton::DPadRight),
+            (Func::GlobePanNorth, GamepadButton::DPadUp),
+            (Func::GlobePanSouth, GamepadButton::DPadDown),
+            (Func::GlobeDrive, GamepadButton::Other((1 << 16) | 0x120)),
+            (Func::Back, GamepadButton::Other((1 << 16) | 0x122)),
+        ]
+    } else {
+        &[]
+    }
 }
 
 /// Built-in best guess for a Logitech G29 / Driving Force on Linux (hid-lg4ff, no SDL
@@ -804,6 +905,14 @@ impl WheelState {
                 self.path.display()
             );
         }
+        // (Only beside bindings of its own: alone they would make it a wheel that cannot steer.)
+        if let Some(p) = self.profiles.get_mut(name).filter(|p| !p.is_empty()) {
+            for &(f, b) in known_globe(name) {
+                if !p.said[f.idx()] && p.binds[f.idx()].is_none() {
+                    p.binds[f.idx()] = Some(Binding::new(Source::Button(b), 0.0, 1.0, f));
+                }
+            }
+        }
         if self.ui_device.is_none() {
             self.ui_device = Some(e);
         }
@@ -907,8 +1016,7 @@ impl WheelState {
             return;
         };
         if let Some(p) = self.profiles.get_mut(&name) {
-            p.binds[func.idx()] = None;
-            p.guessed = false;
+            p.clear(func);
         }
         self.mark_dirty(now);
     }
@@ -1109,6 +1217,74 @@ pub fn track_raw(
 mod tests {
     use super::*;
 
+    fn button(b: GamepadButton, f: Func) -> Binding {
+        Binding::new(Source::Button(b), 0.0, 1.0, f)
+    }
+
+    /// One control may have a function of the driving and one of the globe, not two of the
+    /// globe. Until the globe's are bound the paddles zoom and "Start run" drives there; one
+    /// that is unbound stays so, in the file too.
+    #[test]
+    fn the_globes_functions_share_the_drivings_controls() {
+        use GamepadButton as G;
+        let mut p = Profile::default();
+        for (f, b) in [(Func::ShiftUp, G::North), (Func::ShiftDown, G::West), (Func::StartRun, G::Start)] {
+            p.set(f, button(b, f));
+        }
+        let of = |p: &Profile, f: Func| p.get(f).map(|b| b.source);
+        assert_eq!(of(&p, Func::GlobeIn), Some(Source::Button(G::North)));
+        assert_eq!(of(&p, Func::GlobeOut), Some(Source::Button(G::West)));
+        assert_eq!(of(&p, Func::GlobeDrive), Some(Source::Button(G::Start)));
+        assert_eq!(of(&p, Func::Back), None);
+        assert_eq!(p.to_json().as_object().unwrap().len(), 3, "what is followed is not written");
+
+        p.set(Func::GlobePanEast, button(G::North, Func::GlobePanEast));
+        assert_eq!(of(&p, Func::ShiftUp), Some(Source::Button(G::North)), "the paddle still shifts");
+        assert_eq!(of(&p, Func::GlobeIn), None, "and turns the earth, not both");
+        p.set(Func::GlobePanWest, button(G::North, Func::GlobePanWest));
+        assert_eq!(of(&p, Func::GlobePanEast), None, "two of the globe's");
+        p.clear(Func::GlobeIn);
+        assert_eq!(of(&p, Func::GlobeIn), None);
+        let back = Profile::from_json(&p.to_json());
+        assert_eq!(back, Profile { guessed: p.guessed, said: back.said, ..p.clone() });
+        assert_eq!(of(&back, Func::GlobeIn), None, "unbound, and saved so");
+        assert_eq!(of(&back, Func::GlobePanEast), None);
+        assert_eq!(of(&back, Func::GlobeOut), Some(Source::Button(G::West)));
+    }
+
+    /// A G29 whose bindings were saved before the globe had any gets its own buttons there, its
+    /// saved ones as they were; one the player unbound stays unbound. With nothing bound it is
+    /// no wheel yet, and gets none.
+    #[test]
+    fn a_known_wheel_has_its_buttons_on_the_globe() {
+        let name = "G29 Driving Force Racing Wheel";
+        let e = Entity::from_raw_u32(7).unwrap();
+        let mut saved = Profile::default();
+        let steer = Source::Axis(GamepadAxis::LeftStickX);
+        saved.set(Func::Steer, Binding::new(steer, 0.0, 1.0, Func::Steer));
+        let connected = |p: &Profile| {
+            let mut w = WheelState::default();
+            w.apply_json(&json!({"devices": {name: p.to_json()}}));
+            w.connect(e, name, None, None);
+            w.profiles.remove(name).unwrap()
+        };
+        let known = known_globe(name);
+        assert_eq!(known.is_empty(), !cfg!(any(target_os = "macos", target_os = "linux")));
+        let p = connected(&saved);
+        assert_eq!(p.get(Func::Steer), saved.get(Func::Steer));
+        for &(f, b) in known {
+            assert_eq!(p.get(f).map(|b| b.source), Some(Source::Button(b)), "{f:?}");
+            saved.clear(f);
+            assert_eq!(connected(&saved).get(f), None, "{f:?} unbound");
+        }
+        assert!(known_globe("Some Wheel").is_empty());
+        if default_profile(name).is_none() {
+            let mut w = WheelState::default();
+            w.connect(e, name, None, None);
+            assert!(w.profile(name).is_none() && !w.is_bound(e));
+        }
+    }
+
     fn dev(w: &mut WheelState, n: u32, name: &str) -> Entity {
         let e = Entity::from_raw_u32(n).unwrap();
         w.connect(e, name, None, None);
@@ -1119,7 +1295,7 @@ mod tests {
     /// names in `controls.json`, unbound in a new profile; every function once.
     #[test]
     fn start_and_own_control_are_wheel_functions() {
-        assert_eq!(Func::ALL.len(), 12);
+        assert_eq!(Func::ALL.len(), 20);
         for (f, key, title) in [
             (Func::StartRun, "start_run", "Start run"),
             (Func::CarControl, "car_control", "Car's own control"),

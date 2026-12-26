@@ -24,13 +24,18 @@
 //! `M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity`.
 //! The hashes are of a macOS build on Apple silicon: the shaping uses `powf`, `atan`, `cos`,
 //! `exp_m1` and `ln_1p` of the system's maths library, which differs in the last digits
-//! elsewhere (as for the roadster's regression trace), so the comparison is ignored there.
+//! elsewhere (as for the roadster's regression trace), so they are compared there alone.
+//!
+//! **On every system** the same traces are held within a tolerance too: `controls_values.txt`
+//! has, per car and case, the averages of every tick's `Controls` (`near.rs`), written with
+//! the record, or alone with `M7_RECORD_CONTROLS_VALUES=1`. `wheel_to_steer` is plain arithmetic: its hash holds everywhere.
 
 use crate::cars::CarKind;
 use crate::controls::settings::Settings;
 use crate::controls::shaping::curve::{Control, Curve, Response};
 use crate::controls::shaping::{Aids, RawInput};
 use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
+use crate::near::{differs, Kept, Near, EXACT_HERE};
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
 use crate::wheel::{wheel_to_steer, WheelSettings};
@@ -40,6 +45,15 @@ use std::fmt::Write;
 
 const RECORDED: &str = include_str!("controls_parity.json");
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_parity.json");
+
+/// The same traces as averages, one line each: words, the two averages, car | case.
+const VALUES: &str = include_str!("controls_values.txt");
+const VALUES_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_values.txt");
+/// How far those averages may be, of values between -1 and 1. A portable maths library in
+/// place of macOS's moved 113 of the 518 hashes, no value by more than 3.3e-16 (measured on
+/// 25 December 2026); this is thirty times that (assumed margin). One tick of the longest
+/// case off by 5e-10 of full steer is seen.
+const TOLERANCE: f64 = 1e-14;
 
 /// Ticks [ms] whose values are kept beside the hash; every case is longer.
 const SAMPLES: [usize; 5] = [100, 500, 1000, 2000, 3000];
@@ -851,6 +865,7 @@ struct Trace {
     ticks: usize,
     samples: Vec<[f64; 5]>,
     last: [f64; 5],
+    near: Near,
 }
 
 impl Trace {
@@ -860,6 +875,7 @@ impl Trace {
             ticks: 0,
             samples: Vec::new(),
             last: [0.0; 5],
+            near: Near::default(),
         }
     }
 
@@ -874,7 +890,10 @@ impl Trace {
         self.last = [c.steer, c.throttle, c.brake, c.clutch, c.handbrake];
         for v in self.last {
             self.word(v.to_bits());
+            self.near.f(v);
         }
+        self.near
+            .word(c.shift_up as u64 | (c.shift_down as u64) << 1);
         self.word(c.shift_up as u64 | (c.shift_down as u64) << 1);
         if SAMPLES.contains(&self.ticks) {
             self.samples.push(self.last);
@@ -1055,22 +1074,63 @@ fn differences(recorded: &str, all: &Traces, wheel: u64) -> Vec<String> {
     out
 }
 
+/// The averages' file: one line per car and case.
+fn values_text(all: &Traces) -> String {
+    let mut s = String::new();
+    for (car, case, t) in all {
+        let (words, [a, b]) = t.near.kept();
+        let _ = writeln!(s, "{words:016x} {a:?} {b:?} {car} | {case}");
+    }
+    s
+}
+
+/// What is beyond the tolerance between the averages' file and these traces.
+fn beyond_tolerance(recorded: &str, all: &Traces) -> Vec<String> {
+    let line = |l: &str| -> (Kept, String) {
+        let v: Vec<&str> = l.splitn(4, ' ').collect();
+        let n = |k: usize| v[k].parse::<f64>().unwrap();
+        let words = u64::from_str_radix(v[0], 16).unwrap();
+        ((words, [n(1), n(2)]), v[3].to_string())
+    };
+    let was: Vec<_> = recorded.lines().map(line).collect();
+    if was.len() != all.len() {
+        return vec![format!("{} traces, recorded {}", all.len(), was.len())];
+    }
+    let of = |((car, case, t), (was, name)): (&(String, String, Trace), &(Kept, String))| {
+        let here = format!("{car} | {case}");
+        if here != *name {
+            return Some(format!("{here}: recorded in its place: {name}"));
+        }
+        differs(t.near.kept(), *was, TOLERANCE).map(|e| format!("{here}: {e}"))
+    };
+    all.iter().zip(&was).filter_map(of).collect()
+}
+
+/// To the last bit where it was recorded, within `TOLERANCE` on every system.
 #[test]
-#[cfg_attr(
-    not(all(target_os = "macos", target_arch = "aarch64")),
-    ignore = "recorded on macOS, Apple silicon: other maths libraries differ in the last digits"
-)]
 fn todays_shaping_is_reproduced() {
     let (all, wheel) = everything();
+    if std::env::var("M7_RECORD_CONTROLS_VALUES").is_ok_and(|v| v == "1") {
+        assert!(EXACT_HERE && differences(RECORDED, &all, wheel).is_empty());
+        std::fs::write(VALUES_FILE, values_text(&all)).unwrap();
+        return;
+    }
     if std::env::var("M7_RECORD_CONTROLS_PARITY").is_ok_and(|v| v == "1") {
+        assert!(EXACT_HERE, "recorded on a macOS arm64 build only");
         std::fs::write(FILE, to_text(&all, wheel)).unwrap();
+        std::fs::write(VALUES_FILE, values_text(&all)).unwrap();
         println!("recorded {} traces in {FILE}", all.len());
         for (car, figures) in cars() {
             println!("{car}: {figures:?}");
         }
         return;
     }
-    let bad = differences(RECORDED, &all, wheel);
+    let mut bad = beyond_tolerance(VALUES, &all);
+    if EXACT_HERE {
+        bad.extend(differences(RECORDED, &all, wheel));
+    }
+    let grid = format!("\"wheel_to_steer\": \"{wheel:016x}\"");
+    assert!(RECORDED.contains(&grid), "wheel_to_steer's grid");
     assert!(
         bad.is_empty(),
         "{} of {} traces differ from the recorded ones:\n{}",

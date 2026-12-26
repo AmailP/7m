@@ -1,10 +1,9 @@
 //! The world scene's felt tiles: a whole area baked in a world frame, cut into S2 cells
-//! (docs/superpowers/specs/2026-12-19-world-scene-design.md, 6), and the objects they are
-//! stored in.
+//! (docs/superpowers/specs/2026-12-19-world-scene-design.md, 6).
 //!
 //! A tile is a scene of the existing format holding what the physics needs inside its
 //! cell, so that its own `SceneTerrain` answers every point of the cell exactly as the
-//! whole area's does ([`compare`]):
+//! whole area's does:
 //!
 //! - **Roads** are cut into pieces: one per road and tile, from the first to the last of
 //!   its samples within the cell grown by the margin, one sample more at each end, and
@@ -33,13 +32,11 @@ use crate::terrain::SceneTerrain;
 pub const TILE_LEVEL: u8 = 13;
 /// How far beyond its cell a tile's content reaches [m]. A starting figure: it covers the
 /// reach of what the physics derives along a road (the embankment's cap beside the railway
-/// eases out over about 80 m, the curvature window is 30 m, the wall weights 22 m), and
-/// is checked by [`compare`].
+/// eases out over about 80 m, the curvature window is 30 m, the wall weights 22 m).
 pub const MARGIN: f64 = 128.0;
 /// The ground's and the cover's nodes are kept this far beyond the cell [m]: the surface
 /// at a point reads the nodes round it (the roads' own heights come from their samples,
-/// the junction surfaces' from their rasters), so a few metres do (checked by
-/// [`compare`]).
+/// the junction surfaces' from their rasters), so a few metres do.
 pub const GROUND_MARGIN: f64 = 8.0;
 /// The water raster reaches further: the shore band is `terrain::WATER_SHORE` (240 m)
 /// wide [m].
@@ -135,7 +132,7 @@ const GROUND_BLOCK: usize = 16;
 const COVER_BLOCK: usize = 8;
 
 /// Where a world area's grids start [m]: at whole multiples of this in the level-5 cell's
-/// frame (`m7-bake --world`, `bake::input::anchored`). It is the 2 m ground's and the 4 m
+/// frame (`m7-bake --scene NAME`, `bake::input::anchored`). It is the 2 m ground's and the 4 m
 /// cover's tile (128 and 64 nodes) and a whole number of the 16 m far field's and the
 /// 32 m far cover's nodes, so any two areas under one level-5 cell put their nodes, tiles
 /// and blocks on the same places, and their bricks meet node for node. (The panorama's
@@ -604,325 +601,9 @@ pub fn bare_scene(like: &Scene, name: &str) -> Scene {
     }
 }
 
-/// The version of the world's objects: the name of their folder (`v10`). It goes up when
-/// the bytes of any kind of object in the folder change: the scene cut into tiles and
-/// directories (the scene format, [`crate::format::VERSION`]), the meshfile of the chunks,
-/// mid and far objects, the pictures from above and their lists (`topview`), the areas'
-/// parts of a fixed name ([`AreaParts`]) and the index ([`WorldIndex`]). A build reads the
-/// folder of its own version only, so the objects of two versions live side by side.
-/// It started equal to the scene format's version (10); the two need not stay equal.
-pub const WORLD_VERSION: u32 = 10;
-
-/// The folder of the world's objects under a base, and in a baked folder and the game's
-/// cache: `v` and [`WORLD_VERSION`], `v10` today. Objects are at `<base>/v10/<level>/<name>`.
-pub fn version_folder() -> String {
-    format!("v{WORLD_VERSION}")
-}
-
 /// Whether a folder's or an address's last part names a format's folder (`v` and digits).
 pub fn is_version_folder(name: &str) -> bool {
     name.strip_prefix('v').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// The objects with fixed names, a directory (`5/<token>.m7t`) and a directory's list of
-/// pictures from above (`5/<token>.top.m7l`), hold one part for each area that reaches
-/// their cell: areas are baked and published one at a time into one folder of their
-/// format, and two areas can share a level-5 cell. Everything below a directory is named
-/// by its checksum, so the areas' objects never collide; only these two are merged
-/// ([`AreaParts::merged`]: an area's parts replace that area's, the others stay).
-///
-/// Bytes: `M7AREAS\0`, `u32` 1, `u32` the count, then per part (sorted by area, each area
-/// once) `u16` the area's name's length, the name (UTF-8), `u64` the part's length, the
-/// part (a directory: a world object, `object_bytes`; a list: `topview::TopList`'s bytes);
-/// then FNV-1a 64 of everything before it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct AreaParts {
-    /// (area, part), sorted by area, each area once.
-    pub parts: Vec<(String, Vec<u8>)>,
-}
-
-pub const AREAS_MAGIC: &[u8; 8] = b"M7AREAS\0";
-
-/// The index of a version folder: every directory in it (level-5 cells), so a reader that
-/// cannot list the folder (a bucket over HTTP) finds every area's, a new area's too, with
-/// no new build. Under [`INDEX_NAME`] beside the levels' folders; written again whenever an
-/// area is put in, after the directories it names. `M7INDEX\0`, `u32` 1, the count, per
-/// directory its cell's token (`u8` length, ASCII), sorted, then the FNV-1a 64 of all before.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct WorldIndex {
-    pub dirs: Vec<crate::s2cell::Cell>,
-}
-
-pub const INDEX_MAGIC: &[u8; 8] = b"M7INDEX\0";
-pub const INDEX_NAME: &str = "index.m7i";
-
-impl WorldIndex {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut dirs = self.dirs.clone();
-        dirs.sort();
-        dirs.dedup();
-        let mut b = INDEX_MAGIC.to_vec();
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&(dirs.len() as u32).to_le_bytes());
-        for c in dirs {
-            let t = c.token();
-            b.push(t.len() as u8);
-            b.extend_from_slice(t.as_bytes());
-        }
-        let h = crate::format::fnv1a(&b);
-        b.extend_from_slice(&h.to_le_bytes());
-        b
-    }
-
-    pub fn from_bytes(b: &[u8]) -> Result<WorldIndex, String> {
-        if b.len() < 8 + 4 + 4 + 8 || &b[..8] != INDEX_MAGIC {
-            return Err("not a 7m world index".into());
-        }
-        let (body, tail) = b.split_at(b.len() - 8);
-        if crate::format::fnv1a(body) != u64::from_le_bytes(tail.try_into().unwrap()) {
-            return Err("world index: checksum mismatch (damaged or truncated)".into());
-        }
-        let v = u32::from_le_bytes(body[8..12].try_into().unwrap());
-        if v != 1 {
-            return Err(format!("world index: version {v}, this build reads 1"));
-        }
-        let n = u32::from_le_bytes(body[12..16].try_into().unwrap()) as usize;
-        let short = || "world index: wrong length".to_string();
-        let mut at = 16;
-        let mut dirs = Vec::with_capacity(n.min(1 << 16));
-        for _ in 0..n {
-            let len = *body.get(at).ok_or_else(short)? as usize;
-            let t = std::str::from_utf8(body.get(at + 1..at + 1 + len).ok_or_else(short)?).map_err(|_| short())?;
-            at += 1 + len;
-            dirs.push(crate::s2cell::Cell::from_token(t).ok_or(format!("world index: {t:?} is not a cell"))?);
-        }
-        if at != body.len() {
-            return Err(short());
-        }
-        Ok(WorldIndex { dirs })
-    }
-}
-
-/// The area of a bare list of pictures from above ([`AreaParts::any`]): its directory's.
-pub const BARE_LIST_AREA: &str = "";
-
-impl AreaParts {
-    /// A level-5 object as parts: one of areas as it is; a bare one, as the first bake of an
-    /// area wrote it into the folder alone (a world object, or a `topview::TopList`), as the
-    /// one part of its area: a directory's area is the one its cell record names, a list's
-    /// is [`BARE_LIST_AREA`] (its directory's, which the reader knows).
-    pub fn any(b: &[u8]) -> Result<AreaParts, String> {
-        if b.starts_with(AREAS_MAGIC) {
-            return AreaParts::from_bytes(b);
-        }
-        if b.starts_with(crate::topview::LIST_MAGIC) {
-            crate::topview::TopList::from_bytes(b)?;
-            return Ok(AreaParts::one(BARE_LIST_AREA, b.to_vec()));
-        }
-        let file = object_scene_file(b)?;
-        let scene = crate::Scene::from_bytes(&file)?;
-        let area = scene.world.tile.as_ref().map(|t| t.area.clone()).ok_or("a world object without its cell record")?;
-        Ok(AreaParts::one(&area, b.to_vec()))
-    }
-
-    /// One area's part.
-    pub fn one(area: &str, part: Vec<u8>) -> AreaParts {
-        AreaParts { parts: vec![(area.to_string(), part)] }
-    }
-
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut b = AREAS_MAGIC.to_vec();
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&(self.parts.len() as u32).to_le_bytes());
-        let mut parts: Vec<&(String, Vec<u8>)> = self.parts.iter().collect();
-        parts.sort_by(|a, b| a.0.cmp(&b.0));
-        for (area, part) in parts {
-            b.extend_from_slice(&(area.len() as u16).to_le_bytes());
-            b.extend_from_slice(area.as_bytes());
-            b.extend_from_slice(&(part.len() as u64).to_le_bytes());
-            b.extend_from_slice(part);
-        }
-        let h = crate::format::fnv1a(&b);
-        b.extend_from_slice(&h.to_le_bytes());
-        b
-    }
-
-    /// Whole, sealed, sorted, each area once.
-    pub fn from_bytes(b: &[u8]) -> Result<AreaParts, String> {
-        if b.len() < 8 + 4 + 4 + 8 || &b[..8] != AREAS_MAGIC {
-            return Err("not a 7m object of areas".into());
-        }
-        let (body, tail) = b.split_at(b.len() - 8);
-        if crate::format::fnv1a(body) != u64::from_le_bytes(tail.try_into().unwrap()) {
-            return Err("object of areas: checksum mismatch (damaged or truncated)".into());
-        }
-        let v = u32::from_le_bytes(body[8..12].try_into().unwrap());
-        if v != 1 {
-            return Err(format!("object of areas: version {v}, this build reads 1"));
-        }
-        let n = u32::from_le_bytes(body[12..16].try_into().unwrap()) as usize;
-        let short = || "object of areas: wrong length".to_string();
-        let mut at = 16;
-        let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
-        for _ in 0..n {
-            let len = u16::from_le_bytes(body.get(at..at + 2).ok_or_else(short)?.try_into().unwrap()) as usize;
-            at += 2;
-            let area = std::str::from_utf8(body.get(at..at + len).ok_or_else(short)?).map_err(|_| "object of areas: a name not UTF-8".to_string())?.to_string();
-            at += len;
-            let len = u64::from_le_bytes(body.get(at..at + 8).ok_or_else(short)?.try_into().unwrap()) as usize;
-            at += 8;
-            let part = body.get(at..at.checked_add(len).ok_or_else(short)?).ok_or_else(short)?.to_vec();
-            at += len;
-            if parts.last().is_some_and(|p| p.0 >= area) {
-                return Err(format!("object of areas: {area:?} out of order or twice"));
-            }
-            parts.push((area, part));
-        }
-        if at != body.len() {
-            return Err(short());
-        }
-        Ok(AreaParts { parts })
-    }
-
-    /// The areas named.
-    pub fn areas(&self) -> Vec<&str> {
-        self.parts.iter().map(|p| p.0.as_str()).collect()
-    }
-
-    /// The part of `area`, if any.
-    pub fn part(&self, area: &str) -> Option<&[u8]> {
-        self.parts.iter().find(|p| p.0 == area).map(|p| p.1.as_slice())
-    }
-
-    /// These parts with `newer`'s in place of those of the same areas; the other areas'
-    /// parts kept as they are.
-    pub fn merged(&self, newer: &AreaParts) -> AreaParts {
-        let mut parts: Vec<(String, Vec<u8>)> = self.parts.iter().filter(|p| newer.part(&p.0).is_none()).cloned().collect();
-        parts.extend(newer.parts.iter().cloned());
-        parts.sort_by(|a, b| a.0.cmp(&b.0));
-        AreaParts { parts }
-    }
-}
-
-/// An object's bytes: `M7TILE\0\0`, `u32` 1, `u64` the scene file's length, then the scene
-/// file zlib-deflated.
-pub fn object_bytes(scene_file: &[u8]) -> Vec<u8> {
-    let mut out = b"M7TILE\0\0".to_vec();
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&(scene_file.len() as u64).to_le_bytes());
-    out.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(scene_file, 9));
-    out
-}
-
-/// The scene file inside an object.
-pub fn object_scene_file(object: &[u8]) -> Result<Vec<u8>, String> {
-    if object.len() < 20 || &object[..8] != b"M7TILE\0\0" {
-        return Err("not a 7m world object".into());
-    }
-    let v = u32::from_le_bytes(object[8..12].try_into().unwrap());
-    if v != 1 {
-        return Err(format!("world object version {v}, this build reads 1"));
-    }
-    let n = u64::from_le_bytes(object[12..20].try_into().unwrap()) as usize;
-    let b = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&object[20..], n).map_err(|e| format!("world object: {e:?}"))?;
-    if b.len() != n {
-        return Err("world object: truncated".into());
-    }
-    Ok(b)
-}
-
-/// The checksum of a scene file (its trailer, the FNV-1a 64 of the rest).
-pub fn file_checksum(scene_file: &[u8]) -> u64 {
-    u64::from_le_bytes(scene_file[scene_file.len() - 8..].try_into().unwrap())
-}
-
-/// An object's path under its format's folder ([`version_folder`]): `<level>/<token>.<checksum>.m7t`.
-pub fn object_path(cell: Cell, scene_file: &[u8]) -> String {
-    format!("{}/{}.{:016x}.m7t", cell.level, cell.token(), file_checksum(scene_file))
-}
-
-/// What differed between a tile's surface and the whole area's, at the points checked.
-#[derive(Debug, Default)]
-pub struct Comparison {
-    pub points: usize,
-    pub differ: usize,
-    /// The first few differences, described.
-    pub first: Vec<String>,
-}
-
-/// Compare a tile's surface with the whole area's at points of the tile's cell: a grid
-/// every `step` m over the cell and points every `edge_step` m along its edges (each point
-/// taken by the cell the partition gives it). At each: the top height, the level and the
-/// ground (friction, soil) felt at four heights, the land cover, and the roads located
-/// there (by the road's own number, `road_keys`, segment, parameter, station, offset and distance beyond).
-/// Bit for bit.
-pub fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, cell: Cell, step: f64, edge_step: f64) -> Comparison {
-    use m7_physics::Terrain;
-    let f = s2frame(tile_scene).expect("a world tile");
-    let pieces = &tile_scene.world.roads;
-    let mut pts = Vec::new();
-    let bb = f.bbox(cell);
-    let nx = ((bb[1] - bb[0]) / step).ceil() as usize;
-    let nz = ((bb[3] - bb[2]) / step).ceil() as usize;
-    for k in 0..=nz {
-        for i in 0..=nx {
-            pts.push([bb[0] + i as f64 * step, bb[2] + k as f64 * step]);
-        }
-    }
-    let c = f.corners(cell);
-    for e in 0..4 {
-        let (a, b) = (c[e], c[(e + 1) % 4]);
-        let n = ((a[0] - b[0]).hypot(a[1] - b[1]) / edge_step).ceil() as usize;
-        for k in 0..=n {
-            let t = k as f64 / n as f64;
-            pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-        }
-    }
-    let mut out = Comparison::default();
-    for p in pts {
-        let [x, z] = p;
-        if f.cell(x, z, cell.level) != cell {
-            continue;
-        }
-        out.points += 1;
-        let mut what = Vec::new();
-        let (h0, h1) = (whole.height(x, z), tile.height(x, z));
-        if h0.to_bits() != h1.to_bits() {
-            what.push(format!("height {h0} / {h1}"));
-        }
-        for y in [h0 + 0.3, whole.natural(x, z) + 0.3, h0 - 3.0, -1.0e4] {
-            let (a, b) = (whole.height_near(x, z, y), tile.height_near(x, z, y));
-            if a.to_bits() != b.to_bits() {
-                what.push(format!("height near {y:.2}: {a} / {b}"));
-            }
-            let (a, b) = (whole.ground_near(x, z, y), tile.ground_near(x, z, y));
-            if format!("{a:?}") != format!("{b:?}") {
-                what.push(format!("ground near {y:.2}: {a:?} / {b:?}"));
-            }
-        }
-        let (a, b) = (whole.cover_at(x, z), tile.cover_at(x, z));
-        if a != b {
-            what.push(format!("cover {a:?} / {b:?}"));
-        }
-        let key = |h: &crate::terrain::Hit, map: &dyn Fn(usize, usize) -> (usize, usize)| {
-            let (r, s) = map(h.road, h.seg);
-            (r, s, h.t.to_bits(), h.s.to_bits(), h.d.to_bits(), h.beyond.to_bits())
-        };
-        let mut ha: Vec<_> = whole.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (whole.piece(r).id as usize, s))).collect();
-        let mut hb: Vec<_> = tile.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (pieces[r].id as usize, s + pieces[r].first as usize))).collect();
-        ha.sort();
-        hb.sort();
-        if ha != hb {
-            what.push(format!("hits {ha:?} / {hb:?}"));
-        }
-        if !what.is_empty() {
-            out.differ += 1;
-            if out.first.len() < 12 {
-                out.first.push(format!("({x:.3}, {z:.3}): {}", what.join("; ")));
-            }
-        }
-    }
-    out
 }
 
 /// A felt tile read for the game: its scene and the physics surface over it.
@@ -932,24 +613,9 @@ pub struct Tile {
     pub terrain: SceneTerrain,
 }
 
-impl Tile {
-    /// A tile from its object's bytes, checked against the checksum its parent lists.
-    pub fn read(object: &[u8], want: u64) -> Result<Tile, String> {
-        let file = object_scene_file(object)?;
-        if file_checksum(&file) != want {
-            return Err("world tile: not the object listed".into());
-        }
-        let scene = Scene::from_bytes(&file)?;
-        let t = scene.world.tile.as_ref().ok_or("world tile: no cell")?;
-        let cell = Cell { face: t.face, level: t.level, i: t.i, j: t.j };
-        let terrain = SceneTerrain::new(&scene);
-        Ok(Tile { cell, scene, terrain })
-    }
-}
-
 /// The world scene's physics surface: a point is answered by the tile whose cell holds it
-/// (the frame's partition, `S2Frame::cell`), as the whole area would answer it
-/// (`compare`). Tiles come and go whole. Where no tile is loaded the ground is far below:
+/// (the frame's partition, `S2Frame::cell`), as the whole area would answer it.
+/// Tiles come and go whole. Where no tile is loaded the ground is far below:
 /// the game holds the simulation before the car gets there (`ready_near`).
 pub struct WorldTerrain {
     pub frame: S2Frame,
@@ -1214,56 +880,8 @@ mod tests {
     }
 
     #[test]
-    fn the_index_round_trips_sorted() {
-        use crate::s2cell::Cell;
-        let a = Cell::of_latlon(38.02, 14.137, 5);
-        let b = Cell::of_latlon(45.885, 10.842, 5);
-        let i = WorldIndex { dirs: vec![b, a, b] };
-        let bytes = i.to_bytes();
-        let mut want = vec![a, b];
-        want.sort();
-        assert_eq!(WorldIndex::from_bytes(&bytes).unwrap().dirs, want);
-        assert!(WorldIndex::from_bytes(&bytes[..bytes.len() - 1]).is_err());
-        let mut bad = bytes.clone();
-        bad[17] ^= 1;
-        assert!(WorldIndex::from_bytes(&bad).is_err());
-    }
-
-    #[test]
-    fn area_parts_round_trip_and_merge() {
-        assert_eq!(version_folder(), "v10");
-        assert!(is_version_folder("v10") && is_version_folder("v9"));
+    fn a_format_s_folder_is_v_and_digits() {
+        assert!(is_version_folder("v11") && is_version_folder("v9"));
         assert!(!is_version_folder("v") && !is_version_folder("f1") && !is_version_folder("v1x") && !is_version_folder("world"));
-        // (written sorted whatever the order given)
-        let a = AreaParts { parts: vec![("tusa-cefalu".into(), vec![1, 2, 3]), ("busa".into(), vec![9; 40])] };
-        let b = a.to_bytes();
-        let back = AreaParts::from_bytes(&b).unwrap();
-        assert_eq!(back.areas(), vec!["busa", "tusa-cefalu"]);
-        assert_eq!(back.part("tusa-cefalu"), Some(&[1u8, 2, 3][..]));
-        assert_eq!(back.to_bytes(), b);
-        assert!(AreaParts::from_bytes(&b[..b.len() - 1]).is_err());
-        let mut bad = b.clone();
-        bad[30] ^= 1;
-        assert!(AreaParts::from_bytes(&bad).is_err());
-        assert!(AreaParts::from_bytes(b"M7TILE\0\0 and some more bytes here").is_err());
-        // An area published again replaces its own part only; a new area is added.
-        let again = AreaParts::one("busa", vec![7; 5]);
-        let m = back.merged(&again);
-        assert_eq!(m.areas(), vec!["busa", "tusa-cefalu"]);
-        assert_eq!((m.part("busa"), m.part("tusa-cefalu")), (Some(&[7u8; 5][..]), Some(&[1u8, 2, 3][..])));
-        let m = m.merged(&AreaParts::one("etna", vec![4]));
-        assert_eq!(m.areas(), vec!["busa", "etna", "tusa-cefalu"]);
-        assert_eq!(AreaParts::default().merged(&again), again);
-    }
-
-    #[test]
-    fn objects_round_trip() {
-        let file = b"M7SCENE\0 not really a scene, but bytes with a trailer 12345678".to_vec();
-        let o = object_bytes(&file);
-        assert_eq!(object_scene_file(&o).unwrap(), file);
-        assert!(object_scene_file(&o[..o.len() - 4]).is_err());
-        assert!(object_scene_file(b"M7SCENE\0............").is_err());
-        let c = Cell { face: 2, level: 13, i: 147, j: 3097 };
-        assert_eq!(object_path(c, &file), format!("13/47821724.{:016x}.m7t", u64::from_le_bytes(*b"12345678")));
     }
 }

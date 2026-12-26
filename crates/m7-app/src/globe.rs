@@ -15,15 +15,13 @@
 //! the sea are blended layers drawn in that order whatever their depth; the sea's depth
 //! hides the far side of each.
 //!
-//! What exists comes from the world itself (`globe_world`: its directories, followed
-//! down to the tiles), read in the background from one of two sources (`world_fetch::Side`):
+//! What exists comes from the world itself (`globe_world`: the lists of its scene
+//! bricks), read in the background from one of two sources (`world_fetch::Side`):
 //! the bricks on this machine, or the online ones with their cache. It starts on the side
 //! this run reads its world from; the plate under the legend, clicked, or Space shows the
 //! other one ([`switch_side`]). That changes the globe alone: the car moves to the other
 //! source's ground when a place there is driven to. The tiles listed, those on this disk, the
 //! places' names and where each area starts. Close in, the places are named; a ring marks an area's start.
-//! Without such a folder the list is a stand-in: the cells the world areas' windows cover
-//! (`cloud_stand_in`).
 //!
 //! Close in, the tiles on this disk show the map: pictures of the world from straight
 //! above, baked from its own objects (`globe_top`, `m7_scene::topview`).
@@ -217,6 +215,37 @@ impl View {
         Some(((nx + 1.0) / 2.0 * w, (1.0 - ny) / 2.0 * h))
     }
 
+    /// The view from `height`, the ground at a place of the view (`x`, `y` in points, as
+    /// [`View::pick`]) still at that place. Where that place is no ground, now or from there,
+    /// or no view with north up has it there (at a pole, or past it: the camera would have to
+    /// go over the pole): the same place under the camera.
+    fn zoomed(self, height: f64, x: f64, y: f64, w: f64, h: f64) -> View {
+        let straight = View { height, ..self }.clamped();
+        let (Some(p), Some(q)) = (self.pick(x, y, w, h), straight.pick(x, y, w, h)) else {
+            return straight;
+        };
+        // How far the ground at that place is to the camera's right, up and towards it, of
+        // one: the same for every place under a camera at that height.
+        let (q, [_, right, up, fwd]) = (to_space(unit(q), 1.0), straight.frame());
+        let (a, b, d) = (dot(q, right), dot(q, up), -dot(q, fwd));
+        // The camera over which latitude and longitude has `p` there: east of it by the
+        // angle whose sine is `a` over the cosine of `p`'s latitude (this side of the pole,
+        // or past it, whichever `p` is now), then north of it by what is left.
+        let [lat, lon] = s2cell::latlon_of_xyz(p);
+        let (sin, cos) = lat.to_radians().sin_cos();
+        let near = (cos * cos - a * a).max(0.0).sqrt();
+        let past = (lon - self.lon).to_radians().cos() < 0.0;
+        let along = if past { -near } else { near };
+        let found = View {
+            lat: (d * sin - b * along).atan2(b * sin + d * along).to_degrees(),
+            lon: lon - a.atan2(along).to_degrees(),
+            height,
+        };
+        let v = found.clamped();
+        let there = v.project(p, w, h).is_some_and(|(px, py)| (px - x).hypot(py - y) < 0.5);
+        if there { v } else { straight }
+    }
+
     /// The part of the sphere in view, as a cap round the place under the camera [rad]:
     /// out to the view's corners, or to the horizon where a corner looks past the earth.
     fn cap(self, w: f64, h: f64) -> f64 {
@@ -270,87 +299,14 @@ fn cell_km(level: u8) -> f64 {
 pub struct GlobeTiles {
     pub cloud: BTreeSet<Cell>,
     pub disk: BTreeSet<Cell>,
-    /// The checksum each listed tile's object is named by (none in the stand-in).
-    pub sums: std::collections::BTreeMap<Cell, u64>,
     /// Whether a tile that is not on this disk can be fetched (the source is a download).
     pub fetches: bool,
-    /// Listed from a folder of scene bricks: no tile objects to look for on this disk.
-    pub bricks: bool,
 }
 
 /// The tile level (the world scene's felt tiles).
 pub const TILE: u8 = 13;
 
-/// The stand-in for the cloud's list until the world's directory objects exist: the
-/// tiles each world area's lidar window touches (`data/<area>/window.json`, a square of
-/// UTM metres), found from points 100 m apart over it and 10 m apart along its edge.
-pub fn cloud_stand_in() -> BTreeSet<Cell> {
-    const WINDOWS: [&str; 1] = [include_str!("../../../data/busa/window.json")];
-    let mut out = BTreeSet::new();
-    for w in WINDOWS {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(w) else {
-            continue;
-        };
-        let b: Vec<f64> = v["bbox"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
-            .unwrap_or_default();
-        // (the frame is ETRS89 / UTM: EPSG:258 and the zone)
-        let zone = v["crs"]
-            .as_str()
-            .and_then(|c| c.strip_prefix("EPSG:258"))
-            .and_then(|z| z.parse::<u32>().ok());
-        let (Some(zone), &[e0, n0, e1, n1]) = (zone, &b[..]) else {
-            continue;
-        };
-        let mut see = |e: f64, n: f64| {
-            let [lat, lon] = m7_scene::geo::utm_to_latlon(e, n, zone);
-            out.insert(Cell::of_latlon(lat, lon, TILE));
-        };
-        let steps = |a: f64, b: f64, d: f64| {
-            let n = ((b - a) / d).ceil().max(1.0) as usize;
-            (0..=n).map(move |i| a + (b - a) * i as f64 / n as f64)
-        };
-        for e in steps(e0, e1, 100.0) {
-            for n in steps(n0, n1, 100.0) {
-                see(e, n);
-            }
-        }
-        for e in steps(e0, e1, 10.0) {
-            see(e, n0);
-            see(e, n1);
-        }
-        for n in steps(n0, n1, 10.0) {
-            see(e0, n);
-            see(e1, n);
-        }
-    }
-    out
-}
-
-/// The tiles whose files are in a folder laid out as the world's bucket and the game's
-/// cache are (a version folder's `13/<token>.<checksum>.m7t`), by their names: for a folder with tiles but
-/// no directory (`m7-bake --cut-world` writes such a one), where nothing lists them.
-pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
-    let mut out = BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(dir.join(TILE.to_string())) else {
-        return out;
-    };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.ends_with(".m7t") {
-            continue;
-        }
-        let token = name.split('.').next().unwrap_or("");
-        if let Some(c) = Cell::from_token(token).filter(|c| c.level == TILE) {
-            out.insert(c);
-        }
-    }
-    out
-}
-
-/// The places and areas the globe knows (from the world's directories).
+/// The places and areas the globe knows (from the world's bricks).
 #[derive(Resource, Default, Clone)]
 pub struct GlobeWorld {
     pub places: Vec<Place>,
@@ -366,77 +322,42 @@ impl GlobeWorld {
     }
 }
 
-/// What exists, read through `reader`. With a directory: what the directories reach
-/// (`globe_world::list`): every tile listed is in the cloud's colour, those on this disk in
-/// the disk's. Without one: the stand-in, and the tiles' files of the folder by their
-/// names (none for a download or bricks that cannot be read: nothing is known of them).
+/// What exists, read through `reader` (`globe_world::list`): the tiles of the bricks
+/// listed are in the cloud's colour, those on this disk in the disk's. Where the bricks
+/// cannot be read, nothing is known and nothing is lit.
 /// Also returned: the listing (for the pictures), and what was found in words.
 pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, String) {
     let mut l = crate::globe_world::list(reader);
     let unread = match l.unread.len() {
         0 => String::new(),
-        n => format!(
-            "; {n} not read (what is under them is not known), the first: {}",
-            l.unread[0]
-        ),
+        n => format!("; {n} not read (what is under them is not known), the first: {}", l.unread[0]),
     };
-    if !l.dirs.is_empty() {
-        let said = format!(
-            "{}: {} directories, {} tiles listed, {} of them on this disk, {} pictures from above, {} places, {} areas{unread}",
-            reader.name(),
-            l.dirs.len(),
-            l.tiles.len(),
-            l.on_disk.len(),
-            l.pictures.len(),
-            l.places.len(),
-            l.areas.len(),
-        );
-        let tiles = GlobeTiles {
-            cloud: l.tiles.keys().copied().collect(),
-            disk: l.on_disk.clone(),
-            sums: l.tiles.clone(),
-            fetches: l.fetches,
-            bricks: l.bricks,
-        };
-        let runs = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
-            Some(Ok(areas)) => crate::course_run::built_in(&areas),
-            Some(Err(e)) => {
-                warn!("globe: {e}: no challenge's ring");
-                l.unread.push(e);
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        let world = GlobeWorld {
-            places: important(l.places.clone(), NAMED),
-            areas: l.areas.clone(),
-            runs,
-        };
-        return (tiles, world, l, said);
-    }
-    if l.fetches || l.bricks {
+    if l.dirs.is_empty() {
         let said = format!("{}: nothing could be read{unread}", reader.name());
         return (GlobeTiles::default(), GlobeWorld::default(), l, said);
     }
-    let disk = reader
-        .home()
-        .map(|f| tiles_in_folder(&f))
-        .unwrap_or_default();
-    let mut cloud = cloud_stand_in();
-    // (a tile on disk exists, whatever the list says)
-    cloud.extend(disk.iter().copied());
     let said = format!(
-        "{}: no directory; the stand-in's {} tiles, {} tiles' files there{unread}",
+        "{}: {} regions, {} tiles listed, {} of them on this disk, {} pictures from above, {} places, {} areas{unread}",
         reader.name(),
-        cloud.len(),
-        disk.len()
+        l.dirs.len(),
+        l.tiles.len(),
+        l.on_disk.len(),
+        l.pictures.len(),
+        l.places.len(),
+        l.areas.len(),
     );
-    let tiles = GlobeTiles {
-        cloud,
-        disk,
-        ..default()
+    let tiles = GlobeTiles { cloud: l.tiles.clone(), disk: l.on_disk.clone(), fetches: l.fetches };
+    let runs = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
+        Some(Ok(areas)) => crate::course_run::built_in(&areas),
+        Some(Err(e)) => {
+            warn!("globe: {e}: no challenge's ring");
+            l.unread.push(e);
+            Vec::new()
+        }
+        None => Vec::new(),
     };
-    (tiles, GlobeWorld::default(), l, said)
+    let world = GlobeWorld { places: important(l.places.clone(), NAMED), areas: l.areas.clone(), runs };
+    (tiles, world, l, said)
 }
 
 /// What reads a side of the switch: this run's two sources (`globe_world::reader_of`); a
@@ -593,35 +514,6 @@ fn receive(
     }
 }
 
-/// Which listed tiles are on this disk, asked again once a second while the globe is open:
-/// a drive or a jump fetches tiles into the cache.
-fn on_disk_now(
-    source: Res<Source>,
-    mut globe: ResMut<Globe>,
-    mut tiles: ResMut<GlobeTiles>,
-    time: Res<Time<Real>>,
-    mut next: Local<f64>,
-) {
-    let now = time.elapsed_secs_f64();
-    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() || tiles.bricks {
-        return;
-    }
-    let Some(reader) = &source.reader else {
-        return;
-    };
-    *next = now + 1.0;
-    let disk: BTreeSet<Cell> = tiles
-        .sums
-        .iter()
-        .filter(|(c, s)| reader.has(&crate::globe_world::tile_name(**c, **s)))
-        .map(|(c, _)| *c)
-        .collect();
-    if disk != tiles.disk {
-        tiles.disk = disk;
-        globe.drawn = None;
-    }
-}
-
 /// The places named on the globe at most, of each area.
 pub const NAMED: usize = 5;
 
@@ -650,8 +542,12 @@ pub fn important(places: Vec<Place>, n: usize) -> Vec<Place> {
 /// not the player's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shot {
+    /// The car is put down and the view round it drawn, the globe's camera standing still:
+    /// the dive begins once nothing is waited for. `waited`: seconds so far; `landed`: the
+    /// car was in its place at the last frame, so what the view says is of there.
+    Set { waited: f64, landed: bool },
     /// The globe's camera dives onto the place; `still`: seconds its height has been at
-    /// the dive's end, waiting for the car's place or for the ground to be drawn.
+    /// the dive's end, still sliding over the car.
     Dive { still: f64 },
     /// The game's camera comes down from above the car to where the player's camera is,
     /// the globe fading out over it; `t`: seconds so far, `rate0`: the rate the dive
@@ -659,8 +555,9 @@ pub enum Shot {
     Descent { t: f64, rate0: f64 },
 }
 
-/// The dive waits this long at most for the ground to be drawn, then goes on [s].
-const DRAW_WAIT: f64 = 6.0;
+/// The dive waits this long at most for the ground read to be drawn, then begins [s]
+/// (ESTIMATE: some seconds more than a slow machine needs to show what is in memory).
+const DRAW_WAIT: f64 = 20.0;
 
 /// One step of the dive: the height shrinks (or grows) towards the dive's end at its
 /// rate, and the camera slides towards over `target` (latitude, longitude).
@@ -714,6 +611,11 @@ pub struct Globe {
     pub side: Side,
     /// This frame's click or touch.
     tap: Option<Tap>,
+    /// A controller is the device in use: the crosshair is shown, and it is the place the
+    /// globe zooms about and chooses.
+    pub aim: bool,
+    /// Drive to the place chosen (a controller's button; `drive_there` takes it).
+    go: bool,
 }
 
 impl Globe {
@@ -732,6 +634,9 @@ impl Globe {
             loaded: false,
             side,
             tap: None,
+            // (for pictures)
+            aim: std::env::var_os("M7_GLOBE_AIM").is_some(),
+            go: false,
         }
     }
 
@@ -744,7 +649,9 @@ impl Globe {
     /// Closed, a jump's shot ended with it.
     pub fn close(&mut self) {
         self.open = false;
-        if self.shot.take().is_some() {
+        self.shot = None;
+        // (what was said of the place chosen; of the bricks it stays while there are none)
+        if self.pin.is_some() {
             self.said = None;
         }
     }
@@ -776,6 +683,10 @@ enum Tap {
     At(Vec2),
 }
 
+/// The crosshair in the middle of the globe's picture.
+#[derive(Component)]
+struct Crosshair;
+
 /// The plates that take a click.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 enum Plate {
@@ -803,7 +714,9 @@ impl Plugin for GlobePlugin {
             .init_resource::<Left>()
             .insert_resource(Globe::new(self.open, self.jump, start_side()))
             .init_resource::<Ask>()
+            .init_resource::<Hands>()
             .init_resource::<crate::globe_jump::Jump>()
+            .init_resource::<crate::globe_ahead::Ahead>()
             // After the game's input: it reads Esc as "quit" unless the game holds still,
             // so the Esc that closes the globe must not let the game go in the same frame
             // before the input has looked.
@@ -814,7 +727,6 @@ impl Plugin for GlobePlugin {
                     (toggle, (setup, first_read).run_if(first_opened)).chain(),
                     (
                         receive,
-                        on_disk_now,
                         apply_open,
                         fit_image,
                         taps,
@@ -826,7 +738,7 @@ impl Plugin for GlobePlugin {
                         overlay,
                         labels,
                         challenge_labels,
-                        (readout, switch_look),
+                        (readout, switch_look, crosshair),
                     )
                         .chain()
                         .run_if(resource_exists::<GlobeImage>),
@@ -936,6 +848,11 @@ const FINGER: f32 = 44.0;
 #[derive(Component)]
 struct PinMark;
 const PIN: f32 = 14.0;
+/// The crosshair's strokes [points]: from this far off the middle (clear of the pin and of a
+/// ring's inside), this long and this wide. A choice, by eye.
+const AIM_GAP: f32 = 12.0;
+const AIM_LONG: f32 = 16.0;
+const AIM_WIDE: f32 = 3.0;
 const PIN_INK: [f32; 3] = [0.78, 0.08, 0.20];
 /// A press and release of the mouse that moved less than this is a click [points].
 const CLICK_SLACK: f32 = 4.0;
@@ -1234,6 +1151,40 @@ fn setup(
                         ));
                     });
                 }
+                // The crosshair: four strokes round the middle, white with a dark line round
+                // them as the marks.
+                p.spawn((
+                    Crosshair,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        left: Val::Percent(50.0),
+                        top: Val::Percent(50.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|c| {
+                    let (near, long, wide) = (AIM_GAP, AIM_LONG, AIM_WIDE);
+                    for (left, top, width, height) in [
+                        (near, -wide / 2.0, long, wide),
+                        (-near - long, -wide / 2.0, long, wide),
+                        (-wide / 2.0, near, wide, long),
+                        (-wide / 2.0, -near - long, wide, long),
+                    ] {
+                        c.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(left),
+                                top: Val::Px(top),
+                                width: Val::Px(width),
+                                height: Val::Px(height),
+                                ..default()
+                            },
+                            BackgroundColor(Color::WHITE),
+                            Outline::new(Val::Px(1.0), Val::ZERO, ink),
+                        ));
+                    }
+                });
                 // Both lines of text on a dark plate: the land under them is light.
                 let plate = |node: Node| {
                     (
@@ -1444,9 +1395,9 @@ fn apply_open(
         globe.was_frozen = flags.frozen;
         flags.frozen = true;
         globe.drawn = None;
-        // (closed in a dive whose ground is still being read: it goes on)
+        // (closed before the car was in its place: it goes on)
         if jump.pending() {
-            globe.shot = Some(Shot::Dive { still: 0.0 });
+            globe.shot = Some(Shot::Set { waited: 0.0, landed: false });
         }
     } else if globe.applied.is_some() {
         flags.frozen = globe.was_frozen;
@@ -1555,25 +1506,73 @@ fn touched(touches: &Touches, pinched: &mut bool) -> Option<Vec2> {
     (one.distance().length() < TOUCH_SLACK).then(|| one.position())
 }
 
-/// What the fingers do in this frame: how far they drag the ground [points], and the height's
-/// factor by two of them closing or spreading.
-fn fingers(touches: &Touches) -> (Vec2, f64) {
+/// What the fingers do in this frame: how far they drag the ground [points], and by two of
+/// them closing or spreading the height's factor and the place midway between them.
+fn fingers(touches: &Touches) -> (Vec2, Option<(f64, Vec2)>) {
     let down: Vec<_> = touches.iter().collect();
     match down[..] {
-        [a] => (a.delta(), 1.0),
+        [a] => (a.delta(), None),
         [a, b] => {
             let was = a.previous_position().distance(b.previous_position());
             let is = a.position().distance(b.position());
-            ((a.delta() + b.delta()) / 2.0, (was.max(1.0) / is.max(1.0)) as f64)
+            let middle = (a.position() + b.position()) / 2.0;
+            ((a.delta() + b.delta()) / 2.0, Some(((was.max(1.0) / is.max(1.0)) as f64, middle)))
         }
-        _ => (Vec2::ZERO, 1.0),
+        _ => (Vec2::ZERO, None),
+    }
+}
+
+/// What the controllers ask of the globe in this frame, by its functions: how the earth is
+/// turned (east, north; whole at 1), how the view goes closer (farther below 0), and whether
+/// the place under the crosshair is driven to or the globe closed. Read with the other input
+/// (`input::gather_input`): a gamepad by its map (`input::PAD_GLOBE`), a wheel by its bindings.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hands {
+    turn: [f64; 2],
+    closer: f64,
+    drive: bool,
+    pub back: bool,
+}
+
+impl Hands {
+    /// A controller's button for "back", pressed or not.
+    #[cfg(test)]
+    pub(crate) fn closing(back: bool) -> Hands {
+        Hands { back, ..default() }
+    }
+
+    pub(crate) fn read(pad: Option<&Gamepad>, wheel: &crate::wheel::WheelInput) -> Hands {
+        use crate::input::PAD_GLOBE;
+        use crate::wheel::Func;
+        let on_wheel = |f: Function| Func::ALL.into_iter().find(|w| Function::from(*w) == f);
+        let on_pad = |f: Function| PAD_GLOBE.iter().filter(move |r| r.1 == f).map(|r| r.0);
+        let far = |f: Function| {
+            let pad: f64 = pad.map_or(0.0, |p| on_pad(f).map(|i| i.travel(p)).sum());
+            pad + on_wheel(f).is_some_and(|w| wheel.held[w.idx()]) as i32 as f64
+        };
+        let pressed = |f: Function| {
+            pad.is_some_and(|p| on_pad(f).any(|i| i.pressed(p)))
+                || on_wheel(f).is_some_and(|w| wheel.pressed[w.idx()])
+        };
+        let between = |to: Function, from: Function| (far(to) - far(from)).clamp(-1.0, 1.0);
+        Hands {
+            turn: [
+                between(Function::GlobePanEast, Function::GlobePanWest),
+                between(Function::GlobePanNorth, Function::GlobePanSouth),
+            ],
+            closer: between(Function::GlobeIn, Function::GlobeOut),
+            drive: pressed(Function::GlobeDrive),
+            back: pressed(Function::Back),
+        }
     }
 }
 
 /// Turning and zooming: drag with the mouse or a finger (the ground follows it), the wheel
-/// (or two fingers, on a trackpad or the screen) zooms; the arrow keys turn, Page Up and
-/// Page Down zoom; Home goes to an area's start. A click or a touch chooses a place
-/// (`drive_there`). Not in a screenshot run, whose window may be under the pointer.
+/// (or two fingers, on a trackpad or the screen) zooms about the pointer (about the middle of
+/// the fingers on the screen); the arrow keys turn, Page Up and Page Down zoom; Home goes to
+/// an area's start. A click or a touch chooses a place (`drive_there`). A gamepad and a wheel
+/// (`Hands`) turn, zoom and choose about the middle, where the crosshair is while one of them is
+/// in use; the keys work there too, and Enter drives to it. Not in a screenshot run, whose window may be under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn control(
     mut globe: ResMut<Globe>,
@@ -1588,8 +1587,15 @@ fn control(
     world: Res<GlobeWorld>,
     jump: Res<crate::globe_jump::Jump>,
     notes: Res<crate::notes::NoteMode>,
+    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (hands, wheel): (Res<Hands>, Res<crate::wheel::WheelState>),
+    // (When a controller was last moved, as of the last frame.)
+    mut seen: Local<f64>,
     mut next_area: Local<usize>,
 ) {
+    // (below 0: connected, and not touched yet)
+    let last = wheel.devices.iter().map(|d| d.last_input).fold(0.0, f64::max);
+    let moved = last > std::mem::replace(&mut *seen, last);
     // (during a jump's shot the camera is the shot's)
     if !globe.open || offscreen.is_some() || globe.shot.is_some() || notes.holds() {
         return;
@@ -1597,8 +1603,26 @@ fn control(
     let Some(size) = view_points(&hud) else {
         return;
     };
-    // A click chooses the place under it.
-    if let (Some(Tap::At(c)), false) = (globe.tap, jump.pending()) {
+    // The device in use: the last one touched. (A key points at nothing: it leaves the
+    // crosshair as it is.)
+    let pointed = motion.delta != Vec2::ZERO
+        || scroll.delta != Vec2::ZERO
+        || buttons.get_just_pressed().next().is_some()
+        || touches.any_just_pressed();
+    let aim = !pointed && (moved || *hands != Hands::default() || globe.aim);
+    if globe.aim != aim {
+        globe.aim = aim;
+    }
+    // A click chooses the place under it; a controller's button, or Enter with the crosshair
+    // there, the one under the crosshair.
+    let enter = bindings::keyboard().fixed_pressed(&keys, Function::GlobeDrive);
+    let go = aim && (hands.drive || enter);
+    let chosen = match globe.tap {
+        Some(Tap::At(c)) => Some(c),
+        _ => go.then_some(size / 2.0),
+    };
+    if let (Some(c), false) = (chosen, jump.pending()) {
+        globe.go = go;
         let (w, h) = (size.x as f64, size.y as f64);
         // (A click on a challenge's ring chooses its start box.)
         let list = crate::challenge_list::list();
@@ -1637,22 +1661,32 @@ fn control(
         dx -= motion.delta.x as f64;
         dy += motion.delta.y as f64;
     }
-    let (finger, pinch) = fingers(&touches);
+    let (finger, two) = fingers(&touches);
     dx -= finger.x as f64;
     dy += finger.y as f64;
     let key = |f: Function| bindings::keyboard().fixed_held(&keys, f) as i32 as f64;
     let pace = 500.0 * time.delta_secs_f64();
-    dx += pace * (key(Function::GlobePanEast) - key(Function::GlobePanWest));
-    dy += pace * (key(Function::GlobePanNorth) - key(Function::GlobePanSouth));
+    dx += pace * (key(Function::GlobePanEast) - key(Function::GlobePanWest) + hands.turn[0]);
+    dy += pace * (key(Function::GlobePanNorth) - key(Function::GlobePanSouth) + hands.turn[1]);
     v.lon += dx * deg / v.lat.to_radians().cos().max(0.05);
     v.lat += dy * deg;
-    let mut zoom = match scroll.unit {
+    v = v.clamped();
+    let closer = |v: View, by: f64, at: Vec2| v.zoomed(v.height * by, at.x as f64, at.y as f64, size.x as f64, size.y as f64);
+    let lines = |n: f64| (-0.15 * n).exp();
+    // (the keys and a controller: about the middle)
+    let held = key(Function::GlobeIn) - key(Function::GlobeOut) + hands.closer;
+    v = closer(v, lines(6.0 * time.delta_secs_f64() * held), size / 2.0);
+    let turned = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y as f64,
         MouseScrollUnit::Pixel => scroll.delta.y as f64 / 40.0,
     };
-    zoom += 6.0 * time.delta_secs_f64() * (key(Function::GlobeIn) - key(Function::GlobeOut));
-    v.height *= (-0.15 * zoom).exp() * pinch;
-    let v = v.clamped();
+    if turned != 0.0 {
+        let pointer = window.single().ok().and_then(|w| w.cursor_position());
+        v = closer(v, lines(turned), pointer.unwrap_or(size / 2.0));
+    }
+    if let Some((by, middle)) = two {
+        v = closer(v, by, middle);
+    }
     if v != globe.view {
         globe.view = v;
     }
@@ -1671,8 +1705,10 @@ pub fn can_drive_to(tiles: &GlobeTiles, p: [f64; 3]) -> Result<(), &'static str>
     }
 }
 
-/// Enter: drive to the place chosen (`globe_jump::ask`; the globe closes when the car is
-/// on its road). With `--globe ...,jump`: the place under the camera, at the first frame.
+/// The place chosen: its ground is read from the moment it is chosen (`globe_ahead`); Enter
+/// asks to go, and once the ground is there the car is put on it (`globe_jump::ask`) and the
+/// shot begins. With `--globe ...,jump`: the place under the camera, at the first frame.
+#[allow(clippy::too_many_arguments)]
 fn drive_there(
     mut globe: ResMut<Globe>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1680,28 +1716,28 @@ fn drive_there(
     world: Res<GlobeWorld>,
     mut sim: ResMut<crate::SimRes>,
     mut jump: ResMut<crate::globe_jump::Jump>,
+    mut ahead: ResMut<crate::globe_ahead::Ahead>,
     source: Res<Source>,
     notes: Res<crate::notes::NoteMode>,
     time: Res<Time<Real>>,
     rewind: Option<ResMut<crate::telemetry::Rewind>>,
 ) {
-    // (a jump asked for at the start waits until the world has been read; one whose shot
-    // still comes down is not asked for again)
-    if !globe.open || jump.pending() || globe.shot.is_some() || !globe.loaded {
+    let mut go = std::mem::take(&mut globe.go);
+    if jump.pending() || globe.shot.is_some() {
+        return;
+    }
+    // (a jump asked for at the start waits until the world has been read)
+    if !globe.open || !globe.loaded {
+        ahead.choose(None);
         return;
     }
     if std::mem::take(&mut globe.jump_at_start) {
         globe.pin = Some(globe.view.middle());
         globe.challenge = None;
-    } else if globe.tap != Some(Tap::On(Plate::Drive))
-        && (notes.holds() || !bindings::keyboard().fixed_pressed(&keys, Function::GlobeDrive))
-    {
-        return;
+        go = true;
     }
-    let Some(p) = globe.pin else {
-        globe.said = Some("click a place first".into());
-        return;
-    };
+    go |= globe.tap == Some(Tap::On(Plate::Drive))
+        || (!notes.holds() && bindings::keyboard().fixed_pressed(&keys, Function::GlobeDrive));
     // (A challenge chosen: its start box, exactly, facing the run's way; only one whose
     // course the bricks shown build, as only its ring is drawn.)
     let challenge = globe.challenge.as_ref().and_then(|id| {
@@ -1710,38 +1746,55 @@ fn drive_there(
             .find(|e| &e.id == id && world.builds(e))
             .map(|e| (e.start.at, e.start.deg))
     });
-    let done = can_drive_to(&tiles, p)
-        .map_err(String::from)
-        .and_then(|()| {
-            let (latlon, heading) = match challenge {
-                Some((at, deg)) => (at, Some(deg)),
-                None => (s2cell::latlon_of_xyz(p), None),
-            };
-            let root = source.reader.as_ref().and_then(|r| r.home()).ok_or("no bricks to drive on")?;
-            crate::globe_jump::ask(&mut sim.0, &mut jump, &root, latlon, heading, time.elapsed_secs_f64())
-        });
-    match done {
+    let none = if globe.aim { "no ground under the crosshair" } else { "click a place first" };
+    let place = globe.pin.ok_or(none).and_then(|p| {
+        can_drive_to(&tiles, p)?;
+        let root = source.reader.as_ref().and_then(|r| r.home()).ok_or("no bricks to drive on")?;
+        Ok(crate::globe_ahead::place(root, p, challenge))
+    });
+    ahead.choose(place.as_ref().ok().cloned());
+    match place {
+        Err(why) if go => globe.said = Some(why.into()),
+        Ok(_) if go => ahead.go(),
+        _ => {}
+    }
+    // (of a download every tile listed is to be had, fetched as it is asked for)
+    let there = if tiles.fetches { &tiles.cloud } else { &tiles.disk };
+    let replay = rewind.as_ref().is_some_and(|r| r.active);
+    if let Err(e) = ahead.read(&mut sim.0, there, replay) {
+        warn!("globe: {e}");
+        globe.said = Some(e);
+    }
+    if !ahead.going() {
+        return;
+    }
+    let words = crate::globe_ahead::waiting_words(&tiles, &globe, ahead.left(there));
+    if globe.said.as_ref() != Some(&words) {
+        globe.said = Some(words);
+    }
+    match ahead.set_off(&mut sim.0, &mut jump, time.elapsed_secs_f64()) {
+        None => {}
         // (the globe stays open, and the game still, until the shot has come down to the
         // car: `shot`)
-        Ok(()) => {
+        Some(Ok(())) => {
             // (a jump ends a replay: the shot comes down to the live car)
             if let Some(mut r) = rewind {
                 r.to_live();
             }
-            let on_disk = tiles.disk.contains(&Cell::of_xyz(p, TILE));
-            globe.said = Some(
-                match on_disk {
-                    true => "reading the ground there...",
-                    false => "fetching the ground there...",
-                }
-                .into(),
-            );
-            globe.shot = Some(Shot::Dive { still: 0.0 });
+            globe.shot = Some(Shot::Set { waited: 0.0, landed: false });
         }
-        Err(e) => {
+        Some(Err(e)) => {
             warn!("globe: {e}");
             globe.said = Some(e);
         }
+    }
+}
+
+/// The game holds still during a jump's shot, so nobody else asks the store for the ground
+/// round the car.
+fn keep_ground(sim: &mut crate::sim::Sim) {
+    if let Some(w) = sim.world.clone() {
+        w.pump(sim.ground_place(), &mut sim.layout);
     }
 }
 
@@ -1758,6 +1811,8 @@ fn shot(
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     mut image: Query<&mut ImageNode, With<GlobeRoot>>,
     mut chrome: Query<&mut Visibility, With<Chrome>>,
+    // (Frames of the dive and the descent with ground still to be drawn, for the log.)
+    mut unfinished: Local<usize>,
 ) {
     let Some(now) = globe.shot else {
         return;
@@ -1772,28 +1827,34 @@ fn shot(
         None => time.delta_secs_f64().min(0.05),
     };
     match now {
-        Shot::Dive { still } => {
-            // Over the car's place once it is known, over the place chosen until then.
-            let Some(target) = jump.landed.or(globe.pin.map(s2cell::latlon_of_xyz)) else {
-                globe.shot = None;
-                return;
-            };
+        Shot::Set { waited, landed } => {
             if !jump.pending() && jump.landed.is_none() {
                 // (the jump was given up: `globe_jump::land` has said why)
                 globe.shot = None;
                 return;
             }
+            keep_ground(&mut sim.0);
+            let waited = waited + dt;
+            globe.shot = Some(if landed && (crate::world_view::settled() || waited > DRAW_WAIT) {
+                info!("globe: the ground there drawn, {:.2} s after the jump was asked for: the dive", time.elapsed_secs_f64() - jump.asked);
+                globe.said = None;
+                *unfinished = 0;
+                Shot::Dive { still: 0.0 }
+            } else {
+                Shot::Set { waited, landed: jump.landed.is_some() }
+            });
+        }
+        Shot::Dive { still } => {
+            *unfinished += !crate::world_view::settled() as usize;
+            let Some(target) = jump.landed else {
+                globe.shot = None;
+                return;
+            };
             let mut v = dive_step(globe.view, target, dt);
             let to = s2cell::xyz_of_latlon(target[0], target[1]);
             let there = v.height == DIVE_TO && g::angle(v.middle(), to) * R * 1000.0 < 2.0;
-            // The game holds still, so nobody else asks the store for the car's ground.
-            if let (Some(_), Some(w)) = (jump.landed, sim.0.world.clone()) {
-                let p = sim.0.cars[0].car.cg_position();
-                w.pump([p.x, p.z], &mut sim.0.layout);
-            }
-            let drawn =
-                jump.landed.is_some() && (crate::world_view::settled() || still > DRAW_WAIT);
-            if there && drawn {
+            keep_ground(&mut sim.0);
+            if there {
                 v.lat = target[0];
                 v.lon = target[1];
                 globe.view = v;
@@ -1810,8 +1871,10 @@ fn shot(
             }
         }
         Shot::Descent { t, rate0 } => {
+            *unfinished += !crate::world_view::settled() as usize;
             let t = (t + dt).min(descent_hold().unwrap_or(f64::INFINITY));
             if t >= crate::globe_shot::DESCENT {
+                info!("globe: down at the car, {} frames of the dive with ground still to be drawn", *unfinished);
                 globe.shot = None;
                 globe.open = false;
                 globe.pin = None;
@@ -2412,6 +2475,8 @@ fn readout(
     let (w, h) = (size.x as f64, size.y as f64);
     let pointer = match offscreen {
         Some(_) => None,
+        // (the crosshair's place)
+        None if globe.aim => None,
         None => window.single().ok().and_then(|w| w.cursor_position()),
     };
     let hit = match pointer {
@@ -2424,12 +2489,14 @@ fn readout(
     };
     // The place chosen, and what Enter does there.
     match (&globe.said, globe.pin) {
+        _ if matches!(globe.shot, Some(Shot::Dive { .. })) => {}
         (Some(said), _) => line = format!("{line}\n{said}"),
         (None, _) if !globe.loaded => line = format!("{line}\nreading the bricks..."),
         (None, Some(p)) => {
             let what = match can_drive_to(&tiles, p) {
                 // (a touch screen has the plate)
                 Ok(()) if touch.enabled => String::new(),
+                Ok(()) if globe.aim => String::new(),
                 Ok(()) => format!("{}: drive there", fixed_first(Function::GlobeDrive)),
                 Err(why) => why.to_string(),
             };
@@ -2453,6 +2520,16 @@ fn readout(
     }
 }
 
+/// Shown while a controller is in use.
+fn crosshair(globe: Res<Globe>, mut node: Query<&mut Node, With<Crosshair>>) {
+    let want = if globe.aim { Display::Flex } else { Display::None };
+    for mut n in &mut node {
+        if n.display != want {
+            n.display = want;
+        }
+    }
+}
+
 /// The switch's words: the side shown is lit.
 fn switch_look(globe: Res<Globe>, mut words: Query<(&SideWord, &mut BackgroundColor, &mut TextColor)>) {
     for (side, mut back, mut ink) in &mut words {
@@ -2468,16 +2545,6 @@ fn switch_look(globe: Res<Globe>, mut words: Query<(&SideWord, &mut BackgroundCo
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_busa_stands_in_for_the_cloud() {
-        // The Busa's window: 104 tiles (the world scene's design, 4.2), all of level 13,
-        // the start's among them.
-        let cloud = cloud_stand_in();
-        assert_eq!(cloud.len(), 104);
-        assert!(cloud.iter().all(|c| c.level == TILE && c.face == 2));
-        assert!(cloud.contains(&Cell::of_latlon(45.885, 10.842, TILE)));
-    }
 
     #[test]
     fn view_values() {
@@ -2557,11 +2624,7 @@ mod tests {
         );
         // The rings are the side's own: an area round the middle of the run holds all of it;
         // one round its start does not reach the finish, and the Busa's holds nothing of it.
-        let area = |at: [f64; 2]| crate::world_store::AreaFrame {
-            name: "area".into(),
-            frame: m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::new(at[0], at[1])),
-            bricks: None,
-        };
+        let area = |at: [f64; 2]| crate::world_store::tests::area_round("area", at);
         let side = |areas: &[crate::world_store::AreaFrame]| GlobeWorld { runs: crate::course_run::built_in(areas), ..default() };
         let (start, middle, busa) = (area(at), area([38.024, (at[1] + 14.020) / 2.0]), area([45.885, 10.842]));
         for (areas, ring) in [(vec![middle.clone()], true), (vec![busa.clone(), middle], true), (vec![start], false), (vec![busa], false), (vec![], false)] {
@@ -2595,6 +2658,104 @@ mod tests {
         assert!((v.cap(w, h) * R - 100.0 * v.km_per_point(h) * (8.0f64.hypot(4.5))).abs() < 0.2);
     }
 
+    /// A zoom step keeps the ground under the pointer there: at several places of the view and
+    /// heights, near the earth's edge and near a pole too. Off the earth, or where the earth
+    /// has shrunk from under the pointer, the place under the camera stays.
+    #[test]
+    fn a_zoom_keeps_the_ground_under_the_pointer() {
+        let (w, h) = (1600.0, 900.0);
+        let steps = [0.15f64, -0.15, 0.6, -0.6].map(f64::exp);
+        let (mut held, mut edge, mut off, mut lost, mut pole) = (0, 0, 0, 0, 0);
+        for (lat, lon) in [(38.04, 14.02), (45.9, 10.88), (-33.0, 179.9), (0.0, -179.9), (70.0, 25.0)] {
+            for height in [1.6, 6.0, 40.0, 800.0, 6000.0, 20_000.0] {
+                let v = View { lat, lon, height };
+                // (the earth's edge in the view, from the middle [points])
+                let rim = R / ((R + height).powi(2) - R * R).sqrt() / (FOV as f64 / 2.0).tan() * h / 2.0;
+                let mut places = vec![(800.0, 450.0), (1100.0, 200.0), (30.0, 880.0), (1599.0, 1.0), (640.0, 700.0)];
+                places.extend([(0.97, 0.0), (0.0, 0.97), (-0.68, -0.68), (1.03, 0.0)].map(|(x, y)| (800.0 + x * rim, 450.0 + y * rim)));
+                for (x, y) in places.into_iter().filter(|p| (0.0..=w).contains(&p.0) && (0.0..=h).contains(&p.1)) {
+                    for by in steps {
+                        let to = v.zoomed(v.height * by, x, y, w, h);
+                        assert_eq!(to.height, (height * by).clamp(HEIGHT[0], HEIGHT[1]));
+                        let what = format!("{v:?} at {x:.0},{y:.0} by {by:.2} to {to:?}");
+                        let same = View { height: to.height, ..v }.clamped();
+                        match (v.pick(x, y, w, h), same.pick(x, y, w, h)) {
+                            (Some(p), Some(_)) if to != same || (x, y) == (800.0, 450.0) => {
+                                let q = to.pick(x, y, w, h).unwrap_or_else(|| panic!("{what}: no ground"));
+                                // (in points on the screen, and on the ground a millionth of the height)
+                                let (px, py) = to.project(p, w, h).unwrap_or_else(|| panic!("{what}: gone"));
+                                assert!((px - x).hypot(py - y) < 1e-3, "{what}: at {px},{py}");
+                                assert!(g::angle(p, q) * R < 1e-3 * height, "{what}: {} km off", g::angle(p, q) * R);
+                                held += 1;
+                                edge += ((x - 800.0).hypot(y - 450.0) > 0.9 * rim) as usize;
+                            }
+                            // (nearer a pole than it is to the camera's side, no view with
+                            // north up has it there; past the pole, the camera would have
+                            // to go over it)
+                            (Some(p), Some(q)) => {
+                                let side = dot(to_space(unit(q), 1.0), same.frame()[1]).abs();
+                                let [plat, plon] = s2cell::latlon_of_xyz(p).map(f64::to_radians);
+                                let past = (plon - lon.to_radians()).cos() < 0.0;
+                                assert!(past || side > plat.cos(), "{what}: the middle stayed instead");
+                                pole += 1;
+                            }
+                            (None, _) => {
+                                assert!((to.lat - lat).abs() < 1e-9 && (to.lon - lon).abs() < 1e-9, "{what}");
+                                off += 1;
+                            }
+                            (Some(_), None) => {
+                                assert!((to.lat - lat).abs() < 1e-9 && (to.lon - lon).abs() < 1e-9, "{what}");
+                                lost += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(held > 400 && edge > 20 && off > 10 && lost > 5 && pole < held / 20, "{held} {edge} {off} {lost} {pole}");
+        // Closer and back again is where it was.
+        let v = View { lat: 38.04, lon: 14.02, height: 40.0 };
+        let back = v.zoomed(10.0, 1200.0, 300.0, w, h).zoomed(40.0, 1200.0, 300.0, w, h);
+        assert!((back.lat - v.lat).abs() < 1e-9 && (back.lon - v.lon).abs() < 1e-9, "{back:?}");
+        // Over a pole there may be no view with north up that has it there: the middle stays,
+        // and never anything that is no place.
+        for lat in [89.0, -89.4, 89.5] {
+            for (x, y) in [(1200.0, 450.0), (800.0, 30.0), (100.0, 800.0)] {
+                let to = View { lat, lon: 0.0, height: 900.0 }.zoomed(300.0, x, y, w, h);
+                assert!(to.lat.is_finite() && to.lon.is_finite() && to.lat.abs() <= 89.5, "{to:?}");
+            }
+        }
+    }
+
+    /// The rows of the gamepad's map past their rest, and a bound wheel's buttons.
+    #[test]
+    fn a_controller_works_the_globe_by_its_functions() {
+        use crate::wheel::{Func, WheelInput};
+        let still = WheelInput::default();
+        let read = |pad: &Gamepad| Hands::read(Some(pad), &still);
+        let mut pad = Gamepad::default();
+        assert_eq!(read(&pad), Hands::default());
+        pad.analog_mut().set(GamepadAxis::LeftStickX, 0.05);
+        pad.analog_mut().set(GamepadButton::LeftTrigger2, 0.05);
+        assert_eq!(read(&pad), Hands::default(), "a stick or a trigger at rest");
+        pad.analog_mut().set(GamepadAxis::LeftStickX, -1.0);
+        pad.analog_mut().set(GamepadButton::LeftTrigger2, 1.0);
+        pad.digital_mut().press(GamepadButton::DPadUp);
+        pad.digital_mut().press(GamepadButton::South);
+        let want = Hands { turn: [-1.0, 1.0], closer: -1.0, drive: true, back: false };
+        assert_eq!(read(&pad), want);
+        pad.analog_mut().set(GamepadAxis::LeftStickX, 0.5);
+        let half = read(&pad).turn[0];
+        assert!((0.3..0.5).contains(&half), "half a push turns slower: {half}");
+        let mut wheel = WheelInput::default();
+        for f in [Func::GlobePanSouth, Func::GlobeIn, Func::Back] {
+            wheel.held[f.idx()] = true;
+            wheel.pressed[f.idx()] = true;
+        }
+        let want = Hands { turn: [0.0, -1.0], closer: 1.0, drive: false, back: true };
+        assert_eq!(Hands::read(None, &wheel), want);
+    }
+
     #[test]
     fn what_is_shown_at_each_height() {
         let h = 900.0;
@@ -2623,7 +2784,8 @@ mod tests {
 
     #[test]
     fn lit_cells_share_out_cloud_and_disk() {
-        let cloud = cloud_stand_in();
+        // (104 tiles of one level-9 cell, round the Busa)
+        let cloud: BTreeSet<Cell> = Cell::of_latlon(45.885, 10.842, 9).children(4).take(104).collect();
         let disk: BTreeSet<Cell> = cloud.iter().copied().take(26).collect();
         let tiles = GlobeTiles {
             cloud,
@@ -2869,46 +3031,14 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_without_a_directory_gets_the_stand_in() {
+    fn a_folder_without_bricks_lights_nothing() {
         let dir = std::env::temp_dir().join(format!("m7-globe-load-{}", std::process::id()));
-        let tiles = dir.join("13");
-        std::fs::create_dir_all(&tiles).unwrap();
-        // A tile's file outside the stand-in: on disk, and so existing.
-        let out = Cell::of_latlon(46.5, 11.3, TILE);
-        std::fs::write(
-            tiles.join(format!("{}.0000000000000001.m7t", out.token())),
-            b"",
-        )
-        .unwrap();
-        let (t, w, _, said) = load_world(&crate::globe_world::Folder(dir.clone()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (t, w, l, said) = load_world(&crate::globe_world::Folder(dir.clone()));
         std::fs::remove_dir_all(&dir).ok();
-        assert_eq!((t.cloud.len(), t.disk.len()), (105, 1));
-        assert!(t.cloud.contains(&out) && t.disk.contains(&out));
+        assert!(t.cloud.is_empty() && t.disk.is_empty());
         assert!(w.places.is_empty() && w.areas.is_empty());
-        assert!(said.contains("no directory"), "{said}");
-    }
-
-    #[test]
-    fn tiles_on_disk_are_named_by_their_cells() {
-        let dir = std::env::temp_dir().join(format!("m7-globe-test-{}", std::process::id()));
-        let tiles = dir.join("13");
-        std::fs::create_dir_all(&tiles).unwrap();
-        let a = Cell::of_latlon(45.885, 10.842, 13);
-        let b = Cell::of_latlon(45.9, 10.86, 13);
-        for name in [
-            format!("{}.0123456789abcdef.m7t", a.token()),
-            format!("{}.fedcba9876543210.m7t", b.token()),
-            // not tiles: another level's cell, another kind of file, no token
-            format!("{}.0123456789abcdef.m7t", a.parent(11).token()),
-            format!("{}.0123456789abcdef.low.m7m", a.token()),
-            "notes.txt".to_string(),
-        ] {
-            std::fs::write(tiles.join(name), b"").unwrap();
-        }
-        let found = tiles_in_folder(&dir);
-        std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(found, [a, b].into_iter().collect());
-        assert!(tiles_in_folder(&dir.join("nowhere")).is_empty());
+        assert!(said.contains("nothing could be read") && l.unread.len() == 1, "{said}");
     }
 
     /// The world read of `reader`, as `receive` hands it to the globe.
@@ -3064,6 +3194,78 @@ mod tests {
         std::fs::remove_dir_all(base).ok();
     }
 
+    /// The place chosen, on the globe itself: Esc while its ground is read calls the jump off
+    /// and leaves no word of it, a side without bricks forgets Enter; then Enter once more, and
+    /// the car is put down on ground drawn before the dive begins.
+    #[test]
+    fn enter_waits_esc_calls_it_off_and_the_dive_follows() {
+        use crate::globe_ahead::Ahead;
+        use crate::globe_jump::{tests::{apart, sim_in, standing, two_areas}, Jump, ROAD_REACH};
+        use bevy::ecs::system::RunSystemOnce;
+        let base = crate::world_bricks::tests::scratch("enter-waits");
+        let (root, [_, north]) = two_areas(&base);
+        let local = || Ok(reader(crate::world_fetch::Source::Folder(root.clone()), &base));
+        let mut w = globe_world_of(Side::Local);
+        shown(&mut w, local());
+        let mut sim = sim_in(&root);
+        sim.set_start(0, "South Town").unwrap();
+        standing(&mut sim).unwrap();
+        let before = sim.ground_place();
+        w.insert_resource(crate::SimRes(sim));
+        w.init_resource::<Jump>();
+        w.init_resource::<Ahead>();
+        w.init_resource::<crate::notes::NoteMode>();
+        w.init_resource::<Time<Real>>();
+        w.init_resource::<ButtonInput<KeyCode>>();
+        let said = |w: &World| w.resource::<Globe>().said.clone();
+        let going = |w: &World| w.resource::<Ahead>().going();
+        let step = |w: &mut World| w.run_system_once(drive_there).unwrap();
+
+        w.resource_mut::<Globe>().go = true;
+        w.resource_mut::<Globe>().aim = true;
+        step(&mut w);
+        assert_eq!(said(&w).as_deref(), Some("no ground under the crosshair"));
+        w.resource_mut::<Globe>().pin = Some(s2cell::xyz_of_latlon(north[0], north[1]));
+        w.resource_mut::<Globe>().said = None;
+        step(&mut w);
+        assert!(said(&w).is_none() && !going(&w), "chosen, and Enter not pressed");
+        w.resource_mut::<Globe>().go = true;
+        step(&mut w);
+        assert!(going(&w) && said(&w).is_some_and(|s| s.starts_with("reading the ground")));
+        // Esc, and the globe open again.
+        w.resource_mut::<Globe>().close();
+        step(&mut w);
+        assert!(!going(&w) && said(&w).is_none());
+        w.resource_mut::<Globe>().open = true;
+        step(&mut w);
+        assert!(!going(&w) && said(&w).is_none());
+        // Another side, without bricks.
+        w.resource_mut::<Globe>().go = true;
+        step(&mut w);
+        assert!(going(&w));
+        shown(&mut w, Err("no bricks on this machine".into()));
+        step(&mut w);
+        assert!(!going(&w) && w.resource::<Globe>().shot.is_none());
+        assert_eq!(w.resource::<crate::SimRes>().0.ground_place(), before, "the car moved");
+        // Enter, and the dive.
+        shown(&mut w, local());
+        w.resource_mut::<Globe>().go = true;
+        let t0 = std::time::Instant::now();
+        let mut shots = Vec::new();
+        while !matches!(w.resource::<Globe>().shot, Some(Shot::Dive { .. })) {
+            assert!(t0.elapsed().as_secs() < 120, "no dive: {:?}", said(&w));
+            step(&mut w);
+            w.run_system_once(crate::globe_jump::land).unwrap();
+            w.run_system_once(shot).unwrap();
+            shots.push(w.resource::<Globe>().shot.is_some());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(!shots[0] && said(&w).is_none());
+        let at = w.resource::<Jump>().landed.expect("landed before the dive");
+        assert!(apart(at, north) < ROAD_REACH);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
     /// A side with no bricks, and one whose address does not answer, show nothing and say so;
     /// the side before comes back whole.
     #[test]
@@ -3076,7 +3278,7 @@ mod tests {
         // (a port nothing listens on: bound, and let go again)
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         w.resource_mut::<Globe>().side = Side::Online;
-        shown(&mut w, Ok(reader(crate::world_fetch::Source::Http(format!("http://127.0.0.1:{port}/v10")), &base)));
+        shown(&mut w, Ok(reader(crate::world_fetch::Source::Http(format!("http://127.0.0.1:{port}/{}", m7_scene::bricks::FOLDER)), &base)));
         assert_eq!(w.resource::<Globe>().said.as_deref(), Some("the online bricks could not be read"));
         assert!(w.resource::<GlobeTiles>().cloud.is_empty());
         std::fs::remove_dir_all(base).ok();
@@ -3105,6 +3307,55 @@ mod tests {
         assert!(w.resource::<Globe>().open && *w.resource::<Ask>() == Ask(false));
     }
 
+    /// A click belongs to the globe or to a card, never to both: the globe open, the cards and
+    /// the drawer are not drawn and hear no pointer, touch or key, so a click where one was is
+    /// the globe's; notes taken on it have the click; the globe closed, the cards are back.
+    #[test]
+    fn a_click_is_the_globe_s_or_a_card_s() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy_egui::{EguiContextSettings, PrimaryEguiContext};
+        let mut w = globe_world_of(Side::Local);
+        w.insert_resource(crate::UiFlags { help: true, paused: false, autodrive: false, frozen: false, waiting: false });
+        w.init_resource::<crate::notes::NoteMode>();
+        w.init_resource::<crate::globe_jump::Jump>();
+        w.init_resource::<ButtonInput<MouseButton>>();
+        w.init_resource::<AccumulatedMouseMotion>();
+        w.init_resource::<Touches>();
+        let at = Vec2::new(800.0, 450.0);
+        let mut window = Window::default();
+        window.set_cursor_position(Some(at));
+        w.spawn((window, bevy::window::PrimaryWindow));
+        let cards = w.spawn((Camera::default(), EguiContextSettings::default(), PrimaryEguiContext)).id();
+        // (whether the cards are drawn, whether they hear the pointer, touches and keys, and
+        // what a click does on the globe; `taps` is one system, for what it keeps of a press)
+        let taps = w.register_system(taps);
+        let click = |w: &mut World| {
+            w.run_system_once(apply_open).unwrap();
+            for down in [true, false] {
+                let mut b = w.resource_mut::<ButtonInput<MouseButton>>();
+                b.clear();
+                if down { b.press(MouseButton::Left) } else { b.release(MouseButton::Left) }
+                w.run_system(taps).unwrap();
+            }
+            let i = &w.get::<EguiContextSettings>(cards).unwrap().input_system_settings;
+            let hears = [
+                i.run_write_window_pointer_moved_messages,
+                i.run_write_pointer_button_messages,
+                i.run_write_window_touch_messages_system,
+                i.run_write_keyboard_input_messages_system,
+            ];
+            assert!(hears.iter().all(|h| *h == hears[0]), "{hears:?}");
+            (w.get::<Camera>(cards).unwrap().is_active, hears[0], w.resource::<Globe>().tap)
+        };
+        assert_eq!(click(&mut w), (false, false, Some(Tap::At(at))));
+        w.resource_mut::<crate::notes::NoteMode>().phase = crate::notes::Phase::Active;
+        assert_eq!(click(&mut w), (true, true, None), "the notes'");
+        w.resource_mut::<crate::notes::NoteMode>().phase = Default::default();
+        assert_eq!(click(&mut w), (false, false, Some(Tap::At(at))));
+        w.resource_mut::<Globe>().close();
+        assert_eq!(click(&mut w), (true, true, None), "the card's");
+    }
+
     /// One finger drags the ground, two zoom as they close or spread, and one lifted where it
     /// came down is a tap.
     #[test]
@@ -3122,14 +3373,14 @@ mod tests {
             (fingers(t), touched(t, &mut pinched))
         };
         use TouchPhase::*;
-        assert_eq!(frame(&[(1, Started, 100.0, 100.0)]), ((Vec2::ZERO, 1.0), None));
-        assert_eq!(frame(&[(1, Ended, 100.0, 100.0)]), ((Vec2::ZERO, 1.0), Some(Vec2::new(100.0, 100.0))));
+        assert_eq!(frame(&[(1, Started, 100.0, 100.0)]), ((Vec2::ZERO, None), None));
+        assert_eq!(frame(&[(1, Ended, 100.0, 100.0)]), ((Vec2::ZERO, None), Some(Vec2::new(100.0, 100.0))));
         frame(&[(1, Started, 100.0, 100.0)]);
-        assert_eq!(frame(&[(1, Moved, 130.0, 90.0)]).0, (Vec2::new(30.0, -10.0), 1.0));
+        assert_eq!(frame(&[(1, Moved, 130.0, 90.0)]).0, (Vec2::new(30.0, -10.0), None));
         assert_eq!(frame(&[(1, Ended, 130.0, 90.0)]).1, None, "a drag is no tap");
         frame(&[(1, Started, 100.0, 100.0), (2, Started, 200.0, 100.0)]);
         let ((by, height), _) = frame(&[(1, Moved, 50.0, 100.0), (2, Moved, 250.0, 100.0)]);
-        assert_eq!((by, height), (Vec2::ZERO, 0.5), "spread to twice as far: half the height");
+        assert_eq!((by, height), (Vec2::ZERO, Some((0.5, Vec2::new(150.0, 100.0)))), "spread to twice as far: half the height, about their middle");
         assert_eq!(frame(&[(1, Ended, 50.0, 100.0)]).1, None, "the other is still down");
         assert_eq!(frame(&[(2, Ended, 250.0, 100.0)]).1, None);
         // (zoomed round a finger that stays where it is)
@@ -3148,28 +3399,22 @@ mod tests {
     fn space_and_the_plate_switch_sides() {
         use bevy::ecs::system::RunSystemOnce;
         use crate::globe_world::Folder;
-        /// A folder read only once it is let go.
+        /// A folder of bricks whose list of pictures is read only once it is let go.
         struct Slow(Folder, Arc<Mutex<()>>, Arc<std::sync::atomic::AtomicUsize>);
         impl Reader for Slow {
-            fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String> {
-                self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                drop(self.1.lock());
-                self.0.directories()
-            }
             fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
+                // (asked for once in a reading of the one region's one cell)
+                if rel.ends_with(".top.m7l") {
+                    self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    drop(self.1.lock());
+                }
                 self.0.whole(rel)
-            }
-            fn tail(&self, rel: &str, n: usize) -> Result<Vec<u8>, String> {
-                self.0.tail(rel, n)
-            }
-            fn has(&self, rel: &str) -> bool {
-                self.0.has(rel)
             }
             fn fetches(&self) -> bool {
                 false
             }
             fn home(&self) -> Option<std::path::PathBuf> {
-                None
+                self.0.home()
             }
             fn name(&self) -> String {
                 "slow".into()
@@ -3177,8 +3422,11 @@ mod tests {
         }
         let gate = Arc::new(Mutex::new(()));
         let held = gate.lock().unwrap();
-        let base = std::env::temp_dir().join(format!("m7-globe-switch-{}", std::process::id()));
-        std::fs::create_dir_all(base.join("5")).unwrap();
+        let base = crate::world_bricks::tests::scratch("switch").join(m7_scene::bricks::FOLDER);
+        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
+        let q = t.latlon_to_local(37.98, 14.23);
+        let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
+        crate::world_bricks::bake_road(&road, &h, &f, &base, None).unwrap();
         let mut w = globe_world_of(Side::Local);
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<crate::globe_jump::Jump>();

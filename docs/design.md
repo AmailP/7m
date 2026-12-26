@@ -3676,8 +3676,6 @@ reach of the side roads).
     spot (`each_view_has_its_own_detail_of_the_same_bricks`). Skid marks off the road are laid on
     the near ground, so far behind the car they can stand up to 1.5 m over the mid one. The
     detail follows the car, not the camera: a camera set down elsewhere sees the mid detail.
-    The stored pictures of the older world format (v10) have no bricks and stay in the mid
-    detail on `low`.
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules
@@ -4738,7 +4736,8 @@ reach of the side roads).
   times (shallow-angle contours stepped by two to four cells).
 - **Contacts.** Guard rails, barriers, walls (retaining, free-standing, parapets, bores)
   and buildings are `Shape::Segment` obstacles with a height range in the app's contact
-  (`contact::resolve`; a 16 m grid for the broad phase). Rails span the W-beam, 0.45-0.80
+  (`contact::resolve`; 16 m cells for the broad phase, only those with an obstacle held).
+  Rails span the W-beam, 0.45-0.80
   m above the road (`layout::RAIL_BEAM`; was -0.5..+1.0 m), concrete barriers -0.5..+1.3
   m. Kinds: scene rails are `Rail` (compliant), scene barriers `Barrier`, walls and
   buildings `Wall` (rigid); the lot's poles, shrubs, parked cars and perimeter walls use

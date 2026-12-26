@@ -5,7 +5,7 @@
 #
 #   tools/fetch-data.sh [options] tusa-cefalu|busa|etna|all|globe
 #
-# etna: a world area, not a scene of its own (`m7-bake --world etna`, docs/real-roads.md).
+# etna: the SP92 up Etna (`m7-bake --scene etna`, docs/real-roads.md).
 # globe: not a scene, the two Natural Earth files the world scene's globe is packed from
 # (docs/developing.md, "The world scene's globe"); `all` is the scenes and etna.
 #
@@ -184,10 +184,9 @@ Then bake (from the repository root; output goes to assets/scenes/; the game dri
 EOF
     for s in $scenes; do
         case "$s" in
-            etna) printf '  unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/   # the elevation model the bake reads\n'
-                  printf '  cargo run --release -p m7-scene --bin m7-bake -- --world etna data/etna world-etna.m7scene   # a world area (docs/real-roads.md)\n' ;;
-            *) printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s" ;;
+            etna) printf '  unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/   # the elevation model the bake reads\n' ;;
         esac
+        printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s"
     done
     cat <<EOF
 Without the orthophoto tiles the tusa-cefalu bake takes the orthophoto measurements from

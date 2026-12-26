@@ -137,7 +137,7 @@ fn save_figures_now(
     }
 }
 
-fn deadzone(v: f32, dz: f32) -> f32 {
+pub(crate) fn deadzone(v: f32, dz: f32) -> f32 {
     if v.abs() < dz {
         0.0
     } else {
@@ -171,7 +171,14 @@ impl PadIn {
     pub(crate) fn label(self) -> String {
         match self {
             PadIn::Push(_, up) => {
-                format!("{} {}", self.source().label(), if up { "up" } else { "down" })
+                let across = matches!(self, PadIn::Push(GamepadAxis::LeftStickX | GamepadAxis::RightStickX, _));
+                let way = match (across, up) {
+                    (true, true) => "right",
+                    (true, false) => "left",
+                    (false, true) => "up",
+                    (false, false) => "down",
+                };
+                format!("{} {way}", self.source().label())
             }
             _ => self.source().label(),
         }
@@ -184,6 +191,25 @@ impl PadIn {
             PadIn::Button(_) => v > 0.5,
             PadIn::Stick(_) | PadIn::Trigger(_) => v.abs() > 0.02,
         }
+    }
+
+    /// How far it is moved, 0..1, for a function that is held: a button whole, a stick's push
+    /// and a trigger by their travel past the rest.
+    pub(crate) fn travel(self, pad: &Gamepad) -> f64 {
+        // (A little over the steering's deadzone, 0.08: here a drift would turn the earth for
+        // as long as the globe is open. A choice.)
+        let past = |v: Option<f32>| deadzone(v.unwrap_or(0.0), 0.12) as f64;
+        match self {
+            PadIn::Stick(a) => past(pad.get(a)).abs(),
+            PadIn::Push(a, up) => (past(pad.get(a)) * if up { 1.0 } else { -1.0 }).max(0.0),
+            PadIn::Trigger(b) => past(pad.get(b)),
+            PadIn::Button(b) => pad.pressed(b) as i32 as f64,
+        }
+    }
+
+    /// Whether it is a button that went down in this frame.
+    pub(crate) fn pressed(self, pad: &Gamepad) -> bool {
+        matches!(self, PadIn::Button(b) if pad.just_pressed(b))
     }
 }
 
@@ -215,6 +241,22 @@ pub(crate) const PAD_MAP: [(PadIn, Function); 18] = [
     (PadIn::Push(GamepadAxis::RightStickY, false), Function::ShiftDown),
 ];
 
+/// The same gamepad on the globe, where none of the rows above acts (`globe::Hands`).
+pub(crate) const PAD_GLOBE: [(PadIn, Function); 12] = [
+    (PadIn::Push(GamepadAxis::LeftStickX, false), Function::GlobePanWest),
+    (PadIn::Push(GamepadAxis::LeftStickX, true), Function::GlobePanEast),
+    (PadIn::Push(GamepadAxis::LeftStickY, true), Function::GlobePanNorth),
+    (PadIn::Push(GamepadAxis::LeftStickY, false), Function::GlobePanSouth),
+    (PadIn::Button(GamepadButton::DPadLeft), Function::GlobePanWest),
+    (PadIn::Button(GamepadButton::DPadRight), Function::GlobePanEast),
+    (PadIn::Button(GamepadButton::DPadUp), Function::GlobePanNorth),
+    (PadIn::Button(GamepadButton::DPadDown), Function::GlobePanSouth),
+    (PadIn::Trigger(GamepadButton::RightTrigger2), Function::GlobeIn),
+    (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::GlobeOut),
+    (PadIn::Button(GamepadButton::South), Function::GlobeDrive),
+    (PadIn::Button(GamepadButton::East), Function::Back),
+];
+
 /// Reads the player's devices into their seat: the positions asked for, what gave them, and
 /// the functions pressed and held. What a function does is `act`'s, right after.
 #[allow(clippy::too_many_arguments)]
@@ -237,6 +279,7 @@ pub(crate) fn gather_input(
     mut steer_held: Local<i8>,
     // (The frames gathered so far, for `--keys`.)
     mut frame_no: Local<u64>,
+    mut globe: Option<ResMut<crate::globe::Hands>>,
 ) {
     let asked = seat.begin_frame();
     // Flick steering switch (Controller tab, `controls.json`).
@@ -255,10 +298,22 @@ pub(crate) fn gather_input(
             info!("--keys: {} {how} at frame {}", f.def().key, *frame_no);
         }
     };
+    if let Some(h) = &mut globe {
+        **h = Default::default();
+    }
+    // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
+    let pad_e = wheel
+        .pick_pad(gamepads.iter().map(|(e, _)| e))
+        .filter(|_| wheel.capture.is_none());
+    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
+    // (On the globe, which holds the game too, the controllers work the globe.)
     if flags.frozen {
-        let _ = wheel.poll();
+        let wi = wheel.poll();
+        if let Some(h) = &mut globe {
+            **h = crate::globe::Hands::read(pad, &wi);
+        }
         said("dropped (the game holds the keys)");
         return;
     }
@@ -335,11 +390,6 @@ pub(crate) fn gather_input(
         .pressed
         .insert_if(Function::Quit, fixed(Function::Quit));
 
-    // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
-    let pad_e = wheel
-        .pick_pad(gamepads.iter().map(|(e, _)| e))
-        .filter(|_| wheel.capture.is_none());
-    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
     let mut active = if pad.is_some() {
         "pad".to_string()
     } else {
@@ -465,6 +515,10 @@ pub(crate) fn gather_input(
     r.clutch = wi.clutch.unwrap_or(0.0);
     for w in crate::wheel::Func::ALL {
         let f = Function::from(w);
+        // (The globe's: read above, while it is open.)
+        if !f.def().when.driving {
+            continue;
+        }
         asked.held.insert_if(f, wi.held[w.idx()]);
         asked
             .pressed
@@ -666,7 +720,7 @@ pub(crate) fn choose_scene(
     }
 }
 
-/// The next-scene key: in a scene of bricks the next place, whose name is returned (in
+/// The next-place key (`next_scene` in the keyboard file): in a scene of bricks the next place, whose name is returned (in
 /// another area of the folder: what the screen says while it opens, `going`); else
 /// the next scene: the parking lot, then the world where this run has one to open; without one
 /// the lot stays as it is and why is returned. During a timed run neither (`choose_scene`'s
@@ -1908,6 +1962,35 @@ mod tests {
                 });
                 assert!(a.held.is_empty() && a.pressed.is_empty() && !moved(&a), "{x:?}");
             }
+        }
+    }
+
+    /// Every row of the globe's map acts there, none of them twice on one input; and a frame
+    /// on the globe (which holds the game) gives them to it and asks nothing of the car.
+    #[test]
+    fn a_gamepad_on_the_globe_moves_no_car() {
+        use super::{PadIn, PAD_GLOBE};
+        use crate::controls::Seat;
+        use crate::globe::Hands;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        for (n, (i, f)) in PAD_GLOBE.iter().enumerate() {
+            assert!(f.def().when.globe, "{f:?}");
+            assert!(!PAD_GLOBE[n + 1..].iter().any(|(j, _)| i == j), "{i:?} twice");
+        }
+        for frozen in [true, false] {
+            let mut w = world(crate::sim::Sim::new());
+            w.init_resource::<Hands>();
+            w.resource_mut::<crate::UiFlags>().frozen = frozen;
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::East);
+            pad.analog_mut().set(GamepadButton::RightTrigger2, 1.0);
+            assert!(PadIn::Trigger(GamepadButton::RightTrigger2).travel(&pad) == 1.0);
+            w.spawn(pad);
+            w.run_system_once(super::gather_input).unwrap();
+            let a = *w.resource::<Seat>().frame();
+            assert_eq!(w.resource::<Hands>().back, frozen);
+            assert_eq!(a.pressed.is_empty() && a.raw.throttle == 0.0, frozen);
         }
     }
 

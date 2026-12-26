@@ -1,6 +1,6 @@
-# Cache-Control of the world's objects in the bucket, by key (scripts/publish-world.sh).
-# The first pattern that matches wins (shell patterns). Directories, their lists, the index
-# and the licence have fixed names and change when an area is published: five minutes. Every other
+# Cache-Control of the scene bricks in the bucket, by key (scripts/publish-world.sh).
+# The first pattern that matches wins (shell patterns). The lists, the places, the index and
+# the licences have fixed names and change when bricks are published: five minutes. Every other
 # object is named by its checksum and never changes: a year, immutable.
 v*/5/*            public, max-age=300
 v*/LICENCE.txt    public, max-age=300

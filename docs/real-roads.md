@@ -348,7 +348,7 @@ SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one)
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
-A scene's bricks (`7m --bake-world ... --world-format v11`) can also be one file, a zip
+A scene's bricks (`7m --bake-world ...`) can also be one file, a zip
 that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
 (`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
 folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
@@ -582,7 +582,7 @@ Etnea up to Rifugio Sapienza, 18.2 km between the end barriers and 1,300 m of cl
 to 1,907 m), its first part named Via Cassone in OSM. Above Zafferana it winds through the
 hairpins on Monte Pomiciaro, then through the woods and over the lava fields along the rim
 of the Valle del Bove to the open ground at the top. The car starts at the bottom, on the
-edge of Zafferana, facing uphill. It is baked for the world scene only (`m7-bake --world
+edge of Zafferana, facing uphill. It is baked for the world scene only (`m7-bake --scene
 etna`, then `7m --bake-world`); it is not a scene of its own in the game's scene list.
 
 **Data** (`data/etna/`, 14.3 x 9.6 km, ETRS89 / UTM 33N; the world frame's point at
@@ -620,29 +620,14 @@ git); the TINITALY archive is then unpacked where it lies
 (`unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/`), which the script
 says when it is done.
 
-**Scene settings** (`bake/spec.rs`, `ETNA`; the world area `etna` in `WORLD`). The route
+**Scene settings** (`bake/spec.rs`, `ETNA`; the area `etna` in `WORLD`). The route
 is the ways numbered SP92 (OSM names the first part Via Cassone); at Rifugio Sapienza the
 number has three gaps across the plaza, bridged along the unnumbered ways of the same
 class. No drivable areas or arms: the side roads are built to 260 m from the route.
 
-**Baking** (measured on a four-core Linux machine): `m7-bake --world etna data/etna
-world-etna.m7scene` takes 1 min 46 s and 1.1 GB of memory and writes 71 MB; `7m
---bake-world world-etna.m7scene --bake-out DIR` then takes 2 min 32 s and 0.9 GB and
-writes 4,193 objects, 494 MB on disk:
-
-| Objects | Count | Size | Median object |
-|---|---:|---:|---:|
-| chunks at `low` geometry (5.5 million triangles) | 1,916 | 44.7 MB | 0.011 MB |
-| chunks at full geometry (81.3 million triangles) | 1,916 | 339.6 MB | 0.176 MB |
-| felt bricks (20 parked vehicles) | 137 | 47.0 MB | 0.370 MB |
-| mid objects | 41 | 17.2 MB | 0.425 MB |
-| far objects | 30 | 4.9 MB | 0.148 MB |
-| pictures from above (bricks, mid and far cells) | 151 | 55.4 MB | |
-
-A player at `low` reads the `low` chunks, the felt bricks and the mid and far objects:
-113.8 MB for the whole area (and the pictures from above where the globe's map shows
-them). `7m --check-world` finds every object where its parent lists it and nothing
-unlisted.
+**Baking**: `m7-bake --scene etna data/etna OUT_DIR/`, then `7m --bake-world
+OUT_DIR/etna.m7scene --bake-out DIR`. As a scene of its own it took 1 min 46 s and 1.1 GB of
+memory on a four-core Linux machine, and wrote 71 MB.
 
 **The road as baked**: 607 to 1,907 m, steepest gradient 10.6 % (10.2 % over 50 m),
 bank up to 7 %; the centre line keeps within 1.4 m of the OSM line through every
@@ -778,7 +763,7 @@ about 4.5 km) it lies in:
 
 ```sh
 cargo run --release -p m7-scene --bin m7-bake -- --scene busa --bricks 478210c,4782114 data/busa /tmp/scenes/
-./target/release/7m --bake-world /tmp/scenes/busa-bricks.m7scene --bake-out /tmp/world --world-format v11
+./target/release/7m --bake-world /tmp/scenes/busa-bricks.m7scene --bake-out /tmp/world
 ```
 
 The map and the photo are read whole, so every road keeps its width, its line, its stations
@@ -820,8 +805,8 @@ that fails (a bad entry in the feature file) prints why and leaves the last good
 it is. A watched pass gives the same bytes as a one-shot bake.
 
 The game drives bricks, so the edited place is driven from the few bricks it touches: bake
-them as above (`--bricks`), cut them with `7m --bake-world FILE --bake-out DIR
---world-format v11`, and start `7m --scene world --baked-url DIR`.
+them as above (`--bricks`), cut them with `7m --bake-world FILE --bake-out
+DIR`, and start `7m --scene world --baked-url DIR`.
 
 How a new place is declared, built and checked, and how a branch with a map in progress
 is brought up to date: [building-a-town.md](building-a-town.md).

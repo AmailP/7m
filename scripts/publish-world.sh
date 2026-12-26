@@ -1,50 +1,35 @@
 #!/usr/bin/env bash
-# Publish a baked world to its bucket (docs/world-publishing.md).
+# Publish a folder of scene bricks to its bucket (docs/world-publishing.md).
 #
 #   scripts/publish-world.sh [--dry-run [--public]] [--no-check] DIR
-#                                              publish the area baked in DIR (`7m --bake-world
-#                                              ... --bake-out DIR` writes DIR/v10/) into the
-#                                              bucket's folder of its map format, v10/
+#                                              publish the bricks in DIR (`7m --bake-world
+#                                              ... --bake-out DIR` writes DIR/v11/) into the
+#                                              bucket's folder of their format, v11/
 #
 # The bucket: Cloudflare R2, `rattonero-gt`, through its S3 endpoint (signing region
 # `auto`), read by players at https://bricks.gt.rattonero.com (packaging/world.txt). Its
 # public access (that address) and its CORS rules (GET and HEAD from any origin, ETag and
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
-# Scene bricks (v11, what the game reads): DIR is the bricks' folder, or holds it as v11/, and
-# is the whole set to be online. What its lists name goes up, objects first (the globe's
-# pictures among them, where `7m --bake-top DIR` has made them), then each set's licence
-# (osm/, open/), the places, the pictures' lists, the lists and the
-# index. A brick the bucket's lists hold and DIR's do not stops the run: bake or copy it into
-# DIR first; so do pictures of a cell the bucket has and DIR does not. The rest below is said
-# of the older v10 objects; the reading back, the sizes and the order hold for both.
+# DIR is the bricks' folder, or holds it as v11/, and is the whole set to be online. A brick
+# the bucket's lists hold and DIR's do not stops the run: bake or copy it into DIR first; so
+# do pictures of a cell the bucket has and DIR does not.
 #
-# One folder per version of the world's objects: DIR/vN/ goes to vN/ in the bucket, N the
-# game's m7_scene::world::WORLD_VERSION (10 now). Every area of a version is in that one
-# folder and the game shows them together; areas are published one at a time, each as it
-# is ready.
-#
-# Publishing: the folder is checked first (`7m --check-world DIR`, unless --no-check). The
-# bucket's keys under vN/ are listed, and its level-5 objects (directories and their lists
-# of pictures, fixed names shared by the areas reaching their cell) are fetched through the
-# S3 endpoint (not the public address, whose copies may be five minutes old) into a staging
-# folder, where `7m --merge-world DIR --merge-into STAGE --directories-only` merges DIR's
-# into them: DIR's areas replace their own parts, the other areas' parts stay; a directory
-# DIR's area no longer reaches loses that area's part. Then every object named by its
-# checksum that the bucket does not hold yet is uploaded, children before parents (levels
-# 15, 13, 11, 9), and each is read back through the public address and compared byte for
-# byte, with its Cache-Control. Only when all of them are there are the licence, then the
-# merged directories, then their lists, then the index uploaded (those whose bytes or whose
-# Cache-Control in the bucket differ) and read back through the S3 endpoint (their names
-# are fixed, so a copy at the public address may be an older one): a player sees the old
-# world or the new one, never a directory naming a missing object. An
+# Publishing: the folder is checked first (`7m --check-bricks DIR`, unless --no-check). The
+# bucket's keys under v11/ are listed. What DIR's lists name and the bucket does not hold yet
+# is uploaded, objects first (levels 13, 11, 9; the globe's pictures among them, where
+# `7m --bake-top DIR` has made them), and each is read back through the public address and
+# compared byte for byte, with its Cache-Control. Only when all of them are there are the
+# fixed names uploaded: each set's licence (osm/, open/), the places, the pictures' lists,
+# the lists and the index, last (those whose bytes or whose Cache-Control in the bucket
+# differ), read back through the S3 endpoint (a copy at the public address may be an older
+# one): a player sees the old set or the new one, never a list naming a missing object. An
 # object the bucket already holds under the same name must have the same size, or the run
-# stops. Nothing is deleted. One publisher at a time: two runs at once could each merge
-# the directories as they were before the other's.
+# stops. Nothing is deleted. One publisher at a time.
 #
-# --dry-run lists the bucket, fetches and merges the directories, and says what would be
-# uploaded; nothing is written to the bucket. With --public (scene bricks only) it asks the
-# public address about each of DIR's files instead, and needs no credentials.
+# --dry-run lists the bucket and says what would be uploaded; nothing is written to the
+# bucket. With --public it asks the public address about each of DIR's files instead, and
+# needs no credentials.
 #
 # Credentials: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 API token's S3 key, with
 # write access to the bucket), or under the names S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY
@@ -60,7 +45,7 @@
 #   M7_WORLD_PUBLIC    where players read it (default https://bricks.gt.rattonero.com)
 #   M7_WORLD_REGION    the signing region (default auto)
 #   M7_WORLD_KEYS      the file the keys are read from when not in the environment
-#   M7_BIN             the 7m binary for the check and the merge (default target/release/7m)
+#   M7_BIN             the 7m binary for the check (default target/release/7m)
 #   JOBS               uploads at once (default 8)
 #
 # Needs: bash, curl 7.75 or later (--aws-sigv4), xargs, shasum or sha256sum, md5 or md5sum.
@@ -117,27 +102,17 @@ fi
 
 [ -n "$dir" ] || die "which folder? (see --help)"
 dir=$(cd "$dir" && pwd)
-# The version folder: the scene bricks' (its index at the top), DIR itself or its v11/; else
-# DIR itself when it is one of the older objects' (vN, holding 5/), else the one vN/ in it.
-bricks=0
+# The bricks' folder (its index at the top): DIR itself or its v11/.
+export VF=v11
 if [ -f "$dir/index.m7i" ] && [ -d "$dir/osm" ]; then
-  root=$dir bricks=1
-elif [ -f "$dir/v11/index.m7i" ]; then
-  root=$dir/v11 bricks=1
-elif [ -d "$dir/5" ] && [[ "${dir##*/}" =~ ^v[0-9]+$ ]]; then
   root=$dir
+elif [ -f "$dir/$VF/index.m7i" ]; then
+  root=$dir/$VF
 else
-  vs=()
-  for v in "$dir"/v[0-9]*; do [ -d "$v/5" ] && [[ "${v##*/}" =~ ^v[0-9]+$ ]] && vs+=("$v"); done
-  [ "${#vs[@]}" = 1 ] || die "$dir holds ${#vs[@]} folders of a map format (vN/5): not one baked world"
-  root=${vs[0]}
+  die "$dir holds no scene bricks (no index.m7i, in it or in $VF/)"
 fi
-VF=${root##*/}
-[ "$bricks" = 0 ] || VF=v11
-export VF
-[ "$public" = 0 ] || [ "$bricks" = 1 ] || die "--public is for scene bricks (v11)"
 bin=${M7_BIN:-$ROOT/target/release/7m}
-[ "$bricks$check" = 10 ] || [ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN"
+[ "$check" = 0 ] || [ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN"
 
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -c1-64; }; else sha() { shasum -a 256 "$1" | cut -c1-64; }; fi
 if command -v md5sum >/dev/null; then md5() { md5sum "$1" | cut -c1-32; }; else md5() { command md5 -q "$1"; }; fi
@@ -169,8 +144,8 @@ s3() {
 }
 export -f s3
 
-# Whether a key has a fixed name (a directory or its list, the index, the licence): its
-# bytes change when an area is published, unlike an object named by its checksum.
+# Whether a key has a fixed name (a list, the places, the index, a licence): its bytes
+# change when bricks are published, unlike an object named by its checksum.
 fixed_name() {
   case "$1" in */5/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
 }
@@ -232,8 +207,7 @@ export -f put
 
 if [ "$check" = 1 ]; then
   echo "checking $dir"
-  if [ "$bricks" = 1 ]; then how=--check-bricks; else how=--check-world; fi
-  "$bin" "$how" "$root" || die "the folder did not pass its check"
+  "$bin" --check-bricks "$root" || die "the folder did not pass its check"
 fi
 
 # What the bucket holds: "key size etag" lines.
@@ -241,7 +215,7 @@ held=$(mktemp)
 work=$(mktemp -d)
 trap 'rm -rf "$held" "$work"' EXIT
 
-# ---- Scene bricks: what DIR's lists name -------------------------------------------------
+# ---- What DIR's lists name -------------------------------------------------
 # The rows of a list as "KEY-UNDER-THE-FOLDER-WITHOUT-LEVEL" parts: cell, kind, checksum. A
 # list is 16 bytes, then rows of 17: the cell's number, the kind's code, the checksum, the
 # numbers' low byte first (m7_scene::bricks::List). A cell's token is its number in
@@ -285,53 +259,51 @@ cells() {
     echo "$id" | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)/\8\7\6\5\4\3\2\1/; s/0*$//'
   done
 }
-if [ "$bricks" = 1 ]; then
-  # (the game reads the lists the index names, and no other: a region it forgets is lost)
-  whole "$root/index.m7i" M7BINDX 8 || die "$root/index.m7i is not a whole index"
-  cells "$root/index.m7i" | sort > "$work/index-cells"
-  for f in "$root"/osm/5/*.list; do f=${f##*/}; echo "${f%.list}"; done | sort | cmp -s - "$work/index-cells" ||
-    die "$root/index.m7i does not name the lists in osm/5, one for one: cut the bricks into one folder again"
-  for f in "$root"/osm/5/*.list; do whole "$f" M7BLIST 17 || die "$f is not a whole list"; done
-  for f in "$root"/osm/5/*.list; do rows "$f"; done > "$work/rows"
-  while read -r cell kind sum; do
-    set=osm
-    case "$kind" in *heights) set=open ;; esac
-    found=
-    for level in 11 9; do
-      rel=$set/$level/$cell.$sum.$kind.m7z
-      [ ! -f "$root/$rel" ] || found=$rel
-    done
-    [ -n "$found" ] || die "$cell.$sum.$kind.m7z is listed and not in $root"
-    printf '%s\t%s\n' "$VF/$found" "$root/$found"
-  done < "$work/rows" > "$work/named"
-  # (the pictures there, once: a list names them by level and checksum)
-  for level in 13 11 9; do
-    for f in "$root/osm/$level"/*.top.m7p; do
-      [ -f "$f" ] || continue
-      f=${f##*/} sum=${f%.top.m7p}
-      printf '%s %s %s\n' "$level" "${sum##*.}" "$f"
-    done
-  done > "$work/there"
-  for f in "$root"/osm/5/*.top.m7l; do
+# (the game reads the lists the index names, and no other: a region it forgets is lost)
+whole "$root/index.m7i" M7BINDX 8 || die "$root/index.m7i is not a whole index"
+cells "$root/index.m7i" | sort > "$work/index-cells"
+for f in "$root"/osm/5/*.list; do f=${f##*/}; echo "${f%.list}"; done | sort | cmp -s - "$work/index-cells" ||
+  die "$root/index.m7i does not name the lists in osm/5, one for one: cut the bricks into one folder again"
+for f in "$root"/osm/5/*.list; do whole "$f" M7BLIST 17 || die "$f is not a whole list"; done
+for f in "$root"/osm/5/*.list; do rows "$f"; done > "$work/rows"
+while read -r cell kind sum; do
+  set=osm
+  case "$kind" in *heights) set=open ;; esac
+  found=
+  for level in 11 9; do
+    rel=$set/$level/$cell.$sum.$kind.m7z
+    [ ! -f "$root/$rel" ] || found=$rel
+  done
+  [ -n "$found" ] || die "$cell.$sum.$kind.m7z is listed and not in $root"
+  printf '%s\t%s\n' "$VF/$found" "$root/$found"
+done < "$work/rows" > "$work/named"
+# (the pictures there, once: a list names them by level and checksum)
+for level in 13 11 9; do
+  for f in "$root/osm/$level"/*.top.m7p; do
     [ -f "$f" ] || continue
-    pictures "$f" > "$work/pictures" || die "$f is not a whole list of pictures"
-    awk 'FILENAME == ARGV[1] { name[$1 " " $2] = $3; next }
-      { print $1, $2, (($1 " " $2) in name ? name[$1 " " $2] : "-") }' "$work/there" "$work/pictures" > "$work/found"
-    while read -r level sum name; do
-      [ "$name" != - ] || die "$f lists a picture of level $level, $sum, that is not in $root"
-      printf '%s\t%s\n' "$VF/osm/$level/$name" "$root/osm/$level/$name"
-    done < "$work/found"
-  done >> "$work/named"
-  [ -s "$work/named" ] || die "$root lists no brick"
-  { # the fixed names, in the order they go up
-    for set in osm open; do printf '%s\n' "$set/LICENCE.txt"; done
-    for f in "$root"/osm/5/*.places "$root"/osm/5/*.top.m7l "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
-    echo index.m7i
-  } | while read -r rel; do
-    [ -f "$root/$rel" ] || die "$root has no $rel"
-    printf '%s\t%s\n' "$VF/$rel" "$root/$rel"
-  done > "$work/fixed-names"
-fi
+    f=${f##*/} sum=${f%.top.m7p}
+    printf '%s %s %s\n' "$level" "${sum##*.}" "$f"
+  done
+done > "$work/there"
+for f in "$root"/osm/5/*.top.m7l; do
+  [ -f "$f" ] || continue
+  pictures "$f" > "$work/pictures" || die "$f is not a whole list of pictures"
+  awk 'FILENAME == ARGV[1] { name[$1 " " $2] = $3; next }
+    { print $1, $2, (($1 " " $2) in name ? name[$1 " " $2] : "-") }' "$work/there" "$work/pictures" > "$work/found"
+  while read -r level sum name; do
+    [ "$name" != - ] || die "$f lists a picture of level $level, $sum, that is not in $root"
+    printf '%s\t%s\n' "$VF/osm/$level/$name" "$root/osm/$level/$name"
+  done < "$work/found"
+done >> "$work/named"
+[ -s "$work/named" ] || die "$root lists no brick"
+{ # the fixed names, in the order they go up
+  for set in osm open; do printf '%s\n' "$set/LICENCE.txt"; done
+  for f in "$root"/osm/5/*.places "$root"/osm/5/*.top.m7l "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
+  echo index.m7i
+} | while read -r rel; do
+  [ -f "$root/$rel" ] || die "$root has no $rel"
+  printf '%s\t%s\n' "$VF/$rel" "$root/$rel"
+done > "$work/fixed-names"
 
 # The headers of a key at the public address as a "key size etag" line; nothing when it is
 # not there (404); any other answer fails.
@@ -380,19 +352,6 @@ else
   echo "the bucket holds $(wc -l < "$held" | tr -d ' ') objects under $VF/"
 fi
 
-# The bucket's directories and lists, fetched whole through the endpoint, and DIR's merged
-# into them (`7m --merge-world ... --directories-only`).
-stage=$work/stage
-if [ "$bricks" = 0 ]; then
-mkdir -p "$stage/$VF/5"
-awk -v p="^$VF/5/" '$1 ~ p { print $1 }' "$held" | while read -r key; do
-  s3 GET "/$key" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
-    -o "$stage/$key" || die "cannot fetch $key from the bucket"
-done
-echo "fetched the bucket's $(ls "$stage/$VF/5" | wc -l | tr -d ' ') directories and lists"
-"$bin" --merge-world "$root" --merge-into "$stage" --directories-only || die "the directories could not be merged"
-fi
-
 # An object of the bucket, by its key, into a file.
 fetch() {
   if [ "$public" = 1 ]; then
@@ -401,9 +360,9 @@ fetch() {
     s3 GET "/$1" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" -o "$2"
   fi
 }
-# Scene bricks: whatever the bucket's lists hold has to be in DIR's too (a brick of the same
+# Whatever the bucket's lists hold has to be in DIR's too (a brick of the same
 # cell and kind, of this bake or another), or the new lists would drop it.
-if [ "$bricks" = 1 ] && awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
+if awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
   fetch "$VF/index.m7i" "$work/index" || die "cannot fetch the bucket's index"
   whole "$work/index" M7BINDX 8 || die "the bucket's index is not whole"
   for cell in $(cells "$work/index"); do
@@ -430,23 +389,6 @@ fi
 # The held line of a key, if any.
 held_line() { awk -v k="$1" '$1 == k { print; exit }' "$held"; }
 
-# The objects to upload, children first; a held object of another size stops the run.
-plan() { # LEVEL... -> "key<TAB>file" lines of what is not held
-  local level f key line
-  for level in "$@"; do
-    [ -d "$root/$level" ] || continue
-    for f in "$root/$level"/*; do
-      key=$VF/$level/${f##*/}
-      line=$(held_line "$key")
-      if [ -z "$line" ]; then
-        printf '%s\t%s\n' "$key" "$f"
-      elif [ "$(echo "$line" | cut -d' ' -f2)" != "$(size "$f")" ]; then
-        echo "publish-world: $key is in the bucket with another size: stopping" >&2
-        return 1
-      fi
-    done
-  done
-}
 # Fixed names: uploaded when their bytes differ (the listing's ETag is the MD5 of a single
 # upload), or when the bucket's copy has another Cache-Control (asked of the endpoint).
 fixed() { # KEY FILE
@@ -460,50 +402,37 @@ fixed() { # KEY FILE
   printf '%s\t%s\n' "$1" "$2"
 }
 
-levels="15 13 11 9"
-if [ "$bricks" = 1 ]; then
-  while IFS=$'\t' read -r key f; do
-    line=$(held_line "$key")
-    if [ -z "$line" ]; then
-      printf '%s\t%s\n' "$key" "$f"
-    elif [ "$(echo "$line" | cut -d' ' -f2)" != "$(size "$f")" ]; then
-      die "$key is in the bucket with another size: stopping"
-    fi
-  done < "$work/named" > "$work/objects"
-  while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" > "$work/fixed"
-else
-plan $levels > "$work/objects" || die "the bucket does not match the folder"
-# (the licence, the directories, then their lists: a list names a directory's areas)
-{
-  fixed "$VF/LICENCE.txt" packaging/world/LICENCE.txt
-  for f in "$stage/$VF"/5/*.m7t; do if [ -f "$f" ]; then fixed "$VF/5/${f##*/}" "$f"; fi; done
-  for f in "$stage/$VF"/5/*.top.m7l; do if [ -f "$f" ]; then fixed "$VF/5/${f##*/}" "$f"; fi; done
-  # the index of every directory, last: a game reads it first, then the directories it names
-  fixed "$VF/index.m7i" "$stage/$VF/index.m7i"
-} > "$work/fixed"
-fi
+while IFS=$'\t' read -r key f; do
+  line=$(held_line "$key")
+  if [ -z "$line" ]; then
+    printf '%s\t%s\n' "$key" "$f"
+  elif [ "$(echo "$line" | cut -d' ' -f2)" != "$(size "$f")" ]; then
+    die "$key is in the bucket with another size: stopping"
+  fi
+done < "$work/named" > "$work/objects"
+while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" > "$work/fixed"
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licence, the directories, their lists and the index"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the places, the lists and the index"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"
   exit 0
 fi
 
-# Children first, each level whole before its parents; then the fixed names.
-for level in $levels; do
-  grep -E "^$VF/((osm|open)/)?$level/" "$work/objects" > "$work/level" || continue
+# The objects, each level whole before the next; then the fixed names.
+for level in 13 11 9; do
+  grep -E "^$VF/(osm|open)/$level/" "$work/objects" > "$work/level" || continue
   n=$(count "$work/level")
   tr '\t\n' '\0\0' < "$work/level" | xargs -0 -n 2 -P "${JOBS:-8}" bash -c 'put "$0" "$1"' > "$work/done" ||
-    die "level $level: not every object went up and read back (see above); the directories were not touched"
+    die "level $level: not every object went up and read back (see above); the lists were not touched"
   [ "$(count "$work/done")" = "$n" ] || die "level $level: $(count "$work/done") of $n read back"
   echo "level $level: $n objects up and read back"
 done
 if [ -s "$work/fixed" ]; then
   tr '\t\n' '\0\0' < "$work/fixed" | xargs -0 -n 2 -P 1 bash -c 'put "$0" "$1"' > "$work/done" ||
-    die "the licence, a directory or a list did not go up (see above)"
-  echo "licence, directories or lists, index: $(count "$work/done") up and read back"
+    die "a licence, a list or the index did not go up (see above)"
+  echo "licences, places, lists, index: $(count "$work/done") up and read back"
 fi
 echo "published $dir to $PUBLIC/$VF/"

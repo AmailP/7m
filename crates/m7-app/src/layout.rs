@@ -44,17 +44,19 @@ pub const RAIL_BEAM: [f64; 2] = [0.45, 0.80];
 /// for a base height a little off the car's ground).
 pub const BARRIER_Y: [f64; 2] = [-0.5, 1.3];
 
-/// Broad phase for many obstacles: a uniform grid of `CELL` m cells listing every
-/// obstacle whose bounds, grown by `MARGIN`, overlap the cell (in obstacle order). Every
-/// obstacle the narrow phase could touch with the car origin in a cell is listed in it.
+/// Broad phase for many obstacles: cells of `CELL` m listing every obstacle whose bounds,
+/// grown by `MARGIN`, overlap the cell (in obstacle order). Every obstacle the narrow phase
+/// could touch with the car origin in a cell is listed in it. Only cells with an obstacle
+/// are held, so places far apart in one frame cost what stands in them, and obstacles
+/// appended to the list are added without touching the ones before (`add`).
 #[derive(Clone, Debug)]
 pub struct ObstacleGrid {
-    pub x0: f64,
-    pub z0: f64,
-    pub nx: usize,
-    pub nz: usize,
-    start: Vec<u32>,
-    items: Vec<u32>,
+    /// The cells' origin: the least corner of the bounds it was built with.
+    x0: f64,
+    z0: f64,
+    cells: std::collections::HashMap<[i32; 2], Vec<u32>>,
+    /// How many obstacles are in it.
+    n: usize,
 }
 
 impl ObstacleGrid {
@@ -84,67 +86,46 @@ impl ObstacleGrid {
     }
 
     pub fn build(obstacles: &[Obstacle]) -> ObstacleGrid {
-        let bb: Vec<[f64; 4]> = obstacles.iter().map(Self::bounds).collect();
-        let (mut x0, mut x1, mut z0, mut z1) = (
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        );
-        for b in &bb {
+        let (mut x0, mut z0) = (f64::INFINITY, f64::INFINITY);
+        for ob in obstacles {
+            let b = Self::bounds(ob);
             x0 = x0.min(b[0]);
-            x1 = x1.max(b[1]);
             z0 = z0.min(b[2]);
-            z1 = z1.max(b[3]);
         }
-        if bb.is_empty() {
-            (x0, x1, z0, z1) = (0.0, 1.0, 0.0, 1.0);
+        if obstacles.is_empty() {
+            (x0, z0) = (0.0, 0.0);
         }
-        let c = Self::CELL;
-        let nx = (((x1 - x0) / c).floor() as usize + 1).max(1);
-        let nz = (((z1 - z0) / c).floor() as usize + 1).max(1);
-        let mut cells: Vec<Vec<u32>> = vec![Vec::new(); nx * nz];
-        for (i, b) in bb.iter().enumerate() {
-            let (i0, i1) = (
-                ((b[0] - x0) / c).floor() as usize,
-                (((b[1] - x0) / c).floor() as usize).min(nx - 1),
-            );
-            let (k0, k1) = (
-                ((b[2] - z0) / c).floor() as usize,
-                (((b[3] - z0) / c).floor() as usize).min(nz - 1),
-            );
+        let mut g = ObstacleGrid {
+            x0,
+            z0,
+            cells: Default::default(),
+            n: 0,
+        };
+        g.add(obstacles);
+        g
+    }
+
+    /// The obstacles appended to `obstacles` since the last `add` (or `build`), put in.
+    pub fn add(&mut self, obstacles: &[Obstacle]) {
+        for (i, ob) in obstacles.iter().enumerate().skip(self.n) {
+            let b = Self::bounds(ob);
+            let ([i0, k0], [i1, k1]) = (self.cell(b[0], b[2]), self.cell(b[1], b[3]));
             for k in k0..=k1 {
                 for ix in i0..=i1 {
-                    cells[k * nx + ix].push(i as u32);
+                    self.cells.entry([ix, k]).or_default().push(i as u32);
                 }
             }
         }
-        let mut start = Vec::with_capacity(nx * nz + 1);
-        let mut items = Vec::new();
-        for cell in cells {
-            start.push(items.len() as u32);
-            items.extend(cell);
-        }
-        start.push(items.len() as u32);
-        ObstacleGrid {
-            x0,
-            z0,
-            nx,
-            nz,
-            start,
-            items,
-        }
+        self.n = obstacles.len();
+    }
+
+    fn cell(&self, x: f64, z: f64) -> [i32; 2] {
+        [x - self.x0, z - self.z0].map(|d| (d / Self::CELL).floor() as i32)
     }
 
     /// Obstacles that may touch a car whose origin is at (x, z), in obstacle order.
     pub fn query(&self, x: f64, z: f64) -> &[u32] {
-        let fx = (x - self.x0) / Self::CELL;
-        let fz = (z - self.z0) / Self::CELL;
-        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
-            return &[];
-        }
-        let c = fz as usize * self.nx + fx as usize;
-        &self.items[self.start[c] as usize..self.start[c + 1] as usize]
+        self.cells.get(&self.cell(x, z)).map_or(&[], |v| v)
     }
 }
 
@@ -891,6 +872,74 @@ pub fn place_bounds(at: [f64; 2]) -> [f64; 4] {
 mod tests {
     use super::*;
     use m7_physics::Terrain;
+
+    /// Obstacles of every shape in a 200 m square round `at`, spread by a fixed rule.
+    fn some_obstacles(at: [f64; 2]) -> Vec<Obstacle> {
+        let model = Layout::parking_lot().obstacles[0];
+        (0..60)
+            .map(|i| {
+                let f = |k: usize| ((i * k) % 200) as f64 - 100.0;
+                let c = [at[0] + f(37), at[1] + f(53)];
+                let shape = match i % 3 {
+                    0 => Shape::Circle { c, r: 0.3 },
+                    1 => Shape::Aabb {
+                        c,
+                        half: [2.0, 9.0],
+                    },
+                    _ => Shape::Segment {
+                        a: c,
+                        b: [c[0] + f(17), c[1] + f(29)],
+                        r: 0.2,
+                        y: [0.0, 1.0],
+                    },
+                };
+                Obstacle { shape, ..model }
+            })
+            .collect()
+    }
+
+    /// Two places 190 km apart in one frame: the grid holds the squares with something in
+    /// them, adding the second place's obstacles later gives what building with all of
+    /// them gives, and every obstacle whose bounds hold a point is listed there, in order.
+    #[test]
+    fn the_obstacle_grid_holds_only_squares_with_something() {
+        let mut all = some_obstacles([0.0, 0.0]);
+        let mut grown = ObstacleGrid::build(&all);
+        let near = grown.cells.len();
+        all.extend(some_obstacles([-150_000.0, 120_000.0]));
+        grown.add(&all);
+        assert!(
+            grown.cells.len() <= 3 * near,
+            "{} squares, {near} for one place",
+            grown.cells.len()
+        );
+        let whole = ObstacleGrid::build(&all);
+        for at in [[0.0, 0.0], [-150_000.0, 120_000.0]] {
+            for i in -30..=30 {
+                for k in -30..=30 {
+                    let p = [at[0] + 5.0 * i as f64, at[1] + 5.0 * k as f64];
+                    let touching: Vec<u32> = (0..all.len() as u32)
+                        .filter(|&o| {
+                            let b = ObstacleGrid::bounds(&all[o as usize]);
+                            p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3]
+                        })
+                        .collect();
+                    for g in [&grown, &whole] {
+                        let got = g.query(p[0], p[1]);
+                        assert!(
+                            got.windows(2).all(|w| w[0] < w[1]),
+                            "out of order at {p:?}: {got:?}"
+                        );
+                        assert!(
+                            touching.iter().all(|o| got.contains(o)),
+                            "{p:?}: {got:?} lacks one of {touching:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(whole.query(50_000.0, 50_000.0).is_empty());
+    }
 
     #[test]
     fn place_bounds_by_spot() {

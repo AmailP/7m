@@ -14,7 +14,7 @@
 # and its size is only what to expect: the service does not give the same bytes twice.
 # The baker checks its content against data/busa/window.json (osm_content). In git, not
 # listed: data/busa/{window.json,osm_water.json,*.overpassql}.
-# etna (after busa): the SP92 up Etna, a world area only (`m7-bake --world etna`): INGV's
+# etna (after busa): the SP92 up Etna (`m7-bake --scene etna`): INGV's
 # TINITALY 1.1 elevation model (10 m, one 50 x 50 km archive, unpacked in its folder before
 # the bake: window.json reads data/etna/tinitaly/w41510_s10/), the Copernicus tile N37 E015,
 # and its roads and buildings from the Overpass API as busa's. In git, not listed:

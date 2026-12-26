@@ -197,13 +197,18 @@ fn esc_rule(
     mut pane: ResMut<crate::records_pane::RecordsPane>,
     mut menu: ResMut<crate::touch_menu::TouchMenu>,
     try_card: Option<Res<crate::try_card::TryCard>>,
-    mut globe: Option<ResMut<crate::globe::Globe>>,
+    (mut globe, hands): (
+        Option<ResMut<crate::globe::Globe>>,
+        Option<Res<crate::globe::Hands>>,
+    ),
 ) {
     let esc = [Function::Back, Function::Quit]
         .into_iter()
         .any(|f| bindings::keyboard().fixed_pressed(&keys, f));
     let b = pads.iter().any(|p| p.just_pressed(GamepadButton::East));
-    if !esc && !b {
+    // (On the globe the controller's button for "back" is its map's or the wheel's binding.)
+    let back = hands.is_some_and(|h| h.back);
+    if !esc && !b && !back {
         return;
     }
     let mut open: Open = [false; Layer::STACK.len()];
@@ -222,6 +227,15 @@ fn esc_rule(
             Layer::Drawer => drawer.open,
             Layer::Globe => globe.as_ref().is_some_and(|g| g.open),
         };
+    }
+    if !esc && top(&open) == Some(Layer::Globe) {
+        if let Some(g) = globe.as_mut().filter(|_| back) {
+            g.close();
+        }
+        return;
+    }
+    if !esc && !b {
+        return;
     }
     // (Esc and B in the same frame: one press, Esc's.)
     match on_press(&open, !esc, crate::help::can_quit()) {
@@ -371,6 +385,33 @@ mod tests {
         w.run_system_once(esc_rule).unwrap();
         assert!(!w.resource::<crate::globe::Globe>().open);
         assert!(w.resource::<UiFlags>().help && !w.resource::<QuitCard>().open);
+    }
+
+    /// On the globe a controller closes it with its own button for that; a B that is not it
+    /// leaves the globe, and what is under it, open.
+    #[test]
+    fn a_controller_closes_the_globe_with_its_own_button() {
+        use bevy::ecs::system::RunSystemOnce;
+        for back in [false, true] {
+            let mut w = World::new();
+            w.init_resource::<ButtonInput<KeyCode>>();
+            w.insert_resource(UiFlags { help: true, paused: false, autodrive: false, frozen: true, waiting: false });
+            w.init_resource::<QuitCard>();
+            w.init_resource::<crate::name_prompt::NamePrompt>();
+            w.init_resource::<Typing>();
+            w.init_resource::<crate::notes::NoteMode>();
+            w.init_resource::<crate::drawer::DrawerModel>();
+            w.init_resource::<crate::records_pane::RecordsPane>();
+            w.init_resource::<crate::touch_menu::TouchMenu>();
+            w.insert_resource(crate::globe::Globe::for_tests());
+            w.insert_resource(crate::globe::Hands::closing(back));
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::East);
+            w.spawn(pad);
+            w.run_system_once(esc_rule).unwrap();
+            assert_eq!(w.resource::<crate::globe::Globe>().open, !back);
+            assert!(w.resource::<UiFlags>().help);
+        }
     }
 
     /// A layer whose Esc is its own word is left to it, and hides what is under it.

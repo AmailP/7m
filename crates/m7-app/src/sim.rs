@@ -563,6 +563,11 @@ impl Sim {
 
     /// Car `i` at a goal, whose ground (on scene bricks) has been waited for.
     fn put(&mut self, i: usize, label: &str, goal: Goal) -> Result<String, String> {
+        if let (Goal::Start { p, .. } | Goal::Spot((p, _, _)), Some(w)) = (&goal, &self.world) {
+            if i == 0 && w.ready_near(*p) && w.terrain.tile_at(p[0], p[1]).is_none() {
+                return Err(format!("no ground at {:.0}, {:.0}: there is none in the world's bricks", p[0], p[1]));
+            }
+        }
         match goal {
             Goal::At { p, yaw, free } => match self.world.clone() {
                 // (as a jump lands: on the nearest road of the bricks round it)
@@ -718,21 +723,8 @@ impl Sim {
             return Ok(());
         }
         let road = if free { "" } else { ", and no road within 1500 m" };
-        if w.terrain.tile_at(p[0], p[1]).is_none() {
-            return Err(format!(
-                "no ground at {:.0}, {:.0} in the world's bricks (out at sea or beyond the area){road}",
-                p[0], p[1]
-            ));
-        }
-        // (the seabed: a brick, under the sea's surface)
-        let h = m7_physics::Terrain::height(&*w.terrain, p[0], p[1]);
-        if let Some(sea) = w.sea_within(p, 0.0).filter(|&sea| h < sea) {
-            return Err(format!(
-                "no ground at {:.0}, {:.0}: it is out at sea, {:.0} m down{road}",
-                p[0],
-                p[1],
-                sea - h
-            ));
+        if let Some(why) = w.no_ground(p) {
+            return Err(format!("no ground at {:.0}, {:.0}: {why}{road}", p[0], p[1]));
         }
         // (or of its other lane, the one a listed place's start is in)
         let lanes = [landing.map(|l| (l.0, l.1, l.2)), self.road_reset_point(p, yaw)];
@@ -787,7 +779,11 @@ impl Sim {
             w.pump(p, &mut layout);
             self.layout = layout;
             let at = format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees());
-            let goal = Goal::At { p, yaw, free: true };
+            // (put down as it would have been with the ground there: `put`)
+            let goal = match level.is_finite() {
+                true => Goal::Spot((p, yaw, level)),
+                false => Goal::Start { p, yaw },
+            };
             self.world_place = Some((at, goal, bevy::platform::time::Instant::now()));
             return;
         }
