@@ -6,7 +6,7 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
-use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, Tree, Wall, COVER_TILE, STONE_WALLS};
+use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
@@ -528,6 +528,63 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
         }
     }
     (rail, minor, built)
+}
+
+/// The walls beside the mouths of the railway's tunnels, that hold the hill it runs into: none on
+/// a side where the ground is not higher than the track, or where a road lies.
+pub fn wings(built: &[Scenery], land: &Land, roads: &Roads) -> Vec<Wall> {
+    /// From the track's middle to a wall [m], and how high the ground behind stands at least.
+    const ASIDE: f64 = 5.3;
+    const HOLDS: f64 = 0.8;
+    let mut out = Vec::new();
+    for (mouth, into) in built.iter().filter(|b| b.kind == scenery::PORTAL).map(|b| (b.pts[0], b.pts[1])) {
+        let u = [into[0] - mouth[0], into[2] - mouth[2]];
+        for side in [-1.0, 1.0] {
+            let at = |back: f64, d: f64| [mouth[0] - back * u[0] - side * d * u[1], mouth[2] - back * u[1] + side * d * u[0]];
+            let stands = |back: &f64| {
+                let p = at(*back, ASIDE);
+                let behind = land.at(at(*back, ASIDE + 1.2)).max(land.at(at(*back, ASIDE + 2.2)));
+                (behind > mouth[1] + HOLDS && roads.gap(p, |_, _| false) > 1.2).then_some((p, behind + 0.3))
+            };
+            let (pts, top): (Vec<P2>, Vec<f64>) = [0.5, 2.0, 3.5, 5.0, 6.5].iter().map_while(stands).unzip();
+            if pts.len() >= 2 {
+                out.push(Wall { foot: vec![mouth[1] - 0.5; pts.len()], pts, top, thick: 0.6, kind: wall::RETAINING });
+            }
+        }
+    }
+    out
+}
+
+/// A culvert where a stream meets a road that no bridge or tunnel carries there.
+pub fn culverts(map: &Brick, roads: &Roads, plan: &Plan) -> Vec<Structure> {
+    /// Its bore, how far it reaches past the verge, and the least from the next one or from a
+    /// bridge along the road [m] (estimates).
+    const BORE: f64 = 1.0;
+    const PAST: f64 = 2.0;
+    const APART: f64 = 5.0;
+    let mut out: Vec<Structure> = Vec::new();
+    for l in map.lines.iter().filter(|l| l.kind == line::STREAM) {
+        for w in split(&metres(&l.pts), 4.0).windows(2) {
+            let u = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+            for (r, i, _) in roads.around(w[0]) {
+                let ss = &roads.roads[r].samples;
+                let Some(b) = ss.get(i + 1) else { continue };
+                let (a, v) = (&ss[i], [b.p[0] - ss[i].p[0], b.p[1] - ss[i].p[1]]);
+                let q = [w[0][0] - a.p[0], w[0][1] - a.p[1]];
+                let turn = v[0] * u[1] - v[1] * u[0];
+                let (t, along) = ((q[0] * u[1] - q[1] * u[0]) / turn, (q[0] * v[1] - q[1] * v[0]) / turn);
+                if turn.abs() < 1e-9 || !(0.0..1.0).contains(&t) || !(0.0..1.0).contains(&along) || plan.inset(a.p) > 0.0 {
+                    continue;
+                }
+                let s = a.s + t * (b.s - a.s);
+                if roads.structures.iter().chain(&out).any(|o| o.road as usize == r && s > o.s[0] - APART && s < o.s[1] + APART) {
+                    continue;
+                }
+                out.push(Structure { kind: StructKind::Culvert, road: r as u32, s: [s - 0.5 * BORE, s + 0.5 * BORE], half: a.hw.map(|h| h + a.verge + PAST), height: BORE, piers: Vec::new(), name: String::new() });
+            }
+        }
+    }
+    out
 }
 
 /// The heading of a direction (0 along x, towards -z positive).

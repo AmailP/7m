@@ -393,6 +393,38 @@ fn a_railway_bridge_lies_at_the_level_of_its_bank() {
 }
 
 #[test]
+fn a_railway_tunnels_mouth_has_a_wall_on_each_side_that_holds_the_hill() {
+    let m = middle(cell());
+    // (a cutting 8 m wide into a hill, the tunnel from its end on)
+    let hill = |p: P2| Some(20.0 + if p[1] > m[1] + 60.0 { 12.0 } else { (0.8 * ((p[0] - m[0] - 100.0).abs() - 4.0)).clamp(0.0, 12.0) });
+    let rail = |id: u64, z: [f64; 2], t: Tags| Line { id, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: z.map(|z| [m[0] + 100.0, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec() };
+    let lines = vec![rail(1, [0.0, 58.0], Tags::default()), rail(2, [58.0, 140.0], tags(&[(key::OVER, over::TUNNEL)]))];
+    let s = joined(&Brick { lines, ..Default::default() }, &ground(cell(), hill, |_| 0.0, |_| None));
+    assert_eq!(s.scenery.len(), 1, "one mouth in the open");
+    let w: Vec<&Wall> = s.walls.iter().filter(|w| w.kind == wall::RETAINING).collect();
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert!(w.iter().all(|w| w.pts.iter().all(|p| p[1] < m[1] + 58.0 && ((p[0] - m[0] - 100.0).abs() - 5.3).abs() < 0.1)), "beside the track, before the mouth: {w:?}");
+    assert!(w.iter().all(|w| (0..w.pts.len()).all(|i| w.foot[i] < 20.0 && w.top[i] > 21.5)), "{w:?}");
+}
+
+#[test]
+fn a_stream_goes_under_a_road_in_a_culvert() {
+    let m = middle(cell());
+    let stream = Line { id: 3, kind: line::STREAM, pts: [[100.0, -50.0], [104.0, 50.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0) as i32)).to_vec(), ..Default::default() };
+    let made = |r: Road, deep: f64| {
+        let valley = |p: P2| Some(20.0 - if (60.0..140.0).contains(&(p[0] - m[0])) { deep } else { 0.0 });
+        joined(&Brick { roads: vec![r], lines: vec![stream.clone()], ..Default::default() }, &ground(cell(), valley, |_| 0.0, |_| None)).structures
+    };
+    let c = made(road(m, 200), 0.0);
+    assert_eq!(c.iter().map(|c| (c.kind, c.road, (0.5 * (c.s[0] + c.s[1])).round())).collect::<Vec<_>>(), [(StructKind::Culvert, 0, 102.0)]);
+    // Under a bridge it needs none.
+    let mut over = road(m, 200);
+    let on = over.ways[0].clone();
+    over.ways = vec![on.clone(), Stretch { from: 2, tags: tags(&[(key::WIDTH, 600), (key::OVER, over::BRIDGE)]), ..on.clone() }, Stretch { from: 8, ..on }];
+    assert_eq!(made(over, 8.0).iter().map(|c| c.kind).collect::<Vec<_>>(), [StructKind::Bridge]);
+}
+
+#[test]
 fn a_road_over_a_step_in_the_ground_bends_no_tighter_than_a_car_can_follow() {
     let m = middle(cell());
     let s = joined(&Brick { roads: vec![road(m, 200)], ..Default::default() }, &ground(cell(), |p| Some(if p[0] < m[0] + 4.0 { 20.0 } else { 26.0 }), |_| 0.0, |_| None));
