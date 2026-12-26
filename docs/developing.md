@@ -161,9 +161,9 @@ Workspace:
 - `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
 - `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists: what has no
   source. Its test `walls` reads `Cargo.lock` and the walled crates' sources: a new crate, a new
-  dependency behind the walls or a new line there that opens a file
-  (`tests/data/reaches_out.txt`) is entered there, and seen in review.
-- `scripts/bake-shut-in.sh OUT_DIR FOR_OSM FOR_OPEN [COMPARE_DIR]` (macOS) bakes both folders with
+  dependency behind the walls, a new line of a manifest there (`tests/data/manifests.txt`) or one that
+  opens a file (`tests/data/reaches_out.txt`) is entered there, and seen in review.
+- `scripts/bake-shut-in.sh NEW_OUT_DIR FOR_OSM FOR_OPEN [COMPARE_DIR]` (macOS) bakes both folders with
   everything but each baker's own input shut to it. An extract newly fetched from the map's
   service is checked before its line is approved: `M7_FOR_OSM=... cargo test --release -p m7-osm
   -- --ignored fetched`.

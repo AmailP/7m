@@ -1,0 +1,59 @@
+m7-cells: [package]
+m7-cells: name = "m7-cells"
+m7-cells: version.workspace = true
+m7-cells: edition.workspace = true
+m7-cells: license.workspace = true
+m7-cells: description = "What every folder of 7m's scene bricks shares: S2 cells, the regional frame, the object files and their lists."
+m7-cells: [dependencies]
+m7-cells: miniz_oxide = "0.8"
+m7-inputs: [package]
+m7-inputs: name = "m7-inputs"
+m7-inputs: version.workspace = true
+m7-inputs: edition.workspace = true
+m7-inputs: license.workspace = true
+m7-inputs: description = "The one door to a baker's input folder: every file listed, of a source of that baker's, and what its content says it is."
+m7-inputs: [dependencies]
+m7-osm-format: [package]
+m7-osm-format: name = "m7-osm-format"
+m7-osm-format: version.workspace = true
+m7-osm-format: edition.workspace = true
+m7-osm-format: license.workspace = true
+m7-osm-format: description = "The format of 7m's scene bricks' map folder (osm/): its types, writer and reader. It reads no source."
+m7-osm-format: [dependencies]
+m7-osm-format: m7-cells = { path = "../m7-cells" }
+m7-open-format: [package]
+m7-open-format: name = "m7-open-format"
+m7-open-format: version.workspace = true
+m7-open-format: edition.workspace = true
+m7-open-format: license.workspace = true
+m7-open-format: description = "The format of 7m's scene bricks' open-data folder (open/): its types, writer and reader. It reads no source."
+m7-open-format: [dependencies]
+m7-open-format: m7-cells = { path = "../m7-cells" }
+m7-osm: [package]
+m7-osm: name = "m7-osm"
+m7-osm: version.workspace = true
+m7-osm: edition.workspace = true
+m7-osm: license.workspace = true
+m7-osm: description = "The ODbL Baker: OpenStreetMap in, 7m's scene bricks' folder osm/ out, and no way to any other source."
+m7-osm: [[bin]]
+m7-osm: name = "m7-osm"
+m7-osm: path = "src/main.rs"
+m7-osm: [dependencies]
+m7-osm: m7-cells = { path = "../m7-cells" }
+m7-osm: m7-osm-format = { path = "../m7-osm-format" }
+m7-osm: m7-inputs = { path = "../m7-inputs" }
+m7-osm: serde_json = "1"
+m7-open: [package]
+m7-open: name = "m7-open"
+m7-open: version.workspace = true
+m7-open: edition.workspace = true
+m7-open: license.workspace = true
+m7-open: description = "The CC Baker: open data under CC BY and like terms in, 7m's scene bricks' folder open/ out, and no way to the map."
+m7-open: [[bin]]
+m7-open: name = "m7-open"
+m7-open: path = "src/main.rs"
+m7-open: [dependencies]
+m7-open: m7-cells = { path = "../m7-cells" }
+m7-open: m7-open-format = { path = "../m7-open-format" }
+m7-open: m7-inputs = { path = "../m7-inputs" }
+m7-open: miniz_oxide = "0.8"

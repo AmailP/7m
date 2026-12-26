@@ -169,6 +169,7 @@ fn the_readme_is_a_text() {
 fn what_is_written_is_never_an_input() {
     let p = folder("apart", &[("in/a/one.asc", HEIGHTS), ("out/x", b"x")], "");
     let ok = |t: &str| apart(&p.join(t), &p.join("in")).is_ok();
+    assert!(apart(&p.join("open"), &p.join("open.part/in")).is_err() && apart(&p.join("open"), &p.join("open.part")).is_err());
     assert!(ok("out/open") && ok("new/open") && ok("in2/open"));
     assert!(!ok("in") && !ok("in/open") && !ok("in/new/open") && !ok("out/../in/open") && !ok("") && !ok("new/../in/open"));
 }

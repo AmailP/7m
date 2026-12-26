@@ -56,7 +56,9 @@ fn crossed(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let ours: BTreeSet<&str> = WALLED.iter().chain(&GAME).map(|c| c.0).collect();
     for (name, p) in &all {
-        if p.iter().any(|p| !p.registry) != ours.contains(name.as_str()) {
+        // (one of each of ours: a second of the same name could stand in for it)
+        let own = ours.contains(name.as_str());
+        if p.iter().any(|p| p.registry == own) || own && p.len() != 1 {
             out.push(format!("{name}: a crate this test does not know, or one from elsewhere under a name of ours"));
         }
     }
@@ -101,6 +103,8 @@ fn no_crate_crosses_the_walls() {
     ] {
         assert_eq!(with(name, more).len(), 1, "{name} on {more}");
     }
+    // A second crate under a name of ours.
+    assert_eq!(crossed(&format!("{lock}\n[[package]]\nname = \"m7-cells\"\nversion = \"0.0.1\"\n")).len(), 1);
     // A crate of the registry put aside for a folder.
     let at = lock.find("name = \"miniz_oxide\"\n").unwrap();
     let source = at + lock[at..].find("source = ").unwrap();
@@ -110,18 +114,30 @@ fn no_crate_crosses_the_walls() {
 
 #[test]
 fn a_crate_behind_the_walls_is_built_from_its_src_alone() {
+    let mut lines = String::new();
     for (name, _) in WALLED {
         let at = crates().join(name);
         assert!(!at.join("build.rs").exists(), "{name}: a build script can read anything");
-        for l in std::fs::read_to_string(at.join("Cargo.toml")).unwrap().lines().filter(|l| !l.starts_with('#')) {
-            assert!(!words(l).any(|w| ["build", "links", "metadata"].contains(&w)) || l.starts_with("description"), "{name}: {l}");
-            if words(l).any(|w| w == "path") {
-                assert!(l == "path = \"src/main.rs\"" || l.contains("{ path = \"../m7-"), "{name}: {l}");
-            }
+        let t = std::fs::read_to_string(at.join("Cargo.toml")).unwrap();
+        for l in t.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            lines += &format!("{name}: {l}\n");
         }
         for e in std::fs::read_dir(at.join("src")).unwrap() {
             let p = e.unwrap().path();
             assert!(p.is_file() && p.extension().is_some_and(|x| x == "rs"), "{}: not a source this test reads", p.display());
+        }
+    }
+    // Every line of the manifests, as they were read: there are more ways to write one than to
+    // look for.
+    let known = include_str!("data/manifests.txt");
+    for (l, k) in lines.lines().zip(known.lines()) {
+        assert_eq!(l, k);
+    }
+    assert_eq!(lines, known);
+    // Cargo's own settings can put a folder in a crate's place and leave the lock as it is.
+    for at in WALLED.iter().map(|c| crates().join(c.0)).chain([crates(), crates().join("..")]) {
+        for f in [".cargo/config", ".cargo/config.toml"] {
+            assert!(!at.join(f).exists(), "{}", at.join(f).display());
         }
     }
 }
@@ -130,18 +146,33 @@ fn words(l: &str) -> impl Iterator<Item = &str> {
     l.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty())
 }
 
-/// Can this line take in something from outside the program? By bare words, so that no way of
-/// importing a name hides it.
-fn reaches_out(l: &str) -> bool {
-    let bare = ["fs", "File", "OpenOptions", "stdin", "process", "Command", "net", "env", "option_env", "os", "extern", "unsafe", "asm", "macro_rules"];
-    words(l).any(|w| bare.contains(&w) || w.starts_with("include")) || (l.contains("#[") || l.contains("#![")) && words(l).any(|w| w == "path" || w == "cfg_attr")
+/// Can this line take in something from outside the program, or (a baker's) open the door? By
+/// bare words, so that no way of importing a name hides it.
+fn reaches_out(file: &str, l: &str) -> bool {
+    let bare = [
+        "fs", "File", "OpenOptions", "read_dir", "read_link", "canonicalize", "stdin", "process", "Command", "net", "env", "option_env", "os", "extern", "unsafe", "asm",
+        "macro_rules", "cfg_attr",
+    ];
+    let door = ["Inputs", "Source", "Form", "m7_inputs"];
+    let baker = file.starts_with("m7-osm/") || file.starts_with("m7-open/");
+    words(l).any(|w| bare.contains(&w) || w.starts_with("include") || baker && door.contains(&w))
 }
 
-/// A source without its tests: those in the module `tests` at its end.
-fn code<'a>(name: &str, t: &'a str) -> &'a str {
-    let Some((code, tests)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return t };
-    assert!(tests.ends_with("\n}\n") && tests.lines().filter(|l| *l == "}").count() == 1, "{name}: code below its tests, where nothing looks at it");
-    code
+/// A source without its tests: those in the module `tests` at its end. `Err`: what is written so
+/// that this test would not see it.
+fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
+    let tight: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    for (w, what) in [("/*", "a comment a line does not show"), ("[path=", "a module from elsewhere"), ("r#", "a name or a text in disguise")] {
+        if tight.contains(w) {
+            return Err(format!("{file}: {w}: {what}"));
+        }
+    }
+    let Some((code, tests)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return Ok(t) };
+    let ends: Vec<&str> = tests.lines().filter(|l| l.starts_with('}')).collect();
+    if ends != ["}"] || !tests.ends_with("\n}\n") {
+        return Err(format!("{file}: code below its tests, where nothing looks at it"));
+    }
+    Ok(code)
 }
 
 #[test]
@@ -153,21 +184,37 @@ fn only_the_door_opens_a_file() {
         files.sort();
         for p in files {
             let file = format!("{name}/{}", p.file_name().unwrap().to_str().unwrap());
-            let t = std::fs::read_to_string(&p).unwrap();
-            // (the bakers' tests in a file of their own)
-            if file.ends_with("/outside.rs") {
-                assert!(std::fs::read_to_string(p.with_file_name("lib.rs")).unwrap().contains("\n#[cfg(test)]\nmod outside;\n"), "{file}");
+            // (the bakers' tests in a file of their own, which no build but the tests' takes in)
+            if ["m7-osm/outside.rs", "m7-open/outside.rs"].contains(&file.as_str()) {
                 continue;
             }
-            for l in code(&file, &t).lines().map(str::trim).filter(|l| !l.starts_with("//") && reaches_out(l)) {
+            let t = std::fs::read_to_string(&p).unwrap();
+            let code = code(&file, &t).unwrap();
+            let outside = code.lines().filter(|l| words(l).any(|w| w == "mod") && words(l).any(|w| w == "outside")).count();
+            let own = file.ends_with("/lib.rs") && code.contains("\n#[cfg(test)]\nmod outside;\n");
+            assert_eq!(outside, own as usize, "{file}: the tests' file is taken in");
+            for l in code.lines().map(str::trim).filter(|l| !l.starts_with("//") && reaches_out(&file, l)) {
                 found.push(format!("{file}: {l}"));
             }
         }
     }
     let known: Vec<&str> = include_str!("data/reaches_out.txt").lines().collect();
     assert_eq!(found, known, "a line that reads, writes or runs something: is it the door's, or a folder's writer's?");
-    for l in ["use std::{fs as f};", "use std::fs::{read};", "std::io::stdin().read_line(&mut s)", "use std::process::{Command};", "#[cfg_attr(all(), path = \"x.rs\")]", "#[path = \"x.rs\"]", "include_bytes!(\"x\")"] {
-        assert!(reaches_out(l), "{l}");
+    // What this looks for, in the ways it can be written.
+    for l in [
+        "use std::{fs as f};",
+        "use std::fs::{read};",
+        "std::io::stdin().read_line(&mut s)",
+        "use std::process::{Command};",
+        "#[cfg_attr(all(), path = \"x.rs\")]",
+        "include_bytes!(\"x\")",
+        "p.read_dir()",
+        "m7_inputs::Inputs::open(root, &[MAP], LINE)",
+    ] {
+        assert!(reaches_out("m7-open/x.rs", l), "{l}");
+    }
+    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
+        assert!(code("x", t).is_err(), "{t}");
     }
 }
 

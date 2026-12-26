@@ -177,7 +177,9 @@ pub fn apart(target: &Path, input: &Path) -> Result<(), String> {
         Ok(real.join(rest))
     };
     let (t, i) = (real(target)?, real(input)?);
-    if t.starts_with(&i) || i.starts_with(&t) {
+    // (beside it, the folder it is written in before it takes its place)
+    let part = t.with_extension("part");
+    if t.starts_with(&i) || i.starts_with(&t) || i.starts_with(part) {
         return Err(format!("{} and the input folder {} lie one inside the other", t.display(), i.display()));
     }
     Ok(())
