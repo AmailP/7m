@@ -57,7 +57,7 @@ pub enum Form {
     Jpeg(u8),
 }
 
-/// How the pictures of scene bricks are made: `7m --bake-top`'s settings, kept in the list.
+/// How the pictures of scene bricks are made: kept in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Made {
     pub form: Form,

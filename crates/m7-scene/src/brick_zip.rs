@@ -90,7 +90,7 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
         if root.join(&tops).is_file() {
             let l = TopList::from_bytes(&read(&tops)?).map_err(|e| format!("{tops}: {e}"))?;
             if !l.is_of(&bytes) {
-                return Err(format!("{tops}: pictures of other bricks than the list's: draw them again (7m --bake-top)"));
+                return Err(format!("{tops}: pictures of other bricks than the list's: draw them again"));
             }
             listed.extend(l.pictures.iter().map(|(c, sum)| format!("{}/{}", bricks::OSM, TopPicture::path(*c, *sum))));
         }

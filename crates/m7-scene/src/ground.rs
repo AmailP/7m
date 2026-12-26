@@ -61,8 +61,8 @@
 //!   deck the deck's own top lies beside the shoulders, at the formation (`deck_tris`);
 //! - sleepers' tops +0.49 m (0.04 m over the ballast), 2.6 m long, 0.26 m wide, every
 //!   0.6 m of track length (the drawn concrete sleepers);
-//! - rails' tops +0.60 m, the baker's rail top (`terrain::RAIL_TOP`, as
-//!   `bake::railway::RAIL_TOP`: the level it lays a level crossing's road at, so the rails
+//! - rails' tops +0.60 m, `terrain::RAIL_TOP` (the level a level
+//!   crossing's road lies at in a scene, so the rails
 //!   are flush with it; the old picture had them 1 cm higher), heads 8 cm wide (the old
 //!   picture's figure, kept; flagged: a real head is about 7 cm), their inner faces the
 //!   standard gauge's 1.435 m apart (published standard; the old picture had the heads'
@@ -79,7 +79,7 @@
 //! and a line's ends close with a ramp.
 
 use crate::backfill::Backfill;
-use crate::bake::railway::DeckFrame;
+use crate::shapes::DeckFrame;
 use crate::format::{roof, scenery, wall, Building, Cover, Scene, Scenery, Wall};
 use crate::terrain::{SceneTerrain, Surface, LEVEL_MARGIN};
 use std::sync::OnceLock;
@@ -248,7 +248,7 @@ const DECK_GAP: f64 = 0.05;
 /// edge the rise, and the more triangles).
 pub const XING_PIECE: f64 = 0.1;
 /// At a level crossing the rails are flush with the road (the baker lays the road at the
-/// rails' tops, `bake::railway`): every corner of the bed on the crossing road's asphalt
+/// rails' tops): every corner of the bed on the crossing road's asphalt
 /// or within this of its edge [m] is held at or under the road there, and what is then
 /// wholly at or under it is left out, so that over the asphalt the road alone is felt
 /// (the rails' heads across it are a drawn mark, as paint is). Two pieces, so that every
@@ -1199,7 +1199,7 @@ pub fn kerb_on_asphalt(t: &SceneTerrain, x: f64, z: f64, y: f64, inside: f64) ->
 }
 
 /// A station building (the baker gives `building=train_station` a hipped roof and the
-/// stations' ochre, `bake::features::STATION`; Castel di Tusa's is cream).
+/// stations' ochre; Castel di Tusa's is cream).
 pub fn is_station(b: &Building) -> bool {
     matches!(b.wall_rgb, [222, 176, 100] | [236, 226, 198]) && b.roof == roof::HIP
 }
@@ -2441,7 +2441,7 @@ impl GroundSets {
             }
         }
         // (no line, no kerb and no earth: no set. A platform needs a railway line, and the
-        // baker lays a rail deck along a line's own points, `bake::railway`: none is dropped)
+        // baker lays a rail deck along a line's own points: none is dropped)
         if lines.is_empty() && kerbs.is_empty() && fills.is_empty() {
             return GroundSets::empty();
         }

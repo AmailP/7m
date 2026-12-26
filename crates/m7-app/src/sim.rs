@@ -270,7 +270,7 @@ impl Sim {
                 self.road = None;
                 self.world = None;
             }
-            SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => {
+            SceneId::TusaCefalu | SceneId::Busa => {
                 if !crate::scene::FILE_SCENES {
                     return Err(crate::scene::no_file_scene(id));
                 }

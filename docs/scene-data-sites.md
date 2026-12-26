@@ -88,13 +88,6 @@ the owner first (a refresh changes every bake).
 Baked scenes are assets of the `scenes-N` GitHub releases, listed in `packaging/scenes.txt`;
 `scripts/fetch-scenes.sh` downloads them. A new release needs the owner's word.
 
-## After the data is in
-
-Edit and look with the edit loop (`docs/real-roads.md`, "The edit loop"): `m7-bake --region
-PRESET --watch`, then the bricks it touches driven from a folder. A new
-place gets its own `RegionPreset` (`crates/m7-scene/src/bake/spec.rs`) so a pass takes
-seconds, not the full bake's minutes.
-
 ## Sources looked at, not used (licence)
 
 - Cadastral map (Agenzia delle Entrate WMS): licence to confirm with the owner and the

@@ -521,19 +521,6 @@ fn run(args: Vec<String>) {
         }
         return;
     }
-    if let Some(i) = args.iter().position(|a| a == "--bake-top") {
-        // The globe's map: pictures of a baked world folder from above (`globe_top`); no
-        // window.
-        let how = args.iter().position(|a| a == "--top-picture").map(|k| args[k + 1].as_str());
-        match globe_top::run(&args[i + 1], how) {
-            Ok(said) => println!("{said}"),
-            Err(e) => {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--bake-lot") {
         // The lot's platform at sea, as scene bricks (`lot_brick`); no window.
@@ -542,24 +529,6 @@ fn run(args: Vec<String>) {
             .position(|a| a == "--bake-out")
             .map_or("world-out", |k| args[k + 1].as_str());
         match lot_brick::bake(out) {
-            Ok(said) => println!("{said}"),
-            Err(e) => {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
-    if let Some(i) = args.iter().position(|a| a == "--bake-world") {
-        // A baked scene cut into scene bricks (`world_bricks`); no window.
-        let file = &args[i + 1];
-        let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
-        // (The parked cars are placed by their models' sizes.)
-        if let Err(e) = models::install(models::source(&args).as_deref()) {
-            eprintln!("7m: {e}");
-            std::process::exit(1);
-        }
-        match world_bricks::bake(file, out) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");

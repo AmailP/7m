@@ -557,7 +557,7 @@ pub struct Building {
 }
 
 /// The baker's bare-stone wall colours (castles, ruins, historic buildings and the
-/// cathedral, `bake::features`): the game draws a tall building in one of them as a
+/// cathedral): the game draws a tall building in one of them as a
 /// monument, without a house's rows of windows (`scenery_view::house`).
 pub const STONE_WALLS: [[u8; 3]; 3] = [[172, 160, 140], [160, 148, 128], [184, 170, 150]];
 
@@ -769,8 +769,7 @@ pub struct Scene {
     /// The drawing rules the scene was baked for (format v9; 0 in older files): the game
     /// draws a scene of [`DRAWING_TOWN`] or more with the town work's look, an older one as
     /// before it, so a scene pack already in players' hands keeps its look whatever the
-    /// game's version. Written by the baker from the scene's spec (`bake::spec::Spec::drawing`); nothing in the
-    /// bake depends on it.
+    /// game's version. Written by the scene's baker.
     pub drawing: u32,
     /// Lakes and reservoirs, each with its own level (format v8; none in older files).
     pub waters: Vec<Water>,
@@ -799,7 +798,7 @@ pub struct Scene {
     pub walls: Vec<Wall>,
     pub props: Vec<Prop>,
     pub scenery: Vec<Scenery>,
-    /// Road bridges side by side made one structure (`bake::structures::road_bridge_groups`):
+    /// Road bridges side by side made one structure:
     /// indices into `structures`, two or more per group. Format v6; empty in older files.
     pub bridge_groups: Vec<Vec<u32>>,
     /// Sorted by station.
@@ -864,7 +863,7 @@ pub struct TileRec {
     pub level: u8,
     pub i: u32,
     pub j: u32,
-    /// The area's name (`bake::spec::WorldArea`).
+    /// The area's name.
     pub area: String,
     /// How far beyond the cell its content reaches [m].
     pub margin: f64,

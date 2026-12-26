@@ -31,7 +31,6 @@ use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::prelude::*;
 use m7_scene::format::{prop, roof, Cover, RoadKind};
 use m7_scene::terrain::{shoulder, Surface};
-use m7_scene::bake::feature_file::{self, ParkingRows};
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -80,36 +79,40 @@ fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
 /// Length of the shortest kind (the city car) [m]: kerbside slots are given by where a
 /// city car's centre would be; a longer vehicle keeps its rear end there and reaches on.
 const SHORTEST: f64 = 2.97;
-/// The parking rows of a scene (marked rows: vehicles along the centreline nose to tail,
-/// nose-in rows: square to the line of their centres; `rows_pass`): the
-/// ones its baker wrote beside the scene file (`m7_scene::bake::feature_file::sidecar`,
-/// registered by `for_road`), else those of the scene's feature file built into `m7-scene`
-/// (`crates/m7-scene/features/<scene>.ron`). Tusa - Cefalu's: the land side of the seafront
-/// street east of the station at Castel di Tusa, and the foot of the retaining wall of the
-/// station forecourt.
-///
-/// The feature file is written in the metres its author measured in (UTM grid metres about
-/// the scene's origin); its rows are carried into the scene's own.
-pub(crate) fn rows(scene: &Scene) -> ParkingRows {
-    if let Some((_, r)) = ROWS.lock().unwrap().iter().find(|(n, _)| *n == scene.name) {
-        return r.clone();
-    }
-    built_in_rows(scene)
+/// The parking rows of a scene file, as the file beside it gives them (`NAME.parking.json`,
+/// of the scene pack the tests read; the bricks carry their parked vehicles themselves).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParkingRows {
+    /// Marked rows: their centreline, vehicles along it nose to tail.
+    pub parallel: Vec<Vec<[f64; 2]>>,
+    /// Nose-in rows: the line of the vehicles' centres, vehicles square to it.
+    pub nose_in: Vec<Vec<[f64; 2]>>,
 }
-/// The rows of the feature file built into `m7-scene`, in the scene's metres.
-fn built_in_rows(scene: &Scene) -> ParkingRows {
-    let mut r = feature_file::built_in_parking(&scene.name);
-    // (the scene's own origin, `Scene::origin_latlon`: `origin_utm` is its frame's middle)
-    let [lat, lon] = scene.origin_latlon;
-    let hand = m7_scene::geo::LocalFrame::utm(m7_scene::geo::latlon_to_utm(lat, lon, scene.zone), scene.zone);
-    let here = m7_scene::world::georef(scene);
-    if scene.world.frame.is_some() {
-        for p in r.parallel.iter_mut().chain(&mut r.nose_in).flatten() {
-            let [lat, lon] = hand.local_to_latlon(*p);
-            *p = here.latlon_to_local(lat, lon);
-        }
-    }
-    r
+
+/// The rows beside a scene file; none where there is no such file or it does not parse.
+fn read_rows(scene_file: &std::path::Path) -> Option<ParkingRows> {
+    let text = std::fs::read_to_string(scene_file.with_extension("parking.json")).ok()?;
+    let all: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let point = |p: &serde_json::Value| Some([p[0].as_f64()?, p[1].as_f64()?]);
+    let list = |name: &str| -> Option<Vec<Vec<[f64; 2]>>> {
+        all[name].as_array()?.iter().map(|r| r.as_array()?.iter().map(point).collect()).collect()
+    };
+    let mut rows = ParkingRows { parallel: list("parallel")?, nose_in: list("nose_in")? };
+    // (a row needs two distinct points or more)
+    let good = |r: &Vec<[f64; 2]>| {
+        r.len() >= 2 && r.windows(2).all(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) > 1e-6)
+    };
+    rows.parallel.retain(good);
+    rows.nose_in.retain(good);
+    Some(rows)
+}
+
+/// The parking rows of a scene (marked rows: vehicles along the centreline nose to tail,
+/// nose-in rows: square to the line of their centres; `rows_pass`): those read from beside
+/// its file (`for_road`), else none.
+pub(crate) fn rows(scene: &Scene) -> ParkingRows {
+    let all = ROWS.lock().unwrap();
+    all.iter().find(|(n, _)| *n == scene.name).map(|(_, r)| r.clone()).unwrap_or_default()
 }
 /// The parking rows read from beside the scene files, by scene name.
 static ROWS: Mutex<Vec<(String, ParkingRows)>> = Mutex::new(Vec::new());
@@ -343,7 +346,7 @@ impl<'a> Ctx<'a> {
         }
         for (k, bd) in scene.buildings.iter().enumerate() {
             if bd.roof == roof::SHELTER {
-                for p in m7_scene::bake::features::shelter_posts(bd) {
+                for p in m7_scene::shapes::shelter_posts(bd) {
                     add(&mut cx, p, p, 0.2);
                 }
             }
@@ -1232,11 +1235,11 @@ pub(crate) fn preset(road: &RoadScene, list: Vec<Parked>) {
 }
 
 /// Reads the parking rows of the file beside `road`'s scene file, replacing an earlier
-/// read's; with no such file, `rows` falls back to the rows built into the binary.
+/// read's; with no such file there are none.
 pub fn load_rows(road: &RoadScene) {
     let mut rows = ROWS.lock().unwrap();
     rows.retain(|(n, _)| *n != road.scene.name);
-    if let Some(r) = feature_file::read_sidecar(&road.path) {
+    if let Some(r) = read_rows(&road.path) {
         rows.push((road.scene.name.clone(), r));
     }
 }
@@ -1435,21 +1438,6 @@ mod tests {
     use super::*;
     use crate::layout::{Layout, ObstacleKind, Shape};
     use crate::scene::{self, SceneId};
-
-    /// A scene file without its rows beside it takes the built-in ones, carried to the same
-    /// places the baker wrote.
-    #[test]
-    fn built_in_rows_are_the_bakers() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else { return };
-        let Some(baked) = feature_file::read_sidecar(&road.path) else { return };
-        let own = built_in_rows(&road.scene);
-        let all = |r: &ParkingRows| r.parallel.iter().chain(&r.nose_in).flatten().copied().collect::<Vec<[f64; 2]>>();
-        let (a, b) = (all(&own), all(&baked));
-        assert!(!a.is_empty() && a.len() == b.len(), "{} and {}", a.len(), b.len());
-        for (p, q) in a.iter().zip(&b) {
-            assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 0.05, "{p:?} built in, {q:?} baked");
-        }
-    }
 
     /// The whole scene: the count in range, and no parked vehicle on a driven lane (inside
     /// a road's edge lines; on a street, within the test driver's path and the car's half

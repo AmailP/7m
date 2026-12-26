@@ -14,8 +14,8 @@
 
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
-use m7_scene::bake::railway::DeckFrame;
-use m7_scene::bake::{lane_offset, lane_offset_left};
+use m7_scene::shapes::DeckFrame;
+use m7_scene::shapes::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
     deck_fill_quad, kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key,
     Part, BALLAST_TOP, CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP,

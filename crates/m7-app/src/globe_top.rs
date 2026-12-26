@@ -1,25 +1,26 @@
 //! The globe's map: pictures of the world's cells from straight above
 //! (`m7_scene::topview`; docs/superpowers/specs/2026-12-19-world-globe-design.md, 11).
 //!
-//! - [`bake`], `7m --bake-top DIR`: every tile of a
-//!   folder of scene bricks drawn from its own brick (`Bricks::draw_from_above`), then
-//!   each coarser cell's picture from the ones below it. The pictures and their lists lie
-//!   in the map's set (`osm/<level>/<token>.<checksum>.top.m7p`, `osm/5/<token>.top.m7l`),
-//!   written as `Made` says. No window, no graphics card: the same bytes on every
-//!   machine. The level-9 pictures are put together from several bricks', so it is run
-//!   last, on the finished folder.
+//! - The pictures and their lists lie in the map's set (`osm/<level>/<token>.<checksum>.top.m7p`,
+//!   `osm/5/<token>.top.m7l`), as `Made` says. They show map and heights together, so the
+//!   program writes none: `bake` makes the tests' own, from made-up bricks.
 //! - [`Tops`]: the pictures the globe has in memory. A picture is read (from the folder,
 //!   or fetched and kept in the cache) on a thread of its own when its cell comes into
 //!   view at the zoom its level suits, and let go when many others have been wanted since.
 
-use crate::globe_world::{Folder, Listing, Reader};
-use crate::world_bake::{DIR_LEVEL, FAR_LEVEL, MID_LEVEL};
+use crate::globe_world::{Listing, Reader};
+use crate::world_bake::{FAR_LEVEL, MID_LEVEL};
+#[cfg(test)]
+use crate::{globe_world::Folder, world_bake::DIR_LEVEL};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use m7_scene::s2cell::Cell;
-use m7_scene::topview::{Canvas, Form, Made, TopList, TopPicture, SIZE};
+use m7_scene::topview::TopPicture;
+#[cfg(test)]
+use m7_scene::topview::{Canvas, Form, Made, TopList, SIZE};
 use m7_scene::world::TILE_LEVEL;
 use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(test)]
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -27,12 +28,14 @@ use std::sync::{Arc, Mutex};
 /// The levels pictures are made for: tiles, mids, fars.
 pub const LEVELS: [u8; 3] = [TILE_LEVEL, MID_LEVEL, FAR_LEVEL];
 
+#[cfg(test)]
 /// Chunk draw groups left out of the picture: lamps (11), the shallow-water band (12),
 /// verge tufts and delineators (13): too small to see, or drawn over the sea only.
 fn drawn_group(g: u8) -> bool {
     !matches!(g, 11..=13)
 }
 
+#[cfg(test)]
 /// What a bake wrote: per level the pictures and their bytes.
 #[derive(Default, Debug, PartialEq)]
 pub struct Baked {
@@ -46,6 +49,7 @@ pub struct Baked {
     pub removed: usize,
 }
 
+#[cfg(test)]
 /// Bake the pictures of a folder of scene bricks. `folder`: the bricks' folder or one
 /// holding it (`world_fetch::version_root`). `made`: how the pictures are made (None:
 /// `Made::default`).
@@ -58,6 +62,7 @@ pub fn bake(folder: &Path, made: Option<Made>) -> Result<Baked, String> {
     bake_bricks(&root, &all, made.unwrap_or_default())
 }
 
+#[cfg(test)]
 fn put_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     let file = root.join(rel);
     std::fs::create_dir_all(file.parent().unwrap())
@@ -65,6 +70,7 @@ fn put_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))
 }
 
+#[cfg(test)]
 /// The pictures of a folder of scene bricks: each tile's from its own brick
 /// (`Bricks::draw_from_above`), each brick's from its tiles', each level-9 cell's from its
 /// bricks'; one list for each level-5 cell. In the map's set (`osm/`).
@@ -152,6 +158,7 @@ fn bake_bricks(root: &Path, all: &Listing, made: Made) -> Result<Baked, String> 
     Ok(out)
 }
 
+#[cfg(test)]
 /// Pictures and lists under `root` that are not of this bake (`written`): gone.
 fn remove_others(root: &Path, written: &HashSet<String>) -> usize {
     let mut removed = 0;
@@ -165,41 +172,6 @@ fn remove_others(root: &Path, written: &HashSet<String>) -> usize {
         }
     }
     removed
-}
-
-/// `--top-picture`'s value: `lossless` or `jpeg:QUALITY`, then `,SIDE` when not the full one.
-pub fn made_of(v: &str) -> Result<Made, String> {
-    let (form, size) = v.split_once(',').map_or((v, SIZE), |(f, s)| (f, s.parse().unwrap_or(0)));
-    let form = match form.split_once(':') {
-        None if form == "lossless" => Some(Form::Lossless),
-        Some(("jpeg", q)) => q.parse().ok().filter(|q| (1..=100).contains(q)).map(Form::Jpeg),
-        _ => None,
-    };
-    let form = form.ok_or(format!("{v:?}: lossless or jpeg:QUALITY (1 to 100), then ,SIDE"))?;
-    if size < 64 || SIZE % size != 0 {
-        return Err(format!("{v:?}: the side is 64, 128, 256 or {SIZE} pixels"));
-    }
-    Ok(Made { form, size })
-}
-
-/// `7m --bake-top DIR [--top-picture HOW]`: [`bake`], and what it did in words.
-pub fn run(folder: &str, how: Option<&str>) -> Result<String, String> {
-    let t0 = std::time::Instant::now();
-    let b = bake(Path::new(folder), how.map(made_of).transpose()?)?;
-    let mb = |n: usize| n as f64 / 1e6;
-    Ok(format!(
-        "{folder}: pictures from above: {} of tiles ({:.1} MB), {} of mid cells ({:.1} MB), {} of far cells ({:.1} MB), in {} lists; {} tiles with nothing to draw; {} older ones removed; {:.1} s",
-        b.pictures[0],
-        mb(b.bytes[0]),
-        b.pictures[1],
-        mb(b.bytes[1]),
-        b.pictures[2],
-        mb(b.bytes[2]),
-        b.lists,
-        b.empty,
-        b.removed,
-        t0.elapsed().as_secs_f64()
-    ))
 }
 
 // ---- The globe's side ----------------------------------------------------------------
@@ -405,18 +377,6 @@ mod tests {
         assert_eq!(at(63.0), Some(FAR_LEVEL));
         assert_eq!(at(4.0), Some(FAR_LEVEL));
         assert_eq!(at(3.9), None);
-    }
-
-    #[test]
-    fn how_pictures_are_made_is_read_from_words() {
-        let made = |form, size| Ok(Made { form, size });
-        assert_eq!(made_of("lossless"), made(Form::Lossless, SIZE));
-        assert_eq!(made_of("jpeg:75"), Ok(Made::default()));
-        assert_eq!(made_of("jpeg:75,512"), Ok(Made::default()));
-        assert_eq!(made_of("lossless,256"), made(Form::Lossless, 256));
-        for no in ["", "jpeg", "jpeg:0", "jpeg:101", "png", "lossless:3", "jpeg:75,", "jpeg:75,300", "jpeg:75,1024", "jpeg:75,32"] {
-            assert!(made_of(no).is_err(), "{no:?}");
-        }
     }
 
     /// Made-up bricks pictured without loss: each coarser picture is its children's put

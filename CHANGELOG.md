@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- For developers: the baker that worked map and heights together is gone (`m7-bake`, and
+  `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again). Bricks
+  are written by one program per licence: `m7-osm` from the map alone, `m7-open` from the
+  open elevation data alone. `7m --bake-lot` writes the lot's platform as a pack of its own
+  and refuses a folder that holds bricks.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.
@@ -100,7 +105,7 @@
   lists them, and `models/shared/game.py` writes them from a car's script. A file exported
   before needs its needles' scales, a lever its gate, and shift lamps their place.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
-  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
+  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as a
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
   the deck drives as the lot does. Between the places the deck is bare concrete. The Scrub
   Loop and the Test Yard are run on the deck as on the lot: their start marks, the

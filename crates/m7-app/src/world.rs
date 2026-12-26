@@ -690,6 +690,7 @@ fn spawn_lot_on(
     n
 }
 
+#[cfg(test)]
 /// The lot of exact piece `p` for a picture from above (`m7_scene::topview`), on cell `c`:
 /// what the game draws there (`spawn_lot_on`), its meshes read back into one part in the
 /// piece's own metres. Without what is blended over the ground (stains, tyre marks).

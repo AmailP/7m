@@ -31,7 +31,7 @@ flowchart LR
     ai -- "setup commands (through m7-mcp)" --> sim
     sim -- "force feedback" --> wheel
     rel -- "scene files" --> sim
-    data -. "baked offline by m7-bake" .-> rel
+    data -. "baked offline, one baker per licence" .-> rel
 
     classDef ext stroke-dasharray: 5 4
     class wheel,rel,data ext
@@ -98,7 +98,7 @@ flowchart TB
 | `m7-cells` | library | `miniz_oxide` | about 2 300 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `serde_json`; a test holds it to these two | about 200 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `serde_json`, `miniz_oxide` (GeoTIFF tiles); a test holds it to these | about 2 900 |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `m7-cells`, `m7-osm`, `m7-open`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 46 000, of which `bake/` about 25 000 and the ground set (`ground.rs`) about 3 800 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `serde`, `image` (JPEG), `miniz_oxide` | about 18 000, of which the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
@@ -543,9 +543,7 @@ Points that hold the design together:
   the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
   follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
   holds), so a brick draws and parks by the same code as the whole scene, on the ground of
-  the same bake: `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
-  and what the bricks are cut from (with `--bricks` a file of the chosen bricks' ground,
-  `NAME-bricks.m7scene`, and the list of them beside it, which `7m --bake-world` cuts); each brick is baked on its own, and a bake measures and
+  the same bake; each brick is baked on its own, and a bake measures and
   reports its borders with bricks already published (`world_bricks_border.rs`); a bake
   writes the coarse cells over the published ones, its
   own ground's values and others' beyond it (`world_bricks::coarse_over`,
@@ -572,16 +570,13 @@ Points that hold the design together:
   (`world_store::take_in`) and the dive starts once `world_view` has drawn it. Every read of an open world goes by its own folder
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
-  (`globe_world::list` → `world_bricks::regions` → `list_bricks`, its map's pictures from the lists `globe_top::bake` wrote): every brick's tiles,
+  (`globe_world::list` → `world_bricks::regions` → `list_bricks`, its map's pictures from the lists beside them): every brick's tiles,
   on this disk. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks. The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
-  on. The list also holds region
-  bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
-  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped. A
-  player's scenes are the lot and the world (`SceneId::PLAYED`); a scene file is entered by
+  on. A player's scenes are the lot and the world (`SceneId::PLAYED`); a scene file is entered by
   the tests alone (`scene::FILE_SCENES`), which hold the bricks to it. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
   (`course_view::course_marks`, on a scene file and on bricks alike: each line, sign, flag
   and post once its own ground is in memory; in a world scene of bricks, the start boxes by
@@ -599,19 +594,7 @@ Points that hold the design together:
   which `course_view::marks` and `road_course::here` build again) and hands the same
   scene to `Sim::reload_scene`, once no timed run is under way. The lot's two starts
   (`world::lot_start`) are drawn once, when the lot is spawned, and follow the files at the
-  next launch. A place's own pieces the map lacks are code in the baker, one module per place
-  (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
-  trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
-  street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
-  room for a car between the houses of an area that asks for it, footprints and barriers
-  kept clear of the driven streets; `bake/stand.rs`: signs clear of walls, and as the last
-  step the height of every rail, barrier, sign and tree read from the finished ground, as
-  the game makes it, and walls' feet brought down to it). `bake/count.rs` sets the map's buildings
-  against those of the bricks baked from it (`m7-bake --count-buildings`).
-  What these modules and the feature file place by hand is in the metres it was measured
-  in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
-  own metres point by point (the modules read the
-  terrain through its `Hand` view, in those metres).
+  next launch.
   One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
@@ -692,17 +675,8 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    tuning page's server (`control_web.rs`), whose calls need the run's key, and anything
    else is refused. See [developing.md](developing.md#the-tuning-page) for the page's
    other guards.
-2. **The baker ships inside the game.** Nothing gates `m7-scene::bake`, so every game
-   build, the web one included, compiles it and its three extra dependencies, and the
-   game calls into it at run time (among others `road_course` uses
-   `bake::lane_offset_left` and `road_view` uses `bake::structures::GroupDeck`; `sim`,
-   `scene`, `scenery_view`, `structures_view`, `parking` and `layout` call it too). The
-   scene crate's own runtime depends on it as well: the ground set uses
-   `bake::railway::DeckFrame`, and `terrain.rs` uses `bake::index::SegIndex` and
-   `bake::structures::group_deck`. The cost in download size has not been measured.
-   *Change:* move the helpers the runtime needs, the scene crate's included, into
-   `format` or `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the
-   village tests turn on.
+2. **The baker shipped inside the game** (fixed). The game and the scene crate depend on no
+   baker: what they drew with stands in `m7_scene::shapes`.
 3. **`m7-app` is one binary crate with no library inside.** About 92 modules sit flat
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,

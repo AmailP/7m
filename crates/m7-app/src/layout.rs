@@ -801,7 +801,7 @@ impl Layout {
         for bd in &scene.buildings {
             let y = [bd.foot, bd.floor + bd.height + bd.roof_h];
             if bd.roof == roof::SHELTER {
-                for p in m7_scene::bake::features::shelter_posts(bd) {
+                for p in m7_scene::shapes::shelter_posts(bd) {
                     l.obstacles.push(Obstacle {
                         shape: Shape::Segment {
                             a: p,

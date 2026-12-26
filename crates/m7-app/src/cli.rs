@@ -1238,32 +1238,14 @@ pub static OPTIONS: &[Opt] = &[
         example: "--replay --raw",
     },
     Opt {
-        name: "--bake-world",
-        short: None,
-        takes: Takes::Value("FILE"),
-        group: Group::Tools,
-        about: "Cut a baked scene into scene bricks, under DIR/v11/ (--bake-out): the map's set\n\
-                in osm/, the heights in open/, the brick lists and the index. FILE: the scene's\n\
-                own file (m7-bake --scene NAME), with its ground as measured beside it\n\
-                (FILE.heights), or a bake of chosen bricks (m7-bake --scene NAME --bricks), cut\n\
-                into those. The folder may hold bricks already: each border with them is\n\
-                measured and reported. No window.",
-        values: none,
-        default: "",
-        needs: None,
-        check: any,
-        example: "--bake-world busa.m7scene --bake-out world",
-    },
-    Opt {
         name: "--bake-lot",
         short: None,
         takes: Takes::Nothing,
         group: Group::Tools,
         about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
                 round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
-                DIR/v11/ (--bake-out): an empty folder makes a pack of its own, a world folder\n\
-                takes it beside its areas (area lot), or into the region that already holds\n\
-                bricks in its level-5 cell, in that region's frame. No window.",
+                DIR/v11/ (--bake-out), a pack of its own; a folder that holds bricks is\n\
+                refused. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1271,46 +1253,16 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-lot --bake-out world",
     },
     Opt {
-        name: "--bake-top",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "Bake the globe's map of a folder of scene bricks: a picture from straight above\n\
-                of every tile in it, and of the cells above them, written beside them, with a\n\
-                list of them beside each brick list. DIR: a finished folder of scene bricks or\n\
-                one holding it (v11/): run it again after any brick is baked anew. No window.",
-        values: none,
-        default: "",
-        needs: None,
-        check: any,
-        example: "--bake-top world",
-    },
-    Opt {
-        name: "--top-picture",
-        short: None,
-        takes: Takes::Value("HOW"),
-        group: Group::Tools,
-        about: "How the pictures of scene bricks are written: lossless, or jpeg:QUALITY (1 to\n\
-                100); then ,SIDE for a smaller side (256, 128 or 64 pixels). The list keeps it;\n\
-                the game needs no setting.",
-        values: none,
-        default: "jpeg:75,512",
-        needs: Some("--bake-top"),
-        check: |v| crate::globe_top::made_of(v).map(|_| ()),
-        example: "--bake-top world --top-picture jpeg:75,256",
-    },
-    Opt {
         name: "--bake-out",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Where --bake-world writes the scene bricks and --bake-lot its region: under\n\
-                DIR/v11/.",
+        about: "Where --bake-lot writes its region of scene bricks: under DIR/v11/.",
         values: none,
         default: "world-out",
-        needs: Some("--bake-world or --bake-lot"),
+        needs: Some("--bake-lot"),
         check: any,
-        example: "--bake-world busa.m7scene --bake-out world",
+        example: "--bake-lot --bake-out world",
     },
     Opt {
         name: "--check-bricks",

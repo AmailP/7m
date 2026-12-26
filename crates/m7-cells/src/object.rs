@@ -25,10 +25,6 @@ const HEADER: usize = 8 + 4 + 1 + 1 + 1 + 4 + 4 + 8 + 8;
 /// The bricks' cell level.
 pub const LEVEL: u8 = 11;
 
-/// The list beside a scene file baked for some of its bricks only (`m7-bake --bricks`,
-/// `NAME.bricks`): the game's tool cuts those and no others from it.
-pub const CHOSEN: &str = "bricks";
-
 /// The bricks a list names by their cells' tokens, set apart by commas or white space.
 pub fn chosen(list: &str) -> Result<Vec<Cell>, String> {
     let mut v = list

@@ -5,7 +5,7 @@
 #
 #   tools/fetch-data.sh [options] tusa-cefalu|busa|etna|all|globe
 #
-# etna: the SP92 up Etna (`m7-bake --scene etna`, docs/real-roads.md).
+# etna: the SP92 up Etna (docs/real-roads.md).
 # globe: not a scene, the two Natural Earth files the world scene's globe is packed from
 # (docs/developing.md, "The world scene's globe"); `all` is the scenes and etna.
 #
@@ -179,20 +179,6 @@ EOF
         return
     fi
     cat <<EOF
-
-Then bake (from the repository root; output goes to assets/scenes/; the game drives the bricks cut from it):
-EOF
-    for s in $scenes; do
-        case "$s" in
-            etna) printf '  unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/   # the elevation model the bake reads\n' ;;
-        esac
-        printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s"
-    done
-    cat <<EOF
-Without the orthophoto tiles the tusa-cefalu bake takes the orthophoto measurements from
-crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The busa and etna bakes
-stop if an OpenStreetMap file is not what the scene was made from (osm_content in its
-window.json).
 The game also finds scenes in \$M7_SCENES/ or scenes/ in the user folder (see
 docs/manual.md, "Where your files live").
 EOF

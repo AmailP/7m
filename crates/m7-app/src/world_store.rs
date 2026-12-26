@@ -1,7 +1,7 @@
 //! The world scene in the game: its scene bricks (`world_bricks`) read from a folder, a zip
 //! or the cache of a download (docs/superpowers/specs/2026-12-20-scene-bricks-v11.md).
 //!
-//! The folder is a version folder (`v11/`) as `7m --bake-world` writes it, holding one area
+//! The folder is a version folder (`v11/`) as `world_bricks` writes it, holding one area
 //! (`world_bricks`: a region, the bricks that share a frame) or several. A World is one area
 //! of it, on that area's own frame: opening it puts the area's directory together (the
 //! frame, the start, the places, the credits) and builds the far objects it lists, then,

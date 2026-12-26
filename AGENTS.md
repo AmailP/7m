@@ -325,21 +325,16 @@ entry and its course; none of them is edited for a new challenge.
 
 ## Scenes
 
-- The parking lot is built in code. Real-road scenes are baked from map and elevation
-  data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
-  credits, the baking steps and how to edit the map or rebake one village. Edit a place
-  with the edit loop there (bake the bricks it touches, start the game again), and read `docs/scene-data-sites.md` before fetching any data.
-  `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
-  in progress is brought up to date with these tools.
+- The parking lot is built in code. The real roads are read from scene bricks;
+  `docs/real-roads.md` describes the data and the credits. Read `docs/scene-data-sites.md`
+  before fetching any data. `docs/building-a-town.md` says how today's places were made.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
   never deletes or overwrites what is there. Data whose licence the owner has not cleared
   is not fetched, used or redistributed.
 - The raw data is kept in one folder outside every checkout, one subfolder per scene
-  beside `panorama/`, and the baker is given that folder (`m7-bake ... <folder>/<scene>`),
+  beside `panorama/`,
   so every branch and worktree bakes the same inputs without the network. A checkout's
-  `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
-  `ortho.json`) are the reference: the copies in the folder must match the branch being
-  baked, and the baker stops when they do not (`--own-inputs` for a trial).
+  `data/` only links there.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v11) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place

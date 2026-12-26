@@ -30,9 +30,9 @@ Cargo workspace:
   Bevy, no I/O, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
-- `crates/m7-scene`: real-road scenes. The baker `m7-bake` (raw map data -> one
-  `.m7scene` file) and `SceneTerrain`, the `Terrain` the car drives on there. Depends
-  on `m7-physics` (for the trait) and, for the baker only, a JPEG decoder.
+- `crates/m7-scene`: real-road scenes. The scene bricks and scene files the game and the tests
+  read, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
+  (for the trait).
 - `crates/m7-mcp`: stdio MCP server that relays setup-tuning tools to a running game over
   its local control channel (opened only with `--control`).
 

@@ -51,7 +51,7 @@ pub const BLEND0: f64 = 14.0;
 pub const RAIL_HALF: f64 = 3.5;
 /// Shortest fade of a road's embankment beside the railway [m].
 pub const RAIL_FADE: f64 = 6.0;
-/// Rail top above the track's formation level (as `bake::railway::RAIL_TOP`) [m].
+/// Rail top above the track's formation level [m].
 pub const RAIL_TOP: f64 = 0.60;
 /// At a level crossing the ground off the asphalt is at most the rails' tops within this
 /// distance of the track [m], rising at `XING_EASE` beyond it and past the crossing's ends,
@@ -1374,7 +1374,7 @@ impl SceneTerrain {
         let mut roads = Vec::new();
         // The railway's formation beside a road: the road's embankment fades out before it
         // (a road and the track side by side on the coast each keep their own level).
-        let rail = crate::bake::index::SegIndex::new(scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect()).collect(), 16.0);
+        let rail = crate::shapes::SegIndex::new(scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect()).collect(), 16.0);
         let portals: Vec<[f64; 2]> = scene.scenery.iter().filter(|sc| sc.kind == crate::format::scenery::PORTAL && !sc.pts.is_empty()).map(|sc| [sc.pts[0][0], sc.pts[0][2]]).collect();
         // (each road's own number and the whole road's ends: a part's as its file has them, a
         // whole scene's worked out here, the same numbers)
@@ -1734,7 +1734,7 @@ impl SceneTerrain {
             if g.iter().any(|&k| k >= scene.structures.len() || scene.structures[k].road as usize >= t.roads.len()) {
                 continue;
             }
-            let gd = crate::bake::structures::group_deck(&scene.roads, &scene.structures, &g);
+            let gd = crate::shapes::group_deck(&scene.roads, &scene.structures, &g);
             if gd.secs.len() < 2 {
                 continue;
             }
@@ -2091,7 +2091,7 @@ impl SceneTerrain {
                         return None;
                     }
                     let ye = self.design_y(ri, s.s, sign * e);
-                    // (the road walls' top, `bake::structures::retaining_walls`, scaled down
+                    // (the road walls' top, scaled down
                     // with the cut's held part)
                     let b = at(e + 2.7);
                     let full = (self.natural(b[0], b[1]) + 0.3).clamp(ye + 1.0, ye + 8.0);

@@ -530,15 +530,6 @@ mod tests {
     use crate::s2cell::Cell;
 
     #[test]
-    fn chosen_bricks_are_named_by_token() {
-        let two = chosen("478210c, 4782114\r\n\t478210c\r\n").unwrap();
-        assert_eq!(two.iter().map(|c| c.token()).collect::<Vec<_>>(), ["478210c", "4782114"]);
-        assert!(chosen(" \n").is_err() && chosen("478210c,none").is_err());
-        let parent = two[0].parent(LEVEL - 1).token();
-        assert!(chosen(&parent).unwrap_err().contains(&parent), "a cell of another level");
-    }
-
-    #[test]
     fn objects_round_trip_and_refuse_damage() {
         let c = Cell { face: 2, level: 13, i: 147, j: 3097 };
         let mut o = Object::new(Kind::Brick, c);

@@ -22,6 +22,7 @@ use m7_scene::meshfile::{self, Kind, MeshObject, Part};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::sync::Arc;
 
 /// The chunks' S2 level (267 x 230 m at the Busa).
@@ -388,7 +389,8 @@ pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t
     (stored > 0 || !o.calls.is_empty()).then_some((o, stored))
 }
 
-/// A whole baked scene (`m7-bake --scene NAME`) read as the game reads a road scene, with
+#[cfg(test)]
+/// A whole baked scene read as the game reads a road scene, with
 /// its frame.
 pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), String> {
     let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -398,7 +400,7 @@ pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), Str
     if scene.world.tile.is_some() {
         return Err(format!("{}: a tile, not a whole scene", file.display()));
     }
-    let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: no frame in it (bake it with m7-bake --scene NAME)", file.display()))?;
+    let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: no frame in it", file.display()))?;
     let face = f.cell(0.0, 0.0, CHUNK_LEVEL).face;
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
     Ok((RoadScene { scene, terrain, path: file.to_path_buf(), file: id }, f, face))
@@ -573,6 +575,7 @@ pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patc
     crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
 }
 
+#[cfg(test)]
 /// The water of brick `road` over cell `c` seen from above, as an object: its lakes'
 /// surfaces (`lakes_from`) and, where the scene has a sea, the sea's level under the whole
 /// cell (the land above it covers it, as in the game). From the brick alone.
@@ -592,6 +595,7 @@ pub(crate) fn waters_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
     })
 }
 
+#[cfg(test)]
 /// The coarse ground of `road` over cell `c`, as the middle view draws it (`Land`): what is
 /// seen where a brick has no fine ground.
 pub(crate) fn coarse_ground_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {

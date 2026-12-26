@@ -36,14 +36,17 @@ pub trait Reader: Send + Sync {
 }
 
 /// A folder of scene bricks (holding `index.m7i`, `osm/`, `open/`): a bake's.
+#[cfg(test)]
 pub struct Folder(pub PathBuf);
 
+#[cfg(test)]
 impl Folder {
     fn file(&self, rel: &str) -> PathBuf {
         self.0.join(rel)
     }
 }
 
+#[cfg(test)]
 impl Reader for Folder {
     fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
         std::fs::read(self.file(rel)).map_err(|e| format!("{rel}: {e}"))
@@ -188,7 +191,7 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             match TopList::from_bytes(&b) {
                 Ok(list) if list.cell == c => {
                     if reader.whole(&m7_scene::bricks::List::path(c)).is_ok_and(|b| !list.is_of(&b)) {
-                        bevy::log::warn!("{}: pictures of other bricks than these (7m --bake-top draws them again)", TopList::path(c));
+                        bevy::log::warn!("{}: pictures of other bricks than these (they are left out)", TopList::path(c));
                     }
                     l.pictures.extend(list.pictures);
                 }
