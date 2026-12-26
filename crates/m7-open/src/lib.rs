@@ -183,7 +183,8 @@ struct Models {
 }
 
 /// Empty nodes round the joined grids: more than the 4 the search for tops leaves out along its
-/// grid's edges, so what it finds does not hang on where the grids end.
+/// grid's edges, so what it finds does not hang on where the grids end. A crown whose peak lies past a
+/// window's edge can so give a top on the window's last row, which today's bakes leave out.
 const RIM: i64 = 5;
 
 /// These folders over one frame as one: at each node the first with a height has the word,
@@ -234,6 +235,15 @@ impl Models {
         let names: BTreeSet<&str> = out.into_iter().map(|w| source(windows[w as usize])).collect();
         names.into_iter().map(String::from).collect()
     }
+}
+
+/// A brick's sources with the coarse model among them where posts of it stand in the brick.
+fn with_coarse(mut from: Vec<String>, posts: &Nodes) -> Vec<String> {
+    if !posts.is_empty() {
+        from.push(COARSE.into());
+        from.sort();
+    }
+    from
 }
 
 /// What [`compile`] makes.
@@ -290,11 +300,7 @@ pub fn compile(folders: &[&Path]) -> Result<Compiled, String> {
                 }
                 let names: Vec<&Window> = mine.iter().map(|w| w.1).collect();
                 let posts = posts_round(c, &nodes, &coarse);
-                let mut from = m.sources(&nodes, 1, &names);
-                if !posts.is_empty() {
-                    from.push(COARSE.into());
-                    from.sort();
-                }
+                let from = with_coarse(m.sources(&nodes, 1, &names), &posts);
                 let mut tops = tops.remove(&c).unwrap_or_default();
                 tops.sort();
                 let every = (FAR_NODE / NODE) as i64;

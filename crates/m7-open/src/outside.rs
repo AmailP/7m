@@ -291,8 +291,9 @@ fn a_brick_is_the_same_whatever_else_is_baked() {
 #[test]
 fn a_brick_is_the_same_beside_a_folder_near_it() {
     // The second folder lies 6 km to the east: no brick is shared, and the two are read as one
-    // ground. The first has growth right up to its edges.
-    let bush = |e: f64, m: f64| 1.0 + 6.0 * ((e / 2.0) as i64 % 5 == 4 && (m / 2.0) as i64 % 5 == 4) as i32 as f64 + 0.01 * (e + m) / 40.0;
+    // ground. The first has growth right up to its edges, and a tree on its last column.
+    let tree = |e: f64, m: f64| 9.0 - 1.2 * (e - 399.0).hypot(m - 199.0);
+    let bush = |e: f64, m: f64| tree(e, m).max(1.0 + 6.0 * ((e / 2.0) as i64 % 5 == 4 && (m / 2.0) as i64 % 5 == 4) as i32 as f64 + 0.01 * (e + m) / 40.0);
     let (a, b) = (scene_of(&folder("near-one"), 400, 0.0, 0.0, &bush), scene(&folder("near-other"), 400, 6000.0, 0.0));
     assert_eq!(super::groups(&[&a, &b].map(|d| super::Window::read(d).unwrap())).len(), 1);
     let (alone, both) = (made(&[&a]), made(&[&a, &b]));
@@ -303,6 +304,16 @@ fn a_brick_is_the_same_beside_a_folder_near_it() {
         assert_eq!(g.tops.len(), other.tops.len(), "tops of {}", c.token());
         assert!(g == other, "{}", c.token());
     }
+    let tall: usize = ground(&alone).iter().map(|(_, g)| g.tops.iter().filter(|t| !t.low).count()).sum();
+    assert_eq!(tall, 1, "the tree on the edge");
+}
+
+#[test]
+fn the_coarse_model_is_named_where_its_posts_stand() {
+    let lidar = || vec!["LiDAR PAT".to_string()];
+    assert_eq!(super::with_coarse(lidar(), &Default::default()), lidar());
+    let post = m7_cells::ground::Nodes { i0: 0, k0: 0, ni: 1, nk: 1, v: vec![5] };
+    assert_eq!(super::with_coarse(lidar(), &post), [super::COARSE, "LiDAR PAT"]);
 }
 
 #[test]
@@ -360,7 +371,7 @@ fn the_national_lidars_tiles_fill_the_other_folders_hole() {
     let north = south + m as f64 * px;
     let h: Vec<f32> = (0..m * m)
         .map(|n| {
-            let u = geo::latlon_to_utm(north - (n / m) as f64 * px, west + (n % m) as f64 * px, ZONE);
+            let u = geo::latlon_to_utm(north - ((n / m) as f64 + 0.5) * px, west + ((n % m) as f64 + 0.5) * px, ZONE);
             let node = |v: f64| ((v - 1.0) / 2.0).round() * 2.0 + 1.0;
             (slope(node(u[0] - e0), node(u[1] - n0)) + 3.0) as f32
         })
