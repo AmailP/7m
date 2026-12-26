@@ -1,6 +1,6 @@
 //! Every way past the list is shut, each fault named.
 
-use m7_inputs::{sha256, Form, Inputs, Source, LIST, README};
+use m7_inputs::{apart, sha256, Form, Inputs, Source, LIST, README};
 use std::path::PathBuf;
 
 const GRID: Source = Source { name: "Some lidar", licence: "CC BY 4.0", form: Form::HeightGrid };
@@ -144,4 +144,31 @@ fn a_tiff_of_heights_and_one_of_a_photo() {
     // The words that make an extract of the map come before its elements.
     assert_eq!(Form::of(MAP), Form::MapExtract);
     assert_eq!(Form::of(b"{\"elements\":[],\"osm3s\":{\"copyright\":\"www.openstreetmap.org\"}}"), Form::Other);
+}
+
+#[test]
+fn the_order_is_the_reviewed_lists() {
+    // Which of two regions has the word is part of what was reviewed.
+    let (a, b) = (line("a/one.asc", HEIGHTS), line("b/one.asc", HEIGHTS));
+    let p = folder("order", &[("a/one.asc", HEIGHTS), ("b/one.asc", HEIGHTS)], &format!("{b}{a}"));
+    assert!(Inputs::open(&p, &[GRID], &format!("{b}{a}")).is_ok());
+    assert!(Inputs::open(&p, &[GRID], &format!("{a}{b}")).unwrap_err().contains("not in the reviewed list's order"));
+    // Two contents for one path on the reviewed list: neither is taken.
+    assert!(Inputs::open(&p, &[GRID], &format!("{b}{a}{}", line("a/one.asc", b"other"))).unwrap_err().contains("stands twice"));
+}
+
+#[test]
+fn the_readme_is_a_text() {
+    let l = line("a/one.asc", HEIGHTS);
+    for b in [MAP, HEIGHTS, b"M7SCENE\0", b"\x89PNG"] {
+        assert!(faults("readme-form", &[("a/one.asc", HEIGHTS), (README, b)], &l).contains("README.md: not a text"));
+    }
+}
+
+#[test]
+fn what_is_written_is_never_an_input() {
+    let p = folder("apart", &[("in/a/one.asc", HEIGHTS), ("out/x", b"x")], "");
+    let ok = |t: &str| apart(&p.join(t), &p.join("in")).is_ok();
+    assert!(ok("out/open") && ok("new/open") && ok("in2/open"));
+    assert!(!ok("in") && !ok("in/open") && !ok("in/new/open") && !ok("out/../in/open") && !ok("") && !ok("new/../in/open"));
 }

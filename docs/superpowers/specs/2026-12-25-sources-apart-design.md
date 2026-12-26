@@ -124,16 +124,18 @@ On the player's machine, for one brick. The times are measured on the coast road
 1. **Crates that cannot meet.** `m7-cells` holds what has no source: cells, frames, the object container. Each
    folder has a format crate of its own (`m7-osm-format`, `m7-open-format`) with its types, writer and reader. A baker
    depends on its own format; the game depends on the formats and on no baker. A folder's writer takes only its own
-   kinds of object, so a wrong mix does not compile. A test reads every crate's dependency list
+   kinds of object, so a wrong mix does not compile. A test reads what every crate is built from, in `Cargo.lock`,
+   and every line behind the walls that opens a file
    (`crates/m7-cells/tests/walls.rs`).
 2. **An input folder for each baker, and one door to it** (`m7-inputs`). The folder has a list of its files:
    checksum, size, source, licence, origin. The baker stops, naming every fault, on a file that is not on the
    list, a source that is not its own, a content that is not its source's (an extract of the map, a brick, a scene file or a
    photo is known by its bytes, whatever its name), a link, or a missing file.
 3. **A list read by a person.** The list is held to the reviewed one in the repository (`packaging/inputs/`), which the program
-   carries. A new input is a change to that file, seen in review.
+   carries, in its order. A new input is a change to that file, seen in review. A test holds each file of
+   `open/` to the record made when it was fetched from its publisher (`tools/data-manifest.txt`).
 4. **Tests both ways**, by handing each baker the other side's files under every name and line; and a bake
-   with the other side's folder shut to the program, which gives the same bytes.
+   with everything but the baker's own folder shut to it, which gives the same bytes (`scripts/bake-shut-in.sh`).
 5. **In the text.** The licence of each folder names its own sources and no other; tests read both.
 
 What no program can see is where a value typed or drawn by a person was read from. So each drawing of ours

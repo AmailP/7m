@@ -12,6 +12,7 @@ fn main() {
     }
     let run = || -> Result<(), String> {
         let bricks = if bricks.is_empty() { Vec::new() } else { chosen(&bricks.join(" "))? };
+        m7_inputs::apart(&Path::new(out).join("open"), Path::new(input))?;
         let sources = m7_open::Sources::open(Path::new(input))?;
         print!("{input}: every file on the reviewed list, its content as listed\n{}", sources.summary());
         let w = m7_open::write(&sources, &bricks, Path::new(out))?;

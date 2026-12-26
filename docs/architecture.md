@@ -63,7 +63,7 @@ What holds the wall ([design note](superpowers/specs/2026-12-25-sources-apart-de
 
 - each folder's form (types, writer, reader) is a crate of its own, `m7-osm-format` and
   `m7-open-format`, over `m7-cells`, which holds only what has no source; a baker depends on its own form, the
-  game may depend on both and on no baker (`crates/m7-cells/tests/walls.rs` reads every crate's list);
+  game may depend on both and on no baker (`crates/m7-cells/tests/walls.rs` reads `Cargo.lock`);
 - a baker reads files only through `m7-inputs`: an input folder of its own, each file on a reviewed
   list (`packaging/inputs/`) with its source, licence, origin and checksum, and of its source's form
   by content. Anything else stops the bake.

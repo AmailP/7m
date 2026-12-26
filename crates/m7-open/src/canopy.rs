@@ -79,8 +79,8 @@ pub fn tops(dtm: &Dem, dsm: &Dem, at: (i64, i64)) -> Vec<Top> {
     out
 }
 
-/// Least height over the ground of a flat piece [m]: a deck counts as one from a drop of
-/// 1.5 m on (the baker's `DECK_DROP`).
+/// Least height over the ground of a flat piece [m] (an assumption: over kerbs, low walls and
+/// parked cars' bonnets, under the lowest roof and the clearance of a small bridge).
 const RAISED: f64 = 1.5;
 /// How far from one plane the 3 x 3 nodes of a flat piece may lie [m] (an assumption: the
 /// lidar's own scatter on a paved surface is about 0.1 m).

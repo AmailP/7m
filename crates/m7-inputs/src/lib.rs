@@ -162,6 +162,27 @@ fn each<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     done.into_iter().map(|d| d.1).collect()
 }
 
+/// Is the folder a baker writes, `target`, apart from its input folder? One inside the other
+/// would make what is written an input, or write over one.
+pub fn apart(target: &Path, input: &Path) -> Result<(), String> {
+    // (what is not there yet, below the part that is)
+    let real = |p: &Path| -> Result<PathBuf, String> {
+        let p = std::path::absolute(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let there = p.ancestors().find_map(|a| Some((a, a.canonicalize().ok()?)));
+        let (a, real) = there.ok_or_else(|| format!("{}: no such place", p.display()))?;
+        let rest = p.strip_prefix(a).unwrap();
+        if rest.components().any(|c| c == std::path::Component::ParentDir) {
+            return Err(format!("{}: '..' after a folder that is not there", p.display()));
+        }
+        Ok(real.join(rest))
+    };
+    let (t, i) = (real(target)?, real(input)?);
+    if t.starts_with(&i) || i.starts_with(&t) {
+        return Err(format!("{} and the input folder {} lie one inside the other", t.display(), i.display()));
+    }
+    Ok(())
+}
+
 impl Inputs {
     /// The input folder `root` of a baker whose sources are `sources`, held to `reviewed`, the
     /// list its program carries. Every file is read whole. The error names every fault found.
@@ -196,7 +217,15 @@ impl Inputs {
                 faults.push(format!("{p}: missing: the reviewed list has it in this region"));
             }
         }
+        // (the order says which of two regions has the word)
+        let right: Vec<&str> = lines(reviewed).filter(|l| regions.contains(region(l))).collect();
+        if faults.is_empty() && !right.into_iter().eq(lines(&text)) {
+            faults.push(format!("{LIST}: not in the reviewed list's order, or a file stands twice on that one"));
+        }
         let there = files(root, &mut faults);
+        if there.contains(README) && !std::fs::read(root.join(README)).is_ok_and(|b| Form::of(&b) == Form::Other) {
+            faults.push(format!("{README}: not a text"));
+        }
         for p in there.iter().filter(|p| !listed.contains(*p) && *p != LIST && *p != README) {
             let what = std::fs::read(root.join(p)).map_or("a file that cannot be read", |b| Form::of(&b).words());
             faults.push(format!("{p}: not on the list ({what})"));

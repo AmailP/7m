@@ -17,10 +17,14 @@ decimetres.
   di Trento, Servizio Geologico, CC BY 4.0. https://siat.provincia.tn.it/geonetwork/
   Modified: averaged from 0.5 m onto a 2 m grid in the frame of its S2 level-5 cell; the
   highest points and the flat surfaces found with the surface model.
-- Copernicus DEM GLO-30: contains modified Copernicus DEM data, (c) DLR e.V. 2010-2014 and
-  (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European
-  Union and ESA; all rights reserved.
-  Modified: for the ground seen from far, means of two by two posts in whole decimetres.
+- Copernicus DEM GLO-30: produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and
+  (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union
+  and ESA; all rights reserved.
+  The organisations in charge of the Copernicus programme by law or by delegation do not incur
+  any liability for any use of the Copernicus WorldDEM-30. Whoever passes these objects on
+  passes on this notice and this sentence with them.
+  Modified: for the ground seen from far, means of two by two posts in whole decimetres; round
+  the holes of the finer models, its posts in whole centimetres.
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 

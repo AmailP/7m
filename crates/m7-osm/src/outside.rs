@@ -180,18 +180,77 @@ fn the_reviewed_list_is_the_maps() {
     }
 }
 
-#[test]
-fn no_line_of_this_crate_reads_a_file() {
-    // Every file comes through `m7_inputs`; the only thing taken in beside is the reviewed list.
-    let mut found = Vec::new();
-    for (name, b) in files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
-        for l in String::from_utf8(b).unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
-            if name != "outside.rs" && ["include", "fs::", "read_to", "read_dir", "File::", "OpenOptions", "#[path", "env!", "env::var", "process::Command", "net::"].iter().any(|w| l.contains(w)) {
-                found.push(format!("{name}: {l}"));
+/// What an extract holds, whatever the order of its elements and of their tags and whatever its
+/// header says: the service does not give the same bytes twice. The sum is the one that
+/// `osm_content` in a scene's `window.json` gives.
+fn content(b: &[u8]) -> String {
+    use serde_json::Value;
+    fn text(out: &mut Vec<u8>, s: &str) {
+        out.extend_from_slice(s.as_bytes());
+        out.push(0);
+    }
+    fn points(out: &mut Vec<u8>, g: &[Value]) {
+        for q in g {
+            if let (Some(lat), Some(lon)) = (q["lat"].as_f64(), q["lon"].as_f64()) {
+                out.push(1);
+                out.extend_from_slice(&lat.to_bits().to_le_bytes());
+                out.extend_from_slice(&lon.to_bits().to_le_bytes());
+            } else {
+                out.push(0);
             }
         }
+        out.push(2);
     }
-    assert_eq!(found, ["lib.rs: const REVIEWED: &str = include_str!(\"../../../packaging/inputs/osm.txt\");"]);
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let v: Value = serde_json::from_slice(b).unwrap();
+    let mut parts = Vec::new();
+    for e in list(&v["elements"]) {
+        let (kind, id) = (e["type"].as_str().unwrap_or("").to_string(), e["id"].as_u64().unwrap_or(0));
+        let mut b = Vec::new();
+        text(&mut b, &kind);
+        b.extend_from_slice(&id.to_le_bytes());
+        let tags: BTreeMap<String, Value> = e["tags"].as_object().map(|o| o.clone().into_iter().collect()).unwrap_or_default();
+        for (k, w) in tags {
+            text(&mut b, &k);
+            text(&mut b, w.as_str().unwrap_or(""));
+        }
+        b.push(3);
+        points(&mut b, std::slice::from_ref(&e));
+        points(&mut b, &list(&e["geometry"]));
+        for m in list(&e["members"]) {
+            text(&mut b, m["type"].as_str().unwrap_or(""));
+            b.extend_from_slice(&m["ref"].as_u64().unwrap_or(0).to_le_bytes());
+            text(&mut b, m["role"].as_str().unwrap_or(""));
+            points(&mut b, &list(&m["geometry"]));
+        }
+        parts.push((kind, id, b));
+    }
+    parts.sort();
+    let sum = parts.iter().flat_map(|p| &p.2).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+    format!("{sum:016x}")
+}
+
+fn window() -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(repo().join("data/busa/window.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn the_reviewed_files_in_git_are_those_of_the_list() {
+    let sum = |p: &str| REVIEWED.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|r| r[0] == p).unwrap()[1].to_string();
+    for (path, git) in [("coast/osm.json", "tusa-cefalu/osm.json"), ("coast/osm_extra.json", "tusa-cefalu/osm_extra.json"), ("busa/osm_water.json", "busa/osm_water.json")] {
+        assert_eq!(sha256(&std::fs::read(repo().join("data").join(git)).unwrap()), sum(path), "{path}");
+    }
+    let water = std::fs::read(repo().join("data/busa/osm_water.json")).unwrap();
+    assert_eq!(content(&water), window()["osm_content"]["osm_water.json"].as_str().unwrap());
+}
+
+#[test]
+#[ignore = "reads the ODbL Baker's input folder, M7_FOR_OSM: run it before a fetched extract is put on the reviewed list"]
+fn the_fetched_extracts_hold_what_was_asked_for() {
+    let at = PathBuf::from(std::env::var("M7_FOR_OSM").expect("M7_FOR_OSM: the input folder"));
+    for (f, sum) in window()["osm_content"].as_object().unwrap() {
+        assert_eq!(content(&std::fs::read(at.join("busa").join(f)).unwrap()), sum.as_str().unwrap(), "busa/{f}");
+    }
 }
 
 #[test]

@@ -107,6 +107,29 @@ impl S2Frame {
     }
 }
 
+/// FNV-1a 64 over the leaf cells' numbers and (s, t) bits of 10,000 points of a 20 km
+/// square round the frame's point (the cross-machine check, `examples/s2_table.rs`).
+pub fn table_checksum(f: &S2Frame) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |v: u64| {
+        for b in v.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+    };
+    for k in 0..100 {
+        for i in 0..100 {
+            let (x, z) = (-10_000.0 + 202.020_202 * i as f64 + 0.137 * k as f64, -10_000.0 + 202.020_202 * k as f64 - 0.071 * i as f64);
+            let (face, s, t) = f.st(x, z);
+            eat(face as u64);
+            eat(s.to_bits());
+            eat(t.to_bits());
+            eat(f.cell(x, z, 30).id());
+        }
+    }
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,27 +220,3 @@ mod tests {
         super::table_checksum(f)
     }
 }
-
-/// FNV-1a 64 over the leaf cells' numbers and (s, t) bits of 10,000 points of a 20 km
-/// square round the frame's point (the cross-machine check, `examples/s2_table.rs`).
-pub fn table_checksum(f: &S2Frame) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |v: u64| {
-        for b in v.to_le_bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100_0000_01b3);
-        }
-    };
-    for k in 0..100 {
-        for i in 0..100 {
-            let (x, z) = (-10_000.0 + 202.020_202 * i as f64 + 0.137 * k as f64, -10_000.0 + 202.020_202 * k as f64 - 0.071 * i as f64);
-            let (face, s, t) = f.st(x, z);
-            eat(face as u64);
-            eat(s.to_bits());
-            eat(t.to_bits());
-            eat(f.cell(x, z, 30).id());
-        }
-    }
-    h
-}
-

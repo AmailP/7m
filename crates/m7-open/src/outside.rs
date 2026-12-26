@@ -238,6 +238,31 @@ fn the_reviewed_list_is_of_this_bakers_sources() {
     for r in rows {
         assert!(r.len() == 6 && SOURCES.iter().any(|s| s.name == r[3] && s.licence == r[4]) && !r[5].is_empty(), "{r:?}");
     }
+    // Heights and nothing else, whatever source is added.
+    assert!(SOURCES.iter().all(|s| matches!(s.form, Form::HeightTiff | Form::HeightGrid)));
+}
+
+#[test]
+fn every_reviewed_file_is_the_publishers() {
+    // The manifest was written when the files were fetched, with where each came from: the same
+    // file under the same source, or it is not what its line says.
+    let manifest = std::fs::read_to_string(repo().join("tools/data-manifest.txt")).unwrap();
+    let known: BTreeMap<&str, (&str, &str)> = (manifest.lines().filter(|l| !l.starts_with('#')))
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .map(|f| (f[2], (f[1], f[6])))
+        .collect();
+    let mut paths = std::collections::BTreeSet::new();
+    for l in REVIEWED.lines().filter(|l| !l.starts_with('#')) {
+        let r: Vec<&str> = l.split('\t').collect();
+        let says = match r[3] {
+            "Piano Straordinario di Telerilevamento" => "PST lidar",
+            "LiDAR PAT" => "LiDAR PAT",
+            "Copernicus DEM GLO-30" => "Copernicus",
+            other => panic!("{other}: say here what the manifest calls it"),
+        };
+        assert!(known.get(r[1]).is_some_and(|k| k.0 == r[2] && k.1.contains(says)), "{l}: not in tools/data-manifest.txt");
+        assert!(paths.insert(r[0]), "{}: twice", r[0]);
+    }
 }
 
 #[test]
@@ -559,21 +584,6 @@ fn the_folder_named_first_has_the_word() {
         }
     }
     assert!(from_a > 30_000 && from_b > 15_000, "{from_a} {from_b}");
-}
-
-#[test]
-fn no_line_of_this_crate_reads_a_file() {
-    // Every file comes through `m7_inputs`; the only thing taken in beside is the reviewed list.
-    let mut found = Vec::new();
-    for (name, b) in files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
-        let t = String::from_utf8(b).unwrap();
-        for l in t.split("#[cfg(test)]\nmod tests").next().unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
-            if name != "outside.rs" && ["include", "fs::", "read_to", "read_dir", "File::", "OpenOptions", "#[path", "env!", "env::var", "process::Command", "net::"].iter().any(|w| l.contains(w)) {
-                found.push(format!("{name}: {l}"));
-            }
-        }
-    }
-    assert_eq!(found, ["lib.rs: const REVIEWED: &str = include_str!(\"../../../packaging/inputs/open.txt\");"]);
 }
 
 #[test]
