@@ -400,7 +400,7 @@ pub fn deck() -> [f64; 4] {
 /// earth's curve not baked), so the deck is as level in a frame whose origin lies further
 /// off. With it the name its headers give the region: `lot` for a region of its own, that
 /// region's own in another's (so the region keeps the name it is known by).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(test)]
 pub fn frame_for(root: &std::path::Path) -> Result<(m7_scene::s2frame::S2Frame, String), String> {
     let own = (frame(), LOT.to_string());
     if !crate::world_bricks::is_bricks(root) {
@@ -624,13 +624,22 @@ fn sea(
     )
 }
 
-/// `7m --bake-lot --bake-out DIR`: the platform's brick into `DIR/v11/`, in the frame the
-/// folder has for its level-5 cell (`frame_for`): into an empty folder (a pack of its own)
-/// or a world folder with no bricks in that cell, one more region, named `lot`; into a
-/// folder whose region already holds bricks in that cell, one more brick of that region
-/// (its name kept), in its frame.
+/// `7m --bake-lot --bake-out DIR`: the platform's brick into `DIR/v11/`, a pack of its own
+/// with a region named `lot`. Its content is this program's alone. A folder that holds
+/// anything already is refused: writing there could write its bricks of the map again.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bake(out: &str) -> Result<String, String> {
+    let root = std::path::Path::new(out).join(m7_scene::bricks::FOLDER);
+    if std::fs::read_dir(&root).is_ok_and(|mut d| d.next().is_some()) {
+        return Err(format!("{}: holds files already: the lot's platform is written into a folder of its own", root.display()));
+    }
+    bake_in(&root, &frame(), LOT.to_string())
+}
+
+/// The platform into a folder that may hold (made-up) bricks, as the packs in use have it:
+/// in the frame the folder has for its level-5 cell (`frame_for`).
+#[cfg(test)]
+fn bake_beside(out: &str) -> Result<String, String> {
     let root = std::path::Path::new(out).join(m7_scene::bricks::FOLDER);
     let (f, name) = frame_for(&root)?;
     bake_in(&root, &f, name)
@@ -795,6 +804,22 @@ pub(crate) mod tests {
             println!("{said}\nbaked in {:.1} s", t0.elapsed().as_secs_f64());
             d.join(m7_scene::bricks::FOLDER)
         })
+    }
+
+    #[test]
+    fn the_platform_is_not_written_into_a_folder_of_bricks() {
+        let d = crate::world_bricks::tests::scratch("lot-alone");
+        let root = d.join(m7_scene::bricks::FOLDER);
+        std::fs::create_dir_all(&root).unwrap();
+        made_up_beside_the_deck(&root);
+        let index = || std::fs::read(root.join(m7_scene::bricks::INDEX)).unwrap();
+        let before = index();
+        assert!(bake(d.to_str().unwrap()).unwrap_err().contains("a folder of its own"));
+        assert_eq!(index(), before);
+        // (nor where the index is lost)
+        std::fs::remove_file(root.join(m7_scene::bricks::INDEX)).unwrap();
+        assert!(bake(d.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// The frame of level-5 cell 4784, which the real pack's Busa region has for the bricks
@@ -1195,7 +1220,7 @@ pub(crate) mod tests {
             crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 1500.0, false, road);
         crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
         let alone = crate::world_bricks::Bricks::open_uncached(&root).unwrap().area;
-        bake(d.to_str().unwrap()).unwrap();
+        bake_beside(d.to_str().unwrap()).unwrap();
         let w = Arc::new(crate::world_store::World::open(&root, Some(&alone)).unwrap());
         assert_eq!(region(&w).as_deref(), Some(LOT), "asked from another region");
         let sent = || {
@@ -1249,7 +1274,7 @@ pub(crate) mod tests {
         let alone = crate::world_bricks::Bricks::open_uncached(&root)
             .unwrap()
             .area;
-        bake(d.to_str().unwrap()).unwrap();
+        bake_beside(d.to_str().unwrap()).unwrap();
         let regions = crate::world_bricks::Bricks::regions_uncached(&root).unwrap();
         let names: Vec<&str> = regions.iter().map(|b| b.area.as_str()).collect();
         assert!(
@@ -1359,7 +1384,7 @@ pub(crate) mod tests {
         // (its frame, and the name its headers give it: none, so the folder's first region
         // is the area `world`)
         assert_eq!(frame_for(&root).unwrap(), (jf, String::new()));
-        bake(d.to_str().unwrap()).unwrap();
+        bake_beside(d.to_str().unwrap()).unwrap();
         let regions = crate::world_bricks::Bricks::regions_uncached(&root).unwrap();
         let names: Vec<&str> = regions.iter().map(|b| b.area.as_str()).collect();
         assert_eq!(names, [alone.as_str()], "one region, its name kept");
@@ -1444,7 +1469,7 @@ pub(crate) mod tests {
         let near = made_up_beside_the_deck(&ra);
         std::fs::create_dir_all(&rb).unwrap();
         crate::world_bricks::tests::copy_dir(&ra, &rb);
-        bake(db.to_str().unwrap()).unwrap();
+        bake_beside(db.to_str().unwrap()).unwrap();
         let without = crate::world_store::World::open(&ra, None).unwrap();
         let with = crate::world_store::World::open(&rb, None).unwrap();
         assert_eq!(without.area, with.area, "one region, its name kept");
@@ -1540,7 +1565,7 @@ pub(crate) mod tests {
         let d = crate::world_bricks::tests::scratch("lot-dive");
         let root = d.join(m7_scene::bricks::FOLDER);
         made_up_beside_the_deck(&root);
-        bake(d.to_str().unwrap()).unwrap();
+        bake_beside(d.to_str().unwrap()).unwrap();
         let w = Arc::new(crate::world_store::World::open(&root, None).unwrap());
         let at = placement_in(&joined_frame());
         let lot = Layout::parking_lot();

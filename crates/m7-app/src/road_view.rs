@@ -3502,7 +3502,7 @@ fn road_mesh(
 ) {
     let ss = t.samples(ri);
     // The decks of the bridge groups this road is part of (by structure index).
-    let decks: Vec<(usize, m7_scene::bake::structures::GroupDeck)> = t
+    let decks: Vec<(usize, m7_scene::shapes::GroupDeck)> = t
         .gaps(ri)
         .iter()
         .filter_map(|g| t.bridge_group(g.index).map(|gi| (g.index, gi)))
@@ -3513,7 +3513,7 @@ fn road_mesh(
                 .collect();
             (
                 k,
-                m7_scene::bake::structures::group_deck(&scene.roads, &scene.structures, &g),
+                m7_scene::shapes::group_deck(&scene.roads, &scene.structures, &g),
             )
         })
         .collect();

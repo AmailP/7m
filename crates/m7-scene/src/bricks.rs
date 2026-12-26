@@ -31,10 +31,6 @@ pub use m7_cells::object::{chosen, deflated_len, fnv1a, id_range, index_bytes, i
 pub const OSM: &str = "osm";
 pub const OPEN: &str = "open";
 
-/// The list beside a scene file baked for some of its bricks only (`m7-bake --bricks`,
-/// `NAME.bricks`): the game's tool cuts those and no others from it.
-pub const CHOSEN: &str = "bricks";
-
 /// What an object of format v11 is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {

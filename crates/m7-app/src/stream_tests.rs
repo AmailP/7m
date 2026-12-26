@@ -2141,7 +2141,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     &below,
                     crate::scenery_view::Monuments::Off,
                 );
-                for p in m7_scene::bake::features::shelter_posts(b) {
+                for p in m7_scene::shapes::shelter_posts(b) {
                     if !in_chunk(p[0], p[1]) {
                         continue;
                     }

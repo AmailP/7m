@@ -4,8 +4,7 @@ This covers the baked real-road scenes, not the game's code. The code is under t
 Apache 2.0 licence (see the README).
 
 The scenes come as scene bricks: in the scene pack (in every release package) and
-online. They are databases made by the baker (`m7-bake`, and `7m --bake-world` for the
-bricks) from the sources below, kept in two sets, each with its own licence file:
+online. They are databases made from the sources below, kept in two sets, each with its own licence file:
 
 - **`osm/`**, the map set (roads, junctions, structures, buildings, trees, land cover, the
   roads' carving, the pictures from above): derived from OpenStreetMap data, so it is made
@@ -38,8 +37,7 @@ bricks) from the sources below, kept in two sets, each with its own licence file
   (20 cm) shown by the map service of the Regione Siciliana (SITR), with the junction islands,
   river beds and terraces; some features the map lacks were drawn from them.
   <https://map.sitr.regione.sicilia.it> No part of the pictures is in the scene: the
-  measurements are numbers, kept in `crates/m7-scene/measurements/`, and the drawn features are
-  in `crates/m7-scene/features/`.
+  measurements are numbers and the drawn features outlines of our own.
 - **Panorama and lidar hole filling:** contains modified Copernicus DEM data, © DLR e.V.
   2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
   the European Union and ESA. Modified: resampled to 60 m, shifted by the median lidar −

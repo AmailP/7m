@@ -329,21 +329,20 @@ entry and its course; none of them is edited for a new challenge.
 
 ## Scenes
 
-- The parking lot is built in code. Real-road scenes are baked from map and elevation
-  data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
-  credits, the baking steps and how to edit the map or rebake one village. Edit a place
-  with the edit loop there (bake the bricks it touches, start the game again), and read `docs/scene-data-sites.md` before fetching any data.
-  `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
-  in progress is brought up to date with these tools.
+- The parking lot is built in code. The real roads are read from scene bricks;
+  `docs/real-roads.md` describes the data and the credits. Read `docs/scene-data-sites.md`
+  before fetching any data. `docs/building-a-town.md` says how today's places were made.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
   never deletes or overwrites what is there. Data whose licence the owner has not cleared
   is not fetched, used or redistributed.
 - The raw data is kept in one folder outside every checkout, one subfolder per scene
-  beside `panorama/`, and the baker is given that folder (`m7-bake ... <folder>/<scene>`),
-  so every branch and worktree bakes the same inputs without the network. A checkout's
-  `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
-  `ortho.json`) are the reference: the copies in the folder must match the branch being
-  baked, and the baker stops when they do not (`--own-inputs` for a trial).
+  beside `panorama/`, so every branch and worktree bakes the same inputs without the network.
+  Each baker has an input folder of its own there and reads nothing else; `docs/developing.md`
+  says how a file gets into one.
+- Two bakers write scene bricks of format v12, one per licence: `m7-osm` the folder `osm/`,
+  `m7-open` the folder `open/`. The game does not read them yet. Nothing here can make bricks of
+  format v11 any more, which are those the game reads (but for the lot's platform, `7m
+  --bake-lot`): the packs in use stay as they are.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v11) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place
@@ -351,7 +350,7 @@ entry and its course; none of them is edited for a new challenge.
 - Every place is baked into the one set of bricks for a release, from the same commit: the
   pack in every release package and the online set. The pack is a zip on a GitHub release,
   listed with its checksum in `packaging/bricks.txt`; `scripts/fetch-bricks.sh` unpacks it
-  into `assets/world/v11/`. After a rebake: upload the new pack and the online set (with the
+  into `assets/world/v11/`. After a rebake, once the game reads v12: upload the new pack and the online set (with the
   owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
   `SCENE-LICENCE.md` still credit every source.
 - The scene files (`.m7scene`) are what the bricks are cut from, and what the tests hold them

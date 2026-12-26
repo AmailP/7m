@@ -1,13 +1,16 @@
 //! Checks on the 29 km `tusa-cefalu` scene (SS113, Castel di Tusa - Cefalù). They read
-//! the baked file `assets/scenes/tusa-cefalu.m7scene` (made by `m7-bake --scene
-//! tusa-cefalu` from `data/tusa-cefalu`; neither is in the repository); without it they
+//! the baked file `assets/scenes/tusa-cefalu.m7scene` (of the scene pack,
+//! `packaging/scenes.txt`; not in the repository); without it they
 //! print a note and pass. The long ones are ignored by default:
 //!
 //!     cargo test --release -p m7-scene --test tusa -- --ignored --nocapture
 
+mod built;
+
+use built::dead_end;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
-use m7_scene::bake::lane_offset;
+use m7_scene::shapes::lane_offset;
 use m7_scene::format::{flags, StructKind};
 use m7_scene::{Scene, SceneTerrain};
 use std::path::PathBuf;
@@ -612,23 +615,6 @@ fn drive_the_whole_route_fast() {
     }
 }
 
-/// Two bakes from the raw data are byte-identical (needs `data/tusa-cefalu`; about a
-/// minute and 5 GB each).
-#[test]
-#[ignore]
-fn bake_is_deterministic() {
-    let dir = root().join("data/tusa-cefalu");
-    if !dir.join("window.json").exists() {
-        eprintln!("data/tusa-cefalu not found: skipped");
-        return;
-    }
-    let spec = m7_scene::bake::spec::by_name("tusa-cefalu").unwrap();
-    let a = m7_scene::bake::bake_with(&dir, spec).expect("bake").scene.to_bytes();
-    let b = m7_scene::bake::bake_with(&dir, spec).expect("bake").scene.to_bytes();
-    println!("bake: {} bytes, fnv1a {:016x}", a.len(), m7_scene::format::fnv1a(&a));
-    assert!(a == b, "two bakes differ");
-}
-
 
 
 /// Physics steps per second (car on the bare surface, no obstacles) at village points of
@@ -801,71 +787,6 @@ fn village_bollards_stand() {
     println!("bollards: {}, {off} not standing 0.6 m or more out of the ground", posts.len());
     assert!(!posts.is_empty());
     assert!(off * 20 <= posts.len(), "{off} of {}", posts.len());
-}
-
-/// The dead ends of the village streets (an open end attached to nothing) and the room to
-/// turn there (`bake::dead_end`: the free paved ground in a 7 m disc round the last 3 m,
-/// 45 m² or more). The dead ends without it are lanes reversed out of: each street with
-/// one carries a no-exit sign of its own (`value`: its road), placed by the baker at its
-/// mouth (`features::no_exit_signs`): beside the street, on the right of the traffic going
-/// in (towards the dead end) and facing it. All are listed.
-#[test]
-fn village_dead_ends_and_turning_room() {
-    let Some((scene, t)) = scene() else { return };
-    use m7_scene::bake::dead_end;
-    let ends = dead_end::dead_ends(scene, t);
-    let signs: Vec<&m7_scene::format::Prop> = scene.props.iter().filter(|p| p.kind == m7_scene::format::prop::NO_EXIT).collect();
-    // A sign of the street's own, beside it, on the right going in and facing that way;
-    // `None` if it has none, `Some(what is wrong)` otherwise.
-    let check_one = |e: &dead_end::DeadEnd, sign: &m7_scene::format::Prop| -> Option<String> {
-        let ss = t.samples(e.road);
-        let q = [sign.p[0], sign.p[2]];
-        let (k, x) = ss.iter().enumerate().min_by(|a, b| (a.1.p[0] - q[0]).hypot(a.1.p[1] - q[1]).total_cmp(&(b.1.p[0] - q[0]).hypot(b.1.p[1] - q[1])))?;
-        let off = (x.p[0] - q[0]).hypot(x.p[1] - q[1]);
-        // (heading going in: along the samples towards the dead end)
-        let k2 = if e.i > k { (k + 1).min(ss.len() - 1) } else { k.saturating_sub(1) };
-        let (a, b) = if k2 != k { (ss[k].p, ss[k2].p) } else { (ss[k.saturating_sub(1)].p, ss[k].p) };
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
-        let h = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-        let right = [-h[1], h[0]];
-        let on_right = (q[0] - x.p[0]) * right[0] + (q[1] - x.p[1]) * right[1] > 0.0;
-        let face = [sign.yaw.cos(), -sign.yaw.sin()];
-        let facing = face[0] * h[0] + face[1] * h[1] < -0.5;
-        let beside = off < x.hw[0].max(x.hw[1]) + x.verge + 1.0;
-        Some(if beside && on_right && facing { String::new() } else { format!("sign at ({:.1}, {:.1}): {off:.1} m from the line, on the right {on_right}, facing the traffic {facing}", q[0], q[1]) })
-    };
-    // (a street may carry a sign for each of two dead ends: one of its signs is enough)
-    let check = |e: &dead_end::DeadEnd| -> Option<String> {
-        let all: Vec<String> = signs.iter().filter(|p| p.value as usize == e.road).filter_map(|p| check_one(e, p)).collect();
-        if all.is_empty() {
-            None
-        } else if all.iter().any(|w| w.is_empty()) {
-            Some(String::new())
-        } else {
-            Some(all.join("; "))
-        }
-    };
-    let mut bad = 0;
-    for e in &ends {
-        let how = if e.room_to_turn() {
-            "room to turn".to_string()
-        } else {
-            match check(e) {
-                Some(w) if w.is_empty() => "reverse out, signed".to_string(),
-                Some(w) => {
-                    bad += 1;
-                    format!("reverse out, SIGN WRONG: {w}")
-                }
-                None => {
-                    bad += 1;
-                    "reverse out, NO SIGN".to_string()
-                }
-            }
-        };
-        println!("  road {} {} {} end ({:.0}, {:.0}): {:.1} m wide, {:.0} m² free paving within 7 m: {how}", e.road, scene.roads[e.road].name, if e.back > 0 { "start" } else { "far" }, e.p[0], e.p[1], e.width, e.paved);
-    }
-    println!("village dead ends: {}, {} with room to turn, {} no-exit signs, {bad} without room and without a right sign", ends.len(), ends.iter().filter(|e| e.room_to_turn()).count(), signs.len());
-    assert!(!ends.is_empty() && bad == 0);
 }
 
 /// Ground beside the village streets, as the terrain mesh shows it: (a) no ground standing
@@ -1059,247 +980,6 @@ fn rail_profile_is_smooth_and_on_formation() {
     assert!(off_n * 50 <= on_n, "{off_n} of {on_n} track points off the formation");
 }
 
-/// Rail-over-road crossings left with less than `MIN_HEADROOM` over part of the clear
-/// zone, and why: (x, z) near the crossing, the reason. The structures there still keep
-/// out of the clear zone's plan.
-const LOW_CROSSINGS: &[([f64; 2], &str)] = &[
-    ([-85568.6, -37944.8], "SS113 under the coast line at s 7119: the track's formation is 4.1 m over the road (the 1.2 % profile cannot rise 2 m here); the thinnest plate girder deck the game draws (0.6 m slab, 1.2 m girders) leaves 2.2 m"),
-    ([-67930.7, -36293.7], "Via San Giovanni Bosco: the real underpass is about 2.6 m high (the lidar under the deck)"),
-    ([-67930.7, -36300.7], "Via San Giovanni Bosco, the second track's deck: about 3.1 m (the lidar under the deck)"),
-    ([-68607.9, -36439.0], "Via Cesare Battisti: signed 2.8 m (OSM maxheight), about 3 m in the lidar"),
-];
-
-/// Least headroom over a road's clear zone under a railway bridge [m].
-const MIN_HEADROOM: f64 = 4.2;
-
-/// A railway crossing over a road (a drivable ribbon under a railway deck): road, station
-/// of the centre line under the track, skew (0 = square) in degrees, the bridge.
-fn rail_road_crossings(scene: &Scene) -> Vec<(usize, f64, f64, usize)> {
-    use m7_scene::format::scenery;
-    let rail_pts: Vec<[f64; 2]> = scene.railway.iter().flat_map(|l| l.pts.iter().map(|p| [p[0], p[2]])).collect();
-    let mut out: Vec<(usize, f64, f64, usize)> = Vec::new();
-    for (bi, sc) in scene.scenery.iter().enumerate() {
-        let rail = match sc.kind {
-            scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK => true,
-            scenery::VIADUCT => sc.pts.iter().all(|p| rail_pts.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[2]) < 3.0)),
-            _ => false,
-        };
-        if !rail || sc.pts.len() < 2 {
-            continue;
-        }
-        // (the deck's line run on 10 m past its ends: a road passing just beyond a deck
-        // that is too short, under the track's embankment, is a crossing too)
-        let n = sc.pts.len();
-        let ext = |a: [f64; 3], b: [f64; 3]| {
-            let l = (a[0] - b[0]).hypot(a[2] - b[2]).max(1e-9);
-            [a[0] + (a[0] - b[0]) / l * 10.0, a[1], a[2] + (a[2] - b[2]) / l * 10.0]
-        };
-        let mut line = vec![ext(sc.pts[0], sc.pts[1])];
-        line.extend(sc.pts.iter().copied());
-        line.push(ext(sc.pts[n - 1], sc.pts[n - 2]));
-        for (ri, r) in scene.roads.iter().enumerate() {
-            let ss = &r.samples;
-            for i in 0..ss.len().saturating_sub(1) {
-                if ss[i].flags & flags::CLOSED != 0 {
-                    continue;
-                }
-                let (a, b) = (ss[i].p, ss[i + 1].p);
-                for w in line.windows(2) {
-                    let (c, d) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
-                    let r1 = [b[0] - a[0], b[1] - a[1]];
-                    let r2 = [d[0] - c[0], d[1] - c[1]];
-                    let den = r1[0] * r2[1] - r1[1] * r2[0];
-                    if den.abs() < 1e-12 {
-                        continue;
-                    }
-                    let t = ((c[0] - a[0]) * r2[1] - (c[1] - a[1]) * r2[0]) / den;
-                    let u = ((c[0] - a[0]) * r1[1] - (c[1] - a[1]) * r1[0]) / den;
-                    // (the road under the track: 2 m or more below it)
-                    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) && w[0][1] + u * (w[1][1] - w[0][1]) > ss[i].y + 2.0 {
-                        let s = ss[i].s + t * (ss[i + 1].s - ss[i].s);
-                        let cosang = (r1[0] * r2[0] + r1[1] * r2[1]) / (r1[0].hypot(r1[1]) * r2[0].hypot(r2[1])).max(1e-12);
-                        let skew = 90.0 - cosang.abs().clamp(0.0, 1.0).acos().to_degrees();
-                        if !out.iter().any(|o| o.0 == ri && o.3 == bi && (o.1 - s).abs() < 20.0) {
-                            out.push((ri, s, skew, bi));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Every place a railway bridge crosses over a drivable road: through the bridge, the
-/// road's clear zone (its asphalt, edge lines included, a 0.5 m shoulder or its kerbed
-/// pavement each side) holds no solid of the bridge as drawn (deck, girders, abutments,
-/// arch, spandrels) nor of a wall (abutment and wing walls, which the car meets), and the
-/// headroom over it is `MIN_HEADROOM` or more (or the crossing is in `LOW_CROSSINGS`).
-/// Also no tunnel portal's headwall or wing wall stands in a road's clear zone.
-#[test]
-fn rail_bridges_clear_the_roads_under_them() {
-    use m7_scene::bake::railway::{bridge_solids, portal_solids, wall_solids, Solid};
-    let Some((scene, t)) = scene() else { return };
-    let ground = |p: [f64; 2]| t.ground_at(p[0], p[1]);
-    let near_walls = |c: [f64; 2], r: f64| -> Vec<Solid> { scene.walls.iter().filter(|w| w.pts.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < r)).flat_map(wall_solids).collect() };
-    // The clear zone's half widths at a station (left, right).
-    // (`walls`: for the walls of the roads themselves, which may stand at the formation's
-    // edge where the verge is narrower than the shoulder; under a railway deck the verge is
-    // widened to it)
-    let zone_of = |ri: usize, s: f64, walls: bool| {
-        let ss = &scene.roads[ri].samples;
-        let k = ss.partition_point(|q| q.s < s).min(ss.len() - 1);
-        let q = &ss[k];
-        let sh = if walls { q.verge.min(0.5) } else { 0.5 };
-        [q.hw[0] + q.kerb[0].max(sh), q.hw[1] + q.kerb[1].max(sh)]
-    };
-    let zone = |ri: usize, s: f64| zone_of(ri, s, false);
-    // Lowest headroom over the clear zone of road `ri` between stations s0 and s1 among
-    // `solids` (those over the surface there), where it is, and the clear width at `sc`
-    // (across the road between the nearest solids reaching down to 2.5 m over it).
-    let check = |ri: usize, s0: f64, s1: f64, sc: f64, solids: &[Solid], n_struct: usize| {
-        let mut worst = (f64::INFINITY, 0.0, 0.0);
-        let mut what = [0.0f64; 4];
-        let mut s = s0;
-        while s <= s1 {
-            let z = zone(ri, s);
-            let zw = zone_of(ri, s, true);
-            let mut d = -z[0];
-            while d <= z[1] + 1e-9 {
-                let (p, _, _) = t.road_point(ri, s, d);
-                let y = t.design_y(ri, s, d);
-                let wall_ok = d < -zw[0] + 0.05 || d > zw[1] - 0.05;
-                for (k, so) in solids.iter().enumerate() {
-                    if k >= n_struct && wall_ok {
-                        continue;
-                    }
-                    if so.hi > y + 0.05 && so.contains(p, 0.0) && so.lo - y < worst.0 {
-                        worst = (so.lo - y, s, d);
-                        what = [0.25 * so.quad.iter().map(|q| q[0]).sum::<f64>(), 0.25 * so.quad.iter().map(|q| q[1]).sum::<f64>(), so.lo, so.hi];
-                    }
-                }
-                d += 0.25;
-            }
-            s += 0.5;
-        }
-        let mut width = 0.0;
-        for sd in [-1.0, 1.0] {
-            let mut d = 0.0;
-            while d < 20.0 {
-                let (p, _, _) = t.road_point(ri, sc, sd * d);
-                let y = t.design_y(ri, sc, sd * d);
-                if solids.iter().any(|so| so.hi > y + 0.05 && so.lo < y + 2.5 && so.contains(p, 0.0)) {
-                    break;
-                }
-                d += 0.05;
-            }
-            width += d;
-        }
-        if std::env::var_os("M7_DEBUG_SOLIDS").is_some() && worst.0 < MIN_HEADROOM {
-            eprintln!("    worst solid: centre ({:.1}, {:.1}), {:.2} to {:.2}", what[0], what[1], what[2], what[3]);
-            let ss = &scene.roads[ri].samples;
-            let q = &ss[ss.partition_point(|q| q.s < worst.1).min(ss.len() - 1)];
-            eprintln!("      section: hw {:?} verge {} kerb {:?}", q.hw, q.verge, q.kerb);
-            for w in scene.walls.iter().filter(|w| w.pts.iter().any(|p| (p[0] - what[0]).hypot(p[1] - what[1]) < 3.0)) {
-                eprintln!("      wall kind {} thick {} pts {:?} top {:?}", w.kind, w.thick, w.pts.iter().map(|p| [p[0].round(), p[1].round()]).collect::<Vec<_>>(), w.top.iter().map(|v| (v * 10.0).round() / 10.0).collect::<Vec<_>>());
-            }
-        }
-        (worst, width)
-    };
-    let mut bad = Vec::new();
-    let crossings = rail_road_crossings(scene);
-    eprintln!("{} rail-over-road crossings:", crossings.len());
-    for &(ri, s, skew, bi) in &crossings {
-        let sc = &scene.scenery[bi];
-        let c = { let (p, _, _) = t.road_point(ri, s, 0.0); p };
-        let mut solids = bridge_solids(sc, &ground);
-        let n_struct = solids.len();
-        solids.extend(near_walls(c, 40.0));
-        let reach = sc.half / skew.to_radians().cos().max(0.2) + 12.0;
-        let (worst, width) = check(ri, s - reach, s + reach, s, &solids, n_struct);
-        let low = LOW_CROSSINGS.iter().find(|(q, _)| (q[0] - c[0]).hypot(q[1] - c[1]) < 30.0);
-        let z = zone(ri, s);
-        eprintln!(
-            "  road {ri} ({}) s {s:.0} at ({:.0}, {:.0}): kind {} {:.0} m, skew {skew:.0} deg, clear zone {:.1} m, clear width {width:.1} m, least headroom over the zone {:.2} m (s {:.0}, d {:+.1}){}",
-            scene.roads[ri].name, c[0], c[1], sc.kind, sc.pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2])).sum::<f64>(), z[0] + z[1], worst.0, worst.1, worst.2,
-            low.map_or(String::new(), |l| format!(" [exception: {}]", l.1))
-        );
-        // (an exception still keeps every solid above the surface: no wall on the road)
-        let need = if low.is_some() { 0.3 } else { MIN_HEADROOM };
-        if worst.0 < need {
-            bad.push(format!("road {ri} s {s:.0}: headroom {:.2} m at s {:.0} d {:+.1}", worst.0, worst.1, worst.2));
-        }
-    }
-    // Tunnel portals near the roads.
-    let mut portals = 0;
-    for sc in scene.scenery.iter().filter(|sc| sc.kind == m7_scene::format::scenery::PORTAL && sc.pts.len() >= 2) {
-        let f = [sc.pts[0][0], sc.pts[0][2]];
-        let mut solids = portal_solids(sc);
-        let n_struct = solids.len();
-        // (the railway's wing walls; not a road bridge's parapets nearby)
-        let wings: Vec<Solid> = scene.walls.iter().filter(|w| w.kind != m7_scene::format::wall::PARAPET && w.pts.iter().any(|p| (p[0] - f[0]).hypot(p[1] - f[1]) < 15.0)).flat_map(wall_solids).collect();
-        solids.extend(wings.into_iter().filter(|so| so.quad.iter().all(|q| (q[0] - f[0]).hypot(q[1] - f[1]) < 16.0)));
-        for ri in 0..scene.roads.len() {
-            let Some((s, d, _)) = t.nearest_on(ri, f[0], f[1]) else { continue };
-            if d.abs() > 30.0 {
-                continue;
-            }
-            portals += 1;
-            let (worst, _) = check(ri, s - 25.0, s + 25.0, s, &solids, n_struct);
-            // (a road through its own tunnel: none here, the railway's portals only)
-            if worst.0 < MIN_HEADROOM {
-                bad.push(format!("portal at ({:.0}, {:.0}) over road {ri} s {:.0}: headroom {:.2} m at s {:.0} d {:+.1}", f[0], f[1], s, worst.0, worst.1, worst.2));
-            }
-        }
-    }
-    eprintln!("{portals} roads within 30 m of a tunnel portal checked");
-    assert!(!crossings.is_empty(), "no rail-over-road crossing found");
-    assert!(bad.is_empty(), "{} problems:\n{}", bad.len(), bad.join("\n"));
-}
-
-/// Road 0 against a reference scene (`M7_REF=DIR` holding another `tusa-cefalu.m7scene`,
-/// e.g. the installed one): how many of its samples differ (position, height, widths,
-/// verge, flags) and over which station ranges. Prints only; for checking a re-bake.
-#[test]
-#[ignore]
-fn road0_against_reference() {
-    let Some((scene, _)) = scene() else { return };
-    let Some(dir) = std::env::var_os("M7_REF") else {
-        eprintln!("M7_REF not set: skipped");
-        return;
-    };
-    let other = Scene::from_bytes(&std::fs::read(PathBuf::from(dir).join("tusa-cefalu.m7scene")).expect("read reference")).expect("parse reference");
-    let (a, b) = (&scene.roads[0].samples, &other.roads[0].samples);
-    assert_eq!(a.len(), b.len(), "road 0 sample counts differ");
-    let mut ranges: Vec<(f64, f64, String)> = Vec::new();
-    let mut n = 0;
-    for (p, q) in a.iter().zip(b) {
-        let mut what = Vec::new();
-        if (p.p[0] - q.p[0]).abs() > 1e-6 || (p.p[1] - q.p[1]).abs() > 1e-6 || (p.y - q.y).abs() > 1e-6 {
-            what.push("position");
-        }
-        if p.hw != q.hw || p.kerb != q.kerb {
-            what.push("width");
-        }
-        if (p.verge - q.verge).abs() > 1e-9 {
-            what.push("verge");
-        }
-        if p.flags != q.flags {
-            what.push("flags");
-        }
-        if what.is_empty() {
-            continue;
-        }
-        n += 1;
-        let w = what.join("+");
-        match ranges.last_mut() {
-            Some(r) if p.s - r.1 <= 2.0 && r.2 == w => r.1 = p.s,
-            _ => ranges.push((p.s, p.s, w)),
-        }
-    }
-    eprintln!("road 0: {n} of {} samples differ from the reference: {}", a.len(), ranges.iter().map(|r| format!("s {:.0}-{:.0} ({})", r.0, r.1, r.2)).collect::<Vec<_>>().join(", "));
-}
-
 /// Every bridge-like structure of the scene, one line each (tab-separated: id, kind, x, z,
 /// heading [deg, game yaw: 0 = +X, positive towards -Z], length [m], road, station, deck
 /// top, ground under the middle, note), written to `M7_INVENTORY` (a file) when set; for
@@ -1397,7 +1077,7 @@ fn structure_inventory() {
 /// no ground stands over a tunnel portal's headwall top behind its face.
 #[test]
 fn structures_meet_the_ground() {
-    use m7_scene::bake::railway::DeckFrame;
+    use m7_scene::shapes::DeckFrame;
     use m7_scene::format::scenery;
     let Some((scene, t)) = scene() else { return };
     let mut bad = Vec::new();
@@ -1490,7 +1170,7 @@ fn structures_meet_the_ground() {
         }
     }
     // Tunnel portals: the headwall top as `structures_view::portal_scenery` puts it
-    // (`railway::portal_top`).
+    // (`shapes::portal_top`).
     let mut n_portal = 0;
     for sc in scene.scenery.iter().filter(|sc| sc.kind == scenery::PORTAL && sc.pts.len() >= 2) {
         n_portal += 1;
@@ -1499,7 +1179,7 @@ fn structures_meet_the_ground() {
         let u = [(q[0] - f[0]) / l, (q[2] - f[2]) / l];
         let n = [-u[1], u[0]];
         let gr = |d: f64, a: f64| t.ground_at(f[0] + d * n[0] + a * u[0], f[2] + d * n[1] + a * u[1]) - f[1];
-        let fit = m7_scene::bake::railway::portal_top(&gr, sc.half);
+        let fit = m7_scene::shapes::portal_top(&gr, sc.half);
         // Over the bore the hill behind meets the headwall: not 2 m over its top (the wall
         // buried), not 4.5 m under it where the hill set the top (the top is a straight
         // line over a rough hill) (a wall standing
@@ -1507,7 +1187,7 @@ fn structures_meet_the_ground() {
         // stays 1 m over the crown whatever the hill).
         let mut d = -sc.half;
         while d <= sc.half + 1e-9 {
-            let (g, top) = (gr(d, 3.5), m7_scene::bake::railway::portal_top_at(fit, d, sc.height));
+            let (g, top) = (gr(d, 3.5), m7_scene::shapes::portal_top_at(fit, d, sc.height));
             if g.is_finite() && (g > top + 2.0 || (g < top - 4.5 && top > sc.height + 1.05)) {
                 bad.push(format!("portal at ({:.0}, {:.0}): hill {:+.2} m from the headwall's top at d {d:+.1}, 3.5 m behind the face", f[0], f[2], g - top));
             }
@@ -1531,7 +1211,7 @@ fn bridge_groups_are_one_deck() {
     let mut bad = Vec::new();
     for g in &scene.bridge_groups {
         let g: Vec<usize> = g.iter().map(|&k| k as usize).collect();
-        let gd = m7_scene::bake::structures::group_deck(&scene.roads, &scene.structures, &g);
+        let gd = m7_scene::shapes::group_deck(&scene.roads, &scene.structures, &g);
         let at = format!("group at ({:.0}, {:.0}) roads {:?}", gd.o[0], gd.o[1], g.iter().map(|&k| scene.structures[k].road).collect::<Vec<_>>());
         let (mut worst_step, mut holes, mut worst_pair) = (0.0f64, 0usize, 0.0f64);
         let ns = gd.secs.len();
@@ -1654,8 +1334,7 @@ fn hidden_markings_are_not_felt() {
     assert!(bad.is_empty(), "{} hidden centre dashes still felt as paint", bad.len());
 }
 
-/// Bakes made before the baker built a street's last piece under 10 m (`bake::network::
-/// attach_short`), by the scene file's own checksum (its last 8 bytes): scene pack 5's
+/// Bakes made before the baker built a street's last piece under 10 m, by the scene file's own checksum (its last 8 bytes): scene pack 5's
 /// (sha256 942330c4..., `packaging/scenes.txt`). Their checks on that piece are skipped.
 const BEFORE_SHORT_PIECES: [u64; 1] = [0x647d_90fa_00f3_c296];
 
@@ -1722,11 +1401,273 @@ fn via_turrisi_reaches_the_coast_road() {
     );
 }
 
+/// The dead ends of the village streets (an open end attached to nothing) and the room to
+/// turn there (`built::dead_end`: the free paved ground in a 7 m disc round the last 3 m,
+/// 45 m² or more). The dead ends without it are lanes reversed out of: each street with
+/// one carries a no-exit sign of its own (`value`: its road), at its
+/// mouth: beside the street, on the right of the traffic going
+/// in (towards the dead end) and facing it. All are listed.
+#[test]
+fn village_dead_ends_and_turning_room() {
+    let Some((scene, t)) = scene() else { return };
+    let ends = dead_end::dead_ends(scene, t);
+    let signs: Vec<&m7_scene::format::Prop> = scene.props.iter().filter(|p| p.kind == m7_scene::format::prop::NO_EXIT).collect();
+    // A sign of the street's own, beside it, on the right going in and facing that way;
+    // `None` if it has none, `Some(what is wrong)` otherwise.
+    let check_one = |e: &dead_end::DeadEnd, sign: &m7_scene::format::Prop| -> Option<String> {
+        let ss = t.samples(e.road);
+        let q = [sign.p[0], sign.p[2]];
+        let (k, x) = ss.iter().enumerate().min_by(|a, b| (a.1.p[0] - q[0]).hypot(a.1.p[1] - q[1]).total_cmp(&(b.1.p[0] - q[0]).hypot(b.1.p[1] - q[1])))?;
+        let off = (x.p[0] - q[0]).hypot(x.p[1] - q[1]);
+        // (heading going in: along the samples towards the dead end)
+        let k2 = if e.i > k { (k + 1).min(ss.len() - 1) } else { k.saturating_sub(1) };
+        let (a, b) = if k2 != k { (ss[k].p, ss[k2].p) } else { (ss[k.saturating_sub(1)].p, ss[k].p) };
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        let h = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let right = [-h[1], h[0]];
+        let on_right = (q[0] - x.p[0]) * right[0] + (q[1] - x.p[1]) * right[1] > 0.0;
+        let face = [sign.yaw.cos(), -sign.yaw.sin()];
+        let facing = face[0] * h[0] + face[1] * h[1] < -0.5;
+        let beside = off < x.hw[0].max(x.hw[1]) + x.verge + 1.0;
+        Some(if beside && on_right && facing { String::new() } else { format!("sign at ({:.1}, {:.1}): {off:.1} m from the line, on the right {on_right}, facing the traffic {facing}", q[0], q[1]) })
+    };
+    // (a street may carry a sign for each of two dead ends: one of its signs is enough)
+    let check = |e: &dead_end::DeadEnd| -> Option<String> {
+        let all: Vec<String> = signs.iter().filter(|p| p.value as usize == e.road).filter_map(|p| check_one(e, p)).collect();
+        if all.is_empty() {
+            None
+        } else if all.iter().any(|w| w.is_empty()) {
+            Some(String::new())
+        } else {
+            Some(all.join("; "))
+        }
+    };
+    let mut bad = 0;
+    for e in &ends {
+        let how = if e.room_to_turn() {
+            "room to turn".to_string()
+        } else {
+            match check(e) {
+                Some(w) if w.is_empty() => "reverse out, signed".to_string(),
+                Some(w) => {
+                    bad += 1;
+                    format!("reverse out, SIGN WRONG: {w}")
+                }
+                None => {
+                    bad += 1;
+                    "reverse out, NO SIGN".to_string()
+                }
+            }
+        };
+        println!("  road {} {} {} end ({:.0}, {:.0}): {:.1} m wide, {:.0} m² free paving within 7 m: {how}", e.road, scene.roads[e.road].name, if e.back > 0 { "start" } else { "far" }, e.p[0], e.p[1], e.width, e.paved);
+    }
+    println!("village dead ends: {}, {} with room to turn, {} no-exit signs, {bad} without room and without a right sign", ends.len(), ends.iter().filter(|e| e.room_to_turn()).count(), signs.len());
+    assert!(!ends.is_empty() && bad == 0);
+}
+
+/// Rail-over-road crossings left with less than `MIN_HEADROOM` over part of the clear
+/// zone, and why: (x, z) near the crossing, the reason. The structures there still keep
+/// out of the clear zone's plan.
+const LOW_CROSSINGS: &[([f64; 2], &str)] = &[
+    ([-85568.6, -37944.8], "SS113 under the coast line at s 7119: the track's formation is 4.1 m over the road (the 1.2 % profile cannot rise 2 m here); the thinnest plate girder deck the game draws (0.6 m slab, 1.2 m girders) leaves 2.2 m"),
+    ([-67930.7, -36293.7], "Via San Giovanni Bosco: the real underpass is about 2.6 m high (the lidar under the deck)"),
+    ([-67930.7, -36300.7], "Via San Giovanni Bosco, the second track's deck: about 3.1 m (the lidar under the deck)"),
+    ([-68607.9, -36439.0], "Via Cesare Battisti: signed 2.8 m (OSM maxheight), about 3 m in the lidar"),
+];
+
+/// Least headroom over a road's clear zone under a railway bridge [m].
+const MIN_HEADROOM: f64 = 4.2;
+
+/// A railway crossing over a road (a drivable ribbon under a railway deck): road, station
+/// of the centre line under the track, skew (0 = square) in degrees, the bridge.
+fn rail_road_crossings(scene: &Scene) -> Vec<(usize, f64, f64, usize)> {
+    use m7_scene::format::scenery;
+    let rail_pts: Vec<[f64; 2]> = scene.railway.iter().flat_map(|l| l.pts.iter().map(|p| [p[0], p[2]])).collect();
+    let mut out: Vec<(usize, f64, f64, usize)> = Vec::new();
+    for (bi, sc) in scene.scenery.iter().enumerate() {
+        let rail = match sc.kind {
+            scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK => true,
+            scenery::VIADUCT => sc.pts.iter().all(|p| rail_pts.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[2]) < 3.0)),
+            _ => false,
+        };
+        if !rail || sc.pts.len() < 2 {
+            continue;
+        }
+        // (the deck's line run on 10 m past its ends: a road passing just beyond a deck
+        // that is too short, under the track's embankment, is a crossing too)
+        let n = sc.pts.len();
+        let ext = |a: [f64; 3], b: [f64; 3]| {
+            let l = (a[0] - b[0]).hypot(a[2] - b[2]).max(1e-9);
+            [a[0] + (a[0] - b[0]) / l * 10.0, a[1], a[2] + (a[2] - b[2]) / l * 10.0]
+        };
+        let mut line = vec![ext(sc.pts[0], sc.pts[1])];
+        line.extend(sc.pts.iter().copied());
+        line.push(ext(sc.pts[n - 1], sc.pts[n - 2]));
+        for (ri, r) in scene.roads.iter().enumerate() {
+            let ss = &r.samples;
+            for i in 0..ss.len().saturating_sub(1) {
+                if ss[i].flags & flags::CLOSED != 0 {
+                    continue;
+                }
+                let (a, b) = (ss[i].p, ss[i + 1].p);
+                for w in line.windows(2) {
+                    let (c, d) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
+                    let r1 = [b[0] - a[0], b[1] - a[1]];
+                    let r2 = [d[0] - c[0], d[1] - c[1]];
+                    let den = r1[0] * r2[1] - r1[1] * r2[0];
+                    if den.abs() < 1e-12 {
+                        continue;
+                    }
+                    let t = ((c[0] - a[0]) * r2[1] - (c[1] - a[1]) * r2[0]) / den;
+                    let u = ((c[0] - a[0]) * r1[1] - (c[1] - a[1]) * r1[0]) / den;
+                    // (the road under the track: 2 m or more below it)
+                    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) && w[0][1] + u * (w[1][1] - w[0][1]) > ss[i].y + 2.0 {
+                        let s = ss[i].s + t * (ss[i + 1].s - ss[i].s);
+                        let cosang = (r1[0] * r2[0] + r1[1] * r2[1]) / (r1[0].hypot(r1[1]) * r2[0].hypot(r2[1])).max(1e-12);
+                        let skew = 90.0 - cosang.abs().clamp(0.0, 1.0).acos().to_degrees();
+                        if !out.iter().any(|o| o.0 == ri && o.3 == bi && (o.1 - s).abs() < 20.0) {
+                            out.push((ri, s, skew, bi));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every place a railway bridge crosses over a drivable road: through the bridge, the
+/// road's clear zone (its asphalt, edge lines included, a 0.5 m shoulder or its kerbed
+/// pavement each side) holds no solid of the bridge as drawn (deck, girders, abutments,
+/// arch, spandrels) nor of a wall (abutment and wing walls, which the car meets), and the
+/// headroom over it is `MIN_HEADROOM` or more (or the crossing is in `LOW_CROSSINGS`).
+/// Also no tunnel portal's headwall or wing wall stands in a road's clear zone.
+#[test]
+fn rail_bridges_clear_the_roads_under_them() {
+    use built::solids::{bridge_solids, portal_solids, wall_solids, Solid};
+    let Some((scene, t)) = scene() else { return };
+    let ground = |p: [f64; 2]| t.ground_at(p[0], p[1]);
+    let near_walls = |c: [f64; 2], r: f64| -> Vec<Solid> { scene.walls.iter().filter(|w| w.pts.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < r)).flat_map(wall_solids).collect() };
+    // The clear zone's half widths at a station (left, right).
+    // (`walls`: for the walls of the roads themselves, which may stand at the formation's
+    // edge where the verge is narrower than the shoulder; under a railway deck the verge is
+    // widened to it)
+    let zone_of = |ri: usize, s: f64, walls: bool| {
+        let ss = &scene.roads[ri].samples;
+        let k = ss.partition_point(|q| q.s < s).min(ss.len() - 1);
+        let q = &ss[k];
+        let sh = if walls { q.verge.min(0.5) } else { 0.5 };
+        [q.hw[0] + q.kerb[0].max(sh), q.hw[1] + q.kerb[1].max(sh)]
+    };
+    let zone = |ri: usize, s: f64| zone_of(ri, s, false);
+    // Lowest headroom over the clear zone of road `ri` between stations s0 and s1 among
+    // `solids` (those over the surface there), where it is, and the clear width at `sc`
+    // (across the road between the nearest solids reaching down to 2.5 m over it).
+    let check = |ri: usize, s0: f64, s1: f64, sc: f64, solids: &[Solid], n_struct: usize| {
+        let mut worst = (f64::INFINITY, 0.0, 0.0);
+        let mut what = [0.0f64; 4];
+        let mut s = s0;
+        while s <= s1 {
+            let z = zone(ri, s);
+            let zw = zone_of(ri, s, true);
+            let mut d = -z[0];
+            while d <= z[1] + 1e-9 {
+                let (p, _, _) = t.road_point(ri, s, d);
+                let y = t.design_y(ri, s, d);
+                let wall_ok = d < -zw[0] + 0.05 || d > zw[1] - 0.05;
+                for (k, so) in solids.iter().enumerate() {
+                    if k >= n_struct && wall_ok {
+                        continue;
+                    }
+                    if so.hi > y + 0.05 && so.contains(p, 0.0) && so.lo - y < worst.0 {
+                        worst = (so.lo - y, s, d);
+                        what = [0.25 * so.quad.iter().map(|q| q[0]).sum::<f64>(), 0.25 * so.quad.iter().map(|q| q[1]).sum::<f64>(), so.lo, so.hi];
+                    }
+                }
+                d += 0.25;
+            }
+            s += 0.5;
+        }
+        let mut width = 0.0;
+        for sd in [-1.0, 1.0] {
+            let mut d = 0.0;
+            while d < 20.0 {
+                let (p, _, _) = t.road_point(ri, sc, sd * d);
+                let y = t.design_y(ri, sc, sd * d);
+                if solids.iter().any(|so| so.hi > y + 0.05 && so.lo < y + 2.5 && so.contains(p, 0.0)) {
+                    break;
+                }
+                d += 0.05;
+            }
+            width += d;
+        }
+        if std::env::var_os("M7_DEBUG_SOLIDS").is_some() && worst.0 < MIN_HEADROOM {
+            eprintln!("    worst solid: centre ({:.1}, {:.1}), {:.2} to {:.2}", what[0], what[1], what[2], what[3]);
+            let ss = &scene.roads[ri].samples;
+            let q = &ss[ss.partition_point(|q| q.s < worst.1).min(ss.len() - 1)];
+            eprintln!("      section: hw {:?} verge {} kerb {:?}", q.hw, q.verge, q.kerb);
+            for w in scene.walls.iter().filter(|w| w.pts.iter().any(|p| (p[0] - what[0]).hypot(p[1] - what[1]) < 3.0)) {
+                eprintln!("      wall kind {} thick {} pts {:?} top {:?}", w.kind, w.thick, w.pts.iter().map(|p| [p[0].round(), p[1].round()]).collect::<Vec<_>>(), w.top.iter().map(|v| (v * 10.0).round() / 10.0).collect::<Vec<_>>());
+            }
+        }
+        (worst, width)
+    };
+    let mut bad = Vec::new();
+    let crossings = rail_road_crossings(scene);
+    eprintln!("{} rail-over-road crossings:", crossings.len());
+    for &(ri, s, skew, bi) in &crossings {
+        let sc = &scene.scenery[bi];
+        let c = { let (p, _, _) = t.road_point(ri, s, 0.0); p };
+        let mut solids = bridge_solids(sc, &ground);
+        let n_struct = solids.len();
+        solids.extend(near_walls(c, 40.0));
+        let reach = sc.half / skew.to_radians().cos().max(0.2) + 12.0;
+        let (worst, width) = check(ri, s - reach, s + reach, s, &solids, n_struct);
+        let low = LOW_CROSSINGS.iter().find(|(q, _)| (q[0] - c[0]).hypot(q[1] - c[1]) < 30.0);
+        let z = zone(ri, s);
+        eprintln!(
+            "  road {ri} ({}) s {s:.0} at ({:.0}, {:.0}): kind {} {:.0} m, skew {skew:.0} deg, clear zone {:.1} m, clear width {width:.1} m, least headroom over the zone {:.2} m (s {:.0}, d {:+.1}){}",
+            scene.roads[ri].name, c[0], c[1], sc.kind, sc.pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2])).sum::<f64>(), z[0] + z[1], worst.0, worst.1, worst.2,
+            low.map_or(String::new(), |l| format!(" [exception: {}]", l.1))
+        );
+        // (an exception still keeps every solid above the surface: no wall on the road)
+        let need = if low.is_some() { 0.3 } else { MIN_HEADROOM };
+        if worst.0 < need {
+            bad.push(format!("road {ri} s {s:.0}: headroom {:.2} m at s {:.0} d {:+.1}", worst.0, worst.1, worst.2));
+        }
+    }
+    // Tunnel portals near the roads.
+    let mut portals = 0;
+    for sc in scene.scenery.iter().filter(|sc| sc.kind == m7_scene::format::scenery::PORTAL && sc.pts.len() >= 2) {
+        let f = [sc.pts[0][0], sc.pts[0][2]];
+        let mut solids = portal_solids(sc);
+        let n_struct = solids.len();
+        // (the railway's wing walls; not a road bridge's parapets nearby)
+        let wings: Vec<Solid> = scene.walls.iter().filter(|w| w.kind != m7_scene::format::wall::PARAPET && w.pts.iter().any(|p| (p[0] - f[0]).hypot(p[1] - f[1]) < 15.0)).flat_map(wall_solids).collect();
+        solids.extend(wings.into_iter().filter(|so| so.quad.iter().all(|q| (q[0] - f[0]).hypot(q[1] - f[1]) < 16.0)));
+        for ri in 0..scene.roads.len() {
+            let Some((s, d, _)) = t.nearest_on(ri, f[0], f[1]) else { continue };
+            if d.abs() > 30.0 {
+                continue;
+            }
+            portals += 1;
+            let (worst, _) = check(ri, s - 25.0, s + 25.0, s, &solids, n_struct);
+            // (a road through its own tunnel: none here, the railway's portals only)
+            if worst.0 < MIN_HEADROOM {
+                bad.push(format!("portal at ({:.0}, {:.0}) over road {ri} s {:.0}: headroom {:.2} m at s {:.0} d {:+.1}", f[0], f[1], s, worst.0, worst.1, worst.2));
+            }
+        }
+    }
+    eprintln!("{portals} roads within 30 m of a tunnel portal checked");
+    assert!(!crossings.is_empty(), "no rail-over-road crossing found");
+    assert!(bad.is_empty(), "{} problems:\n{}", bad.len(), bad.join("\n"));
+}
+
 /// Every one-way ribbon runs in its direction of travel: its stations grow the way the
 /// traffic goes on each of its OpenStreetMap ways (`oneway=yes` along the way's nodes,
 /// `-1` against them). Checked on the points of each way that lie on the ribbon's centre
 /// line (a way cut at the reach or joined to another keeps those). Skipped without the
-/// map data (`data/tusa-cefalu`, not in the repository).
+/// map data (`data/tusa-cefalu`).
 #[test]
 fn one_way_ribbons_run_with_the_traffic() {
     let Some((scene, t)) = scene() else { return };
@@ -1736,20 +1677,28 @@ fn one_way_ribbons_run_with_the_traffic() {
         return;
     }
     let frame = m7_scene::geo::LocalFrame::of_tangent(m7_scene::geo::Tangent::cells(scene.origin_latlon[0], scene.origin_latlon[1]), scene.zone);
-    let ways = m7_scene::bake::input::read_osm(&dir, &frame).expect("the map");
+    // (each way: its `oneway` tag and its points)
+    let mut ways: std::collections::HashMap<u64, (String, Vec<[f64; 2]>)> = Default::default();
+    for file in ["osm.json", "osm_extra.json"] {
+        let map: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(file)).expect("the map")).expect("the map");
+        for e in map["elements"].as_array().expect("elements").iter().filter(|e| e["type"] == "way") {
+            let (Some(tag), Some(pts)) = (e["tags"]["oneway"].as_str(), e["geometry"].as_array()) else { continue };
+            let pts = pts.iter().map(|p| frame.latlon_to_local(p["lat"].as_f64().unwrap(), p["lon"].as_f64().unwrap())).collect();
+            ways.insert(e["id"].as_u64().unwrap(), (tag.to_string(), pts));
+        }
+    }
     let mut checked = 0;
     let mut wrong = Vec::new();
     for (ri, road) in scene.roads.iter().enumerate().filter(|(_, r)| r.oneway) {
         for id in &road.osm {
-            let Some(w) = ways.iter().find(|w| w.id == *id) else { continue };
-            let sign = match w.tag("oneway") {
-                Some("yes" | "1" | "true") => 1.0,
-                Some("-1" | "reverse") => -1.0,
+            let Some((tag, pts)) = ways.get(&u64::from(*id)) else { continue };
+            let sign = match tag.as_str() {
+                "yes" | "1" | "true" => 1.0,
+                "-1" | "reverse" => -1.0,
                 _ => continue,
             };
             // The way's points on the ribbon's centre line, in the way's order: stations.
-            let on: Vec<f64> = w
-                .pts
+            let on: Vec<f64> = pts
                 .iter()
                 .filter_map(|p| t.nearest_on(ri, p[0], p[1]))
                 .filter(|&(_, d, _)| d.abs() < 1.0)
@@ -1768,86 +1717,4 @@ fn one_way_ribbons_run_with_the_traffic() {
     eprintln!("one-way ribbons: {checked} ways checked");
     assert!(checked > 10, "too few one-way ways checked: {checked}");
     assert!(wrong.is_empty(), "against the traffic: {wrong:#?}");
-}
-
-/// How far a baked thing's base may stand off the ground under it [m]: a guard rail's posts
-/// are drawn down to 4 cm under its base (`road_view::guard_rail`), so from there on they
-/// hang in the air. The baker reads a base from the ground at the thing's own point, so in a
-/// scene baked with this ground the two agree far closer (an end barrier, whose points lie
-/// between readings, to 1 cm). The road's roughness is left out here.
-const STANDS: f64 = 0.04;
-
-/// Everything the baker stands on the ground stands on the ground the game makes, on the
-/// coast road, the Busa and a bake of some of the Busa's bricks, those that are there: guard rails (their posts), end barriers, signs, lamps, milestones and
-/// the other props within `STANDS` of it, over or under. Walls and bollards are founded
-/// below the ground on purpose, up to metres where they hold a slope, so only a wall in the
-/// air is a fault: at each of its points, on its line or beside either face, the ground
-/// comes to within `STANDS` of its foot or higher. The ground is the level felt at the
-/// thing's own height (a deck for a parapet, not the valley under it). Railings are left
-/// out: they stand on a wall's top or a stair, not on the ground.
-///
-/// It fails when the ground's rules have changed since the pack was baked, until it is baked
-/// again. All that stand off are listed, the worst place of each; "in the earth behind a
-/// wall" is said of a thing that stands on the ground without that earth (`backfill`), which
-/// covers it.
-#[test]
-#[ignore = "needs scenes baked since the baker sets things on the finished ground (M7_SCENES): the pack's are older"]
-fn baked_things_stand_on_the_ground() {
-    use m7_scene::format::{prop, wall};
-    let dir = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()).map_or_else(|| root().join("assets/scenes"), PathBuf::from);
-    let mut all = Vec::new();
-    for file in ["tusa-cefalu.m7scene", "busa.m7scene", "busa-bricks.m7scene"] {
-        let path = dir.join(file);
-        if !path.exists() {
-            eprintln!("{} not found: skipped", path.display());
-            continue;
-        }
-        let scene = Scene::load(&path).expect("read scene");
-        let t = SceneTerrain::new(&scene);
-        t.set_roughness(0.0);
-        // (asked from a little over the thing's base: a rail in a dip belongs to the ground
-        // over it, a parapet to its deck)
-        let felt = |x: f64, z: f64, y: f64| t.level_height(x, z, y);
-        let mut off: Vec<(f64, String)> = Vec::new();
-        let mut n = [0usize; 3];
-        // The worst of a thing's points: (its base over the ground, where and how high); for
-        // a thing that stands on the ground, whether the earth behind a wall covers it.
-        let mut add = |what: String, worst: Option<(f64, [f64; 3])>, stands: bool| {
-            if let Some((d, p)) = worst.filter(|w| w.0.abs() > STANDS) {
-                let buried = stands && d < 0.0 && (p[1] - t.level_height_bare(p[0], p[2], p[1])).abs() <= STANDS;
-                let why = if buried { ", in the earth behind a wall" } else { "" };
-                off.push((d, format!("{file}: {what} at ({:.1}, {:.1}): {d:+.2} m{why}", p[0], p[2])));
-            }
-        };
-        let further = |a: Option<(f64, [f64; 3])>, b: (f64, [f64; 3])| if a.is_none_or(|a| b.0.abs() > a.0.abs()) { Some(b) } else { a };
-        for (what, lines) in [("guard rail", &scene.rails), ("end barrier", &scene.barriers)] {
-            for (i, l) in lines.iter().enumerate() {
-                n[0] += l.pts.len();
-                add(format!("{what} {i}"), l.pts.iter().map(|p| (p[1] - felt(p[0], p[2], p[1]), *p)).fold(None, further), true);
-            }
-        }
-        // (a boat afloat, `value` 4 and over, lies on the water)
-        for (i, p) in scene.props.iter().enumerate().filter(|(_, p)| p.kind != prop::BOAT || p.value < 4.0) {
-            n[1] += 1;
-            add(format!("prop {i} (kind {})", p.kind), Some((p.p[1] - felt(p.p[0], p.p[2], p.p[1]), p.p)), true);
-        }
-        for (i, w) in scene.walls.iter().enumerate().filter(|(_, w)| !matches!(w.kind, wall::BORE | wall::RAILING) && w.pts.len() > 1) {
-            let mut worst = None;
-            for (j, p) in w.pts.iter().enumerate() {
-                n[2] += 1;
-                let (a, b) = (w.pts[j.max(1) - 1], w.pts[j.max(1)]);
-                let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
-                let nr = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
-                let beside = 0.5 * w.thick + 0.15;
-                let g = [-beside, 0.0, beside].map(|d| felt(p[0] + d * nr[0], p[1] + d * nr[1], w.foot[j])).into_iter().fold(f64::NEG_INFINITY, f64::max);
-                worst = further(worst, ((w.foot[j] - g).max(0.0), [p[0], w.foot[j], p[1]]));
-            }
-            add(format!("wall {i} (kind {})", w.kind), worst, false);
-        }
-        off.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
-        eprintln!("{file}: {} points of rails and barriers, {} props, {} points of walls; {} things off the ground by more than {STANDS} m", n[0], n[1], n[2], off.len());
-        assert!(n.iter().all(|&k| k > 0), "{file}: nothing checked: {n:?}");
-        all.extend(off.into_iter().map(|o| o.1));
-    }
-    assert!(all.is_empty(), "{} things off the ground:\n{}", all.len(), all.join("\n"));
 }

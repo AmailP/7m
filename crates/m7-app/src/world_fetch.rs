@@ -1549,7 +1549,7 @@ mod tests {
         let (missing, _) = brick("c");
         assert!(f.get(&missing).is_err());
         assert!(f.get("osm/11/../secret").is_err(), "only objects' names");
-        // A folder is the bake's, checked when it was written (`7m --bake-world`): it is read
+        // A folder is the bake's, checked when it was written (`world_bricks`): it is read
         // as it is, not checked again on every read.
         let mut bad = mb.clone();
         bad[10] ^= 1;
@@ -1557,7 +1557,7 @@ mod tests {
         assert_eq!(f.get(&m).unwrap(), bad);
     }
 
-    /// Every object of a folder of baked bricks (`7m --bake-world ... --bake-out DIR`),
+    /// Every object of a folder of baked bricks,
     /// fetched over HTTP from a local server into an empty cache, then again with the server
     /// off. Reports the times. Slow:
     /// `M7_WORLD_BAKED=DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world -- --ignored --nocapture`

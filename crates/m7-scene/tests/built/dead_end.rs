@@ -1,5 +1,4 @@
-//! The dead ends of a scene's streets and the room to turn at each, shared by the baker
-//! (which signs the ones without room, `features::no_exit_signs`) and the scene checks.
+//! The dead ends of a scene's streets and the room to turn at each (`tests/tusa.rs`).
 //!
 //! A dead end is an open end of a street (`RoadKind::Street`) attached to nothing and not
 //! inside a junction patch. Its room to turn is the paved ground (asphalt, setts, paint,
@@ -8,9 +7,9 @@
 //! 5 m x 9 m paved bay (45 m², the bay's area: an estimate, not a measured figure); an
 //! end with less is one reversed out of.
 
-use super::features::inside;
-use crate::format::{flags, wall, RoadKind, Scene};
-use crate::terrain::{SceneTerrain, Surface};
+use m7_scene::format::{flags, wall, RoadKind, Scene};
+use m7_scene::shapes::inside;
+use m7_scene::terrain::{SceneTerrain, Surface};
 
 /// Paved area within `REACH` of a dead end that is room to turn [m²] (see the module).
 pub const TURN_ROOM: f64 = 45.0;
@@ -62,7 +61,7 @@ pub fn dead_ends(scene: &Scene, t: &SceneTerrain) -> Vec<DeadEnd> {
             continue;
         };
         // (a gravel street's gravel counts as its paving)
-        let gravel = ss.iter().any(|q| q.surf == crate::format::surf::GRAVEL);
+        let gravel = ss.iter().any(|q| q.surf == m7_scene::format::surf::GRAVEL);
         for (i, back) in [(i0, 1i64), (i1, -1)] {
             if ss[i].flags & flags::ATTACHED != 0 {
                 continue;
@@ -108,8 +107,8 @@ pub fn dead_ends(scene: &Scene, t: &SceneTerrain) -> Vec<DeadEnd> {
                             Surface::Asphalt
                                 | Surface::Stone
                                 | Surface::Paint
-                                | Surface::Ground(crate::format::Cover::Paved)
-                        ) || (gravel && s == Surface::Ground(crate::format::Cover::Gravel))
+                                | Surface::Ground(m7_scene::format::Cover::Paved)
+                        ) || (gravel && s == Surface::Ground(m7_scene::format::Cover::Gravel))
                         {
                             paved += STEP * STEP;
                         }

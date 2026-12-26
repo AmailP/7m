@@ -51,7 +51,7 @@ pub const BLEND0: f64 = 14.0;
 pub const RAIL_HALF: f64 = 3.5;
 /// Shortest fade of a road's embankment beside the railway [m].
 pub const RAIL_FADE: f64 = 6.0;
-/// Rail top above the track's formation level (as `bake::railway::RAIL_TOP`) [m].
+/// Rail top above the track's formation level [m].
 pub const RAIL_TOP: f64 = 0.60;
 /// At a level crossing the ground off the asphalt is at most the rails' tops within this
 /// distance of the track [m], rising at `XING_EASE` beyond it and past the crossing's ends,
@@ -1374,7 +1374,7 @@ impl SceneTerrain {
         let mut roads = Vec::new();
         // The railway's formation beside a road: the road's embankment fades out before it
         // (a road and the track side by side on the coast each keep their own level).
-        let rail = crate::bake::index::SegIndex::new(scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect()).collect(), 16.0);
+        let rail = crate::shapes::SegIndex::new(scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect()).collect(), 16.0);
         let portals: Vec<[f64; 2]> = scene.scenery.iter().filter(|sc| sc.kind == crate::format::scenery::PORTAL && !sc.pts.is_empty()).map(|sc| [sc.pts[0][0], sc.pts[0][2]]).collect();
         // (each road's own number and the whole road's ends: a part's as its file has them, a
         // whole scene's worked out here, the same numbers)
@@ -1734,7 +1734,7 @@ impl SceneTerrain {
             if g.iter().any(|&k| k >= scene.structures.len() || scene.structures[k].road as usize >= t.roads.len()) {
                 continue;
             }
-            let gd = crate::bake::structures::group_deck(&scene.roads, &scene.structures, &g);
+            let gd = crate::shapes::group_deck(&scene.roads, &scene.structures, &g);
             if gd.secs.len() < 2 {
                 continue;
             }
@@ -1759,8 +1759,7 @@ impl SceneTerrain {
 
     /// The same terrain without the ground set (`ground`) but for the earth behind walls
     /// (`Part::Fill`, `Part::WallTop`, felt as before the set): the model alone, as before
-    /// the railway's bed was felt. The baker samples this one, so that a rebake places what
-    /// it derives from the ground as before.
+    /// the railway's bed was felt. For the tests that hold the two against each other.
     pub fn without_ground_set(mut self) -> SceneTerrain {
         self.ground = self.ground.fill_only();
         self
@@ -2091,7 +2090,7 @@ impl SceneTerrain {
                         return None;
                     }
                     let ye = self.design_y(ri, s.s, sign * e);
-                    // (the road walls' top, `bake::structures::retaining_walls`, scaled down
+                    // (the road walls' top, scaled down
                     // with the cut's held part)
                     let b = at(e + 2.7);
                     let full = (self.natural(b[0], b[1]) + 0.3).clamp(ye + 1.0, ye + 8.0);
@@ -3504,27 +3503,6 @@ impl SceneTerrain {
     /// Whether road `ri` is a street of a drivable area.
     pub fn is_street(&self, ri: usize) -> bool {
         self.roads[ri].street
-    }
-
-    /// Near a street (within its reach): the distance from (x, z) to the nearest street
-    /// formation edge or, in a junction patch, the paved edge (negative inside); None away
-    /// from every street. (Houses stand right at a street's edge; elsewhere
-    /// `formation_gap` keeps things clear of the roads.)
-    pub fn street_gap(&self, x: f64, z: f64) -> Option<f64> {
-        let mut g: Option<f64> = None;
-        for h in self.hits(x, z).iter().flatten() {
-            if h.gap != NO_GAP || !self.roads[h.road].street {
-                continue;
-            }
-            let u = h.d.abs() - h.lat.formation(h.d);
-            let v = if h.beyond > 0.0 { u.max(0.0).hypot(h.beyond) } else { u };
-            g = Some(g.map_or(v, |a| a.min(v)));
-        }
-        let g = g?;
-        Some(match self.patch_sdf(x, z) {
-            Some((_, sdf)) => g.min(sdf),
-            None => g,
-        })
     }
 
     /// Kind of surface of a hit's road (inside its formation).

@@ -258,7 +258,7 @@ refused.
 ### 2.6 Scene bricks, `v11/`
 
 The scene bricks (design note `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`) are in
-`v11/`, written by `7m --bake-world FILE --bake-out DIR`, in two sets of files, one per
+`v11/`, in two sets of files, one per
 licence, each with its `LICENCE.txt`:
 
 | Path | What |
@@ -269,7 +269,7 @@ licence, each with its `LICENCE.txt`:
 | `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
 | `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
 | `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
-| `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (`7m --bake-top DIR`, 2.7) |
+| `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (2.7) |
 | `v11/osm/5/<token>.top.m7l` | which pictures there are in a level-5 cell, and how they were made; asked for once, and an address that answers 404 has none: its bricks are shown plain on the globe |
 | `v11/index.m7i` | the level-5 cells that have a list |
 | `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
@@ -291,22 +291,20 @@ the address does not answer).
 
 ### 2.7 The globe's pictures of scene bricks
 
-`7m --bake-top DIR` draws them into a folder of bricks and touches nothing else there. A
-tile's picture comes from its brick and the coarse cells round it (`Bricks::draw_from_above`):
+A tile's picture comes from its brick and the coarse cells round it (`Bricks::draw_from_above`):
 the brick's own pieces, the middle view's coarse ground where the brick has no 2 m ground,
 the lakes and the sea, and the lot's deck, which the game draws and no brick stores. A
 brick's picture is its sixteen tiles' made smaller; a level-9 cell's is put together from up
-to sixteen bricks. So it is run last, on the finished folder, and again after any brick is baked anew: it
-writes every picture and list and removes the older ones. The list keeps the checksum of the
+to sixteen bricks. The list keeps the checksum of the
 brick list it was made for: `--check-bricks` names pictures of other bricks, and
 `publish-world.sh` stops when the bucket has pictures and DIR has none. The bricks do not
 need them: a folder without pictures passes the check, and
 they can be uploaded later when the bucket has none of its cells yet.
 
-`--top-picture HOW` says how they are written; the list keeps it (`topview::Made`), and each
+The list keeps how they were written (`topview::Made`), and each
 picture's file says how to read it, so the game needs no setting.
 
-| `HOW` | Pictures of the coast, the Busa, Etna and the lot (124 MB of bricks) |
+| How | Pictures of the coast, the Busa, Etna and the lot (124 MB of bricks) |
 |---|---|
 | `lossless` | 169.9 MB |
 | `lossless,256` | 48.5 MB |
@@ -365,11 +363,9 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   level-11 cell, however far from its frame's origin) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.
-- Bricks of one level-5 cell share one frame, so a bake into a folder that already holds
-  bricks in a level-5 cell uses the frame the folder has there, and its bricks join that
-  region. The lot's platform (`7m --bake-lot`, `lot_brick::frame_for`) is baked that way:
-  into an empty folder, or one with nothing in its cell, it is a region of its own in its
-  cell's frame (area `lot`). Into the coast-and-Busa pack, whose Busa region holds bricks
+- Bricks of one level-5 cell share one frame: in the packs in use, bricks added to a folder that
+  held some in that cell took the frame the folder had there and joined its region. The lot's
+  platform stands that way. In the coast-and-Busa pack, whose Busa region holds bricks
   in the lot's cell 477c in cell 4784's frame, it is one more brick of the Busa's region,
   in that frame: the region keeps its name, the lot is one of its places (G stops there),
   and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
@@ -379,18 +375,14 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   refusal reads the sea of the far cell at the point; only the sea surface round the car
   uses a reach: it is drawn at the highest sea of the far cells within its 60 km
   (`World::sea_within`). So the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
-  The lot is baked last: a scene baked into a folder where the lot's platform is already a
-  region of its own in 477c, and whose far field reaches there, is refused (one frame per
-  level-5 cell), with words that say so. A
-  region whose far cells lie in more than one level-5 cell has a directory for each
+  A region whose far cells lie in more than one level-5 cell has a directory for each
   (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
   in all of them: the deck's in 477c as the Busa's in 4784.
 - The globe reads the world through the same source, in the background
   (`globe_world::list`): a folder's or a zip's tiles are on this disk; an address's are
   fetched, or read from the cache, when they are driven to.
 
-**The pictures from above** (2.7): `7m --bake-top DIR` adds them to a finished folder, and
-`scripts/publish-world.sh DIR` uploads them with their levels.
+**The pictures from above** (2.7): `scripts/publish-world.sh DIR` uploads them with their levels.
 
 Open:
 - An offline start with nothing cached waits out the tries of the index

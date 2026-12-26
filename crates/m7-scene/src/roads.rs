@@ -109,7 +109,7 @@ impl Stretch {
         let q = self.section(s);
         let total = q.hw[0] + q.hw[1];
         if self.road().kind == RoadKind::Main || q.kerb == [0.0; 2] && q.hw[0] == q.hw[1] {
-            return if along { crate::bake::lane_offset(q) } else { -crate::bake::lane_offset_left(q) };
+            return if along { crate::shapes::lane_offset(q) } else { -crate::shapes::lane_offset_left(q) };
         }
         let side = if total < ONE_CAR { 0.0 } else { (0.25 * total).min(1.3) };
         0.5 * (q.hw[1] - q.hw[0]) + if along { side } else { -side }

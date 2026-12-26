@@ -3,7 +3,7 @@
 #
 # The files are assets of a GitHub release (not in the repository: 100 MB and 95 MB).
 # scripts/fetch-scenes.sh downloads them into assets/scenes/ and checks the sums.
-# After a rebake: upload the new files to a new scenes-N release and update this file.
+# Nothing here makes such files any more: these are the last.
 # Licence and credits of the files: SCENE-LICENCE.md.
 base = https://github.com/baol/7m/releases/download/scenes-6
 

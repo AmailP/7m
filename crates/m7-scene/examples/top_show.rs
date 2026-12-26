@@ -1,4 +1,4 @@
-//! A baked picture of the globe's map (`m7_scene::topview`, written by `7m --bake-top`) as a
+//! A baked picture of the globe's map (`m7_scene::topview`) as a
 //! JPEG to look at:
 //!
 //! `cargo run --release -p m7-scene --example top_show -- FILE.m7p OUT.jpg`

@@ -30,9 +30,9 @@ Cargo workspace:
   Bevy, no I/O, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
-- `crates/m7-scene`: real-road scenes. The baker `m7-bake` (raw map data -> one
-  `.m7scene` file) and `SceneTerrain`, the `Terrain` the car drives on there. Depends
-  on `m7-physics` (for the trait) and, for the baker only, a JPEG decoder.
+- `crates/m7-scene`: real-road scenes. The scene bricks and scene files the game and the tests
+  read, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
+  (for the trait).
 - `crates/m7-mcp`: stdio MCP server that relays setup-tuning tools to a running game over
   its local control channel (opened only with `--control`).
 
@@ -3224,6 +3224,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ## Real-road scenes (`m7-scene`)
 
+How the roads of today's scene bricks were made. The baker told of here worked map and heights
+together and is no longer in the repository: `bake/...`, `mosaic.rs` and the feature files under
+`crates/m7-scene/features/` are in the history up to commit 45e21439. What the car feels and the game
+draws is as described.
+
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
 (magic `M7SCENE`, format v9; v10 is v9 with the world scene's records; v3 to v8 still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
 stored sparsely in 256 m tiles (u16 cm over a base per tile; only tiles within 500 m of a road, building or
@@ -5194,8 +5199,8 @@ does in the bakes for scene pack 6, which a test counts.)
   they run through built-up ground (two buildings or more within 28 m, `BUILT_UP`, `NEAR`):
   a spot every 9 m, 35 % of them tried. (3) Paved ground cover (squares, quays, car parks)
   in built-up ground: 6 % of its 4 m cells are tried, the vehicle along the nearest wall or
-  building edge (at least 7 m long, within 6 m) 0.55 m off it. (4) The marked rows of the
-  scene's feature file (`rows`). (5) Lay-bys of the open main road: a spot every 12 m, 3 %
+  building edge (at least 7 m long, within 6 m) 0.55 m off it. (4) The marked rows
+  beside the scene's file (`rows`, `NAME.parking.json`). (5) Lay-bys of the open main road: a spot every 12 m, 3 %
   of them tried (`LAYBY_STEP`, `LAYBY_CHANCE`). The steps and chances are choices, set for about as many
   vehicles as the scenes had before.
 - *Kerbside geometry.* The outer side `KERB_GAP` (0.3 m) inside the formation edge

@@ -117,7 +117,7 @@ fn dump(t: &SceneTerrain) -> String {
 fn steps_per_s(t: &Arc<SceneTerrain>, s: f64) -> f64 {
     let ss = t.samples(0);
     let o = &ss[s as usize];
-    let (p, yaw, _) = t.road_point(0, o.s, m7_scene::bake::lane_offset(o));
+    let (p, yaw, _) = t.road_point(0, o.s, m7_scene::shapes::lane_offset(o));
     let mut car = Car::new(CarParams::scheggia());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
@@ -136,7 +136,7 @@ fn time(t: &Arc<SceneTerrain>) {
         let best = (0..reps).map(|_| steps_per_s(t, s)).fold(0.0, f64::max);
         // Queries along 20 m of the lane (wiggling across it).
         let o = &t.samples(0)[s as usize];
-        let (p, yaw, _) = t.road_point(0, o.s, m7_scene::bake::lane_offset(o));
+        let (p, yaw, _) = t.road_point(0, o.s, m7_scene::shapes::lane_offset(o));
         let n = 200_000;
         let pts: Vec<[f64; 2]> = (0..n)
             .map(|i| {

@@ -34,13 +34,6 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/world_store.rs", "read_round", WORLD),
     ("m7-app/world_view.rs", "start", WORLD),
     ("m7-app/world_bricks.rs", "bake_road_with", TOOL),
-    ("m7-scene/ascgrid.rs", "*", BAKER),
-    ("m7-scene/bake/mod.rs", "bake_with_options", BAKER),
-    ("m7-scene/bake/ground.rs", "par_map", BAKER),
-    ("m7-scene/bake/ocache.rs", "today", BAKER),
-    ("m7-scene/bake/panorama.rs", "build", BAKER),
-    ("m7-scene/mosaic.rs", "reconstruct", BAKER),
-    ("m7-scene/utmdem.rs", "resample", BAKER),
 ];
 
 const WORLD: &str =
@@ -52,8 +45,7 @@ const TOP: &str = "only with pictures from above in a folder of bricks, or the t
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
 const TOOL: &str =
-    "a tool's option (--bake-world and the like), which the page does not pass on (`web::OPTIONS`)";
-const BAKER: &str = "the baker's (`m7-bake`), not the game's";
+    "a tool's option (--bake-lot and the like), which the page does not pass on (`web::OPTIONS`)";
 
 /// The lines of `text` that the browser build has: without the items under `#[cfg(test)]`
 /// and `#[cfg(not(... "wasm32" ...))]`. An item ends where the source's layout ends it: a

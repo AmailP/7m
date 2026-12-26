@@ -132,7 +132,7 @@ const GROUND_BLOCK: usize = 16;
 const COVER_BLOCK: usize = 8;
 
 /// Where a world area's grids start [m]: at whole multiples of this in the level-5 cell's
-/// frame (`m7-bake --scene NAME`, `bake::input::anchored`). It is the 2 m ground's and the 4 m
+/// frame. It is the 2 m ground's and the 4 m
 /// cover's tile (128 and 64 nodes) and a whole number of the 16 m far field's and the
 /// 32 m far cover's nodes, so any two areas under one level-5 cell put their nodes, tiles
 /// and blocks on the same places, and their bricks meet node for node. (The panorama's
@@ -278,12 +278,7 @@ fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {
 
 /// A tile's 2 m ground: the blocks of `l` (in its own geometry) that its cut keeps
 /// ([`cut`]), for a lattice of the same geometry as the whole area's (its ground as
-/// measured, `bricks`).
-pub fn cut_ground(l: &Lattice, f: &S2Frame, cell: Cell) -> Lattice {
-    cut_ground_in(l, f, cell, GROUND_MARGIN)
-}
-
-/// [`cut_ground`] with the nodes kept `gm` beyond the cell [m].
+/// measured, `bricks`), with the nodes kept `gm` beyond the cell [m].
 pub fn cut_ground_in(l: &Lattice, f: &S2Frame, cell: Cell, gm: f64) -> Lattice {
     cut_lattice(l, &Outline { k: f.corners(cell) }, gm, GROUND_BLOCK)
 }

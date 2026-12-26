@@ -1,5 +1,9 @@
 # Building a town on a real-road scene
 
+How the towns of today's scene bricks were made, with the baker that worked map and heights
+together. That baker is no longer in the repository, so its files and commands named here are
+in the history alone, up to commit 45e21439.
+
 How a place on the SS113 (Castel di Tusa, Cefalù, and the places after them) is made
 drivable, and how a branch with a map in progress is brought up to date with the tools.
 The data and baking are in [real-roads.md](real-roads.md); where the data comes from and
@@ -31,7 +35,7 @@ measuring references only: never copied into the repository or a scene, never tr
      and the match arms the compiler asks for.
    Add each entry at the end of its list, in a block of its own: several places are built
    on separate branches at once.
-2. **Edit with the loop** ([real-roads.md](real-roads.md#the-edit-loop)):
+2. **Edit with the loop** (the edit loop):
    `m7-bake --region NAME --watch`, then its bricks in the game.
 3. **Features the map lacks** (squares, car parks, quays, walls, parking rows) go into
    `crates/m7-scene/features/<scene>.ron`, in a commented section per place.
