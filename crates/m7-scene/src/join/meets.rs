@@ -23,8 +23,9 @@ use m7_osm_format::{key, land, thing};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The side of a piece [m], and its nodes along a side less one.
-pub const SIDE: f64 = 48.0;
+/// The side of a piece [m] (eight make a chunk of the ground, `crate::ground::CHUNK`), and its nodes
+/// along a side less one.
+pub const SIDE: f64 = 32.0;
 /// The net's step [m].
 pub const NET: f64 = 0.5;
 const N: usize = (SIDE / NET) as usize;

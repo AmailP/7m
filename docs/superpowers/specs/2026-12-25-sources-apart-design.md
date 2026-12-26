@@ -68,7 +68,7 @@ In both folders, by one rule (`crates/m7-cells/src/cut.rs`):
 The far view follows the same rule with its larger cells.
 
 **Limit: two level-5 cells.** Bricks of different level-5 cells (some 300 km wide) have frames of their own, so their nodes
-and cuts have different numbers. How the game reads over such a line is open; no place of today lies near one.
+and cuts have different numbers, and their junction squares do not line up. How the game reads over such a line is open; no place of today lies near one.
 
 ## The map's folder
 
@@ -146,8 +146,9 @@ class, pavements where houses leave room. From those it makes the junctions:
 
 - **The zone** is where a junction's surface takes the roads' place: a rectangle round each meeting as far as its roads
   lie beside each other, and round each paved square a road runs into. Rectangles are never merged, so no chain grows.
-- **It is made in squares of 48 m** of the frame's own net. A square follows from the roads near it and from
-  nothing else.
+- **It is made in squares of 32 m** of the frame's own net. A square follows from the roads near it and from
+  nothing else. Eight of them make one of the 256 m chunks the ground is built in, so none lies across two chunks.
+  The squares are the game's: neither folder stores anything of them.
 - **A square has one owner: the brick whose cell holds its middle.** That brick makes it, once, with its islands and its
   paint, also the part past the cell's edge. Every brick it reaches into has that same piece, in picture and physics.
   Where no such brick is in the set, the first one at the square's corners is the owner.

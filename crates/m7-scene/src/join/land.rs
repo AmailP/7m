@@ -56,7 +56,7 @@ impl<'a> Land<'a> {
             holes[n] = near.distance(p) == 0.0 || near.holds(p) && bricks.contains(&frame.cell(p[0], p[1], c.level));
         }
         // The coarser model's height in a hole, between its posts.
-        let mut at_posts = Posts::new(frame, &land.win);
+        let at_posts = Posts::new(frame, &land.win);
         for n in (0..holes.len()).filter(|&n| holes[n]) {
             let [u, v] = at_posts.of(n % land.win.ni, n / land.win.ni);
             let (i, k) = (u.floor(), v.floor());
@@ -140,6 +140,9 @@ impl<'a> Land<'a> {
 
     /// The beds: under the water's level, deeper away from the shore.
     fn lay_beds(&mut self) {
+        if self.wet.iter().all(|w| *w == DRY) {
+            return;
+        }
         let mut far: Vec<f32> = self.wet.iter().zip(&self.h).map(|(w, h)| if *w == DRY && h.is_finite() { 0.0 } else { 1e9 }).collect();
         self.win.spread(&mut far);
         for n in 0..self.h.len() {
@@ -207,29 +210,25 @@ impl<'a> Land<'a> {
 
 /// Where the nodes of a window lie among the coarse model's posts: worked out at every 64th
 /// node and drawn straight between (within 1 cm: the frame bends that little over 128 m).
-struct Posts<'a> {
-    frame: &'a S2Frame,
-    win: Win,
-    at: std::collections::HashMap<(usize, usize), P2>,
+struct Posts {
+    along: usize,
+    at: Vec<P2>,
 }
 
-impl<'a> Posts<'a> {
-    fn new(frame: &'a S2Frame, win: &Win) -> Posts<'a> {
-        Posts { frame, win: *win, at: Default::default() }
-    }
-
-    fn corner(&mut self, a: usize, b: usize) -> P2 {
-        let (f, w) = (self.frame, self.win);
-        *self.at.entry((a, b)).or_insert_with(|| {
-            let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz((w.i0 + 64 * a as i64) as f64 * w.cell, (w.k0 + 64 * b as i64) as f64 * w.cell));
+impl Posts {
+    fn new(f: &S2Frame, w: &Win) -> Posts {
+        let along = w.ni / 64 + 2;
+        let one = |n: usize| {
+            let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz((w.i0 + 64 * (n % along) as i64) as f64 * w.cell, (w.k0 + 64 * (n / along) as i64) as f64 * w.cell));
             [ll[1] * POSTS, -ll[0] * POSTS]
-        })
+        };
+        Posts { along, at: (0..along * (w.nk / 64 + 2)).map(one).collect() }
     }
 
-    fn of(&mut self, i: usize, k: usize) -> P2 {
-        let (a, b) = (i / 64, k / 64);
+    fn of(&self, i: usize, k: usize) -> P2 {
+        let n = k / 64 * self.along + i / 64;
         let (u, v) = ((i % 64) as f64 / 64.0, (k % 64) as f64 / 64.0);
-        let q = [self.corner(a, b), self.corner(a + 1, b), self.corner(a, b + 1), self.corner(a + 1, b + 1)];
+        let q = [n, n + 1, n + self.along, n + self.along + 1].map(|n| self.at[n]);
         [0, 1].map(|d| (q[0][d] * (1.0 - u) + q[1][d] * u) * (1.0 - v) + (q[2][d] * (1.0 - u) + q[3][d] * u) * v)
     }
 }
