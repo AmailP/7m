@@ -2367,6 +2367,39 @@ fn slots_for(segs: &[Vec<Src>]) -> Vec<OnceLock<Option<Box<GroundChunk>>>> {
         .collect()
 }
 
+/// The earth behind each of `walls` ([`crate::backfill::backfill`]), in their order. Each wall's is its
+/// own, so they are shared out over the threads there are.
+fn earth(t: &SceneTerrain, walls: &[Wall], pav: &crate::backfill::Paving) -> Vec<Option<Backfill>> {
+    let one = |w: &Wall| crate::backfill::backfill(t, w, pav, crate::backfill::ROUGHNESS);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        /// Walls taken at a time: a brick has thousands, most of them quick.
+        const TAKEN: usize = 16;
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(walls.len() / TAKEN);
+        if threads > 1 {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let work = || {
+                let mut done = Vec::new();
+                loop {
+                    let from = TAKEN * next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if from >= walls.len() {
+                        return done;
+                    }
+                    let to = (from + TAKEN).min(walls.len());
+                    done.push((from, walls[from..to].iter().map(one).collect::<Vec<_>>()));
+                }
+            };
+            let mut parts: Vec<_> = std::thread::scope(|sc| {
+                let all: Vec<_> = (0..threads).map(|_| sc.spawn(work)).collect();
+                all.into_iter().flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+            });
+            parts.sort_by_key(|p| p.0);
+            return parts.into_iter().flat_map(|p| p.1).collect();
+        }
+    }
+    walls.iter().map(one).collect()
+}
+
 impl GroundSets {
     /// No ground set: a scene with no railway line, no kerbed pavement and no wall holding
     /// ground, or a terrain built without the set.
@@ -2433,8 +2466,9 @@ impl GroundSets {
         let mut fill_of = vec![u32::MAX; scene.walls.len()];
         let mut fills: Vec<(Wall, Backfill)> = Vec::new();
         let mut fill_wi = Vec::new();
-        for (wi, w) in scene.walls.iter().enumerate() {
-            if let Some(bf) = crate::backfill::backfill(t, w, &pav, crate::backfill::ROUGHNESS) {
+        for (wi, bf) in earth(t, &scene.walls, &pav).into_iter().enumerate() {
+            if let Some(bf) = bf {
+                let w = &scene.walls[wi];
                 fill_of[wi] = fills.len() as u32;
                 fill_wi.push(wi as u32);
                 fills.push((w.clone(), bf));

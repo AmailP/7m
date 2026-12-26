@@ -805,8 +805,10 @@ const FULL_HELD: usize = 6;
 
 /// A brick read whole (`Bricks::full`).
 pub struct Full {
-    /// Its cut of the scene with its 2 m ground (no coarse grids).
+    /// Its cut of the scene with its 2 m ground (a joined one with the coarse grids round it).
     pub scene: Scene,
+    /// A joined brick's terrain, for the drawing to take ([`Bricks::drawn`]).
+    terrain: Mutex<Option<Arc<SceneTerrain>>>,
     pub look: crate::scenery_view::Look,
     pub parked: Vec<crate::parking::Parked>,
     /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
@@ -1199,11 +1201,6 @@ impl Bricks {
         if let Some(two) = &self.two {
             let t0 = bevy::platform::time::Instant::now();
             let mut scene = two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;
-            let terrain = SceneTerrain::new(&scene);
-            m7_scene::join::set_down(&mut scene, &terrain);
-            let look = crate::scenery_view::Look::of(&scene.clone(), &mut scene);
-            let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
-            parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
             // (on the box the near ground is drawn in, `road_view::near_extent`)
             let head = self.head_of_cell(b)?;
             if let Some(g) = world::placed(&scene.grid.fine, &head.grid.fine) {
@@ -1212,8 +1209,13 @@ impl Bricks {
             if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
                 scene.cover.cells = c;
             }
+            self.lay_coarse(&mut scene, b)?;
+            let terrain = m7_scene::join::set_down(&mut scene);
+            let look = crate::scenery_view::Look::of(&scene.clone(), &mut scene);
+            let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
+            parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
             bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
-            return Ok(Full { scene, look, parked, placed: None });
+            return Ok(Full { scene, terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed: None });
         }
         let osm = self.object(BKind::Brick, b)?.ok_or(format!("no brick {}", b.token()))?;
         let open = self.object(BKind::Heights, b)?.ok_or(format!("no heights of brick {}", b.token()))?;
@@ -1228,7 +1230,18 @@ impl Bricks {
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
         let placed = crate::lot_brick::read(|t| osm.get(t).map(|b| b.to_vec())).map_err(|e| format!("brick {}: {e}", b.token()))?.map(Arc::new);
-        Ok(Full { scene, look, parked, placed })
+        Ok(Full { scene, terrain: Mutex::new(None), look, parked, placed })
+    }
+
+    /// Lays the coarse grids round cell `c` in its scene.
+    fn lay_coarse(&self, scene: &mut Scene, c: Cell) -> Result<(), String> {
+        let (g, gw) = world::tile_boxes(&self.frame, c);
+        let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
+        scene.grid.far = world::mask_dense(&k.far, g);
+        scene.cover.far = world::mask_dense(&k.cover, g);
+        scene.water = world::mask_dense(&k.water, gw);
+        scene.waters = k.waters;
+        Ok(())
     }
 
     /// The far field, its land cover and the water cells with their list of waters round box
@@ -1287,12 +1300,7 @@ impl Bricks {
         let bb = self.frame.bbox(c);
         let m = world::MARGIN;
         scene.world.parked = full.scene.world.parked.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
-        let (g, gw) = world::tile_boxes(&self.frame, c);
-        let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
-        scene.grid.far = world::mask_dense(&k.far, g);
-        scene.cover.far = world::mask_dense(&k.cover, g);
-        scene.water = world::mask_dense(&k.water, gw);
-        scene.waters = k.waters;
+        self.lay_coarse(&mut scene, c)?;
         Ok(scene)
     }
 
@@ -1383,13 +1391,15 @@ impl Bricks {
         let out = slot.get_or_init(|| {
             let full = self.full(b)?;
             let mut scene = full.scene.clone();
-            let (g, gw) = world::tile_boxes(&self.frame, b);
-            let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
-            scene.grid.far = world::mask_dense(&k.far, g);
-            scene.cover.far = world::mask_dense(&k.cover, g);
-            scene.water = world::mask_dense(&k.water, gw);
-            scene.waters = k.waters;
-            let terrain = Arc::new(SceneTerrain::new(&scene));
+            // (taken, not shared: a brick read stays longer than its drawing)
+            let ready = full.terrain.lock().unwrap().take();
+            let terrain = match ready {
+                Some(t) => t,
+                None => {
+                    self.lay_coarse(&mut scene, b)?;
+                    Arc::new(SceneTerrain::new(&scene))
+                }
+            };
             let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
             // (the parked vehicles as the brick's bake placed them, not placed again)
             crate::parking::preset(&road, full.parked.clone());

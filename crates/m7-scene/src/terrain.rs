@@ -1393,6 +1393,13 @@ impl SampleIndex {
 
 impl SceneTerrain {
     pub fn new(scene: &Scene) -> SceneTerrain {
+        let mut t = SceneTerrain::bare(scene);
+        t.lay_ground_set(scene);
+        t
+    }
+
+    /// The terrain without its ground set (`ground`): what [`SceneTerrain::ground_at`] reads.
+    pub(crate) fn bare(scene: &Scene) -> SceneTerrain {
         let mut roads = Vec::new();
         // The railway's formation beside a road: the road's embankment fades out before it
         // (a road and the track side by side on the coast each keep their own level).
@@ -1776,10 +1783,13 @@ impl SceneTerrain {
             r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
         }
         t.xings = t.find_crossings(scene);
-        // (the earth behind walls is made here, against the ground without the set: `ground`
-        // is still empty)
-        t.ground = crate::ground::GroundSets::new(&t, scene);
         t
+    }
+
+    /// Lays the ground set of `scene`, whose [`SceneTerrain::bare`] this is. (The earth behind
+    /// walls is made here, against the ground without the set: `ground` is still empty.)
+    pub(crate) fn lay_ground_set(&mut self, scene: &Scene) {
+        self.ground = crate::ground::GroundSets::new(self, scene);
     }
 
     /// The same terrain without the ground set (`ground`) but for the earth behind walls

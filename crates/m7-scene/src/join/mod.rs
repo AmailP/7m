@@ -6,7 +6,7 @@
 //! - [`Base`]: a brick's roads on its ground. Its junctions are made from it in pieces
 //!   ([`meets`]): those that reach into other bricks first ([`Base::edge`]), then the brick's
 //!   scene, whole ([`Base::scene`]).
-//! - [`set_down`]: its trees and terraces set on the finished terrain.
+//! - [`set_down`]: its finished terrain, its trees and terraces set on it.
 //! - [`beside`], [`further`] and [`leans_on`]: the bricks round it whose records are read with its own
 //!   ([`Records`]), since each folder stores everything once ([`round`]).
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
@@ -53,15 +53,13 @@ pub fn frame(c: Cell) -> FrameRec {
     FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez }
 }
 
-/// Sets down what stands on the measured ground where the finished terrain lies lower (beside
+/// The terrain of a joined scene, all its ground in it (the coarse too). Sets down what stands on the measured ground where the finished terrain lies lower (beside
 /// a road a steep bank is cut back): the trees, lamps and signs on it, and a terrace's wall that would hang
-/// more than half a metre over it left out there. `terrain` is the scene's own.
-pub fn set_down(s: &mut Scene, terrain: &crate::SceneTerrain) {
+/// more than half a metre over it left out there.
+pub fn set_down(s: &mut Scene) -> crate::SceneTerrain {
+    let mut terrain = crate::SceneTerrain::bare(s);
     for t in &mut s.trees {
         t.p[1] = terrain.ground_at(t.p[0] as f64, t.p[2] as f64) as f32;
-    }
-    for p in &mut s.props {
-        p.p[1] = terrain.height_at(p.p[0], p.p[2]);
     }
     let (terraces, others) = std::mem::take(&mut s.walls).into_iter().partition(|w| w.kind == wall::TERRACE);
     s.walls = others;
@@ -72,6 +70,11 @@ pub fn set_down(s: &mut Scene, terrain: &crate::SceneTerrain) {
             s.walls.push(Wall { pts: run.iter().map(|&i| w.pts[i]).collect(), foot: of(&w.foot), top: of(&w.top), ..w });
         }
     }
+    terrain.lay_ground_set(s);
+    for p in &mut s.props {
+        p.p[1] = terrain.height_at(p.p[0], p.p[2]);
+    }
+    terrain
 }
 
 /// An empty scene in the frame of `c`.

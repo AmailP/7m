@@ -479,12 +479,12 @@ fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
     let over = |s: &Scene| s.trees.iter().map(|q| q.p[1] as f64 - t.ground_at(q.p[0] as f64, q.p[2] as f64)).fold(0.0, f64::max);
     assert!(over(&s) > 2.0, "no bank is cut back here: {}", over(&s));
     let trees = s.trees.len();
-    join::set_down(&mut s, &t);
+    join::set_down(&mut s);
     assert!(over(&s) < 0.01 && s.trees.len() == trees, "{}", over(&s));
     let left: Vec<f64> = s.walls.iter().filter(|w| w.kind == m7_scene::format::wall::TERRACE).map(|w| w.pts[0][1] - m[1]).collect();
     assert_eq!(left.iter().map(|z| z.round()).collect::<Vec<_>>(), [40.0]);
     s.props.push(m7_scene::format::Prop { kind: prop::SPEED_LIMIT, p: [m[0] + 100.0, 50.0, m[1] + 12.0], yaw: 0.0, value: 50.0 });
-    join::set_down(&mut s, &t);
+    let t = join::set_down(&mut s);
     assert!((s.props[0].p[1] - t.height_at(m[0] + 100.0, m[1] + 12.0)).abs() < 1e-9);
 }
 
