@@ -11,8 +11,8 @@
 //!   rules. It settles two things by a way's type: which ways are public roads, and which of
 //!   them go on as one ([`roads`]).
 //! - **Which bricks**: all that anything of the map comes near, or of them the ones asked
-//!   for. The shapes are worked out on the whole input and then cut, so a brick is the same
-//!   bytes either way.
+//!   for. The shapes are worked out on the whole input and then cut at the cells' sides, so a
+//!   brick is the same bytes either way, and everything is in one brick once.
 
 mod land;
 mod line;
@@ -23,12 +23,13 @@ mod roads;
 mod says;
 
 use land::{points, Placed, Rings};
-use line::{box_of, grown, meet, P2};
+use line::{box_of, meet, P2};
+use m7_cells::cut::Cutter;
 use m7_cells::geo::FRAME_LEVEL;
 use m7_cells::object::LEVEL;
 use m7_cells::s2cell::Cell;
 use m7_inputs::{Form, Inputs, Source};
-use m7_osm_format::{frame_of, key, land as lands, line as lines, over, way, Brick, Kind, Land, Line, Object, Place, Road, Stretch, Tags, Thing, Water, FAR_LEVEL, FOLDER, MARGIN};
+use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Tags, Thing, Water, FAR_LEVEL, FOLDER};
 use map::Map;
 use roads::Whole;
 use says::Texts;
@@ -146,122 +147,104 @@ impl Shapes {
         all.fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].max(b[3])])
     }
 
-    /// What of it is in box `b`.
-    fn brick(&self, b: [f64; 4]) -> Brick {
-        let within = |p: &[i32; 2]| {
-            let q = metres(p);
-            q[0] >= b[0] && q[0] <= b[1] && q[1] >= b[2] && q[1] <= b[3]
-        };
-        let cut = |v: &[Placed<Drawn>]| -> Vec<Line> { v.iter().filter(|l| meet(l.bbox, b)).flat_map(|l| cut_line(&l.of.1, b).into_iter().map(|p| Line { pts: points(&p), ..l.of.0.clone() })).collect() };
-        // (a paved square is there whole: the game rounds its corners with the roads')
+    /// What of it is in a brick.
+    fn brick(&self, c: &Side) -> Brick {
+        let cut = |v: &[Placed<Drawn>]| -> Vec<Line> { v.iter().filter(|l| meet(l.bbox, c.bbox)).flat_map(|l| cut_line(&l.of.0, &l.of.1, c)).collect() };
         let land = |l: &Placed<Rings<(u8, Tags)>>| {
             let whole = matches!(l.of.of.0, lands::PARKING | lands::SQUARE);
-            let rings = if whole { l.of.rings.iter().map(|r| points(r)).collect() } else { cut_rings(&l.of.rings, b, 0.0)? };
+            let rings = if whole {
+                let rings: Vec<_> = l.of.rings.iter().map(|r| points(r)).collect();
+                c.holds(&middle(&rings.concat())).then_some(rings)?
+            } else {
+                cut_rings(&l.of.rings, c, 0.0)?
+            };
             Some(Land { kind: l.of.of.0, tags: l.of.of.1.clone(), rings })
         };
         let brick = Brick {
             texts: Vec::new(),
-            roads: self.roads.iter().filter(|r| meet(r.bbox, b)).flat_map(|r| pieces(r, b)).collect(),
+            roads: self.roads.iter().filter(|r| meet(r.bbox, c.bbox)).flat_map(|r| pieces(r, c)).collect(),
             paths: cut(&self.paths),
-            houses: self.houses.iter().filter(|h| meet(h.bbox, b)).map(|h| h.of.clone()).collect(),
+            houses: self.houses.iter().filter(|h| meet(h.bbox, c.bbox) && c.holds(&middle(&h.of.pts))).map(|h| h.of.clone()).collect(),
             barriers: cut(&self.barriers),
-            land: self.land.iter().filter(|l| meet(l.bbox, b)).filter_map(land).collect(),
-            waters: self.waters.iter().filter(|w| meet(w.bbox, b)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, b, 0.0)?, ..w.of.of.clone() })).collect(),
+            land: self.land.iter().filter(|l| meet(l.bbox, c.bbox)).filter_map(land).collect(),
+            waters: self.waters.iter().filter(|w| meet(w.bbox, c.bbox)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, c, 0.0)?, ..w.of.of.clone() })).collect(),
             lines: cut(&self.lines),
-            things: self.things.iter().filter(|t| within(&t.at)).cloned().collect(),
-            places: self.places.iter().filter(|p| within(&p.at)).cloned().collect(),
+            things: self.things.iter().filter(|t| c.holds(&t.at)).cloned().collect(),
+            places: self.places.iter().filter(|p| c.holds(&p.at)).cloned().collect(),
         };
         brick.with_texts(&self.texts)
     }
 
     /// The same seen from far: the large pieces, with fewer points.
-    fn far(&self, b: [f64; 4]) -> Brick {
+    fn far(&self, c: &Side) -> Brick {
         /// The smallest land and water drawn [m2], and how far a line may lie off its own [m]
         /// (chosen: the far view's cells of land are 32 m).
         const LEAST: [f64; 2] = [20_000.0, 5_000.0];
         const OFF: f64 = 8.0;
-        let main = self.roads.iter().filter(|r| r.road.ways[0].kind <= way::PRIMARY && meet(r.bbox, b));
+        let main = self.roads.iter().filter(|r| r.road.ways[0].kind <= way::PRIMARY && meet(r.bbox, c.bbox));
         let main = main.flat_map(|r| {
             let pts: Vec<P2> = r.road.pts.iter().map(metres).collect();
-            cut_line(&line::simplified(&pts, 1.0), b).into_iter().map(|p| Line { id: r.road.key as u64, kind: lines::MAIN_ROAD, pts: points(&p), ..Default::default() })
+            cut_line(&Line { id: r.road.key as u64, kind: lines::MAIN_ROAD, ..Default::default() }, &line::simplified(&pts, 1.0), c)
         });
-        let coast = self.lines.iter().filter(|l| l.of.0.kind == lines::COAST && meet(l.bbox, b));
-        let coast = coast.flat_map(|l| cut_line(&line::simplified(&l.of.1, OFF), b).into_iter().map(|p| Line { pts: points(&p), ..l.of.0.clone() }));
+        let coast = self.lines.iter().filter(|l| l.of.0.kind == lines::COAST && meet(l.bbox, c.bbox));
+        let coast = coast.flat_map(|l| cut_line(&l.of.0, &line::simplified(&l.of.1, OFF), c));
         let brick = Brick {
-            land: self.land.iter().filter(|l| l.of.area >= LEAST[0] && meet(l.bbox, b)).filter_map(|l| Some(Land { kind: l.of.of.0, tags: Tags::default(), rings: cut_rings(&l.of.rings, b, OFF)? })).collect(),
-            waters: self.waters.iter().filter(|w| w.of.area >= LEAST[1] && meet(w.bbox, b)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, b, OFF)?, ..w.of.of.clone() })).collect(),
+            land: self.land.iter().filter(|l| l.of.area >= LEAST[0] && meet(l.bbox, c.bbox)).filter_map(|l| Some(Land { kind: l.of.of.0, tags: Tags::default(), rings: cut_rings(&l.of.rings, c, OFF)? })).collect(),
+            waters: self.waters.iter().filter(|w| w.of.area >= LEAST[1] && meet(w.bbox, c.bbox)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, c, OFF)?, ..w.of.of.clone() })).collect(),
             lines: coast.chain(main).collect(),
-            places: self.places.iter().filter(|p| line::inside(&[[b[0], b[2]], [b[0], b[3]], [b[1], b[3]], [b[1], b[2]]], metres(&p.at))).cloned().collect(),
+            places: self.places.iter().filter(|p| c.holds(&p.at)).cloned().collect(),
             ..Default::default()
         };
         brick.with_texts(&self.texts)
     }
 }
 
-/// The parts of some rings in a box, their lines simplified by `off`; None: nothing.
-fn cut_rings(rings: &[Vec<P2>], b: [f64; 4], off: f64) -> Option<Vec<Vec<[i32; 2]>>> {
+/// A cell, and the box round it in its frame.
+struct Side<'a> {
+    cut: Cutter<'a>,
+    bbox: [f64; 4],
+}
+
+impl Side<'_> {
+    fn holds(&self, p: &[i32; 2]) -> bool {
+        self.cut.holds(metres(p))
+    }
+}
+
+/// The parts of some rings in a cell, their lines simplified by `off`; None: nothing.
+fn cut_rings(rings: &[Vec<P2>], c: &Side, off: f64) -> Option<Vec<Vec<[i32; 2]>>> {
     let one = |r: &Vec<P2>| {
-        let c = line::cut_ring(&line::simplified_ring(r, off), b);
-        points(&c)
+        let mut p = points(&c.cut.ring(&line::simplified_ring(r, off)));
+        p.dedup();
+        p
     };
     let out: Vec<Vec<[i32; 2]>> = rings.iter().map(one).filter(|r| r.len() >= 3).collect();
     (!out.is_empty()).then_some(out)
 }
 
-/// The parts of a line in a box: every piece of it that comes in, whole.
-fn cut_line(pts: &[P2], b: [f64; 4]) -> Vec<Vec<P2>> {
-    let mut out: Vec<Vec<P2>> = Vec::new();
-    let mut on = false;
-    for w in pts.windows(2) {
-        let now = meet(box_of(w), b);
-        match (on, now) {
-            (false, true) => out.push(w.to_vec()),
-            (true, true) => out.last_mut().unwrap().push(w[1]),
-            _ => {}
-        }
-        on = now;
-    }
-    out
+/// The parts of a line in a cell.
+fn cut_line(of: &Line, pts: &[P2], c: &Side) -> Vec<Line> {
+    let one = |p: m7_cells::cut::Part| Line { pts: points(&p.pts), cut: p.cut, ..of.clone() };
+    // (what is shorter than a centimetre here is left to the brick beside)
+    c.cut.line(pts).into_iter().map(one).filter(|l| l.pts.windows(2).any(|w| w[0] != w[1])).collect()
 }
 
-/// The parts of a road in a box, with the bridges and tunnels that touch them from end to end
-/// and what leads up to those.
-fn pieces(r: &Whole, b: [f64; 4]) -> Vec<Road> {
-    /// So much of the road before a bridge and after it is there too [mm]: what the game needs
-    /// for the road's line and height where it meets the bridge (its means over 20 m of a line
-    /// smoothed over 42 m, and room).
-    const LEAD: u32 = 90_000;
-    let (w, n) = (&r.road, r.road.pts.len());
-    let mut keep = vec![false; n];
-    for i in 1..n {
-        if meet(box_of(&[metres(&w.pts[i - 1]), metres(&w.pts[i])]), b) {
-            keep[i - 1..=i].fill(true);
-        }
-    }
-    let off = |s: &Stretch| matches!(s.tags.get(key::OVER), Some(over::BRIDGE | over::TUNNEL));
-    let spans: Vec<(usize, usize)> = (0..w.ways.len()).filter(|k| off(&w.ways[*k])).map(|k| (w.ways[k].from as usize, w.ways.get(k + 1).map_or(n - 1, |s| s.from as usize))).collect();
-    loop {
-        let was = keep.iter().filter(|k| **k).count();
-        for &(a, z) in &spans {
-            // (a piece that only ends where the bridge begins is not on it)
-            if (a..z).any(|i| keep[i] && keep[i + 1]) {
-                let from = r.at.partition_point(|s| *s <= r.at[a].saturating_sub(LEAD)).max(1) - 1;
-                let to = r.at.partition_point(|s| *s < r.at[z].saturating_add(LEAD)).min(n - 1);
-                keep[from..=to].fill(true);
-            }
-        }
-        if keep.iter().filter(|k| **k).count() == was {
-            break;
-        }
-    }
-    let mut out = Vec::new();
-    for run in (0..n).filter(|i| keep[*i]).collect::<Vec<_>>().chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
-        let (from, to) = (run[0], run[run.len() - 1]);
-        let first = w.ways.partition_point(|s| s.from as usize <= from) - 1;
-        let ways = w.ways[first..].iter().take_while(|s| (s.from as usize) < to).cloned().collect();
-        out.push(Road { first: from as u32, start: r.at[from], pts: w.pts[from..=to].to_vec(), ways, ..*w });
-    }
-    out
+/// The parts of a road in a cell.
+fn pieces(r: &Whole, c: &Side) -> Vec<Road> {
+    let w = &r.road;
+    let pts: Vec<P2> = w.pts.iter().map(metres).collect();
+    let one = |p: m7_cells::cut::Part| {
+        let (first, own) = (p.first, p.pts.len() - p.cut.iter().filter(|c| **c).count());
+        let on = first - usize::from(p.cut[0]);
+        let pts = points(&p.pts);
+        let start = if own > 0 { r.at[first] } else { r.at[on] + step(w.pts[on], pts[0]) };
+        let a = w.ways.partition_point(|s| s.from as usize <= on) - 1;
+        // (the last of its points on which a way can begin that goes on in the part)
+        let last = first + own - usize::from(!p.cut[1]);
+        let ways = w.ways[a..].iter().take_while(|s| (s.from as usize) <= on || (s.from as usize) < last).cloned().collect();
+        Road { first: first as u32, start: start.min(w.length), cut: p.cut, pts, ways, ..*w }
+    };
+    c.cut.line(&pts).into_iter().map(one).collect()
 }
 
 /// The bricks of the map of these sources, sorted by cell, and the cells of its far view: those
@@ -278,14 +261,14 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String
         let (all, own) = (shapes.bbox(), f.bbox(home));
         let all = [all[0].max(own[0]), all[1].min(own[1]), all[2].max(own[2]), all[3].min(own[3])];
         // (a level-11 cell is over 3 km wide, a level-9 one over 12)
-        for (kind, level, step, margin) in [(Kind::Map, LEVEL, 1000.0, MARGIN), (Kind::Far, FAR_LEVEL, 4000.0, FAR_MARGIN)] {
+        for (kind, level, step) in [(Kind::Map, LEVEL, 1000.0), (Kind::Far, FAR_LEVEL, 4000.0)] {
             for c in f.cells_in(all, level, step) {
                 let asked = bricks.is_empty() || bricks.iter().any(|b| b.parent(level) == c);
                 if c.parent(FRAME_LEVEL) != home || !asked {
                     continue;
                 }
-                let b = grown(f.bbox(c), margin);
-                let brick = if kind == Kind::Map { shapes.brick(b) } else { shapes.far(b) };
+                let side = Side { cut: Cutter::new(&f, c), bbox: f.bbox(c) };
+                let brick = if kind == Kind::Map { shapes.brick(&side) } else { shapes.far(&side) };
                 if !brick.is_empty() {
                     out.insert((kind, c), brick);
                 }
@@ -294,9 +277,6 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String
     }
     Ok(out.into_iter().map(|((kind, c), b)| b.object(kind, c)).collect())
 }
-
-/// How far past its cell a far cell's shapes go [m]: a few of the far view's own steps.
-const FAR_MARGIN: f64 = 500.0;
 
 /// What [`write`] wrote.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

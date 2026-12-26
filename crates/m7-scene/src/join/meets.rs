@@ -14,11 +14,12 @@
 
 use super::laid::{meet, paving, Boxes, Class, Laid, Meeting, Outlines};
 use super::plan::{bounds, dist, inside, metres, to_piece, P2};
+use super::round::Maps;
 use crate::format::{paint, surf, Island, Paint};
 use crate::world::grow;
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
-use m7_osm_format::{key, land, thing, Brick};
+use m7_osm_format::{key, land, thing};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -100,21 +101,21 @@ pub struct Plan {
 
 impl Plan {
     /// From the brick's own map and those round it. `bricks`: those there are, in its frame.
-    pub fn new(c: Cell, maps: &[&Brick], bricks: BTreeSet<Cell>) -> Plan {
+    pub fn new(c: Cell, maps: &Maps, bricks: BTreeSet<Cell>) -> Plan {
         let frame = m7_osm_format::frame_of(c);
         let b = grow(frame.bbox(c), REACH);
         let houses = Outlines::new(maps, grow(b, 20.0));
-        let (roads, meetings) = super::laid::roads(maps, b, &houses);
+        let (roads, meetings) = super::laid::roads(maps, b, &super::near::Near::of(c), &houses);
         let mut near = Boxes::new(32.0);
         for (n, r) in roads.iter().enumerate() {
             (0..r.pts.len() - 1).step_by(16).for_each(|i| near.add(n, bounds(&r.pts[i..(i + 17).min(r.pts.len())])));
         }
         let mut rects: Vec<[f64; 4]> = meetings.iter().filter_map(|m| rectangle(m, &roads)).collect();
         let mut paved: Vec<Paved> = Vec::new();
-        for l in maps.iter().flat_map(|m| &m.land).filter(|l| matches!(l.kind, land::PARKING | land::SQUARE)) {
+        for l in maps.iter().flat_map(|m| &m.1.land).filter(|l| matches!(l.kind, land::PARKING | land::SQUARE)) {
             let ring = metres(&l.rings[0]);
             let at = bounds(&ring);
-            if !meet(at, b) || at[1] - at[0] >= WIDEST || at[3] - at[2] >= WIDEST || paved.iter().any(|p| p.ring == ring) {
+            if !meet(at, b) || at[1] - at[0] >= WIDEST || at[3] - at[2] >= WIDEST {
                 continue;
             }
             if near.find(at).iter().any(|r| roads[*r].pts.iter().zip(&roads[*r].off_ground).any(|(p, off)| !off && meet(bounds([p]), at) && inside(&ring, *p))) {
@@ -273,15 +274,14 @@ impl Plan {
     }
 
     /// Stop and give-way lines and zebra crossings at the map's points for them.
-    fn across(&mut self, maps: &[&Brick], near: &Boxes) {
+    fn across(&mut self, maps: &Maps, near: &Boxes) {
         let mut points: Vec<(P2, u8, Option<i32>)> = maps
             .iter()
-            .flat_map(|m| &m.things)
+            .flat_map(|m| &m.1.things)
             .filter(|t| matches!(t.kind, thing::STOP | thing::GIVE_WAY) || t.kind == thing::CROSSING && !t.tags.is(key::PAINTED, 0))
             .map(|t| (metres(&[t.at])[0], t.kind, t.tags.get(key::TRAFFIC)))
             .collect();
         points.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]).then(a.0[1].total_cmp(&b.0[1])).then(a.1.cmp(&b.1)));
-        points.dedup();
         let mut zebras: Vec<(usize, usize)> = Vec::new();
         for (p, kind, traffic) in points {
             let around = near.find(grow([p[0], p[0], p[1], p[1]], 3.0));
@@ -834,7 +834,7 @@ pub fn in_setts(p: &Paved) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use m7_osm_format::{over, step, way, Line, Road, Stretch, Tags};
+    use m7_osm_format::{over, step, way, Brick, Line, Road, Stretch, Tags};
 
     fn cell() -> Cell {
         Cell::from_token("13173bc").unwrap()
@@ -862,14 +862,14 @@ mod tests {
         };
         let mut ways = vec![Stretch { from: 0, id: id as u64, kind: way::PRIMARY, tags: tags(None) }];
         ways.extend(more.iter().map(|k| Stretch { from: k.0, id: id as u64, kind: way::PRIMARY, tags: tags(Some(k)) }));
-        Road { key: id, first: 0, count: pts.len() as u32, start: 0, length: pts.windows(2).map(|w| step(w[0], w[1])).sum(), pts, ways }
+        Road { key: id, first: 0, count: pts.len() as u32, start: 0, length: pts.windows(2).map(|w| step(w[0], w[1])).sum(), pts, ways, ..Default::default() }
     }
 
     struct Made(Plan, Vec<Piece>);
 
     fn made(roads: Vec<Road>, houses: Vec<Line>) -> Made {
         let map = Brick { roads, houses, ..Default::default() };
-        let p = Plan::new(cell(), &[&map], BTreeSet::from([cell()]));
+        let p = Plan::new(cell(), &[(cell(), &map)], BTreeSet::from([cell()]));
         let all = p.touched([-1e9, 1e9, -1e9, 1e9]);
         let v = p.pieces(&all);
         Made(p, v)

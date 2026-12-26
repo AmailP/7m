@@ -42,8 +42,8 @@ const STRAIGHT: f64 = 0.3;
 const EVEN: f64 = 0.15;
 /// What a line is kept to, in plan and in height [cm] (chosen: finer than the grid tells; round numbers
 /// store small).
-const PLACE: i64 = 10;
-const LEVEL: i64 = 5;
+pub const PLACE: i64 = 10;
+pub const LEVEL: i64 = 5;
 
 type P = [f64; 2];
 
@@ -218,7 +218,7 @@ fn few(v: &[[f64; 4]]) -> Vec<[f64; 4]> {
 }
 
 /// The steps of a grid of ground whose first node is the frame's node `first`, sorted. They
-/// are looked for on the whole grid, in its order, so every brick has the same ones.
+/// are looked for on the whole grid, in its order, before they are cut to bricks.
 pub fn steps(d: &Dem, first: (i64, i64)) -> Vec<Step> {
     let mut s = Search { d, taken: vec![false; d.nx * d.nz] };
     let mut out = Vec::new();

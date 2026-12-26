@@ -264,7 +264,7 @@ pub fn roads(ways: &[Feature], x: &mut Texts) -> (Vec<Whole>, Vec<(Line, Vec<P2>
     let roads: Vec<Whole> = chains.iter().map(whole).filter(|w| w.road.pts.len() >= 2).collect();
     let driven: BTreeSet<u64> = driven.iter().map(|(n, _)| ways[*n].id()).collect();
     let others = ways.iter().filter(|w| !driven.contains(&w.id())).filter_map(|w| Some((w, kind_of(w)?)));
-    let paths = others.map(|(w, kind)| (Line { id: w.id(), kind, tags: says::road(w, x), pts: Vec::new() }, w.lines[0].clone())).collect();
+    let paths = others.map(|(w, kind)| (Line { id: w.id(), kind, tags: says::road(w, x), ..Default::default() }, w.lines[0].clone())).collect();
     (roads, paths)
 }
 

@@ -7,6 +7,8 @@ use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_pi
 use super::roads::Roads;
 use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
+use m7_cells::object::LEVEL;
+use m7_cells::s2frame::S2Frame;
 use m7_osm_format::{barrier, house, key, land, line, over, roof as said, thing, way, Brick, Line};
 use m7_open_format::{Step, Top, NODE};
 
@@ -400,9 +402,12 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
             }
             continue;
         }
-        let (Some(y0), Some(y1)) = (Some(ground[0]).filter(|y| y.is_finite()), Some(ground[pts.len() - 1]).filter(|y| y.is_finite())) else { continue };
+        let (y0, y1) = (ground[0], ground[pts.len() - 1]);
         let long: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
         if lies == Some(over::BRIDGE) {
+            if !(y0 + y1).is_finite() {
+                continue;
+            }
             let mut s = 0.0;
             let deck: Vec<[f64; 3]> = (0..pts.len())
                 .map(|i| {
@@ -419,8 +424,8 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
                 minor.push(Line3 { pts: deck });
             }
         } else if track && long > 20.0 {
-            for (from, to, y) in [(a, pts[1], y0), (b, pts[pts.len() - 2], y1)] {
-                // (an end cut off with the brick is not a mouth)
+            // (each of its mouths that lies on ground at hand)
+            for (from, to, y) in [(a, pts[1], y0), (b, pts[pts.len() - 2], y1)].into_iter().filter(|e| e.2.is_finite()) {
                 let d = dist(from, to).max(1e-9);
                 let open = rails(map).any(|o| !o.tags.is(key::OVER, over::TUNNEL) && [o.pts.first(), o.pts.last()].into_iter().flatten().any(|q| dist(q.map(|v| v as f64 * 0.01), from) < 1.0));
                 if open {
@@ -584,7 +589,7 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
 /// track nor water is; rows in the orchards.
-pub fn trees(map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall]) -> Vec<Tree> {
+pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall]) -> Vec<Tree> {
     let w = land.win;
     let mut taken = vec![1e9f32; w.len()];
     for h in houses {
@@ -631,9 +636,17 @@ pub fn trees(map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &Cove
     // commonly planted; estimate), on the frame's own places so that two bricks agree.
     for l in map.land.iter().filter(|l| l.kind == land::ORCHARD) {
         let r = rings(&l.rings);
-        let Some((a, b)) = r.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]))).max_by(|a, b| dist(a.0, a.1).total_cmp(&dist(b.0, b.1))) else { continue };
-        // (to 5 degrees: an outline cut with its brick keeps its rows' heading in most cases)
-        let turn = (heading([b[0] - a[0], b[1] - a[1]]).to_degrees() / 5.0).round() * 5.0;
+        // (a side along the edge of a brick is where the orchard was cut)
+        let own = |&(a, b): &(P2, P2)| {
+            let (m, l) = ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], dist(a, b).max(1e-9));
+            let n = [(b[1] - a[1]) / l * 0.1, (a[0] - b[0]) / l * 0.1];
+            frame.cell(m[0] + n[0], m[1] + n[1], LEVEL) == frame.cell(m[0] - n[0], m[1] - n[1], LEVEL)
+        };
+        let sides: Vec<(P2, P2)> = r.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]))).collect();
+        let longest = |v: &mut dyn Iterator<Item = &(P2, P2)>| v.max_by(|a, b| dist(a.0, a.1).total_cmp(&dist(b.0, b.1))).copied();
+        let Some((a, b)) = longest(&mut sides.iter().filter(|s| own(s))).or_else(|| longest(&mut sides.iter())) else { continue };
+        // (to 5 degrees: its parts in two bricks have the same rows in most cases)
+        let turn = ((heading([b[0] - a[0], b[1] - a[1]]).to_degrees() / 5.0).round() * 5.0).rem_euclid(180.0);
         let u = [turn.to_radians().cos(), -turn.to_radians().sin()];
         let turned: Vec<Vec<P2>> = r.iter().map(|r| r.iter().map(|p| [(p[0] * u[0] + p[1] * u[1]) / 5.0, (p[1] * u[0] - p[0] * u[1]) / 5.5]).collect()).collect();
         let e = bounds(turned.iter().flatten());

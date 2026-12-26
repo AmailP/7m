@@ -1,11 +1,11 @@
-//! Which ground a brick holds: that of its cell and of [`MARGIN`] metres round it.
+//! What lies in a joined brick: its cell and [`MARGIN`] metres round it.
 
-use crate::frame_of;
+use m7_open_format::frame_of;
 use m7_cells::s2cell::Cell;
 
-/// How far past its cell a brick's ground goes [m], in the brick's frame. Chosen: what the
-/// game reads round a point (a road's mean of 10 m each way taken twice, its eight metres of
-/// blend, a wall's two sides) with room to spare, for about 6 % more nodes.
+/// How far past its cell a joined brick goes [m], in the brick's frame; that ground is its
+/// neighbours'. Chosen: what is read round a point (a road's mean of 10 m each way taken twice, its
+/// eight metres of blend, a wall's two sides) with room to spare.
 pub const MARGIN: f64 = 64.0;
 
 /// A brick's cell in its frame, for telling what lies within [`MARGIN`] of it. A cell's sides
@@ -61,6 +61,32 @@ impl Near {
         self.sides.iter().all(|s| dot(less(p, s[0]), s[2]) <= MARGIN) && self.distance(p) <= MARGIN
     }
 
+    /// Of the row at `z`, the part that lies in the cell and more than [`MARGIN`] from its sides: from
+    /// and to which x. None: the whole row lies nearer.
+    pub fn deep(&self, z: f64) -> Option<[f64; 2]> {
+        let mut x = [f64::MIN, f64::MAX];
+        for [a, _, out] in &self.sides {
+            // (out of side `a`: (x - a.x) out.x + (z - a.z) out.z < -MARGIN)
+            let left = -MARGIN - (z - a[1]) * out[1];
+            match out[0] {
+                n if n.abs() < 1e-9 => {
+                    if left <= 0.0 {
+                        return None;
+                    }
+                }
+                n if n > 0.0 => x[1] = x[1].min(a[0] + left / n),
+                n => x[0] = x[0].max(a[0] + left / n),
+            }
+        }
+        (x[0] < x[1]).then_some(x)
+    }
+
+    /// A point on one of the cell's sides (as near as whole centimetres are) moved 3 cm out over it;
+    /// any other as it is.
+    pub fn over(&self, p: [f64; 2]) -> [f64; 2] {
+        self.sides.iter().fold(p, |q, s| if dot(less(p, s[0]), s[2]).abs() < 0.01 { [q[0] + 0.03 * s[2][0], q[1] + 0.03 * s[2][1]] } else { q })
+    }
+
     /// Whether a line comes within [`MARGIN`] of the cell, between its points too.
     pub fn meets(&self, line: &[[f64; 2]]) -> bool {
         let side = |p, a, b| {
@@ -93,10 +119,19 @@ mod tests {
                 let far = if f.cell(p[0], p[1], c.level) == c { 0.0 } else { far };
                 assert!((n.distance(p) - far).abs() < 0.5, "{p:?}: {} not {far}", n.distance(p));
                 assert_eq!(n.holds(p), n.distance(p) <= MARGIN);
+                let deep = n.deep(p[1]).is_some_and(|x| x[0] < p[0] && p[0] < x[1]);
+                let from = outline.iter().map(|o| (o[0] - p[0]).hypot(o[1] - p[1])).fold(f64::MAX, f64::min);
+                assert!(deep == (far == 0.0 && from > MARGIN) || (from - MARGIN).abs() < 0.5, "{p:?}");
+                assert_eq!(n.over(p), p);
                 *if n.holds(p) { &mut held } else { &mut not } += 1;
             }
         }
         assert!(held > 100 && not > 100);
+        // A place on a side goes over it.
+        for o in outline.iter().step_by(997) {
+            let q = n.over(o.map(|v| (v * 100.0).round() / 100.0));
+            assert!((0.02..0.05).contains(&n.distance(q)), "{o:?} {q:?}");
+        }
     }
 
     #[test]

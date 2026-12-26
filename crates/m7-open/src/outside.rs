@@ -7,7 +7,7 @@ use crate::{geo, write, Region, Sources, COARSE, NATIONAL, REVIEWED, SOURCES, TR
 use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::Cell;
 use m7_inputs::{sha256, Form, Source, LIST};
-use m7_open_format::{frame_of, Far, Ground, Kind, List, Near, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, MARGIN, NODE, NONE};
+use m7_open_format::{frame_of, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -325,17 +325,8 @@ fn a_tree_is_one_top() {
     assert!((u[0] - e0 - 101.0).hypot(u[1] - n0 - 101.0) < 3.0 && (50..=71).contains(&t.dm), "{t:?} at {u:?}");
 }
 
-/// The nodes of a brick's window that lie within its margin, with how far from the cell.
-fn within(c: Cell) -> Vec<(i64, i64, f64)> {
-    let (f, near) = (frame_of(c), Near::of(c));
-    let b = f.bbox(c);
-    let [i0, i1, k0, k1] = [b[0] - 70.0, b[1] + 70.0, b[2] - 70.0, b[3] + 70.0].map(|v| (v / NODE) as i64);
-    let all = (k0..=k1).flat_map(|k| (i0..=i1).map(move |i| (i, k)));
-    all.map(|(i, k)| (i, k, near.distance([i as f64 * NODE, k as f64 * NODE]))).filter(|n| n.2 <= MARGIN).collect()
-}
-
 #[test]
-fn a_brick_holds_its_margin_and_whole_steps() {
+fn everything_is_in_one_brick_and_a_cut_step_goes_on() {
     // A wall 2 m high along the whole scene, which more than one brick has a part of.
     let wall = |e: f64, m: f64| slope(e, m) + if m > 300.0 { 2.0 } else { 0.0 };
     let [e0, n0] = corner();
@@ -344,36 +335,34 @@ fn a_brick_holds_its_margin_and_whole_steps() {
         Cell::of_latlon(ll[0], ll[1], LEVEL)
     };
     let east = (0..100).map(|n| 100.0 * n as f64).find(|e| cell(e + 250.0) != cell(e + 350.0)).unwrap();
-    let all = ground(&made(&[&scene_on(600, east, &wall, &|_, _| 5.0)]));
+    let all = made(&[&scene_on(600, east, &wall, &|_, _| 5.0)]);
+    let far: Vec<(Cell, Far)> = all.iter().filter(|o| o.kind == Kind::Far && o.cell.level == LEVEL).map(|o| (o.cell, Far::of(o).unwrap())).collect();
+    let all = ground(&all);
     assert!(all.len() > 1, "a scene in one brick alone");
-    let mut round = 0;
+    let nodes = |n: &Nodes| n.v.iter().enumerate().filter(|(_, h)| **h != NONE).map(|(m, _)| (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64)).collect::<Vec<_>>();
+    // Each node and each post in the brick whose cell holds it, so in one alone.
     for (c, g) in &all {
-        // What is held is what lies within the margin and nothing else.
-        let near = within(*c);
-        let held = |n: &Nodes| n.v.iter().filter(|h| **h != NONE).count();
         for n in [&g.nodes, &g.stands, &g.flat] {
-            assert!(held(n) > 0);
-            assert_eq!(near.iter().filter(|p| n.get(p.0, p.1).is_some()).count(), held(n));
+            assert!(!n.is_empty() && nodes(n).iter().all(|n| f_in(*c, n.0, n.1)));
         }
-        // Bricks that meet say the same, and all that another has there is in this one.
-        for (o, other) in all.iter().filter(|o| o.0 != *c) {
-            for &(i, k, _) in &near {
-                for (a, b) in [(&g.nodes, &other.nodes), (&g.stands, &other.stands), (&g.flat, &other.flat)] {
-                    if let Some(h) = b.get(i, k) {
-                        assert_eq!(a.get(i, k), Some(h), "{} and {} at {i}, {k}", c.token(), o.token());
-                        round += 1;
-                    }
-                }
-            }
-        }
+        assert!(!g.posts.is_empty() && nodes(&g.posts).iter().all(|p| Cell::of_latlon(-p.1 as f64 / 3600.0, p.0 as f64 / 3600.0, LEVEL) == *c));
+        assert!(g.tops.iter().all(|t| f_in(*c, t.i, t.k)));
     }
-    assert!(round > 1000, "{round}");
-    let steps: Vec<_> = all.iter().filter(|g| !g.1.steps.is_empty()).map(|g| &g.1.steps).collect();
-    assert!(steps.len() > 1 && steps.windows(2).all(|w| w[0].iter().any(|s| w[1].contains(s))), "{steps:?}");
-    let long: f64 = steps[0].iter().flat_map(|s| s.pts.windows(2)).map(|w| ((w[1][0] - w[0][0]) as f64).hypot((w[1][1] - w[0][1]) as f64) / 100.0).sum();
+    for (c, g) in &far {
+        assert!(!g.nodes.is_empty() && nodes(&g.nodes).iter().all(|n| f_in(*c, n.0 * 8, n.1 * 8)));
+    }
+    // No line of nodes is left out where two bricks meet: 592 m by 592 m every 2 m, less the hole.
+    let n: usize = all.iter().map(|g| nodes(&g.1.nodes).len()).sum();
+    assert!((86_000..90_500).contains(&n), "{n} nodes");
+    // The wall's parts: each goes on where the last one ends, at the same foot and top.
+    let steps: Vec<_> = all.iter().flat_map(|g| &g.1.steps).filter(|s| s.pts.len() > 1).collect();
+    let ends = |s: &m7_open_format::Step| [0, s.pts.len() - 1].map(|n| (s.pts[n], s.foot[n], s.top[n]));
+    let met = steps.iter().flat_map(|a| steps.iter().map(move |b| (a, b))).filter(|(a, b)| ends(a)[1] == ends(b)[0]).count();
+    assert!(met >= 1, "{steps:?}");
+    let long: f64 = steps.iter().flat_map(|s| s.pts.windows(2)).map(|w| ((w[1][0] - w[0][0]) as f64).hypot((w[1][1] - w[0][1]) as f64) / 100.0).sum();
     assert!((480.0..600.0).contains(&long), "{long} m");
     // (2 m less what the slope falls the other way over 6 m, 0.18 m)
-    assert!(steps[0].iter().all(|s| s.foot.iter().zip(&s.top).all(|(f, t)| (165..=200).contains(&(t - f)))), "{:?}", steps[0]);
+    assert!(steps.iter().all(|s| s.foot.iter().zip(&s.top).all(|(f, t)| (165..=200).contains(&(t - f)))), "{steps:?}");
 }
 
 #[test]

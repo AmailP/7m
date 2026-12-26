@@ -2,6 +2,7 @@
 //! cell's ground, places and seas.
 
 use super::plan::{fill, metres, rings, seaward, Win, P2};
+use super::round::Maps;
 use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
@@ -29,14 +30,17 @@ pub struct Coarse {
     pub water: Dense,
 }
 
-pub fn coarse(map: &Brick, ground: &Far) -> Coarse {
-    let n = &ground.nodes;
-    let w = Win { i0: n.i0, k0: n.k0, ni: n.ni, nk: n.nk, cell: FAR_NODE, off: 0.0 };
+/// A brick from far, from its ground and that of the bricks beside it (which tell how steep it is at
+/// its edges). `maps`: the far view's cells that come near it.
+pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far]) -> Coarse {
+    let map = &super::round::far(maps);
+    let n = &own.nodes;
+    let w = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni: n.ni + 2, nk: n.nk + 2, cell: FAR_NODE, off: 0.0 };
     let coast: Vec<Vec<P2>> = map.lines.iter().filter(|l| l.kind == line::COAST).map(|l| metres(&l.pts)).collect();
     let dense = |h: Vec<f32>| Dense { x0: w.i0 as f64 * w.cell, z0: w.k0 as f64 * w.cell, cell: w.cell, nx: w.ni, nz: w.nk, h };
     let seen = |m: usize| {
         let (i, k) = w.node(m);
-        n.get(i, k)
+        n.get(i, k).or_else(|| beside.iter().find_map(|g| g.nodes.get(i, k)))
     };
     // (as near by, `Land`: what was measured above 0 is no sea; what was not measured is, on
     // the water side of the coast, and else it is left to the panorama)
@@ -45,9 +49,11 @@ pub fn coarse(map: &Brick, ground: &Far) -> Coarse {
     let mut far = dense(h.collect());
     let mut water = vec![0f32; w.len()];
     let mut lakes: Vec<(u64, f64)> = Vec::new();
-    for l in &map.waters {
+    for parts in map.waters.chunk_by(|a, b| a.id == b.id) {
         let mut own = Vec::new();
-        fill(&rings(&l.rings), &w, |m| own.push(m));
+        parts.iter().for_each(|l| fill(&rings(&l.rings), &w, |m| own.push(m)));
+        own.sort_unstable();
+        own.dedup();
         own.retain(|&m| water[m] == 0.0);
         let mut seen: Vec<f32> = own.iter().map(|&m| far.h[m]).filter(|h| h.is_finite()).collect();
         let half = seen.len() >= 5;
@@ -62,7 +68,7 @@ pub fn coarse(map: &Brick, ground: &Far) -> Coarse {
         seen.sort_by(f32::total_cmp);
         // (to 10 cm: two bricks that each see a part of one lake say the same)
         let level = (seen[if half { (seen.len() - 1) / 2 } else { 0 }] as f64 * 10.0).round() / 10.0;
-        lakes.push((l.id, level));
+        lakes.push((parts[0].id, level));
         for m in own {
             water[m] = lakes.len() as f32;
             far.h[m] = far.h[m].min(level as f32 - 1.0);
@@ -71,7 +77,15 @@ pub fn coarse(map: &Brick, ground: &Far) -> Coarse {
             }
         }
     }
-    let cover = far_cover(map, &far, |m| water[m] > 0.0 || sea[m]);
+    let mut cover = far_cover(map, &far, |m| water[m] > 0.0 || sea[m]);
+    // (what another brick has is that one's to say)
+    let foreign = |m: usize| {
+        let (i, k) = w.node(m);
+        n.get(i, k).is_none() && seen(m).is_some()
+    };
+    for m in (0..w.len()).filter(|&m| foreign(m)) {
+        (far.h[m], cover.h[m], water[m]) = (f32::NAN, f32::NAN, f32::NAN);
+    }
     Coarse { cover, water: dense(water), far, lakes }
 }
 
@@ -107,7 +121,7 @@ pub fn waters(parts: &[&Coarse]) -> (Vec<Water>, Dense) {
         .iter()
         .map(|c| {
             let of: Vec<f32> = c.lakes.iter().map(|(id, _)| ids.binary_search(id).unwrap() as f32 + 1.0).collect();
-            Dense { h: c.water.h.iter().map(|v| if *v > 0.0 { of[*v as usize - 1] } else { 0.0 }).collect(), ..c.water.clone() }
+            Dense { h: c.water.h.iter().map(|v| if *v > 0.0 { of[*v as usize - 1] } else { *v }).collect(), ..c.water.clone() }
         })
         .collect();
     let mut all = merged(own.iter());
@@ -120,8 +134,9 @@ pub fn waters(parts: &[&Coarse]) -> (Vec<Water>, Dense) {
     (list.collect(), all)
 }
 
-/// The ground of level-9 cell `c` and round it, every 64 m of the frame.
-pub fn panorama(c: Cell, ground: &Far) -> Dense {
+/// The ground of level-9 cell `c` and round it, every 64 m of the frame, from that of the cell and of
+/// those beside it.
+pub fn panorama(c: Cell, grounds: &[&Far]) -> Dense {
     let f = m7_open_format::frame_of(c);
     let w = Win::over(crate::world::grow(f.bbox(c), PANO_MARGIN), PANO, 0.0, 4);
     let at = |m: usize| {
@@ -132,7 +147,7 @@ pub fn panorama(c: Cell, ground: &Far) -> Dense {
         let (i, k) = (u.floor(), v.floor());
         let (mut sum, mut all) = (0.0, 0.0);
         for (di, dk) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-            if let Some(h) = ground.nodes.get((i + di) as i64, (k + dk) as i64) {
+            if let Some(h) = grounds.iter().find_map(|g| g.nodes.get((i + di) as i64, (k + dk) as i64)) {
                 let t = (1.0 - (u - i - di).abs()) * (1.0 - (v - k - dk).abs());
                 sum += t * h as f64 * 0.1;
                 all += t;

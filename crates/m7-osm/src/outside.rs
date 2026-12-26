@@ -5,7 +5,7 @@ use crate::{compile, write, Sources, FILES, REVIEWED, SOURCES};
 use m7_cells::object::{index_of, INDEX, LEVEL, LIST_LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
 use m7_inputs::{sha256, Form, Source, LIST};
-use m7_osm_format::{frame_of, key, step, way, Brick, Kind, List, Object, LICENCE, MARGIN};
+use m7_osm_format::{frame_of, key, land, middle, step, way, Brick, Kind, Line, List, Object, Road, LICENCE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -264,16 +264,14 @@ fn every_public_road_of_the_map_is_driven_once() {
     let map = s.map().unwrap();
     assert!(map.len() > 9000, "{}", map.len());
     let made = bricks(&compile(&s, &[]).unwrap());
-    // The metres of road inside the bricks' own cells, against the map's own lines.
+    // The metres of road in the bricks, against the map's own lines.
     let (mut have, mut want) = (0.0, 0.0);
     for home in map.frames() {
         let f = frame_of(home);
-        let length = |p: &[[f64; 2]], c: &dyn Fn(Cell) -> bool| p.windows(2).filter(|w| c(f.cell(w[0][0], w[0][1], LEVEL))).map(|w| crate::line::dist(w[0], w[1])).sum::<f64>();
-        for (c, b) in made.iter().filter(|m| m.0.parent(LIST_LEVEL) == home) {
-            have += b.roads.iter().map(|r| length(&r.pts.iter().map(|p| p.map(|v| v as f64 / 100.0)).collect::<Vec<_>>(), &|at| at == *c)).sum::<f64>();
-        }
+        have += made.iter().filter(|m| m.0.parent(LIST_LEVEL) == home).flat_map(|m| &m.1.roads).map(|r| long(&r.pts)).sum::<f64>();
         for w in map.near(home, &f).iter().filter(|w| crate::roads::group_of(w).is_some()) {
-            want += length(w.way().unwrap(), &|at| at.parent(LIST_LEVEL) == home);
+            let p = w.way().unwrap();
+            want += p.windows(2).filter(|w| f.cell(w[0][0], w[0][1], LIST_LEVEL) == home).map(|w| crate::line::dist(w[0], w[1])).sum::<f64>();
         }
     }
     // (the lanes behind a passage are left out)
@@ -295,60 +293,111 @@ fn a_brick_is_the_same_whatever_else_is_baked() {
     assert!(one.iter().all(|o| all.contains(o)));
 }
 
-#[test]
-fn two_bricks_have_a_shape_alike() {
-    let made = bricks(&compile(&sources(&[&coast()]), &[]).unwrap());
-    let (mut houses, mut roads) = (BTreeMap::new(), BTreeMap::new());
-    let mut twice = [0, 0];
-    for b in made.values() {
-        for h in &b.houses {
-            // (two level-5 cells have a frame each)
-            twice[0] += usize::from(houses.insert(h.id, h.clone()).is_some_and(|o| o == *h));
-        }
-        for r in &b.roads {
-            let mut at = r.start;
-            for (k, p) in r.pts.iter().enumerate() {
-                at += if k > 0 { step(r.pts[k - 1], *p) } else { 0 };
-                let n = r.first + k as u32;
-                let way = r.ways.iter().rev().find(|w| w.from <= n).unwrap();
-                // (a text has its number in its own brick)
-                let now = (*p, at, r.count, r.length, way.id, way.tags.get(key::WIDTH), b.text(&way.tags, key::NAME).to_string());
-                twice[1] += usize::from(roads.insert((r.key, n), now.clone()).is_some_and(|o| {
-                    assert!(o == now || way.from == n || n + 1 == r.first + r.pts.len() as u32, "road {} point {n}", now.6);
-                    true
-                }));
+fn long(p: &[[i32; 2]]) -> f64 {
+    p.windows(2).map(|w| step(w[0], w[1]) as f64 * 0.001).sum()
+}
+
+/// The parts of one line in its order: each begins where the last one ends, and both call that a
+/// cut. How many lines they make whole.
+fn whole<'a, T: 'a>(parts: impl Iterator<Item = &'a T>, of: impl Fn(&T) -> (u64, [bool; 2], &[[i32; 2]])) -> usize {
+    let mut by: BTreeMap<u64, Vec<&T>> = BTreeMap::new();
+    parts.for_each(|p| by.entry(of(p).0).or_default().push(p));
+    let mut n = 0;
+    for (id, v) in by {
+        let mut ends: BTreeMap<[i32; 2], [i32; 2]> = BTreeMap::new();
+        for (_, cut, pts) in v.iter().map(|p| of(p)) {
+            if cut[0] {
+                ends.entry(pts[0]).or_default()[0] += 1;
+            }
+            if cut[1] {
+                ends.entry(pts[pts.len() - 1]).or_default()[1] += 1;
             }
         }
+        assert!(ends.values().all(|e| e[0] == e[1]), "{id}: a cut with one side, {ends:?}");
+        n += usize::from(!ends.is_empty());
     }
-    assert!(twice[0] > 5 && twice[1] > 200, "{twice:?}");
+    n
 }
 
 #[test]
-fn an_area_lies_in_the_bricks_it_covers_whole() {
+fn everything_is_there_once_and_its_parts_meet() {
+    let s = sources(&[&coast()]);
+    let made = bricks(&compile(&s, &[]).unwrap());
+    let map = s.map().unwrap();
+    // (the coast lies in one level-5 cell but for a corner: lines go on past that frame's edge)
+    let home = cell(0, 0).parent(LIST_LEVEL);
+    let f = frame_of(home);
+    let mine: Vec<(&Cell, &Brick)> = made.iter().filter(|m| m.0.parent(LIST_LEVEL) == home).collect();
+    let all = map.near(home, &f);
+    let holds = |c: &Cell, p: &[i32; 2]| f.cell(p[0] as f64 / 100.0, p[1] as f64 / 100.0, LEVEL) == *c;
+    // Small shapes: each in the brick whose cell holds its point.
+    let mut houses: Vec<u64> = Vec::new();
+    for (c, b) in &mine {
+        houses.extend(b.houses.iter().map(|h| h.id));
+        assert!(b.houses.iter().all(|h| holds(c, &middle(&h.pts))) && b.things.iter().all(|t| holds(c, &t.at)));
+        assert!(b.land.iter().filter(|l| l.kind == land::SQUARE).all(|l| holds(c, &middle(&l.rings.concat()))));
+    }
+    houses.sort_unstable();
+    let mut want: Vec<u64> = all.iter().filter_map(crate::land::house_of).filter(|h| f.cell(middle(&h.pts)[0] as f64 / 100.0, middle(&h.pts)[1] as f64 / 100.0, LIST_LEVEL) == home).map(|h| h.id).collect();
+    want.sort_unstable();
+    assert!(houses == want && want.len() > 5000, "{} houses, {} in the map", houses.len(), want.len());
+    // Lines.
+    let mut n = 0;
+    let line = |l: &Line| (l.id, l.cut, l.pts.as_slice().to_vec());
+    for (what, of) in [("barriers", (|b| &b.barriers) as fn(&Brick) -> &Vec<Line>), ("lines", |b| &b.lines), ("paths", |b| &b.paths)] {
+        let parts: Vec<_> = mine.iter().flat_map(|m| of(m.1)).map(line).collect();
+        let cut = whole(parts.iter(), |l| (l.0, l.1, &l.2));
+        println!("{what}: {cut} cut");
+        n += cut;
+    }
+    assert!(n > 20);
+    // Roads: every point of the map in one brick, with its number and its length along the road.
+    let mut roads: BTreeMap<u32, Vec<(&Brick, &Road)>> = BTreeMap::new();
+    mine.iter().flat_map(|m| m.1.roads.iter().map(move |r| (m.1, r))).for_each(|r| roads.entry(r.1.key).or_default().push(r));
+    assert!(whole(roads.values().flatten(), |r| (r.1.key as u64, r.1.cut, &r.1.pts)) > 50);
+    for v in roads.values_mut() {
+        v.sort_by_key(|r| (r.1.first, r.1.start, r.1.own()));
+        let (mut n, mut at, mut last) = (0, 0, None);
+        for (b, r) in v.iter().filter(|r| r.1.own() > 0) {
+            assert_eq!(r.first, n, "a point left out or there twice");
+            let own = &r.pts[usize::from(r.cut[0])..][..r.own()];
+            for (k, p) in own.iter().enumerate() {
+                at += last.map_or(0, |l| step(l, *p));
+                last = Some(*p);
+                assert!(k > 0 || r.start == at);
+            }
+            n += own.len() as u32;
+            assert!(r.ways.iter().all(|w| w.from < n && w.id > 0) && r.ways[0].from <= r.first && (r.ways[0].tags.get(key::NAME).is_none() || !b.text(&r.ways[0].tags, key::NAME).is_empty()));
+        }
+        assert_eq!((n, at), (v[0].1.count, v[0].1.length));
+    }
+}
+
+#[test]
+fn an_area_is_cut_at_the_bricks_sides() {
     let c = cell(0, 0);
     let ring = [at(cell(-1, -1), 0.5, 0.5), at(cell(1, -1), 0.5, 0.5), at(cell(1, 1), 0.5, 0.5), at(cell(-1, 1), 0.5, 0.5), at(cell(-1, -1), 0.5, 0.5)];
     let made = bricks(&compile(&sources(&[&[map_file("osm.json", "", &[way(3, ("natural", "wood"), &ring)])]]), &[]).unwrap());
     assert_eq!(made.len(), 9);
     let f = frame_of(c);
-    let b = f.bbox(c);
-    let ring: Vec<[f64; 2]> = made[&c].land[0].rings[0].iter().map(|p| p.map(|v| v as f64 / 100.0)).collect();
-    for p in [[b[0], b[2]], [b[1], b[3]], [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])]] {
-        assert!(crate::line::inside(&ring, p));
-    }
-    // (cut off a little outside, not at the wood's own edge kilometres on)
-    assert!(ring.iter().all(|p| p[0] > b[0] - MARGIN - 0.1 && p[1] < b[3] + MARGIN + 0.1));
+    let area = |r: &[[f64; 2]]| crate::line::area(r).abs();
+    let of = |b: &Brick| b.land[0].rings[0].iter().map(|p| p.map(|v| v as f64 / 100.0)).collect::<Vec<[f64; 2]>>();
+    // The middle one is the brick's own cell, and all nine are the wood.
+    assert!((area(&of(&made[&c])) - area(&f.corners(c))).abs() < 200.0);
+    let whole: Vec<[f64; 2]> = ring[..4].iter().map(|p| f.local_of(m7_cells::s2cell::xyz_of_latlon(p.0, p.1))).collect();
+    assert!((made.values().map(|b| area(&of(b))).sum::<f64>() - area(&whole)).abs() < 800.0);
 }
 
 #[test]
-fn a_bridge_is_there_from_end_to_end() {
-    // (a bridge from the middle of one brick to the middle of the next)
-    let (a, z) = (at(cell(0, 0), 0.5, 0.5), at(cell(1, 0), 0.5, 0.5));
+fn a_bridge_is_cut_like_any_road() {
+    // (a bridge from the middle of one brick over the next to the middle of the third)
+    let (a, z) = (at(cell(0, 0), 0.5, 0.5), at(cell(2, 0), 0.5, 0.5));
     let w = format!("{{\"type\":\"way\",\"id\":5,\"tags\":{{\"highway\":\"primary\",\"bridge\":\"yes\"}},\"geometry\":[{{\"lat\":{:.7},\"lon\":{:.7}}},{{\"lat\":{:.7},\"lon\":{:.7}}}]}}", a.0, a.1, z.0, z.1);
     let made = bricks(&compile(&sources(&[&[map_file("osm.json", "", &[w])]]), &[]).unwrap());
-    assert_eq!(made.len(), 2);
-    for b in made.values() {
-        assert_eq!((b.roads.len(), b.roads[0].first, b.roads[0].pts.len()), (1, 0, b.roads[0].count as usize));
-    }
+    let parts: Vec<&Road> = [2, 1, 0].iter().map(|i| &made[&cell(*i, 0)].roads[0]).collect();
+    assert_eq!(parts.iter().map(|r| (r.first, r.own(), r.cut)).collect::<Vec<_>>(), [(0, 1, [false, true]), (1, 0, [true, true]), (1, 1, [true, false])]);
+    assert!(parts.windows(2).all(|w| w[0].pts.last() == w[1].pts.first()) && parts.iter().all(|r| r.ways.len() == 1));
+    assert_eq!((parts[0].start, parts[2].start), (0, parts[0].length));
 }
 
 #[test]

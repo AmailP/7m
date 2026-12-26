@@ -6,10 +6,12 @@
 //! brick asks.
 
 use super::plan::{bounds, dist, metres, P2};
+use super::near::Near;
+use super::round::Maps;
 use crate::format::surf;
 use crate::world::grow;
 use m7_osm_format::{key, over, step, surface, way, Brick, Tags};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 
 /// A road's verge [m]: gravel along a road between towns, and a strip beside a street (both
 /// chosen; the map does not say it).
@@ -149,63 +151,134 @@ struct Stretch<'a> {
     name: &'a str,
 }
 
-/// A run of a road's own points, out of all the bricks that hold some of them.
-struct Run<'a> {
+/// So much of a road before a bridge or a tunnel and after it is read with it [mm]: more than twice
+/// what a road's height is the mean of.
+const LEAD: u32 = 90_000;
+
+/// A road put together from its parts: the cuts are out again where the part beside is at hand.
+struct Chain<'a> {
     key: u32,
-    count: u32,
     length: u32,
-    first: u32,
+    /// Whether its ends are still cuts.
+    cut: [bool; 2],
     pts: Vec<[i32; 2]>,
     /// How far along the whole road each lies [mm].
     at: Vec<u32>,
-    ways: Vec<Stretch<'a>>,
+    /// What it is from which of these points on.
+    ways: Vec<(usize, Stretch<'a>)>,
 }
 
-impl Run<'_> {
-    fn whole(&self) -> [bool; 2] {
-        [self.first == 0, self.first as usize + self.pts.len() == self.count as usize]
+impl Chain<'_> {
+    /// Its bridges and tunnels: first and last point.
+    fn spans(&self) -> Vec<(usize, usize)> {
+        let to = |k: usize| self.ways.get(k + 1).map_or(self.pts.len() - 1, |w| w.0);
+        (0..self.ways.len()).filter(|k| matches!(self.ways[*k].1.tags.get(key::OVER), Some(over::BRIDGE | over::TUNNEL))).map(|k| (self.ways[k].0, to(k))).filter(|s| s.1 > s.0).collect()
+    }
+
+    /// Which of its pieces (each from a point to the next) belong to a bridge or tunnel that comes
+    /// `near` a brick, or to what leads up to it.
+    fn led(&self, near: &Near) -> Vec<bool> {
+        let mut led = vec![false; self.pts.len() - 1];
+        let mut spans = self.spans();
+        let on = |led: &[bool], s: &(usize, usize)| led[s.0..s.1].contains(&true) || near.meets(&metres(&self.pts[s.0..=s.1]));
+        while let Some(n) = spans.iter().position(|s| on(&led, s)) {
+            let (from, to) = spans.swap_remove(n);
+            let (from, to) = (self.at[from].saturating_sub(LEAD), self.at[to] + LEAD);
+            (0..led.len()).filter(|&i| self.at[i + 1] >= from && self.at[i] <= to).for_each(|i| led[i] = true);
+        }
+        led
     }
 }
 
-/// The roads near box `b`, put together from the bricks' pieces; the first brick's own whole.
-fn runs<'a>(maps: &[&'a Brick], b: [f64; 4]) -> Vec<Run<'a>> {
-    let mut by_key: BTreeMap<u32, BTreeMap<u32, (&Brick, &m7_osm_format::Road, bool)>> = BTreeMap::new();
-    // (a road's point: from which piece, and whether it is wanted)
-    let mut found: BTreeMap<u32, BTreeMap<u32, ([i32; 2], u32, bool)>> = BTreeMap::new();
-    for (m, map) in maps.iter().enumerate() {
-        for r in map.roads.iter().filter(|r| r.pts.len() >= 2 && r.count >= 2) {
-            let pts = metres(&r.pts);
-            let wanted = |i: usize| m == 0 || i > 0 && meet(bounds(&pts[i - 1..=i]), b) || i + 1 < pts.len() && meet(bounds(&pts[i..=i + 1]), b);
-            if m > 0 && !meet(bounds(&pts), b) {
-                continue;
-            }
-            by_key.entry(r.key).or_default().entry(r.first).or_insert((map, r, true));
-            let of = found.entry(r.key).or_default();
-            let mut at = r.start;
-            for (i, p) in r.pts.iter().enumerate() {
-                at += if i > 0 { step(r.pts[i - 1], *p) } else { 0 };
-                let one = of.entry(r.first + i as u32).or_insert((*p, at, false));
-                one.2 |= wanted(i);
+/// The roads of some bricks, by their numbers.
+fn chains<'a>(maps: &Maps<'a>) -> Vec<Chain<'a>> {
+    let mut parts: Vec<(&Brick, &m7_osm_format::Road)> = maps.iter().flat_map(|m| m.1.roads.iter().map(move |r| (m.1, r))).filter(|r| r.1.pts.len() >= 2 && r.1.count >= 2).collect();
+    parts.sort_by_key(|(_, r)| (r.key, r.first, r.start));
+    let mut out: Vec<Chain> = Vec::new();
+    // (the number the next of the last road's own points has)
+    let mut next = 0;
+    for (map, r) in parts {
+        let goes_on = out.last().is_some_and(|c| c.key == r.key && c.cut[1] && r.cut[0] && next == r.first && c.pts.last() == r.pts.first());
+        // (a part begins at its first own point's place, or at its cut's if it has none)
+        let mut at = if r.cut[0] && r.own() > 0 { r.start.saturating_sub(step(r.pts[0], r.pts[1])) } else { r.start };
+        let ats: Vec<u32> = (0..r.pts.len())
+            .map(|i| {
+                at = match i {
+                    0 => at,
+                    1 if r.cut[0] && r.own() > 0 => r.start,
+                    _ => at + step(r.pts[i - 1], r.pts[i]),
+                };
+                at
+            })
+            .collect();
+        if goes_on {
+            let c = out.last_mut().unwrap();
+            c.pts.pop();
+            c.at.pop();
+        } else {
+            out.push(Chain { key: r.key, length: r.length, cut: r.cut, pts: Vec::new(), at: Vec::new(), ways: Vec::new() });
+        }
+        let c = out.last_mut().unwrap();
+        // (where this part's first own point comes to stand)
+        let own = c.pts.len() + usize::from(r.cut[0] && !goes_on);
+        let skip = usize::from(goes_on);
+        c.pts.extend(&r.pts[skip..]);
+        c.at.extend(&ats[skip..]);
+        c.cut[1] = r.cut[1];
+        for s in &r.ways {
+            if c.ways.last().is_none_or(|w| w.1.from < s.from) {
+                let n = if s.from < r.first { 0 } else { own + (s.from - r.first) as usize };
+                c.ways.push((n, Stretch { from: s.from, id: s.id, kind: s.kind, tags: &s.tags, name: map.text(&s.tags, key::NAME) }));
             }
         }
+        next = r.first + r.own() as u32;
     }
+    out.retain(|c| c.pts.len() >= 2);
+    out
+}
+
+/// Where bridges and tunnels near a brick go on into others that are not at hand: the places of
+/// the cuts.
+pub fn open_ends(maps: &Maps, near: &Near) -> Vec<P2> {
+    let ends = |c: Chain| {
+        let led = c.led(near);
+        [(c.cut[0] && led[0], 0), (c.cut[1] && led[led.len() - 1], led.len())].into_iter().filter(|e| e.0).map(|e| metres(&[c.pts[e.1]])[0]).collect::<Vec<_>>()
+    };
+    chains(maps).into_iter().filter(|c| c.cut != [false; 2]).flat_map(ends).collect()
+}
+
+/// The bridges and tunnels that come near a brick, with what leads up to them.
+pub fn led(maps: &Maps, near: &Near) -> Vec<Vec<P2>> {
+    let of = |c: Chain| {
+        let led = c.led(near);
+        let some: Vec<usize> = (0..led.len()).filter(|i| led[*i]).collect();
+        some.chunk_by(|a, b| *b == a + 1).map(|r| metres(&c.pts[r[0]..=r[r.len() - 1] + 1])).collect::<Vec<_>>()
+    };
+    chains(maps).into_iter().flat_map(of).collect()
+}
+
+/// A run of a road's points.
+struct Run<'a> {
+    key: u32,
+    length: u32,
+    /// Whether it begins and ends where the whole road does.
+    whole: [bool; 2],
+    pts: Vec<[i32; 2]>,
+    at: Vec<u32>,
+    ways: Vec<(usize, Stretch<'a>)>,
+}
+
+/// The roads in box `b`, and the bridges and tunnels `near` a brick from end to end.
+fn runs<'a>(maps: &Maps<'a>, b: [f64; 4], near: &Near) -> Vec<Run<'a>> {
     let mut out = Vec::new();
-    for (key, of) in found {
-        let parts = &by_key[&key];
-        let mut ways: BTreeMap<u32, Stretch> = BTreeMap::new();
-        for (map, r, _) in parts.values() {
-            for s in &r.ways {
-                ways.entry(s.from).or_insert(Stretch { from: s.from, id: s.id, kind: s.kind, tags: &s.tags, name: map.text(&s.tags, key::NAME) });
-            }
-        }
-        let ways: Vec<Stretch> = ways.into_values().collect();
-        let all: Vec<(u32, ([i32; 2], u32))> = of.into_iter().filter(|p| p.1 .2).map(|(n, p)| (n, (p.0, p.1))).collect();
-        let whole = parts.values().next().unwrap().1;
-        for run in all.chunk_by(|a, b| b.0 == a.0 + 1).filter(|r| r.len() >= 2) {
-            let (from, to) = (run[0].0, run[run.len() - 1].0);
-            let a = ways.partition_point(|s| s.from <= from).max(1) - 1;
-            let ways = ways[a..].iter().take_while(|s| s.from < to).cloned().collect();
-            out.push(Run { key, count: whole.count, length: whole.length, first: from, pts: run.iter().map(|p| p.1 .0).collect(), at: run.iter().map(|p| p.1 .1).collect(), ways });
+    for c in chains(maps) {
+        let led = c.led(near);
+        let some: Vec<usize> = (0..led.len()).filter(|&i| led[i] || meet(bounds(&metres(&c.pts[i..i + 2])), b)).collect();
+        for r in some.chunk_by(|a, b| *b == a + 1) {
+            let (from, to) = (r[0], r[r.len() - 1] + 1);
+            let a = c.ways.partition_point(|w| w.0 <= from).max(1) - 1;
+            let ways = c.ways[a..].iter().take_while(|w| w.0 < to).map(|(n, s)| (n.max(&from) - from, s.clone())).collect();
+            out.push(Run { key: c.key, length: c.length, whole: [from == 0 && !c.cut[0], to + 1 == c.pts.len() && !c.cut[1]], pts: c.pts[from..=to].to_vec(), at: c.at[from..=to].to_vec(), ways });
         }
     }
     out
@@ -247,20 +320,19 @@ impl Boxes {
     }
 }
 
-/// The houses' outlines, each once, and where they are.
+/// The houses' outlines and where they are.
 pub struct Outlines {
     pub rings: Vec<Vec<P2>>,
     pub near: Boxes,
 }
 
 impl Outlines {
-    pub fn new(maps: &[&Brick], b: [f64; 4]) -> Outlines {
-        let mut seen = HashSet::new();
+    pub fn new(maps: &Maps, b: [f64; 4]) -> Outlines {
         let mut out = Outlines { rings: Vec::new(), near: Boxes::new(16.0) };
-        for h in maps.iter().flat_map(|m| &m.houses) {
+        for h in maps.iter().flat_map(|m| &m.1.houses) {
             let ring = metres(&h.pts);
             let at = bounds(&ring);
-            if meet(at, b) && seen.insert((h.id, h.pts.first().copied())) {
+            if meet(at, b) {
                 out.near.add(out.rings.len(), at);
                 out.rings.push(ring);
             }
@@ -391,9 +463,10 @@ pub fn paving(said: Option<i32>, on_foot: bool) -> u8 {
     }
 }
 
-/// The roads near box `b` (the first map's own from end to end), and where they meet.
-pub fn roads(maps: &[&Brick], b: [f64; 4], houses: &Outlines) -> (Vec<Laid>, Vec<Meeting>) {
-    let mut runs = runs(maps, b);
+/// The roads in box `b` (the bridges and tunnels `near` a brick from end to end), and where they
+/// meet.
+pub fn roads(maps: &Maps, b: [f64; 4], near: &Near, houses: &Outlines) -> (Vec<Laid>, Vec<Meeting>) {
+    let mut runs = runs(maps, b, near);
     // The map's points two roads share.
     let shared = |runs: &[Run]| {
         let mut at: HashMap<[i32; 2], Vec<(usize, usize)>> = HashMap::new();
@@ -408,7 +481,7 @@ pub fn roads(maps: &[&Brick], b: [f64; 4], houses: &Outlines) -> (Vec<Laid>, Vec
         .iter()
         .map(|r| {
             let long = r.length as f64 * 0.001;
-            long >= STUB || r.whole() != [true; 2] || long > 2.0 && [&r.pts[0], &r.pts[r.pts.len() - 1]].iter().all(|p| at.contains_key(*p))
+            long >= STUB || r.whole != [true; 2] || long > 2.0 && [&r.pts[0], &r.pts[r.pts.len() - 1]].iter().all(|p| at.contains_key(*p))
         })
         .collect();
     let mut kept = keep.iter();
@@ -426,13 +499,13 @@ pub fn roads(maps: &[&Brick], b: [f64; 4], houses: &Outlines) -> (Vec<Laid>, Vec
 }
 
 fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
-    let class = Class::of(r.ways[0].kind);
+    let class = Class::of(r.ways[0].1.kind);
     let street = class == Class::Street;
     let long = r.length as f64 * 0.001;
     let last = (long.round() as usize).max(2);
     let ds = long / last as f64;
     let along: Vec<f64> = r.at.iter().map(|v| *v as f64 * 0.001).collect();
-    let ends = r.whole();
+    let ends = r.whole;
     let first = if ends[0] { 0 } else { (along[0] / ds).ceil() as usize };
     let to = if ends[1] { last } else { ((along[along.len() - 1] / ds).floor() as usize).clamp(first + 1, last) };
     let raw = metres(&r.pts);
@@ -454,10 +527,10 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
     let mut pts = smooth_line(&line, if street { 2.5f64 } else { 7.0 }.min(most));
     let mut across = normals(&pts);
     // What the map says at each point.
-    let begins: Vec<f64> = r.ways.iter().map(|w| along[(w.from.max(r.first) - r.first) as usize]).collect();
+    let begins: Vec<f64> = r.ways.iter().map(|w| along[w.0]).collect();
     let of = |i: usize| begins.partition_point(|b| *b < (first + i) as f64 * ds).max(1) - 1;
     let of: Vec<usize> = (0..n).map(of).collect();
-    let wide: Vec<f64> = r.ways.iter().map(|w| width(w, class)).collect();
+    let wide: Vec<f64> = r.ways.iter().map(|w| width(&w.1, class)).collect();
     let wide = smooth(&of.iter().map(|w| wide[*w]).collect::<Vec<_>>(), 4.0f64.min(most));
     let verge = if street { VERGE_STREET } else { VERGE_ROAD };
     let room = WALK[2] + 12.0;
@@ -506,7 +579,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
     });
     let mut spans: Vec<Span> = Vec::new();
     let mut off_ground = vec![false; n];
-    for (w, s) in r.ways.iter().enumerate() {
+    for (w, (_, s)) in r.ways.iter().enumerate() {
         let tunnel = match s.tags.get(key::OVER) {
             Some(over::BRIDGE) => false,
             Some(over::TUNNEL) => true,
@@ -522,12 +595,12 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         off_ground[from - first..=to - first].fill(true);
     }
     let len = |w: usize| begins.get(w + 1).copied().unwrap_or(along[along.len() - 1]) - begins[w];
-    let long = &r.ways[(0..r.ways.len()).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap()];
-    let mut ways: Vec<u64> = r.ways.iter().map(|w| w.id).collect();
+    let long = &r.ways[(0..r.ways.len()).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap()].1;
+    let mut ways: Vec<u64> = r.ways.iter().map(|w| w.1.id).collect();
     ways.dedup();
-    let ones: Vec<bool> = r.ways.iter().map(oneway).collect();
+    let ones: Vec<bool> = r.ways.iter().map(|w| oneway(&w.1)).collect();
     // (a street has no lines unless the map says its lanes are marked)
-    let edged: Vec<bool> = r.ways.iter().map(|w| w.tags.get(key::PAINTED).map_or(!street, |v| v == 1)).collect();
+    let edged: Vec<bool> = r.ways.iter().map(|w| w.1.tags.get(key::PAINTED).map_or(!street, |v| v == 1)).collect();
     Laid {
         key: r.key,
         class,
@@ -540,9 +613,9 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         ds,
         meets: [0, 1].map(|k| ends[k] && shared[k]),
         verge,
-        surface: of.iter().map(|w| paving(r.ways[*w].tags.get(key::SURFACE), r.ways[*w].kind == way::PEDESTRIAN)).collect(),
+        surface: of.iter().map(|w| &r.ways[*w].1).map(|w| paving(w.tags.get(key::SURFACE), w.kind == way::PEDESTRIAN)).collect(),
         edged: of.iter().map(|w| edged[*w]).collect(),
-        centred: of.iter().map(|w| edged[*w] && !ones[*w] && lanes(&r.ways[*w]).unwrap_or(2.0) >= 2.0).collect(),
+        centred: of.iter().map(|w| edged[*w] && !ones[*w] && lanes(&r.ways[*w].1).unwrap_or(2.0) >= 2.0).collect(),
         pts,
         normals: across,
         half,

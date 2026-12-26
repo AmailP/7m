@@ -7,8 +7,8 @@
 //!   ([`meets`]): those that reach into other bricks first ([`Base::edge`]), then the brick's
 //!   scene, whole ([`Base::scene`]).
 //! - [`set_down`]: its trees and terraces set on the finished terrain.
-//! - [`beside`] and [`leans_on`]: the neighbours whose map is read for its roads and junctions,
-//!   and those whose ground its long bridges end on.
+//! - [`beside`], [`further`] and [`leans_on`]: the bricks round it whose records are read with its own
+//!   ([`Records`]), since each folder stores everything once ([`round`]).
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
 //!
 //! A brick follows from the folders' files alone, never from which others are loaded. What two
@@ -20,12 +20,16 @@ mod far;
 mod laid;
 mod land;
 mod meets;
+mod near;
 mod plan;
 mod roads;
+mod round;
 mod things;
 
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse};
 pub use meets::Square;
+pub use near::MARGIN;
+pub use round::{Maps, Rim};
 
 use crate::format::{paint, wall, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
@@ -35,11 +39,9 @@ use m7_cells::s2cell::Cell;
 use m7_open_format::Ground;
 use m7_osm_format::{key, over, Brick};
 use meets::Plan;
+use near::Near;
 use roads::Roads;
 use std::collections::BTreeSet;
-
-/// How far beyond its cell a joined brick reaches [m]: as far as both folders do.
-pub const MARGIN: f64 = if m7_osm_format::MARGIN < m7_open_format::MARGIN { m7_osm_format::MARGIN } else { m7_open_format::MARGIN };
 
 /// The frame a cell's places are in, as a scene records it.
 pub fn frame(c: Cell) -> FrameRec {
@@ -106,25 +108,38 @@ fn empty(c: Cell) -> Scene {
     }
 }
 
-/// The bricks (of `c`'s level) on whose ground a bridge or tunnel of `c` ends that leaves
-/// `c`'s own ground.
-pub fn leans_on(c: Cell, map: &Brick) -> Vec<Cell> {
-    let (f, near) = (m7_open_format::frame_of(c), m7_open_format::Near::of(c));
-    let mut out = BTreeSet::new();
-    for r in &map.roads {
-        for (k, w) in r.ways.iter().enumerate().filter(|(_, w)| matches!(w.tags.get(key::OVER), Some(over::BRIDGE | over::TUNNEL))) {
-            let at = |n: u32| (n.saturating_sub(r.first) as usize).min(r.pts.len() - 1);
-            let (a, b) = (at(w.from), r.ways.get(k + 1).map_or(r.pts.len() - 1, |w| at(w.from)));
-            // (with what leads up to it: a road goes on past a bridge for longer than a step)
-            let pts = plan::split(&plan::metres(&r.pts[a.saturating_sub(4)..(b + 5).min(r.pts.len())]), 25.0);
-            out.extend(pts.into_iter().filter(|p| near.distance(*p) > m7_open_format::MARGIN - 4.0).map(|p| f.cell(p[0], p[1], c.level)));
-        }
-    }
-    out.remove(&c);
-    out.into_iter().collect()
+/// The bridges of a map's lines (the railway's, the tracks') that come near brick `c`, as far as the maps
+/// have them: a tunnel's two mouths are drawn each on its own.
+fn bridges(c: Cell, maps: &Maps) -> Vec<m7_osm_format::Line> {
+    let near = Near::of(c);
+    let of = |f: for<'b> fn(&'b Brick) -> &'b Vec<m7_osm_format::Line>| round::joined(maps, f);
+    of(|b| &b.lines).into_iter().chain(of(|b| &b.paths)).filter(|l| l.tags.is(key::OVER, over::BRIDGE) && near.meets(&plan::metres(&l.pts))).collect()
 }
 
-/// The bricks beside `c`, in its frame, whose map its roads and junctions are laid out from.
+/// The bricks a bridge or tunnel near brick `c` goes on into, beyond those whose `maps` are at hand: to
+/// be read too, until there are none.
+pub fn further(c: Cell, maps: &Maps) -> Vec<Cell> {
+    let f = m7_osm_format::frame_of(c);
+    let mut ends = laid::open_ends(maps, &Near::of(c));
+    for l in bridges(c, maps) {
+        ends.extend(l.cut[0].then(|| l.pts[0]).into_iter().chain(l.cut[1].then(|| l.pts[l.pts.len() - 1])).map(|p| plan::metres(&[p])[0]));
+    }
+    // (a cut lies on a cell's side: the cells on both)
+    let round = |p: plan::P2| (0..8).map(move |k| (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos()).map(move |(s, t)| [p[0] + 0.05 * t, p[1] + 0.05 * s]);
+    let cells: BTreeSet<Cell> = ends.into_iter().flat_map(round).map(|p| f.cell(p[0], p[1], c.level)).collect();
+    cells.into_iter().filter(|o| maps.iter().all(|m| m.0 != *o) && o.parent(FRAME_LEVEL) == c.parent(FRAME_LEVEL)).collect()
+}
+
+/// The bricks on whose ground a bridge or tunnel of `c` ends that leaves what is read round `c`.
+pub fn leans_on(c: Cell, maps: &Maps) -> Vec<Cell> {
+    let (f, near) = (m7_open_format::frame_of(c), Near::of(c));
+    let roads = laid::led(maps, &near).into_iter().flat_map(|p| plan::split(&p, 25.0));
+    let ends = bridges(c, maps).into_iter().flat_map(|l| plan::metres(&[l.pts[0], l.pts[l.pts.len() - 1]]));
+    let out: BTreeSet<Cell> = roads.chain(ends).filter(|p| near.distance(*p) > MARGIN - 4.0).map(|p| f.cell(p[0], p[1], c.level)).collect();
+    out.into_iter().filter(|o| *o != c && o.parent(FRAME_LEVEL) == c.parent(FRAME_LEVEL)).collect()
+}
+
+/// The bricks round `c`, in its frame, whose map its roads and junctions are laid out from.
 pub fn beside(c: Cell) -> Vec<Cell> {
     let f = m7_osm_format::frame_of(c);
     let b = crate::world::grow(f.bbox(c), meets::REACH);
@@ -132,6 +147,18 @@ pub fn beside(c: Cell) -> Vec<Cell> {
     let steps = |a: f64, b: f64| (0..=8).map(move |i| a + (b - a) * i as f64 / 8.0);
     let out: BTreeSet<Cell> = steps(b[0], b[1]).flat_map(|x| steps(b[2], b[3]).map(move |z| f.cell(x, z, c.level))).collect();
     out.into_iter().filter(|o| *o != c && o.parent(FRAME_LEVEL) == c.parent(FRAME_LEVEL)).collect()
+}
+
+/// What is read for a brick: the files' records, whoever else is loaded.
+pub struct Records<'r, 'a> {
+    /// The maps of the brick, of those [`beside`] it and [`further`] on.
+    pub maps: &'r Maps<'r>,
+    /// The brick's ground, the rims of those beside it, and that of the bricks it [`leans_on`].
+    pub ground: &'r Ground,
+    pub rims: &'r [&'r Rim],
+    pub past: &'a [&'a Ground],
+    /// Which bricks there are, of it and those beside it.
+    pub bricks: BTreeSet<Cell>,
 }
 
 /// The cells within a brick's margin of a square: those that hold a part of its piece.
@@ -155,23 +182,21 @@ pub struct Piece {
 /// A brick's roads and junctions on its ground.
 pub struct Base<'a> {
     c: Cell,
-    map: &'a Brick,
-    own: &'a Ground,
+    /// Of the brick and [`MARGIN`] round it.
+    map: Brick,
     plan: Plan,
     land: Land<'a>,
     roads: Roads,
 }
 
 impl<'a> Base<'a> {
-    /// `maps`: the brick's own first, then those of [`beside`]; `grounds`: its own first, then
-    /// those of [`leans_on`]; both as far as there are any. `bricks`: which bricks there are, of
-    /// `c` and those beside it.
-    pub fn new(c: Cell, maps: &[&'a Brick], grounds: &'a [&'a Ground], bricks: BTreeSet<Cell>) -> Base<'a> {
-        let plan = Plan::new(c, maps, bricks);
-        let land = Land::new(c, maps[0], grounds);
-        let edge = crate::world::grow(m7_open_format::frame_of(c).bbox(c), MARGIN);
-        let roads = Roads::new(&plan.roads.iter().flat_map(|r| held(r, edge)).collect::<Vec<_>>(), &land);
-        Base { c, map: maps[0], own: grounds[0], plan, land, roads }
+    pub fn new(c: Cell, r: Records<'_, 'a>) -> Base<'a> {
+        let near = Near::of(c);
+        let map = round::map(c, r.maps);
+        let land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
+        let plan = Plan::new(c, r.maps, r.bricks);
+        let roads = Roads::new(&plan.roads.iter().flat_map(|r| held(r, &near)).collect::<Vec<_>>(), &land);
+        Base { c, map, plan, land, roads }
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
@@ -199,7 +224,7 @@ impl<'a> Base<'a> {
 
     /// The brick's scene. `pieces`: its own [`Base::edge`] and that of each of its [`Base::owners`].
     pub fn scene(self, pieces: &[&[Piece]]) -> Scene {
-        let (c, map) = (self.c, self.map);
+        let (c, map) = (self.c, &self.map);
         let mut s = empty(c);
         let inner = self.made(&self.squares(false));
         let mut held: Vec<&Piece> = pieces.iter().flat_map(|p| p.iter()).filter(|p| holders(c, p.square).contains(&c)).chain(&inner).collect();
@@ -214,9 +239,9 @@ impl<'a> Base<'a> {
         }
         s.rails = roads.rails(&land, &plan);
         s.buildings = things::buildings(map, &plan.paved, &land, &roads);
-        s.walls = things::walls(map, &self.own.steps, &land, &roads);
+        s.walls = things::walls(map, &land.ground.steps, &land, &roads);
         s.cover = things::cover(map, &land);
-        s.trees = things::trees(map, &self.own.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
+        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(roads.walls());
         (s.railway, s.minor, s.scenery) = things::lines(map, &land);
         s.props = things::props(map, &land, &roads);
@@ -229,14 +254,14 @@ impl<'a> Base<'a> {
     }
 }
 
-/// The parts of a road in a box, with the bridges and tunnels that touch them from end to end
+/// The parts of a road `near` a brick, with the bridges and tunnels that touch them from end to end
 /// and what leads up to those.
-fn held(r: &laid::Laid, b: [f64; 4]) -> Vec<laid::Laid> {
+fn held(r: &laid::Laid, near: &Near) -> Vec<laid::Laid> {
     /// So much of the road before a bridge and after it is there too [points]: twice what a
     /// road's height is the mean of, and room.
     const LEAD: usize = 45;
     let n = r.pts.len();
-    let mut keep: Vec<bool> = r.pts.iter().map(|p| laid::meet(plan::bounds([p]), b)).collect();
+    let mut keep: Vec<bool> = r.pts.iter().map(|p| near.holds(*p)).collect();
     loop {
         let mut grew = false;
         for s in &r.spans {

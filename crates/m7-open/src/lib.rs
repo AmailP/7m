@@ -31,12 +31,13 @@ mod tiff;
 
 use copernicus::Copernicus;
 use lidar::{Dem, Files, Region};
+use m7_cells::cut::{Cutter, Part};
 use m7_cells::object::LEVEL;
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_cells::{geo, geo::FRAME_LEVEL};
 use m7_inputs::{Form, Inputs, Source};
-use m7_open_format::{frame_of, Far, Ground, Near, Nodes, Object, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, MARGIN, NODE, NONE, POSTS};
+use m7_open_format::{frame_of, Far, Ground, Nodes, Object, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, NODE, NONE, POSTS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -66,25 +67,21 @@ fn window([x0, x1, z0, z1]: [f64; 4], step: f64) -> [i64; 4] {
     [(x0 / step).floor() as i64 - 1, (z0 / step).floor() as i64 - 1, (x1 / step).ceil() as i64 + 1, (z1 / step).ceil() as i64 + 1]
 }
 
-/// The nodes [i0, k0, i1, k1] of the box round a brick and its [`MARGIN`].
-fn wide_window(f: &S2Frame, c: Cell) -> [i64; 4] {
+/// The coarse model's posts in brick `c` round each node that has no height, its own or not.
+fn posts_round(f: &S2Frame, c: Cell, m: &Models, coarse: &Copernicus) -> Nodes {
+    /// (as far as two posts along a meridian and across, and a node)
+    const FAR: f64 = 100.0;
+    let t = geo::Tangent::of_cell(c.parent(FRAME_LEVEL));
     let b = f.bbox(c);
-    window([b[0] - MARGIN, b[1] + MARGIN, b[2] - MARGIN, b[3] + MARGIN], NODE)
-}
-
-/// The coarse model's posts round each node of brick `c` that has no height.
-fn posts_round(c: Cell, near_cell: &Near, nodes: &Nodes, coarse: &Copernicus) -> Nodes {
-    let (f, t) = (frame_of(c), geo::Tangent::of_cell(c.parent(FRAME_LEVEL)));
-    let [i0, k0, i1, k1] = wide_window(&f, c);
+    let [i0, k0, i1, k1] = window([b[0] - FAR, b[1] + FAR, b[2] - FAR, b[3] + FAR], NODE);
     let mut near = BTreeSet::new();
     let mut last = None;
     for k in k0..=k1 {
         for i in i0..=i1 {
-            let (x, z) = (i as f64 * NODE, k as f64 * NODE);
-            if nodes.get(i, k).is_some() || !near_cell.holds([x, z]) {
+            if m.at(i, k).is_some_and(|a| m.dtm.h[a].is_finite()) {
                 continue;
             }
-            let ll = t.local_to_latlon(x, z);
+            let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
             let at = ((ll[0] * POSTS).floor() as i64, (ll[1] * POSTS).floor() as i64);
             // (the four posts round the node and the ones past them, which the nodes beside
             // a hole need)
@@ -93,11 +90,30 @@ fn posts_round(c: Cell, near_cell: &Near, nodes: &Nodes, coarse: &Copernicus) ->
             }
         }
     }
-    let box_of = near.iter().fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
+    near.retain(|p| Cell::of_latlon(-p.1 as f64 / POSTS, p.0 as f64 / POSTS, LEVEL) == c);
     if near.is_empty() {
         return Nodes::default();
     }
-    Nodes::cut(box_of, |_, _| true, |i, k| near.contains(&(i, k)).then(|| coarse.post(-k, i)).flatten().and_then(|h| cm(h as f64)))
+    let box_of = near.iter().fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
+    Nodes::of(box_of, |i, k| near.contains(&(i, k)).then(|| coarse.post(-k, i)).flatten().and_then(|h| cm(h as f64)))
+}
+
+/// The parts of a step in a cell. (A cut is put on the whole numbers a step is kept to, the same in
+/// both parts.)
+fn cut_step(s: &Step, c: &Cutter) -> Vec<Step> {
+    let pts: Vec<[f64; 2]> = s.pts.iter().map(|p| p.map(|v| v as f64 / 100.0)).collect();
+    let whole = |v: f64, of: i64| ((v / of as f64).round() as i64 * of) as i32;
+    let between = |v: &[i32], at: f64| {
+        let n = at.floor() as usize;
+        let t = at - n as f64;
+        if t == 0.0 { v[n] } else { whole(v[n] as f64 + t * (v[n + 1] - v[n]) as f64, steps::LEVEL) }
+    };
+    let one = |p: Part| Step {
+        pts: p.pts.iter().map(|q| q.map(|v| whole(v * 100.0, steps::PLACE))).collect(),
+        foot: p.at.iter().map(|a| between(&s.foot, *a)).collect(),
+        top: p.at.iter().map(|a| between(&s.top, *a)).collect(),
+    };
+    c.line(&pts).into_iter().map(one).filter(|p| p.pts.windows(2).any(|w| w[0] != w[1])).collect()
 }
 
 /// The far ground of a level-9 cell from the coarse model: means of two by two posts [dm].
@@ -108,20 +124,17 @@ fn far_cell(c: Cell, coarse: &Copernicus) -> Nodes {
     let side = 2.0 / POSTS;
     let [i0, k0, i1, k1] = window([lo[1], hi[1], -hi[0], -lo[0]], side);
     let at = |i: i64, k: i64| [(-2 * k) as f64 + 0.5, (2 * i) as f64 + 0.5].map(|s| s / POSTS);
-    Nodes::cut(
-        [i0, k0 - 40, i1, k1 + 40],
-        |i, k| {
-            let p = at(i, k);
-            Cell::of_latlon(p[0], p[1], c.level) == c
-        },
-        |i, k| {
-            let mut sum = 0.0;
-            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                sum += coarse.post(-2 * k + a, 2 * i + b)? as f64;
-            }
-            Some((sum / 4.0 * 10.0).round() as i32)
-        },
-    )
+    Nodes::of([i0, k0 - 40, i1, k1 + 40], |i, k| {
+        let p = at(i, k);
+        if Cell::of_latlon(p[0], p[1], c.level) != c {
+            return None;
+        }
+        let mut sum = 0.0;
+        for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            sum += coarse.post(-2 * k + a, 2 * i + b)? as f64;
+        }
+        Some((sum / 4.0 * 10.0).round() as i32)
+    })
 }
 
 /// The cells of `level` whose box in the frame meets this one [x0, x1, z0, z1]. `step` is a
@@ -364,22 +377,21 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
             let d = &m.dtm;
             let whole = [d.x0, d.x0 + d.nx as f64 * NODE, d.z0, d.z0 + d.nz as f64 * NODE];
             for c in cells_meeting(&f, whole, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
-                let (near_cell, all) = (Near::of(c), wide_window(&f, c));
-                let has: Vec<Option<usize>> = (all[1]..=all[3]).flat_map(|k| (all[0]..=all[2]).map(move |i| (i, k))).map(|(i, k)| m.at(i, k).filter(|_| near_cell.holds([i as f64 * NODE, k as f64 * NODE]))).collect();
+                let (cut, all) = (Cutter::new(&f, c), window(f.bbox(c), NODE));
+                let has: Vec<Option<usize>> = (all[1]..=all[3]).flat_map(|k| (all[0]..=all[2]).map(move |i| (i, k))).map(|(i, k)| m.at(i, k).filter(|_| cut.holds([i as f64 * NODE, k as f64 * NODE]))).collect();
                 let layer = |height: &dyn Fn(usize) -> Option<i32>| Nodes::of(all, |i, k| has[((k - all[1]) * (all[2] - all[0] + 1) + i - all[0]) as usize].and_then(height));
                 let nodes = layer(&|a| cm(m.dtm.h[a]));
-                // (a height in its margin alone is another brick's)
-                let own = |(n, h): (usize, &i32)| *h != NONE && f.cell((nodes.i0 + (n % nodes.ni) as i64) as f64 * NODE, (nodes.k0 + (n / nodes.ni) as i64) as f64 * NODE, LEVEL) == c;
-                if !nodes.v.iter().enumerate().any(own) {
+                if nodes.is_empty() {
                     continue;
                 }
-                let posts = posts_round(c, &near_cell, &nodes, &coarse);
-                let steps: Vec<Step> = steps.iter().filter(|s| near_cell.meets(&s.pts.iter().map(|p| p.map(|v| v as f64 / 100.0)).collect::<Vec<_>>())).cloned().collect();
+                let posts = posts_round(&f, c, &m, &coarse);
+                let mut steps: Vec<Step> = steps.iter().flat_map(|s| cut_step(s, &cut)).collect();
+                steps.sort();
                 let from = with_coarse(names(steps.iter().fold(m.of_nodes(&nodes, 1), |of, s| of | m.of_step(s))), &posts);
                 let mut tops = tops.remove(&c).unwrap_or_default();
                 tops.sort();
                 let every = (FAR_NODE / NODE) as i64;
-                let wide = Nodes::cut(window(f.bbox(c), FAR_NODE), |i, k| f.cell(i as f64 * FAR_NODE, k as f64 * FAR_NODE, LEVEL) == c, |i, k| m.at(i * every, k * every).and_then(|a| cm(m.dtm.h[a])));
+                let wide = Nodes::of(window(f.bbox(c), FAR_NODE), |i, k| m.at(i * every, k * every).filter(|_| cut.holds([i as f64 * FAR_NODE, k as f64 * FAR_NODE])).and_then(|a| cm(m.dtm.h[a])));
                 let wide = Far { from: names(m.of_nodes(&wide, every)), nodes: wide };
                 let stands = layer(&|a| canopy::stands(m.dtm.h[a], m.dsm.h[a]));
                 let flat = layer(&|a| if flat[a] { cm(m.dsm.h[a]) } else { None });

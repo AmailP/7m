@@ -49,6 +49,27 @@ In this order:
 - **Roads are one seam.** Another source of roads writes the same form into the folder of its licence, and
   the reader is the same.
 
+## Everything is stored once
+
+In both folders, by one rule (`crates/m7-cells/src/cut.rs`):
+
+- **A point belongs to the brick whose cell holds it**: a height, a tree, a lamp.
+- **A small shape belongs whole to the brick whose cell holds the middle of the box round it**: a house, a car park, a
+  paved square.
+- **What is long or wide is cut at the cell's sides**: roads, paths, walls, railways, the coast, land, water, terrace walls.
+  Each part is in the brick it lies in. Two parts that meet have the point of the cut in common, to the
+  centimetre, and say that it is a cut.
+- **Near an edge the game reads its neighbours' files.** `osm/` is read with `osm/`, `open/` with `open/`; the two meet
+  in the join alone. There the parts of a line are one line again and the point of the cut is gone, so a joined
+  brick is the same as if nothing had been cut, in whatever order the files come.
+- **A bridge or a tunnel is followed** from brick to brick until its end is there, and its ends are read from the ground they
+  stand on.
+
+The far view follows the same rule with its larger cells.
+
+**Limit: two level-5 cells.** Bricks of different level-5 cells (some 300 km wide) have frames of their own, so their nodes
+and cuts have different numbers. How the game reads over such a line is open; no place of today lies near one.
+
 ## The map's folder
 
 Each brick (S2 level 11) holds what the map says there, seen from above, and nothing else:
@@ -70,7 +91,7 @@ Each brick (S2 level 11) holds what the map says there, seen from above, and not
 - **A road is one through its pieces.** It has a number and counts its points from its own start, so two bricks lay it out
   alike. Two things are the baker's: which ways are public roads, and which go on as one road. Changing those bakes
   the bricks again; changing any default does not.
-- **A brick holds all that lies within 64 m of its cell**, bridges and tunnels from end to end, and paved squares whole.
+- **Everything is stored once** (below).
 
 A shape has no height in this folder: the game gives it one.
 
@@ -79,13 +100,13 @@ A shape has no height in this folder: the game gives it one.
 A brick of `open/` keeps what the elevation files say and nothing worked out with the map:
 
 - **Heights on the 2 m nodes of the brick's frame**, whole centimetres, where the terrain
-  model has a value for the node. A node is in a brick when it or a node beside it lies in the cell, so the
-  ground can be read anywhere in the cell from that brick alone.
+  model has a value for the node. A node is in the one brick whose cell holds it.
 - **Where regions meet they are one ground**: node by node the region named first has the
   word, for the ground and for what stands on it.
 - **Small holes are closed by the baker** from the ground round them: those under roads and houses, and the single
   lines of nodes the national lidar's own slightly turned grid leaves empty.
-- **A wide hole stays marked.** The coarse model's own posts stand round it, on whole arc seconds; the game
+- **A wide hole stays marked.** The coarse model's own posts round it are stored, on whole arc seconds, each in the
+  brick that holds it; the game
   makes it sea where the map has sea, and ground from the posts elsewhere.
 - **What stands on the ground**: at each 2 m node where the surface model is 2.5 m or more over the
   terrain model, by how much, in steps of 25 cm. A house's height is read from it under the map's outline.
@@ -132,8 +153,8 @@ class, pavements where houses leave room. From those it makes the junctions:
   Where no such brick is in the set, the first one at the square's corners is the owner.
 - **The road stops where the zone begins**, in every brick, and the junction's surface leads over into it within 6 m.
 
-**Near an edge the game reads the neighbour's map**, as it does for a long bridge: only its record of `osm/`, a
-few milliseconds, without building that brick.
+**Near an edge the game reads the neighbours' files**, a few milliseconds for a map and some 75 ms for a ground,
+without building those bricks. Of a neighbour's ground it keeps the 64 m along its sides.
 
 **A junction is never missing.** A brick asks for the pieces its neighbours own before it is shown. If the
 neighbour is not loaded, its shared pieces alone are made from its files, kept, and used again when it loads itself.

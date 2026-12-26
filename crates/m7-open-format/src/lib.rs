@@ -16,10 +16,11 @@
 //! wide hole (sea, a lake); filling it takes the coastline, so it is done where the folders
 //! are joined.
 //!
-//! **A brick is read alone.** Its nodes are those within [`MARGIN`] metres of its cell
-//! ([`Near`]), so the ground can be read anywhere in the cell and round what stands at its
-//! edge from that brick alone. Bricks of one frame have the same heights where they
-//! meet.
+//! **Everything is stored once.** A height, a post and a top are in the one brick whose cell holds
+//! their place, and a step is cut at the sides of the cells ([`m7_cells::cut`]): each part is in the
+//! brick it lies in, and two parts that meet have the point of the cut in common. Who needs the
+//! ground past a brick's edge reads the bricks beside it. (Two bricks of different level-5 cells
+//! have a frame each, and so nodes of their own: there no node of one is a node of the other.)
 
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
 use m7_cells::object::{read_step, read_varint, step, take, varint, write_set};
@@ -27,9 +28,7 @@ use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
 use std::path::Path;
 
-mod near;
 mod step;
-pub use near::{Near, MARGIN};
 pub use step::Step;
 
 /// The folder, and the licence written beside its bricks: every source's credit and terms.
@@ -109,23 +108,6 @@ impl Nodes {
     pub fn of([i0, k0, i1, k1]: [i64; 4], height: impl Fn(i64, i64) -> Option<i32>) -> Nodes {
         let (ni, nk) = ((i1 - i0 + 1).max(0) as usize, (k1 - k0 + 1).max(0) as usize);
         let v = (0..ni * nk).map(|n| height(i0 + (n % ni) as i64, k0 + (n / ni) as i64).unwrap_or(NONE)).collect();
-        Nodes { i0, k0, ni, nk, v }.trimmed()
-    }
-
-    /// The heights of the nodes [i0, k0, i1, k1] (the last ones included) that are `inside`
-    /// or beside one that is.
-    pub fn cut([i0, k0, i1, k1]: [i64; 4], inside: impl Fn(i64, i64) -> bool, height: impl Fn(i64, i64) -> Option<i32>) -> Nodes {
-        let (ni, nk) = ((i1 - i0 + 1).max(0) as usize, (k1 - k0 + 1).max(0) as usize);
-        // (with a rim of one node round the window)
-        let w = ni + 2;
-        let own: Vec<bool> = (0..w * (nk + 2)).map(|n| inside(i0 - 1 + (n % w) as i64, k0 - 1 + (n / w) as i64)).collect();
-        let v = (0..ni * nk)
-            .map(|n| {
-                let at = (n / ni + 1) * w + n % ni + 1;
-                let near = [at - w, at, at + w].iter().any(|&r| own[r - 1] || own[r] || own[r + 1]);
-                if near { height(i0 + (n % ni) as i64, k0 + (n / ni) as i64).unwrap_or(NONE) } else { NONE }
-            })
-            .collect();
         Nodes { i0, k0, ni, nk, v }.trimmed()
     }
 
@@ -288,22 +270,21 @@ pub struct Top {
 pub struct Ground {
     /// Its sources, by the names the folder's licence gives them.
     pub from: Vec<String>,
-    /// [cm], on the nodes of [`NODE`] within [`MARGIN`] of the cell.
+    /// [cm], on the nodes of [`NODE`] in the cell.
     pub nodes: Nodes,
-    /// The coarse model's posts round every node without a height, within [`MARGIN`] too
-    /// [cm]: post (i, k) lies `i` arc seconds east and `-k` north ([`POSTS`]). Its heights stand apart from the 2 m
-    /// model's by a constant of the region.
+    /// The coarse model's posts in the cell that lie round a node without a height, of this brick
+    /// or of one beside it [cm]: post (i, k) lies `i` arc seconds east and `-k` north ([`POSTS`]).
+    /// Its heights stand apart from the 2 m model's by a constant of the region.
     pub posts: Nodes,
     /// What stands on the ground, where that is 2.5 m or more: the surface over the ground in
-    /// quarter metres (10 is 2.5 m), on the nodes of [`NODE`] within [`MARGIN`] of the cell.
+    /// quarter metres (10 is 2.5 m), on the nodes of [`NODE`] in the cell.
     pub stands: Nodes,
-    /// Sorted; each in the one brick its node lies in. Thinned by the baker.
+    /// Sorted. Thinned by the baker.
     pub tops: Vec<Top>,
     /// The surface's height [cm] where it is flat and stands over the ground (decks, and
-    /// roofs too), on the nodes of [`NODE`] within [`MARGIN`] of the cell.
+    /// roofs too), on the nodes of [`NODE`] in the cell.
     pub flat: Nodes,
-    /// The steps in the ground (terrace walls), sorted: those that come within [`MARGIN`] of the
-    /// cell, each whole, so one at an edge is in both bricks and the same in both.
+    /// The parts of the steps in the ground (terrace walls) in the cell, sorted.
     pub steps: Vec<Step>,
 }
 
@@ -311,7 +292,7 @@ pub struct Ground {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Far {
     pub from: Vec<String>,
-    /// Of a brick: every eighth node ([`FAR_NODE`]) [cm]. Of a level-9 cell: the mean of two
+    /// In the cell. Of a brick: every eighth node ([`FAR_NODE`]) [cm]. Of a level-9 cell: the mean of two
     /// by two posts of the coarse model [dm], mean (i, k) at (2i + 1/2) arc seconds east and
     /// -(2k - 1/2) north.
     pub nodes: Nodes,
@@ -421,7 +402,7 @@ mod tests {
     fn some() -> Nodes {
         // A disc of a slope with a hole in it.
         let r = |i: i64, k: i64| i * i + k * k;
-        Nodes::cut([-40, -30, 60, 50], |i, k| r(i - 3, k - 5) < 400, |i, k| (r(i, k) > 25).then_some((i * 37 - k * 512 + (i * k) % 7) as i32))
+        Nodes::of([-40, -30, 60, 50], |i, k| (r(i - 3, k - 5) < 400 && r(i, k) > 25).then_some((i * 37 - k * 512 + (i * k) % 7) as i32))
     }
 
     #[test]
@@ -434,12 +415,12 @@ mod tests {
     #[test]
     fn a_window_is_as_small_as_its_heights() {
         let n = some();
-        // The disc's nodes and one more all round (its radius is just under 20).
-        assert_eq!((n.i0, n.k0, n.ni, n.nk), (3 - 20, 5 - 20, 41, 41));
-        assert_eq!((n.get(0, 0), n.get(3, 25), n.get(3, 26)), (None, Some(3 * 37 - 25 * 512 + 75 % 7), None));
+        // The disc's nodes (its radius is just under 20).
+        assert_eq!((n.i0, n.k0, n.ni, n.nk), (3 - 19, 5 - 19, 39, 39));
+        assert_eq!((n.get(0, 0), n.get(3, 24), n.get(3, 25)), (None, Some(3 * 37 - 24 * 512 + 72 % 7), None));
         // The same heights cut from a wider window are the same bytes.
         let r = |i: i64, k: i64| i * i + k * k;
-        let wide = Nodes::cut([-90, -90, 90, 90], |i, k| r(i - 3, k - 5) < 400, |i, k| (r(i, k) > 25).then_some((i * 37 - k * 512 + (i * k) % 7) as i32));
+        let wide = Nodes::of([-90, -90, 90, 90], |i, k| (r(i - 3, k - 5) < 400 && r(i, k) > 25).then_some((i * 37 - k * 512 + (i * k) % 7) as i32));
         assert_eq!(wide.to_bytes(), n.to_bytes());
     }
 

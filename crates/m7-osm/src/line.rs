@@ -16,46 +16,13 @@ pub fn area(ring: &[P2]) -> f64 {
     -0.5 * (0..n).map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1]).sum::<f64>()
 }
 
-pub fn inside(ring: &[P2], p: P2) -> bool {
-    let n = ring.len();
-    (0..n).fold(false, |on, i| {
-        let (a, b) = (ring[i], ring[(i + 1) % n]);
-        on ^ ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
-    })
-}
-
 /// The box round some points [x0, x1, z0, z1].
 pub fn box_of<'a>(pts: impl IntoIterator<Item = &'a P2>) -> [f64; 4] {
     pts.into_iter().fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
 }
 
-pub fn grown(b: [f64; 4], by: f64) -> [f64; 4] {
-    [b[0] - by, b[1] + by, b[2] - by, b[3] + by]
-}
-
 pub fn meet(a: [f64; 4], b: [f64; 4]) -> bool {
     a[0] <= b[1] && a[1] >= b[0] && a[2] <= b[3] && a[3] >= b[2]
-}
-
-/// The part of a ring in a box: its outline follows the box's sides where the ring is cut.
-pub fn cut_ring(ring: &[P2], b: [f64; 4]) -> Vec<P2> {
-    let mut out = ring.to_vec();
-    for (axis, limit, sign) in [(0, b[0], 1.0), (0, b[1], -1.0), (1, b[2], 1.0), (1, b[3], -1.0)] {
-        let into = std::mem::take(&mut out);
-        let past = |p: P2| (p[axis] - limit) * sign;
-        for i in 0..into.len() {
-            let (p, q) = (into[i], into[(i + 1) % into.len()]);
-            let (a, c) = (past(p), past(q));
-            if a >= 0.0 {
-                out.push(p);
-            }
-            if (a >= 0.0) != (c >= 0.0) {
-                let t = a / (a - c);
-                out.push(std::array::from_fn(|k| if k == axis { limit } else { p[k] + t * (q[k] - p[k]) }));
-            }
-        }
-    }
-    out
 }
 
 /// The points of a line that it needs to stay within `off` of itself; its ends stay.
@@ -100,15 +67,6 @@ pub fn to_segment(a: P2, b: P2, p: P2) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_ring_is_cut_by_a_box() {
-        let ring = [[-10.0, -10.0], [-10.0, 10.0], [10.0, 10.0], [10.0, -10.0]];
-        assert_eq!(area(&ring), 400.0);
-        assert_eq!(area(&cut_ring(&ring, [0.0, 50.0, -50.0, 4.0])), 140.0);
-        assert!(cut_ring(&ring, [20.0, 30.0, 0.0, 1.0]).is_empty());
-        assert_eq!(cut_ring(&ring, [-1.0, 1.0, -1.0, 1.0]).len(), 4);
-    }
 
     #[test]
     fn a_simplified_line_stays_near_itself() {

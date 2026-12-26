@@ -59,7 +59,7 @@ pub fn house_of(w: &Feature) -> Option<Line> {
         "apartments" => house::APARTMENTS,
         _ => house::HOUSE,
     };
-    Some(Line { id: w.id(), kind, tags: says::house(w), pts: points(&ring) })
+    Some(Line { id: w.id(), kind, tags: says::house(w), pts: points(&ring), ..Default::default() })
 }
 
 pub fn barrier_of(w: &Feature) -> Option<(Line, Vec<P2>)> {
@@ -74,7 +74,7 @@ pub fn barrier_of(w: &Feature) -> Option<(Line, Vec<P2>)> {
         "chain" | "rope" => barrier::CHAIN,
         _ => return None,
     };
-    Some((Line { id: w.id(), kind, tags: says::barrier(w), pts: Vec::new() }, w.way()?.to_vec()))
+    Some((Line { id: w.id(), kind, tags: says::barrier(w), ..Default::default() }, w.way()?.to_vec()))
 }
 
 /// Water that stands: not a river's surface, which falls along its way.
@@ -143,7 +143,7 @@ pub fn line_of(w: &Feature) -> Option<(Line, Vec<P2>)> {
         tags = Default::default();
     }
     pts.dedup_by(|a, b| line::dist(*a, *b) < 0.005);
-    (pts.len() >= 2).then(|| (Line { id: w.id(), kind, tags, pts: Vec::new() }, pts))
+    (pts.len() >= 2).then(|| (Line { id: w.id(), kind, tags, ..Default::default() }, pts))
 }
 
 /// What stands at a point, or an outline as small as one (a mast, a tank). `along`: the heading

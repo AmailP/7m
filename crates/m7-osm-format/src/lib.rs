@@ -12,10 +12,14 @@
 //! - **Positions** are whole centimetres in the frame of the brick's level-5 cell
 //!   ([`frame_of`]), x to the east and z to the south. Roads meet where they have a point in
 //!   common.
-//! - **A brick** has everything within [`MARGIN`] of its cell. A road is a piece of a whole
-//!   one and says which piece ([`Road::first`]); a bridge or tunnel that touches the brick is
-//!   there from end to end, with what leads up to it; a paved square is there whole. Two
-//!   bricks have a shape alike.
+//! - **Everything is stored once.** A point, and a small shape as a whole (a house, a paved
+//!   square), is in the one brick whose cell holds it: a shape by the middle of the box round it
+//!   ([`middle`]). What is long or wide (roads, paths, barriers, lines, land, water) is cut at the
+//!   sides of the cells ([`m7_cells::cut`]), and each part is in the brick it lies in. Two parts that
+//!   meet have the point of the cut in common and say that it is one ([`Road::cut`],
+//!   [`Line::cut`]). Who needs what lies past a brick's edge reads the bricks beside it. (Two bricks
+//!   of different level-5 cells have a frame each: there the cuts lie on one line, and no
+//!   number is the same.)
 
 mod columns;
 mod says;
@@ -31,8 +35,6 @@ use std::path::Path;
 /// The folder, and the licence written beside its bricks.
 pub const FOLDER: &str = "osm";
 pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-osm.txt");
-/// What lies this near to a brick's cell is in the brick [m].
-pub const MARGIN: f64 = 64.0;
 /// The level of the cells of the far view.
 pub const FAR_LEVEL: u8 = 9;
 
@@ -101,17 +103,27 @@ pub mod way {
 pub struct Road {
     /// The whole road's own number, the same in every brick.
     pub key: u32,
-    /// The number of this piece's first point in the whole road, and how many points that has.
+    /// The number in the whole road of the first of the map's points here (where there is none
+    /// between its two cuts, of the next one after it), and how many of them the whole road has.
     pub first: u32,
     pub count: u32,
-    /// How far along the whole road its first point lies, and the whole road's length, both as
-    /// [`step`] adds them up [mm].
+    /// How far along the whole road that point lies (where there is none, the first cut), and the
+    /// whole road's length, both as [`step`] adds them up from one of the map's points to the next [mm].
     pub start: u32,
     pub length: u32,
+    /// Whether its first and its last point are cuts at the cell's side, not the map's.
+    pub cut: [bool; 2],
     /// [cm]
     pub pts: Vec<[i32; 2]>,
-    /// The map's ways it is made of here, in order: the first from its first point.
+    /// The map's ways it is made of here, in order: the first from its first point or before.
     pub ways: Vec<Stretch>,
+}
+
+impl Road {
+    /// How many of its points are the map's.
+    pub fn own(&self) -> usize {
+        self.pts.len() - self.cut.iter().filter(|c| **c).count()
+    }
 }
 
 /// What a road is from one of its points on.
@@ -142,8 +154,19 @@ pub struct Line {
     /// Of [`way`], [`house`], [`barrier`] or [`line`](mod@line), by the list it is in.
     pub kind: u8,
     pub tags: Tags,
+    /// Whether its first and its last point are cuts at the cell's side: the line goes on from there
+    /// in the brick beside it.
+    pub cut: [bool; 2],
     /// [cm]
     pub pts: Vec<[i32; 2]>,
+}
+
+/// The middle of the box round a shape [cm]: the brick whose cell holds it has the shape.
+pub fn middle(pts: &[[i32; 2]]) -> [i32; 2] {
+    [0, 1].map(|d| {
+        let (lo, hi) = pts.iter().fold((i32::MAX, i32::MIN), |b, p| (b.0.min(p[d]), b.1.max(p[d])));
+        lo + (hi - lo) / 2
+    })
 }
 
 /// What a house is, as far as its look goes. (Outlines run counter-clockwise seen from above.)
@@ -208,7 +231,7 @@ pub mod land {
     pub const WETLAND: u8 = 6;
     pub const GRAVEL: u8 = 7;
     pub const TOWN: u8 = 8;
-    /// Paved squares, stored whole: a car park, a square open on foot.
+    /// Paved squares, small shapes stored whole: a car park, a square open on foot.
     pub const PARKING: u8 = 9;
     pub const SQUARE: u8 = 10;
     /// A field for a game, a swimming pool, a cemetery.
@@ -223,7 +246,8 @@ pub struct Land {
     /// `land::*`.
     pub kind: u8,
     pub tags: Tags,
-    /// Inside is what an odd number of rings go round; cut off some way outside the brick [cm].
+    /// Inside is what an odd number of rings go round [cm]. A ring cut at the cell's sides follows
+    /// them.
     pub rings: Vec<Vec<[i32; 2]>>,
 }
 
@@ -322,12 +346,13 @@ fn road(o: &mut Columns, r: &mut Road) {
     o.n(3, &mut r.count);
     o.n(4, &mut r.start);
     o.n(5, &mut r.length);
-    o.points(6, &mut r.pts);
-    o.list(9, &mut r.ways, |o, s| {
-        o.n(10, &mut s.from);
-        o.n(11, &mut s.id);
-        o.n(12, &mut s.kind);
-        tags(o, 13, &mut s.tags);
+    (0..2).for_each(|k| o.n(6 + k, &mut r.cut[k]));
+    o.points(8, &mut r.pts);
+    o.list(11, &mut r.ways, |o, s| {
+        o.n(12, &mut s.from);
+        o.n(13, &mut s.id);
+        o.n(14, &mut s.kind);
+        tags(o, 15, &mut s.tags);
     });
 }
 
@@ -335,8 +360,9 @@ fn lines(o: &mut Columns, v: &mut Vec<Line>) {
     o.list(0, v, |o, l| {
         o.n(1, &mut l.id);
         o.n(2, &mut l.kind);
-        o.points(3, &mut l.pts);
-        tags(o, 6, &mut l.tags);
+        (0..2).for_each(|k| o.n(3 + k, &mut l.cut[k]));
+        o.points(5, &mut l.pts);
+        tags(o, 8, &mut l.tags);
     });
 }
 
@@ -445,9 +471,8 @@ impl Brick {
         });
         wrong?;
         for r in &out.roads {
-            let ways = r.ways.first().is_some_and(|s| s.from <= r.first) && r.ways.windows(2).all(|w| w[0].from < w[1].from);
-            let whole = r.first as u64 + r.pts.len() as u64 <= r.count as u64 && r.start <= r.length;
-            if r.pts.len() < 2 || !ways || !whole {
+            let ways = r.ways.first().is_some_and(|s| s.from as u64 + r.cut[0] as u64 <= r.first as u64) && r.ways.windows(2).all(|w| w[0].from < w[1].from);
+            if r.pts.len() < 2 || !ways || r.first as u64 + r.own() as u64 > r.count as u64 || r.start > r.length {
                 return Err("brick: a road whose piece is none of its whole".into());
             }
         }
@@ -482,8 +507,8 @@ mod tests {
             t
         };
         let first = Stretch { from: 5, id: u64::MAX, kind: way::PRIMARY, tags: says(&[(key::NAME, 0), (key::LANES, 2), (key::WIDTH, 720)]) };
-        let road = Road { key: u32::MAX, first: 7, count: 90, start: 12_345, length: 89_500, pts: line(20), ways: vec![first, Stretch { from: 9, id: 3, kind: way::PRIMARY, tags: says(&[(key::OVER, over::TUNNEL)]) }] };
-        let one = |id, kind, n, t: &[(u8, i32)]| Line { id, kind, tags: says(t), pts: line(n) };
+        let road = Road { key: u32::MAX, first: 7, count: 90, start: 12_345, length: 89_500, cut: [true, false], pts: line(20), ways: vec![first, Stretch { from: 9, id: 3, kind: way::PRIMARY, tags: says(&[(key::OVER, over::TUNNEL)]) }] };
+        let one = |id, kind, n, t: &[(u8, i32)]| Line { id, kind, tags: says(t), cut: [false, kind == way::STEPS], pts: line(n) };
         Brick {
             texts: vec!["Via Più".into(), "Lago".into()],
             roads: vec![road.clone(), Road { key: 5, ways: vec![Stretch::default()], ..road }],

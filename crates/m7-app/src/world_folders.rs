@@ -4,7 +4,7 @@
 //! (`m7_scene::join`).
 
 use crate::world_store::read_object;
-use m7_scene::join::{self, Coarse};
+use m7_scene::join::{self, Coarse, Rim};
 use m7_scene::lattice::Dense;
 use m7_scene::s2cell::Cell;
 use m7_scene::Scene;
@@ -28,6 +28,8 @@ pub struct Folders {
     open: Rows<Open>,
     maps: Held<Map>,
     bricks: Held<Map>,
+    rims: Held<Rim>,
+    fars: Held<Far>,
     edges: Held<Vec<join::Piece>>,
     coarse: Held<Coarse>,
     panoramas: Held<Dense>,
@@ -37,8 +39,8 @@ pub struct Folders {
 /// those round them), and the level-9 cells that meet at a corner, twice.
 const COARSE_HELD: usize = 48;
 const FAR_HELD: usize = 8;
-/// The maps and the junctions shared with neighbours of the bricks round the car: a brick and
-/// the eight beside it, for a few bricks joined at once.
+/// The maps, the edges' grounds and the junctions shared with neighbours of the bricks round the
+/// car: a brick and the eight beside it, for a few bricks joined at once.
 const NEAR_HELD: usize = 32;
 
 fn index(root: &Path, folder: &str) -> Result<Vec<Cell>, String> {
@@ -96,12 +98,21 @@ pub fn held<T>(all: &Held<T>, most: usize, c: Cell, make: impl FnOnce() -> Resul
     out
 }
 
+/// The cells round `c` in its frame.
+fn round(c: Cell) -> impl Iterator<Item = Cell> {
+    c.neighbours().into_iter().flatten().filter(move |n| n.parent(object::LIST_LEVEL) == c.parent(object::LIST_LEVEL))
+}
+
+fn by_cell(maps: &[(Cell, Arc<Map>)]) -> Vec<(Cell, &Map)> {
+    maps.iter().map(|m| (m.0, &*m.1)).collect()
+}
+
 impl Folders {
     /// The objects of level-5 cell `c`. A cell the map's folder does not list has a map with
     /// nothing in it.
     pub fn read(root: &Path, c: Cell) -> Result<Folders, String> {
         let osm = if index(root, m7_osm_format::FOLDER)?.contains(&c) { rows(root, c)? } else { Rows::new() };
-        Ok(Folders { root: root.into(), osm, open: rows(root, c)?, maps: Mutex::default(), bricks: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() })
+        Ok(Folders { root: root.into(), osm, open: rows(root, c)?, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The cells of a kind of the open data's folder.
@@ -132,15 +143,34 @@ impl Folders {
         held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 
+    /// What the bricks beside brick `c` need of its ground; None where it has none.
+    fn rim(&self, c: Cell) -> Result<Option<Arc<Rim>>, String> {
+        if !self.open.contains_key(&(c.id(), Open::Ground)) {
+            return Ok(None);
+        }
+        held(&self.rims, NEAR_HELD, c, || Ok(self.ground(c)?.map(|g| Rim::of(c, &g)).unwrap_or_default())).map(Some)
+    }
+
     /// Runs `f` on brick `c`'s roads and junctions; None where there is no ground.
     fn on_base<T>(&self, c: Cell, f: impl FnOnce(join::Base) -> Result<T, String>) -> Result<Option<T>, String> {
         let Some(ground) = self.ground(c)? else { return Ok(None) };
+        held(&self.rims, NEAR_HELD, c, || Ok(Rim::of(c, &ground)))?;
         // (only the records of the bricks beside it: none of them is built for this)
-        let there: BTreeSet<Cell> = join::beside(c).into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
-        let maps = std::iter::once(c).chain(there.iter().copied().filter(|n| *n != c)).map(|n| self.map(n)).collect::<Result<Vec<_>, _>>()?;
-        let round = join::leans_on(c, &maps[0]).into_iter().filter_map(|n| self.ground(n).transpose()).collect::<Result<Vec<_>, _>>()?;
-        let grounds: Vec<&Ground> = std::iter::once(&ground).chain(&round).collect();
-        f(join::Base::new(c, &maps.iter().map(|m| &**m).collect::<Vec<_>>(), &grounds, there)).map(Some)
+        let beside = join::beside(c);
+        let mut maps: Vec<(Cell, Arc<Map>)> = Vec::new();
+        let mut next: Vec<Cell> = std::iter::once(c).chain(beside.iter().copied()).collect();
+        while !next.is_empty() {
+            for n in next {
+                maps.push((n, self.map(n)?));
+            }
+            next = join::further(c, &by_cell(&maps));
+        }
+        let maps = by_cell(&maps);
+        let rims = beside.iter().filter_map(|n| self.rim(*n).transpose()).collect::<Result<Vec<_>, _>>()?;
+        let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).collect::<Result<Vec<_>, _>>()?;
+        let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
+        let (rims, past): (Vec<&Rim>, Vec<&Ground>) = (rims.iter().map(|r| &**r).collect(), past.iter().collect());
+        f(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past: &past, bricks })).map(Some)
     }
 
     /// The pieces of junctions brick `c` makes that bricks beside it hold a part of.
@@ -165,8 +195,10 @@ impl Folders {
         held(&self.maps, FAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Far, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 
-    fn far_ground(&self, c: Cell) -> Result<Option<Far>, String> {
-        read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()
+    /// The far ground of `c` and of the cells round it, its own first.
+    fn far_grounds(&self, c: Cell) -> Result<Vec<Arc<Far>>, String> {
+        let one = |c| held(&self.fars, COARSE_HELD, c, || Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default()));
+        std::iter::once(c).chain(round(c)).map(one).collect()
     }
 
     /// What is seen from far of level-11 cell `c`; None where nothing was measured.
@@ -174,8 +206,14 @@ impl Folders {
         if !self.open.contains_key(&(c.id(), Open::Far)) {
             return Ok(None);
         }
-        let map = self.far_map(c.parent(m7_osm_format::FAR_LEVEL))?;
-        held(&self.coarse, COARSE_HELD, c, || Ok(join::coarse(&map, &self.far_ground(c)?.unwrap_or_default()))).map(Some)
+        held(&self.coarse, COARSE_HELD, c, || {
+            let of: BTreeSet<Cell> = round(c).chain([c]).map(|n| n.parent(m7_osm_format::FAR_LEVEL)).collect();
+            let maps = of.into_iter().map(|n| Ok((n, self.far_map(n)?))).collect::<Result<Vec<_>, String>>()?;
+            let grounds = self.far_grounds(c)?;
+            let grounds: Vec<&Far> = grounds.iter().map(|g| &**g).collect();
+            Ok(join::coarse(&by_cell(&maps), grounds[0], &grounds[1..]))
+        })
+        .map(Some)
     }
 
     /// The panorama of level-9 cell `c`.
@@ -183,7 +221,7 @@ impl Folders {
         if !self.open.contains_key(&(c.id(), Open::Far)) {
             return Ok(None);
         }
-        held(&self.panoramas, FAR_HELD, c, || Ok(join::panorama(c, &self.far_ground(c)?.unwrap_or_default()))).map(Some)
+        held(&self.panoramas, FAR_HELD, c, || Ok(join::panorama(c, &self.far_grounds(c)?.iter().map(|g| &**g).collect::<Vec<_>>()))).map(Some)
     }
 
     /// The header of level-9 cell `c`.

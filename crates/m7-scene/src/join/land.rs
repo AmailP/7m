@@ -4,15 +4,18 @@
 use super::plan::{fill, Win, P2};
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
-use m7_open_format::{frame_of, Ground, Near, MARGIN, NODE, POSTS};
+use super::near::Near;
+use m7_open_format::{frame_of, Ground, NODE, POSTS};
 use m7_osm_format::{line, Brick};
+use std::collections::BTreeSet;
 
 /// Ground the lidar left out is never sea where the coarse model has it this high, whichever
 /// side of the coast's line it lies on [m] (a pier, a rock; estimate).
 const SEA_MOST: f64 = 1.0;
 /// How deep a bed lies at its shore, how much deeper a metre further out, and the most [m]
-/// (estimates: nothing measures a bed here, and it is seen through the shallows alone).
-const BED: [f64; 3] = [0.4, 0.06, 8.0];
+/// (estimates: nothing measures a bed here, and it is seen through the shallows alone). The most is
+/// reached 63 m out, within [`super::MARGIN`]: two bricks see the same shore from the line between them.
+const BED: [f64; 3] = [0.4, 0.06, 4.2];
 
 /// What lies over a node: nothing, the sea, or a lake (its number in [`Land::lakes`] + 2).
 pub const DRY: u8 = 0;
@@ -28,32 +31,29 @@ pub struct Land<'a> {
     pub lakes: Vec<(u64, f64)>,
     /// Whether the map or the ground shows a sea here.
     pub sea: bool,
-    /// The brick's own ground first, then its neighbours' as far as they are at hand.
-    grounds: &'a [&'a Ground],
+    /// The brick's ground with what lies round it ([`super::round::ground`]).
+    pub ground: Ground,
+    /// That of bricks further off, on which a bridge ends.
+    past: &'a [&'a Ground],
 }
 
 impl<'a> Land<'a> {
-    pub fn new(c: Cell, map: &Brick, grounds: &'a [&'a Ground]) -> Land<'a> {
+    /// `bricks`: those there are, of `c` and those beside it. Where there is none, nothing is known.
+    pub fn new(c: Cell, map: &Brick, ground: Ground, past: &'a [&'a Ground], bricks: &BTreeSet<Cell>) -> Land<'a> {
         let (near, frame) = (&Near::of(c), &frame_of(c));
-        let own = &grounds[0].nodes;
-        let post = &grounds[0].posts;
-        let grow = |a: [i64; 4], b: [i64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
-        // (the window of the cell with its margin: a brick at sea may have no node at all)
-        let b = crate::world::grow(frame.bbox(c), MARGIN).map(|v| v / NODE);
-        let mut r = [b[0].ceil() as i64, b[2].ceil() as i64, b[1].floor() as i64 + 1, b[3].floor() as i64 + 1];
-        if !own.is_empty() {
-            r = grow(r, [own.i0, own.k0, own.i0 + own.ni as i64, own.k0 + own.nk as i64]);
-        }
-        let win = Win { i0: r[0], k0: r[1], ni: (r[2] - r[0]) as usize, nk: (r[3] - r[1]) as usize, cell: NODE, off: 0.0 };
-        let mut land = Land { h: vec![f32::NAN; win.len()], wet: vec![DRY; win.len()], win, lakes: Vec::new(), sea: false, grounds };
+        let own = &ground.nodes;
+        let post = &ground.posts;
+        let win = Win { i0: own.i0, k0: own.k0, ni: own.ni, nk: own.nk, cell: NODE, off: 0.0 };
+        let mut land = Land { h: vec![f32::NAN; win.len()], wet: vec![DRY; win.len()], win, lakes: Vec::new(), sea: false, ground: Ground::default(), past };
         let mut holes = vec![false; land.h.len()];
         for n in 0..land.h.len() {
             let (i, k) = land.win.node(n);
             if let Some(h) = own.get(i, k) {
                 land.h[n] = h as f32 * 0.01;
-            } else if near.holds([i as f64 * NODE, k as f64 * NODE]) {
-                holes[n] = true;
+                continue;
             }
+            let p = [i as f64 * NODE, k as f64 * NODE];
+            holes[n] = near.distance(p) == 0.0 || near.holds(p) && bricks.contains(&frame.cell(p[0], p[1], c.level));
         }
         // The coarser model's height in a hole, between its posts.
         let mut at_posts = Posts::new(frame, &land.win);
@@ -71,6 +71,7 @@ impl<'a> Land<'a> {
             // (no post either: open water, as the coarse model leaves it out)
             land.h[n] = if all > 0.0 { (sum / all) as f32 } else { 0.0 };
         }
+        land.ground = ground;
         land.find_sea(map, &holes);
         land.find_lakes(map, &holes);
         land.lay_beds();
@@ -106,9 +107,12 @@ impl<'a> Land<'a> {
     /// The lakes, each at the level of what was measured of it: its own surface, or else the
     /// lowest of its shore.
     fn find_lakes(&mut self, map: &Brick, holes: &[bool]) {
-        for l in map.waters.iter().take(250) {
+        // (one lake's parts, a brick's each, stand together)
+        for parts in map.waters.chunk_by(|a, b| a.id == b.id).take(250) {
             let mut inside = Vec::new();
-            fill(&super::plan::rings(&l.rings), &self.win, |n| inside.push(n));
+            parts.iter().for_each(|l| fill(&super::plan::rings(&l.rings), &self.win, |n| inside.push(n)));
+            inside.sort_unstable();
+            inside.dedup();
             inside.retain(|&n| self.h[n].is_finite() && self.wet[n] == DRY);
             if inside.is_empty() {
                 continue;
@@ -130,13 +134,13 @@ impl<'a> Land<'a> {
             seen.sort_by(f32::total_cmp);
             // (to 10 cm, so that two bricks that each see a part of one lake say the same)
             let level = seen[(seen.len() - 1) / if of_surface { 2 } else { 10 }] as f64;
-            self.lakes.push((l.id, (level * 10.0).round() / 10.0));
+            self.lakes.push((parts[0].id, (level * 10.0).round() / 10.0));
         }
     }
 
     /// The beds: under the water's level, deeper away from the shore.
     fn lay_beds(&mut self) {
-        let mut far: Vec<f32> = self.wet.iter().map(|w| if *w == DRY { 0.0 } else { 1e9 }).collect();
+        let mut far: Vec<f32> = self.wet.iter().zip(&self.h).map(|(w, h)| if *w == DRY && h.is_finite() { 0.0 } else { 1e9 }).collect();
         self.win.spread(&mut far);
         for n in 0..self.h.len() {
             let level = match self.wet[n] {
@@ -153,7 +157,7 @@ impl<'a> Land<'a> {
     fn node(&self, i: i64, k: i64) -> f64 {
         match self.win.index(i, k).map(|n| self.h[n]).filter(|h| h.is_finite()) {
             Some(h) => h as f64,
-            None => self.grounds[1..].iter().find_map(|g| g.nodes.get(i, k)).map_or(f64::NAN, |h| h as f64 * 0.01),
+            None => self.past.iter().find_map(|g| g.nodes.get(i, k)).map_or(f64::NAN, |h| h as f64 * 0.01),
         }
     }
 
@@ -173,10 +177,10 @@ impl<'a> Land<'a> {
         if all > 1e-6 { sum / all } else { f64::NAN }
     }
 
-    /// What `layer` has at the node nearest a place, the brick's own first.
+    /// What `layer` has at the node nearest a place.
     fn nearest(&self, p: P2, layer: impl Fn(&Ground) -> &m7_open_format::Nodes) -> Option<i32> {
         let (i, k) = ((p[0] / NODE).round() as i64, (p[1] / NODE).round() as i64);
-        self.grounds.iter().find_map(|g| layer(g).get(i, k))
+        std::iter::once(&self.ground).chain(self.past.iter().copied()).find_map(|g| layer(g).get(i, k))
     }
 
     /// The surface where it is flat over the ground [m]: a deck, or a roof.
