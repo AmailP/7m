@@ -80,6 +80,15 @@ class Part:
             for j in range(k):
                 faces.append([i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j])
         return s.add(verts, faces, m)
+    def tube(s, path, r, plane, m):
+        """A six-sided tube along a path of points in the plane with normal `plane`, mitred at its bends."""
+        path = [V(p) for p in path]; u = V(plane).normalized(); rings = []
+        for i, c in enumerate(path):
+            a = (c - path[i - 1]).normalized() if i else (path[1] - c).normalized()
+            b = (path[i + 1] - c).normalized() if i + 1 < len(path) else a
+            t = (a + b).normalized(); v = t.cross(u).normalized() / t.dot(a)
+            rings.append([c + (u * math.cos(k * math.pi / 3) + v * math.sin(k * math.pi / 3)) * r for k in range(6)])
+        return s.loft(rings, m)
     def round_lamp(s, c, n, u, r, m, m_ring="chrome", sides=12):
         """A round lamp (or cap): a chrome ring and a domed lens, 22.5 mm proud, sunk 12 mm; its back is left open."""
         c = V(c); n = V(n).normalized(); u = V(u).normalized(); v = n.cross(u); vs = []
@@ -226,8 +235,21 @@ def well():
 
 def screen_y(z): return -.30 + (z - .745) * .11 / .30          # the screen's plane, leaning back 20 degrees
 
+# The roll hoop: one bent tube on two leaning legs, its stays from the middle of the bends to the rear deck. Feet, height
+# and stays' feet as the frame has them. ESTIMATES by look: the tube 44 mm across, its bends 12 cm in radius.
+HOOP_Y, HOOP_R, BEND, STEPS = .80, .022, .12, 4
+def hoop_path():
+    """From the left foot to the right one, and the middle of the left bend."""
+    foot, top = V((.43, HOOP_Y, .59)), V((.40, HOOP_Y, 1.075))
+    a, b = (foot - top).normalized(), V((-1, 0, 0)); half_angle = a.angle(b) / 2
+    c = top + (a + b).normalized() * BEND / math.sin(half_angle)
+    p, q = top + a * BEND / math.tan(half_angle) - c, top + b * BEND / math.tan(half_angle) - c
+    bend = [c + p.normalized().slerp(q.normalized(), k / STEPS) * BEND for k in range(STEPS + 1)]
+    left = [foot] + bend
+    return left + [mx(q) for q in left[::-1]], bend[STEPS // 2]
+
 def details():
-    d = Part()
+    d = Part(); hoop, hoop_bend = hoop_path()
     for s in (1, -1):
         # rear wings: a curved strip over the wheel, sunk 2 cm into the tub's side
         d.arc(1.1125, .273, .325, .355, s * .50, s * .7875, -8, 188, 8, PAINT)
@@ -241,16 +263,15 @@ def details():
             h2 = half(*ring_at(y + .05)); a2 = h2[4]; a2.x *= s
             n = (b - a).cross(a2 - a) * s
             d.slab((a + b) / 2, n, b - a, (b - a).length * .72, .04, .015, .012, TRIM)
-        # roll hoop and its stays
-        d.bar((s * .43, .80, .59), (s * .40, .80, 1.082), .04, TRIM, up=(0, 1, 0))
-        d.bar((s * .37, .81, 1.06), (s * .37, 1.22, .62), .035, TRIM, up=(1, 0, 0))
+        # the roll hoop's stays
+        d.tube([(s * hoop_bend.x, hoop_bend.y, hoop_bend.z), (s * .37, 1.22, .62)], .019, (1, 0, 0), TRIM)
         # screen posts
         d.bar((s * .478, screen_y(.57), .57), (s * .455, screen_y(1.075), 1.075), .03, "chrome", up=(1, 0, 0))
         # rear lamps: two round ones a side, tail and brake outside, the turn light inside. ESTIMATE by look: 10 cm across
         # with the ring, 11.5 cm apart
         d.round_lamp((s * .415, YT, .50), (0, 1, 0), (1, 0, 0), .05, "red")
         d.round_lamp((s * .300, YT, .50), (0, 1, 0), (1, 0, 0), .05, "amber")
-    d.bar((-.42, .80, 1.075), (.42, .80, 1.075), .04, TRIM)
+    d.tube(hoop, HOOP_R, (0, 1, 0), TRIM)
     d.bar((-.455, screen_y(1.06), 1.06), (.455, screen_y(1.06), 1.06), .03, "chrome", up=(0, .34, -.94))
     d.slab((0, YT, .40), (0, 1, 0), (1, 0, 0), .34, .11, .015, .012, "plate")
     d.slab((0, YT, .478), (0, 1, 0), (1, 0, 0), .10, .03, .0225, .012, "chrome")              # the plate's lamp
