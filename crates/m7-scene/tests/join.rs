@@ -285,6 +285,20 @@ fn a_new_limit_has_its_sign_for_the_traffic_that_enters_it() {
 }
 
 #[test]
+fn a_one_way_road_has_the_lines_the_map_says() {
+    use m7_scene::format::flags::NO_EDGE;
+    let lines = |said: &[(u8, i32)]| {
+        let mut r = road(middle(cell()), 400);
+        r.ways[0].kind = way::SECONDARY;
+        r.ways[0].tags = tags(&[&[(key::ONEWAY, 1)], said].concat());
+        let s = joined(&Brick { roads: vec![r], ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        s.roads.iter().flat_map(|r| &r.samples).all(|q| q.flags & NO_EDGE == 0)
+    };
+    assert!(lines(&[]) && lines(&[(key::PAINTED, 1)]));
+    assert!(!lines(&[(key::PAINTED, 0)]), "the map says it has no markings");
+}
+
+#[test]
 fn a_crossing_has_a_sign_for_each_way_and_a_stop_one_for_its_own() {
     let cross = |v: i32| signs(road(middle(cell()), 400), vec![mapped(thing::CROSSING, 100.0, 0.0, &[(key::PAINTED, v)])], "").1;
     assert_eq!(cross(1).iter().map(|p| (p.0, p.2 > 0.0, p.4)).collect::<Vec<_>>(), [(prop::CROSSING, false, false), (prop::CROSSING, true, true)]);
