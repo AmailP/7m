@@ -61,6 +61,69 @@ fn square(p: P2) -> (i32, i32) {
     ((p[0] / SQUARE).floor() as i32, (p[1] / SQUARE).floor() as i32)
 }
 
+/// The roads' points round a junction, by small squares in one table: thousands of nodes ask for
+/// the one nearest to them.
+struct Close {
+    from: P2,
+    n: [i32; 2],
+    squares: Vec<Vec<(u32, u32, P2)>>,
+}
+
+impl Close {
+    const SIDE: f64 = 4.0;
+
+    /// The points up to `SQUARE` round box `b`; none at all where no road there has a kerb.
+    fn new(roads: &Roads, b: [f64; 4]) -> Close {
+        let b = crate::world::grow(b, SQUARE);
+        let n = [b[1] - b[0], b[3] - b[2]].map(|l| (l / Self::SIDE).ceil() as i32);
+        let mut out = Close { from: [b[0], b[2]], n, squares: vec![Vec::new(); (n[0] * n[1]) as usize] };
+        let (lo, hi) = (square([b[0], b[2]]), square([b[1], b[3]]));
+        let mut kerbs = false;
+        for q in (lo.0..=hi.0).flat_map(|a| (lo.1..=hi.1).map(move |c| (a, c))) {
+            for &(r, i) in roads.near.get(&q).into_iter().flatten() {
+                let s = &roads.roads[r as usize].samples[i as usize];
+                let [u, v] = out.square(s.p);
+                if (0..n[0]).contains(&u) && (0..n[1]).contains(&v) {
+                    kerbs |= s.kerb[0] > 0.0 || s.kerb[1] > 0.0;
+                    out.squares[(v * n[0] + u) as usize].push((r, i, s.p));
+                }
+            }
+        }
+        if !kerbs {
+            out.n = [0, 0];
+        }
+        out
+    }
+
+    fn square(&self, p: P2) -> [i32; 2] {
+        [0, 1].map(|d| ((p[d] - self.from[d]) / Self::SIDE).floor() as i32)
+    }
+
+    /// The road and its point nearest `p`, within `SQUARE`.
+    fn nearest(&self, p: P2) -> Option<(usize, usize)> {
+        let [u, v] = self.square(p);
+        let mut best = (SQUARE, None);
+        // (ring after ring of squares: a point of ring `k` is at least k - 1 sides away)
+        for k in 0..=(SQUARE / Self::SIDE) as i32 {
+            if self.n[0] == 0 || best.0 <= (k - 1) as f64 * Self::SIDE {
+                break;
+            }
+            for z in (v - k).max(0)..=(v + k).min(self.n[1] - 1) {
+                let step = if (z - v).abs() == k { 1 } else { 2 * k as usize };
+                for x in (u - k..=u + k).step_by(step).filter(|x| (0..self.n[0]).contains(x)) {
+                    for &(r, i, q) in &self.squares[(z * self.n[0] + x) as usize] {
+                        let d = dist(q, p);
+                        if d < best.0 {
+                            best = (d, Some((r as usize, i as usize)));
+                        }
+                    }
+                }
+            }
+        }
+        best.1
+    }
+}
+
 /// Each value the mean of those up to `r` places from it (as many each way as there are
 /// both ways, so an end keeps its own).
 fn even(v: &[f64], r: usize) -> Vec<f64> {
@@ -450,6 +513,7 @@ impl Roads {
             }
         }
         let (mut h, mut kerb) = (vec![0f32; nx * nz], vec![0f32; nx * nz]);
+        let close = Close::new(self, [b[0], b[0] + nx as f64 * PATCH, b[2], b[2] + nz as f64 * PATCH]);
         for k in 0..nz {
             for i in 0..nx {
                 let n = k * nx + i;
@@ -471,7 +535,7 @@ impl Roads {
                 let t = t * t * (3.0 - 2.0 * t);
                 h[n] = (road + t * (ground - road)) as f32;
                 if sdf[n] > -0.5 && (sdf[n] as f64) < MOST {
-                    if let Some((r, i, _)) = self.nearest(p) {
+                    if let Some((r, i)) = close.nearest(p) {
                         let s = &self.roads[r].samples[i];
                         let k = ((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0) as usize;
                         if s.kerb[k] > 0.0 {

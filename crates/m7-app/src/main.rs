@@ -220,6 +220,7 @@ mod world;
 mod world_bake;
 mod world_bricks;
 mod world_fetch;
+mod world_folders;
 mod world_store;
 mod world_view;
 

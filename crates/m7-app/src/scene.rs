@@ -104,7 +104,7 @@ impl SceneId {
 /// starting brick there, and every challenge on the earth whose start box does and whose
 /// course the world builds (`offered`), in G's order
 /// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
-/// None: bricks baked before places were listed.
+/// None: mixed bricks baked before places were listed.
 pub fn places(w: &World) -> Option<Vec<Place>> {
     listed(w).map(|v| offered(v, w))
 }
@@ -116,7 +116,8 @@ fn listed(w: &World) -> Option<Vec<Place>> {
     let lists: Vec<&(Cell, List)> = regions.iter().flat_map(|b| &b.places).collect();
     let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
     let unlisted = headers.iter().filter(|h| !lists.iter().any(|(c, _)| c.contains(h.home()))).cloned();
-    (!lists.is_empty()).then(|| lists.iter().flat_map(of).chain(unlisted).collect())
+    // (the two folders list none: their headers name every place)
+    (!lists.is_empty() || regions.iter().any(|b| b.two.is_some())).then(|| lists.iter().flat_map(of).chain(unlisted).collect())
 }
 
 /// The bricks' own place called `name` (their lists', or the headers' where none is

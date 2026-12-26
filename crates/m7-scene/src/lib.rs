@@ -41,6 +41,6 @@ pub mod terrain;
 pub mod topview;
 pub mod world;
 
-pub use m7_cells::{geo, s2cell, s2frame};
+pub use m7_cells::{geo, object, s2cell, s2frame};
 pub use format::{Cover, Road, RoadKind, RoadSample, Scene};
 pub use terrain::{SceneTerrain, Surface};

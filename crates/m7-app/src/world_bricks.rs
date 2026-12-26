@@ -917,7 +917,7 @@ pub fn is_bricks(root: &Path) -> bool {
     if crate::world_fetch::is_fetched(root) {
         return root.ends_with(bricks::FOLDER);
     }
-    std::fs::read(root.join(bricks::INDEX)).is_ok_and(|b| bricks::index_of(&b).is_ok())
+    crate::world_folders::are_at(root) || std::fs::read(root.join(bricks::INDEX)).is_ok_and(|b| bricks::index_of(&b).is_ok())
 }
 
 /// The bricks of a folder that share one frame (a region: the level-5 cells baked in it),
@@ -942,6 +942,8 @@ pub struct Bricks {
     full: Mutex<Vec<(Cell, Arc<Full>)>>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
+    /// The two folders it is joined from (`world_folders`), where that is its form.
+    pub(crate) two: Option<crate::world_folders::Folders>,
     /// Its directory and its seas put together from its headers (`directory_seas`), and
     /// whether every header could be read (else it is put together again when asked).
     dir: Mutex<Option<Made>>,
@@ -1034,6 +1036,9 @@ impl Bricks {
     /// The regions; with `some`, a level-5 cell that cannot be read is left out, said in the
     /// log, and the others are there without it.
     fn read_regions(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
+        if crate::world_folders::are_at(root) {
+            return Bricks::read_folders(root, some);
+        }
         type Head = (HashMap<(u64, BKind), u64>, Cell, Scene, S2Frame);
         let list = |c: Cell| -> Result<Head, String> {
             let rel = List::path(c);
@@ -1082,6 +1087,7 @@ impl Bricks {
                     drawn: Mutex::new(Vec::new()),
                     chunks: Mutex::new(Vec::new()),
                     dir: Mutex::new(None),
+                    two: None,
                 });
                 out.len() - 1
             });
@@ -1097,6 +1103,44 @@ impl Bricks {
             }
         }
         if out.is_empty() { Err(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display()))) } else { Ok(out) }
+    }
+
+    /// The regions of the two folders at `root`, one per level-5 cell (each has its frame).
+    fn read_folders(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
+        let one = |c: Cell| -> Result<Bricks, String> {
+            let two = crate::world_folders::Folders::read(root, c)?;
+            let first = *two.far_cells().first().ok_or(format!("{}: no level-9 cell listed in cell {}", root.display(), c.token()))?;
+            Ok(Bricks {
+                root: root.to_path_buf(),
+                area: c.token(),
+                cells: vec![c],
+                rows: HashMap::new(),
+                frame: m7_open_format::frame_of(c),
+                face: c.face,
+                head: two.header(first)?,
+                places: Vec::new(),
+                coarse: Mutex::default(),
+                full: Mutex::default(),
+                drawn: Mutex::default(),
+                chunks: Mutex::default(),
+                dir: Mutex::default(),
+                two: Some(two),
+            })
+        };
+        let mut out: Vec<Bricks> = Vec::new();
+        let mut unread = None;
+        for c in crate::world_folders::cells(root)? {
+            match one(c) {
+                Ok(b) => out.push(b),
+                Err(e) if some => {
+                    bevy::log::warn!("{}: the bricks of level-5 cell {} are left out: {e}", root.display(), c.token());
+                    unread = Some(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        out.first_mut().map(|b| b.area = AREA.into()).ok_or(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display())))?;
+        Ok(out)
     }
 
     /// The object of `kind` of `c`, if listed (read and checked against its row).
@@ -1123,6 +1167,10 @@ impl Bricks {
     /// The identity of cell `c`'s objects (both sets), for the lists of children; 0: none.
     /// A felt tile's is its brick's and its own cell's.
     pub fn identity(&self, c: Cell) -> u64 {
+        if let Some(two) = &self.two {
+            let of = |c: Cell| two.sums(c).map_or(0, |(a, b)| identity(a, b));
+            return if c.level != TILE_LEVEL { of(c) } else { Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id())) };
+        }
         let pair = |c: Cell, a: BKind, b: BKind| match (self.rows.get(&(c.id(), a)), self.rows.get(&(c.id(), b))) {
             (Some(&a), Some(&b)) => identity(a, b),
             _ => 0,
@@ -1143,6 +1191,25 @@ impl Bricks {
         if let Some((_, f)) = self.full.lock().unwrap().iter().find(|(c, _)| *c == b) {
             return Ok(f.clone());
         }
+        if let Some(two) = &self.two {
+            let t0 = bevy::platform::time::Instant::now();
+            let mut scene = two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;
+            let terrain = SceneTerrain::new(&scene);
+            m7_scene::join::set_down(&mut scene, &terrain);
+            let look = crate::scenery_view::Look::of(&scene.clone(), &mut scene);
+            let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
+            parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
+            // (on the box the near ground is drawn in, `road_view::near_extent`)
+            let head = self.head_of_cell(b)?;
+            if let Some(g) = world::placed(&scene.grid.fine, &head.grid.fine) {
+                scene.grid.fine = g;
+            }
+            if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
+                scene.cover.cells = c;
+            }
+            bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
+            return Ok(self.keep(b, Full { scene, look, parked, placed: None }));
+        }
         let osm = self.object(BKind::Brick, b)?.ok_or(format!("no brick {}", b.token()))?;
         let open = self.object(BKind::Heights, b)?.ok_or(format!("no heights of brick {}", b.token()))?;
         // (stored on its present tiles: laid back in the box of fine ground its level-9
@@ -1156,14 +1223,18 @@ impl Bricks {
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
         let placed = crate::lot_brick::read(|t| osm.get(t).map(|b| b.to_vec())).map_err(|e| format!("brick {}: {e}", b.token()))?.map(Arc::new);
-        let f = Arc::new(Full { scene, look, parked, placed });
+        Ok(self.keep(b, Full { scene, look, parked, placed }))
+    }
+
+    fn keep(&self, b: Cell, f: Full) -> Arc<Full> {
+        let f = Arc::new(f);
         let mut held = self.full.lock().unwrap();
         held.retain(|(c, _)| *c != b);
         held.push((b, f.clone()));
         if held.len() > FULL_HELD {
             held.remove(0);
         }
-        Ok(f)
+        f
     }
 
     /// The far field, its land cover and the water cells with their list of waters round box
@@ -1171,6 +1242,18 @@ impl Bricks {
     /// frame's grids, zero elsewhere; the waters numbered by `lakes_numbered`); none where
     /// no level-11 cell meets it (a far view beyond every far field).
     fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<Coarse>, String> {
+        if let Some(two) = &self.two {
+            let all = self.frame.cells_in(b, MID_LEVEL, 1000.0).into_iter().filter_map(|c| two.coarse(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+            if all.is_empty() {
+                return Ok(None);
+            }
+            let (mut far, mut cover) = (m7_scene::join::merged(all.iter().map(|c| &c.far)), m7_scene::join::merged(all.iter().map(|c| &c.cover)));
+            let sea = self.head_of_cell(self.frame.cell(0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3]), FAR_LEVEL))?.sea_level > m7_scene::format::NO_SEA;
+            let round = self.panorama([far.x0, far.x0 + far.nx as f64 * far.cell, far.z0, far.z0 + far.nz as f64 * far.cell])?;
+            m7_scene::join::over_panorama(&mut far, &mut cover, &round, sea);
+            let (waters, water) = m7_scene::join::waters(&all.iter().map(|c| &**c).collect::<Vec<_>>());
+            return Ok(Some(Coarse { far, cover, water, waters }));
+        }
         let (mut far, mut cover, mut water) = (Vec::new(), Vec::new(), Vec::new());
         for c in self.frame.cells_in(b, MID_LEVEL, 1000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
@@ -1188,6 +1271,10 @@ impl Bricks {
 
     /// The panorama round box `b` (the level-9 cells meeting it).
     fn panorama(&self, b: [f64; 4]) -> Result<Dense, String> {
+        if let Some(two) = &self.two {
+            let all = self.frame.cells_in(b, FAR_LEVEL, 4000.0).into_iter().filter_map(|c| two.panorama(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+            return Ok(m7_scene::join::merged(all.iter().map(|d| &**d)));
+        }
         let mut all = Vec::new();
         for c in self.frame.cells_in(b, FAR_LEVEL, 4000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
@@ -1376,6 +1463,9 @@ impl Bricks {
     /// The header of the level-9 cell holding `c`, or the folder's first.
     fn head_of_cell(&self, c: Cell) -> Result<Scene, String> {
         let nine = if c.level > FAR_LEVEL { c.parent(FAR_LEVEL) } else { c };
+        if let Some(two) = &self.two {
+            return two.header(nine);
+        }
         match self.coarse(BKind::Coarse, nine)? {
             Some(o) => Scene::from_bytes(o.get(HEAD).ok_or(format!("level-9 cell {} without its header", nine.token()))?),
             None => Ok(self.head.clone()),
@@ -1413,11 +1503,17 @@ impl Bricks {
 
     /// The level-11 cells of the folder's bricks (where its 2 m ground is).
     pub fn brick_cells(&self) -> std::collections::HashSet<u64> {
+        if let Some(two) = &self.two {
+            return two.bricks().iter().map(|c| c.id()).collect();
+        }
         self.rows.keys().filter(|k| k.1 == BKind::Brick).map(|k| k.0).collect()
     }
 
     /// The level-9 cells listed, with their identities (the directory's children).
     pub fn far_cells(&self) -> Vec<(Cell, u64)> {
+        if let Some(two) = &self.two {
+            return two.far_cells().into_iter().map(|c| (c, self.identity(c))).collect();
+        }
         let mut v: Vec<(Cell, u64)> = self.rows.keys().filter(|(_, k)| *k == BKind::Coarse).filter_map(|(id, _)| Cell::from_id(*id)).filter(|c| c.level == FAR_LEVEL).map(|c| (c, self.identity(c))).collect();
         v.sort();
         v

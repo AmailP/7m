@@ -7,8 +7,8 @@ use m7_cells::s2frame::S2Frame;
 use m7_open_format::{frame_of, Ground, Near, MARGIN, NODE, POSTS};
 use m7_osm_format::{line, Brick};
 
-/// Ground this high is never sea, whichever side of the coast's line it lies on [m] (a pier, a
-/// rock; estimate).
+/// Ground the lidar left out is never sea where the coarse model has it this high, whichever
+/// side of the coast's line it lies on [m] (a pier, a rock; estimate).
 const SEA_MOST: f64 = 1.0;
 /// How deep a bed lies at its shore, how much deeper a metre further out, and the most [m]
 /// (estimates: nothing measures a bed here, and it is seen through the shallows alone).
@@ -82,7 +82,6 @@ impl<'a> Land<'a> {
     fn find_sea(&mut self, map: &Brick, holes: &[bool]) {
         let w = self.win;
         let coast: Vec<Vec<P2>> = map.lines.iter().filter(|l| l.kind == line::COAST).map(|l| super::plan::metres(&l.pts)).collect();
-        let low: Vec<bool> = (0..self.h.len()).map(|n| (self.h[n] as f64) < SEA_MOST).collect();
         if coast.is_empty() {
             let any = |n: usize| holes[n] && self.h[n] <= 0.0;
             for n in 0..self.h.len() {
@@ -94,28 +93,13 @@ impl<'a> Land<'a> {
             return;
         }
         self.sea = true;
-        let mut shore = vec![false; self.h.len()];
-        let mut next = Vec::new();
-        for l in &coast {
-            super::plan::along(l, 1.0, |p, _| {
-                if let Some(n) = w.nearest(p) {
-                    shore[n] = true;
-                }
-            });
-        }
-        for l in &coast {
-            super::plan::along(l, 4.0, |p, d| {
-                if let Some(n) = w.nearest([p[0] - 3.0 * d[1], p[1] + 3.0 * d[0]]) {
-                    next.push(n);
-                }
-            });
-        }
-        while let Some(n) = next.pop() {
-            if self.wet[n] == SEA || shore[n] || !low[n] {
-                continue;
+        // (the lidar has the sea's surface under 0, which is where it is drawn: what was measured
+        // above that is a beach or a shelf)
+        let low = |n: usize| (self.h[n] as f64) < if holes[n] { SEA_MOST } else { 0.0 };
+        for (wet, sea) in self.wet.iter_mut().zip(super::plan::seaward(&w, &coast, low)) {
+            if sea {
+                *wet = SEA;
             }
-            self.wet[n] = SEA;
-            w.beside(n, |m| next.push(m));
         }
     }
 

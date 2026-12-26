@@ -536,6 +536,8 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
                         Some(land::TOWN) | None if house[n] < 5.0 => Cover::Paved,
                         Some(land::PAVED) => Cover::Paved,
                         _ if slope > STEEP => Cover::Rock,
+                        // (green under the trees of a park or a garden)
+                        Some(land::TOWN | land::GRASS) if land.stands(p) > 0.0 => Cover::Scrub,
                         Some(k) => cover_of(k),
                         None if land.stands(p) > 0.0 => Cover::Trees,
                         None => bare(land.h[m] as f64, slope, p),
@@ -562,11 +564,11 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
 /// track nor water is; rows in the orchards.
-pub fn trees(map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, walls: &[Wall]) -> Vec<Tree> {
+pub fn trees(map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall]) -> Vec<Tree> {
     let w = land.win;
     let mut taken = vec![1e9f32; w.len()];
-    for h in &map.houses {
-        fill(&[metres(&h.pts)], &w, |n| taken[n] = 0.0);
+    for h in houses {
+        fill(std::slice::from_ref(&h.pts), &w, |n| taken[n] = 0.0);
     }
     let mut stamp = |pts: &[P2], less: f32| {
         along(pts, 1.0, |p, _| {
@@ -576,7 +578,7 @@ pub fn trees(map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &Cove
         })
     };
     // (3 m clear of a house and of a wall 1 m, of a track 4 m: a wall's node counts as 2 m on)
-    map.houses.iter().for_each(|h| stamp(&metres(&h.pts), 0.0));
+    houses.iter().for_each(|h| stamp(&[&h.pts[..], &h.pts[..1]].concat(), 0.0));
     walls.iter().filter(|w| w.kind != wall::TERRACE).for_each(|w| stamp(&w.pts, 1.5));
     map.lines.iter().filter(|l| matches!(l.kind, line::RAILWAY | line::TRACK)).for_each(|l| stamp(&metres(&l.pts), if l.kind == line::RAILWAY { -1.0 } else { 0.5 }));
     w.spread(&mut taken);

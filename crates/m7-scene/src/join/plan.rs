@@ -178,6 +178,29 @@ pub fn along(pts: &[P2], step: f64, mut f: impl FnMut(P2, P2)) {
     }
 }
 
+/// The nodes of `w` on the water side of the coast's lines (the map has the land on their
+/// left): those that are `low` and joined to it without crossing a line.
+pub fn seaward(w: &Win, coast: &[Vec<P2>], low: impl Fn(usize) -> bool) -> Vec<bool> {
+    let (mut shore, mut sea) = (vec![false; w.len()], vec![false; w.len()]);
+    let mut next = Vec::new();
+    for l in coast {
+        along(l, 0.5 * w.cell, |p, _| {
+            if let Some(n) = w.nearest(p) {
+                shore[n] = true;
+            }
+        });
+        along(l, 2.0 * w.cell, |p, d| next.extend(w.nearest([p[0] - 1.5 * w.cell * d[1], p[1] + 1.5 * w.cell * d[0]])));
+    }
+    while let Some(n) = next.pop() {
+        if sea[n] || shore[n] || !low(n) {
+            continue;
+        }
+        sea[n] = true;
+        w.beside(n, |m| next.push(m));
+    }
+    sea
+}
+
 /// Numbers drawn from a thing's own number: the same in every brick that holds it
 /// (splitmix64).
 pub struct Draw(pub u64);

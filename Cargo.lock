@@ -3891,6 +3891,8 @@ dependencies = [
  "hidapi",
  "js-sys",
  "libm",
+ "m7-open-format",
+ "m7-osm-format",
  "m7-physics",
  "m7-scene",
  "miniz_oxide 0.8.9",

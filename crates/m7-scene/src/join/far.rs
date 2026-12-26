@@ -1,7 +1,7 @@
 //! What is seen from far: a brick's ground every 16 m with its land and lakes, and a level-9
 //! cell's ground, places and seas.
 
-use super::plan::{fill, metres, rings, Win, P2};
+use super::plan::{fill, metres, rings, seaward, Win, P2};
 use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
@@ -32,18 +32,16 @@ pub struct Coarse {
 pub fn coarse(map: &Brick, ground: &Far) -> Coarse {
     let n = &ground.nodes;
     let w = Win { i0: n.i0, k0: n.k0, ni: n.ni, nk: n.nk, cell: FAR_NODE, off: 0.0 };
-    let coast = map.lines.iter().any(|l| l.kind == line::COAST);
+    let coast: Vec<Vec<P2>> = map.lines.iter().filter(|l| l.kind == line::COAST).map(|l| metres(&l.pts)).collect();
     let dense = |h: Vec<f32>| Dense { x0: w.i0 as f64 * w.cell, z0: w.k0 as f64 * w.cell, cell: w.cell, nx: w.ni, nz: w.nk, h };
-    let h = (0..w.len()).map(|m| {
+    let seen = |m: usize| {
         let (i, k) = w.node(m);
-        match n.get(i, k) {
-            // (at a coast the surface of the sea was measured in places)
-            Some(cm) if coast && cm < 20 => BED,
-            Some(cm) => cm as f32 * 0.01,
-            None if coast => BED,
-            None => f32::NAN,
-        }
-    });
+        n.get(i, k)
+    };
+    // (as near by, `Land`: what was measured above 0 is no sea; what was not measured is, on
+    // the water side of the coast, and else it is left to the panorama)
+    let sea = seaward(&w, &coast, |m| seen(m).is_none_or(|cm| cm < 0));
+    let h = (0..w.len()).map(|m| if sea[m] { BED } else { seen(m).map_or(f32::NAN, |cm| cm as f32 * 0.01) });
     let mut far = dense(h.collect());
     let mut water = vec![0f32; w.len()];
     let mut lakes: Vec<(u64, f64)> = Vec::new();
@@ -73,7 +71,7 @@ pub fn coarse(map: &Brick, ground: &Far) -> Coarse {
             }
         }
     }
-    let cover = far_cover(map, &far, |m| water[m] > 0.0 || coast && far.h[m] <= BED);
+    let cover = far_cover(map, &far, |m| water[m] > 0.0 || sea[m]);
     Coarse { cover, water: dense(water), far, lakes }
 }
 
@@ -140,22 +138,28 @@ pub fn panorama(c: Cell, ground: &Far) -> Dense {
                 all += t;
             }
         }
-        if all > 1e-6 { (sum / all) as f32 } else { f32::NAN }
+        // (the coarse model has open water at 0)
+        if all <= 1e-6 { f32::NAN } else if (sum / all).abs() < 0.05 { BED } else { (sum / all) as f32 }
     };
     Dense { x0: w.i0 as f64 * PANO, z0: w.k0 as f64 * PANO, cell: PANO, nx: w.ni, nz: w.nk, h: (0..w.len()).map(at).collect() }
 }
 
+/// Whether a panorama shows open water (a coarse model has it at 0).
+pub fn open_water(panorama: &Dense) -> bool {
+    panorama.h.contains(&BED)
+}
+
 /// The header of level-9 cell `c`: its frame, its sea, its places, and the box its bricks'
 /// near ground is drawn in. (The credits are the folders' own licence files'.)
-pub fn header(c: Cell, map: Option<&Brick>) -> Scene {
+/// `water`: open water is seen there ([`open_water`]); off shore there is no coast line.
+pub fn header(c: Cell, map: &Brick, water: bool) -> Scene {
     let f = m7_open_format::frame_of(c);
     let mut s = super::empty(c);
     let block = GRID_TILE as i64;
     let w = Win::over(crate::world::grow(f.bbox(c), 256.0), 2.0, 0.0, block);
     s.grid.fine = Lattice::new(w.i0 as f64 * 2.0, w.k0 as f64 * 2.0, 2.0, w.ni, w.nk, GRID_TILE);
     s.cover.cells = Lattice::new(w.i0 as f64 * 2.0, w.k0 as f64 * 2.0, 4.0, w.ni / 2, w.nk / 2, crate::format::COVER_TILE);
-    let Some(map) = map else { return s };
-    s.sea_level = if map.lines.iter().any(|l| l.kind == line::COAST) { 0.0 } else { NO_SEA };
+    s.sea_level = if water || map.lines.iter().any(|l| l.kind == line::COAST) { 0.0 } else { NO_SEA };
     let at = |p: &[i32; 2]| -> P2 { metres(&[*p])[0] };
     let mut places: Vec<Place> = map
         .places
