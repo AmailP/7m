@@ -584,6 +584,16 @@ fn a_low_shelf_measured_beyond_the_coasts_line_stays_dry() {
 }
 
 /// A bed between two bricks, its shore too far off for the second to know of it.
+/// The coarse model's posts, thirty metres apart, carry the shore's height far out.
+#[test]
+fn unmeasured_ground_beyond_the_coasts_line_is_sea_however_high_the_coarse_model_has_it() {
+    let m = middle(cell());
+    let g = ground_with(cell(), |p| (p[1] < m[1] + 10.0).then_some(if p[1] < m[1] { 3.0 } else { -0.4 }), |_| 0.0, |_| None, |_| 6.0);
+    let s = joined(&Brick { lines: vec![coast(m)], ..Default::default() }, &g);
+    let t = SceneTerrain::new(&s);
+    assert!(t.ground_at(m[0], m[1] + 40.0) < 0.0, "{}", t.ground_at(m[0], m[1] + 40.0));
+}
+
 #[test]
 fn a_bed_is_as_deep_in_both_bricks_at_their_line() {
     let a = cell();

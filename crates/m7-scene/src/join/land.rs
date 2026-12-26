@@ -9,9 +9,6 @@ use m7_open_format::{frame_of, Ground, NODE, POSTS};
 use m7_osm_format::{line, Brick};
 use std::collections::BTreeSet;
 
-/// Ground the lidar left out is never sea where the coarse model has it this high, whichever
-/// side of the coast's line it lies on [m] (a pier, a rock; estimate).
-const SEA_MOST: f64 = 1.0;
 /// How deep a bed lies at its shore, how much deeper a metre further out, and the most [m]
 /// (estimates: nothing measures a bed here, and it is seen through the shallows alone). The most is
 /// reached 63 m out, within [`super::MARGIN`]: two bricks see the same shore from the line between them.
@@ -95,8 +92,9 @@ impl<'a> Land<'a> {
         }
         self.sea = true;
         // (the lidar has the sea's surface under 0, which is where it is drawn: what was measured
-        // above that is a beach or a shelf)
-        let low = |n: usize| (self.h[n] as f64) < if holes[n] { SEA_MOST } else { 0.0 };
+        // above that is a beach or a shelf; where nothing was measured the coarse model's posts, 30 m
+        // apart, carry the shore's height out over the water)
+        let low = |n: usize| holes[n] || self.h[n] < 0.0;
         for (wet, sea) in self.wet.iter_mut().zip(super::plan::seaward(&w, &coast, low)) {
             if sea {
                 *wet = SEA;
