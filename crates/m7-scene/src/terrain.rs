@@ -1794,8 +1794,7 @@ impl SceneTerrain {
 
     /// The same terrain without the ground set (`ground`) but for the earth behind walls
     /// (`Part::Fill`, `Part::WallTop`, felt as before the set): the model alone, as before
-    /// the railway's bed was felt. The baker samples this one, so that a rebake places what
-    /// it derives from the ground as before.
+    /// the railway's bed was felt. For the tests that hold the two against each other.
     pub fn without_ground_set(mut self) -> SceneTerrain {
         self.ground = self.ground.fill_only();
         self
@@ -3536,27 +3535,6 @@ impl SceneTerrain {
     /// Whether road `ri` is a street of a drivable area.
     pub fn is_street(&self, ri: usize) -> bool {
         self.roads[ri].street
-    }
-
-    /// Near a street (within its reach): the distance from (x, z) to the nearest street
-    /// formation edge or, in a junction patch, the paved edge (negative inside); None away
-    /// from every street. (Houses stand right at a street's edge; elsewhere
-    /// `formation_gap` keeps things clear of the roads.)
-    pub fn street_gap(&self, x: f64, z: f64) -> Option<f64> {
-        let mut g: Option<f64> = None;
-        for h in self.hits(x, z).iter().flatten() {
-            if h.gap != NO_GAP || !self.roads[h.road].street {
-                continue;
-            }
-            let u = h.d.abs() - h.lat.formation(h.d);
-            let v = if h.beyond > 0.0 { u.max(0.0).hypot(h.beyond) } else { u };
-            g = Some(g.map_or(v, |a| a.min(v)));
-        }
-        let g = g?;
-        Some(match self.patch_sdf(x, z) {
-            Some((_, sdf)) => g.min(sdf),
-            None => g,
-        })
     }
 
     /// Kind of surface of a hit's road (inside its formation).

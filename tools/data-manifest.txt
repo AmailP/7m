@@ -12,7 +12,7 @@
 # roads and buildings from the Overpass API, source "overpass:QUERY FILE" (the query, in
 # git, asks for the map as it was at a fixed date). Such a file has no sha256 here ("-")
 # and its size is only what to expect: the service does not give the same bytes twice.
-# The baker checks its content against data/busa/window.json (osm_content). In git, not
+# Its content can be held against data/busa/window.json (osm_content). In git, not
 # listed: data/busa/{window.json,osm_water.json,*.overpassql}.
 # etna (after busa): the SP92 up Etna: INGV's
 # TINITALY 1.1 elevation model (10 m, one 50 x 50 km archive, unpacked in its folder before

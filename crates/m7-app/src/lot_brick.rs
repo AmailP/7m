@@ -626,12 +626,12 @@ fn sea(
 
 /// `7m --bake-lot --bake-out DIR`: the platform's brick into `DIR/v11/`, a pack of its own
 /// with a region named `lot`. Its content is this program's alone. A folder that holds
-/// bricks already is refused: writing there would write its bricks of the map again.
+/// anything already is refused: writing there could write its bricks of the map again.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bake(out: &str) -> Result<String, String> {
     let root = std::path::Path::new(out).join(m7_scene::bricks::FOLDER);
-    if crate::world_bricks::is_bricks(&root) {
-        return Err(format!("{}: holds scene bricks: the lot's platform is written into a folder of its own", root.display()));
+    if std::fs::read_dir(&root).is_ok_and(|mut d| d.next().is_some()) {
+        return Err(format!("{}: holds files already: the lot's platform is written into a folder of its own", root.display()));
     }
     bake_in(&root, &frame(), LOT.to_string())
 }
@@ -811,8 +811,14 @@ pub(crate) mod tests {
         let d = crate::world_bricks::tests::scratch("lot-alone");
         let root = d.join(m7_scene::bricks::FOLDER);
         std::fs::create_dir_all(&root).unwrap();
-        crate::world_bricks::tests::copy_dir(baked(), &root);
+        made_up_beside_the_deck(&root);
+        let index = || std::fs::read(root.join(m7_scene::bricks::INDEX)).unwrap();
+        let before = index();
         assert!(bake(d.to_str().unwrap()).unwrap_err().contains("a folder of its own"));
+        assert_eq!(index(), before);
+        // (nor where the index is lost)
+        std::fs::remove_file(root.join(m7_scene::bricks::INDEX)).unwrap();
+        assert!(bake(d.to_str().unwrap()).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 

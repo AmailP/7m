@@ -101,7 +101,10 @@ pub mod way {
 /// A piece of a road that is driven: the map's own points.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Road {
-    /// The whole road's own number, the same in every brick.
+    /// The whole road's own number, the same in every brick of a level-5 cell. (A road that goes on more than
+    /// 20 km past the side of such a cell has another in the cell beside it. 32 bits: of 100,000
+    /// roads about one pair shares a number, so it tells the roads of bricks side by side apart, not
+    /// those of a whole set.)
     pub key: u32,
     /// The number in the whole road of the first of the map's points here (where there is none
     /// between its two cuts, of the next one after it), and how many of them the whole road has.
@@ -295,7 +298,7 @@ pub struct Thing {
     pub at: [i32; 2],
 }
 
-/// A town, a village, a square.
+/// A town, a village, a hamlet.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Place {
     pub name: String,

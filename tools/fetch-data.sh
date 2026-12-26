@@ -21,7 +21,7 @@
 # busa and etna take their roads and buildings from the Overpass API, with the queries in
 # data/busa/*.overpassql and data/etna/*.overpassql: they ask for the map as it was when the scene was made. The
 # service is often busy: the script waits and tries again, and a later run takes up where
-# this one stopped. The baker checks what was fetched (osm_content in window.json).
+# this one stopped. What was fetched can be held against osm_content in window.json (docs/developing.md).
 #
 # Files already present with the right size and checksum are skipped. Downloads go to
 # NAME.part beside the target and are renamed once size and sha256 match the manifest; a
@@ -127,7 +127,7 @@ for r in "${rows[@]}"; do
     elif matches "$f" "$bytes" "$sha"; then
         ok=$((ok + 1))
     elif [ "$need" = ortho ]; then
-        echo "warning: $path differs from the manifest (orthophoto: only a measuring reference; the bake compares its measurements with crates/m7-scene/measurements/)"
+        echo "warning: $path differs from the manifest (orthophoto: only a measuring reference)"
         warn=$((warn + 1))
     else
         echo "MISMATCH: $path is not the file the scenes were baked from (size $(size_of "$f"), want $bytes, sha256 $sha); it is left as it is: move it away to fetch it again"
@@ -368,7 +368,7 @@ if [ "$lidar_left" -gt 0 ]; then
 fi
 if [ "$failed" -gt 0 ] || [ "$lidar_left" -gt 0 ]; then
     echo >&2
-    echo "fetch-data: incomplete: $failed failed, $lidar_left lidar tiles still missing; the bake cannot run yet" >&2
+    echo "fetch-data: incomplete: $failed failed, $lidar_left lidar tiles still missing" >&2
     exit 1
 fi
 echo "all files for $scene are present and verified"

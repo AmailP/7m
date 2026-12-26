@@ -2,20 +2,22 @@
 
 These objects are the measured ground of the world scene of the driving game 7m
 (https://github.com/baol/7m), brick by brick: the ground's heights on a 2 m and a 16 m grid,
-the highest points of what stands on it, the heights of the flat surfaces over it, and a
-coarser model of the ground round about and where the finer one has no data. They hold data
+how high the surface model stands over it, the highest points of what stands on it, the
+heights of the flat surfaces over it, the steps in it (terrace walls), and a coarser model of
+the ground round about and where the finer one has no data. They hold data
 from the elevation models below and nothing from any other source. Each object names the ones
 it was made from. Heights are rounded to whole centimetres, the highest points' to whole
 decimetres.
 
 - Piano Straordinario di Telerilevamento (lidar): Ministero dell'Ambiente e della Sicurezza
   Energetica - Geoportale Nazionale, CC BY 4.0. https://gn.mase.gov.it
-  Modified: resampled onto a 2 m grid in the frame of its S2 level-5 cell, skipped rows
-  filled from the ones beside them; the highest points and the flat surfaces found with the
-  surface model.
+  Modified: resampled onto a 2 m grid in the frame of its S2 level-5 cell, small holes and
+  skipped rows filled from the ground beside them; the steps found in it; the heights over it,
+  the highest points and the flat surfaces found with the surface model.
 - LiDAR PAT 2014 / 2018 (terrain model and first-return surface model): Provincia Autonoma
   di Trento, Servizio Geologico, CC BY 4.0. https://siat.provincia.tn.it/geonetwork/
-  Modified: averaged from 0.5 m onto a 2 m grid in the frame of its S2 level-5 cell; the
+  Modified: averaged from 0.5 m onto a 2 m grid in the frame of its S2 level-5 cell, small
+  holes filled from the ground beside them; the steps found in it; the heights over it, the
   highest points and the flat surfaces found with the surface model.
 - Copernicus DEM GLO-30: produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and
   (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union

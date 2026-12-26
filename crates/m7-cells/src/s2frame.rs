@@ -105,6 +105,18 @@ impl S2Frame {
         }
         out.into_iter().collect()
     }
+
+    /// The cells of `level` whose box in the frame meets this one [x0, x1, z0, z1]. `step` is a
+    /// third of a cell's side or less: the box is walked grown by two of them, so a cell that
+    /// only pokes a corner into it is found by its body.
+    pub fn cells_meeting(&self, b: [f64; 4], level: u8, step: f64) -> Vec<Cell> {
+        let mut out = self.cells_in([b[0] - 2.0 * step, b[1] + 2.0 * step, b[2] - 2.0 * step, b[3] + 2.0 * step], level, step);
+        out.retain(|&c| {
+            let o = self.bbox(c);
+            o[0] <= b[1] && o[1] >= b[0] && o[2] <= b[3] && o[3] >= b[2]
+        });
+        out
+    }
 }
 
 /// FNV-1a 64 over the leaf cells' numbers and (s, t) bits of 10,000 points of a 20 km

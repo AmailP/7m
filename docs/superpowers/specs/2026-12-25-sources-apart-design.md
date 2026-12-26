@@ -71,7 +71,9 @@ In both folders, by one rule (`crates/m7-cells/src/cut.rs`):
 The far view follows the same rule with its larger cells.
 
 **Limit: two level-5 cells.** Bricks of different level-5 cells (some 300 km wide) have frames of their own, so their nodes
-and cuts have different numbers, and their junction squares do not line up. How the game reads over such a line is open; no place of today lies near one.
+and cuts have different numbers, and their junction squares do not line up. A road that goes on more than
+20 km past the line has a number and a count of its own on each side, and a house within decimetres of it may be in both
+bricks or in neither. A cell that a shape only crosses between two of its points, or covers whole, has no bricks. How the game reads over such a line is open; no road or house of today lies on one.
 
 ## The map's folder
 
@@ -85,7 +87,7 @@ Each brick (S2 level 11) holds what the map says there, seen from above, and not
 | Land, water | rings, the larger first |
 | Railways, streams, the coast, piers, cliffs, rows of trees | a line with its kind and tags |
 | Stop, give way, crossing, lamps, signs, gates, trees, masts | a point with its kind and tags |
-| Towns, villages, squares | a name at a point |
+| Towns, villages, hamlets | a name at a point |
 
 - **A tag is a key and a whole number**, a text a number in the brick's list of texts. Values that look and drive alike
   are one (`crates/m7-osm-format/src/says.rs` lists them).
@@ -94,7 +96,7 @@ Each brick (S2 level 11) holds what the map says there, seen from above, and not
 - **A road is one through its pieces.** It has a number and counts its points from its own start, so two bricks lay it out
   alike. Two things are the baker's: which ways are public roads, and which go on as one road. Changing those bakes
   the bricks again; changing any default does not.
-- **Everything is stored once** (below).
+- **Everything is stored once** (above).
 
 A shape has no height in this folder: the game gives it one.
 
@@ -115,7 +117,7 @@ A brick of `open/` keeps what the elevation files say and nothing worked out wit
   terrain model, by how much, in steps of 25 cm. A house's height is read from it under the map's outline.
 - **Trees**: the highest points, thinned by a fixed rule by place to about what is drawn.
 - **Terrace walls**: line, foot and top, from the steps of the lidar's ground.
-- **Steep rock**, from the slope.
+- **Steep rock**, from the slope (to be built, as are the overrides).
 - **The ground from far**: every eighth node for a brick, and for a level-9 cell the coarse
   model's posts, two by two.
 - **The names of its sources**, as the folder's licence lists them with their terms.
@@ -222,28 +224,24 @@ Each step writes only what its row says.
 | 3 | **The rest of the ground** | `open/`: small holes closed, what stands on the ground, thinned trees, terrace walls, steep rock, overrides of the lidar; CC Baker, the same sources and our own drawings | the same; and each drawing's origin on the list |
 | 4 | **The game's join** | nothing is written. The game reads the two folders as two inputs; the reader of the mixed bricks goes in the same change | the join has two readers for arguments and no writer; the packager's files are byte for byte the bakers' |
 
-**The smallest change that can merge is steps 1 to 4 together.** The game draws and drives a brick only when it has
-its shapes and its heights, and until step 4 it gets them from the mixed bricks.
+**Each step merges on its own; nothing is released until step 4 is in.** Until then the game draws and drives the
+mixed bricks, which it goes on reading as they are. The baker that makes them goes when the two bakers are in; its reader goes with
+step 4, which is accepted on pictures from the same spots before and after and on its loading time.
 
-Step 4 is accepted on pictures from the same spots before and after, and on a loading time no longer than today's.
-Measured on one thread, the coast road's heaviest brick, its whole picture in full detail:
+The heaviest brick of the coast road and the two of the lake's town, each brick's whole picture in full detail, one
+run each. Drawn on one thread; the join reads and works on several:
 
-| | Its map file | Read and joined | Drawn | Road in the brick | Triangles, roads | Triangles, junctions |
-|---|---|---|---|---|---|---|
-| today | in one 12.5 MB file | 0.7 s | 15.1 s | 26 km | 0.34 M | 2.65 M |
-| the join | 79 KB | 4.8 s | 14.5 s | 87 km | 1.68 M | 1.42 M |
+| Brick | | Read and joined | Drawn | Triangles |
+|---|---|---|---|---|
+| 13173bc, coast | today | 0.4 s | 12.0 s | 6.0 M |
+| | the join | 1.7 s | 10.4 s | 7.4 M |
+| 4782114, lake | today | 0.4 s | 6.0 s | 4.9 M |
+| | the join | 3.5 s | 17.7 s | 11.9 M |
+| 478216c, lake | today | 0.3 s | 5.7 s | 5.7 M |
+| | the join | 4.7 s | 23.1 s | 14.7 M |
 
-The two heaviest bricks of the lake's town, the same way:
-
-| | Read and joined | Drawn | Triangles |
-|---|---|---|---|
-| today | 0.6 s, 0.7 s | 7.0 s, 6.4 s | 4.9 M, 5.7 M |
-| the join | 8.4 s, 10.8 s | 25.0 s, 36.3 s | 11.8 M, 14.5 M |
-
-A brick has more road because every road the map calls public is one the game builds in full. The bricks hold no
-triangles: a lighter cut in the game brings the time down, and step 4's loading time is open until it does. A junction's net has
-a step of half a metre. At a metre its triangles fall to 0.53 M on the coast and the drawing by 1.1 s, but creases show in the
-asphalt where roads meet.
+A brick has more road because every road the map calls public is built in full: 450 km round the lake, of which today's
+bricks build 47 km in full and 61 km as a plain strip, and 419 km on the coast, of which 62 km and 62 km.
 
 ## Non-goals
 

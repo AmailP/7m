@@ -137,18 +137,6 @@ fn far_cell(c: Cell, coarse: &Copernicus) -> Nodes {
     })
 }
 
-/// The cells of `level` whose box in the frame meets this one [x0, x1, z0, z1]. `step` is a
-/// quarter of a cell's side or less: the box is walked grown by two of them, so a cell that
-/// only pokes a corner into it is found by its body.
-fn cells_meeting(f: &S2Frame, b: [f64; 4], level: u8, step: f64) -> Vec<Cell> {
-    let mut out = f.cells_in([b[0] - 2.0 * step, b[1] + 2.0 * step, b[2] - 2.0 * step, b[3] + 2.0 * step], level, step);
-    out.retain(|&c| {
-        let o = f.bbox(c);
-        o[0] <= b[1] && o[1] >= b[0] && o[2] <= b[3] && o[3] >= b[2]
-    });
-    out
-}
-
 /// A region's outline, every tenth of a side, as latitudes and longitudes, its box
 /// grown by `by` metres.
 fn outline(w: &Region, by: f64) -> Vec<[f64; 2]> {
@@ -376,7 +364,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
             let steps = steps::steps(&m.dtm, (m.i0, m.k0));
             let d = &m.dtm;
             let whole = [d.x0, d.x0 + d.nx as f64 * NODE, d.z0, d.z0 + d.nz as f64 * NODE];
-            for c in cells_meeting(&f, whole, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
+            for c in f.cells_meeting(whole, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
                 let (cut, all) = (Cutter::new(&f, c), window(f.bbox(c), NODE));
                 let has: Vec<Option<usize>> = (all[1]..=all[3]).flat_map(|k| (all[0]..=all[2]).map(move |i| (i, k))).map(|(i, k)| m.at(i, k).filter(|_| cut.holds([i as f64 * NODE, k as f64 * NODE]))).collect();
                 let layer = |height: &dyn Fn(usize) -> Option<i32>| Nodes::of(all, |i, k| has[((k - all[1]) * (all[2] - all[0] + 1) + i - all[0]) as usize].and_then(height));
@@ -397,7 +385,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                 let flat = layer(&|a| if flat[a] { cm(m.dsm.h[a]) } else { None });
                 near.insert(c, [Ground { from, nodes, posts, stands, tops, flat, steps }.object(c), wide.object(c)]);
                 let b = f.bbox(c);
-                round.extend(cells_meeting(&f, [b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
+                round.extend(f.cells_meeting([b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
             }
         }
         for c in round {

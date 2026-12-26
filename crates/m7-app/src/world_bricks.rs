@@ -1810,16 +1810,6 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
 pub(crate) mod tests {
     use super::*;
 
-    /// The coast road baked in the world frame with its ground as measured, if at hand
-    /// (`$M7_SCENES/tusa-cefalu.m7scene` and `.heights`).
-    pub(super) fn area() -> Option<(RoadScene, Scene, S2Frame, u8)> {
-        let dir = std::env::var("M7_SCENES").ok()?;
-        let file = Path::new(&dir).join("tusa-cefalu.m7scene");
-        let heights = Scene::load(&file.with_extension("heights")).ok()?;
-        let (road, f, face) = world_bake::load_area(&file).ok()?;
-        Some((road, heights, f, face))
-    }
-
     /// The parked vehicles every brick of a scene places from its own cut are the ones the
     /// scene places in one pass, kind, colour and place (each choice looks less than the 32 m
     /// a brick sees past its cell, `BRICK_MARGIN`). Prints both counts and every
@@ -2044,65 +2034,6 @@ pub(crate) mod tests {
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
         RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() }
-    }
-
-    /// The border report on the coast road: baked as two overlapping halves (west, then
-    /// east, from the same scene), and baked whole then patched over the start's brick from
-    /// an edited copy (ground and roads up to 25 cm higher round the brick's centre, fading
-    /// out 3 km away, the roads there up to 30 cm aside), as an edit from refined data
-    /// would be. Prints each bake's report.
-    #[test]
-    #[ignore = "needs tusa-cefalu.m7scene and .heights in $M7_SCENES; takes minutes"]
-    fn borders_on_the_coast_road_measured() {
-        let (road, heights, f, _) = area().expect("tusa-cefalu.m7scene and .heights in $M7_SCENES");
-        let show = |name: &str, said: &str| {
-            for l in said.lines().filter(|l| l.starts_with("borders") || l.starts_with("  ")) {
-                println!("{name}: {l}");
-            }
-            println!("{name}: {} border-json lines", said.lines().filter(|l| l.starts_with("border-json")).count());
-        };
-        // Two halves, west then east, overlapping by two bricks.
-        let mut cells = brick_cells(&road, &f);
-        let centre = |c: &Cell| {
-            let b = f.bbox(*c);
-            b[0] + b[1]
-        };
-        cells.sort_by(|a, b| centre(a).total_cmp(&centre(b)));
-        let half = cells.len() / 2;
-        let (west, east) = (cells[..half + 1].to_vec(), cells[half - 1..].to_vec());
-        let h = scratch("halves");
-        show("west", &bake_road(&road, &heights, &f, &h, Some(&west)).unwrap());
-        show("east", &bake_road(&road, &heights, &f, &h, Some(&east)).unwrap());
-        let _ = std::fs::remove_dir_all(&h);
-        // Whole, then an edited patch over the start's brick.
-        let start = road.scene.start;
-        let p = f.cell(start[0], start[1], BRICK_LEVEL);
-        let bb = f.bbox(p);
-        let mid = [0.5 * (bb[0] + bb[1]), 0.5 * (bb[2] + bb[3])];
-        let fade = |x: f64, z: f64| {
-            let t = ((3000.0 - (x - mid[0]).hypot(z - mid[1])) / 1500.0).clamp(0.0, 1.0);
-            t * t * (3.0 - 2.0 * t)
-        };
-        let a = scratch("patch");
-        bake_road(&road, &heights, &f, &a, None).unwrap();
-        let mut scene = road.scene.clone();
-        let mut hs = heights.clone();
-        for l in [&mut scene.grid.fine, &mut hs.grid.fine] {
-            let up: Vec<(usize, usize, f32)> = border::nodes(l).map(|(i, k, q)| (i, k, l.get(i, k) + (0.25 * fade(q[0], q[1])) as f32)).collect();
-            for (i, k, v) in up {
-                l.set(i, k, v);
-            }
-        }
-        for q in scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()) {
-            let w = fade(q.p[0], q.p[1]);
-            q.y += 0.25 * w;
-            q.p = [q.p[0] + 0.3 * w * q.n[0], q.p[1] + 0.3 * w * q.n[1]];
-        }
-        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        let edited = RoadScene { scene, terrain, path: road.path.clone(), file: Default::default() };
-        show(&format!("patch over {}", p.token()), &bake_road(&edited, &hs, &f, &a, Some(&[p])).unwrap());
-        let _ = std::fs::remove_dir_all(&a);
     }
 
     /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
@@ -3877,4 +3808,5 @@ pub(crate) mod tests {
             }
         }
     }
+
 }

@@ -369,8 +369,8 @@ pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
     b[16..].chunks_exact(8).map(|c| Cell::from_id(u64::from_le_bytes(c.try_into().unwrap())).ok_or("brick index: not a cell".to_string())).collect()
 }
 
-/// Write the folder of these objects' kinds ([`Kind::HOME`]) under `out`: the objects, their lists, the index and the
-/// licence; how many objects and bytes. It is written as `<set>.part` and takes its name
+/// Write the folder of these objects' kinds ([`Kind::HOME`]) under `out`: the objects, their
+/// lists, the index and the licence; how many objects and bytes. It is written as `<set>.part` and takes its name
 /// when it is whole (one run at a time; a `<set>.part` left there is removed); a folder that
 /// is there already is left as it is.
 pub fn write_set<K: Kind>(objects: &mut dyn Iterator<Item = Object<K>>, licence: &str, out: &Path) -> Result<(usize, usize), String> {
@@ -414,4 +414,18 @@ fn put_all<K: Kind>(objects: &mut dyn Iterator<Item = Object<K>>, licence: &str,
     }
     put(&format!("{set}/{INDEX}"), &index_bytes(&cells))?;
     Ok((n, bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chosen_bricks_are_named_by_token() {
+        let two = chosen("478210c, 4782114\r\n\t478210c\r\n").unwrap();
+        assert_eq!(two.iter().map(|c| c.token()).collect::<Vec<_>>(), ["478210c", "4782114"]);
+        assert!(chosen(" \n").is_err() && chosen("478210c,none").is_err());
+        let parent = two[0].parent(LEVEL - 1).token();
+        assert!(chosen(&parent).unwrap_err().contains(&parent), "a cell of another level");
+    }
 }

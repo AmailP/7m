@@ -13,10 +13,12 @@ A second scene, still in the making, is in the world too: `busa`,
 the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 
-Today's scene bricks were made from map and elevation data together by a baker that is no longer
-in the repository; two bakers, one per licence, take its place
-([developing.md](developing.md#workspace-and-tools)), and this page says what each place was made
-from and holds. The places are driven as scene bricks, in the world scene:
+Today's scene bricks (format v11) were made from map and elevation data together by a baker,
+`m7-bake`, that is no longer in the repository: this version reads them and cannot make them. "The
+baker" on this page is that one, and the files, functions and settings named with it (`bake/...`,
+`spec.rs`, `ascgrid.rs`, `utmdem.rs`) are in the history up to commit 45e21439. The page says what each
+place was made from and holds. Two bakers, one per licence, take its place and write format v12
+([developing.md](developing.md#workspace-and-tools)). The places are driven as scene bricks, in the world scene:
 `7m --scene world --baked-url DIR`, or `7m --scene world` with the bricks in
 `assets/world/v11`. `--at STATION|TOWN` starts at a station (metres along the route) or at a
 place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
@@ -35,7 +37,7 @@ tools/fetch-data.sh --check all     # verify what is on disk (no network)
 
 Every file is listed with its size, SHA-256, source and licence in
 `tools/data-manifest.txt`; the script skips files already there, checks each download
-against the manifest, never deletes anything, and ends with the bake commands.
+against the manifest and never deletes anything.
 
 - Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB: downloaded
   from the public open-data bucket `copernicus-dem-30m` on AWS (no sign-in). Credit:
@@ -101,7 +103,7 @@ UTM grid; the baker finds that grid and uses its nodes, then resamples to the sc
 grid (ETRS89 / UTM 33N). The terrain in the scene is modified from the source: resampled,
 with the roads, junctions, embankments and cuttings carved in.
 
-How the roads of today's bricks were chosen and made: Where
+How the roads of today's bricks were chosen and made: where
 the road number has a gap in OSM (an unnumbered bridge or a through-town section), the
 route continues along roads of the same class, taking the smallest change of heading at
 each node (straight through roundabouts), until the number resumes.
@@ -333,10 +335,10 @@ nothing else; `docs/developing.md` says how a file gets into one. The game reads
   again. Where two extracts hold the same element, the region named first on the list has the word.
 - The CC Baker, `m7-open`, writes `open/` from elevation files (`<region>/ground/`,
   `<region>/surface/`, `copernicus/`): the ground's heights on 2 m nodes where the terrain model has a value for them
-  (the national lidar's own 2 m grid leaves single lines of nodes empty), the highest points of what
-  stands on it, the flat surfaces over it (decks and roofs), and the Copernicus model round the holes and
-  round about. Nothing is cut into the ground and no hole is filled: that takes the map's roads and
-  coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and terms.
+  (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the
+  ground round them), what stands on it and its highest points, the flat surfaces over it (decks and roofs), terrace walls,
+  and the Copernicus model round the wide holes and round about. No road is cut into the ground and a wide hole stays
+  marked: those take the map's roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and terms.
   Where two regions have a height at one node, the one named first has the word. The run names the
   degree squares it has no Copernicus tile of: sea, or a tile that is missing.
 
@@ -369,7 +371,7 @@ club on the lake shore, facing north. `7m --scene world --at arco` starts in it.
 - `window.json` names them with `"format": "asc-utm"` in its `terrain` section (the
   default, `"geotiff-geographic"`, is the national lidar's tiles). The baker averages the
   0.5 m cells onto the scene's 2 m grid: each node is the mean of the 16 cells of its
-  2 x 2 m block (`crates/m7-open/src/ascgrid.rs`), a plain mean with no filter.
+  2 x 2 m block (`crates/m7-scene/src/ascgrid.rs`), a plain mean with no filter.
 - `osm.json`, `osm_extra.json`: OpenStreetMap's roads, buildings, land cover, waterways and
   sign nodes of the window (ODbL), 54 MB.
 - `osm_water.json`: OpenStreetMap's water areas (`natural=water`, ways and multipolygon
@@ -566,7 +568,8 @@ edge of Zafferana, facing uphill.
   national 2 m lidar does not reach these slopes. Small features (a ditch, a low bank, a
   terrace wall, a lava block) are not in it, and the bake's notes and credits say so.
 - `window.json` names it with `"format": "geotiff-utm"` in its `terrain` section: GeoTIFF
-  files in any UTM zone, the zone read from each file's GeoKeys. Each node of the scene (the world frame's 2 m nodes,
+  files in any UTM zone, the zone read from each file's GeoKeys
+  (`crates/m7-scene/src/utmdem.rs`). Each node of the scene (the world frame's 2 m nodes,
   or a plain bake's 2 m grid) is taken to latitude and longitude, then into the file's
   zone, and interpolated there from the 4 x 4 posts round it, bicubically (Catmull-Rom),
   so the slope is continuous across the posts; bilinear interpolation would leave a crease
@@ -584,8 +587,7 @@ edge of Zafferana, facing uphill.
 `tools/fetch-data.sh etna` fetches them (`tools/data-manifest.txt` lists their sizes,
 checksums, sources and licences; the OSM files from the Overpass API with the queries in
 git); the TINITALY archive is then unpacked where it lies
-(`unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/`), which the script
-says when it is done.
+(`unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/`).
 
 **Scene settings** (`bake/spec.rs`, `ETNA`; the area `etna` in `WORLD`). The route
 is the ways numbered SP92 (OSM names the first part Via Cassone); at Rifugio Sapienza the
@@ -621,7 +623,7 @@ The parking lot, the training area, the Scrub Loop and the Test Yard also stand 
 platform in the northern Adriatic, in brick `477d1ac` (44.6992 N, 13.2202 E), as one
 region of scene bricks. `7m --bake-lot --bake-out DIR` writes it under `DIR/v11/` in
 under a minute and with no source data, a pack of its own in its level-5 cell's frame; a
-folder that holds bricks is refused. In the coast-and-Busa pack in use it is one more brick
+folder that holds anything is refused. In the coast-and-Busa pack in use it is one more brick
 of the Busa's region, in that region's frame.
 
 - **The sea**: sea level 0 m and cover `Sea` all round, over a flat seabed at -40 m (an

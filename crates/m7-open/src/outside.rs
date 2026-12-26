@@ -543,7 +543,7 @@ fn a_brick_with_a_corner_in_the_window_is_there() {
     for n in 0..60 {
         let (x, z) = (at[0] + 1300.0 * (n % 8) as f64, at[1] + 1300.0 * (n / 8) as f64);
         let b = [x, x + 9000.0, z, z + 9000.0];
-        let named: std::collections::BTreeSet<Cell> = super::cells_meeting(&f, b, LEVEL, 1000.0).into_iter().collect();
+        let named: std::collections::BTreeSet<Cell> = f.cells_meeting(b, LEVEL, 1000.0).into_iter().collect();
         let edge = (0..=4500).flat_map(|m| {
             let m = 2.0 * m as f64;
             [[x + m, z], [x + m, z + 9000.0], [x, z + m], [x + 9000.0, z + m]]

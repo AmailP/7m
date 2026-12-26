@@ -2642,7 +2642,7 @@ const DECK_END_ROLL: [[[f64; 2]; 2]; 2] =
 const DECK_END_GAP: f64 = 0.02;
 
 /// How far from a tunnel portal's face every fill behind a deck's end stays [m] (stated
-/// here: a fill nearer would run into the headwall's foot, `railway::portal_solids`,
+/// here: a fill nearer would run into the headwall's foot,
 /// 0.5 m in front of it and `half + 3` m either side, and would need a cut of its own;
 /// measured on tusa-cefalu of scene pack 3: 64 m, from a street deck's end).
 const FILL_PORTAL_CLEAR: f64 = 30.0;

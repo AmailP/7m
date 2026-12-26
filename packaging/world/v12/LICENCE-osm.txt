@@ -12,7 +12,8 @@ Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). Yo
 share and adapt it as long as you keep this credit and offer any database you derive from
 it under the same licence.
 
-Modified: the lines and areas are sorted into S2 cells, each whole in every cell it
-touches; positions, tags and numbers are as OpenStreetMap has them.
+Modified: the lines and areas are cut at the sides of S2 cells, the ways of one road
+joined; positions are rounded to whole centimetres in the cell's frame; of the tags, those
+the game uses are kept, in a short form.
 
 The game's code is under the MIT or Apache 2.0 licence; it is not part of these objects.

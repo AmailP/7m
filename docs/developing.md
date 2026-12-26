@@ -146,10 +146,10 @@ Workspace:
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
-  v12): `cargo run --release -p m7-osm -- OUT_DIR ~/Developer/data/maps/for-osm [BRICK...]`.
+  v12): `cargo run --release -p m7-osm -- OUT_DIR FOR_OSM [BRICK...]`.
 - `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
-  `cargo run --release -p m7-open -- OUT_DIR ~/Developer/data/maps/for-open [BRICK...]`.
-  A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
+  `cargo run --release -p m7-open -- OUT_DIR FOR_OPEN [BRICK...]`.
+  `FOR_OSM` and `FOR_OPEN` are the bakers' input folders. A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
   file its path, SHA-256, bytes, source, licence and origin, tabs between. The baker stops on
@@ -190,27 +190,21 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   stations of the route (`s NUMBER`). Notes and shot lists taken before pack 6 need it.
 - Scene bricks, format v11 (what the game reads; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`), hold the map and the heights worked
-  together. The program that made them is no longer in the repository: a folder is written from
-  one source family alone, by `m7-osm` or `m7-open`. `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
+  together. This version reads them and cannot make them: the baker that did, `m7-bake`, with
+  `7m --bake-world`, is in the history up to commit 45e21439. `m7-osm` and `m7-open` write format
+  v12, which the game reads too: `M7_WORLD=DIR/v11`, where
+  that folder holds `osm/` and `open/` (it has to be called `v11` so far). The one brick still written here is the lot's platform
+  (`7m --bake-lot`). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
   every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
-  folders and packs list. The coarse cells it shares with
-  bricks there it writes over them (its own ground's values, the published ones beyond).
+  folders and packs list.
   The places G and `--at NAME` go to are listed per level-5 cell in
-  `osm/5/<token>.places` (`m7_scene::places`, JSON), written with the bricks
-  (`places::lists`): the places on the map in those just baked or starting there, the others kept.
-  `M7_WORLD=OUT_DIR/v11` drives one;
+  `osm/5/<token>.places` (`m7_scene::places`, JSON).
+  `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
   `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
-  Two ignored tests
-  need the coast road with its heights
-  (`tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
-  `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
-  an_edit_changes_only_the_bricks_round_it`.
   `cargo test --release -p m7-app -- --ignored every_brick_holds_the_ground_set_it_draws`
   cuts every scene in `$M7_SCENES` into its bricks and names each square whose walls' earth,
-  kerbs, railway bed, platforms or decks a brick lacks (seconds, no heights needed).
-  `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
-  OUT_DIR [--codecs]` measures how the heights and the carving compress.
+  kerbs, railway bed, platforms or decks a brick lacks (seconds).
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
@@ -395,7 +389,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
-| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)), a pack of its own; a folder that holds bricks is refused. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
+| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)), a pack of its own; a folder that holds anything is refused. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them, and no file of another format among them |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |

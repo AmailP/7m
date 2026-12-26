@@ -24,6 +24,10 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
 
 ## Ground rules
 
+- **Check the assumptions.** Before a cause, an origin, a state or a figure is stated or
+  acted on, look at what shows it: the code, the data, the run, the picture. This holds for
+  docs, plans, commit messages, reports and briefs. What was not looked at is marked "not
+  checked". Another agent's report is a claim to check.
 - **Sim-level physics, no fudge factors.** Derive a figure from geometry, hardware or
   published data; do not adjust one to land a headline number. A result that misses its
   period figure is reported as a miss. Every assumed or estimated value is flagged in the
@@ -332,9 +336,13 @@ entry and its course; none of them is edited for a new challenge.
   never deletes or overwrites what is there. Data whose licence the owner has not cleared
   is not fetched, used or redistributed.
 - The raw data is kept in one folder outside every checkout, one subfolder per scene
-  beside `panorama/`,
-  so every branch and worktree bakes the same inputs without the network. A checkout's
-  `data/` only links there.
+  beside `panorama/`, so every branch and worktree bakes the same inputs without the network.
+  Each baker has an input folder of its own there and reads nothing else; `docs/developing.md`
+  says how a file gets into one.
+- Two bakers write scene bricks of format v12, one per licence: `m7-osm` the folder `osm/`,
+  `m7-open` the folder `open/`. The game joins the two when a brick loads (`m7_scene::join`). Nothing here can make bricks of
+  format v11 any more, which the game reads too (but for the lot's platform, `7m
+  --bake-lot`): the packs in use stay as they are.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v11) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place

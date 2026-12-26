@@ -1244,7 +1244,7 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Tools,
         about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
                 round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
-                DIR/v11/ (--bake-out), a pack of its own; a folder that holds bricks is\n\
+                DIR/v11/ (--bake-out), a pack of its own; a folder that holds files is\n\
                 refused. No window.",
         values: none,
         default: "",

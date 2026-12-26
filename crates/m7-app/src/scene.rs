@@ -358,7 +358,7 @@ fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), file }))
 }
 
-/// Right-hand lane centre offset of a cross-section (see the baker).
+/// Right-hand lane centre offset of a cross-section (`m7_scene::shapes`).
 pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
     m7_scene::shapes::lane_offset(s)
 }

@@ -293,6 +293,83 @@ fn a_brick_is_the_same_whatever_else_is_baked() {
     assert!(one.iter().all(|o| all.contains(o)));
 }
 
+/// The bricks of one extract with these elements.
+fn baked(elements: &[String]) -> BTreeMap<Cell, Brick> {
+    bricks(&compile(&sources(&[&[map_file("osm.json", "", elements)]]), &[]).unwrap())
+}
+
+#[test]
+fn a_brick_an_area_only_pokes_a_corner_into_has_it() {
+    // For each of a brick's corners that lies farthest out along an axis of the frame: a wood
+    // whose tip ends 10 m past it, inside the brick, its other corners 5 km back.
+    let c = cell(0, 0);
+    let f = frame_of(c);
+    let e = c.st_bounds();
+    let corner = |s: usize, t: usize| f.local_of(uv_xyz(c.face, st_to_uv(e[s]), st_to_uv(e[2 + t])));
+    let corners = [corner(0, 0), corner(0, 1), corner(1, 0), corner(1, 1)];
+    for (k, way_in) in [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)] {
+        let tip = corners.into_iter().min_by(|a, b| (way_in * a[k]).total_cmp(&(way_in * b[k]))).unwrap();
+        for side in 0..5 {
+            let to = |along: f64, across: f64| {
+                let mut p = tip;
+                p[k] += way_in * along;
+                p[1 - k] += across;
+                let [lat, lon] = latlon_of_xyz(f.xyz(p[0], p[1]));
+                ((lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7)
+            };
+            let (a, b) = (to(-5000.0, -2300.0 - 170.0 * side as f64), to(-5000.0, 2100.0));
+            let t = to(10.0, 0.0);
+            assert_eq!(Cell::of_latlon(t.0, t.1, LEVEL), c);
+            let made = baked(&[way(8, ("natural", "wood"), &[a, t, b, a])]);
+            assert!(made.get(&c).is_some_and(|b| b.land.len() == 1), "axis {k}, {way_in}, wood {side}");
+        }
+    }
+}
+
+#[test]
+fn a_place_and_a_mast_far_from_all_else_are_there() {
+    let node = |id: u64, tags: &str, p: (f64, f64)| format!("{{\"type\":\"node\",\"id\":{id},\"tags\":{{{tags}}},\"lat\":{:.7},\"lon\":{:.7}}}", p.0, p.1);
+    let road = way(1, ("highway", "primary"), &[at(cell(0, 0), 0.4, 0.4), at(cell(0, 0), 0.6, 0.6)]);
+    let village = node(2, "\"place\":\"village\",\"name\":\"Prova\"", at(cell(5, 0), 0.5, 0.5));
+    let mast = node(3, "\"man_made\":\"mast\"", at(cell(0, 5), 0.5, 0.5));
+    let made = baked(&[road, village.clone(), mast]);
+    assert_eq!(made[&cell(5, 0)].places.len(), 1);
+    assert_eq!(made[&cell(0, 5)].things.len(), 1);
+    // And alone.
+    assert_eq!(baked(&[village])[&cell(5, 0)].places.len(), 1);
+}
+
+#[test]
+fn an_area_over_two_faces_of_the_cube_is_whole() {
+    // A wood across the border of faces 0 and 2, which crosses the Po valley: two level-5 cells
+    // at least, each with a frame of its own.
+    let (s, w, n, e) = (44.2, 11.0, 44.7, 11.6);
+    let made = baked(&[way(8, ("natural", "wood"), &[(s, w), (s, e), (n, e), (n, w), (s, w)])]);
+    let mut inside = std::collections::BTreeSet::new();
+    for a in 1..200 {
+        for b in 1..200 {
+            inside.insert(Cell::of_latlon(s + 0.02 + (n - s - 0.04) * a as f64 / 200.0, w + 0.02 + (e - w - 0.04) * b as f64 / 200.0, LEVEL));
+        }
+    }
+    for face in [0, 2] {
+        assert!(inside.iter().filter(|c| c.face == face).count() > 20);
+    }
+    let missing: Vec<String> = inside.iter().filter(|c| !made.get(c).is_some_and(|b| b.land.len() == 1)).map(|c| c.token()).collect();
+    assert!(missing.is_empty(), "{} of {} bricks: {missing:?}", missing.len(), inside.len());
+}
+
+#[test]
+fn a_route_is_lines_and_no_area() {
+    let c: Vec<(f64, f64)> = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.2)].iter().map(|p| at(cell(0, 0), p.0, p.1)).collect();
+    let g: Vec<String> = c.iter().map(|p| format!("{{\"lat\":{:.7},\"lon\":{:.7}}}", p.0, p.1)).collect();
+    let of = |kind: &str| {
+        let member = format!("{{\"type\":\"way\",\"ref\":1,\"role\":\"\",\"geometry\":[{}]}}", g.join(","));
+        baked(&[format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"type\":\"{kind}\",\"natural\":\"wood\"}},\"members\":[{member}]}}")])
+    };
+    assert_eq!(of("multipolygon")[&cell(0, 0)].land.len(), 1);
+    assert!(of("route").values().all(|b| b.land.is_empty()));
+}
+
 fn long(p: &[[i32; 2]]) -> f64 {
     p.windows(2).map(|w| step(w[0], w[1]) as f64 * 0.001).sum()
 }
@@ -324,7 +401,7 @@ fn everything_is_there_once_and_its_parts_meet() {
     let s = sources(&[&coast()]);
     let made = bricks(&compile(&s, &[]).unwrap());
     let map = s.map().unwrap();
-    // (the coast lies in one level-5 cell but for a corner: lines go on past that frame's edge)
+    // (the coast lies in one level-5 cell)
     let home = cell(0, 0).parent(LIST_LEVEL);
     let f = frame_of(home);
     let mine: Vec<(&Cell, &Brick)> = made.iter().filter(|m| m.0.parent(LIST_LEVEL) == home).collect();

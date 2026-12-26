@@ -122,6 +122,9 @@ fn a_crate_behind_the_walls_is_built_from_its_src_alone() {
         for l in t.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
             lines += &format!("{name}: {l}\n");
         }
+        for e in std::fs::read_dir(&at).unwrap().map(|e| e.unwrap().file_name()) {
+            assert!(["Cargo.toml", "src", "tests", ".DS_Store"].iter().any(|k| e == *k), "{name}: {e:?}: nothing looks at it");
+        }
         for e in std::fs::read_dir(at.join("src")).unwrap() {
             let p = e.unwrap().path();
             assert!(p.is_file() && p.extension().is_some_and(|x| x == "rs"), "{}: not a source this test reads", p.display());
@@ -162,9 +165,16 @@ fn reaches_out(file: &str, l: &str) -> bool {
 /// that this test would not see it.
 fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     let tight: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    for (w, what) in [("/*", "a comment a line does not show"), ("path=\"", "a module from elsewhere"), ("r#", "a name or a text in disguise")] {
+    for (w, what) in [("/*", "a comment a line does not show"), ("r#", "a name or a text in disguise"), ("#//", "an attribute in disguise"), ("#!//", "an attribute in disguise")] {
         if tight.contains(w) {
             return Err(format!("{file}: {w}: {what}"));
+        }
+    }
+    // Attributes by a list: one that names a path takes in a module from elsewhere, and there are
+    // more ways to write it than to look for.
+    for a in tight.split("#[").skip(1).chain(tight.split("#![").skip(1)) {
+        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\""].iter().any(|k| a.starts_with(k)) {
+            return Err(format!("{file}: #[{}: an attribute this test does not know", a.chars().take(20).collect::<String>()));
         }
     }
     let Some((code, tests)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return Ok(t) };
@@ -193,7 +203,8 @@ fn only_the_door_opens_a_file() {
             let outside = code.split_whitespace().collect::<String>().matches("modoutside").count();
             let own = file.ends_with("/lib.rs") && code.contains("\n#[cfg(test)]\nmod outside;\n");
             assert_eq!(outside, own as usize, "{file}: the tests' file is taken in");
-            for l in code.lines().map(str::trim).filter(|l| !l.starts_with("//") && reaches_out(&file, l)) {
+            // (a line that begins as a comment and has a quote may be the end of a text, and code)
+            for l in code.lines().map(str::trim).filter(|l| (!l.starts_with("//") || l.contains('"')) && reaches_out(&file, l)) {
                 found.push(format!("{file}: {l}"));
             }
         }
@@ -214,7 +225,7 @@ fn only_the_door_opens_a_file() {
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
-    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
+    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[path = r\"../x.rs\"]\npub mod x;\n", "#![allow(unused)]\n", "#! // x\n[path = \"x.rs\"]\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
         assert!(code("x", t).is_err(), "{t}");
     }
 }

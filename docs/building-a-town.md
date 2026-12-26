@@ -2,7 +2,7 @@
 
 How the towns of today's scene bricks were made, with the baker that worked map and heights
 together. That baker is no longer in the repository, so its files and commands named here are
-in git's history alone.
+in the history alone, up to commit 45e21439.
 
 How a place on the SS113 (Castel di Tusa, Cefalù, and the places after them) is made
 drivable, and how a branch with a map in progress is brought up to date with the tools.

@@ -233,8 +233,7 @@ pub fn group_deck(roads: &[Road], structs: &[Structure], g: &[usize]) -> GroupDe
     GroupDeck { o, u, nm, secs }
 }
 
-/// A railway deck's plan as the game draws it (`structures_view::rail_bridge`, and
-/// `bridge_solids` here): its line (`Scenery::pts`), arc length along it, the normals, and
+/// A railway deck's plan as the game draws it (`structures_view::rail_bridge`): its line (`Scenery::pts`), arc length along it, the normals, and
 /// its end faces (`Scenery::ends`: square to the line unless given; a skewed deck is a
 /// parallelogram in plan, its ends along the abutments).
 pub struct DeckFrame<'a> {

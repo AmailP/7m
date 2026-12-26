@@ -144,6 +144,8 @@ impl Shapes {
     fn bbox(&self) -> [f64; 4] {
         let all = self.roads.iter().map(|r| r.bbox).chain(self.houses.iter().map(|h| h.bbox)).chain(self.land.iter().map(|l| l.bbox)).chain(self.waters.iter().map(|w| w.bbox));
         let all = all.chain([&self.paths, &self.barriers, &self.lines].into_iter().flatten().map(|l| l.bbox));
+        let points = self.things.iter().map(|t| &t.at).chain(self.places.iter().map(|p| &p.at)).map(metres);
+        let all = all.chain(points.map(|p| [p[0], p[0], p[1], p[1]]));
         all.fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].max(b[3])])
     }
 
@@ -262,7 +264,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String
         let all = [all[0].max(own[0]), all[1].min(own[1]), all[2].max(own[2]), all[3].min(own[3])];
         // (a level-11 cell is over 3 km wide, a level-9 one over 12)
         for (kind, level, step) in [(Kind::Map, LEVEL, 1000.0), (Kind::Far, FAR_LEVEL, 4000.0)] {
-            for c in f.cells_in(all, level, step) {
+            for c in f.cells_meeting(all, level, step) {
                 let asked = bricks.is_empty() || bricks.iter().any(|b| b.parent(level) == c);
                 if c.parent(FRAME_LEVEL) != home || !asked {
                     continue;

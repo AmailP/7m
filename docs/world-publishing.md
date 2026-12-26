@@ -363,10 +363,9 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   level-11 cell, however far from its frame's origin) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.
-- Bricks of one level-5 cell share one frame, so a bake into a folder that already holds
-  bricks in a level-5 cell uses the frame the folder has there, and its bricks join that
-  region. The lot's platform stands that way in
-  the packs in use. In the coast-and-Busa pack, whose Busa region holds bricks
+- Bricks of one level-5 cell share one frame: in the packs in use, bricks added to a folder that
+  held some in that cell took the frame the folder had there and joined its region. The lot's
+  platform stands that way. In the coast-and-Busa pack, whose Busa region holds bricks
   in the lot's cell 477c in cell 4784's frame, it is one more brick of the Busa's region,
   in that frame: the region keeps its name, the lot is one of its places (G stops there),
   and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
@@ -376,10 +375,7 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   refusal reads the sea of the far cell at the point; only the sea surface round the car
   uses a reach: it is drawn at the highest sea of the far cells within its 60 km
   (`World::sea_within`). So the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
-  The lot is baked last: a scene baked into a folder where the lot's platform is already a
-  region of its own in 477c, and whose far field reaches there, is refused (one frame per
-  level-5 cell), with words that say so. A
-  region whose far cells lie in more than one level-5 cell has a directory for each
+  A region whose far cells lie in more than one level-5 cell has a directory for each
   (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
   in all of them: the deck's in 477c as the Busa's in 4784.
 - The globe reads the world through the same source, in the background

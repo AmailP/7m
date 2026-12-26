@@ -2,7 +2,7 @@
 # about half an hour:
 #   game    the game built without warnings, its tests (with the baked scene fetched, so
 #           the tests that drive on it really run) and the self-test;
-#   crates  the tests of the physics, the scene crates (cells, map, scene) and the MCP server,
+#   crates  the tests of the physics, the scene crates (cells, the two bakers, scene) and the MCP server,
 #           which need neither the game nor its system packages, and the web build's check.
 #
 # Runs for pull requests into main and when started by hand; never on a schedule. A newer

@@ -278,12 +278,7 @@ fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {
 
 /// A tile's 2 m ground: the blocks of `l` (in its own geometry) that its cut keeps
 /// ([`cut`]), for a lattice of the same geometry as the whole area's (its ground as
-/// measured, `bricks`).
-pub fn cut_ground(l: &Lattice, f: &S2Frame, cell: Cell) -> Lattice {
-    cut_ground_in(l, f, cell, GROUND_MARGIN)
-}
-
-/// [`cut_ground`] with the nodes kept `gm` beyond the cell [m].
+/// measured, `bricks`), with the nodes kept `gm` beyond the cell [m].
 pub fn cut_ground_in(l: &Lattice, f: &S2Frame, cell: Cell, gm: f64) -> Lattice {
     cut_lattice(l, &Outline { k: f.corners(cell) }, gm, GROUND_BLOCK)
 }

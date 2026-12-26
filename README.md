@@ -208,8 +208,8 @@ clicked (here with `--control`, this computer only, and a made-up key):
 
 - [Player's guide](docs/manual.md): gamepad and wheel in depth, force feedback, setups,
   telemetry, graphics quality, where your files live, known limits.
-- [Real roads](docs/real-roads.md): the scenes, their data and credits, baking and editing
-  the map.
+- [Real roads](docs/real-roads.md): the scenes, their data and credits, and how they
+  were made.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
 - [Architecture](docs/architecture.md): the crates and how they fit together, as C4

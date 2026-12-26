@@ -1531,7 +1531,7 @@ impl Scene {
         // 605 m), v8 (no drawing rules: read as 0, the drawing of before the town work) and v9
         // (no world records) are still read.
         if !(3..=VERSION).contains(&version) {
-            return Err(format!("scene file format v{version}, this build reads v3 to v{VERSION}: bake it again"));
+            return Err(format!("scene file format v{version}, this build reads v3 to v{VERSION}: scripts/fetch-scenes.sh fetches the scene pack"));
         }
         let v4 = version >= 4;
         let v5 = version >= 5;
@@ -1999,7 +1999,7 @@ mod tests {
         assert_eq!(Scene::from_bytes(&b6).unwrap(), old);
         // A newer one is refused, with a message.
         let e = Scene::from_bytes(&stamp(VERSION + 1)).unwrap_err();
-        assert!(e.contains("bake it again"), "{e}");
+        assert!(e.contains("fetch-scenes.sh"), "{e}");
     }
 
     /// A node field read at a located point (`Patch::locate`, then `sample_at`) is what

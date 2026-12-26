@@ -235,12 +235,19 @@ pub fn roads(ways: &[Feature], x: &mut Texts) -> (Vec<Whole>, Vec<(Line, Vec<P2>
                 p.reverse();
             }
             let w = way(*e);
-            // (a way cut where another meets it is one stretch)
-            if road.ways.last().is_none_or(|s| s.id != w.id()) {
-                let tags = says::road(w, x);
-                let tags = if *f { tags } else { tags.turned() };
-                road.ways.push(Stretch { from: cms.len().saturating_sub(1) as u32, id: w.id(), kind: kind_of(w).unwrap(), tags });
+            let tags = says::road(w, x);
+            let tags = if *f { tags } else { tags.turned() };
+            // (a way cut where another meets it is one stretch; one that ends in a loop on itself
+            // may be walked along its points on the one part and against them on the other)
+            let last = road.ways.last();
+            if last.is_none_or(|s| s.id != w.id()) {
                 id.extend(w.id().to_le_bytes());
+            }
+            if last.is_none_or(|s| s.id != w.id() || s.tags != tags) {
+                let from = cms.len().saturating_sub(1) as u32;
+                // (a way that is one point in whole centimetres has no stretch)
+                road.ways.pop_if(|s| s.from == from);
+                road.ways.push(Stretch { from, id: w.id(), kind: kind_of(w).unwrap(), tags });
             }
             for q in &p[usize::from(!pts.is_empty())..] {
                 // (points of the map a centimetre apart are one)
@@ -324,6 +331,37 @@ mod tests {
 
     fn tags_of(t: &[(&str, &str)]) -> Tags {
         driven(&[(1, t, EAST)]).0[0].ways[0].tags.clone()
+    }
+
+    #[test]
+    fn a_way_that_ends_in_a_loop_has_its_sides_right_all_round() {
+        // Out to the east, round and back to where the round begins. The walk is on the left as
+        // the way is drawn; no step of it is another's, or another's backwards.
+        // The round ends in line with the way in, so it is walked against its points.
+        let tags = [("highway", "residential"), ("sidewalk", "left")];
+        let left = says_of(&tags);
+        for flip in [1.0, -1.0] {
+            let way = [[0.0, 0.0], [80.0, 0.0], [90.0, 50.0], [150.0, 40.0], [140.0, 0.0], [80.0, 0.0]].map(|p| [flip * p[0], p[1]]);
+            let (roads, _, _) = driven(&[(1, &tags, &way)]);
+            let mut seen = [0, 0];
+            for r in &roads {
+                for (k, w) in r.pts.windows(2).enumerate() {
+                    let along = way.windows(2).any(|v| (0..2).all(|i| ((v[1][i] - v[0][i]) * 100.0 - (w[1][i] - w[0][i]) as f64).abs() < 5.0));
+                    let s = r.ways.iter().rev().find(|s| s.from as usize <= k).unwrap();
+                    assert_eq!(s.tags, if along { left.clone() } else { left.turned() }, "flip {flip}, step {k}");
+                    seen[along as usize] += 1;
+                }
+            }
+            assert!(seen[0] + seen[1] == 5 && seen[0] > 0 && seen[1] > 0, "{seen:?}");
+        }
+    }
+
+    /// What a way with these tags says, along its own points.
+    fn says_of(t: &[(&str, &str)]) -> Tags {
+        let v = serde_json::json!({"type": "way", "id": 1, "tags": t.iter().map(|(k, v)| (k.to_string(), serde_json::json!(v))).collect::<serde_json::Map<_, _>>(), "geometry": [{"lat": 38.0, "lon": 14.0}, {"lat": 38.0, "lon": 14.001}]});
+        let map = Map::of(elements_of(&serde_json::json!({ "elements": [v] })).unwrap());
+        let c = Cell::of_latlon(38.0, 14.0, FRAME_LEVEL);
+        says::road(&map.near(c, &frame_of(c))[0], &mut Texts::default())
     }
 
     #[test]

@@ -204,7 +204,6 @@ impl Columns {
         }
     }
 
-
     pub fn text(&mut self, c: usize, v: &mut String) {
         let n = self.count(c, v.len());
         if self.wrong.is_some() {

@@ -773,4 +773,35 @@ mod tests {
         assert_eq!(carve_of_runs(&b, &like).unwrap(), c);
         assert!(carve_of_runs(&b[..b.len() - 1], &like).is_err());
     }
+
+    #[test]
+    fn the_files_of_this_format_are_the_same_bytes() {
+        // The packs in players' hands and the online set hold these: names, codes and bytes as
+        // the program before the two bakers wrote them.
+        let c = Cell::from_token("478210c").unwrap();
+        let mut rows = Vec::new();
+        let mut all = Vec::new();
+        for kind in [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights] {
+            let mut o = Object::new(kind, c);
+            o.put(b"SCEN", (0..5000u32).flat_map(|v| (v * v % 97).to_le_bytes()).collect());
+            o.put(b"KIDS", vec![1, 2, 3]);
+            let b = o.to_bytes();
+            assert_eq!(Object::from_bytes(&b).unwrap(), o);
+            rows.push(Row { id: c.id(), kind, sum: Object::checksum(&b) });
+            all.push((o.path(&b), b.len(), fnv1a(&b)));
+        }
+        let list = List::of(rows).to_bytes();
+        all.push((List::path(c.parent(LIST_LEVEL)), list.len(), fnv1a(&list)));
+        let index = index_bytes(&[c.parent(LIST_LEVEL)]);
+        all.push((INDEX.into(), index.len(), fnv1a(&index)));
+        let got: Vec<String> = all.iter().map(|(p, n, h)| format!("{p} {n} {h:016x}")).collect();
+        assert_eq!(got, [
+            "osm/11/478210c.88d4ca4c9ab58ef4.brick.m7z 330 036cddfbe71278f4",
+            "open/11/478210c.88d4ca4c9ab58ef4.heights.m7z 330 999f507d72c351a7",
+            "osm/11/478210c.88d4ca4c9ab58ef4.coarse.m7z 330 fa9228faac38db46",
+            "open/11/478210c.88d4ca4c9ab58ef4.coarseheights.m7z 330 6710d3dcdbf6a0d9",
+            "osm/5/4784.list 84 49a9d1f3c94c64ce",
+            "index.m7i 24 74907d347f4c40bb",
+        ]);
+    }
 }
