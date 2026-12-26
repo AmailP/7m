@@ -2,11 +2,12 @@
 //! and signs, and the land's cover.
 
 use super::land::{Land, DRY, SEA};
+use super::meets::Paved;
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
 use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
-use m7_osm_format::{house, land, line, over, roof as said, thing, wall as walls, Brick, House};
+use m7_osm_format::{barrier, house, key, land, line, over, roof as said, thing, way, Brick, Line};
 use m7_open_format::{Step, Top, NODE};
 
 /// Plaster: whites, creams, ochres, pale pinks (as photographs of the coast's towns show
@@ -50,12 +51,12 @@ fn rectangle(pts: &[P2]) -> (f64, f64) {
     (best.1, best.2)
 }
 
-fn colour(c: u32) -> Option<[u8; 3]> {
-    c.checked_sub(1).map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8])
+fn colour(h: &Line, k: u8) -> Option<[u8; 3]> {
+    h.tags.get(k).map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8])
 }
 
 /// A house on its ground: as the map describes it, as high as the lidar shows it.
-fn building(h: &House, land: &Land) -> Option<Building> {
+fn building(h: &Line, land: &Land) -> Option<Building> {
     let pts = metres(&h.pts);
     let foots: Vec<f64> = split(&[&pts[..], &pts[..1]].concat(), 4.0).iter().map(|p| land.at(*p)).filter(|y| y.is_finite()).collect();
     if foots.is_empty() {
@@ -82,15 +83,15 @@ fn building(h: &House, land: &Land) -> Option<Building> {
     };
     let house = !matches!(top, roof::NONE | roof::SHELTER);
     if house {
-        top = match h.roof {
-            said::FLAT => roof::FLAT,
-            said::GABLE => roof::GABLE,
-            said::HIP => roof::HIP,
+        top = match h.tags.get(key::ROOF) {
+            Some(said::FLAT) => roof::FLAT,
+            Some(said::GABLE) => roof::GABLE,
+            Some(said::HIP) => roof::HIP,
             _ => top,
         };
     }
     let mut rise = if matches!(top, roof::GABLE | roof::HIP) { (0.19 * short).clamp(0.5, 2.4) } else if top == roof::SHELTER { 0.25 } else { 0.0 };
-    let tagged = if h.height > 0 { Some(h.height as f64 * 0.1) } else { (h.storeys > 0).then(|| STOREY * h.storeys as f64 + 0.5 + rise) };
+    let tagged = h.tags.get(key::HEIGHT).map(|v| v as f64 * 0.01).or_else(|| h.tags.get(key::STOREYS).filter(|n| *n > 0).map(|n| STOREY * n as f64 + 0.5 + rise));
     // What the lidar shows over it: 1 m in from its walls where it is that wide.
     let mut seen: Vec<[f64; 2]> = Vec::new();
     let b = bounds(&pts);
@@ -115,7 +116,7 @@ fn building(h: &House, land: &Land) -> Option<Building> {
     let low = of(0, 0.1).unwrap_or(0.0);
     match shown {
         Some(t) if house => {
-            if top == roof::FLAT || (t - low < 0.4 && size >= LARGE && h.roof == said::UNSAID) {
+            if top == roof::FLAT || (t - low < 0.4 && size >= LARGE && h.tags.get(key::ROOF).is_none()) {
                 (top, rise, height) = (roof::FLAT, 0.0, t);
             } else {
                 rise = ((t - low) / 0.8).clamp(0.5, 3.0).min(0.5 * t);
@@ -144,13 +145,13 @@ fn building(h: &House, land: &Land) -> Option<Building> {
         _ if tiles < 0.15 => d.pick(&TAN_TILES),
         _ => d.pick(&TILES),
     };
-    Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h.wall_colour).unwrap_or(wall), roof_rgb: colour(h.roof_colour).unwrap_or(cover) })
+    Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover) })
 }
 
 /// The map's houses, and those of a town's blocks it does not hold ([`lots`]).
-pub fn buildings(map: &Brick, land: &Land, roads: &Roads) -> Vec<Building> {
+pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Building> {
     let mapped = map.houses.iter().filter_map(|h| building(h, land));
-    let more = lots(map, land, roads);
+    let more = lots(map, paved, land, roads);
     mapped.chain(more.iter().filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? }))).collect()
 }
 
@@ -172,21 +173,20 @@ const ROOFED: f64 = 0.3;
 /// on land the map calls a town, what stands there in the lidar with a surface like a roof's,
 /// clear of the roads, the squares, the walls and the mapped houses. A block (nodes side by
 /// side) is cut along its longer side into lots as wide as a house, a deep one across too.
-fn lots(map: &Brick, land: &Land, roads: &Roads) -> Vec<(House, f64)> {
+fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<(Line, f64)> {
     let w = land.win;
     let mut town = vec![false; w.len()];
-    for l in &map.land {
+    for l in lands(map) {
         fill(&rings(&l.rings), &w, |n| town[n] = l.kind == land::TOWN);
     }
     if !town.contains(&true) {
         return Vec::new();
     }
     let mut stop = |r: &[Vec<P2>]| fill(r, &w, |n| town[n] = false);
-    map.squares.iter().for_each(|s| stop(&[metres(&s.pts)]));
-    map.junctions.iter().for_each(|j| stop(&rings(&j.rings)));
+    paved.iter().for_each(|s| stop(std::slice::from_ref(&s.ring)));
     let outlines: Vec<(Vec<P2>, [f64; 4])> = map.houses.iter().map(|h| metres(&h.pts)).map(|p| (bounds(&p), p)).map(|(b, p)| (p, b)).collect();
     // (a wall between a lane and a garden, a track and its poles)
-    let lines = map.walls.iter().map(|l| &l.pts).chain(map.lines.iter().filter(|l| matches!(l.kind, line::RAILWAY | line::TRACK)).map(|l| &l.pts)).map(|p| metres(p));
+    let lines = standing(map).chain(rails(map)).chain(tracks(map)).map(|l| &l.pts).map(|p| metres(p));
     let round = |p: &[P2]| [&p[..], &p[..1]].concat();
     for l in outlines.iter().map(|(p, _)| round(p)).chain(lines) {
         along(&l, 1.0, |p, _| {
@@ -261,7 +261,7 @@ fn lots(map: &Brick, land: &Land, roads: &Roads) -> Vec<(House, f64)> {
                     }
                     let pts = [[p0, a], [p1, a], [p1, b], [p0, b]].map(|q| [q[0] * u[0] - q[1] * u[1], q[0] * u[1] + q[1] * u[0]].map(|v: f64| (v * 100.0).round() as i32));
                     let id = w.node(own[0]);
-                    out.push((House { id: ((id.0 as u32 as u64) << 32) | id.1 as u32 as u64, pts: pts.to_vec(), ..Default::default() }, ridge));
+                    out.push((Line { id: ((id.0 as u32 as u64) << 32) | id.1 as u32 as u64, pts: pts.to_vec(), ..Default::default() }, ridge));
                 }
             }
             from = to;
@@ -315,16 +315,31 @@ fn hull(mut p: Vec<P2>) -> Vec<P2> {
     out
 }
 
+/// The map's walls that are drawn.
+fn standing(map: &Brick) -> impl Iterator<Item = &Line> {
+    map.barriers.iter().filter(|w| matches!(w.kind, barrier::WALL | barrier::RETAINING | barrier::TOWN_WALL))
+}
+
+fn rails(map: &Brick) -> impl Iterator<Item = &Line> {
+    map.lines.iter().filter(|l| l.kind == line::RAILWAY)
+}
+
+/// The tracks and private ways that are drawn.
+fn tracks(map: &Brick) -> impl Iterator<Item = &Line> {
+    map.paths.iter().filter(|l| matches!(l.kind, way::UNCLASSIFIED..=way::SERVICE | way::TRACK))
+}
+
 /// The walls of the map and the steps the lidar shows in the ground, off the roads.
 pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads) -> Vec<Wall> {
     let mut out = Vec::new();
-    for w in &map.walls {
+    for w in standing(map) {
         let (kind, high, thick) = match w.kind {
-            walls::RETAINING => (wall::RETAINING, 2.0, 0.35),
-            walls::TOWN => (wall::FREE, 4.2, 0.8),
+            barrier::RETAINING => (wall::RETAINING, 2.0, 0.35),
+            barrier::TOWN_WALL => (wall::FREE, 4.2, 0.8),
             _ => (wall::FREE, 1.8, 0.35),
         };
-        let high = if w.height > 0 { w.height as f64 * 0.1 } else { high };
+        let said = w.tags.get(key::HEIGHT).map(|v| v as f64 * 0.01);
+        let high = said.unwrap_or(high);
         let pts = split(&metres(&w.pts), 2.0);
         let ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
         let free: Vec<usize> = (0..pts.len()).filter(|&i| ground[i].is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > 0.3).collect();
@@ -340,7 +355,7 @@ pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads) -> Vec<Wal
             let of = |i: usize| match kind {
                 wall::RETAINING => {
                     let (lo, hi) = sides(i);
-                    let top = if w.height > 0 { lo + high } else { hi.max(lo + 1.0) };
+                    let top = if said.is_some() { lo + high } else { hi.max(lo + 1.0) };
                     [lo - 0.2, top]
                 }
                 _ => [ground[i] - 0.2, ground[i] + high],
@@ -364,15 +379,15 @@ pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads) -> Vec<Wal
 /// ways, drawn only.
 pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>) {
     let (mut rail, mut minor, mut built) = (Vec::new(), Vec::new(), Vec::new());
-    for l in map.lines.iter().filter(|l| matches!(l.kind, line::RAILWAY | line::TRACK)) {
+    for (l, track) in rails(map).map(|l| (l, true)).chain(tracks(map).map(|l| (l, false))) {
         let pts = split(&metres(&l.pts), 4.0);
         let ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
         if pts.len() < 2 {
             continue;
         }
         let (a, b) = (pts[0], pts[pts.len() - 1]);
-        let track = l.kind == line::RAILWAY;
-        if l.over == over::GROUND {
+        let lies = l.tags.get(key::OVER);
+        if lies.is_none() {
             for run in (0..pts.len()).filter(|&i| ground[i].is_finite()).collect::<Vec<_>>().chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
                 let pts = run.iter().map(|&i| {
                     // (a track is even over a few metres; the lidar's ground is not)
@@ -387,7 +402,7 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
         }
         let (Some(y0), Some(y1)) = (Some(ground[0]).filter(|y| y.is_finite()), Some(ground[pts.len() - 1]).filter(|y| y.is_finite())) else { continue };
         let long: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
-        if l.over == over::BRIDGE {
+        if lies == Some(over::BRIDGE) {
             let mut s = 0.0;
             let deck: Vec<[f64; 3]> = (0..pts.len())
                 .map(|i| {
@@ -407,7 +422,7 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
             for (from, to, y) in [(a, pts[1], y0), (b, pts[pts.len() - 2], y1)] {
                 // (an end cut off with the brick is not a mouth)
                 let d = dist(from, to).max(1e-9);
-                let open = map.lines.iter().any(|o| o.kind == line::RAILWAY && o.over != over::TUNNEL && [o.pts.first(), o.pts.last()].into_iter().flatten().any(|q| dist(q.map(|v| v as f64 * 0.01), from) < 1.0));
+                let open = rails(map).any(|o| !o.tags.is(key::OVER, over::TUNNEL) && [o.pts.first(), o.pts.last()].into_iter().flatten().any(|q| dist(q.map(|v| v as f64 * 0.01), from) < 1.0));
                 if open {
                     built.push(Scenery { kind: scenery::PORTAL, pts: vec![[from[0], y, from[1]], [from[0] + (to[0] - from[0]) / d, y, from[1] + (to[1] - from[1]) / d]], half: 3.2, height: 6.8, ends: None });
                 }
@@ -445,10 +460,15 @@ pub fn props(map: &Brick, land: &Land, roads: &Roads) -> Vec<Prop> {
         }
         let y = land.at(p);
         let to_road = near.map(|s| [s.p[0] - p[0], s.p[1] - p[1]]);
-        let looks = if t.looks == [0, 0] { to_road.unwrap_or([1.0, 0.0]) } else { t.looks.map(|v| v as f64) };
-        y.is_finite().then(|| Prop { kind, p: [p[0], y, p[1]], yaw: heading(looks), value: t.value as f32 })
+        let looks = t.tags.get(key::FACES).map(|a| (a as f64).to_radians()).map_or(to_road.unwrap_or([1.0, 0.0]), |a| [a.sin(), -a.cos()]);
+        y.is_finite().then(|| Prop { kind, p: [p[0], y, p[1]], yaw: heading(looks), value: t.tags.get(key::KM).unwrap_or(0) as f32 })
     };
     map.things.iter().filter_map(one).collect()
+}
+
+/// The map's land that has a cover of its own here.
+fn lands(map: &Brick) -> impl Iterator<Item = &m7_osm_format::Land> {
+    map.land.iter().filter(|l| !matches!(l.kind, land::PITCH | land::POOL | land::CEMETERY))
 }
 
 /// What a kind of the map's land is to the car and the eye.
@@ -461,7 +481,7 @@ fn cover_of(kind: u8) -> Cover {
         land::ORCHARD => Cover::Orchard,
         land::WETLAND => Cover::Wetland,
         land::GRAVEL => Cover::Gravel,
-        land::PAVED => Cover::Paved,
+        land::PARKING | land::SQUARE => Cover::Paved,
         _ => Cover::Scrub,
     }
 }
@@ -479,7 +499,7 @@ fn bare(h: f64, slope: f64, p: P2) -> Cover {
 pub fn far_cover(map: &Brick, far: &Dense, wet: impl Fn(usize) -> bool) -> Dense {
     let w = Win { i0: (far.x0 / far.cell).round() as i64, k0: (far.z0 / far.cell).round() as i64, ni: far.nx, nk: far.nz, cell: far.cell, off: 0.0 };
     let mut kind = vec![None; w.len()];
-    for l in &map.land {
+    for l in lands(map) {
         fill(&rings(&l.rings), &w, |n| kind[n] = Some(cover_of(l.kind)));
     }
     let class = |n: usize| {
@@ -512,7 +532,7 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
     let b = [lw.place(0)[0], lw.place(lw.len() - 1)[0], lw.place(0)[1], lw.place(lw.len() - 1)[1]];
     let w = Win::over(b, CELL, 0.5, COVER_TILE as i64);
     let mut kind = vec![None; w.len()];
-    for l in &map.land {
+    for l in lands(map) {
         fill(&rings(&l.rings), &w, |n| kind[n] = Some(l.kind));
     }
     let mut house = vec![1e9f32; w.len()];
@@ -534,7 +554,7 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
                     match kind[n] {
                         // (a yard or an alley; further from a house a garden)
                         Some(land::TOWN) | None if house[n] < 5.0 => Cover::Paved,
-                        Some(land::PAVED) => Cover::Paved,
+                        Some(land::PARKING | land::SQUARE) => Cover::Paved,
                         _ if slope > STEEP => Cover::Rock,
                         // (green under the trees of a park or a garden)
                         Some(land::TOWN | land::GRASS) if land.stands(p) > 0.0 => Cover::Scrub,
@@ -548,7 +568,7 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
             c as u8 as f32
         })
         .collect();
-    for l in map.lines.iter().filter(|l| l.kind == line::RAILWAY && l.over == over::GROUND) {
+    for l in rails(map).filter(|l| l.tags.get(key::OVER).is_none()) {
         along(&metres(&l.pts), 2.0, |p, d| {
             for side in [-1.5, 1.5] {
                 if let Some(n) = w.nearest([p[0] - side * d[1], p[1] + side * d[0]]) {
@@ -580,7 +600,8 @@ pub fn trees(map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &Cove
     // (3 m clear of a house and of a wall 1 m, of a track 4 m: a wall's node counts as 2 m on)
     houses.iter().for_each(|h| stamp(&[&h.pts[..], &h.pts[..1]].concat(), 0.0));
     walls.iter().filter(|w| w.kind != wall::TERRACE).for_each(|w| stamp(&w.pts, 1.5));
-    map.lines.iter().filter(|l| matches!(l.kind, line::RAILWAY | line::TRACK)).for_each(|l| stamp(&metres(&l.pts), if l.kind == line::RAILWAY { -1.0 } else { 0.5 }));
+    rails(map).for_each(|l| stamp(&metres(&l.pts), -1.0));
+    tracks(map).for_each(|l| stamp(&metres(&l.pts), 0.5));
     w.spread(&mut taken);
     let clear = |p: P2, road: f64| {
         let n = w.nearest(p)?;

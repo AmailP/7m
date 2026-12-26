@@ -170,9 +170,6 @@ impl Feature<'_> {
     pub fn shape(&self) -> Shape {
         self.of.shape
     }
-    pub fn text(&self, k: &str) -> String {
-        self.tag(k).unwrap_or_default().to_string()
-    }
     /// A way's points; none of a node or a relation.
     pub fn way(&self) -> Option<&[[f64; 2]]> {
         (self.of.shape == Shape::Way).then(|| self.lines[0].as_slice())

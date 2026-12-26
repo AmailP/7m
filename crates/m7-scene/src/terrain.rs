@@ -1392,7 +1392,8 @@ impl SceneTerrain {
             // (a part's road is a piece of a whole road: its widest formation and its first
             // section's length are the whole road's, `format::RoadPiece`, so the piece gets
             // the same surface)
-            let reach = pieces[ri].half + if street { STREET_BLEND } else { BLEND1 };
+            let half = ss.iter().map(|s| form(s, 0).max(form(s, 1))).fold(pieces[ri].half, f64::max);
+            let reach = half + if street { STREET_BLEND } else { BLEND1 };
             let mut lim = inner_limits(ss, pieces[ri].ds0);
             let mut hold = vec![[false; 2]; ss.len()];
             if !street && !scene.railway.is_empty() {
@@ -1669,9 +1670,11 @@ impl SceneTerrain {
         for (pi, p) in patches.iter().enumerate() {
             let p = &p.p;
             let i0 = ((p.x0 - lo[0]) / icell).floor().max(0.0) as usize;
-            let i1 = (((p.x0 + p.cell * (p.nx - 1) as f64 - lo[0]) / icell).floor() as usize).min(inx - 1);
             let k0 = ((p.z0 - lo[1]) / icell).floor().max(0.0) as usize;
-            let k1 = (((p.z0 + p.cell * (p.nz - 1) as f64 - lo[1]) / icell).floor() as usize).min(inz - 1);
+            // (squares side by side: the cell past a side is the next one's alone)
+            let last = |v: f64| if p.within.is_empty() { v.floor() } else { v.ceil() - 1.0 } as usize;
+            let i1 = last((p.x0 + p.cell * (p.nx - 1) as f64 - lo[0]) / icell).min(inx - 1);
+            let k1 = last((p.z0 + p.cell * (p.nz - 1) as f64 - lo[1]) / icell).min(inz - 1);
             for iz in k0..=k1 {
                 for ix in i0..=i1 {
                     let c = iz * inx + ix;

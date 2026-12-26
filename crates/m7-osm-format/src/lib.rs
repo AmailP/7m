@@ -1,23 +1,31 @@
-//! The format of the scene bricks' folder `osm/` (v12): the map's shapes seen from above, and
-//! how they are written and read. No source is read here: the ODbL Baker (`m7_osm`) makes
-//! the shapes from the map's files, the game reads them and gives them their heights.
+//! The format of the scene bricks' folder `osm/` (v12): what the map says, seen from above, and
+//! how it is written and read. No source is read here: the ODbL Baker (`m7_osm`) takes it
+//! from the map's files; the game reads it, and what a rule can work out (widths, the
+//! edges of junctions, paint) and every height is worked out there.
 //!
-//! - **What a brick holds** ([`Brick`]): roads as centre lines with widths, the paved edge of
-//!   junctions, paint, houses, walls, land, water, railways and places. No height: the map
-//!   has none.
-//! - **Positions** are whole millimetres (roads) or centimetres in the frame of the brick's
-//!   level-5 cell ([`frame_of`]), x to the east and z to the south.
-//! - **A brick is read alone**: it has everything within [`MARGIN`] of its cell. A road is a
-//!   piece of a whole one and says which piece ([`Road::first`]); a bridge or tunnel that
-//!   touches the brick is there from end to end. Two bricks give a shape the same bytes.
+//! - **What a brick holds** ([`Brick`]): roads and paths as the map's own points, houses,
+//!   barriers, land, water, lines and what stands at a point, each with its kind and with what
+//!   the map says of it and nothing else ([`Tags`]). What it does not say is not stored, and
+//!   neither is a value a rule gives: when such a rule changes no brick is baked again. Two
+//!   things are settled by the baker, and changing them bakes the bricks again: which ways
+//!   are public roads, and which of them go on as one road.
+//! - **Positions** are whole centimetres in the frame of the brick's level-5 cell
+//!   ([`frame_of`]), x to the east and z to the south. Roads meet where they have a point in
+//!   common.
+//! - **A brick** has everything within [`MARGIN`] of its cell. A road is a piece of a whole
+//!   one and says which piece ([`Road::first`]); a bridge or tunnel that touches the brick is
+//!   there from end to end, with what leads up to it; a paved square is there whole. Two
+//!   bricks have a shape alike.
 
 mod columns;
+mod says;
 
 use columns::Columns;
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
 use m7_cells::object::write_set;
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
+pub use says::*;
 use std::path::Path;
 
 /// The folder, and the licence written beside its bricks.
@@ -62,189 +70,131 @@ pub fn frame_of(c: Cell) -> S2Frame {
     S2Frame::of(&Tangent::of_cell(c.parent(FRAME_LEVEL)))
 }
 
-/// A kind of road or street, by what the map calls it.
-pub mod class {
-    /// Motorways, and the main roads between towns.
+/// What the map calls a road or a path.
+pub mod way {
     pub const MOTORWAY: u8 = 0;
-    pub const MAIN: u8 = 1;
-    /// Other through roads.
-    pub const ROAD: u8 = 2;
-    /// Slip roads and the links of junctions.
-    pub const LINK: u8 = 3;
-    /// Streets, and lanes open to cars.
-    pub const STREET: u8 = 4;
+    pub const TRUNK: u8 = 1;
+    pub const PRIMARY: u8 = 2;
+    pub const SECONDARY: u8 = 3;
+    pub const TERTIARY: u8 = 4;
+    /// The slip roads and links of each of these.
+    pub const MOTORWAY_LINK: u8 = 5;
+    pub const TRUNK_LINK: u8 = 6;
+    pub const PRIMARY_LINK: u8 = 7;
+    pub const SECONDARY_LINK: u8 = 8;
+    pub const TERTIARY_LINK: u8 = 9;
+    pub const UNCLASSIFIED: u8 = 10;
+    pub const RESIDENTIAL: u8 = 11;
+    pub const LIVING_STREET: u8 = 12;
+    pub const SERVICE: u8 = 13;
+    pub const PEDESTRIAN: u8 = 14;
+    pub const TRACK: u8 = 15;
+    /// (with bridleways)
+    pub const PATH: u8 = 16;
+    pub const FOOTWAY: u8 = 17;
+    pub const STEPS: u8 = 18;
+    pub const CYCLEWAY: u8 = 19;
 }
 
-/// What a road is paved with.
-pub mod surface {
-    pub const ASPHALT: u8 = 0;
-    pub const STONE: u8 = 1;
-    pub const GRAVEL: u8 = 2;
-}
-
-/// How a stretch of road or railway lies.
-pub mod over {
-    pub const GROUND: u8 = 0;
-    pub const BRIDGE: u8 = 1;
-    pub const TUNNEL: u8 = 2;
-}
-
-/// A stretch of a road on a bridge or in a tunnel.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Span {
-    /// `over::*`.
-    pub kind: u8,
-    /// Its first and last point, by their numbers in the whole road.
-    pub from: u32,
-    pub to: u32,
-    pub name: String,
-}
-
-/// A piece of a road: its centre line, a point about every metre.
+/// A piece of a road that is driven: the map's own points.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Road {
     /// The whole road's own number, the same in every brick.
     pub key: u32,
-    /// `class::*`.
-    pub class: u8,
-    pub name: String,
-    /// The map's ways it is made of.
-    pub ways: Vec<u64>,
-    pub lanes: u8,
-    /// One way only, along its points.
-    pub oneway: bool,
-    /// The number of this piece's first point in the whole road, how many points the whole
-    /// road has, and its length [mm].
+    /// The number of this piece's first point in the whole road, and how many points that has.
     pub first: u32,
     pub count: u32,
+    /// How far along the whole road its first point lies, and the whole road's length, both as
+    /// [`step`] adds them up [mm].
+    pub start: u32,
     pub length: u32,
-    /// The whole road's widest half width with verge or pavement [cm].
-    pub widest: u16,
-    /// Whether the whole road's start and end lie on another road.
-    pub meets: [bool; 2],
-    /// Whether its centre and edge lines are painted.
-    pub marked: bool,
-    /// Its verge, each side [cm].
-    pub verge: u16,
-    /// [mm]
+    /// [cm]
     pub pts: Vec<[i32; 2]>,
-    /// The paved half width to the left and right, a point each [cm].
-    pub left: Vec<u16>,
-    pub right: Vec<u16>,
-    /// The raised pavement beyond it, left and right [cm]; 0: none.
-    pub walk_left: Vec<u8>,
-    pub walk_right: Vec<u8>,
-    /// `surface::*`, a point each.
-    pub surface: Vec<u8>,
-    /// Every bridge and tunnel of the whole road.
-    pub spans: Vec<Span>,
+    /// The map's ways it is made of here, in order: the first from its first point.
+    pub ways: Vec<Stretch>,
 }
 
-/// Where roads meet: one paved surface.
+/// What a road is from one of its points on.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Junction {
-    /// The rectangle it takes from the roads' own surfaces [x0, x1, z0, z1, cm].
-    pub from: [i32; 2],
-    pub to: [i32; 2],
-    /// The paved surface's edges [cm]: inside is what an odd number of rings go round.
-    pub rings: Vec<Vec<[i32; 2]>>,
-}
-
-/// A traffic island's edge [cm], and how high its kerb stands [cm]; 0: painted.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Island {
-    pub pts: Vec<[i32; 2]>,
-    pub kerb: u8,
-}
-
-/// Paint on the road.
-pub mod paint {
-    /// A line along its points.
-    pub const LINE: u8 = 0;
-    /// A bar across the lane. (As with [`GIVE_WAY`], the drivers come along the points'
-    /// right-hand normal.)
-    pub const STOP: u8 = 1;
-    /// A row of triangles.
-    pub const GIVE_WAY: u8 = 2;
-    /// A zebra crossing, its points across the road.
-    pub const ZEBRA: u8 = 4;
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Paint {
-    /// `paint::*`.
+pub struct Stretch {
+    /// The point's number in the whole road.
+    pub from: u32,
+    /// The way's number in the map.
+    pub id: u64,
+    /// `way::*`.
     pub kind: u8,
-    pub width: u16,
-    /// A dash's length and the step from one to the next [cm]; 0, 0: solid.
-    pub dash: [u16; 2],
-    pub pts: Vec<[i32; 2]>,
+    pub tags: Tags,
 }
 
-/// A paved square or car park that a road runs into [cm].
+/// The length from one point [cm] of a road to the next, in whole millimetres: added up it is the
+/// same wherever a piece begins.
+pub fn step(a: [i32; 2], b: [i32; 2]) -> u32 {
+    let d = [0, 1].map(|k| 10.0 * (b[k] as f64 - a[k] as f64));
+    (d[0] * d[0] + d[1] * d[1]).sqrt().round() as u32
+}
+
+/// A line of the map, or an outline (its last point is not its first): a path, a house, a
+/// barrier, a railway.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Square {
-    pub surface: u8,
+pub struct Line {
+    /// Its number in the map.
+    pub id: u64,
+    /// Of [`way`], [`house`], [`barrier`] or [`line`](mod@line), by the list it is in.
+    pub kind: u8,
+    pub tags: Tags,
+    /// [cm]
     pub pts: Vec<[i32; 2]>,
 }
 
-/// What a house is, as far as its look goes.
+/// What a house is, as far as its look goes. (Outlines run counter-clockwise seen from above.)
 pub mod house {
     pub const HOUSE: u8 = 0;
     /// A roof on posts.
     pub const SHELTER: u8 = 1;
     pub const RUIN: u8 = 2;
-    /// A castle, a tower, a fort: bare stone.
+    /// A castle, a tower, a fort.
     pub const STRONGHOLD: u8 = 3;
     pub const CHURCH: u8 = 4;
     pub const STATION: u8 = 5;
     /// A hall, a shop, a works.
     pub const HALL: u8 = 6;
     pub const GREENHOUSE: u8 = 7;
+    pub const SHED: u8 = 8;
+    pub const GARAGE: u8 = 9;
+    pub const HOTEL: u8 = 10;
+    pub const APARTMENTS: u8 = 11;
 }
 
-/// A roof's shape.
-pub mod roof {
-    pub const UNSAID: u8 = 0;
-    pub const FLAT: u8 = 1;
-    pub const GABLE: u8 = 2;
-    pub const HIP: u8 = 3;
-}
-
-/// A building's outline.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct House {
-    /// Its number in the map.
-    pub id: u64,
-    /// `house::*`, `roof::*`.
-    pub kind: u8,
-    pub roof: u8,
-    /// Its storeys and its height to the top [dm]; 0: not said.
-    pub storeys: u8,
-    pub height: u16,
-    /// The colours of its walls and roof, each one more than red, green and blue as one
-    /// number; 0: not said.
-    pub wall_colour: u32,
-    pub roof_colour: u32,
-    /// Counter-clockwise seen from above, not closed [cm].
-    pub pts: Vec<[i32; 2]>,
-}
-
-/// What a wall is.
-pub mod wall {
-    pub const FREE: u8 = 0;
+/// What keeps people in or out, or holds the ground.
+pub mod barrier {
+    pub const WALL: u8 = 0;
     pub const RETAINING: u8 = 1;
-    pub const TOWN: u8 = 2;
+    pub const TOWN_WALL: u8 = 2;
+    pub const GUARD_RAIL: u8 = 3;
+    pub const FENCE: u8 = 4;
+    pub const HEDGE: u8 = 5;
+    /// (with bars that lift)
+    pub const GATE: u8 = 6;
+    pub const CHAIN: u8 = 7;
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Wall {
-    pub id: u64,
-    /// `wall::*`.
-    pub kind: u8,
-    /// [dm]; 0: not said.
-    pub height: u16,
-    /// [cm]
-    pub pts: Vec<[i32; 2]>,
+/// What any other line is.
+pub mod line {
+    pub const RAILWAY: u8 = 0;
+    /// The coast, land on its left.
+    pub const COAST: u8 = 1;
+    /// (with rivers, canals and ditches)
+    pub const STREAM: u8 = 2;
+    /// Of the far view: a main road.
+    pub const MAIN_ROAD: u8 = 3;
+    pub const WEIR: u8 = 4;
+    pub const DAM: u8 = 5;
+    pub const PLATFORM: u8 = 6;
+    pub const PIER: u8 = 7;
+    pub const BREAKWATER: u8 = 8;
+    /// The drop on its right.
+    pub const CLIFF: u8 = 9;
+    pub const TREE_ROW: u8 = 10;
 }
 
 /// What grows or lies on a piece of land.
@@ -258,7 +208,13 @@ pub mod land {
     pub const WETLAND: u8 = 6;
     pub const GRAVEL: u8 = 7;
     pub const TOWN: u8 = 8;
-    pub const PAVED: u8 = 9;
+    /// Paved squares, stored whole: a car park, a square open on foot.
+    pub const PARKING: u8 = 9;
+    pub const SQUARE: u8 = 10;
+    /// A field for a game, a swimming pool, a cemetery.
+    pub const PITCH: u8 = 11;
+    pub const POOL: u8 = 12;
+    pub const CEMETERY: u8 = 13;
 }
 
 /// A piece of land, the larger first in a brick's list, so that a later one lies on it.
@@ -266,6 +222,7 @@ pub mod land {
 pub struct Land {
     /// `land::*`.
     pub kind: u8,
+    pub tags: Tags,
     /// Inside is what an odd number of rings go round; cut off some way outside the brick [cm].
     pub rings: Vec<Vec<[i32; 2]>>,
 }
@@ -274,50 +231,44 @@ pub struct Land {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Water {
     pub id: u64,
-    pub name: String,
+    pub tags: Tags,
     /// As [`Land::rings`].
     pub rings: Vec<Vec<[i32; 2]>>,
 }
 
-/// What a line is.
-pub mod line {
-    /// A track or a private way: drawn, no road.
-    pub const TRACK: u8 = 0;
-    pub const RAILWAY: u8 = 1;
-    /// The coast, land on its left.
-    pub const COAST: u8 = 2;
-    /// A stream.
-    pub const STREAM: u8 = 3;
-    /// Of the far view: a main road.
-    pub const MAIN_ROAD: u8 = 4;
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Line {
-    pub id: u64,
-    /// `line::*`, `over::*`.
-    pub kind: u8,
-    pub over: u8,
-    /// [cm]
-    pub pts: Vec<[i32; 2]>,
-}
-
-/// What stands at a point.
+/// What stands or lies at a point.
 pub mod thing {
     pub const LAMP: u8 = 0;
     pub const MILESTONE: u8 = 1;
+    /// Of a road: where the traffic stops, gives way, or crosses people on foot.
     pub const STOP: u8 = 2;
     pub const GIVE_WAY: u8 = 3;
+    pub const CROSSING: u8 = 4;
+    pub const SIGNALS: u8 = 5;
+    pub const TOWN_SIGN: u8 = 6;
+    pub const SPEED_SIGN: u8 = 7;
+    pub const BUS_STOP: u8 = 8;
+    pub const MIRROR: u8 = 9;
+    /// A raised table or a hump.
+    pub const CALMING: u8 = 10;
+    pub const GATE: u8 = 11;
+    pub const BOLLARD: u8 = 12;
+    pub const TREE: u8 = 13;
+    /// (with chimneys)
+    pub const TOWER: u8 = 14;
+    pub const MAST: u8 = 15;
+    /// (with silos)
+    pub const TANK: u8 = 16;
+    pub const CRANE: u8 = 17;
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thing {
     /// `thing::*`.
     pub kind: u8,
-    /// Its middle [cm], and which way it looks: a step from there [cm]; 0, 0: not known.
+    pub tags: Tags,
+    /// Its middle [cm].
     pub at: [i32; 2],
-    pub looks: [i32; 2],
-    pub value: i32,
 }
 
 /// A town, a village, a square.
@@ -332,13 +283,14 @@ pub struct Place {
 /// The map of a brick, or of a cell of the far view (its land, waters, lines and places).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Brick {
+    /// The texts its [`Tags`] name, each once.
+    pub texts: Vec<String>,
+    /// Public roads and streets.
     pub roads: Vec<Road>,
-    pub junctions: Vec<Junction>,
-    pub islands: Vec<Island>,
-    pub squares: Vec<Square>,
-    pub paint: Vec<Paint>,
-    pub houses: Vec<House>,
-    pub walls: Vec<Wall>,
+    /// Drawn and not driven: tracks, private ways, footpaths, steps.
+    pub paths: Vec<Line>,
+    pub houses: Vec<Line>,
+    pub barriers: Vec<Line>,
     pub land: Vec<Land>,
     pub waters: Vec<Water>,
     pub lines: Vec<Line>,
@@ -355,114 +307,67 @@ fn rings(o: &mut Columns, c: usize, v: &mut Vec<Vec<[i32; 2]>>) {
     o.list(c, v, |o, r| o.points(c + 1, r));
 }
 
-fn road(o: &mut Columns, r: &mut Road) {
-    o.n(1, &mut r.key);
-    o.n(2, &mut r.class);
-    o.text(3, &mut r.name);
-    o.numbers(4, &mut r.ways);
-    o.n(6, &mut r.lanes);
-    o.n(7, &mut r.oneway);
-    o.n(8, &mut r.first);
-    o.n(9, &mut r.count);
-    o.n(10, &mut r.length);
-    o.n(11, &mut r.widest);
-    o.n(12, &mut r.meets[0]);
-    o.n(13, &mut r.meets[1]);
-    o.n(14, &mut r.marked);
-    o.n(15, &mut r.verge);
-    o.points(16, &mut r.pts);
-    o.numbers(19, &mut r.left);
-    o.numbers(21, &mut r.right);
-    o.numbers(23, &mut r.walk_left);
-    o.numbers(25, &mut r.walk_right);
-    o.numbers(27, &mut r.surface);
-    o.list(29, &mut r.spans, |o, s| {
-        o.n(30, &mut s.kind);
-        o.n(31, &mut s.from);
-        o.n(32, &mut s.to);
-        o.text(33, &mut s.name);
+/// How many tags in column `c`, their keys in the next, the values of key `k` in the `k`th after
+/// that: these are the last columns of a record.
+fn tags(o: &mut Columns, c: usize, t: &mut Tags) {
+    o.list(c, &mut t.0, |o, t| {
+        o.n(c + 1, &mut t.0);
+        o.n(c + 2 + t.0 as usize, &mut t.1);
     });
 }
 
-fn house(o: &mut Columns, h: &mut House) {
-    o.n(1, &mut h.id);
-    o.n(2, &mut h.kind);
-    o.n(3, &mut h.roof);
-    o.n(4, &mut h.storeys);
-    o.n(5, &mut h.height);
-    o.n(6, &mut h.wall_colour);
-    o.n(7, &mut h.roof_colour);
-    o.points(8, &mut h.pts);
+fn road(o: &mut Columns, r: &mut Road) {
+    o.n(1, &mut r.key);
+    o.n(2, &mut r.first);
+    o.n(3, &mut r.count);
+    o.n(4, &mut r.start);
+    o.n(5, &mut r.length);
+    o.points(6, &mut r.pts);
+    o.list(9, &mut r.ways, |o, s| {
+        o.n(10, &mut s.from);
+        o.n(11, &mut s.id);
+        o.n(12, &mut s.kind);
+        tags(o, 13, &mut s.tags);
+    });
+}
+
+fn lines(o: &mut Columns, v: &mut Vec<Line>) {
+    o.list(0, v, |o, l| {
+        o.n(1, &mut l.id);
+        o.n(2, &mut l.kind);
+        o.points(3, &mut l.pts);
+        tags(o, 6, &mut l.tags);
+    });
 }
 
 impl Brick {
     /// Its lists, each a section of its own.
     fn sections(&mut self, mut one: impl FnMut(&'static [u8; 4], &mut dyn FnMut(&mut Columns))) {
+        one(b"TEXT", &mut |o| o.list(0, &mut self.texts, |o, t| o.text(1, t)));
         one(b"ROAD", &mut |o| o.list(0, &mut self.roads, road));
-        one(b"JUNC", &mut |o| {
-            o.list(0, &mut self.junctions, |o, j| {
-                point(o, 1, &mut j.from);
-                point(o, 3, &mut j.to);
-                rings(o, 5, &mut j.rings);
-            })
-        });
-        one(b"ISLE", &mut |o| {
-            o.list(0, &mut self.islands, |o, i| {
-                o.n(1, &mut i.kerb);
-                o.points(2, &mut i.pts);
-            })
-        });
-        one(b"SQUA", &mut |o| {
-            o.list(0, &mut self.squares, |o, s| {
-                o.n(1, &mut s.surface);
-                o.points(2, &mut s.pts);
-            })
-        });
-        one(b"PAIN", &mut |o| {
-            o.list(0, &mut self.paint, |o, p| {
-                o.n(1, &mut p.kind);
-                o.n(2, &mut p.width);
-                o.n(3, &mut p.dash[0]);
-                o.n(4, &mut p.dash[1]);
-                o.points(5, &mut p.pts);
-            })
-        });
-        one(b"HOUS", &mut |o| o.list(0, &mut self.houses, house));
-        one(b"WALL", &mut |o| {
-            o.list(0, &mut self.walls, |o, w| {
-                o.n(1, &mut w.id);
-                o.n(2, &mut w.kind);
-                o.n(3, &mut w.height);
-                o.points(4, &mut w.pts);
-            })
-        });
+        one(b"PATH", &mut |o| lines(o, &mut self.paths));
+        one(b"HOUS", &mut |o| lines(o, &mut self.houses));
+        one(b"BARR", &mut |o| lines(o, &mut self.barriers));
         one(b"LAND", &mut |o| {
             o.list(0, &mut self.land, |o, l| {
                 o.n(1, &mut l.kind);
                 rings(o, 2, &mut l.rings);
+                tags(o, 6, &mut l.tags);
             })
         });
         one(b"WATR", &mut |o| {
             o.list(0, &mut self.waters, |o, w| {
                 o.n(1, &mut w.id);
-                o.text(2, &mut w.name);
-                rings(o, 3, &mut w.rings);
+                rings(o, 2, &mut w.rings);
+                tags(o, 6, &mut w.tags);
             })
         });
-        one(b"LINE", &mut |o| {
-            o.list(0, &mut self.lines, |o, l| {
-                o.n(1, &mut l.id);
-                o.n(2, &mut l.kind);
-                o.n(3, &mut l.over);
-                o.points(4, &mut l.pts);
-            })
-        });
+        one(b"LINE", &mut |o| lines(o, &mut self.lines));
         one(b"THIN", &mut |o| {
             o.list(0, &mut self.things, |o, t| {
                 o.n(1, &mut t.kind);
                 point(o, 2, &mut t.at);
-                point(o, 4, &mut t.looks);
-                o.n(6, &mut t.value);
+                tags(o, 4, &mut t.tags);
             })
         });
         one(b"PLAC", &mut |o| {
@@ -474,6 +379,37 @@ impl Brick {
         });
     }
 
+    fn each_tags(&mut self, mut f: impl FnMut(&mut Tags)) {
+        self.roads.iter_mut().flat_map(|r| &mut r.ways).for_each(|s| f(&mut s.tags));
+        for l in [&mut self.paths, &mut self.houses, &mut self.barriers, &mut self.lines] {
+            l.iter_mut().for_each(|l| f(&mut l.tags));
+        }
+        self.land.iter_mut().for_each(|l| f(&mut l.tags));
+        self.waters.iter_mut().for_each(|w| f(&mut w.tags));
+        self.things.iter_mut().for_each(|t| f(&mut t.tags));
+    }
+
+    /// The brick with the texts its tags name and no others, out of `all`, which they number now.
+    pub fn with_texts(mut self, all: &[String]) -> Brick {
+        let mut own: std::collections::BTreeMap<i32, i32> = Default::default();
+        let mut texts = Vec::new();
+        self.each_tags(|t| {
+            for (_, v) in t.0.iter_mut().filter(|t| says::TEXTS.contains(&t.0)) {
+                *v = *own.entry(*v).or_insert_with(|| {
+                    texts.push(all[*v as usize].clone());
+                    texts.len() as i32 - 1
+                });
+            }
+        });
+        self.texts = texts;
+        self
+    }
+
+    /// The text of a tag of this brick; empty where the map says none.
+    pub fn text(&self, t: &Tags, key: u8) -> &str {
+        t.get(key).and_then(|n| self.texts.get(usize::try_from(n).ok()?)).map_or("", String::as_str)
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == Brick::default()
     }
@@ -483,7 +419,7 @@ impl Brick {
         let mut out = Object::new(kind, cell);
         let empty = {
             let mut o = Columns::writer();
-            o.list(0, &mut Vec::<Island>::new(), |_, _| ());
+            lines(&mut o, &mut Vec::new());
             o.bytes()
         };
         self.sections(|tag, each| {
@@ -509,10 +445,16 @@ impl Brick {
         });
         wrong?;
         for r in &out.roads {
-            let n = r.pts.len();
-            if [r.left.len(), r.right.len(), r.walk_left.len(), r.walk_right.len(), r.surface.len()] != [n; 5] || n < 2 {
-                return Err("brick: a road whose widths are not one a point".into());
+            let ways = r.ways.first().is_some_and(|s| s.from <= r.first) && r.ways.windows(2).all(|w| w[0].from < w[1].from);
+            let whole = r.first as u64 + r.pts.len() as u64 <= r.count as u64 && r.start <= r.length;
+            if r.pts.len() < 2 || !ways || !whole {
+                return Err("brick: a road whose piece is none of its whole".into());
             }
+        }
+        let mut all = true;
+        out.each_tags(|t| all &= t.0.windows(2).all(|w| w[0].0 < w[1].0));
+        if !all {
+            return Err("brick: something said twice".into());
         }
         Ok(out)
     }
@@ -534,40 +476,24 @@ mod tests {
 
     fn full() -> Brick {
         let line = |n: i32| (0..n).map(|i| [i * 1000 - 5_000_000, i * i - 77]).collect::<Vec<_>>();
-        let road = Road {
-            key: u32::MAX,
-            class: class::STREET,
-            name: "Via Più".into(),
-            ways: vec![u64::MAX, 3, 12],
-            lanes: 2,
-            oneway: true,
-            first: 7,
-            count: 90,
-            length: 89_500,
-            widest: 420,
-            meets: [true, false],
-            marked: true,
-            verge: 25,
-            pts: line(20),
-            left: vec![250; 20],
-            right: (0..20).map(|i| 200 + i).collect(),
-            walk_left: vec![0; 20],
-            walk_right: vec![120; 20],
-            surface: vec![surface::STONE; 20],
-            spans: vec![Span { kind: over::TUNNEL, from: 9, to: 40, name: "Galleria".into() }],
+        let says = |v: &[(u8, i32)]| {
+            let mut t = Tags::default();
+            v.iter().for_each(|(k, v)| t.set(*k, *v));
+            t
         };
+        let first = Stretch { from: 5, id: u64::MAX, kind: way::PRIMARY, tags: says(&[(key::NAME, 0), (key::LANES, 2), (key::WIDTH, 720)]) };
+        let road = Road { key: u32::MAX, first: 7, count: 90, start: 12_345, length: 89_500, pts: line(20), ways: vec![first, Stretch { from: 9, id: 3, kind: way::PRIMARY, tags: says(&[(key::OVER, over::TUNNEL)]) }] };
+        let one = |id, kind, n, t: &[(u8, i32)]| Line { id, kind, tags: says(t), pts: line(n) };
         Brick {
-            roads: vec![road.clone(), Road { key: 5, name: String::new(), spans: Vec::new(), ..road }],
-            junctions: vec![Junction { from: [-100, 50], to: [300, 400], rings: vec![line(9), line(4)] }],
-            islands: vec![Island { pts: line(5), kerb: 15 }],
-            squares: vec![Square { surface: 1, pts: line(6) }],
-            paint: vec![Paint { kind: paint::STOP, width: 50, dash: [450, 1200], pts: line(2) }],
-            houses: vec![House { id: 9, kind: house::CHURCH, roof: roof::GABLE, storeys: 3, height: 95, wall_colour: 1 << 24, roof_colour: 1, pts: line(4) }],
-            walls: vec![Wall { id: 10, kind: wall::RETAINING, height: 20, pts: line(3) }],
-            land: vec![Land { kind: land::TREES, rings: vec![line(7), Vec::new()] }],
-            waters: vec![Water { id: 4, name: "Lago".into(), rings: vec![line(8)] }],
-            lines: vec![Line { id: 1, kind: line::RAILWAY, over: over::BRIDGE, pts: line(3) }],
-            things: vec![Thing { kind: thing::MILESTONE, at: [i32::MIN, i32::MAX], looks: [1, -1], value: -4 }],
+            texts: vec!["Via Più".into(), "Lago".into()],
+            roads: vec![road.clone(), Road { key: 5, ways: vec![Stretch::default()], ..road }],
+            paths: vec![one(8, way::STEPS, 3, &[(key::INCLINE, -10_000)])],
+            houses: vec![one(9, house::CHURCH, 4, &[(key::ROOF, roof::GABLE), (key::STOREYS, 3), (key::WALL_COLOUR, 0xffffff)])],
+            barriers: vec![one(10, barrier::RETAINING, 3, &[(key::HEIGHT, 200)]), one(11, barrier::FENCE, 2, &[])],
+            land: vec![Land { kind: land::TREES, tags: says(&[(key::LEAF, leaf::NEEDLE)]), rings: vec![line(7), Vec::new()] }],
+            waters: vec![Water { id: 4, tags: says(&[(key::NAME, 1)]), rings: vec![line(8)] }],
+            lines: vec![one(1, line::RAILWAY, 3, &[(key::OVER, over::BRIDGE)])],
+            things: vec![Thing { kind: thing::MILESTONE, at: [i32::MIN, i32::MAX], tags: says(&[(key::KM, 187)]) }],
             places: vec![Place { name: "Cefalù".into(), kind: "town".into(), at: [3, 4] }],
         }
     }
@@ -582,8 +508,33 @@ mod tests {
     }
 
     #[test]
+    fn what_the_map_does_not_say_takes_no_room() {
+        let bytes = |t: Tags| {
+            let mut v = vec![Line { pts: vec![[0, 0], [100, 0]], ..Default::default() }; 4000];
+            v[7].tags = t;
+            Brick { houses: v, ..Default::default() }.object(Kind::Map, cell()).payload().len()
+        };
+        let mut one = Tags::default();
+        one.set(key::ROOF_MADE, made::TILES);
+        assert!(bytes(one) - bytes(Tags::default()) < 90);
+    }
+
+    #[test]
+    fn a_brick_keeps_the_texts_it_names() {
+        let all = ["a", "Via Più", "b", "c"].map(String::from);
+        let mut t = [Tags::default(), Tags::default()];
+        t[0].set(key::NAME, 3);
+        t[1].set(key::NAME, 1);
+        t[1].set(key::LANES, 3);
+        let b = Brick { barriers: [&t[0], &t[1], &t[0]].map(|t| Line { tags: t.clone(), ..Default::default() }).to_vec(), ..Default::default() }.with_texts(&all);
+        assert_eq!(b.texts, ["c", "Via Più"]);
+        assert_eq!([0, 1, 2].map(|n| b.text(&b.barriers[n].tags, key::NAME)), ["c", "Via Più", "c"]);
+        assert_eq!(b.barriers[1].tags.get(key::LANES), Some(3));
+    }
+
+    #[test]
     fn a_line_that_runs_on_is_short() {
-        let b = Brick { walls: vec![Wall { pts: (0..5000).map(|i| [i * 1003, 9 - i * 377]).collect(), ..Default::default() }], ..Default::default() };
+        let b = Brick { barriers: vec![Line { pts: (0..5000).map(|i| [i * 1003, 9 - i * 377]).collect(), ..Default::default() }], ..Default::default() };
         let n = m7_cells::object::deflated_len(&b.object(Kind::Map, cell()).payload());
         assert!(n < 200, "{n} bytes for a straight line of 5,000 points");
     }

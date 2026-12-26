@@ -431,12 +431,17 @@ pub struct Patch {
     /// Kerb height at the nodes [m] (0 = none): where a kerbed pavement runs, the surface
     /// beyond the paved edge is raised by this (see `terrain`); stored in centimetres.
     pub kerb: Vec<f32>,
+    /// The rectangles [x0, x1, z0, z1], on its nodes' lines, that the patch holds within its
+    /// own: only there does it take the roads' place, and it blends into them at their union's
+    /// edge. Empty: in all of it. (In memory alone: a joined brick's patches are squares.)
+    pub within: Vec<[f64; 4]>,
 }
 
 impl Patch {
     #[inline]
     pub fn contains(&self, x: f64, z: f64) -> bool {
         x >= self.x0 && z >= self.z0 && x <= self.x0 + self.cell * (self.nx - 1) as f64 && z <= self.z0 + self.cell * (self.nz - 1) as f64
+            && (self.within.is_empty() || self.within.iter().any(|r| x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3]))
     }
     /// The raster cell holding (x, z) (clamped to the rectangle) and the point within it:
     /// (column, row, across, along), the last two 0 to 1.
@@ -477,9 +482,13 @@ impl Patch {
         }
     }
 
-    /// Distance inside the rectangle from its nearest border [m] (negative outside).
+    /// Distance inside the rectangle, or inside one of those it holds, from its nearest border
+    /// [m] (negative outside).
     #[inline]
     pub fn inset(&self, x: f64, z: f64) -> f64 {
+        if !self.within.is_empty() {
+            return self.within.iter().map(|r| (x - r[0]).min(r[1] - x).min(z - r[2]).min(r[3] - z)).fold(f64::NEG_INFINITY, f64::max);
+        }
         let x1 = self.x0 + self.cell * (self.nx - 1) as f64;
         let z1 = self.z0 + self.cell * (self.nz - 1) as f64;
         (x - self.x0).min(x1 - x).min(z - self.z0).min(z1 - z)
@@ -1650,7 +1659,7 @@ impl Scene {
             let h = raw.chunks_exact(4).map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64 / 1000.0 + H_BASE) as f32).collect();
             let sdf = r.take(nx * nz)?.iter().map(|&b| (b as i8 as f64 * SDF_STEP) as f32).collect();
             let kerb = if !v4 || r.u8()? == 0 { vec![0.0; nx * nz] } else { r.take(nx * nz)?.iter().map(|&b| b as f32 / 100.0).collect() };
-            patches.push(Patch { x0, z0, cell, nx, nz, h, sdf, blend, kerb });
+            patches.push(Patch { x0, z0, cell, nx, nz, h, sdf, blend, kerb, within: Vec::new() });
         }
         let n = r.count(1 << 20)?;
         let mut islands = Vec::with_capacity(n);
@@ -1861,7 +1870,7 @@ mod tests {
             trees: vec![Tree { p: [1.0, 2.0, 3.0], height: 4.0, kind: 1 }],
             structures: vec![Structure { kind: StructKind::Tunnel, road: 0, s: [1.0, 2.0], half: [4.0, 4.5], height: 5.0, piers: vec![1.5], name: "t".into() }],
             patches: vec![{
-                let mut p = Patch { x0: 0.0, z0: 0.0, cell: 0.5, nx: 2, nz: 2, h: vec![1.0, 2.0, 3.0, 4.25], sdf: vec![-1.0, 0.5, 6.35, -6.35], blend: 3.0, kerb: vec![0.0, 0.12, 0.0, 0.0] };
+                let mut p = Patch { x0: 0.0, z0: 0.0, cell: 0.5, nx: 2, nz: 2, h: vec![1.0, 2.0, 3.0, 4.25], sdf: vec![-1.0, 0.5, 6.35, -6.35], blend: 3.0, kerb: vec![0.0, 0.12, 0.0, 0.0], within: vec![] };
                 p.quantise();
                 p
             }],
@@ -2005,7 +2014,7 @@ mod tests {
             (x >> 11) as f64 / (1u64 << 53) as f64
         };
         let field: Vec<f32> = (0..nx * nz).map(|_| (next() * 40.0 - 20.0) as f32).collect();
-        let p = Patch { x0: -13.25, z0: 4.5, cell: 0.5, nx, nz, h: field.clone(), sdf: field.clone(), blend: 1.0, kerb: vec![] };
+        let p = Patch { x0: -13.25, z0: 4.5, cell: 0.5, nx, nz, h: field.clone(), sdf: field.clone(), blend: 1.0, kerb: vec![], within: vec![] };
         // (the reading as it was before the point was located apart)
         let whole = |v: &[f32], x: f64, z: f64| {
             let fx = ((x - p.x0) / p.cell).clamp(0.0, (p.nx - 1) as f64);

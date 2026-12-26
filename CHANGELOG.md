@@ -9,6 +9,10 @@
   not on the reviewed list or not its source's by content, and takes the bricks to bake as an
   argument. `7m --bake-lot` writes the lot's platform as a pack of its own
   and refuses a folder that holds bricks.
+- For developers: `osm/` holds what the map says and nothing worked out from it. The rules
+  (widths, lanes, pavements, lines, what a missing tag means) and the junctions are the
+  game's, made when a brick loads: each junction piece once, by the brick that holds its
+  middle.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.

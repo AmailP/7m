@@ -1,10 +1,11 @@
 //! The roads: the map's lines and widths laid on the ground, their bridges, tunnels, and the
 //! surfaces where they meet.
 
+use super::laid::{Class, Laid, Span};
 use super::land::Land;
-use super::plan::{bounds, dist, fill, rings, to_piece, Win, P2};
-use crate::format::{cut, flags, paint, surf, wall, Line3, Paint, Patch, Road, RoadKind, RoadPiece, RoadSample, StructKind, Structure, Wall};
-use m7_osm_format::{class, over, surface, Brick, Junction, Span};
+use super::meets::{box_of, Piece, Plan, MOST, NET, SIDE};
+use super::plan::{dist, P2};
+use crate::format::{cut, flags, wall, Line3, Patch, Road, RoadKind, RoadPiece, RoadSample, StructKind, Structure, Wall};
 use std::collections::HashMap;
 
 /// The mean of the ground this far each way along the road, taken twice, is the road's
@@ -31,17 +32,15 @@ const BORE: f64 = 5.0;
 const CROWN: f64 = 0.025;
 const STREET_CROWN: f64 = 0.02;
 const BANK: f64 = 0.07;
-/// The nodes of a junction's surface [m], and how far inside its rectangle it blends into
-/// the roads' own surfaces [m].
-const PATCH: f64 = 0.5;
+/// How far inside its zone a junction's surface blends into the roads' own [m].
 const BLEND: f64 = 6.0;
 /// Beyond the paving a junction's surface goes over to the ground within this [m].
 const FADE: f64 = 6.0;
 
-/// A road's height and what is not on the ground of it: (kind, first and last point, name).
+/// A road's height and what is not on the ground of it: (tunnel, first and last point, name).
 struct Profile {
     y: Vec<f64>,
-    over: Vec<(u8, usize, usize, String)>,
+    over: Vec<(bool, usize, usize, String)>,
 }
 
 /// Every road piece laid out, and where its points are.
@@ -171,7 +170,7 @@ fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
             continue;
         }
         let (mut a, mut b) = (a.max(0) as usize, b.min(n as i64 - 1) as usize);
-        if s.kind == over::BRIDGE {
+        if !s.tunnel {
             let (a0, b0) = (a, b);
             while a > 0 && a0 - a < PAST_END && stands_clear(a - 1) {
                 a -= 1;
@@ -181,7 +180,7 @@ fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
             }
         }
         taken[a..=b].fill(true);
-        found.push((s.kind, a, b, s.name.clone()));
+        found.push((s.tunnel, a, b, s.name.clone()));
     }
     // A deck the lidar shows where the road's line has no bridge: flat, clear of the ground,
     // and joined to it at both ends (a roof over a street is not).
@@ -199,13 +198,13 @@ fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
             };
             if lands(i, -1) && lands(j - 1, 1) {
                 taken[i..j].fill(true);
-                found.push((over::BRIDGE, i, j - 1, String::new()));
+                found.push((false, i, j - 1, String::new()));
             }
         }
         i = j;
     }
     let ground = y.clone();
-    for (kind, a, b, _) in &found {
+    for (tunnel, a, b, _) in &found {
         let (a, b) = (*a, *b);
         // (just past the ends, a little in, so that the edge of the cutting or the bank is not
         // taken for the road)
@@ -218,7 +217,7 @@ fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
         let end = past([b_ + 1, b_ + 2, b_ + 3]);
         y[a..=b].fill(f64::NAN);
         let seen = (a..=b).filter(|&i| deck[i].is_some()).count();
-        if *kind == over::BRIDGE && 5 * seen >= 3 * (b - a + 1) {
+        if !tunnel && 5 * seen >= 3 * (b - a + 1) {
             (a..=b).for_each(|i| y[i] = deck[i].unwrap_or(f64::NAN));
         } else {
             y[a] = start.or(end).unwrap_or(ground[a]);
@@ -229,7 +228,7 @@ fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
     let y = even(&even(&y, EVEN), EVEN);
     found.sort_by_key(|f| f.1);
     // A bridge with nothing under it is the road on its bank.
-    found.retain(|(kind, a, b, _)| *b > *a + 1 && (*kind != over::BRIDGE || (*a..=*b).any(|i| y[i] - ground[i] > UNDER)));
+    found.retain(|(tunnel, a, b, _)| *b > *a + 1 && (*tunnel || (*a..=*b).any(|i| y[i] - ground[i] > UNDER)));
     Profile { y, over: found }
 }
 
@@ -248,27 +247,16 @@ fn crossfall(bend: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (turn(crown), turn(bank))
 }
 
-pub fn name_of(kind: u8) -> StructKind {
-    if kind == over::TUNNEL { StructKind::Tunnel } else { StructKind::Bridge }
-}
-
 impl Roads {
-    pub fn new(map: &Brick, land: &Land) -> Roads {
+    pub fn new(laid: &[Laid], land: &Land) -> Roads {
         let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), near: HashMap::new() };
-        for r in map.roads.iter().filter(|r| r.pts.len() >= 2 && r.count >= 2) {
+        for r in laid {
             let ri = out.roads.len();
-            let pts: Vec<P2> = r.pts.iter().map(|p| p.map(|v| v as f64 * 0.001)).collect();
+            let (pts, ds) = (&r.pts, r.ds);
             let n = pts.len();
-            let ds = r.length as f64 * 0.001 / (r.count - 1) as f64;
-            let ahead: Vec<P2> = (0..n)
-                .map(|i| {
-                    let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(n - 1)]);
-                    let l = dist(a, b).max(1e-9);
-                    [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
-                })
-                .collect();
-            let Profile { y, over: spans } = profile(&pts, r.first as usize, &r.spans, land);
-            let street = r.class == class::STREET;
+            let ahead: Vec<P2> = r.normals.iter().map(|n| [n[1], -n[0]]).collect();
+            let Profile { y, over: spans } = profile(pts, r.first, &r.spans, land);
+            let street = r.class == Class::Street;
             let bend: Vec<f64> = (0..n)
                 .map(|i| {
                     let (a, b) = (ahead[i.saturating_sub(2)], ahead[(i + 2).min(n - 1)]);
@@ -279,10 +267,10 @@ impl Roads {
             let (crown, bank) = if street { (vec![STREET_CROWN; n], vec![0.0; n]) } else { crossfall(&bend) };
             let mut flag = vec![0u8; n];
             for i in 0..n {
-                if !r.marked {
-                    flag[i] |= flags::NO_CENTRE | flags::NO_EDGE;
+                if !r.edged[i] {
+                    flag[i] |= flags::NO_EDGE;
                 }
-                if r.oneway || r.lanes < 2 {
+                if !r.centred[i] {
                     flag[i] |= flags::NO_CENTRE;
                 }
                 // (no overtaking where a bend hides the road ahead)
@@ -290,7 +278,7 @@ impl Roads {
                     flag[i.saturating_sub(30)..(i + 30).min(n)].iter_mut().for_each(|f| *f |= flags::SOLID_CENTRE);
                 }
             }
-            let (whole_start, whole_end) = (r.first == 0, r.first as usize + n >= r.count as usize);
+            let (whole_start, whole_end) = (r.first == 0, r.first + n > r.last);
             if whole_start && r.meets[0] {
                 flag[0] |= flags::ATTACHED;
             }
@@ -299,49 +287,44 @@ impl Roads {
             }
             let mut off = vec![false; n];
             spans.iter().for_each(|(_, a, b, _)| off[*a..=*b].fill(true));
-            let cm = |v: &[u16], i: usize| v[i] as f64 * 0.01;
             let samples: Vec<RoadSample> = (0..n)
                 .map(|i| RoadSample {
-                    s: (r.first as usize + i) as f64 * ds,
+                    s: (r.first + i) as f64 * ds,
                     p: pts[i],
-                    n: [-ahead[i][1], ahead[i][0]],
+                    n: r.normals[i],
                     y: y[i],
-                    dy: (y[(i + 1).min(n - 1)] - y[i.saturating_sub(1)]) / (((i + 1).min(n - 1) - i.saturating_sub(1)) as f64 * ds),
-                    hw: [cm(&r.left, i), cm(&r.right, i)],
-                    verge: if off[i] { (r.verge as f64 * 0.01).min(0.3) } else { r.verge as f64 * 0.01 },
+                    dy: (y[(i + 1).min(n - 1)] - y[i.saturating_sub(1)]) / dist(pts[(i + 1).min(n - 1)], pts[i.saturating_sub(1)]).max(1e-9),
+                    hw: [r.half[0][i], r.half[1][i]],
+                    verge: if off[i] { r.verge.min(0.3) } else { r.verge },
                     crown: crown[i],
                     slope: bank[i],
                     median: 0.0,
                     flags: flag[i],
-                    kerb: [r.walk_left[i], r.walk_right[i]].map(|v| v as f64 * 0.01),
-                    surf: match r.surface[i] {
-                        surface::STONE => surf::STONE,
-                        surface::GRAVEL => surf::GRAVEL,
-                        _ => surf::ASPHALT,
-                    },
+                    kerb: [r.walk[0][i], r.walk[1][i]],
+                    surf: r.surface[i],
                 })
                 .collect();
-            for (kind, a, b, name) in spans {
-                let half = [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if kind == over::BRIDGE { 0.35 } else { 0.7 });
-                let kind = name_of(kind);
+            for (tunnel, a, b, name) in spans {
+                let half = [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if tunnel { 0.7 } else { 0.35 });
+                let kind = if tunnel { StructKind::Tunnel } else { StructKind::Bridge };
                 out.structures.push(Structure { kind, road: ri as u32, s: [samples[a].s, samples[b].s], half, height: if kind == StructKind::Tunnel { BORE } else { PARAPET }, piers: Vec::new(), name });
             }
             for (i, p) in pts.iter().enumerate() {
                 out.near.entry(square(*p)).or_default().push((ri as u32, i as u32));
             }
             let kind = match r.class {
-                class::MOTORWAY | class::MAIN => RoadKind::Main,
-                class::ROAD => RoadKind::Side,
-                class::LINK => RoadKind::Link,
-                _ => RoadKind::Street,
+                Class::Motorway | Class::Main => RoadKind::Main,
+                Class::Road => RoadKind::Side,
+                Class::Link => RoadKind::Link,
+                Class::Street => RoadKind::Street,
             };
             out.pieces.push(RoadPiece {
                 id: r.key,
                 cut: if whole_start { 0 } else { cut::FIRST } | if whole_end { 0 } else { cut::LAST },
-                first: r.first,
+                first: r.first as u32,
                 s0: 0.0,
-                s1: r.length as f64 * 0.001,
-                half: r.widest as f64 * 0.01,
+                s1: r.last as f64 * ds,
+                half: r.class.half(),
                 ds0: ds,
             });
             out.off_ground.push(off);
@@ -426,9 +409,9 @@ impl Roads {
 
     /// Guard rails where the ground falls more than 1.5 m within 4 m of a road's edge (not
     /// along streets), none across a road's mouth or a junction.
-    pub fn rails(&self, land: &Land, junctions: &[Junction]) -> Vec<Line3> {
+    pub fn rails(&self, land: &Land, plan: &Plan) -> Vec<Line3> {
         let mut out = Vec::new();
-        let within = |p: P2| junctions.iter().any(|j| (0..2).all(|d| p[d] >= j.from[d] as f64 * 0.01 && p[d] <= j.to[d] as f64 * 0.01));
+        let within = |p: P2| plan.inset(p) > 0.0;
         for (ri, r) in self.roads.iter().enumerate().filter(|(_, r)| r.kind != RoadKind::Street) {
             for (k, side) in [(0, -1.0), (1, 1.0)] {
                 let at = |s: &RoadSample, d: f64| [s.p[0] + side * d * s.n[0], s.p[1] + side * d * s.n[1]];
@@ -452,129 +435,65 @@ impl Roads {
         out
     }
 
-    /// Where roads meet: one surface, at the roads' own heights weighed by how near each
-    /// passes, going over to the ground beyond the paving. `edge`: the box no surface leaves.
-    pub fn patch(&self, j: &Junction, land: &Land, edge: [f64; 4]) -> Option<(Patch, Vec<Paint>)> {
-        let mut b = [j.from[0], j.to[0], j.from[1], j.to[1]].map(|v| v as f64 * 0.01);
-        // (cut by whole nodes: the nodes left are the same in every brick)
-        for d in 0..2 {
-            let (lo, hi) = (2 * d, 2 * d + 1);
-            b[lo] += ((edge[lo] - b[lo]) / PATCH).ceil().max(0.0) * PATCH;
-            b[hi] = b[hi].min(edge[hi]);
-        }
-        let (nx, nz) = (((b[1] - b[0]) / PATCH).ceil() as i64 + 1, ((b[3] - b[2]) / PATCH).ceil() as i64 + 1);
-        if b[1] <= b[0] || b[3] <= b[2] || nx < 4 || nz < 4 {
-            return None;
-        }
-        let (nx, nz) = (nx as usize, nz as usize);
-        let place = |i: usize, k: usize| [b[0] + i as f64 * PATCH, b[2] + k as f64 * PATCH];
-        // The distance to the paving's edge.
-        const MOST: f64 = 6.35;
-        let edges: Vec<Vec<P2>> = rings(&j.rings).into_iter().map(|r| r.into_iter().map(|p| [p[0] - b[0], p[1] - b[2]]).collect()).collect();
-        let mut sdf = vec![MOST as f32; nx * nz];
-        let w = Win { i0: 0, k0: 0, ni: nx, nk: nz, cell: PATCH, off: 0.0 };
-        for r in &edges {
-            for i in 0..r.len() {
-                let (p, q) = (r[i], r[(i + 1) % r.len()]);
-                let e = bounds([&p, &q]);
-                let lo = |v: f64| ((v - MOST) / PATCH).ceil().max(0.0) as usize;
-                let hi = |v: f64, n: usize| ((v + MOST) / PATCH).floor().min(n as f64 - 1.0);
-                if hi(e[1], nx) < 0.0 || hi(e[3], nz) < 0.0 {
-                    continue;
+    /// The surface of a piece of a junction: at the roads' own heights weighed by how near
+    /// each passes, going over to the ground beyond the paving.
+    pub fn patch(&self, j: &Piece, land: &Land) -> Patch {
+        const N: usize = (SIDE / NET) as usize + 1;
+        const M: usize = SIDE as usize + 1;
+        let b = box_of(j.square);
+        // The roads' heights on nodes 1 m apart, from every road point that reaches them.
+        let (mut sum, mut all) = (vec![0.0f64; M * M], vec![0.0f64; M * M]);
+        let (lo, hi) = (square([b[0] - 32.0, b[2] - 32.0]), square([b[1] + 32.0, b[3] + 32.0]));
+        let mut near: Vec<(u32, u32)> = (lo.1..=hi.1).flat_map(|k| (lo.0..=hi.0).map(move |i| (i, k))).filter_map(|q| self.near.get(&q)).flatten().copied().collect();
+        near.sort_unstable();
+        for (r, i) in near {
+            let (r, i) = (r as usize, i as usize);
+            let s = &self.roads[r].samples[i];
+            let reach = s.hw[0].max(s.hw[1]) + 6.0;
+            let (u, v) = (s.p[0] - b[0], s.p[1] - b[2]);
+            if self.off_ground[r][i] || u < -reach || v < -reach || u > SIDE + reach || v > SIDE + reach {
+                continue;
+            }
+            for k in (v - reach).ceil().max(0.0) as usize..=(v + reach).floor().min(SIDE) as usize {
+                for i in (u - reach).ceil().max(0.0) as usize..=(u + reach).floor().min(SIDE) as usize {
+                    let d2 = (i as f64 - u).powi(2) + (k as f64 - v).powi(2);
+                    let near = (1.0 - d2 / (reach * reach)).max(0.0);
+                    let w = near.powi(4) / (0.25 + d2);
+                    sum[k * M + i] += w * s.y;
+                    all[k * M + i] += w;
                 }
-                for k in lo(e[2])..=hi(e[3], nz) as usize {
-                    for i in lo(e[0])..=hi(e[1], nx) as usize {
-                        let d = to_piece([i as f64 * PATCH, k as f64 * PATCH], p, q) as f32;
-                        sdf[k * nx + i] = sdf[k * nx + i].min(d);
+            }
+        }
+        let (mut h, mut kerb) = (vec![0f32; N * N], vec![0f32; N * N]);
+        let close = Close::new(self, b);
+        for (n, h) in h.iter_mut().enumerate() {
+            let (i, k) = (n % N, n / N);
+            let p = [b[0] + i as f64 * NET, b[2] + k as f64 * NET];
+            let ground = land.at(p);
+            let (mut y, mut w) = (0.0, 0.0);
+            for (a, c) in [(i / 2, k / 2), (i.div_ceil(2), k / 2), (i / 2, k.div_ceil(2)), (i.div_ceil(2), k.div_ceil(2))] {
+                y += 0.25 * sum[c * M + a];
+                w += 0.25 * all[c * M + a];
+            }
+            // (the ground as a very light road of its own: no jump where the last road's
+            // reach ends)
+            let ground = if ground.is_finite() { ground } else if w > 0.0 { y / w } else { 0.0 };
+            let road = (y + 1e-5 * ground) / (w + 1e-5);
+            let t = (j.sdf[n] as f64 / FADE).clamp(0.0, 1.0);
+            let t = t * t * (3.0 - 2.0 * t);
+            *h = (road + t * (ground - road)) as f32;
+            if j.sdf[n] > -0.5 && (j.sdf[n] as f64) < MOST {
+                if let Some((r, i)) = close.nearest(p) {
+                    let s = &self.roads[r].samples[i];
+                    let k = ((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0) as usize;
+                    if s.kerb[k] > 0.0 {
+                        kerb[n] = crate::terrain::KERB_UP as f32;
                     }
                 }
             }
         }
-        fill(&edges, &w, |n| sdf[n] = -sdf[n]);
-        // The roads' heights on nodes 1 m apart.
-        let (cx, cz) = (nx / 2 + 2, nz / 2 + 2);
-        let (mut sum, mut all) = (vec![0.0f64; cx * cz], vec![0.0f64; cx * cz]);
-        for (ri, r) in self.roads.iter().enumerate() {
-            for (i, s) in r.samples.iter().enumerate() {
-                let reach = s.hw[0].max(s.hw[1]) + 6.0;
-                let (u, v) = (s.p[0] - b[0], s.p[1] - b[2]);
-                if self.off_ground[ri][i] || u < -reach || v < -reach || u > cx as f64 + reach || v > cz as f64 + reach {
-                    continue;
-                }
-                for k in (v - reach).ceil().max(0.0) as usize..=(v + reach).floor().clamp(0.0, cz as f64 - 1.0) as usize {
-                    for i in (u - reach).ceil().max(0.0) as usize..=(u + reach).floor().clamp(0.0, cx as f64 - 1.0) as usize {
-                        let d2 = (i as f64 - u).powi(2) + (k as f64 - v).powi(2);
-                        let near = (1.0 - d2 / (reach * reach)).max(0.0);
-                        let w = near.powi(4) / (0.25 + d2);
-                        sum[k * cx + i] += w * s.y;
-                        all[k * cx + i] += w;
-                    }
-                }
-            }
-        }
-        let (mut h, mut kerb) = (vec![0f32; nx * nz], vec![0f32; nx * nz]);
-        let close = Close::new(self, [b[0], b[0] + nx as f64 * PATCH, b[2], b[2] + nz as f64 * PATCH]);
-        for k in 0..nz {
-            for i in 0..nx {
-                let n = k * nx + i;
-                let p = place(i, k);
-                let ground = land.at(p);
-                let (mut y, mut w) = (0.0, 0.0);
-                let (a, c) = (i as f64 * 0.5, k as f64 * 0.5);
-                for (di, dk) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let m = (c as usize + dk) * cx + a as usize + di;
-                    let f = (1.0 - (a - (a as usize + di) as f64).abs()) * (1.0 - (c - (c as usize + dk) as f64).abs());
-                    y += f * sum[m];
-                    w += f * all[m];
-                }
-                // (the ground as a very light road of its own: no jump where the last road's
-                // reach ends)
-                let ground = if ground.is_finite() { ground } else if w > 0.0 { y / w } else { 0.0 };
-                let road = (y + 1e-5 * ground) / (w + 1e-5);
-                let t = (sdf[n] as f64 / FADE).clamp(0.0, 1.0);
-                let t = t * t * (3.0 - 2.0 * t);
-                h[n] = (road + t * (ground - road)) as f32;
-                if sdf[n] > -0.5 && (sdf[n] as f64) < MOST {
-                    if let Some((r, i)) = close.nearest(p) {
-                        let s = &self.roads[r].samples[i];
-                        let k = ((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0) as usize;
-                        if s.kerb[k] > 0.0 {
-                            kerb[n] = crate::terrain::KERB_UP as f32;
-                        }
-                    }
-                }
-            }
-        }
-        let mut patch = Patch { x0: b[0], z0: b[2], cell: PATCH, nx, nz, h, sdf, blend: BLEND, kerb };
+        let mut patch = Patch { x0: b[0], z0: b[2], cell: NET, nx: N, nz: N, h, sdf: j.sdf.clone(), blend: BLEND, kerb, within: j.within.clone() };
         patch.quantise();
-        let walks = self.walks(&patch);
-        Some((patch, walks))
-    }
-
-    /// The raised pavements that run into a junction, as areas along its roads.
-    fn walks(&self, patch: &Patch) -> Vec<Paint> {
-        let mut out = Vec::new();
-        for r in &self.roads {
-            for (k, side) in [(0, -1.0), (1, 1.0)] {
-                let has: Vec<usize> = (0..r.samples.len()).filter(|&i| r.samples[i].kerb[k] > 0.0 && patch.contains(r.samples[i].p[0], r.samples[i].p[1])).collect();
-                for run in has.chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
-                    for part in run.chunks(12) {
-                        // (a point into the next part, so that they meet)
-                        let last = part[part.len() - 1];
-                        let part: Vec<usize> = part.iter().copied().chain((last < run[run.len() - 1]).then_some(last + 1)).collect();
-                        let at = |i: &usize, w: f64| {
-                            let s = &r.samples[*i];
-                            let d = side * (s.hw[k] + w * s.kerb[k]);
-                            [s.p[0] + d * s.n[0], s.p[1] + d * s.n[1]]
-                        };
-                        if part.len() >= 2 {
-                            let pts = part.iter().map(|i| at(i, 0.0)).chain(part.iter().rev().map(|i| at(i, 1.0))).collect();
-                            out.push(Paint { pts, width: 0.0, dash: [0.0; 2], kind: paint::PAVEMENT });
-                        }
-                    }
-                }
-            }
-        }
-        out
+        patch
     }
 }

@@ -3,7 +3,8 @@
 pub type P2 = [f64; 2];
 
 pub fn dist(a: P2, b: P2) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+    let d = [a[0] - b[0], a[1] - b[1]];
+    (d[0] * d[0] + d[1] * d[1]).sqrt()
 }
 
 /// The map's points [cm] in metres.

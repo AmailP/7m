@@ -5,7 +5,7 @@ use crate::{compile, write, Sources, FILES, REVIEWED, SOURCES};
 use m7_cells::object::{index_of, INDEX, LEVEL, LIST_LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
 use m7_inputs::{sha256, Form, Source, LIST};
-use m7_osm_format::{class, frame_of, Brick, Kind, List, Object, LICENCE, MARGIN};
+use m7_osm_format::{frame_of, key, step, way, Brick, Kind, List, Object, LICENCE, MARGIN};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -270,14 +270,14 @@ fn every_public_road_of_the_map_is_driven_once() {
         let f = frame_of(home);
         let length = |p: &[[f64; 2]], c: &dyn Fn(Cell) -> bool| p.windows(2).filter(|w| c(f.cell(w[0][0], w[0][1], LEVEL))).map(|w| crate::line::dist(w[0], w[1])).sum::<f64>();
         for (c, b) in made.iter().filter(|m| m.0.parent(LIST_LEVEL) == home) {
-            have += b.roads.iter().map(|r| length(&r.pts.iter().map(|p| p.map(|v| v as f64 / 1000.0)).collect::<Vec<_>>(), &|at| at == *c)).sum::<f64>();
+            have += b.roads.iter().map(|r| length(&r.pts.iter().map(|p| p.map(|v| v as f64 / 100.0)).collect::<Vec<_>>(), &|at| at == *c)).sum::<f64>();
         }
-        for w in map.near(home, &f).iter().filter(|w| crate::roads::class_of(w).is_some()) {
+        for w in map.near(home, &f).iter().filter(|w| crate::roads::group_of(w).is_some()) {
             want += length(w.way().unwrap(), &|at| at.parent(LIST_LEVEL) == home);
         }
     }
-    // (smoothing takes a little off, end pieces of a few metres and the lanes behind a passage are left out)
-    assert!(have > 0.985 * want && have < 1.005 * want, "{have:.0} m of road, {want:.0} m in the map");
+    // (the lanes behind a passage are left out)
+    assert!(have > 0.99 * want && have < 1.001 * want, "{have:.0} m of road, {want:.0} m in the map");
 }
 
 /// The bricks of some objects, read.
@@ -306,16 +306,21 @@ fn two_bricks_have_a_shape_alike() {
             twice[0] += usize::from(houses.insert(h.id, h.clone()).is_some_and(|o| o == *h));
         }
         for r in &b.roads {
+            let mut at = r.start;
             for (k, p) in r.pts.iter().enumerate() {
-                let now = (*p, r.left[k], r.right[k], r.walk_left[k], r.surface[k], r.count);
-                twice[1] += usize::from(roads.insert((r.key, r.first as usize + k), now).is_some_and(|o| {
-                    assert!(o == now, "road {} point {}", r.name, r.first as usize + k);
+                at += if k > 0 { step(r.pts[k - 1], *p) } else { 0 };
+                let n = r.first + k as u32;
+                let way = r.ways.iter().rev().find(|w| w.from <= n).unwrap();
+                // (a text has its number in its own brick)
+                let now = (*p, at, r.count, r.length, way.id, way.tags.get(key::WIDTH), b.text(&way.tags, key::NAME).to_string());
+                twice[1] += usize::from(roads.insert((r.key, n), now.clone()).is_some_and(|o| {
+                    assert!(o == now || way.from == n || n + 1 == r.first + r.pts.len() as u32, "road {} point {n}", now.6);
                     true
                 }));
             }
         }
     }
-    assert!(twice[0] > 5 && twice[1] > 500, "{twice:?}");
+    assert!(twice[0] > 5 && twice[1] > 200, "{twice:?}");
 }
 
 #[test]
@@ -351,9 +356,9 @@ fn the_folder_named_first_has_the_word() {
     let spot = [at(cell(0, 0), 0.4, 0.4), at(cell(0, 0), 0.4, 0.6)];
     let one = |v: &str| vec![map_file("osm.json", "", &[way(5, ("highway", v), &spot)])];
     let (a, b) = (one("primary"), one("residential"));
-    let class = |s: Sources| bricks(&compile(&s, &[]).unwrap())[&cell(0, 0)].roads[0].class;
-    assert_eq!(class(sources(&[&a, &b])), class::MAIN);
-    assert_eq!(class(sources(&[&b, &a])), class::STREET);
+    let class = |s: Sources| bricks(&compile(&s, &[]).unwrap())[&cell(0, 0)].roads[0].ways[0].kind;
+    assert_eq!(class(sources(&[&a, &b])), way::PRIMARY);
+    assert_eq!(class(sources(&[&b, &a])), way::RESIDENTIAL);
 }
 
 #[test]

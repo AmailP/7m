@@ -89,18 +89,20 @@ pub(crate) fn surface_y(t: &SceneTerrain, isl: &Islands, x: f64, z: f64) -> f64 
     t.height_at_bare(x, z) - isl.kerb_add(x, z)
 }
 
-/// Rectangles [x0, x1, z0, z1] of the junction patches.
+/// Rectangles [x0, x1, z0, z1] in which the junction patches take the roads' place: a patch's
+/// own, or those it holds (one that several patches hold a part of once).
 pub(crate) fn patch_rects(t: &SceneTerrain) -> Vec<[f64; 4]> {
-    t.patches()
-        .map(|p| {
-            [
-                p.x0,
-                p.x0 + p.cell * (p.nx - 1) as f64,
-                p.z0,
-                p.z0 + p.cell * (p.nz - 1) as f64,
-            ]
-        })
-        .collect()
+    let whole = t.patches().filter(|p| p.within.is_empty()).map(|p| {
+        [
+            p.x0,
+            p.x0 + p.cell * (p.nx - 1) as f64,
+            p.z0,
+            p.z0 + p.cell * (p.nz - 1) as f64,
+        ]
+    });
+    let mut held = std::collections::BTreeSet::new();
+    let parts = t.patches().flat_map(|p| p.within.iter().copied()).filter(|r| held.insert(r.map(f64::to_bits)));
+    whole.chain(parts).collect()
 }
 
 pub(crate) fn inside_any(rects: &[[f64; 4]], x: f64, z: f64) -> bool {
@@ -401,10 +403,22 @@ fn patch_surface(
         n > 1 && tiles.apart(&[at(i, k), at(i + n - 1, k), at(i, k + n - 1), at(i + n - 1, k + n - 1)])
     };
     let mut split: Vec<Option<bool>> = vec![None; walled.len()];
+    // (whether the cells of a block lie in the part the patch takes up: all, or some)
+    let held = |i: usize, k: usize, n: usize| {
+        let in_it = |(i, k): (usize, usize)| {
+            let (x, z) = node(i, k);
+            p.within.is_empty() || inside_any(&p.within, x + 0.5 * p.cell, z + 0.5 * p.cell)
+        };
+        let mut all = (k..(k + n).min(nz - 1)).flat_map(|k| (i..(i + n).min(nx - 1)).map(move |i| (i, k))).map(in_it);
+        let first = all.next().unwrap_or(false);
+        (first, all.all(|h| h == first))
+    };
     for k in 0..nz - 1 {
         for i in 0..nx - 1 {
             let (bi, bk) = (i / coarse, k / coarse);
-            let split = *split[bk * bnx + bi].get_or_insert_with(|| apart(tiles, bi * coarse, bk * coarse, coarse));
+            let split = *split[bk * bnx + bi].get_or_insert_with(|| {
+                apart(tiles, bi * coarse, bk * coarse, coarse) || coarse > 1 && !held(bi * coarse, bk * coarse, coarse).1
+            });
             if !split && (i % fine != 0 || k % fine != 0) {
                 continue;
             }
@@ -418,11 +432,14 @@ fn patch_surface(
                 })
             });
             let st = match (split, wall) {
-                (true, _) if apart(tiles, i / fine * fine, k / fine * fine, fine) => 1,
+                (true, _) if apart(tiles, i / fine * fine, k / fine * fine, fine) || fine > 1 && !held(i / fine * fine, k / fine * fine, fine).1 => 1,
                 (true, _) | (_, true) => fine,
                 _ => coarse,
             };
             if i % st != 0 || k % st != 0 {
+                continue;
+            }
+            if !held(i, k, 1).0 {
                 continue;
             }
             let (i1, k1) = ((i + st).min(nx - 1), (k + st).min(nz - 1));
@@ -778,16 +795,17 @@ fn fill_holes(p: &Patch, sd: &mut [f64]) {
 /// (stair steps of a cell along diagonal edges, of several where an edge runs at a shallow
 /// angle), so it is smoothed with a 5 x 5 binomial kernel three times (straight edges stay
 /// where they are); around raised islands the paving runs
-/// on under the kerb.
+/// on under the kerb. A joined brick's distances are exact, and its patches meet side by side:
+/// those stay as they are.
 fn smooth_sdf(p: &Patch, isl: &Islands) -> Vec<f64> {
     let (nx, nz) = (p.nx, p.nz);
     const K: [f64; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
     let raw: Vec<f64> = p.sdf.iter().map(|&v| v as f64).collect();
     let mut cur = raw.clone();
-    let mut out = vec![0.0; nx * nz];
+    let mut out = raw.clone();
     // (three passes: the baked contour also steps by two to four cells where the paving
     // meets a ribbon at a shallow angle, a saw-tooth paved edge, road68_00045)
-    for _ in 0..3 {
+    for _ in 0..if p.within.is_empty() { 3 } else { 0 } {
         let mut tmp = vec![0.0; nx * nz];
         for k in 0..nz {
             for i in 0..nx {

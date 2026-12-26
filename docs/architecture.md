@@ -56,8 +56,24 @@ OSM ----------------> ODbL Baker --> osm/ (ODbL) --/         \                  
 The **ODbL Baker** (`m7-osm`) has one input, OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar, and
 what we measured or drew ourselves (none is in it so far). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
-Being built: the game still reads bricks of before, whose map and heights were worked together,
-and nothing writes those any more.
+Being built: the game reads the two folders where they are, and still reads the bricks of before, whose map and
+heights were worked together and which nothing writes any more.
+
+`osm/` holds what the map says and no more: no width by class, no junction, no triangle. The game applies the rules in
+the join (`m7_scene::join`), in this order for one brick:
+
+| Module | From | Makes |
+| --- | --- | --- |
+| `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
+| `meets` | the roads in plan | the junctions in squares of 48 m, each made by the one brick whose cell holds its middle, and their paint |
+| `land` | both folders | the finished ground, the sea |
+| `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
+| `things` | both folders, the roads | houses, walls, trees, rails, signs, land cover |
+| `far` | both folders | what is seen from far |
+
+`world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours
+own; those are made from the neighbours' files, without building them, and kept. So no brick
+depends on which others are loaded.
 
 What holds the wall ([design note](superpowers/specs/2026-12-25-sources-apart-design.md)):
 
@@ -117,11 +133,11 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 600 |
-| `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 800 together |
+| `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 600 together |
 | `m7-inputs` | library | nothing | about 600 |
-| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 600 |
+| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 1 900 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`, `miniz_oxide` (GeoTIFF tiles) | about 2 600 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `serde`, `image` (JPEG), `miniz_oxide` | about 18 000, of which the ground set (`ground.rs`) about 3 800 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `image` (JPEG), `miniz_oxide` | about 18 000, of which the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 

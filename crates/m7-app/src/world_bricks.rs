@@ -939,7 +939,7 @@ pub struct Bricks {
     /// lists.
     pub places: Vec<(Cell, m7_scene::places::List)>,
     coarse: Mutex<Vec<((u64, BKind), Arc<Object>)>>,
-    full: Mutex<Vec<(Cell, Arc<Full>)>>,
+    full: crate::world_folders::Held<Full>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
     /// The two folders it is joined from (`world_folders`), where that is its form.
@@ -1188,9 +1188,10 @@ impl Bricks {
     /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
     /// parked vehicles (the last few read are kept).
     pub fn full(&self, b: Cell) -> Result<Arc<Full>, String> {
-        if let Some((_, f)) = self.full.lock().unwrap().iter().find(|(c, _)| *c == b) {
-            return Ok(f.clone());
-        }
+        crate::world_folders::held(&self.full, FULL_HELD, b, || self.read_full(b))
+    }
+
+    fn read_full(&self, b: Cell) -> Result<Full, String> {
         if let Some(two) = &self.two {
             let t0 = bevy::platform::time::Instant::now();
             let mut scene = two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;
@@ -1208,7 +1209,7 @@ impl Bricks {
                 scene.cover.cells = c;
             }
             bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
-            return Ok(self.keep(b, Full { scene, look, parked, placed: None }));
+            return Ok(Full { scene, look, parked, placed: None });
         }
         let osm = self.object(BKind::Brick, b)?.ok_or(format!("no brick {}", b.token()))?;
         let open = self.object(BKind::Heights, b)?.ok_or(format!("no heights of brick {}", b.token()))?;
@@ -1223,18 +1224,7 @@ impl Bricks {
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
         let placed = crate::lot_brick::read(|t| osm.get(t).map(|b| b.to_vec())).map_err(|e| format!("brick {}: {e}", b.token()))?.map(Arc::new);
-        Ok(self.keep(b, Full { scene, look, parked, placed }))
-    }
-
-    fn keep(&self, b: Cell, f: Full) -> Arc<Full> {
-        let f = Arc::new(f);
-        let mut held = self.full.lock().unwrap();
-        held.retain(|(c, _)| *c != b);
-        held.push((b, f.clone()));
-        if held.len() > FULL_HELD {
-            held.remove(0);
-        }
-        f
+        Ok(Full { scene, look, parked, placed })
     }
 
     /// The far field, its land cover and the water cells with their list of waters round box
@@ -2773,7 +2763,7 @@ pub(crate) mod tests {
         let (cell, n) = (0.5, 41);
         let (x0, z0) = ((qa[0] / cell).round() * cell - 10.0, (qa[1] / cell).round() * cell - 10.0);
         let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
-        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n] });
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n], within: vec![] });
         let terrain = Arc::new(SceneTerrain::new(&scene));
         let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
@@ -2967,7 +2957,7 @@ pub(crate) mod tests {
             let h = nodes().map(|(x, z)| made_up_height(x, z) as f32).collect();
             // (paved over the street's own 7 m)
             let sdf = nodes().map(|(x, z)| (across(x, z).abs() - 3.5) as f32).collect();
-            scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n] });
+            scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n], within: vec![] });
             let terrain = Arc::new(SceneTerrain::new(&scene));
             let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
             let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
@@ -3058,7 +3048,7 @@ pub(crate) mod tests {
         let (cell, n) = (0.5, 49);
         let (x0, z0) = ((qa[0] / cell).round() * cell - 12.0, (qa[1] / cell).round() * cell - 12.0);
         let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
-        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n] });
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n], within: vec![] });
         let (x1, z1) = (x0 + 24.0, z0 + 24.0);
         scene.paint.push(m7_scene::format::Paint { pts: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]], width: 0.0, dash: [0.0, 0.0], kind: m7_scene::format::paint::SETTS });
         let terrain = Arc::new(SceneTerrain::new(&scene));
@@ -3757,7 +3747,7 @@ pub(crate) mod tests {
             assert!(!world::near_cell(&fa, y, pp[0] + 1.0, pp[1] + 1.0, BRICK_MARGIN) && world::near_cell(&fa, y, pp[0], pp[1], world::PAVING_MARGIN), "the patch's place");
             let mut o = sy.clone();
             o.scene.railway.push(m7_scene::format::Line3 { pts: vec![[r[0], 0.0, r[1]], [r[0] + 1.0, 0.0, r[1] + 1.0]] });
-            o.scene.patches.push(m7_scene::format::Patch { x0: pp[0], z0: pp[1], cell: 1.0, nx: 2, nz: 2, h: vec![0.0; 4], sdf: vec![0.0; 4], blend: 1.0, kerb: vec![0.0; 4] });
+            o.scene.patches.push(m7_scene::format::Patch { x0: pp[0], z0: pp[1], cell: 1.0, nx: 2, nz: 2, h: vec![0.0; 4], sdf: vec![0.0; 4], blend: 1.0, kerb: vec![0.0; 4], within: vec![] });
             let b = measure(&o);
             assert_eq!((b.things[thing("railway")], b.things[thing("paved patches")]), (1, 1), "{}", b.say());
             // (a hole in one side's land cover: its nodes counted)

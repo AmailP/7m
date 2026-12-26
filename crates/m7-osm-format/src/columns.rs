@@ -204,10 +204,6 @@ impl Columns {
         }
     }
 
-    /// A list of numbers in column `c + 1`, its length in `c`.
-    pub fn numbers<T: Whole + Default>(&mut self, c: usize, v: &mut Vec<T>) {
-        self.list(c, v, |o, x| o.n(c + 1, x));
-    }
 
     pub fn text(&mut self, c: usize, v: &mut String) {
         let n = self.count(c, v.len());

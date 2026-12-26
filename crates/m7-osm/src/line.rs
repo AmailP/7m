@@ -10,64 +10,6 @@ pub fn length(pts: &[P2]) -> f64 {
     pts.windows(2).map(|w| dist(w[0], w[1])).sum()
 }
 
-/// The line in `n` pieces of one length.
-pub fn resample(pts: &[P2], n: usize) -> Vec<P2> {
-    let step = length(pts) / n as f64;
-    let mut out = vec![pts[0]];
-    let (mut seg, mut start) = (0, 0.0);
-    for k in 1..n {
-        let target = k as f64 * step;
-        while seg + 2 < pts.len() && start + dist(pts[seg], pts[seg + 1]) < target {
-            start += dist(pts[seg], pts[seg + 1]);
-            seg += 1;
-        }
-        let (a, b) = (pts[seg], pts[seg + 1]);
-        let t = ((target - start) / dist(a, b).max(1e-12)).clamp(0.0, 1.0);
-        out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
-    }
-    out.push(pts[pts.len() - 1]);
-    out
-}
-
-/// The mean over a bell of width `sigma` samples; past its ends the row is taken to go on as
-/// its mirror image through the end point, so a straight row stays as it is and the ends
-/// stay where they are.
-pub fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
-    let r = (3.0 * sigma).ceil() as i64;
-    let bell: Vec<f64> = (-r..=r).map(|i| 1.0 / (1.0 + (i as f64 / sigma) * (i as f64 / sigma)).powi(4)).collect();
-    let sum: f64 = bell.iter().sum();
-    let last = v.len() as i64 - 1;
-    let at = |i: i64| match i {
-        i if i < 0 => 2.0 * v[0] - v[(-i).min(last) as usize],
-        i if i > last => 2.0 * v[last as usize] - v[(2 * last - i).max(0) as usize],
-        i => v[i as usize],
-    };
-    (0..=last).map(|i| bell.iter().zip(-r..=r).map(|(b, j)| b * at(i + j)).sum::<f64>() / sum).collect()
-}
-
-/// A line smoothed so that a curve keeps its radius: what the bell takes off is worked out by
-/// smoothing again and put back.
-pub fn smooth_line(pts: &[P2], sigma: f64) -> Vec<P2> {
-    let one = |k: usize| {
-        let v: Vec<f64> = pts.iter().map(|p| p[k]).collect();
-        let g = smooth(&v, sigma);
-        let gg = smooth(&g, sigma);
-        g.into_iter().zip(gg).map(|(a, b)| 2.0 * a - b).collect::<Vec<f64>>()
-    };
-    one(0).into_iter().zip(one(1)).map(|(x, z)| [x, z]).collect()
-}
-
-/// The unit normals to the right of a line's direction.
-pub fn normals(pts: &[P2]) -> Vec<P2> {
-    (0..pts.len())
-        .map(|i| {
-            let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(pts.len() - 1)]);
-            let l = dist(a, b).max(1e-12);
-            [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
-        })
-        .collect()
-}
-
 /// A ring's area, above zero when it runs counter-clockwise seen from above (x east, z south).
 pub fn area(ring: &[P2]) -> f64 {
     let n = ring.len();
@@ -155,49 +97,9 @@ pub fn to_segment(a: P2, b: P2, p: P2) -> f64 {
     dist([a[0] + t * dx, a[1] + t * dz], p)
 }
 
-/// Things with a box, found by place.
-pub struct Near {
-    side: f64,
-    at: std::collections::HashMap<(i64, i64), Vec<u32>>,
-}
-
-impl Near {
-    pub fn new(side: f64) -> Near {
-        Near { side, at: Default::default() }
-    }
-    fn squares(&self, b: [f64; 4]) -> impl Iterator<Item = (i64, i64)> {
-        let [i0, i1, k0, k1] = b.map(|v| (v / self.side).floor() as i64);
-        (k0..=k1).flat_map(move |k| (i0..=i1).map(move |i| (i, k)))
-    }
-    pub fn add(&mut self, n: usize, b: [f64; 4]) {
-        for s in self.squares(b) {
-            self.at.entry(s).or_default().push(n as u32);
-        }
-    }
-    /// Those whose box may meet this one, each once, in order.
-    pub fn find(&self, b: [f64; 4]) -> Vec<usize> {
-        let mut out: Vec<usize> = self.squares(b).filter_map(|s| self.at.get(&s)).flatten().map(|n| *n as usize).collect();
-        out.sort_unstable();
-        out.dedup();
-        out
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_straight_line_stays_and_a_curve_keeps_its_radius() {
-        let line: Vec<P2> = (0..80).map(|i| [i as f64, 0.5 * i as f64]).collect();
-        for (a, b) in line.iter().zip(smooth_line(&line, 6.0)) {
-            assert!(dist(*a, b) < 1e-9);
-        }
-        let round: Vec<P2> = (0..300).map(|i| [60.0 * (i as f64 / 60.0).cos(), 60.0 * (i as f64 / 60.0).sin()]).collect();
-        let s = smooth_line(&round, 5.0);
-        assert!(s[40..260].iter().all(|p| (dist(*p, [0.0; 2]) - 60.0).abs() < 0.05));
-        assert!(dist(s[0], round[0]) < 1e-9 && dist(s[299], round[299]) < 1e-9);
-    }
 
     #[test]
     fn a_ring_is_cut_by_a_box() {

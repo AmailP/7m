@@ -2,7 +2,7 @@
 //! functions of the place.
 
 use m7_open_format::{frame_of, Far, Ground, Near, Nodes, Step, Top, NODE, POSTS};
-use m7_osm_format::{class, land, line, Brick, House, Land, Line, Road};
+use m7_osm_format::{key, land, line, step, way, Brick, Land, Line, Road, Stretch, Tags};
 use m7_scene::format::{roof, StructKind, NO_SEA};
 use m7_scene::join;
 use m7_scene::s2cell::Cell;
@@ -60,29 +60,42 @@ fn ring(from: P2, to: P2) -> Vec<[i32; 2]> {
     [[from[0], from[1]], [to[0], from[1]], [to[0], to[1]], [from[0], to[1]]].map(|p| p.map(|v| (v * 100.0).round() as i32)).to_vec()
 }
 
-/// A road 6 m wide from `a` east for `long` metres.
-fn road(a: P2, long: usize) -> Road {
-    let n = long + 1;
+/// A road 6 m wide through points [m].
+fn through(id: u32, pts: &[P2]) -> Road {
+    let pts: Vec<[i32; 2]> = pts.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect();
     Road {
-        key: 7,
-        class: class::ROAD,
-        lanes: 2,
-        count: n as u32,
-        length: long as u32 * 1000,
-        widest: 350,
-        verge: 50,
-        pts: (0..n).map(|i| [((a[0] + i as f64) * 1000.0) as i32, (a[1] * 1000.0) as i32]).collect(),
-        left: vec![300; n],
-        right: vec![300; n],
-        walk_left: vec![0; n],
-        walk_right: vec![0; n],
-        surface: vec![0; n],
-        ..Default::default()
+        key: id,
+        first: 0,
+        count: pts.len() as u32,
+        start: 0,
+        length: pts.windows(2).map(|w| step(w[0], w[1])).sum(),
+        ways: vec![Stretch { from: 0, id: id as u64, kind: way::SECONDARY, tags: tags(&[(key::WIDTH, 600)]) }],
+        pts,
     }
 }
 
+/// One from `a` east for `long` metres, a point every 20 m.
+fn road(a: P2, long: usize) -> Road {
+    through(7, &(0..=long / 20).map(|i| [a[0] + 20.0 * i as f64, a[1]]).collect::<Vec<_>>())
+}
+
+/// The points `a` to `b` of a road, as a brick has them.
+fn piece(r: &Road, a: usize, b: usize) -> Road {
+    let start = r.pts[..=a].windows(2).map(|w| step(w[0], w[1])).sum();
+    Road { first: a as u32, start, pts: r.pts[a..=b].to_vec(), ..r.clone() }
+}
+
+fn tags(v: &[(u8, i32)]) -> Tags {
+    let mut t = Tags::default();
+    v.iter().for_each(|(k, v)| t.set(*k, *v));
+    t
+}
+
 fn joined(map: &Brick, g: &Ground) -> Scene {
-    join::brick(cell(), map, &[g])
+    let grounds = [g];
+    let b = join::Base::new(cell(), &[map], &grounds, [cell()].into());
+    let edge = b.edge();
+    b.scene(&[&edge])
 }
 
 #[test]
@@ -136,7 +149,7 @@ fn a_deck_the_map_leaves_out_carries_the_road() {
 #[test]
 fn a_house_is_as_high_as_the_lidar_shows_it_and_else_as_the_map_says() {
     let m = middle(cell());
-    let house = |id, x: f64, long: f64, storeys| House { id, storeys, pts: ring([m[0] + x, m[1]], [m[0] + x + long, m[1] + 16.0]), ..Default::default() };
+    let house = |id, x: f64, long: f64, storeys| Line { id, tags: tags(&[(key::STOREYS, storeys)]), pts: ring([m[0] + x, m[1]], [m[0] + x + long, m[1] + 16.0]), ..Default::default() };
     let map = Brick { houses: vec![house(1, 0.0, 20.0, 1), house(2, 100.0, 12.0, 3)], ..Default::default() };
     let over = |p: P2| if p[0] - m[0] < 40.0 && p[0] >= m[0] && p[0] <= m[0] + 20.0 && p[1] >= m[1] && p[1] <= m[1] + 16.0 { 9.0 } else { 0.0 };
     let s = joined(&map, &ground(cell(), |_| Some(10.0), over, |_| None));
@@ -151,7 +164,7 @@ fn a_house_is_as_high_as_the_lidar_shows_it_and_else_as_the_map_says() {
 fn block(top: impl Fn(P2) -> f64, kind: u8) -> (P2, Scene) {
     let m = middle(cell());
     let map = Brick {
-        land: vec![Land { kind, rings: vec![ring([m[0] - 200.0, m[1] - 200.0], [m[0] + 200.0, m[1] + 200.0])] }],
+        land: vec![Land { kind, tags: Tags::default(), rings: vec![ring([m[0] - 200.0, m[1] - 200.0], [m[0] + 200.0, m[1] + 200.0])] }],
         roads: vec![road([m[0] - 60.0, m[1] - 5.0], 200)],
         ..Default::default()
     };
@@ -182,34 +195,40 @@ fn trees_in_a_town_and_roofs_out_of_one_get_no_houses() {
     assert_eq!(block(|q| 9.0 - 0.3 * (q[1] - 12.0).abs(), land::GRASS).1.buildings.len(), 0);
 }
 
-/// Both bricks at an edge have the same road, the same ground and the same houses there.
-#[test]
-fn two_bricks_agree_where_they_meet() {
-    let a = cell();
+/// A place on the east side of the brick, whole metres, and the brick beyond it.
+fn east_side(a: Cell) -> (P2, Cell) {
     let f = frame_of(a);
     let b = f.bbox(a);
-    // A road over the brick's east side, through its middle.
     let mut x = 0.5 * (b[0] + b[1]);
     let z = (0.5 * (b[2] + b[3])).round();
     while f.cell(x, z, a.level) == a {
         x += 1.0;
     }
-    let (x, other) = (x.round(), f.cell(x, z, a.level));
+    ([x.round(), z], f.cell(x, z, a.level))
+}
+
+/// Two bricks side by side, each from its own map, the other's and its own ground, and the
+/// pieces of junctions each made for both.
+fn side_by_side(c: [Cell; 2], maps: [&Brick; 2], h: impl Fn(P2) -> Option<f64> + Copy) -> ([Scene; 2], [Vec<join::Piece>; 2]) {
+    let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
+    let held = [[&grounds[0]], [&grounds[1]]];
+    let base = |i: usize| join::Base::new(c[i], &[maps[i], maps[1 - i]], &held[i], c.into());
+    let (a, b) = (base(0), base(1));
+    let edge = [a.edge(), b.edge()];
+    let both: [&[join::Piece]; 2] = [&edge[0], &edge[1]];
+    ([a.scene(&both), b.scene(&both)], edge)
+}
+
+/// Both bricks at an edge have the same road, the same ground and the same houses there.
+#[test]
+fn two_bricks_agree_where_they_meet() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
     let h = |p: P2| Some(50.0 + 3.0 * (p[0] * 0.01).sin() + 2.0 * (p[1] * 0.013).cos());
-    let map = |from: i64| {
-        let mut r = road([x - 200.0, z], 400);
-        // (each has its own piece)
-        let (lo, hi) = if from < 0 { (0, 260) } else { (140, 401) };
-        for v in [&mut r.left, &mut r.right] {
-            *v = v[lo..hi].to_vec();
-        }
-        r.pts = r.pts[lo..hi].to_vec();
-        (r.walk_left, r.walk_right, r.surface) = (vec![0; hi - lo], vec![0; hi - lo], vec![0; hi - lo]);
-        r.first = lo as u32;
-        Brick { roads: vec![r], houses: vec![House { id: 9, pts: ring([x - 6.0, z + 10.0], [x + 8.0, z + 20.0]), ..Default::default() }], ..Default::default() }
-    };
-    let one = |c: Cell, from| join::brick(c, &map(from), &[&ground(c, h, |_| 0.0, |_| None)]);
-    let (p, q) = (one(a, -1), one(other, 1));
+    let r = road([x - 200.0, z], 400);
+    // (each has its own piece)
+    let map = |from, to| Brick { roads: vec![piece(&r, from, to)], houses: vec![Line { id: 9, pts: ring([x - 6.0, z + 10.0], [x + 8.0, z + 20.0]), ..Default::default() }], ..Default::default() };
+    let ([p, q], _) = side_by_side([a, other], [&map(0, 14), &map(6, 20)], h);
     let of = |s: &Scene, i: f64| s.roads[0].samples.iter().find(|v| (v.s - i).abs() < 0.01).map(|v| (v.y, v.hw)).unwrap();
     for i in 170..230 {
         let (u, v) = (of(&p, i as f64), of(&q, i as f64));
@@ -220,6 +239,51 @@ fn two_bricks_agree_where_they_meet() {
     for k in -10..10 {
         let at = [x + 3.0 * k as f64, z + 30.0];
         assert!((t.ground_at(at[0], at[1]) - w.ground_at(at[0], at[1])).abs() < 1e-5);
+    }
+}
+
+/// Junctions on and beside the line between two bricks: each piece has one maker, both bricks
+/// have that one, and what is driven is without a step from one brick to the other and from
+/// junction to road.
+#[test]
+fn a_junction_between_two_bricks_is_made_once() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let h = |p: P2| Some(50.0 + 0.03 * (p[0] - x) + 2.0 * (p[1] * 0.013).cos());
+    let main: Vec<P2> = (0..=20).map(|i| [x - 200.0 + 20.0 * i as f64, z]).collect();
+    let mut roads = vec![through(7, &main)];
+    // (side roads: 60 m inside, on the line, 40 m beyond, one leaving at a slant)
+    for (n, at) in [(1, [7, 7]), (2, [10, 10]), (3, [12, 12]), (4, [9, 14])] {
+        let p = main[at[0]];
+        roads.push(through(n, &[p, [main[at[1]][0], z + if n % 2 == 0 { 80.0 } else { -80.0 }]]));
+    }
+    let map = Brick { roads, ..Default::default() };
+    let ([p, q], edge) = side_by_side([a, other], [&map, &map], h);
+    let mut made: Vec<_> = edge.iter().flatten().map(|p| p.square).collect();
+    let all = made.len();
+    made.sort();
+    made.dedup();
+    assert!(all > 4 && made.len() == all, "{all} pieces of {} squares", made.len());
+    // Near the line both have the same patches.
+    let near = |s: &Scene| s.patches.iter().filter(|p| p.x0 < x + 10.0 && p.x0 + 48.0 > x - 10.0).cloned().collect::<Vec<_>>();
+    assert!(!near(&p).is_empty() && near(&p) == near(&q));
+    let (t, w) = (SceneTerrain::new(&p), SceneTerrain::new(&q));
+    // Along each road's middle and near both of its edges, 10 cm at a time.
+    for off in [-2.5, 0.0, 2.5] {
+        let mut last: Option<f64> = None;
+        for i in -1800..1800 {
+            let at = [x + 0.1 * i as f64, z + off];
+            // (each brick up to the line, and some way past it both)
+            let s = if at[0] < x { &t } else { &w };
+            let y = s.height_at_bare(at[0], at[1]);
+            assert!(last.is_none_or(|l| (y - l).abs() < 0.03), "a step of {:.3} m at {:.1}, {off}", y - last.unwrap(), at[0] - x);
+            assert!((y - h(at).unwrap()).abs() < 0.25, "{y:.2} not {:.2} at {:.1}, {off}", h(at).unwrap(), at[0] - x);
+            if (at[0] - x).abs() < 30.0 {
+                let (u, v) = (t.height_at_bare(at[0], at[1]), w.height_at_bare(at[0], at[1]));
+                assert!((u - v).abs() < 1e-3, "{u} and {v} at {:.1}, {off}", at[0] - x);
+            }
+            last = Some(y);
+        }
     }
 }
 
@@ -273,7 +337,7 @@ fn a_gap_inland_of_a_coast_is_no_sea_from_far() {
 /// What two bricks show from far, put side by side: a lake over both has one level.
 #[test]
 fn a_lake_over_two_bricks_is_one_from_far() {
-    let lake = m7_osm_format::Water { id: 5, name: "a lake".into(), rings: vec![ring([-400.0, -400.0], [400.0, 400.0])] };
+    let lake = m7_osm_format::Water { id: 5, tags: Tags::default(), rings: vec![ring([-400.0, -400.0], [400.0, 400.0])] };
     let map = Brick { waters: vec![lake], ..Default::default() };
     let part = |i0: i64, surface: i32| {
         let nodes = Nodes::of([i0, -40, i0 + 39, 39], |i, k| Some(if i.abs() < 26 && k.abs() < 26 { surface } else { 9000 }));
