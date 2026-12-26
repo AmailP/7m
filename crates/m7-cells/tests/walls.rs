@@ -153,7 +153,7 @@ fn reaches_out(file: &str, l: &str) -> bool {
         "fs", "File", "OpenOptions", "read_dir", "read_link", "canonicalize", "stdin", "process", "Command", "net", "env", "option_env", "os", "extern", "unsafe", "asm",
         "macro_rules", "cfg_attr",
     ];
-    let door = ["Inputs", "Source", "Form", "m7_inputs"];
+    let door = ["Inputs", "Source", "Form", "m7_inputs", "held_to", "REVIEWED"];
     let baker = file.starts_with("m7-osm/") || file.starts_with("m7-open/");
     words(l).any(|w| bare.contains(&w) || w.starts_with("include") || baker && door.contains(&w))
 }
@@ -162,7 +162,7 @@ fn reaches_out(file: &str, l: &str) -> bool {
 /// that this test would not see it.
 fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     let tight: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    for (w, what) in [("/*", "a comment a line does not show"), ("[path=", "a module from elsewhere"), ("r#", "a name or a text in disguise")] {
+    for (w, what) in [("/*", "a comment a line does not show"), ("path=\"", "a module from elsewhere"), ("r#", "a name or a text in disguise")] {
         if tight.contains(w) {
             return Err(format!("{file}: {w}: {what}"));
         }
@@ -190,7 +190,7 @@ fn only_the_door_opens_a_file() {
             }
             let t = std::fs::read_to_string(&p).unwrap();
             let code = code(&file, &t).unwrap();
-            let outside = code.lines().filter(|l| words(l).any(|w| w == "mod") && words(l).any(|w| w == "outside")).count();
+            let outside = code.split_whitespace().collect::<String>().matches("modoutside").count();
             let own = file.ends_with("/lib.rs") && code.contains("\n#[cfg(test)]\nmod outside;\n");
             assert_eq!(outside, own as usize, "{file}: the tests' file is taken in");
             for l in code.lines().map(str::trim).filter(|l| !l.starts_with("//") && reaches_out(&file, l)) {
@@ -210,10 +210,11 @@ fn only_the_door_opens_a_file() {
         "include_bytes!(\"x\")",
         "p.read_dir()",
         "m7_inputs::Inputs::open(root, &[MAP], LINE)",
+        "Sources::held_to(root, &format!(\"{REVIEWED}{LINE}\"))",
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
-    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
+    for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
         assert!(code("x", t).is_err(), "{t}");
     }
 }

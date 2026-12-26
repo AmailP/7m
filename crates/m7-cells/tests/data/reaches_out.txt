@@ -14,6 +14,8 @@ m7-osm/lib.rs: use m7_inputs::{Form, Inputs, Source};
 m7-osm/lib.rs: pub const SOURCES: [Source; 1] = [Source { name: "OpenStreetMap", licence: "ODbL 1.0", form: Form::MapExtract }];
 m7-osm/lib.rs: const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
 m7-osm/lib.rs: pub struct Sources(Inputs);
+m7-osm/lib.rs: Sources::held_to(root, REVIEWED)
+m7-osm/lib.rs: fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {
 m7-osm/lib.rs: Inputs::open(root, &SOURCES, reviewed).map(Sources)
 m7-osm/main.rs: let args: Vec<String> = std::env::args().skip(1).collect();
 m7-osm/main.rs: m7_inputs::apart(&Path::new(out).join("osm"), Path::new(input))?;
@@ -26,6 +28,8 @@ m7-open/lib.rs: const COARSE: Source = Source { name: "Copernicus DEM GLO-30", l
 m7-open/lib.rs: pub const SOURCES: [Source; 3] = [NATIONAL, TRENTO, COARSE];
 m7-open/lib.rs: const REVIEWED: &str = include_str!("../../../packaging/inputs/open.txt");
 m7-open/lib.rs: pub struct Sources(Inputs);
+m7-open/lib.rs: Sources::held_to(root, REVIEWED)
+m7-open/lib.rs: fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {
 m7-open/lib.rs: Inputs::open(root, &SOURCES, reviewed).map(Sources)
 m7-open/lidar.rs: use m7_inputs::{Entry, Inputs, Source};
 m7-open/lidar.rs: pub inputs: &'a Inputs,
