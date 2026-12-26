@@ -3,8 +3,8 @@
 
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
 use m7_cells::cut::Cutter;
-use m7_osm_format::{barrier, key, land, line, over, step, way, Brick, Land, Line, Road, Stretch, Tags, Water};
-use m7_scene::format::{flags, roof, wall, StructKind, Wall, NO_SEA};
+use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
+use m7_scene::format::{flags, prop, roof, wall, StructKind, Wall, NO_SEA};
 use m7_scene::join::{self, Records, Rim};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
@@ -243,6 +243,71 @@ fn a_footway_off_a_street_is_closed_by_bollards() {
     let p = posts(&map);
     assert_eq!(p.len(), 3, "{p:?}");
     assert!(p.iter().all(|p| (p[0] - 100.0).abs() < 1.2 && (3.1..4.5).contains(&p[1])), "{p:?}");
+}
+
+/// The signs of a road 400 m long going east in a village's eastern half: (kind, how far along, how
+/// far right of the middle, value, whether its face looks west).
+fn signs(road: Road, things: Vec<Thing>, name: &str) -> (Scene, Vec<(u8, f64, f64, f32, bool)>) {
+    let m = middle(cell());
+    let house = |x: f64| Line { id: x as u64, kind: 0, tags: Default::default(), cut: [false; 2], pts: ring([m[0] + x, m[1] - 30.0], [m[0] + x + 10.0, m[1] - 20.0]) };
+    let map = Brick { roads: vec![road], things, houses: (0..8).map(|n| house(230.0 + 20.0 * n as f64)).collect(), texts: vec![name.into()], ..Default::default() };
+    let s = joined(&map, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+    let mut out: Vec<_> = s.props.iter().map(|p| (p.kind, p.p[0] - m[0], p.p[2] - m[1], p.value, p.yaw.cos() < 0.0)).collect();
+    out.sort_by(|a, b| (a.0, a.2).partial_cmp(&(b.0, b.2)).unwrap());
+    (s, out)
+}
+
+fn mapped(kind: u8, x: f64, z: f64, t: &[(u8, i32)]) -> Thing {
+    let m = middle(cell());
+    Thing { kind, tags: tags(t), at: [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32) }
+}
+
+#[test]
+fn a_towns_name_stands_at_its_edge_for_both_ways() {
+    let (s, p) = signs(road(middle(cell()), 400), vec![mapped(thing::TOWN_SIGN, 200.0, 5.0, &[(key::NAME, 0)])], "Borgo");
+    assert_eq!(p.iter().map(|p| (p.0, p.4)).collect::<Vec<_>>(), [(prop::TOWN_IN, true), (prop::TOWN_OUT, false)], "{p:?}");
+    // (each on the right of the traffic it is for, off the road)
+    assert!((3.2..5.0).contains(&p[0].2) && (-5.0..-3.2).contains(&p[1].2) && p.iter().all(|p| (p.1 - 200.0).abs() < 2.0), "{p:?}");
+    assert_eq!(s.places[p[0].3 as usize].name, "Borgo");
+}
+
+#[test]
+fn a_new_limit_has_its_sign_for_the_traffic_that_enters_it() {
+    let mut r = road(middle(cell()), 400);
+    let with = |from: u32, v: i32| Stretch { from, id: 9 + from as u64, kind: way::SECONDARY, tags: tags(&[(key::WIDTH, 600), (key::SPEED, v)]) };
+    r.ways = vec![with(0, 90), with(10, 50)];
+    let (_, p) = signs(r.clone(), vec![], "");
+    assert_eq!(p.iter().map(|p| (p.0, p.3, p.4)).collect::<Vec<_>>(), [(prop::SPEED_LIMIT, 90.0, false), (prop::SPEED_LIMIT, 50.0, true)], "{p:?}");
+    // One the map has itself is the one that stands there, and a one-way road has none for the other way.
+    r.ways.iter_mut().for_each(|w| w.tags.set(key::ONEWAY, 1));
+    let (_, p) = signs(r, vec![mapped(thing::SPEED_SIGN, 210.0, 4.5, &[(key::SPEED, 50)])], "");
+    assert_eq!(p.iter().map(|p| (p.0, p.3, p.4)).collect::<Vec<_>>(), [(prop::SPEED_LIMIT, 50.0, true)], "{p:?}");
+}
+
+#[test]
+fn a_crossing_has_a_sign_for_each_way_and_a_stop_one_for_its_own() {
+    let cross = |v: i32| signs(road(middle(cell()), 400), vec![mapped(thing::CROSSING, 100.0, 0.0, &[(key::PAINTED, v)])], "").1;
+    assert_eq!(cross(1).iter().map(|p| (p.0, p.2 > 0.0, p.4)).collect::<Vec<_>>(), [(prop::CROSSING, false, false), (prop::CROSSING, true, true)]);
+    assert!(cross(0).is_empty(), "nothing marks it");
+    let stop = signs(road(middle(cell()), 400), vec![mapped(thing::STOP, 390.0, 0.0, &[(key::TRAFFIC, 90)])], "").1;
+    assert_eq!(stop.iter().map(|p| (p.0, p.2 > 3.0, p.4)).collect::<Vec<_>>(), [(prop::STOP, true, true)], "{stop:?}");
+}
+
+#[test]
+fn a_street_that_ends_in_a_town_says_so_at_its_mouth() {
+    let m = middle(cell());
+    let mut dead = through(8, &(0..=6).map(|i| [m[0] + 260.0, m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
+    dead.ways[0].kind = way::RESIDENTIAL;
+    let mut map = Brick { roads: vec![road(m, 400), dead], ..Default::default() };
+    let made = |map: &Brick| joined(map, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)).props.iter().filter(|p| p.kind == prop::NO_EXIT).map(|p| [p.p[0] - m[0] - 260.0, p.p[2] - m[1]]).collect::<Vec<_>>();
+    assert!(made(&map).is_empty(), "a lane in the fields has none");
+    map.land = vec![Land { kind: land::TOWN, rings: vec![ring([m[0], m[1] - 100.0], [m[0] + 400.0, m[1] + 200.0])], ..Default::default() }];
+    let p = made(&map);
+    // (going south, the right is the west)
+    assert!(p.len() == 1 && p[0][0] < -3.0 && (3.0..30.0).contains(&p[0][1]), "{p:?}");
+    // One that goes on over there is no dead end.
+    map.roads.push(through(9, &(0..=10).map(|i| [m[0] + 200.0 + 12.0 * i as f64, m[1] + 120.0]).collect::<Vec<_>>()));
+    assert!(made(&map).is_empty());
 }
 
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.

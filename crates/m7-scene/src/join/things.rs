@@ -501,21 +501,20 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
 }
 
 /// The heading of a direction (0 along x, towards -z positive).
-fn heading(d: P2) -> f64 {
+pub fn heading(d: P2) -> f64 {
     (-d[1]).atan2(d[0])
 }
 
+/// The lamps and the milestones.
 pub fn props(map: &Brick, land: &Land, roads: &Roads) -> Vec<Prop> {
     let one = |t: &m7_osm_format::Thing| {
         let kind = match t.kind {
             thing::LAMP => prop::LAMP,
             thing::MILESTONE => prop::MILESTONE,
-            thing::STOP => prop::STOP,
-            thing::GIVE_WAY => prop::GIVE_WAY,
             _ => return None,
         };
         let mut p = t.at.map(|v| v as f64 * 0.01);
-        // (a sign mapped on the road's line stands beside it)
+        // (one mapped on the road's line stands beside it)
         let near = roads.nearest(p).map(|(r, i, _)| roads.roads[r].samples[i]);
         if let Some(s) = near {
             let d = (p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1];

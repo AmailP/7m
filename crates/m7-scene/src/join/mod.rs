@@ -25,6 +25,7 @@ mod near;
 mod plan;
 mod roads;
 mod round;
+mod signs;
 mod things;
 
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse};
@@ -248,6 +249,9 @@ impl<'a> Base<'a> {
         s.walls.extend(things::bollards(map, &land, &roads, &plan));
         (s.railway, s.minor, s.scenery) = things::lines(map, &land);
         s.props = things::props(map, &land, &roads);
+        let (signs, names) = signs::signs(map, &land, &roads, &plan, &s.walls, things::town(map, plan.houses(), &land));
+        s.props.extend(signs);
+        s.places = names;
         s.grid.fine = fine(&land);
         s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: String::new(), margin: MARGIN, bake: 0 });
         s.world.roads = roads.pieces;

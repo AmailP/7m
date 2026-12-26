@@ -100,6 +100,8 @@ pub struct Laid {
     /// Whether its edges and its centre have a line.
     pub edged: Vec<bool>,
     pub centred: Vec<bool>,
+    /// The limit the map tells [km/h]; 0: none.
+    pub limit: Vec<u8>,
     pub off_ground: Vec<bool>,
     pub spans: Vec<Span>,
 }
@@ -119,10 +121,26 @@ impl Laid {
             surface: self.surface[a..=b].to_vec(),
             edged: self.edged[a..=b].to_vec(),
             centred: self.centred[a..=b].to_vec(),
+            limit: self.limit[a..=b].to_vec(),
             off_ground: self.off_ground[a..=b].to_vec(),
             spans: self.spans.iter().filter(|s| s.from < self.first + b && s.to > self.first + a).cloned().collect(),
             ..*self
         }
+    }
+
+    /// Whether its first and last points here are the whole road's.
+    pub fn ends(&self) -> [bool; 2] {
+        [self.first == 0, self.first + self.pts.len() > self.last]
+    }
+
+    /// Whether the traffic something at point `i` is for goes along its points: as a one-way road
+    /// does, as the map tells (`traffic`: its heading [degrees]), else as `or` says.
+    pub fn forward(&self, i: usize, traffic: Option<i32>, or: bool) -> bool {
+        self.oneway
+            || traffic.map_or(or, |t| {
+                let (n, a) = (self.normals[i], (t as f64).to_radians());
+                n[1] * a.sin() + n[0] * a.cos() > 0.0
+            })
     }
 
     pub fn widest(&self, i: usize) -> f64 {
@@ -616,6 +634,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         surface: of.iter().map(|w| &r.ways[*w].1).map(|w| paving(w.tags.get(key::SURFACE), w.kind == way::PEDESTRIAN)).collect(),
         edged: of.iter().map(|w| edged[*w]).collect(),
         centred: of.iter().map(|w| edged[*w] && !ones[*w] && lanes(&r.ways[*w].1).unwrap_or(2.0) >= 2.0).collect(),
+        limit: of.iter().map(|w| r.ways[*w].1.tags.get(key::SPEED).map_or(0, |v| v.clamp(0, 255) as u8)).collect(),
         pts,
         normals: across,
         half,

@@ -9,7 +9,7 @@ use super::near::Near;
 use super::plan::{bounds, metres, P2};
 use m7_cells::s2cell::Cell;
 use m7_open_format::{Ground, Nodes, Step, Top, NODE, NONE};
-use m7_osm_format::{land, Brick, Land, Line, Water};
+use m7_osm_format::{key, land, Brick, Land, Line, Water};
 use std::collections::BTreeMap;
 
 /// The maps of some bricks of one frame, each with its cell.
@@ -82,9 +82,23 @@ pub fn map(c: Cell, maps: &Maps) -> Brick {
         paths: lines(|b| &b.paths),
         barriers: lines(|b| &b.barriers),
         lines: lines(|b| &b.lines),
-        things: all.iter().flat_map(|m| &m.1.things).filter(|t| near.holds(metres(&[t.at])[0])).cloned().collect(),
         ..Default::default()
     };
+    // (each map counts its texts by itself)
+    for (_, m) in &all {
+        for t in m.things.iter().filter(|t| near.holds(metres(&[t.at])[0])) {
+            let mut t = t.clone();
+            if t.tags.get(key::NAME).is_some() {
+                let name = m.text(&t.tags, key::NAME).to_string();
+                let n = out.texts.iter().position(|x| *x == name).unwrap_or(out.texts.len());
+                if n == out.texts.len() {
+                    out.texts.push(name);
+                }
+                t.tags.set(key::NAME, n as i32);
+            }
+            out.things.push(t);
+        }
+    }
     // Paved squares are stored whole: where one reaches over its cell's side it lies on what the
     // brick beside has there, and what lies on it at home does so again.
     let mut again: Vec<Land> = Vec::new();

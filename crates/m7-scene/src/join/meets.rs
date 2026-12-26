@@ -320,14 +320,7 @@ impl Plan {
             } else {
                 // The way the map says its traffic goes, else towards the nearer end; up to the
                 // other road's edge.
-                let forward = me.oneway
-                    || match traffic {
-                        Some(t) => {
-                            let (n, a) = (me.normals[i], (t as f64).to_radians());
-                            n[1] * a.sin() + n[0] * a.cos() > 0.0
-                        }
-                        None => (me.first + i) * 2 > me.last,
-                    };
+                let forward = me.forward(i, traffic, (me.first + i) * 2 > me.last);
                 let mut k = i;
                 let edge = loop {
                     let q = me.pts[k];
