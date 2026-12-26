@@ -813,7 +813,7 @@ pub(crate) fn hillside_detail(
 
 /// Scene-wide data the chunk builders share (built once per scene).
 pub(crate) struct Shared {
-    rects: Vec<[f64; 4]>,
+    rects: crate::junction_view::Rects,
     isl: crate::junction_view::Islands,
     portals: Portals,
     /// Road points every 4 m (terrain resolution by distance to the roads), by 256 m cell.
@@ -1055,7 +1055,7 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
         }
     }
     Shared {
-        rects: crate::junction_view::patch_rects(t),
+        rects: crate::junction_view::Rects::new(crate::junction_view::patch_rects(t)),
         isl: crate::junction_view::Islands::new(scene),
         portals: Portals::new(t),
         road_pts,
@@ -1253,13 +1253,15 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     if !low_geometry() {
         hill_cover(&mut tiles, t, scene, sh, key, &ground);
     }
+    // (a road's pieces and lines are cut at the junctions near them alone)
+    let rects: Vec<[f64; 4]> = sh.rects.all().iter().copied().filter(|r| tiles.overlaps(*r, RECTS_NEAR)).collect();
     for ri in 0..t.road_count() {
-        road_mesh(&mut tiles, t, scene, ri, &sh.rects);
-        paint(&mut tiles, t, ri, &sh.rects);
+        road_mesh(&mut tiles, t, scene, ri, &rects);
+        paint(&mut tiles, t, ri, &rects);
         if scene.roads.get(ri).is_some_and(|r| r.oneway) && t.is_street(ri) {
-            oneway_arrows(&mut tiles, t, ri, &sh.rects);
+            oneway_arrows(&mut tiles, t, ri, sh.rects.all());
         }
-        repairs(&mut tiles, t, ri, &sh.rects);
+        repairs(&mut tiles, t, ri, &rects);
         if !low_geometry() {
             verge_detail(&mut tiles, t, scene, sh, &ground, ri);
         }
@@ -2465,7 +2467,7 @@ const EDGE_PULL_MAX: f64 = 1.2;
 /// down. None away from every formation.
 pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option<f64> {
     let mut best: Option<f64> = None;
-    let in_rect = crate::junction_view::inside_any(&sh.rects, x, z);
+    let in_rect = sh.rects.hold(x, z);
     for h in t.hits(x, z).iter().flatten() {
         if h.gap != m7_scene::terrain::NO_GAP || h.beyond > 0.0 {
             continue;
@@ -2554,7 +2556,7 @@ pub(crate) fn terrain_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
         h
     };
     // Under a raised island (its top is drawn by the junction view).
-    if crate::junction_view::inside_any(&sh.rects, x, z) && sh.isl.near(x, z, 1.0) {
+    if sh.rects.hold(x, z) && sh.isl.near(x, z, 1.0) {
         h -= 0.5;
     }
     // Within `WALL_REACH` of a retaining wall: no higher than the low side's level (what
@@ -3455,6 +3457,10 @@ fn outside_rects(poly: Vec<Vec3>, rects: &[[f64; 4]]) -> Vec<Vec<Vec3>> {
     }
     pieces
 }
+
+/// How far outside a chunk a junction may lie and still cut what the chunk draws of a road
+/// [m]: more than half the widest formation and the longest painted or mended piece.
+const RECTS_NEAR: f64 = 64.0;
 
 /// How far a group member's ribbon runs on past the group deck's end line onto the deck [m].
 const DECK_LAP: f64 = 0.03;
@@ -5599,7 +5605,7 @@ fn verge_detail(
         {
             return false;
         }
-        if crate::junction_view::inside_any(&sh.rects, p[0], p[1])
+        if sh.rects.hold(p[0], p[1])
             || t.owner_road(p[0], p[1]).is_some_and(|o| o != ri)
         {
             return false;
@@ -5818,7 +5824,7 @@ mod paving_tests {
                     let mut tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
                     terrain_mesh(&mut tiles, t, scene, &sh, key);
                     for ri in 0..t.road_count() {
-                        road_mesh(&mut tiles, t, scene, ri, &sh.rects);
+                        road_mesh(&mut tiles, t, scene, ri, sh.rects.all());
                     }
                     crate::junction_view::spawn_junctions(&mut tiles, scene, t, &sh.isl);
                     crate::structures_view::spawn_structures(&mut tiles, scene, t);

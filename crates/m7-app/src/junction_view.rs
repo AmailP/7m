@@ -105,6 +105,41 @@ pub(crate) fn patch_rects(t: &SceneTerrain) -> Vec<[f64; 4]> {
     whole.chain(parts).collect()
 }
 
+/// The junctions' rectangles (`patch_rects`), found by place: a town's brick has a thousand,
+/// and each piece of road and each point of the ground beside it asks for those over it.
+pub(crate) struct Rects {
+    all: Vec<[f64; 4]>,
+    /// Which of them reach into each square of `RECTS_CELL`.
+    cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
+}
+
+const RECTS_CELL: f64 = 64.0;
+
+impl Rects {
+    pub(crate) fn new(all: Vec<[f64; 4]>) -> Rects {
+        let mut cells: std::collections::HashMap<(i32, i32), Vec<u32>> = Default::default();
+        let at = |v: f64| (v / RECTS_CELL).floor() as i32;
+        for (n, r) in all.iter().enumerate() {
+            for i in at(r[0])..=at(r[1]) {
+                for k in at(r[2])..=at(r[3]) {
+                    cells.entry((i, k)).or_default().push(n as u32);
+                }
+            }
+        }
+        Rects { all, cells }
+    }
+
+    pub(crate) fn all(&self) -> &[[f64; 4]] {
+        &self.all
+    }
+
+    /// Whether one of them holds the point (their edges are theirs).
+    pub(crate) fn hold(&self, x: f64, z: f64) -> bool {
+        let c = ((x / RECTS_CELL).floor() as i32, (z / RECTS_CELL).floor() as i32);
+        self.cells.get(&c).is_some_and(|v| v.iter().any(|&n| inside_any(&self.all[n as usize..=n as usize], x, z)))
+    }
+}
+
 pub(crate) fn inside_any(rects: &[[f64; 4]], x: f64, z: f64) -> bool {
     rects
         .iter()
@@ -144,7 +179,7 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
     }
     for o in &isl.v {
         if tiles.overlaps(o.bb(), 4.0) {
-            island(tiles, t, isl, o.pts(), o.kerb());
+            island(tiles, t, isl, o);
         }
     }
     for p in scene
@@ -856,9 +891,17 @@ fn smooth_sdf(p: &Patch, isl: &Islands) -> Vec<f64> {
 // Islands
 // ---------------------------------------------------------------------------------------
 
+/// How far under its kerb an island's earth lies [m].
+const EARTH_UNDER: f64 = 0.03;
+
+/// The paving under an island's flat top stays at least this far under it [m]; where the
+/// ground rises more, the top is drawn on the ground.
+const LID_CLEAR: f32 = 0.03;
+
 /// A raised island: kerb faces all round, a kerb top band, a planted / earth top a little
-/// below the kerb.
-fn island(tiles: &mut Tiles, t: &SceneTerrain, isl: &Islands, pts: &[P2], kerb: f64) {
+/// below the kerb. The top follows the ground felt there, which may rise in the middle.
+fn island(tiles: &mut Tiles, t: &SceneTerrain, isl: &Islands, o: &m7_scene::terrain::IslandOutline) {
+    let (pts, kerb) = (o.pts(), o.kerb());
     let ring: Vec<P2> = if area2(pts) >= 0.0 {
         pts.to_vec()
     } else {
@@ -909,17 +952,55 @@ fn island(tiles: &mut Tiles, t: &SceneTerrain, isl: &Islands, pts: &[P2], kerb: 
         bld.quad(
             v3(ia[0], yi[i] + kerb, ia[1]),
             v3(ib[0], yi[j] + kerb, ib[1]),
-            v3(ib[0], yi[j] + kerb - 0.03, ib[1]),
-            v3(ia[0], yi[i] + kerb - 0.03, ia[1]),
+            v3(ib[0], yi[j] + kerb - EARTH_UNDER, ib[1]),
+            v3(ia[0], yi[i] + kerb - EARTH_UNDER, ia[1]),
             Some(out),
         );
     }
     let top = mix(SOIL, PLANTED, 0.35 + 0.4 * hash((c[0] * 10.0) as i64, 5));
-    for (k, tri) in triangulate(&inner).into_iter().enumerate() {
-        let jit = hash(k as i64, (c[1] * 10.0) as i64);
-        bld.colour = shade(top, 0.97 + 0.04 * jit);
-        let v = tri.map(|j| v3(inner[j][0], yi[j] + kerb - 0.03, inner[j][1]));
-        bld.tri(v[0], v[1], v[2], Some(below));
+    // (cut in cells at the kerb's inner edge)
+    let step = if crate::road_view::low_geometry() { 1.0 } else { 0.5 };
+    let cells = |lo: f64, hi: f64| (lo / step).floor() as i64..(hi / step).ceil() as i64;
+    let bb = o.bb();
+    let depth = |i: i64, k: i64| o.inset(i as f64 * step, k as f64 * step, 2.0).unwrap_or(-2.0);
+    // (one flat lid, where the paving under it stays under it)
+    let lid: Vec<[Vec3; 3]> = triangulate(&inner).into_iter().map(|t| t.map(|j| v3(inner[j][0], yi[j] + kerb - EARTH_UNDER, inner[j][1]))).collect();
+    let through = |q: Vec3| {
+        lid.iter().any(|t| {
+            let side = |a: Vec3, b: Vec3| (b.x - a.x) * (q.z - a.z) - (b.z - a.z) * (q.x - a.x);
+            let w = [side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1])];
+            let sum: f32 = w.iter().sum();
+            sum.abs() > 1e-6 && w.iter().all(|v| v / sum >= 0.0) && q.y > (0..3).map(|k| w[k] / sum * t[k].y).sum::<f32>() - LID_CLEAR
+        })
+    };
+    // (a joined brick's islands alone: the baked scenes have whole blocks of houses as islands)
+    let rises = t.patches().any(|p| !p.within.is_empty()) && cells(bb[2], bb[3]).any(|k| {
+        cells(bb[0], bb[1]).any(|i| {
+            let q = [i as f64 * step, k as f64 * step];
+            depth(i, k) > KERB_TOP && through(v3(q[0], y(q), q[1]))
+        })
+    });
+    if !rises {
+        for (k, v) in lid.iter().enumerate() {
+            let jit = hash(k as i64, (c[1] * 10.0) as i64);
+            bld.colour = shade(top, 0.97 + 0.04 * jit);
+            bld.tri(v[0], v[1], v[2], Some(below));
+        }
+        return;
+    }
+    for k in cells(bb[2], bb[3]) {
+        for i in cells(bb[0], bb[1]) {
+            let corner = |a: i64, b: i64| ((i + a) as f64 * step, (k + b) as f64 * step, KERB_TOP - depth(i + a, k + b));
+            let c4 = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+            if c4.iter().all(|c| c.2 >= 0.0) {
+                continue;
+            }
+            let v = c4.map(|(x, z, s)| Cv { p: v3(x, y([x, z]) + kerb - EARTH_UNDER, z), s, edge: false });
+            bld.colour = shade(top, 0.97 + 0.04 * hash((i as f64 * step).floor() as i64, (k as f64 * step).floor() as i64));
+            for tri in if (v[0].s - v[2].s).abs() <= (v[1].s - v[3].s).abs() { [[0, 1, 2], [0, 2, 3]] } else { [[0, 1, 3], [1, 2, 3]] } {
+                fan(bld, &clip_s(&tri.map(|j| v[j]), 0.0, true, false));
+            }
+        }
     }
 }
 

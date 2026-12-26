@@ -2924,6 +2924,51 @@ pub(crate) mod tests {
         }
     }
 
+    /// The ground in the middle of a traffic island may rise over its kerbs' plane: the
+    /// island's top is drawn where the tyres feel it, and no paving shows through it.
+    #[test]
+    fn an_islands_top_follows_its_ground() {
+        let (ta, qa, _) = two_places();
+        let (cell, n, r) = (0.5, 61, 9.0);
+        let (x0, z0) = ((qa[0] / 3.0).round() * 3.0 - 15.0, (qa[1] / 3.0).round() * 3.0 - 15.0);
+        let c = [x0 + 15.0, z0 + 15.0];
+        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let mut scene = road0.scene;
+        scene.roads.clear();
+        scene.world.roads.clear();
+        let from = |x: f64, z: f64| (x - c[0]).hypot(z - c[1]);
+        let nodes = || (0..n * n).map(|k| (x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell));
+        let h = nodes().map(|(x, z)| (made_up_height(x, z) + 0.6 * (1.0 - from(x, z) / r).max(0.0)) as f32).collect();
+        let sdf = nodes().map(|(x, z)| (r - from(x, z)) as f32).collect();
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n], within: vec![[x0, x0 + 30.0, z0, z0 + 30.0]] });
+        let pts = (0..48).map(|k| (k as f64 * std::f64::consts::TAU / 48.0).sin_cos()).map(|(a, b)| [c[0] + r * b, c[1] + r * a]).collect();
+        scene.islands.push(m7_scene::format::Island { pts, kerb: 0.15 });
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
+        let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
+        let sh = road_view::shared(&road.terrain, &road.scene);
+        // The height of a triangle over (x, z), if it lies there.
+        let height_in = |t: &[[f64; 3]; 3], p: [f64; 2]| {
+            let side = |a: [f64; 3], b: [f64; 3]| (b[0] - a[0]) * (p[1] - a[2]) - (b[2] - a[2]) * (p[0] - a[0]);
+            let w = [side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1])];
+            let sum = w[0] + w[1] + w[2];
+            (sum.abs() > 1e-9 && w.iter().all(|v| v / sum >= 0.0)).then(|| (0..3).map(|k| w[k] / sum * t[k][1]).sum::<f64>())
+        };
+        for low in [false, true] {
+            let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
+            for p in [[0.3, 0.2], [2.1, -1.3], [-4.4, 1.9], [3.2, 5.3], [-0.7, -7.1]].map(|d| [c[0] + d[0], c[1] + d[1]]) {
+                let felt = road.terrain.height_at_bare(p[0], p[1]);
+                let top = pics
+                    .values()
+                    .flat_map(|o| o.parts.iter().filter(|q| [0, crate::junction_view::LAYER_JUNCTION].contains(&q.group)).map(move |q| (o, q)))
+                    .flat_map(|(o, q)| q.pos.chunks(3).map(move |t| [0, 1, 2].map(|k| [0, 1, 2].map(|a| o.reference[a] + t[k][a] as f64))))
+                    .filter_map(|t| height_in(&t, p))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                assert!((top - (felt - 0.03)).abs() < 0.05, "low {low}: drawn {:.3} m over what is felt at {p:?}", top - felt);
+            }
+        }
+    }
+
     /// A stone street across a junction's paved patch is drawn in stone there, where the
     /// tyres feel stone, right up to the paving's edge, as the ribbon is beyond the patch
     /// (the setts' own draw group, in a brick's picture the paving's mean colour); an
@@ -3810,5 +3855,4 @@ pub(crate) mod tests {
             }
         }
     }
-
 }

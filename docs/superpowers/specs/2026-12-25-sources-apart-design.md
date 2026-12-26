@@ -189,10 +189,11 @@ Measured on one thread, the coast road's heaviest brick, its whole picture in fu
 | | Its map file | Read and joined | Drawn | Road in the brick | Triangles, roads | Triangles, junctions |
 |---|---|---|---|---|---|---|
 | today | in one 12.5 MB file | 0.7 s | 15.2 s | 26 km | 0.34 M | 2.65 M |
-| the join, first form | 84 KB | 5.5 s | 23.8 s | 87 km | 1.71 M | 1.41 M |
+| the join | 84 KB | 5.3 s | 15.0 s | 87 km | 1.71 M | 1.41 M |
 
 The brick has more road because every road the map calls public is one the game builds in full. The bricks hold no
-triangles: the time comes down by a lighter cut in the game.
+triangles: a lighter cut in the game brings the time down. A junction's net has a step of half a metre. At a metre its
+triangles fall to 0.53 M and the drawing by 1.1 s, but creases show in the asphalt where roads meet.
 
 ## Non-goals
 
