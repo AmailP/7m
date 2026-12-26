@@ -407,7 +407,7 @@ impl Roads {
     }
 
     /// The road points near `p`: road, point, distance.
-    fn around(&self, p: P2) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
+    pub fn around(&self, p: P2) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
         let q = square(p);
         (-1..=1).flat_map(move |a| (-1..=1).map(move |b| (q.0 + a, q.1 + b))).filter_map(|q| self.near.get(&q)).flatten().map(move |&(r, i)| {
             let (r, i) = (r as usize, i as usize);

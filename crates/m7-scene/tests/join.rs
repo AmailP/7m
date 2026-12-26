@@ -342,6 +342,28 @@ fn a_road_goes_on_level_under_a_railway_bridge() {
     assert!(top(rail(false)) > 23.0);
 }
 
+/// The lidar's ground under and in front of a house runs from the road up to the hill behind it.
+#[test]
+fn a_house_beside_a_road_stands_at_the_roads_level() {
+    let m = middle(cell());
+    // (the road's verge ends 4 m from its line, the house begins 4 m further, the hill at once)
+    let hill = |p: P2| 20.0 + (p[1] - m[1] - 4.0).clamp(0.0, 12.0) * 0.4;
+    let ring: Vec<[i32; 2]> = [[200.0, 8.0], [212.0, 8.0], [212.0, 16.0], [200.0, 16.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0) as i32)).to_vec();
+    let on = |p: P2| (200.0..=212.0).contains(&(p[0] - m[0])) && (8.0..=16.0).contains(&(p[1] - m[1]));
+    let house = Line { id: 5, pts: ring, ..Default::default() };
+    // (its flat roof lies at 32 m)
+    let g = ground(cell(), |p| Some(hill(p)), |p| if on(p) { 32.0 - hill(p) } else { 0.0 }, |_| None);
+    let s = joined(&Brick { roads: vec![road(m, 400)], houses: vec![house], ..Default::default() }, &g);
+    let t = SceneTerrain::new(&s);
+    let up = |x: f64, z: f64| t.ground_at(m[0] + x, m[1] + z);
+    assert!(up(206.0, 6.5) < 20.3, "in front of it: {}", up(206.0, 6.5));
+    let h = &s.buildings[0];
+    assert!(h.foot < 20.3 && h.floor < 21.0, "(24 m before) {h:?}");
+    assert!((h.floor + h.height + h.roof_h - 32.0).abs() < 1.0, "its roof stays where the lidar has it: {h:?}");
+    assert!((up(206.0, 24.0) - 24.8).abs() < 0.1, "the hill behind it: {}", up(206.0, 24.0));
+    assert!(up(100.0, 8.0) > 21.0, "the bank further on: {}", up(100.0, 8.0));
+}
+
 /// The highest node over the ground may be the edge of a deck or a roof.
 #[test]
 fn the_edge_of_a_deck_is_no_tree() {

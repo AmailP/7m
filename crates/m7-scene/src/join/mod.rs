@@ -25,6 +25,7 @@ mod near;
 mod plan;
 mod roads;
 mod round;
+mod seat;
 mod signs;
 mod things;
 
@@ -33,7 +34,7 @@ pub use meets::Square;
 pub use near::MARGIN;
 pub use round::{Maps, Rim};
 
-use crate::format::{paint, wall, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
+use crate::format::{paint, wall, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
 use land::Land;
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
@@ -192,16 +193,20 @@ pub struct Base<'a> {
     plan: Plan,
     land: Land<'a>,
     roads: Roads,
+    houses: Vec<Building>,
 }
 
 impl<'a> Base<'a> {
     pub fn new(c: Cell, r: Records<'_, 'a>) -> Base<'a> {
         let near = Near::of(c);
         let map = round::map(c, r.maps);
-        let land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
+        let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
         let plan = Plan::new(c, r.maps, r.bricks);
         let roads = Roads::new(&plan.roads.iter().flat_map(|r| held(r, &near)).collect::<Vec<_>>(), things::rail_decks(&map), &land);
-        Base { c, map, plan, land, roads }
+        // (measured over the ground before it is cut for them)
+        let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
+        seat::seat(&mut houses, &mut land, &roads);
+        Base { c, map, plan, land, roads, houses }
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
@@ -244,7 +249,7 @@ impl<'a> Base<'a> {
             s.paint.extend(p.paint.iter().cloned());
         }
         s.rails = roads.rails(&land, &plan);
-        s.buildings = things::buildings(map, &plan.paved, &land, &roads);
+        s.buildings = self.houses;
         s.walls = things::walls(map, &land.ground.steps, &land, &roads, &holding);
         s.cover = things::cover(map, &land);
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
