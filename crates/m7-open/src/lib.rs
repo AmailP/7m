@@ -6,9 +6,12 @@
 //! content is not one of [`SOURCES`]; its crate depends on no reader or format of the map
 //! (`outside.rs`, `crates/m7-cells/tests/walls.rs`). What needs a line of the map is the game's.
 //!
-//! - **As measured.** No road is cut into the ground, no lake or sea has a bed, and a hole
-//!   is a hole: all three take the map.
-//! - **Which bricks**: those with a measured height, or of them the ones asked for: a brick is
+//! - **As measured.** No road is cut into the ground and no lake or sea has a bed: both take
+//!   the map. A small hole in the ground is closed from the ground round it (`holes.rs`) before
+//!   anything else is made; a wide one is left a hole.
+//! - **What stands on the ground**, its tops and its flat parts are the surface model over the ground
+//!   (`canopy.rs`); terrace walls are the ground's own steps (`steps.rs`).
+//! - **Which bricks**: those with a height in their cell, or of them the ones asked for: a brick is
 //!   the same bytes either way. A cell of the far ground is there when its box meets a
 //!   brick's, grown by [`REACH`].
 //! - **Regions that meet are one ground**: at each node the region named first on the list has
@@ -18,10 +21,12 @@
 mod ascgrid;
 mod canopy;
 mod copernicus;
+mod holes;
 mod lidar;
 mod mosaic;
 #[cfg(test)]
 mod outside;
+mod steps;
 mod tiff;
 
 use copernicus::Copernicus;
@@ -31,7 +36,7 @@ use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_cells::{geo, geo::FRAME_LEVEL};
 use m7_inputs::{Form, Inputs, Source};
-use m7_open_format::{frame_of, Far, Ground, Nodes, Object, Top, FAR_LEVEL, FAR_NODE, FOLDER, NODE, NONE, POSTS};
+use m7_open_format::{frame_of, Far, Ground, Near, Nodes, Object, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, MARGIN, NODE, NONE, POSTS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -61,16 +66,22 @@ fn window([x0, x1, z0, z1]: [f64; 4], step: f64) -> [i64; 4] {
     [(x0 / step).floor() as i64 - 1, (z0 / step).floor() as i64 - 1, (x1 / step).ceil() as i64 + 1, (z1 / step).ceil() as i64 + 1]
 }
 
+/// The nodes [i0, k0, i1, k1] of the box round a brick and its [`MARGIN`].
+fn wide_window(f: &S2Frame, c: Cell) -> [i64; 4] {
+    let b = f.bbox(c);
+    window([b[0] - MARGIN, b[1] + MARGIN, b[2] - MARGIN, b[3] + MARGIN], NODE)
+}
+
 /// The coarse model's posts round each node of brick `c` that has no height.
-fn posts_round(c: Cell, nodes: &Nodes, coarse: &Copernicus) -> Nodes {
+fn posts_round(c: Cell, near_cell: &Near, nodes: &Nodes, coarse: &Copernicus) -> Nodes {
     let (f, t) = (frame_of(c), geo::Tangent::of_cell(c.parent(FRAME_LEVEL)));
-    let [i0, k0, i1, k1] = window(f.bbox(c), NODE);
+    let [i0, k0, i1, k1] = wide_window(&f, c);
     let mut near = BTreeSet::new();
     let mut last = None;
     for k in k0..=k1 {
         for i in i0..=i1 {
             let (x, z) = (i as f64 * NODE, k as f64 * NODE);
-            if nodes.get(i, k).is_some() || f.cell(x, z, LEVEL) != c {
+            if nodes.get(i, k).is_some() || !near_cell.holds([x, z]) {
                 continue;
             }
             let ll = t.local_to_latlon(x, z);
@@ -166,17 +177,24 @@ struct Models {
     k0: i64,
     dtm: Dem,
     dsm: Dem,
-    /// Whose height each node has: a place in the list of regions.
+    /// The sources of each node's height, and of what stands there: a bit for each of [`SOURCES`].
     whose: Vec<u8>,
 }
 
-/// Empty nodes round the joined grids: more than the 4 the search for tops leaves out along its
-/// grid's edges, so what it finds does not hang on where the grids end. A crown whose peak lies past a
-/// window's edge can so give a top on the window's last row, which today's bakes leave out.
+/// Empty nodes round the joined grids: more than the 4 that the search for steps leaves out along
+/// its grid's edges, so what is found does not hang on where the grids end. A crown whose peak
+/// lies past a window's edge gives a top on the window's last row.
 const RIM: i64 = 5;
 
+/// The bit of a source in [`Models::whose`].
+fn bit(s: Source) -> u8 {
+    const { assert!(SOURCES.len() <= 8) };
+    1 << SOURCES.iter().position(|o| *o == s).expect("a source of this baker")
+}
+
 /// These regions over one frame as one: at each node the first with a height has the word,
-/// for the surface too. The grids are the box round all of them and [`RIM`] nodes more, so two
+/// for the surface too. Small holes in the ground are closed ([`holes::close`]); what stands in them
+/// is the first surface there. The grids are the box round all of them and [`RIM`] nodes more, so two
 /// regions far apart along a slanting coast hold much empty ground in memory.
 fn joined(regions: &[&Region], c5: Cell) -> Result<Models, String> {
     let node = |v: f64| (v / NODE).round() as i64;
@@ -190,17 +208,24 @@ fn joined(regions: &[&Region], c5: Cell) -> Result<Models, String> {
     let nx = all.iter().map(|a| (a.0 - i0 + RIM) as usize + a.2.dtm.nx).max().unwrap_or(0);
     let nz = all.iter().map(|a| (a.1 - k0 + RIM) as usize + a.2.dtm.nz).max().unwrap_or(0);
     let empty = || Dem { x0: i0 as f64 * NODE, z0: k0 as f64 * NODE, nx, nz, h: vec![f64::NAN; nx * nz] };
-    let mut out = Models { i0, k0, dtm: empty(), dsm: empty(), whose: vec![u8::MAX; nx * nz] };
-    for (n, (i, k, l)) in all.into_iter().enumerate() {
+    let mut out = Models { i0, k0, dtm: empty(), dsm: empty(), whose: vec![0; nx * nz] };
+    for (r, (i, k, l)) in regions.iter().zip(all) {
         let (di, dk) = ((i - i0) as usize, (k - k0) as usize);
-        for (m, h) in l.dtm.h.iter().enumerate().filter(|(_, h)| h.is_finite()) {
+        for (m, h) in l.dtm.h.iter().enumerate() {
             let to = (m / l.dtm.nx + dk) * nx + m % l.dtm.nx + di;
-            if out.whose[to] == u8::MAX {
-                out.whose[to] = n as u8;
+            let over = l.dsm.as_ref().map_or(f64::NAN, |s| s.h[m]);
+            if out.dtm.h[to].is_nan() && (h.is_finite() || (out.dsm.h[to].is_nan() && over.is_finite())) {
                 out.dtm.h[to] = *h;
-                out.dsm.h[to] = l.dsm.as_ref().map_or(f64::NAN, |s| s.h[m]);
+                out.dsm.h[to] = over;
+                out.whose[to] = bit(r.source);
             }
         }
+    }
+    holes::close(&mut out.dtm, &mut out.whose);
+    // (a surface over no ground is nothing's height)
+    for (n, _) in out.dtm.h.iter().enumerate().filter(|(_, h)| h.is_nan()) {
+        out.dsm.h[n] = f64::NAN;
+        out.whose[n] = 0;
     }
     Ok(out)
 }
@@ -213,16 +238,34 @@ impl Models {
         inside.then(|| b as usize * self.dtm.nx + a as usize)
     }
 
-    /// The names of the sources of these heights, every `n`th node of the frame.
-    fn sources(&self, nodes: &Nodes, n: i64, regions: &[&Region]) -> Vec<String> {
-        let mut out = BTreeSet::new();
-        for (m, _) in nodes.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
-            let (i, k) = (nodes.i0 + (m % nodes.ni) as i64, nodes.k0 + (m / nodes.ni) as i64);
-            out.extend(self.at(i * n, k * n).map(|a| self.whose[a]));
-        }
-        let names: BTreeSet<&str> = out.into_iter().map(|w| regions[w as usize].source.name).collect();
-        names.into_iter().map(String::from).collect()
+    /// The sources of these heights, every `n`th node of the frame, as bits.
+    fn of_nodes(&self, nodes: &Nodes, n: i64) -> u8 {
+        let has = nodes.v.iter().enumerate().filter(|(_, h)| **h != NONE);
+        has.filter_map(|(m, _)| self.at((nodes.i0 + (m % nodes.ni) as i64) * n, (nodes.k0 + (m / nodes.ni) as i64) * n)).fold(0, |of, a| of | self.whose[a])
     }
+
+    /// The sources of a step, as bits: of the nodes its foot and its top were read from.
+    fn of_step(&self, s: &Step) -> u8 {
+        let mut of = 0;
+        for w in s.pts.windows(2) {
+            let [a, b] = [w[0], w[1]].map(|p| p.map(|v| v as f64 / 100.0 / NODE));
+            let many = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
+            for m in 0..=many as i64 {
+                let p = [0, 1].map(|d| (a[d] + (b[d] - a[d]) * m as f64 / many).round() as i64);
+                for (i, k) in (-2..=2).flat_map(|b| (-2..=2).map(move |a| (p[0] + a, p[1] + b))) {
+                    of |= self.at(i, k).map_or(0, |a| self.whose[a]);
+                }
+            }
+        }
+        of
+    }
+}
+
+/// The names of these sources, sorted.
+fn names(of: u8) -> Vec<String> {
+    let mut out: Vec<String> = SOURCES.iter().filter(|s| of & bit(**s) != 0).map(|s| s.name.to_string()).collect();
+    out.sort();
+    out
 }
 
 /// A brick's sources with the coarse model among them where posts of it stand in the brick.
@@ -286,8 +329,8 @@ impl Sources {
 /// The bricks of the ground of these sources: those of `bricks`, all when it names none.
 pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     let regions = sources.regions()?;
-    if regions.is_empty() || regions.len() > u8::MAX as usize {
-        return Err(format!("{} regions of lidar in one run, from 1 to {}", regions.len(), u8::MAX));
+    if regions.is_empty() {
+        return Err("0 regions of lidar: nothing to bake".into());
     }
     let asked = |c: &Cell| bricks.is_empty() || bricks.contains(c);
     let (mut near, mut far): (BTreeMap<Cell, [Object; 2]>, BTreeMap<Cell, Nodes>) = Default::default();
@@ -317,26 +360,30 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                 tops.entry(f.cell(i as f64 * NODE, k as f64 * NODE, LEVEL)).or_default().push(Top { k, i, dm: (t.h * 10.0).round() as u32, low: t.low });
             }
             let flat = canopy::flat(&m.dtm, &m.dsm);
+            let steps = steps::steps(&m.dtm, (m.i0, m.k0));
             let d = &m.dtm;
-            let all = [d.x0, d.x0 + d.nx as f64 * NODE, d.z0, d.z0 + d.nz as f64 * NODE];
-            for c in cells_meeting(&f, all, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
-                let cut = |n: i64, height: &dyn Fn(usize) -> Option<i32>| {
-                    let step = n as f64 * NODE;
-                    Nodes::cut(window(f.bbox(c), step), |i, k| f.cell(i as f64 * step, k as f64 * step, LEVEL) == c, |i, k| m.at(i * n, k * n).and_then(height))
-                };
-                let nodes = cut(1, &|a| cm(m.dtm.h[a]));
-                if nodes.is_empty() {
+            let whole = [d.x0, d.x0 + d.nx as f64 * NODE, d.z0, d.z0 + d.nz as f64 * NODE];
+            for c in cells_meeting(&f, whole, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
+                let (near_cell, all) = (Near::of(c), wide_window(&f, c));
+                let has: Vec<Option<usize>> = (all[1]..=all[3]).flat_map(|k| (all[0]..=all[2]).map(move |i| (i, k))).map(|(i, k)| m.at(i, k).filter(|_| near_cell.holds([i as f64 * NODE, k as f64 * NODE]))).collect();
+                let layer = |height: &dyn Fn(usize) -> Option<i32>| Nodes::of(all, |i, k| has[((k - all[1]) * (all[2] - all[0] + 1) + i - all[0]) as usize].and_then(height));
+                let nodes = layer(&|a| cm(m.dtm.h[a]));
+                // (a height in its margin alone is another brick's)
+                let own = |(n, h): (usize, &i32)| *h != NONE && f.cell((nodes.i0 + (n % nodes.ni) as i64) as f64 * NODE, (nodes.k0 + (n / nodes.ni) as i64) as f64 * NODE, LEVEL) == c;
+                if !nodes.v.iter().enumerate().any(own) {
                     continue;
                 }
-                let posts = posts_round(c, &nodes, &coarse);
-                let from = with_coarse(m.sources(&nodes, 1, &mine), &posts);
+                let posts = posts_round(c, &near_cell, &nodes, &coarse);
+                let steps: Vec<Step> = steps.iter().filter(|s| near_cell.meets(&s.pts.iter().map(|p| p.map(|v| v as f64 / 100.0)).collect::<Vec<_>>())).cloned().collect();
+                let from = with_coarse(names(steps.iter().fold(m.of_nodes(&nodes, 1), |of, s| of | m.of_step(s))), &posts);
                 let mut tops = tops.remove(&c).unwrap_or_default();
                 tops.sort();
                 let every = (FAR_NODE / NODE) as i64;
-                let wide = cut(every, &|a| cm(m.dtm.h[a]));
-                let wide = Far { from: m.sources(&wide, every, &mine), nodes: wide };
-                let flat = cut(1, &|a| if flat[a] { cm(m.dsm.h[a]) } else { None });
-                near.insert(c, [Ground { from, nodes, posts, tops, flat }.object(c), wide.object(c)]);
+                let wide = Nodes::cut(window(f.bbox(c), FAR_NODE), |i, k| f.cell(i as f64 * FAR_NODE, k as f64 * FAR_NODE, LEVEL) == c, |i, k| m.at(i * every, k * every).and_then(|a| cm(m.dtm.h[a])));
+                let wide = Far { from: names(m.of_nodes(&wide, every)), nodes: wide };
+                let stands = layer(&|a| canopy::stands(m.dtm.h[a], m.dsm.h[a]));
+                let flat = layer(&|a| if flat[a] { cm(m.dsm.h[a]) } else { None });
+                near.insert(c, [Ground { from, nodes, posts, stands, tops, flat, steps }.object(c), wide.object(c)]);
                 let b = f.bbox(c);
                 round.extend(cells_meeting(&f, [b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
             }

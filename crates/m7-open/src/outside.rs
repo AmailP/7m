@@ -7,7 +7,7 @@ use crate::{geo, write, Region, Sources, COARSE, NATIONAL, REVIEWED, SOURCES, TR
 use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::Cell;
 use m7_inputs::{sha256, Form, Source, LIST};
-use m7_open_format::{frame_of, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use m7_open_format::{frame_of, Far, Ground, Kind, List, Near, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, MARGIN, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -82,14 +82,19 @@ fn corner() -> [f64; 2] {
 }
 
 /// A region's files, paths from its folder: `side` metres of terrain from the corner moved east by
-/// `east`: a 2 m ASCII grid with a hole of 40 m in it, and a surface model with one tree 7 m
-/// tall.
+/// `east`: a 2 m ASCII grid with a hole of 60 m in it and one of 10 m, which the surface
+/// model does not have, and a surface model with one tree 7 m tall.
 fn scene(side: usize, east: f64, plus: f64) -> Vec<File> {
     scene_of(side, east, plus, &|e, m| (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0))
 }
 
 /// The same with this height over the ground at a position from the corner.
 fn scene_of(side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64) -> f64) -> Vec<File> {
+    scene_on(side, east, &|e, m| slope(e + east, m) + plus, over)
+}
+
+/// The same on this ground.
+fn scene_on(side: usize, east: f64, ground: &dyn Fn(f64, f64) -> f64, over: &dyn Fn(f64, f64) -> f64) -> Vec<File> {
     let [e0, n0] = corner();
     let e0 = e0 + east;
     let n = side / 2;
@@ -99,8 +104,8 @@ fn scene_of(side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64) -> f64) -
         for r in 0..n {
             for c in 0..n {
                 let (e, m) = (2.0 * c as f64 + 1.0, 2.0 * (n - 1 - r) as f64 + 1.0);
-                let hole = (200.0..240.0).contains(&e) && (200.0..240.0).contains(&m);
-                let h = slope(e + east, m) + plus + if first { over(e, m) } else { 0.0 };
+                let hole = ((200.0..260.0).contains(&e) && (200.0..260.0).contains(&m)) || (!first && (400.0..410.0).contains(&e) && (400.0..410.0).contains(&m));
+                let h = ground(e, m) + if first { over(e, m) } else { 0.0 };
                 t += &if hole { "-9999 ".to_string() } else { format!("{h:.3} ") };
             }
             t.push('\n');
@@ -266,7 +271,7 @@ fn every_reviewed_file_is_the_publishers() {
 }
 
 #[test]
-fn the_heights_are_the_files_and_a_hole_is_a_hole() {
+fn the_heights_are_the_files_and_a_wide_hole_is_a_hole() {
     let dir = scene(600, 0.0, 0.0);
     let all = made(&[&dir]);
     let [e0, n0] = corner();
@@ -285,14 +290,16 @@ fn the_heights_are_the_files_and_a_hole_is_a_hole() {
                 let (e, m) = (u[0] - e0, u[1] - n0);
                 let within = |v: f64, a: f64, b: f64| v > a && v < b;
                 if within(e, 4.0, 596.0) && within(m, 4.0, 596.0) {
-                    if within(e, 203.0, 237.0) && within(m, 203.0, 237.0) {
+                    if within(e, 203.0, 257.0) && within(m, 203.0, 257.0) {
                         assert_eq!(g.nodes.get(i, k), None, "a height in the hole at {e:.1}, {m:.1}");
                         holes += 1;
                         // The coarse model's posts stand round it.
                         let (a, b) = ((ll[0] * 3600.0).floor() as i64, (ll[1] * 3600.0).floor() as i64);
                         assert!([(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|d| g.posts.get(b + d.1, -(a + d.0)) == Some(coarse(a + d.0, b + d.1))));
-                    } else if let Some(h) = g.nodes.get(i, k) {
-                        // (the mean of the source nodes in the node's square: within 1.42 m)
+                    } else if !(within(e, 197.0, 263.0) && within(m, 197.0, 263.0)) {
+                        // Every other node has one, in the small hole and on the lines of nodes that no
+                        // source node fell on too (the mean of the source nodes in the node's square: within 1.42 m).
+                        let h = g.nodes.get(i, k).unwrap_or_else(|| panic!("no height at {e:.1}, {m:.1}"));
                         assert!((h as f64 / 100.0 - slope(e, m)).abs() < 0.0584 * 1.42 + 0.01, "{h} at {e:.1}, {m:.1}");
                         n += 1;
                     }
@@ -301,9 +308,9 @@ fn the_heights_are_the_files_and_a_hole_is_a_hole() {
         }
         assert_eq!(g.from, ["Copernicus DEM GLO-30", "LiDAR PAT"]);
     }
-    // (600 m by 600 m every 2 m, less the hole; a square now and then holds no source node)
-    assert!((84_000..88_500).contains(&n), "{n} nodes");
-    assert!((250..330).contains(&holes), "{holes} nodes in the hole");
+    // (592 m by 592 m every 2 m, less the hole and its rim)
+    assert!((86_000..87_000).contains(&n), "{n} nodes");
+    assert!((690..760).contains(&holes), "{holes} nodes in the hole");
 }
 
 #[test]
@@ -316,6 +323,81 @@ fn a_tree_is_one_top() {
     let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
     let [e0, n0] = corner();
     assert!((u[0] - e0 - 101.0).hypot(u[1] - n0 - 101.0) < 3.0 && (50..=71).contains(&t.dm), "{t:?} at {u:?}");
+}
+
+/// The nodes of a brick's window that lie within its margin, with how far from the cell.
+fn within(c: Cell) -> Vec<(i64, i64, f64)> {
+    let (f, near) = (frame_of(c), Near::of(c));
+    let b = f.bbox(c);
+    let [i0, i1, k0, k1] = [b[0] - 70.0, b[1] + 70.0, b[2] - 70.0, b[3] + 70.0].map(|v| (v / NODE) as i64);
+    let all = (k0..=k1).flat_map(|k| (i0..=i1).map(move |i| (i, k)));
+    all.map(|(i, k)| (i, k, near.distance([i as f64 * NODE, k as f64 * NODE]))).filter(|n| n.2 <= MARGIN).collect()
+}
+
+#[test]
+fn a_brick_holds_its_margin_and_whole_steps() {
+    // A wall 2 m high along the whole scene, which more than one brick has a part of.
+    let wall = |e: f64, m: f64| slope(e, m) + if m > 300.0 { 2.0 } else { 0.0 };
+    let [e0, n0] = corner();
+    let cell = |e: f64| {
+        let ll = geo::utm_to_latlon(e0 + e, n0 + 300.0, PAT_ZONE);
+        Cell::of_latlon(ll[0], ll[1], LEVEL)
+    };
+    let east = (0..100).map(|n| 100.0 * n as f64).find(|e| cell(e + 250.0) != cell(e + 350.0)).unwrap();
+    let all = ground(&made(&[&scene_on(600, east, &wall, &|_, _| 5.0)]));
+    assert!(all.len() > 1, "a scene in one brick alone");
+    let mut round = 0;
+    for (c, g) in &all {
+        // What is held is what lies within the margin and nothing else.
+        let near = within(*c);
+        let held = |n: &Nodes| n.v.iter().filter(|h| **h != NONE).count();
+        for n in [&g.nodes, &g.stands, &g.flat] {
+            assert!(held(n) > 0);
+            assert_eq!(near.iter().filter(|p| n.get(p.0, p.1).is_some()).count(), held(n));
+        }
+        // Bricks that meet say the same, and all that another has there is in this one.
+        for (o, other) in all.iter().filter(|o| o.0 != *c) {
+            for &(i, k, _) in &near {
+                for (a, b) in [(&g.nodes, &other.nodes), (&g.stands, &other.stands), (&g.flat, &other.flat)] {
+                    if let Some(h) = b.get(i, k) {
+                        assert_eq!(a.get(i, k), Some(h), "{} and {} at {i}, {k}", c.token(), o.token());
+                        round += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(round > 1000, "{round}");
+    let steps: Vec<_> = all.iter().filter(|g| !g.1.steps.is_empty()).map(|g| &g.1.steps).collect();
+    assert!(steps.len() > 1 && steps.windows(2).all(|w| w[0].iter().any(|s| w[1].contains(s))), "{steps:?}");
+    let long: f64 = steps[0].iter().flat_map(|s| s.pts.windows(2)).map(|w| ((w[1][0] - w[0][0]) as f64).hypot((w[1][1] - w[0][1]) as f64) / 100.0).sum();
+    assert!((480.0..600.0).contains(&long), "{long} m");
+    // (2 m less what the slope falls the other way over 6 m, 0.18 m)
+    assert!(steps[0].iter().all(|s| s.foot.iter().zip(&s.top).all(|(f, t)| (165..=200).contains(&(t - f)))), "{:?}", steps[0]);
+}
+
+#[test]
+fn what_stands_in_a_small_hole_is_there() {
+    // A house 6 m high all over the small hole of the ground.
+    let on = |e: f64, m: f64| (396.0..414.0).contains(&e) && (396.0..414.0).contains(&m);
+    let [e0, n0] = corner();
+    let mut n = 0;
+    for (c, g) in ground(&made(&[&scene_of(600, 0.0, 0.0, &|e, m| if on(e, m) { 6.0 } else { 0.0 })])) {
+        let t = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL));
+        for (m, h) in g.stands.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
+            let (i, k) = (g.stands.i0 + (m % g.stands.ni) as i64, g.stands.k0 + (m / g.stands.ni) as i64);
+            let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
+            let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+            assert!((394.0..416.0).contains(&(u[0] - e0)) && (394.0..416.0).contains(&(u[1] - n0)) && (10..=25).contains(h), "{h}");
+            n += (f_in(c, i, k) && *h >= 23) as usize;
+        }
+    }
+    assert!((70..=90).contains(&n), "{n} nodes");
+}
+
+/// Whether a node lies in the brick's own cell.
+fn f_in(c: Cell, i: i64, k: i64) -> bool {
+    frame_of(c).cell(i as f64 * NODE, k as f64 * NODE, LEVEL) == c
 }
 
 #[test]
@@ -492,8 +574,9 @@ fn a_brick_names_the_sources_it_has() {
     let s = sources(&together(&[&a, &b]));
     let r = s.regions().unwrap();
     let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
-    let m = super::joined(&[&r[0], &r[1]], c5).unwrap();
-    assert_eq!(m.whose.iter().filter(|w| **w == 1).count(), 0);
+    let [one, two] = [&[&r[0]][..], &[&r[0], &r[1]]].map(|r| super::joined(r, c5).unwrap());
+    let bits = |d: &crate::lidar::Dem| d.h.iter().map(|h| h.to_bits()).collect::<Vec<_>>();
+    assert!(bits(&one.dtm) == bits(&two.dtm) && bits(&one.dsm) == bits(&two.dsm) && one.whose == two.whose);
     let (alone, both) = (made(&[&a]), made(&[&a, &b]));
     assert!(alone == both, "a folder that gives nothing changes a brick");
     // Its tree, 5 m higher up, is not there twice.
@@ -524,7 +607,7 @@ fn the_national_lidars_tiles_fill_the_other_folders_hole() {
         .collect();
     let b = vec![("ground/a.tif".to_string(), geotiff(m, m, &h, [px, px], [west, north]), NATIONAL)];
     let (lidar, national) = ("LiDAR PAT", "Piano Straordinario di Telerilevamento");
-    let mut filled = 0;
+    let (mut filled, mut between) = (0, 0);
     for (c, g) in ground(&made(&[&a, &b])) {
         let f = super::frame_of(c.parent(geo::FRAME_LEVEL));
         let n = &g.nodes;
@@ -534,9 +617,11 @@ fn the_national_lidars_tiles_fill_the_other_folders_hole() {
             let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz(i as f64 * 2.0, k as f64 * 2.0));
             let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
             let over = *h as f64 / 100.0 - slope(u[0] - e0, u[1] - n0);
-            assert!(over.abs() < 0.2 || (over - 3.0).abs() < 0.2, "{over} m at {i}, {k}");
+            // (a node that neither gave is closed from both, where they meet)
+            assert!((-0.2..3.2).contains(&over), "{over} m at {i}, {k}");
+            between += (over.abs() > 0.2 && (over - 3.0).abs() > 0.2) as usize;
             let theirs = over > 1.5;
-            let hole = (204.0..236.0).contains(&(u[0] - e0)) && (204.0..236.0).contains(&(u[1] - n0));
+            let hole = (204.0..256.0).contains(&(u[0] - e0)) && (204.0..256.0).contains(&(u[1] - n0));
             assert!(theirs || !hole, "a height in the hole from the folder that has it");
             filled += hole as usize;
             first += !theirs as usize;
@@ -545,7 +630,7 @@ fn the_national_lidars_tiles_fill_the_other_folders_hole() {
         // Whoever gave a height is named, and nobody else.
         assert_eq!((g.from.iter().any(|s| s == lidar), g.from.iter().any(|s| s == national)), (first > 0, second > 0), "{:?}", g.from);
     }
-    assert!(filled > 200, "{filled} nodes of the hole filled");
+    assert!(filled > 600 && between < 60, "{filled} nodes of the hole filled, {between} between");
 }
 
 #[test]
@@ -571,19 +656,22 @@ fn the_folder_named_first_has_the_word() {
     let (a, b) = (scene(400, 0.0, 0.0), scene(400, 200.0, 5.0));
     let one: BTreeMap<Cell, Ground> = ground(&made(&[&a])).into_iter().collect();
     let two: BTreeMap<Cell, Ground> = ground(&made(&[&b])).into_iter().collect();
-    let (mut from_a, mut from_b) = (0, 0);
+    let (mut from_a, mut from_b, mut closed) = (0, 0, 0);
     for (c, g) in ground(&made(&[&a, &b])) {
         let n = &g.nodes;
         for k in n.k0..n.k0 + n.nk as i64 {
             for i in n.i0..n.i0 + n.ni as i64 {
                 let first = one.get(&c).and_then(|g| g.nodes.get(i, k));
-                assert_eq!(n.get(i, k), first.or_else(|| two.get(&c).and_then(|g| g.nodes.get(i, k))));
+                let says = first.or_else(|| two.get(&c).and_then(|g| g.nodes.get(i, k)));
+                assert_eq!(n.get(i, k).is_some(), says.is_some());
+                // (a node that the first alone would close has the second's word here)
+                closed += (n.get(i, k) != says) as usize;
                 from_a += first.is_some() as usize;
                 from_b += (first.is_none() && n.get(i, k).is_some()) as usize;
             }
         }
     }
-    assert!(from_a > 30_000 && from_b > 15_000, "{from_a} {from_b}");
+    assert!(from_a > 30_000 && from_b > 15_000 && closed < 300, "{from_a} {from_b} {closed}");
 }
 
 #[test]

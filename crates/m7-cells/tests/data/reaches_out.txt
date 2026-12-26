@@ -27,6 +27,7 @@ m7-open/lib.rs: const TRENTO: Source = Source { name: "LiDAR PAT", licence: "CC 
 m7-open/lib.rs: const COARSE: Source = Source { name: "Copernicus DEM GLO-30", licence: "Copernicus DEM licence", form: Form::HeightTiff };
 m7-open/lib.rs: pub const SOURCES: [Source; 3] = [NATIONAL, TRENTO, COARSE];
 m7-open/lib.rs: const REVIEWED: &str = include_str!("../../../packaging/inputs/open.txt");
+m7-open/lib.rs: fn bit(s: Source) -> u8 {
 m7-open/lib.rs: pub struct Sources(Inputs);
 m7-open/lib.rs: Sources::held_to(root, REVIEWED)
 m7-open/lib.rs: fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {

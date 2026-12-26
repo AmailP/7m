@@ -15,7 +15,7 @@ fn main() {
         let sources = m7_osm::Sources::open(Path::new(input))?;
         print!("{input}: every file on the reviewed list, its content as listed\n{}", sources.summary());
         let w = m7_osm::write(&sources, &bricks, Path::new(out))?;
-        println!("{out}/osm: {} bricks of {} map elements, {:.2} MB", w.bricks, w.elements, w.bytes as f64 / 1e6);
+        println!("{out}/osm: {} bricks and {} cells of the far view, {:.2} MB", w.bricks, w.objects - w.bricks, w.bytes as f64 / 1e6);
         if w.bricks < bricks.len() {
             println!("{} of the bricks asked for have nothing of the map: not written", bricks.len() - w.bricks);
         }

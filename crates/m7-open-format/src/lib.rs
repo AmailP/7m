@@ -4,22 +4,33 @@
 //!
 //! - **[`Ground`]** (a brick, S2 level 11): the ground's heights on the 2 m nodes of the
 //!   brick's frame, the coarser surface model's own posts where the 2 m model has nothing,
-//!   the tops of what stands on the ground (trees, and roofs too: which is which takes
-//!   another source), and the surface where it is flat over the ground (decks, and roofs).
+//!   how high the surface stands over the ground, the tops of what stands there (trees, and roofs
+//!   too: which is which takes another source), the surface where it is flat over the ground
+//!   (decks, and roofs), and the steps in the ground (terrace walls).
 //! - **[`Far`]**: a brick's ground at 16 m, and a level-9 cell's from the coarse model.
 //!
-//! **No data is no data.** A node of the brick without a height was not measured (sea, or a
-//! hole), or no value of a source whose own spacing is 2 m fell on it (single lines of nodes,
-//! where the source's grid and the frame's drift apart); filling it takes the coastline, so it
-//! is done where the folders are joined.
-//! A node is in a brick when it or one of its eight neighbours lies in the brick's cell, so
-//! the ground can be read between nodes anywhere in the cell from that brick alone.
+//! **A small hole is filled, a wide one is a hole.** Where the ground was not measured and
+//! measured ground lies close round it (under a house, in a lane, single lines of nodes where
+//! the source's grid and the frame's drift apart), the baker gives the nodes heights drawn from that
+//! ground, and they are not told apart here. A node of the brick without a height lies in a
+//! wide hole (sea, a lake); filling it takes the coastline, so it is done where the folders
+//! are joined.
+//!
+//! **A brick is read alone.** Its nodes are those within [`MARGIN`] metres of its cell
+//! ([`Near`]), so the ground can be read anywhere in the cell and round what stands at its
+//! edge from that brick alone. Bricks of one frame have the same heights where they
+//! meet.
 
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
 use m7_cells::object::{read_step, read_varint, step, take, varint, write_set};
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
 use std::path::Path;
+
+mod near;
+mod step;
+pub use near::{Near, MARGIN};
+pub use step::Step;
 
 /// The folder, and the licence written beside its bricks: every source's credit and terms.
 pub const FOLDER: &str = "open";
@@ -94,6 +105,13 @@ pub struct Nodes {
 }
 
 impl Nodes {
+    /// The heights of the nodes [i0, k0, i1, k1] (the last ones included).
+    pub fn of([i0, k0, i1, k1]: [i64; 4], height: impl Fn(i64, i64) -> Option<i32>) -> Nodes {
+        let (ni, nk) = ((i1 - i0 + 1).max(0) as usize, (k1 - k0 + 1).max(0) as usize);
+        let v = (0..ni * nk).map(|n| height(i0 + (n % ni) as i64, k0 + (n / ni) as i64).unwrap_or(NONE)).collect();
+        Nodes { i0, k0, ni, nk, v }.trimmed()
+    }
+
     /// The heights of the nodes [i0, k0, i1, k1] (the last ones included) that are `inside`
     /// or beside one that is.
     pub fn cut([i0, k0, i1, k1]: [i64; 4], inside: impl Fn(i64, i64) -> bool, height: impl Fn(i64, i64) -> Option<i32>) -> Nodes {
@@ -261,7 +279,7 @@ pub struct Top {
     pub i: i64,
     /// Over the ground [dm].
     pub dm: u32,
-    /// Low growth: the highest node of a 6 m square that stays under 3 m.
+    /// Low growth: the highest node of an 18 m square, of its 6 m squares that stay under 3 m.
     pub low: bool,
 }
 
@@ -270,17 +288,23 @@ pub struct Top {
 pub struct Ground {
     /// Its sources, by the names the folder's licence gives them.
     pub from: Vec<String>,
-    /// [cm], on the nodes of [`NODE`].
+    /// [cm], on the nodes of [`NODE`] within [`MARGIN`] of the cell.
     pub nodes: Nodes,
-    /// The coarse model's posts round every node without a height [cm]: post (i, k) lies `i`
-    /// arc seconds east and `-k` north ([`POSTS`]). Its heights stand apart from the 2 m
+    /// The coarse model's posts round every node without a height, within [`MARGIN`] too
+    /// [cm]: post (i, k) lies `i` arc seconds east and `-k` north ([`POSTS`]). Its heights stand apart from the 2 m
     /// model's by a constant of the region.
     pub posts: Nodes,
-    /// Sorted; each in the one brick its node lies in.
+    /// What stands on the ground, where that is 2.5 m or more: the surface over the ground in
+    /// quarter metres (10 is 2.5 m), on the nodes of [`NODE`] within [`MARGIN`] of the cell.
+    pub stands: Nodes,
+    /// Sorted; each in the one brick its node lies in. Thinned by the baker.
     pub tops: Vec<Top>,
     /// The surface's height [cm] where it is flat and stands over the ground (decks, and
-    /// roofs too), on the nodes of [`NODE`].
+    /// roofs too), on the nodes of [`NODE`] within [`MARGIN`] of the cell.
     pub flat: Nodes,
+    /// The steps in the ground (terrace walls), sorted: those that come within [`MARGIN`] of the
+    /// cell, each whole, so one at an edge is in both bricks and the same in both.
+    pub steps: Vec<Step>,
 }
 
 /// The ground seen from far.
@@ -296,8 +320,10 @@ pub struct Far {
 const FROM: &[u8; 4] = b"FROM";
 const NODES: &[u8; 4] = b"NODE";
 const POST: &[u8; 4] = b"POST";
+const STANDS: &[u8; 4] = b"STND";
 const TOPS: &[u8; 4] = b"TOPS";
 const FLAT: &[u8; 4] = b"FLAT";
+const STEPS: &[u8; 4] = b"STEP";
 
 fn names(o: &Object) -> Result<Vec<String>, String> {
     let s = std::str::from_utf8(section(o, FROM)?).map_err(|e| format!("brick: {e}"))?;
@@ -312,41 +338,65 @@ fn of_kind(o: &Object, kind: Kind) -> Result<(), String> {
     if o.kind == kind { Ok(()) } else { Err(format!("brick: an object of kind {:?}", o.kind)) }
 }
 
+/// How many, then column by column: the rows and the places in them as steps from the one before,
+/// and the heights with a last bit for low growth.
+fn tops_to_bytes(tops: &[Top]) -> Vec<u8> {
+    let mut b = Vec::new();
+    varint(&mut b, tops.len() as u64);
+    for of in [|t: &Top| t.k, |t: &Top| t.i] {
+        let mut last = 0;
+        for t in tops {
+            step(&mut b, of(t) - last);
+            last = of(t);
+        }
+    }
+    for t in tops {
+        varint(&mut b, (t.dm as u64) << 1 | t.low as u64);
+    }
+    b
+}
+
+fn tops_from_bytes(b: &[u8]) -> Result<Vec<Top>, String> {
+    let mut at = 0;
+    let n = read_varint(b, &mut at)?;
+    // (three numbers each, of a byte or more)
+    if n > b.len() as u64 / 3 {
+        return Err("brick: more tops than bytes".into());
+    }
+    let mut column = || -> Result<Vec<i64>, String> {
+        let mut last = 0i64;
+        (0..n).map(|_| read_step(b, &mut at).map(|d| (last = last.wrapping_add(d), last).1)).collect()
+    };
+    let (k, i) = (column()?, column()?);
+    let mut tops = Vec::with_capacity(n as usize);
+    for (k, i) in k.into_iter().zip(i) {
+        let h = read_varint(b, &mut at)?;
+        tops.push(Top { k, i, dm: u32::try_from(h >> 1).map_err(|_| "brick: a top too high")?, low: h & 1 == 1 });
+    }
+    if at != b.len() {
+        return Err("brick: bytes left after its tops".into());
+    }
+    Ok(tops)
+}
+
 impl Ground {
     pub fn object(&self, c: Cell) -> Object {
         let mut o = Object::new(Kind::Ground, c);
         o.put(FROM, self.from.join("\n").into_bytes());
         o.put(NODES, self.nodes.to_bytes());
         o.put(POST, self.posts.to_bytes());
-        let mut b = Vec::new();
-        varint(&mut b, self.tops.len() as u64);
-        let (mut k, mut i) = (0, 0);
-        for t in &self.tops {
-            step(&mut b, t.k - k);
-            step(&mut b, t.i - i);
-            varint(&mut b, (t.dm as u64) << 1 | t.low as u64);
-            (k, i) = (t.k, t.i);
-        }
-        o.put(TOPS, b);
+        o.put(STANDS, self.stands.to_bytes());
+        o.put(TOPS, tops_to_bytes(&self.tops));
         o.put(FLAT, self.flat.to_bytes());
+        o.put(STEPS, step::to_bytes(&self.steps));
         o
     }
 
     pub fn of(o: &Object) -> Result<Ground, String> {
         of_kind(o, Kind::Ground)?;
-        let b = section(o, TOPS)?;
-        let (mut at, mut k, mut i) = (0, 0i64, 0i64);
-        let mut tops = Vec::new();
-        for _ in 0..read_varint(b, &mut at)? {
-            k = k.wrapping_add(read_step(b, &mut at)?);
-            i = i.wrapping_add(read_step(b, &mut at)?);
-            let h = read_varint(b, &mut at)?;
-            tops.push(Top { k, i, dm: u32::try_from(h >> 1).map_err(|_| "brick: a top too high")?, low: h & 1 == 1 });
-        }
-        if at != b.len() {
-            return Err("brick: bytes left after its tops".into());
-        }
-        Ok(Ground { from: names(o)?, nodes: Nodes::from_bytes(section(o, NODES)?)?, posts: Nodes::from_bytes(section(o, POST)?)?, tops, flat: Nodes::from_bytes(section(o, FLAT)?)? })
+        let nodes = |tag| Nodes::from_bytes(section(o, tag)?);
+        let (tops, steps) = (tops_from_bytes(section(o, TOPS)?)?, step::from_bytes(section(o, STEPS)?)?);
+        Ok(Ground { from: names(o)?, nodes: nodes(NODES)?, posts: nodes(POST)?, stands: nodes(STANDS)?, tops, flat: nodes(FLAT)?, steps })
     }
 }
 
@@ -414,5 +464,47 @@ mod tests {
         varint(&mut huge, 1 << 20);
         varint(&mut huge, 1 << 20);
         assert!(Nodes::from_bytes(&huge).unwrap_err().contains("too large"));
+    }
+
+    fn a_ground() -> Ground {
+        let tops = vec![Top { k: -70, i: 9, dm: 81, low: false }, Top { k: -70, i: 12, dm: 9, low: true }, Top { k: 4000, i: -8, dm: u32::MAX, low: false }];
+        let wall = Step { pts: vec![[-500, 40], [-300, 44], [900, 80]], foot: vec![100, 104, 90], top: vec![250, 260, 251] };
+        let stands = Nodes { i0: 4, k0: 5, ni: 3, nk: 1, v: vec![10, NONE, 41] };
+        Ground { from: vec!["a".into(), "b".into()], nodes: some(), posts: Nodes { i0: 1, k0: 1, ni: 1, nk: 1, v: vec![3] }, stands, tops, flat: Nodes::default(), steps: vec![wall] }
+    }
+
+    #[test]
+    fn a_ground_reads_back() {
+        let c = Cell::from_token("13173bc").unwrap();
+        for g in [a_ground(), Ground::default()] {
+            let o = Object::from_bytes(&g.object(c).to_bytes()).unwrap();
+            assert_eq!(Ground::of(&o).unwrap(), g);
+        }
+    }
+
+    #[test]
+    fn a_damaged_ground_is_an_error() {
+        let whole = a_ground().object(Cell::from_token("13173bc").unwrap());
+        for s in 0..whole.sections.len() {
+            let mut o = whole.clone();
+            o.sections.remove(s);
+            assert!(Ground::of(&o).is_err(), "without its section {s}");
+            let b = &whole.sections[s].1;
+            for n in 0..b.len() {
+                // (the names are text: cut short they are other names)
+                let mut o = whole.clone();
+                o.sections[s].1.truncate(n);
+                assert!(&whole.sections[s].0 == FROM || Ground::of(&o).is_err(), "section {s} cut to {n} bytes");
+                // Another byte: an error or another ground.
+                for x in [0, 1, 0x7f, 0x80, 0xff] {
+                    let mut o = whole.clone();
+                    o.sections[s].1[n] = x;
+                    let _ = Ground::of(&o);
+                }
+            }
+        }
+        let mut many = Vec::new();
+        varint(&mut many, 1 << 60);
+        assert!(tops_from_bytes(&many).unwrap_err().contains("more tops"));
     }
 }

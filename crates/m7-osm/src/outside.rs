@@ -3,9 +3,9 @@
 
 use crate::{compile, write, Sources, FILES, REVIEWED, SOURCES};
 use m7_cells::object::{index_of, INDEX, LEVEL, LIST_LEVEL};
-use m7_cells::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, xyz_of_latlon, Cell};
+use m7_cells::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
 use m7_inputs::{sha256, Form, Source, LIST};
-use m7_osm_format::{bricks_of, read_brick, Element, Features, List, Object, LICENCE};
+use m7_osm_format::{class, frame_of, Brick, Kind, List, Object, LICENCE, MARGIN};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -83,11 +83,6 @@ fn sources(regions: &[&[File]]) -> Sources {
     let all: Vec<File> = regions.iter().enumerate().flat_map(|(n, r)| r.iter().map(move |f| (format!("r{n}/{}", f.0), f.1.clone()))).collect();
     let (at, l) = laid(&all, SOURCES[0]);
     Sources::held_to(&at, &l).unwrap()
-}
-
-/// The map of one region of these files.
-fn map_of(files: &[File]) -> Features {
-    sources(&[files]).map().unwrap()
 }
 
 /// The coast's files as the repository keeps them.
@@ -264,133 +259,101 @@ fn the_licence_names_the_map_and_no_other_source() {
 }
 
 #[test]
-fn the_bricks_read_back_as_the_map() {
+fn every_public_road_of_the_map_is_driven_once() {
     let s = sources(&[&coast()]);
     let map = s.map().unwrap();
-    assert!(map.elements.len() > 9000, "{}", map.elements.len());
-    let objects = compile(&s, &[]).unwrap();
-    let mut back: Vec<Element> = Vec::new();
-    for o in &objects {
-        let o = Object::from_bytes(&o.to_bytes()).unwrap();
-        assert_eq!(o.cell.level, LEVEL);
-        back.extend(read_brick(&o).unwrap());
-    }
-    assert_eq!(Features::of(back), map);
-}
-
-#[test]
-fn a_position_reads_back_to_the_last_bit() {
-    let dir = repo().join("data/tusa-cefalu");
-    let map = map_of(&coast());
-    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("osm.json")).unwrap()).unwrap();
-    let mut n = 0;
-    for e in v["elements"].as_array().unwrap() {
-        let id = e["id"].as_u64().unwrap();
-        let w = map.elements.iter().find(|w| w.id == id && !w.water).unwrap();
-        for (q, p) in e["geometry"].as_array().unwrap().iter().zip(&w.lines[0].pts) {
-            assert_eq!([q["lat"].as_f64().unwrap().to_bits(), q["lon"].as_f64().unwrap().to_bits()], p.latlon().map(f64::to_bits));
-            n += 1;
+    assert!(map.len() > 9000, "{}", map.len());
+    let made = bricks(&compile(&s, &[]).unwrap());
+    // The metres of road inside the bricks' own cells, against the map's own lines.
+    let (mut have, mut want) = (0.0, 0.0);
+    for home in map.frames() {
+        let f = frame_of(home);
+        let length = |p: &[[f64; 2]], c: &dyn Fn(Cell) -> bool| p.windows(2).filter(|w| c(f.cell(w[0][0], w[0][1], LEVEL))).map(|w| crate::line::dist(w[0], w[1])).sum::<f64>();
+        for (c, b) in made.iter().filter(|m| m.0.parent(LIST_LEVEL) == home) {
+            have += b.roads.iter().map(|r| length(&r.pts.iter().map(|p| p.map(|v| v as f64 / 1000.0)).collect::<Vec<_>>(), &|at| at == *c)).sum::<f64>();
         }
-        if n > 20_000 {
-            break;
+        for w in map.near(home, &f).iter().filter(|w| crate::roads::class_of(w).is_some()) {
+            want += length(w.way().unwrap(), &|at| at.parent(LIST_LEVEL) == home);
         }
     }
-    assert!(n > 20_000);
+    // (smoothing takes a little off, end pieces of a few metres and the lanes behind a passage are left out)
+    assert!(have > 0.985 * want && have < 1.005 * want, "{have:.0} m of road, {want:.0} m in the map");
 }
 
-#[test]
-fn a_line_is_in_every_brick_it_crosses() {
-    // Two points, three bricks apart: the ones between hold no point of it.
-    let map = map_of(&[map_file("osm.json", "2026-01-01T00:00:00Z", &[way(7, ("highway", "primary"), &[at(cell(0, 0), 0.5, 0.4), at(cell(3, 0), 0.5, 0.6)])])]);
-    let got: Vec<Cell> = bricks_of(&map.elements[0]).into_iter().collect();
-    assert_eq!(got, [cell(0, 0), cell(1, 0), cell(2, 0), cell(3, 0)]);
-}
-
-#[test]
-fn an_area_is_in_the_bricks_it_covers_whole() {
-    let ring = |a: Cell, b: Cell, s: f64| [at(a, s, s), at(Cell { j: a.j, ..b }, 1.0 - s, s), at(b, 1.0 - s, 1.0 - s), at(Cell { i: a.i, ..b }, s, 1.0 - s), at(a, s, s)];
-    let all = |i: std::ops::Range<i64>, but: Option<Cell>| -> Vec<Cell> {
-        let mut v: Vec<Cell> = i.clone().flat_map(|a| i.clone().map(move |b| cell(a, b))).filter(|c| Some(*c) != but).collect();
-        v.sort();
-        v
-    };
-    // A wood over five bricks by five, its edge in the outer ones.
-    let map = map_of(&[map_file("osm.json", "2026-01-01T00:00:00Z", &[way(8, ("natural", "wood"), &ring(cell(0, 0), cell(4, 4), 0.5))])]);
-    assert_eq!(bricks_of(&map.elements[0]).into_iter().collect::<Vec<_>>(), all(0..5, None));
-    // A lake of the same outline with an island that takes the brick in its middle whole.
-    let line = |role: &str, p: &[(f64, f64)]| {
-        let g: Vec<String> = p.iter().map(|p| format!("{{\"lat\":{:.7},\"lon\":{:.7}}}", p.0, p.1)).collect();
-        format!("{{\"type\":\"way\",\"ref\":1,\"role\":\"{role}\",\"geometry\":[{}]}}", g.join(","))
-    };
-    let around = [at(cell(1, 1), 0.9, 0.9), at(cell(3, 1), 0.1, 0.9), at(cell(3, 3), 0.1, 0.1), at(cell(1, 3), 0.9, 0.1), at(cell(1, 1), 0.9, 0.9)];
-    let lake = ring(cell(0, 0), cell(4, 4), 0.5);
-    let rel = format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"natural\":\"water\"}},\"members\":[{},{},{}]}}", line("outer", &lake[..3]), line("outer", &lake[2..]), line("inner", &around));
-    let lakes = |rel: String| map_of(&[map_file("osm.json", "", &[]), map_file("osm_water.json", "", &[rel])]);
-    let map = lakes(rel);
-    assert!(map.elements[0].water && map.elements[0].lines.len() == 3);
-    assert_eq!(bricks_of(&map.elements[0]).into_iter().collect::<Vec<_>>(), all(0..5, Some(cell(2, 2))));
-    // With its island alone it has no inside.
-    let rel = format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"natural\":\"water\"}},\"members\":[{}]}}", line("inner", &lake));
-    let rim: Vec<Cell> = all(0..5, None).into_iter().filter(|c| !(1..4).flat_map(|i| (1..4).map(move |j| (i, j))).any(|(i, j)| *c == cell(i, j))).collect();
-    assert_eq!(bricks_of(&lakes(rel).elements[0]).into_iter().collect::<Vec<_>>(), rim);
-    // The same lake with one side of its outline missing has no inside: its lines alone.
-    let rel = format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"natural\":\"water\"}},\"members\":[{}]}}", line("outer", &lake[..3]));
-    let mut lines = std::collections::BTreeSet::new();
-    for n in 0..5 {
-        lines.extend([cell(n, 0), cell(4, n)]);
-    }
-    assert_eq!(bricks_of(&lakes(rel).elements[0]), lines);
-}
-
-#[test]
-fn an_area_over_two_faces_of_the_cube_is_whole() {
-    // A wood across the border of faces 0 and 2, which crosses the Po valley.
-    let (s, w, n, e) = (44.2, 11.0, 44.7, 11.6);
-    let got = bricks_of(&map_of(&[map_file("osm.json", "", &[way(8, ("natural", "wood"), &[(s, w), (s, e), (n, e), (n, w), (s, w)])])]).elements[0]);
-    // Every brick with a point well inside it is there, on both faces.
-    let mut inside = std::collections::BTreeSet::new();
-    for a in 1..200 {
-        for b in 1..200 {
-            inside.insert(Cell::of_xyz(xyz_of_latlon(s + 0.02 + (n - s - 0.04) * a as f64 / 200.0, w + 0.02 + (e - w - 0.04) * b as f64 / 200.0), LEVEL));
-        }
-    }
-    for face in [0, 2] {
-        assert!(inside.iter().filter(|c| c.face == face).count() > 20);
-    }
-    let missing: Vec<&Cell> = inside.difference(&got).collect();
-    assert!(missing.is_empty(), "{} of {} bricks missing", missing.len(), inside.len());
-    assert!(got.len() < inside.len() * 2, "{} bricks for {}", got.len(), inside.len());
-}
-
-#[test]
-fn a_route_is_lines_and_no_area() {
-    let line = |a: (f64, f64), b: (f64, f64)| format!("{{\"type\":\"way\",\"ref\":1,\"role\":\"\",\"geometry\":[{{\"lat\":{:.7},\"lon\":{:.7}}},{{\"lat\":{:.7},\"lon\":{:.7}}}]}}", a.0, a.1, b.0, b.1);
-    let (l, r) = (line(at(cell(0, 0), 0.5, 0.1), at(cell(0, 0), 0.5, 0.9)), line(at(cell(2, 0), 0.5, 0.1), at(cell(2, 0), 0.5, 0.9)));
-    let got = bricks_of(&map_of(&[map_file("osm.json", "", &[format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"type\":\"route\"}},\"members\":[{l},{r}]}}")])]).elements[0]);
-    assert_eq!(got.into_iter().collect::<Vec<_>>(), [cell(0, 0), cell(2, 0)]);
+/// The bricks of some objects, read.
+fn bricks(o: &[Object]) -> BTreeMap<Cell, Brick> {
+    o.iter().filter(|o| o.kind == Kind::Map).map(|o| (o.cell, Brick::read(&Object::from_bytes(&o.to_bytes()).unwrap()).unwrap())).collect()
 }
 
 #[test]
 fn a_brick_is_the_same_whatever_else_is_baked() {
-    let road = |id, i| way(id, ("highway", "service"), &[at(cell(i, 0), 0.2, 0.2), at(cell(i, 0), 0.8, 0.8)]);
-    let one = sources(&[&[map_file("osm.json", "", &[road(1, 0)])]]);
-    let two = sources(&[&[map_file("osm.json", "", &[road(2, 5), road(1, 0)])]]);
-    let of = |s: &Sources, b: &[Cell]| compile(s, b).unwrap().into_iter().find(|o| o.cell == cell(0, 0)).unwrap().to_bytes();
-    assert_eq!(of(&one, &[]), of(&two, &[]));
-    // Asked for alone, it is there alone and the same.
-    assert_eq!(of(&two, &[]), of(&two, &[cell(0, 0)]));
-    assert_eq!(compile(&two, &[cell(0, 0), cell(9, 9)]).unwrap().len(), 1);
+    let s = sources(&[&coast()]);
+    let all = compile(&s, &[]).unwrap();
+    let c = cell(0, 0);
+    let one = compile(&s, &[c]).unwrap();
+    assert_eq!(one.len(), 2, "the brick and the far cell over it");
+    assert!(one.iter().all(|o| all.contains(o)));
+}
+
+#[test]
+fn two_bricks_have_a_shape_alike() {
+    let made = bricks(&compile(&sources(&[&coast()]), &[]).unwrap());
+    let (mut houses, mut roads) = (BTreeMap::new(), BTreeMap::new());
+    let mut twice = [0, 0];
+    for b in made.values() {
+        for h in &b.houses {
+            // (two level-5 cells have a frame each)
+            twice[0] += usize::from(houses.insert(h.id, h.clone()).is_some_and(|o| o == *h));
+        }
+        for r in &b.roads {
+            for (k, p) in r.pts.iter().enumerate() {
+                let now = (*p, r.left[k], r.right[k], r.walk_left[k], r.surface[k], r.count);
+                twice[1] += usize::from(roads.insert((r.key, r.first as usize + k), now).is_some_and(|o| {
+                    assert!(o == now, "road {} point {}", r.name, r.first as usize + k);
+                    true
+                }));
+            }
+        }
+    }
+    assert!(twice[0] > 5 && twice[1] > 500, "{twice:?}");
+}
+
+#[test]
+fn an_area_lies_in_the_bricks_it_covers_whole() {
+    let c = cell(0, 0);
+    let ring = [at(cell(-1, -1), 0.5, 0.5), at(cell(1, -1), 0.5, 0.5), at(cell(1, 1), 0.5, 0.5), at(cell(-1, 1), 0.5, 0.5), at(cell(-1, -1), 0.5, 0.5)];
+    let made = bricks(&compile(&sources(&[&[map_file("osm.json", "", &[way(3, ("natural", "wood"), &ring)])]]), &[]).unwrap());
+    assert_eq!(made.len(), 9);
+    let f = frame_of(c);
+    let b = f.bbox(c);
+    let ring: Vec<[f64; 2]> = made[&c].land[0].rings[0].iter().map(|p| p.map(|v| v as f64 / 100.0)).collect();
+    for p in [[b[0], b[2]], [b[1], b[3]], [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])]] {
+        assert!(crate::line::inside(&ring, p));
+    }
+    // (cut off a little outside, not at the wood's own edge kilometres on)
+    assert!(ring.iter().all(|p| p[0] > b[0] - MARGIN - 0.1 && p[1] < b[3] + MARGIN + 0.1));
+}
+
+#[test]
+fn a_bridge_is_there_from_end_to_end() {
+    // (a bridge from the middle of one brick to the middle of the next)
+    let (a, z) = (at(cell(0, 0), 0.5, 0.5), at(cell(1, 0), 0.5, 0.5));
+    let w = format!("{{\"type\":\"way\",\"id\":5,\"tags\":{{\"highway\":\"primary\",\"bridge\":\"yes\"}},\"geometry\":[{{\"lat\":{:.7},\"lon\":{:.7}}},{{\"lat\":{:.7},\"lon\":{:.7}}}]}}", a.0, a.1, z.0, z.1);
+    let made = bricks(&compile(&sources(&[&[map_file("osm.json", "", &[w])]]), &[]).unwrap());
+    assert_eq!(made.len(), 2);
+    for b in made.values() {
+        assert_eq!((b.roads.len(), b.roads[0].first, b.roads[0].pts.len()), (1, 0, b.roads[0].count as usize));
+    }
 }
 
 #[test]
 fn the_folder_named_first_has_the_word() {
-    let road = |name: &str| way(1, ("name", name), &[at(cell(0, 0), 0.2, 0.2), at(cell(0, 0), 0.8, 0.8)]);
-    // Whatever time their files were fetched at: the header's time is the request's.
-    for (first, second) in [("2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"), ("2026-02-01T00:00:00Z", "2026-01-01T00:00:00Z")] {
-        let map = sources(&[&[map_file("osm.json", first, &[road("a")])], &[map_file("osm.json", second, &[road("b")])]]).map().unwrap();
-        assert_eq!(map.elements.len(), 1);
-        assert_eq!(map.elements[0].tag("name"), Some("a"));
-    }
+    let spot = [at(cell(0, 0), 0.4, 0.4), at(cell(0, 0), 0.4, 0.6)];
+    let one = |v: &str| vec![map_file("osm.json", "", &[way(5, ("highway", v), &spot)])];
+    let (a, b) = (one("primary"), one("residential"));
+    let class = |s: Sources| bricks(&compile(&s, &[]).unwrap())[&cell(0, 0)].roads[0].class;
+    assert_eq!(class(sources(&[&a, &b])), class::MAIN);
+    assert_eq!(class(sources(&[&b, &a])), class::STREET);
 }
 
 #[test]
@@ -421,20 +384,7 @@ fn the_lists_and_the_index_name_every_object() {
 }
 
 #[test]
-fn a_damaged_brick_is_an_error() {
-    let whole = compile(&sources(&[&[map_file("osm.json", "", &[way(7, ("highway", "primary"), &[at(cell(0, 0), 0.5, 0.4), at(cell(0, 0), 0.5, 0.6)])])]]), &[]).unwrap().remove(0);
-    assert!(read_brick(&whole).is_ok());
-    for s in 0..whole.sections.len() {
-        for n in 0..whole.sections[s].1.len() {
-            let mut cut = whole.clone();
-            cut.sections[s].1.truncate(n);
-            assert!(read_brick(&cut).is_err(), "section {s} cut to {n} bytes");
-        }
-        let mut gone = whole.clone();
-        gone.sections.remove(s);
-        assert!(read_brick(&gone).is_err(), "section {s} missing");
-    }
-    // A file of another folder is no brick of this one.
+fn a_file_of_another_folder_is_no_brick_of_this_one() {
     for kind in [1, 2, 6, 7] {
         assert!(Object::from_bytes(&their_brick(kind)).unwrap_err().contains("unknown kind"));
     }
