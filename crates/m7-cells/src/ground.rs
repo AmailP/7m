@@ -3,12 +3,14 @@
 //!
 //! - **[`Ground`]** (a brick, S2 level 11): the ground's heights on the 2 m nodes of the
 //!   brick's frame, the coarser surface model's own posts where the 2 m model has nothing,
-//!   and the tops of what stands on the ground (trees, and roofs too: which is which takes
-//!   another source).
+//!   the tops of what stands on the ground (trees, and roofs too: which is which takes
+//!   another source), and the surface where it is flat over the ground (decks, and roofs).
 //! - **[`Far`]**: a brick's ground at 16 m, and a level-9 cell's from the coarse model.
 //!
 //! **No data is no data.** A node of the brick without a height was not measured (sea, or a
-//! hole); filling it takes the coastline, so it is done where the folders are joined.
+//! hole), or no value of a source whose own spacing is 2 m fell on it (single lines of nodes,
+//! where the source's grid and the frame's drift apart); filling it takes the coastline, so it
+//! is done where the folders are joined.
 //! A node is in a brick when it or one of its eight neighbours lies in the brick's cell, so
 //! the ground can be read between nodes anywhere in the cell from that brick alone.
 
@@ -235,6 +237,9 @@ pub struct Ground {
     pub posts: Nodes,
     /// Sorted; each in the one brick its node lies in.
     pub tops: Vec<Top>,
+    /// The surface's height [cm] where it is flat and stands over the ground (decks, and
+    /// roofs too), on the nodes of [`NODE`].
+    pub flat: Nodes,
 }
 
 /// The ground seen from far.
@@ -251,6 +256,7 @@ const FROM: &[u8; 4] = b"FROM";
 const NODES: &[u8; 4] = b"NODE";
 const POST: &[u8; 4] = b"POST";
 const TOPS: &[u8; 4] = b"TOPS";
+const FLAT: &[u8; 4] = b"FLAT";
 
 fn names(o: &Object) -> Result<Vec<String>, String> {
     let s = std::str::from_utf8(section(o, FROM)?).map_err(|e| format!("brick: {e}"))?;
@@ -281,6 +287,7 @@ impl Ground {
             (k, i) = (t.k, t.i);
         }
         o.put(TOPS, b);
+        o.put(FLAT, self.flat.to_bytes());
         o
     }
 
@@ -298,7 +305,7 @@ impl Ground {
         if at != b.len() {
             return Err("brick: bytes left after its tops".into());
         }
-        Ok(Ground { from: names(o)?, nodes: Nodes::from_bytes(section(o, NODES)?)?, posts: Nodes::from_bytes(section(o, POST)?)?, tops })
+        Ok(Ground { from: names(o)?, nodes: Nodes::from_bytes(section(o, NODES)?)?, posts: Nodes::from_bytes(section(o, POST)?)?, tops, flat: Nodes::from_bytes(section(o, FLAT)?)? })
     }
 }
 

@@ -362,11 +362,13 @@ the same element, the data folder named first has the word. `m7-bake --map-out D
 folder after a bake, and the two must be equal byte for byte. The game reads v11 for now.
 
 **The measured ground's own folder (v12 too).** `m7-open OUT_DIR DATA_DIR...` writes
-`OUT_DIR/open/` from the elevation files alone: the ground's heights on 2 m nodes wherever the
-terrain model has data, the highest points of what stands on it, and the Copernicus model round
+`OUT_DIR/open/` from the elevation files alone: the ground's heights on 2 m nodes where the
+terrain model has a value for them (the national lidar's own 2 m grid leaves single lines of nodes
+empty), the highest points of what stands on it, the flat surfaces over it (decks and roofs), and the Copernicus model round
 the holes and round about. Nothing is cut into the ground and no hole is filled: that takes the map's
 roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and
-terms. Where two data folders have a height at one node, the one named first has the word.
+terms. Where two data folders have a height at one node, the one named first has the word. The run names the
+degree squares it has no Copernicus tile of: sea, or a tile that is missing (for Etna, N38 E015).
 
 ## The Busa (in the making)
 

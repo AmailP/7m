@@ -222,6 +222,11 @@ fn an_area_is_in_the_bricks_it_covers_whole() {
     let map = open(&[&dir]).unwrap();
     assert!(map.elements[0].water && map.elements[0].lines.len() == 3);
     assert_eq!(bricks_of(&map.elements[0]).into_iter().collect::<Vec<_>>(), all(0..5, Some(cell(2, 2))));
+    // With its island alone it has no inside.
+    let rel = format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"natural\":\"water\"}},\"members\":[{}]}}", line("inner", &lake));
+    map_file(&dir, "osm_water.json", "2026-01-01T00:00:00Z", &[rel]);
+    let rim: Vec<Cell> = all(0..5, None).into_iter().filter(|c| !(1..4).flat_map(|i| (1..4).map(move |j| (i, j))).any(|(i, j)| *c == cell(i, j))).collect();
+    assert_eq!(bricks_of(&open(&[&dir]).unwrap().elements[0]).into_iter().collect::<Vec<_>>(), rim);
     // The same lake with one side of its outline missing has no inside: its lines alone.
     let rel = format!("{{\"type\":\"relation\",\"id\":9,\"tags\":{{\"natural\":\"water\"}},\"members\":[{}]}}", line("outer", &lake[..3]));
     map_file(&dir, "osm_water.json", "2026-01-01T00:00:00Z", &[rel]);

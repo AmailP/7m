@@ -96,6 +96,11 @@ impl Copernicus {
         })
     }
 
+    /// Whether there is a tile of the degree square with this south and west side.
+    pub fn has_square(&self, south: i64, west: i64) -> bool {
+        self.tiles.iter().any(|(top, left, ..)| (top - 1.0).round() as i64 == south && left.round() as i64 == west)
+    }
+
     /// Whether every tile's posts lie on whole arc seconds ([`Copernicus::post`]).
     pub fn on_seconds(&self) -> bool {
         let whole = |v: f64| (v - v.round()).abs() < 1e-3;

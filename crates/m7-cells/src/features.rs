@@ -95,13 +95,14 @@ fn xyz(p: Point) -> [f64; 3] {
     xyz_of_latlon(lat, lon)
 }
 
-/// Whether these lines join up into rings: at every end of one, an even number of ends.
+/// Whether these lines join up into rings, one of them not an island's: at every end of one,
+/// an even number of ends.
 fn rings_close(lines: &[Line]) -> bool {
     let mut ends: BTreeMap<Point, usize> = BTreeMap::new();
     for p in lines.iter().flat_map(|l| [l.pts.first(), l.pts.last()]).flatten() {
         *ends.entry(*p).or_default() += 1;
     }
-    ends.values().all(|n| n % 2 == 0)
+    ends.values().all(|n| n % 2 == 0) && lines.iter().any(|l| l.role != "inner")
 }
 
 /// The bricks an element touches: those its lines pass through, and those inside its area

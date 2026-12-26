@@ -50,21 +50,25 @@ fn corner() -> [f64; 2] {
 
 /// A data folder `at/scene`, `side` metres of terrain from the corner moved east by
 /// `east`: a 2 m ASCII grid with a hole of 40 m in it, a surface model with one tree 7 m
-/// tall, and the coarse model at 100 m everywhere beside them.
+/// tall, and the coarse model beside them, a slope of its own ([`coarse`]).
 fn scene(at: &Path, side: usize, east: f64, plus: f64) -> PathBuf {
+    scene_of(at, side, east, plus, &|e, m| (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0))
+}
+
+/// The same with this height over the ground at a position from the corner.
+fn scene_of(at: &Path, side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64) -> f64) -> PathBuf {
     let dir = at.join("scene");
     let [e0, n0] = corner();
     let e0 = e0 + east;
     let n = side / 2;
-    for (kind, tree) in [("dtm", false), ("dsm", true)] {
+    for (kind, first) in [("dtm", false), ("dsm", true)] {
         std::fs::create_dir_all(dir.join(kind)).unwrap();
         let mut t = format!("ncols {n}\nnrows {n}\nxllcorner {e0}\nyllcorner {n0}\ncellsize 2\nNODATA_value -9999\n");
         for r in 0..n {
             for c in 0..n {
                 let (e, m) = (2.0 * c as f64 + 1.0, 2.0 * (n - 1 - r) as f64 + 1.0);
                 let hole = (200.0..240.0).contains(&e) && (200.0..240.0).contains(&m);
-                let near = (e - 101.0).hypot(m - 101.0);
-                let h = slope(e + east, m) + plus + if tree { (7.0 - 0.8 * near).max(0.0) } else { 0.0 };
+                let h = slope(e + east, m) + plus + if first { over(e, m) } else { 0.0 };
                 t += &if hole { "-9999 ".to_string() } else { format!("{h:.3} ") };
             }
             t.push('\n');
@@ -81,9 +85,20 @@ fn scene(at: &Path, side: usize, east: f64, plus: f64) -> PathBuf {
     // lies half a pixel out).
     std::fs::create_dir_all(at.join("coarse")).unwrap();
     let (px, m) = (1.0 / 3600.0, 1080);
-    let tile = geotiff(m, m, &vec![100.0; m * m], [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px]);
+    let post = |n: usize| (38.2 * 3600.0) as i64 - (n / m) as i64;
+    let h: Vec<f32> = (0..m * m).map(|n| coarse(post(n), (13.9 * 3600.0) as i64 + (n % m) as i64) as f32 / 100.0).collect();
+    let tile = geotiff(m, m, &h, [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px]);
     std::fs::write(at.join("coarse/X_N38_00_E014_00_DEM.tif"), tile).unwrap();
     dir
+}
+
+fn made(folders: &[&Path]) -> Vec<Object> {
+    compile(folders).unwrap().objects
+}
+
+/// The coarse model's height [cm] at its post `a` arc seconds north and `b` east.
+fn coarse(a: i64, b: i64) -> i32 {
+    (100 * (a - 38 * 3600) - 37 * (b - 14 * 3600)) as i32 + 500_000
 }
 
 fn ground(o: &[Object]) -> Vec<(Cell, Ground)> {
@@ -127,7 +142,7 @@ fn the_folder_is_the_same_from_the_elevation_files_alone() {
 #[test]
 fn the_heights_are_the_files_and_a_hole_is_a_hole() {
     let dir = scene(&folder("heights"), 600, 0.0, 0.0);
-    let all = compile(&[&dir]).unwrap();
+    let all = made(&[&dir]);
     let [e0, n0] = corner();
     let (mut n, mut holes) = (0, 0);
     for (c, g) in ground(&all) {
@@ -149,7 +164,7 @@ fn the_heights_are_the_files_and_a_hole_is_a_hole() {
                         holes += 1;
                         // The coarse model's posts stand round it.
                         let (a, b) = ((ll[0] * 3600.0).floor() as i64, (ll[1] * 3600.0).floor() as i64);
-                        assert!([(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|d| g.posts.get(b + d.1, -(a + d.0)) == Some(10_000)));
+                        assert!([(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|d| g.posts.get(b + d.1, -(a + d.0)) == Some(coarse(a + d.0, b + d.1))));
                     } else if let Some(h) = g.nodes.get(i, k) {
                         // (the mean of the source nodes in the node's square: within 1.42 m)
                         assert!((h as f64 / 100.0 - slope(e, m)).abs() < 0.0584 * 1.42 + 0.01, "{h} at {e:.1}, {m:.1}");
@@ -168,7 +183,7 @@ fn the_heights_are_the_files_and_a_hole_is_a_hole() {
 #[test]
 fn a_tree_is_one_top() {
     let dir = scene(&folder("tree"), 600, 0.0, 0.0);
-    let tops: Vec<_> = ground(&compile(&[&dir]).unwrap()).into_iter().flat_map(|(c, g)| g.tops.into_iter().map(move |t| (c, t))).filter(|t| !t.1.low).collect();
+    let tops: Vec<_> = ground(&made(&[&dir])).into_iter().flat_map(|(c, g)| g.tops.into_iter().map(move |t| (c, t))).filter(|t| !t.1.low).collect();
     assert_eq!(tops.len(), 1, "{tops:?}");
     let (c, t) = tops[0];
     let ll = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL)).local_to_latlon(t.i as f64 * NODE, t.k as f64 * NODE);
@@ -178,9 +193,54 @@ fn a_tree_is_one_top() {
 }
 
 #[test]
+fn a_deck_is_flat_nodes_and_a_tree_is_none() {
+    // A level deck 60 m by 12 m, 5 m over the slope at its middle, a tree beside it, and a
+    // kerb 1 m high.
+    let level = slope(330.0, 306.0) + 5.0;
+    let on = |e: f64, m: f64| (300.0..360.0).contains(&e) && (300.0..312.0).contains(&m);
+    let over = |e: f64, m: f64| {
+        if on(e, m) {
+            level - slope(e, m)
+        } else if (300.0..360.0).contains(&e) && (340.0..352.0).contains(&m) {
+            1.0
+        } else {
+            (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0)
+        }
+    };
+    let dir = scene_of(&folder("deck"), 600, 0.0, 0.0, &over);
+    let [e0, n0] = corner();
+    let mut n = 0;
+    for (c, g) in ground(&made(&[&dir])) {
+        let t = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL));
+        let f = &g.flat;
+        for k in f.k0..f.k0 + f.nk as i64 {
+            for i in f.i0..f.i0 + f.ni as i64 {
+                let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
+                let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+                let (e, m) = (u[0] - e0, u[1] - n0);
+                let Some(h) = f.get(i, k) else {
+                    assert!(!((302.0..358.0).contains(&e) && (302.0..310.0).contains(&m)), "nothing on the deck at {e:.1}, {m:.1}");
+                    continue;
+                };
+                assert!((298.0..362.0).contains(&e) && (298.0..314.0).contains(&m), "a flat node at {e:.1}, {m:.1}");
+                assert!((h as f64 / 100.0 - level).abs() < 0.011, "{h} at {e:.1}, {m:.1}");
+                n += 1;
+            }
+        }
+    }
+    assert!((130..230).contains(&n), "{n} nodes");
+}
+
+/// Whether a value lies on the rim of what a window has: a cell's grid has one more all round.
+fn beside(n: &m7_cells::ground::Nodes, m: usize) -> bool {
+    let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
+    (-2..=2).any(|a| (-2..=2).any(|b| n.get(i + a, k + b).is_none()))
+}
+
+#[test]
 fn the_far_ground_is_there_all_round() {
     let dir = scene(&folder("far"), 600, 0.0, 0.0);
-    let all = compile(&[&dir]).unwrap();
+    let all = made(&[&dir]);
     let far = |level: u8| all.iter().filter(move |o| o.kind == Kind::Far && o.cell.level == level).map(|o| (o.cell, Far::of(o).unwrap())).collect::<Vec<_>>();
     // Every brick with ground has its far one, on every eighth node.
     let near: BTreeMap<Cell, Ground> = ground(&all).into_iter().collect();
@@ -204,7 +264,15 @@ fn the_far_ground_is_there_all_round() {
     assert!(!wide.is_empty());
     for (c, f) in wide {
         assert_eq!(f.from, ["Copernicus DEM GLO-30"]);
-        assert!(f.nodes.v.iter().all(|h| [1000, m7_cells::ground::NONE].contains(h)), "{}", c.token());
+        let n = &f.nodes;
+        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != m7_cells::ground::NONE) {
+            // The mean of two by two posts, which lies in the cell.
+            let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
+            let four: i32 = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|d| coarse(-2 * k + d.0, 2 * i + d.1)).sum();
+            assert!((h * 10 - four / 4).abs() <= 6, "{h} at mean {i}, {k}");
+            let at = Cell::of_latlon((-2 * k) as f64 / 3600.0, (2 * i) as f64 / 3600.0, FAR_LEVEL);
+            assert!(at == c || beside(n, m), "a mean of another cell in {}", c.token());
+        }
     }
 }
 
@@ -212,8 +280,8 @@ fn the_far_ground_is_there_all_round() {
 fn a_brick_is_the_same_whatever_else_is_baked() {
     // A second folder 20 km to the east shares no brick with the first.
     let (a, b) = (scene(&folder("one"), 400, 0.0, 0.0), scene(&folder("other"), 400, 20_000.0, 0.0));
-    let alone = compile(&[&a]).unwrap();
-    let beside = compile(&[&b, &a]).unwrap();
+    let alone = made(&[&a]);
+    let beside = made(&[&b, &a]);
     assert!(beside.len() > alone.len());
     for o in &alone {
         assert!(beside.contains(o), "{} {} differs", o.kind.name(), o.cell.token());
@@ -221,13 +289,71 @@ fn a_brick_is_the_same_whatever_else_is_baked() {
 }
 
 #[test]
+fn a_brick_with_a_corner_in_the_window_is_there() {
+    // Windows of 9 km, a node every 2 m along the edges alone, 1.3 km apart: the bricks
+    // named are those that hold a node of the edge or of the inside.
+    let t = geo::Tangent::of_cell(Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL));
+    let f = m7_cells::s2frame::S2Frame::of(&t);
+    let at = t.latlon_to_local(38.03, 14.13);
+    let mut clipped = 0;
+    for n in 0..60 {
+        let (x, z) = (at[0] + 1300.0 * (n % 8) as f64, at[1] + 1300.0 * (n / 8) as f64);
+        let b = [x, x + 9000.0, z, z + 9000.0];
+        let named: std::collections::BTreeSet<Cell> = super::cells_meeting(&f, b, LEVEL, 1000.0).into_iter().collect();
+        let edge = (0..=4500).flat_map(|m| {
+            let m = 2.0 * m as f64;
+            [[x + m, z], [x + m, z + 9000.0], [x, z + m], [x + 9000.0, z + m]]
+        });
+        let held: std::collections::BTreeSet<Cell> = edge.map(|p| f.cell(p[0], p[1], LEVEL)).collect();
+        assert!(held.is_subset(&named), "window {n}");
+        clipped += f.cells_in(b, LEVEL, 1000.0).iter().filter(|c| held.contains(c)).count().abs_diff(held.len());
+    }
+    // (some of them are missed by walking the box alone)
+    assert!(clipped > 0);
+}
+
+#[test]
+fn a_brick_names_the_sources_it_has() {
+    // The second folder lies inside the first, whose hole it has too: it gives nothing.
+    let (a, b) = (scene(&folder("outer"), 600, 0.0, 0.0), scene(&folder("inner"), 400, 0.0, 5.0));
+    let w = |d: &Path| super::Window::read(d).unwrap();
+    let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
+    let m = super::joined(&[(&a, &w(&a)), (&b, &w(&b))], c5).unwrap();
+    assert_eq!(m.whose.iter().filter(|w| **w == 1).count(), 0);
+    let (alone, both) = (made(&[&a]), made(&[&a, &b]));
+    assert!(alone == both, "a folder that gives nothing changes a brick");
+    // Its tree, 5 m higher up, is not there twice.
+    let trees: usize = ground(&both).iter().map(|(_, g)| g.tops.iter().filter(|t| !t.low).count()).sum();
+    assert_eq!(trees, 1);
+    // No hole, no post of the coarse model and no word of it.
+    for (_, g) in ground(&both) {
+        assert_eq!(g.from.iter().any(|n| n == super::COARSE), !g.posts.is_empty());
+    }
+}
+
+#[test]
+fn folders_apart_are_read_apart() {
+    let at = |name: &str, east: f64| super::Window::read(&scene(&folder(name), 400, east, 0.0)).unwrap();
+    let w = [at("g0", 0.0), at("g1", 40_000.0), at("g2", 9_000.0), at("g3", 20_000.0), at("g4", 10_000.0)];
+    // (0.1 degree is 8.8 km here: 0 and 9,000 are 8,600 m apart)
+    assert_eq!(super::groups(&w), [vec![1], vec![3], vec![0, 2, 4]]);
+    // The same northwards, where 0.1 degree is 11.1 km, and in either order.
+    for (north, apart) in [(11_000.0, false), (-11_000.0, false), (12_000.0, true), (-12_000.0, true)] {
+        let mut w = [at("n0", 0.0), at("n1", 0.0)];
+        w[1].bbox[1] += north;
+        w[1].bbox[3] += north;
+        assert_eq!(super::groups(&w).len(), 1 + apart as usize, "{north}");
+    }
+}
+
+#[test]
 fn the_folder_named_first_has_the_word() {
     // The second lies 200 m further east and says 5 m more.
     let (a, b) = (scene(&folder("first"), 400, 0.0, 0.0), scene(&folder("second"), 400, 200.0, 5.0));
-    let one: BTreeMap<Cell, Ground> = ground(&compile(&[&a]).unwrap()).into_iter().collect();
-    let two: BTreeMap<Cell, Ground> = ground(&compile(&[&b]).unwrap()).into_iter().collect();
+    let one: BTreeMap<Cell, Ground> = ground(&made(&[&a])).into_iter().collect();
+    let two: BTreeMap<Cell, Ground> = ground(&made(&[&b])).into_iter().collect();
     let (mut from_a, mut from_b) = (0, 0);
-    for (c, g) in ground(&compile(&[&a, &b]).unwrap()) {
+    for (c, g) in ground(&made(&[&a, &b])) {
         let n = &g.nodes;
         for k in n.k0..n.k0 + n.nk as i64 {
             for i in n.i0..n.i0 + n.ni as i64 {

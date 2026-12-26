@@ -153,7 +153,8 @@ Workspace:
   DATA_DIR...`. It has the elevation files' readers, which the baker uses too, and the same kind of
   tests: `cargo test --release -p m7-open`.
 - `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists, and
-  the form roads and areas are kept in (`features`): what every folder's writer shares.
+  the forms roads and areas (`features`) and the measured ground (`ground`) are kept in: what
+  every folder's writer shares.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
   one region again after every save of its map files (the edit loop:

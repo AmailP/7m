@@ -56,10 +56,18 @@ A brick of `open/` keeps what the elevation files say and nothing worked out wit
 - **Heights on the 2 m nodes of the brick's frame**, whole centimetres, wherever the terrain
   model has data. A node is in a brick when it or a node beside it lies in the cell, so the
   ground can be read anywhere in the cell from that brick alone.
-- **No data stays no data.** Which hole is sea takes the coastline, so the join fills holes. Round
+- **Where data folders meet they are one ground**: node by node the folder named first has the
+  word, for the ground and for what stands on it.
+- **No data stays no data.** The national lidar has a grid of 2 m of its own, slightly turned against the
+  frame's, so here and there a single line of nodes gets no value; the join closes it as any hole.
+  Which hole is sea takes the coastline, so the join fills holes. Round
   each one stand the coarse model's own posts, on whole arc seconds.
 - **The tops of what stands on the ground**: position, height, low growth or not. A roof is a top
   too; the join leaves out those on a house, a road or a deck.
+- **The flat surfaces over the ground**: the surface model's height at each node that stands
+  1.5 m or more over the ground and lies flat with its neighbours (within 0.15 m of one plane).
+  Decks are there, and roofs. They are points where something flat stands, no grid of the
+  surface.
 - **The ground from far**: every eighth node for a brick, and for a level-9 cell the coarse
   model's posts, two by two.
 - **The names of its sources**, as the folder's licence lists them with their terms.
@@ -137,9 +145,9 @@ houses, walls, trees and signs → parked cars.
 | Wall runs | cut at fixed stations |
 | Terrace walls | found on the lidar alone, in `open/` |
 
-**Open for the join:** the baker reads the lidar's surface model for the height of bridge and railway
-decks and for towers, and the player gets no grid of it. Tops give single points, which may do for
-towers; a deck needs heights along its line. Decided before stage 3.
+**A deck's height** is read from the flat surfaces of `open/` under the map's line, and between two
+of them it is a straight line. Railway bridges are too narrow to show as flat nodes; what they use
+is settled before the join.
 
 Times to meet on the development machine (M5 Pro): 11 s for a brick, which is 200 km/h across
 bricks of about 4 km with room to spare, and 1 s for the ground round the car after a jump.

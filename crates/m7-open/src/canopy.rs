@@ -79,6 +79,43 @@ pub fn tops(dtm: &Dem, dsm: &Dem, at: (i64, i64)) -> Vec<Top> {
     out
 }
 
+/// Least height over the ground of a flat piece [m]: a deck counts as one from a drop of
+/// 1.5 m on (the baker's `DECK_DROP`).
+const RAISED: f64 = 1.5;
+/// How far from one plane the 3 x 3 nodes of a flat piece may lie [m] (an assumption: the
+/// lidar's own scatter on a paved surface is about 0.1 m).
+const LEVEL: f64 = 0.15;
+
+/// The nodes where the surface stands over the ground and is flat: on decks, and on roofs too.
+/// Such a node lies [`RAISED`] over the ground and it and its eight neighbours within
+/// [`LEVEL`] of the plane that fits them best, or it is raised and beside one that does.
+pub fn flat(dtm: &Dem, dsm: &Dem) -> Vec<bool> {
+    let (nx, nz) = (dtm.nx, dtm.nz);
+    let raised = |n: usize| dsm.h[n] - dtm.h[n] >= RAISED;
+    let mut out = vec![false; nx * nz];
+    for k in 1..nz.saturating_sub(1) {
+        for i in 1..nx.saturating_sub(1) {
+            let n = k * nx + i;
+            if !raised(n) {
+                continue;
+            }
+            // Row by row from the corner before the node.
+            let h: [f64; 9] = std::array::from_fn(|j| dsm.h[n - nx - 1 + j % 3 + j / 3 * nx]);
+            let mean = h.iter().sum::<f64>() / 9.0;
+            let east = (h[2] + h[5] + h[8] - h[0] - h[3] - h[6]) / 6.0;
+            let south = (h[6] + h[7] + h[8] - h[0] - h[1] - h[2]) / 6.0;
+            // (a neighbour without a height fails: the sum is no number)
+            if (0..9).all(|j| (h[j] - mean - east * ((j % 3) as f64 - 1.0) - south * ((j / 3) as f64 - 1.0)).abs() <= LEVEL) {
+                for j in 0..9 {
+                    let m = n - nx - 1 + j % 3 + j / 3 * nx;
+                    out[m] |= raised(m);
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

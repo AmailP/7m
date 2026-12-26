@@ -11,7 +11,13 @@ fn main() {
     }
     let folders: Vec<&Path> = folders.iter().map(Path::new).collect();
     match m7_open::write(&folders, Path::new(out)) {
-        Ok((n, bytes)) => println!("{out}/open: {n} objects, {:.2} MB", bytes as f64 / 1e6),
+        Ok((n, bytes, without)) => {
+            println!("{out}/open: {n} objects, {:.2} MB", bytes as f64 / 1e6);
+            if !without.is_empty() {
+                let names: Vec<String> = without.iter().map(|s| format!("{} N {} E", s[0], s[1])).collect();
+                println!("no tile of the coarse model (sea, or missing from the data folder): {}", names.join(", "));
+            }
+        }
         Err(e) => {
             eprintln!("m7-open: {e}");
             std::process::exit(1);
