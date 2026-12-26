@@ -1,31 +1,37 @@
-//! `m7-open OUT_DIR DATA_DIR...`: the measured ground's own folder of the scene bricks
-//! (`OUT_DIR/open/`) from the elevation files of these data folders. It reads nothing else.
+//! `m7-open OUT_DIR INPUT_DIR [BRICK...]`: the CC Baker. Open data under CC BY and like terms
+//! in, `OUT_DIR/open/` out.
 
+use m7_cells::object::chosen;
 use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [out, folders @ ..] = args.as_slice() else { usage() };
-    if folders.is_empty() || args.iter().any(|a| a.starts_with('-')) {
+    let [out, input, bricks @ ..] = args.as_slice() else { usage() };
+    if args.iter().any(|a| a.starts_with('-')) {
         usage();
     }
-    let folders: Vec<&Path> = folders.iter().map(Path::new).collect();
-    match m7_open::write(&folders, Path::new(out)) {
-        Ok((n, bytes, without)) => {
-            println!("{out}/open: {n} objects, {:.2} MB", bytes as f64 / 1e6);
-            if !without.is_empty() {
-                let names: Vec<String> = without.iter().map(|s| format!("{} N {} E", s[0], s[1])).collect();
-                println!("no tile of the coarse model (sea, or missing from the data folder): {}", names.join(", "));
-            }
+    let run = || -> Result<(), String> {
+        let bricks = if bricks.is_empty() { Vec::new() } else { chosen(&bricks.join(" "))? };
+        let sources = m7_open::Sources::open(Path::new(input))?;
+        print!("{input}: every file on the reviewed list, its content as listed\n{}", sources.summary());
+        let w = m7_open::write(&sources, &bricks, Path::new(out))?;
+        println!("{out}/open: {} objects, {:.2} MB", w.objects, w.bytes as f64 / 1e6);
+        for c in w.empty {
+            println!("{}: no height measured in this brick, nothing written", c.token());
         }
-        Err(e) => {
-            eprintln!("m7-open: {e}");
-            std::process::exit(1);
+        if !w.without.is_empty() {
+            let names: Vec<String> = w.without.iter().map(|s| format!("{} N {} E", s[0], s[1])).collect();
+            println!("no tile of the coarse model (sea, or missing from the input folder): {}", names.join(", "));
         }
+        Ok(())
+    };
+    if let Err(e) = run() {
+        eprintln!("m7-open: {e}");
+        std::process::exit(1);
     }
 }
 
 fn usage() -> ! {
-    eprintln!("usage: m7-open OUT_DIR DATA_DIR...\n  writes OUT_DIR/open/ from the elevation files that the data folders' window.json names, all regions in one run");
+    eprintln!("the CC Baker\nusage: m7-open OUT_DIR INPUT_DIR [BRICK...]\n  writes OUT_DIR/open/ from open data under CC BY and like terms: the files of INPUT_DIR,\n  each on its list (sources.txt) and on the reviewed one (packaging/inputs/open.txt).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
     std::process::exit(2);
 }

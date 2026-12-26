@@ -1,28 +1,35 @@
-//! The map's own folder of the scene bricks, `osm/` (format v12,
-//! docs/superpowers/specs/2026-12-25-sources-apart-design.md): the map's files in, bricks
-//! out. **Nothing else can come in**: this crate depends on no reader but the one here,
-//! which opens the three files of [`FILES`] by name and no other (`tests/outside.rs`).
+//! The ODbL Baker: the map's files in, the scene bricks' folder `osm/` out (format v12,
+//! `m7_osm_format`; docs/superpowers/specs/2026-12-25-sources-apart-design.md).
 //!
-//! - **What a brick holds** ([`m7_cells::features`]): every way, area and point of the map
+//! **Nothing but the map can come in.** The baker reads one input folder through one door
+//! ([`m7_inputs::Inputs`]), which stops on a file that is not on the reviewed list or that
+//! is no extract of the map; its crate depends on no reader or format of anything else
+//! (`outside.rs`, `crates/m7-cells/tests/walls.rs`).
+//!
+//! - **What a brick holds** ([`m7_osm_format`]): every way, area and point of the map
 //!   that touches it, whole, with all of its tags and its number in the map: every street, driven
-//!   or not. Of a relation, its ways. What is worked out from the map and another source (a road's width where the
-//!   map has none, heights, junctions' paving, which streets are driven) is the game's.
-//! - **Not in our own entries**: [`copies`] finds the points that are the map's, given ours.
-//! - **Which bricks**: all that anything in the map's files touches. No other source has a
-//!   say in it.
+//!   or not. Of a relation, its ways. What is worked out from the map and another source (a road's
+//!   width where the map has none, heights, junctions' paving, which streets are driven) is the
+//!   game's.
+//! - **Which bricks**: all that anything in the map's files touches, or of them the ones asked
+//!   for: a brick is the same bytes either way. No other source has a say in it.
 
-mod copies;
-pub use copies::copies;
-pub use m7_cells::features::{bricks_of, read_brick, Element, Features, Line, Point, Shape, Written, UNIT};
-use m7_cells::object::{Kind, Object};
+#[cfg(test)]
+mod outside;
+
+use m7_cells::s2cell::Cell;
+use m7_inputs::{Form, Inputs, Source};
+use m7_osm_format::{Element, Features, Line, Object, Point, Shape, Written, UNIT};
 use std::path::Path;
 
-/// The files this crate reads from a scene's data folder: roads, railway and coastline;
-/// everything else of the map; the water areas of a wider region. All are Overpass JSON
-/// with `out tags geom` (or `out geom`). The first must be there.
+/// The one source of this baker.
+pub const SOURCES: [Source; 1] = [Source { name: "OpenStreetMap", licence: "ODbL 1.0", form: Form::MapExtract }];
+/// The files of the input folder that were read and approved, one by one.
+const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
+/// A region's files, `<region>/<name>`: roads, railway and coastline; everything else of the
+/// map; the water areas of a wider region. All are Overpass JSON with `out tags geom` (or
+/// `out geom`).
 pub const FILES: [&str; 3] = ["osm.json", "osm_extra.json", "osm_water.json"];
-/// The licence written beside the bricks.
-pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-osm.txt");
 
 /// The point of a JSON object with `lat` and `lon`; None where it has none.
 fn point(q: &serde_json::Value) -> Result<Option<Point>, String> {
@@ -36,7 +43,7 @@ fn point(q: &serde_json::Value) -> Result<Option<Point>, String> {
 
 /// The elements of one of the map's files, in its order: those with a line of two points or
 /// more, and the nodes.
-pub fn elements_of(v: &serde_json::Value, water: bool) -> Result<Vec<Element>, String> {
+fn elements_of(v: &serde_json::Value, water: bool) -> Result<Vec<Element>, String> {
     let line = |g: &serde_json::Value, role: &str| -> Result<Option<Line>, String> {
         let mut pts = Vec::new();
         for q in g.as_array().map_or(&[][..], |g| g) {
@@ -58,44 +65,65 @@ pub fn elements_of(v: &serde_json::Value, water: bool) -> Result<Vec<Element>, S
                 }
                 (Shape::Relation, l)
             }
-            _ => continue,
+            other => return Err(format!("an element that is no node, way or relation: {other:?}")),
         };
         let lines: Vec<Line> = lines;
-        if let (Some(id), false) = (e["id"].as_u64(), lines.is_empty()) {
+        let id = e["id"].as_u64().ok_or("an element without its number in the map")?;
+        if !lines.is_empty() {
             out.push(Element { water, shape, id, tags, lines });
         }
     }
     Ok(out)
 }
 
-/// The map of these data folders together. Of an element in two of them the folder named
-/// first has the word, and within a folder the first file ([`FILES`]). (The files do not say
-/// how old their data is: the time in their header is the request's.)
-pub fn open(folders: &[&Path]) -> Result<Features, String> {
-    let mut all = Vec::new();
-    for dir in folders {
-        for (n, name) in FILES.iter().enumerate() {
-            let p = dir.join(name);
-            if n > 0 && !p.exists() {
-                continue;
-            }
-            let parsed = || -> Result<_, String> {
-                let v = serde_json::from_slice(&std::fs::read(&p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-                elements_of(&v, n == 2)
-            };
-            all.extend(parsed().map_err(|e| format!("{}: {e}", p.display()))?);
-        }
+/// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of [`SOURCES`]
+/// and no other, which only this crate can make.
+pub struct Sources(Inputs);
+
+impl Sources {
+    /// The input folder `root`, or every fault found in it.
+    pub fn open(root: &Path) -> Result<Sources, String> {
+        Sources::held_to(root, REVIEWED)
     }
-    Ok(Features::of(all))
+
+    fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {
+        Inputs::open(root, &SOURCES, reviewed).map(Sources)
+    }
+
+    /// How many files of each source, and its licence.
+    pub fn summary(&self) -> String {
+        self.0.summary()
+    }
+
+    /// The map of all regions together. Of an element in two of them the region named first on
+    /// the list has the word, and within a region the first file ([`FILES`]). (The files do not
+    /// say how old their data is: the time in their header is the request's.)
+    pub fn map(&self) -> Result<Features, String> {
+        let known = |p: &str| p.split_once('/').and_then(|(_, n)| FILES.iter().position(|f| *f == n));
+        if let Some(e) = self.0.entries().iter().find(|e| known(&e.path).is_none()) {
+            return Err(format!("{}: a region's files are {}", e.path, FILES.join(", ")));
+        }
+        let mut all = Vec::new();
+        for region in self.0.regions() {
+            for n in 0..FILES.len() {
+                for e in self.0.entries().iter().filter(|e| e.region() == region && known(&e.path) == Some(n)) {
+                    let v = serde_json::from_slice(&self.0.bytes(&e.path)?).map_err(|x| format!("{}: {x}", e.path))?;
+                    all.extend(elements_of(&v, n == 2).map_err(|x| format!("{}: {x}", e.path))?);
+                }
+            }
+        }
+        Ok(Features::of(all))
+    }
 }
 
-/// The bricks of the map of these data folders, sorted by cell.
-pub fn compile(folders: &[&Path]) -> Result<Vec<Object>, String> {
-    Ok(m7_cells::features::compile(Kind::Map, &open(folders)?))
+/// The bricks of the map of these sources, sorted by cell: those of `bricks`, all when it
+/// names none.
+pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String> {
+    Ok(m7_osm_format::compile(&sources.map()?, bricks))
 }
 
-/// Write the folder `osm/` under `out`: the map of these data folders as bricks, with its
-/// lists, its index and its licence.
-pub fn write(folders: &[&Path], out: &Path) -> Result<Written, String> {
-    m7_cells::features::write(Kind::Map, &open(folders)?, LICENCE, out)
+/// Write the folder `osm/` under `out`: the map of these sources as bricks ([`compile`]), with
+/// its lists, its index and its licence.
+pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, String> {
+    m7_osm_format::write(&sources.map()?, bricks, out)
 }

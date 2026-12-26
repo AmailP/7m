@@ -1,0 +1,10 @@
+[package]
+name = "m7-open-format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The format of 7m's scene bricks' open-data folder (open/): its types, writer and reader. It reads no source."
+
+# This one and no other (crates/m7-cells/tests/walls.rs).
+[dependencies]
+m7-cells = { path = "../m7-cells" }

@@ -1,0 +1,9 @@
+[package]
+name = "m7-inputs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The one door to a baker's input folder: every file listed, of a source of that baker's, and what its content says it is."
+
+# None: this crate knows no source and no format (crates/m7-cells/tests/walls.rs).
+[dependencies]

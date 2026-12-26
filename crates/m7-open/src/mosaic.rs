@@ -1,12 +1,10 @@
 //! A mosaic of geographic (longitude / latitude) float raster tiles on one common pixel
 //! grid, e.g. the national lidar terrain and surface models (0.00002° pixels, 1000 x 1000
-//! pixel tiles of 0.02° x 0.02°). Any set of tiles can be loaded (a folder of GeoTIFFs);
-//! sampling by latitude / longitude is bicubic (Catmull-Rom) across tile seams, bilinear
-//! next to missing data.
+//! pixel tiles of 0.02° x 0.02°), and the metric grid their pixels are copies of.
 
+use crate::lidar::Files;
 use crate::tiff;
 use std::collections::HashMap;
-use std::path::Path;
 
 pub struct Mosaic {
     /// Pixel size [deg] (longitude, latitude).
@@ -18,8 +16,6 @@ pub struct Mosaic {
     tw: i64,
     th: i64,
     tiles: HashMap<(i64, i64), Vec<f32>>,
-    /// The tile files loaded, sorted.
-    pub files: Vec<String>,
 }
 
 /// A tile's pixel-centre grid: (centre of pixel (0, 0) as (lon, lat), pixel size).
@@ -31,56 +27,36 @@ fn centre_grid(r: &tiff::Raster) -> Result<([f64; 2], [f64; 2]), String> {
     Ok((c, px))
 }
 
+/// The degrees a tile covers [west, south, east, north].
+pub fn extent(r: &tiff::Raster) -> Result<[f64; 4], String> {
+    let (c, px) = centre_grid(r)?;
+    Ok([c[0] - 0.5 * px[0], c[1] - (r.height as f64 - 0.5) * px[1], c[0] + (r.width as f64 - 0.5) * px[0], c[1] + 0.5 * px[1]])
+}
+
 impl Mosaic {
-    /// Load every `*.tif` / `*.tiff` in `dir` whose extent overlaps `bounds` = [lon_min,
-    /// lat_min, lon_max, lat_max] (all of them when None). Values at or below -1000 (the
-    /// -9999 no-data of the sea and unsurveyed areas) and the GDAL nodata value are missing.
-    pub fn load(dir: &Path, bounds: Option<[f64; 4]>) -> Result<Mosaic, String> {
-        let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let mut paths: Vec<std::path::PathBuf> = rd
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("tif") || x.eq_ignore_ascii_case("tiff")))
-            .collect();
-        paths.sort();
-        if paths.is_empty() {
-            return Err(format!("{}: no GeoTIFF tiles", dir.display()));
-        }
-        let mut m = Mosaic { dlon: 0.0, dlat: 0.0, lon0: 0.0, lat0: 0.0, tw: 0, th: 0, tiles: HashMap::new(), files: Vec::new() };
-        for p in &paths {
-            let bytes = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            let r = tiff::read_f32(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-            let (c, px) = centre_grid(&r).map_err(|e| format!("{}: {e}", p.display()))?;
-            if let Some(b) = bounds {
-                let (w, e) = (c[0] - 0.5 * px[0], c[0] + (r.width as f64 - 0.5) * px[0]);
-                let (n, s) = (c[1] + 0.5 * px[1], c[1] - (r.height as f64 - 0.5) * px[1]);
-                if e < b[0] || w > b[2] || n < b[1] || s > b[3] {
-                    continue;
-                }
-            }
+    /// These tiles as one. Values at or below -1000 (the -9999 no-data of the sea and
+    /// unsurveyed areas) and the GDAL nodata value are missing.
+    pub fn load(files: &Files) -> Result<Mosaic, String> {
+        let mut m = Mosaic { dlon: 0.0, dlat: 0.0, lon0: 0.0, lat0: 0.0, tw: 0, th: 0, tiles: HashMap::new() };
+        for f in &files.entries {
+            let r = tiff::read_f32(&files.bytes(f)?).map_err(|e| format!("{}: {e}", f.path))?;
+            let (c, px) = centre_grid(&r).map_err(|e| format!("{}: {e}", f.path))?;
             if m.tiles.is_empty() {
                 (m.dlon, m.dlat, m.lon0, m.lat0, m.tw, m.th) = (px[0], px[1], c[0], c[1], r.width as i64, r.height as i64);
             } else if (px[0] - m.dlon).abs() > 1e-6 * m.dlon || (px[1] - m.dlat).abs() > 1e-6 * m.dlat || r.width as i64 != m.tw || r.height as i64 != m.th {
-                return Err(format!("{}: pixel size or tile size differs from the other tiles", p.display()));
+                return Err(format!("{}: pixel size or tile size differs from the other tiles", f.path));
             }
             let fc = (c[0] - m.lon0) / m.dlon;
             let fr = (m.lat0 - c[1]) / m.dlat;
             let (col, row) = (fc.round() as i64, fr.round() as i64);
             if (fc - col as f64).abs() > 0.01 || (fr - row as f64).abs() > 0.01 || col.rem_euclid(m.tw) != 0 || row.rem_euclid(m.th) != 0 {
-                return Err(format!("{}: tile is not on the common tile grid", p.display()));
+                return Err(format!("{}: tile is not on the common tile grid", f.path));
             }
             let nodata = r.nodata.unwrap_or(-9999.0) as f32;
             let data: Vec<f32> = r.data.iter().map(|&v| if !v.is_finite() || v <= -1000.0 || v == nodata || v > 1e30 { f32::NAN } else { v }).collect();
             m.tiles.insert((col / m.tw, row / m.th), data);
-            m.files.push(p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default());
-        }
-        if m.tiles.is_empty() {
-            return Err(format!("{}: no tile overlaps the window", dir.display()));
         }
         Ok(m)
-    }
-
-    pub fn tile_count(&self) -> usize {
-        self.tiles.len()
     }
 
     /// Global pixel (col east, row south); NaN when missing or outside the tiles.
@@ -89,49 +65,6 @@ impl Mosaic {
         match self.tiles.get(&(tc, tr)) {
             Some(d) => d[(row.rem_euclid(self.th) * self.tw + col.rem_euclid(self.tw)) as usize],
             None => f32::NAN,
-        }
-    }
-
-    /// Height at (lat, lon) [deg]: bicubic Catmull-Rom over 4 x 4 pixel centres; where any
-    /// of them is missing, bilinear over the valid ones of the inner 2 x 2; NaN if none.
-    pub fn sample(&self, lat: f64, lon: f64) -> f64 {
-        let fx = (lon - self.lon0) / self.dlon;
-        let fy = (self.lat0 - lat) / self.dlat;
-        let (c, r) = (fx.floor() as i64, fy.floor() as i64);
-        let (u, v) = (fx - c as f64, fy - r as f64);
-        let cr = |t: f64| -> [f64; 4] {
-            let (t2, t3) = (t * t, t * t * t);
-            [-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2]
-        };
-        let (wu, wv) = (cr(u), cr(v));
-        let mut acc = 0.0;
-        let mut ok = true;
-        'outer: for (j, wj) in wv.iter().enumerate() {
-            for (i, wi) in wu.iter().enumerate() {
-                let h = self.pixel(c - 1 + i as i64, r - 1 + j as i64);
-                if !h.is_finite() {
-                    ok = false;
-                    break 'outer;
-                }
-                acc += wi * wj * h as f64;
-            }
-        }
-        if ok {
-            return acc;
-        }
-        let mut acc = 0.0;
-        let mut w = 0.0;
-        for (di, dj, ww) in [(0, 0, (1.0 - u) * (1.0 - v)), (1, 0, u * (1.0 - v)), (0, 1, (1.0 - u) * v), (1, 1, u * v)] {
-            let h = self.pixel(c + di, r + dj);
-            if h.is_finite() && ww > 1e-12 {
-                acc += ww * h as f64;
-                w += ww;
-            }
-        }
-        if w > 1e-9 {
-            acc / w
-        } else {
-            f64::NAN
         }
     }
 }
@@ -145,9 +78,6 @@ pub struct UtmGrid {
     pub nx: usize,
     pub nz: usize,
     pub h: Vec<f64>,
-    /// Nodes no pixel carried (rows the nearest-neighbour resampling skipped), filled by
-    /// cubic interpolation along the column.
-    pub filled: usize,
 }
 
 impl Mosaic {
@@ -332,7 +262,6 @@ impl Mosaic {
                 });
             }
         });
-        let mut filled = 0;
         let get = |h: &[f64], i: usize, k: i64| if k < 0 || k >= nz as i64 { f64::NAN } else { h[k as usize * nx + i] };
         let src = h.clone();
         for k in 0..nz {
@@ -350,47 +279,9 @@ impl Mosaic {
                 } else {
                     f64::NAN
                 };
-                if v.is_finite() {
-                    filled += 1;
-                }
                 h[k * nx + i] = v;
             }
         }
-        UtmGrid { e0, n0, cell, nx, nz, h, filled }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Two synthetic tiles side by side with a linear ramp across the seam: samples are
-    /// exact (Catmull-Rom reproduces linear functions) on both sides and on the seam.
-    #[test]
-    fn mosaic_is_seamless_and_handles_nodata() {
-        let mut m = Mosaic { dlon: 0.01, dlat: 0.01, lon0: 10.005, lat0: 40.995, tw: 4, th: 4, tiles: HashMap::new(), files: vec![] };
-        let f = |col: i64, row: i64| (2.0 * col as f64 - 3.0 * row as f64) as f32;
-        for tc in 0..2i64 {
-            let mut d = vec![0.0f32; 16];
-            for r in 0..4 {
-                for c in 0..4 {
-                    d[(r * 4 + c) as usize] = f(tc * 4 + c, r);
-                }
-            }
-            m.tiles.insert((tc, 0), d);
-        }
-        for &(lon, lat) in &[(10.02, 40.98), (10.045, 40.975), (10.0437, 40.9812), (10.051, 40.983)] {
-            let (fx, fy) = ((lon - 10.005) / 0.01, (40.995 - lat) / 0.01);
-            let want = 2.0 * fx - 3.0 * fy;
-            let got = m.sample(lat, lon);
-            assert!((got - want).abs() < 1e-4, "({lon}, {lat}): {got} vs {want}");
-        }
-        // Pixel centres hit the data.
-        assert_eq!(m.sample(40.985, 10.065), f(6, 1) as f64);
-        // A missing pixel: bilinear over the rest, never NaN next to valid data.
-        m.tiles.get_mut(&(1, 0)).unwrap()[5] = f32::NAN; // global (5, 1)
-        let v = m.sample(40.984, 10.056);
-        assert!(v.is_finite());
-        assert!(m.sample(30.0, 10.0).is_nan(), "outside the tiles");
+        UtmGrid { e0, n0, cell, nx, nz, h }
     }
 }

@@ -1,20 +1,44 @@
-//! Lines, areas and points with tags, cut to bricks: the form in which a folder keeps roads,
-//! water, walls and the like, whichever source they come from. The map's folder is written
-//! in it (`m7_osm`); another source of roads writes the same form into a folder of its own,
-//! with its own licence, and is read by the same code.
+//! The format of the scene bricks' folder `osm/` (v12): what the map gives a brick, and how
+//! it is written and read. No source is read here: the ODbL Baker (`m7_osm`) writes the
+//! folder from the map's files, the game reads it.
 //!
-//! - **What a brick holds**: every element that touches it, whole ([`bricks_of`]), with its
-//!   tags and its number in its source.
+//! - **What a brick holds**: every element of the map that touches it, whole ([`bricks_of`]),
+//!   with its tags and its number in the map.
 //! - **Positions** are whole numbers of 1e-7 degree ([`Point`]), the same on every machine;
 //!   they need no frame.
 //! - **Whole, not cut**: an element that crosses bricks is in each of them, so a brick is
 //!   read alone, and putting bricks together is keeping each element once ([`Features::of`]).
 //!   A brick depends on what touches it and on nothing else that is baked with it.
 
-use crate::object::{read_step, read_varint, step, take, varint, write_set, Kind, Object, LEVEL};
-use crate::s2cell::{face_uv, st_to_uv, xyz_of_latlon, Cell};
+use m7_cells::object::{read_step, read_varint, step, take, varint, write_set, LEVEL};
+use m7_cells::s2cell::{face_uv, st_to_uv, xyz_of_latlon, Cell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+/// The folder, and the licence written beside its bricks.
+pub const FOLDER: &str = "osm";
+pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-osm.txt");
+
+/// What an object of the folder is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// A brick's map (`osm/11`).
+    Map,
+}
+
+impl m7_cells::object::Kind for Kind {
+    const ALL: &'static [Kind] = &[Kind::Map];
+    const HOME: &'static str = FOLDER;
+    fn name(self) -> &'static str {
+        "map"
+    }
+    fn code(self) -> u8 {
+        5
+    }
+}
+
+pub type Object = m7_cells::object::Object<Kind>;
+pub type List = m7_cells::object::List<Kind>;
 
 /// So many units of position to a degree.
 pub const UNIT: f64 = 1e7;
@@ -187,7 +211,7 @@ const ELEMENTS: &[u8; 4] = b"ELEM";
 /// role and number of points; latitudes and longitudes, as steps from the point before.
 const COLUMNS: usize = 6;
 
-fn brick(kind: Kind, cell: Cell, elements: &[&Element]) -> Object {
+fn brick(cell: Cell, elements: &[&Element]) -> Object {
     let words: BTreeSet<&str> = elements.iter().flat_map(|e| e.tags.iter().flat_map(|t| [t.0.as_str(), t.1.as_str()]).chain(e.lines.iter().map(|l| l.role.as_str()))).collect();
     let place: BTreeMap<&str, u64> = words.iter().enumerate().map(|(n, w)| (*w, n as u64)).collect();
     let mut w = Vec::new();
@@ -223,7 +247,7 @@ fn brick(kind: Kind, cell: Cell, elements: &[&Element]) -> Object {
         varint(&mut b, c.len() as u64);
         b.extend(c);
     }
-    let mut o = Object::new(kind, cell);
+    let mut o = Object::new(Kind::Map, cell);
     o.put(WORDS, w);
     o.put(ELEMENTS, b);
     o
@@ -231,9 +255,6 @@ fn brick(kind: Kind, cell: Cell, elements: &[&Element]) -> Object {
 
 /// The elements of a brick, as their source has them.
 pub fn read_brick(o: &Object) -> Result<Vec<Element>, String> {
-    if o.kind != Kind::Map {
-        return Err(format!("brick: an object of kind {}", o.kind.name()));
-    }
     let section = |tag| o.get(tag).ok_or("brick: a section is missing");
     let (w, b) = (section(WORDS)?, section(ELEMENTS)?);
     let mut at = 0;
@@ -285,15 +306,15 @@ pub fn read_brick(o: &Object) -> Result<Vec<Element>, String> {
     Ok(out)
 }
 
-/// The bricks of a source, as objects of `kind`, sorted by cell.
-pub fn compile(kind: Kind, all: &Features) -> Vec<Object> {
+/// The bricks of these elements, sorted by cell: those of `bricks`, all when it names none.
+pub fn compile(all: &Features, bricks: &[Cell]) -> Vec<Object> {
     let mut m: BTreeMap<Cell, Vec<&Element>> = BTreeMap::new();
     for e in &all.elements {
-        for c in bricks_of(e) {
+        for c in bricks_of(e).into_iter().filter(|c| bricks.is_empty() || bricks.contains(c)) {
             m.entry(c).or_default().push(e);
         }
     }
-    m.into_iter().map(|(c, e)| brick(kind, c, &e)).collect()
+    m.into_iter().map(|(c, e)| brick(c, &e)).collect()
 }
 
 /// What [`write`] wrote.
@@ -304,9 +325,9 @@ pub struct Written {
     pub bytes: usize,
 }
 
-/// Write a source's folder under `out`: its bricks (objects of `kind`, whose set names the
-/// folder), its lists, its index and its licence ([`write_set`]).
-pub fn write(kind: Kind, all: &Features, licence: &str, out: &Path) -> Result<Written, String> {
-    let (bricks, bytes) = write_set(kind.set(), &mut compile(kind, all).into_iter(), licence, out)?;
+/// Write the folder `osm/` under `out`: the elements' bricks ([`compile`]), its lists, its
+/// index and its licence ([`write_set`]).
+pub fn write(all: &Features, bricks: &[Cell], out: &Path) -> Result<Written, String> {
+    let (bricks, bytes) = write_set(&mut compile(all, bricks).into_iter(), LICENCE, out)?;
     Ok(Written { bricks, elements: all.elements.len(), bytes })
 }

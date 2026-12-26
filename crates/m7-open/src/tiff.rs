@@ -18,9 +18,6 @@ pub struct Raster {
     /// GeoTIFF raster type (GeoKey 1025): true = PixelIsPoint (the tie point is the centre
     /// of pixel (0, 0)), false = PixelIsArea (its top-left corner; the default).
     pub pixel_is_point: bool,
-    /// GeoTIFF projected coordinate system (GeoKey 3072, an EPSG code such as 32632 for
-    /// WGS 84 / UTM zone 32N), if given.
-    pub epsg: Option<u32>,
 }
 
 impl Raster {
@@ -149,7 +146,6 @@ pub fn read_f32(bytes: &[u8]) -> Result<Raster, String> {
     let pixel_is_point = get(34735)
         .map(|e| e.nums.chunks(4).skip(1).any(|k| k.len() == 4 && k[0] == 1025.0 && k[1] == 0.0 && k[3] == 2.0))
         .unwrap_or(false);
-    let epsg = get(34735).and_then(|e| e.nums.chunks(4).skip(1).find(|k| k.len() == 4 && k[0] == 3072.0 && k[1] == 0.0).map(|k| k[3] as u32));
     let mut data = vec![f32::NAN; width * height];
     // Blocks: tiles (322/323/324/325) or strips (278/273/279). Offset 0 = sparse (nodata).
     let (bw, bh, offs, counts) = if let (Some(tw), Some(th)) = (get(322), get(323)) {
@@ -225,7 +221,7 @@ pub fn read_f32(bytes: &[u8]) -> Result<Raster, String> {
             }
         }
     }
-    Ok(Raster { width, height, data, origin, pixel, nodata, pixel_is_point, epsg })
+    Ok(Raster { width, height, data, origin, pixel, nodata, pixel_is_point })
 }
 
 #[cfg(test)]
@@ -313,12 +309,6 @@ pub(crate) mod tests {
     /// pixel size `px` (x, y) and the north-west corner of pixel (0, 0) at `corner` (x, y):
     /// a geographic tile as the national lidar's, for tests.
     pub fn geotiff(w: usize, h: usize, data: &[f32], px: [f64; 2], corner: [f64; 2]) -> Vec<u8> {
-        geotiff_keys(w, h, data, px, corner, &[])
-    }
-
-    /// [`geotiff`] with a GeoKey directory holding `keys` (key, location 0, count 1, value):
-    /// a projected model's (1025 raster type, 3072 projected coordinate system), for tests.
-    pub fn geotiff_keys(w: usize, h: usize, data: &[f32], px: [f64; 2], corner: [f64; 2], keys: &[[u16; 2]]) -> Vec<u8> {
         assert_eq!(data.len(), w * h);
         let mut out: Vec<u8> = b"II".to_vec();
         out.extend_from_slice(&42u16.to_le_bytes());
@@ -335,17 +325,6 @@ pub(crate) mod tests {
         for v in [0.0, 0.0, 0.0, corner[0], corner[1], 0.0] {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        let keys_at = out.len() as u32;
-        if !keys.is_empty() {
-            for v in [1u16, 1, 0, keys.len() as u16] {
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            for k in keys {
-                for v in [k[0], 0, 1, k[1]] {
-                    out.extend_from_slice(&v.to_le_bytes());
-                }
-            }
-        }
         let nodata_at = out.len() as u32;
         out.extend_from_slice(b"-9999\0");
         if out.len() % 2 == 1 {
@@ -354,7 +333,7 @@ pub(crate) mod tests {
         let ifd = out.len() as u32;
         out[4..8].copy_from_slice(&ifd.to_le_bytes());
         let short = |v: u16| pad2(v.to_le_bytes());
-        let mut entries: Vec<(u16, u16, u32, [u8; 4])> = vec![
+        let entries: Vec<(u16, u16, u32, [u8; 4])> = vec![
             (256, 4, 1, (w as u32).to_le_bytes()),
             (257, 4, 1, (h as u32).to_le_bytes()),
             (258, 3, 1, short(32)),
@@ -368,9 +347,6 @@ pub(crate) mod tests {
             (33922, 12, 6, tie_at.to_le_bytes()),
             (42113, 2, 6, nodata_at.to_le_bytes()),
         ];
-        if !keys.is_empty() {
-            entries.insert(entries.len() - 1, (34735, 3, 4 * (keys.len() as u32 + 1), keys_at.to_le_bytes()));
-        }
         out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
         for (tag, typ, cnt, val) in entries {
             out.extend_from_slice(&tag.to_le_bytes());

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/m7-physics", "crates/m7-app", "crates/m7-mcp", "crates/m7-scene", "crates/m7-cells", "crates/m7-osm", "crates/m7-open"]
+members = ["crates/m7-physics", "crates/m7-app", "crates/m7-mcp", "crates/m7-scene", "crates/m7-cells", "crates/m7-inputs", "crates/m7-osm-format", "crates/m7-open-format", "crates/m7-osm", "crates/m7-open"]
 
 [workspace.package]
 version = "0.3.0"

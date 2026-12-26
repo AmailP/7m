@@ -25,7 +25,71 @@
 
 use crate::format::H_BASE;
 use crate::lattice::{Dense, Lattice};
-pub use m7_cells::object::*;
+pub use m7_cells::object::{chosen, deflated_len, fnv1a, id_range, index_bytes, index_of, path, read_step, read_varint, step, take, varint, INDEX, LEVEL, LIST_LEVEL};
+
+/// The map's set and the heights' set.
+pub const OSM: &str = "osm";
+pub const OPEN: &str = "open";
+
+/// What an object of format v11 is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// A scene brick's map data and its carving (`osm/11`).
+    Brick,
+    /// A brick's 2 m ground as measured (`open/11`).
+    Heights,
+    /// A coarse cell's map data and carving (`osm/11`, `osm/9`).
+    Coarse,
+    /// A coarse cell's ground as measured (`open/11`, `open/9`).
+    CoarseHeights,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights];
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Brick => "brick",
+            Kind::Heights => "heights",
+            Kind::Coarse => "coarse",
+            Kind::CoarseHeights => "coarseheights",
+        }
+    }
+    /// The set (folder, licence) an object of this kind is in.
+    pub fn set(self) -> &'static str {
+        match self {
+            Kind::Heights | Kind::CoarseHeights => OPEN,
+            _ => OSM,
+        }
+    }
+}
+
+impl m7_cells::object::Kind for Kind {
+    const ALL: &'static [Kind] = &Kind::ALL;
+    const HOME: &'static str = OSM;
+    fn name(self) -> &'static str {
+        self.name()
+    }
+    fn code(self) -> u8 {
+        match self {
+            Kind::Brick => 1,
+            Kind::Heights => 2,
+            Kind::Coarse => 3,
+            Kind::CoarseHeights => 4,
+        }
+    }
+    fn set(self) -> &'static str {
+        self.set()
+    }
+}
+
+pub type Object = m7_cells::object::Object<Kind>;
+pub type Row = m7_cells::object::Row<Kind>;
+pub type List = m7_cells::object::List<Kind>;
+
+/// An object's path read back: (kind, cell, checksum); None for anything else.
+pub fn parse_path(rel: &str) -> Option<(Kind, crate::s2cell::Cell, u64)> {
+    m7_cells::object::parse_path(rel)
+}
 
 /// The folder of this format.
 pub const FOLDER: &str = "v11";

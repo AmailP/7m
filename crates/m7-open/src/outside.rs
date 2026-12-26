@@ -1,25 +1,58 @@
-//! The rule of `open/`, held from outside: it is made from elevation files and nothing
-//! else, and says what they say. A made-up slope by the coast at 38.03 N, 14.13 E.
+//! The rule of `open/`, held from outside: it is made from the files of the CC Baker's own
+//! input folder and nothing else, and says what they say. A made-up slope by the coast at
+//! 38.03 N, 14.13 E.
 
 use crate::tiff::tests::geotiff;
-use crate::{compile, geo, write, LICENCE};
-use m7_cells::ground::{frame_of, Far, Ground, FAR_LEVEL, FAR_NODE, NODE};
-use m7_cells::object::{index_of, Kind, List, Object, INDEX, LEVEL};
+use crate::{geo, write, Region, Sources, COARSE, NATIONAL, REVIEWED, SOURCES, TRENTO};
+use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::Cell;
+use m7_inputs::{sha256, Form, Source, LIST};
+use m7_open_format::{frame_of, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const ZONE: u32 = 33;
+/// The Province's grids are in its zone, 32: the slope lies in it here, a zone off, for the
+/// tests that use its files.
+const PAT_ZONE: u32 = 32;
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn folder(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("m7-open-{}-{name}", std::process::id()));
+/// A folder of this test's own.
+pub fn folder(name: &str) -> PathBuf {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let p = std::env::temp_dir().join(format!("m7-open-{}-{n}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p
+}
+
+/// A file of an input folder: its path, its content, the source its line names.
+pub type File = (String, Vec<u8>, Source);
+
+/// The list of these files.
+fn list(all: &[File]) -> String {
+    all.iter().map(|(p, b, s)| format!("{p}\t{}\t{}\t{}\t{}\ta test\n", sha256(b), b.len(), s.name, s.licence)).collect()
+}
+
+/// An input folder of these files, and its list.
+fn laid(all: &[File]) -> (PathBuf, String) {
+    let (at, l) = (folder("in"), list(all));
+    for (p, b, _) in all {
+        std::fs::create_dir_all(at.join(p).parent().unwrap()).unwrap();
+        std::fs::write(at.join(p), b).unwrap();
+    }
+    std::fs::write(at.join(LIST), &l).unwrap();
+    (at, l)
+}
+
+/// The input folder of these files, its own list the reviewed one.
+pub fn sources(all: &[File]) -> Sources {
+    let (at, l) = laid(all);
+    Sources::held_to(&at, &l).unwrap()
 }
 
 fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -45,24 +78,23 @@ fn slope(e: f64, n: f64) -> f64 {
 
 /// The window's south-west corner (whole metres).
 fn corner() -> [f64; 2] {
-    geo::latlon_to_utm(38.026, 14.130, ZONE).map(f64::round)
+    geo::latlon_to_utm(38.026, 14.130, PAT_ZONE).map(f64::round)
 }
 
-/// A data folder `at/scene`, `side` metres of terrain from the corner moved east by
-/// `east`: a 2 m ASCII grid with a hole of 40 m in it, a surface model with one tree 7 m
-/// tall, and the coarse model beside them, a slope of its own ([`coarse`]).
-fn scene(at: &Path, side: usize, east: f64, plus: f64) -> PathBuf {
-    scene_of(at, side, east, plus, &|e, m| (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0))
+/// A region's files, paths from its folder: `side` metres of terrain from the corner moved east by
+/// `east`: a 2 m ASCII grid with a hole of 40 m in it, and a surface model with one tree 7 m
+/// tall.
+fn scene(side: usize, east: f64, plus: f64) -> Vec<File> {
+    scene_of(side, east, plus, &|e, m| (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0))
 }
 
 /// The same with this height over the ground at a position from the corner.
-fn scene_of(at: &Path, side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64) -> f64) -> PathBuf {
-    let dir = at.join("scene");
+fn scene_of(side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64) -> f64) -> Vec<File> {
     let [e0, n0] = corner();
     let e0 = e0 + east;
     let n = side / 2;
-    for (kind, first) in [("dtm", false), ("dsm", true)] {
-        std::fs::create_dir_all(dir.join(kind)).unwrap();
+    let mut out = Vec::new();
+    for (kind, first) in [("ground", false), ("surface", true)] {
         let mut t = format!("ncols {n}\nnrows {n}\nxllcorner {e0}\nyllcorner {n0}\ncellsize 2\nNODATA_value -9999\n");
         for r in 0..n {
             for c in 0..n {
@@ -73,27 +105,28 @@ fn scene_of(at: &Path, side: usize, east: f64, plus: f64, over: &dyn Fn(f64, f64
             }
             t.push('\n');
         }
-        std::fs::write(dir.join(kind).join("a.asc"), t).unwrap();
+        out.push((format!("{kind}/a.asc"), t.into_bytes(), TRENTO));
     }
-    let s = side as f64;
-    std::fs::write(
-        dir.join("window.json"),
-        format!(r#"{{"crs":"EPSG:25833","bbox":[{e0},{n0},{},{}],"terrain":{{"cell":2.0,"format":"asc-utm","dtm":"dtm","dsm":"dsm"}},"panorama":"../coarse"}}"#, e0 + s, n0 + s),
-    )
-    .unwrap();
-    // Posts on whole arc seconds from 38.2 N, 13.9 E, 0.3 degree each way (its pixels' corner
-    // lies half a pixel out).
-    std::fs::create_dir_all(at.join("coarse")).unwrap();
+    out
+}
+
+/// The coarse model beside them, a slope of its own ([`coarse`]): posts on whole arc seconds
+/// from 38.2 N, 13.9 E, 0.3 degree each way (its pixels' corner lies half a pixel out).
+fn coarse_tile() -> File {
     let (px, m) = (1.0 / 3600.0, 1080);
     let post = |n: usize| (38.2 * 3600.0) as i64 - (n / m) as i64;
     let h: Vec<f32> = (0..m * m).map(|n| coarse(post(n), (13.9 * 3600.0) as i64 + (n % m) as i64) as f32 / 100.0).collect();
-    let tile = geotiff(m, m, &h, [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px]);
-    std::fs::write(at.join("coarse/X_N38_00_E014_00_DEM.tif"), tile).unwrap();
-    dir
+    ("copernicus/X_N38_00_E014_00_DEM.tif".into(), geotiff(m, m, &h, [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px]), COARSE)
 }
 
-fn made(folders: &[&Path]) -> Vec<Object> {
-    compile(folders).unwrap().objects
+/// The files of these regions, `r0/`, `r1/` ..., and the coarse model.
+fn together(scenes: &[&Vec<File>]) -> Vec<File> {
+    let one = |(n, s): (usize, &&Vec<File>)| s.iter().map(move |f| (format!("r{n}/{}", f.0), f.1.clone(), f.2)).collect::<Vec<_>>();
+    scenes.iter().enumerate().flat_map(one).chain([coarse_tile()]).collect()
+}
+
+fn made(scenes: &[&Vec<File>]) -> Vec<Object> {
+    super::compile(&sources(&together(scenes)), &[]).unwrap().objects
 }
 
 /// The coarse model's height [cm] at its post `a` arc seconds north and `b` east.
@@ -106,42 +139,110 @@ fn ground(o: &[Object]) -> Vec<(Cell, Ground)> {
 }
 
 #[test]
-fn the_folder_is_the_same_from_the_elevation_files_alone() {
-    let (full, bare) = (folder("full"), folder("bare"));
-    let (a, b) = (scene(&full, 600, 0.0, 0.0), scene(&bare, 600, 0.0, 0.0));
-    // Beside the first, the map, photos and entries of ours.
-    let tracked = repo().join("data/tusa-cefalu");
-    for f in ["osm.json", "osm_extra.json", "ortho.json"] {
-        std::fs::copy(tracked.join(f), a.join(f)).unwrap();
-    }
-    for f in ["ortho/e1.jpg", "dem_2m.tif", "ours.ron"] {
-        std::fs::create_dir_all(a.join(f).parent().unwrap()).unwrap();
-        std::fs::write(a.join(f), "x").unwrap();
-    }
-    let (x, y) = (folder("out-full"), folder("out-bare"));
-    write(&[&a], &x).unwrap();
-    write(&[&b], &y).unwrap();
-    let (x, y) = (files(&x), files(&y));
-    assert!(x.keys().all(|n| n.starts_with("open/")), "{:?}", x.keys());
-    assert_eq!(x.keys().collect::<Vec<_>>(), y.keys().collect::<Vec<_>>());
-    assert!(x == y);
-    // The lists and the index name every object.
+fn the_lists_name_every_object_and_a_set_is_written_whole() {
+    let (s, x) = (sources(&together(&[&scene(600, 0.0, 0.0)])), folder("out"));
+    write(&s, &[], &x).unwrap();
+    let x = files(&x);
     let mut named = vec![format!("open/{INDEX}"), "open/LICENCE.txt".to_string()];
     for c in index_of(&x[&format!("open/{INDEX}")]).unwrap() {
-        named.push(List::path_in("open", c));
-        named.extend(List::from_bytes(&x[&List::path_in("open", c)]).unwrap().rows.iter().map(|r| r.path()));
+        named.push(List::path(c));
+        named.extend(List::from_bytes(&x[&List::path(c)]).unwrap().rows.iter().map(|r| r.path()));
     }
     named.sort();
     assert_eq!(named, x.keys().cloned().collect::<Vec<_>>());
     // A folder that has the set is refused.
     let again = folder("again");
     std::fs::create_dir_all(again.join("open")).unwrap();
-    assert!(write(&[&b], &again).unwrap_err().contains("is there already"));
+    assert!(write(&s, &[], &again).err().unwrap().contains("is there already"));
+}
+
+/// An object as another folder of ours has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Theirs(u8);
+impl m7_cells::object::Kind for Theirs {
+    const ALL: &'static [Theirs] = &[];
+    const HOME: &'static str = "osm";
+    fn name(self) -> &'static str {
+        "theirs"
+    }
+    fn code(self) -> u8 {
+        self.0
+    }
+}
+
+#[test]
+fn nothing_of_the_map_comes_in_whatever_its_name_and_its_line_say() {
+    let good = together(&[&scene(100, 0.0, 0.0)]);
+    let brick = |kind: u8| {
+        let mut o = m7_cells::object::Object::new(Theirs(kind), Cell::from_token("13173bc").unwrap());
+        o.put(b"SCEN", vec![7; 40]);
+        o.to_bytes()
+    };
+    let map = std::fs::read(repo().join("data/tusa-cefalu/osm.json")).unwrap();
+    let (ours, bare) = ("a file compiled by this project", String::from_utf8_lossy(&map).replace("openstreetmap", "").replace("osm3s", ""));
+    let wrong: [(&str, Vec<u8>, &str); 9] = [
+        ("an extract of the map", map, "an extract of the map"),
+        ("the same without its header's words", bare.into_bytes(), "a file of no known form"),
+        ("a brick of osm/", brick(5), ours),
+        ("a brick of the mixed v11 set", brick(1), ours),
+        ("the heights of the mixed v11 set", brick(2), ours),
+        ("a brick of open/ itself", brick(6), ours),
+        ("a scene file", b"M7SCENE\0\x09\0\0\0".to_vec(), ours),
+        ("a photo", b"\xff\xd8\xff\xe0\0\x10JFIF".to_vec(), "a picture"),
+        ("a line of the map as text", b"14.02,38.01\n14.03,38.02\n".to_vec(), "a file of no known form"),
+    ];
+    for (what, b, says) in wrong {
+        for (path, source) in [("r0/ground/b.asc", TRENTO), ("r1/ground/b.tiff", NATIONAL), ("copernicus/X_N38_00_E015_00_DEM.tif", COARSE)] {
+            let mut all = good.clone();
+            all.push((path.into(), b.clone(), source));
+            // Beside the files of the list: named, and nothing is baked.
+            let (at, _) = laid(&all);
+            let l = list(&good);
+            std::fs::write(at.join(LIST), &l).unwrap();
+            let e = Sources::held_to(&at, &l).err().unwrap();
+            assert!(e.contains(&format!("{path}: not on the list ({says})")), "{what}: {e}");
+            // On the list under a source of ours, and on the reviewed one.
+            let (at, l) = laid(&all);
+            let e = Sources::held_to(&at, &l).err().unwrap();
+            assert!(e.contains(&format!("{path}: {says}, where '{}' gives", source.name)), "{what}: {e}");
+            // On the list as what it is.
+            all.last_mut().unwrap().2 = Source { name: "OpenStreetMap", licence: "ODbL 1.0", form: Form::MapExtract };
+            let (at, l) = laid(&all);
+            let e = Sources::held_to(&at, &l).err().unwrap();
+            assert!(e.contains(&format!("{path}: its source is 'OpenStreetMap', which is none of this baker's")), "{what}: {e}");
+            assert_eq!(e.matches("\n  ").count(), 1, "{e}");
+        }
+    }
+}
+
+#[test]
+fn a_region_is_one_lidars_ground_and_surface() {
+    let s = scene(100, 0.0, 0.0);
+    let fault = |all: Vec<File>| super::compile(&sources(&all), &[]).err().unwrap();
+    let with = |f: File| together(&[&s]).into_iter().chain([f]).collect::<Vec<_>>();
+    let tile = coarse_tile();
+    assert!(fault(with(("r0/other/a.asc".into(), s[0].1.clone(), TRENTO))).contains("r0/other/a.asc: a region's files are in"));
+    assert!(fault(with(("r0/ground/deep/a.asc".into(), s[0].1.clone(), TRENTO))).contains("a region's files are in"));
+    assert!(fault(with(("r0/ground/a.tif".into(), tile.1.clone(), NATIONAL))).contains("a region is one lidar's"));
+    assert!(fault(with(("r1/ground/a.tif".into(), tile.1.clone(), COARSE))).contains("a region is one lidar's"));
+    assert!(fault(with(("copernicus/a.asc".into(), s[0].1.clone(), TRENTO))).contains("copernicus/ is for"));
+    assert!(fault(with(("copernicus/a.tif".into(), tile.1.clone(), COARSE))).contains("no degree square"));
+    assert!(fault(vec![("r0/surface/a.asc".into(), s[1].1.clone(), TRENTO)]).contains("no terrain model"));
+    assert!(fault(vec![tile]).contains("0 regions"));
+}
+
+#[test]
+fn the_reviewed_list_is_of_this_bakers_sources() {
+    let rows: Vec<Vec<&str>> = REVIEWED.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect()).collect();
+    assert!(!rows.is_empty());
+    for r in rows {
+        assert!(r.len() == 6 && SOURCES.iter().any(|s| s.name == r[3] && s.licence == r[4]) && !r[5].is_empty(), "{r:?}");
+    }
 }
 
 #[test]
 fn the_heights_are_the_files_and_a_hole_is_a_hole() {
-    let dir = scene(&folder("heights"), 600, 0.0, 0.0);
+    let dir = scene(600, 0.0, 0.0);
     let all = made(&[&dir]);
     let [e0, n0] = corner();
     let (mut n, mut holes) = (0, 0);
@@ -155,7 +256,7 @@ fn the_heights_are_the_files_and_a_hole_is_a_hole() {
                     continue;
                 }
                 let ll = t.local_to_latlon(x, z);
-                let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+                let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
                 let (e, m) = (u[0] - e0, u[1] - n0);
                 let within = |v: f64, a: f64, b: f64| v > a && v < b;
                 if within(e, 4.0, 596.0) && within(m, 4.0, 596.0) {
@@ -182,12 +283,12 @@ fn the_heights_are_the_files_and_a_hole_is_a_hole() {
 
 #[test]
 fn a_tree_is_one_top() {
-    let dir = scene(&folder("tree"), 600, 0.0, 0.0);
+    let dir = scene(600, 0.0, 0.0);
     let tops: Vec<_> = ground(&made(&[&dir])).into_iter().flat_map(|(c, g)| g.tops.into_iter().map(move |t| (c, t))).filter(|t| !t.1.low).collect();
     assert_eq!(tops.len(), 1, "{tops:?}");
     let (c, t) = tops[0];
     let ll = geo::Tangent::of_cell(c.parent(geo::FRAME_LEVEL)).local_to_latlon(t.i as f64 * NODE, t.k as f64 * NODE);
-    let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+    let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
     let [e0, n0] = corner();
     assert!((u[0] - e0 - 101.0).hypot(u[1] - n0 - 101.0) < 3.0 && (50..=71).contains(&t.dm), "{t:?} at {u:?}");
 }
@@ -207,7 +308,7 @@ fn a_deck_is_flat_nodes_and_a_tree_is_none() {
             (7.0 - 0.8 * (e - 101.0).hypot(m - 101.0)).max(0.0)
         }
     };
-    let dir = scene_of(&folder("deck"), 600, 0.0, 0.0, &over);
+    let dir = scene_of(600, 0.0, 0.0, &over);
     let [e0, n0] = corner();
     let mut n = 0;
     for (c, g) in ground(&made(&[&dir])) {
@@ -216,7 +317,7 @@ fn a_deck_is_flat_nodes_and_a_tree_is_none() {
         for k in f.k0..f.k0 + f.nk as i64 {
             for i in f.i0..f.i0 + f.ni as i64 {
                 let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
-                let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+                let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
                 let (e, m) = (u[0] - e0, u[1] - n0);
                 let Some(h) = f.get(i, k) else {
                     assert!(!((302.0..358.0).contains(&e) && (302.0..310.0).contains(&m)), "nothing on the deck at {e:.1}, {m:.1}");
@@ -232,14 +333,14 @@ fn a_deck_is_flat_nodes_and_a_tree_is_none() {
 }
 
 /// Whether a value lies on the rim of what a window has: a cell's grid has one more all round.
-fn beside(n: &m7_cells::ground::Nodes, m: usize) -> bool {
+fn beside(n: &Nodes, m: usize) -> bool {
     let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
     (-2..=2).any(|a| (-2..=2).any(|b| n.get(i + a, k + b).is_none()))
 }
 
 #[test]
 fn the_far_ground_is_there_all_round() {
-    let dir = scene(&folder("far"), 600, 0.0, 0.0);
+    let dir = scene(600, 0.0, 0.0);
     let all = made(&[&dir]);
     let far = |level: u8| all.iter().filter(move |o| o.kind == Kind::Far && o.cell.level == level).map(|o| (o.cell, Far::of(o).unwrap())).collect::<Vec<_>>();
     // Every brick with ground has its far one, on every eighth node.
@@ -265,7 +366,7 @@ fn the_far_ground_is_there_all_round() {
     for (c, f) in wide {
         assert_eq!(f.from, ["Copernicus DEM GLO-30"]);
         let n = &f.nodes;
-        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != m7_cells::ground::NONE) {
+        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
             // The mean of two by two posts, which lies in the cell.
             let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
             let four: i32 = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|d| coarse(-2 * k + d.0, 2 * i + d.1)).sum();
@@ -279,13 +380,32 @@ fn the_far_ground_is_there_all_round() {
 #[test]
 fn a_brick_is_the_same_whatever_else_is_baked() {
     // A second folder 20 km to the east shares no brick with the first.
-    let (a, b) = (scene(&folder("one"), 400, 0.0, 0.0), scene(&folder("other"), 400, 20_000.0, 0.0));
+    let (a, b) = (scene(400, 0.0, 0.0), scene(400, 20_000.0, 0.0));
     let alone = made(&[&a]);
     let beside = made(&[&b, &a]);
     assert!(beside.len() > alone.len());
     for o in &alone {
-        assert!(beside.contains(o), "{} {} differs", o.kind.name(), o.cell.token());
+        assert!(beside.contains(o), "{:?} {} differs", o.kind, o.cell.token());
     }
+}
+
+#[test]
+fn a_brick_asked_for_is_the_same_as_in_the_whole() {
+    let s = sources(&together(&[&scene(400, 0.0, 0.0), &scene(400, 6000.0, 0.0), &scene(400, 20_000.0, 0.0)]));
+    let whole = super::compile(&s, &[]).unwrap().objects;
+    let bricks: Vec<Cell> = ground(&whole).into_iter().map(|g| g.0).collect();
+    assert!(bricks.len() >= 3);
+    for c in &bricks {
+        let one = super::compile(&s, &[*c]).unwrap();
+        assert_eq!(ground(&one.objects).iter().map(|g| g.0).collect::<Vec<_>>(), [*c]);
+        assert!(one.empty.is_empty() && one.objects.iter().all(|o| whole.contains(o)), "{}", c.token());
+        // Its ground from far, and the coarse cells round it.
+        assert!(one.objects.iter().filter(|o| o.kind == Kind::Far).count() > 1);
+    }
+    // One with nothing measured in it is said.
+    let sea = Cell::of_latlon(38.15, 14.13, LEVEL);
+    let none = super::compile(&s, &[sea]).unwrap();
+    assert!(none.objects.is_empty() && none.empty == [sea]);
 }
 
 #[test]
@@ -294,8 +414,8 @@ fn a_brick_is_the_same_beside_a_folder_near_it() {
     // ground. The first has growth right up to its edges, and a tree on its last column.
     let tree = |e: f64, m: f64| 9.0 - 1.2 * (e - 399.0).hypot(m - 199.0);
     let bush = |e: f64, m: f64| tree(e, m).max(1.0 + 6.0 * ((e / 2.0) as i64 % 5 == 4 && (m / 2.0) as i64 % 5 == 4) as i32 as f64 + 0.01 * (e + m) / 40.0);
-    let (a, b) = (scene_of(&folder("near-one"), 400, 0.0, 0.0, &bush), scene(&folder("near-other"), 400, 6000.0, 0.0));
-    assert_eq!(super::groups(&[&a, &b].map(|d| super::Window::read(d).unwrap())).len(), 1);
+    let (a, b) = (scene_of(400, 0.0, 0.0, &bush), scene(400, 6000.0, 0.0));
+    assert_eq!(super::groups(&sources(&together(&[&a, &b])).regions().unwrap()).len(), 1);
     let (alone, both) = (made(&[&a]), made(&[&a, &b]));
     let bricks = |o: &[Object]| ground(o).len();
     assert_eq!(bricks(&both), bricks(&alone) + bricks(&made(&[&b])));
@@ -312,8 +432,8 @@ fn a_brick_is_the_same_beside_a_folder_near_it() {
 fn the_coarse_model_is_named_where_its_posts_stand() {
     let lidar = || vec!["LiDAR PAT".to_string()];
     assert_eq!(super::with_coarse(lidar(), &Default::default()), lidar());
-    let post = m7_cells::ground::Nodes { i0: 0, k0: 0, ni: 1, nk: 1, v: vec![5] };
-    assert_eq!(super::with_coarse(lidar(), &post), [super::COARSE, "LiDAR PAT"]);
+    let post = Nodes { i0: 0, k0: 0, ni: 1, nk: 1, v: vec![5] };
+    assert_eq!(super::with_coarse(lidar(), &post), [COARSE.name, "LiDAR PAT"]);
 }
 
 #[test]
@@ -343,10 +463,11 @@ fn a_brick_with_a_corner_in_the_window_is_there() {
 #[test]
 fn a_brick_names_the_sources_it_has() {
     // The second folder lies inside the first, whose hole it has too: it gives nothing.
-    let (a, b) = (scene(&folder("outer"), 600, 0.0, 0.0), scene(&folder("inner"), 400, 0.0, 5.0));
-    let w = |d: &Path| super::Window::read(d).unwrap();
+    let (a, b) = (scene(600, 0.0, 0.0), scene(400, 0.0, 5.0));
+    let s = sources(&together(&[&a, &b]));
+    let r = s.regions().unwrap();
     let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
-    let m = super::joined(&[(&a, &w(&a)), (&b, &w(&b))], c5).unwrap();
+    let m = super::joined(&[&r[0], &r[1]], c5).unwrap();
     assert_eq!(m.whose.iter().filter(|w| **w == 1).count(), 0);
     let (alone, both) = (made(&[&a]), made(&[&a, &b]));
     assert!(alone == both, "a folder that gives nothing changes a brick");
@@ -355,7 +476,7 @@ fn a_brick_names_the_sources_it_has() {
     assert_eq!(trees, 1);
     // No hole, no post of the coarse model and no word of it.
     for (_, g) in ground(&both) {
-        assert_eq!(g.from.iter().any(|n| n == super::COARSE), !g.posts.is_empty());
+        assert_eq!(g.from.iter().any(|n| n == COARSE.name), !g.posts.is_empty());
     }
 }
 
@@ -363,33 +484,30 @@ fn a_brick_names_the_sources_it_has() {
 fn the_national_lidars_tiles_fill_the_other_folders_hole() {
     // Geographic pixels of 2e-5 degree, each a copy of the nearest node of a 2 m UTM grid, as
     // the national lidar's: the same slope 3 m higher, over 1 km round the first folder.
-    let a = scene(&folder("with-hole"), 400, 0.0, 0.0);
-    let at = folder("national");
-    let b = scene(&at, 400, 0.0, 0.0);
+    let a = scene(400, 0.0, 0.0);
     let ([e0, n0], px, m) = (corner(), 2e-5, 700);
-    let [south, west] = geo::utm_to_latlon(e0 - 300.0, n0 - 300.0, ZONE);
+    let [south, west] = geo::utm_to_latlon(e0 - 300.0, n0 - 300.0, PAT_ZONE);
     let north = south + m as f64 * px;
     let h: Vec<f32> = (0..m * m)
         .map(|n| {
-            let u = geo::latlon_to_utm(north - ((n / m) as f64 + 0.5) * px, west + ((n % m) as f64 + 0.5) * px, ZONE);
-            let node = |v: f64| ((v - 1.0) / 2.0).round() * 2.0 + 1.0;
-            (slope(node(u[0] - e0), node(u[1] - n0)) + 3.0) as f32
+            let (lat, lon) = (north - ((n / m) as f64 + 0.5) * px, west + ((n % m) as f64 + 0.5) * px);
+            let u = geo::latlon_to_utm(lat, lon, ZONE).map(|v| ((v - 1.0) / 2.0).round() * 2.0 + 1.0);
+            let ll = geo::utm_to_latlon(u[0], u[1], ZONE);
+            let p = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
+            (slope(p[0] - e0, p[1] - n0) + 3.0) as f32
         })
         .collect();
-    std::fs::write(b.join("dtm/a.tif"), geotiff(m, m, &h, [px, px], [west, north])).unwrap();
-    std::fs::remove_dir_all(b.join("dsm")).unwrap();
-    let w = std::fs::read_to_string(b.join("window.json")).unwrap();
-    std::fs::write(b.join("window.json"), w.replace("asc-utm", "geotiff-geographic")).unwrap();
+    let b = vec![("ground/a.tif".to_string(), geotiff(m, m, &h, [px, px], [west, north]), NATIONAL)];
     let (lidar, national) = ("LiDAR PAT", "Piano Straordinario di Telerilevamento");
     let mut filled = 0;
     for (c, g) in ground(&made(&[&a, &b])) {
         let f = super::frame_of(c.parent(geo::FRAME_LEVEL));
         let n = &g.nodes;
         let (mut first, mut second) = (0, 0);
-        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != m7_cells::ground::NONE) {
+        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
             let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
             let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz(i as f64 * 2.0, k as f64 * 2.0));
-            let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+            let u = geo::latlon_to_utm(ll[0], ll[1], PAT_ZONE);
             let over = *h as f64 / 100.0 - slope(u[0] - e0, u[1] - n0);
             assert!(over.abs() < 0.2 || (over - 3.0).abs() < 0.2, "{over} m at {i}, {k}");
             let theirs = over > 1.5;
@@ -406,14 +524,16 @@ fn the_national_lidars_tiles_fill_the_other_folders_hole() {
 }
 
 #[test]
-fn folders_apart_are_read_apart() {
-    let at = |name: &str, east: f64| super::Window::read(&scene(&folder(name), 400, east, 0.0)).unwrap();
-    let w = [at("g0", 0.0), at("g1", 40_000.0), at("g2", 9_000.0), at("g3", 20_000.0), at("g4", 10_000.0)];
+fn regions_apart_are_read_apart() {
+    let at = |east: f64| scene(400, east, 0.0);
+    let all = [at(0.0), at(40_000.0), at(9_000.0), at(20_000.0), at(10_000.0)];
+    let s = sources(&together(&all.iter().collect::<Vec<_>>()));
     // (0.1 degree is 8.8 km here: 0 and 9,000 are 8,600 m apart)
-    assert_eq!(super::groups(&w), [vec![0, 2, 4], vec![1], vec![3]]);
+    assert_eq!(super::groups(&s.regions().unwrap()), [vec![0, 2, 4], vec![1], vec![3]]);
     // The same northwards, where 0.1 degree is 11.1 km, and in either order.
+    let s = sources(&together(&[&at(0.0), &at(0.0)]));
     for (north, apart) in [(11_000.0, false), (-11_000.0, false), (12_000.0, true), (-12_000.0, true)] {
-        let mut w = [at("n0", 0.0), at("n1", 0.0)];
+        let mut w: Vec<Region> = s.regions().unwrap();
         w[1].bbox[1] += north;
         w[1].bbox[3] += north;
         assert_eq!(super::groups(&w).len(), 1 + apart as usize, "{north}");
@@ -423,7 +543,7 @@ fn folders_apart_are_read_apart() {
 #[test]
 fn the_folder_named_first_has_the_word() {
     // The second lies 200 m further east and says 5 m more.
-    let (a, b) = (scene(&folder("first"), 400, 0.0, 0.0), scene(&folder("second"), 400, 200.0, 5.0));
+    let (a, b) = (scene(400, 0.0, 0.0), scene(400, 200.0, 5.0));
     let one: BTreeMap<Cell, Ground> = ground(&made(&[&a])).into_iter().collect();
     let two: BTreeMap<Cell, Ground> = ground(&made(&[&b])).into_iter().collect();
     let (mut from_a, mut from_b) = (0, 0);
@@ -442,55 +562,26 @@ fn the_folder_named_first_has_the_word() {
 }
 
 #[test]
-fn the_crate_depends_on_no_reader_of_the_map() {
-    let at = Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert!(!at.join("build.rs").exists(), "a build script can read anything");
-    let t = std::fs::read_to_string(at.join("Cargo.toml")).unwrap();
-    assert_eq!(t.lines().filter(|l| l.starts_with('[') && l.contains("dependencies")).count(), 1);
-    let deps: Vec<&str> = t.split("[dependencies]").nth(1).unwrap().lines().filter(|l| l.contains('=') && !l.starts_with('#')).collect();
-    assert_eq!(deps, ["m7-cells = { path = \"../m7-cells\" }", "serde_json = \"1\"", "miniz_oxide = \"0.8\""]);
-}
-
-#[test]
-fn each_reader_is_named_here() {
-    // The licence, the window, and one file of code for each kind of elevation file; the code
-    // before each file's tests.
+fn no_line_of_this_crate_reads_a_file() {
+    // Every file comes through `m7_inputs`; the only thing taken in beside is the reviewed list.
     let mut found = Vec::new();
     for (name, b) in files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
         let t = String::from_utf8(b).unwrap();
-        assert!(!["osm", "ortho.", "ortho/", "dem_2m"].iter().any(|w| t.contains(w)) || name == "outside.rs", "{name} names another source's file");
         for l in t.split("#[cfg(test)]\nmod tests").next().unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
-            if name != "outside.rs" && ["include_", "include!", "fs::read(", "read_to", "File::", "OpenOptions", "#[path", "env!", "env::var"].iter().any(|w| l.contains(w)) {
+            if name != "outside.rs" && ["include", "fs::", "read_to", "read_dir", "File::", "OpenOptions", "#[path", "env!", "env::var", "process::Command", "net::"].iter().any(|w| l.contains(w)) {
                 found.push(format!("{name}: {l}"));
             }
         }
     }
-    let mut by: Vec<&str> = found.iter().map(|f| f.split(':').next().unwrap()).collect();
-    by.dedup();
-    assert_eq!(by, ["ascgrid.rs", "copernicus.rs", "lib.rs", "lidar.rs", "mosaic.rs", "utmdem.rs"], "{found:#?}");
-    assert!(found.iter().filter(|f| f.starts_with("lib.rs")).all(|f| f.contains("LICENCE-open.txt")));
-}
-
-#[test]
-fn no_other_crate_makes_objects_of_the_ground() {
-    for c in std::fs::read_dir(repo().join("crates")).unwrap().map(|c| c.unwrap().path()) {
-        let name = c.file_name().unwrap().to_string_lossy().to_string();
-        if !c.join("src").exists() || name == "m7-open" || name == "m7-cells" {
-            continue;
-        }
-        for (f, b) in files(&c.join("src")) {
-            let t = String::from_utf8_lossy(&b);
-            // (the picture objects have a kind Far of their own)
-            assert!(!t.contains("Kind::Ground") && !t.contains("ground::Far"), "{name}/src/{f}: the ground's objects are written by m7-open");
-        }
-    }
+    assert_eq!(found, ["lib.rs: const REVIEWED: &str = include_str!(\"../../../packaging/inputs/open.txt\");"]);
 }
 
 #[test]
 fn the_licence_names_every_source_and_not_the_map() {
-    for s in ["Piano Straordinario di Telerilevamento", "LiDAR PAT", "TINITALY 1.1", super::COARSE] {
-        assert!(LICENCE.contains(&format!("- {s}")), "{s}");
+    for s in SOURCES {
+        assert!(LICENCE.contains(&format!("- {}", s.name)), "{}", s.name);
     }
+    assert_eq!(LICENCE.lines().filter(|l| l.starts_with("- ")).count(), SOURCES.len(), "a credit for a source it does not have");
     for other in ["OpenStreetMap", "ODbL", "Regione", "AGEA", "photo"] {
         assert!(!LICENCE.contains(other), "the text of open/ names {other}");
     }

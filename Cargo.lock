@@ -3916,6 +3916,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "m7-inputs"
+version = "0.3.0"
+
+[[package]]
 name = "m7-mcp"
 version = "0.3.0"
 dependencies = [
@@ -3927,8 +3931,16 @@ name = "m7-open"
 version = "0.3.0"
 dependencies = [
  "m7-cells",
+ "m7-inputs",
+ "m7-open-format",
  "miniz_oxide 0.8.9",
- "serde_json",
+]
+
+[[package]]
+name = "m7-open-format"
+version = "0.3.0"
+dependencies = [
+ "m7-cells",
 ]
 
 [[package]]
@@ -3936,7 +3948,16 @@ name = "m7-osm"
 version = "0.3.0"
 dependencies = [
  "m7-cells",
+ "m7-inputs",
+ "m7-osm-format",
  "serde_json",
+]
+
+[[package]]
+name = "m7-osm-format"
+version = "0.3.0"
+dependencies = [
+ "m7-cells",
 ]
 
 [[package]]

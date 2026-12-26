@@ -809,7 +809,9 @@ pub(crate) mod tests {
     #[test]
     fn the_platform_is_not_written_into_a_folder_of_bricks() {
         let d = crate::world_bricks::tests::scratch("lot-alone");
-        crate::world_bricks::tests::copy_dir(baked(), &d.join(m7_scene::bricks::FOLDER));
+        let root = d.join(m7_scene::bricks::FOLDER);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::world_bricks::tests::copy_dir(baked(), &root);
         assert!(bake(d.to_str().unwrap()).unwrap_err().contains("a folder of its own"));
         let _ = std::fs::remove_dir_all(&d);
     }

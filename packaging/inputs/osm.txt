@@ -1,0 +1,7 @@
+# The files of this folder: path, SHA-256, bytes, source, licence, origin (tabs between).
+# Of two regions that meet, the one named first has the word.
+coast/osm.json	c81aad0e631a3c0fdf186aa153578713c2259dc0e1cbabddb81cfae72a998bae	3113026	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/tusa-cefalu-town
+coast/osm_extra.json	7021656ca1ba12d49910f0607c22084bb22770188c9835e79b8d697cbbe6167c	4812035	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/tusa-cefalu-town
+busa/osm.json	cb80490aa4e431efe5ae4a9c2d8452f07a0caaf5f8c0614429fc59a593594252	11407255	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa
+busa/osm_extra.json	2ec4e2436965dbb5892d98a2cdc1e0318a6f68f175764f97b07b941c46c96d4a	42891217	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa
+busa/osm_water.json	676cc25a4ed1b22eea65e7c1abafd0e9bf81078f0c8a134195db56122d9dc139	4184309	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa

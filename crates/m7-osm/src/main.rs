@@ -1,25 +1,32 @@
-//! `m7-osm OUT_DIR DATA_DIR...`: the map's own folder of the scene bricks (`OUT_DIR/osm/`)
-//! from the map's files of these data folders. It reads nothing else in them.
+//! `m7-osm OUT_DIR INPUT_DIR [BRICK...]`: the ODbL Baker. OpenStreetMap in, `OUT_DIR/osm/` out.
 
+use m7_cells::object::chosen;
 use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [out, folders @ ..] = args.as_slice() else { usage() };
-    if folders.is_empty() || args.iter().any(|a| a.starts_with('-')) {
+    let [out, input, bricks @ ..] = args.as_slice() else { usage() };
+    if args.iter().any(|a| a.starts_with('-')) {
         usage();
     }
-    let folders: Vec<&Path> = folders.iter().map(Path::new).collect();
-    match m7_osm::write(&folders, Path::new(out)) {
-        Ok(w) => println!("{out}/osm: {} bricks of {} map elements, {:.2} MB", w.bricks, w.elements, w.bytes as f64 / 1e6),
-        Err(e) => {
-            eprintln!("m7-osm: {e}");
-            std::process::exit(1);
+    let run = || -> Result<(), String> {
+        let bricks = if bricks.is_empty() { Vec::new() } else { chosen(&bricks.join(" "))? };
+        let sources = m7_osm::Sources::open(Path::new(input))?;
+        print!("{input}: every file on the reviewed list, its content as listed\n{}", sources.summary());
+        let w = m7_osm::write(&sources, &bricks, Path::new(out))?;
+        println!("{out}/osm: {} bricks of {} map elements, {:.2} MB", w.bricks, w.elements, w.bytes as f64 / 1e6);
+        if w.bricks < bricks.len() {
+            println!("{} of the bricks asked for have nothing of the map: not written", bricks.len() - w.bricks);
         }
+        Ok(())
+    };
+    if let Err(e) = run() {
+        eprintln!("m7-osm: {e}");
+        std::process::exit(1);
     }
 }
 
 fn usage() -> ! {
-    eprintln!("usage: m7-osm OUT_DIR DATA_DIR...\n  writes OUT_DIR/osm/ from the map's files ({}) of the data folders, all regions in one run", m7_osm::FILES.join(", "));
+    eprintln!("the ODbL Baker\nusage: m7-osm OUT_DIR INPUT_DIR [BRICK...]\n  writes OUT_DIR/osm/ from OpenStreetMap: the files of INPUT_DIR, each on its list\n  (sources.txt) and on the reviewed one (packaging/inputs/osm.txt).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
     std::process::exit(2);
 }

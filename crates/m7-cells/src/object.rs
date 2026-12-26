@@ -1,6 +1,7 @@
 //! The object files every folder of scene bricks is made of: the object (a cell's data in
 //! sections, compressed, named by its checksum), the lists of objects, the index of lists.
-//! What the sections hold is the folder's own (`m7_scene::bricks`, `m7_osm`).
+//! What the sections hold, and which kinds of objects there are, is each folder's own format
+//! ([`Kind`]).
 
 use crate::s2cell::Cell;
 use std::collections::BTreeMap;
@@ -15,10 +16,6 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     }
     h
 }
-
-/// The map's set and the heights' set.
-pub const OSM: &str = "osm";
-pub const OPEN: &str = "open";
 
 const MAGIC: &[u8; 8] = b"M7BRICK\0";
 const HEADER: usize = 8 + 4 + 1 + 1 + 1 + 4 + 4 + 8 + 8;
@@ -37,62 +34,26 @@ pub fn chosen(list: &str) -> Result<Vec<Cell>, String> {
     if v.is_empty() { Err("no brick named".into()) } else { Ok(v) }
 }
 
-/// What an object is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Kind {
-    /// A scene brick's map data and its carving (`osm/11`).
-    Brick,
-    /// A brick's 2 m ground as measured (`open/11`).
-    Heights,
-    /// A coarse cell's map data and carving (`osm/11`, `osm/9`).
-    Coarse,
-    /// A coarse cell's ground as measured (`open/11`, `open/9`).
-    CoarseHeights,
-    /// The map of a brick, from the map alone (`osm/11` of format v12, `m7_osm`).
-    Map,
-    /// A brick's ground from elevation files alone (`open/11` of format v12, [`crate::ground`]).
-    Ground,
-    /// The same seen from far (`open/11`, `open/9`).
-    Far,
+/// What the objects of a folder are: each folder's format has a type of its own (the map's,
+/// the open data's), so an object of one cannot be written into the other's folder, nor a list
+/// of one name it. The codes of all of them are apart: a file of another folder is one of
+/// unknown kind.
+pub trait Kind: Copy + std::fmt::Debug + Ord + std::hash::Hash + Send + Sync + 'static {
+    const ALL: &'static [Self];
+    /// The folder its lists lie in, and its objects.
+    const HOME: &'static str;
+    /// The kind in an object's name.
+    fn name(self) -> &'static str;
+    /// The kind in an object's header and in a list's row.
+    fn code(self) -> u8;
+    /// The folder an object of this kind is in, where a format has more than one.
+    fn set(self) -> &'static str {
+        Self::HOME
+    }
 }
 
-impl Kind {
-    pub const ALL: [Kind; 7] = [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights, Kind::Map, Kind::Ground, Kind::Far];
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Brick => "brick",
-            Kind::Heights => "heights",
-            Kind::Coarse => "coarse",
-            Kind::CoarseHeights => "coarseheights",
-            Kind::Map => "map",
-            Kind::Ground => "ground",
-            Kind::Far => "far",
-        }
-    }
-    /// The set (folder, licence) an object of this kind is in.
-    pub fn set(self) -> &'static str {
-        match self {
-            Kind::Heights | Kind::CoarseHeights | Kind::Ground | Kind::Far => OPEN,
-            _ => OSM,
-        }
-    }
-    fn code(self) -> u8 {
-        match self {
-            Kind::Brick => 1,
-            Kind::Heights => 2,
-            Kind::Coarse => 3,
-            Kind::CoarseHeights => 4,
-            Kind::Map => 5,
-            Kind::Ground => 6,
-            Kind::Far => 7,
-        }
-    }
-    fn of(code: u8) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.code() == code)
-    }
-    pub fn of_name(name: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.name() == name)
-    }
+fn kind_of<K: Kind>(code: u8) -> Option<K> {
+    K::ALL.iter().copied().find(|k| k.code() == code)
 }
 
 /// How long `b` is deflated as an object's payload is.
@@ -102,14 +63,14 @@ pub fn deflated_len(b: &[u8]) -> usize {
 
 /// An object: its kind, its cell, its sections.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Object {
-    pub kind: Kind,
+pub struct Object<K> {
+    pub kind: K,
     pub cell: Cell,
     pub sections: Vec<([u8; 4], Vec<u8>)>,
 }
 
-impl Object {
-    pub fn new(kind: Kind, cell: Cell) -> Object {
+impl<K: Kind> Object<K> {
+    pub fn new(kind: K, cell: Cell) -> Object<K> {
         Object { kind, cell, sections: Vec::new() }
     }
 
@@ -154,7 +115,7 @@ impl Object {
 
     /// An object from its bytes: whole (its payload of the length and checksum its header
     /// gives), of a kind this build knows.
-    pub fn from_bytes(b: &[u8]) -> Result<Object, String> {
+    pub fn from_bytes(b: &[u8]) -> Result<Object<K>, String> {
         if b.len() < HEADER || &b[..8] != MAGIC {
             return Err("not a 7m brick".into());
         }
@@ -162,7 +123,7 @@ impl Object {
         if v != 1 {
             return Err(format!("brick version {v}, this build reads 1"));
         }
-        let kind = Kind::of(b[12]).ok_or(format!("brick of unknown kind {}", b[12]))?;
+        let kind = kind_of(b[12]).ok_or(format!("brick of unknown kind {}", b[12]))?;
         let cell = Cell { face: b[13], level: b[14], i: u32::from_le_bytes(b[15..19].try_into().unwrap()), j: u32::from_le_bytes(b[19..23].try_into().unwrap()) };
         let n = u64::from_le_bytes(b[23..31].try_into().unwrap()) as usize;
         let sum = u64::from_le_bytes(b[31..39].try_into().unwrap());
@@ -188,18 +149,18 @@ impl Object {
 
     /// The object's path under the format's folder.
     pub fn path(&self, bytes: &[u8]) -> String {
-        path(self.kind, self.cell, Object::checksum(bytes))
+        path(self.kind, self.cell, Object::<K>::checksum(bytes))
     }
 }
 
 /// The path of an object of `kind` of `cell` under checksum `sum`:
 /// `<set>/<level>/<token>.<sum>.<kind>.m7z`.
-pub fn path(kind: Kind, cell: Cell, sum: u64) -> String {
+pub fn path<K: Kind>(kind: K, cell: Cell, sum: u64) -> String {
     format!("{}/{}/{}.{sum:016x}.{}.m7z", kind.set(), cell.level, cell.token(), kind.name())
 }
 
 /// An object's path read back: (kind, cell, checksum); None for anything else.
-pub fn parse_path(rel: &str) -> Option<(Kind, Cell, u64)> {
+pub fn parse_path<K: Kind>(rel: &str) -> Option<(K, Cell, u64)> {
     let mut it = rel.split('/');
     let (set, level, name) = (it.next()?, it.next()?, it.next()?);
     if it.next().is_some() {
@@ -210,7 +171,7 @@ pub fn parse_path(rel: &str) -> Option<(Kind, Cell, u64)> {
     if p.next().is_some() || sum.len() != 16 {
         return None;
     }
-    let kind = Kind::of_name(kind)?;
+    let kind = K::ALL.iter().copied().find(|k| k.name() == kind)?;
     let cell = Cell::from_token(token)?;
     let sum = u64::from_str_radix(sum, 16).ok()?;
     (kind.set() == set && level == cell.level.to_string()).then_some((kind, cell, sum))
@@ -269,13 +230,13 @@ pub const LIST_LEVEL: u8 = crate::geo::FRAME_LEVEL;
 
 /// A row of a list: an object (its cell's number, its kind, its checksum).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Row {
+pub struct Row<K> {
     pub id: u64,
-    pub kind: Kind,
+    pub kind: K,
     pub sum: u64,
 }
 
-impl Row {
+impl<K: Kind> Row<K> {
     pub fn cell(&self) -> Cell {
         Cell::from_id(self.id).expect("a list's rows are cells")
     }
@@ -293,22 +254,24 @@ pub fn id_range(c: Cell) -> (u64, u64) {
 }
 
 /// The objects under one level-5 cell, sorted by (cell number, kind).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct List {
-    pub rows: Vec<Row>,
+#[derive(Clone, Debug, PartialEq)]
+pub struct List<K> {
+    pub rows: Vec<Row<K>>,
 }
 
-impl List {
+impl<K> Default for List<K> {
+    fn default() -> List<K> {
+        List { rows: Vec::new() }
+    }
+}
+
+impl<K: Kind> List<K> {
     /// The path of `c`'s list (a level-5 cell).
     pub fn path(c: Cell) -> String {
-        List::path_in(OSM, c)
-    }
-    /// The path of `c`'s list in the folder `set`.
-    pub fn path_in(set: &str, c: Cell) -> String {
-        format!("{set}/{}/{}.list", c.level, c.token())
+        format!("{}/{}/{}.list", K::HOME, c.level, c.token())
     }
 
-    pub fn of(mut rows: Vec<Row>) -> List {
+    pub fn of(mut rows: Vec<Row<K>>) -> List<K> {
         rows.sort();
         rows.dedup_by_key(|r| (r.id, r.kind));
         List { rows }
@@ -326,7 +289,7 @@ impl List {
         b
     }
 
-    pub fn from_bytes(b: &[u8]) -> Result<List, String> {
+    pub fn from_bytes(b: &[u8]) -> Result<List<K>, String> {
         if b.len() < 16 || &b[..8] != LIST_MAGIC || u32::from_le_bytes(b[8..12].try_into().unwrap()) != 1 {
             return Err("not a 7m brick list".into());
         }
@@ -339,7 +302,7 @@ impl List {
             let r = &b[16 + 17 * k..16 + 17 * (k + 1)];
             let id = u64::from_le_bytes(r[..8].try_into().unwrap());
             Cell::from_id(id).ok_or("brick list: a row of no cell")?;
-            rows.push(Row { id, kind: Kind::of(r[8]).ok_or(format!("brick list: unknown kind {}", r[8]))?, sum: u64::from_le_bytes(r[9..17].try_into().unwrap()) });
+            rows.push(Row { id, kind: kind_of(r[8]).ok_or(format!("brick list: unknown kind {}", r[8]))?, sum: u64::from_le_bytes(r[9..17].try_into().unwrap()) });
         }
         if rows.windows(2).any(|w| (w[0].id, w[0].kind) >= (w[1].id, w[1].kind)) {
             return Err("brick list: rows out of order".into());
@@ -349,7 +312,7 @@ impl List {
 
     /// The rows of `c`'s section (every object in cell `c` or below it), and the rest: one
     /// unbroken run of the table and what is round it.
-    pub fn split(&self, c: Cell) -> (List, List) {
+    pub fn split(&self, c: Cell) -> (List<K>, List<K>) {
         let (lo, hi) = id_range(c);
         let a = self.rows.partition_point(|r| r.id < lo);
         let b = self.rows.partition_point(|r| r.id <= hi);
@@ -359,7 +322,7 @@ impl List {
     }
 
     /// Two sorted tables as one: where both have a row of the same cell and kind, `newer`'s.
-    pub fn merge(&self, newer: &List) -> List {
+    pub fn merge(&self, newer: &List<K>) -> List<K> {
         let mut out = Vec::with_capacity(self.rows.len() + newer.rows.len());
         let (mut a, mut b) = (self.rows.iter().peekable(), newer.rows.iter().peekable());
         loop {
@@ -406,18 +369,19 @@ pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
     b[16..].chunks_exact(8).map(|c| Cell::from_id(u64::from_le_bytes(c.try_into().unwrap())).ok_or("brick index: not a cell".to_string())).collect()
 }
 
-/// Write the folder `set` under `out`: these objects, their lists, the index and the
+/// Write the folder of these objects' kinds ([`Kind::HOME`]) under `out`: the objects, their lists, the index and the
 /// licence; how many objects and bytes. It is written as `<set>.part` and takes its name
 /// when it is whole (one run at a time; a `<set>.part` left there is removed); a folder that
 /// is there already is left as it is.
-pub fn write_set(set: &str, objects: &mut dyn Iterator<Item = Object>, licence: &str, out: &Path) -> Result<(usize, usize), String> {
+pub fn write_set<K: Kind>(objects: &mut dyn Iterator<Item = Object<K>>, licence: &str, out: &Path) -> Result<(usize, usize), String> {
+    let set = K::HOME;
     let to = out.join(set);
     if to.exists() {
         return Err(format!("{}: is there already; a set is written whole, into a new folder", to.display()));
     }
     let part = out.join(format!("{set}.part"));
     let clear = || if part.exists() { std::fs::remove_dir_all(&part) } else { Ok(()) };
-    let done = clear().map_err(|e| e.to_string()).and_then(|_| put_all(set, objects, licence, &part)).and_then(|w| {
+    let done = clear().map_err(|e| e.to_string()).and_then(|_| put_all(objects, licence, &part)).and_then(|w| {
         std::fs::rename(&part, &to).map_err(|e| e.to_string())?;
         Ok(w)
     });
@@ -428,24 +392,25 @@ pub fn write_set(set: &str, objects: &mut dyn Iterator<Item = Object>, licence: 
 }
 
 /// The set's files under `root`.
-fn put_all(set: &str, objects: &mut dyn Iterator<Item = Object>, licence: &str, root: &Path) -> Result<(usize, usize), String> {
+fn put_all<K: Kind>(objects: &mut dyn Iterator<Item = Object<K>>, licence: &str, root: &Path) -> Result<(usize, usize), String> {
+    let set = K::HOME;
     let (mut n, mut bytes) = (0, 0);
     let mut put = |rel: &str, b: &[u8]| -> Result<(), String> {
         let p = root.join(rel.strip_prefix(set).ok_or(format!("{rel}: of another set"))?.trim_start_matches('/'));
         bytes += b.len();
         std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, b)).map_err(|e| format!("{}: {e}", p.display()))
     };
-    let mut lists: BTreeMap<Cell, Vec<Row>> = BTreeMap::new();
+    let mut lists: BTreeMap<Cell, Vec<Row<K>>> = BTreeMap::new();
     for o in objects {
         let b = o.to_bytes();
         put(&o.path(&b), &b)?;
-        lists.entry(o.cell.parent(LIST_LEVEL)).or_default().push(Row { id: o.cell.id(), kind: o.kind, sum: Object::checksum(&b) });
+        lists.entry(o.cell.parent(LIST_LEVEL)).or_default().push(Row { id: o.cell.id(), kind: o.kind, sum: Object::<K>::checksum(&b) });
         n += 1;
     }
     put(&format!("{set}/LICENCE.txt"), licence.as_bytes())?;
     let cells: Vec<Cell> = lists.keys().copied().collect();
     for (c, rows) in lists {
-        put(&List::path_in(set, c), &List::of(rows).to_bytes())?;
+        put(&List::<K>::path(c), &List::of(rows).to_bytes())?;
     }
     put(&format!("{set}/{INDEX}"), &index_bytes(&cells))?;
     Ok((n, bytes))

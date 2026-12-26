@@ -17,10 +17,6 @@ decimetres.
   di Trento, Servizio Geologico, CC BY 4.0. https://siat.provincia.tn.it/geonetwork/
   Modified: averaged from 0.5 m onto a 2 m grid in the frame of its S2 level-5 cell; the
   highest points and the flat surfaces found with the surface model.
-- TINITALY 1.1, 10 m elevation model of Italy: INGV, CC BY 4.0. Tarquini S., Isola I.,
-  Favalli M., Battistini A., Dotta G. (2023), doi:10.13127/tinitaly/1.1.
-  https://doi.org/10.13127/tinitaly/1.1
-  Modified: interpolated from its 10 m posts onto a 2 m grid.
 - Copernicus DEM GLO-30: contains modified Copernicus DEM data, (c) DLR e.V. 2010-2014 and
   (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European
   Union and ESA; all rights reserved.

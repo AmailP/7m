@@ -1,5 +1,6 @@
-//! The measured ground in bricks: the form of the folder `open/`, which elevation files
-//! alone are written into (`m7_open`) and the game reads.
+//! The format of the scene bricks' folder `open/` (v12): what the open data under CC BY and
+//! like terms gives a brick, and how it is written and read. No source is read here: the CC
+//! Baker (`m7_open`) writes the folder, the game reads it.
 //!
 //! - **[`Ground`]** (a brick, S2 level 11): the ground's heights on the 2 m nodes of the
 //!   brick's frame, the coarser surface model's own posts where the 2 m model has nothing,
@@ -14,10 +15,50 @@
 //! A node is in a brick when it or one of its eight neighbours lies in the brick's cell, so
 //! the ground can be read between nodes anywhere in the cell from that brick alone.
 
-use crate::geo::{Tangent, FRAME_LEVEL};
-use crate::object::{read_step, read_varint, step, take, varint, Kind, Object};
-use crate::s2cell::Cell;
-use crate::s2frame::S2Frame;
+use m7_cells::geo::{Tangent, FRAME_LEVEL};
+use m7_cells::object::{read_step, read_varint, step, take, varint, write_set};
+use m7_cells::s2cell::Cell;
+use m7_cells::s2frame::S2Frame;
+use std::path::Path;
+
+/// The folder, and the licence written beside its bricks: every source's credit and terms.
+pub const FOLDER: &str = "open";
+pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-open.txt");
+
+/// What an object of the folder is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// A brick's ground ([`Ground`], `open/11`).
+    Ground,
+    /// The same seen from far ([`Far`], `open/11`, `open/9`).
+    Far,
+}
+
+impl m7_cells::object::Kind for Kind {
+    const ALL: &'static [Kind] = &[Kind::Ground, Kind::Far];
+    const HOME: &'static str = FOLDER;
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Ground => "ground",
+            Kind::Far => "far",
+        }
+    }
+    fn code(self) -> u8 {
+        match self {
+            Kind::Ground => 6,
+            Kind::Far => 7,
+        }
+    }
+}
+
+pub type Object = m7_cells::object::Object<Kind>;
+pub type List = m7_cells::object::List<Kind>;
+
+/// Write the folder `open/` under `out`: these objects, its lists, its index and its
+/// licence; how many objects and bytes ([`write_set`]).
+pub fn write(objects: Vec<Object>, out: &Path) -> Result<(usize, usize), String> {
+    write_set(&mut objects.into_iter(), LICENCE, out)
+}
 
 /// Metres between the nodes of [`Ground::nodes`]: node (i, k) lies at (i, k) times this in
 /// the brick's frame.
@@ -268,7 +309,7 @@ fn section<'a>(o: &'a Object, tag: &[u8; 4]) -> Result<&'a [u8], String> {
 }
 
 fn of_kind(o: &Object, kind: Kind) -> Result<(), String> {
-    if o.kind == kind { Ok(()) } else { Err(format!("brick: an object of kind {}", o.kind.name())) }
+    if o.kind == kind { Ok(()) } else { Err(format!("brick: an object of kind {:?}", o.kind)) }
 }
 
 impl Ground {
