@@ -327,6 +327,14 @@ fn rails(map: &Brick) -> impl Iterator<Item = &Line> {
     map.lines.iter().filter(|l| l.kind == line::RAILWAY)
 }
 
+/// Half the width of a railway's deck [m].
+const RAIL_DECK: f64 = 3.0;
+
+/// The railway's bridges: their middle lines and half their width [m].
+pub fn rail_decks(map: &Brick) -> Vec<(Vec<P2>, f64)> {
+    rails(map).filter(|l| l.tags.is(key::OVER, over::BRIDGE) && l.pts.len() > 1).map(|l| (metres(&l.pts), RAIL_DECK)).collect()
+}
+
 /// The tracks and private ways that are drawn.
 fn tracks(map: &Brick) -> impl Iterator<Item = &Line> {
     map.paths.iter().filter(|l| matches!(l.kind, way::UNCLASSIFIED..=way::SERVICE | way::TRACK))
@@ -440,13 +448,35 @@ pub fn bollards(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec<Wal
     out
 }
 
+/// The level of a railway's bank at the ends of its bridges: what the lidar has for ground falls away
+/// a few metres before each. Read this far past an end, along the deck [m].
+const BANK: [usize; 2] = [10, 30];
+
+fn bank_level(land: &Land, end: P2, from: P2) -> Option<f64> {
+    let d = dist(end, from).max(1e-9);
+    let mut y: Vec<f64> = (BANK[0]..=BANK[1]).step_by(2).map(|k| [0, 1].map(|i| end[i] + (end[i] - from[i]) / d * k as f64)).map(|p| land.at(p)).filter(|y| y.is_finite()).collect();
+    y.sort_by(f64::total_cmp);
+    y.get(y.len() / 2).copied().filter(|y| land.at(end).is_nan() || *y > land.at(end))
+}
+
 /// The railway's tracks, its bridges and the mouths of its tunnels; and the tracks and private
 /// ways, drawn only.
 pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>) {
     let (mut rail, mut minor, mut built) = (Vec::new(), Vec::new(), Vec::new());
+    let level = |l: &[P2], end: bool| if end { bank_level(land, l[l.len() - 1], l[l.len() - 2]) } else { bank_level(land, l[0], l[1]) };
+    let ends: Vec<(P2, f64)> = rail_decks(map).iter().flat_map(|(l, _)| [level(l, false).map(|y| (l[0], y)), level(l, true).map(|y| (l[l.len() - 1], y))]).flatten().collect();
     for (l, track) in rails(map).map(|l| (l, true)).chain(tracks(map).map(|l| (l, false))) {
         let pts = split(&metres(&l.pts), 4.0);
-        let ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
+        let mut ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
+        if track && l.tags.get(key::OVER).is_none_or(|o| o == over::BRIDGE) {
+            // (wholly at the bank's level up to 4 m short of where that was read)
+            for (p, y) in pts.iter().zip(&mut ground) {
+                if let Some((d, up)) = ends.iter().map(|e| (dist(e.0, *p), e.1)).min_by(|a, b| a.0.total_cmp(&b.0)) {
+                    let w = ((BANK[0] as f64 - d) / 4.0).clamp(0.0, 1.0);
+                    *y = if y.is_finite() { *y + w * (up - *y).max(0.0) } else { *y };
+                }
+            }
+        }
         if pts.len() < 2 {
             continue;
         }
@@ -481,7 +511,7 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
             if track {
                 // (a short span is a steel girder, a long crossing an arched viaduct: estimate)
                 let (kind, height) = if long < 40.0 { (scenery::RAIL_GIRDER, 1.3) } else { (scenery::RAIL_ARCH, 1.2) };
-                built.push(Scenery { kind, pts: deck.clone(), half: 3.0, height, ends: None });
+                built.push(Scenery { kind, pts: deck.clone(), half: RAIL_DECK, height, ends: None });
                 rail.push(Line3 { pts: deck });
             } else {
                 minor.push(Line3 { pts: deck });

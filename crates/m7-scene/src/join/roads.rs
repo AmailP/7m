@@ -1,10 +1,10 @@
 //! The roads: the map's lines and widths laid on the ground, their bridges, tunnels, and the
 //! surfaces where they meet.
 
-use super::laid::{Class, Laid, Span};
+use super::laid::{Boxes, Class, Laid};
 use super::land::Land;
 use super::meets::{box_of, Piece, Plan, MOST, NET, SIDE};
-use super::plan::{dist, P2};
+use super::plan::{bounds, dist, to_piece, P2};
 use crate::format::{cut, flags, wall, Line3, Patch, Road, RoadKind, RoadPiece, RoadSample, StructKind, Structure, Wall};
 use std::collections::HashMap;
 
@@ -23,6 +23,12 @@ const MEETS: f64 = 1.0;
 /// A bridge with less than this under it everywhere is a road on the ground [m] (the deck
 /// alone is 1.2 m thick).
 const UNDER: f64 = 1.0;
+/// So far beside a deck that crosses a road the lidar's ground is the deck's banks', not the road's
+/// [m] (an estimate: an abutment and its wing), and no crossing is longer than this each way [m].
+const BANKS: f64 = 4.0;
+const CROSSING: usize = 40;
+/// The tightest crest or dip of a road [m] (what the baker held the streets to: a car clears it).
+const TIGHTEST: f64 = 25.0;
 /// Between two piers [m], and the least height under a deck for one [m] (estimates).
 const PIERS: f64 = 25.0;
 const PIER: f64 = 3.0;
@@ -156,11 +162,75 @@ fn filled(v: &mut [f64]) {
     }
 }
 
-fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
+/// The middle lines of the decks that carry a road or a railway over something, and half their
+/// width [m].
+pub struct Decks {
+    lines: Vec<(Vec<P2>, f64)>,
+    near: Boxes,
+}
+
+impl Decks {
+    /// Those of the roads, and the railway's.
+    pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>) -> Decks {
+        let of = |r: &Laid| {
+            let half = (0..r.pts.len()).map(|i| r.widest(i)).fold(0.0, f64::max);
+            let at = |i: usize| i.saturating_sub(r.first).min(r.pts.len() - 1);
+            r.spans.iter().filter(|s| !s.tunnel).map(|s| (r.pts[at(s.from)..=at(s.to)].to_vec(), half)).filter(|l| l.0.len() > 1).collect::<Vec<_>>()
+        };
+        let mut out = Decks { lines: laid.iter().flat_map(of).chain(rails).collect(), near: Boxes::new(32.0) };
+        for (n, (l, half)) in out.lines.iter().enumerate() {
+            out.near.add(n, crate::world::grow(bounds(l), half + BANKS));
+        }
+        out
+    }
+
+    /// Which of a road's points lie under a deck that crosses it.
+    fn under(&self, r: &Laid) -> Vec<bool> {
+        let mut under = vec![false; r.pts.len()];
+        let side = |p: P2, a: P2, b: P2| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0.0;
+        for n in self.near.find(bounds(&r.pts)) {
+            let (line, half) = &self.lines[n];
+            let near = |i: usize| line.windows(2).any(|w| to_piece(r.pts[i], w[0], w[1]) < half + BANKS);
+            let crosses = |i: usize| line.windows(2).any(|w| side(w[0], r.pts[i], r.pts[i + 1]) != side(w[1], r.pts[i], r.pts[i + 1]) && side(r.pts[i], w[0], w[1]) != side(r.pts[i + 1], w[0], w[1]));
+            for i in (0..r.pts.len() - 1).filter(|&i| near(i) && !r.off_ground[i] && crosses(i)) {
+                let far = |step: i64| (0..CROSSING as i64).map(|k| i as i64 + step * k).take_while(|j| (0..r.pts.len() as i64).contains(j) && near(*j as usize) && !r.off_ground[*j as usize]).last().unwrap_or(i as i64) as usize;
+                under[far(-1)..=far(1)].fill(true);
+            }
+        }
+        under
+    }
+}
+
+/// Crests and dips no tighter than [`TIGHTEST`]; the ends stay.
+fn eased(y: &mut [f64], ds: f64) {
+    let most = ds * ds / TIGHTEST;
+    let mut look: Vec<usize> = (1..y.len().max(2) - 1).collect();
+    for _ in 0..4000 {
+        let mut next = Vec::new();
+        for i in look {
+            let c = y[i - 1] - 2.0 * y[i] + y[i + 1];
+            if c.abs() > most * 1.001 {
+                y[i] += 0.5 * (c - most * c.signum());
+                next.extend([i - 1, i, i + 1]);
+            }
+        }
+        next.sort_unstable();
+        next.dedup();
+        next.retain(|i| *i > 0 && *i + 1 < y.len());
+        if next.is_empty() {
+            return;
+        }
+        look = next;
+    }
+}
+
+fn profile(r: &Laid, decks: &Decks, land: &Land) -> Profile {
+    let (pts, first, spans) = (&r.pts, r.first, &r.spans);
     let n = pts.len();
-    let mut y: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
+    let under = decks.under(r);
+    let mut y: Vec<f64> = pts.iter().zip(&under).map(|(p, u)| if *u { f64::NAN } else { land.at(*p) }).collect();
     filled(&mut y);
-    let deck: Vec<Option<f64>> = pts.iter().map(|p| land.flat(*p)).collect();
+    let deck: Vec<Option<f64>> = pts.iter().zip(&under).map(|(p, u)| land.flat(*p).filter(|_| !u)).collect();
     let stands_clear = |i: usize| deck[i].is_some_and(|d| d - y[i] > CLEAR);
     let mut found = Vec::new();
     let mut taken = vec![false; n];
@@ -225,7 +295,8 @@ fn profile(pts: &[P2], first: usize, spans: &[Span], land: &Land) -> Profile {
         }
     }
     filled(&mut y);
-    let y = even(&even(&y, EVEN), EVEN);
+    let mut y = even(&even(&y, EVEN), EVEN);
+    eased(&mut y, r.ds);
     found.sort_by_key(|f| f.1);
     // A bridge with nothing under it is the road on its bank.
     found.retain(|(tunnel, a, b, _)| *b > *a + 1 && (*tunnel || (*a..=*b).any(|i| y[i] - ground[i] > UNDER)));
@@ -248,14 +319,15 @@ fn crossfall(bend: &[f64]) -> (Vec<f64>, Vec<f64>) {
 }
 
 impl Roads {
-    pub fn new(laid: &[Laid], land: &Land) -> Roads {
+    pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>, land: &Land) -> Roads {
+        let decks = Decks::new(laid, rails);
         let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), near: HashMap::new() };
         for r in laid {
             let ri = out.roads.len();
             let (pts, ds) = (&r.pts, r.ds);
             let n = pts.len();
             let ahead: Vec<P2> = r.normals.iter().map(|n| [n[1], -n[0]]).collect();
-            let Profile { y, over: spans } = profile(pts, r.first, &r.spans, land);
+            let Profile { y, over: spans } = profile(r, &decks, land);
             let street = r.class == Class::Street;
             let bend: Vec<f64> = (0..n)
                 .map(|i| {

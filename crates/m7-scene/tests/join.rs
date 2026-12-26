@@ -310,6 +310,47 @@ fn a_street_that_ends_in_a_town_says_so_at_its_mouth() {
     assert!(made(&map).is_empty());
 }
 
+/// Under a deck the lidar sees nothing: its ground there is the banks', carried across.
+#[test]
+fn a_road_goes_on_level_under_a_railway_bridge() {
+    let m = middle(cell());
+    let bank = |p: P2| Some(20.0 + 6.0 * (1.0 - ((p[0] - m[0] - 100.0).abs() - 5.0) / 3.0).clamp(0.0, 1.0));
+    let rail = |over: bool| {
+        let t = if over { tags(&[(key::OVER, over::BRIDGE)]) } else { Tags::default() };
+        Line { id: 5, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: [[100.0, -10.0], [100.0, 10.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec() }
+    };
+    let top = |rail: Line| {
+        let s = joined(&Brick { roads: vec![road(m, 200)], lines: vec![rail], ..Default::default() }, &ground(cell(), bank, |_| 0.0, |_| None));
+        s.roads[0].samples.iter().map(|q| q.y).fold(f64::MIN, f64::max)
+    };
+    assert!(top(rail(true)) < 20.05, "{}", top(rail(true)));
+    // (a hump with no bridge over it is a hump)
+    assert!(top(rail(false)) > 23.0);
+}
+
+/// The lidar's ground falls away a few metres before a bridge's ends; the rails do not.
+#[test]
+fn a_railway_bridge_lies_at_the_level_of_its_bank() {
+    let m = middle(cell());
+    let bank = |p: P2| Some(20.0 + 6.0 * (((p[1] - m[1]).abs() - 5.0) / 6.0).clamp(0.0, 1.0));
+    let rail = |id: u64, z: [f64; 2], t: Tags| Line { id, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: z.map(|z| [m[0] + 100.0, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec() };
+    let lines = vec![rail(1, [-80.0, -8.0], Tags::default()), rail(2, [-8.0, 8.0], tags(&[(key::OVER, over::BRIDGE)])), rail(3, [8.0, 80.0], Tags::default())];
+    let s = joined(&Brick { roads: vec![road(m, 200)], lines, ..Default::default() }, &ground(cell(), bank, |_| 0.0, |_| None));
+    let deck = &s.scenery[0];
+    assert!(deck.pts.iter().all(|p| (p[1] - 26.0).abs() < 0.05), "{:?}", deck.pts);
+    assert!(s.railway.iter().flat_map(|l| &l.pts).all(|p| (p[1] - 26.0).abs() < 0.35), "{:?}", s.railway);
+}
+
+#[test]
+fn a_road_over_a_step_in_the_ground_bends_no_tighter_than_a_car_can_follow() {
+    let m = middle(cell());
+    let s = joined(&Brick { roads: vec![road(m, 200)], ..Default::default() }, &ground(cell(), |p| Some(if p[0] < m[0] + 4.0 { 20.0 } else { 26.0 }), |_| 0.0, |_| None));
+    let y: Vec<f64> = s.roads[0].samples.iter().map(|q| q.y).collect();
+    let bend = y.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f64::max);
+    assert!(bend < 1.0 / 24.0, "a radius of {:.1} m", 1.0 / bend);
+    assert!((y[0] - 20.0).abs() < 0.3 && (y[60] - 26.0).abs() < 0.05, "{} {}", y[0], y[60]);
+}
+
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.
 #[test]
 fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
@@ -329,6 +370,9 @@ fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
     assert!(over(&s) < 0.01 && s.trees.len() == trees, "{}", over(&s));
     let left: Vec<f64> = s.walls.iter().filter(|w| w.kind == m7_scene::format::wall::TERRACE).map(|w| w.pts[0][1] - m[1]).collect();
     assert_eq!(left.iter().map(|z| z.round()).collect::<Vec<_>>(), [40.0]);
+    s.props.push(m7_scene::format::Prop { kind: prop::SPEED_LIMIT, p: [m[0] + 100.0, 50.0, m[1] + 12.0], yaw: 0.0, value: 50.0 });
+    join::set_down(&mut s, &t);
+    assert!((s.props[0].p[1] - t.height_at(m[0] + 100.0, m[1] + 12.0)).abs() < 1e-9);
 }
 
 /// The map has no bridge there, the ground is seen under it and the deck over it.

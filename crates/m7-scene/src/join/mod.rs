@@ -53,11 +53,14 @@ pub fn frame(c: Cell) -> FrameRec {
 }
 
 /// Sets down what stands on the measured ground where the finished terrain lies lower (beside
-/// a road a steep bank is cut back): the trees on it, and a terrace's wall that would hang
+/// a road a steep bank is cut back): the trees, lamps and signs on it, and a terrace's wall that would hang
 /// more than half a metre over it left out there. `terrain` is the scene's own.
 pub fn set_down(s: &mut Scene, terrain: &crate::SceneTerrain) {
     for t in &mut s.trees {
         t.p[1] = terrain.ground_at(t.p[0] as f64, t.p[2] as f64) as f32;
+    }
+    for p in &mut s.props {
+        p.p[1] = terrain.height_at(p.p[0], p.p[2]);
     }
     let (terraces, others) = std::mem::take(&mut s.walls).into_iter().partition(|w| w.kind == wall::TERRACE);
     s.walls = others;
@@ -197,7 +200,7 @@ impl<'a> Base<'a> {
         let map = round::map(c, r.maps);
         let land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
         let plan = Plan::new(c, r.maps, r.bricks);
-        let roads = Roads::new(&plan.roads.iter().flat_map(|r| held(r, &near)).collect::<Vec<_>>(), &land);
+        let roads = Roads::new(&plan.roads.iter().flat_map(|r| held(r, &near)).collect::<Vec<_>>(), things::rail_decks(&map), &land);
         Base { c, map, plan, land, roads }
     }
 
