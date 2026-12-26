@@ -13,16 +13,19 @@ lidar alone. A file that holds both is read by no tool that writes.
 game reads heights and adds layers.
 
 ```
-LiDAR ----------\
-                 >--> CC Baker ----> open/ (CC)  --\
-User Overrides -/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
-OSM ----------------> ODbL Baker --> osm/ (ODbL) --/         \                                  /
-                                                              \--> Scene Loader (the game) <---/
+LiDAR -----------------\
+                        >--> CC Baker ----> open/ (CC)  --\
+Overrides of the lidar-/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
+Overrides of the map --\                                  /         \                                  /
+                        >--> ODbL Baker --> osm/ (ODbL) -/           \--> Scene Loader (the game) <---/
+OSM -------------------/
 ```
 
 - The **ODbL Baker** (`m7-osm`) has one input, OpenStreetMap.
-- The **CC Baker** (`m7-open`) takes the lidar and the **User Overrides**: what we measured or drew ourselves.
-  Where an override moves or replaces something of the map, the game applies it at the join, by place.
+- The **CC Baker** (`m7-open`) takes the lidar and the other open data.
+- **User Overrides**, what we measured or drew ourselves, are rules in data files that can override any source. One that
+  overrides the map is written in a map-compatible format and is an input of the ODbL Baker; one that overrides the lidar or
+  other open data is an input of the CC Baker. Each baker so keeps its one licence group.
 - **No arrow joins the bakers, and none leads from the bricks back into one.** The two folders first meet in
   the game. The packager copies bricks folder by folder and merges nothing.
 - **Both bakers take the bricks to bake as an argument**, and a brick is the same bytes whatever else is in the job.
@@ -164,10 +167,24 @@ So the result follows from the files, not from the order in which bricks load.
 ### Heights
 
 - **Decks and tunnels** are straight lines between their two ends, and the ends are read from the ground.
-- **A retaining wall** reads the ground on both of its sides.
+- **Crests and dips** are eased to a radius of 25 m or more.
+- **A road under a railway bridge** is lowered where the bridge would leave it too little height, and the railway on a bridge lies at the
+  level of its banks.
 - **The railway's height** is a mean over a longer stretch of its line.
-- **A height we set by hand** is a height by place, in `open/`.
 - **Heights of bricks that meet are equal**, because each is read from the same nodes by the same sums.
+
+### What the join works out from both
+
+Each of these needs the map's lines and the ground's heights, so it is made in the game and neither folder stores it.
+
+| What | From the map | From the ground |
+|---|---|---|
+| Retaining walls (`held.rs`) | the road's edge | the ground beside it stands 1.5 m or more over the road, or falls away as much, in a town or on a steep slope |
+| Houses at the road's level (`seat.rs`) | outline of a house within 6.5 m of a road | the ground before and under it is cut down to the road, by 4 m at most; the roof stays where the lidar has it |
+| Culverts, walls beside a railway tunnel's mouth (`things.rs`) | a stream's line that meets a road; the tunnel's end | both heights |
+| Signs and bollards (`signs.rs`, `things.rs`) | limits, stops, places' names, ways on foot | the finished ground they stand on |
+| Trees (`things.rs`) | kind of the wood they stand in | place and height; the edge of a flat deck or roof is no tree |
+| The sea (`land.rs`) | the coast's line | beyond it, ground nobody measured or below zero |
 
 ## What holds the rule
 
@@ -199,7 +216,7 @@ Each step writes only what its row says.
 |---|---|---|---|
 | 1 | **Formats, bakers and inputs apart** | `osm/`: the map as it is, ODbL Baker, OpenStreetMap. `open/`: heights, tops, flat surfaces, far ground, CC Baker, two lidars and the coarse model | the five points above |
 | 2 | **Shapes seen from above, stored small** | `osm/`: roads, paths, houses, barriers, land, lines and points with what the map says of them; ODbL Baker, OpenStreetMap | the same; and every number of a shape follows from the map file alone: the bake with the other folder shut |
-| 3 | **The rest of the ground** | `open/`: small holes closed, what stands on the ground, thinned trees, terrace walls, steep rock, User Overrides; CC Baker, the same sources and our own drawings | the same; and each drawing's origin on the list |
+| 3 | **The rest of the ground** | `open/`: small holes closed, what stands on the ground, thinned trees, terrace walls, steep rock, overrides of the lidar; CC Baker, the same sources and our own drawings | the same; and each drawing's origin on the list |
 | 4 | **The game's join** | nothing is written. The game reads the two folders as two inputs; the reader of the mixed bricks goes in the same change | the join has two readers for arguments and no writer; the packager's files are byte for byte the bakers' |
 
 **The smallest change that can merge is steps 1 to 4 together.** The game draws and drives a brick only when it has
@@ -210,12 +227,20 @@ Measured on one thread, the coast road's heaviest brick, its whole picture in fu
 
 | | Its map file | Read and joined | Drawn | Road in the brick | Triangles, roads | Triangles, junctions |
 |---|---|---|---|---|---|---|
-| today | in one 12.5 MB file | 0.7 s | 15.2 s | 26 km | 0.34 M | 2.65 M |
-| the join | 84 KB | 5.3 s | 15.0 s | 87 km | 1.71 M | 1.41 M |
+| today | in one 12.5 MB file | 0.7 s | 15.1 s | 26 km | 0.34 M | 2.65 M |
+| the join | 79 KB | 4.8 s | 14.5 s | 87 km | 1.68 M | 1.42 M |
 
-The brick has more road because every road the map calls public is one the game builds in full. The bricks hold no
-triangles: a lighter cut in the game brings the time down. A junction's net has a step of half a metre. At a metre its
-triangles fall to 0.53 M and the drawing by 1.1 s, but creases show in the asphalt where roads meet.
+The two heaviest bricks of the lake's town, the same way:
+
+| | Read and joined | Drawn | Triangles |
+|---|---|---|---|
+| today | 0.6 s, 0.7 s | 7.0 s, 6.4 s | 4.9 M, 5.7 M |
+| the join | 8.4 s, 10.8 s | 25.0 s, 36.3 s | 11.8 M, 14.5 M |
+
+A brick has more road because every road the map calls public is one the game builds in full. The bricks hold no
+triangles: a lighter cut in the game brings the time down, and step 4's loading time is open until it does. A junction's net has
+a step of half a metre. At a metre its triangles fall to 0.53 M on the coast and the drawing by 1.1 s, but creases show in the
+asphalt where roads meet.
 
 ## Non-goals
 

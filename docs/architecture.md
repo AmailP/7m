@@ -46,15 +46,16 @@ the libraries under them. Dependencies go one way, game → scene → physics; n
 **Every file a tool of ours writes holds sources of one licence group.** So the data goes one way too:
 
 ```
-LiDAR ----------\
-                 >--> CC Baker ----> open/ (CC)  --\
-User Overrides -/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
-OSM ----------------> ODbL Baker --> osm/ (ODbL) --/         \                                  /
-                                                              \--> Scene Loader (the game) <---/
+LiDAR -----------------\
+                        >--> CC Baker ----> open/ (CC)  --\
+Overrides of the lidar-/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
+Overrides of the map --\                                  /         \                                  /
+                        >--> ODbL Baker --> osm/ (ODbL) -/           \--> Scene Loader (the game) <---/
+OSM -------------------/
 ```
 
-The **ODbL Baker** (`m7-osm`) has one input, OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar, and
-what we measured or drew ourselves (none is in it so far). No arrow joins the two, and none leads from the bricks back into a
+The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
+ourselves goes to the baker whose source it overrides, in that source's form (none is in either so far). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 Being built: the game reads the two folders where they are, and still reads the bricks of before, whose map and
 heights were worked together and which nothing writes any more.
@@ -65,10 +66,13 @@ the join (`m7_scene::join`), in this order for one brick:
 | Module | From | Makes |
 | --- | --- | --- |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
-| `meets` | the roads in plan | the junctions in squares of 48 m, each made by the one brick whose cell holds its middle, and their paint |
+| `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `things` | both folders, the roads | houses, walls, trees, rails, signs, land cover |
+| `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
+| `held` | the roads and the ground | retaining walls |
+| `things` | both folders, the roads | houses, walls, bollards, culverts, trees, rails, land cover |
+| `signs` | the map, the roads | signs and what they say |
 | `far` | both folders | what is seen from far |
 
 `world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours
