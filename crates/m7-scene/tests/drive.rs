@@ -4,7 +4,7 @@
 
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
-use m7_scene::bake::lane_offset;
+use m7_scene::shapes::lane_offset;
 use m7_scene::format::{flags, StructKind};
 use m7_scene::{Scene, SceneTerrain};
 use std::path::PathBuf;

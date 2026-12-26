@@ -5,7 +5,7 @@
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::road_view::{hash, shade, v3, Tiles};
 use bevy::prelude::*;
-use m7_scene::bake::features::{dir_of, roof_planes, roof_rise, shelter_posts};
+use m7_scene::shapes::{dir_of, roof_planes, roof_rise, shelter_posts};
 use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};
 use m7_scene::geo::Georef;
 use m7_scene::{Scene, SceneTerrain};
@@ -1261,7 +1261,7 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palett
                 s.roof = roof::GABLE;
                 s.roof_h = (0.22 * (depth[1] - depth[0])).clamp(1.2, 2.6);
             }
-            s.ridge = m7_scene::bake::features::yaw_of(d);
+            s.ridge = m7_scene::shapes::yaw_of(d);
             s.roof_rgb = to_u8(shade(pal.roof, 0.9 + 0.2 * hash(seed, 741)));
         } else {
             s.roof_rgb = to_u8(mix(
@@ -1276,7 +1276,7 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palett
     // the neighbour's eaves and roof planes at a point just across it)
     let tops: Vec<(f64, Vec<[f64; 3]>)> = fronts
         .iter()
-        .map(|(_, s)| (s.floor + s.height, m7_scene::bake::features::roof_planes(s)))
+        .map(|(_, s)| (s.floor + s.height, m7_scene::shapes::roof_planes(s)))
         .collect();
     for (i, (seed, s)) in fronts.iter().enumerate() {
         let across = |p: P2| -> Option<(f64, Vec<[f64; 3]>)> {
@@ -1363,7 +1363,7 @@ fn is_monument(b: &Building) -> bool {
 /// The church porches among the buildings (by index): a flat-roofed monument
 /// (`is_monument`) whose ends each touch a bell tower (`roof::KEEP`, `BELFRY_MIN` or taller;
 /// a tower's corner within 1 m of its outline) - Cefalù's cathedral, where the baker puts
-/// the porch between its towers (`bake::features::cathedral_towers`).
+/// the porch between its towers (`Building::roof` of a cathedral).
 pub(crate) fn church_porches(bs: &[Building]) -> Vec<usize> {
     let towers: Vec<&Building> = bs.iter().filter(|b| b.roof == roof::KEEP && b.height >= BELFRY_MIN).collect();
     let near = |b: &Building, p: P2| {

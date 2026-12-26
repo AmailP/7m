@@ -5,7 +5,13 @@
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
   is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. The game
-  does not read their folders yet. `m7-bake --map-out` is gone: `m7-osm` writes that folder.
+  does not read their folders yet.
+- For developers: the baker that worked map and heights together is gone: `m7-bake`, and
+  `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version
+  reads and draws today's bricks (format v11) and cannot make them: `m7-osm` writes the map's folder
+  `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game does not
+  read yet. The last version that makes v11 bricks is commit 45e21439. `7m --bake-lot` writes the parking lot's platform as a pack of its own and refuses a folder
+  that holds anything.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.
@@ -66,22 +72,14 @@
   Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
   edge; only a building of which a road leaves less than 3 m² or 1 m
   of depth is left out.
-- For developers: scene bricks (`v11/`) are the one format the tools write, check and publish.
-  `7m --bake-world FILE --bake-out DIR` cuts a scene into them, and `7m --bake-top DIR` then
-  draws the globe's pictures. `--world-format`, `--check-world`, `--merge-world`,
-  `--check-bricks --against`, `m7-bake --world` and `m7-bake --cut-world` are gone: any
-  number of scenes are baked into one folder, and `7m --check-bricks DIR` checks it.
-- For developers: `m7-bake` refuses a data folder whose window, photo list or map differ from
-  the repository's `data/NAME` (`--own-inputs` bakes from it all the same; the Busa's and Etna's map files are also held to the
-  checksums in the folder's `window.json`), and `m7-bake
-  --count-buildings DIR` counts the map's buildings against those of a folder of scene bricks,
-  brick by brick.
+- For developers: scene bricks of format v11 (`v11/`) are the one format the game reads and the tools check
+  and publish. `--world-format`, `--check-world`, `--merge-world` and `--check-bricks --against` are
+  gone: `7m --check-bricks DIR` checks a folder, any number of scenes in it.
 - The licence file of the scene bricks' map set credits the elevation data too: the heights of
   roads and buildings, the houses the map lacks and the trees in it are made from them.
 - The globe shows the ground of the new scene bricks close in: pictures from straight above
   with the fields, roads, roofs, lakes and the sea, out to the edge of every brick, and the
-  lot's deck. `7m --bake-top DIR` makes them for a folder of bricks (`--top-picture` says how
-  they are written); a folder without them still opens, its bricks plain.
+  lot's deck. A folder without them still opens, its bricks plain.
 - Ground no map covers has the same colours beyond a scene's edge as inside it, and all
   ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
   straight line and grey beyond it.
@@ -104,7 +102,7 @@
   lists them, and `models/shared/game.py` writes them from a car's script. A file exported
   before needs its needles' scales, a lever its gate, and shift lamps their place.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
-  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
+  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as a
   region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
   the deck drives as the lot does. Between the places the deck is bare concrete. The Scrub
   Loop and the Test Yard are run on the deck as on the lot: their start marks, the
@@ -137,9 +135,6 @@
 - In scenes baked from now on, signs, guard rails, barriers, lamps and trees stand on the
   ground as it is drawn and driven, signs stand clear of walls where there is room, and no wall's foot hangs in
   the air.
-- For developers: `m7-bake --scene NAME --bricks CELL,CELL` bakes only the ground round the
-  scene bricks named, and `7m --bake-world` cuts those bricks from it, byte for byte as from
-  the whole scene (see docs/real-roads.md).
 - World scene (beta): a folder of scene bricks can be one file. `7m --zip-bricks DIR
   --zip-out FILE` writes it as a zip, and `--baked-url` and `M7_WORLD` take the zip as they
   take the folder. The scene packs and the scenes the game starts with stay as they are.
@@ -599,8 +594,8 @@
   baked for, and the game draws Cefalù's town work by them rather than by the scene's
   name. The coast road baked with the town (the next scene pack) gets the town work's
   drawing; the Busa keeps the drawing of before, chosen in its spec; a file of format v8
-  or older, such as the released scene pack 3, is read and drawn exactly as before
-  (`m7-bake --info` prints which). A game of before this change cannot read a v9 file.
+  or older, such as the released scene pack 3, is read and drawn exactly as before.
+  A game of before this change cannot read a v9 file.
 - With the town work's drawing, two faults that showed only with Cefalù's town are
   fixed: a long block's cuts into fronts keep 1.05 m clear of its corners (a cut a few
   centimetres from one left a sliver front whose coping stood in its neighbour, turned

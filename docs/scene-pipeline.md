@@ -1,5 +1,9 @@
 # The scene pipeline: sources, rules, overrides, outputs
 
+Written for the baker that worked map and heights together, which is no longer in the
+repository; the two bakers' design is
+`docs/superpowers/specs/2026-12-25-sources-apart-design.md`.
+
 A design note for the owner's review, not built yet. It proposes how a real place
 becomes a scene with clear inputs, clear outputs, a few hand-made overrides kept as
 editable source, and a bake that is reproducible and incremental. Every step is meant to

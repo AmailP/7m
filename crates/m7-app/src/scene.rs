@@ -1,6 +1,6 @@
 //! Which world the car is in: the parking lot (built in), or the world of scene bricks
-//! (`world_store`). The tests also drive the roads baked by `m7-bake` into
-//! `assets/scenes/<name>.m7scene`, which the bricks are held to (`FILE_SCENES`).
+//! (`world_store`). The tests also drive the roads of the scene pack
+//! (`assets/scenes/<name>.m7scene`, `packaging/scenes.txt`), which the bricks are held to (`FILE_SCENES`).
 
 use crate::world_store::World;
 use m7_scene::{places::{List, Place}, s2cell::Cell, Scene, SceneTerrain};
@@ -12,12 +12,6 @@ pub enum SceneId {
     #[default]
     Lot,
     TusaCefalu,
-    /// A region bake of Tusa - Cefalu (`m7-bake --region village`: the village of Castel
-    /// di Tusa only, for quick map edits; not in the shipped scenes).
-    TusaVillage,
-    /// A region bake of Tusa - Cefalu (`m7-bake --region cefalu`: the drivable streets of
-    /// Cefal\u{f9} only, for quick map edits; not in the shipped scenes).
-    CefaluTown,
     /// The Busa between Riva del Garda and Arco (the SS45bis).
     Busa,
     /// The world scene: the bricks of every world area (the coast road, the Busa, Etna)
@@ -41,7 +35,7 @@ impl SceneId {
     pub const PLAYED: [SceneId; 2] = [SceneId::Lot, SceneId::World];
     /// Every scene the code knows, the roads baked into a file of their own among them
     /// (`FILE_SCENES`).
-    pub const ALL: [SceneId; 6] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::CefaluTown, SceneId::Busa, SceneId::World];
+    pub const ALL: [SceneId; 4] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::Busa, SceneId::World];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
@@ -58,8 +52,6 @@ impl SceneId {
         match self {
             SceneId::Lot => "lot",
             SceneId::TusaCefalu => "tusa-cefalu",
-            SceneId::TusaVillage => "tusa-village",
-            SceneId::CefaluTown => "cefalu-town",
             SceneId::Busa => "busa",
             SceneId::World => "world",
         }
@@ -68,8 +60,6 @@ impl SceneId {
         match self {
             SceneId::Lot => "parking lot",
             SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
-            SceneId::TusaVillage => "Castel di Tusa village (region bake)",
-            SceneId::CefaluTown => "Cefal\u{f9} town (region bake)",
             SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
             SceneId::World => "World: baked bricks (beta)",
         }
@@ -79,8 +69,6 @@ impl SceneId {
         match self {
             SceneId::Lot => "parking lot",
             SceneId::TusaCefalu => "SS113 coast road",
-            SceneId::TusaVillage => "Castel di Tusa",
-            SceneId::CefaluTown => "Cefal\u{f9} town",
             SceneId::Busa => "Busa",
             SceneId::World => "world",
         }
@@ -353,8 +341,7 @@ fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
             );
         }
         return Err(format!(
-            "{} scene not baked ({file} not found). Bake it from the map data with `cargo run --release -p m7-scene --bin m7-bake -- --scene {}` (see docs/real-roads.md)",
-            id.key(),
+            "{} scene not there ({file} not found): scripts/fetch-scenes.sh fetches the scene pack",
             id.key()
         ));
     };
@@ -370,9 +357,9 @@ fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), file }))
 }
 
-/// Right-hand lane centre offset of a cross-section (see the baker).
+/// Right-hand lane centre offset of a cross-section (`m7_scene::shapes`).
 pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
-    m7_scene::bake::lane_offset(s)
+    m7_scene::shapes::lane_offset(s)
 }
 
 #[cfg(test)]

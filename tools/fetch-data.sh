@@ -5,7 +5,7 @@
 #
 #   tools/fetch-data.sh [options] tusa-cefalu|busa|etna|all|globe
 #
-# etna: the SP92 up Etna (`m7-bake --scene etna`, docs/real-roads.md).
+# etna: the SP92 up Etna (docs/real-roads.md).
 # globe: not a scene, the two Natural Earth files the world scene's globe is packed from
 # (docs/developing.md, "The world scene's globe"); `all` is the scenes and etna.
 #
@@ -21,7 +21,7 @@
 # busa and etna take their roads and buildings from the Overpass API, with the queries in
 # data/busa/*.overpassql and data/etna/*.overpassql: they ask for the map as it was when the scene was made. The
 # service is often busy: the script waits and tries again, and a later run takes up where
-# this one stopped. The baker checks what was fetched (osm_content in window.json).
+# this one stopped. What was fetched can be held against osm_content in window.json (docs/developing.md).
 #
 # Files already present with the right size and checksum are skipped. Downloads go to
 # NAME.part beside the target and are renamed once size and sha256 match the manifest; a
@@ -127,7 +127,7 @@ for r in "${rows[@]}"; do
     elif matches "$f" "$bytes" "$sha"; then
         ok=$((ok + 1))
     elif [ "$need" = ortho ]; then
-        echo "warning: $path differs from the manifest (orthophoto: only a measuring reference; the bake compares its measurements with crates/m7-scene/measurements/)"
+        echo "warning: $path differs from the manifest (orthophoto: only a measuring reference)"
         warn=$((warn + 1))
     else
         echo "MISMATCH: $path is not the file the scenes were baked from (size $(size_of "$f"), want $bytes, sha256 $sha); it is left as it is: move it away to fetch it again"
@@ -179,20 +179,6 @@ EOF
         return
     fi
     cat <<EOF
-
-Then bake (from the repository root; output goes to assets/scenes/; the game drives the bricks cut from it):
-EOF
-    for s in $scenes; do
-        case "$s" in
-            etna) printf '  unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/   # the elevation model the bake reads\n' ;;
-        esac
-        printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s"
-    done
-    cat <<EOF
-Without the orthophoto tiles the tusa-cefalu bake takes the orthophoto measurements from
-crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The busa and etna bakes
-stop if an OpenStreetMap file is not what the scene was made from (osm_content in its
-window.json).
 The game also finds scenes in \$M7_SCENES/ or scenes/ in the user folder (see
 docs/manual.md, "Where your files live").
 EOF
@@ -382,7 +368,7 @@ if [ "$lidar_left" -gt 0 ]; then
 fi
 if [ "$failed" -gt 0 ] || [ "$lidar_left" -gt 0 ]; then
     echo >&2
-    echo "fetch-data: incomplete: $failed failed, $lidar_left lidar tiles still missing; the bake cannot run yet" >&2
+    echo "fetch-data: incomplete: $failed failed, $lidar_left lidar tiles still missing" >&2
     exit 1
 fi
 echo "all files for $scene are present and verified"

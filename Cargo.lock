@@ -3975,8 +3975,6 @@ dependencies = [
  "m7-cells",
  "m7-physics",
  "miniz_oxide 0.8.9",
- "ron",
- "ruzstd",
  "serde",
  "serde_json",
 ]

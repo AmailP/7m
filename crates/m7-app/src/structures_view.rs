@@ -8,7 +8,7 @@
 use crate::meshes::MeshBuilder;
 use crate::road_view::{cover_blend, ground_colour, hash, shade, v3, Tiles};
 use bevy::prelude::*;
-use m7_scene::bake::railway::DeckFrame;
+use m7_scene::shapes::DeckFrame;
 use m7_scene::format::{scenery, StructKind, Structure};
 use m7_scene::terrain::Gap;
 use m7_scene::{Scene, SceneTerrain};
@@ -205,7 +205,7 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
     }
     for g in &scene.bridge_groups {
         let g: Vec<usize> = g.iter().map(|&k| k as usize).collect();
-        let gd = m7_scene::bake::structures::group_deck(&scene.roads, &scene.structures, &g);
+        let gd = m7_scene::shapes::group_deck(&scene.roads, &scene.structures, &g);
         let bb = crate::road_view::bbox2(
             gd.secs
                 .iter()
@@ -421,7 +421,7 @@ fn group_bridge(
     scene: &Scene,
     t: &SceneTerrain,
     members: &[usize],
-    gd: &m7_scene::bake::structures::GroupDeck,
+    gd: &m7_scene::shapes::GroupDeck,
 ) {
     let secs = &gd.secs;
     if secs.len() < 2 {
@@ -637,8 +637,8 @@ fn group_bridge(
     }
     // Piers across the whole width, at most `SPAN` apart.
     let (a0, a1) = (secs[0].0, secs[secs.len() - 1].0);
-    let np = if a1 - a0 > m7_scene::bake::structures::SPAN {
-        ((a1 - a0) / m7_scene::bake::structures::SPAN).ceil() as usize - 1
+    let np = if a1 - a0 > m7_scene::shapes::SPAN {
+        ((a1 - a0) / m7_scene::shapes::SPAN).ceil() as usize - 1
     } else {
         0
     };
@@ -1259,10 +1259,10 @@ fn portal_scenery(
     let (prof, _, _) = bore_profile([half, half], h);
     // Its top (relative to the foot): a straight line 0.3 m over the line fitting the hill
     // behind (3.5 and 5 m behind the face; the baker takes the cutting down to the
-    // formation 2.5 m back: `railway::PORTAL_BACK`), between 1 m and 5 m over the crown
-    // (`railway::portal_top`).
+    // formation 2.5 m back), between 1 m and 5 m over the crown
+    // (`m7_scene::shapes::portal_top`).
     let back = 3.0;
-    let fit = m7_scene::bake::railway::portal_top(&|d, a| ground(d, a), half);
+    let fit = m7_scene::shapes::portal_top(&|d, a| ground(d, a), half);
     let top = |d: f64| portal_head_top(&|d, a| ground(d, a), fit, d, half, h, back);
     let (wl, wr) = (-half - 3.0, half + 3.0);
     let ds = portal_head_breaks(wl, wr, half, &prof);
@@ -1439,7 +1439,7 @@ const PORTAL_PIER: f64 = 1.0;
 /// The top of a railway portal's headwall at `d` across the bore (relative to the
 /// formation; `ground(d, a)` the ground relative to it, `a` metres into the hill): over
 /// the opening and its frame (`PORTAL_PIER` beside the bore) the line fitted to the hill
-/// (`railway::portal_top_at`: 1-5 m over the crown); beyond, past a 0.3 m chamfer, 0.3 m
+/// (`m7_scene::shapes::portal_top_at`: 1-5 m over the crown); beyond, past a 0.3 m chamfer, 0.3 m
 /// over the higher ground beside the wall (0.5 m off its front and back faces), never over
 /// that line: on a hillside the wall steps down with the slope
 /// instead of standing as a slab over the falling ground (the portal beside the road at
@@ -1452,7 +1452,7 @@ fn portal_head_top(
     h: f64,
     back: f64,
 ) -> f64 {
-    let line = |d: f64| m7_scene::bake::railway::portal_top_at(fit, d, h);
+    let line = |d: f64| m7_scene::shapes::portal_top_at(fit, d, h);
     let (p0, p1) = (half + PORTAL_PIER, half + PORTAL_PIER + 0.3);
     let beside = |d: f64| {
         [-1.0, back + 0.5]
@@ -1731,7 +1731,7 @@ fn rail_bridge(
         }
     }
     // Abutments: a stone block from the deck down into the ground at each end, its plan
-    // along the end face (`DeckFrame::abutment`; `railway::bridge_solids` holds the same).
+    // along the end face (`DeckFrame::abutment`).
     for end in [0usize, 1] {
         let (quad, y) = df.abutment(end, half);
         let (p, _, _) = along(if end == 0 { 0.0 } else { total });

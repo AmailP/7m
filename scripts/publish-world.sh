@@ -2,9 +2,8 @@
 # Publish a folder of scene bricks to its bucket (docs/world-publishing.md).
 #
 #   scripts/publish-world.sh [--dry-run [--public]] [--no-check] DIR
-#                                              publish the bricks in DIR (`7m --bake-world
-#                                              ... --bake-out DIR` writes DIR/v11/) into the
-#                                              bucket's folder of their format, v11/
+#                                              publish the bricks in DIR into the bucket's
+#                                              folder of their format, v11/
 #
 # The bucket: Cloudflare R2, `rattonero-gt`, through its S3 endpoint (signing region
 # `auto`), read by players at https://bricks.gt.rattonero.com (packaging/world.txt). Its
@@ -18,7 +17,7 @@
 # Publishing: the folder is checked first (`7m --check-bricks DIR`, unless --no-check). The
 # bucket's keys under v11/ are listed. What DIR's lists name and the bucket does not hold yet
 # is uploaded, objects first (levels 13, 11, 9; the globe's pictures among them, where
-# `7m --bake-top DIR` has made them), and each is read back through the public address and
+# there are any), and each is read back through the public address and
 # compared byte for byte, with its Cache-Control. Only when all of them are there are the
 # fixed names uploaded: each set's licence (osm/, open/), the places, the pictures' lists,
 # the lists and the index, last (those whose bytes or whose Cache-Control in the bucket
@@ -382,7 +381,7 @@ if awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
     else
       line=$(awk -v k="$key" '$1 == k { print; exit }' "$held")
     fi
-    [ -z "$line" ] || die "the bucket has pictures of cell $cell and $root has none: draw them first (7m --bake-top $root)"
+    [ -z "$line" ] || die "the bucket has pictures of cell $cell and $root has none"
   done < "$work/index-cells"
 fi
 

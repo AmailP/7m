@@ -167,17 +167,9 @@ Workspace:
   everything but each baker's own input shut to it. An extract newly fetched from the map's
   service is checked before its line is approved: `M7_FOR_OSM=... cargo test --release -p m7-osm
   -- --ignored fetched`.
-- `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
-  drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
-  one region again after every save of its map files (the edit loop:
-  [real-roads.md](real-roads.md#the-edit-loop)).
-  `m7-bake` stops when the data folder's window, photo list or map differ from the
-  checkout's `data/NAME`; `--own-inputs` goes on with them. `m7-bake --scene NAME DATA_DIR
-  --count-buildings BRICKS_DIR [--but WAY,WAY]` counts the map's buildings against those of a
-  folder of scene bricks, brick by brick, and fails when one is missing without a reason or its brick is not there. The test
-  `cargo test --release -p m7-scene --test buildings` (with `M7_WORLD`) holds a set to the
-  number of buildings of every brick, houses found in the lidar too: the new counts of a
-  changed set go in `crates/m7-scene/tests/buildings.txt`.
+- `crates/m7-scene`: real-road scenes: the scene bricks the game reads, the scene file and the
+  terrain the physics drives on (see [real-roads.md](real-roads.md)). Its measuring programs
+  (`examples/`) read bricks and scene files and write none.
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
@@ -188,77 +180,30 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
 
-- `m7-bake --scene NAME DATA_DIR OUT_DIR/` bakes a scene (`busa`, `tusa-cefalu`, `etna`).
-  Etna's terrain is a 10 m elevation model, not lidar: `window.json`'s `terrain` section
-  names it with `"format": "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each
-  file's GeoKeys), interpolated bicubically onto the nodes (`m7_scene::utmdem`;
-  [real-roads.md](real-roads.md#etna-a-world-area)).
-- Every scene is baked in the metres its scene bricks use: the frame of the level-5 cell
-  holding it (`geo::Tangent::cells`), from the cell's centre, its grids starting at whole
-  multiples of 256 m. The coast road lies some 78 km west and 37 km north of its cell's
-  centre, so its places read like `-68626,-36571`. What was measured by hand in UTM grid
-  metres about the scene's origin (the feature file's lists, the points and boxes written
-  in `bake/landmarks.rs`, `bake/cefalu.rs` and `bake/street.rs`) stays in those metres and
-  is carried over point by point (`bake::hand`): the landmark code reads the terrain
-  through `hand::Hand`.
+- A scene is in the metres its scene bricks use: the frame of the level-5 cell holding it
+  (`geo::Tangent::cells`), from the cell's centre, its grids starting at whole multiples of
+  256 m. The coast road lies some 78 km west and 37 km north of its cell's centre, so its
+  places read like `-68626,-36571`.
 - `cargo run --release -p m7-scene --example places -- tusa-cefalu < OLD > NEW` turns the
   places of the packs up to pack 5 into today's: `--at X,Z,HEADING`, `--shots` lines with
   their `look`, `[X, Z]` points; with an old and a new scene file after the name also
-  stations of the route (`s NUMBER`). Notes and shot lists taken before pack 6 need it. With `--back`
-  at the end, the other way round: from a place read in the game to the metres the feature
-  file is written in.
+  stations of the route (`s NUMBER`). Notes and shot lists taken before pack 6 need it.
 - Scene bricks, format v11 (what the game reads; design note
-  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
-  the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
-  are what the bricks are cut from, so the pack and the bricks are one bake. To bake a few
-  bricks again, `m7-bake --scene NAME --bricks 478210c,4782114 DATA_DIR OUT_DIR/` reads the
-  ground round those alone and writes `NAME-bricks.m7scene`, `.heights` and the list
-  `NAME-bricks.bricks`; `7m --bake-world` cuts the listed bricks and no others from it, each
-  the same bytes as from the whole scene's bake ([real-roads.md](real-roads.md#chosen-bricks)).
-  `7m --bake-world
-  NAME.m7scene --bake-out OUT_DIR` writes the scene's bricks into
-  `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
-  the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
-  a folder holding bricks already, it measures every border with a brick there that it
-  does not make and ends its output with the report: `borders: N with published bricks,
-  S the same, D differing, U not read`, a line per differing border (`BRICK beside
-  published NEIGHBOUR:` the ground as built and as measured, road height and road line,
-  each the largest with where it is and the typical with the count compared; the nodes
-  held on one side only; land cover; the widths' largest; the roads on one side only;
-  road samples moved and renumbered; and the things on one side only, by kind), then one
-  `border-json {...}` line per border with the same figures. The report never stops the
-  bake; a neighbour that cannot be read is named in it. Each kind is compared over the
-  margin a brick holds (ground and land cover 128 m, roads and paved patches 48 m,
-  railway 128 m, the rest 32 m); the full list is in the design note. Two windows of one
-  scene's data, each baked with `m7-bake --scene NAME`, are baked into
-  one folder and their borders reported by `M7_WINDOW_A=A.m7scene M7_WINDOW_B=B.m7scene
-  M7_WINDOW_OUT=DIR cargo test --release -p m7-app two_windows_measured -- --ignored
-  --nocapture`, which empties both DIR and `DIR-alone` (the second scene's
-  bricks baked on their own) first, and fails unless the bricks 1 km or more inside both windows (their map and
-  heights; not the coarse cells, which reach past the cut) are the same bytes in both. Scenes in different
-  level-5 cells go into one folder, each in its own cells' frame (the coast road and the Busa: one
-  pack); a level-5 cell the folder already holds in another frame it refuses: an older
-  bake's, or a neighbouring scene's whose distant ground reaches into that cell (such a scene goes
-  into a folder of its own). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
+  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`), hold the map and the heights worked
+  together. This version reads them and cannot make them: the baker that did, `m7-bake`, with
+  `7m --bake-world`, is in the history up to commit 45e21439. `m7-osm` and `m7-open` write format
+  v12, which the game does not read yet. The one brick still written here is the lot's platform
+  (`7m --bake-lot`). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
   every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
-  folders and packs list. The coarse cells it shares with
-  bricks there it writes over them (its own ground's values, the published ones beyond).
+  folders and packs list.
   The places G and `--at NAME` go to are listed per level-5 cell in
-  `osm/5/<token>.places` (`m7_scene::places`, JSON), written with the bricks
-  (`places::lists`): the places on the map in those just baked or starting there, the others kept.
-  `M7_WORLD=OUT_DIR/v11` drives one;
+  `osm/5/<token>.places` (`m7_scene::places`, JSON).
+  `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
   `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
-  Two ignored tests
-  need the coast road with its heights
-  (`tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
-  `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
-  an_edit_changes_only_the_bricks_round_it`.
   `cargo test --release -p m7-app -- --ignored every_brick_holds_the_ground_set_it_draws`
   cuts every scene in `$M7_SCENES` into its bricks and names each square whose walls' earth,
-  kerbs, railway bed, platforms or decks a brick lacks (seconds, no heights needed).
-  `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
-  OUT_DIR [--codecs]` measures how the heights and the carving compress.
+  kerbs, railway bed, platforms or decks a brick lacks (seconds).
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
@@ -307,7 +252,7 @@ colour where they are in the cloud and in another where they are on this machine
 - The globe's map is pictures from straight above of every tile, drawn from the bricks, and
   of the level-11 and level-9 cells above them: files like the bricks' own
   (`osm/<level>/<token>.<sum>.top.m7p`, listed for each level-5 cell in
-  `osm/5/<token>.top.m7l`). `7m --bake-top DIR` makes them, run last on the finished folder;
+  `osm/5/<token>.top.m7l`).
   `--check-bricks` checks them; `scripts/publish-world.sh` uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
 - What exists is read in the background from one of two sources, every area of it. The
@@ -443,12 +388,10 @@ macOS may add when Finder opens the app, is ignored.
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
-| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)); an empty folder makes a pack of its own, a world folder takes it as one more region (area `lot`), or as one more brick of the region that already holds bricks in its level-5 cell, in that region's frame (the coast-and-Busa pack: the Busa's; see [world-publishing.md](world-publishing.md#5-the-game-and-the-bucket)). Bake it last of the bricks, and the globe's pictures after it (`--bake-top`): a scene whose far field reaches the lot's level-5 cell is refused in a folder where the lot is already a region of its own. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
+| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)), a pack of its own; a folder that holds anything is refused. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them, and no file of another format among them |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
-| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it; run last, on the finished folder of scene bricks |
-| `--top-picture HOW` | with `--bake-top`: `lossless` or `jpeg:QUALITY`, then `,SIDE` for a smaller side; default `jpeg:75,512` (see [world-publishing.md](world-publishing.md), 2.7) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car's own file as the game has it, byte for byte, cabin and driver's view included (a car's option flag, such as `--paint`, is refused); no window |
 | `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
@@ -458,7 +401,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
 | `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
-| `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
+| `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
@@ -1290,8 +1233,7 @@ The export options write the parked kinds as built in code and the cars' files a
 (`--models` with one of them is refused; `M7_MODELS` is not read there). `--replay`, `--where`,
 `--ffb-test` and `--ffb-trace` draw nothing and do not read the
 models. `--selftest` draws nothing either, and before its verdict reads the game's own model files
-as a start does (its `models:` line), so a package whose files are refused fails it. `--bake-world`
-reads the models as a run does, for their sizes: the parked cars are placed by them. The
+as a start does (its `models:` line), so a package whose files are refused fails it. The
 colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
 The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
 uses too.

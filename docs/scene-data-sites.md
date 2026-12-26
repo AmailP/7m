@@ -63,12 +63,10 @@ Tile codes: `C` + latitude and longitude of the tile's corner in hundredths of a
 Host `map.sitr.regione.sicilia.it`, ArcGIS ImageServer
 `ortofoto/ortofoto_2019_20cm_sicilia`, `exportImage` per 400 x 200 m tile (EPSG:25833, 1000
 x 500 px JPEG). **No stated licence**: a measuring reference only, never committed, packaged
-or redistributed; the bake keeps only measurements of them
-(`crates/m7-scene/measurements/<scene>.txt`). Fetch with
+or redistributed. No baker reads them. Fetch with
 `tools/fetch-data.sh --with-ortho SCENE` (it pauses 2 s between files). A new area: add its
 tiles to `data/<scene>/window.json` (`ortho.tiles`), `ortho.json` and the manifest
-(`need=ortho`, the exportImage URL, licence `none-stated ...`), then bake once with
-`--write-ortho-cache` so the cache holds the new measurements. The service renders each tile
+(`need=ortho`, the exportImage URL, licence `none-stated ...`). The service renders each tile
 again on every request, so the bytes may differ from the manifest: the script keeps them
 with a warning.
 
@@ -87,13 +85,6 @@ the owner first (a refresh changes every bake).
 
 Baked scenes are assets of the `scenes-N` GitHub releases, listed in `packaging/scenes.txt`;
 `scripts/fetch-scenes.sh` downloads them. A new release needs the owner's word.
-
-## After the data is in
-
-Edit and look with the edit loop (`docs/real-roads.md`, "The edit loop"): `m7-bake --region
-PRESET --watch`, then the bricks it touches driven from a folder. A new
-place gets its own `RegionPreset` (`crates/m7-scene/src/bake/spec.rs`) so a pass takes
-seconds, not the full bake's minutes.
 
 ## Sources looked at, not used (licence)
 

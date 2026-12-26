@@ -15,10 +15,6 @@
 //! With the scene file of an old pack and a new one as well, `s NUMBER` (a station of road
 //! 0) becomes the station of the same place on the new road: `-- SCENE OLD.m7scene
 //! NEW.m7scene`. Everything else passes unchanged.
-//!
-//! `--back` as the last word turns today's metres into the old ones: what the hand-placed
-//! features are written in (`crates/m7-scene/features/<scene>.ron`), from a place read in
-//! the game.
 use m7_scene::geo::{LocalFrame, Tangent};
 use std::io::BufRead;
 
@@ -29,7 +25,7 @@ struct Places {
 
 impl Places {
     /// The scene's window file (tracked in `data/`) gives the old packs' origin.
-    fn of(scene: &str, back: bool) -> Result<Places, String> {
+    fn of(scene: &str) -> Result<Places, String> {
         let file = format!("data/{scene}/window.json");
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
         let w: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
@@ -39,7 +35,7 @@ impl Places {
             return Err(format!("{file}: no origin"));
         };
         let (old, new) = (LocalFrame::utm(o, zone), LocalFrame::of_tangent(Tangent::cells(ll[0], ll[1]), zone));
-        Ok(if back { Places { from: new, to: old } } else { Places { from: old, to: new } })
+        Ok(Places { from: old, to: new })
     }
     fn point(&self, p: [f64; 2]) -> [f64; 2] {
         let [lat, lon] = self.from.local_to_latlon(p);
@@ -97,13 +93,9 @@ fn load(file: &str) -> Result<m7_scene::SceneTerrain, String> {
 }
 
 fn main() -> Result<(), String> {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let back = args.last().is_some_and(|a| a == "--back");
-    if back {
-        args.pop();
-    }
-    let scene = args.first().ok_or("usage: places SCENE [OLD.m7scene NEW.m7scene] [--back] < lines")?;
-    let places = Places::of(scene, back)?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let scene = args.first().ok_or("usage: places SCENE [OLD.m7scene NEW.m7scene] < lines")?;
+    let places = Places::of(scene)?;
     let roads = match &args[1..] {
         [old, new] => Some((load(old)?, load(new)?)),
         _ => None,
