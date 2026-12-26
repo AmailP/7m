@@ -289,9 +289,26 @@ fn a_brick_is_the_same_whatever_else_is_baked() {
 }
 
 #[test]
+fn a_brick_is_the_same_beside_a_folder_near_it() {
+    // The second folder lies 6 km to the east: no brick is shared, and the two are read as one
+    // ground. The first has growth right up to its edges.
+    let bush = |e: f64, m: f64| 1.0 + 6.0 * ((e / 2.0) as i64 % 5 == 4 && (m / 2.0) as i64 % 5 == 4) as i32 as f64 + 0.01 * (e + m) / 40.0;
+    let (a, b) = (scene_of(&folder("near-one"), 400, 0.0, 0.0, &bush), scene(&folder("near-other"), 400, 6000.0, 0.0));
+    assert_eq!(super::groups(&[&a, &b].map(|d| super::Window::read(d).unwrap())).len(), 1);
+    let (alone, both) = (made(&[&a]), made(&[&a, &b]));
+    let bricks = |o: &[Object]| ground(o).len();
+    assert_eq!(bricks(&both), bricks(&alone) + bricks(&made(&[&b])));
+    for (c, g) in ground(&alone) {
+        let other = ground(&both).into_iter().find(|o| o.0 == c).unwrap().1;
+        assert_eq!(g.tops.len(), other.tops.len(), "tops of {}", c.token());
+        assert!(g == other, "{}", c.token());
+    }
+}
+
+#[test]
 fn a_brick_with_a_corner_in_the_window_is_there() {
-    // Windows of 9 km, a node every 2 m along the edges alone, 1.3 km apart: the bricks
-    // named are those that hold a node of the edge or of the inside.
+    // Windows of 9 km, a node every 2 m along the edges, 1.3 km apart: the bricks
+    // that hold a node of an edge are named.
     let t = geo::Tangent::of_cell(Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL));
     let f = m7_cells::s2frame::S2Frame::of(&t);
     let at = t.latlon_to_local(38.03, 14.13);
@@ -332,11 +349,57 @@ fn a_brick_names_the_sources_it_has() {
 }
 
 #[test]
+fn the_national_lidars_tiles_fill_the_other_folders_hole() {
+    // Geographic pixels of 2e-5 degree, each a copy of the nearest node of a 2 m UTM grid, as
+    // the national lidar's: the same slope 3 m higher, over 1 km round the first folder.
+    let a = scene(&folder("with-hole"), 400, 0.0, 0.0);
+    let at = folder("national");
+    let b = scene(&at, 400, 0.0, 0.0);
+    let ([e0, n0], px, m) = (corner(), 2e-5, 700);
+    let [south, west] = geo::utm_to_latlon(e0 - 300.0, n0 - 300.0, ZONE);
+    let north = south + m as f64 * px;
+    let h: Vec<f32> = (0..m * m)
+        .map(|n| {
+            let u = geo::latlon_to_utm(north - (n / m) as f64 * px, west + (n % m) as f64 * px, ZONE);
+            let node = |v: f64| ((v - 1.0) / 2.0).round() * 2.0 + 1.0;
+            (slope(node(u[0] - e0), node(u[1] - n0)) + 3.0) as f32
+        })
+        .collect();
+    std::fs::write(b.join("dtm/a.tif"), geotiff(m, m, &h, [px, px], [west, north])).unwrap();
+    std::fs::remove_dir_all(b.join("dsm")).unwrap();
+    let w = std::fs::read_to_string(b.join("window.json")).unwrap();
+    std::fs::write(b.join("window.json"), w.replace("asc-utm", "geotiff-geographic")).unwrap();
+    let (lidar, national) = ("LiDAR PAT", "Piano Straordinario di Telerilevamento");
+    let mut filled = 0;
+    for (c, g) in ground(&made(&[&a, &b])) {
+        let f = super::frame_of(c.parent(geo::FRAME_LEVEL));
+        let n = &g.nodes;
+        let (mut first, mut second) = (0, 0);
+        for (m, h) in n.v.iter().enumerate().filter(|(_, h)| **h != m7_cells::ground::NONE) {
+            let (i, k) = (n.i0 + (m % n.ni) as i64, n.k0 + (m / n.ni) as i64);
+            let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz(i as f64 * 2.0, k as f64 * 2.0));
+            let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+            let over = *h as f64 / 100.0 - slope(u[0] - e0, u[1] - n0);
+            assert!(over.abs() < 0.2 || (over - 3.0).abs() < 0.2, "{over} m at {i}, {k}");
+            let theirs = over > 1.5;
+            let hole = (204.0..236.0).contains(&(u[0] - e0)) && (204.0..236.0).contains(&(u[1] - n0));
+            assert!(theirs || !hole, "a height in the hole from the folder that has it");
+            filled += hole as usize;
+            first += !theirs as usize;
+            second += theirs as usize;
+        }
+        // Whoever gave a height is named, and nobody else.
+        assert_eq!((g.from.iter().any(|s| s == lidar), g.from.iter().any(|s| s == national)), (first > 0, second > 0), "{:?}", g.from);
+    }
+    assert!(filled > 200, "{filled} nodes of the hole filled");
+}
+
+#[test]
 fn folders_apart_are_read_apart() {
     let at = |name: &str, east: f64| super::Window::read(&scene(&folder(name), 400, east, 0.0)).unwrap();
     let w = [at("g0", 0.0), at("g1", 40_000.0), at("g2", 9_000.0), at("g3", 20_000.0), at("g4", 10_000.0)];
     // (0.1 degree is 8.8 km here: 0 and 9,000 are 8,600 m apart)
-    assert_eq!(super::groups(&w), [vec![1], vec![3], vec![0, 2, 4]]);
+    assert_eq!(super::groups(&w), [vec![0, 2, 4], vec![1], vec![3]]);
     // The same northwards, where 0.1 degree is 11.1 km, and in either order.
     for (north, apart) in [(11_000.0, false), (-11_000.0, false), (12_000.0, true), (-12_000.0, true)] {
         let mut w = [at("n0", 0.0), at("n1", 0.0)];

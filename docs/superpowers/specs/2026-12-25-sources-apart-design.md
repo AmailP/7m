@@ -53,8 +53,8 @@ default, in that order.
 
 A brick of `open/` keeps what the elevation files say and nothing worked out with the map:
 
-- **Heights on the 2 m nodes of the brick's frame**, whole centimetres, wherever the terrain
-  model has data. A node is in a brick when it or a node beside it lies in the cell, so the
+- **Heights on the 2 m nodes of the brick's frame**, whole centimetres, where the terrain
+  model has a value for the node. A node is in a brick when it or a node beside it lies in the cell, so the
   ground can be read anywhere in the cell from that brick alone.
 - **Where data folders meet they are one ground**: node by node the folder named first has the
   word, for the ground and for what stands on it.
@@ -66,8 +66,8 @@ A brick of `open/` keeps what the elevation files say and nothing worked out wit
   too; the join leaves out those on a house, a road or a deck.
 - **The flat surfaces over the ground**: the surface model's height at each node that stands
   1.5 m or more over the ground and lies flat with its neighbours (within 0.15 m of one plane).
-  Decks are there, and roofs. They are points where something flat stands, no grid of the
-  surface.
+  Decks are there, and with them the flat and evenly pitched roofs, which the lidar alone
+  cannot tell from a deck. Trees and all else that is not flat are left out.
 - **The ground from far**: every eighth node for a brick, and for a level-9 cell the coarse
   model's posts, two by two.
 - **The names of its sources**, as the folder's licence lists them with their terms.
@@ -89,7 +89,7 @@ A brick holds each house that touches it, whole:
 | roof | kept flat or not |
 | source of the outline | a name of the folder's licence |
 
-- Heights are read from the lidar when the folder is made, so no roof heights go to the player as a grid.
+- Heights are read from the lidar when the folder is made, and a roof's shape is made from them there.
 - Basements and parts lower than 2 m are left out.
 - **If the outlines come from an open town map**, `houses/` has them all and the join leaves the map's
   outlines unread there. **If they come from the map**, the outline stays in `osm/`, `houses/`
@@ -171,5 +171,5 @@ The format is v12.
 
 ## Non-goals
 
-A height grid of roofs and trees for the player; joined files on a server; one file format
+A height grid of all that stands on the ground; joined files on a server; one file format
 for all folders' contents.

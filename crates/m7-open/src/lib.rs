@@ -143,7 +143,7 @@ fn degrees(ll: &[[f64; 2]]) -> [f64; 4] {
     ll.iter().fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |o, p| [o[0].min(p[0]), o[1].max(p[0]), o[2].min(p[1]), o[3].max(p[1])])
 }
 
-/// The windows in groups of which no two share a brick, each in the windows' order: those
+/// The windows in groups of which no two share a brick, each and all in the windows' order: those
 /// within a tenth of a degree of each other are in one (7 km at 50 degrees north; a brick's
 /// diagonal is under 7).
 fn groups(windows: &[Window]) -> Vec<Vec<usize>> {
@@ -160,6 +160,7 @@ fn groups(windows: &[Window]) -> Vec<Vec<usize>> {
         out.push(mine.concat());
         out.last_mut().unwrap().sort_unstable();
     }
+    out.sort_unstable();
     out
 }
 
@@ -181,8 +182,13 @@ struct Models {
     whose: Vec<u8>,
 }
 
+/// Empty nodes round the joined grids: more than the 4 the search for tops leaves out along its
+/// grid's edges, so what it finds does not hang on where the grids end.
+const RIM: i64 = 5;
+
 /// These folders over one frame as one: at each node the first with a height has the word,
-/// for the surface too.
+/// for the surface too. The grids are the box round all of them and [`RIM`] nodes more, so two
+/// folders far apart along a slanting coast hold much empty ground in memory.
 fn joined(folders: &[(&Path, &Window)], c5: Cell) -> Result<Models, String> {
     let node = |v: f64| (v / NODE).round() as i64;
     let mut all = Vec::new();
@@ -190,10 +196,10 @@ fn joined(folders: &[(&Path, &Window)], c5: Cell) -> Result<Models, String> {
         let l = lidar::read_lidar(dir, &geo::LocalFrame::of_tangent(geo::Tangent::of_cell(c5), w.zone), w).map_err(|e| format!("{}: {e}", dir.display()))?;
         all.push((node(l.dtm.x0), node(l.dtm.z0), l));
     }
-    let i0 = all.iter().map(|a| a.0).min().unwrap_or(0);
-    let k0 = all.iter().map(|a| a.1).min().unwrap_or(0);
-    let nx = all.iter().map(|a| (a.0 - i0) as usize + a.2.dtm.nx).max().unwrap_or(0);
-    let nz = all.iter().map(|a| (a.1 - k0) as usize + a.2.dtm.nz).max().unwrap_or(0);
+    let i0 = all.iter().map(|a| a.0).min().unwrap_or(0) - RIM;
+    let k0 = all.iter().map(|a| a.1).min().unwrap_or(0) - RIM;
+    let nx = all.iter().map(|a| (a.0 - i0 + RIM) as usize + a.2.dtm.nx).max().unwrap_or(0);
+    let nz = all.iter().map(|a| (a.1 - k0 + RIM) as usize + a.2.dtm.nz).max().unwrap_or(0);
     let empty = || Dem { x0: i0 as f64 * NODE, z0: k0 as f64 * NODE, cell: NODE, nx, nz, h: vec![f64::NAN; nx * nz] };
     let mut out = Models { i0, k0, dtm: empty(), dsm: empty(), whose: vec![u8::MAX; nx * nz] };
     for (n, (i, k, l)) in all.into_iter().enumerate() {
