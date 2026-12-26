@@ -230,10 +230,19 @@ fn only_the_door_opens_a_file() {
     }
 }
 
+/// A file without its module of tests: from its first line to the first that closes at the margin.
+fn without_tests(t: &str) -> String {
+    let Some((code, rest)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return t.into() };
+    let after = rest.split_once("\n}\n").map_or("", |r| r.1);
+    format!("{code}\n{after}")
+}
+
 #[test]
 fn the_game_writes_neither_folder() {
+    let hidden = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() {}\n}\nfn c() {}\n";
+    assert_eq!(without_tests(hidden), "fn a() {}\nfn c() {}\n");
     // It may read both formats; what makes an object of one, or writes the folder, stays in
-    // that folder's baker.
+    // that folder's baker. (A file's own tests may write a made-up folder to read.)
     for name in ["m7-physics", "m7-mcp", "m7-scene", "m7-app"] {
         let mut todo = vec![crates().join(name)];
         while let Some(at) = todo.pop() {
@@ -243,7 +252,7 @@ fn the_game_writes_neither_folder() {
                 } else if p.extension().is_some_and(|x| x == "rs") {
                     let t = std::fs::read_to_string(&p).unwrap();
                     for w in ["write_set", "Kind::Map", "Kind::Ground", "osm_format::write", "osm_format::compile", "open_format::write"] {
-                        assert!(!t.contains(w), "{}: {w} is a baker's", p.display());
+                        assert!(!without_tests(&t).contains(w), "{}: {w} is a baker's", p.display());
                     }
                 }
             }
