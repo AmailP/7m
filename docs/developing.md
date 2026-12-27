@@ -149,7 +149,9 @@ Workspace:
   v12): `cargo run --release -p m7-osm -- OUT_DIR OSM_SOURCES packaging/inputs/osm.txt packaging/inputs/osm-sources.ron [BRICK...]`.
 - `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
   `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron [BRICK...]`.
-  `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
+  `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
+  `scripts/fetch-sources.sh sources [AREA]` downloads (930 MB in all; `--list` names the areas, `--check` compares a folder
+  with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
   file its path, SHA-256, bytes, source, licence and origin, tabs between. The baker stops on

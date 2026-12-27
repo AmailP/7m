@@ -34,6 +34,9 @@ was done to the file. A new source is described in `packaging/inputs/open-source
 and folders, and what its files leave out, most often the unit of the heights and what they are measured from.
 Take both from the publisher's own page.
 
+`scripts/fetch-sources.sh FOLDER [AREA]` downloads those files, the ones on the two lists and no others,
+from the project's own store into `FOLDER/osm` and `FOLDER/open`, and checks each one's size and SHA-256.
+
 ## The sites
 
 ### Lidar: Ministry of the Environment, "Download Banca Dati PST"
