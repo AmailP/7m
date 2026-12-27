@@ -871,7 +871,12 @@ impl Roads {
                             let p = at(s, d);
                             [p[0], s.y - s.crown * d + side * s.slope * d, p[1]]
                         });
-                        out.push(Line3 { pts: pts.collect() });
+                        // (the road on the rail's right, on both its sides)
+                        let mut pts: Vec<[f64; 3]> = pts.collect();
+                        if k == 1 {
+                            pts.reverse();
+                        }
+                        out.push(Line3 { pts });
                     }
                 }
             }

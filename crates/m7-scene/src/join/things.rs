@@ -560,13 +560,25 @@ fn guard_rails(map: &Brick) -> impl Iterator<Item = Vec<P2>> + '_ {
 }
 
 /// The guard rails: those along the roads ([`Roads::rails`]), and what else the map draws, on the
-/// ground.
+/// ground. A rail runs with its road on the right: its posts stand on its left.
 pub fn rails_beside(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec<Line3> {
     let mut out = roads.rails(land, plan, built_up(map, land), by_line(guard_rails(map)));
     let there = by_line(out.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect::<Vec<P2>>()).collect::<Vec<_>>().into_iter());
     for l in guard_rails(map) {
         let pts: Vec<[f64; 3]> = split(&l, 1.0).into_iter().map(|p| [p[0], if there(p) { f64::NAN } else { land.at(p) }, p[1]]).collect();
-        out.extend(pts.split(|p| !p[1].is_finite()).filter(|p| p.len() > 4).map(|p| Line3 { pts: p.to_vec() }));
+        for part in pts.split(|p| !p[1].is_finite()).filter(|p| p.len() > 4) {
+            // (the nearest road on its right, whichever way the map draws it)
+            let left = |w: &[[f64; 3]]| {
+                let (r, i, _) = roads.nearest([w[0][0], w[0][2]])?;
+                let p = roads.roads[r].samples[i].p;
+                Some(((p[0] - w[0][0]) * (w[1][2] - w[0][2]) - (p[1] - w[0][2]) * (w[1][0] - w[0][0])).signum())
+            };
+            let mut pts = part.to_vec();
+            if part.windows(2).filter_map(left).sum::<f64>() > 0.0 {
+                pts.reverse();
+            }
+            out.push(Line3 { pts });
+        }
     }
     out
 }

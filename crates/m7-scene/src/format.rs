@@ -793,7 +793,8 @@ pub struct Scene {
     pub grid: Grid,
     pub cover: CoverGrid,
     pub roads: Vec<Road>,
-    /// Guard rails: (x, road-side base height, z) along the rail.
+    /// Guard rails: (x, road-side base height, z) along the rail, the road on its right (the posts
+    /// stand on its left).
     pub rails: Vec<Line3>,
     /// Concrete barriers closing the road ends.
     pub barriers: Vec<Line3>,

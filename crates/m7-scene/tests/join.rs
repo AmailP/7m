@@ -215,6 +215,41 @@ fn a_street_over_falling_ground_stands_on_a_wall_in_a_town() {
     assert!(s.rails.is_empty(), "no rail where a parapet stands");
 }
 
+/// A guard rail runs with the road on its right, on both sides of the road and where the map draws
+/// it farther off, whichever way it was drawn: its posts, on its left, stand behind the beam.
+#[test]
+fn a_guard_rails_posts_stand_away_from_the_road() {
+    let m = middle(cell());
+    let right = |s: &Scene| {
+        assert!(!s.rails.is_empty());
+        s.rails.iter().all(|l| {
+            l.pts.windows(2).all(|w| {
+                let near = s.roads[0].samples.iter().map(|q| q.p).min_by(|a, b| (a[0] - w[0][0]).hypot(a[1] - w[0][2]).total_cmp(&(b[0] - w[0][0]).hypot(b[1] - w[0][2]))).unwrap();
+                // (x to the east and z to the south: a quarter turn to the right is (-dz, dx))
+                (near[0] - w[0][0]) * (w[0][2] - w[1][2]) + (near[1] - w[0][2]) * (w[1][0] - w[0][0]) > 0.0
+            })
+        })
+    };
+    let cliff = ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None);
+    let level = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
+    for back in [false, true] {
+        // (the fall lies on the road's right, and on its left when the road is drawn the other way)
+        let mut r = road(m, 300);
+        if back {
+            r.pts.reverse();
+        }
+        assert!(right(&joined(&Brick { roads: vec![r], ..Default::default() }, &cliff)), "road drawn back {back}");
+        for off in [-12.0, 12.0] {
+            let mut pts = [[100.0, off], [140.0, off]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec();
+            if back {
+                pts.reverse();
+            }
+            let map = Brick { roads: vec![road(m, 300)], barriers: vec![Line { id: 9, kind: barrier::GUARD_RAIL, pts, ..Default::default() }], ..Default::default() };
+            assert!(right(&joined(&map, &level)), "{off} m off, drawn back {back}");
+        }
+    }
+}
+
 /// Guard rails stand where cars go fast and the ground falls away: beside a provincial road
 /// outside a town, not in it, and never beside a lane; there only what the map draws.
 #[test]
@@ -233,7 +268,7 @@ fn guard_rails_belong_to_fast_roads_over_falling_ground() {
         let s = joined(&map, g);
         let beside = |l: &m7_scene::format::Line3| l.pts.iter().all(|p| s.roads[0].samples.iter().any(|q| (p[2] - q.p[1] - q.hw[1] - 0.4).abs() < 0.05 && (p[1] - q.y).abs() < 0.3));
         assert!(s.rails.iter().all(beside));
-        s.rails.iter().map(|l| (l.pts[l.pts.len() - 1][0] - l.pts[0][0]).round() as i64).collect()
+        s.rails.iter().map(|l| (l.pts[l.pts.len() - 1][0] - l.pts[0][0]).abs().round() as i64).collect()
     };
     // (the road is 6 m wide, its verge ends 4.1 m from its line)
     let falls = |over: f64| ground(cell(), beside(m, -4.0, over, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None);
