@@ -461,6 +461,35 @@ fn a_retaining_wall_without_the_lidar_fits_its_road() {
     }
 }
 
+/// No earth stands out past a wall that holds a street up, whichever way the street runs over the nodes.
+#[test]
+fn nothing_stands_out_past_a_wall_below_a_street() {
+    let m = middle(cell());
+    for (ux, uz) in [(1.0, 0.0), (0.8, 0.6), (0.6, 0.8), (0.7071, -0.7071)] {
+        let place = move |along: f64, right: f64| [m[0] + along * ux - right * uz, m[1] + along * uz + right * ux];
+        let right = move |p: P2| (p[1] - m[1]) * ux - (p[0] - m[0]) * uz;
+        let g = ground_with(cell(), |_| None, |_| 0.0, |_| None, move |p| 40.0 - right(p) / 19.1 * 14.0);
+        let mut r = through(7, &(0..=15).map(|i| place(20.0 * i as f64, 0.0)).collect::<Vec<_>>());
+        r.ways[0].kind = way::RESIDENTIAL;
+        let w = Line { id: 3, kind: barrier::RETAINING, pts: [50.0, 250.0].map(|a| place(a, 3.6).map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        let s = joined(&Brick { roads: vec![r], barriers: vec![w], ..Default::default() }, &g);
+        assert_eq!(s.walls.len(), 1);
+        let t = SceneTerrain::new(&s);
+        let w = &s.walls[0];
+        let out = w.pts.iter().map(|p| right(*p)).fold(f64::MIN, f64::max);
+        for a in 80..220 {
+            let c = place(a as f64, 0.0);
+            let far = |p: P2| (p[0] - c[0]).hypot(p[1] - c[1]);
+            let q = s.roads[0].samples.iter().min_by(|a, b| far(a.p).total_cmp(&far(b.p))).unwrap();
+            for past in [0.8, 1.5, 2.5] {
+                let p = place(a as f64, out + past);
+                let y = t.ground_at(p[0], p[1]) - q.y;
+                assert!(y < -2.5, "way {ux} {uz} at {a}, {past} m past the wall: {y}");
+            }
+        }
+    }
+}
+
 /// A railway behind a wall of the map keeps its height, however near the wall is.
 #[test]
 fn a_wall_leaves_the_railway_behind_it_where_it_is() {
@@ -656,6 +685,11 @@ fn a_footway_off_a_street_is_closed_by_bollards() {
     let p = posts(&map);
     assert_eq!(p.len(), 3, "{p:?}");
     assert!(p.iter().all(|p| (p[0] - 100.0).abs() < 1.2 && (3.1..4.5).contains(&p[1])), "{p:?}");
+    // (they stand on the street's bank, not on the ground it is cut into)
+    let s = joined(&map, &ground(cell(), |p| Some(if p[1] - m[1] > 2.0 { 25.0 } else { 20.0 }), |_| 0.0, |_| None));
+    let y = s.roads[0].samples[100].y;
+    let on: Vec<&Wall> = s.walls.iter().filter(|w| w.kind == wall::FREE && w.pts.len() == 2).collect();
+    assert!(on.len() == 3 && on.iter().all(|w| (w.top[0] - y - 0.9).abs() < 0.5), "{y} {:?}", on.iter().map(|w| w.top[0]).collect::<Vec<_>>());
 }
 
 /// The signs of a road 400 m long going east in a village's eastern half: (kind, how far along, how

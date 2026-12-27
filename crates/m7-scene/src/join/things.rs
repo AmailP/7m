@@ -515,9 +515,9 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
                     continue;
                 }
                 if let Some((hill, holds)) = hill {
-                    // (a node belongs to the nearest of the wall's places; those before it go first)
-                    let before = b.before(p, &land.win).into_iter().map(|n| (n, 0.0, b.level));
-                    let behind = b.behind(p, &land.win).into_iter().map(|(n, t, d)| (n, d, b.level + holds + t * (hill - holds)));
+                    // (a node belongs to the nearest of the wall's places; those on its low side go first)
+                    let before = b.before(p, &land.win).into_iter().filter(|_| holds > 0.0).map(|n| (n, 0.0, b.level));
+                    let behind = b.behind(p, &land.win, holds < 0.0).into_iter().map(|(n, t, d)| (n, d, b.level + holds + t * (hill - holds)));
                     for (n, d, y) in before.chain(behind).filter(|v| !land.measured(land.win.place(v.0))) {
                         let at = laid.entry(n).or_insert((d, y));
                         *at = if (d, y) < *at { (d, y) } else { *at };
@@ -598,7 +598,8 @@ pub fn bollards(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec<Wal
             let u = [(c[0] - a[0]) / d, (c[1] - a[1]) / d];
             for off in [-APART, 0.0, APART] {
                 let q = [c[0] - off * u[1], c[1] + off * u[0]];
-                let y = land.at(q);
+                let street = held::beside(roads, q).into_iter().min_by(|a, b| a.past().total_cmp(&b.past()));
+                let y = street.map_or(land.at(q), |b| b.on_bank(land.at(q)));
                 if gap(q) >= 0.1 && y.is_finite() {
                     let end = |s: f64| [q[0] + 0.5 * s * THICK * u[0], q[1] + 0.5 * s * THICK * u[1]];
                     out.push(Wall { pts: vec![end(-1.0), end(1.0)], foot: vec![y - 0.1; 2], top: vec![y + HIGH; 2], thick: THICK, kind: wall::FREE });

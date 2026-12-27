@@ -97,12 +97,17 @@ impl Beside {
         land.at([p[0] + ASIDE * self.out[0], p[1] + ASIDE * self.out[1]]) > self.level
     }
 
+    /// How far across the road a node of the ground is joined with those beside it [m].
+    fn joined(&self, w: &Win) -> f64 {
+        let [x, z] = self.out;
+        w.cell * x.abs().max(z.abs()).max((x + z).abs())
+    }
+
     /// The nodes of the ground that lie before a wall at `p`, from the road's edge on, and those under
     /// the road and behind the wall whose ground would rise between the two: a node is joined with those
     /// beside it, a cell away.
     pub fn before(&self, p: P2, w: &Win) -> Vec<usize> {
-        let [x, z] = self.out;
-        let joined = w.cell * x.abs().max(z.abs()).max((x + z).abs());
+        let ([x, z], joined) = (self.out, self.joined(w));
         let reach = ((self.past.max(0.0) + joined + w.cell) / w.cell).ceil() as i64;
         let (i, k) = ((p[0] / w.cell).round() as i64, (p[1] / w.cell).round() as i64);
         let on = |n: &usize| {
@@ -114,23 +119,34 @@ impl Beside {
     }
 
     /// The nodes of the ground behind a wall at `p` as far as the coarse model does not say how it lies,
-    /// with how far along the way there each is (0 to 1) and how far from `p` [m].
-    pub fn behind(&self, p: P2, w: &Win) -> Vec<(usize, f64, f64)> {
-        let far = POST - self.past;
+    /// with how far along the way there each is (0 to 1) and how far from `p` [m]. Of a wall that holds the
+    /// road up (`below`) with those before it whose ground would stand out past it.
+    pub fn behind(&self, p: P2, w: &Win, below: bool) -> Vec<(usize, f64, f64)> {
+        let (far, from) = (POST - self.past, if below { -self.joined(w) } else { 0.0 });
         let reach = (far / w.cell).ceil() as i64 + 1;
         let (i, k) = ((p[0] / w.cell).round() as i64, (p[1] / w.cell).round() as i64);
         let on = |n: usize| {
             let v = [w.place(n)[0] - p[0], w.place(n)[1] - p[1]];
             let (d, aside) = (v[0] * self.out[0] + v[1] * self.out[1], v[0] * self.out[1] - v[1] * self.out[0]);
             // (a wall's places are 2 m apart, and farther behind the outside of a bend)
-            (d > 0.0 && d < far && aside.abs() <= 3.0).then(|| (n, d / far, v[0].hypot(v[1])))
+            (d > from && d < far && aside.abs() <= 3.0).then(|| (n, d.max(0.0) / far, v[0].hypot(v[1])))
         };
         (-reach..=reach).flat_map(|a| (-reach..=reach).map(move |b| (i + a, k + b))).filter_map(|(i, k)| on(w.index(i, k)?)).collect()
+    }
+
+    pub fn past(&self) -> f64 {
+        self.past
     }
 
     /// Whether a wall that runs along `way` runs along the road, not away from it: under 45 degrees to it.
     pub fn along(&self, way: P2) -> bool {
         (way[0] * self.out[0] + way[1] * self.out[1]).abs() <= 0.7
+    }
+
+    /// The height of the road's bank at the place, which goes from the road's edge to the ground, at `y`.
+    pub fn on_bank(&self, y: f64) -> f64 {
+        let bank = crate::terrain::EMBANK_SLOPE * self.past.max(0.0);
+        y.clamp(self.level - bank, self.level + bank)
     }
 
     /// How high a wall shows that holds a street up in a town.
