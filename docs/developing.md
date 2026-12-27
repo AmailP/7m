@@ -146,9 +146,9 @@ Workspace:
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
-  v12): `cargo run --release -p m7-osm -- OUT_DIR OSM_SOURCES packaging/inputs/osm.txt packaging/inputs/osm.ron [BRICK...]`.
+  v12): `cargo run --release -p m7-osm -- OUT_DIR OSM_SOURCES packaging/inputs/osm.txt packaging/inputs/osm-sources.ron [BRICK...]`.
 - `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
-  `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open.ron [BRICK...]`.
+  `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron [BRICK...]`.
   `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
@@ -157,8 +157,8 @@ Workspace:
   reviewed list the run is given (`packaging/inputs/osm.txt`, `open.txt`), and prints which list and
   description it was held to, with their SHA-256. To add a file: put
   it in the folder, add its line to both lists, and have the change to `packaging/inputs/` reviewed. A new folder or source is described in
-  `packaging/inputs/osm.ron` or `open.ron` (their heads say how), with its credit in
-  `packaging/world/v12/`, and needs no code. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
+  `packaging/inputs/osm-sources.ron` or `open-sources.ron` (their heads say how), and needs no code: the baker adds
+  its credit to the licence file it writes where `packaging/world/v12/` does not have it yet. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
   (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
   a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
   says, and the baker stops where neither does. The map never goes into `sources/open/`, nor anything made from it.

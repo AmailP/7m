@@ -26,7 +26,7 @@ use land::{points, Placed, Rings};
 use line::{box_of, meet, P2};
 use m7_cells::cut::Cutter;
 use m7_cells::geo::FRAME_LEVEL;
-use m7_cells::object::LEVEL;
+use m7_cells::object::{write_set, LEVEL};
 use m7_cells::s2cell::Cell;
 use m7_inputs::{Form, Inputs, Takes};
 use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Tags, Thing, Water, FAR_LEVEL, FOLDER, LICENCE};
@@ -38,7 +38,7 @@ use std::path::Path;
 
 /// What this baker takes: extracts of the map, under the map's licence. Which folders hold them,
 /// and whose they are, is described in a file the run is given.
-pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[], credits: LICENCE };
+pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[] };
 /// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of what it
 /// [`TAKES`] and nothing else, which only this crate can make.
 pub struct Sources(Inputs);
@@ -279,6 +279,6 @@ pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, 
     }
     let made = compile(sources, bricks)?;
     let n = made.iter().filter(|o| o.kind == Kind::Map).count();
-    let (objects, bytes) = m7_osm_format::write(made, out)?;
+    let (objects, bytes) = write_set(&mut made.into_iter(), &sources.0.licence(LICENCE), out)?;
     Ok(Written { bricks: n, objects, bytes })
 }

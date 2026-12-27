@@ -33,6 +33,6 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("the CC Baker\nusage: m7-open OUT_DIR INPUT_DIR LIST SOURCES [BRICK...]\n  writes OUT_DIR/open/ from open data under CC BY and like terms: the files of INPUT_DIR,\n  each on its list (sources.txt) and on the reviewed one (LIST: packaging/inputs/open.txt).\n  SOURCES: what the sources are (packaging/inputs/open.ron).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
+    eprintln!("the CC Baker\nusage: m7-open OUT_DIR INPUT_DIR LIST SOURCES [BRICK...]\n  writes OUT_DIR/open/ from open data under CC BY and like terms: the files of INPUT_DIR,\n  each on its list (sources.txt) and on the reviewed one (LIST: packaging/inputs/open.txt).\n  SOURCES: what the sources are (packaging/inputs/open-sources.ron).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
     std::process::exit(2);
 }

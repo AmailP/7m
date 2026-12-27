@@ -30,7 +30,7 @@ page adds how each site works and what to watch for.
 
 The bakers of format v12 read files in the form `packaging/inputs/open.txt` and `osm.txt` list, not
 as the sites give them: heights as GeoTIFFs, unchanged in value, each line's last column saying what
-was done to the file. A new source is described in `packaging/inputs/open.ron`: its licence, credit
+was done to the file. A new source is described in `packaging/inputs/open-sources.ron`: its licence, credit
 and folders, and what its files leave out, most often the unit of the heights and what they are measured from.
 Take both from the publisher's own page.
 

@@ -1,17 +1,20 @@
 // The sources of the CC Baker, by their names in the list beside (open.txt). A key to a line.
 //   licence   as the list gives it
-//   credit    words of the licence file that goes out with the bricks
+//   credit    what the licence file that goes out with the bricks says of it
 //   folders   of GeoTIFFs, what each holds and where it is; the first part of a path is its region:
 //     ground    the ground of a region
 //     surface   what the same survey saw first, coming from above: trees, roofs, the ground
 //     coarse    a model of the ground far round and in the holes, its posts on whole arc seconds
 //   says      what else there is to say of its files:
-//     cells     "copies of a 2 m UTM grid": the pixels are copies of the nearest cell of that grid,
-//               which is found again under them; without this the pixels are the survey's own
+//     copied_cells_m, copied_cells_on
+//               the pixels are copies of the nearest cell of another grid: how far apart its cells
+//               are [m], and the map it lies on ("UTM": the zone of the region). That grid is found
+//               again under them. Without these the pixels are the survey's own.
 //     and what a file leaves out (where a file says it too, both must say the same):
 //     heights   "metres above the sea"; for metres also feet or US feet, for the sea the ellipsoid
 //     system    the EPSG code of its coordinates
-//     nodata, scale, offset, band
+//     nodata    the number that stands for no height, or "none" where every pixel has one
+//     scale, offset, band
 // None of today's files says what its heights are measured in and from: that is said here.
 [
     (
@@ -23,7 +26,10 @@
             ("surface", "coast/surface"),
         ],
         says: [
-            ("cells", "copies of a 2 m UTM grid"),
+            ("copied_cells_m", "2"),
+            ("copied_cells_on", "UTM"),
+            // The geoid ITALGEO 2005: the survey's technical specification of 2013. (Of the parts
+            // flown before it: not found. The lowest ground on this shore is at -0.8 m.)
             ("heights", "metres above the sea"),
         ],
     ),
@@ -36,6 +42,7 @@
             ("surface", "busa/surface"),
         ],
         says: [
+            // The geoid ITALGEO 2005 (docs/real-roads.md, "The Busa").
             ("heights", "metres above the sea"),
         ],
     ),
@@ -47,7 +54,9 @@
             ("coarse", "copernicus"),
         ],
         says: [
+            // The geoid EGM2008, EPSG:3855: the product handbook, issue 5.0.
             ("heights", "metres above the sea"),
+            ("nodata", "none"),
         ],
     ),
 ]

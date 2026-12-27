@@ -6,7 +6,7 @@ use crate::geo::{latlon_to_utm, utm_to_latlon, Tangent};
 use crate::heights::Tile;
 use crate::mosaic::Mosaic;
 use crate::nodes::{each, Grid, Sums, BAND};
-use m7_inputs::{Entry, Inputs};
+use m7_inputs::{Entry, Inputs, Source};
 use m7_open_format::NODE;
 
 /// How much wider than the nodes are apart a pixel may be: a map's metres are up to so much
@@ -46,10 +46,15 @@ fn hull(all: impl IntoIterator<Item = [f64; 2]>) -> [f64; 4] {
     all.into_iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[0]), a[3].max(b[1])])
 }
 
-/// The spacing a source's description gives the grid its pixels are copies of [m].
-fn copies(says: &str) -> Result<f64, String> {
-    let of = says.strip_prefix("copies of a ").and_then(|s| s.strip_suffix(" m UTM grid")).and_then(|s| s.parse::<f64>().ok());
-    of.filter(|c| *c > 0.0 && *c <= NODE).ok_or(format!("cells = {says}: not 'copies of a {NODE} m UTM grid', or of a closer one"))
+/// The spacing a source's description gives the grid its pixels are copies of [m]; the map that
+/// grid lies on is UTM's, of the zone of the region.
+fn copies(s: &Source) -> Result<Option<f64>, String> {
+    let (cell, on) = match (s.says("copied_cells_m"), s.says("copied_cells_on")) {
+        (None, None) => return Ok(None),
+        (cell, on) => (cell.unwrap_or("nothing"), on.unwrap_or("nothing")),
+    };
+    let size = cell.parse::<f64>().ok().filter(|c| *c > 0.0 && *c <= NODE).filter(|_| on == "UTM");
+    size.map(Some).ok_or(format!("'{}': pixels that are copies of cells of {cell} m on {on}: this baker finds cells of {NODE} m or less on UTM", s.name))
 }
 
 impl<'a> Region<'a> {
@@ -64,7 +69,7 @@ impl<'a> Region<'a> {
         if let Some(e) = ground.entries.iter().chain(&surface.entries).find(|e| e.source != first.source) {
             return Err(format!("{}: a region is one lidar's, '{}' beside '{}'", e.path, inputs.sources()[e.source].name, source.name));
         }
-        let copies = source.says("cells").map(|c| copies(c).map_err(|x| format!("'{}': {x}", source.name))).transpose()?;
+        let copies = copies(source)?;
         let mut round = Vec::new();
         for e in &ground.entries {
             round.extend(Tile::of(&ground, e)?.outline());

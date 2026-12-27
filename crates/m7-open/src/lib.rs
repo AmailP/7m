@@ -7,7 +7,7 @@
 //! (`outside.rs`, `crates/m7-cells/tests/walls.rs`). What needs a line of the map is the game's.
 //!
 //! - **It knows no source.** Which there are, under which licence, and what each folder holds is
-//!   said in `packaging/inputs/open.ron`; where a file lies, in which coordinates, how
+//!   said in `packaging/inputs/open-sources.ron`; where a file lies, in which coordinates, how
 //!   close its pixels are and how its numbers are heights, by the file itself (`heights.rs`).
 //! - **As measured.** No road is cut into the ground and no lake or sea has a bed: both take
 //!   the map. A small hole in the ground is closed from the ground round it (`holes.rs`) before
@@ -37,7 +37,7 @@ mod tiff;
 use coarse::Coarse;
 use lidar::{Dem, Files, Region};
 use m7_cells::cut::{Cutter, Part};
-use m7_cells::object::LEVEL;
+use m7_cells::object::{write_set, LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_cells::{geo, geo::FRAME_LEVEL};
@@ -49,12 +49,11 @@ use std::path::Path;
 /// What this baker takes: heights as GeoTIFFs, under a licence that asks for the credit alone. A
 /// folder of it holds the ground of a region, what stands on it as seen from above, or the coarse
 /// model: ground seen from far, and posts in the lidar's holes. A source's name is the same in its
-/// description, in the input folder's list and in the bricks, and its credit stands in the licence.
+/// description, in the input folder's list and in the bricks, and its credit goes out in the licence.
 pub const TAKES: Takes = Takes {
     licences: &["CC BY 4.0", "Copernicus DEM licence"],
     roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff)],
-    keys: &["cells", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5]],
-    credits: LICENCE,
+    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5]],
 };
 /// How far round a brick the coarse model's far ground goes [m] (as far as the game's far
 /// view reaches past a region).
@@ -417,6 +416,6 @@ pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, 
         return Err(format!("{}: is there already; a set is written whole, into a new folder", out.join(FOLDER).display()));
     }
     let made = compile(sources, bricks)?;
-    let (objects, bytes) = m7_open_format::write(made.objects, out)?;
+    let (objects, bytes) = write_set(&mut made.objects.into_iter(), &sources.0.licence(LICENCE), out)?;
     Ok(Written { objects, bytes, without: made.without, empty: made.empty })
 }

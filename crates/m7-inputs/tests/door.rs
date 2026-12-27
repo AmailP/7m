@@ -3,12 +3,12 @@
 use m7_inputs::{apart, described, sha256, Form, Inputs, Takes, LIST, README};
 use std::path::PathBuf;
 
-const GRID: Takes = Takes { licences: &["CC BY 4.0"], roles: &[("ground", Form::HeightTiff), ("far", Form::HeightTiff)], keys: &["scale"], credits: "Data: Some people,\n  CC BY 4.0." };
+const GRID: Takes = Takes { licences: &["CC BY 4.0"], roles: &[("ground", Form::HeightTiff), ("far", Form::HeightTiff)], keys: &["scale"] };
 const TEXT: &str = r#"// words
 [(
     name: "Some lidar",
     licence: "CC BY 4.0",
-    credit: "Some people, CC BY 4.0",
+    credit: "Some lidar: Some people, CC BY 4.0",
     folders: [("ground", "a"), ("ground", "b"), ("far", "a/far")],
     says: [],
 )]"#;
@@ -211,8 +211,8 @@ fn a_description_that_is_not_right_stops_it() {
     for (from, to, says) in [
         (r#"licence: "CC BY 4.0""#, r#"licence: "ODbL 1.0""#, "Some lidar: under 'ODbL 1.0', where this baker takes CC BY 4.0"),
         (r#"licence: "CC BY 4.0","#, "", "missing field"),
-        (r#"credit: "Some people, CC BY 4.0""#, r#"credit: """#, "its credit does not stand in the licence"),
-        ("Some people", "Other people", "its credit does not stand in the licence"),
+        (r#"credit: "Some lidar: Some people, CC BY 4.0""#, r#"credit: """#, "its credit does not name it"),
+        ("Some lidar: Some", "Some", "its credit does not name it"),
         (r#""b""#, r#""a""#, "a: described twice"),
         (r#""b""#, r#""../b""#, "not a folder of the input folder"),
         (r#""b""#, r#""b/""#, "not a folder of the input folder"),
@@ -220,9 +220,9 @@ fn a_description_that_is_not_right_stops_it() {
         ("says: []", r#"says: [("colour", "1")]"#, "Some lidar: colour: not a word this baker knows"),
         ("says: []", r#"says: [("scale", "1"), ("scale", "1")]"#, "scale: said twice"),
         ("says: []", r#"says: [], more: 1"#, "more"),
-        ("Some lidar", "", "no name for a source"),
-        (")]", r#"), (name: "Some lidar", licence: "CC BY 4.0", credit: "Some people", folders: [("ground", "c")], says: [])]"#, "Some lidar: described twice"),
-        (")]", r#"), (name: "Other", licence: "CC BY 4.0", credit: "Some people", folders: [], says: [])]"#, "Other: no folder"),
+        (r#"name: "Some lidar""#, r#"name: """#, "no name for a source"),
+        (")]", r#"), (name: "Some lidar", licence: "CC BY 4.0", credit: "Some lidar: Some people", folders: [("ground", "c")], says: [])]"#, "Some lidar: described twice"),
+        (")]", r#"), (name: "Other", licence: "CC BY 4.0", credit: "Some lidar: Some people", folders: [], says: [])]"#, "Other: no folder"),
         (TEXT, "[]", "names no source"),
         (TEXT, "", "the sources' description: "),
     ] {
@@ -246,6 +246,10 @@ fn the_list_and_the_description_are_files_outside_the_folder() {
     for (f, b) in [("list.txt", l.as_bytes()), ("sources.ron", TEXT.as_bytes())] {
         assert!(i.summary().contains(&format!("held to {}, SHA-256 {}", by.join(f).display(), sha256(b))), "{}", i.summary());
     }
+    // What goes out with the bricks names every source, once.
+    let text = "Data:\n- Some lidar: Some\n  people, CC BY 4.0\n";
+    assert_eq!(i.licence(text), text);
+    assert_eq!(i.licence("Data:\n"), "Data:\n\nAnd data from:\n\n- Some lidar: Some people, CC BY 4.0\n");
     // Its own list does not approve it.
     let e = Inputs::open(&p, &GRID, &p.join(LIST), &by.join("sources.ron")).unwrap_err();
     assert!(e.contains("lie one inside the other"), "{e}");

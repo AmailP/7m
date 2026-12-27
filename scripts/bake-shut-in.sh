@@ -24,22 +24,22 @@ shut() { # BAKER INPUT OUTPUT, then what to run
         (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private\") (subpath \"/opt\")
             (subpath \"/usr/local\") (subpath \"/Library\") (subpath \"/Applications\"))
         (allow file-read-data (subpath \"$input\") (subpath \"$to\") (literal \"$bin/$baker\")
-            (literal \"$lists/$kind.txt\") (literal \"$lists/$kind.ron\"))" "$@"
+            (literal \"$lists/$kind.txt\") (literal \"$lists/$kind-sources.ron\"))" "$@"
 }
-bake() { # BAKER INPUT OUTPUT and what must be shut to it
+bake() { # BAKER INPUT OUTPUT, the other's input folder and the other's kind, which must be shut to it
     # (first that its own list can be read and the others cannot)
     shut "$1" "$2" "$3" /bin/cat "$2/sources.txt" >/dev/null
-    for f in "$4" "$here/Cargo.toml"; do
+    for f in "$4/sources.txt" "$lists/$5.txt" "$lists/$5-sources.ron" "$here/Cargo.toml"; do
         [ -f "$f" ] || { echo "bake-shut-in: $f: not there to try" >&2; exit 1; }
         if shut "$1" "$2" "$3" /bin/cat "$f" >/dev/null 2>&1; then
             echo "bake-shut-in: $1 can read $f, nothing baked" >&2
             exit 1
         fi
     done
-    shut "$1" "$2" "$3" "$bin/$1" "$3" "$2" "$lists/${1#m7-}.txt" "$lists/${1#m7-}.ron"
+    shut "$1" "$2" "$3" "$bin/$1" "$3" "$2" "$lists/${1#m7-}.txt" "$lists/${1#m7-}-sources.ron"
 }
-bake m7-osm "$osm" "$out/by-osm" "$open/sources.txt"
-bake m7-open "$open" "$out/by-open" "$osm/sources.txt"
+bake m7-osm "$osm" "$out/by-osm" "$open" open
+bake m7-open "$open" "$out/by-open" "$osm" osm
 if shut m7-open "$open" "$out/by-open" /bin/cat "$out/by-osm/osm/LICENCE.txt" >/dev/null 2>&1; then
     echo "bake-shut-in: m7-open could read osm/" >&2
     exit 1

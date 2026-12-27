@@ -5,17 +5,15 @@
 //! The register is the `crs-definitions` crate's, the maps' formulas are `proj4rs`'s: a number of
 //! the register needs no code here.
 //!
-//! **A SIMPLIFICATION**, as the bricks' own: WGS84, ETRS89 and the systems the register gives with
-//! no shift from them are one and the same. (They part by some decimetres: the plates move.) A
-//! system on an older national datum lies up to hundreds of metres off and its shift is known to
-//! metres only: it is refused.
+//! **A SIMPLIFICATION**, as the bricks' own: WGS84, ETRS89 and every system the register gives with
+//! no shift from WGS84 are one and the same. (ETRS89 and WGS84 part by less than a metre, as the
+//! plates move; some of the others, such as those of North America and Australia, by one or two: from
+//! general knowledge, not computed.) Any other system is refused.
 
 use proj4rs::{transform::transform, Proj};
 
 /// The maps whose formulas are used.
 const MAPS: [&str; 4] = ["utm", "tmerc", "lcc", "laea"];
-/// Degrees with heights over the ellipsoid as their third number (WGS84, ETRS89, RDN2008).
-const WITH_HEIGHTS: [u32; 3] = [4979, 4937, 6705];
 
 pub enum System {
     /// x is the longitude and y the latitude [deg].
@@ -24,16 +22,26 @@ pub enum System {
     Map(Box<[Proj; 2]>),
 }
 
+fn definition(epsg: u32) -> Option<crs_definitions::Def> {
+    u16::try_from(epsg).ok().and_then(crs_definitions::from_code)
+}
+
 impl System {
+    /// Whether this number of the register is one of coordinates, read here or not.
+    pub fn is_one(epsg: u32) -> bool {
+        definition(epsg).is_some()
+    }
+
     pub fn of(epsg: u32) -> Result<System, String> {
-        let known = u16::try_from(epsg).ok().and_then(crs_definitions::from_code).ok_or(format!("EPSG:{epsg}: no coordinates this baker's register knows"))?;
+        let known = definition(epsg).ok_or(format!("EPSG:{epsg}: no coordinates this baker's register knows"))?;
         let says: Vec<(&str, &str)> = known.proj4.split_whitespace().map(|w| w.trim_start_matches('+')).map(|w| w.split_once('=').unwrap_or((w, ""))).collect();
         let say = |k: &str| says.iter().find(|s| s.0 == k).map(|s| s.1);
         let unshifted = say("datum") == Some("WGS84") || say("towgs84").is_some_and(|t| t.split(',').all(|v| v.parse() == Ok(0.0)));
         if !unshifted || say("nadgrids").is_some() || say("pm").is_some() {
             return Err(format!("EPSG:{epsg}: its datum is neither WGS84 nor ETRS89, and the shift is not known well enough: have the file brought to one of them"));
         }
-        if WITH_HEIGHTS.contains(&epsg) {
+        // (degrees with such a height as their third number)
+        if known.wkt.contains("CS[ellipsoidal,3]") {
             return Err(format!("EPSG:{epsg}: heights over the ellipsoid: this baker has no geoid to bring them to the sea's"));
         }
         let map = say("proj").unwrap_or("");
@@ -60,7 +68,7 @@ impl System {
                 }
             }
         };
-        if ll[0].abs() <= 90.0 && ll[1].abs() <= 360.0 { ll } else { [f64::NAN; 2] }
+        if ll[0].abs() <= 90.0 && ll[1].abs() <= 180.0 { ll } else { [f64::NAN; 2] }
     }
 }
 

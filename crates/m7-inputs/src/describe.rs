@@ -30,8 +30,6 @@ pub struct Takes<'a> {
     pub roles: &'a [(&'a str, Form)],
     /// What else a description may say of a source.
     pub keys: &'a [&'a str],
-    /// The text that goes out with what it bakes, in which every source's credit stands.
-    pub credits: &'a str,
 }
 
 /// A folder of a source.
@@ -49,7 +47,8 @@ pub struct Folder {
 pub struct Source {
     pub name: String,
     pub licence: String,
-    credit: String,
+    /// What the licence of the bricks says of it ([`crate::Inputs::licence`]).
+    pub credit: String,
     pub folders: Vec<Folder>,
     says: BTreeMap<String, String>,
 }
@@ -62,7 +61,7 @@ impl Source {
 }
 
 /// The words of a text, one blank between them.
-fn words(t: &str) -> String {
+pub fn words(t: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -110,16 +109,14 @@ pub fn sources(text: &str, takes: &Takes) -> Result<Vec<Source>, Vec<String>> {
         }
         out.push(s);
     }
-    let credits = words(takes.credits);
     let mut folders = BTreeSet::new();
     for s in &out {
         let name = &s.name;
         if !takes.licences.contains(&s.licence.as_str()) {
             faults.push(format!("{name}: under '{}', where this baker takes {}", s.licence, takes.licences.join(", ")));
         }
-        let credit = words(&s.credit);
-        if credit.is_empty() || !credits.contains(&credit) {
-            faults.push(format!("{name}: its credit does not stand in the licence of what is baked: {credit}"));
+        if !words(&s.credit).contains(name.as_str()) {
+            faults.push(format!("{name}: its credit does not name it: {}", s.credit));
         }
         if s.folders.is_empty() {
             faults.push(format!("{name}: no folder"));

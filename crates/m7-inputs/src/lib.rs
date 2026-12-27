@@ -267,6 +267,14 @@ impl Inputs {
         }
     }
 
+    /// The licence that goes out with the bricks: this text, and the credit of every source that
+    /// it does not have yet.
+    pub fn licence(&self, text: &str) -> String {
+        let has = describe::words(text);
+        let more: String = self.sources.iter().map(|s| describe::words(&s.credit)).filter(|c| !has.contains(c)).map(|c| format!("- {c}\n")).collect();
+        if more.is_empty() { text.into() } else { format!("{text}\nAnd data from:\n\n{more}") }
+    }
+
     /// The content of a file, as the list says it is.
     fn check(&self, e: &Entry) -> Result<Vec<u8>, String> {
         let at = self.root.join(&e.path);

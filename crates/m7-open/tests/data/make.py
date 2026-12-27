@@ -20,7 +20,7 @@ def hill(lat, lon):
 
 def system(epsg):
     s = osr.SpatialReference()
-    s.ImportFromEPSG(epsg)
+    s.ImportFromEPSG(epsg) if isinstance(epsg, int) else s.ImportFromProj4(epsg)
     s.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     return s
 
@@ -95,6 +95,8 @@ write("feet", unit="ft", metres=0.3048)
 write("no-system", says=False)
 write("no-nodata", tag=False)
 write("old-datum", epsg=3003)
+write("ellipsoid", epsg=4979, size=(84, 54), pixel=(1e-5, 1e-5))
+write("own-map", epsg="+proj=tmerc +lat_0=0 +lon_0=11 +k=0.9995 +x_0=300000 +y_0=0 +datum=WGS84 +units=m +no_defs")
 write("wide", size=(16, 15), pixel=(4.0, 4.0))
 # A photo: three colours of 8 bits.
 f = gdal.GetDriverByName("GTiff").Create("photo.tif", 20, 10, 3, gdal.GDT_Byte, ["COMPRESS=LZW", "PHOTOMETRIC=RGB", "PREDICTOR=2"])

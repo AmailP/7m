@@ -9,9 +9,9 @@ use m7_inputs::{Entry, Source};
 
 /// The keys of a source's description this reads, for `m7_inputs::Takes`.
 pub const KEYS: [&str; 6] = ["system", "heights", "scale", "offset", "nodata", "band"];
-/// Between these lies every height of dry land [m]: the shore of the lowest lake is at -430 and
-/// the highest top at 8,849 (rounded away from both). A number outside is none, whatever it is for.
-const LAND: [f64; 2] = [-1000.0, 9000.0];
+/// Between these lies every height of dry land [m]: the shore of the lowest lake is at about -430
+/// and the highest top at 8,849 (rounded away from both). A number outside is none, whatever it is for.
+const LAND: [f64; 2] = [-500.0, 9000.0];
 
 /// A foot, and the older one of the United States' surveys [m]: both exact by definition.
 const FOOT: f64 = 0.3048;
@@ -27,6 +27,7 @@ pub struct Tile<'a> {
     pub system: System,
     band: usize,
     single: bool,
+    /// The number that stands for no height; None where every pixel has one.
     nodata: Option<f64>,
     /// Metres are the number times this and plus that.
     scale: [f64; 2],
@@ -69,12 +70,14 @@ fn unit_of(h: &Head, band: usize) -> Result<Option<f64>, String> {
 
 /// Whether the file counts its heights from the sea (true) or from the ellipsoid, by the register's
 /// number (4096). The register has a great many: those known here are the two geoids of the whole
-/// earth, and the numbers that GeoTIFF gives to ellipsoids; of another the description has the word.
+/// earth, and, as heights over an ellipsoid, the numbers that GeoTIFF gives to ellipsoids and those
+/// of coordinates (degrees with such a height, which writers put here too); of another the
+/// description has the word.
 fn from_sea(h: &Head) -> Option<bool> {
     match h.keys.get(&4096)? {
         3855 | 5773 => Some(true),
         5001..=5033 => Some(false),
-        _ => None,
+        k => System::is_one(*k as u32).then_some(false),
     }
 }
 
@@ -92,11 +95,19 @@ impl<'a> Tile<'a> {
         let place = h.place.ok_or("the file does not say where its pixels lie")?;
         // (3072 a map's number, 2048 that of the degrees a map is made on or the file is in; 1024
         // which of the two it is; 32767 is "none of the register's")
-        let code = |k: u16| h.keys.get(&k).filter(|c| ![0, 32767].contains(*c)).map(|c| *c as u32);
+        let code = |k: u16| match h.keys.get(&k).copied().unwrap_or(0) {
+            0 => Ok(None),
+            32767 => Err("coordinates of the file's own making, none of the register's: have it brought to one of those"),
+            c => Ok(Some(c as u32)),
+        };
         let file = match h.keys.get(&1024) {
-            Some(1) => code(3072),
-            Some(2) => code(2048),
-            None => code(3072).or(code(2048)),
+            Some(1) => {
+                // (the degrees its map is made on are to be such as this baker takes, too)
+                h.keys.get(&2048).filter(|c| ![0, 32767].contains(*c)).map(|c| System::of(*c as u32)).transpose()?;
+                code(3072)?
+            }
+            Some(2) => code(2048)?,
+            None => code(3072)?.or(code(2048)?),
             Some(k) => return Err(format!("coordinates of model {k}, neither a map nor degrees")),
         };
         let system = settled("the coordinates' EPSG code", file, whole("system")?)?.ok_or_else(|| missing("which coordinates it is in", "system"))?;
@@ -119,7 +130,8 @@ impl<'a> Tile<'a> {
         // (a file that gives neither has its numbers as they are, as GDAL reads it)
         let scale = settled("scale", of_band("scale")?, number("scale")?)?.unwrap_or(1.0);
         let offset = settled("offset", of_band("offset")?, number("offset")?)?.unwrap_or(0.0);
-        let nodata = settled("no-data value", h.nodata, number("nodata")?)?;
+        let none = if s.says("nodata") == Some("none") { Some(None) } else { number("nodata")?.map(Some) };
+        let nodata = settled("no-data value", h.nodata.map(Some), none)?.ok_or_else(|| missing("which number stands for no height, or that every pixel has one", "nodata"))?;
 
         let said = s.says("heights").map(|v| {
             let of = v.split_once(" above the ").and_then(|(u, from)| Some((unit(u)?, match from { "sea" => true, "ellipsoid" => false, _ => return None })));
@@ -169,7 +181,7 @@ impl<'a> Tile<'a> {
             }
             let h = *v * self.scale[0] + self.scale[1];
             if !(LAND[0]..=LAND[1]).contains(&h) {
-                let says = self.nodata.map_or("nothing says which number stands for none (nodata = ...)".to_string(), |n| format!("the one that stands for none is {n}"));
+                let says = self.nodata.map_or("it is said that every pixel has one".to_string(), |n| format!("the number that stands for none is {n}"));
                 return Err(named(format!("{h} m at column {}, row {} is no height on land, and {says}", n % self.cols, n / self.cols)));
             }
             *v = h;
@@ -282,7 +294,7 @@ mod tests {
         assert!(fault("feet", &[]).contains("what its heights are measured from (heights = ...)"));
         assert!(fault("no-system", &[SEA][..]).contains("which coordinates it is in (system = ...)"));
         assert!(fault("bands-apart", &[SEA][..]).contains("which of its 3 bands has the heights (band = ...)"));
-        assert!(fault("no-nodata", &[SEA][..]).contains("-9999 m at column 0, row 0 is no height on land, and nothing says which number stands for none (nodata = ...)"));
+        assert!(fault("no-nodata", &[SEA][..]).contains("which number stands for no height, or that every pixel has one (nodata = ...)"));
         // Said by the description, it bakes to the same ground.
         let plain = nodes(&ground("plain", &[SEA]).unwrap(), 22.0);
         assert_eq!(nodes(&ground("no-system", &[SEA, ("system", "25832")]).unwrap(), 22.0), plain);
@@ -294,12 +306,16 @@ mod tests {
         for (name, says, fault) in [
             ("feet", &[SEA][..], "the heights' unit in metres: the file says 0.3048, its source's description 1.0"),
             ("plain", &[SEA, ("system", "25833")], "the coordinates' EPSG code: the file says 25832, its source's description 25833"),
-            ("plain", &[SEA, ("nodata", "0")], "no-data value: the file says -9999.0"),
+            ("plain", &[SEA, ("nodata", "0")], "no-data value: the file says Some(-9999.0)"),
             ("i16-zstd-p2", &[SEA, ("scale", "0.1")], "scale: the file says 0.01"),
             ("plain", &[("heights", "metres above the ellipsoid")], "no geoid"),
             ("plain", &[("heights", "yards above the sea")], "neither metres nor feet"),
             ("plain", &[SEA, ("band", "2")], "no band 2"),
             ("plain", &[SEA, ("scale", "small")], "no number"),
+            ("plain", &[SEA, ("nodata", "none")], "no-data value"),
+            ("no-nodata", &[SEA, ("nodata", "none")], "-9999 m at column 0, row 0 is no height on land"),
+            ("ellipsoid", &[SEA], "heights from the sea: the file says false"),
+            ("own-map", &[SEA, ("system", "25832")], "coordinates of the file's own making"),
             ("old-datum", &[SEA][..], "EPSG:3003: its datum"),
             ("wide", &[SEA][..], "pixels of 4.00 m by 4.00 m"),
             ("no-system", &[SEA, ("system", "4326")], "nowhere on the earth"),
@@ -320,7 +336,11 @@ mod tests {
         let own = &s.0.sources()[0];
         let with = |keys: &[(u16, u16)]| Tile::with("a", &h(keys), own).map(|t| t.scale[0]);
         assert_eq!(with(&[(4096, 3855), (4099, 9001)]), Ok(1.0));
-        assert!(with(&[(4096, 5030)]).unwrap_err().contains("heights from the sea: the file says false"));
+        for k in [5030, 4979, 4937, 4959] {
+            assert!(with(&[(4096, k)]).unwrap_err().contains("heights from the sea: the file says false"), "{k}");
+        }
+        // The map's own degrees on an old datum.
+        assert!(with(&[(2048, 4265)]).unwrap_err().contains("EPSG:4265: its datum"));
         assert!(with(&[(4099, 9003)]).unwrap_err().contains("the heights' unit"));
         assert!(with(&[(4099, 9095)]).unwrap_err().contains("EPSG:9095"));
         assert!(with(&[(3076, 9002)]).unwrap_err().contains("not in metres"));
@@ -335,7 +355,7 @@ mod tests {
     fn every_file_of_the_input_folder_has_its_place_and_its_heights() {
         let s = {
             let lists = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/inputs");
-            Sources::open(std::path::Path::new(&std::env::var("M7_FOR_OPEN").expect("M7_FOR_OPEN: the folder")), &lists.join("open.txt"), &lists.join("open.ron")).unwrap()
+            Sources::open(std::path::Path::new(&std::env::var("M7_FOR_OPEN").expect("M7_FOR_OPEN: the folder")), &lists.join("open.txt"), &lists.join("open-sources.ron")).unwrap()
         };
         let all = s.0.entries();
         let files = Files { inputs: &s.0, entries: all.iter().collect() };

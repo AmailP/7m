@@ -1,11 +1,13 @@
 //! GeoTIFF files, whoever wrote them: the numbers of a band, and what the file says of where they
 //! lie and what they are ([`Head`]). TIFF and BigTIFF, either byte order, strips or tiles, bands
-//! together or apart, whole numbers and floating-point ones of 8 to 64 bits; stored as they
-//! are or by PackBits, LZW, deflate or Zstandard, with any of the predictors.
+//! together or apart, whole numbers and floating-point ones of 8 to 64 bits (the
+//! door lets heights of 16 and more in); stored as they are or by PackBits, LZW, deflate or
+//! Zstandard, with any of the predictors.
 //!
-//! The `tiff` crate reads them. Zstandard it has through a C library alone: its blocks are
-//! unpacked here (`ruzstd`), and every file goes to it under a header of our own, which says
-//! "numbers, stored so" and nothing of colours ([`band`]).
+//! The `tiff` crate reads them. Two kinds of block are unpacked here first: Zstandard's, which it
+//! has through a C library alone (`ruzstd`), and LZW's, of which it refuses right ones that lack
+//! their end's mark (`weezl`, which it uses itself). Every file goes to it under a header of our own,
+//! which says "numbers, stored so" and nothing of colours ([`band`]).
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
@@ -15,6 +17,11 @@ use tiff::tags::{ByteOrder, Tag};
 /// The compression number of Zstandard blocks, and of blocks stored as they are.
 const ZSTD: u64 = 50_000;
 const STORED: u64 = 1;
+const LZW: u64 = 5;
+/// The most pixels a file has, and bytes a block (16,384 pixels each way; a damaged header can
+/// claim any number).
+const MOST: usize = 1 << 28;
+const MOST_BYTES: usize = 1 << 31;
 
 /// What a file says of itself.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +60,10 @@ impl Head {
 type Reader<'a> = Decoder<Cursor<&'a [u8]>>;
 
 fn reader(bytes: &[u8]) -> Result<Reader<'_>, String> {
-    Ok(Decoder::new(Cursor::new(bytes)).map_err(|e| format!("tiff: {e}"))?.with_limits(Limits::unlimited()))
+    let mut l = Limits::default();
+    // (a tag's values stand in the file)
+    (l.ifd_value_size, l.decoding_buffer_size, l.intermediate_buffer_size) = (bytes.len(), MOST_BYTES, MOST_BYTES);
+    Ok(Decoder::new(Cursor::new(bytes)).map_err(|e| format!("tiff: {e}"))?.with_limits(l))
 }
 
 fn tag<T>(d: &mut Reader, n: u16, of: fn(Value) -> tiff::TiffResult<T>) -> Result<Option<T>, String> {
@@ -96,6 +106,10 @@ fn place(d: &mut Reader, half: bool) -> Result<Option<[f64; 6]>, String> {
             [m[3], m[0], m[1], m[7], m[4], m[5]]
         }
         (None, Some(&[x, y, ref z @ ..]), Some(&[i, j, _, e, n, up])) => {
+            // (a size below zero is read as one above by some programs and as a turn by others)
+            if x <= 0.0 || y <= 0.0 {
+                return Err("tiff: a pixel size that is not above zero".into());
+            }
             if z.iter().any(|z| *z != 0.0 && *z != 1.0) || up != 0.0 {
                 return Err("tiff: a pixel size or a tie point that moves the heights too".into());
             }
@@ -131,6 +145,9 @@ pub fn head(bytes: &[u8]) -> Result<Head, String> {
     let nodata = tag(d, 42113, Value::into_string)?.map(|t| read(&t)).transpose()?;
     let items = tag(d, 42112, Value::into_string)?.map_or(Ok(Vec::new()), |x| items(&x))?;
     let bands = number(d, 277, 1)? as usize;
+    if tag(d, 338, Value::into_u64_vec)?.is_some_and(|e| e.iter().any(|e| [1, 2].contains(e))) {
+        return Err("tiff: a band says how much its pixels count, which this baker does not read: have it written as no-data".into());
+    }
     let single = (tag(d, 258, Value::into_u64_vec)?.and_then(|b| b.first().copied()), tag(d, 339, Value::into_u64_vec)?.and_then(|b| b.first().copied())) == (Some(32), Some(3));
     // Smaller copies of it may follow; a mask says what of it holds, which nothing here reads.
     while d.more_images() {
@@ -152,12 +169,40 @@ fn put(out: &mut Vec<u8>, le: bool, v: u64, n: usize) {
     }
 }
 
+/// The `whole` bytes of an LZW block, after those in `out`. (A block may end without the code that
+/// says so.)
+fn unpack(b: &[u8], out: &mut Vec<u8>, whole: usize) -> Result<(), String> {
+    // (a block begins with the code that clears the table, 9 bits of 100000000; the first writers'
+    // had their bits the other way round)
+    if b[0] != 0x80 {
+        return Err("tiff: lzw: a block that does not begin as one".into());
+    }
+    let mut d = weezl::decode::Decoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8);
+    let (start, mut read) = (out.len(), 0);
+    let mut at = start;
+    out.resize(start + whole, 0);
+    while at < out.len() {
+        let r = d.decode_bytes(&b[read..], &mut out[at..]);
+        (read, at) = (read + r.consumed_in, at + r.consumed_out);
+        match r.status {
+            Ok(weezl::LzwStatus::Ok) => {}
+            Ok(_) => break,
+            Err(e) => return Err(format!("tiff: lzw: {e}")),
+        }
+    }
+    out.truncate(at);
+    Ok(())
+}
+
 /// The numbers of a band (from 1), row by row from the first, as they are stored; NaN in a block
 /// the file leaves out.
 pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     let d = &mut reader(bytes)?;
     let (width, height) = d.dimensions().map(|d| (d.0 as usize, d.1 as usize)).map_err(|e| format!("tiff: {e}"))?;
     let bands = number(d, 277, 1)? as usize;
+    if width.checked_mul(height).is_none_or(|n| n > MOST) || bands > u16::MAX as usize {
+        return Err(format!("tiff: {width} by {height} pixels of {bands} bands: too many"));
+    }
     if !(1..=bands).contains(&band) {
         return Err(format!("tiff: no band {band}, it has {bands}"));
     }
@@ -167,6 +212,9 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     }
     let format = tag(d, 339, Value::into_u64_vec)?.and_then(|f| f.first().copied()).unwrap_or(1);
     let (pack, predictor) = (number(d, 259, STORED)?, number(d, 317, 1)?);
+    if number(d, 266, 1)? != 1 {
+        return Err("tiff: bytes with their bits in reverse".into());
+    }
     let apart = number(d, 284, 1)? == 2;
     let tiled = tag(d, 322, Value::into_u64)?.is_some();
     // Its blocks: how wide and high they are, where they begin and how long they are.
@@ -180,7 +228,7 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     }
     let first = if apart { (band - 1) * each } else { 0 };
     let per = if apart { 1 } else { bands };
-    let full = w.checked_mul(h).and_then(|n| n.checked_mul(per * bits as usize / 8)).ok_or("tiff: blocks too large")?;
+    let full = w.checked_mul(h).and_then(|n| n.checked_mul(per * bits as usize / 8)).filter(|n| *n <= MOST_BYTES).ok_or("tiff: blocks too large")?;
 
     // The same blocks of this band under a header of our own, a BigTIFF's.
     let le = matches!(d.byte_order(), ByteOrder::LittleEndian);
@@ -191,6 +239,8 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     let (mut at, mut sizes) = (Vec::new(), Vec::new());
     for n in first..first + each {
         let (a, l) = (from[n] as usize, long[n] as usize);
+        // (the last strip ends with the picture, a tile never does)
+        let whole = if tiled { full } else { full / h * h.min(height - (n - first) * h) };
         at.push(out.len() as u64);
         if a > 0 && l > 0 {
             let b = a.checked_add(l).and_then(|e| bytes.get(a..e)).ok_or("tiff: a block past the file's end")?;
@@ -198,14 +248,14 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
                 let mut z = ruzstd::decoding::StreamingDecoder::new(b).map_err(|e| format!("tiff: zstd: {e}"))?;
                 // (never more than a block holds, whatever it says)
                 z.by_ref().take(full as u64).read_to_end(&mut out).map_err(|e| format!("tiff: zstd: {e}"))?;
+            } else if pack == LZW {
+                unpack(b, &mut out, whole)?;
             } else {
                 out.extend(b);
             }
         }
         let size = out.len() - at[at.len() - 1] as usize;
-        // (the last strip ends with the picture, a tile never does)
-        let whole = if tiled { full } else { full / h * h.min(height - (n - first) * h) };
-        if (pack == ZSTD || pack == STORED) && size > 0 && size < whole {
+        if [ZSTD, LZW, STORED].contains(&pack) && size > 0 && size < whole {
             return Err("tiff: a block shorter than its numbers".into());
         }
         sizes.push(size as u64);
@@ -218,7 +268,7 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     let every = |n: u64| (per as u64, vec![n; per]);
     let one = |n: usize| (1, vec![n as u64]);
     // (tag, the bytes of a value, how many, the values or where they stand)
-    let mut entries = vec![(256, 4, one(width)), (257, 4, one(height)), (258, 2, every(bits)), (259, 2, one(if pack == ZSTD { STORED } else { pack } as usize)), (262, 2, one(1)), (277, 2, one(per)), (317, 2, one(predictor as usize)), (339, 2, every(format))];
+    let mut entries = vec![(256, 4, one(width)), (257, 4, one(height)), (258, 2, every(bits)), (259, 2, one(if [ZSTD, LZW].contains(&pack) { STORED } else { pack } as usize)), (262, 2, one(1)), (277, 2, one(per)), (317, 2, one(predictor as usize)), (339, 2, every(format))];
     let list = |k: usize| (each as u64, vec![if each == 1 { [&at, &sizes][k][0] } else { lists[k] }]);
     entries.push((tags[0], 8, list(0)));
     entries.push((tags[1], 8, list(1)));
@@ -295,6 +345,33 @@ mod tests {
     }
 
     #[test]
+    fn a_file_names_the_corners_of_its_pixels_or_their_middles() {
+        // The first pixel's middle, half a metre in from the corner that GDAL's gdalinfo gives for
+        // either file: 693546.719, 5097116.384.
+        for (name, point) in [("plain", Some(&1)), ("middles", Some(&2))] {
+            let h = head(&file(name)).unwrap();
+            assert_eq!(h.keys.get(&1025), point);
+            let p = h.place.unwrap();
+            assert!((p[0] - 693_547.219).abs() < 1e-3 && (p[3] - 5_097_115.884).abs() < 1e-3, "{name}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn an_lzw_block_may_lack_its_ends_mark() {
+        let all: Vec<u8> = (0..9000u32).map(|n| (n * n / 700 % 251) as u8).collect();
+        let packed = weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8).encode(&all).unwrap();
+        for cut in [0, 1] {
+            let mut out = vec![7];
+            unpack(&packed[..packed.len() - cut], &mut out, all.len()).unwrap();
+            assert!(out[0] == 7 && out[1..] == all, "{cut}");
+        }
+        let mut out = Vec::new();
+        unpack(&packed[..200], &mut out, all.len()).unwrap();
+        assert!(out.len() < all.len(), "a block cut short is short");
+        assert!(unpack(&[0, 1, 2, 3], &mut out, 5).unwrap_err().contains("does not begin as one"));
+    }
+
+    #[test]
     fn a_file_cut_short_or_in_disorder_is_an_error() {
         let b = geotiff(3, 2, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2.0, 1.0], [10.0, 20.0], 25832);
         assert_eq!(band(&b, 1).unwrap(), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
@@ -312,6 +389,17 @@ mod tests {
         assert!(band(&with(279, 8), 1).is_err(), "a block shorter than its numbers");
         assert!(band(&with(259, 7), 1).is_err(), "a compression it does not read");
         assert!(band(&with(258, 12), 1).unwrap_err().contains("12 bits"));
+        for (tag, value, says) in [(256, 4_000_000_000, "tiff: "), (257, 4_000_000_000, "tiff: "), (277, 60_000, "tiff: ")] {
+            assert!(band(&with(tag, value), 1).unwrap_err().contains(says), "{tag}");
+        }
+        // Any one byte of its directory wrong: an error or numbers, never more memory than it has.
+        for n in b.len() - 190..b.len() {
+            for v in [0, 1, 0x7f, 0xff] {
+                let mut c = b.clone();
+                c[n] = v;
+                let _ = (head(&c), band(&c, 1));
+            }
+        }
         // A block the file leaves out has no numbers.
         assert!(band(&with(279, 0), 1).unwrap().iter().all(|v| v.is_nan()));
     }

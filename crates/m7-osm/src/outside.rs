@@ -68,7 +68,7 @@ fn map_file(name: &str, date: &str, elements: &[String]) -> File {
 
 /// The reviewed list and the sources, as the repository has them.
 const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
-const DESCRIBED: &str = include_str!("../../../packaging/inputs/osm.ron");
+const DESCRIBED: &str = include_str!("../../../packaging/inputs/osm-sources.ron");
 
 /// The map as a list has it: its source and its licence.
 const MAP: [&str; 2] = ["OpenStreetMap", "ODbL 1.0"];
@@ -82,7 +82,7 @@ fn described(all: &[File]) -> String {
 /// The description of a source of this name and licence, its folders holding the map.
 fn source([name, licence]: [&str; 2], folders: &[&str]) -> String {
     let folders: Vec<(&str, &str)> = folders.iter().map(|f| ("map", *f)).collect();
-    format!("(name: {name:?}, licence: {licence:?}, credit: \"OpenStreetMap contributors\", folders: {folders:?}, says: []),\n")
+    format!("(name: {name:?}, licence: {licence:?}, credit: \"{name}\", folders: {folders:?}, says: []),\n")
 }
 
 /// An input folder held to these descriptions and this list.

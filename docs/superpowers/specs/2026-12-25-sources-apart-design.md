@@ -187,8 +187,10 @@ So the result follows from the files, not from the order in which bricks load.
    checksum, size, source, licence, origin. The baker stops, naming every fault, on a file that is not on the
    list, a source that is not its own, a content that is not its source's (an extract of the map, a brick, a scene file or a
    photo is known by its bytes, whatever its name), a link, or a missing file.
-3. **A list read by a person.** The list is held to the reviewed one in the repository (`packaging/inputs/`), which the program
-   carries, in its order. A new input is a change to that file, seen in review. A test holds each file of
+3. **A list read by a person.** The list is held to the reviewed one in the repository (`packaging/inputs/`), which each run is
+   given, in its order. A file beside it describes the sources: the licence, the credit, what each folder holds and what
+   its files leave out (`osm-sources.ron`, `open-sources.ron`). The licences a baker takes stand in its code. A run prints
+   both files' checksums. A new input is a change to that file, seen in review. A test holds each file of
    `open/` to the record made when it was fetched from its publisher (`tools/data-manifest.txt`).
 4. **Tests both ways**, by handing each baker the other side's files under every name and line; and a bake
    with everything but the baker's own folder shut to it, which gives the same bytes (`scripts/bake-shut-in.sh`).
@@ -196,6 +198,25 @@ So the result follows from the files, not from the order in which bricks load.
 
 What no program can see is where a value typed or drawn by a person was read from. So each drawing of ours
 comes with what it was drawn on, and one drawn on the map, on a photo or over the mixed bricks stays out of `open/`.
+
+## Reading the ground's files
+
+The CC Baker reads any GeoTIFF of heights with one reader; where a file lies, its coordinates and its numbers come
+from the file. The crates it takes, with the versions `Cargo.lock` holds them at:
+
+| Crate | Version | Licence | Lines of Rust | What for |
+|---|---|---|---|---|
+| `tiff` | 0.11.3 | MIT | 8 800 | the container, the blocks, deflate, PackBits, the predictors |
+| `ruzstd` | 0.9.1 | MIT | 12 600 | Zstandard in Rust; in the game's tree through the engine |
+| `weezl` | 0.1.12 | MIT or Apache 2.0 | 3 300 | LZW; `tiff`'s own use of it refuses valid blocks without an end's mark |
+| `proj4rs` | 0.3.1 | MIT or Apache 2.0 | 15 700 | the formulas of the maps |
+| `crs-definitions` | 0.6.0 | CC0 | 18 700, nearly all a table | the EPSG register's numbers for them |
+
+`m7-inputs` reads the descriptions with `ron` 0.12.3 (MIT or Apache 2.0), which the engine has too. The last two of the
+table are held to their exact version in the manifest, since they decide where a height lies.
+
+"Above the sea" is each publisher's own surface: the geoid ITALGEO 2005 for the two lidars, EGM2008 for the coarse model.
+`open-sources.ron` says it at each source.
 
 ## Steps
 

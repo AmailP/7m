@@ -17,7 +17,7 @@ const WALLED: [(&str, &[&str]); 6] = [
     ("m7-osm-format", &["m7-cells"]),
     ("m7-open-format", &["m7-cells"]),
     ("m7-osm", &["m7-cells", "m7-inputs", "m7-osm-format", "serde_json"]),
-    ("m7-open", &["crs-definitions", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ruzstd", "tiff"]),
+    ("m7-open", &["crs-definitions", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ruzstd", "tiff", "weezl"]),
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs. (It does
@@ -246,6 +246,8 @@ fn named<'a>(l: &str, sources: &'a BTreeSet<String>, places: &'a BTreeSet<String
     sources.iter().find(|s| low.contains(&s.to_lowercase())).or_else(|| places.iter().find(|p| texts(l).any(|t| word(t, p))))
 }
 
+/// (Names in the code's texts. A number that stands for a place, or a function called after one, is
+/// for the reader of a change to see.)
 #[test]
 fn no_source_file_or_place_stands_in_the_bakers_code() {
     // All there are, from the lists and the descriptions the bakers are given.
@@ -257,14 +259,14 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
             sources.insert(f[3].into());
             places.extend(f[0].split('/').map(String::from));
         }
-        let text = read(&format!("{f}.ron"));
+        let text = read(&format!("{f}-sources.ron"));
         sources.extend(text.lines().filter_map(|l| Some(l.trim().strip_prefix("name: \"")?.strip_suffix("\",")?.to_string())));
     }
     assert!(sources.len() >= 4 && places.len() > 700);
     // (what a folder is to a baker, which two folders happen to be called too)
     places.retain(|p| !["ground", "surface"].contains(&p.as_str()));
     let mut found = Vec::new();
-    for name in ["m7-inputs", "m7-osm", "m7-open"] {
+    for (name, _) in WALLED {
         for p in std::fs::read_dir(crates().join(name).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.ends_with("outside.rs")) {
             let t = std::fs::read_to_string(&p).unwrap();
             for l in code(name, &t).unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {

@@ -16,7 +16,7 @@ const OFF_ZONE: u32 = 32;
 
 /// The reviewed list and the sources, as the repository has them.
 const REVIEWED: &str = include_str!("../../../packaging/inputs/open.txt");
-const DESCRIBED: &str = include_str!("../../../packaging/inputs/open.ron");
+const DESCRIBED: &str = include_str!("../../../packaging/inputs/open-sources.ron");
 
 /// What a made-up source's heights are.
 pub const SEA: (&str, &str) = ("heights", "metres above the sea");
@@ -32,7 +32,7 @@ pub struct Made {
 /// A lidar whose pixels are its own cells.
 pub const OWN: Made = Made { name: "First lidar", licence: "CC BY 4.0", says: &[SEA] };
 /// A lidar whose pixels are copies of a metric grid's.
-pub const COPIED: Made = Made { name: "Second lidar", licence: "CC BY 4.0", says: &[SEA, ("cells", "copies of a 2 m UTM grid")] };
+pub const COPIED: Made = Made { name: "Second lidar", licence: "CC BY 4.0", says: &[SEA, ("copied_cells_m", "2"), ("copied_cells_on", "UTM")] };
 const COARSE: Made = Made { name: "A coarse model", licence: "Copernicus DEM licence", says: &[SEA] };
 
 fn repo() -> PathBuf {
@@ -121,7 +121,7 @@ fn described(all: &[File]) -> String {
 impl Made {
     /// Its description, with these folders and words.
     pub fn described(&self, folders: &[(&str, &str)], says: &[(&str, &str)]) -> String {
-        format!("(name: {:?}, licence: {:?}, credit: \"CC BY 4.0\", folders: {folders:?}, says: {says:?}),\n", self.name, self.licence)
+        format!("(name: {:?}, licence: {:?}, credit: \"{}: CC BY 4.0\", folders: {folders:?}, says: {says:?}),\n", self.name, self.licence, self.name)
     }
 }
 
@@ -820,6 +820,8 @@ fn the_licence_names_every_source_and_not_the_map() {
     let own = m7_inputs::described(DESCRIBED, &TAKES).unwrap();
     for s in &own {
         assert!(LICENCE.contains(&format!("- {}", s.name)), "{}", s.name);
+        let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words(LICENCE).contains(&words(&s.credit)), "{}: another credit than its description's", s.name);
     }
     assert_eq!(LICENCE.lines().filter(|l| l.starts_with("- ")).count(), own.len(), "a credit for a source it does not have");
     for other in ["OpenStreetMap", "ODbL", "Regione", "AGEA", "photo"] {
