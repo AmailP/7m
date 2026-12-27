@@ -2343,7 +2343,8 @@ pub(crate) mod tests {
     }
 
     /// The roadster driven in the right-hand lane of road `ri` from station `s0` to `s1`, at
-    /// up to `kmh`, less where the road bends (0.5 g); the obstacles are `layout`'s.
+    /// up to `kmh`, less where the road bends (0.5 g); against the road's direction when `s1` lies
+    /// before `s0`; the obstacles are `layout`'s.
     /// Returns the largest contact force [N] with where it was (0: nothing touched), and the
     /// top speed [km/h]; an error: the car did not get to `s1`.
     fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64) -> Result<(f64, f64, f64), (f64, String)> {
@@ -2352,19 +2353,23 @@ pub(crate) mod tests {
         sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
         (sim.layout, sim.terrain) = (layout.clone(), t.clone());
         sim.cars[0].car.set_terrain(sim.terrain.clone());
+        let way = if s1 < s0 { -1.0 } else { 1.0 };
         let lane = |s: f64| {
             let v = t.samples(ri);
-            crate::scene::lane_offset(&v[v.partition_point(|q| q.s < s).min(v.len() - 1)]).max(0.0)
+            way * crate::scene::lane_offset(&v[v.partition_point(|q| q.s < s).min(v.len() - 1)]).max(0.0)
         };
         let (a, yaw, _) = t.road_point(ri, s0, lane(s0));
+        let yaw = if way < 0.0 { yaw + std::f64::consts::PI } else { yaw };
         sim.teleport_level(0, a, yaw, t.design_y(ri, s0, lane(s0)));
         let (mut worst, mut top, mut last_shift, mut moved) = ((0.0f64, 0.0), 0.0f64, 0u64, (s0, 0u64));
-        for tick in 0u64..240_000 {
+        // (four minutes, and a second more for every 8 m)
+        let last = 240_000 + (125.0 * (s1 - s0).abs()) as u64;
+        for tick in 0..last {
             let tl = *sim.cars[0].car.telemetry();
             let cg = sim.cars[0].car.cg_position();
             let f = sim.cars[0].car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
             let (s, d, _) = t.nearest_on(ri, cg.x, cg.z).ok_or((moved.0, "off its road".to_string()))?;
-            if s >= s1 {
+            if way * (s - s1) >= 0.0 {
                 return Ok((worst.0, worst.1, top));
             }
             if (s - moved.0).abs() > 1.0 {
@@ -2378,7 +2383,7 @@ pub(crate) mod tests {
             }
             top = top.max(3.6 * v);
             let look = (0.9 * v).max(7.0);
-            let aim = (s + look).min(t.samples(ri).last().unwrap().s);
+            let aim = (s + way * look).clamp(t.samples(ri)[0].s, t.samples(ri).last().unwrap().s);
             let (tp, _, _) = t.road_point(ri, aim, lane(aim));
             let fl = f.x.hypot(f.z).max(1e-9);
             let (fh, rel) = ([f.x / fl, f.z / fl], [tp[0] - cg.x, tp[1] - cg.z]);
@@ -2386,7 +2391,7 @@ pub(crate) mod tests {
             let delta = (2.0 * sim.cars[0].car.params().wheelbase * alpha.sin() / look).atan();
             let full = sim.cars[0].kind.def().autodrive_full_lock.map_or_else(|| sim.cars[0].car.info().full_lock_deg.abs().to_radians(), |f| f(sim.cars[0].car.params()));
             let bend = (1..12).map(|k| {
-                let q = s + 6.0 * k as f64;
+                let q = s + way * 6.0 * k as f64;
                 let d = t.road_point(ri, q + 3.0, 0.0).1 - t.road_point(ri, q, 0.0).1;
                 ((d + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).abs() / 3.0
             });
@@ -2406,7 +2411,57 @@ pub(crate) mod tests {
                 worst = (force, s);
             }
         }
-        Err((moved.0, format!("not at s {s1:.0} after four minutes")))
+        Err((moved.0, format!("not at s {s1:.0} after {} s", last / 1000)))
+    }
+
+    /// Every main road of the bricks at $M7_BRICKS is driven in the lane at up to 80 km/h, one that
+    /// is not one-way both ways, and the roadster touches nothing. $M7_TILES: these bricks alone
+    /// (tokens, a comma between them).
+    #[test]
+    #[ignore = "needs folders or zips of scene bricks in $M7_BRICKS; minutes"]
+    fn main_roads_are_driven_both_ways_without_contact() {
+        use m7_scene::format::{flags, RoadKind};
+        let only = std::env::var("M7_TILES").ok();
+        let regions = regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap();
+        let mut all: Vec<(&Arc<Bricks>, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
+        all.retain(|(_, c)| only.as_ref().is_none_or(|o| o.split(',').any(|t| t == c.token())));
+        let (next, wrong, metres) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()), std::sync::Mutex::new(0.0));
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    while let Some(&(b, c)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        let d = b.drawn(c).unwrap();
+                        let t = &d.road.terrain;
+                        let layout = crate::layout::Layout::road_scene(&d.road);
+                        for (ri, r) in d.road.scene.roads.iter().enumerate().filter(|(_, r)| r.kind == RoadKind::Main) {
+                            let open: Vec<f64> = r.samples.iter().filter(|q| q.flags & flags::CLOSED == 0).map(|q| q.s).collect();
+                            let (Some(a), Some(z)) = (open.first(), open.last()) else { continue };
+                            let (a, z) = (a + 5.0, z - 5.0);
+                            if z - a < 30.0 {
+                                continue;
+                            }
+                            for (from, to) in [(a, z), (z, a)].into_iter().take(if r.oneway { 1 } else { 2 }) {
+                                *metres.lock().unwrap() += z - a;
+                                let said = match drive_through(t, &layout, ri, from, to, 80.0) {
+                                    Ok((f, _, top)) if f == 0.0 => {
+                                        eprintln!("DRIVEN {} {}: {from:.0} to {to:.0}, up to {top:.0} km/h", c.token(), r.name);
+                                        continue;
+                                    }
+                                    Ok((f, s, _)) => (s, format!("touched something, {:.1} kN", f / 1e3)),
+                                    Err(e) => e,
+                                };
+                                let p = t.road_point(ri, said.0, 0.0).0;
+                                wrong.lock().unwrap().push(format!("{} {} from {from:.0} to {to:.0}: {} at {:.1} {:.1}", c.token(), r.name, said.1, p[0], p[1]));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let (wrong, metres) = (wrong.into_inner().unwrap(), metres.into_inner().unwrap());
+        eprintln!("{} bricks, {:.1} km driven\n{}", all.len(), 1e-3 * metres, wrong.join("\n"));
+        assert!(metres > 0.0, "no main road");
+        assert!(wrong.is_empty(), "{} drives of main roads go wrong", wrong.len());
     }
 
     /// What is wrong in the tunnels of one road: lines of sight cut (all pictures and bricks
@@ -3025,7 +3080,7 @@ pub(crate) mod tests {
 
     /// A stone street across a junction's paved patch is drawn in stone there, where the
     /// tyres feel stone, right up to the paving's edge, as the ribbon is beyond the patch
-    /// (the setts' own draw group, in a brick's picture the paving's mean colour); an
+    /// (the setts' own draw group, by its stones' plain colour); an
     /// asphalt street's patch is asphalt all over.
     /// Along the lattice and at an angle to it, in full and on `low`, in a brick whose piece
     /// of the street starts at any sample of the whole road.
