@@ -499,8 +499,23 @@ impl RoadRt {
         let k = self.gap_end[..n].partition_point(|&e| e <= s);
         (k < n && s < self.gaps[k].s[1]).then_some(k)
     }
+
+    /// Whether a walk that starts at segment `i` can end on a bridge or in a tunnel.
+    #[inline]
+    fn gap_near(&self, i: usize) -> bool {
+        if self.gaps.is_empty() {
+            return false;
+        }
+        let far = WALK + 45 + self.longest_turn;
+        let to = &self.segs[(i + far).min(self.segs.len() - 1)];
+        let n = self.gaps.partition_point(|g| g.s[0] < to.s0 + to.len + GROUP_SKEW);
+        n > 0 && self.gap_end[n - 1] > self.segs[i.saturating_sub(far)].s0 - GROUP_SKEW
+    }
 }
 
+/// A walk along a road goes this many segments at most. (Then up to 15 more where it is stuck, and in a
+/// tight turn from anywhere to anywhere between 15 before it and 15 past it.)
+const WALK: usize = 200;
 /// So far along itself a road that turns back is looked for [m].
 const TURNS: f64 = 40.0;
 /// Where a road's sections cross this close to its paving, a walk along it can already end on the wrong
@@ -542,6 +557,8 @@ struct RoadRt {
     segs: Vec<Seg>,
     /// Its `turns`, by the paving and `PAST_PAVING`.
     turns: Vec<(usize, usize)>,
+    /// The most segments one of them has.
+    longest_turn: usize,
     /// Per section: `Lateral::lim`.
     lim: Vec<[f64; 2]>,
     /// Per section: held by a wall at the formation edge, per side (`Lateral::hold`).
@@ -1576,7 +1593,9 @@ impl SceneTerrain {
                 wall_weights(ss, &|i| ss[i].flags & flags::CLOSED == 0 && !in_gap(&ss[i]))
             };
             let len = pieces[ri].s1 - pieces[ri].s0;
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns: turns(ss.len(), pieces[ri].ds0, |i| (ss[i].p, ss[i].n, ss[i].hw.map(|w| w + PAST_PAVING))), group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
+            let turns = turns(ss.len(), pieces[ri].ds0, |i| (ss[i].p, ss[i].n, ss[i].hw.map(|w| w + PAST_PAVING)));
+            let longest_turn = turns.iter().map(|w| w.1 - w.0).max().unwrap_or(0);
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns, longest_turn, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         // (where stone streets run: a patch near one may hold setts)
@@ -2316,7 +2335,7 @@ impl SceneTerrain {
         loop {
             t = r.segs[i].invert_t(p);
             n += 1;
-            if n > 200 {
+            if n > WALK {
                 break;
             }
             if t < 0.0 && i > 0 && dir <= 0 {
@@ -3311,7 +3330,7 @@ impl SceneTerrain {
         let patch = self.patch_at(c, x, z);
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
-            if p.inset(x, z) >= p.blend && self.items[a..b].iter().all(|i| self.roads[i.0 as usize].gaps.is_empty()) {
+            if p.inset(x, z) >= p.blend && !self.items[a..b].iter().any(|i| self.roads[i.0 as usize].gap_near(i.1 as usize)) {
                 return up(self.patch_height(pi, x, z, rk, None));
             }
         }
