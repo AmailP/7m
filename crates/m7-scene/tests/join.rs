@@ -1955,6 +1955,32 @@ fn a_bore_whose_road_ends_at_its_mouth_is_at_one_height_in_both_bricks() {
     }
 }
 
+/// A street that comes round and passes in a tunnel under itself: a car stands on either, and the
+/// ground over the bore is the street above.
+#[test]
+fn a_street_that_passes_under_itself_has_both_its_heights() {
+    let m = middle(cell());
+    // (level at 100 m where it goes first, down to 88 m on its way round, and through the hill at 88 m)
+    let hill = |p: P2| {
+        let (x, z) = (p[0] - m[0], p[1] - m[1]);
+        Some(if x > 50.0 { 100.0 - 12.0 * ((z - 20.0) / 100.0).clamp(0.0, 1.0) } else if z.abs() < 40.0 { 100.0 } else { 88.0 })
+    };
+    let round = [[-100.0, 0.0], [0.0, 0.0], [100.0, 0.0], [100.0, 130.0], [0.0, 130.0], [0.0, 60.0], [0.0, -60.0], [0.0, -140.0]];
+    let mut r = through(7, &round.map(|p| [m[0] + p[0], m[1] + p[1]]));
+    let of = |from: u32, t: &[(u8, i32)]| Stretch { from, id: 7 + from as u64, kind: way::RESIDENTIAL, tags: tags(&[&[(key::WIDTH, 600)], t].concat()) };
+    r.ways = vec![of(0, &[]), of(5, &[(key::OVER, over::TUNNEL)]), of(6, &[])];
+    let s = joined(&Brick { roads: vec![r], ..Default::default() }, &ground(cell(), hill, |_| 0.0, |_| None));
+    let t = m7_scene::SceneTerrain::new(&s);
+    let near = |a: usize, b: usize| s.roads[0].samples[a..b].iter().min_by(|q, r| (q.p[0] - m[0]).hypot(q.p[1] - m[1]).total_cmp(&(r.p[0] - m[0]).hypot(r.p[1] - m[1]))).unwrap().y;
+    let (over, under) = (near(0, 200), near(400, s.roads[0].samples.len()));
+    assert!((over - 100.0).abs() < 0.5 && (under - 88.0).abs() < 1.5, "{over} over {under}");
+    // (on the street above, and beside it, where the hill is as high)
+    for (x, z) in [(0.0, 0.0), (1.5, 1.5), (-2.0, 1.0), (2.5, -2.5), (0.0, 6.0), (1.0, -7.0), (-1.0, 12.0)] {
+        let on = |y: f64| t.level_height(m[0] + x, m[1] + z, y + 0.3);
+        assert!((on(over) - over).abs() < 0.3 && (on(under) - under).abs() < 0.3, "({x}, {z}): {} and {}, not {over} and {under}", on(over), on(under));
+    }
+}
+
 /// A house on the hill over a tunnel takes nothing of the road under it.
 #[test]
 fn a_house_over_a_tunnel_leaves_its_road_as_wide_as_it_is() {

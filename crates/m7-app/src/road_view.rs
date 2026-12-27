@@ -3521,16 +3521,23 @@ fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
 const PASSES: f64 = 2.0;
 
 /// Whether road `ri`'s surface at (x, z), `s` along it and `y` high, is left to another road that owns
-/// the place: not in its own tunnel or on its own bridge, where the other passes over or under.
+/// the place: not in its own tunnel or on its own bridge, where the other, or the junction that the other's
+/// surface is cut for (`rects_at`), passes over or under. (Over a tunnel's floor that is any other level, as in the
+/// ground model: a low underpass has the road over it a metre up.)
 fn left_to_other(t: &SceneTerrain, ri: usize, s: f64, [x, z]: [f64; 2], y: f64) -> bool {
-    t.owner_road(x, z).is_some_and(|o| o != ri) && !(gap_at(t, ri, s).is_some() && t.owner_level(x, z).is_some_and(|l| (l - y).abs() > PASSES))
+    let own = gap_at(t, ri, s);
+    let least = if own.is_some_and(|g| g.kind == m7_scene::format::StructKind::Tunnel) { m7_scene::terrain::OVERLAP_DY } else { PASSES };
+    let passes = |l: Option<f64>| l.is_some_and(|l| (l - y).abs() > least);
+    t.owner_road(x, z).is_some_and(|o| o != ri) && !(own.is_some() && (passes(t.owner_level(x, z)) || t.patch_level(x, z).is_some() && passes(Some(t.height_at_bare(x, z)))))
 }
 
-/// The junctions' rectangles that road `ri`'s surface is cut at, `s` along it: none where its own tunnel
-/// or bridge passes under or over the junction there.
+/// The junctions' rectangles that road `ri`'s surface is cut at, `s` along it: none in its own tunnel (a
+/// junction's surface is the highest there, the hill over the bore, and leaves the floor to the road) nor where
+/// its own bridge passes over the junction there.
 fn rects_at<'a>(t: &SceneTerrain, ri: usize, s: f64, rects: &'a [[f64; 4]]) -> &'a [[f64; 4]] {
-    if rects.is_empty() || gap_at(t, ri, s).is_none() {
-        return rects;
+    let Some(own) = gap_at(t, ri, s).filter(|_| !rects.is_empty()) else { return rects };
+    if own.kind == m7_scene::format::StructKind::Tunnel {
+        return &[];
     }
     let ss = t.samples(ri);
     let hw = ss[ss.partition_point(|q| q.s < s).min(ss.len() - 1)].hw;

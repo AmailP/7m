@@ -36,7 +36,7 @@ fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
     (0..2).map(|i| ((a[i] - b[i] + 0.5 * TILE[i]).rem_euclid(TILE[i]) - 0.5 * TILE[i]).abs()).fold(0.0, f64::max)
 }
 
-/// Triangles laid in setts, as drawn: corners (world) and their places on the paving [m],
+/// Triangles as drawn, those laid in setts or all: corners (world) and their places on the paving [m],
 /// found by the 4 m squares they touch.
 #[derive(Default)]
 struct Drawn(HashMap<(i32, i32), Vec<[([f64; 3], [f64; 2]); 3]>>);
@@ -48,10 +48,19 @@ impl Drawn {
 
     /// Takes a mesh of the setts' group, standing at `at`. It must carry the pattern.
     fn add(&mut self, m: &Mesh, at: [f64; 3]) {
-        let pos = m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         let Some(VertexAttributeValues::Float32x2(uv)) = m.attribute(Mesh::ATTRIBUTE_UV_0) else {
             panic!("a mesh of setts without the pattern's coordinates, at {at:?}");
         };
+        self.take(m, at, uv);
+    }
+
+    /// Takes any mesh, standing at `at`.
+    fn add_plain(&mut self, m: &Mesh, at: [f64; 3]) {
+        self.take(m, at, &vec![[0.0; 2]; m.count_vertices()]);
+    }
+
+    fn take(&mut self, m: &Mesh, at: [f64; 3], uv: &[[f32; 2]]) {
+        let pos = m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         assert_eq!(uv.len(), pos.len());
         for k in 0..pos.len() / 3 {
             let t: [([f64; 3], [f64; 2]); 3] = std::array::from_fn(|c| {
@@ -70,8 +79,9 @@ impl Drawn {
         }
     }
 
-    /// The places on the paving of the setts drawn at (x, z), within `m` of height `y`.
-    fn at(&self, x: f64, z: f64, y: f64, m: f64) -> Vec<[f64; 2]> {
+    /// The places on the paving of the setts drawn at (x, z), within `m` of height `y`, each with the middle
+    /// of its triangle.
+    fn at(&self, x: f64, z: f64, y: f64, m: f64) -> Vec<([f64; 2], [f64; 3])> {
         let near = self.0.get(&(Self::square(x), Self::square(z))).map_or(&[][..], |v| v);
         let hit = |t: &[([f64; 3], [f64; 2]); 3]| {
             let [a, b, c] = t.map(|c| c.0);
@@ -86,10 +96,93 @@ impl Drawn {
                 return None;
             }
             let mix = |a: f64, b: f64, c: f64| a + u * (b - a) + v * (c - a);
-            ((mix(a[1], b[1], c[1]) - y).abs() < m).then(|| std::array::from_fn(|i| mix(t[0].1[i], t[1].1[i], t[2].1[i])))
+            ((mix(a[1], b[1], c[1]) - y).abs() < m).then(|| (std::array::from_fn(|i| mix(t[0].1[i], t[1].1[i], t[2].1[i])), std::array::from_fn(|i| (a[i] + b[i] + c[i]) / 3.0)))
         };
         near.iter().filter_map(hit).collect()
     }
+}
+
+/// The floors of one brick's tunnels: how many there are, how many places on them were asked, and those with no floor,
+/// by tunnel.
+#[derive(Default)]
+struct Floors {
+    bores: usize,
+    asked: usize,
+    open: BTreeMap<String, Vec<String>>,
+}
+
+fn floors(b: &Bricks, brick: Cell) -> Floors {
+    let f = &b.frame;
+    let mut out = Floors::default();
+    let full = b.full(brick).unwrap();
+    let t = SceneTerrain::new(&full.scene);
+    // (a place on a floor, its tunnel, and how far it is from the mouths and the middle)
+    type Ask = ([f64; 3], String, [f64; 3]);
+    let mut ask: BTreeMap<Cell, Vec<Ask>> = BTreeMap::new();
+    for g in full.scene.structures.iter().filter(|g| g.kind == m7_scene::format::StructKind::Tunnel) {
+        let r = &full.scene.roads[g.road as usize];
+        let of = format!("{} {} ({:?}, ways {:?})", brick.token(), r.name, r.kind, r.osm);
+        let before = out.asked;
+        for q in r.samples.iter().filter(|q| q.s > g.s[0] + 0.5 && q.s < g.s[1] - 0.5).step_by(4) {
+            for d in [0.1 - g.half[0], -q.hw[0], 0.0, q.hw[1], g.half[1] - 0.1] {
+                let p = [q.p[0] + d * q.n[0], q.p[1] + d * q.n[1]];
+                if f.cell(p[0], p[1], BRICK_LEVEL) == brick {
+                    let at = [p[0], t.design_y(g.road as usize, q.s, d), p[1]];
+                    ask.entry(f.cell(p[0], p[1], CHUNK_LEVEL)).or_default().push((at, of.clone(), [q.s - g.s[0], g.s[1] - q.s, d]));
+                    out.asked += 1;
+                }
+            }
+        }
+        out.bores += usize::from(out.asked > before);
+    }
+    let mut drawn: BTreeMap<Cell, Drawn> = BTreeMap::new();
+    for (c, points) in ask {
+        let round: Vec<Cell> = std::iter::once(c).chain(c.neighbours().into_iter().flatten()).filter(|c| b.brick_cells().contains(&c.parent(BRICK_LEVEL).id())).collect();
+        for c in &round {
+            drawn.entry(*c).or_insert_with(|| {
+                let (_, _, at, cut) = crate::world_view::cut_read(b, *c, crate::world_bake::build_origin(f, *c), true, (Preset::High, 0));
+                let mut seen = Drawn::default();
+                cut.unwrap().iter().filter(|m| m.0.detail == Detail::Near).for_each(|m| seen.add_plain(&m.2, at));
+                seen
+            });
+        }
+        let seen = |p: [f64; 3], m: f64| round.iter().flat_map(|c| drawn[c].at(p[0], p[2], p[1], m)).collect::<Vec<_>>();
+        for (p, of, [from, to, d]) in points {
+            if seen(p, 0.25).is_empty() {
+                // (what is drawn there, and what a car stands on, over the floor)
+                let there: Vec<String> = seen(p, 60.0).iter().map(|h| format!("{:.2}", h.1[1] - p[1])).collect();
+                let stands = t.level_height_bare(p[0], p[2], p[1] + 0.3) - p[1];
+                let place = format!("({:.1}, {:.1}) {from:.0} and {to:.0} m from its mouths, {d:.1} m across: drawn {there:?}, a car stands at {stands:.2}", p[0], p[2]);
+                out.open.entry(of).or_default().push(place);
+            }
+        }
+    }
+    out
+}
+
+/// The floor of every tunnel is drawn from wall to wall: every 4 m, in the middle, on the paving's edge
+/// and a hand's breadth from the lining, the near pictures have a triangle at the floor's height.
+#[test]
+fn every_tunnels_floor_reaches_its_lining() {
+    let Some((root, regions)) = regions() else { return };
+    if !crate::world_folders::are_at(&root) {
+        // (bricks of format v11 hold their floors as they were made: 7 of their 18 tunnels have one that stops short)
+        eprintln!("*** SKIPPED: no bricks of two folders in M7_WORLD ***");
+        return;
+    }
+    // (a few bricks at a time: each draws its own chunks, once)
+    let bricks: Vec<(&Bricks, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let all: Vec<Floors> = std::thread::scope(|sc| {
+        let work = || std::iter::from_fn(|| bricks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).map(|(b, c)| floors(b, *c)).collect::<Vec<_>>();
+        let hands: Vec<_> = (0..4).map(|_| sc.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let (bores, asked) = all.iter().fold((0, 0), |n, f| (n.0 + f.bores, n.1 + f.asked));
+    let open: BTreeMap<String, Vec<String>> = all.into_iter().flat_map(|f| f.open).collect();
+    println!("{bores} tunnels, {asked} places on their floors, {} tunnels with an open floor:", open.len());
+    open.iter().for_each(|(of, at)| println!("  {of}: {} places, {}", at.len(), at[..at.len().min(6)].join("\n    ")));
+    assert!(bores > 0 && open.is_empty(), "{} tunnels with an open floor", open.len());
 }
 
 /// Every stone street of the bricks is drawn with the setts' pattern. From the records:
@@ -113,7 +206,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
         bricks.sort();
         // Metres of stone street: in the records; felt as stone at the middle; drawn so there.
         let (mut metres, mut felt, mut drawn) = (0.0f64, 0.0f64, 0.0f64);
-        let mut edges = [0usize; 4];
+        let (mut edges, mut other) = ([0usize; 4], [0usize; 4]);
         let mut off_at: Vec<String> = Vec::new();
         let (mut points, mut off_place, mut worst) = ([0usize; 4], [0usize; 4], [0.0f64; 4]);
         for brick in bricks {
@@ -169,7 +262,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
                 for (p, len, ri) in asked {
                     metres += len;
                     let y = m7_physics::Terrain::height_near(&t, p[0], p[2], p[1] + 0.3);
-                    let Some(place) = t.sett_place(p[0], p[2], y + 0.3) else { continue };
+                    let Some((street, place)) = t.sett_lay(p[0], p[2], y + 0.3) else { continue };
                     // (a junction's paving is drawn in cells, stone or not each, 0.5 m
                     // near and up to 3 m mid: where stone ends in it, the drawn edge is not
                     // quite the felt one)
@@ -180,7 +273,18 @@ fn every_stone_street_is_drawn_with_the_pattern() {
                         points[k] += 1;
                         // (`mid`'s triangles are up to 3 m long: `setts_triangles_carry_their_place`)
                         let tol = if MID.contains(&k) { 0.25 } else { 0.03 };
-                        let e = seen[k].at(p[0], p[2], y, 0.5).into_iter().map(|q| apart(q, place)).fold(f64::INFINITY, f64::min);
+                        // (a triangle is laid whole, as the paving under its middle is (`setts_view::place`): where two
+                        // streets' setts meet inside it, this point has the other street's, at its place on that)
+                        let here = seen[k].at(p[0], p[2], y, 0.5);
+                        let others = |(q, mid): &([f64; 2], [f64; 3])| match t.sett_lay(mid[0], mid[2], mid[1] + 0.3) {
+                            Some((s, at)) if s != street => apart(*q, s.map_or([p[0], -p[2]], |s| t.sett_place_on(s, p[0], p[2], at[1]))) <= tol,
+                            _ => false,
+                        };
+                        let e = here.iter().map(|q| apart(q.0, place)).fold(f64::INFINITY, f64::min);
+                        if e.is_finite() && e > tol && here.iter().all(others) {
+                            other[k] += 1;
+                            continue;
+                        }
                         if e.is_infinite() {
                             all = false;
                             if in_junction {
@@ -203,7 +307,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
             }
         }
         println!(
-            "{}: {metres:.0} m of stone street in the records, {felt:.0} m felt as stone, {drawn:.0} m drawn with the pattern; places off by more than 30 mm (mid 0.25 m), of {points:?} points near, mid brick, mid quarter and whole: {off_place:?}, worst {worst:.3?} m; of them missed inside junctions, where stone ends: {edges:?}",
+            "{}: {metres:.0} m of stone street in the records, {felt:.0} m felt as stone, {drawn:.0} m drawn with the pattern; places off by more than 30 mm (mid 0.25 m), of {points:?} points near, mid brick, mid quarter and whole: {off_place:?}, worst {worst:.3?} m; of them missed inside junctions, where stone ends: {edges:?}; where the drawn triangle is another street's: {other:?}",
             b.face
         );
         off_at.iter().for_each(|o| println!("  off its paving: {o}"));
@@ -211,8 +315,9 @@ fn every_stone_street_is_drawn_with_the_pattern() {
         for k in 0..4 {
             // (as `stream::tests::setts_triangles_carry_their_place`: 1 % near, 3 % mid)
             let few = |n: usize| n * 100 <= points[k] * if MID.contains(&k) { 3 } else { 1 };
-            if !few(off_place[k]) || !few(edges[k]) {
-                wrong.push(format!("{} of {} places off their paving, {} missed inside junctions (geometry {k})", off_place[k], points[k], edges[k]));
+            // (those with the other street's setts count with the ones off their paving: one limit for both)
+            if !few(off_place[k] + other[k]) || !few(edges[k]) {
+                wrong.push(format!("{} of {} places off their paving, {} with another street's setts, {} missed inside junctions (geometry {k})", off_place[k], points[k], other[k], edges[k]));
             }
         }
     }

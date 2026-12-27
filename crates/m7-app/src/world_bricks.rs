@@ -2342,6 +2342,26 @@ pub(crate) mod tests {
         u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&w)
     }
 
+    /// The thing of `layout` nearest to `p`, in words. (A house's sides are 0.1 m thick there, `Layout::road`.)
+    fn nearest_thing(layout: &crate::layout::Layout, p: [f64; 2]) -> String {
+        use crate::layout::{ObstacleKind, Shape};
+        let gap = |o: &crate::layout::Obstacle| match o.shape {
+            Shape::Circle { c, r } => (p[0] - c[0]).hypot(p[1] - c[1]) - r,
+            Shape::Aabb { c, half } => (0..2).map(|k| ((p[k] - c[k]).abs() - half[k]).max(0.0)).fold(0.0, f64::hypot),
+            Shape::Segment { a, b, r, .. } => {
+                let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+                let u = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12)).clamp(0.0, 1.0);
+                (q[0] - u * d[0]).hypot(q[1] - u * d[1]) - r
+            }
+        };
+        let Some(o) = layout.obstacles.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))) else { return "nothing".into() };
+        let what = match (o.kind, o.shape) {
+            (ObstacleKind::Wall, Shape::Segment { r, .. }) if r == 0.1 => "a house's side".to_string(),
+            (kind, _) => format!("{kind:?}"),
+        };
+        format!("{what}, {:?}", o.shape)
+    }
+
     /// The roadster driven in the right-hand lane of road `ri` from station `s0` to `s1`, at
     /// up to `kmh`, less where the road bends (0.5 g); against the road's direction when `s1` lies
     /// before `s0`; the obstacles are `layout`'s.
@@ -2407,6 +2427,10 @@ pub(crate) mod tests {
             }
             sim.tick(&raw);
             let force: f64 = sim.cars[0].contacts_debug().iter().map(|c| c.force.norm()).sum();
+            if force > 0.0 && worst.0 == 0.0 {
+                let p = sim.cars[0].contacts_debug()[0].point;
+                eprintln!("TOUCHED at ({:.2}, {:.2}, {:.2}), {:.0} km/h: {}", p.x, p.y, p.z, 3.6 * v, nearest_thing(layout, [p.x, p.z]));
+            }
             if force > worst.0 {
                 worst = (force, s);
             }

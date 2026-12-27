@@ -288,7 +288,7 @@ pub(crate) fn wall_weights(ss: &[RoadSample], open: &dyn Fn(usize) -> bool) -> V
 const GROUP_SKEW: f64 = 12.0;
 /// Ribbons overlapping at heights less than this apart share one surface: asphalt wins
 /// over a verge, two verges are a paved gore [m].
-const OVERLAP_DY: f64 = 0.3;
+pub const OVERLAP_DY: f64 = 0.3;
 /// Overlapping ribbons' surfaces are blended (`shared_plane`): each weighs in over this
 /// width inside its formation edge and this length before its ends [m].
 const SHARE_EDGE: f64 = 3.0;
@@ -2040,7 +2040,8 @@ impl SceneTerrain {
     /// count).
     ///
     /// The roads are `hits`', which keeps one pass of a road that passes (x, z) twice: the
-    /// nearer (inside its formation first, then the smaller offset). On the hairpin of Via
+    /// nearer (inside its formation first, then the smaller offset), and the other too only where
+    /// one is a bridge or a tunnel over or under the other. On the hairpin of Via
     /// Dante Alighieri the two legs' formations overlap at the inner corner, where the
     /// inner edge folds: a point there is judged by the leg it is nearer to, and can be off
     /// that leg's asphalt while it lies on the other leg's (the kerb's cut follows the
@@ -2523,16 +2524,20 @@ impl SceneTerrain {
         for &(ri, seg) in &self.items[self.start[c] as usize..self.start[c + 1] as usize] {
             let h = self.walk(ri as usize, seg as usize, [x, z], true);
             if ri == prev {
-                // A second pass of the same street: keep the nearer.
+                // A second pass of the same street: the nearer comes first, and the other only counts
+                // where one of them is a bridge or a tunnel over or under the other.
                 if let Some(h) = h {
                     let better = |a: &Hit, b: &Hit| {
                         let u = |q: &Hit| (q.d.abs() - q.lat.formation(q.d)).max(0.0).hypot(q.beyond);
                         u(a) < u(b) || (u(a) == u(b) && a.d.abs() < b.d.abs())
                     };
-                    match k.checked_sub(1).and_then(|j| out[j].filter(|o| o.road == ri as usize).map(|o| (j, o))) {
+                    match out[..k].iter().position(|o| o.is_some_and(|o| o.road == ri as usize)).and_then(|j| out[j].map(|o| (j, o))) {
                         Some((j, o)) => {
-                            if better(&h, &o) {
-                                out[j] = Some(h);
+                            let (first, other) = if better(&h, &o) { (h, o) } else { (o, h) };
+                            out[j] = Some(first);
+                            if self.crosses(&first, &other, x, z) {
+                                out[k] = Some(other);
+                                k += 1;
                             }
                         }
                         None => {
@@ -2549,6 +2554,16 @@ impl SceneTerrain {
                 k += 1;
             }
         }
+    }
+
+    /// Whether one of two passes of a road near (x, z) is a bridge or a tunnel that holds the point, over
+    /// or under the other. (The other need not hold it: the tunnel goes on under the hill beside it.)
+    fn crosses(&self, a: &Hit, b: &Hit, x: f64, z: f64) -> bool {
+        let y = |h: &Hit| {
+            let e = h.lat.formation(h.d);
+            self.centre_y(h.road, h.seg, h.t) + h.lat.offset(h.d.clamp(-e, e))
+        };
+        a.gap != b.gap && [a, b].iter().any(|h| self.level_of(h, x, z, 0.0).is_some()) && (y(a) - y(b)).abs() > OVERLAP_DY
     }
 
     /// `hits_in` for one road alone: its hit in cell `c`, the nearer of its passes.
