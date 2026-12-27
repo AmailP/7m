@@ -479,7 +479,9 @@ mod tests {
                 assert!(near(at, pair(&start["at"])) > 20.0, "{said}: opened at the start of a file it has not");
             }
         }
-        [bad, lost].map(|d| std::fs::remove_dir_all(d).unwrap());
+        for d in [bad, lost] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     fn copy(from: &std::path::Path, to: &std::path::Path) {
