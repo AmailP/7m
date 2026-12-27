@@ -508,6 +508,9 @@ fn a_street_that_ends_in_a_town_says_so_at_its_mouth() {
     // One that goes on over there is no dead end.
     map.roads.push(through(9, &(0..=10).map(|i| [m[0] + 200.0 + 12.0 * i as f64, m[1] + 120.0]).collect::<Vec<_>>()));
     assert!(made(&map).is_empty());
+    // (nor one whose end lies on the paving of a road the map does not join to it)
+    map.roads[2] = through(9, &(0..=10).map(|i| [m[0] + 205.0 + 12.0 * i as f64, m[1] + 121.0]).collect::<Vec<_>>());
+    assert!(made(&map).is_empty());
 }
 
 /// Under a deck the lidar sees nothing: its ground there is the banks', carried across.

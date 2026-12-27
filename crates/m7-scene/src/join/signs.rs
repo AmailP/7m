@@ -202,13 +202,17 @@ impl Signs<'_> {
         }
     }
 
-    /// At the mouth of each street of a town that no other road goes on from, where no square lies
-    /// at its end.
+    /// At the mouth of each street of a town that no other road goes on from, where no square and no
+    /// other road's paving lies at its end.
     fn ends(&mut self, town: impl Fn(P2) -> bool) {
         let plan = self.plan;
         for me in plan.roads.iter().filter(|r| r.class == Class::Street && !r.oneway && r.ends() == [true; 2] && r.meets[0] != r.meets[1]) {
             let last = me.pts.len() - 1;
             let (mouth, end) = if me.meets[0] { (0, last) } else { (last, 0) };
+            let ends_here = |r: usize| self.roads.roads[r].samples.first().into_iter().chain(self.roads.roads[r].samples.last()).any(|s| dist(s.p, me.pts[end]) < 0.1);
+            if self.roads.standing(me.pts[end], 1.0).any(|(r, i, _)| !self.roads.off_ground[r][i] && !ends_here(r)) {
+                continue;
+            }
             if town(me.pts[mouth]) && plan.paving(me.pts[end]) > TURN && last > 2 * BACK / 3 {
                 self.stand(me, mouth, me.meets[0], 0..=(last / 2).min(BACK) as i64, prop::NO_EXIT, 0.0);
             }
