@@ -395,9 +395,13 @@ pub fn town<'a>(map: &Brick, houses: &'a Outlines, land: &Land) -> impl Fn(P2) -
 }
 
 /// The walls of the map and the steps the lidar shows in the ground, off the roads. `held`: the
-/// walls that hold the roads; what lies this near to one [m] is the same step.
-pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads, held: &[Wall]) -> Vec<Wall> {
+/// walls that hold the roads; what lies this near to one [m] is the same step. A step so near to a
+/// road's edge is the road's own bank, and one so near to a house its garden's edge [m] (estimates):
+/// no terrace.
+pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads, houses: &Outlines, held: &[Wall]) -> Vec<Wall> {
     const SAME: f64 = 3.0;
+    const BANK: f64 = 6.0;
+    const GARDEN: f64 = 4.0;
     let mut out = held.to_vec();
     let mut near = Boxes::new(8.0);
     let parts: Vec<[P2; 2]> = held.iter().flat_map(|w| w.pts.windows(2)).map(|w| [w[0], w[1]]).collect();
@@ -435,9 +439,12 @@ pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads, held: &[Wa
             out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick, kind });
         }
     }
+    let by_house = |p: P2| {
+        houses.near.find(crate::world::grow(bounds([&p]), GARDEN)).iter().map(|h| &houses.rings[*h]).any(|r| inside(r, p) || (0..r.len()).any(|i| to_piece(p, r[i], r[(i + 1) % r.len()]) < GARDEN))
+    };
     for s in steps {
         let pts = metres(&s.pts);
-        let free: Vec<usize> = (0..pts.len()).filter(|&i| roads.gap(pts[i], |_, _| false) > 0.5 && land.wet(pts[i]) == DRY && other(pts[i])).collect();
+        let free: Vec<usize> = (0..pts.len()).filter(|&i| roads.gap(pts[i], |_, _| false) > BANK && !by_house(pts[i]) && land.wet(pts[i]) == DRY && other(pts[i])).collect();
         for run in free.chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
             let y = |v: &[i32]| run.iter().map(|&i| v[i] as f64 * 0.01).collect();
             out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y(&s.foot), top: y(&s.top), thick: 0.5, kind: wall::TERRACE });
@@ -536,17 +543,29 @@ fn even(ground: &[f64], i: usize, r: usize) -> f64 {
     near.iter().sum::<f64>() / near.len() as f64
 }
 
-/// The guard rails the map draws, but for those beside one that is there by rule.
-pub fn drawn_rails(map: &Brick, land: &Land, by_rule: &[Line3]) -> Vec<Line3> {
-    /// So near to another a rail is the same one [m].
-    const SAME: f64 = 3.0;
+/// So near to another a rail is the same one [m].
+const SAME_RAIL: f64 = 3.0;
+
+/// Whether a place lies by one of these lines ([`SAME_RAIL`]).
+fn by_line<I: Iterator<Item = Vec<P2>>>(lines: I) -> impl Fn(P2) -> bool + use<I> {
     let mut near = Boxes::new(8.0);
-    let parts: Vec<[P2; 2]> = by_rule.iter().flat_map(|l| l.pts.windows(2)).map(|w| [[w[0][0], w[0][2]], [w[1][0], w[1][2]]]).collect();
-    parts.iter().enumerate().for_each(|(n, w)| near.add(n, crate::world::grow(bounds(w), SAME)));
-    let free = |p: P2| near.find(bounds([&p])).iter().all(|n| to_piece(p, parts[*n][0], parts[*n][1]) > SAME);
-    let mut out = Vec::new();
-    for l in map.barriers.iter().filter(|l| l.kind == barrier::GUARD_RAIL) {
-        let pts: Vec<[f64; 3]> = split(&metres(&l.pts), 1.0).into_iter().map(|p| [p[0], if free(p) { land.at(p) } else { f64::NAN }, p[1]]).collect();
+    let parts: Vec<[P2; 2]> = lines.flat_map(|l| l.windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()).collect();
+    parts.iter().enumerate().for_each(|(n, w)| near.add(n, crate::world::grow(bounds(w), SAME_RAIL)));
+    move |p: P2| near.find(bounds([&p])).iter().any(|n| to_piece(p, parts[*n][0], parts[*n][1]) <= SAME_RAIL)
+}
+
+/// The map's own guard rails.
+fn guard_rails(map: &Brick) -> impl Iterator<Item = Vec<P2>> + '_ {
+    map.barriers.iter().filter(|l| l.kind == barrier::GUARD_RAIL).map(|l| metres(&l.pts))
+}
+
+/// The guard rails: those along the roads ([`Roads::rails`]), and what else the map draws, on the
+/// ground.
+pub fn rails_beside(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec<Line3> {
+    let mut out = roads.rails(land, plan, built_up(map, land), by_line(guard_rails(map)));
+    let there = by_line(out.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect::<Vec<P2>>()).collect::<Vec<_>>().into_iter());
+    for l in guard_rails(map) {
+        let pts: Vec<[f64; 3]> = split(&l, 1.0).into_iter().map(|p| [p[0], if there(p) { f64::NAN } else { land.at(p) }, p[1]]).collect();
         out.extend(pts.split(|p| !p[1].is_finite()).filter(|p| p.len() > 4).map(|p| Line3 { pts: p.to_vec() }));
     }
     out

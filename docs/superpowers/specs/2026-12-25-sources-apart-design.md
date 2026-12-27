@@ -190,6 +190,7 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 | Trees (`things.rs`) | kind of the wood they stand in | place and height; the edge of a flat deck or roof is no tree |
 | The sea (`land.rs`) | the coast's line | beyond it, ground nobody measured or below zero |
 | Lakes (`land.rs`) | the lake's outline | its level; the shore is where the ground rises from it, so a harbour that opens on the lake is water and a mole stands dry |
+| Terrace walls (`things.rs`) | the roads and the houses | the ground's steps, but within 6 m of a road's edge (its own bank) and 4 m of a house |
 | Guard rails (`roads.rs`) | the road's edge, on motorways, and outside towns on the main, secondary and tertiary roads and their slip roads (a design speed of 70 km/h or more: DM 223/1992, DM 6792/2001); elsewhere where the map draws one | the ground falls 1 m or more at 2 in 3 or steeper (DM 2367/2004), beginning within 4 m of the edge; one rail over gaps up to 45 m, each at least 45 m long |
 | Walls of bare stone (`things.rs`) | a building the map calls historic, a church, a castle | its height |
 

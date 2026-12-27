@@ -230,7 +230,10 @@ fn guard_rails_belong_to_fast_roads_over_falling_ground() {
         if drawn {
             map.barriers = vec![Line { id: 9, kind: barrier::GUARD_RAIL, pts: [[100.0, 5.0], [140.0, 5.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() }];
         }
-        joined(&map, g).rails.iter().map(|l| (l.pts[l.pts.len() - 1][0] - l.pts[0][0]).round() as i64).collect()
+        let s = joined(&map, g);
+        let beside = |l: &m7_scene::format::Line3| l.pts.iter().all(|p| s.roads[0].samples.iter().any(|q| (p[2] - q.p[1] - q.hw[1] - 0.4).abs() < 0.05 && (p[1] - q.y).abs() < 0.3));
+        assert!(s.rails.iter().all(beside));
+        s.rails.iter().map(|l| (l.pts[l.pts.len() - 1][0] - l.pts[0][0]).round() as i64).collect()
     };
     // (the road is 6 m wide, its verge ends 4.1 m from its line)
     let falls = |over: f64| ground(cell(), beside(m, -4.0, over, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None);
@@ -242,7 +245,9 @@ fn guard_rails_belong_to_fast_roads_over_falling_ground() {
     assert_eq!(rails(way::MOTORWAY, true, false, &falls(5.5)).len(), 1);
     assert!(rails(way::UNCLASSIFIED, false, false, &cliff).is_empty());
     assert!(rails(way::SERVICE, false, false, &cliff).is_empty());
-    assert_eq!(rails(way::SERVICE, false, true, &cliff), [40]);
+    // (a rail the map draws beside a road stands at that road's edge)
+    let lane = rails(way::SERVICE, false, true, &cliff);
+    assert!(lane.len() == 1 && (38..=46).contains(&lane[0]), "{lane:?}");
     // (what the map draws where a rail is due anyway is that rail)
     assert_eq!(rails(way::TERTIARY, false, true, &cliff).len(), 1);
     // (a bank of 1 in 2, level ground, and a drain's mouth need none)
@@ -611,6 +616,44 @@ fn a_road_over_a_step_in_the_ground_bends_no_tighter_than_a_car_can_follow() {
     let bend = y.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f64::max);
     assert!(bend < 1.0 / 24.0, "a radius of {:.1} m", 1.0 / bend);
     assert!((y[0] - 20.0).abs() < 0.3 && (y[60] - 26.0).abs() < 0.05, "{} {}", y[0], y[60]);
+}
+
+/// A step in the ground close beside a road is the road's own bank, and one close to a house its
+/// garden's edge: no terrace wall stands there.
+#[test]
+fn a_step_beside_a_road_or_a_house_is_no_terrace() {
+    let m = middle(cell());
+    let at = |x: f64, z: f64| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32);
+    let mut g = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
+    // (the road's verge ends 4.1 m from its line)
+    g.steps = [8.0, 12.0, 33.0, 36.0].map(|z| Step { pts: [60.0, 64.0, 68.0].map(|x| at(x, z)).to_vec(), foot: vec![2000; 3], top: vec![2150; 3] }).to_vec();
+    let house = Line { id: 5, pts: ring([m[0] + 55.0, m[1] + 20.0], [m[0] + 75.0, m[1] + 30.0]).to_vec(), ..Default::default() };
+    let s = joined(&Brick { roads: vec![road(m, 200)], houses: vec![house], ..Default::default() }, &g);
+    let left: Vec<f64> = s.walls.iter().filter(|w| w.kind == wall::TERRACE).map(|w| (w.pts[0][1] - m[1]).round()).collect();
+    assert_eq!(left, [12.0, 36.0]);
+}
+
+/// A lane high on the hill beside a main road: its bank ends at the main road's edge, whichever of
+/// the two the map holds first.
+#[test]
+fn a_lanes_bank_never_lies_on_a_main_road() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(20.0 + (4.0 * (p[1] - m[1] - 5.0)).clamp(0.0, 12.0)), |_| 0.0, |_| None);
+    let mut lane = through(1, &(0..=10).map(|i| [m[0] + 20.0 * i as f64, m[1] + 11.0]).collect::<Vec<_>>());
+    lane.ways[0].kind = way::UNCLASSIFIED;
+    let mut main = road(m, 200);
+    main.ways[0].kind = way::PRIMARY;
+    for roads in [vec![lane.clone(), main.clone()], vec![main, lane]] {
+        let mut s = joined(&Brick { roads, ..Default::default() }, &g);
+        let t = join::set_down(&mut s);
+        let r = s.roads.iter().min_by(|a, b| (a.samples[50].p[1] - m[1]).abs().total_cmp(&(b.samples[50].p[1] - m[1]).abs())).unwrap();
+        for q in &r.samples[20..180] {
+            for d in [-0.9, 0.0, 0.9].map(|f| f * q.hw[1]) {
+                let y = t.level_height(q.p[0] + d * q.n[0], q.p[1] + d * q.n[1], q.y + 0.6);
+                assert!((y - q.y).abs() < 0.4, "{:.2} m over the road, {d:.1} m from its line", y - q.y);
+            }
+        }
+    }
 }
 
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.

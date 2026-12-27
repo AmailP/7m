@@ -521,8 +521,9 @@ impl Roads {
     }
 
     /// Guard rails: on the roads for fast cars ([`Roads::fast`]), where the ground falls away beside
-    /// them, none across a road's mouth or a junction. `town`: whether a place lies in a town.
-    pub fn rails(&self, land: &Land, plan: &Plan, town: impl Fn(P2) -> bool) -> Vec<Line3> {
+    /// them, none across a road's mouth or a junction; and along any road where the map draws one
+    /// beside it. `town`: whether a place lies in a town; `drawn`: whether a rail of the map's is there.
+    pub fn rails(&self, land: &Land, plan: &Plan, town: impl Fn(P2) -> bool, drawn: impl Fn(P2) -> bool) -> Vec<Line3> {
         /// A bank that needs a rail falls by so much [m], and so steeply (DM 2367/2004, art. 3).
         const FALL: f64 = 1.0;
         const SLOPE: f64 = 2.0 / 3.0;
@@ -537,7 +538,8 @@ impl Roads {
             for (k, side) in [(0, -1.0), (1, 1.0)] {
                 let at = |s: &RoadSample, d: f64| [s.p[0] + side * d * s.n[0], s.p[1] + side * d * s.n[1]];
                 let wall = [flags::WALL_LEFT, flags::WALL_RIGHT][k];
-                let free: Vec<bool> = r.samples.iter().enumerate().map(|(i, s)| s.flags & wall == 0 && !self.off_ground[ri][i] && !within(s.p) && self.fast(ri, s.p, &town) && self.gap(at(s, s.hw[k] + 0.4), |q, _| q == ri) > 0.3).collect();
+                let has: Vec<bool> = r.samples.iter().map(|s| drawn(at(s, s.hw[k] + 0.4))).collect();
+                let free: Vec<bool> = r.samples.iter().enumerate().map(|(i, s)| s.flags & wall == 0 && !self.off_ground[ri][i] && !within(s.p) && (has[i] || self.fast(ri, s.p, &town)) && self.gap(at(s, s.hw[k] + 0.4), |q, _| q == ri) > 0.3).collect();
                 let bank = |s: &RoadSample| {
                     let edge = s.hw[k] + s.verge;
                     let falls = |d: f64| s.y - s.crown * edge + side * s.slope * edge - land.at(at(s, edge + d));
@@ -545,7 +547,7 @@ impl Roads {
                     let bank = |from: f64, y: f64, d: f64| falls(d) >= FALL && falls(d) - y >= SLOPE * (d - from);
                     (2..=12).map(|d| 0.5 * d as f64).any(|d| bank(0.0, 0.0, d) || d >= 2.0 && bank(d - 2.0, falls(d - 2.0), d))
                 };
-                let falls: Vec<usize> = (0..free.len()).filter(|&i| free[i] && bank(&r.samples[i])).collect();
+                let falls: Vec<usize> = (0..free.len()).filter(|&i| free[i] && (has[i] || bank(&r.samples[i]))).collect();
                 let banks = falls.chunk_by(|a, b| b - a <= 4).filter(|r| r.len() >= BANK).map(|r| (r[0], r[r.len() - 1]));
                 for run in banks.collect::<Vec<_>>().chunk_by(|a, b| b.0 - a.1 <= LONG) {
                     let (a, b) = (run[0].0, run[run.len() - 1].1);

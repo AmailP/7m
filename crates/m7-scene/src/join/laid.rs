@@ -29,7 +29,7 @@ const WALK: [f64; 3] = [0.9, 1.8, 4.0];
 const STUB: f64 = 10.0;
 
 /// A road by how it is built.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
     Motorway,
     Main,

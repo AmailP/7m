@@ -206,7 +206,10 @@ impl<'a> Base<'a> {
         let map = round::map(c, r.maps);
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
         let plan = Plan::new(c, r.maps, r.bricks);
-        let roads = Roads::new(&plan.roads.iter().flat_map(|r| held(r, &near)).collect::<Vec<_>>(), things::rail_decks(&map), &land);
+        // (the main roads first: the terrain lets a road's bank lie on those after it)
+        let mut laid: Vec<_> = plan.roads.iter().flat_map(|r| held(r, &near)).collect();
+        laid.sort_by_key(|r| r.class);
+        let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
         let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
         seat::seat(&mut houses, &mut land, &roads);
@@ -262,12 +265,10 @@ impl<'a> Base<'a> {
             s.paint.extend(p.paint.iter().cloned());
         }
         let clear = clear::Clear::new(&roads, &plan, &s.patches);
-        let mut rails = roads.rails(&land, &plan, things::built_up(map, &land));
-        rails.extend(things::drawn_rails(map, &land, &rails));
-        s.rails = clear.rails(rails);
+        s.rails = clear.rails(things::rails_beside(map, &land, &roads, &plan));
         s.buildings = self.houses;
         let holding = clear.walls(holding, false);
-        s.walls = clear.walls(things::walls(map, &land.ground.steps, &land, &roads, &holding), true);
+        s.walls = clear.walls(things::walls(map, &land.ground.steps, &land, &roads, plan.houses(), &holding), true);
         s.cover = things::cover(map, &land);
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(clear.walls(roads.walls(), false));
