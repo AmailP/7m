@@ -443,6 +443,15 @@ fn profile(r: &Laid, decks: &Decks, ends: &Ends, land: &Land) -> Profile {
         }
     }
     let ground = y.clone();
+    // (of the deck between two of its points, whether the lidar shows enough of it)
+    let seen = |a: usize, b: usize| 5 * deck[a..=b].iter().flatten().count() >= 3 * (b - a + 1);
+    // Where a tunnel begins at a bridge's end it has that deck's height: the ground before the mouth is
+    // the hillside's.
+    let landing = |at: usize, first: bool| {
+        let (_, a, b, _) = found.iter().find(|(tunnel, a, b, _)| !tunnel && at.abs_diff(if first { *b } else { *a }) <= 2 && seen(*a, *b))?;
+        let mut on = deck[*a..=*b].iter().flatten();
+        if first { on.next_back().copied() } else { on.next().copied() }
+    };
     for (tunnel, a, b, _) in &found {
         let (a, b) = (*a, *b);
         // (just past the ends, a little in, so that the edge of the cutting or the bank is not
@@ -457,10 +466,13 @@ fn profile(r: &Laid, decks: &Decks, ends: &Ends, land: &Land) -> Profile {
         let start = past([a_ - 1, a_ - 2, a_ - 3]).or_else(|| beyond(a));
         let end = past([b_ + 1, b_ + 2, b_ + 3]).or_else(|| beyond(b));
         y[a..=b].fill(f64::NAN);
-        let seen = (a..=b).filter(|&i| deck[i].is_some()).count();
-        if !tunnel && 5 * seen >= 3 * (b - a + 1) {
+        if !tunnel && seen(a, b) {
             (a..=b).for_each(|i| y[i] = deck[i].unwrap_or(f64::NAN));
         } else {
+            let (start, end) = match tunnel {
+                true => (landing(a, true).or(start), landing(b, false).or(end)),
+                false => (start, end),
+            };
             y[a] = start.or(end).unwrap_or(ground[a]);
             y[b] = end.or(start).unwrap_or(ground[b]);
         }

@@ -833,6 +833,25 @@ fn a_hairpin_has_no_step_on_its_inside() {
     assert!(steepest(&s.roads[0]) < 0.36, "{}", steepest(&s.roads[0]));
 }
 
+/// A tunnel that begins at a bridge's end begins at the deck's height, not at that of the hillside before
+/// its mouth; one that begins on the ground is as it was.
+#[test]
+fn a_tunnel_at_a_bridges_end_begins_at_the_decks_height() {
+    let m = middle(cell());
+    let on = move |p: P2| (100.0..298.0).contains(&(p[0] - m[0]));
+    let land = move |p: P2| {
+        let x = p[0] - m[0];
+        Some(if x < 100.0 { 30.0 } else if x < 285.0 { 5.0 } else if x < 500.0 { 42.0 } else { 30.0 })
+    };
+    let g = ground(cell(), land, move |p| if on(p) { 25.0 } else { 0.0 }, move |p| on(p).then_some(30.0));
+    let mut r = through(7, &(0..=30).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+    let of = |from: u32, t: &[(u8, i32)]| Stretch { from, id: 7 + from as u64, kind: way::SECONDARY, tags: tags(&[&[(key::WIDTH, 600)], t].concat()) };
+    r.ways = vec![of(0, &[]), of(5, &[(key::OVER, over::BRIDGE)]), of(15, &[(key::OVER, over::TUNNEL)]), of(25, &[])];
+    let s = joined(&Brick { roads: vec![r], ..Default::default() }, &g);
+    let y: Vec<f64> = s.roads[0].samples.iter().filter(|q| (150.0..550.0).contains(&(q.p[0] - m[0]))).map(|q| q.y).collect();
+    assert!(y.len() > 390 && y.iter().all(|y| (y - 30.0).abs() < 0.5), "{:?}", y.iter().step_by(20).collect::<Vec<_>>());
+}
+
 /// The map cuts a road in two at a tunnel's mouth: the bore begins at the height of the road that
 /// leads into it, not at that of its other end.
 #[test]
