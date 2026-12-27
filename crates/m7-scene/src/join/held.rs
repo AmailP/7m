@@ -1,7 +1,8 @@
-//! Retaining walls along the roads: where the ground stands high over a road's edge and falls to it
-//! too steeply for earth, a wall holds it; in a town a wall also holds the street up where the
-//! ground falls away beside it. A wall belongs to its stretch of road and follows from that
-//! road, the ground beside it and the houses: nothing of it is stored.
+//! Retaining walls along the roads: a wall stands where a bank of earth from the road's edge would not
+//! hold the ground beside it, or would run onto another road, the railway or a house. It holds the
+//! ground over a road; in a town it also holds the street up where the ground falls away. A wall
+//! belongs to its stretch of road and follows from that road, the ground beside it and the houses:
+//! nothing of it is stored.
 
 use super::land::{Land, DRY};
 use super::laid::Outlines;
@@ -16,9 +17,8 @@ use crate::terrain::wall_weights;
 /// lies no steeper than about 0.7.
 const RISE: f64 = 1.5;
 const STEEP: f64 = 0.75;
-/// Beside a street or a lane, and in towns, a wall stands only where the ground this near to the
-/// road's edge [m] is RISE over a bank of 1 in 1 from that edge (as steep as cut earth stands, an
-/// estimate).
+/// A bank is 1 in 1 from the road's edge (as steep as cut earth stands, an estimate). It does not hold
+/// where the ground this near to that edge [m] is RISE over it.
 const NEAR: f64 = 6.0;
 /// Where that ground is read, from the road's edge [m]: nearer, the nodes still show the slope they
 /// make of the face.
@@ -78,8 +78,8 @@ fn runs(on: &[bool]) -> Vec<(usize, usize)> {
 
 /// The walls of all roads. Each road's points say on which side a wall stands
 /// (`flags::WALL_LEFT`, `WALL_RIGHT`): there the ground behind keeps its height up to the wall.
-/// `town`: whether a place is in a town; `built_up`: whether on land the map calls one.
-pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, town: impl Fn(P2) -> bool, built_up: impl Fn(P2) -> bool) -> Vec<Wall> {
+/// `town`: whether a place is in a town; `track`: whether on a railway's bed.
+pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, town: impl Fn(P2) -> bool, track: impl Fn(P2) -> bool) -> Vec<Wall> {
     let mut out = Vec::new();
     for ri in 0..roads.roads.len() {
         for k in 0..2 {
@@ -106,8 +106,18 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, tow
                     let (up, steep, town) = (far - side.level(i), (far - near) / (BEHIND - 0.5), town(side.ss[i].p));
                     // (a road just below has its own wall there, up to this one)
                     let below = || roads.gap(side.at(i, BEHIND), |r, _| r == ri) < 1.5;
-                    let over_a_bank = || (1..=(NEAR / 0.5) as usize).map(|d| 0.5 * d as f64).any(|d| up.signum() * (land.at(side.at(i, d)) - side.level(i)) - d >= RISE);
-                    (up >= RISE && (town || steep >= STEEP) || town && -up >= RISE && -steep >= STEEP && !below()) && (roads.fast(ri, side.ss[i].p, &built_up) || over_a_bank())
+                    let (over, under) = (up >= RISE, -up >= RISE && -steep >= STEEP && !below());
+                    // (how far the ground stands past the bank, from the road's edge out)
+                    let past = |d: f64| up.signum() * (land.at(side.at(i, d)) - side.level(i)) - d;
+                    let out = || (1..=(NEAR / 0.5) as usize).map(|d| 0.5 * d as f64);
+                    let slips = || out().any(|d| past(d) >= RISE);
+                    // (a road below has its own wall there: this bank is the one over it)
+                    let met = |p: P2| {
+                        let road = || roads.standing(p, 0.0).any(|(r, q, _)| !roads.off_ground[r][q] && (r != ri || q.abs_diff(i) > LEAST));
+                        track(p) || houses.near.find(bounds([&p])).iter().any(|h| inside(&houses.rings[*h], p)) || over && road()
+                    };
+                    let runs_onto = || out().filter(|d| past(*d) > 0.0).last().is_some_and(|foot| out().take_while(|d| *d <= foot).any(|d| met(side.at(i, d))));
+                    (over && (town || steep >= STEEP) || town && under) && slips() || (over || under) && runs_onto()
                 };
                 let mut on: Vec<bool> = (0..n).map(|i| free[i] && holds(i)).collect();
                 let mut caps: Vec<Option<P2>> = vec![None; n];

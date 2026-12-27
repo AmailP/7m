@@ -494,6 +494,16 @@ fn bank_level(land: &Land, end: P2, from: P2) -> Option<f64> {
     y.get(y.len() / 2).copied().filter(|y| land.at(end).is_nan() || *y > land.at(end))
 }
 
+/// Whether a place is on a railway's bed, where the track lies on the ground.
+pub fn on_track(map: &Brick) -> impl Fn(P2) -> bool + use<> {
+    /// Half the width of the bed [m] (an estimate: sleepers of 2.6 m and the ballast's shoulders).
+    const BED: f64 = 2.0;
+    let parts: Vec<[P2; 2]> = grounded(map).iter().flat_map(|l| l.windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>()).collect();
+    let mut near = Boxes::new(16.0);
+    parts.iter().enumerate().for_each(|(n, w)| near.add(n, crate::world::grow(bounds(w), BED)));
+    move |p| near.find(bounds([&p])).iter().any(|n| to_piece(p, parts[*n][0], parts[*n][1]) < BED)
+}
+
 /// How near its ground a road's surface lies where a track crosses it at its level [m] (a track of
 /// the map's with no bridge that lies farther off is a bridge the map leaves out), and how long the
 /// track takes to come down to the road from its bed [m] (chosen: 2 to 3 cm a metre).

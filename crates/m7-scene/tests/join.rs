@@ -167,21 +167,49 @@ fn a_steep_bank_over_a_road_is_held_by_a_wall() {
     let m = middle(cell());
     let map = Brick { roads: vec![road(m, 300)], ..Default::default() };
     let with = |high: f64, over: f64| joined(&map, &ground(cell(), beside(m, high, over, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None));
-    let s = with(3.0, 1.0);
+    let s = with(6.0, 1.0);
     let w = holding(&s, m);
     assert_eq!(w.len(), 1, "{:?}", w.iter().map(|w| w.1).collect::<Vec<_>>());
     let (w, reach) = w[0];
     assert!(reach[0] < 82.0 && reach[1] > 198.0 && reach[0] > 65.0 && reach[1] < 215.0, "{reach:?}");
     assert!(w.pts.iter().all(|p| (3.0..4.5).contains(&(p[1] - m[1]))));
     let mid = w.pts.iter().position(|p| p[0] - m[0] > 140.0).unwrap();
-    assert!((w.top[mid] - 23.0).abs() < 0.1 && w.foot[mid] < 20.0, "{} to {}", w.foot[mid], w.top[mid]);
+    assert!((w.top[mid] - 26.0).abs() < 0.1 && w.foot[mid] < 20.0, "{} to {}", w.foot[mid], w.top[mid]);
     let at = |x: usize| s.roads[0].samples[x].flags & (flags::WALL_LEFT | flags::WALL_RIGHT);
     assert_eq!((at(140), at(40)), (flags::WALL_RIGHT, 0));
     // The ground behind the wall keeps its height.
     let t = SceneTerrain::new(&s);
-    assert!((t.ground_at(m[0] + 140.0, m[1] + 6.0) - 23.0).abs() < 0.2);
+    assert!((t.ground_at(m[0] + 140.0, m[1] + 6.0) - 26.0).abs() < 0.2);
     assert!(holding(&with(8.0, 12.0), m).is_empty(), "a slope of two in three needs no wall");
     assert!(holding(&with(1.2, 1.0), m).is_empty(), "nor does a low step");
+}
+
+/// Where a bank of earth holds the ground beside a road there is no wall, on a main road as on a lane,
+/// unless the bank would run onto another road, the railway or a house.
+#[test]
+fn a_bank_that_holds_needs_a_wall_only_where_something_stands_in_it() {
+    let m = middle(cell());
+    let g = |high: f64| ground(cell(), beside(m, high, 2.5, |x| (40.0..260.0).contains(&x)), |_| 0.0, |_| None);
+    let made = |map: &Brick, high: f64| !holding(&joined(map, &g(high)), m).is_empty();
+    for kind in [way::PRIMARY, way::TERTIARY, way::RESIDENTIAL] {
+        let mut on = road(m, 300);
+        on.ways[0].kind = kind;
+        let alone = Brick { roads: vec![on], ..Default::default() };
+        assert!(made(&alone, 7.0), "{kind}: 7 m over the edge no bank holds");
+        assert!(!made(&alone, 3.9), "{kind}: a bank holds 3.9 m");
+        // (a thing from `z` metres beside the road's line on; its edge is at 4.1)
+        let house = |z: f64| Line { id: 5, pts: ring([m[0] + 100.0, m[1] + z], [m[0] + 130.0, m[1] + z + 9.0]).to_vec(), ..Default::default() };
+        let track = |z: f64| Line { id: 6, kind: line::RAILWAY, pts: [40.0, 260.0].map(|x| [m[0] + x, m[1] + z + 2.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        let lane = |z: f64| through(9, &(0..=10).map(|i| [m[0] + 60.0 + 18.0 * i as f64, m[1] + z + 3.0]).collect::<Vec<_>>());
+        for (z, want) in [(5.2, true), (14.0, false)] {
+            // (a house on falling ground; the ground before one on a bank over the road is cut down to it)
+            let by_house = Brick { houses: vec![house(z)], ..alone.clone() };
+            assert_eq!(made(&by_house, -3.9), want, "{kind}: a house below at {z}");
+            assert!(!made(&by_house, 3.9), "{kind}: a house above at {z}");
+            assert_eq!(made(&Brick { lines: vec![track(z)], ..alone.clone() }, 3.9), want, "{kind}: the railway at {z}");
+            assert_eq!(made(&Brick { roads: vec![alone.roads[0].clone(), lane(z + 0.8)], ..Default::default() }, 3.9), want, "{kind}: a lane at {z}");
+        }
+    }
 }
 
 /// Through a short break in the ground it holds a wall goes on, past its end it steps down; a long
@@ -190,7 +218,7 @@ fn a_steep_bank_over_a_road_is_held_by_a_wall() {
 fn a_wall_goes_through_a_short_gap_and_stops_at_a_junction() {
     let m = middle(cell());
     let with = |map: &Brick, gap: f64| {
-        let s = joined(map, &ground(cell(), beside(m, 3.0, 1.0, |x| (40.0..260.0).contains(&x) && (x - 150.0).abs() > 0.5 * gap), |_| 0.0, |_| None));
+        let s = joined(map, &ground(cell(), beside(m, 6.0, 1.0, |x| (40.0..260.0).contains(&x) && (x - 150.0).abs() > 0.5 * gap), |_| 0.0, |_| None));
         holding(&s, m).iter().map(|w| w.1).collect::<Vec<_>>()
     };
     let alone = Brick { roads: vec![road(m, 300)], ..Default::default() };
@@ -309,8 +337,8 @@ fn guard_rails_belong_to_fast_roads_over_falling_ground() {
     assert!(one.len() == 1 && (44..=48).contains(&one[0]), "{one:?}");
 }
 
-/// Beside lanes and streets a wall stands only where a bank of 1 in 1 would not do: the ground rises
-/// well over one. Beside a road for fast cars outside a town a steep bank is enough.
+/// A wall stands only where a bank of 1 in 1 would not do, beside a lane as beside a main road, in a
+/// town and out of it: the ground rises well over one.
 #[test]
 fn a_lane_has_a_wall_only_where_a_bank_would_not_do() {
     let m = middle(cell());
@@ -329,9 +357,9 @@ fn a_lane_has_a_wall_only_where_a_bank_would_not_do() {
         assert_eq!(held(way::RESIDENTIAL, true, high, over), wall, "in a town, {high} m over {over} m");
         assert_eq!(held(way::PRIMARY, true, high, over), wall, "a main road in a town, {high} m over {over} m");
     }
-    assert!(!held(way::UNCLASSIFIED, false, 6.0, 6.0));
-    assert!(held(way::UNCLASSIFIED, false, 6.0, 1.0));
-    assert!(held(way::PRIMARY, false, 6.0, 6.0));
+    for kind in [way::UNCLASSIFIED, way::PRIMARY] {
+        assert!(!held(kind, false, 6.0, 6.0) && held(kind, false, 6.0, 1.0), "{kind}");
+    }
 }
 
 /// Two carriageways that part before a bridge: neither one's parapet stands in the other, and each
@@ -393,7 +421,7 @@ fn a_wall_over_two_bricks_is_one() {
     let (m, east) = east_side(cell());
     // (on the ground's nodes)
     let from = [m[0] - 160.0, m[1]].map(|v| (0.5 * v).round() * 2.0);
-    let ([a, b], _) = side_by_side([cell(), east], &Brick { roads: vec![road(from, 320)], ..Default::default() }, beside(from, 3.0, 1.0, |_| true));
+    let ([a, b], _) = side_by_side([cell(), east], &Brick { roads: vec![road(from, 320)], ..Default::default() }, beside(from, 6.0, 1.0, |_| true));
     let points = |s: &Scene| -> Vec<[i64; 4]> {
         let near = |p: &P2| (p[0] - m[0]).abs() < 20.0;
         holding(s, m).iter().flat_map(|(w, _)| (0..w.pts.len()).filter(|&i| near(&w.pts[i])).map(|i| [w.pts[i][0], w.pts[i][1], w.foot[i], w.top[i]].map(|v| (v * 100.0).round() as i64)).collect::<Vec<_>>()).collect()
@@ -989,6 +1017,27 @@ fn roads_are_at_one_height_before_they_meet() {
         }
         let end = b.samples.iter().max_by(|x, y| x.p[1].total_cmp(&y.p[1])).unwrap();
         assert!((end.y - (50.0 + 0.3 * (end.p[1] - m[1]))).abs() < 0.2, "its far end at {:.2}", end.y);
+    }
+}
+
+/// A lane over two main roads close together, one 2 m under the other, is on each one's height
+/// where it crosses it.
+#[test]
+fn a_lane_over_two_roads_close_together_meets_each_at_its_height() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(22.0 - ((p[0] - m[0] - 112.0) / 4.0).clamp(0.0, 1.0) * 2.0), |_| 0.0, |_| None);
+    let across = |key: u32, x: f64| {
+        let mut r = through(key, &(-5..=5).map(|i| [m[0] + x, m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
+        r.ways[0].kind = way::PRIMARY;
+        r
+    };
+    let mut lane = road(m, 200);
+    lane.ways[0].kind = way::RESIDENTIAL;
+    let s = joined(&Brick { roads: vec![across(1, 104.0), across(2, 126.0), lane], ..Default::default() }, &g);
+    let lane = s.roads.iter().find(|r| (r.samples[0].p[1] - r.samples[r.samples.len() - 1].p[1]).abs() < 1.0).unwrap();
+    for main in s.roads.iter().filter(|r| !std::ptr::eq(*r, lane)) {
+        let (a, b) = main.samples.iter().flat_map(|a| lane.samples.iter().map(move |b| (a, b))).min_by(|p, q| (p.0.p[0] - p.1.p[0]).hypot(p.0.p[1] - p.1.p[1]).total_cmp(&(q.0.p[0] - q.1.p[0]).hypot(q.0.p[1] - q.1.p[1]))).unwrap();
+        assert!((a.y - b.y).abs() < 0.03, "{:.2} m apart at {:.0} m", a.y - b.y, a.p[0] - m[0]);
     }
 }
 
