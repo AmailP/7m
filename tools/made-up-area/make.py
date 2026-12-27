@@ -59,6 +59,7 @@ AREAS = [
 FROM_LIDAR = [(12, 30), (100, 30), (112, 70), (98, 108), (12, 104)]
 PLACE, PLACE_AT = 910001, (0, 60)
 START, BEARING = (-150, -1.6), 91.5
+HAMLET, HAMLET_AT, HAMLET_START, HAMLET_BEARING = 910002, (180, -120), (118.4, -100), 180
 
 
 def ground(e, n):
@@ -138,6 +139,7 @@ elements("osm/area/map.json", {
     way(900004, box(-220, 230, -160, 180), {"landuse": "residential"}, True),
     *[way(k, ring, {"building": "house"}, True) for k, ring in HOUSES.items()],
     node(PLACE, PLACE_AT, {"place": "village", "name": "Borgo Inventato"}),
+    node(HAMLET, HAMLET_AT, {"place": "hamlet", "name": "Casale Inventato"}),
 ])
 # The rules over the map.
 elements("lists/osm-edits.json", {
@@ -231,7 +233,11 @@ text("expected.json", json.dumps({
     "houses": {str(k): {t: v for _, area, tags in AREAS if inside(middle(ring), area) for t, v in tags.items()} for k, ring in HOUSES.items()},
     "blocks": [{"what": what, "middle": latlon(middle(ring)), "houses": inside(middle(ring), FROM_LIDAR)} for what, ring in BLOCKS.items()],
     "start": {"place": "Borgo Inventato", "point": latlon(PLACE_AT), "at": latlon(START), "bearing": BEARING},
+    "hamlet": {"place": "Casale Inventato", "at": latlon(HAMLET_START), "bearing": HAMLET_BEARING},
 }, ensure_ascii=False, indent=1) + "\n")
-# Where the car starts in the village: chosen for the game, of neither the map nor the heights.
-start = {"name": "Borgo Inventato", "near": latlon(PLACE_AT), "at": latlon(START), "heading_deg": BEARING}
-text("metadata/starts/borgo.json", '{\n "note": "Made up for a test: beside the main street.",\n "starts": [\n  ' + json.dumps(start, ensure_ascii=False) + "\n ]\n}\n")
+# Where the car starts in the village and in the hamlet: chosen for the game, of neither the map nor the heights.
+starts = [
+    {"name": "Borgo Inventato", "near": latlon(PLACE_AT), "at": latlon(START), "heading_deg": BEARING},
+    {"name": "Casale Inventato", "near": latlon(HAMLET_AT), "at": latlon(HAMLET_START), "heading_deg": HAMLET_BEARING},
+]
+text("metadata/starts/borgo.json", '{\n "note": "Made up for a test: beside the main street.",\n "starts": [\n  ' + ",\n  ".join(json.dumps(s, ensure_ascii=False) for s in starts) + "\n ]\n}\n")

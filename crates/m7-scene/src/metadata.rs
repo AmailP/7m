@@ -96,9 +96,9 @@ pub fn start_for<'a>(starts: &'a [Start], name: &str, point: [f64; 2]) -> Option
 /// read before anything is written. Returns a line for each file, and for each start whose cell the
 /// set does not have.
 pub fn put(from: &Path, set: &Path) -> Result<Vec<String>, String> {
-    let index = |rel: String| std::fs::read(set.join(rel)).ok().and_then(|b| object::index_of(&b).ok());
-    let cells = [object::INDEX.to_string(), format!("{}/{}", m7_open_format::FOLDER, object::INDEX)].into_iter().find_map(index);
-    let cells = cells.ok_or(format!("{}: no set of scene bricks (no index)", set.display()))?;
+    let index = set.join(m7_open_format::FOLDER).join(object::INDEX);
+    let cells = std::fs::read(&index).map_err(|e| e.to_string()).and_then(|b| object::index_of(&b));
+    let cells = cells.map_err(|e| format!("{}: no set of scene bricks: {e}", index.display()))?;
     let dir = from.join(STARTS);
     let fail = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     let mut files: Vec<_> = std::fs::read_dir(&dir).map_err(|e| fail(&dir, e))?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>().map_err(|e| fail(&dir, e))?;
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(starts_of(b"{\"starts\": []}").unwrap(), []);
         for (text, what) in [
             (String::new(), "EOF"),
-            ("[]".into(), "invalid type"),
+            ("3".into(), "invalid type"),
             ("{}".into(), "missing field `starts`"),
             (good().replace("\"starts\"", "\"start\""), "unknown field"),
             (good().replace("heading_deg", "yaw"), "unknown field"),

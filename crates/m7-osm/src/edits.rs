@@ -177,7 +177,7 @@ impl Edits {
         }
     }
 
-    /// Puts the areas' tags on the map's houses : on each whose box has its middle in the area. What
+    /// Puts the areas' tags on the map's houses: on each whose box has its middle in the area. What
     /// comes back is a line for each area that has none here.
     pub fn onto(&self, map: &mut Map) -> Vec<String> {
         let mut lines = Vec::new();

@@ -306,9 +306,11 @@ fn what_we_choose_for_the_game_is_no_bakers_and_in_no_program() {
                 let t = std::fs::read_to_string(&p).unwrap();
                 let walled = WALLED.iter().any(|w| p.starts_with(crates().join(w.0)));
                 known += usize::from(t.contains("metadata::starts_of"));
-                let embeds = |l: &str| l.contains("include") && l.contains("assets/metadata");
+                // (a path may stand on a line of its own)
+                let embeds = t.split("include_").skip(1).filter(|r| r.split(')').next().unwrap().contains("assets/metadata"));
+                found.extend(embeds.map(|r| format!("{}: include_{}", p.display(), r.lines().next().unwrap())));
                 let bakes = |l: &str| walled && ["\"metadata", "metadata/", "LICENCE-metadata"].iter().any(|w| l.contains(w));
-                found.extend(t.lines().filter(|l| embeds(l) || bakes(l)).map(|l| format!("{}: {}", p.display(), l.trim())));
+                found.extend(t.lines().filter(|l| bakes(l)).map(|l| format!("{}: {}", p.display(), l.trim())));
             }
         }
     }

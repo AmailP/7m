@@ -16,6 +16,7 @@
   {"type": "way", "id": 900107, "geometry": [{"lat": 47.1997841, "lon": -27.3537581}, {"lat": 47.1997841, "lon": -27.3535998}, {"lat": 47.1998741, "lon": -27.3535998}, {"lat": 47.1998741, "lon": -27.3537581}, {"lat": 47.1997841, "lon": -27.3537581}], "tags": {"building": "house"}},
   {"type": "way", "id": 900108, "geometry": [{"lat": 47.1997841, "lon": -27.3532302}, {"lat": 47.1997841, "lon": -27.3530454}, {"lat": 47.1998831, "lon": -27.3530454}, {"lat": 47.1998831, "lon": -27.3532302}, {"lat": 47.1997841, "lon": -27.3532302}], "tags": {"building": "house"}},
   {"type": "way", "id": 900109, "geometry": [{"lat": 47.1997931, "lon": -27.3527023}, {"lat": 47.1997931, "lon": -27.3525175}, {"lat": 47.1998831, "lon": -27.3525175}, {"lat": 47.1998831, "lon": -27.3527023}, {"lat": 47.1997931, "lon": -27.3527023}], "tags": {"building": "house"}},
-  {"type": "node", "id": 910001, "lat": 47.2005397, "lon": -27.35455, "tags": {"place": "village", "name": "Borgo Inventato"}}
+  {"type": "node", "id": 910001, "lat": 47.2005397, "lon": -27.35455, "tags": {"place": "village", "name": "Borgo Inventato"}},
+  {"type": "node", "id": 910002, "lat": 47.1989206, "lon": -27.3521744, "tags": {"place": "hamlet", "name": "Casale Inventato"}}
  ]
 }

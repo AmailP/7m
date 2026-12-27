@@ -57,5 +57,13 @@
    -27.3565297
   ],
   "bearing": 91.5
+ },
+ "hamlet": {
+  "place": "Casale Inventato",
+  "at": [
+   47.1991005,
+   -27.3529874
+  ],
+  "bearing": 180
  }
 }

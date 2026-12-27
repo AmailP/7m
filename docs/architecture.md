@@ -73,7 +73,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
 it: a start names its place by the plain name and a point near it. It holds `starts/` (a file for each level-5 cell); another
-kind of file gets a folder of its own beside that. It lies in the set, so a folder, a zip, an address and a package all carry it, and
+kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
 a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
 The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
 together and which nothing here can make any more, but for the lot's platform (`7m --bake-lot`).
