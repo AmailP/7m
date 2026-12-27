@@ -54,8 +54,7 @@ CROWN = (200, 130, 6.0, 9.0)  # a tree: middle, how wide [m], how high [m]
 # The rules.
 AREAS = [
     ("the long houses in the west", box(-212, -112, -40, -6), {"7m:houses_in_rows": "yes"}),
-    ("houses with balconies to the south", box(-110, -20, -40, -6), {"7m:balconies_facing": "180"}),
-    ("rows with balconies to the west", box(20, 110, -40, -6), {"7m:houses_in_rows": "yes", "7m:balconies_facing": "270"}),
+    ("the houses in the east", box(20, 110, -40, -6), {"7m:houses_in_rows": "yes"}),
 ]
 FROM_LIDAR = [(12, 30), (100, 30), (112, 70), (98, 108), (12, 104)]
 PLACE, PLACE_AT = 910001, (0, 60)

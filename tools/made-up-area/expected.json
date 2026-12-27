@@ -6,24 +6,17 @@
   "900102": {
    "7m:houses_in_rows": "yes"
   },
-  "900103": {
-   "7m:balconies_facing": "180"
-  },
-  "900104": {
-   "7m:balconies_facing": "180"
-  },
+  "900103": {},
+  "900104": {},
   "900105": {},
   "900106": {
-   "7m:houses_in_rows": "yes",
-   "7m:balconies_facing": "270"
+   "7m:houses_in_rows": "yes"
   },
   "900107": {
-   "7m:houses_in_rows": "yes",
-   "7m:balconies_facing": "270"
+   "7m:houses_in_rows": "yes"
   },
   "900108": {
-   "7m:houses_in_rows": "yes",
-   "7m:balconies_facing": "270"
+   "7m:houses_in_rows": "yes"
   },
   "900109": {}
  },

@@ -11,8 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A long wall of the house is a row of houses, each with a front of its own: `yes`.
 pub const IN_ROWS: &str = "7m:houses_in_rows";
-/// The house has balconies on the walls that face this compass bearing, in whole degrees.
-pub const BALCONIES: &str = "7m:balconies_facing";
 /// Of a start: the element of the map that is its place, as `node/123`.
 const START_OF: &str = "7m:start_of";
 /// Of a start: the compass bearing the car faces, to a tenth of a degree.
@@ -28,7 +26,7 @@ pub struct Area {
     pub note: String,
     /// Its corners, the first not again at the end.
     pub outline: Vec<outline::Corner>,
-    /// [`IN_ROWS`], [`BALCONIES`]: what each house in it is given.
+    /// What each house in it is given ([`IN_ROWS`]).
     pub tags: BTreeMap<String, String>,
 }
 
@@ -53,11 +51,11 @@ pub struct Edits {
     pub starts: Vec<Start>,
 }
 
-/// A compass bearing from 0 up to 360 [0.1 degree], written with so many decimals at most.
-fn bearing(t: &str, decimals: usize) -> Option<u16> {
+/// A compass bearing from 0 up to 360, to a tenth of a degree [0.1 degree].
+fn bearing(t: &str) -> Option<u16> {
     let (whole, part) = t.split_once('.').unwrap_or((t, "0"));
     let digits = |t: &str, most: usize| (1..=most).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
-    if !digits(whole, 3) || !digits(part, 1) || t.contains('.') && decimals == 0 {
+    if !digits(whole, 3) || !digits(part, 1) {
         return None;
     }
     let v = whole.parse::<u16>().ok()? * 10 + part.parse::<u16>().ok()?;
@@ -148,14 +146,10 @@ fn tags(e: &Fields<String, Value>, known: &[&str], faults: &mut Vec<String>) -> 
 
 fn area(id: i64, e: &Fields<String, Value>, faults: &mut Vec<String>) -> Option<Area> {
     faults.extend(strange(e, &["type", "id", "geometry", "tags"]).into_iter().map(|k| format!("{k}: not a word a way has here")));
-    let mut tags = tags(e, &[NOTE, IN_ROWS, BALCONIES], faults);
+    let mut tags = tags(e, &[NOTE, IN_ROWS], faults);
     let note = tags.remove(NOTE).unwrap_or_default();
-    for (k, v) in &tags {
-        match k.as_str() {
-            BALCONIES if bearing(v, 0).is_none() => faults.push(format!("{k}: '{v}': not a compass bearing of 0 to 359 whole degrees")),
-            IN_ROWS if v != "yes" => faults.push(format!("{k}: '{v}': not yes")),
-            _ => {}
-        }
+    for (k, v) in tags.iter().filter(|t| t.1 != "yes") {
+        faults.push(format!("{k}: '{v}': not yes"));
     }
     if tags.is_empty() && faults.is_empty() {
         faults.push("an area that gives its houses nothing".into());
@@ -177,11 +171,11 @@ fn start(id: i64, e: &Fields<String, Value>, faults: &mut Vec<String>) -> Option
     if element(&of).is_none() {
         faults.push(format!("{START_OF}: '{of}': not an element of the map, as node/123"));
     }
-    if bearing(&way, 1).is_none() {
+    if bearing(&way).is_none() {
         faults.push(format!("{DIRECTION}: '{way}': not a compass bearing of 0 to 359.9 degrees, to a tenth"));
     }
     let at = place(&Value::Object(e.clone())).map_err(|f| faults.push(f)).ok()?;
-    Some(Start { id, note, of: element(&of)?, at, bearing: bearing(&way, 1)? })
+    Some(Start { id, note, of: element(&of)?, at, bearing: bearing(&way)? })
 }
 
 /// An element of the file as a fault or a line names it.
@@ -240,22 +234,17 @@ impl Edits {
         }
     }
 
-    /// Puts the areas' tags on the map's houses: on each whose box has its middle in the area. The
-    /// lines name each rule that is about nothing here; the error, each house that two areas tell
-    /// two things.
-    pub fn onto(&self, map: &mut Map) -> Result<Vec<String>, String> {
-        let (mut lines, mut faults) = (Vec::new(), Vec::new());
+    /// Puts the areas' tags on the map's houses: on each whose box has its middle in the area. What
+    /// comes back is a line for each rule that is about nothing here.
+    pub fn onto(&self, map: &mut Map) -> Vec<String> {
+        let mut lines = Vec::new();
         let houses = map.houses();
-        let mut said: BTreeMap<((Shape, u64), &str), (&str, &Area)> = BTreeMap::new();
         for a in &self.areas {
             let mut any = false;
             for (house, _) in houses.iter().filter(|h| outline::holds(&a.outline, h.1)) {
                 any = true;
                 for (k, v) in &a.tags {
-                    let (first, by) = *said.entry((*house, k.as_str())).or_insert((v.as_str(), a));
-                    if first != v.as_str() {
-                        faults.push(format!("{}/{}: {k} is {first} by {} and {v} by {}", house.0.word(), house.1, named(by.id, &by.note), named(a.id, &a.note)));
-                    }
+                    map.say(*house, k, v);
                 }
             }
             if !any {
@@ -265,13 +254,7 @@ impl Edits {
         for s in self.starts.iter().filter(|s| !map.has_place(s.of)) {
             lines.push(format!("{}: {}/{} is no place of the map read here", named(s.id, &s.note), s.of.0.word(), s.of.1));
         }
-        if !faults.is_empty() {
-            return Err(format!("{} fault(s), nothing baked\n  {}", faults.len(), faults.join("\n  ")));
-        }
-        for ((house, k), (v, _)) in said {
-            map.say(house, k, v);
-        }
-        Ok(lines)
+        lines
     }
 }
 
@@ -306,7 +289,7 @@ mod tests {
         let rules = Edits::of(RULES).unwrap();
         let mut m = map(MAP);
         let before = m.clone();
-        assert_eq!(rules.onto(&mut m).unwrap(), Vec::<String>::new());
+        assert_eq!(rules.onto(&mut m), Vec::<String>::new());
         let expected: Value = serde_json::from_str(EXPECTED).unwrap();
         let houses = expected["houses"].as_object().unwrap();
         assert_eq!(m.houses().len(), houses.len());
@@ -331,7 +314,7 @@ mod tests {
     #[test]
     fn a_file_without_a_rule_changes_nothing() {
         let mut m = map(MAP);
-        assert_eq!(Edits::of(&file("")).unwrap().onto(&mut m).unwrap(), Vec::<String>::new());
+        assert_eq!(Edits::of(&file("")).unwrap().onto(&mut m), Vec::<String>::new());
         assert_eq!(m, map(MAP));
     }
 
@@ -378,39 +361,29 @@ mod tests {
             assert!(e.contains(what), "{what}: {e}\n{text}");
         }
         // Two faults are two lines.
-        let e = Edits::of(&square("\"height\": \"9\", \"7m:balconies_facing\": \"360\"")).unwrap_err();
+        let e = Edits::of(&square("\"height\": \"9\", \"7m:houses_in_rows\": \"360\"")).unwrap_err();
         assert!(e.starts_with("2 fault(s)") && e.contains("height") && e.contains("'360'"), "{e}");
     }
 
     #[test]
     fn a_bearing_is_plain_digits() {
-        for (t, whole, tenths) in [("0", Some(0), Some(0)), ("359", Some(3590), Some(3590)), ("91.5", None, Some(915)), ("359.9", None, Some(3599)), ("7.0", None, Some(70))] {
-            assert_eq!((bearing(t, 0), bearing(t, 1)), (whole, tenths), "{t}");
+        for (t, tenths) in [("0", 0), ("359", 3590), ("91.5", 915), ("359.9", 3599), ("7.0", 70)] {
+            assert_eq!(bearing(t), Some(tenths), "{t}");
         }
         for t in ["", "360", "-1", "+5", " 5", "5 ", "1e2", ".5", "5.", "5.25", "0005", "N", "5,5"] {
-            assert_eq!((bearing(t, 0), bearing(t, 1)), (None, None), "{t}");
+            assert_eq!(bearing(t), None, "{t}");
         }
     }
 
     #[test]
-    fn what_a_rule_is_not_about_is_said_and_two_that_differ_stop() {
+    fn what_a_rule_is_not_about_is_said() {
         let mut m = map(MAP);
         let far = format!("{},{}", way(-1, &SQUARE, "\"7m:houses_in_rows\": \"yes\", \"note\": \"far off\""), "{\"type\": \"node\", \"id\": -2, \"lat\": 1, \"lon\": 1, \"tags\": {\"7m:start_of\": \"node/5\", \"direction\": \"5\"}}");
-        let said = Edits::of(&file(&far)).unwrap().onto(&mut m).unwrap();
+        let said = Edits::of(&file(&far)).unwrap().onto(&mut m);
         assert_eq!(said, ["-1 (far off): no house of the map in it", "-2: node/5 is no place of the map read here"]);
         // (an element that is there and no place: a street)
         let street = file(&far).replace("node/5", "way/900001");
-        assert_eq!(Edits::of(&street).unwrap().onto(&mut m).unwrap().len(), 2);
-        assert_eq!(m, map(MAP));
-        // Two areas over one house: the same is one thing, another a fault, and the map stays.
-        let twice = |b: &str| {
-            let one = |id: i64, b: &str| way(id, &[[47, -28], [47, -27], [48, -27], [48, -28], [47, -28]], &format!("\"7m:balconies_facing\": \"{b}\""));
-            Edits::of(&file(&[one(-1, "180"), one(-2, b)].join(","))).unwrap()
-        };
-        assert_eq!(twice("180").onto(&mut m).unwrap().len(), 0);
-        let mut m = map(MAP);
-        let e = twice("90").onto(&mut m).unwrap_err();
-        assert!(e.starts_with("9 fault(s)") && e.contains("way/900101: 7m:balconies_facing is 180 by -1 and 90 by -2"), "{e}");
+        assert_eq!(Edits::of(&street).unwrap().onto(&mut m).len(), 2);
         assert_eq!(m, map(MAP));
     }
 }
