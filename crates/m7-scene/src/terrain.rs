@@ -3355,17 +3355,17 @@ impl SceneTerrain {
         };
         // Outside the index: no road, no patch.
         let Some(c) = self.cell(x, z) else { return up(self.xing_clip(self.natural(x, z), x, z, &[])) };
-        // Inside a junction patch's core: the baked surface alone (the baker keeps bridges
-        // and tunnels out of patches).
+        let (a, b) = (self.start[c] as usize, self.start[c + 1] as usize);
+        // Inside a junction patch's core: the baked surface alone, where no road near has a
+        // bridge or a tunnel that may pass over or under it.
         let patch = self.patch_at(c, x, z);
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
-            if p.inset(x, z) >= p.blend {
+            if p.inset(x, z) >= p.blend && self.items[a..b].iter().all(|i| self.roads[i.0 as usize].gaps.is_empty()) {
                 return up(self.patch_height(pi, x, z, rk, None));
             }
         }
         // Fast path: one ribbon in reach, no junction patch (most of a road).
-        let (a, b) = (self.start[c] as usize, self.start[c + 1] as usize);
         if self.cell_patch[c] == NO_PATCH && b - a <= 1 {
             if a == b {
                 return up(self.xing_clip(self.natural(x, z), x, z, &[]));
@@ -3382,6 +3382,12 @@ impl SceneTerrain {
                 Some(h) => self.single(h, x, z, y, fill, rk),
                 None => up(self.xing_clip(self.natural(x, z), x, z, &[])),
             };
+        }
+        // (the same alone, where none of them does)
+        if let Some(pi) = patch.filter(|&pi| self.patches[pi].p.inset(x, z) >= self.patches[pi].p.blend) {
+            if hits.iter().flatten().all(|h| self.level_of(h, x, z, rk).is_none()) {
+                return up(self.patch_height(pi, x, z, rk, None));
+            }
         }
         let base = self.base_in(patch, x, z, &hits, rk);
         let mut best = base;
@@ -3455,6 +3461,18 @@ impl SceneTerrain {
     pub fn owner_road(&self, x: f64, z: f64) -> Option<usize> {
         let hits = self.hits(x, z);
         self.owner_of(x, z, &hits).and_then(|k| hits[k].map(|h| h.road))
+    }
+
+    /// How high the road that owns (x, z) lies there (`owner_road`), and the junction there, if any.
+    /// Rendering only: a road in a tunnel or on a bridge passes under or over them.
+    pub fn owner_level(&self, x: f64, z: f64) -> Option<f64> {
+        let hits = self.hits(x, z);
+        self.owner_of(x, z, &hits).and_then(|k| hits[k].as_ref()).map(|h| self.plane(h, x, z, 0.0))
+    }
+
+    pub fn patch_level(&self, x: f64, z: f64) -> Option<f64> {
+        let pi = self.patch_at(self.cell(x, z)?, x, z)?;
+        Some(self.patch_h_at(pi, x, z, self.patches[pi].p.locate(x, z)))
     }
 
     /// Height of hit `h`'s asphalt at (x, z) if the point is on it (on a structure: its

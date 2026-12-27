@@ -2628,6 +2628,75 @@ mod tests {
         );
     }
 
+    /// A tunnel whose road starts at its mouth, where another road leads up to it, is as open
+    /// there as one in the middle of its road: no ground stands across the mouth.
+    /// A tunnel under a junction: its floor is felt from inside it, the junction from above.
+    #[test]
+    fn a_tunnel_passes_under_a_junction() {
+        let q = [1000.0, 700.0];
+        let (made, _, _) = crate::world_bricks::tests::made_up_area(m7_scene::geo::Tangent::cells(37.98, 14.23), q, 1024.0, false, (q, [1.0, 0.0], 200.0));
+        let mut s = (*made.scene).clone();
+        let m = s.roads[0].samples[100].clone();
+        s.structures.push(m7_scene::format::Structure { kind: StructKind::Tunnel, road: 0, s: [m.s - 60.0, m.s + 60.0], half: [4.5, 4.5], height: 5.0, piers: Vec::new(), name: String::new() });
+        let floor = SceneTerrain::new(&s).design_y(0, m.s, 0.0);
+        let (n, over) = (41, floor + 9.0);
+        s.patches.push(m7_scene::format::Patch { x0: m.p[0] - 10.0, z0: m.p[1] - 10.0, cell: 0.5, nx: n, nz: n, h: vec![over as f32; n * n], sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n], within: vec![] }.into());
+        let t = SceneTerrain::new(&s);
+        for d in [-2.0, 0.0, 2.0] {
+            let (x, z) = (m.p[0] + d * m.n[0], m.p[1] + d * m.n[1]);
+            let (inside, above) = (t.level_height(x, z, floor + 0.3), t.level_height(x, z, over + 0.3));
+            assert!((inside - floor).abs() < 0.2, "{d} m off the middle the tunnel's floor is felt at {inside}, not {floor}");
+            assert!((above - over).abs() < 0.2, "the junction over it at {above}, not {over}");
+        }
+    }
+
+    #[test]
+    fn a_tunnel_that_starts_with_its_road_is_open() {
+        use m7_scene::format::flags::ATTACHED;
+        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
+        let q = [1000.0, 700.0];
+        let (made, _, _) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 200.0));
+        let mut s = (*made.scene).clone();
+        let mouth = 100;
+        let mut inside = s.roads[0].clone();
+        inside.samples.drain(..mouth);
+        inside.samples[0].flags |= ATTACHED;
+        s.roads[0].samples.truncate(mouth + 1);
+        s.roads[0].samples[mouth].flags |= ATTACHED;
+        let (x, from) = (inside.samples[0].p[0], inside.samples[0].s);
+        s.roads.push(inside);
+        s.structures.push(m7_scene::format::Structure { kind: StructKind::Tunnel, road: 1, s: [from, from + 80.0], half: [4.5, 4.5], height: 5.0, piers: Vec::new(), name: String::new() });
+        let g = &mut s.grid.fine;
+        let hill: Vec<(usize, usize)> = (0..g.nz).flat_map(|k| (0..g.nx).map(move |i| (i, k))).filter(|&(i, _)| g.x0 + i as f64 * g.cell > x).collect();
+        for (i, k) in hill {
+            let y = g.get(i, k) + 12.0;
+            g.set(i, k, y);
+        }
+        let t = SceneTerrain::new(&s);
+        let sh = crate::road_view::shared(&t, &s);
+        let ch = crate::road_view::CHUNK;
+        let eye = |a: f64| {
+            let (p, _, _) = t.road_point(1, from, 0.0);
+            v3(p[0] + a, t.design_y(1, from, 0.0) + 1.5, p[1])
+        };
+        let (a, b) = (eye(-6.0), eye(6.0));
+        let k = ((x / ch).floor() as i32, (q[1] / ch).floor() as i32);
+        let (x0, z0) = (k.0 as f64 * ch, k.1 as f64 * ch);
+        let mut tiles = Tiles::chunk([x0, x0 + ch, z0, z0 + ch]);
+        crate::road_view::terrain_mesh(&mut tiles, &t, &s, &sh, k);
+        let across = |c: &[[f32; 3]]| {
+            let v = [Vec3::from(c[0]), Vec3::from(c[1]), Vec3::from(c[2])];
+            let n = (v[1] - v[0]).cross(v[2] - v[0]);
+            let (da, db) = ((a - v[0]).dot(n), (b - v[0]).dot(n));
+            let p = a + (b - a) * (da / (da - db));
+            da * db < 0.0 && (0..3).all(|i| (v[(i + 1) % 3] - v[i]).cross(p - v[i]).dot(n) >= 0.0)
+        };
+        let ground: Vec<[[f32; 3]; 3]> = tiles.into_layers().filter(|((_, _, l), _)| *l == 0).flat_map(|(_, m)| m.pos.chunks(3).map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>()).collect();
+        assert!(ground.len() > 100, "{} triangles", ground.len());
+        let shut: Vec<_> = ground.iter().filter(|c| across(&c[..])).collect();
+        assert!(shut.is_empty(), "ground across the mouth, from {a} to {b}: {shut:?}");
+    }
+
     /// The railway's decks over village streets (`scenery::RAIL_DECK`) rest on their
     /// abutment walls (needs the baked tusa-cefalu scene): on both sides of each deck the
     /// slab shows between two abutment walls (`street_deck_span`), every road under the

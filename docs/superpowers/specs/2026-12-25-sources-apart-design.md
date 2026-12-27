@@ -259,8 +259,16 @@ place opens that place's region alone:
 
 | Start | Today | The join |
 |---|---|---|
-| Arco | 1.8 s | 5.3 to 6.1 s |
+| Arco | 1.2 s | 5.3 to 5.5 s |
 | Cefalù | 1.3 s | 2.4 to 2.7 s |
+
+The memory the program holds (the system's footprint), at its highest and once settled:
+
+| Place and quality | Today | The join |
+|---|---|---|
+| Arco, `low` | 4.6 and 3.3 GB | 4.5 and 4.1 GB |
+| Arco, `high` | 8.8 and 8.4 GB | 9.4 and 9.2 GB |
+| Cefalù, `low` | 3.4 and 2.8 GB | 4.0 and 3.6 GB |
 
 A brick has more road because every road the map calls public is built in full: 450 km round the lake, of which today's
 bricks build 47 km in full and 61 km as a plain strip, and 419 km on the coast, of which 62 km and 62 km.

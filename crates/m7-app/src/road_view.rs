@@ -1259,7 +1259,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     // (a road's pieces and lines are cut at the junctions near them alone)
     let rects: Vec<[f64; 4]> = sh.rects.all().iter().copied().filter(|r| tiles.overlaps(*r, RECTS_NEAR)).collect();
     for ri in 0..t.road_count() {
-        road_mesh(&mut tiles, t, scene, ri, &rects);
+        road_mesh(&mut tiles, t, scene, sh, ri, &rects);
         paint(&mut tiles, t, ri, &rects);
         if scene.roads.get(ri).is_some_and(|r| r.oneway) && t.is_street(ri) {
             oneway_arrows(&mut tiles, t, ri, sh);
@@ -1587,6 +1587,21 @@ const OVER_CROWN: f64 = 0.5;
 /// (the headwall and its wings cover it, see `structures_view::portal`).
 const PORTAL_CUT: f64 = 4.5;
 
+/// Whether a place lies past the end of its road (true) or before its start (false), where the road
+/// goes on as another: it is located at that end's own station, so in a tunnel that starts or ends
+/// with its road it would count as inside.
+fn past_end(t: &SceneTerrain, h: &m7_scene::terrain::Hit) -> Option<bool> {
+    let q = t.samples(h.road);
+    let at = |q: &m7_scene::RoadSample| (h.raw.2 - q.s).abs() < 1e-6 && q.flags & m7_scene::format::flags::ATTACHED != 0;
+    if h.beyond == 0.0 {
+        None
+    } else if at(&q[0]) {
+        Some(false)
+    } else {
+        q.last().is_some_and(at).then_some(true)
+    }
+}
+
 impl Portals {
     fn new(t: &SceneTerrain) -> Portals {
         let (mut v, mut bores) = (Vec::new(), Vec::new());
@@ -1614,6 +1629,11 @@ impl Portals {
                             ];
                         }
                     }
+                }
+                // (a road that starts or ends in its tunnel has no point of its own past the portal)
+                let ends = t.samples(ri);
+                if g.s[0] <= ends[0].s || ends.last().is_some_and(|q| g.s[1] >= q.s) {
+                    bb = [bb[0] - 12.0, bb[1] + 12.0, bb[2] - 12.0, bb[3] + 12.0];
                 }
                 v.push((ri, g.s, g.half, bb));
                 let mut bb = [
@@ -1654,7 +1674,7 @@ impl Portals {
                 continue;
             };
             let (sr, d) = (hit.raw.2, hit.d);
-            if sr < s[0] || sr > s[1] || d < -half[0] - BORE_BAND || d > half[1] + BORE_BAND {
+            if past_end(t, &hit).is_some() || sr < s[0] || sr > s[1] || d < -half[0] - BORE_BAND || d > half[1] + BORE_BAND {
                 continue;
             }
             let y = t.design_y(*ri, sr, d.clamp(-half[0], half[1])) + h + OVER_CROWN;
@@ -1678,7 +1698,8 @@ impl Portals {
     }
 
     /// Which side of a portal (x, z) is on near a bore: -1 before the tunnel, 0 inside,
-    /// 1 after it; 2 elsewhere.
+    /// 1 after it; 2 elsewhere. Where the road itself starts or ends at the portal, joined
+    /// to another road there, what is past its end is outside the tunnel too.
     fn tag(&self, t: &SceneTerrain, x: f64, z: f64) -> i8 {
         for (ri, s, half, bb) in &self.v {
             if x < bb[0] || x > bb[1] || z < bb[2] || z > bb[3] {
@@ -1692,9 +1713,10 @@ impl Portals {
             if d.abs() > lim || sr < s[0] - 10.0 || sr > s[1] + 10.0 {
                 continue;
             }
-            return if sr < s[0] {
+            let past = past_end(t, &h);
+            return if sr < s[0] || past == Some(false) {
                 -1
-            } else if sr > s[1] {
+            } else if sr > s[1] || past == Some(true) {
                 1
             } else {
                 0
@@ -3497,6 +3519,36 @@ fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
     t.level_height_bare(x, z, t.design_y(ri, s, d) + 0.3)
 }
 
+/// A road in a tunnel or on a bridge passes under or over another, or a junction, whose level is this
+/// far from its own [m] (as `OVERLAP_DY` in the ground model, with room for a road's fall across it).
+const PASSES: f64 = 2.0;
+
+/// Whether road `ri`'s surface at (x, z), `s` along it and `y` high, is left to another road that owns
+/// the place: not in its own tunnel or on its own bridge, where the other passes over or under.
+fn left_to_other(t: &SceneTerrain, ri: usize, s: f64, [x, z]: [f64; 2], y: f64) -> bool {
+    t.owner_road(x, z).is_some_and(|o| o != ri) && !(gap_at(t, ri, s).is_some() && t.owner_level(x, z).is_some_and(|l| (l - y).abs() > PASSES))
+}
+
+/// The junctions' rectangles that road `ri`'s surface is cut at, `s` along it: none where its own tunnel
+/// or bridge passes under or over the junction there.
+fn rects_at<'a>(t: &SceneTerrain, ri: usize, s: f64, rects: &'a [[f64; 4]]) -> &'a [[f64; 4]] {
+    if rects.is_empty() || gap_at(t, ri, s).is_none() {
+        return rects;
+    }
+    let ss = t.samples(ri);
+    let hw = ss[ss.partition_point(|q| q.s < s).min(ss.len() - 1)].hw;
+    let passes = |(s, d): (f64, f64)| {
+        let p = t.road_point(ri, s, d).0;
+        t.patch_level(p[0], p[1]).is_some_and(|l| (l - t.design_y(ri, s, d)).abs() > PASSES)
+    };
+    // (and a metre on either side: a rectangle's corner)
+    if [0.0, -1.0, 1.0].into_iter().flat_map(|u| [-hw[0], 0.0, hw[1]].map(|d| (s + u, d))).any(passes) {
+        &[]
+    } else {
+        rects
+    }
+}
+
 /// Road surface (asphalt and verges) of road `ri` as 1 m ruled quads with exact heights,
 /// plus a skirt under each formation edge. Quads owned by another road are left to it;
 /// inside junction patches the junction view draws the paving (quads across a patch's
@@ -3506,6 +3558,7 @@ fn road_mesh(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     scene: &m7_scene::Scene,
+    sh: &Shared,
     ri: usize,
     rects: &[[f64; 4]],
 ) {
@@ -3554,6 +3607,7 @@ fn road_mesh(
             continue;
         }
         let gap_any = gap_at(t, ri, a.s).or_else(|| gap_at(t, ri, b.s)).copied();
+        let rects = rects_at(t, ri, 0.5 * (a.s + b.s), rects);
         // (a member of a bridge group: its sections are drawn up to the group's common end
         // lines, whatever their stations - see below)
         let gap = gap_any.filter(|g| t.bridge_group(g.index).is_none());
@@ -3695,10 +3749,7 @@ fn road_mesh(
             // corners: decided by the centre alone, a quad whose centre another ribbon owned
             // was dropped even where that ribbon's own quads did not reach, and the ground
             // showed through as green slivers between overlapping ribbons near km 11.6)
-            let other = |v: Vec3| {
-                t.owner_road(crate::meshes::wx(v.x), crate::meshes::wz(v.z))
-                    .is_some_and(|o| o != ri)
-            };
+            let other = |v: Vec3| left_to_other(t, ri, 0.5 * (a.s + b.s), [crate::meshes::wx(v.x), crate::meshes::wz(v.z)], v.y as f64);
             if other(c) && [ra[j], ra[j + 1], rb[j], rb[j + 1]].into_iter().all(other) {
                 continue;
             }
@@ -3895,7 +3946,13 @@ fn road_mesh(
                             | m7_scene::terrain::Surface::Pavement
                     )
                 };
-            if taken(sc) || taken(oa) || taken(ob) {
+            // (nor inside another road's tunnel, where a road ends at its mouth: the ground there is
+            // the hill over it)
+            let under = |p: Vec3| {
+                let roof = sh.portals.over_bore(t, crate::meshes::wx(p.x), crate::meshes::wz(p.z));
+                roof.is_some_and(|y| (edge.0.y.max(edge.1.y) as f64) < y - OVER_CROWN)
+            };
+            if taken(sc) || taken(oa) || taken(ob) || under(oa) || under(ob) {
                 continue;
             }
             let nrm = (edge.1 - edge.0).cross(oa - edge.0).normalize_or_zero();
@@ -3982,7 +4039,7 @@ fn stripe(
         // surface is drawn - lanes overlapping beside a node or a deck, a junction mouth -
         // its markings, not this one's, laid over each other in ragged fragments)
         let (pm, _, _) = t.road_point(ri, 0.5 * (sa + sb), d);
-        if t.owner_road(pm[0], pm[1]).is_some_and(|o| o != ri) {
+        if left_to_other(t, ri, 0.5 * (sa + sb), pm, t.design_y(ri, 0.5 * (sa + sb), d)) {
             continue;
         }
         let (a, b, c, e) = (
@@ -3992,7 +4049,7 @@ fn stripe(
             at(sa, d + 0.5 * w),
         );
         let m = (a + c) / 2.0;
-        if crate::junction_view::inside_any(rects, crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
+        if crate::junction_view::inside_any(rects_at(t, ri, 0.5 * (sa + sb), rects), crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
             continue;
         }
         bld.quad(a, b, c, e, Some(m - Vec3::Y));
@@ -4034,7 +4091,7 @@ fn stripe_outer(
             at(sa, d + 0.5 * w),
         );
         let m = (a + c) / 2.0;
-        if crate::junction_view::inside_any(rects, crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
+        if crate::junction_view::inside_any(rects_at(t, ri, 0.5 * (sa + sb), rects), crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
             continue;
         }
         bld.quad(a, b, c, e, Some(m - Vec3::Y));
@@ -4137,7 +4194,7 @@ fn paint(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
     let ss = t.samples(ri);
     let owned = |s: f64, d: f64| {
         let (p, _, _) = t.road_point(ri, s, d);
-        t.owner_road(p[0], p[1]).is_none_or(|o| o == ri)
+        !left_to_other(t, ri, s, p, t.design_y(ri, s, d))
     };
     // (`SceneTerrain::junction_sections`: the tyres feel no paint where none is drawn)
     let jn = t.junction_sections(ri);
@@ -5829,7 +5886,7 @@ mod paving_tests {
                     let mut tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
                     terrain_mesh(&mut tiles, t, scene, &sh, key);
                     for ri in 0..t.road_count() {
-                        road_mesh(&mut tiles, t, scene, ri, sh.rects.all());
+                        road_mesh(&mut tiles, t, scene, &sh, ri, sh.rects.all());
                     }
                     crate::junction_view::spawn_junctions(&mut tiles, scene, t, &sh.isl);
                     crate::structures_view::spawn_structures(&mut tiles, scene, t);

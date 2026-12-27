@@ -1571,7 +1571,7 @@ const UNTAGGED_BETWEEN_STONE: [u64; 3] = [251_048_021, 54_893_728, 71_747_854];
 const STONE_JUNCTIONS: &[StoneJunction] = &[
     StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_721.1, -36_437.8], m2: 0.75, why: Why::Fill },
     StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_709.4, -36_482.3], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Tusa / service street", at: [-68_740.4, -36_412.9], m2: 5.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Tusa / service street", at: [-68_740.4, -36_412.9], m2: 5.25, why: Why::Fill },
     StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi / service street", at: [-68_701.9, -36_465.6], m2: 0.75, why: Why::Fill },
     StoneJunction { scene: SceneId::TusaCefalu, name: "Via Littorio / service street", at: [-68_650.2, -36_437.6], m2: 0.25, why: Why::Fill },
     StoneJunction { scene: SceneId::TusaCefalu, name: "Via Alesa / Via Littorio / Via Messina", at: [-68_667.2, -36_416.5], m2: 2.0, why: Why::Fill },
@@ -1631,7 +1631,7 @@ const STONE_JUNCTIONS: &[StoneJunction] = &[
     StoneJunction { scene: SceneId::Busa, name: "Vicolo Erto", at: [101_289.5, -13_453.2], m2: 1.0, why: Why::Fill },
     StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Umido", at: [101_277.5, -13_478.1], m2: 2.25, why: Why::Fill },
     StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Curvo", at: [101_278.1, -13_489.5], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via orbia", at: [101_282.3, -13_618.3], m2: 11.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via orbia", at: [101_282.3, -13_618.3], m2: 8.5, why: Why::Fill },
 ];
 
 /// Every junction whose streets are all stone is stone all over, but those listed

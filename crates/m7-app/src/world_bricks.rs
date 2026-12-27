@@ -2484,6 +2484,106 @@ pub(crate) mod tests {
         ]
     };
 
+    /// Every road tunnel in the bricks at $M7_BRICKS, streets apart, is open and paved as drawn:
+    /// nothing crosses the lines along its lanes from 4 m before a mouth to 4 m inside, and its road
+    /// is there, and felt there, over its whole length. (Quick; every tunnel, driven and looked through, is
+    /// `every_tunnel_is_clear_to_drive_and_see_through`. The streets' are passages under houses.)
+    #[test]
+    #[ignore = "needs folders or zips of scene bricks in $M7_BRICKS; two minutes"]
+    fn every_tunnel_is_open_and_paved() {
+        use m7_scene::format::{flags, StructKind};
+        const REACH: f64 = 4.0;
+        // (a retaining wall's foot or the cut rock's edge shows within 1.5 m of the lane's edge: 38.033002, 14.026880; 45.887538, 10.837609; 45.856992, 10.833229)
+        const KNOWN: [[f64; 2]; 3] = [[-88278.3, -39239.1], [97695.5, -9701.7], [97408.9, -6301.3]];
+        let key = |x: f64, z: f64| ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32);
+        let bucket = |x: f64, z: f64| ((x / 4.0).floor() as i64, (z / 4.0).floor() as i64);
+        let (mut mouths, mut points, mut bad) = (0, 0, BTreeSet::new());
+        for b in regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap().iter() {
+            for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
+                let d = b.drawn(c).unwrap();
+                let t = &d.road.terrain;
+                let sh = road_view::shared(t, &d.road.scene);
+                // (the lines, with the mouth; the places on the road, each with whether it is drawn)
+                let (mut lines, mut floor) = (Vec::new(), Vec::new());
+                let mut keys = BTreeSet::new();
+                for ri in (0..t.road_count()).filter(|&ri| !t.is_street(ri)) {
+                    let q = t.samples(ri);
+                    for g in t.gaps(ri).iter().filter(|g| g.kind == StructKind::Tunnel) {
+                        for m in q.iter().filter(|m| (m.s as i64) % 2 == 0 && m.s > g.s[0] && m.s < g.s[1] && b.frame.cell(m.p[0], m.p[1], BRICK_LEVEL) == c) {
+                            for off in [0.5 - m.hw[0], 0.0, m.hw[1] - 0.5] {
+                                let p = [m.p[0] + off * m.n[0], m.p[1] + off * m.n[1]];
+                                let (y, felt) = (t.design_y(ri, m.s, off), t.level_height(p[0], p[1], t.design_y(ri, m.s, off) + 0.3));
+                                if (felt - y).abs() > 0.3 {
+                                    bad.insert(format!("{} road {} s {:.0} at {:.1}, {:.1}: felt {:+.1} m off its floor", c.token(), t.piece(ri).id, m.s, p[0], p[1], felt - y));
+                                }
+                                floor.push((ri, m.s, [p[0], t.design_y(ri, m.s, off), p[1]], false));
+                                keys.extend([-3.0, 3.0].into_iter().flat_map(|x| [-3.0, 3.0].map(|z| key(p[0] + x, p[1] + z))));
+                            }
+                        }
+                        for (at, end, into) in [(g.s[0], &q[0], 1.0), (g.s[1], &q[q.len() - 1], -1.0)] {
+                            let p = t.road_point(ri, at, 0.0).0;
+                            // (not where the road is closed, or goes on in another brick)
+                            let last = (at - end.s) * into <= 1.0;
+                            if b.frame.cell(p[0], p[1], BRICK_LEVEL) != c || last && end.flags & flags::ATTACHED == 0 {
+                                continue;
+                            }
+                            mouths += 1;
+                            if KNOWN.iter().any(|k| (k[0] - p[0]).hypot(k[1] - p[1]) < 2.0) {
+                                continue;
+                            }
+                            let m = q.iter().min_by(|x, y| (x.s - at).abs().total_cmp(&(y.s - at).abs())).unwrap();
+                            let on = [m.n[1] * into, -m.n[0] * into];
+                            // (over a crest in the road, under the vault)
+                            for up in [1.5, 2.6] {
+                                for off in (0..=(m.hw[0] + m.hw[1] - 1.4).max(0.0) as usize).map(|k| 0.7 - m.hw[0] + k as f64) {
+                                    let e = |a: f64| [p[0] + off * m.n[0] + a * on[0], t.design_y(ri, at, off) + up, p[1] + off * m.n[1] + a * on[1]];
+                                    lines.push((e(-REACH), e(REACH), format!("{} at {:.1}, {:.1}: shut at {off:+.1} m, {up} m up", c.token(), p[0], p[1])));
+                                }
+                            }
+                            keys.extend([-10.0, 10.0].into_iter().flat_map(|x| [-10.0, 10.0].map(|z| key(p[0] + x, p[1] + z))));
+                        }
+                    }
+                }
+                let mut near: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+                floor.iter().enumerate().for_each(|(i, f)| near.entry(bucket(f.2[0], f.2[2])).or_default().push(i));
+                for k in keys {
+                    for (_, mesh, _) in road_view::build_chunk(&d.road, &sh, k) {
+                        let mesh = mesh.with_duplicated_vertices();
+                        let Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) = mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION) else { continue };
+                        for w in v.chunks(3) {
+                            let w: [[f64; 3]; 3] = std::array::from_fn(|i| [k.0 as f64 * CHUNK + w[i][0] as f64, w[i][1] as f64, k.1 as f64 * CHUNK + w[i][2] as f64]);
+                            bad.extend(lines.iter().filter(|l| crossed(l.0, l.1, &w)).map(|l| l.2.clone()));
+                            let (lo, hi) = (|i: usize| w.iter().map(|p| p[i]).fold(f64::MAX, f64::min), |i: usize| w.iter().map(|p| p[i]).fold(f64::MIN, f64::max));
+                            let ((x0, z0), (x1, z1)) = (bucket(lo(0), lo(2)), bucket(hi(0), hi(2)));
+                            for i in (x0..=x1).flat_map(|x| (z0..=z1).map(move |z| (x, z))).filter_map(|n| near.get(&n)).flatten() {
+                                let f = &mut floor[*i];
+                                let at = |up: f64| [f.2[0], f.2[1] + up, f.2[2]];
+                                f.3 |= crossed(at(-0.3), at(0.3), &w);
+                            }
+                        }
+                    }
+                }
+                points += floor.len();
+                bad.extend(floor.iter().filter(|f| !f.3).map(|f| format!("{} road {} s {:.0} at {:.1}, {:.1}: no road", c.token(), t.piece(f.0).id, f.1, f.2[0], f.2[2])));
+            }
+        }
+        eprintln!("{mouths} mouths, {points} places on the roads");
+        assert!(mouths > 10 && points > 1000, "{mouths} mouths, {points} places");
+        assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.into_iter().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// Whether the line from `a` to `b` goes through the triangle.
+    fn crossed(a: [f64; 3], b: [f64; 3], w: &[[f64; 3]; 3]) -> bool {
+        let sub = |p: [f64; 3], q: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| p[i] - q[i]);
+        let cross = |p: [f64; 3], q: [f64; 3]| [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+        let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+        let n = cross(sub(w[1], w[0]), sub(w[2], w[0]));
+        let (da, db) = (dot(sub(a, w[0]), n), dot(sub(b, w[0]), n));
+        let f = da / (da - db);
+        let p = std::array::from_fn(|i| a[i] + f * (b[i] - a[i]));
+        da * db < 0.0 && (0..3).all(|i| dot(cross(sub(w[(i + 1) % 3], w[i]), sub(p, w[i])), n) >= 0.0)
+    }
+
     /// Every road tunnel of the bricks at $M7_BRICKS (folders or zips, a comma between them)
     /// is clear from `BEYOND` before one mouth to as far past the other: nothing drawn, in
     /// either detail and at the pieces near a car, stands across the lines a driver looks
