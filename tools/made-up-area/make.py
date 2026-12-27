@@ -38,7 +38,7 @@ HOUSES = {
     900102: box(-150, -122, -24, -14),
     900103: box(-100, -88, -23, -13),
     900104: box(-70, -57, -24, -13),
-    900105: box(8, 24, -24, -13),  # reaches into the area of ochre houses, its middle does not
+    900105: box(8, 24, -24, -13),  # reaches into the eastern area, its middle does not
     900106: box(30, 44, -23, -13),
     900107: box(60, 72, -24, -14),
     900108: box(100, 114, -24, -13),  # reaches out of it, its middle does not
@@ -53,9 +53,9 @@ BLOCKS = {
 CROWN = (200, 130, 6.0, 9.0)  # a tree: middle, how wide [m], how high [m]
 # The rules.
 AREAS = [
-    ("the long houses in the west", box(-212, -112, -40, -6), {"7m:houses_in_rows": "yes", "7m:houses_raised": "yes"}),
+    ("the long houses in the west", box(-212, -112, -40, -6), {"7m:houses_in_rows": "yes"}),
     ("houses with balconies to the south", box(-110, -20, -40, -6), {"7m:balconies_facing": "180"}),
-    ("ochre houses", box(20, 110, -40, -6), {"7m:ochre_houses": "yes"}),
+    ("rows with balconies to the west", box(20, 110, -40, -6), {"7m:houses_in_rows": "yes", "7m:balconies_facing": "270"}),
 ]
 FROM_LIDAR = [(12, 30), (100, 30), (112, 70), (98, 108), (12, 104)]
 PLACE, PLACE_AT = 910001, (0, 60)

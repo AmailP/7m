@@ -3,9 +3,9 @@
  "generator": "7m rules",
  "drawn_from": "Made up for a test, on the made-up map beside.",
  "elements": [
-  {"type": "way", "id": -1, "geometry": [{"lat": 47.1996402, "lon": -27.3573479}, {"lat": 47.1996402, "lon": -27.3560282}, {"lat": 47.199946, "lon": -27.3560282}, {"lat": 47.199946, "lon": -27.3573479}, {"lat": 47.1996402, "lon": -27.3573479}], "tags": {"note": "the long houses in the west", "7m:houses_in_rows": "yes", "7m:houses_raised": "yes"}},
+  {"type": "way", "id": -1, "geometry": [{"lat": 47.1996402, "lon": -27.3573479}, {"lat": 47.1996402, "lon": -27.3560282}, {"lat": 47.199946, "lon": -27.3560282}, {"lat": 47.199946, "lon": -27.3573479}, {"lat": 47.1996402, "lon": -27.3573479}], "tags": {"note": "the long houses in the west", "7m:houses_in_rows": "yes"}},
   {"type": "way", "id": -2, "geometry": [{"lat": 47.1996402, "lon": -27.3560018}, {"lat": 47.1996402, "lon": -27.354814}, {"lat": 47.199946, "lon": -27.354814}, {"lat": 47.199946, "lon": -27.3560018}, {"lat": 47.1996402, "lon": -27.3560018}], "tags": {"note": "houses with balconies to the south", "7m:balconies_facing": "180"}},
-  {"type": "way", "id": -3, "geometry": [{"lat": 47.1996402, "lon": -27.354286}, {"lat": 47.1996402, "lon": -27.3530982}, {"lat": 47.199946, "lon": -27.3530982}, {"lat": 47.199946, "lon": -27.354286}, {"lat": 47.1996402, "lon": -27.354286}], "tags": {"note": "ochre houses", "7m:ochre_houses": "yes"}},
+  {"type": "way", "id": -3, "geometry": [{"lat": 47.1996402, "lon": -27.354286}, {"lat": 47.1996402, "lon": -27.3530982}, {"lat": 47.199946, "lon": -27.3530982}, {"lat": 47.199946, "lon": -27.354286}, {"lat": 47.1996402, "lon": -27.354286}], "tags": {"note": "rows with balconies to the west", "7m:houses_in_rows": "yes", "7m:balconies_facing": "270"}},
   {"type": "node", "id": -4, "lat": 47.1999856, "lon": -27.3565297, "tags": {"note": "beside the main street", "7m:start_of": "node/910001", "direction": "91.5"}}
  ]
 }

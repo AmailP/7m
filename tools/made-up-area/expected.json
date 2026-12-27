@@ -1,12 +1,10 @@
 {
  "houses": {
   "900101": {
-   "7m:houses_in_rows": "yes",
-   "7m:houses_raised": "yes"
+   "7m:houses_in_rows": "yes"
   },
   "900102": {
-   "7m:houses_in_rows": "yes",
-   "7m:houses_raised": "yes"
+   "7m:houses_in_rows": "yes"
   },
   "900103": {
    "7m:balconies_facing": "180"
@@ -16,13 +14,16 @@
   },
   "900105": {},
   "900106": {
-   "7m:ochre_houses": "yes"
+   "7m:houses_in_rows": "yes",
+   "7m:balconies_facing": "270"
   },
   "900107": {
-   "7m:ochre_houses": "yes"
+   "7m:houses_in_rows": "yes",
+   "7m:balconies_facing": "270"
   },
   "900108": {
-   "7m:ochre_houses": "yes"
+   "7m:houses_in_rows": "yes",
+   "7m:balconies_facing": "270"
   },
   "900109": {}
  },

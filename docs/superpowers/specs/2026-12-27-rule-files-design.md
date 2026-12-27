@@ -10,9 +10,10 @@ Design note, 27 December 2026. To be built; the made-up area of `tools/made-up-a
 - **A rule over the map** is an input of `m7-osm`, written in the map's form; what comes of it is in `osm/`.
 - **A rule over the heights or other open data** is an input of `m7-open`, placed by coordinates; what comes of it is in `open/`.
 - **The join** reads the two folders and nothing else about a place.
+- **A rule file is read when a baker runs and is never compiled into a program**, tests apart.
 
-Each file says in `drawn_from` what its lines and values were drawn from. One for `m7-osm` is drawn from the map alone; one for
-`m7-open` from what may be in `open/`, without the map.
+Each file says in `drawn_from` what its lines and values were drawn from. One for `m7-osm` is drawn from the map alone, and a look it gives is one
+the map shows or a plain choice of ours; one for `m7-open` is drawn from the heights alone.
 
 A new area is its source files, its lists, its descriptions and its rule files. No program is built for it.
 
@@ -20,7 +21,7 @@ An area with nothing to say has rule files without a rule. They lie with the rev
 
 ## Over the map: `osm-edits.json`
 
-The map's JSON, as the extracts have it. `drawn_from` stands before the elements and tells the file from an extract. The elements are ours and
+The map's JSON, as the extracts have it, with `drawn_from` at its head and no header of the map's service. The elements are ours and
 have negative numbers, each once, as an editor of the map numbers what is new. `note` is a label for the reader of the file.
 
 **An area**: a closed way with one or more of these tags. A house is in it when the middle of the box round its outline is.
@@ -28,15 +29,12 @@ have negative numbers, each once, as an editor of the map numbers what is new. `
 | Tag | Value | A house in it |
 |---|---|---|
 | `7m:houses_in_rows` | `yes` | a long wall is a row of houses, each with a front of its own |
-| `7m:houses_raised` | `yes` | is drawn none, one or two storeys taller |
-| `7m:balconies_facing` | a compass bearing, 0 to 360, whole degrees | has balconies on the walls that face this way |
-| `7m:ochre_houses` | `yes` | has ochre, tan and buff walls and weathered tiles |
+| `7m:balconies_facing` | a compass bearing, 0 to 359, whole degrees | has balconies on the walls that face this way |
 
 **A start**: a node where a car is put for a place of the map. `7m:start_of` names the place's element (`node/123`), `direction` is the compass bearing
-the car faces, to a tenth of a degree.
+the car faces, 0 to 359.9, to a tenth of a degree.
 
-How many storeys, which houses are too tall for a row and which colours there are stay defaults of the join and the drawing. The value `yes` holds
-no height.
+Which houses are too tall for a row, how wide its fronts are and which colours there are stay defaults of the join and the drawing.
 
 ## Over the heights: `open-rules.ron`
 
@@ -53,7 +51,7 @@ There is no field for a number of the map.
 
 | Rule | In the brick | Size |
 |---|---|---|
-| houses' tags | on the house itself, as what the map says of it: four more keys. The outline is not stored | 2 to 4 bytes a tag before packing (estimate) |
+| houses' tags | on the house itself, as what the map says of it: two more keys. The outline is not stored | 2 to 4 bytes a tag before packing (estimate) |
 | start | a section of its own in the far map that names the places: which place, the point [cm], the bearing [0.1 degree] | about 20 bytes a start (estimate) |
 | `houses_from_lidar` | a section of its own in the ground: the outline, cut at the cell's sides, and its switches | about 4 bytes a corner (estimate) |
 
@@ -70,8 +68,9 @@ The two sections are there only where they say something, and so are the tags: a
 
 | Case | |
 |---|---|
-| an unknown key or field, a value that is none of the above, no `drawn_from`, a number that stands twice | an error that names the file, the element and the fault; nothing is baked |
+| an unknown key or field, a value that is none of the above, no `drawn_from`, a number or a key that stands twice | an error that names the file, the element and the fault; nothing is baked |
 | an outline that is not closed, has fewer than three corners, crosses itself or has no area | the same |
+| an area that gives nothing or switches nothing on | the same |
 | two areas that give one house different bearings; two starts for one place | the same |
 | an area with no house in it, a start whose place is not in the map | a printed line: another area's extract may be left out of the run |
 | an area over the heights that no measured ground lies in, or where nothing stands | a printed line |
