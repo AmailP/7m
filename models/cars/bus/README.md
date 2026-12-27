@@ -1,6 +1,6 @@
 # The bus
 
-`start.glb` gives the speedometer's dial and needle (176 of 2,399 triangles), where the wheels, the steering wheel and the driver's eye stand, and the materials.
+`start.glb` gives the speedometer's dial and needle (176 of 2,431 triangles), where the wheels, the steering wheel and the driver's eye stand, and the materials.
 
 ```sh
 mkdir -p target/models/bus
