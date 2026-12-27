@@ -97,7 +97,7 @@ pub struct Sim {
     /// (`course_run`). A cone that is not out is neither stepped nor touched by a car.
     pub cones_out: Vec<bool>,
     /// The coast road's route hints: cones across the side roads' mouths while a timed
-    /// run's clock is going (`course_run`, `challenge_fix::mouths`), with their spots; they
+    /// run's clock is going (`course_run`), with their spots; they
     /// are hit as the lot's cones are. Empty otherwise.
     pub hint_cones: Vec<Cone>,
     hint_spots: Vec<[f64; 2]>,

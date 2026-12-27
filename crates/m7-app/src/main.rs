@@ -17,8 +17,6 @@ mod challenge_file;
 mod challenge_list;
 #[cfg(not(target_arch = "wasm32"))]
 mod challenge_watch;
-#[cfg(test)]
-mod challenge_fix;
 mod data_file;
 mod challenges;
 mod changes;

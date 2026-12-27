@@ -323,7 +323,7 @@ pub struct Runs {
     /// The back-to-start key's name, for `held_text` (the key map's, set by `note_keys`;
     /// none on the touch layer, whose menu has the row).
     pub back_key: Option<String>,
-    /// The route hints' cones of the coast course (`challenge_fix::mouths`): put out when a
+    /// The route hints' cones of the coast course (its file's `cones`): put out when a
     /// run's clock starts, taken in when it stops.
     hint_spots: Vec<[f64; 2]>,
 }

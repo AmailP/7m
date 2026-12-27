@@ -1752,13 +1752,7 @@ is there, is named in the log with its line and field, and is tried again at its
 save. A coast run under way is not changed: the change waits until it is over. The list
 is also read by the globe (a ring at every challenge whose run the side shown holds) and the records
 pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
-their starts from their courses in code; a test checks their entries against them. The list was written once
-from the game as it stood (the coast run's flag where the game used to search for a clear
-spot beside its board):
-
-```sh
-M7_SCENES=$PWD/assets/scenes cargo test --release -p m7-app write_list -- --ignored --nocapture
-```
+their starts from their courses in code; a test checks their entries against them.
 
 ## The coast road's timed run
 
@@ -1792,26 +1786,15 @@ centre line, within a metre. The course's version is a fingerprint of the file's
 names an earlier version that drives the same course (with the file's version it was
 written for), so times saved under it stay current while the file is as written.
 
-The file was written once from the names the course was first defined by (places,
-structures, side roads' mouths, level crossings near map points, map features, from the
-map the scene is baked from), by a test that is not part of the game:
-
-```sh
-M7_SCENES=$PWD/assets/scenes cargo test --release -p m7-app write_coast_file -- --ignored --nocapture
-```
-
-(`crates/m7-app/src/challenge_fix.rs`.) A rebake from the same map data needs no new
+A rebake from the same map data needs no new
 file: `the_file_fits_this_scene` checks on the baked scene that every line reaches across
-its street, the posts and the board stand off the asphalt and the cones off the route,
-and `the_file_is_the_course_found_in_code` that the file is the course found by name
-(every line, the box and the home within a centimetre). That module, with its list of
-names, is a one-time migration: it is deleted in the step that reads the same file on the
-bricks, once the file has been read there unedited. Only new map data (way numbers that
+its street, the posts and the board stand off the asphalt and the cones off the route.
+Only new map data (way numbers that
 change) or a moved building beside a gate can make the file stale; the same test says
 which line or post. `road_course_tests.rs` also checks that the start box stands on plain
 asphalt before the line, that the climb reaches the route with no step or slope a car
 cannot take, and that a drive up the climb and down the lane times each split and the
-finish (it prints the course with each point's km and where its name comes from):
+finish:
 
 ```sh
 cargo test --release -p m7-app road_course -- --nocapture

@@ -11,8 +11,7 @@
 //!
 //! The file is checked whole when it is read: a field missing, of the wrong kind or out of
 //! range is refused with the file's name, the line and the field (`FileError`), and the
-//! challenge is not offered; the game goes on without it. Nothing here searches a scene:
-//! a scene's names are turned into points once, by the tool (`challenge_fix`).
+//! challenge is not offered; the game goes on without it. Nothing here searches a scene.
 //!
 //! The course's version is a fingerprint of the file's course (everything but its words,
 //! description and `same_as`), so a pack and the bricks of the same place share one
@@ -683,7 +682,7 @@ const ORDER: &[&str] = &[
     "reach_m",
 ];
 
-/// A file's text as written (by the tool, `challenge_fix`): indented, a point or a short list of numbers on one line,
+/// A file's text as the game's own are laid out: indented, a point or a short list of numbers on one line,
 /// a list of points one point to a line.
 #[cfg(test)]
 pub fn pretty(v: &Value) -> String {

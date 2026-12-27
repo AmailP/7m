@@ -9,9 +9,8 @@
 //! file's own lines, so it is the same on a scene file and on scene bricks, whatever ground
 //! is in memory. The roads (`m7_scene::roads::Roads`) are asked for what only they know: the
 //! street the car is on (`Resolved::on_course`) and whether the file fits them
-//! (`Resolved::fits`), both where there is ground. Nothing is searched by name here: the
-//! names were turned into points once, by the tool that wrote the file (`challenge_fix`, a
-//! test). A line that lies off its street is refused with the file, the line and the field:
+//! (`Resolved::fits`), both where there is ground. Nothing is searched by name here.
+//! A line that lies off its street is refused with the file, the line and the field:
 //! a scene file goes on without its run, scene bricks (whose ground comes later) without
 //! that line's band (`course_view`).
 //!
@@ -53,16 +52,8 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
 pub const POST_HALF: f64 = 0.06;
 /// The start box's side [m] (as the lot's challenges': 6 m by 6 m).
 pub const BOX_SIDE: f64 = 6.0;
-/// The START board stands at least this far beyond the start box's side, level with its
-/// far side, on the right-hand side for the run's way, else on the left [m] (a choice),
-/// moved out by up to `BOARD_SEARCH` until it is off every road and `BOARD_CLEAR` from
-/// every building and wall (`board_spot`).
-#[cfg(test)]
-pub const BOARD_OUT: f64 = 1.0;
-#[cfg(test)]
-pub const BOARD_SEARCH: f64 = 6.0;
-/// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
-/// board's 2.5 m width and a little).
+/// How far the START board's foot keeps from a building's or a wall's line [m] (a choice:
+/// half the board's 2.5 m width and a little).
 pub const BOARD_CLEAR: f64 = 1.5;
 /// The car is on the route while within this distance of the course's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);

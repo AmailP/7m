@@ -2385,8 +2385,7 @@ pub(crate) fn start_paint(s: &PlacedStart, g: &dyn crate::course_view::Ground) -
 /// just inside it and `POLE_BACK` behind its face, the cloth flying out away from the box,
 /// then back over the board; then behind the board's middle, the same two ways (a
 /// shorter reach, where the first spots are not clear). Tests only: the game stands every
-/// flag where the list of challenges puts it; this is how the list's flags were first
-/// placed (`challenge_fix::write_list`), and a test holds the list's lot flags to it
+/// flag where the list of challenges puts it, and a test holds the list's lot flags to this
 /// (`challenge_list`'s `the_lot_entries_are_the_lot_s_courses`).
 #[cfg(test)]
 pub(crate) fn flag_choices(mid: [f64; 2], board: [f64; 2], turn: f32) -> Vec<([f64; 2], f32)> {
