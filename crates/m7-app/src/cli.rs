@@ -1282,8 +1282,8 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Tools,
         about: "Check a folder of scene bricks: the index, every list and every object they\n\
                 name whole and under its own checksum, the places and the licences there; a file of\n\
-                another format among them is refused. DIR: the bricks' folder or a folder\n\
-                holding it (v11/). No window.",
+                another format among them is refused. DIR: the bricks' folder (or the one that\n\
+                holds osm/ and open/), or a folder holding it as v11/. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1353,13 +1353,12 @@ pub static OPTIONS: &[Opt] = &[
                 return z.map(|_| ());
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || local.join(m7_scene::bricks::INDEX).is_file() {
+            if v.starts_with("http://") || v.starts_with("https://") || crate::world_fetch::holds_bricks(&local) {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder or a zip of baked bricks ({} holds no {})",
-                    local.display(),
-                    m7_scene::bricks::INDEX
+                    "neither an http(s) address nor a folder or a zip of scene bricks (none in {})",
+                    local.display()
                 ))
             }
         },

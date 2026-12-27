@@ -1705,7 +1705,7 @@ fn is_of_v11(rel: &str) -> bool {
 
 /// Every file under `root`, by its name under it (with `/`), sorted. The system's own files,
 /// whose names begin with a dot, are passed over.
-fn files_under(root: &Path) -> Vec<String> {
+pub(crate) fn files_under(root: &Path) -> Vec<String> {
     fn walk(dir: &Path, under: &str, out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -1729,6 +1729,9 @@ fn files_under(root: &Path) -> Vec<String> {
 /// bricks, and every picture listed is there, whole. Every fault is named.
 pub fn check_whole(dir: &str) -> Result<String, String> {
     let root = crate::world_fetch::version_root(Path::new(dir));
+    if m7_scene::brick_zip::both_in(&root) {
+        return crate::world_folders::check_whole(&root);
+    }
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
     let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
     let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());

@@ -32,7 +32,9 @@
 use m7_scene::s2cell::Cell;
 use std::path::PathBuf;
 
+use m7_scene::brick_zip::both_in;
 use m7_scene::bricks::{FOLDER, INDEX};
+use m7_scene::object::Named;
 use m7_scene::topview::{TopList, TopPicture};
 use m7_scene::world::is_version_folder;
 
@@ -50,6 +52,29 @@ pub const DOWNLOADS: usize = 4;
 /// (`osm/<level>/<token>.<sum>.top.m7p`): its cell and checksum.
 fn picture_of(rel: &str) -> Option<(Cell, u64)> {
     TopPicture::parse_path(rel.strip_prefix(m7_scene::bricks::OSM)?.strip_prefix('/')?)
+}
+
+/// A file of the two folders of format v12, by its name under the folder that holds them.
+#[derive(Clone, Copy)]
+enum OfTwo {
+    Osm(Named<m7_osm_format::Kind>),
+    Open(Named<m7_open_format::Kind>),
+}
+
+impl OfTwo {
+    fn of(rel: &str) -> Option<OfTwo> {
+        Named::of(rel).map(OfTwo::Osm).or_else(|| Named::of(rel).map(OfTwo::Open))
+    }
+    /// Whether its name carries no checksum: an index or a list.
+    fn fixed(&self) -> bool {
+        !matches!(self, OfTwo::Osm(Named::Object(..)) | OfTwo::Open(Named::Object(..)))
+    }
+    fn is_whole(&self, b: &[u8]) -> bool {
+        match self {
+            OfTwo::Osm(n) => n.check(b).is_ok(),
+            OfTwo::Open(n) => n.check(b).is_ok(),
+        }
+    }
 }
 
 type Zip = m7_scene::brick_zip::BrickZip<std::fs::File>;
@@ -102,6 +127,10 @@ pub fn wrong_version(given: &str) -> Option<String> {
     // (the last part of the address, or of the folder's path by this system's rules: a
     // Windows path's `\`)
     let p = std::path::Path::new(g);
+    // (the two folders of format v12 are read whatever the folder that holds them is called)
+    if !web && both_in(p) {
+        return None;
+    }
     let last = match web {
         true => g.trim_end_matches('/').rsplit('/').next().map(str::to_string),
         false => p.components().next_back().map(|c| c.as_os_str().to_string_lossy().to_string()),
@@ -150,9 +179,10 @@ fn baked_in(folders: Vec<PathBuf>) -> Option<PathBuf> {
     folders.iter().map(|p| p.join(FOLDER)).find(|p| holds_bricks(p))
 }
 
-/// Whether a folder holds the scene bricks' index (an older version's has the same name).
+/// Whether a folder holds the scene bricks' index (an older version's has the same name), or
+/// the two folders of format v12 with theirs.
 pub fn holds_bricks(p: &std::path::Path) -> bool {
-    std::fs::read(p.join(INDEX)).is_ok_and(|b| m7_scene::bricks::index_of(&b).is_ok())
+    both_in(p) || std::fs::read(p.join(INDEX)).is_ok_and(|b| m7_scene::bricks::index_of(&b).is_ok())
 }
 
 /// The folder of scene bricks a local folder names: itself when it holds their index or its
@@ -515,8 +545,9 @@ mod reading {
             let of_five = |end: &str| rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(end)).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
             let (places, tops) = (of_five(".places"), of_five(".top.m7l"));
             let picture = picture_of(rel);
-            let fixed = rel == bricks::INDEX || places || tops || of_five(".list");
-            if named.is_none() && picture.is_none() && !fixed {
+            let two = OfTwo::of(rel);
+            let fixed = rel == bricks::INDEX || places || tops || two.is_some_and(|t| t.fixed());
+            if named.is_none() && picture.is_none() && !fixed && two.is_none() {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
@@ -531,7 +562,7 @@ mod reading {
                 let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 s.dirs.contains(rel) || s.out_of_date
             };
-            let good = |b: &[u8]| match named {
+            let good = |b: &[u8]| two.is_some_and(|t| t.is_whole(b)) || match named {
                 Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
                 None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
                 None if places => m7_scene::places::List::from_bytes(b).is_ok(),
@@ -729,7 +760,8 @@ mod reading {
                         }
                         continue;
                     }
-                    if m7_scene::bricks::parse_path(&rel).is_none() && picture_of(&rel).is_none() {
+                    let by_sum = m7_scene::bricks::parse_path(&rel).is_some() || picture_of(&rel).is_some() || OfTwo::of(&rel).is_some_and(|t| !t.fixed());
+                    if !by_sum {
                         continue;
                     }
                     out.push((rel, p, m.len(), t));
@@ -1083,6 +1115,54 @@ mod tests {
         assert!(!kept.is_file() && !kept_picture.is_file(), "trimming left the objects");
         assert!(cache.join(bricks::FOLDER).join(tops_at(five)).is_file());
         assert!(cache.join(bricks::FOLDER).join(bricks::INDEX).is_file() && cache.join(bricks::FOLDER).join(List::path(five)).is_file());
+        let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
+    }
+
+    /// The two folders of format v12 from an address: each folder's index and list, and an
+    /// object, taken and kept; a damaged one and another file's bytes refused; the cache
+    /// serves once the address is gone, and trimming deletes the objects alone. And the same
+    /// two folders on this disk are taken by any name.
+    #[test]
+    fn the_two_folders_come_from_an_address() {
+        let base = scratch("two-base");
+        let root = base.join("any name");
+        let objects = crate::world_folders::made_up(&root);
+        assert_eq!(wrong_version(root.to_str().unwrap()), None);
+        assert_eq!(version_root(&root), root);
+        assert!(holds_bricks(&root));
+        std::fs::rename(&root, base.join(FOLDER)).unwrap();
+        let root = base.join(FOLDER);
+        assert_eq!(version_root(&base), root);
+        let mut server = Server::serving(Some(base.clone()));
+        let cache = scratch("two-cache");
+        let mut f = Fetcher::new(Source::Http(format!("{}/{FOLDER}", server.base)), cache.clone(), 1 << 30);
+        f.waits = vec![std::time::Duration::ZERO; f.waits.len()];
+        let fixed = ["osm/index.m7i", "open/index.m7i", "osm/5/1314.list", "open/5/1314.list"];
+        let whole = |f: &Fetcher| {
+            for rel in fixed.into_iter().chain(objects.iter().map(|o| o.0.as_str())) {
+                assert_eq!(f.get(rel).unwrap(), std::fs::read(root.join(rel)).unwrap(), "{rel}");
+                assert!(cache.join(FOLDER).join(rel).is_file(), "{rel}: not kept");
+            }
+        };
+        whole(&f);
+        for no in ["osm/LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i"] {
+            assert!(f.get(no).unwrap_err().contains("not a scene brick's name"), "{no}");
+        }
+        // (the map's bytes under the ground's name)
+        let [(map, bytes), (ground, _)] = &objects;
+        let _ = std::fs::remove_file(cache.join(FOLDER).join(ground));
+        let right = std::fs::read(root.join(ground)).unwrap();
+        std::fs::write(root.join(ground), bytes).unwrap();
+        assert!(f.get(ground).is_err());
+        std::fs::write(root.join(ground), right).unwrap();
+        // (a copy damaged in the cache is fetched again)
+        std::fs::write(cache.join(FOLDER).join(map), &bytes[1..]).unwrap();
+        whole(&f);
+        server.stop();
+        whole(&f);
+        assert_eq!(f.count(), objects.iter().map(|o| o.1.len() as u64).sum::<u64>());
+        assert_eq!(f.trim(&std::collections::HashSet::new(), 0), 0);
+        assert!(fixed.iter().all(|rel| cache.join(FOLDER).join(rel).is_file()));
         let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
     }
 

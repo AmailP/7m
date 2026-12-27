@@ -13,8 +13,12 @@
 //!   scene file is about 50 MB deflated); a larger one is refused when it is written.
 //!
 //! The bricks are bytes here: what is in one is its reader's business.
+//!
+//! A pack of format v12 holds the folders `osm/` and `open/`, each with its own index
+//! ([`both_in`]), and nothing beside them.
 
 use crate::bricks;
+use crate::object::{self, Kind as _};
 use crate::topview::{TopList, TopPicture};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -75,9 +79,41 @@ fn walk(root: &Path, dir: &str, names: &mut BTreeSet<String>) -> Result<(), Stri
     Ok(())
 }
 
+/// The indexes of the two folders of format v12.
+fn indexes() -> [String; 2] {
+    [m7_osm_format::Kind::HOME, m7_open_format::Kind::HOME].map(|set| format!("{set}/{}", object::INDEX))
+}
+
+/// Whether the folder `root` holds the two folders of format v12, each with its index.
+pub fn both_in(root: &Path) -> bool {
+    indexes().iter().all(|i| std::fs::read(root.join(i)).is_ok_and(|b| object::index_of(&b).is_ok()))
+}
+
+/// The names a pack holds of one of the two folders under `root` (all but the objects no list
+/// names), put into `names`; how many were left out.
+fn names_of_set<K: object::Kind>(root: &Path, names: &mut BTreeSet<String>) -> Result<usize, String> {
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
+    let listed: BTreeSet<String> = object::listed::<K>(&read)?.into_iter().collect();
+    let mut there = BTreeSet::new();
+    walk(root, K::HOME, &mut there)?;
+    if let Some(gone) = listed.iter().find(|l| !there.contains(*l)) {
+        return Err(format!("{}: {gone} is listed and missing from the folder", root.display()));
+    }
+    let all = there.len();
+    there.retain(|n| object::parse_path::<K>(n).is_none() || listed.contains(n));
+    let left = all - there.len();
+    names.append(&mut there);
+    Ok(left)
+}
+
 /// The names of the files a pack of the folder of bricks `root` holds: its index and what
 /// is in its two sets, without the objects no list names; and how many those are.
 fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
+    if both_in(root) {
+        let mut names = BTreeSet::new();
+        let left = names_of_set::<m7_osm_format::Kind>(root, &mut names)? + names_of_set::<m7_open_format::Kind>(root, &mut names)?;
+        return Ok((names, left));
+    }
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
     let mut listed = BTreeSet::new();
     for c in bricks::index_of(&read(bricks::INDEX)?).map_err(|e| format!("{}: {e}", root.join(bricks::INDEX).display()))? {
@@ -113,7 +149,7 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
 /// `out`. Returns what was done.
 pub fn pack(dir: &Path, out: &Path) -> Result<String, String> {
     let v11 = dir.join(bricks::FOLDER);
-    let root = if v11.join(bricks::INDEX).is_file() { &v11 } else { dir };
+    let root = if v11.join(bricks::INDEX).is_file() || both_in(&v11) { &v11 } else { dir };
     let (names, left) = names_of(root)?;
     // (there it would replace a file of the folder's, or be packed itself the next time)
     let to = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -215,6 +251,13 @@ impl<R: Read + Seek> BrickZip<R> {
             return Err(damaged());
         }
         let z = BrickZip { from: Mutex::new(from), entries };
+        let both = indexes();
+        if both.iter().all(|i| z.has(i)) {
+            for i in both {
+                object::index_of(&z.read(&i)?).map_err(|e| format!("{i}: {e}"))?;
+            }
+            return Ok(z);
+        }
         if !z.has(bricks::INDEX) {
             return Err(format!("a zip with no scene bricks in it (no {})", bricks::INDEX));
         }
@@ -312,6 +355,43 @@ mod tests {
             assert_eq!(z.read(n).unwrap(), std::fs::read(root.join(n)).unwrap(), "{n}");
         }
         assert!(z.read("osm/11/none.m7z").unwrap_err().contains("not in the zip"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The two folders of format v12, made up: a brick's map and ground, an object no list
+    /// names.
+    fn two_folders(name: &str) -> (PathBuf, Vec<String>) {
+        let root = std::env::temp_dir().join(format!("m7-brick-zip-two-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let c = Cell::from_token("1317274").unwrap();
+        let map = m7_osm_format::Object { kind: m7_osm_format::Kind::Map, cell: c, sections: vec![(*b"TEST", vec![1])] };
+        let ground = m7_open_format::Object { kind: m7_open_format::Kind::Ground, cell: c, sections: vec![(*b"TEST", vec![2])] };
+        m7_osm_format::write(vec![map.clone()], &root).unwrap();
+        m7_open_format::write(vec![ground.clone()], &root).unwrap();
+        std::fs::write(root.join(object::path(m7_open_format::Kind::Far, c, 9)), b"an earlier bake's").unwrap();
+        let five = c.parent(LIST_LEVEL).token();
+        let of = |set: &str, object: String| [object, format!("{set}/5/{five}.list"), format!("{set}/LICENCE.txt"), format!("{set}/{INDEX}")];
+        let mut names = [of("osm", map.path(&map.to_bytes())), of("open", ground.path(&ground.to_bytes()))].concat();
+        names.sort();
+        (root, names)
+    }
+
+    #[test]
+    fn the_two_folders_are_packed_and_read_back() {
+        let (root, names) = two_folders("whole");
+        let z = BrickZip::open(Cursor::new(zip_of(&root))).unwrap();
+        let mut got: Vec<&str> = z.names().collect();
+        got.sort();
+        assert_eq!(got, names);
+        for n in &names {
+            assert_eq!(z.read(n).unwrap(), std::fs::read(root.join(n)).unwrap(), "{n}");
+        }
+        // (a listed object gone; then one of the two folders without its index)
+        let ground = names.iter().find(|n| n.ends_with(".ground.m7z")).unwrap();
+        std::fs::remove_file(root.join(ground)).unwrap();
+        assert!(pack(&root, &root.with_extension("zip")).unwrap_err().contains(ground));
+        std::fs::remove_file(root.join("osm").join(INDEX)).unwrap();
+        assert!(!both_in(&root) && pack(&root, &root.with_extension("zip")).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

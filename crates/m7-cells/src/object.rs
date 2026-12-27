@@ -369,6 +369,57 @@ pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
     b[16..].chunks_exact(8).map(|c| Cell::from_id(u64::from_le_bytes(c.try_into().unwrap())).ok_or("brick index: not a cell".to_string())).collect()
 }
 
+/// A file of the folder of `K`'s objects, by its name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Named<K> {
+    Index,
+    List(Cell),
+    Object(K, Cell, u64),
+}
+
+impl<K: Kind> Named<K> {
+    /// What `rel` (`<set>/...`) names; None: no index, list or object of this folder.
+    pub fn of(rel: &str) -> Option<Named<K>> {
+        if let Some((kind, c, sum)) = parse_path(rel) {
+            return Some(Named::Object(kind, c, sum));
+        }
+        let name = rel.strip_prefix(K::HOME)?.strip_prefix('/')?;
+        if name == INDEX {
+            return Some(Named::Index);
+        }
+        let c = Cell::from_token(name.split_once('/')?.1.strip_suffix(".list")?).filter(|c| c.level == LIST_LEVEL)?;
+        (List::<K>::path(c) == rel).then_some(Named::List(c))
+    }
+
+    /// Whether `b` is what the name says, whole.
+    pub fn check(&self, b: &[u8]) -> Result<(), String> {
+        let right = match *self {
+            Named::Index => index_of(b).map(|_| true)?,
+            Named::List(c) => List::<K>::from_bytes(b)?.rows.iter().all(|r| r.cell().level >= LIST_LEVEL && r.cell().parent(LIST_LEVEL) == c),
+            Named::Object(kind, c, sum) => {
+                let o = Object::<K>::from_bytes(b)?;
+                Object::<K>::checksum(b) == sum && o.kind == kind && o.cell == c
+            }
+        };
+        if right { Ok(()) } else { Err("another file's bytes".into()) }
+    }
+}
+
+/// The files the index of the folder of `K`'s objects names, itself first: the lists, and the
+/// objects they name.
+pub fn listed<K: Kind>(read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Vec<String>, String> {
+    let index = format!("{}/{INDEX}", K::HOME);
+    let cells = index_of(&read(&index)?).map_err(|e| format!("{index}: {e}"))?;
+    let mut names = vec![index];
+    for c in cells {
+        let rel = List::<K>::path(c);
+        let list = List::<K>::from_bytes(&read(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
+        names.push(rel);
+        names.extend(list.rows.iter().map(Row::path));
+    }
+    Ok(names)
+}
+
 /// Write the folder of these objects' kinds ([`Kind::HOME`]) under `out`: the objects, their
 /// lists, the index and the licence; how many objects and bytes. It is written as `<set>.part` and takes its name
 /// when it is whole (one run at a time; a `<set>.part` left there is removed); a folder that

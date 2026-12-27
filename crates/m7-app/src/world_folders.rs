@@ -8,7 +8,7 @@ use m7_scene::join::{self, Coarse, Rim};
 use m7_scene::lattice::Dense;
 use m7_scene::s2cell::Cell;
 use m7_scene::Scene;
-use m7_scene::object::{self, Kind};
+use m7_scene::object::{self, Kind, Named};
 use m7_open_format::{Far, Ground, Kind as Open};
 use m7_osm_format::{Brick as Map, Kind as Osm};
 use std::collections::{BTreeSet, HashMap};
@@ -324,9 +324,129 @@ impl Folders {
     }
 }
 
+/// `--check-bricks` of the two folders at `root`: every list and object their indexes name is
+/// there, whole, under its own name; each folder has its licence as this version writes it; no
+/// list lies there that its index does not name, and no file of another format. Every fault is
+/// named (of a folder whose index or list does not read, that one).
+pub fn check_whole(root: &Path) -> Result<String, String> {
+    let mut faults = Vec::new();
+    let osm = check_set::<Osm>(root, m7_osm_format::LICENCE, &mut faults);
+    let open = check_set::<Open>(root, m7_open_format::LICENCE, &mut faults);
+    let ours = |f: &str| [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
+    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/ or open/")));
+    if !faults.is_empty() {
+        return Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  ")));
+    }
+    let of = |(n, bytes): (usize, usize)| format!("{n} objects, {:.1} MB", bytes as f64 / 1e6);
+    Ok(format!("{}: whole; osm/ {}; open/ {}", root.display(), of(osm), of(open)))
+}
+
+/// One of the two folders checked: how many objects its lists name, and their bytes.
+fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> (usize, usize) {
+    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
+    let text = format!("{}/LICENCE.txt", K::HOME);
+    match read(&text) {
+        Ok(b) if b == licence.as_bytes() => {}
+        Ok(_) => faults.push(format!("{text}: not this version's text")),
+        Err(e) => faults.push(e),
+    }
+    let names: BTreeSet<String> = match object::listed::<K>(&read) {
+        Ok(n) => n.into_iter().collect(),
+        Err(e) => {
+            faults.push(e);
+            return (0, 0);
+        }
+    };
+    let (mut n, mut bytes) = (0, 0);
+    for rel in &names {
+        let Some(name) = Named::<K>::of(rel) else {
+            faults.push(format!("{rel}: listed, and no file of this folder"));
+            continue;
+        };
+        match read(rel) {
+            Ok(b) => {
+                if matches!(name, Named::Object(..)) {
+                    n += 1;
+                    bytes += b.len();
+                }
+                faults.extend(name.check(&b).err().map(|e| format!("{rel}: {e}")));
+            }
+            Err(e) => faults.push(e),
+        }
+    }
+    if n == 0 {
+        faults.push(format!("{}/: no object listed", K::HOME));
+    }
+    for f in crate::world_bricks::files_under(&root.join(K::HOME)) {
+        let rel = format!("{}/{f}", K::HOME);
+        match Named::<K>::of(&rel) {
+            // (an earlier bake's object may lie there: a pack leaves it out)
+            Some(Named::Object(..)) => {}
+            Some(_) if names.contains(&rel) => {}
+            Some(_) => faults.push(format!("{rel}: not named by {}/{}", K::HOME, object::INDEX)),
+            None if rel == text => {}
+            None => faults.push(format!("{rel}: not a file of this format")),
+        }
+    }
+    (n, bytes)
+}
+
+#[cfg(test)]
+pub(crate) use tests::made_up;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two folders under `root`, made up: brick 1317274's map and ground, each an object
+    /// of one section that says nothing. The objects' names and bytes.
+    pub(crate) fn made_up(root: &Path) -> [(String, Vec<u8>); 2] {
+        let c = Cell::from_token("1317274").unwrap();
+        let mut map = object::Object::new(Osm::Map, c);
+        map.put(b"TEST", vec![1, 2, 3]);
+        let mut ground = object::Object::new(Open::Ground, c);
+        ground.put(b"TEST", vec![4, 5]);
+        let of = [(map.path(&map.to_bytes()), map.to_bytes()), (ground.path(&ground.to_bytes()), ground.to_bytes())];
+        m7_osm_format::write(vec![map], root).unwrap();
+        m7_open_format::write(vec![ground], root).unwrap();
+        of
+    }
+
+    #[test]
+    fn a_whole_pair_of_folders_passes_and_every_fault_is_named() {
+        let root = std::env::temp_dir().join(format!("m7-folders-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let [(map, bytes), (ground, _)] = made_up(&root);
+        // (whatever the folder is called)
+        let check = || crate::world_bricks::check_whole(&root.to_string_lossy());
+        check().unwrap();
+        // (the open data's object in the map's place, one gone, a list the index does not
+        // name, a file of the older format, an older licence: one fault each)
+        let other = std::fs::read(root.join(&ground)).unwrap();
+        for (rel, put) in [
+            (map.as_str(), Some(&other[..])),
+            (map.as_str(), None),
+            ("open/5/4784.list", Some(&b"a list"[..])),
+            ("osm/5/1314.places", Some(&b"[]"[..])),
+            ("notes.txt", Some(&b"of another kind"[..])),
+            ("osm/LICENCE.txt", Some(&b"an older text"[..])),
+        ] {
+            let was = std::fs::read(root.join(rel)).ok();
+            match put {
+                Some(b) => std::fs::write(root.join(rel), b).unwrap(),
+                None => std::fs::remove_file(root.join(rel)).unwrap(),
+            }
+            let e = check().unwrap_err();
+            assert!(e.contains("1 faults") && e.contains(rel), "{rel}: {e}");
+            match was {
+                Some(b) => std::fs::write(root.join(rel), b).unwrap(),
+                None => std::fs::remove_file(root.join(rel)).unwrap(),
+            }
+        }
+        assert_eq!(std::fs::read(root.join(&map)).unwrap(), bytes);
+        check().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
