@@ -243,9 +243,6 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   (`world_store`, `world_view`). One area at a time is open, on its own frame (the
   index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in.
-- `cargo run --release -p m7-scene --example s2_table` prints a checksum of 10,000 cells;
-  built with `--target wasm32-unknown-unknown`, `node tools/s2-table.mjs
-  target/wasm32-unknown-unknown/release/examples/s2_table.wasm` prints the browser's.
 
 ### The world scene's globe
 
