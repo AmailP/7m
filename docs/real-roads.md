@@ -327,14 +327,13 @@ folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
 `docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** Each baker has an input folder of its own and reads
 nothing else; `docs/developing.md` says how a file gets into one. The game reads v11 for now.
 
-- The ODbL Baker, `m7-osm`, writes `osm/` from the map's files (`<region>/osm.json`,
-  `osm_extra.json`, `osm_water.json`): roads, paths, houses, barriers, land, water, lines and points, seen
+- The ODbL Baker, `m7-osm`, writes `osm/` from the map's extracts (Overpass JSON, a folder to a region): roads, paths, houses, barriers, land, water, lines and points, seen
   from above, each with its kind and with what the map says of it that changes the look or the driving
   (`crates/m7-osm-format/src/says.rs` has the list). What the map does not say is not stored: a width by the road's
   class, the edge of a junction or a lane line is worked out by the game, so changing such a rule bakes nothing
   again. Where two extracts hold the same element, the region named first on the list has the word.
-- The CC Baker, `m7-open`, writes `open/` from elevation files (`<region>/ground/`,
-  `<region>/surface/`, `copernicus/`): the ground's heights on 2 m nodes where the terrain model has a value for them
+- The CC Baker, `m7-open`, writes `open/` from elevation files (GeoTIFF, folders of ground, surface and coarse model as
+  `packaging/inputs/open-sources.ron` describes them): the ground's heights on 2 m nodes where the terrain model has a value for them
   (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the
   ground round them), what stands on it and its highest points, the flat surfaces over it (decks and roofs), terrace walls,
   and the Copernicus model round the wide holes and round about. No road is cut into the ground and a wide hole stays

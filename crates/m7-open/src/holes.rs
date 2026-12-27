@@ -90,7 +90,7 @@ fn small_holes(d: &Dem) -> Vec<Vec<usize>> {
 /// filled one has all that its rim has, beside its own.
 ///
 /// What a hole is given hangs on its rim alone, so it is the same whatever is baked.
-pub fn close(d: &mut Dem, whose: &mut [u8]) {
+pub fn close(d: &mut Dem, whose: &mut [u32]) {
     for hole in small_holes(d) {
         let beside = |n: usize| [n - d.nx, n - 1, n + 1, n + d.nx];
         // (every node round it that is not in it has a height: the hole ends there)
@@ -137,7 +137,7 @@ mod tests {
             (5..25).contains(&i) && (5..25).contains(&k) || (i == 40 + k / 2 && (3..33).contains(&k)) || ((70..80).contains(&i) && (5..15).contains(&k) && !((73..77).contains(&i) && k < 12)) || (i, k) == (90, 7)
         };
         let mut d = grid(100, 40, |i, k| if hole(i, k) { f64::NAN } else { plane(i, k) });
-        let mut whose: Vec<u8> = (0..4000).map(|n| if hole(n % 100, n / 100) { 0 } else { 1 + (n % 100 >= 15) as u8 }).collect();
+        let mut whose: Vec<u32> = (0..4000).map(|n| if hole(n % 100, n / 100) { 0 } else { 1 + (n % 100 >= 15) as u32 }).collect();
         close(&mut d, &mut whose);
         for (n, h) in d.h.iter().enumerate() {
             assert!((h - plane(n % 100, n / 100)).abs() < 0.005, "{h} at {}, {}", n % 100, n / 100);

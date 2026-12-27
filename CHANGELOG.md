@@ -6,7 +6,8 @@
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
-  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. The game
+  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
+  sources there are is described in `packaging/inputs/`, and any GeoTIFF of heights can be one. The game
   joins the two folders when a brick loads.
 - For developers: the baker that worked map and heights together is gone: `m7-bake`, and
   `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version

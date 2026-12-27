@@ -1,4 +1,4 @@
-//! `m7-open OUT_DIR INPUT_DIR [BRICK...]`: the CC Baker. Open data under CC BY and like terms
+//! `m7-open OUT_DIR INPUT_DIR LIST SOURCES [BRICK...]`: the CC Baker. Open data under CC BY and like terms
 //! in, `OUT_DIR/open/` out.
 
 use m7_cells::object::chosen;
@@ -6,14 +6,14 @@ use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [out, input, bricks @ ..] = args.as_slice() else { usage() };
+    let [out, input, list, described, bricks @ ..] = args.as_slice() else { usage() };
     if args.iter().any(|a| a.starts_with('-')) {
         usage();
     }
     let run = || -> Result<(), String> {
         let bricks = if bricks.is_empty() { Vec::new() } else { chosen(&bricks.join(" "))? };
         m7_inputs::apart(&Path::new(out).join("open"), Path::new(input))?;
-        let sources = m7_open::Sources::open(Path::new(input))?;
+        let sources = m7_open::Sources::open(Path::new(input), Path::new(list), Path::new(described))?;
         print!("{input}: every file on the reviewed list, its content as listed\n{}", sources.summary());
         let w = m7_open::write(&sources, &bricks, Path::new(out))?;
         println!("{out}/open: {} objects, {:.2} MB", w.objects, w.bytes as f64 / 1e6);
@@ -33,6 +33,6 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("the CC Baker\nusage: m7-open OUT_DIR INPUT_DIR [BRICK...]\n  writes OUT_DIR/open/ from open data under CC BY and like terms: the files of INPUT_DIR,\n  each on its list (sources.txt) and on the reviewed one (packaging/inputs/open.txt).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
+    eprintln!("the CC Baker\nusage: m7-open OUT_DIR INPUT_DIR LIST SOURCES [BRICK...]\n  writes OUT_DIR/open/ from open data under CC BY and like terms: the files of INPUT_DIR,\n  each on its list (sources.txt) and on the reviewed one (LIST: packaging/inputs/open.txt).\n  SOURCES: what the sources are (packaging/inputs/open-sources.ron).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
     std::process::exit(2);
 }

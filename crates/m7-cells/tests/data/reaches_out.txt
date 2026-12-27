@@ -3,6 +3,7 @@ m7-cells/object.rs: std::fs::rename(&part, &to).map_err(|e| e.to_string())?;
 m7-cells/object.rs: std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, b)).map_err(|e| format!("{}: {e}", p.display()))
 m7-inputs/lib.rs: let entries = match std::fs::read_dir(&at) {
 m7-inputs/lib.rs: let there = p.ancestors().find_map(|a| Some((a, a.canonicalize().ok()?)));
+m7-inputs/lib.rs: let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
 m7-inputs/lib.rs: let text = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}: an input folder has a list of its files", list.display()))?;
 m7-inputs/lib.rs: if there.contains(README) && !std::fs::read(root.join(README)).is_ok_and(|b| Form::of(&b) == Form::Other) {
 m7-inputs/lib.rs: let what = std::fs::read(root.join(p)).map_or("a file that cannot be read", |b| Form::of(&b).words());
@@ -10,33 +11,28 @@ m7-inputs/lib.rs: let kind = std::fs::symlink_metadata(&at).map_err(|x| format!(
 m7-inputs/lib.rs: let b = std::fs::read(&at).map_err(|x| format!("{}: {x}", e.path))?;
 m7-osm-format/lib.rs: pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-osm.txt");
 m7-open-format/lib.rs: pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-open.txt");
-m7-osm/lib.rs: use m7_inputs::{Form, Inputs, Source};
-m7-osm/lib.rs: pub const SOURCES: [Source; 1] = [Source { name: "OpenStreetMap", licence: "ODbL 1.0", form: Form::MapExtract }];
-m7-osm/lib.rs: const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
+m7-osm/lib.rs: use m7_inputs::{Form, Inputs, Takes};
+m7-osm/lib.rs: pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[] };
 m7-osm/lib.rs: pub struct Sources(Inputs);
-m7-osm/lib.rs: Sources::held_to(root, REVIEWED)
-m7-osm/lib.rs: fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {
-m7-osm/lib.rs: Inputs::open(root, &SOURCES, reviewed).map(Sources)
+m7-osm/lib.rs: Inputs::open(root, &TAKES, reviewed, described).map(Sources)
 m7-osm/main.rs: let args: Vec<String> = std::env::args().skip(1).collect();
 m7-osm/main.rs: m7_inputs::apart(&Path::new(out).join("osm"), Path::new(input))?;
 m7-osm/main.rs: std::process::exit(1);
 m7-osm/main.rs: std::process::exit(2);
-m7-open/lib.rs: use m7_inputs::{Form, Inputs, Source};
-m7-open/lib.rs: const NATIONAL: Source = Source { name: "Piano Straordinario di Telerilevamento", licence: "CC BY 4.0", form: Form::HeightTiff };
-m7-open/lib.rs: const TRENTO: Source = Source { name: "LiDAR PAT", licence: "CC BY 4.0", form: Form::HeightGrid };
-m7-open/lib.rs: const COARSE: Source = Source { name: "Copernicus DEM GLO-30", licence: "Copernicus DEM licence", form: Form::HeightTiff };
-m7-open/lib.rs: pub const SOURCES: [Source; 3] = [NATIONAL, TRENTO, COARSE];
-m7-open/lib.rs: const REVIEWED: &str = include_str!("../../../packaging/inputs/open.txt");
-m7-open/lib.rs: fn bit(s: Source) -> u8 {
+m7-open/heights.rs: use m7_inputs::{Entry, Source};
+m7-open/heights.rs: fn with(path: &'a str, h: &Head, s: &Source) -> Result<Tile<'a>, String> {
+m7-open/lib.rs: use m7_inputs::{Form, Inputs, Takes};
+m7-open/lib.rs: pub const TAKES: Takes = Takes {
+m7-open/lib.rs: roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff)],
 m7-open/lib.rs: pub struct Sources(Inputs);
-m7-open/lib.rs: Sources::held_to(root, REVIEWED)
-m7-open/lib.rs: fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {
-m7-open/lib.rs: Inputs::open(root, &SOURCES, reviewed).map(Sources)
+m7-open/lib.rs: Sources::of(Inputs::open(root, &TAKES, reviewed, described)?)
+m7-open/lib.rs: fn of(i: Inputs) -> Result<Sources, String> {
 m7-open/lidar.rs: use m7_inputs::{Entry, Inputs, Source};
 m7-open/lidar.rs: pub inputs: &'a Inputs,
-m7-open/lidar.rs: pub source: Source,
-m7-open/lidar.rs: pub fn of(inputs: &'a Inputs, name: &str) -> Result<Region<'a>, String> {
+m7-open/lidar.rs: fn copies(s: &Source) -> Result<Option<f64>, String> {
+m7-open/lidar.rs: pub fn of(inputs: &'a Inputs, name: &'a str) -> Result<Option<Region<'a>>, String> {
 m7-open/main.rs: let args: Vec<String> = std::env::args().skip(1).collect();
 m7-open/main.rs: m7_inputs::apart(&Path::new(out).join("open"), Path::new(input))?;
 m7-open/main.rs: std::process::exit(1);
 m7-open/main.rs: std::process::exit(2);
+m7-open/mosaic.rs: use m7_inputs::Entry;
