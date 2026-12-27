@@ -443,7 +443,7 @@ mod tests {
         let folder = |k: &str| PathBuf::from(std::env::var(k).expect(k));
         // (the told set with another file in the place of its own: one cut short, and one that has the
         // village under another name)
-        let other = |name: &str, change: fn(String) -> String| {
+        let other = |name: &str, change: &dyn Fn(String) -> String| {
             let to = std::env::temp_dir().join(format!("m7-start-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&to);
             copy(&folder("M7_MADE_UP"), &to);
@@ -452,8 +452,8 @@ mod tests {
             std::fs::write(&file, change(text)).unwrap();
             to
         };
-        let bad = other("bad", |t| t[..t.len() / 2].into());
-        let lost = other("lost", |t| t.replace("Borgo Inventato", "Borgo"));
+        let bad = other("bad", &|t| t[..t.len() / 2].into());
+        let lost = other("lost", &|t| t.replace(start["place"].as_str().unwrap(), "Nowhere"));
         // (the hamlet, which has no start of its own, is a place to go to where one was chosen for it)
         for (root, told, hamlet, off) in [(folder("M7_MADE_UP"), true, true, 0), (folder("M7_MADE_UP_PLAIN"), false, false, 0), (bad.clone(), false, false, 0), (lost.clone(), false, true, 1)] {
             let said = root.display();
