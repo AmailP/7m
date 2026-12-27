@@ -7,7 +7,7 @@ use super::round::{over, Maps};
 use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
-use m7_cells::s2cell::Cell;
+use m7_cells::s2cell::{latlon_of_xyz, xyz_of_latlon, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_open_format::{Far, FAR_NODE, POSTS};
 use m7_osm_format::{line, Brick};
@@ -200,6 +200,15 @@ pub fn open_water(panorama: &Dense) -> bool {
     panorama.h.contains(&BED)
 }
 
+/// The yaw of a car at `p` in a frame that faces a compass bearing [deg]: its nose lies along (cos, -sin).
+fn facing(f: &S2Frame, p: P2, bearing: f64) -> f64 {
+    let [lat, lon] = latlon_of_xyz(f.xyz(p[0], p[1]));
+    let [a, b] = [lat, lat + 0.001].map(|lat| f.local_of(xyz_of_latlon(lat, lon)));
+    // (north, turned to the right by the bearing; x runs east and z south)
+    let north = (a[1] - b[1]).atan2(b[0] - a[0]);
+    north - bearing.to_radians()
+}
+
 /// The header of level-9 cell `c` seen in the frame of the cells round `home`: that frame, its sea, its places, and the box its bricks'
 /// near ground is drawn in. (The credits are the folders' own licence files'.)
 /// `water`: open water is seen there ([`open_water`]); off shore there is no coast line.
@@ -212,14 +221,16 @@ pub fn header(home: Cell, c: Cell, map: &Brick, water: bool) -> Scene {
     s.cover.cells = Lattice::new(w.i0 as f64 * 2.0, w.k0 as f64 * 2.0, 4.0, w.ni / 2, w.nk / 2, crate::format::COVER_TILE);
     s.sea_level = if water || map.lines.iter().any(|l| l.kind == line::COAST) { 0.0 } else { NO_SEA };
     let at = |p: &[i32; 2]| -> P2 { metres(&[*p])[0] };
-    let mut places: Vec<Place> = map
-        .places
-        .iter()
-        .filter(|p| f.cell(at(&p.at)[0], at(&p.at)[1], c.level) == c)
-        .map(|p| {
+    let mut places: Vec<Place> = (0..)
+        .zip(&map.places)
+        .filter(|(_, p)| f.cell(at(&p.at)[0], at(&p.at)[1], c.level) == c)
+        .map(|(n, p)| {
             let q = at(&p.at);
             let stop = matches!(p.kind.as_str(), "city" | "town" | "village");
-            Place { name: p.name.clone(), kind: p.kind.clone(), s: 0.0, p: q, start: stop.then_some([q[0], q[1], 0.0]) }
+            // (where a rule puts the car, exactly there; else the place's own point, which the game takes to the road)
+            let told = map.starts.iter().find(|s| s.place == n).map(|s| (at(&s.at), s.bearing as f64 / 10.0));
+            let start = told.map(|(a, deg)| [a[0], a[1], facing(&f, a, deg)]).or(stop.then_some([q[0], q[1], 0.0]));
+            Place { name: p.name.clone(), kind: p.kind.clone(), s: 0.0, p: q, start }
         })
         .collect();
     places.sort_by(|a, b| a.name.cmp(&b.name).then(a.p[0].total_cmp(&b.p[0])).then(a.p[1].total_cmp(&b.p[1])));

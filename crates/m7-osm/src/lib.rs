@@ -10,6 +10,8 @@
 //!   knows no width, no surface and no paint where the map names none: those are the game's
 //!   rules. It settles two things by a way's type: which ways are public roads, and which of
 //!   them go on as one ([`roads`]).
+//! - **What it is told beside the map** ([`edits`]): a file of rules, given at each run, with looks
+//!   for houses and starts for places. They are in the bricks as what the map says is.
 //! - **Which bricks**: all that anything of the map comes near, or of them the ones asked
 //!   for. The shapes are worked out on the whole input and then cut at the cells' sides, so a
 //!   brick is the same bytes either way, and everything is in one brick once.
@@ -30,7 +32,8 @@ use m7_cells::geo::FRAME_LEVEL;
 use m7_cells::object::{write_set, LEVEL};
 use m7_cells::s2cell::Cell;
 use m7_inputs::{Form, Inputs, Takes};
-use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Tags, Thing, Water, FAR_LEVEL, FOLDER, LICENCE};
+use edits::Edits;
+use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Start, Tags, Thing, Water, FAR_LEVEL, FOLDER, LICENCE};
 use map::Map;
 use roads::Whole;
 use says::Texts;
@@ -41,31 +44,38 @@ use std::path::Path;
 /// and whose they are, is described in a file the run is given.
 pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[] };
 /// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of what it
-/// [`TAKES`] and nothing else, which only this crate can make.
-pub struct Sources(Inputs);
+/// [`TAKES`] and nothing else, which only this crate can make; the rules over it, and the line that
+/// says which file they are.
+pub struct Sources(Inputs, Edits, String);
 
 impl Sources {
-    /// The input folder `root`, held to the `reviewed` list and the sources as `described`, two
-    /// files; or every fault found in it.
-    pub fn open(root: &Path, reviewed: &Path, described: &Path) -> Result<Sources, String> {
-        Inputs::open(root, &TAKES, reviewed, described).map(Sources)
+    /// The input folder `root`, held to the `reviewed` list and the sources as `described`, with the
+    /// `rules` over it, three files; or every fault found.
+    pub fn open(root: &Path, reviewed: &Path, described: &Path, rules: &Path) -> Result<Sources, String> {
+        // (the rules first: the input folder takes a while to read)
+        let (line, text) = m7_inputs::beside(rules, root)?;
+        let edits = Edits::of(&text).map_err(|e| format!("{}: {e}", rules.display()))?;
+        Ok(Sources(Inputs::open(root, &TAKES, reviewed, described)?, edits, line))
     }
 
-    /// How many files of each source, and its licence.
+    /// Which files it is held to, how many files of each source, and its licence.
     pub fn summary(&self) -> String {
-        self.0.summary()
+        self.0.summary() + &self.2
     }
 
     /// The map of all files together (Overpass JSON with `out tags geom` or `out geom`). Of an
     /// element in two of them the file named first on the list has the word. (The files do not say
-    /// how old their data is: the time in their header is the request's.)
-    fn map(&self) -> Result<Map, String> {
+    /// how old their data is: the time in their header is the request's.) The rules are on it; the lines
+    /// name those that are about nothing in it.
+    fn map(&self) -> Result<(Map, Vec<String>), String> {
         let mut all = Vec::new();
         for e in self.0.entries() {
             let v = serde_json::from_slice(&self.0.bytes(&e.path)?).map_err(|x| format!("{}: {x}", e.path))?;
             all.extend(map::elements_of(&v).map_err(|x| format!("{}: {x}", e.path))?);
         }
-        Ok(Map::of(all))
+        let mut map = Map::of(all);
+        let idle = self.1.onto(&mut map);
+        Ok((map, idle))
     }
 }
 
@@ -85,7 +95,8 @@ struct Shapes {
     waters: Vec<Placed<Rings<Water>>>,
     lines: Vec<Placed<Drawn>>,
     things: Vec<Thing>,
-    places: Vec<Place>,
+    /// Each with where a car is put for it and its bearing, where a rule says so.
+    places: Vec<(Place, Option<([i32; 2], u16)>)>,
 }
 
 fn metres(p: &[i32; 2]) -> P2 {
@@ -119,7 +130,7 @@ impl Shapes {
             waters: areas(all.iter().filter_map(|w| land::water_of(w, &mut x))),
             lines: drawn(all.iter().filter_map(land::line_of)),
             things: all.iter().filter_map(|n| land::thing_of(n, |n| headings.get(&n.exact()[0]).copied(), &mut x)).collect(),
-            places: all.iter().filter_map(land::place_of).collect(),
+            places: all.iter().filter_map(|n| Some((land::place_of(n)?, map.start(n, &f).map(|(p, b)| (land::cm(&p), b))))).collect(),
             texts: x.all,
         }
     }
@@ -128,7 +139,7 @@ impl Shapes {
     fn bbox(&self) -> [f64; 4] {
         let all = self.roads.iter().map(|r| r.bbox).chain(self.houses.iter().map(|h| h.bbox)).chain(self.land.iter().map(|l| l.bbox)).chain(self.waters.iter().map(|w| w.bbox));
         let all = all.chain([&self.paths, &self.barriers, &self.lines].into_iter().flatten().map(|l| l.bbox));
-        let points = self.things.iter().map(|t| &t.at).chain(self.places.iter().map(|p| &p.at)).map(metres);
+        let points = self.things.iter().map(|t| &t.at).chain(self.places.iter().map(|p| &p.0.at)).map(metres);
         let all = all.chain(points.map(|p| [p[0], p[0], p[1], p[1]]));
         all.fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].max(b[3])])
     }
@@ -156,7 +167,8 @@ impl Shapes {
             waters: self.waters.iter().filter(|w| meet(w.bbox, c.bbox)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, c, 0.0)?, ..w.of.of.clone() })).collect(),
             lines: cut(&self.lines),
             things: self.things.iter().filter(|t| c.holds(&t.at)).cloned().collect(),
-            places: self.places.iter().filter(|p| c.holds(&p.at)).cloned().collect(),
+            places: self.places.iter().filter(|p| c.holds(&p.0.at)).map(|p| p.0.clone()).collect(),
+            starts: Vec::new(),
         };
         brick.with_texts(&self.texts)
     }
@@ -174,11 +186,14 @@ impl Shapes {
         });
         let coast = self.lines.iter().filter(|l| l.of.0.kind == lines::COAST && meet(l.bbox, c.bbox));
         let coast = coast.flat_map(|l| cut_line(&l.of.0, &line::simplified(&l.of.1, OFF), c));
+        // (a start is with its place, wherever it lies itself)
+        let places: Vec<_> = self.places.iter().filter(|p| c.holds(&p.0.at)).collect();
         let brick = Brick {
             land: self.land.iter().filter(|l| l.of.area >= LEAST[0] && meet(l.bbox, c.bbox)).filter_map(|l| Some(Land { kind: l.of.of.0, tags: Tags::default(), rings: cut_rings(&l.of.rings, c, OFF)? })).collect(),
             waters: self.waters.iter().filter(|w| w.of.area >= LEAST[1] && meet(w.bbox, c.bbox)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, c, OFF)?, ..w.of.of.clone() })).collect(),
             lines: coast.chain(main).collect(),
-            places: self.places.iter().filter(|p| c.holds(&p.at)).cloned().collect(),
+            starts: (0..).zip(&places).filter_map(|(place, p)| p.1.map(|(at, bearing)| Start { place, at, bearing })).collect(),
+            places: places.into_iter().map(|p| p.0.clone()).collect(),
             ..Default::default()
         };
         brick.with_texts(&self.texts)
@@ -234,9 +249,10 @@ fn pieces(r: &Whole, c: &Side) -> Vec<Road> {
 }
 
 /// The bricks of the map of these sources, sorted by cell, and the cells of its far view: those
-/// of `bricks` (or the far cells over them), all when it names none.
-pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String> {
-    let map = sources.map()?;
+/// of `bricks` (or the far cells over them), all when it names none; and a line for each rule that
+/// is about nothing in the map.
+pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<(Vec<Object>, Vec<String>), String> {
+    let (map, idle) = sources.map()?;
     let mut out: BTreeMap<(Kind, Cell), Brick> = BTreeMap::new();
     for home in map.frames() {
         if !bricks.is_empty() && !bricks.iter().any(|c| c.parent(FRAME_LEVEL) == home) {
@@ -261,15 +277,17 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String
             }
         }
     }
-    Ok(out.into_iter().map(|((kind, c), b)| b.object(kind, c)).collect())
+    Ok((out.into_iter().map(|((kind, c), b)| b.object(kind, c)).collect(), idle))
 }
 
 /// What [`write`] wrote.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Written {
     pub bricks: usize,
     pub objects: usize,
     pub bytes: usize,
+    /// A line for each rule that is about nothing in the map.
+    pub idle: Vec<String>,
 }
 
 /// Write the folder `osm/` under `out`: the map of these sources as bricks ([`compile`]), with
@@ -278,8 +296,8 @@ pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, 
     if out.join(FOLDER).exists() {
         return Err(format!("{}: is there already; a set is written whole, into a new folder", out.join(FOLDER).display()));
     }
-    let made = compile(sources, bricks)?;
+    let (made, idle) = compile(sources, bricks)?;
     let n = made.iter().filter(|o| o.kind == Kind::Map).count();
     let (objects, bytes) = write_set(&mut made.into_iter(), &sources.0.licence(LICENCE), out)?;
-    Ok(Written { bricks: n, objects, bytes })
+    Ok(Written { bricks: n, objects, bytes, idle })
 }

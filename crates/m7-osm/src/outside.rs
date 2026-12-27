@@ -1,7 +1,8 @@
 //! The rule of `osm/`, held from outside: it is made from the files of the ODbL Baker's own
 //! input folder, which are the map's, and nothing else.
 
-use crate::{compile, write, Sources, TAKES};
+use crate::edits::Edits;
+use crate::{write, Sources, TAKES};
 use m7_cells::object::{index_of, INDEX, LEVEL, LIST_LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
 use m7_inputs::{sha256, Inputs, LIST};
@@ -87,7 +88,7 @@ fn source([name, licence]: [&str; 2], folders: &[&str]) -> String {
 
 /// An input folder held to these descriptions and this list.
 fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
-    Inputs::held_to(root, &TAKES, &format!("[{described}]"), reviewed).map(Sources)
+    Inputs::held_to(root, &TAKES, &format!("[{described}]"), reviewed).map(|i| Sources(i, Edits::default(), String::new()))
 }
 
 /// An input folder of these files, by their paths, each under this source and licence on its list;
@@ -299,7 +300,7 @@ fn the_licence_names_the_map_and_no_other_source() {
 #[test]
 fn every_public_road_of_the_map_is_driven_once() {
     let s = sources(&[&coast()]);
-    let map = s.map().unwrap();
+    let map = s.map().unwrap().0;
     assert!(map.len() > 9000, "{}", map.len());
     let made = bricks(&compile(&s, &[]).unwrap());
     // The metres of road in the bricks, against the map's own lines.
@@ -314,6 +315,13 @@ fn every_public_road_of_the_map_is_driven_once() {
     }
     // (the lanes behind a passage are left out)
     assert!(have > 0.99 * want && have < 1.001 * want, "{have:.0} m of road, {want:.0} m in the map");
+}
+
+/// The objects of these sources, no rule of theirs about nothing.
+fn compile(s: &Sources, bricks: &[Cell]) -> Result<Vec<Object>, String> {
+    let (made, idle) = crate::compile(s, bricks)?;
+    assert_eq!(idle, Vec::<String>::new());
+    Ok(made)
 }
 
 /// The bricks of some objects, read.
@@ -438,7 +446,7 @@ fn whole<'a, T: 'a>(parts: impl Iterator<Item = &'a T>, of: impl Fn(&T) -> (u64,
 fn everything_is_there_once_and_its_parts_meet() {
     let s = sources(&[&coast()]);
     let made = bricks(&compile(&s, &[]).unwrap());
-    let map = s.map().unwrap();
+    let map = s.map().unwrap().0;
     // (the coast lies in one level-5 cell)
     let home = cell(0, 0).parent(LIST_LEVEL);
     let f = frame_of(home);
@@ -563,4 +571,33 @@ fn a_file_of_another_folder_is_no_brick_of_this_one() {
 fn a_position_finer_than_the_maps_is_refused() {
     let e = "{\"type\":\"way\",\"id\":1,\"geometry\":[{\"lat\":38.00000001,\"lon\":14.0},{\"lat\":38.0,\"lon\":14.0}]}".to_string();
     assert!(sources(&[&[map_file("osm.json", "", &[e])]]).map().unwrap_err().contains("38.00000001"));
+}
+
+/// The made-up area (tools/made-up-area): a start is in the far cell with its place, and what its rules give
+/// is all that differs.
+#[test]
+fn a_rule_is_in_the_bricks_and_nothing_else_is_changed_by_it() {
+    let map: File = ("map.json".into(), include_bytes!("../../../tools/made-up-area/osm/area/map.json").to_vec());
+    let bare = sources(&[&[map]]);
+    let plain = compile(&bare, &[]).unwrap();
+    let Sources(inputs, ..) = bare;
+    let told = Sources(inputs, Edits::of(include_str!("../../../tools/made-up-area/lists/osm-edits.json")).unwrap(), String::new());
+    let made = compile(&told, &[]).unwrap();
+    assert_eq!(plain.len(), made.len());
+    let (mut rows, mut starts) = (Vec::new(), Vec::new());
+    for (a, b) in plain.iter().zip(&made) {
+        let (a, mut b) = (Brick::read(a).unwrap(), Brick::read(b).unwrap());
+        assert!(a.starts.is_empty() && a.houses.iter().all(|h| h.tags.get(key::IN_ROWS).is_none()));
+        for (h, was) in b.houses.iter_mut().zip(&a.houses) {
+            if h.tags.is(key::IN_ROWS, 1) {
+                rows.push(h.id);
+                h.tags = was.tags.clone();
+            }
+        }
+        starts.extend(std::mem::take(&mut b.starts).into_iter().map(|s| (b.places[s.place as usize].name.clone(), s.bearing)));
+        assert_eq!(a, b);
+    }
+    rows.sort();
+    assert_eq!(rows, [900101, 900102, 900106, 900107, 900108]);
+    assert_eq!(starts, [("Borgo Inventato".to_string(), 915)]);
 }

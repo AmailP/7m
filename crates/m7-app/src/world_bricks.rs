@@ -1211,7 +1211,7 @@ impl Bricks {
             }
             self.lay_coarse(&mut scene, b)?;
             let terrain = m7_scene::join::set_down(&mut scene);
-            // (no core, which is found by a place's name: the houses carry their marks, `join::Area`)
+            // (no core, which is found by a place's name: the houses carry their marks, from their tags)
             let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
             let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
             parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);

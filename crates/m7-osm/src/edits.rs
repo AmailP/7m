@@ -234,8 +234,8 @@ impl Edits {
         }
     }
 
-    /// Puts the areas' tags on the map's houses: on each whose box has its middle in the area. What
-    /// comes back is a line for each rule that is about nothing here.
+    /// Puts the areas' tags on the map's houses (on each whose box has its middle in the area) and the
+    /// starts beside its places. What comes back is a line for each rule that is about nothing here.
     pub fn onto(&self, map: &mut Map) -> Vec<String> {
         let mut lines = Vec::new();
         let houses = map.houses();
@@ -251,7 +251,10 @@ impl Edits {
                 lines.push(format!("{}: no house of the map in it", named(a.id, &a.note)));
             }
         }
-        for s in self.starts.iter().filter(|s| !map.has_place(s.of)) {
+        for s in &self.starts {
+            if map.put(s.of, s.at, s.bearing) {
+                continue;
+            }
             lines.push(format!("{}: {}/{} is no place of the map read here", named(s.id, &s.note), s.of.0.word(), s.of.1));
         }
         lines
@@ -287,9 +290,12 @@ mod tests {
     #[test]
     fn the_made_up_houses_get_the_tags_of_their_areas() {
         let rules = Edits::of(RULES).unwrap();
-        let mut m = map(MAP);
-        let before = m.clone();
+        let (mut m, before) = (map(MAP), map(MAP));
         assert_eq!(rules.onto(&mut m), Vec::<String>::new());
+        assert_ne!(m, before);
+        // (the start beside its place: `outside.rs`)
+        let mut m = map(MAP);
+        Edits { starts: Vec::new(), ..rules.clone() }.onto(&mut m);
         let expected: Value = serde_json::from_str(EXPECTED).unwrap();
         let houses = expected["houses"].as_object().unwrap();
         assert_eq!(m.houses().len(), houses.len());

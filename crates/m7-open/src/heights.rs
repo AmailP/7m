@@ -408,7 +408,7 @@ mod tests {
     fn every_file_of_the_input_folder_has_its_place_and_its_heights() {
         let s = {
             let lists = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/inputs");
-            Sources::open(std::path::Path::new(&std::env::var("M7_FOR_OPEN").expect("M7_FOR_OPEN: the folder")), &lists.join("open.txt"), &lists.join("open-sources.ron")).unwrap()
+            Sources::open(std::path::Path::new(&std::env::var("M7_FOR_OPEN").expect("M7_FOR_OPEN: the folder")), &lists.join("open.txt"), &lists.join("open-sources.ron"), &lists.join("open-rules.ron")).unwrap()
         };
         let all = s.0.entries();
         let files = Files { inputs: &s.0, entries: all.iter().collect() };

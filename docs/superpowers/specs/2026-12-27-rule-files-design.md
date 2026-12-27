@@ -1,6 +1,7 @@
 # Rule files: what a baker is told beside its sources
 
-Design note, 27 December 2026. To be built; the made-up area of `tools/made-up-area/` has an example of each file.
+Design note, 27 December 2026. The files in use are `packaging/inputs/osm-edits.json` and `open-rules.ron`; the made-up area of
+`tools/made-up-area/` has an example of each.
 
 ## The words
 
@@ -61,7 +62,7 @@ The two sections are there only where they say something, and so are the tags: a
 - It takes a house's look from the house's tags.
 - The open baker cannot know which houses the map has, so it writes a plain mark on the ground. The join cuts the houses, as only it has the map's
   streets, houses and walls beside the heights. It reads the marks of the brick and of those beside it, so both bricks of a line come to the same.
-- The header's place takes the start's point and bearing; without a start it is the road nearest the place, as by default.
+- The header's place takes the start's point and bearing; without a start a town or a village has the road nearest it, as by default.
 
 ## What is said aloud
 
@@ -72,8 +73,8 @@ The two sections are there only where they say something, and so are the tags: a
 | an area that gives nothing or switches nothing on | the same |
 | two starts for one place | the same |
 | an area with no house in it, a start whose place is not in the map | a printed line: another area's extract may be left out of the run |
-| an area over the heights that no measured ground lies in, or where nothing stands | a printed line |
-| a mark or section a reader does not know | an error of the reader |
+| an area over the heights with no measured ground, or nothing that stands on it, in the bricks baked in the run | a printed line |
+| a section or a switch that a reader of the bricks does not know | an error of the reader |
 
 ## The proof
 

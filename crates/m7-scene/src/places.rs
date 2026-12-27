@@ -291,7 +291,7 @@ fn start(roads: &dyn Roads, p: &MapPlace) -> Option<([f64; 2], f64)> {
 }
 
 /// A place at the frame's point `p`, facing `yaw`: to 0.1 mm and a millionth of a degree.
-fn placed(f: &S2Frame, m: &MapPlace, p: [f64; 2], yaw: f64) -> Place {
+pub fn placed(f: &S2Frame, m: &MapPlace, p: [f64; 2], yaw: f64) -> Place {
     let latlon = |x: f64, z: f64| latlon_of_xyz(f.xyz(x, z));
     let (a, b) = (latlon(p[0], p[1]), latlon(p[0] + yaw.cos(), p[1] - yaw.sin()));
     let deg = ((b[1] - a[1]) * a[0].to_radians().cos()).atan2(b[0] - a[0]).to_degrees();

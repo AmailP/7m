@@ -197,7 +197,7 @@ impl Folders {
         let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).map(|g| g.map(Arc::new)).collect::<Result<_, _>>()?;
         let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
         let rims: Vec<&Rim> = rims.iter().map(|r| &**r).collect();
-        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks, rules: join::Rules::game() })))
+        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks })))
     }
 
     /// The pieces of junctions brick `c` makes that others hold a part of, those for `on` at least. Where
@@ -497,7 +497,6 @@ mod tests {
 
     /// No place has rules of its own: with every name in the map another one, each brick is joined and looks as before,
     /// but for the names themselves.
-    /// (`assets/scene-rules.ron` is not covered: it does things otherwise by area, not by name.)
     #[cfg(unix)]
     #[test]
     fn a_brick_is_the_same_whatever_its_places_are_called() {

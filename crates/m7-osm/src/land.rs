@@ -195,8 +195,11 @@ pub fn thing_of(n: &Feature, along: impl Fn(&Feature) -> Option<f64>, x: &mut Te
     Some(Thing { kind, tags: says::thing(n, along(n), x), at: cm(&n.lines[0][0]) })
 }
 
+/// What the map calls a place that has a name on the ground.
+pub const PLACES: [&str; 6] = ["city", "town", "village", "suburb", "hamlet", "isolated_dwelling"];
+
 pub fn place_of(n: &Feature) -> Option<Place> {
-    let kind = n.tag("place").filter(|k| ["city", "town", "village", "suburb", "hamlet", "isolated_dwelling"].contains(k))?;
+    let kind = n.tag("place").filter(|k| PLACES.contains(k))?;
     let b = line::box_of(n.lines.iter().flatten());
     n.tag("name").map(|name| Place { name: name.into(), kind: kind.into(), at: cm(&[0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])]) })
 }
