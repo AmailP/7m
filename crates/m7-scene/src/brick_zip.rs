@@ -14,7 +14,7 @@
 //!
 //! The bricks are bytes here: what is in one is its reader's business.
 
-use crate::{bricks, metadata};
+use crate::bricks;
 use crate::topview::{TopList, TopPicture};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -76,7 +76,7 @@ fn walk(root: &Path, dir: &str, names: &mut BTreeSet<String>) -> Result<(), Stri
 }
 
 /// The names of the files a pack of the folder of bricks `root` holds: its index and what
-/// is in its two sets and in `metadata/`, without the objects no list names; and how many those are.
+/// is in its two sets, without the objects no list names; and how many those are.
 fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
     let mut listed = BTreeSet::new();
@@ -98,10 +98,6 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
     let mut names = BTreeSet::from([bricks::INDEX.to_string()]);
     for set in [bricks::OSM, bricks::OPEN] {
         walk(root, set, &mut names)?;
-    }
-    // (what we chose for the game, where there is any)
-    if root.join(metadata::FOLDER).is_dir() {
-        walk(root, metadata::FOLDER, &mut names)?;
     }
     if let Some(gone) = listed.iter().find(|l| !names.contains(*l)) {
         return Err(format!("{}: {gone} is listed and missing from the folder", root.display()));
@@ -281,8 +277,6 @@ mod tests {
             (crate::places::List::path(five), crate::places::List::default().to_bytes()),
             (picture(9), b"a picture from above".to_vec()),
             (format!("osm/{}", TopList::path(five)), tops.to_bytes()),
-            (metadata::starts_path(five), b"{\"starts\": []}".to_vec()),
-            (metadata::LICENCE_FILE.to_string(), metadata::LICENCE.into()),
         ];
         let left = [(path(Kind::Brick, c, 6), b"an earlier bake's".to_vec()), (picture(10), b"an earlier picture".to_vec()), ("osm/11/half.part".to_string(), vec![1])];
         for (rel, b) in packed.iter().chain(&left) {

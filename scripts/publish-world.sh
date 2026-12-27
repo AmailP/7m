@@ -12,15 +12,14 @@
 #
 # DIR is the bricks' folder, or holds it as v11/, and is the whole set to be online. A brick
 # the bucket's lists hold and DIR's do not stops the run: bake or copy it into DIR first; so
-# do pictures of a cell the bucket has and DIR does not, and a file of metadata/.
+# do pictures of a cell the bucket has and DIR does not.
 #
 # Publishing: the folder is checked first (`7m --check-bricks DIR`, unless --no-check). The
 # bucket's keys under v11/ are listed. What DIR's lists name and the bucket does not hold yet
 # is uploaded, objects first (levels 13, 11, 9; the globe's pictures among them, where
 # there are any), and each is read back through the public address and
 # compared byte for byte, with its Cache-Control. Only when all of them are there are the
-# fixed names uploaded: each set's licence (osm/, open/), what we chose for the game
-# (metadata/, where there is any: its licence and the starts), the places, the pictures' lists,
+# fixed names uploaded: each set's licence (osm/, open/), the places, the pictures' lists,
 # the lists and the index, last (those whose bytes or whose Cache-Control in the bucket
 # differ), read back through the S3 endpoint (a copy at the public address may be an older
 # one): a player sees the old set or the new one, never a list naming a missing object. An
@@ -147,7 +146,7 @@ export -f s3
 # Whether a key has a fixed name (a list, the places, the index, a licence): its bytes
 # change when bricks are published, unlike an object named by its checksum.
 fixed_name() {
-  case "$1" in */5/*|*/metadata/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
+  case "$1" in */5/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
 }
 export -f fixed_name
 
@@ -298,10 +297,6 @@ done >> "$work/named"
 [ -s "$work/named" ] || die "$root lists no brick"
 { # the fixed names, in the order they go up
   for set in osm open; do printf '%s\n' "$set/LICENCE.txt"; done
-  if [ -d "$root/metadata" ]; then
-    echo metadata/LICENCE.txt
-    for f in "$root"/metadata/starts/*.json; do [ ! -f "$f" ] || printf 'metadata/starts/%s\n' "${f##*/}"; done
-  fi
   for f in "$root"/osm/5/*.places "$root"/osm/5/*.top.m7l "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
   echo index.m7i
 } | while read -r rel; do
@@ -388,16 +383,6 @@ if awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
     fi
     [ -z "$line" ] || die "the bucket has pictures of cell $cell and $root has none"
   done < "$work/index-cells"
-  # (and so would starts the folder does not have)
-  if [ "$public" = 1 ]; then
-    while read -r cell; do public_line "$VF/metadata/starts/$cell.json"; done < "$work/index-cells" > "$work/chosen" ||
-      die "the public address does not answer for the starts"
-  else
-    awk -v p="$VF/metadata/" 'index($1, p) == 1' "$held" > "$work/chosen"
-  fi
-  while read -r key _; do
-    [ -f "$root/${key#"$VF/"}" ] || die "the bucket has $key and $root does not"
-  done < "$work/chosen"
 fi
 
 # The held line of a key, if any.
@@ -428,7 +413,7 @@ while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" 
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the starts, the places, the lists and the index"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the places, the lists and the index"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"

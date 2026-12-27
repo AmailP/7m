@@ -284,28 +284,6 @@ mv "$set11/v11/osm/5/4784.top.m7l" "$tmp/kept"
 if publish11; then fail "a folder without the pictures the bucket has passed"; fi
 grep -q "the bucket has pictures of cell 4784" "$tmp/out" || { cat "$tmp/out"; fail "no word of the bucket's pictures"; }
 mv "$tmp/kept" "$set11/v11/osm/5/4784.top.m7l"
-# (what we chose for the game: its licence and the starts go up before the places, with the lists'
-# Cache-Control, read back through the endpoint; a set without a file of it the bucket has is refused)
-mkdir -p "$set11/v11/metadata/starts"
-echo licence > "$set11/v11/metadata/LICENCE.txt"
-echo '{"starts": []}' > "$set11/v11/metadata/starts/4784.json"
-echo stray > "$set11/v11/metadata/starts/notes.txt"
-rm -f "$store/public.log"
-n=$(puts)
-publish11 || { cat "$tmp/out"; fail "the starts"; }
-[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "v11/metadata/LICENCE.txt v11/metadata/starts/4784.json " ] || fail "the starts: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
-[ "$(cc v11/metadata/starts/4784.json)" = "public, max-age=300" ] || fail "the starts' Cache-Control: $(cc v11/metadata/starts/4784.json)"
-if [ -f "$store/public.log" ] && grep -q "^v11/metadata/" "$store/public.log"; then fail "a start read back through the public address"; fi
-n=$(puts)
-publish11 || { cat "$tmp/out"; fail "the starts again"; }
-[ "$(puts)" = "$n" ] || fail "the starts uploaded again"
-mv "$set11/v11/metadata" "$tmp/kept"
-for how in "" "--dry-run --public"; do
-  # shellcheck disable=SC2086
-  if publish11 $how; then fail "a folder without the starts the bucket has passed"; fi
-  grep -q "the bucket has v11/metadata/" "$tmp/out" || { cat "$tmp/out"; fail "no word of the bucket's starts"; }
-done
-mv "$tmp/kept" "$set11/v11/metadata"
 rm "$tmp/a set/v11/osm/9/"*
 set11="$tmp/a set"
 if publish11; then fail "a listed object that is missing passed"; fi
@@ -318,6 +296,6 @@ rm "$set11/v11/osm/5/1314.list"
 mv "$set11/v11" "$set11/bricks"
 if scripts/publish-world.sh --dry-run --public "$set11/bricks" > "$tmp/out" 2>&1; then fail "made-up objects passed the check"; fi
 grep -q "$set11/bricks: .* faults" "$tmp/out" || { cat "$tmp/out"; fail "the check did not read the folder given"; }
-pass "scene bricks: what the lists name, then licences, places, lists, index; a dry run without keys; what we chose for the game with them; a set that would drop a brick or a start refused"
+pass "scene bricks: what the lists name, then licences, places, lists, index; a dry run without keys; a set that would drop a brick refused"
 
 echo "PUBLISH TEST PASSED"

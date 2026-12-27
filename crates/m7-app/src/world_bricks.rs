@@ -1734,8 +1734,6 @@ fn is_of_v11(rel: &str) -> bool {
     rel == bricks::INDEX
         || LICENCES.iter().any(|(set, _)| rel.strip_prefix(set) == Some("/LICENCE.txt"))
         || bricks::parse_path(rel).is_some_and(|(k, ..)| KINDS.contains(&k))
-        || rel == m7_scene::metadata::LICENCE_FILE
-        || m7_scene::metadata::starts_cell(rel).is_some()
         || in_osm.is_some_and(|r| TopPicture::parse_path(r).is_some() || of_a_cell(r))
 }
 
@@ -1760,7 +1758,7 @@ fn files_under(root: &Path) -> Vec<String> {
 
 /// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
 /// list names is there under its own checksum, kind and cell, each brick has its measured
-/// ground, the places read, the starts chosen for them (`metadata/`, where it is there) are right, the licences are there as this version writes them, no list lies there that the index does
+/// ground, the places read, both licences are there as this version writes them, no list lies there that the index does
 /// not name, and no file or object that format v11 does not have. Where the globe's pictures are baked (`5/<token>.top.m7l`), they are of these
 /// bricks, and every picture listed is there, whole. Every fault is named.
 pub fn check_whole(dir: &str) -> Result<String, String> {
@@ -1773,7 +1771,6 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
         let fault = || Err(format!("{set}/LICENCE.txt: not this version's text (packaging/world/v11/LICENCE-{set}.txt)"));
         faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b == text { Ok(()) } else { fault() }).err());
     }
-    faults.extend(m7_scene::metadata::faults(&root, &cells));
     for c in &cells {
         let places = m7_scene::places::List::path(*c);
         if root.join(&places).is_file() {
@@ -3554,18 +3551,6 @@ pub(crate) mod tests {
         std::fs::write(&places, "[]").unwrap();
         assert!(check_whole(&folder).unwrap_err().contains(".places: not named by"));
         std::fs::remove_file(&places).unwrap();
-        check_whole(&folder).unwrap();
-        // (what we chose for the game goes with the set, checked: of this set's cells, right, and
-        // with its licence)
-        m7_scene::metadata::put(Path::new("../../assets/metadata"), &root).unwrap();
-        check_whole(&folder).unwrap();
-        let chosen = root.join(m7_scene::metadata::starts_path(five));
-        std::fs::write(&chosen, "{").unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains("metadata/starts/"));
-        std::fs::remove_file(&chosen).unwrap();
-        std::fs::remove_file(root.join(m7_scene::metadata::LICENCE_FILE)).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains("metadata/LICENCE.txt"));
-        std::fs::remove_dir_all(root.join(m7_scene::metadata::FOLDER)).unwrap();
         check_whole(&folder).unwrap();
         // (a folder of any name that holds the index is read as it is)
         let named = base.join("any name");

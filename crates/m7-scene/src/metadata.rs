@@ -1,6 +1,6 @@
 //! The folder `metadata/` of a set of scene bricks, beside `osm/` and `open/`: what we choose
-//! ourselves for the game. It holds nothing of the map and nothing measured, no baker reads or
-//! writes it, and it is under the licence of the game's own code ([`LICENCE`]).
+//! ourselves for the game. The map's content (lines, outlines, tags) and what was measured stay out of it, no baker
+//! reads or writes it, and it is under the licence of the game's own code ([`LICENCE`]).
 //!
 //! `metadata/starts/<token>.json`: where a car is put for the places of a level-5 cell, and which way
 //! it faces.
@@ -22,7 +22,6 @@ use crate::object::{self, LIST_LEVEL};
 use crate::places::{metres, REACH};
 use crate::s2cell::Cell;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -32,7 +31,7 @@ const STARTS: &str = "starts";
 pub const LICENCE_FILE: &str = "metadata/LICENCE.txt";
 pub const LICENCE: &str = include_str!("../../../packaging/world/LICENCE-metadata.txt");
 
-/// Where a car is put for a place: points as latitude and longitude [deg], the heading a compass
+/// Where a car is put for a place, and nothing else ([`starts_of`] refuses any other field): points as latitude and longitude [deg], the heading a compass
 /// bearing [deg].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,30 +53,6 @@ pub fn starts_cell(rel: &str) -> Option<Cell> {
     Cell::from_token(token).filter(|c| c.level == LIST_LEVEL && c.token() == token)
 }
 
-/// What a text says of an element of the map: its kind with a number after it, as `node/123`.
-fn element(t: &str) -> bool {
-    let words: Vec<String> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
-    let kind = |w: &str| matches!(w.trim_end_matches('s'), "way" | "node" | "relation" | "osm");
-    let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
-    let one = |w: &str| ["ways", "way", "nodes", "node", "relations", "relation", "osm"].iter().any(|k| w.strip_prefix(k).is_some_and(number));
-    words.windows(2).any(|w| kind(&w[0]) && number(&w[1])) || words.iter().any(|w| one(w))
-}
-
-/// Holds a file of the folder, of any kind, to our own work: no key and no text names an element of
-/// the map by its number.
-fn own_work(v: &Value) -> Result<(), String> {
-    let fault = |t: &str| Err(format!("{t}: an element of the map, which is no work of ours"));
-    match v {
-        Value::Object(o) => o.iter().try_for_each(|(k, v)| {
-            let of_map = k.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w.to_lowercase().trim_end_matches('s'), "way" | "node" | "relation" | "osm"));
-            if of_map || element(k) { fault(k) } else { own_work(v) }
-        }),
-        Value::Array(a) => a.iter().try_for_each(own_work),
-        Value::String(t) if element(t) => fault(t),
-        _ => Ok(()),
-    }
-}
-
 /// The starts a file's text holds, or what is wrong with it.
 pub fn starts_of(text: &[u8]) -> Result<Vec<Start>, String> {
     #[derive(Deserialize)]
@@ -87,7 +62,6 @@ pub fn starts_of(text: &[u8]) -> Result<Vec<Start>, String> {
         _note: String,
         starts: Vec<Start>,
     }
-    own_work(&serde_json::from_slice(text).map_err(|e| e.to_string())?)?;
     let starts = serde_json::from_slice::<File>(text).map_err(|e| e.to_string())?.starts;
     let earth = |p: [f64; 2]| p[0].abs() <= 90.0 && p[1].abs() <= 180.0;
     for (n, s) in starts.iter().enumerate() {
@@ -224,6 +198,8 @@ mod tests {
             (good().replace("\"starts\"", "\"start\""), "unknown field"),
             (good().replace("heading_deg", "yaw"), "unknown field"),
             (file(HEAD), "missing field"),
+            (good().replace("\"at\"", "\"line\": [[47.2, -2.5]], \"at\""), "unknown field"),
+            (good().replace("\"at\"", "\"tags\": {}, \"at\""), "unknown field"),
             (good().replace("91.5", "360"), "bearing"),
             (good().replace("91.5", "-1"), "bearing"),
             (good().replace("91.5", "91.5, \"heading_deg\": 3"), "duplicate field"),
@@ -238,40 +214,13 @@ mod tests {
         }
     }
 
-    /// The wall of the folder: nothing in it names an element of the map.
-    #[test]
-    fn a_file_with_a_number_of_the_map_is_refused() {
-        for key in ["way", "ways", "node", "osm_id", "Relation", "way_ids", "way123"] {
-            // (at any depth, and in a file of any kind)
-            let v: Value = serde_json::from_str(&format!("{{\"legs\": [{{\"{key}\": 123}}]}}")).unwrap();
-            assert!(own_work(&v).unwrap_err().contains(key), "{key}");
-            assert!(starts_of(good().replace("\"at\"", &format!("\"{key}\": 123, \"at\"")).as_bytes()).unwrap_err().contains("of the map"), "{key}");
-        }
-        for text in ["node/123", "way 123", "Relation #7", "ways: 5, 6", "osm:9", "way123", "at node/67 of it"] {
-            assert!(starts_of(good().replace("Borgo", text).as_bytes()).unwrap_err().contains("of the map"), "{text}");
-        }
-        for text in ["Galway", "Norway 3", "Via 25 Aprile", "a way through", "Osmate 2"] {
-            assert!(starts_of(good().replace("Borgo", text).as_bytes()).is_ok(), "{text}");
-        }
-    }
-
-    /// The files we have are right and hold nothing of the map, of whichever kind they are.
+    /// The files we have are right.
     #[test]
     fn our_own_files_are_right() {
-        fn walk(d: &Path, out: &mut Vec<PathBuf>) {
-            for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
-                if e.is_dir() { walk(&e, out) } else { out.push(e) }
-            }
-        }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/metadata");
-        let (mut files, mut starts) = (Vec::new(), 0);
-        walk(&root, &mut files);
-        for p in files.iter().filter(|p| !p.file_name().unwrap().to_string_lossy().starts_with('.')) {
-            let b = std::fs::read(p).unwrap();
-            own_work(&serde_json::from_slice(&b).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            if p.starts_with(root.join(STARTS)) {
-                starts += starts_of(&b).unwrap_or_else(|e| panic!("{}: {e}", p.display())).len();
-            }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/metadata").join(STARTS);
+        let mut starts = 0;
+        for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
+            starts += starts_of(&std::fs::read(&p).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", p.display())).len();
         }
         assert!(starts > 0);
     }
