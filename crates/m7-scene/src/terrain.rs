@@ -2900,6 +2900,7 @@ impl SceneTerrain {
             Some(k) => (self.shared_plane(k, x, z, hits, rk), k),
             None => (self.natural(x, z), MAX_HITS),
         };
+        let own_y = h;
         // Embankments of the roads above (higher priority) in reverse priority order.
         let street_pass = upto == MAX_HITS && hits.iter().flatten().any(|x| self.roads[x.road].street);
         for k in (0..upto).rev() {
@@ -2919,6 +2920,18 @@ impl SceneTerrain {
                     1.0 - (1.0 - u) * (1.0 - g)
                 } else {
                     1.0
+                };
+                // (a road's asphalt keeps its own surface under or over another road's bank: the
+                // bank ends within its verge, where a wall holds it)
+                let f = match own {
+                    Some(k) => {
+                        let o = hits[k].as_ref().unwrap();
+                        let (a, e) = (o.lat.asphalt(o.d), o.lat.formation(o.d));
+                        let verge = smoothstep((o.d.abs() - a) / (e - a).max(1e-6));
+                        let apart = smoothstep(((self.plane(hit, x, z, rk) - own_y).abs() - 0.5 * SHARE_DY) / (0.5 * SHARE_DY));
+                        f * (1.0 - (1.0 - verge) * apart)
+                    }
+                    None => f,
                 };
                 h += f * (e - h);
             }

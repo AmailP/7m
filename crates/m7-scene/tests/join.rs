@@ -633,24 +633,26 @@ fn a_step_beside_a_road_or_a_house_is_no_terrace() {
     assert_eq!(left, [12.0, 36.0]);
 }
 
-/// A lane high on the hill beside a main road: its bank ends at the main road's edge, whichever of
-/// the two the map holds first.
+/// A road high on the hill beside a main road, a lane or its like: its bank ends at the main road's
+/// edge, whichever of the two the map holds first.
 #[test]
-fn a_lanes_bank_never_lies_on_a_main_road() {
+fn a_roads_bank_never_lies_on_another_road() {
     let m = middle(cell());
     let g = ground(cell(), |p| Some(20.0 + (4.0 * (p[1] - m[1] - 5.0)).clamp(0.0, 12.0)), |_| 0.0, |_| None);
     let mut lane = through(1, &(0..=10).map(|i| [m[0] + 20.0 * i as f64, m[1] + 11.0]).collect::<Vec<_>>());
-    lane.ways[0].kind = way::UNCLASSIFIED;
     let mut main = road(m, 200);
     main.ways[0].kind = way::PRIMARY;
-    for roads in [vec![lane.clone(), main.clone()], vec![main, lane]] {
+    for (kind, first) in [(way::UNCLASSIFIED, 1), (way::UNCLASSIFIED, 30), (way::PRIMARY, 1), (way::PRIMARY, 30)] {
+        (lane.ways[0].kind, lane.key) = (kind, first);
+        let mut roads = vec![lane.clone(), main.clone()];
+        roads.sort_by_key(|r| r.key);
         let mut s = joined(&Brick { roads, ..Default::default() }, &g);
         let t = join::set_down(&mut s);
         let r = s.roads.iter().min_by(|a, b| (a.samples[50].p[1] - m[1]).abs().total_cmp(&(b.samples[50].p[1] - m[1]).abs())).unwrap();
         for q in &r.samples[20..180] {
             for d in [-0.9, 0.0, 0.9].map(|f| f * q.hw[1]) {
                 let y = t.level_height(q.p[0] + d * q.n[0], q.p[1] + d * q.n[1], q.y + 0.6);
-                assert!((y - q.y).abs() < 0.4, "{:.2} m over the road, {d:.1} m from its line", y - q.y);
+                assert!((y - q.y).abs() < 0.4, "kind {kind}, {first}: {:.2} m over the road, {d:.1} m from its line", y - q.y);
             }
         }
     }
