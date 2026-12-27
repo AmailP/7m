@@ -785,8 +785,10 @@ impl Roads {
                 .collect();
             graded(&mut samples);
             out.meet(&mut samples, &r.mapped, &off, ds, steepest(r.class) * ds, land);
-            for (tunnel, a, b, name) in spans {
-                let half = [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if tunnel { 0.7 } else { 0.35 });
+            // (all as wide as the road is, before a tunnel's strip is widened: a bridge at its mouth shares a point with it)
+            let half = |tunnel: bool, a: usize, b: usize| [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if tunnel { 0.7 } else { 0.35 });
+            let halves: Vec<[f64; 2]> = spans.iter().map(|(tunnel, a, b, _)| half(*tunnel, *a, *b)).collect();
+            for ((tunnel, a, b, name), half) in spans.into_iter().zip(halves) {
                 if tunnel {
                     // (the strip beside the paving goes on to the lining: nothing else is there to stand on or to see)
                     samples[a..=b].iter_mut().for_each(|s| s.verge = (half[0] - s.hw[0]).max(half[1] - s.hw[1]));

@@ -946,6 +946,25 @@ fn a_tunnel_at_a_bridges_end_begins_at_the_decks_height() {
     assert!((y[350] - 36.0).abs() < 0.5 && (31.0..35.0).contains(&y[250]), "{} {}", y[250], y[350]);
 }
 
+/// A bridge is as wide as its road, whichever side of a tunnel it is on.
+#[test]
+fn a_bridge_beside_a_tunnel_is_as_wide_as_its_road() {
+    let m = middle(cell());
+    let half = |[a, b]: [i32; 2]| {
+        let mut r = through(7, &(0..=30).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+        let of = |from: u32, t: &[(u8, i32)]| Stretch { from, id: 7 + from as u64, kind: way::SECONDARY, tags: tags(&[&[(key::WIDTH, 600)], t].concat()) };
+        r.ways = vec![of(0, &[]), of(5, &[(key::OVER, a)]), of(15, &[(key::OVER, b)]), of(25, &[])];
+        // (a gully under the bridge)
+        let gully = if a == over::BRIDGE { 120.0..280.0 } else { 320.0..480.0 };
+        let land = move |p: P2| Some(if gully.contains(&(p[0] - m[0])) { 10.0 } else { 30.0 });
+        let s = joined(&Brick { roads: vec![r], ..Default::default() }, &ground(cell(), land, |_| 0.0, |_| None));
+        s.structures.iter().find(|t| t.kind == StructKind::Bridge).unwrap().half
+    };
+    let (first, last) = (half([over::BRIDGE, over::TUNNEL]), half([over::TUNNEL, over::BRIDGE]));
+    // (3 m of paving, 0.3 m beside it, 0.35 m of parapet)
+    assert!([first, last].iter().flatten().all(|h| (h - 3.65).abs() < 0.01), "{first:?} before a tunnel, {last:?} behind one");
+}
+
 /// The map cuts a road in two at a tunnel's mouth: the bore begins at the height of the road that
 /// leads into it, not at that of its other end.
 #[test]
@@ -1954,25 +1973,26 @@ fn a_house_over_a_tunnel_leaves_its_road_as_wide_as_it_is() {
 }
 
 /// A main road goes over to the middle of what the houses leave, as a street does, and gently; a motorway's
-/// line stays.
+/// line stays, and that of one carriageway: the other lies beside it.
 #[test]
 fn a_main_road_goes_round_a_house_beside_it() {
     let m = middle(cell());
-    let of = |kind: u8| {
+    let of = |kind: u8, more: &[(u8, i32)]| {
         let mut r = road(m, 400);
         r.ways[0].kind = kind;
-        r.ways[0].tags = tags(&[(key::WIDTH, 700)]);
+        r.ways[0].tags = tags(&[&[(key::WIDTH, 700)], more].concat());
         let house = Line { id: 9, pts: ring([m[0] + 180.0, m[1] + 2.0], [m[0] + 220.0, m[1] + 12.0]), ..Default::default() };
         joined(&Brick { roads: vec![r], houses: vec![house], ..Default::default() }, &ground(cell(), |_| Some(10.0), |_| 0.0, |_| None)).roads[0].samples.clone()
     };
-    let main = of(way::PRIMARY);
+    let main = of(way::PRIMARY, &[]);
     let least = main.iter().flat_map(|q| q.hw).fold(9.0, f64::min);
     assert!(least > 1.9, "{least:.2} m of the lane left");
     let aside = main.iter().map(|q| m[1] - q.p[1]).fold(0.0, f64::max);
     assert!((1.2..1.55).contains(&aside), "{aside:.2} m to the side");
     let turn = main.windows(3).map(|w| (w[2].p[1] - 2.0 * w[1].p[1] + w[0].p[1]).abs() / (w[1].p[0] - w[0].p[0]).powi(2)).fold(0.0, f64::max);
     assert!(turn < 1.0 / 85.0, "a bend of {:.0} m", 1.0 / turn);
-    assert!(of(way::MOTORWAY).iter().all(|q| (q.p[1] - m[1]).abs() < 0.01));
+    assert!(of(way::MOTORWAY, &[]).iter().all(|q| (q.p[1] - m[1]).abs() < 0.01));
+    assert!(of(way::PRIMARY, &[(key::ONEWAY, 1)]).iter().all(|q| (q.p[1] - m[1]).abs() < 0.01));
 }
 
 /// A main road along the middle of the cell with houses beside it, and a street.

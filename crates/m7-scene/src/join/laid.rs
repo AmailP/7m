@@ -696,7 +696,11 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         let push = if street {
             smooth(&push, 3.0f64.min(most))
         } else {
-            eased(&push, &open.each_ref().map(|o| (0..n).map(|i| o[i] - HOUSE_GAP - verge - 0.5 * wide[i]).collect()))
+            // (a carriageway stays where the map has it: the other, or a slip road, lies beside it)
+            let held: Vec<bool> = of.iter().map(|w| oneway(&r.ways[*w].1)).collect();
+            let push: Vec<f64> = push.iter().zip(&held).map(|(p, h)| if *h { 0.0 } else { *p }).collect();
+            let left = |o: &Vec<f64>| (0..n).map(|i| if held[i] { 0.0 } else { o[i] - HOUSE_GAP - verge - 0.5 * wide[i] }).collect();
+            eased(&push, &open.each_ref().map(left))
         };
         for i in 0..n {
             // (its ends stay on the road they meet)
