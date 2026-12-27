@@ -373,7 +373,6 @@ fn hull(mut p: Vec<P2>) -> Vec<P2> {
     out
 }
 
-
 /// The map's walls: all of them, whether they stand ([`held::stands`]) or not.
 fn mapped(map: &Brick) -> impl Iterator<Item = &Line> {
     map.barriers.iter().filter(|w| matches!(w.kind, barrier::WALL | barrier::RETAINING | barrier::TOWN_WALL))
@@ -479,8 +478,6 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
             [b[0] - a[0], b[1] - a[1]].map(|v| v / dist(a, b).max(1e-9))
         };
         let fits: Vec<Option<held::Fitted>> = (0..line.len()).map(|i| held::fitted(line[i], way(i), roads, land).filter(|_| w.kind == barrier::RETAINING)).collect();
-        pts.iter_mut().zip(&fits).for_each(|(p, f)| *p = f.as_ref().map_or(*p, |f| f.p));
-        let free = |i: usize| land.at(pts[i]).is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > 0.3;
         // (the hill's height over the road, a mean over 20 m each way, and how much of it the wall holds)
         let hill = |i: usize| {
             let own = fits[i].as_ref()?;
@@ -489,6 +486,12 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
             Some((sum / n, said.map_or_else(|| held::holds(sum / n), |h| h.copysign(sum))))
         };
         let hills: Vec<Option<(f64, f64)>> = (0..fits.len()).map(hill).collect();
+        let below = |i: usize| hills[i].is_some_and(|h| h.1 < 0.0);
+        for (i, f) in fits.iter().enumerate().filter_map(|(i, f)| Some((i, f.as_ref()?))) {
+            pts[i] = if below(i) { f.edge } else { f.on };
+        }
+        // (the middle of one at the road's edge is half its thickness from it)
+        let free = |i: usize| land.at(pts[i]).is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > if below(i) { 0.5 * thick - 0.03 } else { 0.3 };
         let mut by: Vec<Vec<held::Beside>> = (0..pts.len()).map(|i| held::beside(roads, pts[i]).into_iter().filter(|b| free(i) && fits[i].as_ref().is_none_or(|f| held::same(f.of, b.of, 8)) && held::stands(w.kind, pts[i], way(i), b, land)).collect()).collect();
         let mut on: Vec<bool> = by.iter().map(|b| !b.is_empty()).collect();
         for gap in held::runs(&on.iter().map(|o| !o).collect::<Vec<_>>()) {

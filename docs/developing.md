@@ -204,8 +204,8 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
   minute). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
-  lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road both ways
-  (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
+  lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
+  where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
   `what_the_map_does_not_have_is_listed` of the same tests writes to the file `$M7_UNMAPPED` what the
   lidar shows in the towns and the map does not have, a line each: latitude and longitude, area,
   height, and how even its surface is (a roof's is). In the game trees stand there.
@@ -221,7 +221,9 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   kerbs, railway bed, platforms or decks a brick lacks (seconds).
 - **Rules by area**: [`assets/scene-rules.ron`](../assets/scene-rules.ron), built into the game, has one entry
   for each area where a joined brick differs from the default: a name, an outline in latitude and longitude
-  and what is switched on. A second area is a second entry; a new switch is a field of `join::Area`.
+  and what is switched on. A second area is a second entry; a new switch is a field of `join::Area`. Keep an
+  outline off the lines between bricks where blocks of houses reach more than 64 m over one: each brick cuts
+  such a block by the part of it that it sees.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not

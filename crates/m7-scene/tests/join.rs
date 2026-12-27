@@ -397,7 +397,7 @@ fn a_mapped_wall_stands_where_it_holds_a_road() {
         let w = Line { id: 3, kind, pts: [0.0, 300.0].map(|x| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
         joined(&Brick { roads: vec![road(m, 300)], barriers: vec![w], ..Default::default() }, g)
     };
-    let near = |x: f64, w: &[Wall]| w.iter().filter(|w| w.pts.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0)).map(|w| ((w.pts[0][1] - m[1]) * 10.0).round() / 10.0).collect::<Vec<_>>();
+    let near = |x: f64, w: &[Wall]| w.iter().filter_map(|w| w.pts.windows(2).find(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0)).map(|p| ((p[0][1] - m[1]) * 10.0).round() / 10.0).collect::<Vec<_>>();
     for kind in [barrier::WALL, barrier::RETAINING, barrier::TOWN_WALL] {
         for high in [8.0, -8.0] {
             let s = made(kind, 7.0, &ground(cell(), step(7.0, high), |_| 0.0, |_| None));
@@ -482,6 +482,8 @@ fn nothing_stands_out_past_a_wall_below_a_street() {
             let c = place(a as f64, 0.0);
             let far = |p: P2| (p[0] - c[0]).hypot(p[1] - c[1]);
             let q = s.roads[0].samples.iter().min_by(|a, b| far(a.p).total_cmp(&far(b.p))).unwrap();
+            // (nor is there a gap to fall into between the road's edge and its face)
+            assert!(out - 0.5 * w.thick - q.hw[1] - q.verge.max(q.kerb[1]) < 0.05, "way {ux} {uz} at {a}: the wall's middle {out} m out, the edge {:?}", q.hw);
             for past in [0.8, 1.5, 2.5] {
                 let p = place(a as f64, out + past);
                 let y = t.ground_at(p[0], p[1]) - q.y;
@@ -489,6 +491,25 @@ fn nothing_stands_out_past_a_wall_below_a_street() {
             }
         }
     }
+}
+
+/// Where the hill beside a road goes from above it to below, the map's line 3 m out: each place of the wall
+/// stands where what it holds asks for, at the road's edge as soon as it holds the road up.
+#[test]
+fn a_wall_that_goes_from_above_a_road_to_below_it_changes_place_where_it_changes_side() {
+    let m = middle(cell());
+    let g = ground_with(cell(), |_| None, |_| 0.0, |_| None, |p| 40.0 + (150.0 - (p[0] - m[0])) / 100.0 * (p[1] - m[1]) / 19.1 * 14.0);
+    let (s, _) = walled(barrier::RETAINING, 7.1, [20.0, 280.0], &g, Brick::default());
+    let mut sides = [0, 0];
+    for w in &s.walls {
+        for (i, p) in w.pts.iter().enumerate() {
+            let q = s.roads[0].samples.iter().min_by(|a, b| (a.p[0] - p[0]).abs().total_cmp(&(b.p[0] - p[0]).abs())).unwrap();
+            let (below, out) = (w.top[i] < q.y + 0.5, p[1] - m[1]);
+            sides[usize::from(below)] += 1;
+            assert!(if below { out < 4.4 } else { out > 6.9 }, "at {}: {out} m out, below {below}", p[0] - m[0]);
+        }
+    }
+    assert!(sides.iter().all(|n| *n > 40), "{sides:?}");
 }
 
 /// A railway behind a wall of the map keeps its height, however near the wall is.
@@ -876,7 +897,7 @@ fn a_tunnel_at_a_bridges_end_begins_at_the_decks_height() {
     let on = move |p: P2| (100.0..298.0).contains(&(p[0] - m[0]));
     let land = move |p: P2| {
         let x = p[0] - m[0];
-        Some(if x < 100.0 { 30.0 } else if x < 285.0 { 5.0 } else if x < 500.0 { 42.0 } else { 30.0 })
+        Some(if x < 100.0 { 30.0 } else if x < 285.0 { 5.0 } else if x < 500.0 { 42.0 } else { 36.0 })
     };
     let g = ground(cell(), land, move |p| if on(p) { 25.0 } else { 0.0 }, move |p| on(p).then_some(30.0));
     let mut r = through(7, &(0..=30).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
@@ -884,7 +905,9 @@ fn a_tunnel_at_a_bridges_end_begins_at_the_decks_height() {
     r.ways = vec![of(0, &[]), of(5, &[(key::OVER, over::BRIDGE)]), of(15, &[(key::OVER, over::TUNNEL)]), of(25, &[])];
     let s = joined(&Brick { roads: vec![r], ..Default::default() }, &g);
     let y: Vec<f64> = s.roads[0].samples.iter().filter(|q| (150.0..550.0).contains(&(q.p[0] - m[0]))).map(|q| q.y).collect();
-    assert!(y.len() > 390 && y.iter().all(|y| (y - 30.0).abs() < 0.5), "{:?}", y.iter().step_by(20).collect::<Vec<_>>());
+    // (the bridge and the bore's first half; at its other end the bore is at the ground's height)
+    assert!(y.len() > 390 && y[..150].iter().all(|y| (y - 30.0).abs() < 0.5), "{:?}", y.iter().step_by(20).collect::<Vec<_>>());
+    assert!((y[350] - 36.0).abs() < 0.5 && (31.0..35.0).contains(&y[250]), "{} {}", y[250], y[350]);
 }
 
 /// The map cuts a road in two at a tunnel's mouth: the bore begins at the height of the road that

@@ -209,11 +209,25 @@ fn neighbouring_bricks_agree_at_their_line() {
         let lone = |a: &[[f64; 3]], b: &[[f64; 3]]| a.iter().filter(|p| !b.iter().any(|q| (0..3).all(|i| (p[i] - q[i]).abs() < 0.05))).map(|p| [p[0], p[2]]).collect::<Vec<P2>>();
         let trees_apart = [lone(&trees[0], &trees[1]), lone(&trees[1], &trees[0])].concat();
         let houses = [&s.0, &t.0].map(|s| s.buildings.iter().filter(|h| h.pts.iter().any(|p| on(*p))).collect::<Vec<_>>());
-        let apart: Vec<(P2, f64)> = houses[0].iter().filter_map(|h| {
-            let twin = houses[1].iter().find(|o| (o.pts[0][0] - h.pts[0][0]).hypot(o.pts[0][1] - h.pts[0][1]) < 0.05);
+        let both = houses[0].iter().map(|h| (h, 1)).chain(houses[1].iter().map(|h| (h, 0)));
+        let apart: Vec<(P2, f64)> = both.filter_map(|(h, other)| {
+            let twin = houses[other].iter().find(|o| (o.pts[0][0] - h.pts[0][0]).hypot(o.pts[0][1] - h.pts[0][1]) < 0.05);
             let by = twin.map_or(f64::INFINITY, |o| (o.floor - h.floor).abs().max((o.floor + o.height - h.floor - h.height).abs()));
-            (by > 0.05).then_some((h.pts[0], by))
+            // (one both have is counted once)
+            (by > 0.05 && (other == 1 || by.is_infinite())).then_some((h.pts[0], by))
         }).collect();
+        // (walls by their points, feet and tops, both ways; each brick has its own place for where one begins)
+        let walls = [&s.0, &t.0].map(|s| s.walls.iter().flat_map(|w| (1..w.pts.len()).map(|i| (w.pts[i - 1], w.pts[i], w.foot[i], w.top[i]))).filter(|w| on(w.0) && on(w.1)).collect::<Vec<_>>());
+        let missed = |a: &[(P2, P2, f64, f64)], b: &[(P2, P2, f64, f64)]| {
+            let far = |p: P2, w: &(P2, P2, f64, f64)| {
+                let d = [w.1[0] - w.0[0], w.1[1] - w.0[1]];
+                let k = (((p[0] - w.0[0]) * d[0] + (p[1] - w.0[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0.0, 1.0);
+                (p[0] - w.0[0] - k * d[0]).hypot(p[1] - w.0[1] - k * d[1])
+            };
+            a.iter().filter(|w| !b.iter().any(|v| far(w.1, v) < 0.05 && (w.2 - v.2).abs() < 0.3 && (w.3 - v.3).abs() < 0.3)).map(|w| (place(c, w.1), (w.3 - w.2) as f32)).collect::<Vec<_>>()
+        };
+        let walls_apart = [missed(&walls[0], &walls[1]), missed(&walls[1], &walls[0])].concat();
+        println!("walls {} apart {} {:?}", walls[0].len(), walls_apart.len(), &walls_apart[..walls_apart.len().min(6)]);
         println!("{} {}: ground {:.3} at {}, {over} over 2 cm; trees {} apart {} {}; houses {} apart {} {:?}", c.token(), n.token(), worst.0, place(c, worst.1), trees[0].len(), trees_apart.len(), trees_apart.first().map_or(String::new(), |p| place(c, *p)), houses[0].len(), apart.len(), apart.iter().map(|(p, by)| (place(c, *p), (by * 100.0).round() / 100.0)).collect::<Vec<_>>());
         Some((worst.0, over + trees_apart.len(), apart.len()))
     };
@@ -355,7 +369,7 @@ fn motorways(map: &Brick) -> Vec<[P2; 2]> {
 
 /// No road a car drives on is steeper over 10 m than a road of its type is (`steepest` in the join's
 /// roads says what each limit rests on), but for the `STEEPER` ones; and up to half as steep again in
-/// the 30 m before a line between two bricks, where both leave a road as the ground has it.
+/// the 40 m before a line between two bricks, where both leave a road as the ground has it.
 #[test]
 #[ignore = "reads baked bricks: M7_BRICKS"]
 fn no_road_is_steeper_than_its_type() {

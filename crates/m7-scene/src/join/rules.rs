@@ -1,5 +1,5 @@
 //! What the join does otherwise than by default in some areas: data, read from one file
-//! (`assets/scene-rules.ron`) when a brick is joined. No area is named in the code.
+//! (`assets/scene-rules.ron`, built into the game) when a brick is joined. No area is named in the code.
 
 use super::plan::{bounds, inside, P2};
 use m7_cells::s2cell::xyz_of_latlon;

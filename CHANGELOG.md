@@ -16,8 +16,11 @@
   that holds anything.
 - On the new bricks a wall stands beside a road only where a bank of earth would not hold the
   ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
-  The map's own walls stand where they hold up a road or the ground over it.
-- On the new bricks every house is one the map has; what else stands in the towns is drawn as trees. In
+  The map's own walls stand where they hold up a road or the ground over it. Where there is no lidar the
+  map's retaining walls stand at their road's edge, as high as the hill beside it asks.
+- On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
+  behind a viaduct east of Cefalù climbed 8 m into its bore.
+- On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In
   Cefalù's old town, where the map draws few houses, they come from the lidar.
 - On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the
   nearest road that leads through, and no sky shows between distant ground and a cliff.

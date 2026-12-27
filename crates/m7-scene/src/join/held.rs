@@ -1,9 +1,10 @@
 //! Retaining walls along the roads: a wall stands where a bank of earth from the road's edge would not
 //! hold the ground beside it, or would run onto another road, the railway or a house. It holds the
-//! ground over a road; in a town it also holds the street up where the ground falls away. A wall
+//! ground over a road, and holds the road up where the ground falls away beside it. A wall
 //! belongs to its stretch of road and follows from that road, the ground beside it and the houses:
 //! nothing of it is stored. Where the map has a wall that does this ([`stands`]) that one stands, on its
-//! own line. The coarse model's ground, known every 30 m, says nothing of a wall: there none is added.
+//! own line. The coarse model's ground, known every 30 m, says nothing of a wall: there none is added, and
+//! the map's retaining walls are fitted to their roads ([`fitted`]).
 
 use super::land::{Land, DRY};
 use super::laid::Outlines;
@@ -22,8 +23,9 @@ const RISE: f64 = 1.5;
 const STEEP: f64 = 0.75;
 /// A bank is 1 in 1 from the road's edge (as steep as cut earth stands, an estimate). It does not hold
 /// where the ground this near to that edge [m] is RISE over it.
-/// A wall of the map this near to it runs along the road: counted by metre from the edge, the map's
-/// retaining walls are 7 to 11 km each up to 4 m, 7 at 6 m, and an even 5 or 6 from there on, as in the fields.
+/// A wall of the map this near to it runs along the road: counted by metre from the edge in the bricks of
+/// the Tyrrhenian coast and Lake Garda, the map's retaining walls are 7 to 11 km each up to 4 m, 7 at 6 m,
+/// and an even 5 or 6 from there on, as in the fields.
 const NEAR: f64 = 6.0;
 /// Where that ground is read, from the road's edge [m]: nearer, the nodes still show the slope they
 /// make of the face.
@@ -160,8 +162,12 @@ impl Beside {
 /// than either.
 pub struct Fitted {
     pub of: (usize, usize, usize),
-    /// Where it stands: on the map's line, or at the road's edge where that line is nearer.
-    pub p: P2,
+    /// Where it stands if it holds the hill: on the map's line, or beside the road's edge where that line is
+    /// nearer.
+    pub on: P2,
+    /// Where it stands if it holds the road up: at its edge, as one of the game's own. Farther out the nodes,
+    /// 2 m apart, would leave a trench before it.
+    pub edge: P2,
     /// The ground half the model's spacing beyond the road's edge, over the road [m].
     pub hill: f64,
 }
@@ -183,10 +189,7 @@ pub fn fitted(p: P2, way: P2, roads: &Roads, land: &Land) -> Option<Fitted> {
     let b = beside(roads, p).into_iter().filter(|b| b.past > -INSIDE && b.along(way)).min_by(|a, b| a.past.abs().total_cmp(&b.past.abs()))?;
     let out = |past: f64| [0, 1].map(|c| p[c] + (past - b.past) * b.out[c]);
     let hill = land.at(out(POST)) - b.level;
-    // (one that holds the road up stands at its edge: farther out the nodes, 2 m apart, would leave a trench
-    // before it or earth past it)
-    let past = if hill < 0.0 { CLEAR } else { b.past.max(CLEAR) };
-    hill.is_finite().then(|| Fitted { of: b.of, p: out(past), hill })
+    hill.is_finite().then(|| Fitted { of: b.of, on: out(b.past.max(CLEAR)), edge: out(OUT), hill })
 }
 
 /// Whether two places are beside one stretch of a road, on one side: `far` points apart at most.
@@ -196,8 +199,8 @@ pub fn same(a: (usize, usize, usize), b: (usize, usize, usize), far: usize) -> b
 
 /// How much a fitted wall holds [m]: what a bank from behind it leaves of the hill, up (positive) or down.
 pub fn holds(hill: f64) -> f64 {
-    /// The least a retaining wall holds, and the most (estimates, no source: 95 % of the map's walls the
-    /// game draws hold less).
+    /// The least a retaining wall holds, and the most (estimates, no source: 95 % of the map's walls
+    /// the game draws in the bricks of the Tyrrhenian coast and Lake Garda hold less).
     const HOLDS: [f64; 2] = [1.0, 7.0];
     (hill.abs() - crate::terrain::EMBANK_SLOPE * POST).clamp(HOLDS[0], HOLDS[1]).copysign(hill)
 }
