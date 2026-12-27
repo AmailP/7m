@@ -6,7 +6,7 @@ use super::land::Land;
 use super::meets::{box_of, Piece, Plan, MOST, NET, SIDE};
 use super::plan::{bounds, dist, to_piece, P2};
 use crate::format::{cut, flags, wall, Line3, Patch, Road, RoadKind, RoadPiece, RoadSample, StructKind, Structure, Wall};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The mean of the ground this far each way along the road, taken twice, is the road's
 /// height [m]. (Measured in the town brick: half its stations then lie within 5 cm of the
@@ -568,7 +568,8 @@ impl Roads {
     fn meet(&self, s: &mut [RoadSample], off: &[bool], ds: f64, most: f64, land: &Land) {
         let n = s.len();
         // By road: where its paving reaches this one's, how near its line comes, and its surface there.
-        let mut on: HashMap<usize, Vec<Option<(f64, f64, f64)>>> = HashMap::new();
+        // (in the roads' order: a sum of floats depends on it)
+        let mut on: BTreeMap<usize, Vec<Option<(f64, f64, f64)>>> = BTreeMap::new();
         for (i, q) in s.iter().enumerate() {
             // (where no ground is known neither has a height of its own)
             if !land.at(q.p).is_finite() {
