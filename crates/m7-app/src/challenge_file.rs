@@ -90,6 +90,8 @@ pub struct Leg {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Street {
     pub way: u64,
+    /// The ways it goes on as, in order (a street the map draws as several; none: it is one way).
+    pub goes_on_as: Vec<u64>,
     pub enter: [f64; 2],
     pub leave: [f64; 2],
     pub length: f64,
@@ -294,24 +296,16 @@ impl Reader<'_> {
         }
     }
 
+    /// The way numbers of a list that may be left out.
+    fn ways(&self, v: &Value, path: &[Seg], name: &'static str) -> Result<Vec<u64>, FileError> {
+        let Some(w) = self.opt(v, name) else { return Ok(Vec::new()) };
+        let path = join(path, key(name));
+        let one = |(i, x): (usize, &Value)| x.as_u64().ok_or_else(|| self.err(&join(&path, Seg::Idx(i)), "should be a way's number".into()));
+        self.arr(w, &path)?.iter().enumerate().map(one).collect()
+    }
+
     fn leg(&self, v: &Value, path: &[Seg]) -> Result<Leg, FileError> {
-        let ways_path = join(path, key("osm_ways"));
-        let osm_ways = match self.opt(v, "osm_ways") {
-            None => Vec::new(),
-            Some(w) => self
-                .arr(w, &ways_path)?
-                .iter()
-                .enumerate()
-                .map(|(i, x)| {
-                    x.as_u64().ok_or_else(|| {
-                        self.err(
-                            &join(&ways_path, Seg::Idx(i)),
-                            "should be a way's number".into(),
-                        )
-                    })
-                })
-                .collect::<Result<_, _>>()?,
-        };
+        let osm_ways = self.ways(v, path, "osm_ways")?;
         let streets = match self.opt(v, "streets") {
             None => Vec::new(),
             Some(a) => {
@@ -326,6 +320,7 @@ impl Reader<'_> {
                         })?;
                         Ok(Street {
                             way,
+                            goes_on_as: self.ways(x, &p, "goes_on_as")?,
                             enter: self
                                 .point(self.get(x, &p, "enter")?, &join(&p, key("enter")))?,
                             leave: self
@@ -681,6 +676,7 @@ const ORDER: &[&str] = &[
     "enter",
     "leave",
     "length_m",
+    "goes_on_as",
     "visible",
     "either_way",
     "to",

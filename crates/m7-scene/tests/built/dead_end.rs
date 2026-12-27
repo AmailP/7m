@@ -127,3 +127,23 @@ pub fn dead_ends(scene: &Scene, t: &SceneTerrain) -> Vec<DeadEnd> {
     }
     out
 }
+
+/// What is wrong with a no-exit sign of dead end `e`'s street (nothing: an empty text): it stands
+/// beside the street, on the right going in, and faces the traffic that does.
+pub fn sign_wrong(t: &SceneTerrain, e: &DeadEnd, sign: &m7_scene::format::Prop) -> Option<String> {
+    let ss = t.samples(e.road);
+    let q = [sign.p[0], sign.p[2]];
+    let (k, x) = ss.iter().enumerate().min_by(|a, b| (a.1.p[0] - q[0]).hypot(a.1.p[1] - q[1]).total_cmp(&(b.1.p[0] - q[0]).hypot(b.1.p[1] - q[1])))?;
+    let off = (x.p[0] - q[0]).hypot(x.p[1] - q[1]);
+    // (heading going in: along the samples towards the dead end)
+    let k2 = if e.i > k { (k + 1).min(ss.len() - 1) } else { k.saturating_sub(1) };
+    let (a, b) = if k2 != k { (ss[k].p, ss[k2].p) } else { (ss[k.saturating_sub(1)].p, ss[k].p) };
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let h = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    let right = [-h[1], h[0]];
+    let on_right = (q[0] - x.p[0]) * right[0] + (q[1] - x.p[1]) * right[1] > 0.0;
+    let face = [sign.yaw.cos(), -sign.yaw.sin()];
+    let facing = face[0] * h[0] + face[1] * h[1] < -0.5;
+    let beside = off < x.hw[0].max(x.hw[1]) + x.verge + 1.0;
+    Some(if beside && on_right && facing { String::new() } else { format!("sign at ({:.1}, {:.1}): {off:.1} m from the line, on the right {on_right}, facing the traffic {facing}", q[0], q[1]) })
+}

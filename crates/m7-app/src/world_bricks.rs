@@ -805,8 +805,10 @@ const FULL_HELD: usize = 6;
 
 /// A brick read whole (`Bricks::full`).
 pub struct Full {
-    /// Its cut of the scene with its 2 m ground (no coarse grids).
-    pub scene: Scene,
+    /// Its cut of the scene with its 2 m ground (a joined one with the coarse grids round it).
+    pub scene: Arc<Scene>,
+    /// A joined brick's terrain, for the drawing to take ([`Bricks::drawn`]).
+    terrain: Mutex<Option<Arc<SceneTerrain>>>,
     pub look: crate::scenery_view::Look,
     pub parked: Vec<crate::parking::Parked>,
     /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
@@ -917,7 +919,7 @@ pub fn is_bricks(root: &Path) -> bool {
     if crate::world_fetch::is_fetched(root) {
         return root.ends_with(bricks::FOLDER);
     }
-    std::fs::read(root.join(bricks::INDEX)).is_ok_and(|b| bricks::index_of(&b).is_ok())
+    crate::world_folders::are_at(root) || std::fs::read(root.join(bricks::INDEX)).is_ok_and(|b| bricks::index_of(&b).is_ok())
 }
 
 /// The bricks of a folder that share one frame (a region: the level-5 cells baked in it),
@@ -939,9 +941,11 @@ pub struct Bricks {
     /// lists.
     pub places: Vec<(Cell, m7_scene::places::List)>,
     coarse: Mutex<Vec<((u64, BKind), Arc<Object>)>>,
-    full: Mutex<Vec<(Cell, Arc<Full>)>>,
+    full: crate::world_folders::Held<Full>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
+    /// The two folders it is joined from (`world_folders`), where that is its form.
+    pub(crate) two: Option<crate::world_folders::Folders>,
     /// Its directory and its seas put together from its headers (`directory_seas`), and
     /// whether every header could be read (else it is put together again when asked).
     dir: Mutex<Option<Made>>,
@@ -1034,6 +1038,9 @@ impl Bricks {
     /// The regions; with `some`, a level-5 cell that cannot be read is left out, said in the
     /// log, and the others are there without it.
     fn read_regions(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
+        if crate::world_folders::are_at(root) {
+            return Bricks::read_folders(root, some);
+        }
         type Head = (HashMap<(u64, BKind), u64>, Cell, Scene, S2Frame);
         let list = |c: Cell| -> Result<Head, String> {
             let rel = List::path(c);
@@ -1082,6 +1089,7 @@ impl Bricks {
                     drawn: Mutex::new(Vec::new()),
                     chunks: Mutex::new(Vec::new()),
                     dir: Mutex::new(None),
+                    two: None,
                 });
                 out.len() - 1
             });
@@ -1097,6 +1105,48 @@ impl Bricks {
             }
         }
         if out.is_empty() { Err(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display()))) } else { Ok(out) }
+    }
+
+    /// The regions of the two folders at `root`, one per level-5 cell with bricks (each has its frame).
+    fn read_folders(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
+        let one = |c: Cell| -> Result<Option<Bricks>, String> {
+            let two = crate::world_folders::Folders::read(root, c)?;
+            // (far ground alone, seen from a region beside it)
+            if two.bricks().is_empty() {
+                return Ok(None);
+            }
+            let first = *two.far_cells().first().ok_or(format!("{}: no level-9 cell listed in cell {}", root.display(), c.token()))?;
+            Ok(Some(Bricks {
+                root: root.to_path_buf(),
+                area: c.token(),
+                cells: vec![c],
+                rows: HashMap::new(),
+                frame: m7_open_format::frame_of(c),
+                face: c.face,
+                head: two.header(first)?,
+                places: Vec::new(),
+                coarse: Mutex::default(),
+                full: Mutex::default(),
+                drawn: Mutex::default(),
+                chunks: Mutex::default(),
+                dir: Mutex::default(),
+                two: Some(two),
+            }))
+        };
+        let mut out: Vec<Bricks> = Vec::new();
+        let mut unread = None;
+        for c in crate::world_folders::cells(root)? {
+            match one(c) {
+                Ok(b) => out.extend(b),
+                Err(e) if some => {
+                    bevy::log::warn!("{}: the bricks of level-5 cell {} are left out: {e}", root.display(), c.token());
+                    unread = Some(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        out.first_mut().map(|b| b.area = AREA.into()).ok_or(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display())))?;
+        Ok(out)
     }
 
     /// The object of `kind` of `c`, if listed (read and checked against its row).
@@ -1123,6 +1173,10 @@ impl Bricks {
     /// The identity of cell `c`'s objects (both sets), for the lists of children; 0: none.
     /// A felt tile's is its brick's and its own cell's.
     pub fn identity(&self, c: Cell) -> u64 {
+        if let Some(two) = &self.two {
+            let of = |c: Cell| two.sums(c).map_or(0, |(a, b)| identity(a, b));
+            return if c.level != TILE_LEVEL { of(c) } else { Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id())) };
+        }
         let pair = |c: Cell, a: BKind, b: BKind| match (self.rows.get(&(c.id(), a)), self.rows.get(&(c.id(), b))) {
             (Some(&a), Some(&b)) => identity(a, b),
             _ => 0,
@@ -1140,8 +1194,29 @@ impl Bricks {
     /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
     /// parked vehicles (the last few read are kept).
     pub fn full(&self, b: Cell) -> Result<Arc<Full>, String> {
-        if let Some((_, f)) = self.full.lock().unwrap().iter().find(|(c, _)| *c == b) {
-            return Ok(f.clone());
+        crate::world_folders::held(&self.full, FULL_HELD, b, || self.read_full(b))
+    }
+
+    fn read_full(&self, b: Cell) -> Result<Full, String> {
+        if let Some(two) = &self.two {
+            let t0 = bevy::platform::time::Instant::now();
+            let mut scene = two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;
+            // (on the box the near ground is drawn in, `road_view::near_extent`)
+            let head = self.head_of_cell(b)?;
+            if let Some(g) = world::placed(&scene.grid.fine, &head.grid.fine) {
+                scene.grid.fine = g;
+            }
+            if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
+                scene.cover.cells = c;
+            }
+            self.lay_coarse(&mut scene, b)?;
+            let terrain = m7_scene::join::set_down(&mut scene);
+            // (no core, which is found by a place's name: the houses carry their marks, `join::Area`)
+            let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
+            let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
+            parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
+            bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
+            return Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed: None });
         }
         let osm = self.object(BKind::Brick, b)?.ok_or(format!("no brick {}", b.token()))?;
         let open = self.object(BKind::Heights, b)?.ok_or(format!("no heights of brick {}", b.token()))?;
@@ -1156,14 +1231,18 @@ impl Bricks {
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
         let placed = crate::lot_brick::read(|t| osm.get(t).map(|b| b.to_vec())).map_err(|e| format!("brick {}: {e}", b.token()))?.map(Arc::new);
-        let f = Arc::new(Full { scene, look, parked, placed });
-        let mut held = self.full.lock().unwrap();
-        held.retain(|(c, _)| *c != b);
-        held.push((b, f.clone()));
-        if held.len() > FULL_HELD {
-            held.remove(0);
-        }
-        Ok(f)
+        Ok(Full { scene: scene.into(), terrain: Mutex::new(None), look, parked, placed })
+    }
+
+    /// Lays the coarse grids round cell `c` in its scene.
+    fn lay_coarse(&self, scene: &mut Scene, c: Cell) -> Result<(), String> {
+        let (g, gw) = world::tile_boxes(&self.frame, c);
+        let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
+        scene.grid.far = world::mask_dense(&k.far, g);
+        scene.cover.far = world::mask_dense(&k.cover, g);
+        scene.water = world::mask_dense(&k.water, gw);
+        scene.waters = k.waters;
+        Ok(())
     }
 
     /// The far field, its land cover and the water cells with their list of waters round box
@@ -1171,6 +1250,18 @@ impl Bricks {
     /// frame's grids, zero elsewhere; the waters numbered by `lakes_numbered`); none where
     /// no level-11 cell meets it (a far view beyond every far field).
     fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<Coarse>, String> {
+        if let Some(two) = &self.two {
+            let all = self.frame.cells_in(b, MID_LEVEL, 1000.0).into_iter().filter_map(|c| two.coarse(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+            if all.is_empty() {
+                return Ok(None);
+            }
+            let (mut far, mut cover) = (m7_scene::join::merged(all.iter().map(|c| &c.far)), m7_scene::join::merged(all.iter().map(|c| &c.cover)));
+            let sea = self.head_of_cell(self.frame.cell(0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3]), FAR_LEVEL))?.sea_level > m7_scene::format::NO_SEA;
+            let round = self.panorama([far.x0, far.x0 + far.nx as f64 * far.cell, far.z0, far.z0 + far.nz as f64 * far.cell])?;
+            m7_scene::join::over_panorama(&mut far, &mut cover, &round, sea);
+            let (waters, water) = m7_scene::join::waters(&all.iter().map(|c| &**c).collect::<Vec<_>>());
+            return Ok(Some(Coarse { far, cover, water, waters }));
+        }
         let (mut far, mut cover, mut water) = (Vec::new(), Vec::new(), Vec::new());
         for c in self.frame.cells_in(b, MID_LEVEL, 1000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
@@ -1188,6 +1279,10 @@ impl Bricks {
 
     /// The panorama round box `b` (the level-9 cells meeting it).
     fn panorama(&self, b: [f64; 4]) -> Result<Dense, String> {
+        if let Some(two) = &self.two {
+            let all = self.frame.cells_in(b, FAR_LEVEL, 4000.0).into_iter().filter_map(|c| two.panorama(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+            return Ok(m7_scene::join::merged(all.iter().map(|d| &**d)));
+        }
         let mut all = Vec::new();
         for c in self.frame.cells_in(b, FAR_LEVEL, 4000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
@@ -1206,12 +1301,7 @@ impl Bricks {
         let bb = self.frame.bbox(c);
         let m = world::MARGIN;
         scene.world.parked = full.scene.world.parked.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
-        let (g, gw) = world::tile_boxes(&self.frame, c);
-        let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
-        scene.grid.far = world::mask_dense(&k.far, g);
-        scene.cover.far = world::mask_dense(&k.cover, g);
-        scene.water = world::mask_dense(&k.water, gw);
-        scene.waters = k.waters;
+        self.lay_coarse(&mut scene, c)?;
         Ok(scene)
     }
 
@@ -1301,14 +1391,17 @@ impl Bricks {
         };
         let out = slot.get_or_init(|| {
             let full = self.full(b)?;
+            // (one scene, whoever holds it: only the coarse grids of a brick without them are laid in a copy)
             let mut scene = full.scene.clone();
-            let (g, gw) = world::tile_boxes(&self.frame, b);
-            let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
-            scene.grid.far = world::mask_dense(&k.far, g);
-            scene.cover.far = world::mask_dense(&k.cover, g);
-            scene.water = world::mask_dense(&k.water, gw);
-            scene.waters = k.waters;
-            let terrain = Arc::new(SceneTerrain::new(&scene));
+            // (taken, not shared: a brick read stays longer than its drawing)
+            let ready = full.terrain.lock().unwrap().take();
+            let terrain = match ready {
+                Some(t) => t,
+                None => {
+                    self.lay_coarse(Arc::make_mut(&mut scene), b)?;
+                    Arc::new(SceneTerrain::new(&scene))
+                }
+            };
             let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
             // (the parked vehicles as the brick's bake placed them, not placed again)
             crate::parking::preset(&road, full.parked.clone());
@@ -1376,6 +1469,9 @@ impl Bricks {
     /// The header of the level-9 cell holding `c`, or the folder's first.
     fn head_of_cell(&self, c: Cell) -> Result<Scene, String> {
         let nine = if c.level > FAR_LEVEL { c.parent(FAR_LEVEL) } else { c };
+        if let Some(two) = &self.two {
+            return two.header(nine);
+        }
         match self.coarse(BKind::Coarse, nine)? {
             Some(o) => Scene::from_bytes(o.get(HEAD).ok_or(format!("level-9 cell {} without its header", nine.token()))?),
             None => Ok(self.head.clone()),
@@ -1390,13 +1486,21 @@ impl Bricks {
         (scene.roads, scene.world.roads) = Default::default();
         // (beyond the far field: the panorama alone)
         let k = self.coarse_grids(b)?.unwrap_or_default();
+        if self.two.is_some() {
+            // (measured is what the bricks give, not the whole cell its header is for: past their box,
+            // or everywhere where there is none, the ground is the panorama's)
+            use m7_scene::format::{COVER_TILE, GRID_TILE};
+            let ([x, z], [nx, nz]) = if k.far.is_empty() { ([-1.0e7; 2], [2; 2]) } else { ([k.far.x0, k.far.z0], [k.far.nx, k.far.nz].map(|n| (n - 1) * 8 + 1)) };
+            scene.grid.fine = m7_scene::lattice::Lattice::new(x, z, 2.0, nx, nz, GRID_TILE);
+            scene.cover.cells = m7_scene::lattice::Lattice::new(x, z, 4.0, nx / 2 + 1, nz / 2 + 1, COVER_TILE);
+        }
         scene.grid.far = k.far;
         scene.cover.far = k.cover;
         scene.water = k.water;
         scene.waters = k.waters;
         scene.panorama = self.panorama(b)?;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        Ok(RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() })
+        Ok(RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() })
     }
 
     /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells
@@ -1413,11 +1517,17 @@ impl Bricks {
 
     /// The level-11 cells of the folder's bricks (where its 2 m ground is).
     pub fn brick_cells(&self) -> std::collections::HashSet<u64> {
+        if let Some(two) = &self.two {
+            return two.bricks().iter().map(|c| c.id()).collect();
+        }
         self.rows.keys().filter(|k| k.1 == BKind::Brick).map(|k| k.0).collect()
     }
 
     /// The level-9 cells listed, with their identities (the directory's children).
     pub fn far_cells(&self) -> Vec<(Cell, u64)> {
+        if let Some(two) = &self.two {
+            return two.far_cells().into_iter().map(|c| (c, self.identity(c))).collect();
+        }
         let mut v: Vec<(Cell, u64)> = self.rows.keys().filter(|(_, k)| *k == BKind::Coarse).filter_map(|(id, _)| Cell::from_id(*id)).filter(|c| c.level == FAR_LEVEL).map(|c| (c, self.identity(c))).collect();
         v.sort();
         v
@@ -1828,7 +1938,7 @@ pub(crate) mod tests {
             water: Dense::default(),
             grid,
             cover,
-            roads: vec![Road { name: "made-up road".into(), kind: RoadKind::Main, osm: Vec::new(), lanes: 2, oneway: false, samples }],
+            roads: vec![Road { name: "made-up road".into(), kind: RoadKind::Main, osm: Vec::new(), lanes: 2, oneway: false, arrows: true, samples }],
             rails: Vec::new(),
             barriers: Vec::new(),
             railway: Vec::new(),
@@ -1855,7 +1965,7 @@ pub(crate) mod tests {
         heights.panorama = scene.panorama.clone();
         let heights = Scene::from_bytes(&heights.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() }, heights, f)
+        (RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() }, heights, f)
     }
 
     /// A road with its kerbed pavements drawn about 136 km from the frame's centre (the
@@ -1909,7 +2019,7 @@ pub(crate) mod tests {
     /// `area` with lakes and a sea: `waters`, and the squares [x0, x1, z0, z1] each (its
     /// number, 1 + its index) covers in the water cells (on the panorama's nodes).
     fn with_lakes(area: &RoadScene, waters: Vec<m7_scene::format::Water>, squares: &[(usize, [f64; 4])], sea: f64) -> RoadScene {
-        let mut scene = area.scene.clone();
+        let mut scene = (*area.scene).clone();
         let p = &scene.panorama;
         let mut water = Dense { h: vec![0.0; p.nx * p.nz], ..p.clone() };
         for k in 0..p.nz {
@@ -1925,19 +2035,19 @@ pub(crate) mod tests {
         scene.sea_level = sea;
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() }
+        RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() }
     }
 
     /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
     fn raised(area: &RoadScene, heights: &Scene, dy: f64) -> (RoadScene, Scene) {
-        let mut scene = area.scene.clone();
+        let mut scene = (*area.scene).clone();
         scene.grid.fine.map_values(|h| h + dy as f32);
         scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| q.y += dy);
         let mut h = heights.clone();
         h.grid.fine.map_values(|v| v + dy as f32);
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene, terrain, path: area.path.clone(), file: Default::default() }, h)
+        (RoadScene { scene: scene.into(), terrain, path: area.path.clone(), file: Default::default() }, h)
     }
 
     /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
@@ -2033,7 +2143,7 @@ pub(crate) mod tests {
             assert_eq!(out, 0, "the lake at {level} m drawn beyond its square: {out} of {} corners", near.len());
         }
         // Rebaked: the first scene's lake raised, its panorama up 5 m, its place moved.
-        let mut moved = a.scene.clone();
+        let mut moved = (*a.scene).clone();
         moved.waters[0].level = 155.0;
         for v in moved.panorama.h.iter_mut() {
             *v += 5.0;
@@ -2043,7 +2153,7 @@ pub(crate) mod tests {
         let mut hm = ha.clone();
         hm.panorama = moved.panorama.clone();
         let terrain = Arc::new(SceneTerrain::new(&moved));
-        let a2 = RoadScene { scene: moved, terrain, path: PathBuf::new(), file: Default::default() };
+        let a2 = RoadScene { scene: moved.into(), terrain, path: PathBuf::new(), file: Default::default() };
         let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0] + 31.0, q[1] - 17.0);
         let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
         bake_road(&a2, &hm, &f, &r1, None).unwrap();
@@ -2135,8 +2245,8 @@ pub(crate) mod tests {
         let first = road.scene.roads[0].samples[0];
         let line = |z: f64, n: usize| (0..n).map(|k| 2.0 * k as f64).map(|s| m7_scene::format::RoadSample { s, p: [qa[0] + s, qa[1] + z], ..first }).collect();
         let short = m7_scene::Road { name: "short".into(), samples: line(300.0, 101), ..road.scene.roads[0].clone() };
-        road.scene.roads[0].samples = line(0.0, 201);
-        road.scene.roads.push(short);
+        Arc::make_mut(&mut road.scene).roads[0].samples = line(0.0, 201);
+        Arc::make_mut(&mut road.scene).roads.push(short);
         road.terrain = Arc::new(SceneTerrain::new(&road.scene));
         let road = Arc::new(road);
         let ids: Vec<u32> = road.routes().iter().map(|r| r.0).collect();
@@ -2154,7 +2264,7 @@ pub(crate) mod tests {
         let (mut road, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 40_000.0));
         // (30 km, longer than a header's cell is wide, over an area of 1 km)
         let first = road.scene.roads[0].samples[0];
-        road.scene.roads[0].samples = (0..15_000).map(|k| 2.0 * k as f64).map(|s| m7_scene::format::RoadSample { s, p: [qa[0] + s, qa[1]], ..first }).collect();
+        Arc::make_mut(&mut road.scene).roads[0].samples = (0..15_000).map(|k| 2.0 * k as f64).map(|s| m7_scene::format::RoadSample { s, p: [qa[0] + s, qa[1]], ..first }).collect();
         let whole = world::route_outline(&road.scene, |_| true);
         let cells: std::collections::HashSet<u64> = whole.0[0].samples.iter().map(|q| f.cell(q.p[0], q.p[1], FAR_LEVEL).id()).collect();
         assert!(cells.len() > 1, "a route over several cells");
@@ -2233,29 +2343,56 @@ pub(crate) mod tests {
         u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&w)
     }
 
-    /// The roadster driven in the right-hand lane of road `ri` from station `s0` to `s1`, at
-    /// up to `kmh`, less where the road bends (0.5 g); the obstacles are `layout`'s.
+    /// The thing of `layout` nearest to `p`, in words. (A house's sides are 0.1 m thick there, `Layout::road`.)
+    pub(crate) fn nearest_thing(layout: &crate::layout::Layout, p: [f64; 2]) -> String {
+        use crate::layout::{ObstacleKind, Shape};
+        let gap = |o: &crate::layout::Obstacle| match o.shape {
+            Shape::Circle { c, r } => (p[0] - c[0]).hypot(p[1] - c[1]) - r,
+            Shape::Aabb { c, half } => (0..2).map(|k| ((p[k] - c[k]).abs() - half[k]).max(0.0)).fold(0.0, f64::hypot),
+            Shape::Segment { a, b, r, .. } => {
+                let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+                let u = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12)).clamp(0.0, 1.0);
+                (q[0] - u * d[0]).hypot(q[1] - u * d[1]) - r
+            }
+        };
+        let Some(o) = layout.obstacles.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))) else { return "nothing".into() };
+        let what = match (o.kind, o.shape) {
+            (ObstacleKind::Wall, Shape::Segment { r, .. }) if r == 0.1 => "a house's side".to_string(),
+            (kind, _) => format!("{kind:?}"),
+        };
+        format!("{what}, {:?}", o.shape)
+    }
+
+    /// The roadster driven in the right-hand lane, or in the `middle` of the paving, of road `ri` from station `s0` to `s1`, at
+    /// up to `kmh`, less where the road bends (0.5 g); against the road's direction when `s1` lies
+    /// before `s0`; the obstacles are `layout`'s. It looks 7 m ahead at least, or as far as it goes in 0.9 s
+    /// at `kmh`: a slow car keeps to a narrow bend.
     /// Returns the largest contact force [N] with where it was (0: nothing touched), and the
     /// top speed [km/h]; an error: the car did not get to `s1`.
-    fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64) -> Result<(f64, f64, f64), (f64, String)> {
+    pub(crate) fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64, middle: bool) -> Result<(f64, f64, f64), (f64, String)> {
         use crate::controls::shaping::RawInput;
         let mut sim = crate::sim::Sim::new();
         sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
         (sim.layout, sim.terrain) = (layout.clone(), t.clone());
         sim.cars[0].car.set_terrain(sim.terrain.clone());
+        let way = if s1 < s0 { -1.0 } else { 1.0 };
         let lane = |s: f64| {
             let v = t.samples(ri);
-            crate::scene::lane_offset(&v[v.partition_point(|q| q.s < s).min(v.len() - 1)]).max(0.0)
+            let q = &v[v.partition_point(|q| q.s < s).min(v.len() - 1)];
+            if middle { 0.5 * (q.hw[1] - q.hw[0]) } else { way * crate::scene::lane_offset(q).max(0.0) }
         };
         let (a, yaw, _) = t.road_point(ri, s0, lane(s0));
+        let yaw = if way < 0.0 { yaw + std::f64::consts::PI } else { yaw };
         sim.teleport_level(0, a, yaw, t.design_y(ri, s0, lane(s0)));
         let (mut worst, mut top, mut last_shift, mut moved) = ((0.0f64, 0.0), 0.0f64, 0u64, (s0, 0u64));
-        for tick in 0u64..240_000 {
+        // (four minutes, and a second more for every 8 m)
+        let last = 240_000 + (125.0 * (s1 - s0).abs()) as u64;
+        for tick in 0..last {
             let tl = *sim.cars[0].car.telemetry();
             let cg = sim.cars[0].car.cg_position();
             let f = sim.cars[0].car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
             let (s, d, _) = t.nearest_on(ri, cg.x, cg.z).ok_or((moved.0, "off its road".to_string()))?;
-            if s >= s1 {
+            if way * (s - s1) >= 0.0 {
                 return Ok((worst.0, worst.1, top));
             }
             if (s - moved.0).abs() > 1.0 {
@@ -2268,16 +2405,17 @@ pub(crate) mod tests {
                 return Err((s, format!("left its lane at s {s:.0}, {:.0} km/h", 3.6 * v)));
             }
             top = top.max(3.6 * v);
-            let look = (0.9 * v).max(7.0);
-            let aim = (s + look).min(t.samples(ri).last().unwrap().s);
+            let look = (0.9 * v).max((0.25 * kmh).min(7.0));
+            let aim = (s + way * look).clamp(t.samples(ri)[0].s, t.samples(ri).last().unwrap().s);
             let (tp, _, _) = t.road_point(ri, aim, lane(aim));
             let fl = f.x.hypot(f.z).max(1e-9);
             let (fh, rel) = ([f.x / fl, f.z / fl], [tp[0] - cg.x, tp[1] - cg.z]);
             let alpha = (rel[0] * -fh[1] + rel[1] * fh[0]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
             let delta = (2.0 * sim.cars[0].car.params().wheelbase * alpha.sin() / look).atan();
             let full = sim.cars[0].kind.def().autodrive_full_lock.map_or_else(|| sim.cars[0].car.info().full_lock_deg.abs().to_radians(), |f| f(sim.cars[0].car.params()));
-            let bend = (1..12).map(|k| {
-                let q = s + 6.0 * k as f64;
+            // (every 2 m: a street's corner is over in 3)
+            let bend = (1..34).map(|k| {
+                let q = s + way * 2.0 * k as f64;
                 let d = t.road_point(ri, q + 3.0, 0.0).1 - t.road_point(ri, q, 0.0).1;
                 ((d + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).abs() / 3.0
             });
@@ -2293,11 +2431,65 @@ pub(crate) mod tests {
             }
             sim.tick(&raw);
             let force: f64 = sim.cars[0].contacts_debug().iter().map(|c| c.force.norm()).sum();
+            if force > 0.0 && worst.0 == 0.0 {
+                let p = sim.cars[0].contacts_debug()[0].point;
+                eprintln!("TOUCHED at ({:.2}, {:.2}, {:.2}), {:.0} km/h: {}", p.x, p.y, p.z, 3.6 * v, nearest_thing(layout, [p.x, p.z]));
+            }
             if force > worst.0 {
                 worst = (force, s);
             }
         }
-        Err((moved.0, format!("not at s {s1:.0} after four minutes")))
+        Err((moved.0, format!("not at s {s1:.0} after {} s", last / 1000)))
+    }
+
+    /// Every main road of the bricks at $M7_BRICKS is driven in the lane at up to 80 km/h, one that
+    /// is not one-way both ways, and the roadster touches nothing. $M7_TILES: these bricks alone
+    /// (tokens, a comma between them).
+    #[test]
+    #[ignore = "needs folders or zips of scene bricks in $M7_BRICKS; minutes"]
+    fn main_roads_are_driven_both_ways_without_contact() {
+        use m7_scene::format::{flags, RoadKind};
+        let only = std::env::var("M7_TILES").ok();
+        let regions = regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap();
+        let mut all: Vec<(&Arc<Bricks>, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
+        all.retain(|(_, c)| only.as_ref().is_none_or(|o| o.split(',').any(|t| t == c.token())));
+        let (next, wrong, metres) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()), std::sync::Mutex::new(0.0));
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    while let Some(&(b, c)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        let d = b.drawn(c).unwrap();
+                        let t = &d.road.terrain;
+                        let layout = crate::layout::Layout::road_scene(&d.road);
+                        for (ri, r) in d.road.scene.roads.iter().enumerate().filter(|(_, r)| r.kind == RoadKind::Main) {
+                            let open: Vec<f64> = r.samples.iter().filter(|q| q.flags & flags::CLOSED == 0).map(|q| q.s).collect();
+                            let (Some(a), Some(z)) = (open.first(), open.last()) else { continue };
+                            let (a, z) = (a + 5.0, z - 5.0);
+                            if z - a < 30.0 {
+                                continue;
+                            }
+                            for (from, to) in [(a, z), (z, a)].into_iter().take(if r.oneway { 1 } else { 2 }) {
+                                *metres.lock().unwrap() += z - a;
+                                let said = match drive_through(t, &layout, ri, from, to, 80.0, false) {
+                                    Ok((f, _, top)) if f == 0.0 => {
+                                        eprintln!("DRIVEN {} {}: {from:.0} to {to:.0}, up to {top:.0} km/h", c.token(), r.name);
+                                        continue;
+                                    }
+                                    Ok((f, s, _)) => (s, format!("touched something, {:.1} kN", f / 1e3)),
+                                    Err(e) => e,
+                                };
+                                let p = t.road_point(ri, said.0, 0.0).0;
+                                wrong.lock().unwrap().push(format!("{} {} from {from:.0} to {to:.0}: {} at {:.1} {:.1}", c.token(), r.name, said.1, p[0], p[1]));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let (wrong, metres) = (wrong.into_inner().unwrap(), metres.into_inner().unwrap());
+        eprintln!("{} bricks, {:.1} km driven\n{}", all.len(), 1e-3 * metres, wrong.join("\n"));
+        assert!(metres > 0.0, "no main road");
+        assert!(wrong.is_empty(), "{} drives of main roads go wrong", wrong.len());
     }
 
     /// What is wrong in the tunnels of one road: lines of sight cut (all pictures and bricks
@@ -2374,6 +2566,106 @@ pub(crate) mod tests {
             (3120583064, "the unnamed road, s 8719", Fault { cut: 0, solids: 1, nearest: 0.71, undriven: false, s: [8719.0, 8719.0] }, "the finished ground, which stays above a tunnel's roof"),
         ]
     };
+
+    /// Every road tunnel in the bricks at $M7_BRICKS, streets apart, is open and paved as drawn:
+    /// nothing crosses the lines along its lanes from 4 m before a mouth to 4 m inside, and its road
+    /// is there, and felt there, over its whole length. (Quick; every tunnel, driven and looked through, is
+    /// `every_tunnel_is_clear_to_drive_and_see_through`. The streets' are passages under houses.)
+    #[test]
+    #[ignore = "needs folders or zips of scene bricks in $M7_BRICKS; two minutes"]
+    fn every_tunnel_is_open_and_paved() {
+        use m7_scene::format::{flags, StructKind};
+        const REACH: f64 = 4.0;
+        // (a retaining wall's foot or the cut rock's edge shows within 1.5 m of the lane's edge: 38.033002, 14.026880; 45.887538, 10.837609; 45.856992, 10.833229)
+        const KNOWN: [[f64; 2]; 3] = [[-88278.3, -39239.1], [97695.5, -9701.7], [97408.9, -6301.3]];
+        let key = |x: f64, z: f64| ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32);
+        let bucket = |x: f64, z: f64| ((x / 4.0).floor() as i64, (z / 4.0).floor() as i64);
+        let (mut mouths, mut points, mut bad) = (0, 0, BTreeSet::new());
+        for b in regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap().iter() {
+            for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
+                let d = b.drawn(c).unwrap();
+                let t = &d.road.terrain;
+                let sh = road_view::shared(t, &d.road.scene);
+                // (the lines, with the mouth; the places on the road, each with whether it is drawn)
+                let (mut lines, mut floor) = (Vec::new(), Vec::new());
+                let mut keys = BTreeSet::new();
+                for ri in (0..t.road_count()).filter(|&ri| !t.is_street(ri)) {
+                    let q = t.samples(ri);
+                    for g in t.gaps(ri).iter().filter(|g| g.kind == StructKind::Tunnel) {
+                        for m in q.iter().filter(|m| (m.s as i64) % 2 == 0 && m.s > g.s[0] && m.s < g.s[1] && b.frame.cell(m.p[0], m.p[1], BRICK_LEVEL) == c) {
+                            for off in [0.5 - m.hw[0], 0.0, m.hw[1] - 0.5] {
+                                let p = [m.p[0] + off * m.n[0], m.p[1] + off * m.n[1]];
+                                let (y, felt) = (t.design_y(ri, m.s, off), t.level_height(p[0], p[1], t.design_y(ri, m.s, off) + 0.3));
+                                if (felt - y).abs() > 0.3 {
+                                    bad.insert(format!("{} road {} s {:.0} at {:.1}, {:.1}: felt {:+.1} m off its floor", c.token(), t.piece(ri).id, m.s, p[0], p[1], felt - y));
+                                }
+                                floor.push((ri, m.s, [p[0], t.design_y(ri, m.s, off), p[1]], false));
+                                keys.extend([-3.0, 3.0].into_iter().flat_map(|x| [-3.0, 3.0].map(|z| key(p[0] + x, p[1] + z))));
+                            }
+                        }
+                        for (at, end, into) in [(g.s[0], &q[0], 1.0), (g.s[1], &q[q.len() - 1], -1.0)] {
+                            let p = t.road_point(ri, at, 0.0).0;
+                            // (not where the road is closed, or goes on in another brick)
+                            let last = (at - end.s) * into <= 1.0;
+                            if b.frame.cell(p[0], p[1], BRICK_LEVEL) != c || last && end.flags & flags::ATTACHED == 0 {
+                                continue;
+                            }
+                            mouths += 1;
+                            if KNOWN.iter().any(|k| (k[0] - p[0]).hypot(k[1] - p[1]) < 2.0) {
+                                continue;
+                            }
+                            let m = q.iter().min_by(|x, y| (x.s - at).abs().total_cmp(&(y.s - at).abs())).unwrap();
+                            let on = [m.n[1] * into, -m.n[0] * into];
+                            // (over a crest in the road, under the vault)
+                            for up in [1.5, 2.6] {
+                                for off in (0..=(m.hw[0] + m.hw[1] - 1.4).max(0.0) as usize).map(|k| 0.7 - m.hw[0] + k as f64) {
+                                    let e = |a: f64| [p[0] + off * m.n[0] + a * on[0], t.design_y(ri, at, off) + up, p[1] + off * m.n[1] + a * on[1]];
+                                    lines.push((e(-REACH), e(REACH), format!("{} at {:.1}, {:.1}: shut at {off:+.1} m, {up} m up", c.token(), p[0], p[1])));
+                                }
+                            }
+                            keys.extend([-10.0, 10.0].into_iter().flat_map(|x| [-10.0, 10.0].map(|z| key(p[0] + x, p[1] + z))));
+                        }
+                    }
+                }
+                let mut near: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+                floor.iter().enumerate().for_each(|(i, f)| near.entry(bucket(f.2[0], f.2[2])).or_default().push(i));
+                for k in keys {
+                    for (_, mesh, _) in road_view::build_chunk(&d.road, &sh, k) {
+                        let mesh = mesh.with_duplicated_vertices();
+                        let Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) = mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION) else { continue };
+                        for w in v.chunks(3) {
+                            let w: [[f64; 3]; 3] = std::array::from_fn(|i| [k.0 as f64 * CHUNK + w[i][0] as f64, w[i][1] as f64, k.1 as f64 * CHUNK + w[i][2] as f64]);
+                            bad.extend(lines.iter().filter(|l| crossed(l.0, l.1, &w)).map(|l| l.2.clone()));
+                            let (lo, hi) = (|i: usize| w.iter().map(|p| p[i]).fold(f64::MAX, f64::min), |i: usize| w.iter().map(|p| p[i]).fold(f64::MIN, f64::max));
+                            let ((x0, z0), (x1, z1)) = (bucket(lo(0), lo(2)), bucket(hi(0), hi(2)));
+                            for i in (x0..=x1).flat_map(|x| (z0..=z1).map(move |z| (x, z))).filter_map(|n| near.get(&n)).flatten() {
+                                let f = &mut floor[*i];
+                                let at = |up: f64| [f.2[0], f.2[1] + up, f.2[2]];
+                                f.3 |= crossed(at(-0.3), at(0.3), &w);
+                            }
+                        }
+                    }
+                }
+                points += floor.len();
+                bad.extend(floor.iter().filter(|f| !f.3).map(|f| format!("{} road {} s {:.0} at {:.1}, {:.1}: no road", c.token(), t.piece(f.0).id, f.1, f.2[0], f.2[2])));
+            }
+        }
+        eprintln!("{mouths} mouths, {points} places on the roads");
+        assert!(mouths > 10 && points > 1000, "{mouths} mouths, {points} places");
+        assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.into_iter().collect::<Vec<_>>().join("\n"));
+    }
+
+    /// Whether the line from `a` to `b` goes through the triangle.
+    fn crossed(a: [f64; 3], b: [f64; 3], w: &[[f64; 3]; 3]) -> bool {
+        let sub = |p: [f64; 3], q: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| p[i] - q[i]);
+        let cross = |p: [f64; 3], q: [f64; 3]| [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+        let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+        let n = cross(sub(w[1], w[0]), sub(w[2], w[0]));
+        let (da, db) = (dot(sub(a, w[0]), n), dot(sub(b, w[0]), n));
+        let f = da / (da - db);
+        let p = std::array::from_fn(|i| a[i] + f * (b[i] - a[i]));
+        da * db < 0.0 && (0..3).all(|i| dot(cross(sub(w[(i + 1) % 3], w[i]), sub(p, w[i])), n) >= 0.0)
+    }
 
     /// Every road tunnel of the bricks at $M7_BRICKS (folders or zips, a comma between them)
     /// is clear from `BEYOND` before one mouth to as far past the other: nothing drawn, in
@@ -2506,7 +2798,7 @@ pub(crate) mod tests {
                         stuck(r[0], format!("{name} s {:.0} to {:.0}: too little of its road in brick {}", r[0], r[1], c.token()));
                         continue;
                     }
-                    match drive_through(t, &layout, ri, from, to, 90.0) {
+                    match drive_through(t, &layout, ri, from, to, 90.0, false) {
                         Ok((f, s, top)) => {
                             eprintln!("DRIVEN {name}: s {from:.0} to {to:.0}, up to {top:.0} km/h, contact {:.1} kN", f / 1e3);
                             if f > 0.0 {
@@ -2602,15 +2894,15 @@ pub(crate) mod tests {
     fn a_street_through_a_junction_patch_is_drawn_once_in_a_brick() {
         let (ta, qa, _) = two_places();
         let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut scene = road0.scene.clone();
+        let mut scene = (*road0.scene).clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         // (a patch 20 m square round the place, paved all over, at the street's height)
         let (cell, n) = (0.5, 41);
         let (x0, z0) = ((qa[0] / cell).round() * cell - 10.0, (qa[1] / cell).round() * cell - 10.0);
         let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
-        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n] });
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n], within: vec![] }.into());
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         assert_ne!(world_bake::build_origin(&f, tile), [0.0, 0.0], "drawn from the brick's corner");
         let sh = road_view::shared(&road.terrain, &road.scene);
@@ -2645,7 +2937,7 @@ pub(crate) mod tests {
         let (mut road, heights, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
         // (600 m of rail beside the road and across it, in pieces of 1.03 m)
         let line: Vec<[f64; 3]> = (0..580).map(|k| (qa[0] - 300.0 + k as f64, qa[1] - 40.0 + 0.25 * k as f64)).map(|(x, z)| [x, made_up_height(x, z), z]).collect();
-        road.scene.rails.push(m7_scene::format::Line3 { pts: line });
+        Arc::make_mut(&mut road.scene).rails.push(m7_scene::format::Line3 { pts: line });
         let root = scratch("rails");
         bake_road(&road, &heights, &f, &root, None).unwrap();
         let bricks = Bricks::open_uncached(&root).unwrap();
@@ -2739,10 +3031,10 @@ pub(crate) mod tests {
         let q = [qa[0] + d, qa[1]];
         let (mut road, _, f) = made_up_area(ta, q, 1024.0, false, (q, [1.0, 0.0], 1e6));
         let y = f.cell(q[0], q[1], BRICK_LEVEL);
-        let s = &mut road.scene;
+        let s = Arc::make_mut(&mut road.scene);
         for k in 0..12 {
             let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
-            s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] });
+            s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() });
             s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
             s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
         }
@@ -2769,9 +3061,54 @@ pub(crate) mod tests {
         }
     }
 
+    /// The ground in the middle of a traffic island may rise over its kerbs' plane: the
+    /// island's top is drawn where the tyres feel it, and no paving shows through it.
+    #[test]
+    fn an_islands_top_follows_its_ground() {
+        let (ta, qa, _) = two_places();
+        let (cell, n, r) = (0.5, 61, 9.0);
+        let (x0, z0) = ((qa[0] / 3.0).round() * 3.0 - 15.0, (qa[1] / 3.0).round() * 3.0 - 15.0);
+        let c = [x0 + 15.0, z0 + 15.0];
+        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let mut scene = (*road0.scene).clone();
+        scene.roads.clear();
+        scene.world.roads.clear();
+        let from = |x: f64, z: f64| (x - c[0]).hypot(z - c[1]);
+        let nodes = || (0..n * n).map(|k| (x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell));
+        let h = nodes().map(|(x, z)| (made_up_height(x, z) + 0.6 * (1.0 - from(x, z) / r).max(0.0)) as f32).collect();
+        let sdf = nodes().map(|(x, z)| (r - from(x, z)) as f32).collect();
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n], within: vec![[x0, x0 + 30.0, z0, z0 + 30.0]] }.into());
+        let pts = (0..48).map(|k| (k as f64 * std::f64::consts::TAU / 48.0).sin_cos()).map(|(a, b)| [c[0] + r * b, c[1] + r * a]).collect();
+        scene.islands.push(m7_scene::format::Island { pts, kerb: 0.15 });
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
+        let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
+        let sh = road_view::shared(&road.terrain, &road.scene);
+        // The height of a triangle over (x, z), if it lies there.
+        let height_in = |t: &[[f64; 3]; 3], p: [f64; 2]| {
+            let side = |a: [f64; 3], b: [f64; 3]| (b[0] - a[0]) * (p[1] - a[2]) - (b[2] - a[2]) * (p[0] - a[0]);
+            let w = [side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1])];
+            let sum = w[0] + w[1] + w[2];
+            (sum.abs() > 1e-9 && w.iter().all(|v| v / sum >= 0.0)).then(|| (0..3).map(|k| w[k] / sum * t[k][1]).sum::<f64>())
+        };
+        for low in [false, true] {
+            let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
+            for p in [[0.3, 0.2], [2.1, -1.3], [-4.4, 1.9], [3.2, 5.3], [-0.7, -7.1]].map(|d| [c[0] + d[0], c[1] + d[1]]) {
+                let felt = road.terrain.height_at_bare(p[0], p[1]);
+                let top = pics
+                    .values()
+                    .flat_map(|o| o.parts.iter().filter(|q| [0, crate::junction_view::LAYER_JUNCTION].contains(&q.group)).map(move |q| (o, q)))
+                    .flat_map(|(o, q)| q.pos.chunks(3).map(move |t| [0, 1, 2].map(|k| [0, 1, 2].map(|a| o.reference[a] + t[k][a] as f64))))
+                    .filter_map(|t| height_in(&t, p))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                assert!((top - (felt - 0.03)).abs() < 0.05, "low {low}: drawn {:.3} m over what is felt at {p:?}", top - felt);
+            }
+        }
+    }
+
     /// A stone street across a junction's paved patch is drawn in stone there, where the
     /// tyres feel stone, right up to the paving's edge, as the ribbon is beyond the patch
-    /// (the setts' own draw group, in a brick's picture the paving's mean colour); an
+    /// (the setts' own draw group, by its stones' plain colour); an
     /// asphalt street's patch is asphalt all over.
     /// Along the lattice and at an angle to it, in full and on `low`, in a brick whose piece
     /// of the street starts at any sample of the whole road.
@@ -2789,7 +3126,7 @@ pub(crate) mod tests {
             ([0.8, 0.6], 0, false, surf::ASPHALT),
         ] {
             let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, dir, 1e6));
-            let mut scene = road0.scene;
+            let mut scene = (*road0.scene).clone();
             scene.roads[0].kind = m7_scene::format::RoadKind::Street;
             for s in &mut scene.roads[0].samples {
                 s.surf = kind;
@@ -2802,9 +3139,9 @@ pub(crate) mod tests {
             let h = nodes().map(|(x, z)| made_up_height(x, z) as f32).collect();
             // (paved over the street's own 7 m)
             let sdf = nodes().map(|(x, z)| (across(x, z).abs() - 3.5) as f32).collect();
-            scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n] });
+            scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n], within: vec![] }.into());
             let terrain = Arc::new(SceneTerrain::new(&scene));
-            let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
+            let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
             let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
             let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
             let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
@@ -2885,7 +3222,7 @@ pub(crate) mod tests {
         let (ta, qa, _) = two_places();
         // (a street along x that ends at `qa`, coming from the west)
         let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, ([qa[0] - 40.0, qa[1]], [1.0, 0.0], 40.0));
-        let mut scene = road0.scene;
+        let mut scene = (*road0.scene).clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         let end = scene.roads[0].samples.last().unwrap().p;
         assert!((end[0] - qa[0]).abs() < 0.01, "the street ends at {end:?}, not at {qa:?}");
@@ -2893,11 +3230,11 @@ pub(crate) mod tests {
         let (cell, n) = (0.5, 49);
         let (x0, z0) = ((qa[0] / cell).round() * cell - 12.0, (qa[1] / cell).round() * cell - 12.0);
         let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
-        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n] });
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n], within: vec![] }.into());
         let (x1, z1) = (x0 + 24.0, z0 + 24.0);
         scene.paint.push(m7_scene::format::Paint { pts: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]], width: 0.0, dash: [0.0, 0.0], kind: m7_scene::format::paint::SETTS });
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         let sh = road_view::shared(&road.terrain, &road.scene);
         let pics = brick_pictures(&road, &sh, &f, tile.face, tile, false);
@@ -2961,7 +3298,7 @@ pub(crate) mod tests {
         let (mut road, _, _) = made_up_area(ta, q, 1024.0, false, ([q[0], q[1] + 200.0], [1.0, 0.0], 1e6));
         // (a terrace: the ground 1.5 m higher north of a line along x, short walls along the
         // line on both sides of the border, a kerb beside each)
-        let s = &mut road.scene;
+        let s = Arc::make_mut(&mut road.scene);
         let g = &mut s.grid.fine;
         let step = g.z0 + ((q[1] - g.z0) / g.cell).round() * g.cell;
         for k in 0..g.nz {
@@ -2985,7 +3322,7 @@ pub(crate) mod tests {
         for b in [west, east] {
             let cut = brick_cut(&road, &keys, &f, b).0;
             let terrain = Arc::new(SceneTerrain::new(&cut));
-            let part = RoadScene { scene: cut, terrain, path: PathBuf::new(), file: Default::default() };
+            let part = RoadScene { scene: cut.into(), terrain, path: PathBuf::new(), file: Default::default() };
             let tiles: BTreeSet<Cell> = (-32..=32).map(|j| f.cell(q[0] + 8.0 * j as f64, step, TILE_LEVEL)).filter(|c| c.parent(BRICK_LEVEL) == b).collect();
             let tris = |r: &RoadScene, c: Cell| {
                 let sh = road_view::shared(&r.terrain, &r.scene);
@@ -3101,10 +3438,10 @@ pub(crate) mod tests {
     fn the_globe_lists_and_opens_a_folder_of_bricks() {
         let (ta, qa, _) = two_places();
         let (road0, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut scene = road0.scene.clone();
+        let mut scene = (*road0.scene).clone();
         scene.places[0].start = Some([qa[0], qa[1], 0.0]);
         scene.places[0].name = "Start Town".into();
-        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene: scene.into(), path: PathBuf::new(), file: Default::default() };
         let base = scratch("globe");
         let root = base.join(m7_scene::bricks::FOLDER);
         bake_road(&road, &h, &f, &root, None).unwrap();
@@ -3248,7 +3585,7 @@ pub(crate) mod tests {
     fn a_skewed_deck_lands_only_where_it_lies() {
         let (ta, qa, _) = two_places();
         let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut whole = road0.scene.clone();
+        let mut whole = (*road0.scene).clone();
         let s = 0.3f64.hypot(0.95);
         whole.scenery.push(m7_scene::format::Scenery { kind: m7_scene::format::scenery::RAIL_GIRDER, pts: vec![[qa[0], 10.0, qa[1]], [qa[0] + 20.0, 10.0, qa[1] + 6.0]], half: 3.0, height: 0.6, ends: Some([[-0.3 / s, -0.95 / s]; 2]) });
         let far = [0.5 * qa[0], 0.5 * qa[1]];
@@ -3266,10 +3603,10 @@ pub(crate) mod tests {
     fn parked_vehicles_placed_by_the_brick_and_drawn_in_place_far_from_the_frame_centre() {
         let (ta, qa, _) = two_places();
         let (road0, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut scene = road0.scene.clone();
+        let mut scene = (*road0.scene).clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
         let root = scratch("parked");
         bake_road(&road, &h, &f, &root, None).unwrap();
         let bricks = Bricks::open_uncached(&root).unwrap();
@@ -3493,7 +3830,7 @@ pub(crate) mod tests {
             // with another roof on one side (each counted on both).
             let thing = |w: &str| border::THINGS.iter().position(|t| *t == w).unwrap();
             let tree = m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 };
-            let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] };
+            let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() };
             let mut o = sy.clone();
             o.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
             o.scene.trees.push(tree);
@@ -3592,7 +3929,7 @@ pub(crate) mod tests {
             assert!(!world::near_cell(&fa, y, pp[0] + 1.0, pp[1] + 1.0, BRICK_MARGIN) && world::near_cell(&fa, y, pp[0], pp[1], world::PAVING_MARGIN), "the patch's place");
             let mut o = sy.clone();
             o.scene.railway.push(m7_scene::format::Line3 { pts: vec![[r[0], 0.0, r[1]], [r[0] + 1.0, 0.0, r[1] + 1.0]] });
-            o.scene.patches.push(m7_scene::format::Patch { x0: pp[0], z0: pp[1], cell: 1.0, nx: 2, nz: 2, h: vec![0.0; 4], sdf: vec![0.0; 4], blend: 1.0, kerb: vec![0.0; 4] });
+            o.scene.patches.push(m7_scene::format::Patch { x0: pp[0], z0: pp[1], cell: 1.0, nx: 2, nz: 2, h: vec![0.0; 4], sdf: vec![0.0; 4], blend: 1.0, kerb: vec![0.0; 4], within: vec![] }.into());
             let b = measure(&o);
             assert_eq!((b.things[thing("railway")], b.things[thing("paved patches")]), (1, 1), "{}", b.say());
             // (a hole in one side's land cover: its nodes counted)

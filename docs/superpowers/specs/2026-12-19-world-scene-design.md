@@ -306,7 +306,7 @@ In the split mode each finished triangle goes to a level-15 cell:
   the edge's corners each taken in a fixed order, so the two cells sharing the edge find
   the same point, to the bit (tested). The pieces' own skirts (vertical, under 32 m
   pieces of different resolution) go by their anchor.
-- **A skirt** hangs `SKIRT_DEPTH` (20 m, as the far field's today) under every stretch of
+- **A skirt** hangs `SKIRT_DEPTH` (20 m; under a distant cell, below the lowest ground beside the edge) under every stretch of
   a cell's ground that lies on its outline, facing out, in the skirt colour.
 - A cell is written once every square chunk under it is built (rows in order, a row's
   chunks on worker threads, merged in a fixed order). A cell with nothing drawn in it is

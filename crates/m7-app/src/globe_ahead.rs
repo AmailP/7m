@@ -168,7 +168,7 @@ impl Ahead {
                 None if !ground_is_there(&k.w, there, k.p) || !k.w.mids_near(k.p) => Ok(Step::Ground(k)),
                 None => {
                     // (where the jump will put the car: `globe_jump::land`)
-                    let on_road = place.heading.is_none().then(|| landing(&k.w, k.p)).flatten();
+                    let on_road = place.heading.is_none().then(|| landing(&k.w, k.p, None)).flatten();
                     match on_road {
                         Some((q, ..)) => Ok(q),
                         None => k.w.no_ground(k.p).map_or(Ok(k.p), Err),

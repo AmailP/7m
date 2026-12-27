@@ -22,7 +22,7 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
                 let scene = m7_scene::Scene::load(&path).ok()?;
                 let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
                 Some(Arc::new(RoadScene {
-                    scene,
+                    scene: scene.into(),
                     terrain,
                     path,
                     file: Default::default(),
@@ -2336,8 +2336,10 @@ fn drawn_railway_is_felt() {
 /// colour, once each. Where two sources give the same triangle (on tusa-cefalu of scene pack
 /// 3, walls 713 and 714, two retaining walls whose lines overlap along two segments at
 /// (-70244, -36512), each with its own earth: 4 triangles, as on main;
-/// 24 at most on pack 6's bake, whose walls there were cut again; each
-/// earth of two different walls within 3 m of that point), it is drawn once per source, each in its source's colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
+/// more on pack 6's bake, whose walls there were cut again; each earth of two different walls
+/// within 3 m of that point), it is drawn once per source, each in its source's colour. One
+/// kerb's crumb, named below, has triangles twice in itself: they are drawn twice, in one
+/// colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
 /// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
 /// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
 /// colour, so the layers are not searched for strays by colour.)
@@ -2498,9 +2500,15 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     }
     eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them ({twice} the same from two sources, drawn once for each); {tiny} under the mesh's smallest triangle, not drawn");
     assert!(n > 20_000 && earth > 50_000, "{n}, {earth}");
-    assert!(twice <= 24, "{twice} triangles the same from two sources");
-    // (one measured, of under 0.05 mm2: a crumb of a cut the picture leaves out unseen)
-    assert!(tiny <= 1, "{tiny} triangles under the mesh's smallest");
+    // (30 and 2 measured. Ten of the 30 and one of the 2 came with the rule that a place in a bend tighter
+    // than its road is wide is measured from the leg nearer to it. They are all in the crumb of one kerb,
+    // 8 cm by 4, at the inner corner of the hairpin of Via Dante Alighieri (38.018453, 14.161495): the
+    // pavement's corner that stood a metre into the lane there, across its edge line, is gone, and the cut
+    // that takes it off goes through the crumb. The two of each pair are one kerb's own, of one colour, and
+    // cover 7 cm2 together)
+    assert!(twice <= 30, "{twice} triangles the same from two sources");
+    // (each of under 0.05 mm2: a crumb of a cut the picture leaves out unseen)
+    assert!(tiny <= 2, "{tiny} triangles under the mesh's smallest");
 }
 
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a
@@ -4261,6 +4269,7 @@ fn a_replay_across_a_far_reset_has_its_ground() {
     sim.place(0, &far.1).unwrap();
     let mut w = drive::world(sim);
     w.init_resource::<Streamer>();
+    w.init_resource::<crate::setts_view::Look>();
     w.init_resource::<Assets<Mesh>>();
     w.init_resource::<Assets<StandardMaterial>>();
     w.init_resource::<Assets<Image>>();
@@ -4389,6 +4398,7 @@ fn a_bent_rail_stays_bent_when_the_level_changes() {
     assert!(bent > 5);
     let mut w = drive::world(sim);
     w.init_resource::<Streamer>();
+    w.init_resource::<crate::setts_view::Look>();
     w.init_resource::<Assets<Mesh>>();
     w.init_resource::<Assets<StandardMaterial>>();
     w.init_resource::<Assets<Image>>();

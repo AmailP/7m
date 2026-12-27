@@ -2,6 +2,7 @@
 //! (`sim_car::SimCar`: physics, controller, contacts), advanced in fixed 1 ms ticks.
 //! Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
+use crate::cli::Where;
 use crate::cars::CarKind;
 use crate::changes::{At, Changes, Id, Rest, What};
 use crate::cones::Cone;
@@ -10,6 +11,7 @@ use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
 use crate::scene::{RoadScene, SceneId};
+use crate::world_store::AreaFrame;
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::Terrain;
@@ -124,11 +126,27 @@ fn place_name(n: &str) -> String {
 }
 
 /// The place of `list` that `at` names, whole or by its beginning; of several, one in the
-/// area of `w` that is open.
-fn listed<'a>(w: &crate::world_store::World, list: &'a [m7_scene::places::Place], at: &str) -> Option<&'a m7_scene::places::Place> {
+/// area `open` of `areas`.
+fn listed<'a>(areas: &[AreaFrame], open: &str, list: &'a [m7_scene::places::Place], at: &str) -> Option<&'a m7_scene::places::Place> {
     let low = place_name(at);
     let named = list.iter().filter(|p| place_name(&p.name).starts_with(&low));
-    named.min_by_key(|p| (place_name(&p.name) != low, w.area_of(p.brick).is_none_or(|a| a.name != w.area)))
+    named.min_by_key(|p| (place_name(&p.name) != low, crate::world_store::area_of(areas, p.brick).is_none_or(|a| a.name != open)))
+}
+
+/// The area of the bricks at `root` that the place called `at` (or the timed run that starts
+/// there) is in, none of them open yet; None where their lists do not say (a challenge's box, metres).
+pub fn area_named(root: &std::path::Path, at: &str) -> Option<String> {
+    let areas = crate::world_store::areas_of(root).ok()?;
+    if crate::road_course::start_name().is_some_and(|n| place_name(&n) == place_name(at)) {
+        if let Some(a) = crate::road_course::region_of(&areas) {
+            return Some(a);
+        }
+    }
+    let first = crate::world_store::default_area(&areas)?;
+    // (a header names places round its brick too, some where the folder has no brick)
+    let mut list = crate::scene::listed(root)?;
+    list.retain(|p| crate::world_store::area_of(&areas, p.brick).is_some());
+    crate::world_store::area_of(&areas, listed(&areas, &first, &list, at)?.brick).map(|a| a.name.clone())
 }
 
 /// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
@@ -229,6 +247,16 @@ impl Sim {
         self.enter_scene(id, None)
     }
 
+    /// Switch to scene `id` for a car that is to be placed at `at` next: the world opens in the
+    /// area that place is in, and reads no other's ground first.
+    pub fn set_scene_for(&mut self, id: SceneId, at: Option<&str>) -> Result<(), String> {
+        let root = (id == SceneId::World).then(crate::world_store::folder).flatten();
+        match at.zip(root.as_ref()).and_then(|(at, root)| area_named(root, at)) {
+            Some(area) => self.set_world_at(&root.unwrap(), &area),
+            None => self.set_scene(id),
+        }
+    }
+
     /// The world scene in its area `area` (a jump to a place of another area than the one
     /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
     /// The cars' starts in the area before are dropped: they are in its metres.
@@ -258,7 +286,7 @@ impl Sim {
             }
         }
         let list = crate::scene::places(w)?;
-        let a = w.area_of(listed(w, &list, at)?.brick)?;
+        let a = w.area_of(listed(&w.areas, &w.area, &list, at)?.brick)?;
         (a.name != w.area).then(|| a.name.clone())
     }
 
@@ -496,8 +524,8 @@ impl Sim {
     /// What `--at`'s words ask for in this scene, and what to call it.
     fn goal(&self, at: &str) -> Result<(String, Goal), String> {
         if let Some(c) = crate::cli::at_coords(at) {
-            let (x, z, yaw, free) = c?;
-            let goal = Goal::At { p: [x, z], yaw: yaw.to_radians(), free };
+            let (x, z, yaw, put) = c?;
+            let goal = Goal::At { p: [x, z], yaw: yaw.map(f64::to_radians), put };
             return Ok((format!("at {x:.0}, {z:.0}"), goal));
         }
         let norm = place_name;
@@ -521,7 +549,7 @@ impl Sim {
             let (p, yaw) = r.box_at;
             let goal = match &self.road {
                 Some(road) => Goal::Spot(crate::road_course::home(&road.terrain, &r)),
-                None => Goal::At { p, yaw, free: true },
+                None => Goal::At { p, yaw: Some(yaw), put: Where::Free },
             };
             return Ok((label, goal));
         }
@@ -535,7 +563,7 @@ impl Sim {
             _ => {
                 // (bricks with their places listed: those alone, each with its own start)
                 if let Some((w, list)) = self.world.as_ref().and_then(|w| Some((w, crate::scene::places(w)?))) {
-                    let p = listed(w, &list, at).ok_or_else(unknown)?;
+                    let p = listed(&w.areas, &w.area, &list, at).ok_or_else(unknown)?;
                     return Ok((p.name.clone(), self.goal(&crate::globe_jump::place_words(w, p))?.1));
                 }
                 let full = named_places(roads).find(|p| norm(&p.name) == low);
@@ -544,14 +572,14 @@ impl Sim {
                     .ok_or_else(unknown)?;
                 // (a brick header gives a place near a road itself as its start: none of its own)
                 if let Some([x, z, yaw]) = p.start.filter(|q| *q != [p.p[0], p.p[1], 0.0]) {
-                    let goal = Goal::At { p: [x, z], yaw, free: true };
+                    let goal = Goal::At { p: [x, z], yaw: Some(yaw), put: Where::Free };
                     return Ok((format!("{} (at {x:.0}, {z:.0})", p.name), goal));
                 }
                 let on = roads.route_of(p);
                 if on.is_none() {
                     // (bricks cut before their headers held the routes' outline: the road
                     // nearest the place)
-                    let goal = Goal::At { p: p.p, yaw: 0.0, free: false };
+                    let goal = Goal::At { p: p.p, yaw: None, put: Where::Through };
                     return Ok((format!("{} (the nearest road)", p.name), goal));
                 }
                 (format!("{} (station {:.0} m)", p.name, p.s), p.s, on)
@@ -569,12 +597,12 @@ impl Sim {
             }
         }
         match goal {
-            Goal::At { p, yaw, free } => match self.world.clone() {
+            Goal::At { p, yaw, put } => match self.world.clone() {
                 // (as a jump lands: on the nearest road of the bricks round it)
-                Some(w) => self.put_in_world(i, &w, p, yaw, free)?,
-                None => match (free, self.road_reset_point(p, yaw)) {
+                Some(w) => self.put_in_world(i, &w, p, yaw, put)?,
+                None => match (put == Where::Free, self.road_reset_point(p, yaw.unwrap_or(0.0))) {
                     (false, Some((p, y, level))) => self.teleport_level(i, p, y, level),
-                    _ => self.teleport(i, p, yaw),
+                    _ => self.teleport(i, p, yaw.unwrap_or(0.0)),
                 },
             },
             Goal::Start { p, yaw } => self.teleport(i, p, yaw),
@@ -714,14 +742,19 @@ impl Sim {
         i: usize,
         w: &crate::world_store::World,
         p: [f64; 2],
-        yaw: f64,
-        free: bool,
+        yaw: Option<f64>,
+        put: Where,
     ) -> Result<(), String> {
-        let landing = crate::globe_jump::landing(w, p);
+        let free = put == Where::Free;
+        let landing = match put {
+            Where::Through => crate::globe_jump::start_road(w, p, yaw),
+            _ => crate::globe_jump::landing(w, p, yaw),
+        };
         if let (false, Some((q, y, level, _))) = (free, landing) {
             self.teleport_level(i, q, y, level);
             return Ok(());
         }
+        let yaw = yaw.unwrap_or(0.0);
         let road = if free { "" } else { ", and no road within 1500 m" };
         if let Some(why) = w.no_ground(p) {
             return Err(format!("no ground at {:.0}, {:.0}: {why}{road}", p[0], p[1]));
@@ -1239,8 +1272,9 @@ impl Sim {
 /// Where `--at`'s words put a car.
 #[derive(Clone, Debug)]
 pub enum Goal {
-    /// At a point: on the nearest road, or on the spot (`free`).
-    At { p: [f64; 2], yaw: f64, free: bool },
+    /// At a point: on the nearest road, the nearest that leads through, or on the spot.
+    /// `yaw`: the way it is to face, if any was asked for.
+    At { p: [f64; 2], yaw: Option<f64>, put: Where },
     /// One of the scene's start points.
     Start { p: [f64; 2], yaw: f64 },
     /// A place on a road's own level.
@@ -1263,7 +1297,7 @@ impl Goal {
     /// the nearest road is the same whatever was read first.
     fn reach(&self) -> f64 {
         match self {
-            Goal::At { free: false, .. } | Goal::Route { .. } => crate::globe_jump::ROAD_REACH,
+            Goal::At { put: Where::Lane | Where::Through, .. } | Goal::Route { .. } => crate::globe_jump::ROAD_REACH,
             _ => crate::world_store::HOLD_REACH,
         }
     }

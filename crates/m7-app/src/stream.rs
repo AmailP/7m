@@ -476,8 +476,9 @@ pub struct Streamer {
     cut_for: (crate::quality::Preset, u32),
     far: Option<Entity>,
     mat: Option<Handle<StandardMaterial>>,
-    /// The setts' material (`road_view::LAYER_SETTS`), which follows the quality.
-    setts: crate::setts_view::Look,
+    /// The setts' material (`road_view::LAYER_SETTS`), which follows the quality
+    /// (`setts_view::Look`).
+    setts: Option<Handle<StandardMaterial>>,
     lamp: Option<Handle<StandardMaterial>>,
     /// Parked vehicles' paint and glass (`parking::LAYER_VEHICLES`, `LAYER_VEHICLE_GLASS`).
     paint: Option<Handle<StandardMaterial>>,
@@ -555,7 +556,7 @@ impl Streamer {
             cut_for: (crate::quality::current(), 0),
             far: None,
             mat: None,
-            setts: Default::default(),
+            setts: None,
             lamp: None,
             paint: None,
             glass: None,
@@ -573,7 +574,6 @@ impl Streamer {
         commands: &mut Commands,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
-        images: &mut Assets<Image>,
         (key, group, m, n): (Key, u8, Mesh, usize),
         walls: Option<bevy::camera::primitives::Aabb>,
     ) -> Vec<Entity> {
@@ -588,7 +588,7 @@ impl Streamer {
             Surface::Paint => self.paint.clone().unwrap(),
             Surface::Glass => self.glass.clone().unwrap(),
             Surface::Water => self.water.clone().unwrap(),
-            Surface::Setts => self.setts.handle(preset, materials, images),
+            Surface::Setts => self.setts.clone().unwrap(),
             Surface::Ground => self.mat.clone().unwrap(),
         };
         let shared = match (group, walls, bevy::camera::primitives::MeshAabb::get_aabb(&m)) {
@@ -676,6 +676,7 @@ pub struct StreamPlugin;
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Streamer>()
+            .init_resource::<crate::setts_view::Look>()
             .add_systems(Update, (stream, crate::rails_view::bend_rails).chain().in_set(crate::Stage::View));
     }
 }
@@ -734,6 +735,7 @@ pub(crate) fn stream(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut look: ResMut<crate::setts_view::Look>,
     mut vis: Query<&mut Visibility>,
     rewind: Res<crate::telemetry::Rewind>,
     views: Query<&crate::views::Follows>,
@@ -752,6 +754,11 @@ pub(crate) fn stream(
         (None, None) => true,
         _ => false,
     };
+    if road.is_some() {
+        // (the setts' pattern for the quality in force: made when a scene is loaded or the
+        // quality changes, not in front of the first stone street)
+        st.setts = Some(look.handle(crate::quality::current(), &mut materials, &mut images));
+    }
     if !same {
         if st.gen & 0x7fff_ffff == sim.0.scene_gen & 0x7fff_ffff && st.road.is_some() {
             // Same scene, new resolution: the world's entities are still there.
@@ -774,11 +781,6 @@ pub(crate) fn stream(
         st.cut_for.1 += 1;
         st.far = None;
         st.stats = Stats::default();
-        if road.is_some() {
-            // (the setts' pattern for this quality, made now rather than in front of the
-            // first stone street)
-            st.setts.handle(crate::quality::current(), &mut materials, &mut images);
-        }
         if st.mat.is_none() {
             // One material for the chunks' terrain and the far field (the same shading
             // either side of the seam).
@@ -927,7 +929,7 @@ pub(crate) fn stream(
             if group > 1 && layer_group(group) != crate::junction_view::LAYER_JUNCTION && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
                 continue;
             }
-            let es = st.spawn_mesh(&mut commands, &mut meshes, &mut materials, &mut images, (key, group, m, n), walls);
+            let es = st.spawn_mesh(&mut commands, &mut meshes, &mut materials, (key, group, m, n), walls);
             for e in &es {
                 if group == road_view::LAYER_RAILS {
                     // (no place: drawn beside the bricks, whichever the views choose)
@@ -967,7 +969,7 @@ pub(crate) fn stream(
                         commands.entity(e).despawn();
                     }
                 }
-                Some(cut) => cut.advance(&mut commands, &mut budget, |commands, group, m, n| st.spawn_mesh(commands, &mut meshes, &mut materials, &mut images, (key, group, m, n), None)),
+                Some(cut) => cut.advance(&mut commands, &mut budget, |commands, group, m, n| st.spawn_mesh(commands, &mut meshes, &mut materials, (key, group, m, n), None)),
                 None if d <= CUT_AHEAD && st.plan.chunks.get(&key).is_some_and(|c| c.shown) && st.cutting.len() < WORKERS && st.cutting.insert(key) => {
                     let _ = st.jobs.send(Job::Cut { gen: st.cut_for.1, key, preset: st.cut_for.0, made: Vec::new(), road: road.clone(), sh: sh.clone() });
                 }
