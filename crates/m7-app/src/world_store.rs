@@ -157,6 +157,8 @@ impl SeaCells {
 pub struct World {
     /// The version folder.
     pub root: PathBuf,
+    /// Whether its bricks are the two folders `osm/` and `open/` of format v12.
+    pub two: bool,
     /// The area this is (a region of the folder's bricks, on its frame).
     pub area: String,
     /// Every area of the folder, with its frame (a jump to a place of another area opens
@@ -379,6 +381,7 @@ impl World {
         }
         let w = World {
             root,
+            two: region.two.is_some(),
             area,
             areas,
             directory,

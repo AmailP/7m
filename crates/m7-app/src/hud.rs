@@ -1122,11 +1122,13 @@ pub enum SceneFrom {
     World {
         source: WorldSource,
         stale: bool,
+        /// Whether they are the two folders of format v12 (`world_store::World::two`).
+        two: bool,
     },
 }
 
 /// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | from a folder | format v11 (scene bricks)".
+/// | format v10", "world | from a folder | format v12 (scene bricks)".
 pub fn scene_label(key: &str, from: &SceneFrom) -> String {
     match from {
         SceneFrom::File { format, pack } => format!(
@@ -1136,7 +1138,7 @@ pub fn scene_label(key: &str, from: &SceneFrom) -> String {
                 None => "own bake".to_string(),
             }
         ),
-        SceneFrom::World { source, stale } => format!(
+        SceneFrom::World { source, stale, two } => format!(
             "{key} | {} | format {} (scene bricks)",
             match (source, stale) {
                 (WorldSource::Online, false) => "online",
@@ -1144,7 +1146,7 @@ pub fn scene_label(key: &str, from: &SceneFrom) -> String {
                 (WorldSource::Folder, _) => "from a folder",
                 (WorldSource::Zip, _) => "from a zip",
             },
-            m7_scene::bricks::FOLDER,
+            if *two { "v12" } else { m7_scene::bricks::FOLDER },
         ),
     }
 }
@@ -1174,6 +1176,7 @@ impl SceneLine {
                     SceneFrom::World {
                         source,
                         stale,
+                        two: w.two,
                     }
                 }),
                 (_, Some(r)) => {
@@ -1909,11 +1912,13 @@ mod tests {
         assert_eq!(scene_label("tusa-cefalu", &pack), "tusa-cefalu | pack 5 | format v9");
         let own = SceneFrom::File { format: 10, pack: None };
         assert_eq!(scene_label("busa", &own), "busa | own bake | format v10");
-        let w = |source, stale| scene_label("world", &SceneFrom::World { source, stale });
+        let w = |source, stale| scene_label("world", &SceneFrom::World { source, stale, two: false });
         assert_eq!(w(WorldSource::Online, false), "world | online | format v11 (scene bricks)");
         assert_eq!(w(WorldSource::Online, true), "world | offline: cached copy | format v11 (scene bricks)");
         assert_eq!(w(WorldSource::Folder, false), "world | from a folder | format v11 (scene bricks)");
         assert_eq!(w(WorldSource::Zip, false), "world | from a zip | format v11 (scene bricks)");
+        let two = SceneFrom::World { source: WorldSource::Folder, stale: false, two: true };
+        assert_eq!(scene_label("world", &two), "world | from a folder | format v12 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps
