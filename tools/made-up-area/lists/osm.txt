@@ -1,0 +1,2 @@
+# The files of this folder: path, SHA-256, bytes, source, licence, origin (tabs between).
+area/map.json	f9f73776fc8beb78f8a488968f1361bbedcdd2fd50d2264aa52542942e0320dd	3762	Made-up map	ODbL 1.0	tools/made-up-area/make.py

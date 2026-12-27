@@ -1,0 +1,11 @@
+[
+    (
+        name: "Made-up map",
+        licence: "ODbL 1.0",
+        credit: "Made-up map of a village that is not there, for a test of 7m.",
+        folders: [
+            ("map", "area"),
+        ],
+        says: [],
+    ),
+]

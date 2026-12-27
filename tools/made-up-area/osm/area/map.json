@@ -1,0 +1,21 @@
+{
+ "version": 0.6,
+ "generator": "tools/made-up-area/make.py",
+ "osm3s": {"copyright": "Made up for a test, in the form of the extracts of www.openstreetmap.org: no data of that map is in it."},
+ "elements": [
+  {"type": "way", "id": 900001, "geometry": [{"lat": 47.2, "lon": -27.3585094}, {"lat": 47.2, "lon": -27.3550779}, {"lat": 47.2, "lon": -27.3529663}, {"lat": 47.2, "lon": -27.3505906}], "tags": {"highway": "tertiary", "name": "Via Inventata", "surface": "asphalt"}},
+  {"type": "way", "id": 900002, "geometry": [{"lat": 47.2, "lon": -27.3550779}, {"lat": 47.2016191, "lon": -27.3550779}], "tags": {"highway": "residential"}},
+  {"type": "way", "id": 900003, "geometry": [{"lat": 47.2, "lon": -27.3529663}, {"lat": 47.1986507, "lon": -27.3529663}], "tags": {"highway": "residential"}},
+  {"type": "way", "id": 900004, "geometry": [{"lat": 47.1985608, "lon": -27.3574535}, {"lat": 47.1985608, "lon": -27.3515145}, {"lat": 47.2016191, "lon": -27.3515145}, {"lat": 47.2016191, "lon": -27.3574535}, {"lat": 47.1985608, "lon": -27.3574535}], "tags": {"landuse": "residential"}},
+  {"type": "way", "id": 900101, "geometry": [{"lat": 47.1997841, "lon": -27.3571896}, {"lat": 47.1997841, "lon": -27.3566617}, {"lat": 47.1998831, "lon": -27.3566617}, {"lat": 47.1998831, "lon": -27.3571896}, {"lat": 47.1997841, "lon": -27.3571896}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900102, "geometry": [{"lat": 47.1997841, "lon": -27.3565297}, {"lat": 47.1997841, "lon": -27.3561601}, {"lat": 47.1998741, "lon": -27.3561601}, {"lat": 47.1998741, "lon": -27.3565297}, {"lat": 47.1997841, "lon": -27.3565297}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900103, "geometry": [{"lat": 47.1997931, "lon": -27.3558698}, {"lat": 47.1997931, "lon": -27.3557114}, {"lat": 47.1998831, "lon": -27.3557114}, {"lat": 47.1998831, "lon": -27.3558698}, {"lat": 47.1997931, "lon": -27.3558698}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900104, "geometry": [{"lat": 47.1997841, "lon": -27.3554738}, {"lat": 47.1997841, "lon": -27.3553023}, {"lat": 47.1998831, "lon": -27.3553023}, {"lat": 47.1998831, "lon": -27.3554738}, {"lat": 47.1997841, "lon": -27.3554738}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900105, "geometry": [{"lat": 47.1997841, "lon": -27.3544444}, {"lat": 47.1997841, "lon": -27.3542333}, {"lat": 47.1998831, "lon": -27.3542333}, {"lat": 47.1998831, "lon": -27.3544444}, {"lat": 47.1997841, "lon": -27.3544444}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900106, "geometry": [{"lat": 47.1997931, "lon": -27.3541541}, {"lat": 47.1997931, "lon": -27.3539693}, {"lat": 47.1998831, "lon": -27.3539693}, {"lat": 47.1998831, "lon": -27.3541541}, {"lat": 47.1997931, "lon": -27.3541541}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900107, "geometry": [{"lat": 47.1997841, "lon": -27.3537581}, {"lat": 47.1997841, "lon": -27.3535998}, {"lat": 47.1998741, "lon": -27.3535998}, {"lat": 47.1998741, "lon": -27.3537581}, {"lat": 47.1997841, "lon": -27.3537581}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900108, "geometry": [{"lat": 47.1997841, "lon": -27.3532302}, {"lat": 47.1997841, "lon": -27.3530454}, {"lat": 47.1998831, "lon": -27.3530454}, {"lat": 47.1998831, "lon": -27.3532302}, {"lat": 47.1997841, "lon": -27.3532302}], "tags": {"building": "house"}},
+  {"type": "way", "id": 900109, "geometry": [{"lat": 47.1997931, "lon": -27.3527023}, {"lat": 47.1997931, "lon": -27.3525175}, {"lat": 47.1998831, "lon": -27.3525175}, {"lat": 47.1998831, "lon": -27.3527023}, {"lat": 47.1997931, "lon": -27.3527023}], "tags": {"building": "house"}},
+  {"type": "node", "id": 910001, "lat": 47.2005397, "lon": -27.35455, "tags": {"place": "village", "name": "Borgo Inventato"}}
+ ]
+}

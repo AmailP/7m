@@ -1,0 +1,63 @@
+{
+ "houses": {
+  "900101": {
+   "7m:houses_in_rows": "yes",
+   "7m:houses_raised": "yes"
+  },
+  "900102": {
+   "7m:houses_in_rows": "yes",
+   "7m:houses_raised": "yes"
+  },
+  "900103": {
+   "7m:balconies_facing": "180"
+  },
+  "900104": {
+   "7m:balconies_facing": "180"
+  },
+  "900105": {},
+  "900106": {
+   "7m:ochre_houses": "yes"
+  },
+  "900107": {
+   "7m:ochre_houses": "yes"
+  },
+  "900108": {
+   "7m:ochre_houses": "yes"
+  },
+  "900109": {}
+ },
+ "blocks": [
+  {
+   "what": "over the brick line, in the area",
+   "middle": [
+    47.2004138,
+    -27.3538637
+   ],
+   "houses": true
+  },
+  {
+   "what": "in the area",
+   "middle": [
+    47.2008051,
+    -27.3540089
+   ],
+   "houses": true
+  },
+  {
+   "what": "outside the area",
+   "middle": [
+    47.2005937,
+    -27.3522404
+   ],
+   "houses": false
+  }
+ ],
+ "start": {
+  "place": "Borgo Inventato",
+  "at": [
+   47.1999856,
+   -27.3565297
+  ],
+  "bearing": 91.5
+ }
+}

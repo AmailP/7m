@@ -1,0 +1,17 @@
+// Rules over the heights (docs/superpowers/specs/2026-12-27-rule-files-design.md).
+(
+    drawn_from: "Made up for a test, on the made-up heights beside.",
+    areas: [
+        (
+            label: "the blocks north of the main street",
+            houses_from_lidar: true,
+            outline: [
+                (47.20027, -27.35439),
+                (47.20027, -27.35323),
+                (47.20063, -27.35307),
+                (47.20097, -27.35326),
+                (47.20094, -27.35439),
+            ],
+        ),
+    ],
+)

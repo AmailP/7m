@@ -1,0 +1,84 @@
+# Rule files: what a baker is told beside its sources
+
+Design note, 27 December 2026. To be built; the made-up area of `tools/made-up-area/` has an example of each file.
+
+## The words
+
+- **Rule**: a data file a baker is given when it runs. Each baker has one of its own, as one more argument:
+  `m7-osm OUT_DIR INPUT_DIR LIST SOURCES RULES [BRICK...]`, and the same of `m7-open`.
+- **Default**: what the code does everywhere by the map's type.
+- **A rule over the map** is an input of `m7-osm`, written in the map's form; what comes of it is in `osm/`.
+- **A rule over the heights or other open data** is an input of `m7-open`, placed by coordinates; what comes of it is in `open/`.
+- **The join** reads the two folders and nothing else about a place.
+
+Each file says in `drawn_from` what its lines and values were drawn from. One for `m7-osm` is drawn from the map alone; one for
+`m7-open` from what may be in `open/`, without the map.
+
+A new area is its source files, its lists, its descriptions and its rule files. No program is built for it.
+
+An area with nothing to say has rule files without a rule. They lie with the reviewed lists, outside the input folder. The run prints the path and the SHA-256 of each, as it does for the lists.
+
+## Over the map: `osm-edits.json`
+
+The map's JSON, as the extracts have it. `drawn_from` stands before the elements and tells the file from an extract. The elements are ours and
+have negative numbers, each once, as an editor of the map numbers what is new. `note` is a label for the reader of the file.
+
+**An area**: a closed way with one or more of these tags. A house is in it when the middle of the box round its outline is.
+
+| Tag | Value | A house in it |
+|---|---|---|
+| `7m:houses_in_rows` | `yes` | a long wall is a row of houses, each with a front of its own |
+| `7m:houses_raised` | `yes` | is drawn none, one or two storeys taller |
+| `7m:balconies_facing` | a compass bearing, 0 to 360, whole degrees | has balconies on the walls that face this way |
+| `7m:ochre_houses` | `yes` | has ochre, tan and buff walls and weathered tiles |
+
+**A start**: a node where a car is put for a place of the map. `7m:start_of` names the place's element (`node/123`), `direction` is the compass bearing
+the car faces, to a tenth of a degree.
+
+How many storeys, which houses are too tall for a row and which colours there are stay defaults of the join and the drawing. The value `yes` holds
+no height.
+
+## Over the heights: `open-rules.ron`
+
+`(drawn_from: "...", areas: [...])`. An area has a `label` for the reader, an `outline` (latitude and longitude of its corners in turn, the last joined to the first)
+and what is switched on in it:
+
+| Switch | In the area |
+|---|---|
+| `houses_from_lidar: true` | the blocks of a town that the map leaves out get houses from what stands in the heights |
+
+There is no field for a number of the map.
+
+## What the bakers write
+
+| Rule | In the brick | Size |
+|---|---|---|
+| houses' tags | on the house itself, as what the map says of it: four more keys. The outline is not stored | 2 to 4 bytes a tag before packing (estimate) |
+| start | a section of its own in the far map that names the places: which place, the point [cm], the bearing [0.1 degree] | about 20 bytes a start (estimate) |
+| `houses_from_lidar` | a section of its own in the ground: the outline, cut at the cell's sides, and its switches | about 4 bytes a corner (estimate) |
+
+The two sections are there only where they say something, and so are the tags: a brick without a rule has the bytes it has without the file.
+
+## What the join does with them
+
+- It takes a house's look from the house's tags.
+- The open baker cannot know which houses the map has, so it writes a plain mark on the ground. The join cuts the houses, as only it has the map's
+  streets, houses and walls beside the heights. It reads the marks of the brick and of those beside it, so both bricks of a line come to the same.
+- The header's place takes the start's point and bearing; without a start it is the road nearest the place, as by default.
+
+## What is said aloud
+
+| Case | |
+|---|---|
+| an unknown key or field, a value that is none of the above, no `drawn_from`, a number that stands twice | an error that names the file, the element and the fault; nothing is baked |
+| an outline that is not closed, has fewer than three corners, crosses itself or has no area | the same |
+| two areas that give one house different bearings; two starts for one place | the same |
+| an area with no house in it, a start whose place is not in the map | a printed line: another area's extract may be left out of the run |
+| an area over the heights that no measured ground lies in, or where nothing stands | a printed line |
+| a mark or section a reader does not know | an error of the reader |
+
+## The proof
+
+`tools/made-up-area/`: both built bakers run on it, the join puts the two folders together, and the houses' looks, the houses cut from the heights and the start
+are those of `expected.json`; the same with rule files that hold no rule has none of them. The programs are the same files before and after. A copy with each
+fault of the table above stops, or prints its line.
