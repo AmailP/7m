@@ -107,7 +107,7 @@
         (id: 89, at: (45.929700, 10.826500), open: true, why: "a fork in a tunnel: a house stands over the street and is not opened for it; a step of 321 mm at the tunnel's end"),
         (id: 90, at: (38.004209, 14.219082), why: "a street that runs in a tunnel under itself"),
         (id: 91, at: (45.924052, 10.817663), why: "a stone street without its pattern beside a main road", open: true),
-        (id: 92, at: (38.032914, 14.024983), why: "the reset key goes back too far on the coast run", open: true),
+        (id: 92, at: (38.032914, 14.024983), why: "the reset key went back too far on the coast run"),
         (id: 93, at: (45.865086, 10.805769), why: "a main road drawn too narrow", open: true),
         (id: 94, at: (38.009320, 14.249910), why: "a main road drawn too narrow", open: true),
         (id: 95, at: (45.888390, 10.853530), why: "a step of 0.90 m in a junction", open: true),
