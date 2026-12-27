@@ -84,6 +84,8 @@ pub struct Laid {
     pub wide: bool,
     /// One way only, along its points.
     pub oneway: bool,
+    /// The map says that its lanes are marked.
+    pub marked: bool,
     /// The number of its first point in the whole road, that road's last one, and from one to
     /// the next [m].
     pub first: usize,
@@ -631,6 +633,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         lanes: lanes(long).unwrap_or(if oneway(long) { 1.0 } else { 2.0 }) as u8,
         wide: long.kind == way::UNCLASSIFIED && long.tags.get(key::WIDTH).is_some_and(|w| w >= 850),
         oneway: oneway(long),
+        marked: long.tags.is(key::PAINTED, 1),
         first,
         last,
         ds,

@@ -1261,7 +1261,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     for ri in 0..t.road_count() {
         road_mesh(&mut tiles, t, scene, sh, ri, &rects);
         paint(&mut tiles, t, ri, &rects);
-        if scene.roads.get(ri).is_some_and(|r| r.oneway) && t.is_street(ri) {
+        if scene.roads.get(ri).is_some_and(|r| r.oneway && r.arrows) && t.is_street(ri) {
             oneway_arrows(&mut tiles, t, ri, sh);
         }
         repairs(&mut tiles, t, ri, &rects);
@@ -4100,7 +4100,7 @@ fn stripe_outer(
 
 /// Direction arrows painted on a one-way street (direction of increasing s): one 8 m in
 /// from the street's first end and every 35 m on, off junction patches where it can
-/// (`arrow_stations`); 4 m long, draped on the street.
+/// (`arrow_stations`); 4 m long, draped on the street. Where the scene says so (`Road::arrows`).
 fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, sh: &Shared) {
     for &s in sh.arrows[ri].get_or_init(|| arrow_stations(t, ri, sh.rects.all())) {
         let (c, _, _) = t.road_point(ri, s, 0.0);

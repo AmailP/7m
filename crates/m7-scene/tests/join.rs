@@ -435,6 +435,20 @@ fn a_one_way_road_has_the_lines_the_map_says() {
     assert!(!lines(&[(key::PAINTED, 0)]), "the map says it has no markings");
 }
 
+/// A one-way street has arrows on it only where the map says that its lanes are marked.
+#[test]
+fn a_one_way_street_has_arrows_where_the_map_says_it_is_marked() {
+    let arrows = |said: &[(u8, i32)]| {
+        let mut r = road(middle(cell()), 400);
+        r.ways[0].kind = way::RESIDENTIAL;
+        r.ways[0].tags = tags(&[&[(key::ONEWAY, 1)], said].concat());
+        joined(&Brick { roads: vec![r], ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)).roads.iter().all(|r| r.oneway && r.arrows)
+    };
+    assert!(arrows(&[(key::PAINTED, 1)]));
+    assert!(!arrows(&[(key::PAINTED, 0)]), "the map says it has no markings");
+    assert!(!arrows(&[]), "the map says nothing of markings");
+}
+
 #[test]
 fn a_crossing_has_a_sign_for_each_way_and_a_stop_one_for_its_own() {
     let cross = |v: i32| signs(road(middle(cell()), 400), vec![mapped(thing::CROSSING, 100.0, 0.0, &[(key::PAINTED, v)])], "").1;

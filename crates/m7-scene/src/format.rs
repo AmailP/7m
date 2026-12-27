@@ -363,6 +363,9 @@ pub struct Road {
     /// Lanes in total and whether the ribbon is one-way (in the direction of increasing s).
     pub lanes: u8,
     pub oneway: bool,
+    /// Whether a one-way street has its direction painted on it (the formats before v12 do not say:
+    /// each has).
+    pub arrows: bool,
     pub samples: Vec<RoadSample>,
 }
 
@@ -1620,7 +1623,7 @@ impl Scene {
             if samples.len() < 2 {
                 return Err("scene file: road with fewer than 2 samples".into());
             }
-            roads.push(Road { name, kind, osm, lanes, oneway, samples });
+            roads.push(Road { name, kind, osm, lanes, oneway, arrows: true, samples });
         }
         let rails = r.lines()?;
         let barriers = r.lines()?;
@@ -1863,6 +1866,7 @@ mod tests {
                 osm: vec![1, 2],
                 lanes: 2,
                 oneway: false,
+                arrows: true,
                 samples: vec![RoadSample { hw: [4.0, 4.0], kerb: [1.5, 0.0], surf: surf::STONE, ..Default::default() }, RoadSample { s: 1.0, ..Default::default() }],
             }],
             rails: vec![Line3 { pts: vec![[1.0, 2.0, 3.0]] }],

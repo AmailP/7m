@@ -1937,7 +1937,7 @@ pub(crate) mod tests {
             water: Dense::default(),
             grid,
             cover,
-            roads: vec![Road { name: "made-up road".into(), kind: RoadKind::Main, osm: Vec::new(), lanes: 2, oneway: false, samples }],
+            roads: vec![Road { name: "made-up road".into(), kind: RoadKind::Main, osm: Vec::new(), lanes: 2, oneway: false, arrows: true, samples }],
             rails: Vec::new(),
             barriers: Vec::new(),
             railway: Vec::new(),
