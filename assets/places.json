@@ -1,5 +1,3 @@
 {"edits": [
-{"do": "move", "name": "Cefalù", "near": [38.0329, 14.0248], "at": [38.032770783, 14.024535149], "heading_deg": 211.783},
-{"do": "move", "name": "Sarro", "near": [37.6856, 15.0951], "at": [37.688436791, 15.094970305], "heading_deg": 178.254},
-{"do": "stop", "name": "Zafferana Etnea", "near": [37.694, 15.1027], "stop": false}
+{"do": "move", "name": "Cefalù", "near": [38.0329, 14.0248], "at": [38.032770783, 14.024535149], "heading_deg": 211.783}
 ]}
