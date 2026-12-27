@@ -2281,12 +2281,15 @@ fn a_line_between_two_carriageways_is_on_the_divided_road_alone() {
 
 /// The way numbers of the course's streets do not touch its version: a run saved before they changed (a file
 /// of that day's form, its driver and times made up) is still the course's record. A slower run does not
-/// replace it, each of its splits is compared, and it is not listed as another version's.
+/// replace it, each of its splits is compared, and it is not listed as another version's. (The
+/// game's own file alone, on the earth's grid there: no scene is needed.)
 #[test]
 fn the_course_keeps_the_version_its_times_are_saved_under() {
     use crate::road_records::{split_gap, Record, Records, Split};
-    let Some(r) = road() else { return };
-    let r = resolved(&r);
+    let c = m7_scene::s2cell::Cell::of_latlon(38.02, 14.13, m7_scene::object::LIST_LEVEL);
+    let g = m7_scene::geo::Georef::World(m7_osm_format::frame_of(c));
+    let text = crate::challenge_file::built_in(road_course::PLACE.key).unwrap();
+    let r = road_course::place(&g, "coast.json", text, "made up".into()).unwrap();
     assert_eq!(r.version, "a2c12348");
     let saved = Records::from_json(SAVED);
     let [run] = &saved.runs[..] else { panic!("{} runs", saved.runs.len()) };
