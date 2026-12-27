@@ -236,16 +236,25 @@ mixed bricks, which it goes on reading as they are. The baker that makes them go
 step 4, which is accepted on pictures from the same spots before and after and on its loading time.
 
 The heaviest brick of the coast road and the two of the lake's town, each brick's whole picture in full detail, one
-run each. Drawn on one thread; the join reads and works on several:
+run each, drawn on one thread:
 
-| Brick | | Read and joined | Drawn | Triangles |
-|---|---|---|---|---|
-| 13173bc, coast | today | 0.4 s | 12.0 s | 6.0 M |
-| | the join | 1.7 s | 10.4 s | 7.4 M |
-| 4782114, lake | today | 0.4 s | 6.0 s | 4.9 M |
-| | the join | 3.5 s | 17.7 s | 11.9 M |
-| 478216c, lake | today | 0.3 s | 5.7 s | 5.7 M |
-| | the join | 4.7 s | 23.1 s | 14.7 M |
+| Brick | | Drawn | Triangles |
+|---|---|---|---|
+| 13173bc, coast | today | 12.0 s | 6.0 M |
+| | the join | 10.4 s | 7.4 M |
+| 4782114, lake | today | 6.0 s | 4.9 M |
+| | the join | 17.7 s | 11.9 M |
+| 478216c, lake | today | 5.7 s | 5.7 M |
+| | the join | 23.1 s | 14.7 M |
+
+The wait, from the program's start until the world can be driven, on the development machine, two to five runs each.
+A brick's roads are worked out once, its junction squares and houses on several threads, and a run that starts at a
+place opens that place's region alone:
+
+| Start | Today | The join |
+|---|---|---|
+| Arco | 1.8 s | 5.3 to 6.1 s |
+| Cefalù | 1.3 s | 2.4 to 2.7 s |
 
 A brick has more road because every road the map calls public is built in full: 450 km round the lake, of which today's
 bricks build 47 km in full and 61 km as a plain strip, and 419 km on the coast, of which 62 km and 62 km.
