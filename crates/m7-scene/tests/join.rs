@@ -1530,9 +1530,9 @@ fn an_area_of_the_ground_gets_houses_from_the_lidar() {
     assert!(at(&area([m[0] - 100.0, m[1] - 100.0], [m[0] + 100.0, m[1] + 100.0]), land::GRASS).is_empty());
 }
 
-/// An outline over the line between two bricks: each house is one, the same from both, and belongs to one.
-#[test]
-fn an_area_over_two_bricks_gives_each_house_once() {
+/// The houses both bricks make of a block over the line between them (30 m to each side) with this area, a box from
+/// the line's point; where each brick's middle of a house lies, from that point.
+fn both_sides(whole: [P2; 2]) -> [Vec<(P2, String)>; 2] {
     let a = cell();
     let ([x, z], other) = east_side(a);
     let on = |p: P2| (-30.0..=30.0).contains(&(p[0] - x)) && (0.0..=24.0).contains(&(p[1] - z));
@@ -1546,25 +1546,64 @@ fn an_area_over_two_bricks_gives_each_house_once() {
     // (each brick's ground has the part of the area in its cell)
     let part = |c: Cell| {
         let f = frame_of(c);
-        let whole = [[x - 100.0, z - 100.0], [x - 100.0, z + 100.0], [x + 100.0, z + 100.0], [x + 100.0, z - 100.0]];
-        let cut = Cutter::new(&f, c).ring(&whole);
-        assert!(cut.len() >= 3);
-        Area { outline: cut.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect(), houses_from_lidar: true }
+        let [from, to] = whole.map(|p| [x + p[0], z + p[1]]);
+        let cut = Cutter::new(&f, c).ring(&[from, [from[0], to[1]], to, [to[0], from[1]]]);
+        (cut.len() >= 3).then(|| Area { outline: cut.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect(), houses_from_lidar: true })
     };
-    let grounds = [a, other].map(|c| Ground { areas: vec![part(c)], ..ground(c, |_| Some(5.0), |p| if on(p) { 9.0 - 0.3 * (p[1] - z - 12.0).abs() } else { 0.0 }, |_| None) });
+    let grounds = [a, other].map(|c| Ground { areas: part(c).into_iter().collect(), ..ground(c, |_| Some(5.0), |p| if on(p) { 9.0 - 0.3 * (p[1] - z - 12.0).abs() } else { 0.0 }, |_| None) });
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
     let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into() });
     let edges = [base(0).edge(), base(1).edge()];
-    let houses = |n: usize| {
+    [0, 1].map(|n| {
         let b = base(n);
         let inner = b.inner();
-        let mut v: Vec<String> = b.scene(inner, &[&edges[0], &edges[1]]).buildings.iter().map(|b| format!("{b:?}")).collect();
-        v.sort();
+        let middle = |b: &m7_scene::format::Building| {
+            let of = |d: usize| b.pts.iter().map(|p| p[d]).fold((f64::MAX, f64::MIN), |m, v| (m.0.min(v), m.1.max(v)));
+            [0.5 * (of(0).0 + of(0).1) - x, 0.5 * (of(1).0 + of(1).1) - z]
+        };
+        let mut v: Vec<(P2, String)> = b.scene(inner, &[&edges[0], &edges[1]]).buildings.iter().map(|b| (middle(b), format!("{b:?}"))).collect();
+        v.sort_by(|a, b| a.1.cmp(&b.1));
         v
-    };
-    let (one, two) = (houses(0), houses(1));
+    })
+}
+
+/// An outline over the line between two bricks: each house is one, the same from both, and belongs to one.
+#[test]
+fn an_area_over_two_bricks_gives_each_house_once() {
+    let [one, two] = both_sides([[-100.0, -100.0], [100.0, 100.0]]);
     assert!(one.len() >= 8 && one == two, "{} and {}", one.len(), two.len());
-    assert!(one.windows(2).all(|w| w[0] != w[1]));
+    assert!(one.windows(2).all(|w| w[0].1 != w[1].1));
+}
+
+/// An area that lies in the neighbour alone, and reaches further into it than a brick sees: the brick beside it
+/// has no part of it, and still gives the houses near the line that the neighbour gives.
+#[test]
+fn an_area_past_the_line_is_the_same_from_both_bricks() {
+    let all = both_sides([[-100.0, -100.0], [100.0, 100.0]])[0].clone();
+    let [one, two] = both_sides([[12.0, -100.0], [400.0, 100.0]]);
+    assert_eq!(one, two);
+    assert_eq!(one, all.iter().filter(|h| h.0[0] > 12.0).cloned().collect::<Vec<_>>());
+    assert!(!one.is_empty() && one.len() < all.len());
+}
+
+/// A long house over the line, its middle further out than the other brick sees the ground: a row from both.
+#[test]
+fn a_house_whose_middle_lies_past_the_ground_has_its_marks() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let map = Brick { houses: vec![Line { id: 1, tags: tags(&[(key::HEIGHT, 700), (key::IN_ROWS, 1)]), pts: ring([x - 10.0, z], [x + 260.0, z + 12.0]), ..Default::default() }], ..Default::default() };
+    let parts = shared(&[a, other], &map);
+    let maps = [(a, &parts[0]), (other, &parts[1])];
+    let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into() });
+    let edges = [base(0).edge(), base(1).edge()];
+    for n in 0..2 {
+        let b = base(n);
+        let inner = b.inner();
+        let s = b.scene(inner, &[&edges[0], &edges[1]]);
+        assert_eq!(s.buildings.iter().map(|b| b.marks.in_rows).collect::<Vec<_>>(), [true], "brick {n}");
+    }
 }
 
 /// Houses at the line between two bricks, one of them across it: both bricks draw each the same way, those
