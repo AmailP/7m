@@ -1245,7 +1245,7 @@ pub(crate) mod tests {
         let deck = placement().to_frame(DECK_CENTRE);
         sim.world_place = None;
         let since = bevy::platform::time::Instant::now();
-        let goal = crate::sim::Goal::At { p: deck, yaw: 0.0, free: true };
+        let goal = crate::sim::Goal::At { p: deck, yaw: 0.0, put: crate::cli::Where::Free };
         sim.world_left = true;
         sim.world_place = Some(("deck".into(), goal, since));
         sim.reset_in_place(0);

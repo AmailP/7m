@@ -1241,7 +1241,10 @@ start (Cmd-R / Ctrl-R; Backspace in the browser) brings it back to its start, th
 G or `--at` brought it to. R there only puts it on its wheels on the seabed.
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
-the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). For a town or
+a village, with G or by its name, that is the nearest road that leads through and has traffic both ways,
+not a street of its old town (`X,Z,through` asks for the same). On a one-way road the car faces the way
+its traffic goes. If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
 nearest road among those read, or onto the ground at the place; a station, or a place on
 a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and

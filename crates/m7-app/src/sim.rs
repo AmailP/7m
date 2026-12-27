@@ -2,6 +2,7 @@
 //! (`sim_car::SimCar`: physics, controller, contacts), advanced in fixed 1 ms ticks.
 //! Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
+use crate::cli::Where;
 use crate::cars::CarKind;
 use crate::changes::{At, Changes, Id, Rest, What};
 use crate::cones::Cone;
@@ -523,8 +524,8 @@ impl Sim {
     /// What `--at`'s words ask for in this scene, and what to call it.
     fn goal(&self, at: &str) -> Result<(String, Goal), String> {
         if let Some(c) = crate::cli::at_coords(at) {
-            let (x, z, yaw, free) = c?;
-            let goal = Goal::At { p: [x, z], yaw: yaw.to_radians(), free };
+            let (x, z, yaw, put) = c?;
+            let goal = Goal::At { p: [x, z], yaw: yaw.to_radians(), put };
             return Ok((format!("at {x:.0}, {z:.0}"), goal));
         }
         let norm = place_name;
@@ -548,7 +549,7 @@ impl Sim {
             let (p, yaw) = r.box_at;
             let goal = match &self.road {
                 Some(road) => Goal::Spot(crate::road_course::home(&road.terrain, &r)),
-                None => Goal::At { p, yaw, free: true },
+                None => Goal::At { p, yaw, put: Where::Free },
             };
             return Ok((label, goal));
         }
@@ -571,14 +572,14 @@ impl Sim {
                     .ok_or_else(unknown)?;
                 // (a brick header gives a place near a road itself as its start: none of its own)
                 if let Some([x, z, yaw]) = p.start.filter(|q| *q != [p.p[0], p.p[1], 0.0]) {
-                    let goal = Goal::At { p: [x, z], yaw, free: true };
+                    let goal = Goal::At { p: [x, z], yaw, put: Where::Free };
                     return Ok((format!("{} (at {x:.0}, {z:.0})", p.name), goal));
                 }
                 let on = roads.route_of(p);
                 if on.is_none() {
                     // (bricks cut before their headers held the routes' outline: the road
                     // nearest the place)
-                    let goal = Goal::At { p: p.p, yaw: 0.0, free: false };
+                    let goal = Goal::At { p: p.p, yaw: 0.0, put: Where::Through };
                     return Ok((format!("{} (the nearest road)", p.name), goal));
                 }
                 (format!("{} (station {:.0} m)", p.name, p.s), p.s, on)
@@ -596,10 +597,10 @@ impl Sim {
             }
         }
         match goal {
-            Goal::At { p, yaw, free } => match self.world.clone() {
+            Goal::At { p, yaw, put } => match self.world.clone() {
                 // (as a jump lands: on the nearest road of the bricks round it)
-                Some(w) => self.put_in_world(i, &w, p, yaw, free)?,
-                None => match (free, self.road_reset_point(p, yaw)) {
+                Some(w) => self.put_in_world(i, &w, p, yaw, put)?,
+                None => match (put == Where::Free, self.road_reset_point(p, yaw)) {
                     (false, Some((p, y, level))) => self.teleport_level(i, p, y, level),
                     _ => self.teleport(i, p, yaw),
                 },
@@ -742,9 +743,13 @@ impl Sim {
         w: &crate::world_store::World,
         p: [f64; 2],
         yaw: f64,
-        free: bool,
+        put: Where,
     ) -> Result<(), String> {
-        let landing = crate::globe_jump::landing(w, p);
+        let free = put == Where::Free;
+        let landing = match put {
+            Where::Through => crate::globe_jump::start_road(w, p),
+            _ => crate::globe_jump::landing(w, p),
+        };
         if let (false, Some((q, y, level, _))) = (free, landing) {
             self.teleport_level(i, q, y, level);
             return Ok(());
@@ -1266,8 +1271,8 @@ impl Sim {
 /// Where `--at`'s words put a car.
 #[derive(Clone, Debug)]
 pub enum Goal {
-    /// At a point: on the nearest road, or on the spot (`free`).
-    At { p: [f64; 2], yaw: f64, free: bool },
+    /// At a point: on the nearest road, the nearest that leads through, or on the spot.
+    At { p: [f64; 2], yaw: f64, put: Where },
     /// One of the scene's start points.
     Start { p: [f64; 2], yaw: f64 },
     /// A place on a road's own level.
@@ -1290,7 +1295,7 @@ impl Goal {
     /// the nearest road is the same whatever was read first.
     fn reach(&self) -> f64 {
         match self {
-            Goal::At { free: false, .. } | Goal::Route { .. } => crate::globe_jump::ROAD_REACH,
+            Goal::At { put: Where::Lane | Where::Through, .. } | Goal::Route { .. } => crate::globe_jump::ROAD_REACH,
             _ => crate::world_store::HOLD_REACH,
         }
     }
