@@ -11,7 +11,7 @@ use on_paving::{crossings, standing};
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
-use m7_scene::format::{flags, prop, roof, wall, StructKind, Wall, NO_SEA};
+use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Wall, NO_SEA};
 use m7_scene::join::{self, Area, Records, Rim, Rules};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
@@ -1934,4 +1934,93 @@ fn a_bore_whose_road_ends_at_its_mouth_is_at_one_height_in_both_bricks() {
         println!("{name}: {p:?}, by hand {by_hand:?}");
         assert!([0, 1, 1].iter().zip(&p).all(|(k, p)| (p - by_hand[*k]).abs() < 0.5), "{name}: {p:?}, not {by_hand:?}");
     }
+}
+
+/// A house on the hill over a tunnel takes nothing of the road under it.
+#[test]
+fn a_house_over_a_tunnel_leaves_its_road_as_wide_as_it_is() {
+    let m = middle(cell());
+    let mut r = road(m, 400);
+    let way = r.ways[0].clone();
+    r.ways = vec![way.clone(), Stretch { from: 5, tags: tags(&[(key::WIDTH, 600), (key::OVER, over::TUNNEL)]), ..way.clone() }, Stretch { from: 15, ..way }];
+    let house = Line { id: 9, pts: ring([m[0] + 190.0, m[1] - 5.0], [m[0] + 210.0, m[1] + 1.0]), ..Default::default() };
+    let hill = |p: P2| if (m[0] + 102.0..m[0] + 298.0).contains(&p[0]) { 30.0 } else { 10.0 };
+    let s = joined(&Brick { roads: vec![r], houses: vec![house], ..Default::default() }, &ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None));
+    assert_eq!((s.structures.len(), s.buildings.len()), (1, 1));
+    // (and its floor goes from wall to wall)
+    let bore = &s.structures[0];
+    assert!(s.roads[0].samples.iter().filter(|q| q.s >= bore.s[0] && q.s <= bore.s[1]).all(|q| [0, 1].iter().all(|k| q.hw[*k] + q.verge > bore.half[*k] - 0.01)));
+    assert!(s.roads[0].samples.iter().all(|q| q.hw.iter().all(|h| (h - 3.0).abs() < 0.01)), "{:?}", s.roads[0].samples.iter().map(|q| q.hw).fold([9.0f64; 2], |a, b| [0, 1].map(|k| a[k].min(b[k]))));
+}
+
+/// A main road goes over to the middle of what the houses leave, as a street does, and gently; a motorway's
+/// line stays.
+#[test]
+fn a_main_road_goes_round_a_house_beside_it() {
+    let m = middle(cell());
+    let of = |kind: u8| {
+        let mut r = road(m, 400);
+        r.ways[0].kind = kind;
+        r.ways[0].tags = tags(&[(key::WIDTH, 700)]);
+        let house = Line { id: 9, pts: ring([m[0] + 180.0, m[1] + 2.0], [m[0] + 220.0, m[1] + 12.0]), ..Default::default() };
+        joined(&Brick { roads: vec![r], houses: vec![house], ..Default::default() }, &ground(cell(), |_| Some(10.0), |_| 0.0, |_| None)).roads[0].samples.clone()
+    };
+    let main = of(way::PRIMARY);
+    let least = main.iter().flat_map(|q| q.hw).fold(9.0, f64::min);
+    assert!(least > 1.9, "{least:.2} m of the lane left");
+    let aside = main.iter().map(|q| m[1] - q.p[1]).fold(0.0, f64::max);
+    assert!((1.2..1.55).contains(&aside), "{aside:.2} m to the side");
+    let turn = main.windows(3).map(|w| (w[2].p[1] - 2.0 * w[1].p[1] + w[0].p[1]).abs() / (w[1].p[0] - w[0].p[0]).powi(2)).fold(0.0, f64::max);
+    assert!(turn < 1.0 / 85.0, "a bend of {:.0} m", 1.0 / turn);
+    assert!(of(way::MOTORWAY).iter().all(|q| (q.p[1] - m[1]).abs() < 0.01));
+}
+
+/// A main road along the middle of the cell with houses beside it, and a street.
+fn beside_houses(houses: &[[f64; 4]], street: &[P2], h: impl Fn(P2) -> f64) -> [Vec<RoadSample>; 2] {
+    let m = middle(cell());
+    let mut main = road(m, 400);
+    main.ways[0].kind = way::PRIMARY;
+    main.ways[0].tags = tags(&[(key::WIDTH, 700)]);
+    let mut lane = through(9, &street.iter().map(|p| [m[0] + p[0], m[1] + p[1]]).collect::<Vec<_>>());
+    lane.ways[0].kind = way::PEDESTRIAN;
+    let houses = houses.iter().zip(20..).map(|(b, id)| Line { id, pts: ring([m[0] + b[0], m[1] + b[1]], [m[0] + b[2], m[1] + b[3]]), ..Default::default() }).collect();
+    let s = joined(&Brick { roads: vec![main, lane], houses, ..Default::default() }, &ground(cell(), |p| Some(h([p[0] - m[0], p[1] - m[1]])), |_| 0.0, |_| None));
+    [7, 9].map(|id| s.roads[s.world.roads.iter().position(|r| r.id == id).unwrap()].samples.clone())
+}
+
+/// How far `p` lies from the line of a road, and how wide its paving is on that side.
+fn from_line(road: &[RoadSample], p: P2) -> (f64, f64, f64) {
+    let q = road.iter().min_by(|a, b| (a.p[0] - p[0]).hypot(a.p[1] - p[1]).total_cmp(&(b.p[0] - p[0]).hypot(b.p[1] - p[1]))).unwrap();
+    let off = (p[0] - q.p[0]) * q.n[0] + (p[1] - q.p[1]) * q.n[1];
+    (off.abs(), q.hw[usize::from(off >= 0.0)], q.y + q.slope * off)
+}
+
+/// A lane that ends short of a road in the map, on lower ground, does not meet it because the road went over to it
+/// for a house on its other side.
+#[test]
+fn a_road_that_moves_meets_no_lane_the_map_keeps_apart() {
+    let lane: Vec<P2> = (0..=4).map(|i| [200.0, -41.7 + 10.0 * i as f64]).collect();
+    let low = |p: P2| if p[1] < -0.8 && (p[0] - 200.0).abs() < 4.0 { 6.0 } else { 10.0 };
+    let [_, alone] = beside_houses(&[], &lane, low);
+    let [main, beside] = beside_houses(&[[180.0, 2.0, 220.0, 12.0]], &lane, low);
+    let end = beside.last().unwrap();
+    let (off, _, y) = from_line(&main, end.p);
+    assert!(off < 1.0 && y - alone.last().unwrap().y > 1.5, "the road comes to {off:.2} m, {:.2} m above it", y - alone.last().unwrap().y);
+    let most = alone.iter().zip(&beside).map(|(a, b)| (a.y - b.y).abs()).fold(0.0, f64::max);
+    assert!(most < 0.1, "the lane goes up by {most:.2} m");
+}
+
+/// A lane that ends on a road in the map still meets it where houses have moved the road away from its end: at its
+/// height, and as far as its paving.
+#[test]
+fn a_road_that_moves_keeps_the_lanes_that_end_on_it() {
+    let lane: Vec<P2> = (0..=4).map(|i| [200.0, 40.0 - 10.0 * i as f64]).collect();
+    let low = |p: P2| if p[1] > 3.0 { 10.0 - (p[1] - 3.0).min(4.0) } else { 10.0 };
+    let houses = [[170.0, 0.5, 197.0, 12.0], [203.0, 0.5, 230.0, 12.0], [170.0, -15.0, 230.0, -5.0]];
+    let [main, lane] = beside_houses(&houses, &lane, low);
+    let end = lane.last().unwrap();
+    let (off, paved, y) = from_line(&main, end.p);
+    assert!(off > 1.0, "the road has moved by {off:.2} m");
+    assert!(off < paved + 0.02, "{:.2} m between the lane and the paving", off - paved);
+    assert!((y - end.y).abs() < 0.05, "{:.2} m between their heights", y - end.y);
 }

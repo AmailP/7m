@@ -53,7 +53,7 @@ const BANK: f64 = 0.07;
 /// and the line's error, an estimate): steeper is the hill the line runs on.
 const STRAIGHT: f64 = 0.1;
 const STRIP: f64 = 0.12;
-/// Two roads whose lines come this near to each other meet there [m]; paving that overlaps without
+/// Two roads whose lines come this near to each other in the map meet there [m]; paving that overlaps without
 /// that is one surface up to this difference in height [m] (estimates).
 const TOUCH: f64 = 1.0;
 const LEVEL: f64 = 1.0;
@@ -80,6 +80,8 @@ pub struct Roads {
     /// Per road, whether a point is on a bridge or in a tunnel.
     pub off_ground: Vec<Vec<bool>>,
     class: Vec<Class>,
+    /// [`Laid::mapped`]
+    mapped: Vec<Vec<P2>>,
     /// [`Laid::wide`]
     wide: Vec<bool>,
     near: HashMap<(i32, i32), Vec<(u32, u32)>>,
@@ -639,7 +641,9 @@ fn graded(s: &mut [RoadSample]) {
 impl Roads {
     /// Brings a road to the surface of those laid out before it wherever their paving is one with its
     /// own, and back to its own height and tilt past that.
-    fn meet(&self, s: &mut [RoadSample], off: &[bool], ds: f64, most: f64, land: &Land) {
+    /// Whether two roads meet is the map's to say: it is read from the lines it has (`mapped`), wherever
+    /// the houses have moved them to.
+    fn meet(&self, s: &mut [RoadSample], mapped: &[P2], off: &[bool], ds: f64, most: f64, land: &Land) {
         let n = s.len();
         // By road: where its paving reaches this one's, how near its line comes, and its surface there.
         // (in the roads' order: a sum of floats depends on it)
@@ -649,14 +653,17 @@ impl Roads {
             if !land.at(q.p).is_finite() {
                 continue;
             }
-            let mut best: HashMap<usize, (usize, f64)> = HashMap::new();
+            // (the nearest point of each road and how near it is, and how near its line is in the map)
+            let mut best: HashMap<usize, (usize, f64, f64)> = HashMap::new();
             for (r, k, d) in self.around(q.p) {
-                let b = best.entry(r).or_insert((k, d));
+                let b = best.entry(r).or_insert((k, d, f64::MAX));
                 if d < b.1 {
-                    *b = (k, d);
+                    (b.0, b.1) = (k, d);
                 }
+                b.2 = b.2.min(dist(self.mapped[r][k], mapped[i]));
             }
-            for (r, (k, d)) in best {
+            for (r, (k, d, in_map)) in best {
+                let meets = in_map < TOUCH;
                 let l = &self.roads[r].samples[k];
                 let v = [q.p[0] - l.p[0], q.p[1] - l.p[1]];
                 let (across, along) = (v[0] * l.n[0] + v[1] * l.n[1], v[0] * l.n[1] - v[1] * l.n[0]);
@@ -665,11 +672,12 @@ impl Roads {
                 let up = l.y + l.slope * across.clamp(-reach, reach) + l.dy * along.clamp(-0.5 * ds, 0.5 * ds) - q.y;
                 // (one road the map cuts in two, or two that end at one place, at any height)
                 let ends = (i == 0 || i == n - 1) && (k == 0 || k == self.roads[r].samples.len() - 1) && v[0].hypot(v[1]) < 0.05;
-                if d < reach + q.hw[0].max(q.hw[1]) && (!(off[i] || self.off_ground[r][k]) || up.abs() < LEVEL || ends) {
+                let near = d / (reach + q.hw[0].max(q.hw[1]));
+                if (near < 1.0 || meets) && (!(off[i] || self.off_ground[r][k]) || up.abs() < LEVEL || ends) {
                     let tilt = l.slope * (l.n[0] * q.n[0] + l.n[1] * q.n[1]) + l.dy * (l.n[1] * q.n[0] - l.n[0] * q.n[1]);
                     let tilt = tilt.clamp(-STRIP, STRIP);
-                    on.entry(r).or_insert_with(|| vec![None; n])[i] = Some((d / (reach + q.hw[0].max(q.hw[1])), up, tilt));
-                    if d < TOUCH {
+                    on.entry(r).or_insert_with(|| vec![None; n])[i] = Some((near.min(1.0), up, tilt));
+                    if meets {
                         // (marks the stretch as one where the lines meet)
                         on.get_mut(&r).unwrap()[i].as_mut().unwrap().0 *= -1.0;
                     }
@@ -720,7 +728,7 @@ impl Roads {
 
     pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>, land: &Land) -> Roads {
         let (decks, ends) = (Decks::new(laid, rails), ends(laid, land));
-        let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), wide: Vec::new(), near: HashMap::new() };
+        let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), mapped: Vec::new(), wide: Vec::new(), near: HashMap::new() };
         for r in laid {
             let ri = out.roads.len();
             let (pts, ds) = (&r.pts, r.ds);
@@ -776,9 +784,13 @@ impl Roads {
                 })
                 .collect();
             graded(&mut samples);
-            out.meet(&mut samples, &off, ds, steepest(r.class) * ds, land);
+            out.meet(&mut samples, &r.mapped, &off, ds, steepest(r.class) * ds, land);
             for (tunnel, a, b, name) in spans {
                 let half = [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if tunnel { 0.7 } else { 0.35 });
+                if tunnel {
+                    // (the strip beside the paving goes on to the lining: nothing else is there to stand on or to see)
+                    samples[a..=b].iter_mut().for_each(|s| s.verge = (half[0] - s.hw[0]).max(half[1] - s.hw[1]));
+                }
                 let kind = if tunnel { StructKind::Tunnel } else { StructKind::Bridge };
                 out.structures.push(Structure { kind, road: ri as u32, s: [samples[a].s, samples[b].s], half, height: if kind == StructKind::Tunnel { BORE } else { PARAPET }, piers: Vec::new(), name });
             }
@@ -802,6 +814,7 @@ impl Roads {
             });
             out.off_ground.push(off);
             out.class.push(r.class);
+            out.mapped.push(r.mapped.clone());
             out.wide.push(r.wide);
             out.roads.push(Road { name: r.name.clone(), kind, osm: r.ways.clone(), lanes: r.lanes, oneway: r.oneway, arrows: r.oneway && r.marked, samples });
         }

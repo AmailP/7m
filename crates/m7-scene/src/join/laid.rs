@@ -96,6 +96,8 @@ pub struct Laid {
     pub meets: [bool; 2],
     pub verge: f64,
     pub pts: Vec<P2>,
+    /// The same points where the map has the road, before it went over to one side for the houses.
+    pub mapped: Vec<P2>,
     /// To the right of its direction.
     pub normals: Vec<P2>,
     /// The paved half width to the left and right, and the raised pavement beyond it [m].
@@ -122,6 +124,7 @@ impl Laid {
             wide: self.wide,
             first: self.first + a,
             pts: self.pts[a..=b].to_vec(),
+            mapped: self.mapped[a..=b].to_vec(),
             normals: self.normals[a..=b].to_vec(),
             half: half(&self.half),
             walk: half(&self.walk),
@@ -479,6 +482,36 @@ fn lowest(v: &[f64], half: usize) -> Vec<f64> {
     (0..v.len()).map(|i| v[i.saturating_sub(half)..(i + half + 1).min(v.len())].iter().copied().fold(f64::MAX, f64::min)).collect()
 }
 
+/// Half the way a road between towns takes to move over by 1.5 m, the most it moves for a house [points, 1 m
+/// apart]: the square root of radius times move. The radius is 96 m, the least at 50 km/h, the limit in towns, on a level road:
+/// V^2 / (127 f), with 0.205 of side friction (the Italian design rules for roads, D.M. 6792 of 2001, 5.2.4: 0.21 at 40 km/h
+/// and 0.20 at 60 in towns).
+const EASE: usize = 12;
+
+/// From 0 to 1 in two arcs of one radius.
+fn ease(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t) * (1.0 - t) }
+}
+
+/// The moves `push` to the side, begun so far before their place and ended so far after it that the line gets there in arcs of
+/// the radius `EASE` is made of: each is carried on for that length, as far as the `room` on the side it goes to
+/// lasts, and two running means of the same length make the arcs.
+fn eased(push: &[f64], room: &[Vec<f64>; 2]) -> Vec<f64> {
+    let side = |k: usize| {
+        let own: Vec<f64> = push.iter().map(|p| (if k == 1 { *p } else { -*p }).max(0.0)).collect();
+        let far = lowest(&own.iter().map(|v| -v).collect::<Vec<_>>(), EASE);
+        (0..own.len()).map(|i| (-far[i]).min(room[k][i].max(own[i]))).collect::<Vec<_>>()
+    };
+    let (left, right) = (side(0), side(1));
+    let mut v: Vec<f64> = right.iter().zip(&left).map(|(r, l)| r - l).collect();
+    for _ in 0..2 {
+        let last = v.len() - 1;
+        v = (0..=last).map(|i| (0..=EASE).map(|k| v[(i + k).saturating_sub(EASE / 2).min(last)]).sum::<f64>() / (EASE + 1) as f64).collect();
+    }
+    v
+}
+
 /// Runs of zeros (`gaps`) or of anything else shorter than `least` that are not at the row's
 /// ends take the lower of the values round them, or zero.
 fn fill(v: &mut [f64], least: usize, gaps: bool) {
@@ -556,15 +589,47 @@ pub fn roads(maps: &Maps, b: [f64; 4], near: &Near, houses: &Outlines) -> (Vec<L
     let mut kept = keep.iter();
     runs.retain(|_| *kept.next().unwrap());
     let at = shared(&runs);
-    let out: Vec<Laid> = runs.iter().map(|r| laid(r, [0, r.pts.len() - 1].map(|i| at.contains_key(&r.pts[i])), houses)).collect();
+    let mut out: Vec<Laid> = runs.iter().map(|r| laid(r, [0, r.pts.len() - 1].map(|i| at.contains_key(&r.pts[i])), houses)).collect();
     let mut at: Vec<([i32; 2], Vec<(usize, usize)>)> = at.into_iter().collect();
     at.sort();
     let meetings = at.into_iter().map(|(p, who)| Meeting {
         at: metres(&[p])[0],
         roads: who.iter().map(|&(n, i)| (n, ((runs[n].at[i] as f64 * 0.001 / out[n].ds).round() as usize).clamp(out[n].first, out[n].first + out[n].pts.len() - 1) - out[n].first)).collect(),
     });
-    let meetings = meetings.collect();
+    let meetings: Vec<Meeting> = meetings.collect();
+    meetings.iter().for_each(|m| reach(&mut out, m));
     (out, meetings)
+}
+
+/// Where a road went over to one side, those that end on it in the map go on as far as its paving.
+fn reach(roads: &mut [Laid], at: &Meeting) {
+    for &(n, i) in &at.roads {
+        let r = &roads[n];
+        let last = r.pts.len() - 1;
+        if !(i == 0 && r.ends()[0] || i == last && r.ends()[1]) {
+            continue;
+        }
+        let end = r.pts[i];
+        // (how far it is outside the paving of each, and which way that is)
+        let lacks = at.roads.iter().filter(|o| o.0 != n).map(|&(o, k)| {
+            let o = &roads[o];
+            // (the point beside the end: a road moves straight to the side)
+            let (p, a) = (o.pts[k], o.normals[k]);
+            let off = (end[0] - p[0]) * a[0] + (end[1] - p[1]) * a[1];
+            let lack = (off.abs() - o.half[usize::from(off >= 0.0)][k]).max(0.0);
+            (lack, a.map(|v| -v * lack * off.signum()))
+        });
+        // (on the paving of one of them it has arrived)
+        let Some((lack, by)) = lacks.min_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
+        if lack > 0.0 {
+            let r = &mut roads[n];
+            for k in 0..=last {
+                let hold = 1.0 - (k.abs_diff(i) as f64 / 6.0).min(1.0);
+                r.pts[k] = [0, 1].map(|d| r.pts[k][d] + by[d] * hold);
+            }
+            r.normals = normals(&r.pts);
+        }
+    }
 }
 
 fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
@@ -594,6 +659,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
     // (drawn by hand in the map, corner by corner: a road between towns is smoothed more than a
     // street, whose corners are real)
     let mut pts = smooth_line(&line, if street { 2.5f64 } else { 7.0 }.min(most));
+    let mapped = pts.clone();
     let mut across = normals(&pts);
     // What the map says at each point.
     let begins: Vec<f64> = r.ways.iter().map(|w| along[w.0]).collect();
@@ -603,8 +669,16 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
     let wide = smooth(&of.iter().map(|w| wide[*w]).collect::<Vec<_>>(), 4.0f64.min(most));
     let verge = if street { VERGE_STREET } else { VERGE_ROAD };
     let room = WALK[2] + 12.0;
-    let mut open = free(&pts, &across, houses, room);
-    if street {
+    // (the houses over a tunnel stand on the hill)
+    let clear = |pts: &[P2], across: &[P2]| {
+        let mut open = free(pts, across, houses, room);
+        for i in (0..n).filter(|i| r.ways[of[*i]].1.tags.get(key::OVER) == Some(over::TUNNEL)) {
+            open.iter_mut().for_each(|o| o[i] = room);
+        }
+        open
+    };
+    let mut open = clear(&pts, &across);
+    if class != Class::Motorway {
         // Between houses the line moves to the middle of what they leave, where the map's
         // line lies too near one of them.
         let push: Vec<f64> = (0..n)
@@ -619,14 +693,19 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
                 .clamp(-1.5, 1.5)
             })
             .collect();
-        let push = smooth(&push, 3.0f64.min(most));
+        let push = if street {
+            smooth(&push, 3.0f64.min(most))
+        } else {
+            eased(&push, &open.each_ref().map(|o| (0..n).map(|i| o[i] - HOUSE_GAP - verge - 0.5 * wide[i]).collect()))
+        };
         for i in 0..n {
             // (its ends stay on the road they meet)
-            let hold = ((first + i).min(last - first - i) as f64 / 6.0).min(1.0);
+            let end = (first + i).min(last - first - i) as f64;
+            let hold = if street { (end / 6.0).min(1.0) } else { ease(end / (2 * EASE) as f64) };
             pts[i] = [0, 1].map(|k| pts[i][k] + across[i][k] * push[i] * hold);
         }
         across = normals(&pts);
-        open = free(&pts, &across, houses, room);
+        open = clear(&pts, &across);
     }
     let open = open.map(|o| lowest(&o, 1));
     let half: [Vec<f64>; 2] = std::array::from_fn(|k| {
@@ -689,6 +768,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         centred: of.iter().map(|w| edged[*w] && !ones[*w] && lanes(&r.ways[*w].1).unwrap_or(2.0) >= 2.0).collect(),
         limit: of.iter().map(|w| r.ways[*w].1.tags.get(key::SPEED).map_or(0, |v| v.clamp(0, 255) as u8)).collect(),
         pts,
+        mapped,
         normals: across,
         half,
         walk,

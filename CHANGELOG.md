@@ -22,6 +22,9 @@
   behind a viaduct east of Cefalù climbed 8 m into its bore.
   A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di
   Tusa broke off in a step of 15 m. Tunnels of two roads that meet in the hill run as one.
+- On the new bricks a road between towns passes houses that stand at its edge in the middle of what they leave, up to 1.5 m
+  from the map's line and in gentle bends; only its lane beside them shrank before (the coast road at Castel di
+  Tusa). Houses on the hill over a tunnel take nothing of the road in it, and a tunnel's floor reaches its walls.
 - On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In
   Cefalù's old town, where the map draws few houses, they come from the lidar.
 - On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the

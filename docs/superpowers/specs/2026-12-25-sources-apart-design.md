@@ -148,7 +148,14 @@ On the player's machine, for one brick. The times are measured on the coast road
 ### Junctions
 
 The join lays the roads out from the map: a smooth line, a point about every metre, widths from the tags or by the road's
-class, pavements where houses leave room. From those it makes the junctions:
+class, pavements where houses leave room. Where houses stand nearer than half its width, the line moves over to the middle
+of what they leave, 1.5 m at most; a motorway's stays. A street does so within a few metres. A road between towns begins
+12 m earlier and ends 12 m later, in arcs of 96 m: the least radius at 50 km/h on a level road, with the side friction of 0.205
+that the Italian design rules (D.M. 6792 of 2001, 5.2.4) give for towns. Within 24 m of its end it goes back to the junction's
+place. So a road stays narrow where houses stand close on both sides or change sides within a few metres, and by a
+junction. Houses over a tunnel do not count. Whether two roads meet is read from the map's lines, before any move: a lane the
+map ends short of a road stays apart from it, and one that ends on it comes to its height and reaches its paving wherever the
+road has moved. From those it makes the junctions:
 
 - **The zone** is where a junction's surface takes the roads' place: a rectangle round each meeting as far as its roads
   lie beside each other, and round each paved square a road runs into. Rectangles are never merged, so no chain grows.
@@ -172,7 +179,8 @@ So the result follows from the files, not from the order in which bricks load.
 
 - **Decks and tunnels** are straight lines between their two ends, and the ends are read from the ground. A tunnel that begins
   at a bridge's end on its road begins at the height of the deck; tunnels of two roads that meet in the hill run as one, straight
-  from the first mouth to the last.
+  from the first mouth to the last. A tunnel's lining stands about 1 m from its widest paving, and the strip beside the
+  paving reaches it.
 - **Crests and dips** are eased to a radius of 25 m or more.
 - **A road under a railway bridge** is lowered where the bridge would leave it too little height, and the railway on a bridge lies at the
   level of its banks.
