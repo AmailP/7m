@@ -373,6 +373,35 @@ fn hull(mut p: Vec<P2>) -> Vec<P2> {
     out
 }
 
+/// The ground `laid` behind and before walls, with that round it: how much it was moved fades beyond it as a
+/// bank slopes, so that it does not end in an upright face. Beside a road its own bank does this.
+fn run_out(laid: &std::collections::BTreeMap<usize, f64>, land: &Land, roads: &Roads) -> std::collections::BTreeMap<usize, f64> {
+    use crate::terrain::EMBANK_SLOPE;
+    let w = land.win;
+    // (of all the laid nodes that reach a place, the nearer the more: what is left of each one's, and weights)
+    let mut moved: std::collections::BTreeMap<usize, (f64, f64)> = std::collections::BTreeMap::new();
+    for (n, y) in laid {
+        let ((i, k), by) = (w.node(*n), y - land.h[*n] as f64);
+        let reach = (by.abs() / EMBANK_SLOPE / w.cell) as i64;
+        let round = |to: i64| (-to..=to).flat_map(move |a| (-to..=to).map(move |b| (a, b)));
+        if !by.is_finite() || round(1).all(|(a, b)| w.index(i + a, k + b).is_none_or(|m| laid.contains_key(&m))) {
+            continue;
+        }
+        for (a, b) in round(reach) {
+            let far = w.cell * (a as f64).hypot(b as f64);
+            let left = by.abs() - EMBANK_SLOPE * far;
+            let Some(m) = w.index(i + a, k + b).filter(|m| left > 0.0 && !laid.contains_key(m)) else { continue };
+            let weight = (left / by.abs() / far).powi(2);
+            let sum = moved.entry(m).or_default();
+            *sum = (sum.0 + weight * left.copysign(by), sum.1 + weight);
+        }
+    }
+    // (a node this near to a road is joined with those under it)
+    let joined = w.cell * std::f64::consts::SQRT_2;
+    moved.retain(|m, _| !land.measured(w.place(*m)) && roads.gap(w.place(*m), |r, i| roads.off_ground[r][i]) > joined);
+    laid.iter().map(|(n, y)| (*n, *y)).chain(moved.into_iter().map(|(m, (by, weight))| (m, land.h[m] as f64 + by / weight))).collect()
+}
+
 /// The map's walls: all of them, whether they stand ([`held::stands`]) or not.
 fn mapped(map: &Brick) -> impl Iterator<Item = &Line> {
     map.barriers.iter().filter(|w| matches!(w.kind, barrier::WALL | barrier::RETAINING | barrier::TOWN_WALL))
@@ -477,7 +506,15 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
             let (a, b) = (line[i.max(1) - 1], line[(i + 1).min(line.len() - 1)]);
             [b[0] - a[0], b[1] - a[1]].map(|v| v / dist(a, b).max(1e-9))
         };
-        let fits: Vec<Option<held::Fitted>> = (0..line.len()).map(|i| held::fitted(line[i], way(i), roads, land).filter(|_| w.kind == barrier::RETAINING)).collect();
+        let mut fits: Vec<Option<held::Fitted>> = (0..line.len()).map(|i| held::fitted(line[i], way(i), roads, land).filter(|_| w.kind == barrier::RETAINING)).collect();
+        // (at a kink of the map's line it does not run along the road: the wall goes on between the two sides)
+        for gap in held::runs(&fits.iter().map(|f| f.is_none()).collect::<Vec<_>>()) {
+            if gap.0 > 0 && gap.1 + 1 < fits.len() && gap.1 - gap.0 < GAP {
+                let between = |i: usize| fits[gap.0 - 1].as_ref()?.between(fits[gap.1 + 1].as_ref()?, (i - gap.0 + 1) as f64 / (gap.1 - gap.0 + 2) as f64);
+                let new: Vec<_> = (gap.0..=gap.1).map(between).collect();
+                fits.splice(gap.0..=gap.1, new);
+            }
+        }
         // (the hill's height over the road, a mean over 20 m each way, and how much of it the wall holds)
         let hill = |i: usize| {
             let own = fits[i].as_ref()?;
@@ -492,7 +529,7 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
         }
         // (the middle of one at the road's edge is half its thickness from it)
         let free = |i: usize| land.at(pts[i]).is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > if below(i) { 0.5 * thick - 0.03 } else { 0.3 };
-        let mut by: Vec<Vec<held::Beside>> = (0..pts.len()).map(|i| held::beside(roads, pts[i]).into_iter().filter(|b| free(i) && fits[i].as_ref().is_none_or(|f| held::same(f.of, b.of, 8)) && held::stands(w.kind, pts[i], way(i), b, land)).collect()).collect();
+        let mut by: Vec<Vec<held::Beside>> = (0..pts.len()).map(|i| held::beside(roads, pts[i]).into_iter().filter(|b| free(i) && fits[i].as_ref().map_or_else(|| held::stands(w.kind, pts[i], way(i), b, land), |f| held::same(f.of, b.of, 8))).collect()).collect();
         let mut on: Vec<bool> = by.iter().map(|b| !b.is_empty()).collect();
         for gap in held::runs(&on.iter().map(|o| !o).collect::<Vec<_>>()) {
             if gap.0 > 0 && gap.1 + 1 < on.len() && gap.1 - gap.0 < GAP && (gap.0..=gap.1).all(free) {
@@ -554,7 +591,7 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
             out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick, kind: wall::RETAINING });
         }
     }
-    for (n, (_, y)) in laid {
+    for (n, y) in run_out(&laid.into_iter().map(|(n, (_, y))| (n, y)).collect(), land, roads) {
         if land.wet[n] == DRY && land.h[n].is_finite() && !track(land.win.place(n)) {
             land.h[n] = y as f32;
         }

@@ -172,6 +172,15 @@ pub struct Fitted {
     pub hill: f64,
 }
 
+impl Fitted {
+    /// The place `t` (0 to 1) of the way from this one to `to`, if the two are beside one stretch of a road.
+    pub fn between(&self, to: &Fitted, t: f64) -> Option<Fitted> {
+        let mid = |a: P2, b: P2| [0, 1].map(|c| a[c] + t * (b[c] - a[c]));
+        let near = if t < 0.5 { self.of } else { to.of };
+        same(self.of, to.of, LEAST).then(|| Fitted { of: near, on: mid(self.on, to.on), edge: mid(self.edge, to.edge), hill: self.hill + t * (to.hill - self.hill) })
+    }
+}
+
 /// Half the distance between the coarse model's posts [m]: nearer to the road's edge it does not say
 /// where the hill begins.
 const POST: f64 = 15.0;

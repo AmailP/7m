@@ -493,6 +493,42 @@ fn nothing_stands_out_past_a_wall_below_a_street() {
     }
 }
 
+/// The ground laid below a wall that holds a street up runs out past the wall's ends as a bank does: it does
+/// not stop with an upright face in the hillside.
+#[test]
+fn the_ground_below_a_wall_runs_out_past_its_ends() {
+    let m = middle(cell());
+    // (a hill the road's own bank meets, and a wall the map says is 5 m high)
+    let g = ground_with(cell(), |_| None, |_| 0.0, |_| None, |p| 40.0 - 0.5 * (p[1] - m[1]));
+    let mut r = road(m, 300);
+    r.ways[0].kind = way::RESIDENTIAL;
+    let w = Line { id: 3, kind: barrier::RETAINING, pts: [100.0, 200.0].map(|x| [m[0] + x, m[1] + 3.6].map(|v| (v * 100.0).round() as i32)).to_vec(), tags: tags(&[(key::HEIGHT, 500)]), ..Default::default() };
+    let s = joined(&Brick { roads: vec![r], barriers: vec![w], ..Default::default() }, &g);
+    assert_eq!(s.walls.len(), 1);
+    let t = SceneTerrain::new(&s);
+    let at = |x: f64, z: f64| t.ground_at(m[0] + x, m[1] + z);
+    // (nearer the road its own bank begins where the wall ends)
+    for z in [11.0, 12.0, 13.0, 14.0] {
+        let step = (60..240).map(|x| (at(x as f64 + 1.0, z) - at(x as f64, z)).abs()).fold(0.0, f64::max);
+        assert!(step < 0.75, "a step of {step} m in one, {z} m out: {:?}", (194..212).step_by(2).map(|x| (at(x as f64, z) * 10.0).round() / 10.0).collect::<Vec<_>>());
+    }
+}
+
+/// Where the map's line has a kink its wall goes on along the road, as high as beside it.
+#[test]
+fn a_kink_in_the_maps_wall_leaves_no_slit() {
+    let m = middle(cell());
+    let g = ground_with(cell(), |_| None, |_| 0.0, |_| None, |p| 40.0 - (p[1] - m[1]) / 19.1 * 14.0);
+    let pts = [[50.0, 4.4], [150.0, 4.4], [150.3, 6.4], [250.0, 6.4]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec();
+    let w = Line { id: 3, kind: barrier::RETAINING, pts, ..Default::default() };
+    let s = joined(&Brick { roads: vec![road(m, 300)], barriers: vec![w], ..Default::default() }, &g);
+    assert_eq!(s.walls.len(), 1);
+    let w = &s.walls[0];
+    for i in 0..w.pts.len() {
+        assert!((4.1..4.6).contains(&(w.pts[i][1] - m[1])) && w.top[i] - w.foot[i] > 3.0, "at {:.1}: {:.2} m out, {:.2} m high", w.pts[i][0] - m[0], w.pts[i][1] - m[1], w.top[i] - w.foot[i]);
+    }
+}
+
 /// Where the hill beside a road goes from above it to below, the map's line 3 m out: each place of the wall
 /// stands where what it holds asks for, at the road's edge as soon as it holds the road up.
 #[test]
