@@ -121,9 +121,7 @@ impl CellOut {
     pub(crate) fn merge(&mut self, o: CellOut) {
         for (layer, b) in o.layers {
             let dst = self.layers.entry(layer).or_insert_with(MeshBuilder::new);
-            dst.pos.extend(b.pos);
-            dst.nor.extend(b.nor);
-            dst.col.extend(b.col);
+            dst.append(b);
         }
         self.grids.extend(o.grids);
         self.calls.extend(o.calls);
@@ -306,6 +304,7 @@ fn add_part(parts: &mut Vec<Part>, group: u8, b: &MeshBuilder, reference: [f64; 
             parts.last_mut().unwrap()
         }
     };
+    part.uv.extend(&b.uv);
     for t in 0..b.pos.len() / 3 {
         for k in 0..3 {
             let p = b.pos[3 * t + k];

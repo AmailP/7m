@@ -511,10 +511,7 @@ impl Tiles {
         for (k, mut s) in setts {
             crate::setts_view::place(None, &mut s);
             let b = self.map.entry(k).or_insert_with(MeshBuilder::new);
-            b.pos.extend(s.pos);
-            b.nor.extend(s.nor);
-            b.col.extend(s.col);
-            b.uv.extend(s.uv);
+            b.append(*s);
         }
         self.map.into_iter()
     }

@@ -187,6 +187,8 @@ mod solar;
 mod sim;
 #[cfg(test)]
 mod setts_drive_tests;
+#[cfg(test)]
+mod setts_world_tests;
 mod setts_view;
 mod sim_car;
 mod sight;

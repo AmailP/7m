@@ -1331,8 +1331,8 @@ asphalt:
   speed, the stones passing under the tread: about 83 Hz at 30 km/h, 139 Hz at 50 km/h.
 
 On `low` the setts are drawn from a smaller pattern without the sharpening at shallow
-angles; the stones under the tyres are the same on every preset. In the world scene the
-stone streets are felt and heard as here but drawn in plain stone grey for now.
+angles; the stones under the tyres are the same on every preset. The world scene's stone
+streets, Arco's old lanes among them, are drawn, felt and heard the same way.
 
 ## Village lanes with no exit
 
