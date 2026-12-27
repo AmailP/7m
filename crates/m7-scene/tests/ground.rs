@@ -1141,8 +1141,13 @@ fn every_kerb_in_every_chunk_it_reaches() {
 /// `KERB_SEAT` less `FACE`: the cut part and its ramp), the segments that fold over
 /// themselves (`kerb_folds`, left out of the set) and the end ramps of their neighbours
 /// are left out, counted: each only on a segment the rule does cut (less slab than uncut)
-/// or beside a folded one, and at most 60 (56 measured: a regression band). Where another piece of the set stands over the slab (the kerb's
-/// own line looping back over it) the set is felt there, at least the slab's top: counted.
+/// or beside a folded one, and at most 64 (64 measured). Four of them, all at the inner corner of the hairpin
+/// of Via Dante Alighieri (38.018457, 14.161506; 38.018455, 14.161504; 38.018453, 14.161501; 38.018458,
+/// 14.161498), are cut since a place in a bend tighter than its road is wide is measured from the leg of
+/// the road nearer to it: they lie 3.94, 4.12, 4.31 and 4.66 m from its middle and the asphalt reaches
+/// 4.71 m, so the slab's corner that stood in the lane there, across its edge line, is gone. Where
+/// another piece of the set stands over the slab (the kerb's own line looping back over it) the set is
+/// felt there, at least the slab's top: counted.
 #[test]
 fn a_kerbs_top_is_felt() {
     let Some((_, t)) = scene() else { return };
@@ -1243,7 +1248,7 @@ fn a_kerbs_top_is_felt() {
     println!("{n} points on kerbs' tops: within {worst:.5} m of the slab's top; {under} under another piece of the set (a kerb's slab where its line loops back over it, the bed); {over} where the model's ground stands over it; {cut} left out where the slab is cut at the asphalt or ends beside a folded segment, and the {folded} segments that fold over themselves");
     assert!(n > 30_000, "{n}");
     println!("{corner} points at the hairpin's inner corner, where the slab crosses itself");
-    assert!(cut <= 60, "{cut} points left out");
+    assert!(cut <= 64, "{cut} points left out");
     assert!(corner <= 10, "{corner} points at the hairpin's corner");
 }
 

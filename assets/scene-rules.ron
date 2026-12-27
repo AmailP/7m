@@ -1,0 +1,98 @@
+// What the join does otherwise than by default, by area. The bricks are the same with and without it.
+//
+// An area: its name, its outline (latitude and longitude, in turn, the last joined to the first) and what
+// is switched on in it. A thing across the outline goes by where its middle is.
+// houses_from_lidar: the blocks of the town that the map leaves out get houses from what the lidar shows.
+// houses_in_rows: a long wall is a tight row of houses, a front every 6 to 10 m (up to four storeys).
+// houses_raised: houses are none, one or two storeys taller than the lidar shows them (up to four storeys there).
+// balconies_facing: Some(bearing), balconies on the walls that face this compass bearing [deg]: 0 north, 90 east.
+// ochre_houses: ochre, tan and buff walls and weathered tiles; bare stone stays as it is.
+//
+// The outlines are drawn by us, by eye; licence: this repository's.
+(
+    areas: [
+        (
+            name: "Cefalù, the old town",
+            houses_from_lidar: true,
+            outline: [
+                (38.04037, 14.01944), (38.04075, 14.02001), (38.04103, 14.02096), (38.04143, 14.02166),
+                (38.04151, 14.02223), (38.04130, 14.02292), (38.04098, 14.02353), (38.04079, 14.02463),
+                (38.04058, 14.02468), (38.04044, 14.02393), (38.03963, 14.02394), (38.03952, 14.02349),
+                (38.03916, 14.02364), (38.03896, 14.02360), (38.03874, 14.02347), (38.03853, 14.02330),
+                (38.03835, 14.02307), (38.03809, 14.02292), (38.03786, 14.02280), (38.03760, 14.02268),
+                (38.03740, 14.02258), (38.03722, 14.02270), (38.03650, 14.02328), (38.03610, 14.02351),
+                (38.03600, 14.02235), (38.03680, 14.02191), (38.03689, 14.02138), (38.03734, 14.02099),
+                (38.03767, 14.02030), (38.03776, 14.01971), (38.03814, 14.01952), (38.03872, 14.01960),
+                (38.03913, 14.01976), (38.03994, 14.01968),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the houses behind the shore",
+            houses_in_rows: true,
+            houses_raised: true,
+            outline: [
+                (38.01064, 14.24959), (38.01092, 14.25021), (38.01056, 14.25056), (38.01002, 14.25056),
+                (38.00975, 14.25068), (38.00975, 14.25113), (38.00944, 14.25114), (38.00934, 14.25050),
+                (38.00924, 14.25050), (38.00899, 14.25089), (38.00877, 14.25121), (38.00857, 14.25160),
+                (38.00830, 14.25224), (38.00818, 14.25291), (38.00800, 14.25370), (38.00783, 14.25471),
+                (38.00749, 14.25471), (38.00747, 14.25352), (38.00744, 14.25296), (38.00746, 14.25262),
+                (38.00763, 14.25183), (38.00824, 14.25126), (38.00910, 14.25011), (38.00935, 14.24992),
+                (38.00948, 14.24962), (38.00950, 14.24937), (38.00992, 14.24942), (38.01001, 14.24971),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the slope over the coast road",
+            houses_in_rows: true,
+            houses_raised: true,
+            outline: [
+                (38.00733, 14.25321), (38.00734, 14.25412), (38.00676, 14.25481), (38.00608, 14.25482),
+                (38.00608, 14.25396), (38.00671, 14.25395), (38.00702, 14.25321),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the houses on the shore by the marina",
+            houses_in_rows: true,
+            balconies_facing: Some(0.0),
+            outline: [
+                (38.01085, 14.25055), (38.01085, 14.25101), (38.01056, 14.25118), (38.00975, 14.25125),
+                (38.00975, 14.25068), (38.01002, 14.25056),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the houses on the shore by the village",
+            houses_in_rows: true,
+            balconies_facing: Some(0.0),
+            outline: [
+                (38.00924, 14.25050), (38.00935, 14.25065), (38.00874, 14.25164), (38.00841, 14.25239),
+                (38.00835, 14.25306), (38.00826, 14.25458), (38.00837, 14.25667), (38.00812, 14.25671),
+                (38.00793, 14.25543), (38.00783, 14.25458), (38.00800, 14.25370), (38.00818, 14.25291),
+                (38.00830, 14.25224), (38.00857, 14.25160), (38.00877, 14.25121), (38.00899, 14.25089),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the houses on the shore in the east",
+            balconies_facing: Some(0.0),
+            outline: [
+                (38.00866, 14.25667), (38.00881, 14.25877), (38.00886, 14.25957), (38.00905, 14.26036),
+                (38.00837, 14.26037), (38.00823, 14.25889), (38.00812, 14.25671),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the last houses on the shore",
+            balconies_facing: Some(0.0),
+            outline: [
+                (38.00932, 14.26053), (38.00942, 14.26184), (38.00947, 14.26298), (38.00875, 14.26299),
+                (38.00869, 14.26128), (38.00891, 14.26054),
+            ],
+        ),
+        (
+            name: "Castel di Tusa, the old quarter by the castle",
+            ochre_houses: true,
+            outline: [
+                (38.01127, 14.24958), (38.01128, 14.25078), (38.01083, 14.25107), (38.00973, 14.25125),
+                (38.00973, 14.25074), (38.00948, 14.25079), (38.00939, 14.25048), (38.00974, 14.25005),
+                (38.00992, 14.24971),
+            ],
+        ),
+    ],
+)

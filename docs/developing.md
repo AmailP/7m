@@ -146,24 +146,33 @@ Workspace:
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
-  v12): `cargo run --release -p m7-osm -- OUT_DIR FOR_OSM [BRICK...]`.
+  v12): `cargo run --release -p m7-osm -- OUT_DIR OSM_SOURCES packaging/inputs/osm.txt packaging/inputs/osm-sources.ron [BRICK...]`.
 - `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
-  `cargo run --release -p m7-open -- OUT_DIR FOR_OPEN [BRICK...]`.
-  `FOR_OSM` and `FOR_OPEN` are the bakers' input folders. A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
+  `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron [BRICK...]`.
+  `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
+  `scripts/fetch-sources.sh sources [AREA]` downloads (930 MB in all; `--list` names the areas, `--check` compares a folder
+  with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
   file its path, SHA-256, bytes, source, licence and origin, tabs between. The baker stops on
-  anything not on it, on a content that is not its source's, and on a line that is not in the
-  reviewed list the program carries (`packaging/inputs/osm.txt`, `open.txt`). To add a file: put
-  it in the folder, add its line to both lists, and have the change to `packaging/inputs/` reviewed; a source that is new also
-  needs its row in the baker's `SOURCES` and its credit in `packaging/world/v12/`. The map
-  never goes into `for-open/`, nor anything made from it.
+  anything not on it, on a content that is not its folder's, and on a line that is not in the
+  reviewed list the run is given (`packaging/inputs/osm.txt`, `open.txt`), and prints which list and
+  description it was held to, with their SHA-256. To add a file: put
+  it in the folder, add its line to both lists, and have the change to `packaging/inputs/` reviewed. A new folder or source is described in
+  `packaging/inputs/osm-sources.ron` or `open-sources.ron` (their heads say how), and needs no code: the baker adds
+  its credit to the licence file it writes where `packaging/world/v12/` does not have it yet. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
+  (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
+  a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
+  says, and the baker stops where neither does. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
+  at the most (32 km by 32 km, as the box round them all). The map never goes into `sources/open/`, nor anything made from it.
+  `M7_FOR_OPEN=... cargo test --release -p m7-open --lib -- --ignored every_file` reads a whole folder of heights and
+  prints each source's range (2 s).
 - `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
 - `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists: what has no
   source. Its test `walls` reads `Cargo.lock` and the walled crates' sources: a new crate, a new
   dependency behind the walls, a new line of a manifest there (`tests/data/manifests.txt`) or one that
   opens a file (`tests/data/reaches_out.txt`) is entered there, and seen in review.
-- `scripts/bake-shut-in.sh NEW_OUT_DIR FOR_OSM FOR_OPEN [COMPARE_DIR]` (macOS) bakes both folders with
+- `scripts/bake-shut-in.sh NEW_OUT_DIR OSM_SOURCES OPEN_SOURCES [COMPARE_DIR]` (macOS) bakes both folders with
   everything but each baker's own input shut to it. An extract newly fetched from the map's
   service is checked before its line is approved: `M7_FOR_OSM=... cargo test --release -p m7-osm
   -- --ignored fetched`.
@@ -192,18 +201,41 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`), hold the map and the heights worked
   together. This version reads them and cannot make them: the baker that did, `m7-bake`, with
   `7m --bake-world`, is in the history up to commit 45e21439. `m7-osm` and `m7-open` write format
-  v12, which the game does not read yet. The one brick still written here is the lot's platform
+  v12, which the game reads too: `M7_WORLD=DIR/v11`, where
+  that folder holds `osm/` and `open/` (it has to be called `v11` so far). The one brick still written here is the lot's platform
   (`7m --bake-lot`). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
   every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
   folders and packs list.
+  `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
+  folder that holds `osm/` and `open/` of format v12, joins every brick there and names each
+  place that is wrong: walls, rails and earth on paving a car drives on, level crossings, railway
+  bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
+  what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
+  minute). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
+  tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
+  lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
+  where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
+  `what_the_map_does_not_have_is_listed` of the same tests writes to the file `$M7_UNMAPPED` what the
+  lidar shows in the towns and the map does not have, a line each: latitude and longitude, area,
+  height, and how even its surface is (a roof's is). In the game trees stand there.
   The places G and `--at NAME` go to are listed per level-5 cell in
   `osm/5/<token>.places` (`m7_scene::places`, JSON).
+  `cargo test --release -p m7-app -- --ignored every_stone_street` (with `M7_WORLD` set) checks that every
+  stone street of the bricks is drawn with the setts' pattern where the tyres meet it.
   `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
   `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
   `cargo test --release -p m7-app -- --ignored every_brick_holds_the_ground_set_it_draws`
   cuts every scene in `$M7_SCENES` into its bricks and names each square whose walls' earth,
   kerbs, railway bed, platforms or decks a brick lacks (seconds).
+- **Rules by area**: [`assets/scene-rules.ron`](../assets/scene-rules.ron), built into the game, has one entry
+  for each area where a joined brick differs from the default: a name, an outline in latitude and longitude
+  and what is switched on: `houses_from_lidar`, `houses_in_rows`, `houses_raised`, `balconies_facing` (a compass
+  bearing) and `ochre_houses`. A house goes by its middle. The last four put marks on the house
+  (`format::Marks`), and the drawing reads those alone: it knows no area and no place. A second area is a second
+  entry; a new switch is a field of `join::Area`. With `houses_from_lidar`, keep an
+  outline off the lines between bricks where blocks of houses reach more than 64 m over one: each brick cuts
+  such a block by the part of it that it sees.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
@@ -713,6 +745,30 @@ physics' height lookup along every road with and without the railway's bed
 busy machine its figures move by a few nanoseconds from run to run: compare runs taken
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
+
+### The places to check
+
+`crates/m7-app/tests/qa-places.ron` is the list of places the road tests drive, kept by hand: a stretch of up to
+200 m for each combination of the map's attributes the roads have (kind of road, surface, bridge or tunnel, one way,
+roundabout), places where things meet or end, and places where something was wrong once. Neither the game nor the
+bakers read it. Two tests do (`src/qa_tests.rs`), on a folder of bricks of both kinds:
+
+```sh
+M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app qa_tests -- --nocapture
+M7_PLACE=21 M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app the_places_to_check -- --nocapture
+```
+
+- `the_places_to_check_are_driven` drives them, both ways where the road is: the car touches nothing, keeps its lane
+  and arrives, there is no step under its wheels, the paving is the map's and drawn where it is felt. It loads the
+  bricks of the list alone and says in one line each what fails, with latitude, longitude and heading. `M7_PLACE` is
+  the number (`id`) of one place, which it keeps for good.
+- `the_list_has_every_combination_of_the_roads` reads the map's records alone: it fails where the roads have a
+  combination that is not on the list, with the line to add, and where a line of the list lies on no such road.
+
+A fault that is found adds a line. One known and not put right yet has `open: true`: it is reported and does not fail.
+The tests over every road of the bricks (`main_roads_are_driven_both_ways_without_contact`,
+`every_stone_street_is_drawn_with_the_pattern`) take minutes and are run by hand before a release or after a bake of
+every place, with `--ignored`; `M7_TILES=TOKEN,...` holds them to some bricks.
 
 ### The devices' figures
 
@@ -1723,8 +1779,11 @@ the start box, the start line and its gate's posts, the START board, the route a
 centre line, the ways in to the finish, the splits as checkpoints (a gate line each), the
 finish, the towns, and the route hint's cones. Every point is a latitude and longitude
 (8 decimals, about a millimetre). When the scene loads the game puts the file on the
-scene's roads (`road_course::from_file`): each street found by its way numbers, each line
-taken to its station. A line that does not cross its street is refused, and so is a file that
+scene's roads (`road_course::from_file`): each street found by its way numbers (`osm_way`, and
+`goes_on_as`, a list, where the map draws the street on as other ways: it is entered on the first and
+left on the last), each line taken to its station. A leg of the coast road has no numbers: it is the main road.
+Where that is two carriageways, one way against each other, the file has one line for both: a gate's band lies across
+both, and the car is on the course on the one that goes the run's way (`Resolved::on_course`). A line that does not cross its street is refused, and so is a file that
 is not JSON or misses a field: the log names the file (the built-in copy or the user's,
 by its path), the line and the field, and the scene has no timed run.
 

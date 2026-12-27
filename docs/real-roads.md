@@ -41,8 +41,11 @@ against the manifest and never deletes anything.
 
 - Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB: downloaded
   from the public open-data bucket `copernicus-dem-30m` on AWS (no sign-in). Credit:
-  "Contains modified Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and
-  Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA".
+  "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and
+  Space GmbH 2014-2018 provided under COPERNICUS by the
+  European Union and ESA; all rights reserved. The organisations in charge of the Copernicus
+  programme by law or by delegation do not incur any liability for any use of the Copernicus
+  WorldDEM-30"; both are passed on with whatever is made from it.
 - Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB: CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
   Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar)". The
   Ministry offers them only through its interactive download application
@@ -210,9 +213,11 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
 - Roads, railway, coastline, buildings, land cover: © OpenStreetMap contributors (ODbL)
 - Road widths and ground types: measured on the AGEA orthophotos of 2019 (20 cm), shown by
   the map service of the Regione Siciliana (SITR). No part of the pictures is distributed.
-- Panorama and lidar hole filling: "Contains modified Copernicus DEM data, © DLR e.V.
-  2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
-  the European Union and ESA". Modified: resampled to 60 m, shifted by the median
+- Panorama and lidar hole filling: "produced using Copernicus WorldDEM-30 © DLR
+  e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the
+  European Union and ESA; all rights reserved. The organisations in charge of the Copernicus
+  programme by law or by delegation do not incur any liability for any use of the Copernicus
+  WorldDEM-30". Modified: resampled to 60 m, shifted by the median
   lidar - Copernicus difference, blended into the lidar.
 - Colours of the ground, sea and hills were checked against Copernicus Sentinel-2
   imagery (2025), which is not copied into the scene: "Contains modified Copernicus
@@ -322,14 +327,13 @@ folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
 `docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** Each baker has an input folder of its own and reads
 nothing else; `docs/developing.md` says how a file gets into one. The game reads v11 for now.
 
-- The ODbL Baker, `m7-osm`, writes `osm/` from the map's files (`<region>/osm.json`,
-  `osm_extra.json`, `osm_water.json`): roads, paths, houses, barriers, land, water, lines and points, seen
+- The ODbL Baker, `m7-osm`, writes `osm/` from the map's extracts (Overpass JSON, a folder to a region): roads, paths, houses, barriers, land, water, lines and points, seen
   from above, each with its kind and with what the map says of it that changes the look or the driving
   (`crates/m7-osm-format/src/says.rs` has the list). What the map does not say is not stored: a width by the road's
   class, the edge of a junction or a lane line is worked out by the game, so changing such a rule bakes nothing
   again. Where two extracts hold the same element, the region named first on the list has the word.
-- The CC Baker, `m7-open`, writes `open/` from elevation files (`<region>/ground/`,
-  `<region>/surface/`, `copernicus/`): the ground's heights on 2 m nodes where the terrain model has a value for them
+- The CC Baker, `m7-open`, writes `open/` from elevation files (GeoTIFF, folders of ground, surface and coarse model as
+  `packaging/inputs/open-sources.ron` describes them): the ground's heights on 2 m nodes where the terrain model has a value for them
   (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the
   ground round them), what stands on it and its highest points, the flat surfaces over it (decks and roofs), terrace walls,
   and the Copernicus model round the wide holes and round about. No road is cut into the ground and a wide hole stays
@@ -432,9 +436,12 @@ the help overlay, in [SCENE-LICENCE.md](../SCENE-LICENCE.md)):
   surface models), CC BY 4.0. Modified: averaged onto the scene grid, roads carved in,
   lake beds drawn.
 - Roads, lakes, buildings, land cover: © OpenStreetMap contributors (ODbL).
-- Panorama, and the levels of the lakes beyond the lidar: "Contains modified Copernicus
-  DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided
-  under COPERNICUS by the European Union and ESA".
+- Panorama, and the levels of the lakes beyond the lidar: "produced using
+  Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+  provided under COPERNICUS by the
+  European Union and ESA; all rights reserved. The organisations in charge of the Copernicus
+  programme by law or by delegation do not incur any liability for any use of the Copernicus
+  WorldDEM-30".
 - No orthophotos or satellite imagery were used.
 - The baked file is a database derived from OpenStreetMap, offered under the Open
   Database License 1.0 with these credits.

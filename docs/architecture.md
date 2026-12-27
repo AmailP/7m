@@ -43,35 +43,73 @@ flowchart LR
 Ten crates: two programs a player runs (`7m`, `m7-mcp`), two developer tools (the bakers `m7-osm`
 and `m7-open`), and the libraries under them. Dependencies go one way, game → scene → physics; nothing points back up.
 
-**Every file the two bakers write holds sources of one licence group.** The **ODbL Baker** (`m7-osm`) reads
-OpenStreetMap alone and writes `osm/`; the **CC Baker** (`m7-open`) reads open elevation data alone and
-writes `open/` (format v12). The game does not read these two folders yet: it reads bricks of format v11,
-which hold the two sources worked together and which nothing here can make any more, but for the lot's
-platform (`7m --bake-lot`). What holds the wall between them
-([design note](superpowers/specs/2026-12-25-sources-apart-design.md)):
+**Every file a tool of ours writes holds sources of one licence group.** So the data goes one way too:
+
+```
+LiDAR -----------------\
+                        >--> CC Baker ----> open/ (CC)  --\
+Overrides of the lidar-/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
+Overrides of the map --\                                  /         \                                  /
+                        >--> ODbL Baker --> osm/ (ODbL) -/           \--> Scene Loader (the game) <---/
+OSM -------------------/
+```
+
+The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
+ourselves goes to the baker whose source it overrides, in that source's form (none is in either so far). No arrow joins the two, and none leads from the bricks back into a
+baker; the two folders first meet in the game. The packager copies bricks folder by folder.
+The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
+together and which nothing here can make any more, but for the lot's platform (`7m --bake-lot`).
+
+`osm/` holds what the map says and no more: no width by class, no junction, no triangle. The game applies the rules in
+the join (`m7_scene::join`), in this order for one brick:
+
+| Module | From | Makes |
+| --- | --- | --- |
+| `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
+| `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
+| `land` | both folders | the finished ground, the sea |
+| `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
+| `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
+| `rules` | `assets/scene-rules.ron` | what is done otherwise than by default, by area: houses from the lidar in an old town; marks on the houses for how they are drawn (tight rows, taller, balconies, ochre walls) |
+| `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
+| `clear` | the finished paving | walls and rails, cut where they would stand on it |
+| `things` | both folders, the roads | houses, walls, bollards, culverts, trees, rails, land cover |
+| `signs` | the map, the roads | signs and what they say |
+| `far` | both folders | what is seen from far |
+
+`world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours
+own; those are made from the neighbours' files, without building them, and kept, or waited for where the
+neighbour is being joined itself. So no brick depends on which others are loaded. Work whose parts need nothing of each
+other (junction squares, houses) goes over several threads (`side`), one after the other in a browser.
+
+What holds the wall ([design note](superpowers/specs/2026-12-25-sources-apart-design.md)):
 
 - each folder's form (types, writer, reader) is a crate of its own, `m7-osm-format` and
-  `m7-open-format`, over `m7-cells`, which holds only what has no source; a baker depends on its own form, and
-  the game on no baker (`crates/m7-cells/tests/walls.rs` reads `Cargo.lock`);
+  `m7-open-format`, over `m7-cells`, which holds only what has no source; a baker depends on its own form, the
+  game on both and on no baker (`crates/m7-cells/tests/walls.rs` reads `Cargo.lock`);
 - a baker reads files only through `m7-inputs`: an input folder of its own, each file on a reviewed
-  list (`packaging/inputs/`) with its source, licence, origin and checksum, and of its source's form
-  by content. Anything else stops the bake.
+  list (`packaging/inputs/osm.txt`, `open.txt`) with its source, licence, origin and checksum, and of
+  the form its folder is said to hold, by content. Anything else stops the bake;
+- a baker names no source, file or place in its code (a test holds this): which sources there are,
+  under which licence, and what each folder holds is described beside the lists
+  (`osm-sources.ron`, `open-sources.ron`), and both files are given to the baker at each run; where a GeoTIFF lies, its coordinate system, its scale
+  and its no-data value come from the file.
 
 ```mermaid
 flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
-    rawosm[("for-osm/<br/><i>the map's files,<br/>not in git</i>")]
-    rawopen[("for-open/<br/><i>elevation files,<br/>not in git</i>")]
+    rawosm[("sources/osm/<br/><i>the map's files,<br/>not in git</i>")]
+    rawopen[("sources/open/<br/><i>elevation files,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
         game["<b>7m</b> (m7-app)<br/>Bevy + egui game: window, input, views,<br/>HUD, audio, force feedback, Sim core,<br/>control channel"]
         mcp["<b>m7-mcp</b><br/>stdio MCP server, serde_json only"]
-        scene["<b>m7-scene</b> (lib)<br/>scene and brick formats (v11),<br/>SceneTerrain, the ground set, shapes"]
+        scene["<b>m7-scene</b> (lib)<br/>scene and brick formats (v11),<br/>the join of `osm/` and `open/`,<br/>SceneTerrain, the ground set, shapes"]
         osm["<b>m7-osm</b> (lib + bin)<br/>the ODbL Baker"]
         open["<b>m7-open</b> (lib + bin)<br/>the CC Baker"]
-        inputs["<b>m7-inputs</b> (lib)<br/>the door to an input folder:<br/>lists, checksums, content"]
+        inputs["<b>m7-inputs</b> (lib)<br/>the door to an input folder:<br/>lists, descriptions,<br/>checksums, content"]
         fosm["<b>m7-osm-format</b> (lib)<br/>osm/: types, writer, reader"]
         fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
         cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
@@ -109,11 +147,11 @@ flowchart TB
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 700 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 750 together |
-| `m7-inputs` | library | nothing | about 430 |
+| `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 670 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 1 950 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`, `miniz_oxide` (GeoTIFF tiles) | about 3 300 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 18 000, of which the ground set (`ground.rs`) about 3 800 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems) | about 4 000 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 24 000, of which the join (`join/`) about 5 000 and the ground set (`ground.rs`) about 3 800 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -438,8 +476,8 @@ Points that hold the design together:
   pitch from its row spacing. The setts' triangles are a draw group of their own
   (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
   their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
-  (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
-  bricks) shows them in the paving's mean colour.
+  (`Tiles::lay_setts`). A scene file's chunks and a brick's pictures carry the places alike
+  (`meshfile::Part::uv`) and are drawn with one material (`setts_view::Look`).
 - **One list of what a drive changes.** The scene is as it was baked; what any car has changed
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
   contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as
@@ -541,10 +579,12 @@ Points that hold the design together:
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
   it (`world::GRID_ANCHOR`), and a folder holds one frame per region (`world_bricks::regions`: the
   level-5 cells baked in it), each an area that G, `--at` and the globe open on the way to a
-  place of it. Bricks added to a level-5 cell a region already held took that region's frame
+  place of it. Bricks of format v11 added to a level-5 cell a region already held took that region's frame
   (the lot's platform in the coast-and-Busa pack is one
   more brick of the Busa's region, 311 km from its origin). `World`
-  reads a region through one directory per level-5 cell its far cells lie in
+  reads all its ground through its own region, the far ground of the level-5 cells beside it
+  too (within 32 km of its bricks: `world_folders::FAR_VIEW`), so hills do not end at a
+  cell's side. It reads a region through one directory per level-5 cell its far cells lie in
   (`Bricks::directories`), and a globe dive goes to the region whose bricks hold the
   place's level-11 cell (`AreaFrame::holds`), however far from its frame's origin. The sea
   level is each level-9 header's own, as its bake gave it, collected as the directory is

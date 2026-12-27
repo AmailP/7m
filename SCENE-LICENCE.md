@@ -38,9 +38,13 @@ online. They are databases made from the sources below, kept in two sets, each w
   river beds and terraces; some features the map lacks were drawn from them.
   <https://map.sitr.regione.sicilia.it> No part of the pictures is in the scene: the
   measurements are numbers and the drawn features outlines of our own.
-- **Panorama and lidar hole filling:** contains modified Copernicus DEM data, © DLR e.V.
-  2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
-  the European Union and ESA. Modified: resampled to 60 m, shifted by the median lidar −
+- **Panorama and lidar hole filling:** produced using Copernicus WorldDEM-30 © DLR e.V.
+  2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by
+  the European Union and ESA; all rights reserved. The organisations in charge of the
+  Copernicus programme by law or by delegation do not incur any liability for any use of
+  the Copernicus WorldDEM-30. Whoever passes the scene on passes on this notice and this
+  sentence with it.
+  Modified: resampled to 60 m, shifted by the median lidar −
   Copernicus difference, blended into the lidar; in `busa` also the levels of the lakes
   beyond the lidar, and the cells of their beds and shores set from those levels.
 

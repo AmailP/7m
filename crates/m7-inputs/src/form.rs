@@ -5,10 +5,9 @@
 pub enum Form {
     /// An extract of the map: Overpass JSON whose header names OpenStreetMap.
     MapExtract,
-    /// Heights as a GeoTIFF: one 32-bit floating-point sample to a pixel.
+    /// Heights as a TIFF: whole numbers of 16 bits or more, or floating-point numbers, that are
+    /// no colours.
     HeightTiff,
-    /// Heights as an ESRI ASCII grid.
-    HeightGrid,
     /// A picture: JPEG, PNG, or a TIFF that is no grid of heights.
     Picture,
     /// A file this project compiled (a brick, a list, a scene file, a model: they all begin
@@ -30,8 +29,6 @@ impl Form {
                 Some(false) => Form::Picture,
                 None => Form::Other,
             }
-        } else if b.get(..5).is_some_and(|w| w.eq_ignore_ascii_case(b"ncols")) && b.get(5).is_some_and(|c| c.is_ascii_whitespace()) {
-            Form::HeightGrid
         } else if map_extract(b) {
             Form::MapExtract
         } else {
@@ -43,7 +40,6 @@ impl Form {
         match self {
             Form::MapExtract => "an extract of the map",
             Form::HeightTiff => "a GeoTIFF of heights",
-            Form::HeightGrid => "an ASCII grid of heights",
             Form::Picture => "a picture",
             Form::Compiled => "a file compiled by this project",
             Form::Other => "a file of no known form",
@@ -51,30 +47,47 @@ impl Form {
     }
 }
 
-/// Whether a TIFF holds one 32-bit float to a pixel; None where it is no whole TIFF.
+/// Whether a TIFF or a BigTIFF holds numbers that can be heights and are no colours; None where
+/// it is no whole TIFF.
 fn tiff(b: &[u8]) -> Option<bool> {
     let le = b.starts_with(b"II");
-    let u16_at = |at: usize| b.get(at..at + 2).map(|s| if le { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) });
-    let u32_at = |at: usize| Some(if le { u16_at(at)? as u32 | (u16_at(at + 2)? as u32) << 16 } else { (u16_at(at)? as u32) << 16 | u16_at(at + 2)? as u32 });
-    if u16_at(2)? != 42 {
-        return None;
-    }
-    let dir = u32_at(4)? as usize;
-    // (what a TIFF without the tag has: 1 sample, of 1 bit, a whole number)
-    let (mut samples, mut bits, mut format) = (1, 1, 1);
-    for k in 0..u16_at(dir)? as usize {
-        let at = dir + 2 + 12 * k;
-        let one = u16_at(at + 2)? == 3 && u32_at(at + 4)? == 1;
-        // (more than one value is one for each of several samples)
-        let v = if one { u16_at(at + 8)? } else { 0 };
-        match u16_at(at)? {
-            277 => samples = v,
-            258 => bits = v,
-            339 => format = v,
+    // (a whole number of `n` bytes)
+    let at = |at: usize, n: usize| {
+        let s = b.get(at..at.checked_add(n)?)?;
+        let add = |v: u64, c: &u8| v << 8 | *c as u64;
+        Some(if le { s.iter().rev().fold(0, add) } else { s.iter().fold(0, add) })
+    };
+    // Of either kind: where the directory begins, the bytes of its count, of an entry, and of a
+    // count or a value in one.
+    let (dir, head, step, wide) = match at(2, 2)? {
+        42 => (at(4, 4)?, 2, 12, 4),
+        43 if at(4, 2)? == 8 => (at(8, 8)?, 8, 20, 8),
+        _ => return None,
+    };
+    let dir = usize::try_from(dir).ok()?;
+    // (what a TIFF without the tag has: samples of 1 bit, whole numbers)
+    let (mut bits, mut format, mut meaning) = (1, 1, None);
+    for k in 0..usize::try_from(at(dir, head)?).ok()? {
+        let e = dir.checked_add(head + step * k)?;
+        let (tag, kind, count) = (at(e, 2)?, at(e + 2, 2)?, at(e + 4, wide)?);
+        // (one value for each sample: the first says it, and the reader stops where they differ)
+        let value = if kind != 3 {
+            None
+        } else if count.checked_mul(2)? <= wide as u64 {
+            at(e + 4 + wide, 2)
+        } else {
+            at(usize::try_from(at(e + 4 + wide, wide)?).ok()?, 2)
+        };
+        match tag {
+            258 => bits = value?,
+            262 => meaning = value,
+            339 => format = value?,
             _ => {}
         }
     }
-    Some((samples, bits, format) == (1, 32, 3))
+    // (262: 0 and 1 are shades, darkest or lightest first, and what a grid of numbers has; the
+    // others are colours)
+    Some(bits >= 16 && matches!(format, 1..=3) && matches!(meaning, Some(0 | 1)))
 }
 
 /// Whether this is JSON whose header, before its elements, is an answer of the map's
