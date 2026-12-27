@@ -1,13 +1,16 @@
-//! What a baker's sources are, from the text that describes them (`packaging/inputs/`,
-//! `*-sources.txt`): each one's name, licence and credit, what its folders hold, and what its
-//! files leave out.
+//! What a baker's sources are, from the file that describes them (a `.ron` in `packaging/inputs/`): each
+//! one's name, licence and credit, what its folders hold, and what else there is to say of its files.
 //!
 //! ```text
-//! # words
-//! [Name as the list of files gives it]
-//! licence = ...
-//! credit = ...
-//! ground = region/folder
+//! [
+//!     (
+//!         name: "as the list of files gives it",
+//!         licence: "...",
+//!         credit: "...",
+//!         folders: [("ground", "region/folder")],
+//!         says: [("key", "...")],
+//!     ),
+//! ]
 //! ```
 //!
 //! What a baker takes at all ([`Takes`]) is the baker's own to say: the licences, the roles a
@@ -15,6 +18,7 @@
 //! fault.
 
 use crate::Form;
+use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a baker takes.
@@ -45,6 +49,7 @@ pub struct Folder {
 pub struct Source {
     pub name: String,
     pub licence: String,
+    credit: String,
     pub folders: Vec<Folder>,
     says: BTreeMap<String, String>,
 }
@@ -61,42 +66,49 @@ fn words(t: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A source as the file writes it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Written {
+    name: String,
+    licence: String,
+    credit: String,
+    /// The role and the path.
+    folders: Vec<(String, String)>,
+    /// The key and what it says.
+    says: Vec<(String, String)>,
+}
+
 /// The sources a text describes, in its order, or every fault in it.
 pub fn sources(text: &str, takes: &Takes) -> Result<Vec<Source>, Vec<String>> {
+    let written: Vec<Written> = ron::from_str(text).map_err(|e| vec![format!("the sources' description: {e}")])?;
     let (mut out, mut faults): (Vec<Source>, Vec<String>) = Default::default();
-    for (n, l) in text.lines().enumerate().map(|(n, l)| (n + 1, l.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#')) {
-        if let Some(name) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            if name.is_empty() || name != words(name) {
-                faults.push(format!("the sources' description, line {n}: no name: {l}"));
-            }
-            if out.iter().any(|s| s.name == name) {
-                faults.push(format!("{name}: described twice"));
-            }
-            out.push(Source { name: name.into(), licence: String::new(), folders: Vec::new(), says: BTreeMap::new() });
-            continue;
+    for w in written {
+        let name = w.name;
+        if name.is_empty() || name != words(&name) {
+            faults.push(format!("'{name}': no name for a source"));
         }
-        let Some((key, value)) = l.split_once('=').map(|(k, v)| (k.trim(), v.trim())).filter(|(_, v)| !v.is_empty()) else {
-            faults.push(format!("the sources' description, line {n}: neither [a source] nor key = value: {l}"));
-            continue;
-        };
-        let Some(s) = out.last_mut() else {
-            faults.push(format!("the sources' description, line {n}: before the first [source]: {l}"));
-            continue;
-        };
-        if let Some((role, form)) = takes.roles.iter().find(|r| r.0 == key) {
-            if value.split('/').any(|p| p.is_empty() || p == "." || p == "..") || value.contains('\\') {
-                faults.push(format!("{}: {key} = {value}: not a folder of the input folder", s.name));
-            }
-            s.folders.push(Folder { role: role.to_string(), path: value.into(), form: *form });
-        } else if key == "licence" && s.licence.is_empty() {
-            s.licence = value.into();
-        } else if key == "licence" || s.says.contains_key(key) {
-            faults.push(format!("{}: {key}: said twice", s.name));
-        } else if key == "credit" || takes.keys.contains(&key) {
-            s.says.insert(key.into(), value.into());
-        } else {
-            faults.push(format!("{}: {key}: not a word this baker knows", s.name));
+        if out.iter().any(|s| s.name == name) {
+            faults.push(format!("{name}: described twice"));
         }
+        let mut s = Source { name: name.clone(), licence: w.licence, credit: w.credit, folders: Vec::new(), says: BTreeMap::new() };
+        for (role, path) in w.folders {
+            if path.split('/').any(|p| p.is_empty() || p == "." || p == "..") || path.contains('\\') {
+                faults.push(format!("{name}: {path}: not a folder of the input folder"));
+            }
+            match takes.roles.iter().find(|r| r.0 == role) {
+                Some((_, form)) => s.folders.push(Folder { role, path, form: *form }),
+                None => faults.push(format!("{name}: {role}: not a kind of folder this baker knows")),
+            }
+        }
+        for (key, value) in w.says {
+            if !takes.keys.contains(&key.as_str()) {
+                faults.push(format!("{name}: {key}: not a word this baker knows"));
+            } else if s.says.insert(key.clone(), value).is_some() {
+                faults.push(format!("{name}: {key}: said twice"));
+            }
+        }
+        out.push(s);
     }
     let credits = words(takes.credits);
     let mut folders = BTreeSet::new();
@@ -105,10 +117,9 @@ pub fn sources(text: &str, takes: &Takes) -> Result<Vec<Source>, Vec<String>> {
         if !takes.licences.contains(&s.licence.as_str()) {
             faults.push(format!("{name}: under '{}', where this baker takes {}", s.licence, takes.licences.join(", ")));
         }
-        match s.says("credit") {
-            None => faults.push(format!("{name}: no credit")),
-            Some(c) if !credits.contains(&words(c)) => faults.push(format!("{name}: its credit does not stand in the licence of what is baked: {c}")),
-            Some(_) => {}
+        let credit = words(&s.credit);
+        if credit.is_empty() || !credits.contains(&credit) {
+            faults.push(format!("{name}: its credit does not stand in the licence of what is baked: {credit}"));
         }
         if s.folders.is_empty() {
             faults.push(format!("{name}: no folder"));

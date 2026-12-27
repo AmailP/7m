@@ -11,7 +11,10 @@
 //! - each file lies in a folder of that source, which says what the file is to the baker, and its
 //!   content is of the form that goes with it ([`Form`]), whatever its name says;
 //! - the list is one that was read by a person: its lines are lines of the reviewed list the
-//!   program carries, and of each region it has all of them.
+//!   baker is given (`packaging/inputs/`), and of each region it has all of them.
+//!
+//! The reviewed list and the sources' description are read at each run, from outside the input folder;
+//! the run says which they were ([`Inputs::summary`]).
 //!
 //! What is read afterwards ([`Inputs::bytes`]) is checked again against the list.
 
@@ -61,6 +64,8 @@ pub struct Inputs {
     root: PathBuf,
     sources: Vec<Source>,
     entries: Vec<Entry>,
+    /// What it was held to, in words.
+    held_to: String,
 }
 
 /// The sources that `text` describes, as a baker that takes `takes` reads it, or every fault in it.
@@ -193,10 +198,22 @@ pub fn apart(target: &Path, input: &Path) -> Result<(), String> {
 }
 
 impl Inputs {
+    /// The input folder `root` of a baker that takes `takes`, held to the files `reviewed` (the
+    /// list) and `described` (the sources): [`Inputs::held_to`] their texts.
+    pub fn open(root: &Path, takes: &Takes, reviewed: &Path, described: &Path) -> Result<Inputs, String> {
+        let text = |p: &Path| {
+            // (a folder that approves itself is approved by nobody)
+            apart(p, root)?;
+            let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            Ok::<_, String>((format!("  held to {}, SHA-256 {}\n", p.display(), sha256(t.as_bytes())), t))
+        };
+        let ((a, reviewed), (b, described)) = (text(reviewed)?, text(described)?);
+        Ok(Inputs { held_to: a + &b, ..Inputs::held_to(root, takes, &described, &reviewed)? })
+    }
+
     /// The input folder `root` of a baker that takes `takes`, its sources as `described`, held to
-    /// `reviewed`, the list its program carries. Every file is read whole. The error names every
-    /// fault found.
-    pub fn open(root: &Path, takes: &Takes, described: &str, reviewed: &str) -> Result<Inputs, String> {
+    /// this `reviewed` list. Every file is read whole. The error names every fault found.
+    pub fn held_to(root: &Path, takes: &Takes, described: &str, reviewed: &str) -> Result<Inputs, String> {
         let sources = crate::described(described, takes)?;
         let list = root.join(LIST);
         let text = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}: an input folder has a list of its files", list.display()))?;
@@ -220,7 +237,7 @@ impl Inputs {
         }
         let known: BTreeSet<&str> = lines(reviewed).collect();
         for l in lines(&text).filter(|l| !known.contains(l)) {
-            faults.push(format!("{}: not on the reviewed list this program carries", l.split('\t').next().unwrap_or("")));
+            faults.push(format!("{}: not on the reviewed list", l.split('\t').next().unwrap_or("")));
         }
         let regions: BTreeSet<&str> = listed.iter().map(|p| region(p)).collect();
         for p in known.iter().map(|l| l.split('\t').next().unwrap_or("")) {
@@ -241,7 +258,7 @@ impl Inputs {
             let what = std::fs::read(root.join(p)).map_or("a file that cannot be read", |b| Form::of(&b).words());
             faults.push(format!("{p}: not on the list ({what})"));
         }
-        let inputs = Inputs { root: root.to_path_buf(), sources, entries };
+        let inputs = Inputs { root: root.to_path_buf(), sources, entries, held_to: String::new() };
         faults.extend(each(&inputs.entries, |e| inputs.check(e).err()).into_iter().flatten());
         if faults.is_empty() {
             Ok(inputs)
@@ -301,6 +318,7 @@ impl Inputs {
             let s = by.entry((&self.sources[e.source].name, &self.sources[e.source].licence)).or_default();
             *s = (s.0 + 1, s.1 + e.bytes);
         }
-        by.iter().map(|((n, l), (k, b))| format!("  {n} ({l}): {k} files, {:.1} MB\n", *b as f64 / 1e6)).collect()
+        let files: String = by.iter().map(|((n, l), (k, b))| format!("  {n} ({l}): {k} files, {:.1} MB\n", *b as f64 / 1e6)).collect();
+        files + &self.held_to
     }
 }

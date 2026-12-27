@@ -2,10 +2,10 @@
 //! input folder and nothing else, and says what they say. A made-up slope by the coast at
 //! 38.03 N, 14.13 E.
 
-use crate::{geo, write, Region, Sources, DESCRIBED, REVIEWED, TAKES};
+use crate::{geo, write, Region, Sources, TAKES};
 use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::Cell;
-use m7_inputs::{sha256, Form, LIST};
+use m7_inputs::{sha256, Form, Inputs, LIST};
 use m7_open_format::{frame_of, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,19 +14,26 @@ const ZONE: u32 = 33;
 /// The zone the first lidar's files are in, one off from the slope's own.
 const OFF_ZONE: u32 = 32;
 
+/// The reviewed list and the sources, as the repository has them.
+const REVIEWED: &str = include_str!("../../../packaging/inputs/open.txt");
+const DESCRIBED: &str = include_str!("../../../packaging/inputs/open.ron");
+
+/// What a made-up source's heights are.
+pub const SEA: (&str, &str) = ("heights", "metres above the sea");
+
 /// A made-up source.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Made {
     pub name: &'static str,
     pub licence: &'static str,
-    /// Its description, beside its folders.
-    says: &'static str,
+    /// What else its description says.
+    says: &'static [(&'static str, &'static str)],
 }
 /// A lidar whose pixels are its own cells.
-pub const OWN: Made = Made { name: "First lidar", licence: "CC BY 4.0", says: "heights = metres above the sea\n" };
+pub const OWN: Made = Made { name: "First lidar", licence: "CC BY 4.0", says: &[SEA] };
 /// A lidar whose pixels are copies of a metric grid's.
-pub const COPIED: Made = Made { name: "Second lidar", licence: "CC BY 4.0", says: "heights = metres above the sea\ncells = copies of a 2 m UTM grid\n" };
-const COARSE: Made = Made { name: "A coarse model", licence: "Copernicus DEM licence", says: "heights = metres above the sea\n" };
+pub const COPIED: Made = Made { name: "Second lidar", licence: "CC BY 4.0", says: &[SEA, ("cells", "copies of a 2 m UTM grid")] };
+const COARSE: Made = Made { name: "A coarse model", licence: "Copernicus DEM licence", says: &[SEA] };
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -108,11 +115,19 @@ fn described(all: &[File]) -> String {
         by.entry(s.name).or_insert((*s, Default::default())).1.insert(p.rsplit_once('/').unwrap().0);
     }
     let role = |f: &str| ["ground", "surface"].into_iter().find(|r| f.ends_with(&format!("/{r}"))).unwrap_or("coarse");
-    let one = |(s, folders): &(Made, std::collections::BTreeSet<&str>)| {
-        let folders: String = folders.iter().map(|f| format!("{} = {f}\n", role(f))).collect();
-        format!("[{}]\nlicence = {}\ncredit = CC BY 4.0\n{}{folders}", s.name, s.licence, s.says)
-    };
-    by.values().map(one).collect()
+    by.values().map(|(s, folders)| s.described(&folders.iter().map(|f| (role(f), *f)).collect::<Vec<_>>(), s.says)).collect()
+}
+
+impl Made {
+    /// Its description, with these folders and words.
+    pub fn described(&self, folders: &[(&str, &str)], says: &[(&str, &str)]) -> String {
+        format!("(name: {:?}, licence: {:?}, credit: \"CC BY 4.0\", folders: {folders:?}, says: {says:?}),\n", self.name, self.licence)
+    }
+}
+
+/// An input folder held to these descriptions and this list.
+fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
+    Sources::of(Inputs::held_to(root, &TAKES, &format!("[{described}]"), reviewed)?)
 }
 
 /// An input folder of these files, and its list.
@@ -134,7 +149,7 @@ pub fn sources(all: &[File]) -> Sources {
 /// The same, its sources so described.
 pub fn described_as(all: &[File], text: &str) -> Sources {
     let (at, l) = laid(all);
-    Sources::held_to(&at, text, &l).unwrap()
+    held_to(&at, text, &l).unwrap()
 }
 
 fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -286,31 +301,31 @@ fn nothing_of_the_map_comes_in_whatever_its_name_and_its_line_say() {
             let (at, _) = laid(&all);
             let l = list(&good);
             std::fs::write(at.join(LIST), &l).unwrap();
-            let e = Sources::held_to(&at, &text, &l).err().unwrap();
+            let e = held_to(&at, &text, &l).err().unwrap();
             assert!(e.contains(&format!("{path}: not on the list ({says})")), "{what}: {e}");
             // On the list under a source of ours, and on the reviewed one.
             let (at, l) = laid(&all);
-            let e = Sources::held_to(&at, &text, &l).err().unwrap();
+            let e = held_to(&at, &text, &l).err().unwrap();
             assert!(e.contains(&format!("{path}: {says}, where '{}' gives", source.name)), "{what}: {e}");
             // On the list as what it is.
             all.last_mut().unwrap().2 = MAP;
             let (at, l) = laid(&all);
-            let e = Sources::held_to(&at, &text, &l).err().unwrap();
+            let e = held_to(&at, &text, &l).err().unwrap();
             assert!(e.contains(&format!("{path}: its source is 'OpenStreetMap', which is none of this baker's")), "{what}: {e}");
             assert_eq!(e.matches("\n  ").count(), 1, "{e}");
         }
     }
     // Described as a source of this baker, under its own licence, and as heights under another's.
     let (at, l) = laid(&good);
-    let map = "[OpenStreetMap]\nlicence = ODbL 1.0\ncredit = CC BY 4.0\nground = r9/ground\n";
-    let e = Sources::held_to(&at, &format!("{}{map}", described(&good)), &l).err().unwrap();
+    let map = |role: &str| MAP.described(&[(role, "r9/ground")], &[]);
+    let e = held_to(&at, &format!("{}{}", described(&good), map("ground")), &l).err().unwrap();
     assert!(e.contains("OpenStreetMap: under 'ODbL 1.0', where this baker takes CC BY 4.0, Copernicus DEM licence"), "{e}");
-    let e = Sources::held_to(&at, &format!("{}{}", described(&good), map.replace("ground", "map")), &l).err().unwrap();
-    assert!(e.contains("OpenStreetMap: map: not a word this baker knows"), "{e}");
+    let e = held_to(&at, &format!("{}{}", described(&good), map("map")), &l).err().unwrap();
+    assert!(e.contains("OpenStreetMap: map: not a kind of folder this baker knows"), "{e}");
 }
 
 /// The other baker's source, as it would stand on a list.
-const MAP: Made = Made { name: "OpenStreetMap", licence: "ODbL 1.0", says: "" };
+const MAP: Made = Made { name: "OpenStreetMap", licence: "ODbL 1.0", says: &[] };
 
 #[test]
 fn a_region_is_one_lidars_ground_and_surface() {
@@ -321,7 +336,7 @@ fn a_region_is_one_lidars_ground_and_surface() {
     let deep = |f: &str| ("r0/ground/deep/a.tif".to_string(), s[0].1.clone(), if f.is_empty() { OWN } else { COPIED });
     // A folder nothing describes.
     let (at, l) = laid(&with(deep("")));
-    let e = Sources::held_to(&at, &described(&with(s[0].clone())).replace("ground = ground\n", ""), &l).err().unwrap();
+    let e = held_to(&at, &described(&with(s[0].clone())).replace("(\"ground\", \"ground\")", ""), &l).err().unwrap();
     assert!(e.contains("r0/ground/deep/a.tif: in no folder of 'First lidar'"), "{e}");
     assert!(fault(with(("r0/b/ground/a.tif".into(), s[0].1.clone(), COPIED))).contains("a region is one lidar's, 'Second lidar' beside 'First lidar'"));
     assert!(fault(with(("near/a.tif".into(), tile.1.clone(), OWN))).contains("a second coarse model"));

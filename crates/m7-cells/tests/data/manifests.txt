@@ -13,6 +13,8 @@ m7-inputs: edition.workspace = true
 m7-inputs: license.workspace = true
 m7-inputs: description = "The one door to a baker's input folder: every file listed, of a source of that baker's, and what its content says it is."
 m7-inputs: [dependencies]
+m7-inputs: ron = "0.12"
+m7-inputs: serde = { version = "1", features = ["derive"] }
 m7-osm-format: [package]
 m7-osm-format: name = "m7-osm-format"
 m7-osm-format: version.workspace = true

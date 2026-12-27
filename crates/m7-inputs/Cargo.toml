@@ -5,5 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "The one door to a baker's input folder: every file listed, of a source of that baker's, and what its content says it is."
 
-# None: this crate knows no source and no format (crates/m7-cells/tests/walls.rs).
+# This crate knows no source and no format of data (crates/m7-cells/tests/walls.rs).
 [dependencies]
+# The file that describes the sources is RON. (The engine brings both already.)
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }

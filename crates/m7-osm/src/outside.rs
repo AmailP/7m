@@ -1,10 +1,10 @@
 //! The rule of `osm/`, held from outside: it is made from the files of the ODbL Baker's own
 //! input folder, which are the map's, and nothing else.
 
-use crate::{compile, write, Sources, DESCRIBED, REVIEWED, TAKES};
+use crate::{compile, write, Sources, TAKES};
 use m7_cells::object::{index_of, INDEX, LEVEL, LIST_LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
-use m7_inputs::{sha256, LIST};
+use m7_inputs::{sha256, Inputs, LIST};
 use m7_osm_format::{frame_of, key, land, middle, step, way, Brick, Kind, Line, List, Object, Road, LICENCE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -66,14 +66,28 @@ fn map_file(name: &str, date: &str, elements: &[String]) -> File {
     (name.into(), format!("{{{head},\"elements\":[{}]}}", elements.join(",")).into_bytes())
 }
 
+/// The reviewed list and the sources, as the repository has them.
+const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
+const DESCRIBED: &str = include_str!("../../../packaging/inputs/osm.ron");
+
 /// The map as a list has it: its source and its licence.
 const MAP: [&str; 2] = ["OpenStreetMap", "ODbL 1.0"];
 
 /// The description of these files' source: every folder of them holds the map.
 fn described(all: &[File]) -> String {
     let folders: std::collections::BTreeSet<&str> = all.iter().map(|f| f.0.rsplit_once('/').unwrap().0).collect();
-    let folders: String = folders.iter().map(|f| format!("map = {f}\n")).collect();
-    format!("[{}]\nlicence = {}\ncredit = OpenStreetMap contributors\n{folders}", MAP[0], MAP[1])
+    source(MAP, &folders.into_iter().collect::<Vec<_>>())
+}
+
+/// The description of a source of this name and licence, its folders holding the map.
+fn source([name, licence]: [&str; 2], folders: &[&str]) -> String {
+    let folders: Vec<(&str, &str)> = folders.iter().map(|f| ("map", *f)).collect();
+    format!("(name: {name:?}, licence: {licence:?}, credit: \"OpenStreetMap contributors\", folders: {folders:?}, says: []),\n")
+}
+
+/// An input folder held to these descriptions and this list.
+fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
+    Inputs::held_to(root, &TAKES, &format!("[{described}]"), reviewed).map(Sources)
 }
 
 /// An input folder of these files, by their paths, each under this source and licence on its list;
@@ -93,7 +107,7 @@ fn laid(all: &[File], source: [&str; 2]) -> (PathBuf, String) {
 fn sources(regions: &[&[File]]) -> Sources {
     let all: Vec<File> = regions.iter().enumerate().flat_map(|(n, r)| r.iter().map(move |f| (format!("r{n}/{}", f.0), f.1.clone()))).collect();
     let (at, l) = laid(&all, MAP);
-    Sources::held_to(&at, &described(&all), &l).unwrap()
+    held_to(&at, &described(&all), &l).unwrap()
 }
 
 /// The coast's files as the repository keeps them.
@@ -149,11 +163,11 @@ fn nothing_but_the_map_comes_in_whatever_its_name_and_its_line_say() {
             let (at, l) = laid(&all, MAP);
             let short = format!("{}\n", l.lines().next().unwrap());
             std::fs::write(at.join(LIST), &short).unwrap();
-            let e = Sources::held_to(&at, &described(&all), &short).err().unwrap();
+            let e = held_to(&at, &described(&all), &short).err().unwrap();
             assert!(e.contains(&format!("{path}: not on the list ({says})")), "{what}: {e}");
             // On the list as the map's, and on the reviewed one.
             std::fs::write(at.join(LIST), &l).unwrap();
-            let e = Sources::held_to(&at, &described(&all), &l).err().unwrap();
+            let e = held_to(&at, &described(&all), &l).err().unwrap();
             assert!(e.contains(&format!("{path}: {says}, where 'OpenStreetMap' gives an extract of the map")), "{what}: {e}");
             assert_eq!(e.matches("\n  ").count(), 1, "{e}");
         }
@@ -161,13 +175,13 @@ fn nothing_but_the_map_comes_in_whatever_its_name_and_its_line_say() {
     // A line that names another source.
     for name in ["LiDAR PAT", "Piano Straordinario di Telerilevamento", "Copernicus DEM GLO-30", "ours"] {
         let (at, l) = laid(&good, [name, "CC BY 4.0"]);
-        let e = Sources::held_to(&at, &described(&good), &l).err().unwrap();
+        let e = held_to(&at, &described(&good), &l).err().unwrap();
         assert!(e.contains(&format!("its source is '{name}', which is none of this baker's (OpenStreetMap)")), "{e}");
         // Described as one, under its own licence or under the map's.
-        let more = |licence: &str| format!("{}[{name}]\nlicence = {licence}\ncredit = OpenStreetMap contributors\nmap = more\n", described(&good));
-        let e = Sources::held_to(&at, &more("CC BY 4.0"), &l).err().unwrap();
+        let more = |licence: &str| described(&good) + &source([name, licence], &["more"]);
+        let e = held_to(&at, &more("CC BY 4.0"), &l).err().unwrap();
         assert!(e.contains(&format!("{name}: under 'CC BY 4.0', where this baker takes ODbL 1.0")), "{e}");
-        let e = Sources::held_to(&at, &more("ODbL 1.0"), &l).err().unwrap();
+        let e = held_to(&at, &more("ODbL 1.0"), &l).err().unwrap();
         assert!(e.contains(&format!("'{name}' under 'CC BY 4.0', this baker takes it under 'ODbL 1.0'")), "{e}");
     }
 }
@@ -180,7 +194,7 @@ fn a_file_of_the_map_that_is_not_whole_is_an_error() {
     // One in a folder nothing describes.
     let good = vec![("a/b.json".to_string(), map_file("", "", &[]).1)];
     let (at, l) = laid(&good, MAP);
-    let e = Sources::held_to(&at, &described(&good).replace("= a\n", "= c\n"), &l).err().unwrap();
+    let e = held_to(&at, &described(&good).replace("\"a\"", "\"c\""), &l).err().unwrap();
     assert!(e.contains("a/b.json: in no folder of 'OpenStreetMap' (c)"), "{e}");
 }
 

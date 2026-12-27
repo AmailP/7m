@@ -4,7 +4,14 @@ use m7_inputs::{apart, described, sha256, Form, Inputs, Takes, LIST, README};
 use std::path::PathBuf;
 
 const GRID: Takes = Takes { licences: &["CC BY 4.0"], roles: &[("ground", Form::HeightTiff), ("far", Form::HeightTiff)], keys: &["scale"], credits: "Data: Some people,\n  CC BY 4.0." };
-const TEXT: &str = "# words\n\n[Some lidar]\nlicence = CC BY 4.0\ncredit = Some people, CC BY 4.0\nground = a\nground = b\nfar = a/far\n";
+const TEXT: &str = r#"// words
+[(
+    name: "Some lidar",
+    licence: "CC BY 4.0",
+    credit: "Some people, CC BY 4.0",
+    folders: [("ground", "a"), ("ground", "b"), ("far", "a/far")],
+    says: [],
+)]"#;
 /// The head of a TIFF of one 32-bit floating-point number to a pixel, a shade and no colour.
 const HEIGHTS: &[u8] = b"II*\0\x08\0\0\0\x03\0\x02\x01\x03\0\x01\0\0\0\x20\0\0\0\x06\x01\x03\0\x01\0\0\0\x01\0\0\0\x53\x01\x03\0\x01\0\0\0\x03\0\0\0";
 const MAP: &[u8] = b"{\"osm3s\":{\"copyright\":\"from www.openstreetmap.org.\"},\"elements\":[]}";
@@ -29,14 +36,14 @@ fn folder(name: &str, files: &[(&str, &[u8])], list: &str) -> PathBuf {
 
 /// The faults of a folder whose reviewed list is its own.
 fn faults(name: &str, files: &[(&str, &[u8])], list: &str) -> String {
-    Inputs::open(&folder(name, files, list), &GRID, TEXT, list).unwrap_err()
+    Inputs::held_to(&folder(name, files, list), &GRID, TEXT, list).unwrap_err()
 }
 
 #[test]
 fn a_listed_folder_opens_and_reads() {
     let list = format!("# path, sum\n\n{}{}", line("b/one.tif", HEIGHTS), line("a/two.tif", HEIGHTS));
     let p = folder("good", &[("b/one.tif", HEIGHTS), ("a/two.tif", HEIGHTS), (README, b"words")], &list);
-    let i = Inputs::open(&p, &GRID, TEXT, &list).unwrap();
+    let i = Inputs::held_to(&p, &GRID, TEXT, &list).unwrap();
     assert_eq!(i.regions(), ["b", "a"], "in the list's order");
     assert_eq!(i.bytes("b/one.tif").unwrap(), HEIGHTS);
     assert!(i.bytes("README.md").unwrap_err().contains("not on the list"));
@@ -87,18 +94,18 @@ fn a_list_that_is_not_right_stops_it() {
     }
     let none = folder("no-list", f, "");
     std::fs::remove_file(none.join(LIST)).unwrap();
-    assert!(Inputs::open(&none, &GRID, TEXT, "").unwrap_err().contains("an input folder has a list"));
+    assert!(Inputs::held_to(&none, &GRID, TEXT, "").unwrap_err().contains("an input folder has a list"));
 }
 
 #[test]
 fn the_list_is_held_to_the_reviewed_one() {
     let (a, b, c) = (line("a/one.tif", HEIGHTS), line("a/two.tif", HEIGHTS), line("b/one.tif", HEIGHTS));
     let p = folder("reviewed", &[("a/one.tif", HEIGHTS)], &a);
-    assert!(Inputs::open(&p, &GRID, TEXT, "").unwrap_err().contains("not on the reviewed list"));
-    assert!(Inputs::open(&p, &GRID, TEXT, &a.replace("a test", "elsewhere")).unwrap_err().contains("not on the reviewed list"));
-    assert!(Inputs::open(&p, &GRID, TEXT, &format!("{a}{b}")).unwrap_err().contains("a/two.tif: missing"));
+    assert!(Inputs::held_to(&p, &GRID, TEXT, "").unwrap_err().contains("not on the reviewed list"));
+    assert!(Inputs::held_to(&p, &GRID, TEXT, &a.replace("a test", "elsewhere")).unwrap_err().contains("not on the reviewed list"));
+    assert!(Inputs::held_to(&p, &GRID, TEXT, &format!("{a}{b}")).unwrap_err().contains("a/two.tif: missing"));
     // A region may be left out whole.
-    assert!(Inputs::open(&p, &GRID, TEXT, &format!("{a}{c}")).is_ok());
+    assert!(Inputs::held_to(&p, &GRID, TEXT, &format!("{a}{c}")).is_ok());
 }
 
 #[test]
@@ -118,7 +125,7 @@ fn a_link_leads_nowhere() {
             std::fs::create_dir_all(p.join("a")).unwrap();
         }
         std::os::unix::fs::symlink(&to, p.join(at)).unwrap();
-        let e = Inputs::open(&p, &GRID, TEXT, &l).unwrap_err();
+        let e = Inputs::held_to(&p, &GRID, TEXT, &l).unwrap_err();
         assert!(e.contains(&format!("{at}: a link")), "{e}");
     }
 }
@@ -162,10 +169,10 @@ fn the_order_is_the_reviewed_lists() {
     // Which of two regions has the word is part of what was reviewed.
     let (a, b) = (line("a/one.tif", HEIGHTS), line("b/one.tif", HEIGHTS));
     let p = folder("order", &[("a/one.tif", HEIGHTS), ("b/one.tif", HEIGHTS)], &format!("{b}{a}"));
-    assert!(Inputs::open(&p, &GRID, TEXT, &format!("{b}{a}")).is_ok());
-    assert!(Inputs::open(&p, &GRID, TEXT, &format!("{a}{b}")).unwrap_err().contains("not in the reviewed list's order"));
+    assert!(Inputs::held_to(&p, &GRID, TEXT, &format!("{b}{a}")).is_ok());
+    assert!(Inputs::held_to(&p, &GRID, TEXT, &format!("{a}{b}")).unwrap_err().contains("not in the reviewed list's order"));
     // Two contents for one path on the reviewed list: neither is taken.
-    assert!(Inputs::open(&p, &GRID, TEXT, &format!("{b}{a}{}", line("a/one.tif", b"other"))).unwrap_err().contains("stands twice"));
+    assert!(Inputs::held_to(&p, &GRID, TEXT, &format!("{b}{a}{}", line("a/one.tif", b"other"))).unwrap_err().contains("stands twice"));
 }
 
 #[test]
@@ -190,10 +197,10 @@ fn a_source_is_what_its_description_says() {
     let s = described(TEXT, &GRID).unwrap();
     let folders: Vec<(&str, &str)> = s[0].folders.iter().map(|f| (f.role.as_str(), f.path.as_str())).collect();
     assert_eq!((s.len(), s[0].name.as_str(), folders), (1, "Some lidar", vec![("ground", "a"), ("ground", "b"), ("far", "a/far")]));
-    assert_eq!((s[0].says("scale"), described(&format!("{TEXT}scale = 0.1\n"), &GRID).unwrap()[0].says("scale")), (None, Some("0.1")));
+    assert_eq!((s[0].says("scale"), described(&TEXT.replace("says: []", "says: [(\"scale\", \"0.1\")]"), &GRID).unwrap()[0].says("scale")), (None, Some("0.1")));
     // A file is what its own folder is, not the one above.
     let l = line("a/far/one.tif", HEIGHTS);
-    let i = Inputs::open(&folder("roles", &[("a/far/one.tif", HEIGHTS)], &l), &GRID, TEXT, &l).unwrap();
+    let i = Inputs::held_to(&folder("roles", &[("a/far/one.tif", HEIGHTS)], &l), &GRID, TEXT, &l).unwrap();
     assert_eq!((i.entries()[0].role.as_str(), i.sources()[i.entries()[0].source].name.as_str()), ("far", "Some lidar"));
     let l = line("a/deep/one.tif", HEIGHTS);
     assert!(faults("deep", &[("a/deep/one.tif", HEIGHTS)], &l).contains("a/deep/one.tif: in no folder of 'Some lidar' (a, b, a/far)"));
@@ -202,25 +209,46 @@ fn a_source_is_what_its_description_says() {
 #[test]
 fn a_description_that_is_not_right_stops_it() {
     for (from, to, says) in [
-        ("CC BY 4.0\ncredit", "ODbL 1.0\ncredit", "Some lidar: under 'ODbL 1.0', where this baker takes CC BY 4.0"),
-        ("licence = CC BY 4.0\n", "", "Some lidar: under ''"),
-        ("credit = Some people, CC BY 4.0\n", "", "no credit"),
-        ("credit = Some", "credit = Other", "its credit does not stand in the licence"),
-        ("ground = b", "ground = a", "a: described twice"),
-        ("ground = b", "ground = ../b", "not a folder of the input folder"),
-        ("ground = b", "ground = b/", "not a folder of the input folder"),
-        ("ground = b", "roads = b", "Some lidar: roads: not a word this baker knows"),
-        ("ground = b", "scale = 1\nscale = 1", "scale: said twice"),
-        ("ground = b", "scale", "neither [a source] nor key = value"),
-        ("ground = b", "scale =", "neither [a source] nor key = value"),
-        ("[Some lidar]", "", "before the first [source]"),
-        ("[Some lidar]", "[]", "no name"),
-        ("far = a/far\n", "far = a/far\n[Some lidar]\n", "Some lidar: described twice"),
-        ("far = a/far\n", "far = a/far\n[Other]\nlicence = CC BY 4.0\ncredit = Some people\n", "Other: no folder"),
-        (TEXT, "# nothing\n", "names no source"),
+        (r#"licence: "CC BY 4.0""#, r#"licence: "ODbL 1.0""#, "Some lidar: under 'ODbL 1.0', where this baker takes CC BY 4.0"),
+        (r#"licence: "CC BY 4.0","#, "", "missing field"),
+        (r#"credit: "Some people, CC BY 4.0""#, r#"credit: """#, "its credit does not stand in the licence"),
+        ("Some people", "Other people", "its credit does not stand in the licence"),
+        (r#""b""#, r#""a""#, "a: described twice"),
+        (r#""b""#, r#""../b""#, "not a folder of the input folder"),
+        (r#""b""#, r#""b/""#, "not a folder of the input folder"),
+        (r#"("ground", "b")"#, r#"("roads", "b")"#, "Some lidar: roads: not a kind of folder this baker knows"),
+        ("says: []", r#"says: [("colour", "1")]"#, "Some lidar: colour: not a word this baker knows"),
+        ("says: []", r#"says: [("scale", "1"), ("scale", "1")]"#, "scale: said twice"),
+        ("says: []", r#"says: [], more: 1"#, "more"),
+        ("Some lidar", "", "no name for a source"),
+        (")]", r#"), (name: "Some lidar", licence: "CC BY 4.0", credit: "Some people", folders: [("ground", "c")], says: [])]"#, "Some lidar: described twice"),
+        (")]", r#"), (name: "Other", licence: "CC BY 4.0", credit: "Some people", folders: [], says: [])]"#, "Other: no folder"),
+        (TEXT, "[]", "names no source"),
+        (TEXT, "", "the sources' description: "),
     ] {
         assert!(TEXT.contains(from), "{from}");
-        let e = described(&TEXT.replacen(from, to, 1), &GRID).unwrap_err();
+        let e = described(&{
+            // (the last: a bracket closes more than the file)
+            let at = TEXT.rfind(from).unwrap();
+            [&TEXT[..at], to, &TEXT[at + from.len()..]].concat()
+        }, &GRID).unwrap_err();
         assert!(e.contains(says), "{says}: {e}");
     }
+}
+
+#[test]
+fn the_list_and_the_description_are_files_outside_the_folder() {
+    let l = line("a/one.tif", HEIGHTS);
+    let p = folder("papers", &[("a/one.tif", HEIGHTS)], &l);
+    let by = folder("papers-by", &[("list.txt", l.as_bytes()), ("sources.ron", TEXT.as_bytes())], "");
+    let i = Inputs::open(&p, &GRID, &by.join("list.txt"), &by.join("sources.ron")).unwrap();
+    // The run says what it was held to.
+    for (f, b) in [("list.txt", l.as_bytes()), ("sources.ron", TEXT.as_bytes())] {
+        assert!(i.summary().contains(&format!("held to {}, SHA-256 {}", by.join(f).display(), sha256(b))), "{}", i.summary());
+    }
+    // Its own list does not approve it.
+    let e = Inputs::open(&p, &GRID, &p.join(LIST), &by.join("sources.ron")).unwrap_err();
+    assert!(e.contains("lie one inside the other"), "{e}");
+    let e = Inputs::open(&p, &GRID, &by.join("none.txt"), &by.join("sources.ron")).unwrap_err();
+    assert!(e.contains("none.txt"), "{e}");
 }

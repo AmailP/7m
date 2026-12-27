@@ -328,7 +328,7 @@ nothing else; `docs/developing.md` says how a file gets into one. The game reads
   class, the edge of a junction or a lane line is worked out by the game, so changing such a rule bakes nothing
   again. Where two extracts hold the same element, the region named first on the list has the word.
 - The CC Baker, `m7-open`, writes `open/` from elevation files (GeoTIFF, folders of ground, surface and coarse model as
-  `packaging/inputs/open-sources.txt` describes them): the ground's heights on 2 m nodes where the terrain model has a value for them
+  `packaging/inputs/open.ron` describes them): the ground's heights on 2 m nodes where the terrain model has a value for them
   (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the
   ground round them), what stands on it and its highest points, the flat surfaces over it (decks and roofs), terrace walls,
   and the Copernicus model round the wide holes and round about. No road is cut into the ground and a wide hole stays

@@ -183,7 +183,7 @@ mod tests {
     use super::*;
     use crate::geo::{Tangent, FRAME_LEVEL};
     use crate::lidar::Dem;
-    use crate::outside::{described_as, file, File, OWN};
+    use crate::outside::{described_as, file, File, OWN, SEA};
     use crate::Sources;
     use m7_cells::s2cell::Cell;
 
@@ -194,9 +194,9 @@ mod tests {
     }
 
     /// The input folder of one such file, its source described so.
-    fn sources(name: &str, says: &str) -> Sources {
+    fn sources(name: &str, says: &[(&str, &str)]) -> Sources {
         let all: Vec<File> = vec![("hill/ground/a.tif".into(), file(name), OWN)];
-        described_as(&all, &format!("[{}]\nlicence = {}\ncredit = CC BY 4.0\nground = hill/ground\n{says}\n", OWN.name, OWN.licence))
+        described_as(&all, &OWN.described(&[("ground", "hill/ground")], says))
     }
 
     fn frame() -> Tangent {
@@ -204,7 +204,7 @@ mod tests {
     }
 
     /// The ground of a file on a frame's nodes.
-    fn ground(name: &str, says: &str) -> Result<Dem, String> {
+    fn ground(name: &str, says: &[(&str, &str)]) -> Result<Dem, String> {
         let s = sources(name, says);
         let r = s.regions()?.remove(0);
         Ok(r.read(&frame())?.dtm)
@@ -217,31 +217,29 @@ mod tests {
         all.filter(|p| (p[0] - c[0]).abs().max((p[1] - c[1]).abs()) <= far).collect()
     }
 
-    const SEA: &str = "heights = metres above the sea";
-
     #[test]
     fn however_its_numbers_are_stored_the_ground_is_the_same() {
-        let plain = ground("plain", SEA).unwrap();
+        let plain = ground("plain", &[SEA]).unwrap();
         let mine = nodes(&plain, 22.0);
         assert!(mine.len() > 400 && mine.iter().all(|p| p[2].is_finite()));
         // (the corner no number stands for is a hole: 5 pixels by 4)
         assert!(plain.h.iter().filter(|h| h.is_nan()).count() >= 2 && plain.h.iter().all(|h| h.is_nan() || (299.0..302.0).contains(h)));
         for (name, says, step) in [
-            ("f64-deflate-p3-tiles", "", 0.0),
-            ("f32-lzw-p2", "", 0.0),
-            ("f32-packbits", "", 0.0),
-            ("f32-zstd-p3-tiles", "", 0.0),
-            ("f32-zstd-p3-big-end", "", 0.0),
-            ("i16-zstd-p2", "", 0.01),
-            ("i16-zstd-p2-big-end", "", 0.01),
-            ("u16-lzw-tiles", "", 0.01),
-            ("i32-deflate-p2-bigtiff", "", 0.01),
-            ("u32-big-end-bigtiff", "", 0.001),
-            ("bands-together", "band = 2", 0.0),
-            ("bands-apart", "band = 2", 0.0),
-            ("middles", "", 0.0),
+            ("f64-deflate-p3-tiles", &[SEA][..], 0.0),
+            ("f32-lzw-p2", &[SEA][..], 0.0),
+            ("f32-packbits", &[SEA][..], 0.0),
+            ("f32-zstd-p3-tiles", &[SEA][..], 0.0),
+            ("f32-zstd-p3-big-end", &[SEA][..], 0.0),
+            ("i16-zstd-p2", &[SEA][..], 0.01),
+            ("i16-zstd-p2-big-end", &[SEA][..], 0.01),
+            ("u16-lzw-tiles", &[SEA][..], 0.01),
+            ("i32-deflate-p2-bigtiff", &[SEA][..], 0.01),
+            ("u32-big-end-bigtiff", &[SEA][..], 0.001),
+            ("bands-together", &[SEA, ("band", "2")], 0.0),
+            ("bands-apart", &[SEA, ("band", "2")], 0.0),
+            ("middles", &[SEA][..], 0.0),
         ] {
-            let d = ground(name, &format!("{SEA}\n{says}")).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let d = ground(name, says).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!((d.x0, d.z0, d.nx, d.nz), (plain.x0, plain.z0, plain.nx, plain.nz), "{name}");
             for (a, b) in d.h.iter().zip(&plain.h) {
                 // (32-bit numbers hold these heights to 0.00002)
@@ -253,15 +251,15 @@ mod tests {
     #[test]
     fn wherever_its_file_places_it_the_hill_is_there() {
         for (name, says) in [
-            ("plain", SEA),
-            ("turned", SEA),
-            ("equal-area", SEA),
-            ("conformal", SEA),
-            ("mercator-far-off", SEA),
-            ("degrees-wgs84", SEA),
-            ("degrees-etrs89", SEA),
-            ("half-metres-f64", SEA),
-            ("feet", "heights = feet above the sea"),
+            ("plain", &[SEA][..]),
+            ("turned", &[SEA][..]),
+            ("equal-area", &[SEA][..]),
+            ("conformal", &[SEA][..]),
+            ("mercator-far-off", &[SEA][..]),
+            ("degrees-wgs84", &[SEA][..]),
+            ("degrees-etrs89", &[SEA][..]),
+            ("half-metres-f64", &[SEA][..]),
+            ("feet", &[("heights", "feet above the sea")]),
         ] {
             let d = ground(name, says).unwrap_or_else(|e| panic!("{name}: {e}"));
             let mine = nodes(&d, 18.0);
@@ -275,39 +273,39 @@ mod tests {
 
     #[test]
     fn what_neither_the_file_nor_its_source_says_stops_the_bake_and_is_named() {
-        let fault = |name: &str, says: &str| {
-            let e = ground(name, says).err().unwrap_or_else(|| panic!("{name}, {says}: baked"));
+        let fault = |name: &str, says: &[(&str, &str)]| {
+            let e = ground(name, says).err().unwrap_or_else(|| panic!("{name}, {says:?}: baked"));
             assert!(e.contains("hill/ground/a.tif: "), "{e}");
             e
         };
-        assert!(fault("plain", "").contains("what its heights are measured in (heights = ...)"));
-        assert!(fault("feet", "").contains("what its heights are measured from (heights = ...)"));
-        assert!(fault("no-system", SEA).contains("which coordinates it is in (system = ...)"));
-        assert!(fault("bands-apart", SEA).contains("which of its 3 bands has the heights (band = ...)"));
-        assert!(fault("no-nodata", SEA).contains("-9999 m at column 0, row 0 is no height on land, and nothing says which number stands for none (nodata = ...)"));
+        assert!(fault("plain", &[]).contains("what its heights are measured in (heights = ...)"));
+        assert!(fault("feet", &[]).contains("what its heights are measured from (heights = ...)"));
+        assert!(fault("no-system", &[SEA][..]).contains("which coordinates it is in (system = ...)"));
+        assert!(fault("bands-apart", &[SEA][..]).contains("which of its 3 bands has the heights (band = ...)"));
+        assert!(fault("no-nodata", &[SEA][..]).contains("-9999 m at column 0, row 0 is no height on land, and nothing says which number stands for none (nodata = ...)"));
         // Said by the description, it bakes to the same ground.
-        let plain = nodes(&ground("plain", SEA).unwrap(), 22.0);
-        assert_eq!(nodes(&ground("no-system", &format!("{SEA}\nsystem = 25832")).unwrap(), 22.0), plain);
-        assert_eq!(nodes(&ground("no-nodata", &format!("{SEA}\nnodata = -9999")).unwrap(), 22.0), plain);
+        let plain = nodes(&ground("plain", &[SEA]).unwrap(), 22.0);
+        assert_eq!(nodes(&ground("no-system", &[SEA, ("system", "25832")]).unwrap(), 22.0), plain);
+        assert_eq!(nodes(&ground("no-nodata", &[SEA, ("nodata", "-9999")]).unwrap(), 22.0), plain);
     }
 
     #[test]
     fn what_the_file_and_its_source_say_must_agree() {
         for (name, says, fault) in [
-            ("feet", SEA, "the heights' unit in metres: the file says 0.3048, its source's description 1.0"),
-            ("plain", "heights = metres above the sea\nsystem = 25833", "the coordinates' EPSG code: the file says 25832, its source's description 25833"),
-            ("plain", "heights = metres above the sea\nnodata = 0", "no-data value: the file says -9999.0"),
-            ("i16-zstd-p2", "heights = metres above the sea\nscale = 0.1", "scale: the file says 0.01"),
-            ("plain", "heights = metres above the ellipsoid", "no geoid"),
-            ("plain", "heights = yards above the sea", "neither metres nor feet"),
-            ("plain", "heights = metres above the sea\nband = 2", "no band 2"),
-            ("plain", "heights = metres above the sea\nscale = small", "no number"),
-            ("old-datum", SEA, "EPSG:3003: its datum"),
-            ("wide", SEA, "pixels of 4.00 m by 4.00 m"),
-            ("no-system", "heights = metres above the sea\nsystem = 4326", "nowhere on the earth"),
+            ("feet", &[SEA][..], "the heights' unit in metres: the file says 0.3048, its source's description 1.0"),
+            ("plain", &[SEA, ("system", "25833")], "the coordinates' EPSG code: the file says 25832, its source's description 25833"),
+            ("plain", &[SEA, ("nodata", "0")], "no-data value: the file says -9999.0"),
+            ("i16-zstd-p2", &[SEA, ("scale", "0.1")], "scale: the file says 0.01"),
+            ("plain", &[("heights", "metres above the ellipsoid")], "no geoid"),
+            ("plain", &[("heights", "yards above the sea")], "neither metres nor feet"),
+            ("plain", &[SEA, ("band", "2")], "no band 2"),
+            ("plain", &[SEA, ("scale", "small")], "no number"),
+            ("old-datum", &[SEA][..], "EPSG:3003: its datum"),
+            ("wide", &[SEA][..], "pixels of 4.00 m by 4.00 m"),
+            ("no-system", &[SEA, ("system", "4326")], "nowhere on the earth"),
         ] {
-            let e = ground(name, says).err().unwrap_or_else(|| panic!("{name}, {says}: baked"));
-            assert!(e.contains(fault), "{name}, {says}: {e}");
+            let e = ground(name, says).err().unwrap_or_else(|| panic!("{name}, {says:?}: baked"));
+            assert!(e.contains(fault), "{name}, {says:?}: {e}");
         }
     }
 
@@ -318,7 +316,7 @@ mod tests {
             h.keys.extend(keys.iter().copied());
             h
         };
-        let s = sources("plain", SEA);
+        let s = sources("plain", &[SEA]);
         let own = &s.0.sources()[0];
         let with = |keys: &[(u16, u16)]| Tile::with("a", &h(keys), own).map(|t| t.scale[0]);
         assert_eq!(with(&[(4096, 3855), (4099, 9001)]), Ok(1.0));
@@ -328,14 +326,17 @@ mod tests {
         assert!(with(&[(3076, 9002)]).unwrap_err().contains("not in metres"));
         assert!(with(&[(1024, 3)]).unwrap_err().contains("neither a map nor degrees"));
         // Nothing described, all of it in the file.
-        let bare = sources("plain", "");
+        let bare = sources("plain", &[]);
         assert_eq!(Tile::with("a", &h(&[(4096, 5773), (4099, 9002)]), &bare.0.sources()[0]).map(|t| t.scale[0]), Ok(FOOT));
     }
 
     #[test]
     #[ignore = "reads the CC Baker's whole input folder, which git does not have (M7_FOR_OPEN)"]
     fn every_file_of_the_input_folder_has_its_place_and_its_heights() {
-        let s = Sources::open(std::path::Path::new(&std::env::var("M7_FOR_OPEN").expect("M7_FOR_OPEN: the folder"))).unwrap();
+        let s = {
+            let lists = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/inputs");
+            Sources::open(std::path::Path::new(&std::env::var("M7_FOR_OPEN").expect("M7_FOR_OPEN: the folder")), &lists.join("open.txt"), &lists.join("open.ron")).unwrap()
+        };
         let all = s.0.entries();
         let files = Files { inputs: &s.0, entries: all.iter().collect() };
         let made = crate::nodes::each(all.len(), |n| {

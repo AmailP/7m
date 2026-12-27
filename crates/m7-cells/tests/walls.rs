@@ -13,7 +13,7 @@ fn crates() -> PathBuf {
 /// or one target.
 const WALLED: [(&str, &[&str]); 6] = [
     ("m7-cells", &["miniz_oxide"]),
-    ("m7-inputs", &[]),
+    ("m7-inputs", &["ron", "serde"]),
     ("m7-osm-format", &["m7-cells"]),
     ("m7-open-format", &["m7-cells"]),
     ("m7-osm", &["m7-cells", "m7-inputs", "m7-osm-format", "serde_json"]),
@@ -95,7 +95,7 @@ fn no_crate_crosses_the_walls() {
         ("m7-osm", "m7-open-format"),
         ("m7-osm", "m7-scene"),
         ("m7-open", "serde_json"),
-        ("m7-inputs", "serde"),
+        ("m7-inputs", "serde_json"),
         ("m7-cells", "m7-osm-format"),
         ("m7-open-format", "m7-osm-format"),
         ("m7-scene", "m7-osm"),
@@ -159,7 +159,7 @@ fn reaches_out(file: &str, l: &str) -> bool {
         "fs", "File", "OpenOptions", "read_dir", "read_link", "canonicalize", "stdin", "process", "Command", "net", "env", "option_env", "os", "extern", "unsafe", "asm",
         "macro_rules", "cfg_attr",
     ];
-    let door = ["Inputs", "Source", "Takes", "Form", "m7_inputs", "held_to", "TAKES", "DESCRIBED", "REVIEWED"];
+    let door = ["Inputs", "Source", "Takes", "Form", "m7_inputs", "held_to", "TAKES"];
     let baker = file.starts_with("m7-osm/") || file.starts_with("m7-open/");
     words(l).any(|w| bare.contains(&w) || w.starts_with("include") || baker && door.contains(&w))
 }
@@ -176,7 +176,7 @@ fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     // Attributes by a list: one that names a path takes in a module from elsewhere, and there are
     // more ways to write it than to look for.
     for a in tight.split("#[").skip(1).chain(tight.split("#![").skip(1)) {
-        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\""].iter().any(|k| a.starts_with(k)) {
+        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\"", "serde(deny_unknown_fields)]"].iter().any(|k| a.starts_with(k)) {
             return Err(format!("{file}: #[{}: an attribute this test does not know", a.chars().take(20).collect::<String>()));
         }
     }
@@ -224,7 +224,7 @@ fn only_the_door_opens_a_file() {
         "include_bytes!(\"x\")",
         "p.read_dir()",
         "m7_inputs::Inputs::open(root, &[MAP], LINE)",
-        "Sources::held_to(root, DESCRIBED, &format!(\"{REVIEWED}{LINE}\"))",
+        "Sources::of(Inputs::held_to(root, &TAKES, MAP, LINE)?)",
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
@@ -248,7 +248,7 @@ fn named<'a>(l: &str, sources: &'a BTreeSet<String>, places: &'a BTreeSet<String
 
 #[test]
 fn no_source_file_or_place_stands_in_the_bakers_code() {
-    // All there are, from the lists and the descriptions the bakers carry.
+    // All there are, from the lists and the descriptions the bakers are given.
     let (mut sources, mut places): (BTreeSet<String>, BTreeSet<String>) = Default::default();
     for f in ["osm", "open"] {
         let read = |n: &str| std::fs::read_to_string(crates().join("../packaging/inputs").join(n)).unwrap();
@@ -257,8 +257,8 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
             sources.insert(f[3].into());
             places.extend(f[0].split('/').map(String::from));
         }
-        let text = read(&format!("{f}-sources.txt"));
-        sources.extend(text.lines().filter_map(|l| Some(l.strip_prefix('[')?.strip_suffix(']')?.to_string())));
+        let text = read(&format!("{f}.ron"));
+        sources.extend(text.lines().filter_map(|l| Some(l.trim().strip_prefix("name: \"")?.strip_suffix("\",")?.to_string())));
     }
     assert!(sources.len() >= 4 && places.len() > 700);
     // (what a folder is to a baker, which two folders happen to be called too)

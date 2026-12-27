@@ -3934,6 +3934,10 @@ dependencies = [
 [[package]]
 name = "m7-inputs"
 version = "0.3.0"
+dependencies = [
+ "ron",
+ "serde",
+]
 
 [[package]]
 name = "m7-mcp"

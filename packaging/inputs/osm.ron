@@ -1,0 +1,18 @@
+// The sources of the ODbL Baker, by their names in the list beside (osm.txt). A key to a line.
+//   licence   as the list gives it
+//   credit    words of the licence file that goes out with the bricks
+//   folders   what each holds and where it is; the first part of a path is its region:
+//     map       extracts of the map (Overpass JSON). Of an element in two files the one the list
+//               names first has the word.
+[
+    (
+        name: "OpenStreetMap",
+        licence: "ODbL 1.0",
+        credit: "(c) OpenStreetMap contributors. https://www.openstreetmap.org/copyright",
+        folders: [
+            ("map", "coast"),
+            ("map", "busa"),
+        ],
+        says: [],
+    ),
+]

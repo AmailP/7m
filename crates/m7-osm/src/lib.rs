@@ -37,25 +37,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// What this baker takes: extracts of the map, under the map's licence. Which folders hold them,
-/// and whose they are, is described beside the list.
+/// and whose they are, is described in a file the run is given.
 pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[], credits: LICENCE };
-/// The sources, as they are described beside the list.
-const DESCRIBED: &str = include_str!("../../../packaging/inputs/osm-sources.txt");
-/// The files of the input folder that were read and approved, one by one.
-const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
-
 /// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of what it
 /// [`TAKES`] and nothing else, which only this crate can make.
 pub struct Sources(Inputs);
 
 impl Sources {
-    /// The input folder `root`, or every fault found in it.
-    pub fn open(root: &Path) -> Result<Sources, String> {
-        Sources::held_to(root, DESCRIBED, REVIEWED)
-    }
-
-    fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
-        Inputs::open(root, &TAKES, described, reviewed).map(Sources)
+    /// The input folder `root`, held to the `reviewed` list and the sources as `described`, two
+    /// files; or every fault found in it.
+    pub fn open(root: &Path, reviewed: &Path, described: &Path) -> Result<Sources, String> {
+        Inputs::open(root, &TAKES, reviewed, described).map(Sources)
     }
 
     /// How many files of each source, and its licence.

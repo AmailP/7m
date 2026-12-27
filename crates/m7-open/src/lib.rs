@@ -7,7 +7,7 @@
 //! (`outside.rs`, `crates/m7-cells/tests/walls.rs`). What needs a line of the map is the game's.
 //!
 //! - **It knows no source.** Which there are, under which licence, and what each folder holds is
-//!   said in `packaging/inputs/open-sources.txt`; where a file lies, in which coordinates, how
+//!   said in `packaging/inputs/open.ron`; where a file lies, in which coordinates, how
 //!   close its pixels are and how its numbers are heights, by the file itself (`heights.rs`).
 //! - **As measured.** No road is cut into the ground and no lake or sea has a bed: both take
 //!   the map. A small hole in the ground is closed from the ground round it (`holes.rs`) before
@@ -56,10 +56,6 @@ pub const TAKES: Takes = Takes {
     keys: &["cells", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5]],
     credits: LICENCE,
 };
-/// The sources, as they are described beside the list.
-const DESCRIBED: &str = include_str!("../../../packaging/inputs/open-sources.txt");
-/// The files of the input folder that were read and approved, one by one.
-const REVIEWED: &str = include_str!("../../../packaging/inputs/open.txt");
 /// How far round a brick the coarse model's far ground goes [m] (as far as the game's far
 /// view reaches past a region).
 pub const REACH: f64 = 32_000.0;
@@ -284,13 +280,13 @@ pub struct Compiled {
 pub struct Sources(Inputs);
 
 impl Sources {
-    /// The input folder `root`, or every fault found in it.
-    pub fn open(root: &Path) -> Result<Sources, String> {
-        Sources::held_to(root, DESCRIBED, REVIEWED)
+    /// The input folder `root`, held to the `reviewed` list and the sources as `described`, two
+    /// files; or every fault found in it.
+    pub fn open(root: &Path, reviewed: &Path, described: &Path) -> Result<Sources, String> {
+        Sources::of(Inputs::open(root, &TAKES, reviewed, described)?)
     }
 
-    fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
-        let i = Inputs::open(root, &TAKES, described, reviewed)?;
+    fn of(i: Inputs) -> Result<Sources, String> {
         if i.sources().len() > u32::BITS as usize {
             return Err(format!("{} sources: a node keeps whose its height is as a bit for each, of {}", i.sources().len(), u32::BITS));
         }

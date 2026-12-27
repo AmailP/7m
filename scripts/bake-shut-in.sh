@@ -2,12 +2,13 @@
 # Bake both folders of scene bricks, each with every other folder of data shut to its baker and
 # no network: what is in osm/ and open/ then came from that baker's input and nowhere else.
 # Shut is the content of every file under /Users, /Volumes, /private, /opt, /usr/local,
-# /Library and /Applications, the other baker's output too; a file's size can still be asked.
+# /Library and /Applications but its input, its list and its sources' description
+# (packaging/inputs/), the other baker's output too; a file's size can still be asked.
 # With a set to compare (the OUT_DIR of an ordinary bake), the two must be the same bytes.
 #   scripts/bake-shut-in.sh NEW_OUT_DIR OSM_SOURCES OPEN_SOURCES [COMPARE_DIR]
 # macOS only (sandbox-exec). It builds the two programs first.
 set -eu
-[ $# -ge 3 ] || { sed -n '2,8p' "$0"; exit 2; }
+[ $# -ge 3 ] || { sed -n '2,9p' "$0"; exit 2; }
 [ ! -e "$1" ] || { echo "bake-shut-in: $1 is there already" >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$1/by-osm" "$1/by-open"
@@ -16,12 +17,14 @@ out=$(cd "$1" && pwd -P); osm=$(cd "$2" && pwd -P); open=$(cd "$3" && pwd -P)
 cd "$here"
 cargo build --release -p m7-osm -p m7-open
 bin=$(cd "${CARGO_TARGET_DIR:-target}/release" && pwd -P)
+lists=$here/packaging/inputs
 shut() { # BAKER INPUT OUTPUT, then what to run
-    baker=$1 input=$2 to=$3; shift 3
+    baker=$1 input=$2 to=$3 kind=${1#m7-}; shift 3
     /usr/bin/sandbox-exec -p "(version 1)(allow default)(deny network*)
         (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private\") (subpath \"/opt\")
             (subpath \"/usr/local\") (subpath \"/Library\") (subpath \"/Applications\"))
-        (allow file-read-data (subpath \"$input\") (subpath \"$to\") (literal \"$bin/$baker\"))" "$@"
+        (allow file-read-data (subpath \"$input\") (subpath \"$to\") (literal \"$bin/$baker\")
+            (literal \"$lists/$kind.txt\") (literal \"$lists/$kind.ron\"))" "$@"
 }
 bake() { # BAKER INPUT OUTPUT and what must be shut to it
     # (first that its own list can be read and the others cannot)
@@ -33,7 +36,7 @@ bake() { # BAKER INPUT OUTPUT and what must be shut to it
             exit 1
         fi
     done
-    shut "$1" "$2" "$3" "$bin/$1" "$3" "$2"
+    shut "$1" "$2" "$3" "$bin/$1" "$3" "$2" "$lists/${1#m7-}.txt" "$lists/${1#m7-}.ron"
 }
 bake m7-osm "$osm" "$out/by-osm" "$open/sources.txt"
 bake m7-open "$open" "$out/by-open" "$osm/sources.txt"
