@@ -274,7 +274,7 @@ def details():
     d.tube(hoop, HOOP_R, (0, 1, 0), TRIM)
     d.bar((-.455, screen_y(1.06), 1.06), (.455, screen_y(1.06), 1.06), .03, "chrome", up=(0, .34, -.94))
     d.slab((0, YT, .40), (0, 1, 0), (1, 0, 0), .34, .11, .015, .012, "plate")
-    d.slab((0, YT, .478), (0, 1, 0), (1, 0, 0), .10, .03, .0225, .012, "chrome")              # the plate's lamp
+    d.slab((0, YT, .478), (0, 1, 0), (1, 0, 0), .10, .03, .0225, .012, TRIM)                # the plate's lamp
     d.round_lamp((.24, 1.33, top_z(.24, 1.33)), (0, 0, 1), (1, 0, 0), .05, "chrome")          # the filler cap, on the left of the deck
     # exhaust, on the left only: one pipe out of the bonnet's side into a silencer along the sill
     d.disc((.585, -.50, .27), (0, 1, 0), (1, 0, 0), .055, 8, 1.10, 0, "chrome")
