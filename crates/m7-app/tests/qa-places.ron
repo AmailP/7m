@@ -6,6 +6,7 @@
 // - `border`: where things meet or end.
 // - `faults`: where something was wrong once. `open: true`: known and not put right yet; it is reported, and
 //   does not fail the test. A new fault adds a line.
+//   A new place that says "not driven yet" is open too, until a run has shown how it is there.
 //
 // id: the place's own number: a new place takes the next one, one taken out is not used again.
 // at: latitude, longitude. heading: compass, 0 north, 90 east. metres: how far to drive from there. Without a
@@ -102,6 +103,9 @@
         (id: 86, at: (45.877569, 10.892373), open: true, why: "a street of setts through a house: a house stands over the street and is not opened for it"),
         (id: 87, at: (38.021603, 14.057887), why: "the coast road under a railway bridge with 2.6 m of room"),
         (id: 88, at: (38.008207, 14.258880), why: "a road under a railway bridge with 2.3 m of room"),
+        (id: 102, at: (38.010660, 14.250937), heading: 177, metres: 60, why: "the coast run's start box and the way up from it; not driven yet", open: true),
+        (id: 103, at: (38.038514, 14.020125), why: "the coast run's finish line in a narrow one-way street between houses; not driven yet", open: true),
+        (id: 104, at: (38.032850, 14.036992), why: "the fork where a way in to the coast run's finish leaves the main road; not driven yet", open: true),
     ],
     faults: [
         (id: 89, at: (45.929700, 10.826500), open: true, why: "a fork in a tunnel: a house stands over the street and is not opened for it; a step of 321 mm at the tunnel's end"),

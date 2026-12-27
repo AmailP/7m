@@ -328,7 +328,9 @@ impl Folders {
 /// there, whole, under its own name; each folder has its licence, this version's text and what
 /// the baker added for a source that text does not name; no list lies there that its index does
 /// not name, and no file of another format. Every fault is named (of a folder whose index or list
-/// does not read, that one).
+/// does not read, that one). The cells one folder has and the other has not are named too, as no
+/// fault: the two are baked apart, the map as far as its extract goes, the ground from far as far
+/// as it is seen, and a map with nothing in a cell has no object there.
 pub fn check_whole(root: &Path) -> Result<String, String> {
     let mut faults = Vec::new();
     let osm = check_set::<Osm>(root, m7_osm_format::LICENCE, &mut faults);
@@ -338,12 +340,29 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     if !faults.is_empty() {
         return Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  ")));
     }
-    let of = |(n, bytes): (usize, usize)| format!("{n} objects, {:.1} MB", bytes as f64 / 1e6);
-    Ok(format!("{}: whole; osm/ {}; open/ {}", root.display(), of(osm), of(open)))
+    let of = |s: &Listed| format!("{} objects, {:.1} MB", s.objects, s.bytes as f64 / 1e6);
+    let mut said = format!("{}: whole; osm/ {}; open/ {}", root.display(), of(&osm), of(&open));
+    for (what, a, b) in [("in open/ and not in osm/", &open, &osm), ("in osm/ and not in open/", &osm, &open)] {
+        for level in [object::LEVEL, m7_open_format::FAR_LEVEL] {
+            let only: Vec<String> = a.cells.difference(&b.cells).filter(|c| c.level == level).map(|c| c.token()).collect();
+            if !only.is_empty() {
+                said += &format!("\n  {} cells of level {level} {what}: {}", only.len(), only.join(" "));
+            }
+        }
+    }
+    Ok(said)
 }
 
-/// One of the two folders checked: how many objects its lists name, and their bytes.
-fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> (usize, usize) {
+/// What the lists of one folder name: the cells with an object, how many objects, their bytes.
+#[derive(Default)]
+struct Listed {
+    cells: BTreeSet<Cell>,
+    objects: usize,
+    bytes: usize,
+}
+
+/// One of the two folders checked.
+fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> Listed {
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
     let text = format!("{}/LICENCE.txt", K::HOME);
     match read(&text) {
@@ -356,27 +375,30 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> (
         Ok(n) => n.into_iter().collect(),
         Err(e) => {
             faults.push(e);
-            return (0, 0);
+            return Listed::default();
         }
     };
-    let (mut n, mut bytes) = (0, 0);
+    let mut out = Listed::default();
     for rel in &names {
         let Some(name) = Named::<K>::of(rel) else {
             faults.push(format!("{rel}: listed, and no file of this folder"));
             continue;
         };
+        if let Named::Object(_, c, _) = name {
+            out.cells.insert(c);
+        }
         match read(rel) {
             Ok(b) => {
                 if matches!(name, Named::Object(..)) {
-                    n += 1;
-                    bytes += b.len();
+                    out.objects += 1;
+                    out.bytes += b.len();
                 }
                 faults.extend(name.check(&b).err().map(|e| format!("{rel}: {e}")));
             }
             Err(e) => faults.push(e),
         }
     }
-    if n == 0 {
+    if out.objects == 0 {
         faults.push(format!("{}/: no object listed", K::HOME));
     }
     for f in crate::world_bricks::files_under(&root.join(K::HOME)) {
@@ -390,7 +412,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> (
             None => faults.push(format!("{rel}: not a file of this format")),
         }
     }
-    (n, bytes)
+    out
 }
 
 #[cfg(test)]
@@ -450,7 +472,12 @@ mod tests {
             }
         }
         assert_eq!(std::fs::read(root.join(&map)).unwrap(), bytes);
-        check().unwrap();
+        assert_eq!(check().unwrap().lines().count(), 1);
+        // (a brick of the map without ground is named, and no fault)
+        let [here, beside] = ["1317274", "131727c"].map(|t| object::Object::new(Osm::Map, Cell::from_token(t).unwrap()));
+        std::fs::remove_dir_all(root.join(Osm::HOME)).unwrap();
+        m7_osm_format::write(vec![here, beside], &root).unwrap();
+        assert!(check().unwrap().ends_with("\n  1 cells of level 11 in osm/ and not in open/: 131727c"));
         std::fs::remove_dir_all(root).unwrap();
     }
     use std::sync::atomic::{AtomicUsize, Ordering};
