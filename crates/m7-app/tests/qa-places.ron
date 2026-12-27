@@ -106,6 +106,7 @@
         (id: 102, at: (38.010660, 14.250937), heading: 177, metres: 60, why: "the coast run's start box and the way up from it; not driven yet", open: true),
         (id: 103, at: (38.038514, 14.020125), why: "the coast run's finish line in a narrow one-way street between houses; not driven yet", open: true),
         (id: 104, at: (38.032850, 14.036992), why: "the fork where a way in to the coast run's finish leaves the main road; not driven yet", open: true),
+        (id: 105, at: (38.038102, 14.021883), heading: 6, metres: 30, why: "through the middle of a junction of two stone streets, 15 m on; not driven yet", open: true),
     ],
     faults: [
         (id: 89, at: (45.929700, 10.826500), open: true, why: "a fork in a tunnel: a house stands over the street and is not opened for it; a step of 321 mm at the tunnel's end"),
