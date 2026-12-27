@@ -3834,11 +3834,16 @@ mod tests {
 
     /// A scene of flat ground at 0 m under `walls`' box (and 50 m about it), for drawing them.
     fn flat_terrain(walls: &[Wall]) -> SceneTerrain {
+        terrain_of(walls, 10.0, |_| 0.0)
+    }
+
+    /// The same with a ground of nodes `cell` apart and heights `h`.
+    fn terrain_of(walls: &[Wall], cell: f64, h: impl Fn(P2) -> f64) -> SceneTerrain {
         use m7_scene::format::{CoverGrid, Grid, RoughSpec};
         let bb = crate::road_view::bbox2(walls.iter().flat_map(|w| w.pts.iter().copied()));
-        let (x0, z0, cell) = (bb[0] - 50.0, bb[2] - 50.0, 10.0);
-        let nx = ((bb[1] - bb[0] + 100.0) / cell).ceil() as usize + 1;
-        let nz = ((bb[3] - bb[2] + 100.0) / cell).ceil() as usize + 1;
+        let (x0, z0) = (((bb[0] - 50.0) / cell).floor() * cell, ((bb[2] - 50.0) / cell).floor() * cell);
+        let nx = ((bb[1] - x0 + 50.0) / cell).ceil() as usize + 1;
+        let nz = ((bb[3] - z0 + 50.0) / cell).ceil() as usize + 1;
         let (cx, cz) = (nx.div_ceil(2), nz.div_ceil(2));
         SceneTerrain::new(&Scene {
             name: "t".into(),
@@ -3853,7 +3858,7 @@ mod tests {
             drawing: 0,
             waters: Vec::new(),
             water: Default::default(),
-            grid: Grid::dense(x0, z0, cell, nx, nz, vec![0.0; nx * nz]),
+            grid: Grid::dense(x0, z0, cell, nx, nz, (0..nx * nz).map(|n| h([x0 + (n % nx) as f64 * cell, z0 + (n / nx) as f64 * cell]) as f32).collect()),
             cover: CoverGrid::dense(x0, z0, 2.0 * cell, cx, cz, vec![3; cx * cz]),
             roads: vec![],
             rails: vec![],
@@ -3875,6 +3880,23 @@ mod tests {
             rough: RoughSpec::default(),
             world: Default::default(),
         })
+    }
+
+    /// The earth behind a retaining wall is closed at the wall's two ends down to the wall's foot: the
+    /// ground behind is drawn pulled down to it there (`road_view::terrain_y`), whatever its height.
+    #[test]
+    fn the_earth_behind_a_wall_is_closed_at_its_ends() {
+        let w = Wall { pts: vec![[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]], foot: vec![0.0; 3], top: vec![3.0; 3], thick: 0.4, kind: wall::RETAINING };
+        // (2 m up at the wall's line, 3 m behind it, level in front of it)
+        let t = terrain_of(std::slice::from_ref(&w), 2.0, |p| if p[1] > 1.0 { 3.0 } else if p[1] > -1.0 { 2.0 } else { 0.0 });
+        let mut tiles = crate::road_view::Tiles::chunk([-1e9, 1e9, -1e9, 1e9]);
+        wall_backfill(&mut tiles, &t, 0, &w);
+        let b = tiles.at(0.0, 0.0, LAYER_WALLS);
+        for end in [0.0f32, 20.0] {
+            let at: Vec<_> = b.pos.iter().filter(|p| (crate::meshes::wx(p[0]) as f32 - end).abs() < 0.01).collect();
+            let low = at.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+            assert!(!at.is_empty() && low < 0.0, "at {end} m: {} points, down to {low}", at.len());
+        }
     }
 
     /// One course of a wall's masonry as drawn on one face of one segment: its blocks'
@@ -4906,12 +4928,15 @@ pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &
         let end = j + 1 == all.len() || !(same(all[j + 1].1[0], q[1]) && same(all[j + 1].1[3], q[2]));
         for (on, (a, b), other) in [(start, (q[0], q[3]), (q[1], q[2])), (end, (q[1], q[2]), (q[0], q[3]))] {
             let g = |p: P2| t.ground_at(p[0], p[1]) - 0.3;
-            // (only where the strip stands over the ground at the wall: elsewhere the earth
-            // rises behind the wall and the face would stand in the open beside it)
-            if !on || dist(a.0, b.0) < 1e-6 || a.1 < g(a.0) + 0.8 {
+            // (at the wall the ground is drawn pulled down to its foot, `road_view::terrain_y`)
+            let along = (dist(a.0, w.pts[*i]) / dist(w.pts[*i], w.pts[*i + 1]).max(1e-9)).min(1.0);
+            let foot = w.foot[*i] + along * (w.foot[*i + 1] - w.foot[*i]) - 0.3;
+            let at_wall = g(a.0).min(foot);
+            // (none for a low step)
+            if !on || dist(a.0, b.0) < 1e-6 || a.1 < at_wall + 0.8 {
                 continue;
             }
-            let (ga, gb) = (g(a.0).min(a.1 - 0.3), g(b.0).min(b.1 - 0.3));
+            let (ga, gb) = (at_wall, g(b.0).min(b.1 - 0.3));
             let inside = v3(
                 0.5 * (other.0 .0[0] + other.1 .0[0]),
                 0.5 * (a.1 + b.1) - 0.5,
