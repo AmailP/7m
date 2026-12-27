@@ -658,6 +658,57 @@ fn a_roads_bank_never_lies_on_another_road() {
     }
 }
 
+/// A road for cars tilts as the lidar shows its strip, 7 % at most; where its line lies on no strip
+/// it is a straight road's crown.
+#[test]
+fn a_road_tilts_as_its_strip_does() {
+    let m = middle(cell());
+    let slope = |strip: f64, hill: f64| {
+        // (the strip 5 m to each side of the line, the hill beyond it)
+        let h = move |p: P2| {
+            let d = p[1] - m[1];
+            Some(50.0 + strip * d.clamp(-5.0, 5.0) + hill * (d - d.clamp(-5.0, 5.0)))
+        };
+        let mut r = road(m, 200);
+        r.ways[0].kind = way::SECONDARY;
+        let s = joined(&Brick { roads: vec![r], ..Default::default() }, &ground(cell(), h, |_| 0.0, |_| None));
+        let q = s.roads[0].samples[100];
+        q.slope * q.n[1].signum()
+    };
+    for (strip, hill, is) in [(0.04, 0.5, 0.04), (-0.04, 0.5, -0.04), (0.0, 0.5, 0.0), (0.09, 0.0, 0.07), (0.5, 0.5, 0.0)] {
+        let found = slope(strip, hill);
+        assert!((found - is).abs() < 0.004, "a strip of {strip} on a hill of {hill}: {found:.3}");
+    }
+}
+
+/// Two roads that meet on a hillside at a sharp angle are at one height before their paving
+/// touches, whichever comes first, and the one that gives way comes back to its own ground.
+#[test]
+fn roads_are_at_one_height_before_they_meet() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(50.0 + 0.3 * (p[1] - m[1])), |_| 0.0, |_| None);
+    for (kind, first) in [(way::SECONDARY, 1), (way::SECONDARY, 30), (way::RESIDENTIAL, 1), (way::RESIDENTIAL, 30)] {
+        let mut lead = road([m[0] - 100.0, m[1]], 200);
+        lead.ways[0].kind = way::SECONDARY;
+        // (it leaves the other one's point at 100 m, 20 m aside over 80 m)
+        let mut r = through(first, &(0..=4).map(|i| [m[0] + 20.0 * i as f64, m[1] + 5.0 * i as f64]).collect::<Vec<_>>());
+        r.ways[0].kind = kind;
+        let mut roads = vec![lead, r];
+        roads.sort_by_key(|r| r.key);
+        let s = joined(&Brick { roads, ..Default::default() }, &g);
+        let (a, b) = if s.roads[0].samples.len() > s.roads[1].samples.len() { (&s.roads[0], &s.roads[1]) } else { (&s.roads[1], &s.roads[0]) };
+        for q in &b.samples {
+            let l = a.samples.iter().min_by(|x, y| (x.p[0] - q.p[0]).abs().total_cmp(&(y.p[0] - q.p[0]).abs())).unwrap();
+            let apart = (l.p[1] - q.p[1]).abs();
+            if apart < l.hw[1] + q.hw[1] {
+                assert!((l.y - q.y).abs() < 0.07 * apart + 0.05, "kind {kind}, {first}: {:.2} m apart in height, {apart:.1} m from line to line", l.y - q.y);
+            }
+        }
+        let end = b.samples.iter().max_by(|x, y| x.p[1].total_cmp(&y.p[1])).unwrap();
+        assert!((end.y - (50.0 + 0.3 * (end.p[1] - m[1]))).abs() < 0.2, "its far end at {:.2}", end.y);
+    }
+}
+
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.
 #[test]
 fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {

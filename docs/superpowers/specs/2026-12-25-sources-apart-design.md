@@ -181,6 +181,9 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 
 | What | From the map | From the ground |
 |---|---|---|
+| A road's tilt (`roads.rs`) | the road's line and width, and how it bends | the slope of the ground across the paving, 7 % at most, where that ground is even (the line lies on the road's strip); elsewhere the tilt comes from the bend, and streets are level |
+| Roads that meet (`roads.rs`) | whose paving overlaps, and which road is the larger | the smaller road takes the larger one's height and slope as far as their paving is one, and comes back to its own ground over 20 to 45 m |
+| A road's bank (`terrain.rs`) | every road's paving | it ends at another road's edge; where the two stand apart in height, a step in the verge |
 | Retaining walls (`held.rs`) | the road's edge | the ground beside it stands 1.5 m or more over the road, or falls away as much, in a town or on a steep slope; beside streets, lanes and in towns only where it stands so far over a bank of 1 in 1 from the road's edge, within 6 m of it |
 | Where walls, parapets and rails stop (`clear.rs`) | the paving of every road, junction and car park, the edges of paved squares | the paving's own height, so a bridge over a road keeps its walls |
 | Houses at the road's level (`seat.rs`) | outline of a house within 6.5 m of a road | the ground before and under it is cut down to the road, by 4 m at most; the roof stays where the lidar has it |

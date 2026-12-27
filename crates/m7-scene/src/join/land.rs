@@ -225,6 +225,11 @@ impl<'a> Land<'a> {
         std::iter::once(&self.ground).chain(self.past.iter().copied()).find_map(|g| layer(g).get(i, k))
     }
 
+    /// Whether the ground at a place is the lidar's own, not carried across a hole.
+    pub fn measured(&self, p: P2) -> bool {
+        self.nearest(p, |g| &g.nodes).is_some()
+    }
+
     /// The surface where it is flat over the ground [m]: a deck, or a roof.
     pub fn flat(&self, p: P2) -> Option<f64> {
         self.nearest(p, |g| &g.flat).map(|h| h as f64 * 0.01)

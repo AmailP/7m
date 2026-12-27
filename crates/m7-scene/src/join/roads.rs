@@ -38,6 +38,19 @@ const BORE: f64 = 5.0;
 const CROWN: f64 = 0.025;
 const STREET_CROWN: f64 = 0.02;
 const BANK: f64 = 0.07;
+/// A road's line lies on its strip where the lidar's ground across the paving is one slope, this near
+/// to a straight line [m] and no steeper than this (a road is built to 7 %; the rest is the lidar's
+/// and the line's error, an estimate): steeper is the hill the line runs on.
+const STRAIGHT: f64 = 0.1;
+const STRIP: f64 = 0.12;
+/// Two roads whose lines come this near to each other meet there [m]; paving that overlaps without
+/// that is one surface up to this difference in height [m] (estimates).
+const TOUCH: f64 = 1.0;
+const LEVEL: f64 = 1.0;
+/// Past a meeting a road comes back to its own height over so many metres, and more where that would
+/// change its grade by over 8 % (estimates); to its own tilt over the third number.
+const BACK: [f64; 2] = [20.0, 45.0];
+const UNTILT: f64 = 12.0;
 /// How far inside its zone a junction's surface blends into the roads' own [m].
 const BLEND: f64 = 6.0;
 /// Beyond the paving a junction's surface goes over to the ground within this [m].
@@ -319,7 +332,122 @@ fn crossfall(bend: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (turn(crown), turn(bank))
 }
 
+/// Crown and bank as the lidar shows them where the line lies on the road's strip, up to [`BANK`], and
+/// from the bend elsewhere: a mean over 10 m each way, of as much as was seen there.
+fn tilted(r: &Laid, bend: &[f64], over: &[bool], land: &Land) -> (Vec<f64>, Vec<f64>) {
+    let (mut crown, mut bank) = crossfall(bend);
+    let strip = |i: usize| -> Option<f64> {
+        let (a, b) = (-r.half[0][i], r.half[1][i]);
+        let xs: [f64; 9] = std::array::from_fn(|k| a + (b - a) * k as f64 / 8.0);
+        let at = xs.map(|d| [r.pts[i][0] + d * r.normals[i][0], r.pts[i][1] + d * r.normals[i][1]]);
+        if over[i] || !at.iter().all(|p| land.measured(*p)) {
+            return None;
+        }
+        let ys = at.map(|p| land.at(p));
+        let (mx, my) = (xs.iter().sum::<f64>() / 9.0, ys.iter().sum::<f64>() / 9.0);
+        let slope = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum::<f64>() / xs.iter().map(|x| (x - mx).powi(2)).sum::<f64>();
+        (slope.abs() <= STRIP && xs.iter().zip(&ys).all(|(x, y)| (y - my - slope * (x - mx)).abs() <= STRAIGHT)).then_some(slope)
+    };
+    let seen: Vec<Option<f64>> = (0..bend.len()).map(strip).collect();
+    let share = even(&seen.iter().map(|s| s.is_some() as u8 as f64).collect::<Vec<_>>(), EVEN);
+    let sum = even(&seen.iter().map(|s| s.unwrap_or(0.0)).collect::<Vec<_>>(), EVEN);
+    for i in 0..bend.len() {
+        let w = smooth((share[i] - 0.3) / 0.4);
+        let tilt = (sum[i] / share[i].max(1e-9)).clamp(-BANK, BANK);
+        bank[i] += w * (tilt - bank[i]);
+        crown[i] += w * ((CROWN - tilt.abs()).max(0.0) - crown[i]);
+    }
+    let turn = |v: Vec<f64>| even(&even(&v, 5), 5);
+    (turn(crown), turn(bank))
+}
+
+/// 0 up to 0, 1 from 1, level at both.
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The grade at each point, from its neighbours' heights.
+fn graded(s: &mut [RoadSample]) {
+    for i in 0..s.len() {
+        let (a, b) = (i.saturating_sub(1), (i + 1).min(s.len() - 1));
+        s[i].dy = (s[b].y - s[a].y) / dist(s[b].p, s[a].p).max(1e-9);
+    }
+}
+
 impl Roads {
+    /// Brings a road to the surface of those laid out before it wherever their paving is one with its
+    /// own, and back to its own height and tilt past that.
+    fn meet(&self, s: &mut [RoadSample], off: &[bool], ds: f64, land: &Land) {
+        let n = s.len();
+        // By road: where its paving reaches this one's, how near its line comes, and its surface there.
+        let mut on: HashMap<usize, Vec<Option<(f64, f64, f64)>>> = HashMap::new();
+        for (i, q) in s.iter().enumerate() {
+            // (where no ground is known neither has a height of its own)
+            if !land.at(q.p).is_finite() {
+                continue;
+            }
+            let mut best: HashMap<usize, (usize, f64)> = HashMap::new();
+            for (r, k, d) in self.around(q.p) {
+                let b = best.entry(r).or_insert((k, d));
+                if d < b.1 {
+                    *b = (k, d);
+                }
+            }
+            for (r, (k, d)) in best {
+                let l = &self.roads[r].samples[k];
+                let v = [q.p[0] - l.p[0], q.p[1] - l.p[1]];
+                let (across, along) = (v[0] * l.n[0] + v[1] * l.n[1], v[0] * l.n[1] - v[1] * l.n[0]);
+                let reach = l.hw[(across >= 0.0) as usize];
+                // (past the other one's end its last height goes on)
+                let up = l.y + l.slope * across.clamp(-reach, reach) + l.dy * along.clamp(-0.5 * ds, 0.5 * ds) - q.y;
+                if d < reach + q.hw[0].max(q.hw[1]) && (!(off[i] || self.off_ground[r][k]) || up.abs() < LEVEL) {
+                    let tilt = l.slope * (l.n[0] * q.n[0] + l.n[1] * q.n[1]) + l.dy * (l.n[1] * q.n[0] - l.n[0] * q.n[1]);
+                    let tilt = tilt.clamp(-STRIP, STRIP);
+                    on.entry(r).or_insert_with(|| vec![None; n])[i] = Some((d / (reach + q.hw[0].max(q.hw[1])), up, tilt));
+                    if d < TOUCH {
+                        // (marks the stretch as one where the lines meet)
+                        on.get_mut(&r).unwrap()[i].as_mut().unwrap().0 *= -1.0;
+                    }
+                }
+            }
+        }
+        // The change of height and the tilt where roads meet, weighed by how near each one is.
+        let mut met = vec![[0.0f64; 3]; n];
+        for lead in on.values() {
+            for part in (0..n).collect::<Vec<_>>().chunk_by(|a, b| lead[*a].is_some() == lead[*b].is_some()) {
+                let of = || part.iter().filter_map(|i| lead[*i].map(|v| (*i, v)));
+                if of().any(|(_, v)| v.0 <= 0.0) || of().all(|(_, v)| v.1.abs() < LEVEL) {
+                    for (i, (d, up, tilt)) in of() {
+                        let w = 1.05 - d.abs();
+                        met[i] = [met[i][0] + w, met[i][1] + w * up, met[i][2] + w * tilt];
+                    }
+                }
+            }
+        }
+        let own: Vec<f64> = s.iter().map(|q| q.slope).collect();
+        let runs: Vec<(usize, usize)> = (0..n).collect::<Vec<_>>().chunk_by(|a, b| (met[*a][0] > 0.0) == (met[*b][0] > 0.0)).filter(|c| met[c[0]][0] > 0.0).map(|c| (c[0], c[c.len() - 1])).collect();
+        if runs.is_empty() {
+            return;
+        }
+        let mean = |i: usize, k: usize| met[i][k] / met[i][0];
+        for i in 0..n {
+            let (mut up, mut tilt) = ([0.0; 2], [0.0; 2]);
+            for (a, b) in &runs {
+                let at = i.clamp(*a, *b);
+                let far = i.abs_diff(at) as f64 * ds;
+                let u = mean(at, 1);
+                let w = [1.0 - smooth(far / (1.5 * u.abs() / 0.08).clamp(BACK[0], BACK[1])), 1.0 - smooth(far / UNTILT)];
+                up = [up[0] + w[0], up[1] + w[0] * u];
+                tilt = [tilt[0] + w[1], tilt[1] + w[1] * (mean(at, 2) - own[i])];
+            }
+            s[i].y += up[1] / up[0].max(1.0);
+            s[i].slope += tilt[1] / tilt[0].max(1.0);
+            s[i].crown *= 1.0 - tilt[0].min(1.0);
+        }
+        graded(s);
+    }
+
     pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>, land: &Land) -> Roads {
         let decks = Decks::new(laid, rails);
         let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), near: HashMap::new() };
@@ -337,7 +465,9 @@ impl Roads {
                 })
                 .collect();
             let bend = even(&bend, 3);
-            let (crown, bank) = if street { (vec![STREET_CROWN; n], vec![0.0; n]) } else { crossfall(&bend) };
+            let mut off = vec![false; n];
+            spans.iter().for_each(|(_, a, b, _)| off[*a..=*b].fill(true));
+            let (crown, bank) = if street { (vec![STREET_CROWN; n], vec![0.0; n]) } else { tilted(r, &bend, &off, land) };
             let mut flag = vec![0u8; n];
             for i in 0..n {
                 if !r.edged[i] {
@@ -358,15 +488,13 @@ impl Roads {
             if whole_end && r.meets[1] {
                 flag[n - 1] |= flags::ATTACHED;
             }
-            let mut off = vec![false; n];
-            spans.iter().for_each(|(_, a, b, _)| off[*a..=*b].fill(true));
-            let samples: Vec<RoadSample> = (0..n)
+            let mut samples: Vec<RoadSample> = (0..n)
                 .map(|i| RoadSample {
                     s: (r.first + i) as f64 * ds,
                     p: pts[i],
                     n: r.normals[i],
                     y: y[i],
-                    dy: (y[(i + 1).min(n - 1)] - y[i.saturating_sub(1)]) / dist(pts[(i + 1).min(n - 1)], pts[i.saturating_sub(1)]).max(1e-9),
+                    dy: 0.0,
                     hw: [r.half[0][i], r.half[1][i]],
                     verge: if off[i] { r.verge.min(0.3) } else { r.verge },
                     crown: crown[i],
@@ -377,6 +505,8 @@ impl Roads {
                     surf: r.surface[i],
                 })
                 .collect();
+            graded(&mut samples);
+            out.meet(&mut samples, &off, ds, land);
             for (tunnel, a, b, name) in spans {
                 let half = [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if tunnel { 0.7 } else { 0.35 });
                 let kind = if tunnel { StructKind::Tunnel } else { StructKind::Bridge };
@@ -568,7 +698,7 @@ impl Roads {
         out
     }
 
-    /// The surface of a piece of a junction: at the roads' own heights weighed by how near
+    /// The surface of a piece of a junction: at the roads' own surfaces weighed by how near
     /// each passes, going over to the ground beyond the paving.
     pub fn patch(&self, j: &Piece, land: &Land) -> Patch {
         const N: usize = (SIDE / NET) as usize + 1;
@@ -592,7 +722,8 @@ impl Roads {
                     let d2 = (i as f64 - u).powi(2) + (k as f64 - v).powi(2);
                     let near = (1.0 - d2 / (reach * reach)).max(0.0);
                     let w = near.powi(4) / (0.25 + d2);
-                    sum[k * M + i] += w * s.y;
+                    let across = (i as f64 - u) * s.n[0] + (k as f64 - v) * s.n[1];
+                    sum[k * M + i] += w * (s.y + s.slope * across.clamp(-s.hw[0], s.hw[1]));
                     all[k * M + i] += w;
                 }
             }
