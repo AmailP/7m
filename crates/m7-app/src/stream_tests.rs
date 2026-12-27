@@ -1587,8 +1587,8 @@ fn resolution_borders_are_closed() {
 /// and corners. Since the earth joined the set this part is nearly circular: the earth
 /// drawn is the set's own triangles, the ones felt, so it checks the drawing against what
 /// it is drawn from; that the drawn triangles are the set's, bit for bit, is
-/// `drawn_kerbs_platforms_decks_and_earth_are_the_sets`, and that the set's earth is main's,
-/// `the_earths_triangles_are_mains` (`m7-scene`'s `tests/ground.rs`). It is kept as a check
+/// `drawn_kerbs_platforms_decks_and_earth_are_the_sets`, and that the set's earth is the walls' own,
+/// `the_earths_triangles_are_the_walls_own` (`m7-scene`'s `tests/ground.rs`). It is kept as a check
 /// of the drawing's f32 vertices against the felt ground. (The other surfaces a car can
 /// stand on are surveyed, with what still stands over the felt ground, by
 /// `drawn_against_felt_survey`.)
@@ -2760,7 +2760,7 @@ fn drawn_against_felt_survey() {
     }
     let decks = m7_scene::ground::rail_decks(&road.scene);
     // (viaducts of the `VIADUCT` kind every point of whose axis is within 3 m of a track:
-    // the railway's, `tests/tusa.rs`'s rule; their half widths)
+    // the railway's; their half widths)
     let mut rail_viaducts = SegGrid::new();
     for v in road
         .scene

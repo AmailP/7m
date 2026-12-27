@@ -3839,7 +3839,7 @@ reach of the side roads).
   lake shore round Riva and Arco), has no railway and no rail deck, so no bed, platform
   or deck; it has 28 kerbed pavements (694 points) and the earth behind 9 165 walls
   (851 771 triangles, 386 616 of them walls' tops; main's own code gives the same
-  triangles, the same bits, `docs/developing.md`, "The earth's hash"). The ground set
+  triangles, the same bits). The ground set
   there is 887 291 triangles in 637 chunks, 176.1 MB with every chunk built.
   - *Busa's memory: this stage's largest cost.* Main d330a8c built no chunk of a set on
     busa (no railway, so no bed; the earth had its own index, counted inside main's
@@ -4250,8 +4250,8 @@ reach of the side roads).
     scene pack 3 (118 699 triangles, 49 748 of walls' tops; on pack 2, at fa0b58d,
     118 764 and 49 780), and, on a macOS arm64 build only, to the hash of their bits
     main's code gave (Linux's maths library differs in the last digits: GitHub's Linux
-    runners gave the same counts and another hash; the way to recompute it after a rebake
-    is in `docs/developing.md`, "The earth's hash"), and
+    runners gave the same counts and another hash; that test went with the scene file it was
+    recorded on), and
     `every_fill_triangle_in_every_chunk_it_reaches` finds each of them, the same bits, in
     every chunk it reaches. The set's `top` never gives the earth
     (`top_never_gives_the_earth`: at every earth triangle's centre and on a 1 m grid over

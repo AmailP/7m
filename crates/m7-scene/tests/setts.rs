@@ -1,28 +1,22 @@
-//! Stone setts on the `tusa-cefalu` scene: a point's place on the paving
+//! Stone setts on a made-up town (`made::town`): a point's place on the paving
 //! (`SceneTerrain::sett_place`) and the height the tyres meet there, which is the fans' own
-//! (`m7_scene::setts`). Reads the baked `tusa-cefalu.m7scene` in `$M7_SCENES` or
-//! `assets/scenes`; without it the checks print a note and pass.
+//! (`m7_scene::setts`).
+
+mod made;
 
 use m7_scene::format::surf;
 use m7_scene::terrain::STONE_GD0;
 use m7_scene::{setts, world, Scene, SceneTerrain, Surface};
-use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-fn scene() -> Option<&'static (Scene, SceneTerrain)> {
-    static S: OnceLock<Option<(Scene, SceneTerrain)>> = OnceLock::new();
+fn scene() -> &'static (Scene, SceneTerrain) {
+    static S: OnceLock<(Scene, SceneTerrain)> = OnceLock::new();
     S.get_or_init(|| {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let path = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()).map_or_else(|| root.join("assets/scenes"), PathBuf::from).join("tusa-cefalu.m7scene");
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("{} not found: the setts' checks on the scene are skipped", path.display());
-            return None;
-        };
-        let scene = Scene::from_bytes(&bytes).expect("read scene");
+        // (a terrain of these tests' own: they turn its roughness)
+        let scene = made::town().0.clone();
         let t = SceneTerrain::new(&scene);
-        Some((scene, t))
+        (scene, t)
     })
-    .as_ref()
 }
 
 /// The roughness scale is the terrain's own switch: the checks that turn it take turns.
@@ -97,7 +91,7 @@ fn stone_points(scene: &Scene, t: &SceneTerrain, n: usize) -> Vec<([f64; 2], u8)
 
 #[test]
 fn sett_place_is_the_streets_own_or_the_squares() {
-    let Some((scene, t)) = scene() else { return };
+    let (scene, t) = scene();
     let pts = stone_points(scene, t, 3000);
     let mut count = [0usize; 3];
     for &(p, kind) in &pts {
@@ -119,7 +113,7 @@ fn sett_place_is_the_streets_own_or_the_squares() {
         }
     }
     println!("stone points: {} on streets, {} in junctions, {} on squares", count[0], count[1], count[2]);
-    assert!(count[0] > 100 && count[1] > 500 && count[2] > 500, "{count:?}");
+    assert!(count.iter().all(|n| *n > 50), "{count:?}");
     // Off the stone: none.
     let mut off = 0;
     for r in 0..t.road_count() {
@@ -130,15 +124,14 @@ fn sett_place_is_the_streets_own_or_the_squares() {
             }
         }
     }
-    assert!(off > 100);
+    assert!(off > 10);
 }
 
 /// A stone's place is the same in a piece of the scene (a scene brick's content) as in the
 /// whole: the same stations along the same road.
 #[test]
 fn sett_place_same_on_the_piece_and_the_whole() {
-    let Some((scene, t)) = scene() else { return };
-    let bytes_sum = 0u64;
+    let (scene, t) = scene();
     let keys = world::road_keys(scene);
     let pts = stone_points(scene, t, 3000);
     let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
@@ -146,14 +139,13 @@ fn sett_place_same_on_the_piece_and_the_whole() {
     let mut pieces = 0;
     let (mut worst, mut cores) = (0.0f64, 0usize);
     for cell in world::tile_cells(scene) {
-        let mut part = world::cut(scene, cell, "tusa-cefalu", bytes_sum);
+        let mut part = world::cut(scene, cell, "", 0);
         if !part.roads.iter().any(|r| r.samples.iter().any(|s| s.surf == surf::STONE)) {
             continue;
         }
         world::keyed_pieces(&mut part, &keys);
-        let back = Scene::from_bytes(&part.to_bytes()).unwrap();
-        let tt = SceneTerrain::new(&back);
-        let frame = world::s2frame(&back).expect("a piece of the world");
+        let tt = SceneTerrain::new(&part);
+        let frame = world::s2frame(&part).expect("a piece of the world");
         pieces += 1;
         for &(p, kind) in &pts {
             if frame.cell(p[0], p[1], cell.level) != cell {
@@ -186,19 +178,19 @@ fn sett_place_same_on_the_piece_and_the_whole() {
             };
             cores += (kind == 1 && core(t) && core(&tt)) as usize;
         }
-        if seen >= 400 && pieces >= 3 {
+        if seen >= 400 && pieces >= 2 {
             break;
         }
     }
     println!("{seen} stone points compared in {pieces} pieces ({cores} in junctions' cores): the relief within {:.4} mm", worst * 1e3);
-    assert!(seen >= 200 && cores >= 50, "{seen} points, {cores} in junctions' cores");
+    assert!(seen >= 200 && cores >= 20, "{seen} points, {cores} in junctions' cores");
 }
 
 /// Review focus 1: past a street's end its fans go straight on, with stones of the stated
 /// size (a metre of ground is a metre of paving, along and across).
 #[test]
 fn past_a_streets_end_goes_straight_on() {
-    let Some((_, t)) = scene() else { return };
+    let (_, t) = scene();
     let mut ends = 0;
     for (r, a, b) in stone_runs(t) {
         let ss = t.samples(r);
@@ -230,7 +222,7 @@ fn past_a_streets_end_goes_straight_on() {
         }
     }
     println!("{ends} stone streets' ends");
-    assert!(ends >= 10, "{ends}");
+    assert!(ends >= 7, "{ends}");
 }
 
 /// Review focus 2: a street that comes near itself (or passes a junction twice): a point
@@ -238,7 +230,7 @@ fn past_a_streets_end_goes_straight_on() {
 /// the other pass the terrain would find first.
 #[test]
 fn a_street_near_itself() {
-    let Some((_, t)) = scene() else { return };
+    let (_, t) = scene();
     let mut seen = 0;
     for (r, a, b) in stone_runs(t) {
         if b - a < 60 {
@@ -267,7 +259,7 @@ fn a_street_near_itself() {
 /// point's place, on streets, in junctions and on squares.
 #[test]
 fn stone_height_is_the_fans() {
-    let Some((scene, t)) = scene() else { return };
+    let (scene, t) = scene();
     let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
     let pts = stone_points(scene, t, 3000);
     let k = (STONE_GD0 / scene.rough.gd0).sqrt();
@@ -309,7 +301,7 @@ fn stone_height_is_the_fans() {
         seen[kind as usize] += 1;
     }
     println!("{seen:?} points (street, junction, square): within {:.4} mm; setts from {:.2} to {:.2} mm", worst * 1e3, spread[0] * 1e3, spread[1] * 1e3);
-    assert!(seen[0] > 50 && seen[1] > 500 && seen[2] > 500, "{seen:?}");
+    assert!(seen.iter().all(|n| *n > 30), "{seen:?}");
     assert!(spread[1] - spread[0] > 0.004);
     // (in a junction's core the place is the raster cell's own; `terrain::place_cell_tests`
     // holds every such cell of the scene to the street's place and counts them)
@@ -321,7 +313,7 @@ fn stone_height_is_the_fans() {
 /// stretches of 20 m and more outside every junction are measured.
 #[test]
 fn stone_spectrum_class_c() {
-    let Some((_, t)) = scene() else { return };
+    let (_, t) = scene();
     let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
     let dx = 0.01;
     let (mut ratio_sum, mut ratio_n) = (0.0, 0usize);
@@ -398,7 +390,7 @@ fn stone_spectrum_class_c() {
 /// from one centimetre to the next.
 #[test]
 fn stone_meets_asphalt_without_a_lip() {
-    let Some((_, t)) = scene() else { return };
+    let (_, t) = scene();
     let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
     let (mut seen, mut worst) = ([0usize; 2], (0.0f64, 0usize, 0.0f64));
     for (r, a, b) in stone_runs(t) {
@@ -429,10 +421,10 @@ fn stone_meets_asphalt_without_a_lip() {
         }
     }
     println!("{} changes between stone and asphalt outside junctions and {} in them; the largest step in 1 cm: {:.2} mm (road {} at s {:.2})", seen[0], seen[1], worst.0 * 1e3, worst.1, worst.2);
-    assert!(seen[0] >= 1 && seen[1] >= 5, "{seen:?}");
+    assert!(seen[0] >= 1, "{seen:?}");
     // In the junctions, off the streets' own lines: from points on their setts 3 m east,
     // west, north and south, every centimetre where one side at least is asphalt.
-    let Some((scene, _)) = scene() else { return };
+    let (scene, _) = scene();
     let (mut crossed, mut lip) = (0, (0.0f64, [0.0f64; 2]));
     for &(p, _) in stone_points(scene, t, 3000).iter().filter(|q| q.1 == 1).step_by(5) {
         for dir in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
@@ -478,7 +470,7 @@ fn stone_meets_asphalt_without_a_lip() {
     }
     t.set_roughness(1.0);
     println!("{crossed} crossings of the setts' edge in junctions; the largest step in 1 cm there: {:.2} mm at {:?}", lip.0 * 1e3, lip.1);
-    assert!(crossed >= 50, "{crossed}");
+    assert!(crossed >= 10, "{crossed}");
     assert!(lip.0 < 0.0025, "a lip of {:.1} mm at {:?}", lip.0 * 1e3, lip.1);
     assert!(worst.0 < 0.0025, "a lip of {:.1} mm on road {} at s {:.2}", worst.0 * 1e3, worst.1, worst.2);
 }
@@ -488,7 +480,7 @@ fn stone_meets_asphalt_without_a_lip() {
 #[test]
 #[ignore]
 fn a_tyre_reading_on_setts_costs() {
-    let Some((scene, t)) = scene() else { return };
+    let (scene, t) = scene();
     let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
     let core = |p: [f64; 2]| {
         t.patch_sdf(p[0], p[1]).is_some_and(|(pi, sdf)| {

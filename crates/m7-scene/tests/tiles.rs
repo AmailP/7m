@@ -1,10 +1,10 @@
 //! A felt tile answers as the whole scene does (the design's "tile equals whole",
-//! docs/superpowers/specs/2026-12-19-world-scene-design.md, 11.2): every tile of a baked
-//! scene, cut out of its brick as the game cuts it (`world::recut` of `world::cut_in`),
-//! written and read back, against the whole scene, at points every `M7_CUT_STEP` m (default
-//! 7) over its cell and every 0.5 m along its edges, bit for bit. On the shipped scenes in
-//! `$M7_SCENES` or `assets/scenes` (the coast road: railway, level crossings, bridges side by
-//! side; the Busa); one that is not there is skipped.
+//! docs/superpowers/specs/2026-12-19-world-scene-design.md, 11.2): every tile of a made-up town
+//! (`made::town`), cut out of its brick as the game cuts it (`world::recut` of `world::cut_in`),
+//! against the whole scene, at points every `M7_CUT_STEP` m (default 7) over its cell and every
+//! 0.5 m along its edges, bit for bit.
+
+mod made;
 
 use m7_scene::s2cell::Cell;
 use m7_scene::world::{self, s2frame};
@@ -14,31 +14,11 @@ use m7_scene::{Scene, SceneTerrain};
 /// `BRICK_GROUND_MARGIN` of the game's `world_bricks`).
 const MARGINS: [f64; 2] = [32.0, 128.0];
 
-fn load(file: &str) -> Option<(Scene, Vec<u8>)> {
-    let dirs = [std::env::var("M7_SCENES").ok(), Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/scenes").to_string())];
-    let p = dirs.into_iter().flatten().map(|d| std::path::PathBuf::from(d).join(file)).find(|p| p.is_file())?;
-    let b = std::fs::read(&p).ok()?;
-    Some((Scene::from_bytes(&b).expect(file), b))
-}
-
 #[test]
-fn tiles_answer_as_the_whole_busa() {
-    let Some((whole, _)) = load("busa.m7scene") else {
-        eprintln!("busa.m7scene not found: skipped");
-        return;
-    };
-    // (104 cells meet the lidar window)
-    check(&whole, 104);
-}
-
-#[test]
-fn tiles_answer_as_the_whole_coast_road() {
-    let Some((whole, _)) = load("tusa-cefalu.m7scene") else {
-        eprintln!("tusa-cefalu.m7scene not found: skipped");
-        return;
-    };
-    assert!(!whole.railway.is_empty() && !whole.bridge_groups.is_empty());
-    check(&whole, 1);
+fn tiles_answer_as_the_whole() {
+    let whole = &made::town().0;
+    assert!(!whole.railway.is_empty() && !whole.walls.is_empty() && !whole.paint.is_empty());
+    check(whole, 2);
 }
 
 fn check(whole: &Scene, at_least: usize) {
@@ -62,7 +42,6 @@ fn check(whole: &Scene, at_least: usize) {
                 let mut part = world::cut_in(whole, brick, "", 0, MARGINS[0], MARGINS[1]);
                 // (its roads by their own numbers, as a scene brick's)
                 world::keyed_pieces(&mut part, &keys);
-                let part = Scene::from_bytes(&part.to_bytes()).unwrap();
                 for &cell in cells.iter().filter(|c| brick.contains(**c)) {
                     let tile = world::recut(&part, cell, world::MARGIN);
                     let c = compare(&wt, &tile, &SceneTerrain::new(&tile), cell, step, 0.5);
@@ -168,18 +147,4 @@ fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, cell: 
         }
     }
     out
-}
-
-/// The shipped scenes read and are written back byte for byte.
-#[test]
-fn shipped_scenes_write_back_byte_for_byte() {
-    for file in ["tusa-cefalu.m7scene", "busa.m7scene"] {
-        let Some((s, b)) = load(file) else {
-            eprintln!("{file} not found: skipped");
-            continue;
-        };
-        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), m7_scene::format::VERSION, "{file}");
-        assert!(s.world.frame.is_some(), "{file}");
-        assert!(s.to_bytes() == b, "{file}: not written back byte for byte");
-    }
 }

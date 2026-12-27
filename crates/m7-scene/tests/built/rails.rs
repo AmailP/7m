@@ -1,4 +1,4 @@
-//! The room a railway's bridges and portals leave to the roads under them (`tests/tusa.rs`,
+//! The room a railway's bridges and portals leave to the roads under them (`tests/join.rs`,
 //! `tests/paving.rs`).
 
 use super::solids::{bridge_solids, portal_solids, wall_solids, Solid};

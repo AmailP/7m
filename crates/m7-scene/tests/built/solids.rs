@@ -1,5 +1,5 @@
 //! What a railway bridge, a tunnel portal and a wall take up as the game draws them, for the
-//! clearance check of the roads under and beside them (`tests/tusa.rs`).
+//! clearance check of the roads under and beside them (`tests/join.rs`, `tests/paving.rs`).
 
 use m7_scene::format::{scenery, Scenery};
 use m7_scene::shapes::{dist, DeckFrame};

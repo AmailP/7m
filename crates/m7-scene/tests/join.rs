@@ -1,109 +1,22 @@
 //! The join on made-up places: a map with a thing or two on it, and a ground made from
 //! functions of the place.
 
+mod made;
 mod on_paving;
 #[path = "built/rails.rs"]
 mod rails;
 #[path = "built/solids.rs"]
 mod solids;
 
+use made::*;
 use on_paving::{crossings, standing};
-use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
+use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Wall, NO_SEA};
 use m7_scene::join::{self, Area, Records, Rim, Rules};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
-
-type P2 = [f64; 2];
-
-fn cell() -> Cell {
-    Cell::from_token("13173bc").unwrap()
-}
-
-/// The middle of a cell on whole nodes [m].
-fn middle(c: Cell) -> P2 {
-    let b = frame_of(c).bbox(c);
-    [(b[0] + b[1]) / 4.0, (b[2] + b[3]) / 4.0].map(|v| v.round() * 2.0)
-}
-
-/// A brick's ground: its height, what stands on it and flat surfaces over it [m], by place.
-fn ground(c: Cell, h: impl Fn(P2) -> Option<f64>, stands: impl Fn(P2) -> f64, flat: impl Fn(P2) -> Option<f64>) -> Ground {
-    ground_with(c, &h, stands, flat, |p| h(p).unwrap_or(0.0))
-}
-
-/// The same with the coarse model's own heights, which fill its holes.
-fn ground_with(c: Cell, h: impl Fn(P2) -> Option<f64>, stands: impl Fn(P2) -> f64, flat: impl Fn(P2) -> Option<f64>, posts: impl Fn(P2) -> f64) -> Ground {
-    let b = frame_of(c).bbox(c);
-    let all = [b[0], b[2], b[1], b[3]].map(|v| (v / NODE) as i64);
-    let all = [all[0] - 1, all[1] - 1, all[2] + 1, all[3] + 1];
-    let frame = frame_of(c);
-    let of = |f: &dyn Fn(P2) -> Option<i32>| {
-        Nodes::of(all, |i, k| {
-            let p = [i as f64 * NODE, k as f64 * NODE];
-            (frame.cell(p[0], p[1], c.level) == c).then(|| f(p)).flatten()
-        })
-    };
-    Ground {
-        nodes: of(&|p| h(p).map(|v| (v * 100.0).round() as i32)),
-        stands: of(&|p| Some((stands(p) * 4.0).round() as i32).filter(|q| *q >= 10)),
-        flat: of(&|p| flat(p).map(|v| (v * 100.0).round() as i32)),
-        posts: {
-            // (a post each arc second, as the coarse model has them round a hole)
-            let f = frame_of(c);
-            let ll = m7_scene::s2cell::latlon_of_xyz(f.xyz(0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])));
-            let (i, k) = ((ll[1] * POSTS) as i64, (-ll[0] * POSTS) as i64);
-            Nodes::of([i - 120, k - 120, i + 120, k + 120], |i, k| {
-                let p = f.local_of(m7_scene::s2cell::xyz_of_latlon(-k as f64 / POSTS, i as f64 / POSTS));
-                Some((posts(p) * 100.0) as i32)
-            })
-        },
-        ..Default::default()
-    }
-}
-
-fn ring(from: P2, to: P2) -> Vec<[i32; 2]> {
-    // (counter-clockwise seen from above, z to the south)
-    [[from[0], from[1]], [to[0], from[1]], [to[0], to[1]], [from[0], to[1]]].map(|p| p.map(|v| (v * 100.0).round() as i32)).to_vec()
-}
-
-/// A road 6 m wide through points [m].
-fn through(id: u32, pts: &[P2]) -> Road {
-    let pts: Vec<[i32; 2]> = pts.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect();
-    Road {
-        key: id,
-        cut: [false; 2],
-        first: 0,
-        count: pts.len() as u32,
-        start: 0,
-        length: pts.windows(2).map(|w| step(w[0], w[1])).sum(),
-        ways: vec![Stretch { from: 0, id: id as u64, kind: way::SECONDARY, tags: tags(&[(key::WIDTH, 600)]) }],
-        pts,
-    }
-}
-
-/// One from `a` east for `long` metres, a point every 20 m.
-fn road(a: P2, long: usize) -> Road {
-    through(7, &(0..=long / 20).map(|i| [a[0] + 20.0 * i as f64, a[1]]).collect::<Vec<_>>())
-}
-
-fn tags(v: &[(u8, i32)]) -> Tags {
-    let mut t = Tags::default();
-    v.iter().for_each(|(k, v)| t.set(*k, *v));
-    t
-}
-
-fn joined(map: &Brick, g: &Ground) -> Scene {
-    joined_by(&Rules::default(), map, g)
-}
-
-fn joined_by(rules: &Rules, map: &Brick, g: &Ground) -> Scene {
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into(), rules });
-    let edge = b.edge();
-    let inner = b.inner();
-    b.scene(inner, &[&edge])
-}
 
 /// A map as the bricks `cells` have it: what is long or wide cut at their sides, the rest where its
 /// point or its middle lies.
