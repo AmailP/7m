@@ -494,4 +494,65 @@ mod tests {
         }
         std::fs::remove_dir_all(&root).unwrap();
     }
+
+    /// No place has rules of its own: with every name in the map another one, each brick is joined and looks as before,
+    /// but for the names themselves.
+    /// (`assets/scene-rules.ron` is not covered: it does things otherwise by area, not by name.)
+    #[cfg(unix)]
+    #[test]
+    fn a_brick_is_the_same_whatever_its_places_are_called() {
+        use crate::world_bricks::Bricks;
+        use m7_osm_format::{Brick, Kind, Object};
+        let Some((root, regions)) = crate::setts_world_tests::regions() else { return };
+        if !are_at(&root) {
+            eprintln!("*** SKIPPED: no bricks of two folders in M7_WORLD ***");
+            return;
+        }
+        let files = [11, 9].into_iter().flat_map(|l| std::fs::read_dir(root.join(format!("{}/{l}", m7_osm_format::FOLDER))).unwrap());
+        let mut objects: Vec<Object> = files.map(|f| Object::from_bytes(&std::fs::read(f.unwrap().path()).unwrap()).unwrap()).collect();
+        let mut maps: Vec<Option<Brick>> = objects.iter().map(|o| (o.kind == Kind::Map).then(|| Brick::read(o).unwrap())).collect();
+        // (another name that sorts as the old one does: the signs' numbers follow the names' order)
+        let known = maps.iter().flatten().flat_map(|m| m.texts.iter().chain(m.places.iter().map(|p| &p.name))).cloned();
+        let known: Vec<String> = known.collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let other = |n: &mut String| *n = if n.is_empty() { String::new() } else { format!("{:05}", known.binary_search(n).unwrap()) };
+        for (o, m) in objects.iter_mut().zip(&mut maps) {
+            if let Some(mut m) = m.take() {
+                m.texts.iter_mut().chain(m.places.iter_mut().map(|p| &mut p.name)).for_each(other);
+                *o = m.object(Kind::Map, o.cell);
+            }
+        }
+        let to = crate::world_bricks::tests::scratch("other-names");
+        std::fs::create_dir_all(&to).unwrap();
+        m7_osm_format::write(objects, &to).unwrap();
+        std::os::unix::fs::symlink(std::fs::canonicalize(root.join(m7_open_format::FOLDER)).unwrap(), to.join(m7_open_format::FOLDER)).unwrap();
+        let renamed = Bricks::regions_uncached(&to).unwrap();
+        assert_eq!(regions.len(), renamed.len());
+        // What a brick is made of, its names left out, and the names on its signs.
+        let made = |b: &Bricks, c: Cell| {
+            let full = b.full(c).unwrap();
+            let (s, look) = (&full.scene, &full.look);
+            let (mut roads, mut structures) = (s.roads.clone(), s.structures.clone());
+            roads.iter_mut().for_each(|r| r.name.clear());
+            structures.iter_mut().for_each(|g| g.name.clear());
+            let things = (s.buildings.clone(), s.walls.clone(), s.trees.clone(), s.props.clone());
+            let look_of = (look.buildings.clone(), look.trees.clone(), look.porches.clone(), look.core.clone());
+            ((roads, structures), things, look_of, format!("{:?}", full.parked), look.places.clone())
+        };
+        let (mut bricks, mut signs, mut wrong) = (0, 0, Vec::new());
+        for (b, r) in regions.iter().zip(&renamed) {
+            for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
+                let (x, y) = (made(b, c), made(r, c));
+                let same = [x.0 == y.0, x.1 == y.1, x.2 == y.2, x.3 == y.3];
+                for (what, _) in ["roads", "houses and what stands about", "look", "parked cars"].iter().zip(same).filter(|w| !w.1) {
+                    wrong.push(format!("{}: other {what}", c.token()));
+                }
+                assert_eq!(x.4.len(), y.4.len());
+                signs += x.4.iter().zip(&y.4).filter(|(p, q)| p.1 != q.1).count();
+                bricks += 1;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&to);
+        println!("{bricks} bricks, {signs} names on signs changed");
+        assert!(bricks > 0 && signs > 0 && wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }
