@@ -160,3 +160,108 @@ pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
         (s, Arc::new(t))
     })
 }
+
+/// Open country, in metres east and south of the brick's middle: a main road along z = 0, 2 km long
+/// and straight. The ground falls 4 m beside it to the south from x = -900 to -500 and from 910 to
+/// 980 (a guard rail at each),
+/// it crosses a valley 15 m deep on a bridge from x = -320 to -160, goes through a ridge in a tunnel
+/// from x = 200 to 480, and has 4 m of ground over it to the north from x = 600 to 900 (a wall).
+/// A railway goes through the ridge in a tunnel of its own at z = -200. A straight lane in setts,
+/// 320 m long, lies apart at z = 300.
+pub fn country() -> &'static (Scene, Arc<SceneTerrain>) {
+    static COUNTRY: OnceLock<(Scene, Arc<SceneTerrain>)> = OnceLock::new();
+    COUNTRY.get_or_init(|| {
+        let m = middle(cell());
+        let height = |p: P2| {
+            let (x, z) = (p[0] - m[0], p[1] - m[1]);
+            let step = |d: f64| (d - 4.6).clamp(0.0, 1.0);
+            Some(if (-900.0..-500.0).contains(&x) || (910.0..980.0).contains(&x) {
+                30.0 - 4.0 * step(z)
+            } else if (-312.0..-168.0).contains(&x) {
+                15.0
+            } else if (208.0..472.0).contains(&x) {
+                70.0
+            } else if (600.0..900.0).contains(&x) {
+                30.0 + 4.0 * step(-z)
+            } else {
+                30.0
+            })
+        };
+        let straight = |id: u32, a: P2, long: i32, ways: Vec<Stretch>| {
+            let mut r = through(id, &(0..=long / 20).map(|i| [m[0] + a[0] + 20.0 * i as f64, m[1] + a[1]]).collect::<Vec<_>>());
+            r.ways = ways;
+            r
+        };
+        let of = |from: u32, id: u64, kind: u8, t: &[(u8, i32)]| Stretch { from, id, kind, tags: tags(t) };
+        let main = |from: u32, t: &[(u8, i32)]| of(from, 100 + from as u64, way::PRIMARY, &[&[(key::WIDTH, 700)], t].concat());
+        let lane = vec![of(0, 2, way::RESIDENTIAL, &[(key::WIDTH, 500), (key::SURFACE, surface::SETT)])];
+        // (a point every 20 m from x = -1000: the bridge from the 34th to the 42nd, the tunnel from the 60th to the 74th)
+        let ways = vec![main(0, &[]), main(34, &[(key::OVER, over::BRIDGE)]), main(42, &[]), main(60, &[(key::OVER, over::TUNNEL)]), main(74, &[])];
+        let roads = vec![
+            straight(1, [-1000.0, 0.0], 2000, ways),
+            straight(2, [-200.0, 300.0], 320, lane),
+        ];
+        let rail = |id: u64, x: P2, t: Tags| Line { id, kind: line::RAILWAY, tags: t, pts: x.map(|x| [m[0] + x, m[1] - 200.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        let lines = vec![
+            rail(1, [100.0, 200.0], Tags::default()),
+            rail(2, [200.0, 480.0], tags(&[(key::OVER, over::TUNNEL)])),
+            rail(3, [480.0, 580.0], Tags::default()),
+        ];
+        let mut s = joined(&Brick { roads, lines, ..Default::default() }, &ground(cell(), height, |_| 0.0, |_| None));
+        let t = join::set_down(&mut s);
+        (s, Arc::new(t))
+    })
+}
+
+/// 144 houses on a hillside that falls 12 % to the west and 5 % to the north, in rows 60 m apart: twelve outlines
+/// (small and large oblongs, corners, a T, a U, a long block, a skewed one, a church, a fort), each at twelve
+/// headings, one to six storeys high, their roofs as the map says or as the game chooses.
+pub fn quarter() -> &'static (Scene, Arc<SceneTerrain>) {
+    static QUARTER: OnceLock<(Scene, Arc<SceneTerrain>)> = OnceLock::new();
+    QUARTER.get_or_init(|| {
+        use m7_osm_format::roof;
+        let m = middle(cell());
+        // (metres to the right and up the page, counter-clockwise)
+        let outlines: [(u8, &[P2]); 12] = [
+            (house::HOUSE, &[[-4.0, -4.5], [4.0, -4.5], [4.0, 4.5], [-4.0, 4.5]]),
+            (house::HOUSE, &[[-7.0, -5.5], [7.0, -5.5], [7.0, 5.5], [-7.0, 5.5]]),
+            (house::HOUSE, &[[-8.0, -8.0], [8.0, -8.0], [8.0, 0.0], [0.0, 0.0], [0.0, 8.0], [-8.0, 8.0]]),
+            (house::HOUSE, &[[-9.0, -3.0], [-3.0, -3.0], [-3.0, -9.0], [3.0, -9.0], [3.0, -3.0], [9.0, -3.0], [9.0, 4.0], [-9.0, 4.0]]),
+            (house::HOUSE, &[[-9.0, -7.0], [9.0, -7.0], [9.0, 7.0], [4.0, 7.0], [4.0, -1.0], [-4.0, -1.0], [-4.0, 7.0], [-9.0, 7.0]]),
+            (house::APARTMENTS, &[[-22.0, -5.0], [22.0, -5.0], [22.0, 5.0], [-22.0, 5.0]]),
+            (house::APARTMENTS, &[[-15.0, -10.0], [15.0, -10.0], [15.0, 10.0], [-15.0, 10.0]]),
+            (house::HOUSE, &[[-6.0, -4.0], [5.0, -5.0], [6.5, 4.0], [-4.5, 5.5]]),
+            (house::HALL, &[[-20.0, -12.0], [20.0, -12.0], [20.0, 12.0], [-20.0, 12.0]]),
+            (house::CHURCH, &[[-12.0, -5.0], [12.0, -5.0], [12.0, 5.0], [-12.0, 5.0]]),
+            (house::STRONGHOLD, &[[-6.0, -6.0], [6.0, -6.0], [6.0, 6.0], [-6.0, 6.0]]),
+            (house::SHED, &[[-2.0, -1.5], [2.0, -1.5], [2.0, 1.5], [-2.0, 1.5]]),
+        ];
+        let houses = (0..144usize).map(|n| {
+            let (shape, turn) = (n % 12, n / 12);
+            let (kind, pts) = outlines[shape];
+            let at = [m[0] + 60.0 * (turn as f64 - 5.5), m[1] + 60.0 * (shape as f64 - 5.5)];
+            let (s, c) = (turn as f64 * 0.29).sin_cos();
+            let pts = pts.iter().map(|p| [at[0] + p[0] * c - p[1] * s, at[1] - p[0] * s - p[1] * c].map(|v| (v * 100.0).round() as i32)).collect();
+            let mut t = tags(&[(key::STOREYS, 1 + ((shape + turn) % 6) as i32)]);
+            if let Some(r) = [None, Some(roof::FLAT), Some(roof::GABLE), Some(roof::HIP)][turn % 4] {
+                t.set(key::ROOF, r);
+            }
+            Line { id: n as u64 + 1, kind, tags: t, pts, ..Default::default() }
+        });
+        let map = Brick { houses: houses.collect(), ..Default::default() };
+        let hill = |p: P2| Some(100.0 + 0.12 * (p[0] - m[0]) + 0.05 * (p[1] - m[1]));
+        let mut s = joined(&map, &ground(cell(), hill, |_| 0.0, |_| None));
+        assert_eq!(s.buildings.len(), 144);
+        let t = join::set_down(&mut s);
+        (s, Arc::new(t))
+    })
+}
+
+/// The number of the road that runs along z = `z` from the brick's middle, the longest there.
+pub fn road_at(s: &Scene, z: f64) -> usize {
+    let m = middle(cell());
+    let along = |r: &m7_scene::format::Road| r.samples.iter().filter(|q| (q.p[1] - m[1] - z).abs() < 0.5).count();
+    let best = (0..s.roads.len()).max_by_key(|&i| along(&s.roads[i])).expect("a road");
+    assert!(along(&s.roads[best]) > 100, "no road along z = {z}");
+    best
+}

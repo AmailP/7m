@@ -3537,7 +3537,8 @@ reach of the side roads).
     road's asphalt, the standard deviation of the front left wheel's load is 222 N
     against 64 N on la Scheggia (road setup) and 126 N against 53 N on la Piera;
     of the rack torque at the column 0.44 against 0.14 N m and 0.10 against 0.04 N m.
-    Measured on scene pack 6; the test holds them within a third.
+    Measured on scene pack 6; the test drives a made-up lane and main road, straight and
+    level, and holds them within a third.
   - *Frame rate.* Offscreen at 1600x900 on the development machine (Apple M-series
     laptop), from Via Castello and from Via Vittorio Emanuele, with the pattern read
     with 16, 4 and 1 samples: 160/151, 160/152 and 160/152 frames a second on
@@ -4603,8 +4604,8 @@ reach of the side roads).
   cells' edges the map's corners, whole tenths of a micro-degree, can sit exactly),
   hashed. Never by its place in the scene's list, nor by the frame its scene is kept in:
   a scene and its scene bricks draw every house
-  alike, about any origin (all 5,346 houses of tusa-cefalu,
-  `every_house_of_the_scene_keeps_its_look_in_another_frame`). A house added or dropped
+  alike, about any origin (`a_house_looks_the_same_in_a_pack_and_in_bricks`; counted once
+  over the 5,346 houses of one real scene). A house added or dropped
   elsewhere changes no other house's look; a house changes when its own outline does, or
   when its corners' mean sits near a cell's edge and a rebake moves it across: rounding
   every corner to 1 cm moves 25 of the 5,346 keys, moving every corner 1 cm east 139
@@ -4622,8 +4623,7 @@ reach of the side roads).
   (`a_tree_looks_the_same_in_a_pack_in_bricks_and_about_another_origin`) except near a
   cell's edge: its foot is kept in f32, a few mm of rounding at tens of km from the
   frame's origin, and of tusa-cefalu's 191,267 trees 1,297 (0.7 %) take another key in
-  the bricks' frame, 67 with the pack's origin moved 5 km / 3 km
-  (`every_tree_of_the_scene_keeps_its_look_in_another_frame`). Still seeded by the scene's metres
+  the bricks' frame, 67 with the pack's origin moved 5 km / 3 km (counted once). Still seeded by the scene's metres
   or a list index: the terrain's per-triangle shading and the hillside olives and scrub
   (the terrain lattice's cells), the ground's colour noise (`ground_look`), the far
   field's ground shading (`stream::far_builder` and the world bake's far ground: the
@@ -4824,7 +4824,8 @@ reach of the side roads).
     the mean of the two spans (`shared_side`), so the beam has no slit where it kinks (three
     rails meeting at one point, which neither scene has, keep each its own). A hundred
     dents 1 m deep add 10 390 triangles on the coast road and 10 640 at Busa, about 105 each
-    (`rails_view::tests::a_hundred_dents_and_their_triangles`). Making the rails of the
+    (counted once; `rails_view::tests::ten_dents_and_their_triangles` holds a dent to 112).
+    Making the rails of the
     chunk with most of them again (Busa, 569 m, 8 860 triangles) takes 0.4 ms on an Apple
     laptop, and looking up its pieces' obstacles, once, 0.2 ms
     (timed on 2026-12-24).
@@ -4859,15 +4860,14 @@ reach of the side roads).
     the end. `rail_tests`: every car sliding along a rail of 1 m pieces at 100-130 km/h
     and 15-25 deg, also with the rail 0.15 m below the car's ground (contained, no
     floor on the beam, no contact on the far side), every car dropped across a rail, a
-    barrier and a low wall (rests on it); and, ignored as it needs the baked scene,
-    la Peperina into the rails of tusa-cefalu s 21300-21960 at 100-130 km/h, 15-25 deg
-    (`cargo test --release -p m7-app rail_owner -- --ignored`). Tumbling (`impact_tumble_*`): the owner's tumble over the roadside walls near
-    tusa-cefalu s 25046 (road setup, 3rd gear, 35 deg at 100-140 km/h; it faulted
-    before the body-contact crush limit), and an ignored sweep of 162 wall hits around it
-    (s 24900-25100, both ways, 10-35 deg, 100-140 km/h) plus 100 cars spinning at 8
-    rad/s dropped onto flat ground: no fault, wheel travel under 0.42 m (in chassis axes,
-    frame twist included; the worst 0.38 m), coil-overs at most 0.10 m past their stops'
-    first contact (worst 0.085 m). Before: 26 faults, travel up to 0.60 m.
+    barrier and a low wall (rests on it), and every car into a wall that holds 3 m of ground.
+    Tumbling (`impact_tumble_*`): into the wall beside a made-up road (road setup, 3rd gear,
+    35 deg at 100-140 km/h; hits of this kind faulted before the body-contact crush limit),
+    and an ignored sweep of 162 wall hits along it (both ways, 10-35 deg, 100-140 km/h) plus
+    100 cars spinning at 8 rad/s dropped onto flat ground: no fault, wheel travel under 0.42 m
+    (in chassis axes, frame twist included), coil-overs at most 0.10 m past their stops' first
+    contact. On a real road's walls the worst were 0.38 m and 0.085 m; before the limit, 26
+    faults and travel up to 0.60 m.
 
 
 ### Drivable areas (village streets)

@@ -39,8 +39,8 @@ measuring references only: never copied into the repository or a scene, never tr
    `m7-bake --region NAME --watch`, then its bricks in the game.
 3. **Features the map lacks** (squares, car parks, quays, walls, parking rows) go into
    `crates/m7-scene/features/<scene>.ron`, in a commented section per place.
-4. **Drives**: headless street drives beside the village ones (`cargo test --release -p
-   m7-app village_ -- --ignored`) must be clean: no contact, no wheel off the paving.
+4. **Drives**: the street drives of the place on its bricks (`M7_WORLD=DIR VILLAGE_NEAR=PLACE
+   cargo test --release -p m7-app village_near -- --ignored`) must be clean: no contact, no wheel off the paving.
 5. **The rest unchanged**: bake the full scene and compare it with one baked before the
    change; outside the place nothing may differ.
 6. **Every house there**: `m7-bake --scene NAME DATA_DIR --count-buildings BRICKS_DIR` on the

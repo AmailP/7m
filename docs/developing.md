@@ -100,14 +100,13 @@ Packages:
     | `loop_tests::the_trial_beside_the_carousel` | the Trial is quicker for no car; the 4x4 gets through | 11 min |
     | `loop_tests::the_bowls_berm_gives_a_car_back` | every car too fast into the bowl finishes its lap | 11 min |
     | `road_eval::road_setup_beats_default_on_the_road` | the road setup against the default on the coast road | 8 min |
-  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`; with
-    `VILLAGE_ONLY=NAME` only the drives whose name contains NAME, with
-    `VILLAGE_PROGRESS=1` each drive's start and end on stderr, so that a watch can stop
-    a run whose drive takes too long, with `VILLAGE_WALL_S=N` a drive given up after N s
-    of wall-clock time; `village_near_a_place_every_street_both_ways` drives the streets
-    within `VILLAGE_RADIUS` m, 800 by default, of the place `VILLAGE_NEAR` of the scene
-    `VILLAGE_SCENE`, read from `M7_SCENES`: a world area's streets from its world bake
-    named as its scene) and the other `#[ignore]` tests;
+  - the slow street drives of a place (`M7_WORLD=DIR VILLAGE_NEAR=PLACE cargo test --release
+    -p m7-app -- --ignored village`): every street within `VILLAGE_RADIUS` m, 800 by default,
+    of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only
+    the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
+    on stderr, so that a watch can stop a run whose drive takes too long, with
+    `VILLAGE_WALL_S=N` a drive given up after N s of wall-clock time. The streets of the tests'
+    made-up town are driven on every push. And the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.

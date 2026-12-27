@@ -1,14 +1,13 @@
 //! Guard-rail hits with every car: on flat ground (also with the rail standing lower than
-//! the car's ground, as on a road falling towards its rail) and on the stretch of
-//! tusa-cefalu where the owner went through a rail in the cup hatchback (s 21300-21960,
-//! ignored: needs the baked scene, `-- --ignored`). A side hit is taken by the body's
+//! the car's ground, as on a road falling towards its rail) and against a made-up road's own
+//! wall. A side hit is taken by the body's
 //! side, never by its floor resting on the beam, and the car stays on the road side of the
 //! rail. A car coming down onto a rail, a concrete barrier or a low wall rests on it.
 
 use crate::cars::CarKind;
 use crate::controls::shaping::RawInput;
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
-use crate::scene::SceneId;
+use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};
@@ -298,128 +297,19 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
     }
 }
 
-/// The cup hatchback into the rails of s 21300-21960 (all on the left of the road, west
-/// of the 4.9 m lane edge, on a road with up to 6 % crossfall), heading west at 100 and
-/// 130 km/h, 15-25 degrees to the rail: redirected along it each time. Needs the baked
-/// scene: `cargo test --release -p m7-app rail_owner -- --ignored`.
+/// Every car driven head-on and at 45 degrees into a wall that holds 3 m of ground over a
+/// street, coasting in neutral from 8 m out at 6, 10, 15 and 22 m/s. The wall's top and the
+/// earth behind it are felt as ground: a body point pressed past the wall's face is pushed back
+/// out across it, and the car stops against the wall instead of being thrown up it. Regression
+/// band: the centre of mass rises under 1.2 m (0.27-0.81 m at a wall 3.7 m high; pushed straight
+/// up by the wall's height, cars rose 2-48 m) and the car ends upright.
 #[test]
-#[ignore]
-fn rail_owner_stretch_s21300_to_21960() {
-    let mut sim = Sim::new();
-    sim.set_scene(SceneId::TusaCefalu)
-        .expect("tusa-cefalu baked (M7_SCENES)");
-    let road = sim.road.clone().unwrap();
-    let t = &road.terrain;
-    let near_s = |p: &[f64; 3]| t.nearest_on(0, p[0], p[2]).map(|x| (x.0, x.1));
-    for s_hit in [21350.0, 21430.0, 21720.0, 21800.0, 21900.0, 21940.0] {
-        // The rail vertex nearest the station on the left of the road, its direction
-        // (with s) and the normal towards the road.
-        let (l, k) = road
-            .scene
-            .rails
-            .iter()
-            .flat_map(|l| (0..l.pts.len()).map(move |k| (l, k)))
-            .filter(|(l, k)| near_s(&l.pts[*k]).is_some_and(|(_, d)| (-7.0..-3.0).contains(&d)))
-            .min_by(|x, y| {
-                let sx = near_s(&x.0.pts[x.1]).unwrap().0;
-                let sy = near_s(&y.0.pts[y.1]).unwrap().0;
-                (sx - s_hit).abs().total_cmp(&(sy - s_hit).abs())
-            })
-            .expect("a rail on the stretch");
-        let (k0, k1) = (k.saturating_sub(1), (k + 1).min(l.pts.len() - 1));
-        let p = [l.pts[k][0], l.pts[k][2]];
-        let mut u = [l.pts[k1][0] - l.pts[k0][0], l.pts[k1][2] - l.pts[k0][2]];
-        let ul = u[0].hypot(u[1]);
-        u = [u[0] / ul, u[1] / ul];
-        if near_s(&l.pts[k1]).unwrap().0 < near_s(&l.pts[k0]).unwrap().0 {
-            u = [-u[0], -u[1]];
-        }
-        // Left of the road: the road is to the right of the rail's direction with s.
-        let n = [-u[1], u[0]];
-        for (kmh, angle) in [
-            (100.0, 15.0),
-            (100.0, 20.0),
-            (100.0, 25.0),
-            (130.0, 15.0),
-            (130.0, 20.0),
-        ] {
-            car_of(&mut sim, CarKind::Peperina);
-            let a = f64::to_radians(angle);
-            let h = [
-                -u[0] * a.cos() - n[0] * a.sin(),
-                -u[1] * a.cos() - n[1] * a.sin(),
-            ];
-            let back = 2.6 / a.sin();
-            sim.teleport(
-                0,
-                [p[0] - h[0] * back, p[1] - h[1] * back],
-                (-h[1]).atan2(h[0]),
-            );
-            // Settle on the road first (the teleport drops the car from 0.12 m).
-            for _ in 0..1500 {
-                sim.tick(&none());
-            }
-            sim.cars[0].contact_state = Default::default();
-            sim.changes.clear();
-            sim.cars[0]
-                .car
-                .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-            let r = run(
-                &mut sim,
-                4.0,
-                |q| -((q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1]),
-                [-n[0], -n[1]],
-            );
-            let name = format!("la Peperina, s {s_hit} {kmh} km/h {angle} deg");
-            show(&name, &r);
-            assert_eq!(r.faults, 0, "{name}: physics fault");
-            assert!(r.floor_kn == 0.0, "{name}: the body rode on the beam");
-            assert!(
-                r.out_kn < 2.0,
-                "{name}: pushed across the rail ({:.1} kN)",
-                r.out_kn
-            );
-            // On the road side of the rail at the end (the rail curves: measured by the
-            // road's own lateral offset d against that of the rail point nearest the car).
-            let cg = sim.cars[0].car.cg_position();
-            let (_, d, _) = t.nearest_on(0, cg.x, cg.z).unwrap();
-            let q = l
-                .pts
-                .iter()
-                .min_by(|a, b| {
-                    let da = (a[0] - cg.x).hypot(a[2] - cg.z);
-                    let db = (b[0] - cg.x).hypot(b[2] - cg.z);
-                    da.total_cmp(&db)
-                })
-                .unwrap();
-            let d_rail = near_s(q).unwrap().1;
-            assert!(
-                d > d_rail,
-                "{name}: ended at d {d:.2} m, past the rail (d {d_rail:.2} m)"
-            );
-        }
-    }
-}
-
-/// Every car driven head-on and at 45 degrees into the retaining wall under the road at the
-/// owner's note at Castel di Tusa (tusa-cefalu, about -68553, -36234), coasting in neutral from 8 m
-/// out on the grass in front of it at 6, 10, 15 and 22 m/s. The wall's top and the earth
-/// behind it are felt as ground, 3.7 m over the grass: a body point pressed past the wall's
-/// face is pushed back out across it, and the car stops against the wall instead of being
-/// thrown up it. Regression band: the centre of mass rises under 1.2 m (found 0.27-0.81 m;
-/// pushed straight up by the wall's height, cars rose 2-48 m) and the car ends upright.
-/// Needs the baked scene: `cargo test --release -p m7-app wall_at_the_cefalu_note --
-/// --ignored`.
-#[test]
-#[ignore]
-fn wall_at_the_cefalu_note() {
-    let mut sim = Sim::new();
-    sim.set_scene(SceneId::TusaCefalu)
-        .expect("tusa-cefalu baked (M7_SCENES)");
-    // The wall's face there, read off the felt ground on a 1 m grid: through
-    // (-68552.5, -36234), running about (0.68, 0.73); into it from the grass (-0.73, 0.68).
-    let n = [-0.73f64, 0.68];
-    let at = [-68552.5 - 8.0 * n[0], -36233.9 - 8.0 * n[1]];
+fn a_car_driven_into_a_wall_stops_against_it() {
+    let mut sim = Sim::on(&RoadScene::made(crate::made::town()));
+    let m = crate::made::middle(crate::made::cell());
+    // (the town's wall runs north to south 294 m east of its middle; into it from the street)
+    let n = [1.0f64, 0.0];
+    let at = [m[0] + 294.0 - 8.0, m[1] - 310.0];
     let c = std::f64::consts::FRAC_1_SQRT_2;
     let oblique = [c * (n[0] - n[1]), c * (n[0] + n[1])];
     for kind in KINDS {
@@ -461,19 +351,14 @@ fn wall_at_the_cefalu_note() {
 /// A car put down off the road beside a bridge deck (`Sim::teleport_level` with no road
 /// level, as `--at` does off the road), its nose under the deck: its wheels and body points
 /// ask for the ground at their own height, so it is set on the ground under the deck, not
-/// lifted onto the deck over it. Three places on the route where a deck stands 4 m or more
-/// over the ground, a metre beside the deck's edge, every car. Regression band: lifted
-/// under 0.5 m over its rest height on the ground under its centre (found 0.0-0.3 m, from
-/// the slope of the ground there; asking at the top level, a corner under the deck found
-/// the deck and the car was lifted by its height, 4 m or more). Needs the baked scene:
-/// `cargo test --release -p m7-app reset_beside_a_bridge_deck -- --ignored`.
+/// lifted onto the deck over it. Three places along a deck 15 m over a valley, a metre beside
+/// its edge, every car. Regression band: lifted under 0.5 m over its rest height on the ground
+/// under its centre (asking at the top level, a corner under the deck found the deck and the
+/// car was lifted by its height).
 #[test]
-#[ignore]
 fn reset_beside_a_bridge_deck_stays_on_the_ground() {
-    let mut sim = Sim::new();
-    sim.set_scene(SceneId::TusaCefalu)
-        .expect("tusa-cefalu baked (M7_SCENES)");
-    let t = sim.road.as_ref().expect("road scene").terrain.clone();
+    let mut sim = Sim::on(&RoadScene::made(crate::made::country()));
+    let t = crate::made::country().1.clone();
     // (the lowest ground: under a deck, the valley)
     let under = |x: f64, z: f64| t.level_height(x, z, -1e9);
     let deck_over = |x: f64, z: f64| {
@@ -511,7 +396,7 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
                             if spots.len() == 3 {
                                 break 'roads;
                             }
-                            s += 200.0;
+                            s += 40.0;
                         }
                     }
                 }

@@ -22,8 +22,7 @@ use bevy::prelude::*;
 use crate::sight::Openings;
 use std::any::TypeId;
 
-/// Heights of the ground read for each view's lines of sight in a frame. An assumed figure,
-/// timed by `what_the_lines_of_sight_cost`.
+/// Heights of the ground read for each view's lines of sight in a frame. An assumed figure.
 const READS: usize = 10_000;
 /// An answer counts while the eye is within this of where it was asked from [m]: the ground
 /// hides with 2 m to spare (`sight`). It is asked again from half as far. An assumed figure.
@@ -390,18 +389,14 @@ mod tests {
     }
 
     /// A view behind a ridge drops what the ridge hides, a map over the same place nothing.
-    /// Needs the baked scene (skipped without it).
     #[test]
     fn a_ridge_hides_from_a_driver_and_not_from_the_map() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("no tusa-cefalu scene: skipped");
-            return;
-        };
-        let t = road.terrain.clone();
+        let (scene, t) = crate::made::country();
+        let main = crate::made::road_at(scene, 0.0);
         let y = |x: f64, z: f64| t.grid().sample(x, z);
         // (places round a spot of the main road, 12 m high: the spot where most are hidden)
         let round = |s: f64| {
-            let (p, _, h) = t.road_point(0, s, 0.0);
+            let (p, _, h) = t.road_point(main, s, 0.0);
             let eye = [p[0], h + 2.0, p[1]];
             let places: Vec<([f64; 3], bool)> = (0..400)
                 .map(|k| {
@@ -413,13 +408,14 @@ mod tests {
                 .collect();
             (eye, places)
         };
-        let open = Openings::of(&t);
-        let (eye, places) = (0..200)
+        let open = Openings::of(t);
+        let (eye, places) = (0..20)
             .map(|k| round(100.0 * k as f64))
             .filter(|r| !open.at(r.0[0], r.0[2]))
             .max_by_key(|r| r.1.iter().filter(|p| p.1).count())
             .unwrap();
-        let mut sim = crate::sim::Sim::new();
+        let road = std::sync::Arc::new(crate::scene::RoadScene::made(crate::made::country()));
+        let mut sim = crate::sim::Sim::on(&road);
         sim.road = Some(road);
         let mut w = World::new();
         w.insert_resource(crate::SimRes(sim));
@@ -445,34 +441,5 @@ mod tests {
         eprintln!("{hidden} of {} places hidden, {} left to the driver", places.len(), left(driver));
         assert!(hidden > 20 && left(driver) < places.len() - hidden / 2);
         assert_eq!(left(map), places.len());
-    }
-
-    /// The time one view's lines of sight take when all of a frame's reads are spent, over a
-    /// real scene. Printed. Needs the baked scene (skipped without it).
-    #[test]
-    fn what_the_lines_of_sight_cost() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else { return };
-        let t = &road.terrain;
-        let t0 = std::time::Instant::now();
-        let open = Openings::of(t);
-        eprintln!("openings of the scene in {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
-        let n = std::cell::Cell::new(0usize);
-        let y = |x: f64, z: f64| {
-            n.set(n.get() + 1);
-            open.ground(x, z, t.grid().sample(x, z))
-        };
-        let t0 = std::time::Instant::now();
-        let (mut hid, mut all) = (0, 0);
-        for s in 0..200 {
-            let (p, _, h) = t.road_point(0, 100.0 * s as f64, 0.0);
-            for k in 0..36 {
-                let (a, r) = (k as f64 * 0.7, 60.0 + 20.0 * k as f64);
-                let c = [p[0] + r * a.cos(), p[1] + r * a.sin()];
-                all += 1;
-                hid += crate::sight::hidden(y, [p[0], h + 2.0, p[1]], [c[0] - 32.0, c[0] + 32.0, c[1] - 32.0, c[1] + 32.0], t.grid().sample(c[0], c[1]) + 8.0) as usize;
-            }
-        }
-        let ns = t0.elapsed().as_secs_f64() * 1e9 / n.get() as f64;
-        eprintln!("{hid} of {all} bricks hidden, {} heights read, {ns:.1} ns each: {:.3} ms for a frame's {READS}", n.get(), ns * READS as f64 * 1e-6);
     }
 }

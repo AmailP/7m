@@ -5855,14 +5855,15 @@ mod paving_tests {
     /// carriageways' edges on the paved gore, by design, e.g. km 11.6). In the village the
     /// gore rule took any unpaved spot with asphalt within 40 m all round for an island:
     /// grass patches in a piazza's asphalt, a grass strip over a street's half, a grass
-    /// tongue on the shoulder beside the main road. Every chunk a road runs through; needs
-    /// the baked tusa-cefalu scene (skipped without it).
+    /// tongue on the shoulder beside the main road. Every chunk a road runs through.
     #[test]
     fn no_grass_on_paving() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("no tusa-cefalu scene: skipped");
-            return;
-        };
+        for of in [crate::made::town(), crate::made::country()] {
+            no_grass_on_the_paving_of(&RoadScene::made(of));
+        }
+    }
+
+    fn no_grass_on_the_paving_of(road: &RoadScene) {
         let (scene, t) = (&road.scene, road.terrain.as_ref());
         let sh = shared(t, scene);
         let mut keys = std::collections::BTreeSet::new();
@@ -5986,6 +5987,7 @@ mod paving_tests {
             "{} chunks: {grass} grass-coloured faces, {bad} of them on paving",
             keys.len()
         );
+        assert!(grass > 100, "{grass} faces of grass");
         assert_eq!(bad, 0, "grass on paving: {bad} faces");
     }
 }
@@ -6008,34 +6010,6 @@ mod high_ground {
                 assert_eq!(col(cover, 2600.0, slope, x), col(Cover::Rock, 2600.0, slope, x));
             }
             assert_ne!(col(Cover::Trees, 1900.0, slope, x), col(Cover::Rock, 1900.0, slope, x));
-        }
-    }
-}
-
-#[cfg(test)]
-mod pull_probe {
-    use super::*;
-    /// Probe: where `edge_pull` takes the terrain more than 0.3 m under the ground around
-    /// `M7_PROBE` (x, z, r).
-    #[test]
-    #[ignore]
-    fn probe_edge_pull() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else { return };
-        let (scene, t) = (&road.scene, road.terrain.as_ref());
-        let sh = shared(t, scene);
-        let at: Vec<f64> = std::env::var("M7_PROBE").unwrap_or("-81530,-37158,12".into()).split(',').filter_map(|v| v.trim().parse().ok()).collect();
-        let n = (at[2] / 2.0) as i64;
-        for k in -n..=n {
-            for i in -n..=n {
-                let (x, z) = (at[0] + 2.0 * i as f64, at[1] + 2.0 * k as f64);
-                if let Some(y) = edge_pull(t, &sh, x, z) {
-                    let g = t.ground_at(x, z);
-                    if y < g - 0.3 {
-                        let hs: Vec<String> = t.hits(x, z).iter().flatten().map(|h| format!("r{} d{:.1} fe{:.1} gap{}", h.road, h.d, h.lat.formation(h.d), h.gap != m7_scene::terrain::NO_GAP)).collect();
-                        eprintln!("({x:.0}, {z:.0}) ground {g:.2} pull {:.2} patch {:?} {hs:?}", y - g, t.patch_sdf(x, z).map(|p| p.1));
-                    }
-                }
-            }
         }
     }
 }

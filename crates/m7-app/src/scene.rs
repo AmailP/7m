@@ -173,6 +173,14 @@ pub struct RoadScene {
     pub file: FileId,
 }
 
+#[cfg(test)]
+impl RoadScene {
+    /// A made-up place of the tests (`made`) as a road scene.
+    pub(crate) fn made(of: &(Scene, Arc<SceneTerrain>)) -> RoadScene {
+        RoadScene { scene: Arc::new(of.0.clone()), terrain: of.1.clone(), path: Default::default(), file: Default::default() }
+    }
+}
+
 /// (A scene pack: one part, the whole scene.)
 impl m7_scene::roads::Part for RoadScene {
     fn scene(&self) -> &Scene {

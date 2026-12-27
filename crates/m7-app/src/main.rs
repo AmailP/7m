@@ -165,10 +165,12 @@ mod esc;
 mod records_pane;
 mod rewind;
 mod place;
+/// Made-up places, joined from a made-up map and ground: what the tests drive, look at and hit.
+#[cfg(test)]
+#[path = "../../m7-scene/tests/made/mod.rs"]
+mod made;
 mod road_board;
 mod road_course;
-#[cfg(test)]
-mod parity_tests;
 #[cfg(test)]
 mod qa_tests;
 #[cfg(test)]

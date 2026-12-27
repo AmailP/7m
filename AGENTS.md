@@ -100,7 +100,7 @@ export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
 export M7_SCENES=$PWD/assets/scenes        # the scene files the tests read
 cargo build --release --workspace          # no warnings allowed
 cargo test --release --workspace --no-fail-fast
-cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
+M7_WORLD=<bricks> VILLAGE_NEAR=<place> cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
 ./target/release/7m --selftest             # ends with SELFTEST PASSED
 cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
 ```

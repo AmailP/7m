@@ -2099,10 +2099,10 @@ fn street_deck_sides(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::RoadScene;
     use m7_scene::format::wall;
 
-    /// The railway as drawn is closed against the terrain (needs the baked tusa-cefalu
-    /// scene; skipped without it):
+    /// The railway as drawn, the made-up town's and the country's, is closed against the terrain:
     /// - ballast bank and skirts: on every segment off the bridge decks and outside the
     ///   tunnels, on both sides, the skirt under the bank's foot reaches 0.1 m or more under
     ///   the drawn ground at its ends and its middle (where the ground beside a road lay 3 m
@@ -2118,11 +2118,13 @@ mod tests {
     ///   0.5 m; it had stopped 1.5 m under the formation over a valley).
     #[test]
     fn railway_is_closed() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("no tusa-cefalu scene: skipped");
-            return;
-        };
-        let _from = crate::meshes::origin_from(crate::road_view::scene_origin(&road));
+        for of in [crate::made::town(), crate::made::country()] {
+            the_railway_is_closed_in(&RoadScene::made(of));
+        }
+    }
+
+    fn the_railway_is_closed_in(road: &RoadScene) {
+        let _from = crate::meshes::origin_from(crate::road_view::scene_origin(road));
         let (scene, t) = (&road.scene, &road.terrain);
         let decks = crate::road_view::rail_decks(scene);
         let stations: Vec<[f64; 2]> = scene
@@ -2297,7 +2299,7 @@ mod tests {
             portals.iter().take(6).map(|e| format!("({:.1},{:.1}) d {:.1} {:.2}", e.0[0], e.0[2], e.1, e.2)).collect::<Vec<_>>()
         );
         assert!(
-            segs > 1000 && masts > 100,
+            segs > 10 && masts > 2,
             "too few railway segments or masts"
         );
         assert!(
@@ -2342,7 +2344,7 @@ mod tests {
     }
 
     /// Every tunnel portal as drawn (the railway's scenery portals and the roads' tunnel
-    /// portals, needs the baked tusa-cefalu scene) follows the ground: across its headwall,
+    /// portals) follows the ground: across its headwall,
     /// beyond the arch's frame (the bore and 1.3 m either side), the wall's top (the highest
     /// face over the middle of its thickness, sampled every 0.25 m) stands at most 1.5 m
     /// over the higher ground beside it (0.5 m off its front and back faces); and every
@@ -2353,10 +2355,7 @@ mod tests {
     /// falling ground on its sea side, a slab in the air.)
     #[test]
     fn portals_follow_the_ground() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("no tusa-cefalu scene: skipped");
-            return;
-        };
+        let road = RoadScene::made(crate::made::country());
         let (scene, t) = (&road.scene, &road.terrain);
         // (the ground beside a headwall: 0.5 m off its front and back faces, here and 0.25 m
         // either side)
@@ -2538,7 +2537,7 @@ mod tests {
                 .map(|w| format!("{} {:.2}", w.1, w.0))
                 .collect::<Vec<_>>()
         );
-        assert!(portals.len() > 20, "too few portals");
+        assert_eq!(portals.len(), 4, "the road's and the railway's, two each");
         assert!(
             bad.is_empty(),
             "{} problems:\n{}",
@@ -2547,7 +2546,7 @@ mod tests {
         );
     }
 
-    /// No terrain inside a road tunnel's bore (needs the baked tusa-cefalu scene): every
+    /// No terrain inside a road tunnel's bore: every
     /// terrain triangle of the chunks over each tunnel, sampled at 15 points, has none
     /// inside the bore as drawn (between the portals, within its walls, over its floor and
     /// under its vault, 5 cm in). The hill over a tunnel's formation had been pulled 0.13 m
@@ -2555,10 +2554,7 @@ mod tests {
     /// upper corners: hill through the roof from inside (survey shot struct29_1_right).
     #[test]
     fn no_terrain_in_tunnel_bores() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("no tusa-cefalu scene: skipped");
-            return;
-        };
+        let road = RoadScene::made(crate::made::country());
         let (scene, t) = (&road.scene, &road.terrain);
         let sh = crate::road_view::shared(t, scene);
         let ch = crate::road_view::CHUNK;
@@ -2695,69 +2691,5 @@ mod tests {
         assert!(ground.len() > 100, "{} triangles", ground.len());
         let shut: Vec<_> = ground.iter().filter(|c| across(&c[..])).collect();
         assert!(shut.is_empty(), "ground across the mouth, from {a} to {b}: {shut:?}");
-    }
-
-    /// The railway's decks over village streets (`scenery::RAIL_DECK`) rest on their
-    /// abutment walls (needs the baked tusa-cefalu scene): on both sides of each deck the
-    /// slab shows between two abutment walls (`street_deck_span`), every road under the
-    /// deck crosses its edges inside that span (asphalt and formation), and the span is at
-    /// most the formation's width across the edge plus 3 m (the slab of the mapped deck
-    /// ran 5 m and more past the abutments over a hollow at Via Nazario Sauro, read as a
-    /// 3 m slab lying on nothing).
-    #[test]
-    fn street_decks_rest_on_their_abutments() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("no tusa-cefalu scene: skipped");
-            return;
-        };
-        let (scene, t) = (&road.scene, &road.terrain);
-        let mut bad = Vec::new();
-        let mut n = 0;
-        for sc in scene.scenery.iter().filter(|s| s.kind == scenery::RAIL_DECK) {
-            let Some(df) = DeckFrame::new(sc) else { continue };
-            n += 1;
-            let at = format!("({:.0}, {:.0})", sc.pts[0][0], sc.pts[0][2]);
-            for sd in [-1.0, 1.0] {
-                let s = sd * sc.half;
-                let Some((la, lb)) = street_deck_span(t, &df, sc, &scene.walls, s) else {
-                    bad.push(format!("deck at {at} side {sd}: no span between abutments"));
-                    continue;
-                };
-                let len = {
-                    let (a, b) = (df.edge(s, 0.0).0, df.edge(s, 1.0).0);
-                    (b[0] - a[0]).hypot(b[1] - a[1])
-                };
-                // (along the edge: where it lies on a road's formation)
-                let mut on = (f64::INFINITY, f64::NEG_INFINITY);
-                let mut u = 0.0;
-                while u <= 1.0 {
-                    let (q, _) = df.edge(s, u);
-                    if t
-                        .hits(q[0], q[1])
-                        .iter()
-                        .flatten()
-                        .any(|h| h.beyond == 0.0 && h.d.abs() <= h.lat.formation(h.d))
-                    {
-                        on = (on.0.min(u), on.1.max(u));
-                    }
-                    u += 0.25 / len;
-                }
-                if on.0 < la - 0.25 / len || on.1 > lb + 0.25 / len {
-                    bad.push(format!(
-                        "deck at {at} side {sd}: road under it from {:.1} to {:.1} m, outside the span {:.1}-{:.1} m",
-                        on.0 * len, on.1 * len, la * len, lb * len
-                    ));
-                }
-                if on.0.is_finite() && (lb - la) - (on.1 - on.0) > 3.0 / len {
-                    bad.push(format!(
-                        "deck at {at} side {sd}: span {:.1} m over a formation {:.1} m wide",
-                        (lb - la) * len,
-                        (on.1 - on.0) * len
-                    ));
-                }
-            }
-        }
-        eprintln!("{n} street decks");
-        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }

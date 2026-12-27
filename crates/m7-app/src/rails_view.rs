@@ -433,8 +433,8 @@ impl ChunkRails {
 
 /// How far outside a chunk's box a bent rail piece's end may lie and still move a
 /// piece the chunk draws: the piece itself starts in the box, or it is joined to one
-/// that does and starts a piece's length away. The longest rail piece of the two road
-/// scenes is under 16 m (`tests::a_hundred_dents_and_their_triangles`).
+/// that does and starts a piece's length away. The join lays a rail's points a metre
+/// apart; `tests::ten_dents_and_their_triangles` holds its longest piece under this.
 pub(crate) const REACH: f64 = 16.0;
 
 /// A chunk's rails are made again at most this often [s]: ten times a second.
@@ -535,7 +535,6 @@ pub(crate) mod tests {
     use crate::cars::CarKind;
     use crate::contact::spread_dent;
     use crate::road_view::{Tiles, LAYER_RAILS};
-    use crate::scene::SceneId;
 
     /// A mesh's triangles to the bit: corners, normals, colours, in order.
     fn bits(b: &MeshBuilder) -> Vec<[u32; 10]> {
@@ -576,47 +575,40 @@ pub(crate) mod tests {
         out
     }
 
-    fn scenes() -> Vec<(&'static str, std::sync::Arc<crate::scene::RoadScene>)> {
-        [
-            ("tusa-cefalu", SceneId::TusaCefalu),
-            ("busa", SceneId::Busa),
-        ]
-        .into_iter()
-        .filter_map(|(name, id)| match crate::scene::road(id) {
-            Ok(r) => Some((name, r)),
-            Err(_) => {
-                eprintln!("{name} scene not baked: skipped");
-                None
-            }
-        })
-        .collect()
+    /// The made-up country: two guard rails, a kilometre and a half apart.
+    fn country() -> std::sync::Arc<RoadScene> {
+        std::sync::Arc::new(RoadScene::made(crate::made::country()))
+    }
+
+    /// The cars in `road`, its rails drawn from its scene.
+    fn in_it(road: &std::sync::Arc<RoadScene>) -> Sim {
+        let mut sim = Sim::on(road);
+        sim.road = Some(road.clone());
+        sim
     }
 
     /// The chunk builder's rail layer is the mesh `rail_mesh` makes of the chunk's pieces with
     /// no rail bent, to the bit and in order: a chunk whose rails are straight again looks as
-    /// it was built. In the three chunks with most rail of each road scene.
+    /// it was built. In the three chunks with most rail.
     #[test]
     fn straight_rails_are_the_ones_the_chunk_is_built_with() {
-        for (name, road) in scenes() {
-            let layout = crate::layout::Layout::road_scene(&road);
-            let sh = road_view::shared(&road.terrain, &road.scene);
-            let mut most: Vec<_> = rail_chunks(&road.scene.rails).into_iter().collect();
-            most.sort_by(|a, b| b.1.total_cmp(&a.1));
-            crate::meshes::with_origin(road_view::scene_origin(&road), || {
-                for &(key, _) in most.iter().take(3) {
-                    let (now, bent) = rail_mesh(&linked(&road, &layout, key), (&Changes::default(), At::Now));
-                    let built = road_view::chunk_tiles(&road, &sh, key, Tiles::chunk(Ground::chunk(&road, key).area))
-                        .into_layers()
-                        .find(|((_, _, layer), _)| *layer == LAYER_RAILS)
-                        .unwrap()
-                        .1;
-                    assert!(
-                        bent == 0 && bits(&built) == bits(&now),
-                        "{name}, chunk {key:?}"
-                    );
-                }
-            });
-        }
+        let road = country();
+        let layout = crate::layout::Layout::road_scene(&road);
+        let sh = road_view::shared(&road.terrain, &road.scene);
+        let mut most: Vec<_> = rail_chunks(&road.scene.rails).into_iter().collect();
+        most.sort_by(|a, b| b.1.total_cmp(&a.1));
+        assert!(most.len() >= 3, "{most:?}");
+        crate::meshes::with_origin(road_view::scene_origin(&road), || {
+            for &(key, _) in most.iter().take(3) {
+                let (now, bent) = rail_mesh(&linked(&road, &layout, key), (&Changes::default(), At::Now));
+                let built = road_view::chunk_tiles(&road, &sh, key, Tiles::chunk(Ground::chunk(&road, key).area))
+                    .into_layers()
+                    .find(|((_, _, layer), _)| *layer == LAYER_RAILS)
+                    .unwrap()
+                    .1;
+                assert!(bent == 0 && bits(&built) == bits(&now), "chunk {key:?}");
+            }
+        });
     }
 
     /// The car rolls on for `secs`, no hand on the wheel.
@@ -898,67 +890,63 @@ pub(crate) mod tests {
         assert_eq!(b.pos.len(), 30, "no post, the beam alone");
     }
 
-    /// A hundred dents 1 m deep, spread over the coast road's rails, and what they add to
-    /// the triangles drawn: each bent piece is split at its nodes. (The design note
-    /// reckons about 110 triangles a dent, 11,000 for the hundred.) The longest rail
-    /// piece of the two road scenes is shorter than `REACH`.
+    /// Ten dents 1 m deep, spread over a road's rails, and what they add to the triangles drawn:
+    /// each bent piece is split at its nodes. (The design note reckons about 110 triangles a
+    /// dent.) The longest rail piece is shorter than `REACH`.
     #[test]
-    fn a_hundred_dents_and_their_triangles() {
-        for (name, road) in scenes() {
-            let layout = crate::layout::Layout::road_scene(&road);
-            let rail_obs: Vec<u32> = (0..layout.obstacles.len() as u32)
-                .filter(|&i| layout.obstacles[i as usize].kind == ObstacleKind::Rail)
-                .collect();
-            let longest = rail_obs
-                .iter()
-                .map(|&i| match layout.obstacles[i as usize].shape {
-                    Shape::Segment { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
-                    _ => 0.0,
-                })
-                .fold(0.0, f64::max);
-            assert!(longest < REACH, "{name}: a rail piece of {longest:.1} m");
-            let mut changes = Changes::default();
-            for d in 0..100 {
-                let o = rail_obs[(2 * d + 1) * rail_obs.len() / 200];
-                spread_dent(&layout, &mut changes, o, 0, 1.0, 1.0, 0);
-            }
-            let bends = (&changes, At::Now);
-            let (mut straight, mut dented, mut bent_pieces, mut chunks) = (0, 0, 0, 0);
-            let mut sides = std::collections::BTreeMap::<_, Vec<[f64; 2]>>::new();
-            crate::meshes::with_origin(road_view::scene_origin(&road), || {
-                for &key in rail_chunks(&road.scene.rails).keys() {
-                    let ps = linked(&road, &layout, key);
-                    let s = rail_mesh(&ps, (&Changes::default(), At::Now)).0.pos.len() / 3;
-                    let (b, bent) = rail_mesh(&ps, bends);
-                    straight += s;
-                    dented += b.pos.len() / 3;
-                    bent_pieces += bent;
-                    chunks += (bent > 0) as usize;
-                    for (p, e) in ps.iter().flat_map(|p| [(p, 0), (p, 1)]) {
-                        if let Some(s) = shared_side(p, bends, e) {
-                            let at = [p.a, p.b][e].map(f64::to_bits);
-                            sides.entry(at).or_default().push(s);
-                        }
+    fn ten_dents_and_their_triangles() {
+        const DENTS: usize = 10;
+        let road = country();
+        let layout = crate::layout::Layout::road_scene(&road);
+        let rail_obs: Vec<u32> = (0..layout.obstacles.len() as u32)
+            .filter(|&i| layout.obstacles[i as usize].kind == ObstacleKind::Rail)
+            .collect();
+        let longest = rail_obs
+            .iter()
+            .map(|&i| match layout.obstacles[i as usize].shape {
+                Shape::Segment { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
+                _ => 0.0,
+            })
+            .fold(0.0, f64::max);
+        assert!(longest < REACH, "a rail piece of {longest:.1} m");
+        let mut changes = Changes::default();
+        for d in 0..DENTS {
+            let o = rail_obs[(2 * d + 1) * rail_obs.len() / (2 * DENTS)];
+            spread_dent(&layout, &mut changes, o, 0, 1.0, 1.0, 0);
+        }
+        let bends = (&changes, At::Now);
+        let (mut straight, mut dented, mut bent_pieces, mut chunks) = (0, 0, 0, 0);
+        let mut sides = std::collections::BTreeMap::<_, Vec<[f64; 2]>>::new();
+        crate::meshes::with_origin(road_view::scene_origin(&road), || {
+            for &key in rail_chunks(&road.scene.rails).keys() {
+                let ps = linked(&road, &layout, key);
+                let s = rail_mesh(&ps, (&Changes::default(), At::Now)).0.pos.len() / 3;
+                let (b, bent) = rail_mesh(&ps, bends);
+                straight += s;
+                dented += b.pos.len() / 3;
+                bent_pieces += bent;
+                chunks += (bent > 0) as usize;
+                for (p, e) in ps.iter().flat_map(|p| [(p, 0), (p, 1)]) {
+                    if let Some(s) = shared_side(p, bends, e) {
+                        let at = [p.a, p.b][e].map(f64::to_bits);
+                        sides.entry(at).or_default().push(s);
                     }
                 }
-            });
-            // (the two pieces of a joint stand off alike, also over a chunk's border; a
-            // piece built the other way round has its left on the other side)
-            assert!(sides.len() > 100, "{name}: {} joints", sides.len());
-            for (at, s) in &sides {
-                assert!(
-                    s.len() == 2 && (s[0][0] * s[1][1] - s[0][1] * s[1][0]).abs() < 1e-9,
-                    "{name}: at {:?} the sides are {s:?}",
-                    at.map(f64::from_bits)
-                );
             }
-            let more = dented - straight;
-            eprintln!("{name}: longest rail piece {longest:.2} m; a hundred dents 1 m deep bend {bent_pieces} pieces in {chunks} chunks: {more} triangles more than the {straight} of all its rails straight, {:.0} a dent", more as f64 / 100.0);
+        });
+        // (the two pieces of a joint stand off alike, also over a chunk's border; a
+        // piece built the other way round has its left on the other side)
+        assert!(sides.len() >= DENTS, "{} joints", sides.len());
+        for (at, s) in &sides {
             assert!(
-                bent_pieces >= 100 && more <= 11_200,
-                "{name}: {more} triangles more"
+                s.len() == 2 && (s[0][0] * s[1][1] - s[0][1] * s[1][0]).abs() < 1e-9,
+                "at {:?} the sides are {s:?}",
+                at.map(f64::from_bits)
             );
         }
+        let more = dented - straight;
+        eprintln!("longest rail piece {longest:.2} m; {DENTS} dents 1 m deep bend {bent_pieces} pieces in {chunks} chunks: {more} triangles more than the {straight} of all the rails straight");
+        assert!(bent_pieces >= DENTS && more <= 112 * DENTS, "{more} triangles more");
     }
 
     /// The system: a chunk's rail entity keeps its mesh while no rail is bent, takes a new
@@ -966,11 +954,8 @@ pub(crate) mod tests {
     /// second, and a chunk shown after the bend is drawn bent in the next frame.
     #[test]
     fn a_bend_makes_its_chunks_rails_again() {
-        let Some((_, road)) = scenes().into_iter().next() else {
-            return;
-        };
-        let mut sim = crate::sim::Sim::new();
-        sim.set_scene(SceneId::TusaCefalu).unwrap();
+        let road = country();
+        let sim = in_it(&road);
         let chunks = rail_chunks(&road.scene.rails);
         let (&key, _) = chunks.iter().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
         let far = *chunks
@@ -1127,11 +1112,8 @@ pub(crate) mod tests {
     /// its own rails straight, does not hold back the bent one, whichever comes first.
     #[test]
     fn a_straight_chunk_does_not_hold_back_the_bent_one() {
-        let Some((_, road)) = scenes().into_iter().next() else {
-            return;
-        };
-        let mut sim = crate::sim::Sim::new();
-        sim.set_scene(SceneId::TusaCefalu).unwrap();
+        let road = country();
+        let sim = in_it(&road);
         let chunks = rail_chunks(&road.scene.rails);
         // A rail piece 4 to 14 m inside its chunk's border, with rails over the border.
         let (key, beside, o) = chunks

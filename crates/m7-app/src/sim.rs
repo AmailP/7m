@@ -339,6 +339,19 @@ impl Sim {
         Ok(())
     }
 
+    /// The cars on the ground of `road` among its obstacles, with no scene of their own.
+    #[cfg(test)]
+    pub(crate) fn on(road: &RoadScene) -> Sim {
+        let mut s = Sim::new();
+        s.layout = Layout::road_scene(road);
+        s.terrain = road.terrain.clone();
+        s.cones.clear();
+        for c in &mut s.cars {
+            c.car.set_terrain(s.terrain.clone());
+        }
+        s
+    }
+
     /// The current road scene read again (`--watch-challenges`: its marks moved). The
     /// world is rebuilt as on a scene switch (a new `scene_gen`), each car stays where it
     /// is, stopped, on the new ground at the level nearest its own (a street under a

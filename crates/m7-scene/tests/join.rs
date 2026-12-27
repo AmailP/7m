@@ -12,7 +12,7 @@ use made::*;
 use on_paving::{crossings, standing};
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE};
 use m7_cells::cut::Cutter;
-use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
+use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Wall, NO_SEA};
 use m7_scene::join::{self, Area, Records, Rim, Rules};
 use m7_scene::s2cell::Cell;
@@ -2141,4 +2141,25 @@ fn a_road_that_moves_keeps_the_lanes_that_end_on_it() {
     assert!(off > 1.0, "the road has moved by {off:.2} m");
     assert!(off < paved + 0.02, "{:.2} m between the lane and the paving", off - paved);
     assert!((y - end.y).abs() < 0.05, "{:.2} m between their heights", y - end.y);
+}
+
+/// A square paved in setts is stone past the end of a street that stops on it, where the street's
+/// lane would run on; the street itself keeps its asphalt.
+#[test]
+fn a_square_in_setts_is_stone_past_a_streets_end() {
+    use m7_scene::terrain::Surface;
+    let m = middle(cell());
+    let square = Land { kind: land::SQUARE, tags: tags(&[(key::SURFACE, surface::SETT)]), rings: vec![ring([m[0] + 60.0, m[1] - 20.0], [m[0] + 140.0, m[1] + 20.0])] };
+    let mut street = road(m, 100);
+    street.ways[0].kind = way::RESIDENTIAL;
+    street.ways[0].tags = tags(&[(key::WIDTH, 500), (key::SURFACE, surface::ASPHALT)]);
+    let mut s = joined(&Brick { roads: vec![street], land: vec![square], ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+    let t = join::set_down(&mut s);
+    let at = |x: f64, z: f64| t.surface(m[0] + x, m[1] + z).0;
+    for x in (106..=134).step_by(2) {
+        for z in [-1.5, 0.0, 1.5] {
+            assert_eq!(at(x as f64, z), Surface::Stone, "{x} m along, {z} m off");
+        }
+    }
+    assert_eq!(at(80.0, 1.0), Surface::Asphalt);
 }

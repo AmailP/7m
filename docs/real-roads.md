@@ -275,14 +275,10 @@ facades where it ran into them. Houses are seated: the ground under a footprint,
 strip to the street and gaps under 6 m between two houses are cut to the street's level.
 The ground beside a street meets its edge (no bank over it, no shard where it passes the
 SS113 at another height); steps between roads and the village's cuts and fills of 1.5 m
-or more stand behind retaining walls. The headless street drives
-(`cargo test --release -p m7-app village_ -- --ignored`: 78 drives, 11.8 km, and a 4.4 km
-tour in six legs: SS113 - harbour - up the hill - lower town - SS113, then the old
-centre: Via Stazione, the service street under the old town, Via Littorio, Via Alesa,
-Via Messina, Via Castello to the castle and Via Turrisi; the car is turned round at each
-dead end) are clean: no contact, no wheel
-off the paving, no underbody contact, every metre of every village street driven (no
-exemptions). Where a hairpin is tighter than the car's turning circle (12.4 m kerb to
+or more stand behind retaining walls. The headless street drives (78 drives, 11.8 km, on
+the scene file; on bricks, `village_near_a_place_every_street_both_ways` drives the streets
+round any place) were clean: no contact, no wheel off the paving, no underbody contact,
+every metre of every village street driven (no exemptions). Where a hairpin is tighter than the car's turning circle (12.4 m kerb to
 kerb) the test driver turns the way a driver does: it stops, plans a sequence of
 reversing and forward arcs on the scene's paving and obstacles (a hybrid A* over the
 car's poses, 0.15 m and 5 degrees, at full and half lock and straight), drives each at
