@@ -17,9 +17,9 @@ type Row = (&'static str, &'static str, [u64; 2]);
 /// Recorded from a macOS build on Apple silicon. A row of zeros is one to be recorded.
 #[rustfmt::skip]
 const RECORDED: [Row; 28] = [
-    ("scheggia", "at rest", [0x2b9e042c4a953a95, 0x37b26dce60859ddf]),
-    ("scheggia", "see-through", [0x1defb50666103ca8, 0xd67a294a14ac878e]),
-    ("scheggia", "moved", [0xadf6f64b6e455332, 0x08c3a05af679e760]),
+    ("scheggia", "at rest", [0xe917d4a826778e43, 0x37b26dce60859ddf]),
+    ("scheggia", "see-through", [0xf871e6de883eb04e, 0xd67a294a14ac878e]),
+    ("scheggia", "moved", [0x91d1d00c8d4542f2, 0x08c3a05af679e760]),
     ("camoscio", "at rest", [0xb7bf533f53451982, 0xbe77ae74b544b64f]),
     ("camoscio", "see-through", [0x66daba12fb70f93d, 0x939ebff6c8b7383d]),
     ("camoscio", "moved", [0xd409e130a3c49aa0, 0x10afe7bc96a2d541]),

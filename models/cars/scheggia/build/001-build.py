@@ -13,7 +13,8 @@
 #     (scuttle hoop 0.711, cockpit rails 0.571, rear tops 0.611, nose 0.411, roll hoop 1.061 above ground),
 #     tyre 185/55 R13, radius 0.2725 as drawn, widths 0.19 front and 0.215 rear.
 #   the code-built model (sections every 10 cm): widths of the tub (0.286 at the front axle to 0.52 at the
-#     cockpit), underside (0.115), cockpit side line (0.595 rising to 0.645), roll hoop, lamp places.
+#     cockpit), underside (0.115), cockpit side line (0.595 rising to 0.645), roll hoop (feet and height),
+#     head lamp places.
 #   estimates, flagged: screen height (top rail 1.075, above the driver's eye at 0.981), seat, dash and
 #     wheel places, rear wing radii (tyre + 5 cm of travel).
 # Wheel, wing and camera nodes are taken from the starting file where they stand; only their meshes are new.
@@ -235,8 +236,9 @@ def well():
 
 def screen_y(z): return -.30 + (z - .745) * .11 / .30          # the screen's plane, leaning back 20 degrees
 
-# The roll hoop: one bent tube on two leaning legs, its stays from the middle of the bends to the rear deck. Feet, height
-# and stays' feet as the frame has them. ESTIMATES by look: the tube 44 mm across, its bends 12 cm in radius.
+# The roll hoop: one bent tube on two leaning legs, its stays from the middle of the bends to the rear deck. Its height,
+# its feet and the stays' feet stand where the first hoop of this script had them, up to 14 cm from the physics' frame nodes.
+# ESTIMATES by look: the tube 44 mm across, its bends 12 cm in radius.
 HOOP_Y, HOOP_R, BEND, STEPS = .80, .022, .12, 4
 def hoop_path():
     """From the left foot to the right one, and the middle of the left bend."""
