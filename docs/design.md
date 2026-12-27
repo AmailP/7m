@@ -2851,7 +2851,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   made from published outside dimensions and by eye; no drawing was measured. Its sills
   are at the physics' 0.300 m. The parked vans are la Berta's own file (1477 triangles
   with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
-- It is 2399 triangles: 1082 the body, 22 the glass, 392 the four wheels and 903 the
+- It is 2431 triangles: 1114 the body, 22 the glass, 392 the four wheels and 903 the
   cabin with its steering wheel, lever and needle.
 - The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's
