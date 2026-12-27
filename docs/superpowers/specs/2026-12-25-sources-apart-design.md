@@ -257,7 +257,7 @@ from the file. The crates it takes, with the versions `Cargo.lock` holds them at
 | `proj4rs` | 0.3.1 | MIT or Apache 2.0 | 15 700 | the formulas of the maps |
 | `crs-definitions` | 0.6.0 | CC0 | 18 700, nearly all a table | the EPSG register's numbers for them |
 
-`m7-inputs` reads the descriptions with `ron` 0.12.3 (MIT or Apache 2.0), which the engine has too. The last two of the
+`m7-inputs` reads the descriptions, and `m7-open` its rule file, with `ron` 0.12.3 and `serde` (both MIT or Apache 2.0), which the engine has too. The last two of the
 table are held to their exact version in the manifest, since they decide where a height lies.
 
 Neighbouring regions are read into memory as one grid, today 187 km² at the most; a bake takes about 90 bytes a

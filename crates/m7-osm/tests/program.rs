@@ -84,9 +84,10 @@ const MADE_UP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-
 
 #[test]
 fn an_area_no_program_knows_is_baked_with_its_rules() {
-    let (out, by) = (folder("area-out"), folder("area-by"));
+    let by = folder("area-by");
     let of = |p: &str| format!("{MADE_UP}/{p}");
-    let bake = |rules: &str| run(&out, &[&of("osm"), &of("lists/osm.txt"), &of("lists/osm-sources.ron"), rules]);
+    // (a set is written into a new folder)
+    let bake = |rules: &str| run(&folder("area-out"), &[&of("osm"), &of("lists/osm.txt"), &of("lists/osm-sources.ron"), rules]);
     let own = of("lists/osm-edits.json");
     let r = bake(&own);
     let said = String::from_utf8(r.stdout).unwrap();

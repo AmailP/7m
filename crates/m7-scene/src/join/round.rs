@@ -148,7 +148,7 @@ pub struct Rim {
     posts: Nodes,
     tops: Vec<Top>,
     steps: Vec<Step>,
-    /// All of them: a block of houses goes by its middle, which may lie past the margin.
+    /// All of them, whole: a block of houses is held against an outline, not against its part in the margin.
     areas: Vec<Area>,
 }
 

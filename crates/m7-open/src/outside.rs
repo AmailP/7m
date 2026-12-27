@@ -1,10 +1,10 @@
 //! The rule of `open/`, held from outside: it is made from the files of the CC Baker's own
-//! input folder and nothing else, and says what they say. A made-up slope by the coast at
+//! input folder and the rules given for them, nothing else, and says what they say. A made-up slope by the coast at
 //! 38.03 N, 14.13 E.
 
 use crate::{geo, write, Region, Sources, TAKES};
-use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::cut::Cutter;
+use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_inputs::{sha256, Form, Inputs, LIST};

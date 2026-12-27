@@ -1,5 +1,5 @@
 //! The rule of `osm/`, held from outside: it is made from the files of the ODbL Baker's own
-//! input folder, which are the map's, and nothing else.
+//! input folder, which are the map's, and the rules given for it, and nothing else.
 
 use crate::edits::Edits;
 use crate::{write, Sources, TAKES};

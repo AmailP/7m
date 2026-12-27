@@ -262,12 +262,21 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     assert!(sources.len() >= 4 && places.len() > 700);
     // (what a folder is to a baker, which two folders happen to be called too)
     places.retain(|p| !["ground", "surface"].contains(&p.as_str()));
+    // The coordinates and the map's numbers in the rule files.
+    let numbers: BTreeSet<String> = ["osm-edits.json", "open-rules.ron"]
+        .iter()
+        .flat_map(|f| {
+            let t = std::fs::read_to_string(crates().join("../packaging/inputs").join(f)).unwrap();
+            t.split(|c: char| !c.is_ascii_digit() && c != '.').filter(|n| n.len() >= 7).map(String::from).collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(numbers.len() > 50 && numbers.contains("67256494"));
     let mut found = Vec::new();
     for (name, _) in WALLED {
         for p in std::fs::read_dir(crates().join(name).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.ends_with("outside.rs")) {
             let t = std::fs::read_to_string(&p).unwrap();
             for l in code(name, &t).unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
-                if let Some(n) = named(l, &sources, &places) {
+                if let Some(n) = named(l, &sources, &places).or_else(|| numbers.iter().find(|n| l.replace('_', "").contains(*n))) {
                     found.push(format!("{n}: {l}"));
                 }
             }
