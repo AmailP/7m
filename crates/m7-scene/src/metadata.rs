@@ -85,10 +85,10 @@ pub fn starts_of(text: &[u8]) -> Result<Vec<Start>, String> {
     Ok(starts)
 }
 
-/// Of `starts` the one for the place called `name` at `point`.
+/// Of `starts` the one for the place called `name` at `point`; both its points are within [`REACH`] of it.
 pub fn start_for<'a>(starts: &'a [Start], name: &str, point: [f64; 2]) -> Option<&'a Start> {
     let far = |s: &&Start| metres(s.near, point);
-    starts.iter().filter(|s| s.name == name && far(s) <= REACH).min_by(|a, b| far(a).total_cmp(&far(b)))
+    starts.iter().filter(|s| s.name == name && far(s) <= REACH && metres(s.at, point) <= REACH).min_by(|a, b| far(a).total_cmp(&far(b)))
 }
 
 /// Puts the sources `from` (a folder with `starts/`) into the set of bricks `set`: a file for each
@@ -230,6 +230,10 @@ mod tests {
         let s = starts_of(good().as_bytes()).unwrap();
         assert_eq!(start_for(&s, "Borgo", [47.2, -2.5]), Some(&s[0]));
         assert_eq!(start_for(&s, "Borgo", [47.22, -2.5]), None);
+        // (the place lies 1.1 km north of `near`, and the car would stand 1.1 km south of it)
+        let far = Start { at: [47.19, -2.5], near: [47.2, -2.5], ..s[0].clone() };
+        assert_eq!(start_for(std::slice::from_ref(&far), "Borgo", [47.21, -2.5]), None);
+        assert_eq!(start_for(std::slice::from_ref(&far), "Borgo", [47.2, -2.5]), Some(&far));
         assert_eq!(start_for(&s, "Borgo Alto", [47.2, -2.5]), None);
         let p = Place::new("Borgo", "hamlet", [47.2, -2.5], None);
         let q = p.starting(&s[0]);

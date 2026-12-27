@@ -123,7 +123,7 @@ pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
         // (said once a run for each)
         static SAID: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
         for s in idle(&regions, &v) {
-            let line = format!("{}: the start for {} near {:?} is for no place here", root.display(), s.name, s.near);
+            let line = format!("{}: the start for {} near {:?} fits no place, or its ground is not here", root.display(), s.name, s.near);
             if SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(line.clone()) {
                 bevy::log::warn!("{line}");
             }

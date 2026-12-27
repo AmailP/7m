@@ -1582,9 +1582,13 @@ fn an_area_past_the_line_is_the_same_from_both_bricks() {
     let all = both_sides([[-100.0, -100.0], [100.0, 100.0]])[0].clone();
     let [one, two] = both_sides([[12.0, -100.0], [400.0, 100.0]]);
     assert_eq!(one, two);
-    // (the same houses as of an area over both; a floor may differ, since the ground between two houses beside
-    // a street is cut down to it, and here the house next door is not there)
-    assert_eq!(one.iter().map(|h| h.0).collect::<Vec<_>>(), all.iter().map(|h| h.0).filter(|p| p[0] > 12.0).collect::<Vec<_>>());
+    // (the same houses as of an area over both. The floor of those by the outline may differ: the ground between
+    // two houses beside a street is cut down to it, and here the house next door is not there)
+    let places = |v: &[(P2, String)], from: f64| v.iter().map(|h| h.0).filter(|p| p[0] > from).collect::<Vec<_>>();
+    assert_eq!(places(&one, 12.0), places(&all, 12.0));
+    let whole = |v: &[(P2, String)]| v.iter().filter(|h| h.0[0] > 14.0).cloned().collect::<Vec<_>>();
+    assert!(whole(&one).len() >= 4);
+    assert_eq!(whole(&one), whole(&all));
     assert!(!one.is_empty() && one.len() < all.len());
 }
 
