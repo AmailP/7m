@@ -16,6 +16,10 @@ use crate::terrain::wall_weights;
 /// lies no steeper than about 0.7.
 const RISE: f64 = 1.5;
 const STEEP: f64 = 0.75;
+/// Beside a street or a lane, and in towns, a wall stands only where the ground this near to the
+/// road's edge [m] is RISE over a bank of 1 in 1 from that edge (as steep as cut earth stands, an
+/// estimate).
+const NEAR: f64 = 6.0;
 /// Where that ground is read, from the road's edge [m]: nearer, the nodes still show the slope they
 /// make of the face.
 const BEHIND: f64 = 2.5;
@@ -74,8 +78,8 @@ fn runs(on: &[bool]) -> Vec<(usize, usize)> {
 
 /// The walls of all roads. Each road's points say on which side a wall stands
 /// (`flags::WALL_LEFT`, `WALL_RIGHT`): there the ground behind keeps its height up to the wall.
-/// `town`: whether a place is in a town.
-pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, town: impl Fn(P2) -> bool) -> Vec<Wall> {
+/// `town`: whether a place is in a town; `built_up`: whether on land the map calls one.
+pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, town: impl Fn(P2) -> bool, built_up: impl Fn(P2) -> bool) -> Vec<Wall> {
     let mut out = Vec::new();
     for ri in 0..roads.roads.len() {
         for k in 0..2 {
@@ -102,7 +106,8 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, tow
                     let (up, steep, town) = (far - side.level(i), (far - near) / (BEHIND - 0.5), town(side.ss[i].p));
                     // (a road just below has its own wall there, up to this one)
                     let below = || roads.gap(side.at(i, BEHIND), |r, _| r == ri) < 1.5;
-                    up >= RISE && (town || steep >= STEEP) || town && -up >= RISE && -steep >= STEEP && !below()
+                    let over_a_bank = || (1..=(NEAR / 0.5) as usize).map(|d| 0.5 * d as f64).any(|d| up.signum() * (land.at(side.at(i, d)) - side.level(i)) - d >= RISE);
+                    (up >= RISE && (town || steep >= STEEP) || town && -up >= RISE && -steep >= STEEP && !below()) && (roads.fast(ri, side.ss[i].p, &built_up) || over_a_bank())
                 };
                 let mut on: Vec<bool> = (0..n).map(|i| free[i] && holds(i)).collect();
                 let mut caps: Vec<Option<P2>> = vec![None; n];

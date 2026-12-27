@@ -376,16 +376,22 @@ fn tracks(map: &Brick) -> impl Iterator<Item = &Line> {
     map.paths.iter().filter(|l| matches!(l.kind, way::UNCLASSIFIED..=way::SERVICE | way::TRACK))
 }
 
+/// Whether a place lies on land the map calls a town.
+pub fn built_up(map: &Brick, land: &Land) -> impl Fn(P2) -> bool {
+    let w = land.win;
+    let mut town = vec![false; w.len()];
+    map.land.iter().filter(|l| l.kind == land::TOWN).for_each(|l| fill(&rings(&l.rings), &w, |n| town[n] = true));
+    move |p| w.nearest(p).is_some_and(|n| town[n])
+}
+
 /// Whether a place is in a town: on land the map calls one, or among houses.
 pub fn town<'a>(map: &Brick, houses: &'a Outlines, land: &Land) -> impl Fn(P2) -> bool + use<'a> {
     /// So near to a house's corner is among houses [m]: no room for a bank beside a road (an
     /// estimate: two lanes, a pavement and a garden).
     const AMONG: f64 = 20.0;
-    let w = land.win;
-    let mut town = vec![false; w.len()];
-    map.land.iter().filter(|l| l.kind == land::TOWN).for_each(|l| fill(&rings(&l.rings), &w, |n| town[n] = true));
+    let town = built_up(map, land);
     let among = move |p: P2| houses.near.find(crate::world::grow(bounds([&p]), AMONG)).iter().any(|h| houses.rings[*h].iter().any(|q| dist(*q, p) < AMONG));
-    move |p| w.nearest(p).is_some_and(|n| town[n]) || among(p)
+    move |p| town(p) || among(p)
 }
 
 /// The walls of the map and the steps the lidar shows in the ground, off the roads. `held`: the
@@ -528,6 +534,22 @@ fn even(ground: &[f64], i: usize, r: usize) -> f64 {
     let (a, b) = ground.split_at(i);
     let near: Vec<f64> = a.iter().rev().take(r).take_while(|y| y.is_finite()).chain(b.iter().take(r + 1).take_while(|y| y.is_finite())).copied().collect();
     near.iter().sum::<f64>() / near.len() as f64
+}
+
+/// The guard rails the map draws, but for those beside one that is there by rule.
+pub fn drawn_rails(map: &Brick, land: &Land, by_rule: &[Line3]) -> Vec<Line3> {
+    /// So near to another a rail is the same one [m].
+    const SAME: f64 = 3.0;
+    let mut near = Boxes::new(8.0);
+    let parts: Vec<[P2; 2]> = by_rule.iter().flat_map(|l| l.pts.windows(2)).map(|w| [[w[0][0], w[0][2]], [w[1][0], w[1][2]]]).collect();
+    parts.iter().enumerate().for_each(|(n, w)| near.add(n, crate::world::grow(bounds(w), SAME)));
+    let free = |p: P2| near.find(bounds([&p])).iter().all(|n| to_piece(p, parts[*n][0], parts[*n][1]) > SAME);
+    let mut out = Vec::new();
+    for l in map.barriers.iter().filter(|l| l.kind == barrier::GUARD_RAIL) {
+        let pts: Vec<[f64; 3]> = split(&metres(&l.pts), 1.0).into_iter().map(|p| [p[0], if free(p) { land.at(p) } else { f64::NAN }, p[1]]).collect();
+        out.extend(pts.split(|p| !p[1].is_finite()).filter(|p| p.len() > 4).map(|p| Line3 { pts: p.to_vec() }));
+    }
+    out
 }
 
 /// The railway's tracks, its bridges and the mouths of its tunnels; and the tracks and private

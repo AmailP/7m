@@ -215,15 +215,70 @@ fn a_street_over_falling_ground_stands_on_a_wall_in_a_town() {
     assert!(s.rails.is_empty(), "no rail where a parapet stands");
 }
 
-/// A lane over a drop has its guard rail as a highway has.
+/// Guard rails stand where cars go fast and the ground falls away: beside a provincial road
+/// outside a town, not in it, and never beside a lane; there only what the map draws.
 #[test]
-fn a_lane_over_falling_ground_has_a_guard_rail() {
+fn guard_rails_belong_to_fast_roads_over_falling_ground() {
     let m = middle(cell());
-    let mut r = road(m, 300);
-    r.ways[0].kind = way::SERVICE;
-    let rails = |g: &Ground| joined(&Brick { roads: vec![r.clone()], ..Default::default() }, g).rails.len();
-    assert_eq!(rails(&ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None)), 1);
-    assert_eq!(rails(&ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)), 0);
+    let rails = |kind: u8, town: bool, drawn: bool, g: &Ground| -> Vec<i64> {
+        let mut r = road(m, 300);
+        r.ways[0].kind = kind;
+        let mut map = Brick { roads: vec![r], ..Default::default() };
+        if town {
+            map.land = vec![Land { kind: land::TOWN, rings: vec![ring([m[0] - 50.0, m[1] - 100.0], [m[0] + 350.0, m[1] + 100.0])], ..Default::default() }];
+        }
+        if drawn {
+            map.barriers = vec![Line { id: 9, kind: barrier::GUARD_RAIL, pts: [[100.0, 5.0], [140.0, 5.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() }];
+        }
+        joined(&map, g).rails.iter().map(|l| (l.pts[l.pts.len() - 1][0] - l.pts[0][0]).round() as i64).collect()
+    };
+    // (the road is 6 m wide, its verge ends 4.1 m from its line)
+    let falls = |over: f64| ground(cell(), beside(m, -4.0, over, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None);
+    let cliff = falls(1.0);
+    let long = rails(way::TERTIARY, false, false, &cliff);
+    assert!(long.len() == 1 && (125..=140).contains(&long[0]), "{long:?}");
+    assert!(rails(way::TERTIARY, true, false, &cliff).is_empty());
+    // (too gentle for a wall to hold the road up)
+    assert_eq!(rails(way::MOTORWAY, true, false, &falls(5.5)).len(), 1);
+    assert!(rails(way::UNCLASSIFIED, false, false, &cliff).is_empty());
+    assert!(rails(way::SERVICE, false, false, &cliff).is_empty());
+    assert_eq!(rails(way::SERVICE, false, true, &cliff), [40]);
+    // (what the map draws where a rail is due anyway is that rail)
+    assert_eq!(rails(way::TERTIARY, false, true, &cliff).len(), 1);
+    // (a bank of 1 in 2, level ground, and a drain's mouth need none)
+    assert!(rails(way::TERTIARY, false, false, &falls(8.0)).is_empty());
+    assert!(rails(way::TERTIARY, false, false, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)).is_empty());
+    assert!(rails(way::TERTIARY, false, false, &ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..84.0).contains(&x)), |_| 0.0, |_| None)).is_empty());
+    // (a short bank has a rail as long as it takes to stop a car; two near ones share one)
+    let two = ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..100.0).contains(&x) || (130.0..150.0).contains(&x)), |_| 0.0, |_| None);
+    assert_eq!(rails(way::TERTIARY, false, false, &two).len(), 1);
+    let one = rails(way::TERTIARY, false, false, &ground(cell(), beside(m, -4.0, 1.0, |x| (100.0..112.0).contains(&x)), |_| 0.0, |_| None));
+    assert!(one.len() == 1 && (44..=48).contains(&one[0]), "{one:?}");
+}
+
+/// Beside lanes and streets a wall stands only where a bank of 1 in 1 would not do: the ground rises
+/// well over one. Beside a road for fast cars outside a town a steep bank is enough.
+#[test]
+fn a_lane_has_a_wall_only_where_a_bank_would_not_do() {
+    let m = middle(cell());
+    let held = |kind: u8, town: bool, high: f64, over: f64| {
+        let mut r = road(m, 300);
+        r.ways[0].kind = kind;
+        let mut map = Brick { roads: vec![r], ..Default::default() };
+        if town {
+            map.land = vec![Land { kind: land::TOWN, rings: vec![ring([m[0] - 50.0, m[1] - 100.0], [m[0] + 350.0, m[1] + 100.0])], ..Default::default() }];
+        }
+        let s = joined(&map, &ground(cell(), beside(m, high, over, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None));
+        !holding(&s, m).is_empty()
+    };
+    // (a bank of 1 in 1, and an upright face)
+    for (high, over, wall) in [(6.0, 6.0, false), (6.0, 1.0, true), (-6.0, 6.0, false), (-6.0, 1.0, true)] {
+        assert_eq!(held(way::RESIDENTIAL, true, high, over), wall, "in a town, {high} m over {over} m");
+        assert_eq!(held(way::PRIMARY, true, high, over), wall, "a main road in a town, {high} m over {over} m");
+    }
+    assert!(!held(way::UNCLASSIFIED, false, 6.0, 6.0));
+    assert!(held(way::UNCLASSIFIED, false, 6.0, 1.0));
+    assert!(held(way::PRIMARY, false, 6.0, 6.0));
 }
 
 /// Two carriageways that part before a bridge: neither one's parapet stands in the other, and each

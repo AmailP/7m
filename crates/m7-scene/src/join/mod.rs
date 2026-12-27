@@ -253,7 +253,7 @@ impl<'a> Base<'a> {
         let mut held: Vec<&Piece> = pieces.iter().flat_map(|p| p.iter()).filter(|p| holders(c, p.square).contains(&c)).chain(&inner).collect();
         held.sort_by_key(|p| p.square);
         let (plan, land, mut roads) = (self.plan, self.land, self.roads);
-        let holding = held::walls(&mut roads, &land, &plan, plan.houses(), things::town(map, plan.houses(), &land));
+        let holding = held::walls(&mut roads, &land, &plan, plan.houses(), things::town(map, plan.houses(), &land), things::built_up(map, &land));
         s.sea_level = if land.sea { 0.0 } else { NO_SEA };
         s.paint = plan.paved.iter().map(|q| Paint { pts: q.ring.clone(), width: 0.0, dash: [0.0; 2], kind: if meets::in_setts(q) { paint::SETTS } else { paint::SQUARE } }).collect();
         for p in held {
@@ -262,7 +262,9 @@ impl<'a> Base<'a> {
             s.paint.extend(p.paint.iter().cloned());
         }
         let clear = clear::Clear::new(&roads, &plan, &s.patches);
-        s.rails = clear.rails(roads.rails(&land, &plan));
+        let mut rails = roads.rails(&land, &plan, things::built_up(map, &land));
+        rails.extend(things::drawn_rails(map, &land, &rails));
+        s.rails = clear.rails(rails);
         s.buildings = self.houses;
         let holding = clear.walls(holding, false);
         s.walls = clear.walls(things::walls(map, &land.ground.steps, &land, &roads, &holding), true);

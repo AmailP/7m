@@ -56,6 +56,7 @@ pub struct Roads {
     pub structures: Vec<Structure>,
     /// Per road, whether a point is on a bridge or in a tunnel.
     pub off_ground: Vec<Vec<bool>>,
+    class: Vec<Class>,
     near: HashMap<(i32, i32), Vec<(u32, u32)>>,
 }
 
@@ -321,7 +322,7 @@ fn crossfall(bend: &[f64]) -> (Vec<f64>, Vec<f64>) {
 impl Roads {
     pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>, land: &Land) -> Roads {
         let decks = Decks::new(laid, rails);
-        let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), near: HashMap::new() };
+        let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), near: HashMap::new() };
         for r in laid {
             let ri = out.roads.len();
             let (pts, ds) = (&r.pts, r.ds);
@@ -400,6 +401,7 @@ impl Roads {
                 ds0: ds,
             });
             out.off_ground.push(off);
+            out.class.push(r.class);
             out.roads.push(Road { name: r.name.clone(), kind, osm: r.ways.clone(), lanes: r.lanes, oneway: r.oneway, samples });
         }
         out.stand_piers(land);
@@ -502,20 +504,53 @@ impl Roads {
         out
     }
 
-    /// Guard rails where the ground falls more than 1.5 m within 4 m of a road's edge, none
-    /// across a road's mouth or a junction.
-    pub fn rails(&self, land: &Land, plan: &Plan) -> Vec<Line3> {
+    /// Whether a road is one for fast cars at a place: 70 km/h and more. `town`: whether a place
+    /// lies in a town.
+    ///
+    /// The Italian decree on road barriers is for roads with a design speed of 70 km/h or more
+    /// (DM 223/1992, art. 2). By the road classes of DM 6792/2001 those are the motorways, and
+    /// outside towns the main, the provincial and the wider local roads (from 8.5 m across). Which
+    /// of the map's types they are is our reading: motorways everywhere; outside towns the types
+    /// down to tertiary, and the slip roads. An unclassified road is a lane, narrower than that.
+    pub fn fast(&self, road: usize, p: P2, town: impl Fn(P2) -> bool) -> bool {
+        match self.class[road] {
+            Class::Motorway => true,
+            Class::Street => false,
+            Class::Main | Class::Road | Class::Link => !town(p),
+        }
+    }
+
+    /// Guard rails: on the roads for fast cars ([`Roads::fast`]), where the ground falls away beside
+    /// them, none across a road's mouth or a junction. `town`: whether a place lies in a town.
+    pub fn rails(&self, land: &Land, plan: &Plan, town: impl Fn(P2) -> bool) -> Vec<Line3> {
+        /// A bank that needs a rail falls by so much [m], and so steeply (DM 2367/2004, art. 3).
+        const FALL: f64 = 1.0;
+        const SLOPE: f64 = 2.0 / 3.0;
+        /// As long as a rail is at least, and so much between two banks still has one [points, a
+        /// metre each] (half a rail as tested, 90 m: a road project's figure).
+        const LONG: usize = 45;
+        /// A shorter bank is a ditch's or a drain's mouth (an estimate).
+        const BANK: usize = 8;
         let mut out = Vec::new();
         let within = |p: P2| plan.inset(p) > 0.0;
         for (ri, r) in self.roads.iter().enumerate() {
             for (k, side) in [(0, -1.0), (1, 1.0)] {
                 let at = |s: &RoadSample, d: f64| [s.p[0] + side * d * s.n[0], s.p[1] + side * d * s.n[1]];
                 let wall = [flags::WALL_LEFT, flags::WALL_RIGHT][k];
-                let free: Vec<bool> = r.samples.iter().enumerate().map(|(i, s)| s.flags & wall == 0 && !self.off_ground[ri][i] && !within(s.p) && self.gap(at(s, s.hw[k] + 0.4), |q, _| q == ri) > 0.3).collect();
-                let falls: Vec<usize> = (0..free.len()).filter(|&i| free[i] && r.samples[i].y - land.at(at(&r.samples[i], r.samples[i].hw[k] + r.samples[i].verge + 4.0)) > 1.5).collect();
-                // (gaps up to 12 m closed, runs under 16 m left out, 4 m more at each end)
-                for run in falls.chunk_by(|a, b| b - a <= 12).filter(|r| r[r.len() - 1] - r[0] >= 16) {
-                    let (a, b) = (run[0].saturating_sub(4), (run[run.len() - 1] + 4).min(free.len() - 1));
+                let free: Vec<bool> = r.samples.iter().enumerate().map(|(i, s)| s.flags & wall == 0 && !self.off_ground[ri][i] && !within(s.p) && self.fast(ri, s.p, &town) && self.gap(at(s, s.hw[k] + 0.4), |q, _| q == ri) > 0.3).collect();
+                let bank = |s: &RoadSample| {
+                    let edge = s.hw[k] + s.verge;
+                    let falls = |d: f64| s.y - s.crown * edge + side * s.slope * edge - land.at(at(s, edge + d));
+                    // (from the road's edge down, or from where a bank begins within 4 m of it)
+                    let bank = |from: f64, y: f64, d: f64| falls(d) >= FALL && falls(d) - y >= SLOPE * (d - from);
+                    (2..=12).map(|d| 0.5 * d as f64).any(|d| bank(0.0, 0.0, d) || d >= 2.0 && bank(d - 2.0, falls(d - 2.0), d))
+                };
+                let falls: Vec<usize> = (0..free.len()).filter(|&i| free[i] && bank(&r.samples[i])).collect();
+                let banks = falls.chunk_by(|a, b| b - a <= 4).filter(|r| r.len() >= BANK).map(|r| (r[0], r[r.len() - 1]));
+                for run in banks.collect::<Vec<_>>().chunk_by(|a, b| b.0 - a.1 <= LONG) {
+                    let (a, b) = (run[0].0, run[run.len() - 1].1);
+                    let more = LONG.saturating_sub(b - a).div_ceil(2).max(4);
+                    let (a, b) = (a.saturating_sub(more), (b + more).min(free.len() - 1));
                     for part in (a..=b).collect::<Vec<_>>().split(|&i| !free[i]).filter(|p| p.len() >= 8) {
                         let pts = part.iter().map(|&i| {
                             let s = &r.samples[i];
