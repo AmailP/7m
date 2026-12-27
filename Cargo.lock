@@ -3979,6 +3979,7 @@ dependencies = [
  "m7-osm-format",
  "m7-physics",
  "miniz_oxide 0.8.9",
+ "ron",
  "serde",
  "serde_json",
 ]

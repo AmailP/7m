@@ -197,7 +197,7 @@ impl Folders {
         let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).map(|g| g.map(Arc::new)).collect::<Result<_, _>>()?;
         let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
         let rims: Vec<&Rim> = rims.iter().map(|r| &**r).collect();
-        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks })))
+        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks, rules: join::Rules::game() })))
     }
 
     /// The pieces of junctions brick `c` makes that others hold a part of, those for `on` at least. Where

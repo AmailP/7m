@@ -241,7 +241,7 @@ fn without_tests(t: &str) -> String {
 /// which may write a made-up folder to read.
 fn written(t: &str) -> Option<&'static str> {
     let t = without_tests(t);
-    ["write_set", "Kind::Map", "Kind::Ground", "osm_format::write", "osm_format::compile", "open_format::write"].into_iter().find(|w| t.contains(w))
+    ["write_set", "Kind::Map", "Kind::Ground", "Osm::Map", "Open::Ground", "osm_format::write", "osm_format::compile", "open_format::write"].into_iter().find(|w| t.contains(w))
 }
 
 #[test]

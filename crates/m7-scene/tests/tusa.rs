@@ -1447,7 +1447,7 @@ fn village_dead_ends_and_turning_room() {
 }
 
 /// Rail-over-road crossings left with less than `MIN_HEADROOM` over part of the clear
-/// zone, and why: (x, z) near the crossing, the reason. The structures there still keep
+/// zone, and why: (x, z) near the crossing, the headroom it keeps [m], the reason. The structures there still keep
 /// out of the clear zone's plan.
 const LOW_CROSSINGS: &[([f64; 2], f64, &str)] = &[
     ([-85568.6, -37944.8], 0.3, "SS113 under the coast line at s 7119: the track's formation is 4.1 m over the road (the 1.2 % profile cannot rise 2 m here); the thinnest plate girder deck the game draws (0.6 m slab, 1.2 m girders) leaves 2.2 m"),

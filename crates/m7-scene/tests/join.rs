@@ -12,7 +12,7 @@ use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, StructKind, Wall, NO_SEA};
-use m7_scene::join::{self, Records, Rim};
+use m7_scene::join::{self, Area, Records, Rim, Rules};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
 
@@ -95,7 +95,11 @@ fn tags(v: &[(u8, i32)]) -> Tags {
 }
 
 fn joined(map: &Brick, g: &Ground) -> Scene {
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into() });
+    joined_by(&Rules::default(), map, g)
+}
+
+fn joined_by(rules: &Rules, map: &Brick, g: &Ground) -> Scene {
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into(), rules });
     let edge = b.edge();
     let inner = b.inner();
     b.scene(inner, &[&edge])
@@ -421,6 +425,169 @@ fn a_mapped_wall_stands_where_it_holds_a_road() {
     assert_eq!(near(150.0, &made(barrier::RETAINING, 7.0, &coarse).walls), [7.0]);
 }
 
+/// Of the wall along the road of 300 m at `z` from its line that the map draws from `a` to `b`: the scene,
+/// and how high the ground stands over the road at a place.
+fn walled(kind: u8, z: f64, [a, b]: [f64; 2], g: &Ground, map: Brick) -> (Scene, impl Fn(f64, f64) -> f64) {
+    let m = middle(cell());
+    let w = Line { id: 3, kind, pts: [a, b].map(|x| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+    let s = joined(&Brick { roads: vec![road(m, 300)], barriers: vec![w], ..map }, g);
+    let (t, y) = (SceneTerrain::new(&s), s.roads[0].samples[150].y);
+    (s, move |x: f64, z: f64| t.ground_at(m[0] + x, m[1] + z) - y)
+}
+
+/// Where only the coarse model has heights a retaining wall fits its road: one the map draws a little
+/// inside the edge stands at the edge, whole, the ground before it is level with the road and what is
+/// behind goes from its top to the hill.
+#[test]
+fn a_retaining_wall_without_the_lidar_fits_its_road() {
+    let m = middle(cell());
+    // (the road's edge is at 4.1; the hill is 14 m over the road 15 m past it: one slope, as posts 30 m
+    // apart can show it. Of a cliff that begins at the road's edge they show less, and the wall is as much
+    // lower: 0.9 m over the road, where 14 m stood flat under the road and rose within 15 m of it)
+    let hill = |sign: f64| move |p: P2| 40.0 + sign * (p[1] - m[1]) / 19.1 * 14.0;
+    for sign in [1.0, -1.0] {
+        let g = ground_with(cell(), |_| None, |_| 0.0, |_| None, hill(sign));
+        let (s, at) = walled(barrier::RETAINING, 3.6, [50.0, 250.0], &g, Brick::default());
+        assert_eq!(s.walls.len(), 1, "{sign}");
+        let w = &s.walls[0];
+        assert!(w.pts.iter().all(|p| (4.1..4.9).contains(&(p[1] - m[1]))), "{:?}", w.pts[0]);
+        assert!(w.pts[w.pts.len() - 1][0] - w.pts[0][0] > 195.0);
+        let y = s.roads[0].samples[150].y;
+        let (foot, top) = (w.foot[50] - y, w.top[50] - y);
+        match sign > 0.0 {
+            true => assert!(foot < 0.0 && (3.0..6.0).contains(&top) && at(150.0, 4.3).abs() < 0.3 && (top..14.0).contains(&at(150.0, 10.0)), "{foot} {top} {} {}", at(150.0, 4.3), at(150.0, 10.0)),
+            false => assert!((-6.0..-3.0).contains(&foot) && top.abs() < 0.3, "{foot} {top}"),
+        }
+    }
+}
+
+/// A railway behind a wall of the map keeps its height, however near the wall is.
+#[test]
+fn a_wall_leaves_the_railway_behind_it_where_it_is() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(20.0 + 5.0 * ((p[1] - m[1] - 6.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+    let track = |z: f64| Line { id: 8, kind: line::RAILWAY, pts: [0.0, 300.0].map(|x| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+    let height = |walls: bool| {
+        let (s, _) = walled(barrier::RETAINING, if walls { 7.0 } else { 60.0 }, [0.0, 300.0], &g, Brick { lines: vec![track(9.6)], ..Default::default() });
+        s.railway.iter().flat_map(|l| l.pts.iter()).filter(|p| (p[0] - m[0] - 150.0).abs() < 20.0).map(|p| p[1]).fold(f64::INFINITY, f64::min)
+    };
+    assert!((height(true) - height(false)).abs() < 0.05, "{} {}", height(true), height(false));
+}
+
+/// A short wall of the map stands whole, and none of the game's own in its place.
+#[test]
+fn a_short_wall_of_the_map_stands() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(20.0 + 5.0 * ((p[1] - m[1] - 5.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+    let (s, _) = walled(barrier::RETAINING, 6.0, [147.0, 153.0], &g, Brick::default());
+    let over = |w: &Wall| w.pts.windows(2).any(|p| (p[0][0] - m[0] - 150.0) * (p[1][0] - m[0] - 150.0) <= 0.0);
+    let at: Vec<f64> = s.walls.iter().filter(|w| over(w)).map(|w| w.pts[0][1] - m[1]).collect();
+    assert!(at.len() == 1 && (at[0] - 6.0).abs() < 0.01, "{at:?}");
+}
+
+/// How many walls cross the line at `x` between two distances from the road's line.
+fn walls_at(s: &Scene, x: f64, z: [f64; 2]) -> usize {
+    let m = middle(cell());
+    let over = |p: &[P2]| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0 && (z[0]..=z[1]).contains(&(p[0][1] - m[1]));
+    s.walls.iter().filter(|w| w.pts.windows(2).any(over)).count()
+}
+
+/// Between the two legs of a hairpin, 12 m apart and the one 5 m over the other, the map's wall is the wall
+/// of both: it holds the ground over the lower leg, and none is added at either edge.
+#[test]
+fn a_wall_between_a_hairpins_legs_is_the_wall_of_both() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(20.0 + 5.0 * ((p[1] - m[1] - 5.5) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+    let leg = |z: f64| (0..=15).map(move |i| [m[0] + 20.0 * i as f64, m[1] + z]).collect::<Vec<P2>>();
+    let bend = [[m[0] + 312.0, m[1] + 6.0]];
+    let pts = [leg(0.0), bend.to_vec(), leg(12.0).into_iter().rev().collect()].concat();
+    let w = Line { id: 3, kind: barrier::RETAINING, pts: [20.0, 220.0].map(|x| [m[0] + x, m[1] + 6.5].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+    let s = joined(&Brick { roads: vec![through(7, &pts)], barriers: vec![w], ..Default::default() }, &g);
+    for x in [60.0, 120.0, 180.0] {
+        assert_eq!(walls_at(&s, x, [0.0, 12.0]), 1, "at {x}");
+    }
+}
+
+/// A wall behind a second road is that road's: the ground under it is not cut to the road below.
+#[test]
+fn a_wall_is_not_beside_a_road_past_another_one() {
+    let m = middle(cell());
+    // (the lane between them lies 1.5 m over the road, the hill 5 m over the lane)
+    let g = ground(cell(), |p| { let z = p[1] - m[1]; Some(20.0 + 1.5 * ((z - 4.0) / 1.0).clamp(0.0, 1.0) + 5.0 * ((z - 9.0) / 2.0).clamp(0.0, 1.0)) }, |_| 0.0, |_| None);
+    let mut lane = through(9, &(0..=15).map(|i| [m[0] + 20.0 * i as f64, m[1] + 7.0]).collect::<Vec<_>>());
+    lane.ways[0].kind = way::SERVICE;
+    let height = |walls: bool| {
+        let w = Line { id: 3, kind: barrier::RETAINING, pts: [0.0, 300.0].map(|x| [m[0] + x, m[1] + if walls { 9.9 } else { 60.0 }].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        let s = joined(&Brick { roads: vec![road(m, 300), lane.clone()], barriers: vec![w], ..Default::default() }, &g);
+        SceneTerrain::new(&s).ground_at(m[0] + 150.0, m[1] + 7.0)
+    };
+    assert!((height(true) - height(false)).abs() < 0.1, "{} {}", height(true), height(false));
+}
+
+/// Beside a junction the ground before a wall is level with the road as it is elsewhere.
+#[test]
+fn the_ground_before_a_wall_is_cut_beside_a_junction_too() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(20.0 + 5.0 * ((p[1] - m[1] - 5.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+    // (the side road leaves to the other side)
+    let side = through(9, &[[m[0] + 150.0, m[1]], [m[0] + 150.0, m[1] - 40.0], [m[0] + 150.0, m[1] - 90.0]]);
+    let w = Line { id: 3, kind: barrier::RETAINING, pts: [0.0, 300.0].map(|x| [m[0] + x, m[1] + 8.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+    let s = joined(&Brick { roads: vec![road(m, 300), side], barriers: vec![w], ..Default::default() }, &g);
+    let t = SceneTerrain::new(&s);
+    let at = |x: f64, z: f64| t.ground_at(m[0] + x, m[1] + z) - s.roads[0].samples[x as usize].y;
+    for x in [140.0, 150.0, 160.0, 230.0] {
+        assert!(at(x, 6.5).abs() < 0.3, "{} at {x}", at(x, 6.5));
+    }
+}
+
+/// A wall of the map along a road that goes into a tunnel or over a bridge stands beside the road before it
+/// and past it, not over the one nor under the other, and the ground there is as it was.
+#[test]
+fn a_mapped_wall_ends_at_a_tunnels_mouth_and_at_a_bridges_end() {
+    let m = middle(cell());
+    for (kind, between, side) in [(over::TUNNEL, 40.0, 5.0), (over::BRIDGE, 8.0, -5.0)] {
+        let g = ground(cell(), |p| {
+            let (x, z) = (p[0] - m[0], p[1] - m[1]);
+            Some(if (108.0..292.0).contains(&x) { between } else { 20.0 + side * ((z - 5.0) / 2.0).clamp(0.0, 1.0) })
+        }, |_| 0.0, |_| None);
+        let part = |id: u32, a: i32, b: i32, t: &[(u8, i32)]| {
+            let mut r = through(id, &(a..=b).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+            r.ways[0].tags = tags(&[&[(key::WIDTH, 600)], t].concat());
+            r
+        };
+        let roads = vec![part(7, 0, 5, &[]), part(8, 5, 15, &[(key::OVER, kind)]), part(9, 15, 20, &[])];
+        let w = Line { id: 3, kind: barrier::RETAINING, pts: [0.0, 400.0].map(|x| [m[0] + x, m[1] + 7.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        let s = joined(&Brick { roads, barriers: vec![w], ..Default::default() }, &g);
+        for (x, n) in [(50.0, 1), (150.0, 0), (200.0, 0), (250.0, 0), (350.0, 1)] {
+            assert_eq!(walls_at(&s, x, [6.9, 7.1]), n, "kind {kind} at {x}");
+        }
+        let t = SceneTerrain::new(&s);
+        assert!((t.ground_at(m[0] + 200.0, m[1] + 6.0) - between).abs() < 0.1, "kind {kind}");
+    }
+}
+
+/// Two bricks have a wall of the map that crosses their line, and what goes on past the end of one near
+/// it, the same.
+#[test]
+fn a_mapped_wall_over_two_bricks_is_one() {
+    let (m, east) = east_side(cell());
+    let from = [m[0] - 160.0, m[1]].map(|v| (0.5 * v).round() * 2.0);
+    let h = |p: P2| Some(20.0 + 5.0 * ((p[1] - from[1] - 5.0) / 2.0).clamp(0.0, 1.0));
+    for end in [320.0, 165.0] {
+        let w = Line { id: 3, kind: barrier::RETAINING, pts: [0.0, end].map(|x| [from[0] + x, from[1] + 6.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        let ([a, b], _) = side_by_side([cell(), east], &Brick { roads: vec![road(from, 320)], barriers: vec![w], ..Default::default() }, h);
+        let points = |s: &Scene| -> Vec<[i64; 4]> {
+            let near = |p: &P2| (p[0] - m[0]).abs() < 20.0;
+            let mut v: Vec<_> = s.walls.iter().flat_map(|w| (0..w.pts.len()).filter(|&i| near(&w.pts[i])).map(|i| [w.pts[i][0], w.pts[i][1], w.foot[i], w.top[i]].map(|v| (v * 100.0).round() as i64)).collect::<Vec<_>>()).collect();
+            v.sort();
+            v
+        };
+        let (a, b) = (points(&a), points(&b));
+        assert!(a.len() > 5, "{}", a.len());
+        assert_eq!(a, b, "to {end}");
+    }
+}
+
 /// A wall the map draws over a street or a car park is left out there; over a square it stays, but
 /// for the street that crosses it.
 #[test]
@@ -435,7 +602,7 @@ fn a_mapped_wall_leaves_the_paving_a_car_drives_on() {
         let g = ground(cell(), |p| Some(20.0 + 3.0 * ((p[1] - m[1] - 6.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
         let w = Line { id: 3, kind: barrier::WALL, pts: vec![cm(at(60.0, 7.0)), cm(at(140.0, 7.0))], ..Default::default() };
         let s = joined(&Brick { roads: vec![road(m, 200), side.clone()], land: vec![area], barriers: vec![w], ..Default::default() }, &g);
-        let walls: Vec<Vec<P2>> = s.walls.iter().filter(|w| w.kind == wall::FREE && w.thick > 0.3).map(|w| w.pts.clone()).collect();
+        let walls: Vec<Vec<P2>> = s.walls.iter().filter(|w| w.thick == 0.35).map(|w| w.pts.clone()).collect();
         assert!(standing(&s).iter().all(|q| q.road.is_none()));
         move |x: f64| walls.iter().any(|w| w.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0))
     };
@@ -1070,8 +1237,6 @@ fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
     let mut g = ground(cell(), |p| Some(bank(p)), |_| 0.0, |_| None);
     let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
     g.tops = (0..12).map(|i| { let p = at(60.0 + 6.0 * i as f64, 12.0); Top { i: (p[0] / NODE) as i64, k: (p[1] / NODE) as i64, dm: 40, low: false } }).collect();
-    let step = |z: f64| { let h = (bank(at(0.0, z)) * 100.0) as i32; Step { pts: [60.0, 64.0, 68.0].map(|x| at(x, z).map(|v| (v * 100.0) as i32)).to_vec(), foot: vec![h; 3], top: vec![h + 150; 3] } };
-    g.steps = vec![step(12.0), step(40.0)];
     let mut s = joined(&Brick { roads: vec![road(m, 200)], ..Default::default() }, &g);
     let t = SceneTerrain::new(&s);
     let over = |s: &Scene| s.trees.iter().map(|q| q.p[1] as f64 - t.ground_at(q.p[0] as f64, q.p[2] as f64)).fold(0.0, f64::max);
@@ -1124,6 +1289,10 @@ fn a_historic_house_has_walls_of_bare_stone_under_its_own_roof() {
 
 /// A town's block 60 m by 24 m the map leaves out, a lane beside it.
 fn block(top: impl Fn(P2) -> f64, kind: u8) -> (P2, Scene) {
+    block_by(&Rules::default(), top, kind)
+}
+
+fn block_by(rules: &Rules, top: impl Fn(P2) -> f64, kind: u8) -> (P2, Scene) {
     let m = middle(cell());
     let map = Brick {
         land: vec![Land { kind, tags: Tags::default(), rings: vec![ring([m[0] - 200.0, m[1] - 200.0], [m[0] + 200.0, m[1] + 200.0])] }],
@@ -1134,27 +1303,96 @@ fn block(top: impl Fn(P2) -> f64, kind: u8) -> (P2, Scene) {
         let q = [p[0] - m[0], p[1] - m[1]];
         if (0.0..=60.0).contains(&q[0]) && (0.0..=24.0).contains(&q[1]) { top(q) } else { 0.0 }
     };
-    (m, joined(&map, &ground(cell(), |_| Some(5.0), over, |_| None)))
+    let mut g = ground(cell(), |_| Some(5.0), over, |_| None);
+    // (its tops, as the baker finds them: one in 12 m here)
+    let tops = (1..5).flat_map(|i| [6.0, 18.0].map(|z| [m[0] + 12.0 * i as f64, m[1] + z]));
+    g.tops = tops.map(|p| Top { k: (p[1] / NODE).round() as i64, i: (p[0] / NODE).round() as i64, dm: (over(p) * 10.0) as u32, low: false }).collect();
+    g.tops.sort();
+    (m, joined_by(rules, &map, &g))
 }
 
+/// Houses come from the map alone: what the lidar shows besides, with a roof's surface or a crown's, has
+/// trees at its tops.
 #[test]
-fn a_towns_block_the_map_leaves_out_gets_its_houses() {
-    // Pitched roofs, their ridge along the block.
-    let (m, s) = block(|q| 9.0 - 0.3 * (q[1] - 12.0).abs(), land::TOWN);
-    let area: f64 = s.buildings.iter().map(|b| (0..4).map(|i| (b.pts[i], b.pts[(i + 1) % 4])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs() / 2.0).sum();
-    assert!((8..=24).contains(&s.buildings.len()), "{} houses", s.buildings.len());
-    assert!((1100.0..1700.0).contains(&area), "{area:.0} m2 of about 1,440");
-    for b in &s.buildings {
-        assert!(b.pts.iter().all(|p| p[1] >= m[1] - 1.3), "a house on the lane: {:?}", b.pts);
-        assert!((5.0..10.0).contains(&(b.height + b.roof_h)), "{} + {}", b.height, b.roof_h);
+fn a_block_the_map_leaves_out_has_trees_and_no_house() {
+    let crown = |q: P2| 5.0 + 2.5 * (q[0] * 1.3).sin() * (q[1] * 1.1).cos() + 1.5 * (q[0] * 0.7 + q[1] * 1.9).sin();
+    let roof = |q: P2| 9.0 - 0.3 * (q[1] - 12.0).abs();
+    for (m, s) in [block(roof, land::TOWN), block(crown, land::TOWN)] {
+        assert_eq!(s.buildings.len(), 0);
+        let on = s.trees.iter().filter(|t| (0.0..=60.0).contains(&(t.p[0] as f64 - m[0])) && (0.0..=24.0).contains(&(t.p[2] as f64 - m[1]))).count();
+        assert!(on >= 3, "{on} trees");
     }
 }
 
+/// A flat roof the map does not have shows no tops: it is growth all the same, not bare ground.
 #[test]
-fn trees_in_a_town_and_roofs_out_of_one_get_no_houses() {
-    let crown = |q: P2| 5.0 + 2.5 * (q[0] * 1.3).sin() * (q[1] * 1.1).cos() + 1.5 * (q[0] * 0.7 + q[1] * 1.9).sin();
-    assert_eq!(block(crown, land::TOWN).1.buildings.len(), 0);
-    assert_eq!(block(|q| 9.0 - 0.3 * (q[1] - 12.0).abs(), land::GRASS).1.buildings.len(), 0);
+fn something_flat_the_map_leaves_out_has_vegetation() {
+    let m = middle(cell());
+    let map = Brick { roads: vec![road([m[0] - 60.0, m[1] - 5.0], 200)], ..Default::default() };
+    let on = |p: P2| (0.0..=60.0).contains(&(p[0] - m[0])) && (0.0..=24.0).contains(&(p[1] - m[1]));
+    let g = ground(cell(), |_| Some(5.0), |p| if on(p) { 6.0 } else { 0.0 }, |p| on(p).then_some(11.0));
+    let s = joined(&map, &g);
+    let trees = s.trees.iter().filter(|t| on([t.p[0] as f64, t.p[2] as f64])).count();
+    assert!(trees >= 15 && trees == s.trees.len(), "{trees} trees of {}", s.trees.len());
+    assert!(s.buildings.is_empty());
+}
+
+/// An area with houses from the lidar whose outline is a box in the frame, `a` to `b`.
+fn area(a: P2, b: P2) -> Rules {
+    let f = frame_of(cell());
+    let at = |x: f64, z: f64| m7_cells::s2cell::latlon_of_xyz(f.xyz(x, z));
+    let outline = [at(a[0], a[1]), at(b[0], a[1]), at(b[0], b[1]), at(a[0], b[1])].map(|p| (p[0], p[1])).to_vec();
+    Rules { areas: vec![Area { name: "a town".into(), outline, houses_from_lidar: true }] }
+}
+
+/// Where the rules have an area with houses from the lidar its blocks get them, and nothing outside does:
+/// a house across the outline goes by its middle.
+#[test]
+fn an_area_of_the_rules_gets_houses_from_the_lidar() {
+    let roof = |q: P2| 9.0 - 0.3 * (q[1] - 12.0).abs();
+    let m = middle(cell());
+    let at = |r: &Rules, kind: u8| {
+        let mut v: Vec<P2> = block_by(r, roof, kind).1.buildings.iter().map(|b| b.pts.iter().fold([0.0; 2], |s, p| [s[0] + (p[0] - m[0]) / 4.0, s[1] + (p[1] - m[1]) / 4.0])).collect();
+        v.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+        v
+    };
+    let all = at(&area([m[0] - 100.0, m[1] - 100.0], [m[0] + 100.0, m[1] + 100.0]), land::TOWN);
+    assert!((8..=24).contains(&all.len()), "{} houses", all.len());
+    let half = at(&area([m[0] - 100.0, m[1] - 100.0], [m[0] + 30.0, m[1] + 100.0]), land::TOWN);
+    assert_eq!(half, all.iter().copied().filter(|p| p[0] < 30.0).collect::<Vec<_>>());
+    assert!(!half.is_empty() && half.len() < all.len());
+    assert!(at(&area([m[0] + 500.0, m[1]], [m[0] + 600.0, m[1] + 100.0]), land::TOWN).is_empty());
+    assert!(at(&area([m[0] - 100.0, m[1] - 100.0], [m[0] + 100.0, m[1] + 100.0]), land::GRASS).is_empty());
+}
+
+/// An outline over the line between two bricks: each house is one, the same from both, and belongs to one.
+#[test]
+fn an_area_over_two_bricks_gives_each_house_once() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let on = |p: P2| (-30.0..=30.0).contains(&(p[0] - x)) && (0.0..=24.0).contains(&(p[1] - z));
+    let map = Brick {
+        land: vec![Land { kind: land::TOWN, tags: Tags::default(), rings: vec![ring([x - 200.0, z - 200.0], [x + 200.0, z + 200.0])] }],
+        roads: vec![road([x - 100.0, z - 5.0], 200)],
+        ..Default::default()
+    };
+    let parts = shared(&[a, other], &map);
+    let maps = [(a, &parts[0]), (other, &parts[1])];
+    let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |p| if on(p) { 9.0 - 0.3 * (p[1] - z - 12.0).abs() } else { 0.0 }, |_| None));
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let rules = area([x - 100.0, z - 100.0], [x + 100.0, z + 100.0]);
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), rules: &rules });
+    let edges = [base(0).edge(), base(1).edge()];
+    let houses = |n: usize| {
+        let b = base(n);
+        let inner = b.inner();
+        let mut v: Vec<String> = b.scene(inner, &[&edges[0], &edges[1]]).buildings.iter().map(|b| format!("{b:?}")).collect();
+        v.sort();
+        v
+    };
+    let (one, two) = (houses(0), houses(1));
+    assert!(one.len() >= 8 && one == two, "{} and {}", one.len(), two.len());
+    assert!(one.windows(2).all(|w| w[0] != w[1]));
 }
 
 /// A place on the east side of the brick, whole metres, and the brick beyond it.
@@ -1177,7 +1415,7 @@ fn side_by_side(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy)
     let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
     let rims = [0, 1].map(|i| Rim::of(c[i], &grounds[i]));
     let held = [[&rims[1]], [&rims[0]]];
-    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into() });
+    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into(), rules: &Rules::default() });
     let (a, b) = (base(0), base(1));
     let edge = [a.edge(), b.edge()];
     let both: [&[join::Piece]; 2] = [&edge[0], &edge[1]];
@@ -1468,7 +1706,7 @@ fn cut_shapes_are_whole_again_in_any_order() {
     let rim = Rim::of(other, &grounds[1]);
     let rims = [&rim];
     let made = |maps: &[(Cell, &Brick)]| {
-        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into() });
+        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into(), rules: &Rules::default() });
         let base = of(a, 0);
         let edge = base.edge();
         let inner = base.inner();
@@ -1523,7 +1761,7 @@ fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
     assert!(join::leans_on(a, &maps).contains(&b));
     let rim = join::Rim::of(a, &gb);
     let past = vec![std::sync::Arc::new(gb)];
-    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into() });
+    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into(), rules: &Rules::default() });
     let edge = base.edge();
     let inner = base.inner();
     let s = base.scene(inner, &[&edge]);

@@ -70,7 +70,8 @@ the join (`m7_scene::join`), in this order for one brick:
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
 | `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
-| `held` | the roads, the ground, the railway and the houses | retaining walls, where no bank of earth fits; which of the map's walls stand |
+| `rules` | `assets/scene-rules.ron` | what is done otherwise than by default, by area: houses from the lidar in an old town |
+| `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses, walls, bollards, culverts, trees, rails, land cover |
 | `signs` | the map, the roads | signs and what they say |
@@ -471,8 +472,8 @@ Points that hold the design together:
   pitch from its row spacing. The setts' triangles are a draw group of their own
   (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
   their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
-  (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
-  bricks) shows them in the paving's mean colour.
+  (`Tiles::lay_setts`). A scene file's chunks and a brick's pictures carry the places alike
+  (`meshfile::Part::uv`) and are drawn with one material (`setts_view::Look`).
 - **One list of what a drive changes.** The scene is as it was baked; what any car has changed
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
   contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as

@@ -22,6 +22,8 @@ const RISE: f64 = 1.5;
 const STEEP: f64 = 0.75;
 /// A bank is 1 in 1 from the road's edge (as steep as cut earth stands, an estimate). It does not hold
 /// where the ground this near to that edge [m] is RISE over it.
+/// A wall of the map this near to it runs along the road: counted by metre from the edge, the map's
+/// retaining walls are 7 to 11 km each up to 4 m, 7 at 6 m, and an even 5 or 6 from there on, as in the fields.
 const NEAR: f64 = 6.0;
 /// Where that ground is read, from the road's edge [m]: nearer, the nodes still show the slope they
 /// make of the face.
@@ -111,40 +113,111 @@ impl Beside {
         (-reach..=reach).flat_map(|a| (-reach..=reach).map(move |b| (i + a, k + b))).filter_map(|(i, k)| w.index(i, k)).filter(on).collect()
     }
 
+    /// The nodes of the ground behind a wall at `p` as far as the coarse model does not say how it lies,
+    /// with how far along the way there each is (0 to 1) and how far from `p` [m].
+    pub fn behind(&self, p: P2, w: &Win) -> Vec<(usize, f64, f64)> {
+        let far = POST - self.past;
+        let reach = (far / w.cell).ceil() as i64 + 1;
+        let (i, k) = ((p[0] / w.cell).round() as i64, (p[1] / w.cell).round() as i64);
+        let on = |n: usize| {
+            let v = [w.place(n)[0] - p[0], w.place(n)[1] - p[1]];
+            let (d, aside) = (v[0] * self.out[0] + v[1] * self.out[1], v[0] * self.out[1] - v[1] * self.out[0]);
+            // (a wall's places are 2 m apart, and farther behind the outside of a bend)
+            (d > 0.0 && d < far && aside.abs() <= 3.0).then(|| (n, d / far, v[0].hypot(v[1])))
+        };
+        (-reach..=reach).flat_map(|a| (-reach..=reach).map(move |b| (i + a, k + b))).filter_map(|(i, k)| on(w.index(i, k)?)).collect()
+    }
+
+    /// Whether a wall that runs along `way` runs along the road, not away from it: under 45 degrees to it.
+    pub fn along(&self, way: P2) -> bool {
+        (way[0] * self.out[0] + way[1] * self.out[1]).abs() <= 0.7
+    }
+
     /// How high a wall shows that holds a street up in a town.
     pub fn parapet(&self) -> f64 {
         self.level + PARAPET
     }
 }
 
+/// A retaining wall of the map beside a road on the coarse model's ground, fitted to that road: the model
+/// has a height every 30 m and the map's line is good to a metre or two, and the road is known better
+/// than either.
+pub struct Fitted {
+    pub of: (usize, usize, usize),
+    /// Where it stands: on the map's line, or at the road's edge where that line is nearer.
+    pub p: P2,
+    /// The ground half the model's spacing beyond the road's edge, over the road [m].
+    pub hill: f64,
+}
+
+/// Half the distance between the coarse model's posts [m]: nearer to the road's edge it does not say
+/// where the hill begins.
+const POST: f64 = 15.0;
+
+/// How the map's line at `p`, running along `way`, fits a road beside it; none on ground the lidar has.
+pub fn fitted(p: P2, way: P2, roads: &Roads, land: &Land) -> Option<Fitted> {
+    /// So far inside a road's edge the map's line is still that of a wall at the edge [m] (an estimate:
+    /// a road's width follows from its type and is that much more than the map draws between walls).
+    const INSIDE: f64 = 2.0;
+    /// A wall's middle beyond the road's edge [m]: clear of the paving with half its thickness.
+    const CLEAR: f64 = 0.4;
+    if land.measured(p) {
+        return None;
+    }
+    let b = beside(roads, p).into_iter().filter(|b| b.past > -INSIDE && b.along(way)).min_by(|a, b| a.past.abs().total_cmp(&b.past.abs()))?;
+    let out = |past: f64| [0, 1].map(|c| p[c] + (past - b.past) * b.out[c]);
+    let hill = land.at(out(POST)) - b.level;
+    hill.is_finite().then(|| Fitted { of: b.of, p: out(b.past.max(CLEAR)), hill })
+}
+
+/// Whether two places are beside one stretch of a road, on one side: `far` points apart at most.
+pub fn same(a: (usize, usize, usize), b: (usize, usize, usize), far: usize) -> bool {
+    a.0 == b.0 && a.2 == b.2 && a.1.abs_diff(b.1) <= far
+}
+
+/// How much a fitted wall holds [m]: what a bank from behind it leaves of the hill, up (positive) or down.
+pub fn holds(hill: f64) -> f64 {
+    /// The least a retaining wall holds, and the most (estimates, no source: 95 % of the map's walls the
+    /// game draws hold less).
+    const HOLDS: [f64; 2] = [1.0, 7.0];
+    (hill.abs() - crate::terrain::EMBANK_SLOPE * POST).clamp(HOLDS[0], HOLDS[1]).copysign(hill)
+}
+
 /// What `p` is beside: the edges of the roads within `NEAR`, off bridges and out of tunnels, each road's
 /// nearest point.
 pub fn beside(roads: &Roads, p: P2) -> Vec<Beside> {
-    let mut all: Vec<(usize, usize, f64)> = roads.around(p).filter(|(r, i, _)| !roads.off_ground[*r][*i]).collect();
-    all.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.cmp(&b.1)));
-    all.dedup_by_key(|a| a.0);
+    let mut near: Vec<(usize, usize, f64)> = roads.around(p).filter(|(r, i, _)| !roads.off_ground[*r][*i]).collect();
+    near.sort_by_key(|a| (a.0, a.1));
+    // (the nearest point of each stretch: both legs of a hairpin are beside a wall between them)
+    let stretches = near.chunk_by(|a, b| a.0 == b.0 && b.1 - a.1 <= LEAST);
+    let all: Vec<_> = stretches.filter_map(|s| s.iter().copied().min_by(|a, b| a.2.total_cmp(&b.2))).collect();
     let of = |(r, i, d): (usize, usize, f64)| {
         let s = &roads.roads[r].samples[i];
         let k = usize::from((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0);
         let side = Side { ss: &roads.roads[r].samples, k };
         Beside { of: (r, i, k), past: d - side.edge(i), level: side.level(i), out: s.n.map(|v| side.sign() * v) }
     };
-    all.into_iter().map(of).filter(|b| b.past <= NEAR).collect()
+    // (nor is it beside a road with another one between the two)
+    let between = |b: &Beside| {
+        let q = |d: f64| [p[0] - d * b.out[0], p[1] - d * b.out[1]];
+        (1..(b.past.max(0.0) / 0.5) as usize).any(|d| roads.standing(q(0.5 * d as f64), 0.0).any(|(r, i, _)| !roads.off_ground[r][i] && (r != b.of.0 || i.abs_diff(b.of.1) > LEAST)))
+    };
+    all.into_iter().map(of).filter(|b| b.past <= NEAR && !between(b)).collect()
 }
 
 /// Which of the map's walls stand: those that hold up a road, or the ground over one. This is the one
 /// place that says so; the bricks keep them all. `p` is a place of a wall that runs along `way` there,
 /// `kind` what the map calls it. On the coarse model's ground a retaining wall alone does, by its name.
 pub fn stands(kind: u8, p: P2, way: P2, by: &Beside, land: &Land) -> bool {
-    /// A wall runs along its road, not away from it: under 45 degrees to it.
-    const ALONG: f64 = 0.7;
-    if (way[0] * by.out[0] + way[1] * by.out[1]).abs() > ALONG {
+    if !by.along(way) {
         return false;
     }
     if !land.measured(p) {
         return kind == barrier::RETAINING;
     }
     let at = |d: f64| land.at([p[0] + d * by.out[0], p[1] + d * by.out[1]]);
+    // (over 3 m, since nodes 2 m apart make a slope of an upright face: one of the map's may stand on a
+    // slope of 1 in 2, which a bank would hold too; it is on the map, so it stays)
     let (front, back) = (at(-ASIDE), at(ASIDE));
     let up = (back - by.level).signum();
     up * (back - by.level) >= RISE && up * (back - front) >= RISE
@@ -162,6 +235,7 @@ pub fn runs(on: &[bool]) -> Vec<(usize, usize)> {
 /// town; `track`: whether on a railway's bed.
 pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, mapped: &Mapped, town: impl Fn(P2) -> bool, track: impl Fn(P2) -> bool) -> Vec<Wall> {
     let mut out = Vec::new();
+    let flagged: std::collections::BTreeSet<(usize, usize)> = mapped.iter().filter(|m| *m.1).map(|((r, _, k), _)| (*r, *k)).collect();
     for ((ri, i, k), _) in mapped.iter().filter(|m| *m.1) {
         roads.roads[*ri].samples[*i].flags |= [flags::WALL_LEFT, flags::WALL_RIGHT][*k];
     }
@@ -179,7 +253,7 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, map
                             && plan.inset(side.ss[i].p) <= 0.0
                             && plan.inset(p) <= 0.0
                             && land.wet(p) == DRY
-                            && land.measured(side.at(i, BEHIND))
+                            && [0.5, BEHIND].iter().all(|d| land.measured(side.at(i, *d)))
                             && !mapped.contains_key(&(ri, i, k))
                             && roads.gap(p, |r, q| r == ri || roads.off_ground[r][q]) > OUT
                             // (nor on the road's own paving farther along: a hairpin's other leg)
@@ -193,7 +267,10 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, map
                     let below = || roads.gap(side.at(i, BEHIND), |r, _| r == ri) < 1.5;
                     let (over, under) = (up >= RISE, -up >= RISE && -steep >= STEEP && !below());
                     // (how far the ground stands past the bank, from the road's edge out)
-                    let past = |d: f64| up.signum() * (land.at(side.at(i, d)) - side.level(i)) - d;
+                    let past = |d: f64| match land.measured(side.at(i, d)) {
+                        true => up.signum() * (land.at(side.at(i, d)) - side.level(i)) - d,
+                        false => f64::NEG_INFINITY,
+                    };
                     let out = || (1..=(NEAR / 0.5) as usize).map(|d| 0.5 * d as f64);
                     let slips = || out().any(|d| past(d) >= RISE);
                     // (a road below has its own wall there: this bank is the one over it)
@@ -231,7 +308,8 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, map
                 }
                 (free, on, caps)
             };
-            if !on.contains(&true) {
+            // (past the end of one of the map's the ground is held some metres on, as past one of these)
+            if !on.contains(&true) && !flagged.contains(&(ri, k)) {
                 continue;
             }
             (0..on.len()).filter(|&i| on[i]).for_each(|i| roads.roads[ri].samples[i].flags |= wall);

@@ -15,6 +15,12 @@
 - On the new bricks a wall stands beside a road only where a bank of earth would not hold the
   ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
   The map's own walls stand where they hold up a road or the ground over it.
+- On the new bricks every house is one the map has; what else stands in the towns is drawn as trees. In
+  Cefalù's old town, where the map draws few houses, they come from the lidar.
+- On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the
+  nearest road that leads through, and no sky shows between distant ground and a cliff.
+- In every scene a tight bend's paving is one surface: a point there belongs to the nearer leg,
+  and a road keeps its own asphalt where another road's bank would lie on it.
 - For developers: `osm/` holds what the map says and nothing worked out from it. The rules
   (widths, lanes, pavements, lines, what a missing tag means) and the junctions are the
   game's, made when a brick loads: each junction piece once, by the brick that holds its
@@ -95,6 +101,8 @@
   are no longer read, and an address or a folder of them is refused with a plain message. What
   an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
   game's data folder.
+- Stone streets in the world scene show their setts laid in fans, as the scene files do: they
+  were drawn in one plain colour there. The tyres already met the stones.
 - From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
   the world scene where the coast road's bricks are in the same folder. Any scene whose far
   view reaches the sea now has one.

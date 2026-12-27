@@ -7,9 +7,10 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
+use super::rules::Rules;
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
-use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
+use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
@@ -154,32 +155,46 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover) })
 }
 
-/// The map's houses, and those of a town's blocks it does not hold ([`lots`]).
-pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Building> {
-    let mapped = super::side::each(&map.houses, |h| building(h, land)).into_iter().flatten();
-    let more = lots(map, paved, land, roads);
-    mapped.chain(more.iter().filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? }))).collect()
+/// The houses: the map's. What the lidar shows where the map has none is vegetation ([`trees`]), and is
+/// listed by [`unmapped`]; in an area whose rules say so ([`Rules`]) a town's blocks get houses there ([`lots`]).
+pub fn buildings(frame: &S2Frame, map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, rules: &Rules) -> Vec<Building> {
+    let mut out: Vec<Building> = super::side::each(&map.houses, |h| building(h, land)).into_iter().flatten().collect();
+    let w = land.win;
+    let all = [w.place(0), w.place(w.len() - 1)];
+    if let Some(within) = rules.within(frame, bounds(&all), |a| a.houses_from_lidar) {
+        let more = lots(map, paved, land, roads);
+        // (one that lies across an area's outline goes by its middle)
+        let here = more.iter().filter(|(h, _)| within(m7_osm_format::middle(&h.pts).map(|v| v as f64 * 0.01)));
+        out.extend(here.filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? })));
+    }
+    out
 }
 
-/// A house's width along its street [m] (an old town's roofs between their party walls), and
-/// the depth from which a lot is two houses back to back [m] (estimates).
-const FRONT: [f64; 2] = [5.0, 8.0];
-const DEEP: f64 = 16.0;
-/// The least block, and the least house of one [m²] (chosen: less is a shed, a car, a tree).
-const BLOCK: f64 = 30.0;
-const LOT: f64 = 15.0;
-/// A roof is straight along its ridge or its slope: its surface bends less than this over two
-/// nodes [m] in one direction at least, on this share of its nodes; a crown bends in all.
-/// Measured on the coast road's town brick: blocks of houses of 600 m² and more have 0.32 to
-/// 0.53 of it, trees standing together 0.13 to 0.28.
-const BEND: f64 = 0.25;
-const ROOFED: f64 = 0.3;
+/// Something that stands on a town's ground in the lidar and that the map does not have.
+pub struct Unmapped {
+    /// Its middle.
+    pub at: P2,
+    /// Its size [m²] and its greatest height [m].
+    pub area: f64,
+    pub height: f64,
+    /// The share of it that is even as a roof is (blocks of houses 0.32 to 0.53, trees standing
+    /// together 0.13 to 0.28: measured on blocks of 600 m² and more).
+    pub even: f64,
+}
 
-/// The houses of a town's blocks that the map leaves out, and the heading of their ridges:
-/// on land the map calls a town, what stands there in the lidar with a surface like a roof's,
-/// clear of the roads, the squares, the walls and the mapped houses. A block (nodes side by
-/// side) is cut along its longer side into lots as wide as a house, a deep one across too.
-fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<(Line, f64)> {
+/// A block of what stands in a town where the map has nothing: its nodes, side by side, and how much of
+/// it has a surface like a roof's (0 to 1).
+struct Block {
+    nodes: Vec<usize>,
+    even: f64,
+}
+
+/// On land the map calls a town, what stands there in the lidar clear of the roads, the squares, the
+/// walls and the mapped houses.
+fn blocks(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Block> {
+    /// A roof is straight along its ridge or its slope: its surface bends less than this over two
+    /// nodes [m] in one direction at least; a crown bends in all.
+    const BEND: f64 = 0.25;
     let w = land.win;
     let mut town = vec![false; w.len()];
     for l in lands(map) {
@@ -202,16 +217,14 @@ fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<(Line, 
         });
     }
     outlines.iter().for_each(|(p, _)| fill(std::slice::from_ref(p), &w, |n| town[n] = false));
-    let up: Vec<f64> = (0..w.len()).map(|n| if town[n] { land.stands(w.place(n)) } else { 0.0 }).collect();
     let bored = |r: usize, i: usize| roads.bored(r, i);
-    let mut open: Vec<bool> = (0..w.len()).map(|n| up[n] > 0.0 && land.h[n].is_finite() && land.wet[n] == DRY && roads.gap(w.place(n), bored) >= 1.0).collect();
+    let mut open: Vec<bool> = (0..w.len()).map(|n| town[n] && land.stands(w.place(n)) > 0.0 && land.h[n].is_finite() && land.wet[n] == DRY && roads.gap(w.place(n), bored) >= 1.0).collect();
     // (the surface at a node and beside it, whoever's it is)
     let top = |n: usize| land.h[n] as f64 + land.stands(w.place(n));
     let even = |n: usize| {
         let (i, k) = (n % w.ni, n / w.ni);
         i > 0 && k > 0 && i + 1 < w.ni && k + 1 < w.nk && [1, w.ni, w.ni + 1, w.ni - 1].iter().any(|d| (top(n - d) + top(n + d) - 2.0 * top(n)).abs() < BEND)
     };
-    let half = 0.5 * w.cell;
     let mut out = Vec::new();
     for start in 0..w.len() {
         if !std::mem::take(&mut open[start]) {
@@ -227,10 +240,49 @@ fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<(Line, 
             });
             at += 1;
         }
-        let roofed = block.iter().filter(|n| even(**n)).count() as f64 >= ROOFED * block.len() as f64;
-        if (block.len() as f64) * w.cell * w.cell < BLOCK || !roofed {
-            continue;
-        }
+        let even = block.iter().filter(|n| even(**n)).count() as f64 / block.len() as f64;
+        out.push(Block { nodes: block, even });
+    }
+    out
+}
+
+/// What stands in the lidar on land the map calls a town, clear of the roads, the squares, the walls and
+/// the map's houses: its nodes side by side are one thing.
+pub fn unmapped(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Unmapped> {
+    let w = land.win;
+    let of = |b: Block| {
+        let (n, area) = (b.nodes.len() as f64, b.nodes.len() as f64 * w.cell * w.cell);
+        (area >= BLOCK).then(|| {
+            let sum = b.nodes.iter().map(|n| w.place(*n)).fold([0.0; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
+            let height = b.nodes.iter().map(|n| land.stands(w.place(*n))).fold(0.0, f64::max);
+            Unmapped { at: sum.map(|v| v / n), area, height, even: b.even }
+        })
+    };
+    blocks(map, paved, land, roads).into_iter().filter_map(of).collect()
+}
+
+/// A house's width along its street [m] (an old town's roofs between their party walls), and
+/// the depth from which a lot is two houses back to back [m] (estimates).
+const FRONT: [f64; 2] = [5.0, 8.0];
+const DEEP: f64 = 16.0;
+/// The least block, and the least house of one [m²] (chosen: less is a shed, a car, a tree).
+const BLOCK: f64 = 30.0;
+const LOT: f64 = 15.0;
+/// The least share of a block with a surface like a roof's. Measured on the coast road's town brick: blocks
+/// of houses of 600 m² and more have 0.32 to 0.53 of it, trees standing together 0.13 to 0.28.
+const ROOFED: f64 = 0.3;
+
+/// The houses of a town's blocks that the map leaves out, and the heading of their ridges:
+/// on land the map calls a town, what stands there in the lidar with a surface like a roof's,
+/// clear of the roads, the squares, the walls and the mapped houses. A block (nodes side by
+/// side) is cut along its longer side into lots as wide as a house, a deep one across too.
+fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<(Line, f64)> {
+    let w = land.win;
+    let bored = |r: usize, i: usize| roads.bored(r, i);
+    let outlines: Vec<(Vec<P2>, [f64; 4])> = map.houses.iter().map(|h| metres(&h.pts)).map(|p| (bounds(&p), p)).map(|(b, p)| (p, b)).collect();
+    let half = 0.5 * w.cell;
+    let mut out = Vec::new();
+    for Block { nodes: block, .. } in blocks(map, paved, land, roads).into_iter().filter(|b| b.even >= ROOFED && b.nodes.len() as f64 * w.cell * w.cell >= BLOCK) {
         let corners: Vec<P2> = block.iter().flat_map(|&n| [[-half, -half], [half, -half], [half, half], [-half, half]].map(|d| [w.place(n)[0] + d[0], w.place(n)[1] + d[1]])).collect();
         let (ridge, _) = rectangle(&hull(corners));
         let u = [ridge.cos(), -ridge.sin()];
@@ -321,6 +373,7 @@ fn hull(mut p: Vec<P2>) -> Vec<P2> {
     out
 }
 
+
 /// The map's walls: all of them, whether they stand ([`held::stands`]) or not.
 fn mapped(map: &Brick) -> impl Iterator<Item = &Line> {
     map.barriers.iter().filter(|w| matches!(w.kind, barrier::WALL | barrier::RETAINING | barrier::TOWN_WALL))
@@ -397,39 +450,79 @@ pub fn town<'a>(map: &Brick, houses: &'a Outlines, land: &Land) -> impl Fn(P2) -
 }
 
 /// The walls of the map that stand, off the roads, and where they hold them. The ground before one that
-/// holds the ground over a road is cut down to the road.
-pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, town: impl Fn(P2) -> bool) -> (Vec<Wall>, held::Mapped) {
-    /// Points of a wall, 2 m apart: gaps up to so many are closed, shorter runs left out.
+/// holds the ground over a road is cut down to the road. On the coarse model's ground a wall is fitted to
+/// its road ([`held::fitted`]): the ground is level with the road up to it, and goes from what the
+/// wall holds to the model's hill behind it.
+pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: impl Fn(P2) -> bool) -> (Vec<Wall>, held::Mapped) {
+    /// Points of a wall, 2 m apart: gaps up to so many are closed.
     const GAP: usize = 2;
-    const LEAST: usize = 5;
+    /// Part of a wall shorter than this is left out [m]; a whole one stands however short.
+    const LEAST: f64 = 8.0;
+    /// So many road points each way of the one beside a wall's place are beside the wall (a road's points
+    /// are 1 m apart, a wall's 2 m, and inside a bend the road has more of them).
+    const EACH: usize = 2;
+    let track = on_track(map);
     let (mut out, mut holds, mut cut) = (Vec::new(), held::Mapped::new(), std::collections::BTreeMap::new());
+    let mut laid: std::collections::BTreeMap<usize, (f64, f64)> = std::collections::BTreeMap::new();
     for w in mapped(map) {
-        let (kind, high, thick) = match w.kind {
-            barrier::RETAINING => (wall::RETAINING, 1.0, 0.35),
-            barrier::TOWN_WALL => (wall::FREE, 4.2, 0.8),
-            _ => (wall::FREE, 1.8, 0.35),
+        let (high, thick) = match w.kind {
+            barrier::RETAINING => (1.0, 0.35),
+            barrier::TOWN_WALL => (4.2, 0.8),
+            _ => (1.8, 0.35),
         };
-        let high = w.tags.get(key::HEIGHT).map(|v| v as f64 * 0.01).unwrap_or(high);
-        let pts = split(&metres(&w.pts), 2.0);
-        let free = |i: usize| land.at(pts[i]).is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > 0.3;
+        let said = w.tags.get(key::HEIGHT).map(|v| v as f64 * 0.01);
+        let high = said.unwrap_or(high);
+        let mut pts = split(&metres(&w.pts), 2.0);
+        let line = pts.clone();
         let way = |i: usize| {
-            let (a, b) = (pts[i.max(1) - 1], pts[(i + 1).min(pts.len() - 1)]);
+            let (a, b) = (line[i.max(1) - 1], line[(i + 1).min(line.len() - 1)]);
             [b[0] - a[0], b[1] - a[1]].map(|v| v / dist(a, b).max(1e-9))
         };
-        let by: Vec<Vec<held::Beside>> = (0..pts.len()).map(|i| held::beside(roads, pts[i]).into_iter().filter(|b| free(i) && held::stands(w.kind, pts[i], way(i), b, land)).collect()).collect();
+        let fits: Vec<Option<held::Fitted>> = (0..line.len()).map(|i| held::fitted(line[i], way(i), roads, land).filter(|_| w.kind == barrier::RETAINING)).collect();
+        pts.iter_mut().zip(&fits).for_each(|(p, f)| *p = f.as_ref().map_or(*p, |f| f.p));
+        let free = |i: usize| land.at(pts[i]).is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > 0.3;
+        // (the hill's height over the road, a mean over 20 m each way, and how much of it the wall holds)
+        let hill = |i: usize| {
+            let own = fits[i].as_ref()?;
+            let near = fits[i.saturating_sub(10)..(i + 11).min(fits.len())].iter().flatten().filter(|f| held::same(f.of, own.of, 45));
+            let (n, sum) = near.fold((0.0, 0.0), |(n, s), f| (n + 1.0, s + f.hill));
+            Some((sum / n, said.map_or_else(|| held::holds(sum / n), |h| h.copysign(sum))))
+        };
+        let hills: Vec<Option<(f64, f64)>> = (0..fits.len()).map(hill).collect();
+        let mut by: Vec<Vec<held::Beside>> = (0..pts.len()).map(|i| held::beside(roads, pts[i]).into_iter().filter(|b| free(i) && fits[i].as_ref().is_none_or(|f| held::same(f.of, b.of, 8)) && held::stands(w.kind, pts[i], way(i), b, land)).collect()).collect();
         let mut on: Vec<bool> = by.iter().map(|b| !b.is_empty()).collect();
         for gap in held::runs(&on.iter().map(|o| !o).collect::<Vec<_>>()) {
             if gap.0 > 0 && gap.1 + 1 < on.len() && gap.1 - gap.0 < GAP && (gap.0..=gap.1).all(free) {
                 on[gap.0..=gap.1].fill(true);
+                // (it holds there what it holds before the gap)
+                for i in gap.0..=gap.1 {
+                    let last: Vec<_> = by[i - 1].iter().map(|b| b.of).collect();
+                    by[i] = held::beside(roads, pts[i]).into_iter().filter(|b| b.along(way(i)) && last.iter().any(|l| held::same(*l, b.of, 8))).collect();
+                }
             }
         }
-        for run in held::runs(&on).into_iter().filter(|r| r.1 - r.0 + 1 >= LEAST).map(|r| (r.0..=r.1).collect::<Vec<_>>()) {
-            // (the road's points are 1 m apart, the wall's 2 m, and it has gaps)
-            for (p, b) in run.iter().flat_map(|i| by[*i].iter().map(|b| (pts[*i], b))) {
-                let ((r, i, k), over) = (b.of, b.over(p, land));
+        let long = |r: &(usize, usize)| *r == (0, pts.len() - 1) || pts[r.0..=r.1].windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() >= LEAST;
+        for run in held::runs(&on).into_iter().filter(|r| r.1 > r.0).filter(long).map(|r| (r.0..=r.1).collect::<Vec<_>>()) {
+            for (p, b, hill) in run.iter().flat_map(|i| by[*i].iter().map(|b| (pts[*i], b, hills[*i]))) {
+                let ((r, i, k), over) = (b.of, hill.map_or_else(|| b.over(p, land), |h| h.1 > 0.0));
                 let last = roads.roads[r].samples.len() - 1;
-                (i.saturating_sub(GAP + 1)..=(i + GAP + 1).min(last)).for_each(|i| *holds.entry((r, i, k)).or_default() |= over);
-                if over {
+                // (on a junction's paving it is cut away: the ground there is left to its bank. A street's
+                // side below is held as one of ours holds it)
+                let paved = plan.inset(p) > 0.0;
+                let face = !paved && (over || roads.roads[r].kind == RoadKind::Street);
+                (i.saturating_sub(EACH)..=(i + EACH).min(last)).filter(|i| !roads.off_ground[r][*i]).for_each(|i| *holds.entry((r, i, k)).or_default() |= face);
+                if paved {
+                    continue;
+                }
+                if let Some((hill, holds)) = hill {
+                    // (a node belongs to the nearest of the wall's places; those before it go first)
+                    let before = b.before(p, &land.win).into_iter().map(|n| (n, 0.0, b.level));
+                    let behind = b.behind(p, &land.win).into_iter().map(|(n, t, d)| (n, d, b.level + holds + t * (hill - holds)));
+                    for (n, d, y) in before.chain(behind).filter(|v| !land.measured(land.win.place(v.0))) {
+                        let at = laid.entry(n).or_insert((d, y));
+                        *at = if (d, y) < *at { (d, y) } else { *at };
+                    }
+                } else if over {
                     b.before(p, &land.win).into_iter().for_each(|n| {
                         cut.entry(n).and_modify(|v: &mut f64| *v = v.min(b.level)).or_insert(b.level);
                     });
@@ -442,6 +535,12 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, town: impl Fn(P2) -> b
                 if g.is_finite() && h.is_finite() { (g.min(h), g.max(h)) } else { (land.at(pts[i]), land.at(pts[i])) }
             };
             let of = |i: usize| {
+                if let (Some((_, holds)), Some(b)) = (hills[i], by[i].first()) {
+                    return match holds > 0.0 {
+                        true => [b.level - 0.2, b.level + holds],
+                        false => [b.level + holds - 0.2, if town(pts[i]) { b.parapet() } else { b.level }],
+                    };
+                }
                 let (lo, hi) = sides(i);
                 let street = by[i].iter().filter(|_| town(pts[i])).map(|b| b.parapet()).filter(|y| *y < hi + 2.0).fold(hi, f64::max);
                 // (the ground before it is cut to the road)
@@ -449,11 +548,17 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, town: impl Fn(P2) -> b
                 [foot - 0.2, street.max(lo + high)]
             };
             let y: Vec<[f64; 2]> = run.iter().map(|&i| of(i)).collect();
-            out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick, kind });
+            out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick, kind: wall::RETAINING });
         }
     }
+    for (n, (_, y)) in laid {
+        if land.wet[n] == DRY && land.h[n].is_finite() && !track(land.win.place(n)) {
+            land.h[n] = y as f32;
+        }
+    }
+    // (a railway behind a wall keeps its bed)
     for (n, y) in cut {
-        if land.wet[n] == DRY {
+        if land.wet[n] == DRY && land.h[n].is_finite() && !track(land.win.place(n)) {
             land.h[n] = land.h[n].min(y as f32);
         }
     }
@@ -1056,6 +1161,11 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
 
 /// How near to a flat surface's level its edge lies [m] (an estimate: a parapet's height).
 const EDGE: f64 = 1.0;
+/// Where something flat stands that the map does not have, a tree every so many nodes (6 m, the spacing
+/// of crowns that touch), no higher than this [m] (both figures
+/// are our own choice: nothing says what it is).
+const EVERY: i64 = 3;
+const MOST: f32 = 8.0;
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
 /// track nor water is; rows in the orchards.
@@ -1098,11 +1208,11 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         if !t.low && round.filter_map(|q| land.flat(q)).any(|f| (f - level).abs() < EDGE) {
             continue;
         }
+        let Some(y) = clear(p, if t.low { 0.8 } else { 1.5 }) else { continue };
         // (nor is the edge of a bank, as high as the road or the terrace above it)
         if !t.low && land.level_beside(at, level) {
             continue;
         }
-        let Some(y) = clear(p, if t.low { 0.8 } else { 1.5 }) else { continue };
         let height = (t.dm as f64 * 0.1).clamp(0.8, 22.0);
         let r = d.next();
         let kind = match () {
@@ -1112,6 +1222,27 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
             _ => 0,
         };
         out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height as f32, kind });
+    }
+    // Something flat stands in the lidar and the map has nothing there: growth, not bare ground. The
+    // surface has no tops of its own there, or they are its edges': a tree in most places of a grid.
+    let mut has = vec![1e9f32; w.len()];
+    out.iter().filter_map(|t: &Tree| w.nearest([t.p[0] as f64, t.p[2] as f64])).for_each(|n| has[n] = 0.0);
+    w.spread(&mut has);
+    for n in (0..w.len()).filter(|n| has[*n] >= EVERY as f32 * NODE as f32) {
+        let (i, k) = w.node(n);
+        let mut d = Draw::of([i, k, 5]);
+        if i.rem_euclid(EVERY) != 0 || k.rem_euclid(EVERY) != 0 || d.next() > 0.8 {
+            continue;
+        }
+        let at = w.place(n);
+        let p = [at[0] + 2.0 * (d.next() - 0.5), at[1] + 2.0 * (d.next() - 0.5)];
+        let (stands, class) = (land.stands(at), cover.at(p[0], p[1]));
+        if stands == 0.0 || land.flat(at).is_none() || matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard | Cover::Paved | Cover::Wetland) {
+            continue;
+        }
+        if let Some(y) = clear(p, 1.5) {
+            out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (stands as f32).min(MOST) * (0.7 + 0.3 * d.next() as f32), kind: 0 });
+        }
     }
     // Orchards: rows along their longest side, 5.5 m apart, a tree every 5 m (as groves are
     // commonly planted; estimate), on the frame's own places so that two bricks agree.

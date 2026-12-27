@@ -1,5 +1,4 @@
-//! The dead ends of a scene's streets and the room to turn at each (`tests/tusa.rs`,
-//! `tests/paving.rs`).
+//! The dead ends of a scene's streets and the room to turn at each (`tests/tusa.rs`).
 //!
 //! A dead end is an open end of a street (`RoadKind::Street`) attached to nothing and not
 //! inside a junction patch. Its room to turn is the paved ground (asphalt, setts, paint,

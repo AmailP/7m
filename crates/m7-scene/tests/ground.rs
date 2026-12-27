@@ -1248,7 +1248,7 @@ fn a_kerbs_top_is_felt() {
     println!("{n} points on kerbs' tops: within {worst:.5} m of the slab's top; {under} under another piece of the set (a kerb's slab where its line loops back over it, the bed); {over} where the model's ground stands over it; {cut} left out where the slab is cut at the asphalt or ends beside a folded segment, and the {folded} segments that fold over themselves");
     assert!(n > 30_000, "{n}");
     println!("{corner} points at the hairpin's inner corner, where the slab crosses itself");
-    assert!(cut <= 64, "{cut} points left out");
+    assert!(cut <= 60, "{cut} points left out");
     assert!(corner <= 10, "{corner} points at the hairpin's corner");
 }
 

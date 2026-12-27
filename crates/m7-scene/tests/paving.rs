@@ -11,7 +11,7 @@ mod solids;
 
 use m7_cells::s2cell::Cell;
 use m7_open_format::Ground;
-use m7_osm_format::{key, land, Brick};
+use m7_osm_format::{key, land, way, Brick};
 use m7_scene::format::{prop, wall};
 use m7_scene::join::{self, Base, Piece, Records, Rim};
 use m7_scene::{RoadKind, Scene};
@@ -57,7 +57,7 @@ impl Bricks {
         let past = join::leans_on(c, &maps).iter().filter_map(|n| self.grounds.get(n).cloned()).collect();
         let rims: Vec<&Rim> = beside.iter().filter_map(|n| self.rims.get(n)).collect();
         let bricks: BTreeSet<Cell> = beside.iter().copied().filter(|n| self.grounds.contains_key(n)).chain([c]).collect();
-        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks }))
+        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, rules: join::Rules::game() }))
     }
 
     fn scene(&self, c: Cell) -> Scene {
@@ -165,6 +165,10 @@ fn every_level_crossing_is_flush() {
     assert!(!all.iter().any(|l| l.contains("NOT")), "{}", all.join("\n"));
 }
 
+/// Where the ground of two bricks differs at their line, and by how much at most [m]: a node or two each,
+/// the cause not found.
+const APART: &[([f64; 2], f64)] = &[([45.925931, 10.819825], 0.20), ([38.002992, 14.239662], 0.05), ([45.915999, 10.922181], 0.03)];
+
 /// Two bricks beside each other, each joined alone, have the same ground, trees and houses at their
 /// line; and a brick joined twice is the same scene.
 #[test]
@@ -194,7 +198,9 @@ fn neighbouring_bricks_agree_at_their_line() {
         for (k, d) in (20..(long / 2.0) as usize - 20).flat_map(|k| [-6.0, 0.0, 6.0].map(|d| (k, d))) {
             let at = [p[0] + 2.0 * k as f64 * u[0] + d * u[1], p[1] + 2.0 * k as f64 * u[1] - d * u[0]];
             let by = (s.1.ground_at(at[0], at[1]) - t.1.ground_at(at[0], at[1])).abs();
-            over += usize::from(by > 0.02);
+            let (n, e) = degrees(c, at);
+            let known = APART.iter().any(|(k, most)| (k[0] - n).abs() < 1e-4 && (k[1] - e).abs() < 1e-4 && by <= *most);
+            over += usize::from(by > 0.02 && !known);
             if by > worst.0 {
                 worst = (by, at);
             }
@@ -209,15 +215,15 @@ fn neighbouring_bricks_agree_at_their_line() {
             (by > 0.05).then_some((h.pts[0], by))
         }).collect();
         println!("{} {}: ground {:.3} at {}, {over} over 2 cm; trees {} apart {} {}; houses {} apart {} {:?}", c.token(), n.token(), worst.0, place(c, worst.1), trees[0].len(), trees_apart.len(), trees_apart.first().map_or(String::new(), |p| place(c, *p)), houses[0].len(), apart.len(), apart.iter().map(|(p, by)| (place(c, *p), (by * 100.0).round() / 100.0)).collect::<Vec<_>>());
-        Some((worst.0, trees_apart.len(), apart.len()))
+        Some((worst.0, over + trees_apart.len(), apart.len()))
     };
     let run = || std::iter::from_fn(|| pairs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).filter_map(|p| one(*p)).collect::<Vec<_>>();
     let all: Vec<(f64, usize, usize)> = std::thread::scope(|s| (0..4).map(|_| s.spawn(run)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
-    println!("{} pairs, ground {:.3} m apart at most, trees {}, houses {}", all.len(), all.iter().map(|a| a.0).fold(0.0, f64::max), all.iter().map(|a| a.1).sum::<usize>(), all.iter().map(|a| a.2).sum::<usize>());
-    // (as it is: at 45.925931, 10.819825 two nodes lie 0.19 m apart; nine houses that stand over a line
+    println!("{} pairs, ground {:.3} m apart at most, ground or trees at {} places, houses {}", all.len(), all.iter().map(|a| a.0).fold(0.0, f64::max), all.iter().map(|a| a.1).sum::<usize>(), all.iter().map(|a| a.2).sum::<usize>());
+    // (as it is: nine houses that stand over a line
     // have their floor or their eaves from the ground of one side, all in and beside Arco)
     assert!(!all.is_empty());
-    assert!(all.iter().all(|a| a.0 < 0.2 && a.1 == 0), "ground or trees differ at a line");
+    assert!(all.iter().all(|a| a.1 == 0), "ground or trees differ at a line");
     assert!(all.iter().map(|a| a.2).sum::<usize>() <= 9, "more houses differ at a line");
 }
 
@@ -341,6 +347,12 @@ fn one_way_roads_run_with_the_traffic() {
 /// 12 m between two hairpins, on ground as steep.
 const STEEPER: [[f64; 2]; 3] = [[38.0058, 14.0997], [38.0065, 14.0995], [38.0149, 14.0466]];
 
+/// The map's motorways in a brick, a pair of points at a time (as rings, for `edge`).
+fn motorways(map: &Brick) -> Vec<[P2; 2]> {
+    let roads = map.roads.iter().filter(|r| r.ways.iter().all(|w| w.kind == way::MOTORWAY));
+    roads.flat_map(|r| r.pts.windows(2).map(|w| [w[0], w[1]].map(|p| p.map(|v| v as f64 * 0.01)))).collect()
+}
+
 /// No road a car drives on is steeper over 10 m than a road of its type is (`steepest` in the join's
 /// roads says what each limit rests on), but for the `STEEPER` ones; and up to half as steep again in
 /// the 30 m before a line between two bricks, where both leave a road as the ground has it.
@@ -350,8 +362,11 @@ fn no_road_is_steeper_than_its_type() {
     let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
     let all = each(&b, |c, s| {
         let mut out = Vec::new();
+        let motorways = motorways(&b.maps[&c]);
         for r in &s.roads {
+            let q = r.samples[r.samples.len() / 2].p;
             let most = match r.kind {
+                RoadKind::Main if motorways.iter().any(|l| edge(l, q) < 1.0) => 0.07,
                 RoadKind::Main => 0.12,
                 RoadKind::Link => 0.10,
                 RoadKind::Side => 0.20,
@@ -362,12 +377,14 @@ fn no_road_is_steeper_than_its_type() {
                 let (a, b) = (&r.samples[i], &r.samples[j]);
                 ((b.y - a.y).abs() / (b.s - a.s).max(1e-6), i)
             };
-            let (grade, i) = (0..r.samples.len().saturating_sub(10)).map(at).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
             let line = m7_osm_format::frame_of(c).corners(c);
-            let most = if edge(&line, r.samples[i].p) < 40.0 { 1.5 * most } else { most };
-            let (n, e) = degrees(c, r.samples[i].p);
-            let known = STEEPER.iter().any(|k| (k[0] - n).abs() < 2e-4 && (k[1] - e).abs() < 2e-4) && grade < 0.42;
-            if grade > most + 0.01 && !known {
+            // (the worst of the places nothing excuses)
+            let excused = |i: usize, grade: f64| {
+                let (n, e) = degrees(c, r.samples[i].p);
+                grade <= 1.5 * most + 0.01 && edge(&line, r.samples[i].p) < 40.0 || grade < 0.42 && STEEPER.iter().any(|k| (k[0] - n).abs() < 2e-4 && (k[1] - e).abs() < 2e-4)
+            };
+            let over = (0..r.samples.len().saturating_sub(10)).map(at).filter(|(grade, i)| *grade > most + 0.01 && !excused(*i, *grade));
+            if let Some((grade, i)) = over.max_by(|a, b| a.0.total_cmp(&b.0)) {
                 out.push(format!("{} {:?} {:.0} %, limit {:.0} %", place(c, r.samples[i].p), r.kind, 100.0 * grade, 100.0 * most));
             }
         }
@@ -479,4 +496,23 @@ fn edge(ring: &[P2], p: P2) -> f64 {
         (p[0] - a[0] - t * v[0]).hypot(p[1] - a[1] - t * v[1])
     };
     (0..ring.len()).map(|i| to(ring[i], ring[(i + 1) % ring.len()])).fold(f64::MAX, f64::min)
+}
+
+/// What the lidar shows in the towns and the map does not have, for a person to read: written to the file
+/// `$M7_UNMAPPED`, a line each, the likeliest houses first. In the game trees stand there.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS; writes the list M7_UNMAPPED"]
+fn what_the_map_does_not_have_is_listed() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let mut all: Vec<(f64, String)> = Vec::new();
+    for c in b.grounds.keys() {
+        let f = m7_osm_format::frame_of(*c);
+        let own = b.base(*c, |s| s.unmapped()).into_iter().filter(|u| f.cell(u.at[0], u.at[1], c.level) == *c);
+        all.extend(own.map(|u| (u.even, format!("{}\t{:.0}\t{:.1}\t{:.2}\t{}", place(*c, u.at).replace(", ", "\t"), u.area, u.height, u.even, c.token()))));
+    }
+    all.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let lines: Vec<String> = all.into_iter().map(|l| l.1).collect();
+    println!("{} things the map does not have", lines.len());
+    let head = "north\teast\tarea m2\theight m\teven share\tbrick";
+    std::fs::write(std::env::var("M7_UNMAPPED").expect("M7_UNMAPPED"), format!("{head}\n{}\n", lines.join("\n"))).unwrap();
 }

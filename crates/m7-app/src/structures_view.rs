@@ -2628,8 +2628,6 @@ mod tests {
         );
     }
 
-    /// A tunnel whose road starts at its mouth, where another road leads up to it, is as open
-    /// there as one in the middle of its road: no ground stands across the mouth.
     /// A tunnel under a junction: its floor is felt from inside it, the junction from above.
     #[test]
     fn a_tunnel_passes_under_a_junction() {
@@ -2650,6 +2648,8 @@ mod tests {
         }
     }
 
+    /// A tunnel whose road starts at its mouth, where another road leads up to it, is as open
+    /// there as one in the middle of its road: no ground stands across the mouth.
     #[test]
     fn a_tunnel_that_starts_with_its_road_is_open() {
         use m7_scene::format::flags::ATTACHED;

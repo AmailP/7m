@@ -2431,7 +2431,7 @@ fn resample_rounded(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
 /// (westbound, turning off right) down to the tower's yard, and from the yard back up onto the SS113 eastbound; gravel counts as a surface to drive on, the rest as in the
 /// village drives (no obstacle contact, no underbody contact, no fault, not stuck).
 #[test]
-#[ignore]
+#[ignore = "drives a minute; reads the scene file"]
 fn torre_drive_both_ways() {
     let road = match scene::road(SceneId::TusaCefalu) {
         Ok(r) => r,

@@ -6,7 +6,7 @@
 //! - [`Base`]: a brick's roads on its ground. Its junctions are made from it in pieces
 //!   ([`meets`]): those that reach into other bricks first ([`Base::edge`]), then the brick's
 //!   scene, whole ([`Base::scene`]).
-//! - [`set_down`]: its finished terrain, its trees and terraces set on it.
+//! - [`set_down`]: its finished terrain, its trees set on it.
 //! - [`beside`], [`further`] and [`leans_on`]: the bricks round it whose records are read with its own
 //!   ([`Records`]), since each folder stores everything once ([`round`]).
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
@@ -26,6 +26,7 @@ mod near;
 mod plan;
 mod roads;
 mod round;
+mod rules;
 mod seat;
 mod side;
 mod signs;
@@ -35,8 +36,10 @@ pub use far::{coarse, header, merged, open_water, over_panorama, panorama, water
 pub use meets::Square;
 pub use near::MARGIN;
 pub use round::{Maps, Rim};
+pub use rules::{Area, Rules};
+pub use things::Unmapped;
 
-use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
+use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
 use land::Land;
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
@@ -161,6 +164,8 @@ pub struct Records<'r> {
     pub past: Vec<Arc<Ground>>,
     /// Which bricks there are, of it and those beside it.
     pub bricks: BTreeSet<Cell>,
+    /// What is done otherwise than by default, and where.
+    pub rules: &'r Rules,
 }
 
 /// The cells within a brick's margin of a square: those that hold a part of its piece.
@@ -191,6 +196,8 @@ pub struct Base {
     roads: Roads,
     houses: Vec<Building>,
     mouths: Vec<things::Mouth>,
+    /// The map's walls that stand, and the road points beside them.
+    kept: (Vec<Wall>, held::Mapped),
 }
 
 impl Base {
@@ -204,10 +211,17 @@ impl Base {
         laid.sort_by_key(|r| r.class);
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
-        let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
+        let mut houses = things::buildings(&m7_osm_format::frame_of(c), &map, &plan.paved, &land, &roads, r.rules);
         seat::seat(&mut houses, &mut land, &roads);
         let mouths = things::mouths(&map, &mut land, &roads);
-        Base { c, map, plan, land, roads, houses, mouths }
+        let town = things::town(&map, plan.houses(), &land);
+        let kept = things::walls(&map, &mut land, &roads, &plan, town);
+        Base { c, map, plan, land, roads, houses, mouths, kept }
+    }
+
+    /// What the lidar shows in a town and the map does not have: a list to read, nothing drawn follows from it.
+    pub fn unmapped(&self) -> Vec<Unmapped> {
+        things::unmapped(&self.map, &self.plan.paved, &self.land, &self.roads)
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
@@ -249,9 +263,7 @@ impl Base {
         let mut s = empty(c);
         let mut held: Vec<&Piece> = pieces.iter().flat_map(|p| p.iter()).filter(|p| holders(c, p.square).contains(&c)).chain(&inner).collect();
         held.sort_by_key(|p| p.square);
-        let (plan, mut land, mut roads) = (self.plan, self.land, self.roads);
-        let town = things::town(map, plan.houses(), &land);
-        let (mapped, holds) = things::walls(map, &mut land, &roads, town);
+        let (plan, land, mut roads, (mapped, holds)) = (self.plan, self.land, self.roads, self.kept);
         let holding = held::walls(&mut roads, &land, &plan, plan.houses(), &holds, things::town(map, plan.houses(), &land), things::on_track(map));
         s.sea_level = if land.sea { 0.0 } else { NO_SEA };
         s.paint = plan.paved.iter().map(|q| Paint { pts: q.ring.clone(), width: 0.0, dash: [0.0; 2], kind: if meets::in_setts(q) { paint::SETTS } else { paint::SQUARE } }).collect();

@@ -199,16 +199,29 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   folders and packs list.
   `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
   folder that holds `osm/` and `open/` of format v12, joins every brick there and names each
-  place where a wall, a rail or the earth behind a wall lies on paving a car drives on, and
-  each level crossing whose rails are not flush with the road (half a minute for 24 bricks).
+  place that is wrong: walls, rails and earth on paving a car drives on, level crossings, railway
+  bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
+  what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
+  minute). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
+  tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
+  lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road both ways
+  (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
+  `what_the_map_does_not_have_is_listed` of the same tests writes to the file `$M7_UNMAPPED` what the
+  lidar shows in the towns and the map does not have, a line each: latitude and longitude, area,
+  height, and how even its surface is (a roof's is). In the game trees stand there.
   The places G and `--at NAME` go to are listed per level-5 cell in
   `osm/5/<token>.places` (`m7_scene::places`, JSON).
+  `cargo test --release -p m7-app setts_world_tests` (with `M7_WORLD` set) checks that every
+  stone street of the bricks is drawn with the setts' pattern where the tyres meet it.
   `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
   `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
   `cargo test --release -p m7-app -- --ignored every_brick_holds_the_ground_set_it_draws`
   cuts every scene in `$M7_SCENES` into its bricks and names each square whose walls' earth,
   kerbs, railway bed, platforms or decks a brick lacks (seconds).
+- **Rules by area**: [`assets/scene-rules.ron`](../assets/scene-rules.ron), built into the game, has one entry
+  for each area where a joined brick differs from the default: a name, an outline in latitude and longitude
+  and what is switched on. A second area is a second entry; a new switch is a field of `join::Area`.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
