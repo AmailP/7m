@@ -686,6 +686,26 @@ fn the_edge_of_a_deck_is_no_tree() {
     assert_eq!(trees(&g).len(), 3);
 }
 
+/// Where the ground falls away under a road or a terrace, the surface still lies at its level a node
+/// further out: that is the edge of the level ground above.
+#[test]
+fn the_edge_of_a_bank_is_no_tree() {
+    let m = middle(cell());
+    // (level at 30 m up to 10 m south of the middle, then down 1.4 m a metre to 21 m)
+    let hill = |p: P2| (30.0 - 1.4 * (p[1] - m[1] - 10.0).max(0.0)).max(21.0);
+    let mut g = ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None);
+    let top = |z: f64, up: f64| {
+        let k = ((m[1] + z) / NODE) as i64;
+        Top { i: ((m[0] + 40.0) / NODE) as i64, k, dm: ((up - hill([0.0, k as f64 * NODE])) * 10.0).round() as u32, low: false }
+    };
+    let trees = |g: &Ground| joined(&Brick::default(), g).trees.iter().map(|t| t.height).collect::<Vec<_>>();
+    g.tops = vec![top(14.0, 30.2)];
+    assert!(trees(&g).is_empty(), "{:?}", trees(&g));
+    // (on the bank a taller one and a lower one are trees, and so is one of that level further down)
+    g.tops = vec![top(14.0, 33.0), top(15.9, 27.0), top(24.0, 30.2)];
+    assert_eq!(trees(&g).len(), 3);
+}
+
 /// The lidar finds the top of the track's bed, the road over it included: the rails are flush with
 /// every road they cross at its level, narrow, oblique, sloping or a main one.
 #[test]

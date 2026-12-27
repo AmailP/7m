@@ -907,6 +907,10 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         if !t.low && round.filter_map(|q| land.flat(q)).any(|f| (f - level).abs() < EDGE) {
             continue;
         }
+        // (nor is the edge of a bank, as high as the road or the terrace above it)
+        if !t.low && land.level_beside(at, level) {
+            continue;
+        }
         let Some(y) = clear(p, if t.low { 0.8 } else { 1.5 }) else { continue };
         let height = (t.dm as f64 * 0.1).clamp(0.8, 22.0);
         let r = d.next();

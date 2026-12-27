@@ -30,6 +30,13 @@ const BED: [f64; 3] = [0.4, 0.06, 4.2];
 pub const DRY: u8 = 0;
 pub const SEA: u8 = 1;
 
+/// How far from its level ground a bank's edge is looked for [nodes] (an estimate: the surface ends a
+/// node or two past the ground's own edge, and the square of three nodes has its middle one further in).
+const BESIDE: i64 = 3;
+/// How much three nodes of level ground may differ [m] (an estimate: a road of 10 % over 4 m, and the
+/// lidar's own scatter of 0.1 m).
+const ROADLIKE: f64 = 0.6;
+
 pub struct Land {
     /// The nodes of the 2 m grid it holds, the frame's own.
     pub win: Win,
@@ -225,6 +232,17 @@ impl Land {
     fn nearest(&self, p: P2, layer: impl Fn(&Ground) -> &m7_open_format::Nodes) -> Option<i32> {
         let (i, k) = ((p[0] / NODE).round() as i64, (p[1] / NODE).round() as i64);
         std::iter::once(&self.ground).chain(self.past.iter().map(|g| &**g)).find_map(|g| layer(g).get(i, k))
+    }
+
+    /// Whether level ground lies at the height `y` within [`BESIDE`] nodes of a place, as measured:
+    /// three by three nodes as level as a road.
+    pub fn level_beside(&self, p: P2, y: f64) -> bool {
+        let at = |i: i64, k: i64| self.nearest([p[0] + i as f64 * NODE, p[1] + k as f64 * NODE], |g| &g.nodes).map(|h| h as f64 * 0.01);
+        let level = |i: i64, k: i64| {
+            let ends = (0..9).try_fold((f64::MAX, f64::MIN), |(lo, hi), j| at(i + j % 3 - 1, k + j / 3 - 1).map(|h| (h.min(lo), h.max(hi))));
+            ends.is_some_and(|(lo, hi)| hi - lo < ROADLIKE && (0.5 * (lo + hi) - y).abs() < 0.5)
+        };
+        (-BESIDE..=BESIDE).any(|i| (-BESIDE..=BESIDE).any(|k| level(i, k)))
     }
 
     /// Whether the ground at a place is the lidar's own, not carried across a hole.
