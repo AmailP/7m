@@ -375,6 +375,9 @@ fn a_region_is_one_lidars_ground_and_surface() {
     assert!(fault(with(("far/b.tif".into(), geotiff(4, 4, &[1.0; 16], [px, px], [14.0, 38.0], 4326), COARSE))).contains("posts that do not lie on whole arc seconds"));
     assert!(fault(vec![("r0/surface/a.tif".into(), s[1].1.clone(), OWN)]).contains("no terrain model"));
     assert!(fault(vec![tile]).contains("0 regions"));
+    // Copies that lie too far apart to have copied most of the cells.
+    let far = 4.0 / 111_320.0;
+    assert!(fault(vec![("r0/ground/a.tif".into(), geotiff(4, 4, &[1.0; 16], [far, far], [14.0, 38.0], 4326), COPIED)]).contains("r0/ground/a.tif: pixels of 3.1"));
     // Pixels that are copies of no grid.
     let e = fault(s.iter().map(|f| (format!("r0/{}", f.0), f.1.clone(), COPIED)).collect());
     assert!(e.contains("not rows of degrees"), "{e}");
@@ -389,12 +392,24 @@ fn a_file_in_a_wrong_place_is_named() {
     };
     for folder in ["ground", "surface"] {
         let e = fault(folder, 1.0, [300_000.0, 2_000_000.0]);
-        assert!(e.contains("r0: a region of") && e.contains(&format!("r0/{folder}/odd.tif lies farthest from the others")), "{e}");
+        assert!(e.contains("r0: a grid of") && e.contains(&format!("r0/{folder}/odd.tif lies farthest from the others")), "{e}");
+        // Off in one direction alone: hardly any area, but long, or lying askew in the frame.
+        for at in [[892_500.0, 4_207_500.0], [500_000.0, 4_900_000.0], [1_800_000.0, 4_207_500.0]] {
+            let e = fault(folder, 1.0, at);
+            assert!(e.contains("r0: a grid of") && e.contains(&format!("r0/{folder}/odd.tif lies farthest from the others")), "{at:?}: {e}");
+        }
         let e = fault(folder, 500_000.0, [300_000.0, 4_200_000.0]);
         assert!(e.contains(&format!("r0/{folder}/odd.tif: ")), "{e}");
         let e = fault(folder, 5.0, [300_000.0, 4_200_000.0]);
         assert!(e.contains(&format!("r0/{folder}/odd.tif: pixels of 5.0")), "{e}");
     }
+}
+
+#[test]
+fn regions_that_make_too_large_a_grid_together_are_named() {
+    let step = |n: usize| (format!("r{n}/ground/a.tif"), geotiff(4, 4, &[1.0; 16], [1.0, 1.0], [500_000.0 + 7_000.0 * n as f64, 4_200_000.0 + 9_000.0 * n as f64], 25833), OWN);
+    let e = super::compile(&sources(&(0..6).map(step).collect::<Vec<_>>()), &[]).err().unwrap();
+    assert!(e.starts_with("r0, r1, r2, r3, r4, r5: together a grid of "), "{e}");
 }
 
 #[test]

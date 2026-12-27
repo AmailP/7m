@@ -23,7 +23,8 @@ const EXACT_EVERY: f64 = 10.0;
 /// not depend on the number of threads).
 pub const BAND: usize = 64;
 
-/// The most nodes that are in memory as one grid: a square of 32 km.
+/// The most nodes that are in memory as one grid: a square of 32 km (5 GB with all that is kept of
+/// a node).
 pub const MOST: usize = 1 << 28;
 
 /// The sums and counts of the pixels round each node, for the nodes from (`i0`, `k0`).
@@ -117,6 +118,9 @@ impl Sums {
             return Err("the region is smaller than a cell".into());
         }
         let (nx, nz) = ((i1 - i0 + 1) as usize, (k1 - k0 + 1) as usize);
+        if nx.checked_mul(nz).is_none_or(|n| n > MOST) {
+            return Err(format!("a grid of {:.0} km by {:.0} km, more than is in memory at once", nx as f64 * cell / 1000.0, nz as f64 * cell / 1000.0));
+        }
         Ok(Sums { i0, k0, nx, nz, cell, sum: vec![0.0; nx * nz], count: vec![0; nx * nz] })
     }
 

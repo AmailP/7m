@@ -464,8 +464,21 @@ mod tests {
             tagged(&[(34264, 12, 16, b), (33550, 0, 0, Vec::new()), (33922, 0, 0, Vec::new())])
         };
         assert_eq!(head(&turned(m)).unwrap().place, head(&tagged(&[])).unwrap().place);
-        m[11] = 4.0;
-        assert!(head(&turned(m)).unwrap_err().contains("moves the heights"));
+        for (n, v) in [(8, 0.1), (9, 0.1), (11, 4.0)] {
+            let mut m = m;
+            m[n] = v;
+            assert!(head(&turned(m)).unwrap_err().contains("moves the heights"), "{n}");
+        }
+        let packed = |pack: u16, predictor: u16, block: &[u8]| {
+            let mut b = tagged(&[(259, 3, 1, pack.to_le_bytes().to_vec()), (317, 3, 1, predictor.to_le_bytes().to_vec()), (279, 4, 1, (block.len() as u32).to_le_bytes().to_vec())]);
+            b[8..8 + block.len()].copy_from_slice(block);
+            band(&b, 1)
+        };
+        assert!(packed(32_773, 2, &[233, 0]).unwrap_err().contains("a predictor"));
+        assert_eq!(packed(32_773, 1, &[233, 0]).unwrap(), [0.0; 6]);
+        // Blocks that are there and hold nothing: LZW's marks for clear and end; a run cut short.
+        assert!(packed(5, 1, &[0x80, 0x40, 0x40]).unwrap_err().contains("shorter than its numbers"));
+        assert!(packed(32_773, 1, &[23, 1, 2]).unwrap_err().contains("cut short"));
         // A second picture that is a mask of the first.
         let mut b = tagged(&[]);
         let (dir, second) = (u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize, tagged(&[(254, 4, 1, 4u32.to_le_bytes().to_vec())]));

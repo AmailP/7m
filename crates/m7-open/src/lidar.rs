@@ -12,6 +12,8 @@ use m7_open_format::NODE;
 /// How much wider than the nodes are apart a pixel may be: a map's metres are up to so much
 /// longer or shorter than the ground's (an equal-area map of a continent: 1 % at its edges).
 const WIDER: f64 = 1.02;
+/// The longest side of a region [m]: more is a file in a wrong place.
+const LONG: f64 = 500_000.0;
 
 /// Files of one kind of a region, in the list's order.
 #[derive(Clone)]
@@ -36,6 +38,8 @@ pub struct Region<'a> {
     surface: Files<'a>,
     /// The spacing of the metric grid its pixels are copies of [m], where they are.
     copies: Option<f64>,
+    /// The file that lies farthest from the others.
+    last: &'a str,
     /// The UTM zone its middle lies in.
     pub zone: u32,
     /// The box round its terrain files [xmin, ymin, xmax, ymax], UTM, on whole even metres.
@@ -97,11 +101,11 @@ impl<'a> Region<'a> {
             let m = middle(o);
             (m[0] - usual[0]).hypot((m[1] - usual[1]) * usual[0].to_radians().cos())
         };
-        let last = outlines.iter().max_by(|a, b| off(&a.1).total_cmp(&off(&b.1))).map_or("", |o| &o.0.path);
+        let last = outlines.iter().max_by(|a, b| off(&a.1).total_cmp(&off(&b.1))).map_or("", |o| o.0.path.as_str());
         let all = hull(outlines.iter().flat_map(|o| o.1.iter().copied()));
         let sides = [(all[2] - all[0]) * 111_320.0, (all[3] - all[1]) * 111_320.0 * all[0].abs().min(all[2].abs()).to_radians().cos()];
-        if sides[0] * sides[1] > MOST as f64 * NODE * NODE {
-            return Err(format!("{name}: a region of {:.0} km by {:.0} km, more than is read at once; {last} lies farthest from the others", sides[0] / 1000.0, sides[1] / 1000.0));
+        if sides[0].max(sides[1]) > LONG || sides[0] * sides[1] > MOST as f64 * NODE * NODE {
+            return Err(format!("{name}: a grid of {:.0} km by {:.0} km, more than is in memory at once; {last} lies farthest from the others", sides[0] / 1000.0, sides[1] / 1000.0));
         }
         let round: Vec<[f64; 2]> = outlines.iter().filter(|o| o.0.role == "ground").flat_map(|o| o.1.iter().copied()).collect();
         // The zone its middle lies in: a wrong one stops the bake, no grid being found in it
@@ -111,7 +115,7 @@ impl<'a> Region<'a> {
         let [a, b, c, d] = hull(round.iter().map(|p| latlon_to_utm(p[0], p[1], zone))).map(|v| v / NODE);
         // (a side that lies on a whole one but for the last digits is there)
         let bbox = [(a + 1e-6).floor(), (b + 1e-6).floor(), (c - 1e-6).ceil(), (d - 1e-6).ceil()].map(|v| v * NODE);
-        Ok(Some(Region { name, source: first.source, ground, surface, copies, zone, bbox }))
+        Ok(Some(Region { name, last, source: first.source, ground, surface, copies, zone, bbox }))
     }
 
     /// The region's two models on the nodes of a frame, at whole multiples of [`NODE`] there: the
@@ -133,7 +137,7 @@ impl<'a> Region<'a> {
         });
         let bounds = hull(sides.map(of_utm));
         let model = |files: &Files| -> Result<(Dem, Option<[f64; 2]>), String> {
-            let mut sums = Sums::new(bounds, NODE)?;
+            let mut sums = Sums::new(bounds, NODE).map_err(|x| format!("{}: {x}; {} lies farthest from the others", self.name, self.last))?;
             if let Some(cell) = self.copies {
                 let m = Mosaic::load(files)?;
                 let phase = m.lattice(self.zone, cell).ok_or(format!("{name}: no {cell} m UTM grid found under its pixels"))?.0;
