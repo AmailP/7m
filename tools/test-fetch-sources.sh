@@ -180,6 +180,8 @@ for f in "$tmp/eight/open" "$tmp/eight/open/new" "$tmp/eight/osm" "$tmp/eight-li
   stops "lies in a folder named osm or open" "$f"
 done
 [ -z "$(files "$tmp/eight")" ] && [ "$(ls "$tmp/eight")" = open ] || fail "wrote into one licence's folder"
+mkdir -p "$tmp/other/eight-link"
+(cd "$tmp" && CDPATH="$tmp/other" stops "lies in a folder named osm or open" eight-link)
 mkdir "$tmp/nine"; echo "$map" > "$tmp/nine/sources.txt"
 stops "it is one licence's folder" "$tmp/nine"
 mkdir -p "$tmp/ten/open"; echo mine > "$tmp/ten/mine"; ln -s ../mine "$tmp/ten/open/sources.txt"
@@ -242,7 +244,9 @@ mkdir "$tmp/eleven/open/far/a.tif.part"
 if run "$tmp/eleven"; then fail "a folder in the way passes"; fi
 says "a.tif.part is one"; says "1 wrong or failed"
 printf 'here/ground/endless.tif\t%s\t%s\tA lidar\tCC BY 4.0\tmade up\n' "$sum1" "$size1" >> "$repo/packaging/inputs/open.txt"
-if run --only open "$tmp/twelve" here; then fail "a file without an end passes"; fi
+mkdir "$tmp/cwd"
+if (cd "$tmp/cwd" && run --only open "$tmp/twelve" here); then fail "a file without an end passes"; fi
+[ -z "$(ls "$tmp/cwd")" ] || fail "left in the current folder: $(ls "$tmp/cwd")"
 says "open/here/ground/endless.tif"
 [ ! -e "$tmp/twelve/open/here/ground/endless.tif.part" ] || fail "left a part"
 [ "$(rows "$tmp/twelve/open/sources.txt")" = "here/ground/a.tif here/ground/b.tif " ] || fail "a file without an end on the list"
@@ -258,6 +262,11 @@ says "5 in a row failed or were wrong"
 [ "$(wc -l < "$tmp/asked" | tr -d ' ')" = 5 ] || fail "went on asking for wrong files"
 rm -rf "${web:?}"; mv "$tmp/away" "$web"
 cp "$tmp/kept/sources/open/far/a.tif" "$web/open/far/"
+gone() { for n in "$@"; do printf 'here/ground/%s.tif\t%s\t%s\tA lidar\tCC BY 4.0\tmade up\n' "$n" "$sum1" "$size1"; done; }
+{ gone m1 m2 m3; cat "$tmp/open.txt"; gone m4 m5 m6; } > "$repo/packaging/inputs/open.txt"
+if run --only open "$tmp/sixteen"; then fail "six failed files pass"; fi
+says "4 fetched, 0 missing, 6 wrong or failed"
+cp "$tmp/open.txt" "$repo/packaging/inputs/open.txt"
 pass "each failure counts, and five in a row end the run"
 
 # What the user has in curl's own settings is not for this store.

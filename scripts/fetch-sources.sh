@@ -153,6 +153,7 @@ trap 'exit 130' INT TERM
 # One file from the store, never more of it than about twice its size, and no wait without end.
 get() { # URL FILE BYTES
   (
+    ulimit -c 0 2>/dev/null || true # (that bound ends curl with a signal that would leave a core file)
     ulimit -f $(($3 / 512 + 2)) 2>/dev/null || true # (curl 7 checks only a size that is announced)
     exec curl -q -fsSL --retry 2 --connect-timeout 20 --speed-limit 1 --speed-time 30 --max-filesize "$3" -A "fetch-sources.sh (curl)" -o "$2" "$1" </dev/null
   )
