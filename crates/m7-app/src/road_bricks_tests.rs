@@ -460,15 +460,20 @@ fn a_places_region_is_known_before_any_is_open() {
 }
 
 /// The marks and the route hints' cones on bricks: each comes when its own ground is in
-/// memory, none before, and stands where the scene file's stands, within a centimetre.
+/// memory, none before, and stands where the scene file's stands, within a centimetre. Bricks of two
+/// folders are not cut from the scene file and have roads and heights of their own: there each stands
+/// as high over its own ground as the scene file's over its, a mark over its street (on a divided road the
+/// carriageway beside its line).
 #[test]
 fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
     use crate::course_view::{course_marks, marks, CourseMark};
     use bevy::prelude::*;
     let Some(grounds) = both() else { return };
+    let own = crate::world_folders::are_at(&crate::world_store::folder().expect("the bricks' folder"));
+    let under = |sim: &Sim, p: [f64; 2]| if own { sim.roads().and_then(|r| r.height(p[0], p[1])).expect("ground") } else { 0.0 };
     let [file, bricks] = grounds.map(|mut g| {
         let r = g.course();
-        let lines: Vec<[f64; 2]> = marks(&r).iter().map(|m| m.mid()).collect();
+        let lines = marks(&r);
         let total = r.hints.len();
         let near = |g: &Ground| (0..total).filter(|&i| g.sim.hint_is_out(i)).count();
         g.sim.put_out_hint_cones(&r.hints);
@@ -481,7 +486,7 @@ fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
                 g.sim.advance(0.0, &Default::default());
             }
             assert!(g.sim.hint_is_out(i), "cone {i} on its ground");
-            feet[i] = Some(g.sim.hint_cones[i].x.y);
+            feet[i] = Some(g.sim.hint_cones[i].x.y - under(&g.sim, *c));
         }
         let in_world = g.sim.world.is_some();
         assert_eq!(first == total, !in_world, "{first} of {total} cones at the start");
@@ -494,21 +499,28 @@ fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
         app.insert_resource(g.runs);
         let draw = app.register_system(course_marks);
         let mut seen = 0;
-        for &p in &lines {
+        let mut at = Vec::new();
+        for m in &lines {
+            let p = m.mid();
             let mut sim = app.resource_mut::<crate::SimRes>();
             if let Some(w) = sim.0.world.clone() {
                 assert!(w.read_round(p, &mut sim.0.layout));
             }
             app.run_system(draw).unwrap();
             let mut q = app.query::<&CourseMark>();
-            let at = |m: &CourseMark| (m.foot[0] - p[0]).hypot(m.foot[2] - p[1]) < 1.0;
-            assert!(q.iter(&app).any(at), "the mark at {p:?}");
+            let here = |m: &&CourseMark| (m.foot[0] - p[0]).hypot(m.foot[2] - p[1]) < 1.0;
+            let foot = q.iter(&app).find(here).unwrap_or_else(|| panic!("the mark at {p:?}")).foot;
             seen = q.iter(&app).count();
+            let sim = &app.resource::<crate::SimRes>().0;
+            at.push(if own {
+                let which = road_course::which(m.way);
+                let on = sim.roads().and_then(|r| r.street_at(p[0], p[1], 30.0, which)).expect("the mark's street");
+                [0.0, foot[1] - under(sim, on.at.p), 0.0]
+            } else {
+                foot
+            });
         }
         assert_eq!(seen, lines.len(), "every mark once");
-        let mut q = app.query::<&CourseMark>();
-        let mut at: Vec<[f64; 3]> = q.iter(&app).map(|m| m.foot).collect();
-        at.sort_by(|a, b| a[0].total_cmp(&b[0]));
         (feet, at)
     });
     let mut wrong = Vec::new();
