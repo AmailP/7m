@@ -541,12 +541,12 @@ pub(crate) mod tests {
         assert!(near.len() >= 9 && near.iter().all(|c| w.terrain.has(*c) || !disk.contains(c)));
         let (q, yaw, level, far) = landing(&w, p, None).expect("a road within reach of Riva's streets");
         assert!(far <= ROAD_REACH);
-        // The point is on asphalt, at the road's height, and the lane is to the right of
+        // The point is on the road's paving, at its height, and the lane is to the right of
         // the road's middle for the way the car faces.
         let tile = w.terrain.tile_at(q[0], q[1]).unwrap();
         let (srf, _) = tile.terrain.surface_near(q[0], q[1], level + 0.3);
         assert!(
-            matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint),
+            matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint | m7_scene::Surface::Stone),
             "{srf:?}"
         );
         let (ri, st, d, ryaw) = tile.terrain.nearest_section(q[0], q[1]).unwrap();
@@ -557,7 +557,9 @@ pub(crate) mod tests {
             .iter()
             .min_by(|a, b| (a.s - st).abs().total_cmp(&(b.s - st).abs()))
             .unwrap();
-        // (to the right of the asphalt's middle, for the way the car faces)
+        // (setts only where the road is one of setts)
+        assert!(srf != m7_scene::Surface::Stone || smp.surf == m7_scene::format::surf::STONE, "setts on road {ri} ({q:?})");
+        // (to the right of the paving's middle, for the way the car faces)
         let right = (d - 0.5 * (smp.hw[1] - smp.hw[0])) * along.signum();
         assert!(right >= -0.05, "the car is {right} m right of the middle");
         // No landing sits within 8 m of a road's own end: places every 700 m over the
