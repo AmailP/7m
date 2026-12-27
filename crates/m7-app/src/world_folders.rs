@@ -325,9 +325,10 @@ impl Folders {
 }
 
 /// `--check-bricks` of the two folders at `root`: every list and object their indexes name is
-/// there, whole, under its own name; each folder has its licence as this version writes it; no
-/// list lies there that its index does not name, and no file of another format. Every fault is
-/// named (of a folder whose index or list does not read, that one).
+/// there, whole, under its own name; each folder has its licence, this version's text and what
+/// the baker added for a source that text does not name; no list lies there that its index does
+/// not name, and no file of another format. Every fault is named (of a folder whose index or list
+/// does not read, that one).
 pub fn check_whole(root: &Path) -> Result<String, String> {
     let mut faults = Vec::new();
     let osm = check_set::<Osm>(root, m7_osm_format::LICENCE, &mut faults);
@@ -346,7 +347,8 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> (
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
     let text = format!("{}/LICENCE.txt", K::HOME);
     match read(&text) {
-        Ok(b) if b == licence.as_bytes() => {}
+        // (a baker adds an entry for a source the text does not name)
+        Ok(b) if b.starts_with(licence.as_bytes()) => {}
         Ok(_) => faults.push(format!("{text}: not this version's text")),
         Err(e) => faults.push(e),
     }
@@ -419,6 +421,10 @@ mod tests {
         let [(map, bytes), (ground, _)] = made_up(&root);
         // (whatever the folder is called)
         let check = || crate::world_bricks::check_whole(&root.to_string_lossy());
+        check().unwrap();
+        // (a licence that names one source more, as a baker writes it for new data)
+        let text = root.join("open/LICENCE.txt");
+        std::fs::write(&text, format!("{}\nThey also hold data from:\n\n- Another survey\n", m7_open_format::LICENCE)).unwrap();
         check().unwrap();
         // (the open data's object in the map's place, one gone, a list the index does not
         // name, a file of the older format, an older licence: one fault each)
@@ -559,6 +565,109 @@ mod tests {
         }
     }
 
+    /// The ground from far of brick or level-9 cell `c`, all of it `up` metres high.
+    fn far_of(c: Cell, up: i32) -> object::Object<Open> {
+        let f = m7_open_format::frame_of(c);
+        let (all, h) = if c.level == object::LEVEL {
+            let b = f.bbox(c).map(|v| (v / m7_open_format::FAR_NODE) as i64);
+            ([b[0], b[2], b[1], b[3]], up * 100)
+        } else {
+            let ll = f.corners(c).map(|p| m7_scene::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])));
+            // (a node every second post, to the south)
+            let by = |a: usize, s: f64| ll.map(|l| (s * l[a] * m7_open_format::POSTS / 2.0) as i64);
+            let (i, k) = (by(1, 1.0), by(0, -1.0));
+            ([*i.iter().min().unwrap() - 2, *k.iter().min().unwrap() - 2, *i.iter().max().unwrap() + 2, *k.iter().max().unwrap() + 2], up * 10)
+        };
+        Far { nodes: m7_open_format::Nodes::of(all, |_, _| Some(h)), ..Default::default() }.object(c)
+    }
+
+    /// A made-up area in the brick at `latlon`: flat ground 100 m up, a main road 2.4 km long from
+    /// west to east through its middle, and a place of the map beside it.
+    fn area(latlon: [f64; 2], name: &str, kind: &str, called: &str) -> (Vec<object::Object<Osm>>, Vec<object::Object<Open>>) {
+        use m7_open_format::{Nodes, NODE};
+        use m7_osm_format::{key, step, way, Place, Road, Stretch};
+        let c = Cell::of_latlon(latlon[0], latlon[1], object::LEVEL);
+        let nine = c.parent(m7_osm_format::FAR_LEVEL);
+        let f = m7_open_format::frame_of(c);
+        let b = f.bbox(c);
+        let mid = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let cm = |x: f64, z: f64| [mid[0] + x, mid[1] + z].map(|v| (v * 100.0).round() as i32);
+        let pts: Vec<[i32; 2]> = (-60..=60).map(|i| cm(20.0 * i as f64, 0.0)).collect();
+        let mut tags = m7_osm_format::Tags::default();
+        tags.set(key::NAME, 0);
+        tags.set(key::WIDTH, 700);
+        let road = Road {
+            key: 1,
+            count: pts.len() as u32,
+            length: pts.windows(2).map(|w| step(w[0], w[1])).sum(),
+            ways: vec![Stretch { from: 0, id: 1, kind: way::PRIMARY, tags }],
+            pts,
+            ..Default::default()
+        };
+        let places = vec![Place { name: name.into(), kind: kind.into(), at: cm(-800.0, 40.0) }];
+        let near = Map { texts: vec![called.into()], roads: vec![road], places: places.clone(), ..Default::default() };
+        let far = Map { places, ..Default::default() };
+        let all = [b[0], b[2], b[1], b[3]].map(|v| (v / NODE) as i64);
+        let nodes = Nodes::of([all[0] - 1, all[1] - 1, all[2] + 1, all[3] + 1], |i, k| (f.cell(i as f64 * NODE, k as f64 * NODE, c.level) == c).then_some(10_000));
+        let ground = Ground { nodes, ..Default::default() };
+        (vec![near.object(Osm::Map, c), far.object(Osm::Far, nine)], vec![ground.object(c), far_of(c, 100), far_of(nine, 100)])
+    }
+
+    /// Areas the game has never heard of, in two parts of the earth: the folder alone says what they are
+    /// called, which region they are in and where their roads run, and a car is driven there.
+    #[test]
+    fn a_new_area_is_found_by_name_and_driven_from_its_bricks_alone() {
+        use crate::sim::DT;
+        use m7_scene::roads::Which;
+        let root = std::env::temp_dir().join(format!("7m-new-area-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let areas = [([-33.4, 19.9], "Valfinta", "village", "Via di Valfinta"), ([60.3, 9.1], "Montefinto", "town", "Via di Montefinto")];
+        let (osm, open): (Vec<_>, Vec<_>) = areas.iter().map(|a| area(a.0, a.1, a.2, a.3)).unzip();
+        m7_osm_format::write(osm.concat(), &root).unwrap();
+        m7_open_format::write(open.concat(), &root).unwrap();
+        let mut regions = BTreeSet::new();
+        for (_, name, _, road) in areas {
+            // (as `--at` asks: which region of the folder has it, before any is open)
+            let at = name.to_lowercase();
+            let region = crate::sim::area_named(&root, &at).unwrap_or_else(|| panic!("no region has {name}"));
+            let mut sim = crate::road_bricks_tests::in_world(&root, Some(&region));
+            regions.insert(region);
+            let mut stops: Vec<String> = crate::scene::stops(sim.world.as_ref().unwrap()).unwrap().into_iter().map(|p| p.name).collect();
+            stops.sort();
+            assert_eq!(stops, ["Montefinto", "Valfinta"]);
+            sim.place(0, &at).unwrap();
+            let t0 = std::time::Instant::now();
+            while sim.world_place.is_some() || sim.world_hold {
+                assert!(t0.elapsed().as_secs() < 60, "{name}: its ground was not read");
+                sim.advance(0.0, &Default::default());
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let here = |sim: &crate::sim::Sim| {
+                let p = sim.cars[0].car.cg_position();
+                [p.x, p.y, p.z]
+            };
+            let (from, faults, mut worst) = (here(&sim), sim.cars[0].faults, 0.0f64);
+            // (a minute and a half at the 50 km/h the autodriver keeps)
+            for tick in 0..(90.0 / DT) as usize {
+                let raw = crate::input::autodrive(&mut sim);
+                sim.advance(DT, &raw);
+                if tick % 100 == 0 {
+                    let p = here(&sim);
+                    let on = sim.roads().unwrap().street_at(p[0], p[2], 20.0, Which::Any).unwrap_or_else(|| panic!("{name}: off the road at {p:?}"));
+                    assert_eq!(on.road().name, road);
+                    worst = worst.max(on.d.abs() - on.at.hw[usize::from(on.d > 0.0)]);
+                    assert!((99.5..102.0).contains(&p[1]), "{name}: {:.2} m up", p[1]);
+                }
+            }
+            let to = here(&sim);
+            let driven = (to[0] - from[0]).hypot(to[2] - from[2]);
+            assert_eq!(sim.cars[0].faults, faults);
+            assert!(driven > 800.0 && worst < 0.0, "{name}: {driven:.0} m driven, {worst:.2} m past the road's edge");
+        }
+        assert_eq!(regions.len(), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// A region ends at the side of a level-5 cell, what is seen from it does not: the far ground
     /// over that side is the neighbour's, laid in the region's own frame.
     #[test]
@@ -571,22 +680,10 @@ mod tests {
         let nine = brick.parent(m7_open_format::FAR_LEVEL);
         let over: Vec<Cell> = nine.neighbours().into_iter().flatten().filter(|n| n.parent(object::LIST_LEVEL) != home).collect();
         assert!(!over.is_empty());
-        let far = |c: Cell| {
-            let f = m7_open_format::frame_of(c);
-            let ll = f.corners(c).map(|p| m7_scene::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])));
-            // (a node every second post, to the south)
-            let by = |a: usize, s: f64| ll.map(|l| (s * l[a] * m7_open_format::POSTS / 2.0) as i64);
-            let (i, k) = (by(1, 1.0), by(0, -1.0));
-            let all = [*i.iter().min().unwrap() - 2, *k.iter().min().unwrap() - 2, *i.iter().max().unwrap() + 2, *k.iter().max().unwrap() + 2];
-            Far { nodes: m7_open_format::Nodes::of(all, |_, _| Some(3000)), ..Default::default() }.object(c)
-        };
         let away = over[0].parent(object::LIST_LEVEL).children(4).find(|c| over.iter().all(|o| (o.i as i64 - c.i as i64).abs() > 6)).unwrap();
         // (the brick's own ground from far, 100 m up: the hills beyond, at 300 m, are not levelled with it)
-        let near = {
-            let b = m7_open_format::frame_of(home).bbox(brick).map(|v| (v / m7_open_format::FAR_NODE) as i64);
-            Far { nodes: m7_open_format::Nodes::of([b[0], b[2], b[1], b[3]], |_, _| Some(10_000)), ..Default::default() }.object(brick)
-        };
-        let mut open = vec![Ground::default().object(brick), near, far(nine), far(away)];
+        let far = |c| far_of(c, 300);
+        let mut open = vec![Ground::default().object(brick), far_of(brick, 100), far(nine), far(away)];
         open.extend(over.iter().map(|c| far(*c)));
         m7_open_format::write(open, &root).unwrap();
         m7_osm_format::write(vec![Map::default().object(Osm::Map, brick)], &root).unwrap();
