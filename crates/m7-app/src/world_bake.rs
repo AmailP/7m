@@ -403,7 +403,7 @@ pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), Str
     let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: no frame in it", file.display()))?;
     let face = f.cell(0.0, 0.0, CHUNK_LEVEL).face;
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-    Ok((RoadScene { scene, terrain, path: file.to_path_buf(), file: id }, f, face))
+    Ok((RoadScene { scene: scene.into(), terrain, path: file.to_path_buf(), file: id }, f, face))
 }
 
 /// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond

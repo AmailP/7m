@@ -7,6 +7,7 @@ use super::plan::{dist, P2};
 use super::roads::Roads;
 use crate::format::{wall, Line3, Patch, Wall};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// So far in from the paving's edge a body still counts as beside it [m] (the edge is stored in
 /// steps of this).
@@ -33,9 +34,9 @@ pub struct Clear<'a> {
 type Place = (usize, f64);
 
 impl<'a> Clear<'a> {
-    pub fn new(roads: &'a Roads, plan: &'a Plan, patches: &'a [Patch]) -> Clear<'a> {
+    pub fn new(roads: &'a Roads, plan: &'a Plan, patches: &'a [Arc<Patch>]) -> Clear<'a> {
         let middle = |p: &Patch| [p.x0 + 0.5 * p.cell, p.z0 + 0.5 * p.cell];
-        Clear { roads, plan, patches: patches.iter().map(|p| (square_of(middle(p)), p)).collect() }
+        Clear { roads, plan, patches: patches.iter().map(|p| (square_of(middle(p)), &**p)).collect() }
     }
 
     /// Whether a body of half thickness `r` that reaches from `y[0]` to `y[1]` stands on paving.

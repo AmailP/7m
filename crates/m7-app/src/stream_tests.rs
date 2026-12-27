@@ -22,7 +22,7 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
                 let scene = m7_scene::Scene::load(&path).ok()?;
                 let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
                 Some(Arc::new(RoadScene {
-                    scene,
+                    scene: scene.into(),
                     terrain,
                     path,
                     file: Default::default(),

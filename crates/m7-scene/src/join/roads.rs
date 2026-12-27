@@ -909,7 +909,7 @@ impl Roads {
                 }
             }
         }
-        let (mut h, mut kerb) = (vec![0f32; N * N], vec![0f32; N * N]);
+        let (mut h, mut kerb, mut kerbed) = (vec![0f32; N * N], vec![0f32; N * N], false);
         let close = Close::new(self, b);
         for (n, h) in h.iter_mut().enumerate() {
             let (i, k) = (n % N, n / N);
@@ -933,10 +933,13 @@ impl Roads {
                     let k = ((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0) as usize;
                     if s.kerb[k] > 0.0 {
                         kerb[n] = crate::terrain::KERB_UP as f32;
+                        kerbed = true;
                     }
                 }
             }
         }
+        // (without a kerb, as most are: none is kept)
+        kerb.retain(|_| kerbed);
         let mut patch = Patch { x0: b[0], z0: b[2], cell: NET, nx: N, nz: N, h, sdf: j.sdf.clone(), blend: BLEND, kerb, within: j.within.clone() };
         patch.quantise();
         patch

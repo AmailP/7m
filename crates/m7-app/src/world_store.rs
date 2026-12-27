@@ -1065,10 +1065,10 @@ pub(crate) mod tests {
             let (there, over) = (along(300.0), along(-50.0));
             for (name, q) in [("A home", home), ("B far end", there)] {
                 let (road, h, f) = made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-                let mut scene = road.scene.clone();
+                let mut scene = (*road.scene).clone();
                 scene.places = vec![m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) }];
                 let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-                let road = crate::scene::RoadScene { terrain, scene, path: Default::default(), file: Default::default() };
+                let road = crate::scene::RoadScene { terrain, scene: scene.into(), path: Default::default(), file: Default::default() };
                 crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
             }
             let tiles = [home, there].map(|p| f.cell(p[0], p[1], TILE_LEVEL));

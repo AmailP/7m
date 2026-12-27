@@ -615,7 +615,7 @@ fn sea(
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
     (
         crate::scene::RoadScene {
-            scene,
+            scene: scene.into(),
             terrain,
             path: std::path::PathBuf::new(),
             file: Default::default(),
@@ -1354,7 +1354,7 @@ pub(crate) mod tests {
             (near, [1.0, 0.0], 600.0),
         );
         assert_eq!(f, jf);
-        let place = &mut road.scene.places[0];
+        let place = &mut Arc::make_mut(&mut road.scene).places[0];
         place.name = "Made-up Town".into();
         place.start = Some([near[0], near[1], 0.0]);
         crate::world_bricks::bake_road(&road, &heights, &f, root, None).unwrap();

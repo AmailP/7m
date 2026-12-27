@@ -1069,6 +1069,9 @@ fn a_junction_between_two_bricks_is_made_once() {
     let near = |s: &Scene| s.patches.iter().filter(|p| p.x0 < x + 10.0 && p.x0 + 48.0 > x - 10.0).cloned().collect::<Vec<_>>();
     assert!(!near(&p).is_empty() && near(&p) == near(&q));
     let (t, w) = (SceneTerrain::new(&p), SceneTerrain::new(&q));
+    // (one copy of each in memory, whoever holds it)
+    assert!(near(&p).iter().zip(near(&q)).all(|(a, b)| std::sync::Arc::ptr_eq(a, &b)));
+    assert!(p.patches.iter().zip(t.patches()).all(|(a, b)| std::ptr::eq(&**a, b)));
     // Along each road's middle and near both of its edges, 10 cm at a time.
     for off in [-2.5, 0.0, 2.5] {
         let mut last: Option<f64> = None;

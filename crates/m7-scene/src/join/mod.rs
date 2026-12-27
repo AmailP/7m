@@ -186,7 +186,7 @@ fn holders(c: Cell, q: Square) -> BTreeSet<Cell> {
 pub struct Piece {
     pub square: Square,
     /// None: only paint lies there.
-    pub patch: Option<Patch>,
+    pub patch: Option<Arc<Patch>>,
     pub islands: Vec<Island>,
     pub paint: Vec<Paint>,
 }
@@ -219,7 +219,7 @@ impl Base {
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
-        let one = |p: &meets::Piece| Piece { square: p.square, patch: (!p.within.is_empty()).then(|| self.roads.patch(p, &self.land)), islands: p.islands.clone(), paint: p.paint.clone() };
+        let one = |p: &meets::Piece| Piece { square: p.square, patch: (!p.within.is_empty()).then(|| self.roads.patch(p, &self.land).into()), islands: p.islands.clone(), paint: p.paint.clone() };
         side::each(&self.plan.pieces(which), one)
     }
 

@@ -1056,7 +1056,7 @@ const LAY_MIXED: u16 = 3;
 const LAY_ROAD: u16 = 4;
 
 struct PatchRt {
-    p: Patch,
+    p: std::sync::Arc<Patch>,
     /// The islands reaching into the patch's rectangle, by cell (`IslandIndex::all`: all
     /// of them).
     island_index: IslandIndex,
@@ -2321,7 +2321,7 @@ impl SceneTerrain {
         &self.roads[road].gaps
     }
     pub fn patches(&self) -> impl Iterator<Item = &Patch> {
-        self.patches.iter().map(|p| &p.p)
+        self.patches.iter().map(|p| &*p.p)
     }
 
     /// Natural ground as the finest terrain mesh draws it: the 2 m grid (bilinear) taken at

@@ -175,6 +175,8 @@ So the result follows from the files, not from the order in which bricks load.
   level of its banks.
 - **The railway's height** is a mean over a longer stretch of its line.
 - **Heights of bricks that meet are equal**, because each is read from the same nodes by the same sums.
+  Limits of grade and level turns depend on more of a road than one brick knows: over the last 30 m before the
+  line between two bricks they fade out.
 
 ### What the join works out from both
 
@@ -183,19 +185,23 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 | What | From the map | From the ground |
 |---|---|---|
 | A road's tilt (`roads.rs`) | the road's line and width, and how it bends | the slope of the ground across the paving, 7 % at most, where that ground is even (the line lies on the road's strip); elsewhere the tilt comes from the bend, and streets are level |
+| A road's grade (`roads.rs`) | its class: 7 % at most on motorways, 10 % on slip roads, 12 % on trunk and primary roads, 20 % on secondary and tertiary, 35 % on streets and lanes (between the design rules of DM 6792/2001 and what the lidar shows of built roads: estimates) | the ground under it; where that is steeper, as at the edge of the lidar, the road climbs at its limit |
+| A road at a tight bend (`roads.rs`, `terrain.rs`) | where the bend is tighter than its own paving | the road is level across the turn, so its inner edge meets itself; a point there belongs to the nearer leg |
 | Roads that meet (`roads.rs`) | whose paving overlaps, and which road is the larger | the smaller road takes the larger one's height and slope as far as their paving is one, and comes back to its own ground over 20 to 45 m |
+| Roads that end at one place, bridges, tunnels (`roads.rs`) | which ends share a point, and what lies on or under what | one height for all that end there; a road up to a bridge takes the height of its deck |
 | A road's bank (`terrain.rs`) | every road's paving | it ends at another road's edge; where the two stand apart in height, a step in the verge |
 | Retaining walls (`held.rs`) | the road's edge | the ground beside it stands 1.5 m or more over the road, or falls away as much, in a town or on a steep slope; beside streets, lanes and in towns only where it stands so far over a bank of 1 in 1 from the road's edge, within 6 m of it |
 | Where walls, parapets and rails stop (`clear.rs`) | the paving of every road, junction and car park, the edges of paved squares | the paving's own height, so a bridge over a road keeps its walls |
 | Houses at the road's level (`seat.rs`) | outline of a house within 6.5 m of a road | the ground before and under it is cut down to the road, by 4 m at most; the roof stays where the lidar has it |
 | Culverts, walls beside a railway tunnel's mouth (`things.rs`) | a stream's line that meets a road; the tunnel's end | both heights |
 | Level crossings (`things.rs`) | a railway's line that meets a road where neither is on a bridge or in a tunnel | the road's height: the rails lie flush with it, and the track climbs back to its own bed over 40 m |
+| A crossing's barriers and signs (`terrain.rs`) | the road, the track | on the ground at the road's level, off paving, tracks and houses, with no wall between; where there is no room, up to 60 m further from the track |
 | Signs and bollards (`signs.rs`, `things.rs`) | limits, stops, places' names, ways on foot | the finished ground they stand on |
 | Trees (`things.rs`) | kind of the wood they stand in | place and height; the edge of a flat deck or roof is no tree |
 | The sea (`land.rs`) | the coast's line | beyond it, ground nobody measured or below zero |
 | Lakes (`land.rs`) | the lake's outline | its level; the shore is where the ground rises from it, so a harbour that opens on the lake is water and a mole stands dry |
 | Terrace walls (`things.rs`) | the roads and the houses | the ground's steps, but within 6 m of a road's edge (its own bank) and 4 m of a house |
-| Guard rails (`roads.rs`) | the road's edge, on motorways, and outside towns on the main, secondary and tertiary roads and their slip roads (a design speed of 70 km/h or more: DM 223/1992, DM 6792/2001); elsewhere where the map draws one | the ground falls 1 m or more at 2 in 3 or steeper (DM 2367/2004), beginning within 4 m of the edge; one rail over gaps up to 45 m, each at least 45 m long |
+| Guard rails (`roads.rs`) | the road's edge, on motorways, and outside towns on the main, secondary and tertiary roads and their slip roads (a design speed of 70 km/h or more: DM 223/1992, DM 6792/2001), and on an unclassified road the map gives 8.5 m or more; elsewhere where the map draws one | the ground falls 1 m or more at 2 in 3 or steeper (DM 2367/2004), beginning within 4 m of the edge; one rail over gaps up to 45 m, each at least 45 m long |
 | Walls of bare stone (`things.rs`) | a building the map calls historic, a church, a castle | its height |
 
 ## What holds the rule

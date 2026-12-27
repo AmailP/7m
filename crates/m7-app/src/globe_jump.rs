@@ -811,10 +811,10 @@ pub(crate) mod tests {
             let t = m7_scene::geo::Tangent::cells(lat, lon);
             let q = t.latlon_to_local(lat, lon);
             let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-            let mut scene = road.scene.clone();
+            let mut scene = (*road.scene).clone();
             scene.places.truncate(1);
             scene.places[0] = m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) };
-            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene, path: Default::default(), file: Default::default() };
+            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene: scene.into(), path: Default::default(), file: Default::default() };
             crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
         }
         (root, at)

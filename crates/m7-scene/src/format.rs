@@ -800,7 +800,9 @@ pub struct Scene {
     pub minor: Vec<Line3>,
     pub trees: Vec<Tree>,
     pub structures: Vec<Structure>,
-    pub patches: Vec<Patch>,
+    /// (Shared: a brick's scene, its terrain and the pieces kept for the bricks beside it hold
+    /// the same ones.)
+    pub patches: Vec<std::sync::Arc<Patch>>,
     pub islands: Vec<Island>,
     pub paint: Vec<Paint>,
     pub buildings: Vec<Building>,
@@ -1659,7 +1661,7 @@ impl Scene {
             let h = raw.chunks_exact(4).map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64 / 1000.0 + H_BASE) as f32).collect();
             let sdf = r.take(nx * nz)?.iter().map(|&b| (b as i8 as f64 * SDF_STEP) as f32).collect();
             let kerb = if !v4 || r.u8()? == 0 { vec![0.0; nx * nz] } else { r.take(nx * nz)?.iter().map(|&b| b as f32 / 100.0).collect() };
-            patches.push(Patch { x0, z0, cell, nx, nz, h, sdf, blend, kerb, within: Vec::new() });
+            patches.push(Patch { x0, z0, cell, nx, nz, h, sdf, blend, kerb, within: Vec::new() }.into());
         }
         let n = r.count(1 << 20)?;
         let mut islands = Vec::with_capacity(n);
@@ -1872,7 +1874,7 @@ mod tests {
             patches: vec![{
                 let mut p = Patch { x0: 0.0, z0: 0.0, cell: 0.5, nx: 2, nz: 2, h: vec![1.0, 2.0, 3.0, 4.25], sdf: vec![-1.0, 0.5, 6.35, -6.35], blend: 3.0, kerb: vec![0.0, 0.12, 0.0, 0.0], within: vec![] };
                 p.quantise();
-                p
+                p.into()
             }],
             islands: vec![Island { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], kerb: 0.15 }],
             paint: vec![

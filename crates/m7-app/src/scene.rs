@@ -166,7 +166,7 @@ fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
 
 /// A loaded road scene: the baked data (for drawing) and the physics surface over it.
 pub struct RoadScene {
-    pub scene: Scene,
+    pub scene: Arc<Scene>,
     pub terrain: Arc<SceneTerrain>,
     pub path: PathBuf,
     /// The file's format version and checksum (`FileId`), for the HUD's scene readout.
@@ -356,7 +356,7 @@ fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     let terrain = Arc::new(SceneTerrain::new(&scene));
     terrain.warm();
     eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
-    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), file }))
+    Ok(Arc::new(RoadScene { scene: scene.into(), terrain, path: path.clone(), file }))
 }
 
 /// Right-hand lane centre offset of a cross-section (`m7_scene::shapes`).
