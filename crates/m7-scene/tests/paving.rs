@@ -551,7 +551,7 @@ fn what_the_map_does_not_have_is_listed() {
     std::fs::write(to, format!("{head}\n{}\n", lines.join("\n"))).unwrap();
 }
 
-/// The made-up area, baked by both bakers and joined: the looks, the houses from the heights and the start are
+/// The made-up area, baked by both bakers and joined: the looks and the houses from the heights are
 /// those its rule files say, and without a rule there are none (`tools/test-made-up-area.sh` bakes both sets).
 #[test]
 #[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_PLAIN"]
@@ -596,24 +596,6 @@ fn an_area_of_files_alone_is_joined_with_its_rules() {
         }
         for (n, (at, houses)) in blocks.iter().enumerate() {
             assert_eq!(of[n] > 1, told && *houses, "{folder}: {} houses of the block at {at:?}", of[n]);
-        }
-        // The start, in the header of the far cell that has the place.
-        let mut starts = Vec::new();
-        for e in std::fs::read_dir(format!("{folder}/osm/9")).unwrap() {
-            let o = m7_osm_format::Object::from_bytes(&std::fs::read(e.unwrap().path()).unwrap()).unwrap();
-            let far = Brick::read(&o).unwrap();
-            for p in join::header(o.cell.parent(5), o.cell, &far, false).places.iter().filter(|p| Some(p.name.as_str()) == want["start"]["place"].as_str()) {
-                let [x, z, yaw] = p.start.expect("a village has a start");
-                let (at, on) = (degrees(o.cell, [x, z]), degrees(o.cell, [x + 10.0 * yaw.cos(), z - 10.0 * yaw.sin()]));
-                let bearing = ((on.1 - at.1) * at.0.to_radians().cos()).atan2(on.0 - at.0).to_degrees().rem_euclid(360.0);
-                starts.push((at, bearing, [x, z, yaw] == [p.p[0], p.p[1], 0.0]));
-            }
-        }
-        let [(at, bearing, bare)] = starts[..] else { panic!("{folder}: {} headers have the place", starts.len()) };
-        assert_eq!(bare, !told, "{folder}");
-        if told {
-            let off = (apart(at, pair(&want["start"]["at"])), bearing - want["start"]["bearing"].as_f64().unwrap());
-            assert!(off.0 < 0.05 && off.1.abs() < 0.1, "{folder}: {off:?}");
         }
     }
 }

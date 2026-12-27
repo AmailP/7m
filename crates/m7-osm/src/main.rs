@@ -31,6 +31,6 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("the ODbL Baker\nusage: m7-osm OUT_DIR INPUT_DIR LIST SOURCES RULES [BRICK...]\n  writes OUT_DIR/osm/ from the map: the files of INPUT_DIR, each on its list\n  (sources.txt) and on the reviewed one (LIST: packaging/inputs/osm.txt).\n  SOURCES: what the sources are (packaging/inputs/osm-sources.ron).\n  RULES: looks for houses and starts for places (packaging/inputs/osm-edits.json).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
+    eprintln!("the ODbL Baker\nusage: m7-osm OUT_DIR INPUT_DIR LIST SOURCES RULES [BRICK...]\n  writes OUT_DIR/osm/ from the map: the files of INPUT_DIR, each on its list\n  (sources.txt) and on the reviewed one (LIST: packaging/inputs/osm.txt).\n  SOURCES: what the sources are (packaging/inputs/osm-sources.ron).\n  RULES: looks for houses (packaging/inputs/osm-edits.json).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
     std::process::exit(2);
 }

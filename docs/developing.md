@@ -231,8 +231,7 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
 - **Rules by area** ([design note](superpowers/specs/2026-12-27-rule-files-design.md)): what is done otherwise than by
   default in one place is said in a data file given to a baker at each run, one for each baker, and never compiled in.
   `packaging/inputs/osm-edits.json` is for `m7-osm`, in the map's own form and drawn from the map alone: an area whose houses
-  are rows (`7m:houses_in_rows`), and where a car starts for a place and which way it faces (`7m:start_of`,
-  `direction`). `packaging/inputs/open-rules.ron` is for `m7-open`, by coordinates and drawn from the heights alone: an
+  are rows (`7m:houses_in_rows`). `packaging/inputs/open-rules.ron` is for `m7-open`, by coordinates and drawn from the heights alone: an
   area where a town's blocks that the map leaves out get houses (`houses_from_lidar`). What they say is in the
   bricks, and the join reads it there. A new area needs no build: `tools/made-up-area/` is one, with all its files, and
   `tools/test-made-up-area.sh` bakes it with both bakers and joins it. A rule that is about nothing in a run is a

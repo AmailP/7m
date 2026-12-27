@@ -138,18 +138,13 @@ pub fn stops(w: &World) -> Option<Vec<Place>> {
     Some(v)
 }
 
-/// The places with a start the bricks' headers name: where a rule put the car, exactly there and facing
-/// its way; the others, whose start is their own point, on the road nearest it.
+/// The places with a start the bricks' headers name, each on the road nearest it.
 fn header_places(regions: &[Arc<crate::world_bricks::Bricks>]) -> Vec<Place> {
     let of = |b: &Arc<crate::world_bricks::Bricks>| -> Vec<Place> {
         let dir = b.directory();
         let named = dir.places.iter().filter(|p| p.start.is_some() && p.kind != "start");
         let at = |p: [f64; 2]| m7_scene::s2cell::latlon_of_xyz(b.frame.xyz(p[0], p[1]));
-        let one = |p: &m7_scene::format::Place| match p.start {
-            Some([x, z, yaw]) if [x, z, yaw] != [p.p[0], p.p[1], 0.0] => m7_scene::places::placed(&b.frame, p, [x, z], yaw),
-            _ => Place::new(&p.name, &p.kind, at(p.p), None),
-        };
-        named.map(one).collect()
+        named.map(|p| Place::new(&p.name, &p.kind, at(p.p), None)).collect()
     };
     regions.iter().flat_map(of).collect()
 }

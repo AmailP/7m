@@ -102,9 +102,9 @@ fn an_area_no_program_knows_is_baked_with_its_rules() {
         bake(p.to_str().unwrap())
     };
     // A rule about nothing in the map is a printed line.
-    let r = told(&text.replace("node/910001", "node/910999"));
+    let r = told(&text.replace("\"lat\": 47.", "\"lat\": 48."));
     let said = String::from_utf8(r.stdout).unwrap();
-    assert!(r.status.success() && said.lines().any(|l| l.contains("osm-edits.json: ") && l.contains("node/910999")), "{said}");
+    assert!(r.status.success() && said.lines().any(|l| l.contains("osm-edits.json: ") && l.contains("no house of the map in it")), "{said}");
     // A fault in the file stops the run and names the file.
     let r = told(&text.replace("7m:houses_in_rows", "7m:houses_in_row"));
     let said = String::from_utf8(r.stderr).unwrap();

@@ -31,9 +31,6 @@ have negative numbers, each once, as an editor of the map numbers what is new. `
 |---|---|---|
 | `7m:houses_in_rows` | `yes` | a long wall is a row of houses, each with a front of its own |
 
-**A start**: a node where a car is put for a place of the map. `7m:start_of` names the place's element (`node/123`), `direction` is the compass bearing
-the car faces, 0 to 359.9, to a tenth of a degree.
-
 Which houses are too tall for a row, how wide its fronts are and which colours there are stay defaults of the join and the drawing.
 
 ## Over the heights: `open-rules.ron`
@@ -52,17 +49,15 @@ There is no field for a number of the map.
 | Rule | In the brick | Size |
 |---|---|---|
 | houses' tag | on the house itself, as what the map says of it: one more key. The outline is not stored | 2 to 4 bytes a tag before packing (estimate) |
-| start | a section of its own in the far map that names the places: which place, the point [cm], the bearing [0.1 degree] | about 20 bytes a start (estimate) |
 | `houses_from_lidar` | a section of its own in the ground: the outline, cut at the cell's sides, and its switches | about 4 bytes a corner (estimate) |
 
-The two sections are there only where they say something, and so are the tags: a brick without a rule has the bytes it has without the file.
+The section is there only where it says something, and so are the tags: a brick without a rule has the bytes it has without the file.
 
 ## What the join does with them
 
 - It takes a house's look from the house's tags.
 - The open baker cannot know which houses the map has, so it writes a plain mark on the ground. The join cuts the houses, as only it has the map's
   streets, houses and walls beside the heights. It reads the marks of the brick and of those beside it, so both bricks of a line come to the same.
-- The header's place takes the start's point and bearing; without a start a town or a village has the road nearest it, as by default.
 
 ## What is said aloud
 
@@ -71,13 +66,12 @@ The two sections are there only where they say something, and so are the tags: a
 | an unknown key or field, a value that is none of the above, no `drawn_from`, a number or a key that stands twice | an error that names the file, the element and the fault; nothing is baked |
 | an outline that is not closed, has fewer than three corners, crosses itself or has no area | the same |
 | an area that gives nothing or switches nothing on | the same |
-| two starts for one place | the same |
-| an area with no house in it, a start whose place is not in the map | a printed line: another area's extract may be left out of the run |
+| an area with no house in it | a printed line: another area's extract may be left out of the run |
 | an area over the heights with no measured ground, or nothing that stands on it, in the bricks baked in the run | a printed line |
 | a section or a switch that a reader of the bricks does not know | an error of the reader |
 
 ## The proof
 
-`tools/test-made-up-area.sh`, on `tools/made-up-area/`: both built bakers run on it, the join puts the two folders together, and the houses' looks, the houses cut from the heights and the start
+`tools/test-made-up-area.sh`, on `tools/made-up-area/`: both built bakers run on it, the join puts the two folders together, and the houses' looks and the houses cut from the heights
 are those of `expected.json`; the same with rule files that hold no rule has none of them. The programs are the same files before and after. The faults of the table above
 are each in a test of the reader, and the programs' tests see one stop a run and one print its line.

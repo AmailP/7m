@@ -146,7 +146,6 @@ elements("lists/osm-edits.json", {
     "drawn_from": "Made up for a test, on the made-up map beside.",
 }, [
     *[way(-1 - k, ring, {"note": note, **tags}, True) for k, (note, ring, tags) in enumerate(AREAS)],
-    node(-1 - len(AREAS), START, {"note": "beside the main street", "7m:start_of": f"node/{PLACE}", "direction": f"{BEARING:g}"}),
 ])
 # The rule over the heights.
 corners = ",\n".join("                ({:.5f}, {:.5f})".format(*latlon(p)) for p in FROM_LIDAR)

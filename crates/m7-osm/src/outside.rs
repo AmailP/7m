@@ -573,8 +573,7 @@ fn a_position_finer_than_the_maps_is_refused() {
     assert!(sources(&[&[map_file("osm.json", "", &[e])]]).map().unwrap_err().contains("38.00000001"));
 }
 
-/// The made-up area (tools/made-up-area): a start is in the far cell with its place, and what its rules give
-/// is all that differs.
+/// The made-up area (tools/made-up-area): what its rules give is all that differs.
 #[test]
 fn a_rule_is_in_the_bricks_and_nothing_else_is_changed_by_it() {
     let map: File = ("map.json".into(), include_bytes!("../../../tools/made-up-area/osm/area/map.json").to_vec());
@@ -584,20 +583,18 @@ fn a_rule_is_in_the_bricks_and_nothing_else_is_changed_by_it() {
     let told = Sources(inputs, Edits::of(include_str!("../../../tools/made-up-area/lists/osm-edits.json")).unwrap(), String::new());
     let made = compile(&told, &[]).unwrap();
     assert_eq!(plain.len(), made.len());
-    let (mut rows, mut starts) = (Vec::new(), Vec::new());
+    let mut rows = Vec::new();
     for (a, b) in plain.iter().zip(&made) {
         let (a, mut b) = (Brick::read(a).unwrap(), Brick::read(b).unwrap());
-        assert!(a.starts.is_empty() && a.houses.iter().all(|h| h.tags.get(key::IN_ROWS).is_none()));
+        assert!(a.houses.iter().all(|h| h.tags.get(key::IN_ROWS).is_none()));
         for (h, was) in b.houses.iter_mut().zip(&a.houses) {
             if h.tags.is(key::IN_ROWS, 1) {
                 rows.push(h.id);
                 h.tags = was.tags.clone();
             }
         }
-        starts.extend(std::mem::take(&mut b.starts).into_iter().map(|s| (b.places[s.place as usize].name.clone(), s.bearing)));
         assert_eq!(a, b);
     }
     rows.sort();
     assert_eq!(rows, [900101, 900102, 900106, 900107, 900108]);
-    assert_eq!(starts, [("Borgo Inventato".to_string(), 915)]);
 }

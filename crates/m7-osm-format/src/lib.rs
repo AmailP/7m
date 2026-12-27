@@ -309,18 +309,7 @@ pub struct Place {
     pub at: [i32; 2],
 }
 
-/// Where a car is put for a place, as a rule given to the baker says it; a place without one has
-/// the road nearest it, which is the reader's to find.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Start {
-    /// The place's number in [`Brick::places`].
-    pub place: u32,
-    pub at: [i32; 2],
-    /// The compass bearing the car faces [0.1 degree], below 3600.
-    pub bearing: u16,
-}
-
-/// The map of a brick, or of a cell of the far view (its land, waters, lines, places and their starts).
+/// The map of a brick, or of a cell of the far view (its land, waters, lines and places).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Brick {
     /// The texts its [`Tags`] name, each once.
@@ -336,8 +325,6 @@ pub struct Brick {
     pub lines: Vec<Line>,
     pub things: Vec<Thing>,
     pub places: Vec<Place>,
-    /// Of the far view: in the order of the places, one for a place at most.
-    pub starts: Vec<Start>,
 }
 
 fn point(o: &mut Columns, c: usize, p: &mut [i32; 2]) {
@@ -421,13 +408,6 @@ impl Brick {
                 point(o, 3, &mut p.at);
             })
         });
-        one(b"STRT", &mut |o| {
-            o.list(0, &mut self.starts, |o, s| {
-                o.n(1, &mut s.place);
-                point(o, 2, &mut s.at);
-                o.n(4, &mut s.bearing);
-            })
-        });
     }
 
     fn each_tags(&mut self, mut f: impl FnMut(&mut Tags)) {
@@ -500,10 +480,6 @@ impl Brick {
         if known != o.sections.len() {
             return Err("brick: a section that is not known here".into());
         }
-        let last = out.starts.last().is_none_or(|s| (s.place as usize) < out.places.len());
-        if !last || out.starts.windows(2).any(|w| w[0].place >= w[1].place) || out.starts.iter().any(|s| s.bearing >= 3600) {
-            return Err("brick: a start that is none of its places'".into());
-        }
         for r in &out.roads {
             let ways = r.ways.first().is_some_and(|s| s.from as u64 + r.cut[0] as u64 <= r.first as u64) && r.ways.windows(2).all(|w| w[0].from < w[1].from);
             if r.pts.len() < 2 || !ways || r.first as u64 + r.own() as u64 > r.count as u64 || r.start > r.length {
@@ -553,8 +529,7 @@ mod tests {
             waters: vec![Water { id: 4, tags: says(&[(key::NAME, 1)]), rings: vec![line(8)] }],
             lines: vec![one(1, line::RAILWAY, 3, &[(key::OVER, over::BRIDGE)])],
             things: vec![Thing { kind: thing::MILESTONE, at: [i32::MIN, i32::MAX], tags: says(&[(key::KM, 187)]) }],
-            places: vec![Place { name: "Cefalù".into(), kind: "town".into(), at: [3, 4] }, Place { name: "Lago".into(), kind: "hamlet".into(), at: [5, -4] }],
-            starts: vec![Start { place: 1, at: [-90, 12_345], bearing: 3599 }],
+            places: vec![Place { name: "Cefalù".into(), kind: "town".into(), at: [3, 4] }],
         }
     }
 
@@ -597,24 +572,6 @@ mod tests {
         let b = Brick { barriers: vec![Line { pts: (0..5000).map(|i| [i * 1003, 9 - i * 377]).collect(), ..Default::default() }], ..Default::default() };
         let n = m7_cells::object::deflated_len(&b.object(Kind::Map, cell()).payload());
         assert!(n < 200, "{n} bytes for a straight line of 5,000 points");
-    }
-
-    #[test]
-    fn a_start_is_of_one_of_the_places() {
-        let read = |starts: &[(u32, u16)]| {
-            let starts = starts.iter().map(|s| Start { place: s.0, at: [0; 2], bearing: s.1 }).collect();
-            Brick::read(&Brick { starts, ..full() }.object(Kind::Far, cell()))
-        };
-        assert!(read(&[(0, 0), (1, 3599)]).is_ok());
-        for wrong in [&[(2, 0)][..], &[(1, 0), (0, 0)], &[(1, 0), (1, 0)], &[(0, 3600)]] {
-            assert!(read(wrong).unwrap_err().contains("start"), "{wrong:?}");
-        }
-    }
-
-    #[test]
-    fn a_brick_without_a_rule_says_nothing_of_rules() {
-        let o = Brick { starts: Vec::new(), ..full() }.object(Kind::Far, cell());
-        assert!(o.get(b"PLAC").is_some() && o.get(b"STRT").is_none());
     }
 
     #[test]

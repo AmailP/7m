@@ -1637,36 +1637,6 @@ fn a_house_at_the_line_has_the_same_marks_in_both_bricks() {
     assert_eq!(one[3].1, Marks::default());
 }
 
-/// The header has a place's start where a rule put it, facing its compass bearing; one without stays at its
-/// own point, and only a town or a village has that.
-#[test]
-fn a_place_starts_where_it_is_told() {
-    use m7_osm_format::{Place, Start};
-    let c = cell();
-    let f = frame_of(c);
-    let m = middle(c);
-    let far = c.parent(9);
-    let at = |x: f64, z: f64| [m[0] + x, m[1] + z].map(|v| (v * 100.0) as i32);
-    let place = |name: &str, kind: &str, x: f64| Place { name: name.into(), kind: kind.into(), at: at(x, 0.0) };
-    let places = vec![place("a", "town", 0.0), place("b", "village", 40.0), place("c", "hamlet", 80.0), place("d", "hamlet", 120.0)];
-    for (bearing, deg) in [(0, 0.0f64), (915, 91.5), (1800, 180.0), (3599, 359.9)] {
-        let map = Brick { places: places.clone(), starts: vec![Start { place: 1, at: at(300.0, -50.0), bearing }, Start { place: 3, at: at(9.0, 9.0), bearing }], ..Default::default() };
-        let h = join::header(c.parent(5), far, &map, false);
-        let got: Vec<_> = h.places.iter().map(|p| (p.name.as_str(), p.start)).collect();
-        assert_eq!(got[0], ("a", Some([m[0], m[1], 0.0])));
-        assert_eq!(got[2], ("c", None));
-        for (n, x, z) in [(1, 300.0, -50.0), (3, 9.0, 9.0)] {
-            let [px, pz, yaw] = got[n].1.unwrap();
-            assert!((px - m[0] - x).abs() < 0.011 && (pz - m[1] - z).abs() < 0.011, "{px} {pz}");
-            // (against the way north is on the earth there)
-            let to = |x: f64, z: f64| m7_cells::s2cell::latlon_of_xyz(f.xyz(x, z));
-            let (p, q) = (to(px, pz), to(px + 10.0 * yaw.cos(), pz - 10.0 * yaw.sin()));
-            let is = ((q[1] - p[1]) * p[0].to_radians().cos()).atan2(q[0] - p[0]);
-            assert!((is - deg.to_radians()).sin().abs() < 1e-3 && (is - deg.to_radians()).cos() > 0.0, "{deg}: {}", is.to_degrees());
-        }
-    }
-}
-
 /// A place on the east side of the brick, whole metres, and the brick beyond it.
 fn east_side(a: Cell) -> (P2, Cell) {
     let f = frame_of(a);

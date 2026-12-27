@@ -11,7 +11,7 @@
 //!   rules. It settles two things by a way's type: which ways are public roads, and which of
 //!   them go on as one ([`roads`]).
 //! - **What it is told beside the map** ([`edits`]): a file of rules, given at each run, with looks
-//!   for houses and starts for places. They are in the bricks as what the map says is.
+//!   for houses. They are in the bricks as what the map says is.
 //! - **Which bricks**: all that anything of the map comes near, or of them the ones asked
 //!   for. The shapes are worked out on the whole input and then cut at the cells' sides, so a
 //!   brick is the same bytes either way, and everything is in one brick once.
@@ -32,8 +32,8 @@ use m7_cells::geo::FRAME_LEVEL;
 use m7_cells::object::{write_set, LEVEL};
 use m7_cells::s2cell::Cell;
 use m7_inputs::{Form, Inputs, Takes};
+use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Tags, Thing, Water, FAR_LEVEL, FOLDER, LICENCE};
 use edits::Edits;
-use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Start, Tags, Thing, Water, FAR_LEVEL, FOLDER, LICENCE};
 use map::Map;
 use roads::Whole;
 use says::Texts;
@@ -95,8 +95,7 @@ struct Shapes {
     waters: Vec<Placed<Rings<Water>>>,
     lines: Vec<Placed<Drawn>>,
     things: Vec<Thing>,
-    /// Each with where a car is put for it and its bearing, where a rule says so.
-    places: Vec<(Place, Option<([i32; 2], u16)>)>,
+    places: Vec<Place>,
 }
 
 fn metres(p: &[i32; 2]) -> P2 {
@@ -130,7 +129,7 @@ impl Shapes {
             waters: areas(all.iter().filter_map(|w| land::water_of(w, &mut x))),
             lines: drawn(all.iter().filter_map(land::line_of)),
             things: all.iter().filter_map(|n| land::thing_of(n, |n| headings.get(&n.exact()[0]).copied(), &mut x)).collect(),
-            places: all.iter().filter_map(|n| Some((land::place_of(n)?, map.start(n, &f).map(|(p, b)| (land::cm(&p), b))))).collect(),
+            places: all.iter().filter_map(land::place_of).collect(),
             texts: x.all,
         }
     }
@@ -139,7 +138,7 @@ impl Shapes {
     fn bbox(&self) -> [f64; 4] {
         let all = self.roads.iter().map(|r| r.bbox).chain(self.houses.iter().map(|h| h.bbox)).chain(self.land.iter().map(|l| l.bbox)).chain(self.waters.iter().map(|w| w.bbox));
         let all = all.chain([&self.paths, &self.barriers, &self.lines].into_iter().flatten().map(|l| l.bbox));
-        let points = self.things.iter().map(|t| &t.at).chain(self.places.iter().map(|p| &p.0.at)).map(metres);
+        let points = self.things.iter().map(|t| &t.at).chain(self.places.iter().map(|p| &p.at)).map(metres);
         let all = all.chain(points.map(|p| [p[0], p[0], p[1], p[1]]));
         all.fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].max(b[3])])
     }
@@ -167,8 +166,7 @@ impl Shapes {
             waters: self.waters.iter().filter(|w| meet(w.bbox, c.bbox)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, c, 0.0)?, ..w.of.of.clone() })).collect(),
             lines: cut(&self.lines),
             things: self.things.iter().filter(|t| c.holds(&t.at)).cloned().collect(),
-            places: self.places.iter().filter(|p| c.holds(&p.0.at)).map(|p| p.0.clone()).collect(),
-            starts: Vec::new(),
+            places: self.places.iter().filter(|p| c.holds(&p.at)).cloned().collect(),
         };
         brick.with_texts(&self.texts)
     }
@@ -186,14 +184,11 @@ impl Shapes {
         });
         let coast = self.lines.iter().filter(|l| l.of.0.kind == lines::COAST && meet(l.bbox, c.bbox));
         let coast = coast.flat_map(|l| cut_line(&l.of.0, &line::simplified(&l.of.1, OFF), c));
-        // (a start is with its place, wherever it lies itself)
-        let places: Vec<_> = self.places.iter().filter(|p| c.holds(&p.0.at)).collect();
         let brick = Brick {
             land: self.land.iter().filter(|l| l.of.area >= LEAST[0] && meet(l.bbox, c.bbox)).filter_map(|l| Some(Land { kind: l.of.of.0, tags: Tags::default(), rings: cut_rings(&l.of.rings, c, OFF)? })).collect(),
             waters: self.waters.iter().filter(|w| w.of.area >= LEAST[1] && meet(w.bbox, c.bbox)).filter_map(|w| Some(Water { rings: cut_rings(&w.of.rings, c, OFF)?, ..w.of.of.clone() })).collect(),
             lines: coast.chain(main).collect(),
-            starts: (0..).zip(&places).filter_map(|(place, p)| p.1.map(|(at, bearing)| Start { place, at, bearing })).collect(),
-            places: places.into_iter().map(|p| p.0.clone()).collect(),
+            places: self.places.iter().filter(|p| c.holds(&p.at)).cloned().collect(),
             ..Default::default()
         };
         brick.with_texts(&self.texts)

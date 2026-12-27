@@ -29,17 +29,6 @@ pub enum Shape {
     Relation,
 }
 
-impl Shape {
-    /// As the map writes it.
-    pub fn word(self) -> &'static str {
-        match self {
-            Shape::Node => "node",
-            Shape::Way => "way",
-            Shape::Relation => "relation",
-        }
-    }
-}
-
 /// A point, a line or an area of the map, with what the map says of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Element {
@@ -99,8 +88,6 @@ pub fn elements_of(v: &serde_json::Value) -> Result<Vec<Element>, String> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Map {
     elements: BTreeMap<(Shape, u64), Element>,
-    /// Where a car is put for a place, and the compass bearing it faces [0.1 degree]: a rule's word.
-    starts: BTreeMap<(Shape, u64), (Point, u16)>,
 }
 
 impl Map {
@@ -128,21 +115,6 @@ impl Map {
             (*k, [mid(0), mid(1)])
         })
         .collect()
-    }
-
-    /// Puts a car at `at` for the place under this number; false: there is no such place with a name.
-    pub fn put(&mut self, of: (Shape, u64), at: Point, bearing: u16) -> bool {
-        let place = |e: &Element| e.tags.contains_key("name") && e.tags.get("place").is_some_and(|p| crate::land::PLACES.contains(&p.as_str()));
-        let there = self.elements.get(&of).is_some_and(place);
-        if there {
-            self.starts.insert(of, (at, bearing));
-        }
-        there
-    }
-
-    /// Where a car is put for the place `n`, in the frame [m], and its bearing.
-    pub fn start(&self, n: &Feature, f: &S2Frame) -> Option<([f64; 2], u16)> {
-        self.starts.get(&(n.shape(), n.id())).map(|(p, b)| (f.local_of(p.xyz()), *b))
     }
 
     /// Gives an element a tag.
