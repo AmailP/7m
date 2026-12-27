@@ -224,9 +224,10 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
 }
 
 /// The skirt under a cell's ground: along each stretch of its outline where the ground's
-/// triangles have an edge on it, `SKIRT_DEPTH` down, facing out; `foot` is how far down it
-/// may reach under an edge (`road_view::strip_foot`: a tunnel's roof).
-fn skirts(ground: &MeshBuilder, o: &Outline, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, b: &mut MeshBuilder) {
+/// triangles have an edge on it, `SKIRT_DEPTH` down, facing out; from the ground beside it where
+/// `beside` an edge that is lower; `foot` is how far down it may reach under an edge
+/// (`road_view::strip_foot`: a tunnel's roof).
+fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, b: &mut MeshBuilder) {
     let n = ground.pos.len() / 3;
     for t in 0..n {
         for k in 0..3 {
@@ -242,7 +243,8 @@ fn skirts(ground: &MeshBuilder, o: &Outline, foot: impl Fn(bevy::math::Vec3, bev
                     if foot >= va.y.max(vc.y) {
                         break;
                     }
-                    let down = |v: Vec3| Vec3::new(v.x, (v.y - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
+                    let low = beside(va, vc);
+                    let down = |v: Vec3| Vec3::new(v.x, (v.y.min(low) - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
                     let (va2, vc2) = (down(va), down(vc));
                     // (facing away from the cell's middle)
                     let mid = crate::meshes::to_f32(0.5 * (o.k[0][0] + o.k[2][0]), 0.5 * (o.k[0][1] + o.k[2][1]));
@@ -378,7 +380,7 @@ pub fn build_origin(f: &S2Frame, c: Cell) -> [f64; 2] {
 pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t: &m7_scene::SceneTerrain, sh: &road_view::Shared) -> Option<(MeshObject, usize)> {
     if let Some(gb) = c.layers.get(&0) {
         let mut sk = MeshBuilder::new();
-        skirts(gb, &Outline::new(f, cell), |a, c| road_view::strip_foot(t, sh, a, c), &mut sk);
+        skirts(gb, &Outline::new(f, cell), |_, _| f32::INFINITY, |a, c| road_view::strip_foot(t, sh, a, c), &mut sk);
         let g0 = c.layers.get_mut(&0).unwrap();
         g0.pos.extend(sk.pos);
         g0.nor.extend(sk.nor);
@@ -486,6 +488,18 @@ impl Land<'_> {
         [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64]
     }
 
+    /// The lowest ground along an edge between two nodes, a quarter of the lattice's step to either
+    /// side of it included: the ground beside the edge, drawn from nodes of its own, falls down a cliff
+    /// that this lattice steps over.
+    fn lowest(&self, a: bevy::math::Vec3, c: bevy::math::Vec3) -> f32 {
+        let at = |v: bevy::math::Vec3| [crate::meshes::wx(v.x), crate::meshes::wz(v.z)];
+        let (p, q, r) = (at(a), at(c), 0.25 * self.cell);
+        let n = ((q[0] - p[0]).hypot(q[1] - p[1]) / r).ceil();
+        let along = (0..=n as usize).map(|j| [0, 1].map(|k| p[k] + (q[k] - p[k]) * j as f64 / n));
+        let round = [[0.0, 0.0], [r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]];
+        along.flat_map(|p| round.map(|d| self.height(p[0] + d[0], p[1] + d[1]) as f32)).fold(f32::INFINITY, f32::min)
+    }
+
     /// The ground of cell `c`: the lattice's triangles clipped to its outline, with the
     /// skirt under its edges.
     fn patch(&self, f: &S2Frame, c: Cell, b: &mut MeshBuilder) {
@@ -520,7 +534,7 @@ impl Land<'_> {
         }
         let mut sk = MeshBuilder::new();
         // (seen from afar only: it knows no tunnels)
-        skirts(&ground, &o, |_, _| f32::NEG_INFINITY, &mut sk);
+        skirts(&ground, &o, |a, c| self.lowest(a, c), |_, _| f32::NEG_INFINITY, &mut sk);
         b.pos.extend(ground.pos);
         b.nor.extend(ground.nor);
         b.col.extend(ground.col);
@@ -1044,6 +1058,49 @@ mod tests {
             assert!(ea.len() >= 3, "{}", ea.len());
             assert_eq!(ea, eb, "lattice {cell} m: the two patches part along their edge");
         }
+    }
+
+    /// At a cliff between two nodes of a distant ground its edge stands over the ground beside it, which
+    /// is drawn there from its own nodes: the skirt under it reaches that ground, so no sky shows between.
+    #[test]
+    fn a_distant_edge_reaches_the_foot_of_a_cliff() {
+        let (t, at) = (m7_scene::geo::Tangent::cells(37.98, 14.23), [1000.0, 700.0]);
+        let (mut road, _, f) = crate::world_bricks::tests::made_up_area(t, at, 1200.0, false, (at, [1.0, 0.0], 100.0));
+        // (150 m down in 16 m, 20 m past a node)
+        let edge = (at[0] / MID_CELL).round() * MID_CELL + 20.0;
+        let cliff = |x: f64| 300.0 - 150.0 * ((x - edge) / 16.0).clamp(0.0, 1.0);
+        let scene = Arc::get_mut(&mut road.scene).unwrap();
+        let g = &mut scene.grid;
+        let far = &mut g.far;
+        for n in 0..far.h.len() {
+            far.h[n] = cliff(far.x0 + (n % far.nx) as f64 * far.cell) as f32;
+        }
+        let (x0, z0, nx, nz) = (g.fine.x0, g.fine.z0, g.fine.nx, g.fine.nz);
+        g.fine = m7_scene::lattice::Lattice::new(x0, z0, 2.0, nx, nz, m7_scene::format::GRID_TILE);
+        road.terrain = Arc::new(m7_scene::SceneTerrain::new(&road.scene));
+        let land = Land { road: &road, cell: MID_CELL, gaps: true };
+        let c = f.cell(edge, at[1], CHUNK_LEVEL);
+        let mut b = MeshBuilder::new();
+        crate::meshes::with_origin(build_origin(&f, c), || {
+            land.patch(&f, c, &mut b);
+            let mut short = 0;
+            for t in b.pos.chunks_exact(3).zip(b.nor.chunks_exact(3)).filter(|(_, n)| n[0][1].abs() < 1e-3 && n[0] != [0.0; 3]).map(|(p, _)| p) {
+                // (each of a skirt's two triangles reaches from its edge to its foot)
+                let top = t.iter().map(|p| p[1]).fold(f32::MIN, f32::max) as f64;
+                let foot = t.iter().map(|p| p[1]).fold(f32::MAX, f32::min) as f64;
+                for p in t {
+                    let x = crate::meshes::wx(p[0]);
+                    short += usize::from(top - SKIRT_DEPTH > cliff(x));
+                    assert!(foot < cliff(x), "at {x:.1} (the cliff at {edge:.1}): the skirt ends at {foot:.1}, the ground is at {:.1}", cliff(x));
+                }
+                let (lo, hi) = t.iter().map(|p| crate::meshes::wx(p[0])).fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+                for j in 0..=8 {
+                    let x = lo + (hi - lo) * j as f64 / 8.0;
+                    assert!(foot < cliff(x), "at {x:.1} (the cliff at {edge:.1}): the skirt ends at {foot:.1}, the ground is at {:.1}", cliff(x));
+                }
+            }
+            assert!(short > 0, "no edge here is further over the ground than a skirt is deep");
+        });
     }
 
     #[test]
