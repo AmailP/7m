@@ -76,14 +76,14 @@ fn at_words(p: [f64; 2], yaw: f64) -> String {
 }
 
 /// `--at`'s words for a listed place, in the metres of the area that holds it: exactly there
-/// with its heading, else on the road nearest it.
+/// with its heading, else on the nearest road that leads through (`start_road`).
 pub fn place_words(w: &crate::world_store::World, p: &Place) -> String {
     let frame = w.area_of(p.brick).map_or(w.frame, |a| a.frame);
     let to_local = |la: f64, lo: f64| frame.local_of(s2cell::xyz_of_latlon(la, lo));
     let q = to_local(p.at[0], p.at[1]);
     match p.heading_deg {
         Some(deg) => at_words(q, crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], deg)),
-        None => format!("{:.3},{:.3}", q[0], q[1]),
+        None => format!("{:.3},{:.3},through", q[0], q[1]),
     }
 }
 
@@ -299,11 +299,28 @@ pub fn ask(
 }
 
 /// Where the car lands for a place, once the ground round it is in memory: the lane of the
-/// nearest road within [`ROAD_REACH`], facing the longer part of the road, else None (the
-/// place itself).
-pub fn landing(w: &crate::world_store::World, p: [f64; 2]) -> Option<Landing> {
-    let on = w.street_at(p[0], p[1], ROAD_REACH, Which::Any)?;
-    let along = on.whole().s1 - on.s >= on.s - on.whole().s0;
+/// nearest road within [`ROAD_REACH`], facing the way nearest to `yaw` or, without one, the longer
+/// part of the road; else None (the place itself).
+pub fn landing(w: &crate::world_store::World, p: [f64; 2], yaw: Option<f64>) -> Option<Landing> {
+    land_on(w, p, Which::Any, yaw)
+}
+
+/// Where the car starts for a place of the map: on the nearest road that leads through, where there is
+/// room to drive off (a place's own point lies in an old town's lanes, in a courtyard); on the nearest
+/// of any kind where none is in reach.
+pub fn start_road(w: &crate::world_store::World, p: [f64; 2], yaw: Option<f64>) -> Option<Landing> {
+    land_on(w, p, Which::Through, yaw).or_else(|| landing(w, p, yaw))
+}
+
+/// Whether a car put on a road faces along it: on a one-way road as its traffic goes, else the way
+/// nearest to the one asked for, else where more of the road lies. `lane`: the yaw along the road.
+fn faces_along(oneway: bool, longer: bool, lane: f64, asked: Option<f64>) -> bool {
+    oneway || asked.map_or(longer, |a| (a - lane).cos() >= 0.0)
+}
+
+fn land_on(w: &crate::world_store::World, p: [f64; 2], which: Which, yaw: Option<f64>) -> Option<Landing> {
+    let on = w.street_at(p[0], p[1], ROAD_REACH, which)?;
+    let along = faces_along(on.road().oneway, on.whole().s1 - on.s >= on.s - on.whole().s0, w.lane(&on, true).1, yaw);
     let (q, yaw, level) = w.lane(&on, along);
     Some((q, yaw, level, (q[0] - p[0]).hypot(q[1] - p[1])))
 }
@@ -394,7 +411,7 @@ pub fn land(
         jump.landed = Some([lat, lon]);
         return;
     }
-    let at = match landing(&w, p) {
+    let at = match landing(&w, p, None) {
         Some((q, yaw, level, far)) => {
             // The start for this run (the restart key), then the car on the road's own
             // level (a deck, a tunnel's floor).
@@ -467,10 +484,20 @@ pub(crate) mod tests {
     #[test]
     fn at_words_are_read_back() {
         let s = at_words([123.4567, -89.0], 1.5);
-        let (x, z, yaw, free) = crate::cli::at_coords(&s).unwrap().unwrap();
-        assert!(free);
+        let (x, z, yaw, put) = crate::cli::at_coords(&s).unwrap().unwrap();
+        assert_eq!(put, crate::cli::Where::Free);
         assert!((x - 123.457).abs() < 1e-9 && (z + 89.0).abs() < 1e-9);
-        assert!((yaw.to_radians() - 1.5).abs() < 1e-4);
+        assert!((yaw.unwrap().to_radians() - 1.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_car_put_on_a_road_faces_the_way_asked_for() {
+        let west = std::f64::consts::PI;
+        // (a road that leads east, the longer part of it ahead)
+        assert!(faces_along(false, true, 0.0, None) && !faces_along(false, false, 0.0, None));
+        assert!(!faces_along(false, true, 0.0, Some(west - 0.4)));
+        assert!(faces_along(false, false, 0.0, Some(0.4 - 2.0 * west)));
+        assert!(faces_along(true, false, 0.0, Some(west)), "against the traffic");
     }
 
     use m7_scene::roads::END_CLEAR;
@@ -512,14 +539,14 @@ pub(crate) mod tests {
         }
         let near: Vec<_> = w.terrain.cells_near(p[0], p[1], ROAD_REACH);
         assert!(near.len() >= 9 && near.iter().all(|c| w.terrain.has(*c) || !disk.contains(c)));
-        let (q, yaw, level, far) = landing(&w, p).expect("a road within reach of Riva's streets");
+        let (q, yaw, level, far) = landing(&w, p, None).expect("a road within reach of Riva's streets");
         assert!(far <= ROAD_REACH);
-        // The point is on asphalt, at the road's height, and the lane is to the right of
+        // The point is on the road's paving, at its height, and the lane is to the right of
         // the road's middle for the way the car faces.
         let tile = w.terrain.tile_at(q[0], q[1]).unwrap();
         let (srf, _) = tile.terrain.surface_near(q[0], q[1], level + 0.3);
         assert!(
-            matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint),
+            matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint | m7_scene::Surface::Stone),
             "{srf:?}"
         );
         let (ri, st, d, ryaw) = tile.terrain.nearest_section(q[0], q[1]).unwrap();
@@ -530,7 +557,9 @@ pub(crate) mod tests {
             .iter()
             .min_by(|a, b| (a.s - st).abs().total_cmp(&(b.s - st).abs()))
             .unwrap();
-        // (to the right of the asphalt's middle, for the way the car faces)
+        // (setts only where the road is one of setts)
+        assert!(srf != m7_scene::Surface::Stone || smp.surf == m7_scene::format::surf::STONE, "setts on road {ri} ({q:?})");
+        // (to the right of the paving's middle, for the way the car faces)
         let right = (d - 0.5 * (smp.hw[1] - smp.hw[0])) * along.signum();
         assert!(right >= -0.05, "the car is {right} m right of the middle");
         // No landing sits within 8 m of a road's own end: places every 700 m over the
@@ -540,7 +569,7 @@ pub(crate) mod tests {
         for a in -3..=3 {
             for b in -3..=3 {
                 let at = [p[0] + 700.0 * a as f64, p[1] + 700.0 * b as f64];
-                let Some((q, _, _, _)) = landing(&w, at) else {
+                let Some((q, _, _, _)) = landing(&w, at, None) else {
                     continue;
                 };
                 let Some(t) = w.terrain.tile_at(q[0], q[1]) else {
@@ -811,10 +840,10 @@ pub(crate) mod tests {
             let t = m7_scene::geo::Tangent::cells(lat, lon);
             let q = t.latlon_to_local(lat, lon);
             let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-            let mut scene = road.scene.clone();
+            let mut scene = (*road.scene).clone();
             scene.places.truncate(1);
             scene.places[0] = m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) };
-            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene, path: Default::default(), file: Default::default() };
+            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene: scene.into(), path: Default::default(), file: Default::default() };
             crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
         }
         (root, at)
@@ -924,6 +953,112 @@ pub(crate) mod tests {
         assert_eq!(sim.world.as_ref().unwrap().areas.len(), 1);
         assert_eq!(next_place(&mut sim).unwrap().unwrap(), "South Town");
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// Every start of the bricks at `$M7_BRICKS`: the car stands in a lane of its road, along it, on its
+    /// surface, and nothing solid is in a car's way over the next `AHEAD` of that lane, or up to the
+    /// road's end, nor straight before the car. (A challenge's start box faces its own way.)
+    #[test]
+    #[ignore = "needs folders of scene bricks in $M7_BRICKS; a minute"]
+    fn every_start_has_a_free_way_ahead() {
+        use crate::layout::Shape;
+        use m7_physics::Terrain as _;
+        /// How far the way is looked at, along the lane and straight on; half a car's width and
+        /// the heights of its body over the road [m].
+        const AHEAD: usize = 60;
+        const STRAIGHT: usize = 8;
+        const CAR: f64 = 0.85;
+        const BODY: [f64; 2] = [0.25, 1.3];
+        let mut faults = Vec::new();
+        for root in std::env::var("M7_BRICKS").expect("M7_BRICKS").split(',') {
+            let mut sim = sim_in(std::path::Path::new(root));
+            // (where a region begins with no place asked for)
+            for area in sim.world.as_ref().unwrap().areas.clone() {
+                sim.set_world_area(&area.name).unwrap();
+                sim.reset_to_start(0);
+                let at = standing(&mut sim).unwrap();
+                let (w, c) = (sim.world.clone().unwrap(), sim.cars[0].car.cg_position());
+                let on = w.street_at(c.x, c.z, 8.0, Which::Through);
+                println!("REGION {}: {:.6}, {:.6}; {:?}", area.name, at[0], at[1], on.as_ref().map(|o| (&o.road().name, o.d)));
+                if on.is_none_or(|o| o.d.abs() > o.at.hw[(o.d > 0.0) as usize]) {
+                    faults.push(format!("the region {} begins off the road", area.name));
+                }
+            }
+            for p in crate::scene::places(sim.world.as_ref().unwrap()).expect("places listed") {
+                if p.kind.starts_with("lot") {
+                    continue; // (the platform has no road)
+                }
+                let w = sim.world.clone().unwrap();
+                let stop = Stop { words: place_words(&w, &p), area: w.area_of(p.brick).unwrap().name.clone(), name: p.name.clone() };
+                let mut wrong = Vec::new();
+                let at = match go_to(&mut sim, &stop).and_then(|_| standing(&mut sim)) {
+                    Ok(at) => at,
+                    Err(e) => {
+                        faults.push(format!("{}: {e}", p.name));
+                        sim.world_said = None;
+                        continue;
+                    }
+                };
+                let w = sim.world.clone().unwrap();
+                let pose = sim.cars[0].car.chassis_pose();
+                let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
+                let (c, yaw) = ([pose.translation.x, pose.translation.z], (-f.z).atan2(f.x));
+                let solid = |q: [f64; 2], y: f64| {
+                    sim.layout.obstacles.iter().find(|o| {
+                        let (away, h) = match o.shape {
+                            Shape::Segment { a, b, r, y } => {
+                                let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [q[0] - a[0], q[1] - a[1]]);
+                                let t = ((ab[0] * ap[0] + ab[1] * ap[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12)).clamp(0.0, 1.0);
+                                ((ap[0] - t * ab[0]).hypot(ap[1] - t * ab[1]) - r, y)
+                            }
+                            Shape::Circle { c, r } => ((q[0] - c[0]).hypot(q[1] - c[1]) - r, [f64::MIN, f64::MAX]),
+                            Shape::Aabb { c, half } => (((q[0] - c[0]).abs() - half[0]).max(0.0).hypot(((q[1] - c[1]).abs() - half[1]).max(0.0)), [f64::MIN, f64::MAX]),
+                        };
+                        away < CAR && h[0] < y + BODY[1] && h[1] > y + BODY[0]
+                    })
+                };
+                for u in 0..=STRAIGHT {
+                    let q = [c[0] + u as f64 * yaw.cos(), c[1] - u as f64 * yaw.sin()];
+                    if let Some(o) = solid(q, w.terrain.height_near(q[0], q[1], pose.translation.y)) {
+                        wrong.push(format!("{:?} {u} m straight ahead: {:.2?}", o.kind, o.shape));
+                        break;
+                    }
+                }
+                let mut road = "no road".to_string();
+                if let Some(on) = w.street_at(c[0], c[1], 8.0, Which::Any) {
+                    let along = (yaw - on.yaw).cos() >= 0.0;
+                    let off = (yaw - on.yaw).sin().asin().to_degrees();
+                    let [lo, hi] = on.open_ends();
+                    let left = if along { hi - on.s } else { on.s - lo };
+                    road = format!("{:?} \"{}\", {:+.1} m off its middle, {off:+.0} deg, {left:.0} m of it ahead", on.road().kind, on.road().name, on.d);
+                    if p.kind != "challenge" && on.d.abs() > on.at.hw[(on.d > 0.0) as usize] {
+                        wrong.push("off its road".into());
+                    }
+                    if p.kind != "challenge" && off.abs() > 5.0 {
+                        wrong.push("not along its road".into());
+                    }
+                    if p.kind != "challenge" && left < 30.0 && hi - lo > 60.0 {
+                        wrong.push("facing its road's near end".into());
+                    }
+                    let mut by = c;
+                    for u in 0..=AHEAD.min(left as usize) {
+                        let Some(next) = w.road_at(on.whole().id, on.s + if along { u as f64 } else { -(u as f64) }, by) else { break };
+                        let (q, _, level) = w.lane(&next, along);
+                        by = q;
+                        if let Some(o) = solid(q, level) {
+                            wrong.push(format!("{:?} in the lane {u} m ahead: {:.2?}", o.kind, o.shape));
+                            break;
+                        }
+                    }
+                } else if p.kind != "challenge" {
+                    wrong.push("not on a road".into());
+                }
+                let compass = (90.0 - yaw.to_degrees()).rem_euclid(360.0);
+                println!("START {}{} ({}): {:.6}, {:.6}, heading {compass:.0}; {road}; {}", if p.stop { "G " } else { "" }, p.name, p.kind, at[0], at[1], if wrong.is_empty() { "free".into() } else { wrong.join(", ") });
+                faults.extend((!wrong.is_empty()).then(|| format!("{}: {}", p.name, wrong.join(", "))));
+            }
+        }
+        assert!(faults.is_empty(), "{} starts:\n{}", faults.len(), faults.join("\n"));
     }
 
     /// Every pack's list: each place it names has ground under the car, and G goes round

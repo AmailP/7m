@@ -75,6 +75,9 @@ pub struct Part {
     pub nor: Vec<[i16; 3]>,
     /// Three a triangle (sRGB, alpha).
     pub col: Vec<[u8; 4]>,
+    /// The setts' pattern coordinates, three a triangle, in the setts' group of a picture the
+    /// game builds from a brick; else none. Not stored in a file.
+    pub uv: Vec<[f32; 2]>,
     /// (first triangle, count, cell id) of each patch (mid and far objects).
     pub ranges: Vec<(u32, u32, u64)>,
 }
@@ -295,7 +298,7 @@ impl MeshObject {
             let nor = nb.chunks_exact(6).map(|c| [i(&c[0..2]), i(&c[2..4]), i(&c[4..6])]).collect();
             let col = cb.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
             let ranges = rb.chunks_exact(16).map(|c| (u32::from_le_bytes(c[0..4].try_into().unwrap()), u32::from_le_bytes(c[4..8].try_into().unwrap()), u64::from_le_bytes(c[8..16].try_into().unwrap()))).collect();
-            parts.push(Part { group, pos, nor, col, ranges });
+            parts.push(Part { group, pos, nor, col, uv: Vec::new(), ranges });
         }
         let inflate = |z: &[u8]| miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(z, 1 << 30).map_err(|e| format!("picture object: {e:?}"));
         // Grids.
@@ -393,8 +396,8 @@ mod tests {
             kind: Kind::ChunkFull,
             reference: [-512.0, 0.0, 256.0],
             parts: vec![
-                Part { group: 0, pos: vec![[0.0, 1.0, 2.0], [3.5, -4.0, 5.25], [6.0, 7.0, 8.0]], nor: vec![quantise_normal([0.0, 1.0, 0.0])], col: vec![[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 128]], ranges: vec![] },
-                Part { group: 4, pos: vec![], nor: vec![], col: vec![], ranges: vec![(0, 0, 77)] },
+                Part { group: 0, pos: vec![[0.0, 1.0, 2.0], [3.5, -4.0, 5.25], [6.0, 7.0, 8.0]], nor: vec![quantise_normal([0.0, 1.0, 0.0])], col: vec![[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 128]], uv: vec![], ranges: vec![] },
+                Part { group: 4, pos: vec![], nor: vec![], col: vec![], uv: vec![], ranges: vec![(0, 0, 77)] },
             ],
             grids: vec![GridRec { ax: 32.0, az: -64.0, res: 16.0, n: 2, hs: (0..9).map(|v| v as f32 * 0.5).collect(), tris: vec![(0, [1, 2, 3, 255]), (7, [9, 9, 9, 255])], skirts: vec![(1, 3.5), (5, 2.25)] }],
             calls: vec![CallRec { group: 3, kind: 0, words: vec![1, 2, 3, 4, 5, 6] }, CallRec { group: 14, kind: 3, words: (0..26).collect() }],

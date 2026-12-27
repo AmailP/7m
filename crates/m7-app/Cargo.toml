@@ -14,6 +14,9 @@ path = "src/main.rs"
 bevy = "0.20.1"
 m7-physics = { path = "../m7-physics" }
 m7-scene = { path = "../m7-scene" }
+# The two folders of scene bricks the game joins (`world_folders`).
+m7-osm-format = { path = "../m7-osm-format" }
+m7-open-format = { path = "../m7-open-format" }
 serde_json = "1"
 bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
 # Telemetry plots (egui_plot 0.37 is the release built on egui 0.36, which bevy_egui 0.43 uses).
@@ -79,6 +82,11 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Storage", "Request", "RequestInit", "Response", "Headers", "ReadableStream", "ReadableStreamDefaultReader", "Performance", "Navigator", "console"] }
+
+# The places the road tests drive (`tests/qa-places.ron`, `qa_tests`): the notation of the scene rules, which m7-scene
+# reads with the same version. Tests only.
+[dev-dependencies]
+ron = "0.12"
 
 # iOS controllers (`ios_pad`): gilrs has no iOS backend, so controllers are read through
 # Apple's GameController framework. objc2-game-controller 0.3 is built on objc2 0.6 and

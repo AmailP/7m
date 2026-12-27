@@ -8,13 +8,45 @@
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
   is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
   sources there are is described in `packaging/inputs/`, and any GeoTIFF of heights can be one. The game
-  does not read their folders yet.
+  joins the two folders when a brick loads.
 - For developers: the baker that worked map and heights together is gone: `m7-bake`, and
   `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version
   reads and draws today's bricks (format v11) and cannot make them: `m7-osm` writes the map's folder
-  `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game does not
-  read yet. The last version that makes v11 bricks is commit 45e21439. `7m --bake-lot` writes the parking lot's platform as a pack of its own and refuses a folder
+  `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game reads
+  too. The last version that makes v11 bricks is commit 45e21439. `7m --bake-lot` writes the parking lot's platform as a pack of its own and refuses a folder
   that holds anything.
+- On the new bricks a wall stands beside a road only where a bank of earth would not hold the
+  ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
+  The map's own walls stand where they hold up a road or the ground over it. Where there is no lidar the
+  map's retaining walls stand at their road's edge, as high as the hill beside it asks.
+- On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
+  behind a viaduct east of Cefalù climbed 8 m into its bore.
+  A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di
+  Tusa broke off in a step of 15 m. Tunnels of two roads that meet in the hill run as one.
+- On the new bricks a road between towns passes houses that stand at its edge in the middle of what they leave, up to 1.5 m
+  from the map's line and in gentle bends; only its lane beside them shrank before (the coast road at Castel di
+  Tusa). Houses on the hill over a tunnel take nothing of the road in it, and a tunnel's floor reaches its walls.
+- On the new bricks the look of Castel di Tusa's houses (tight rows, a storey or two more, balconies towards the sea, the old
+  quarter's ochre walls and weathered tiles) comes from the game's rule file, by area, and any town can have it.
+- A castle, a tower or a fort has a level top with battlements, a ruin a broken one, in its top 3 m alone; castles stood as
+  jagged grey spikes before. On the new bricks a town's gate and a bell tower have a level top without battlements, and
+  what the map calls a ruin is one, whatever it was.
+- On the new bricks a tunnel keeps its floor where streets meet on the hill over it: 36 tunnels had a hole in the drawn floor
+  there. Where a street passes under itself the car stands on the pass it drives on; west of Castel di Tusa it stood 9.5 m too high.
+- On the new bricks a street that passes close over a tunnel keeps its height, and the tunnel is as high as there is room for
+  under it: a car on Via Ardaro (45.893011, 10.837526), over the Galleria Englo, stood 4.2 m too low, on the tunnel's floor.
+- Where the coast road is two carriageways, the checkpoints and lines of the coast run lie across both, and R puts the car
+  back on its own side.
+- On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In
+  Cefalù's old town, where the map draws few houses, they come from the lidar.
+- On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the
+  nearest road that leads through, and no sky shows between distant ground and a cliff.
+- In every scene a tight bend's paving is one surface: a point there belongs to the nearer leg,
+  and a road keeps its own asphalt where another road's bank would lie on it.
+- For developers: `osm/` holds what the map says and nothing worked out from it. The rules
+  (widths, lanes, pavements, lines, what a missing tag means) and the junctions are the
+  game's, made when a brick loads: each junction piece once, by the brick that holds its
+  middle.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.
@@ -91,6 +123,8 @@
   are no longer read, and an address or a folder of them is refused with a plain message. What
   an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
   game's data folder.
+- Stone streets in the world scene show their setts laid in fans, as the scene files do: they
+  were drawn in one plain colour there. The tyres already met the stones.
 - From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
   the world scene where the coast road's bricks are in the same folder. Any scene whose far
   view reaches the sea now has one.

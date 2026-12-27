@@ -1,6 +1,6 @@
 //! The walls between the scene bricks' two folders, read from the crates' own dependency
 //! lists: `osm/` is written by the ODbL Baker (`m7-osm`) from the map alone, `open/` by the CC
-//! Baker (`m7-open`) from open data alone, and the game depends on neither.
+//! Baker (`m7-open`) from open data alone, and the game reads both and depends on neither.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -20,13 +20,12 @@ const WALLED: [(&str, &[&str]); 6] = [
     ("m7-open", &["crs-definitions", "flate2", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ruzstd", "tiff", "weezl"]),
 ];
 
-/// The game's side: of ours these, never a baker or its door; of others' what it needs. (It does
-/// not read the two folders yet, so their formats are not among them.)
+/// The game's side: of ours these, never a baker or its door; of others' what it needs.
 const GAME: [(&str, &[&str]); 4] = [
     ("m7-physics", &[]),
     ("m7-mcp", &[]),
-    ("m7-scene", &["m7-cells", "m7-physics"]),
-    ("m7-app", &["m7-cells", "m7-physics", "m7-scene"]),
+    ("m7-scene", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics"]),
+    ("m7-app", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
 ];
 
 /// A package as `Cargo.lock` has it.
@@ -100,8 +99,6 @@ fn no_crate_crosses_the_walls() {
         ("m7-open-format", "m7-osm-format"),
         ("m7-scene", "m7-osm"),
         ("m7-app", "m7-open"),
-        ("m7-scene", "m7-osm-format"),
-        ("m7-app", "m7-open-format"),
         ("m7-app", "m7-inputs"),
     ] {
         assert_eq!(with(name, more).len(), 1, "{name} on {more}");
@@ -286,9 +283,227 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     }
 }
 
+/// A file without its module of tests: from its first line to the first that closes at the margin.
+fn without_tests(t: &str) -> String {
+    let Some((code, rest)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return t.into() };
+    let after = rest.split_once("\n}\n").map_or("", |r| r.1);
+    format!("{code}\n{after}")
+}
+
+/// The first `n` letters of a text.
+fn head(t: &str, n: usize) -> String {
+    t.chars().take(n).collect()
+}
+
+/// A text without its lines of comment, and without white space but for one space between two words
+/// (`return Object`), so that no line break hides anything.
+fn squeezed(t: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::new();
+    let mut gap = false;
+    for c in t.lines().filter(|l| !l.trim_start().starts_with("//")).flat_map(|l| l.chars().chain(['\n'])) {
+        if c.is_whitespace() {
+            gap = true;
+            continue;
+        }
+        if gap && word(c) && out.ends_with(word) {
+            out.push(' ');
+        }
+        gap = false;
+        out.push(c);
+    }
+    out
+}
+
+/// What makes an object of either folder, or writes one, in a file of the game: its module of tests apart,
+/// which may write a made-up folder to read. Whatever a piece of the map or of the ground is built
+/// from, it becomes an object by `Object::new`, by `Object { .. }` or by its own `object(..)`: each is
+/// found, of any kind, but where the kind is written out as one of format v11 (`BKind`); so is another
+/// name for `Object`. An object read, changed and written again goes through `to_bytes`: found in a file
+/// that takes more from a format than `frame_of`, or takes the objects both are made of. Reading is allowed. (A macro, or a format crate under
+/// another name in `Cargo.toml`, would hide one.)
+fn written(t: &str) -> Vec<String> {
+    let t = squeezed(&without_tests(t));
+    let mut found: Vec<String> = Vec::new();
+    for w in ["write_set", "Kind::Map", "Kind::Ground", "osm_format::compile", "Object as ", "object::Kind as ", "object::*"] {
+        // (`BKind` is format v11's)
+        let own = |i: usize| !(w.starts_with("Kind") && t[..i].ends_with('B'));
+        found.extend(t.match_indices(w).filter(|(i, _)| own(*i)).map(|_| w.to_string()));
+    }
+    // The format crates: their writers by path or taken in by name, and all of a crate at once or under
+    // another name, where nothing would be seen.
+    let name_of = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap().to_string();
+    let names = |t: &str, n: &[&str]| t.split(|c: char| !c.is_alphanumeric()).any(|w| n.contains(&w));
+    let mut more = t.match_indices("object::").any(|(i, w)| {
+        let taken = &t[i + w.len()..];
+        let list = if taken.starts_with('{') { taken.split(';').next().unwrap().to_string() } else { name_of(taken) };
+        names(&list, &["Object", "List", "Kind", "index_bytes"])
+    });
+    for krate in ["m7_osm_format", "m7_open_format"] {
+        for (i, _) in t.match_indices(krate) {
+            let rest = &t[i + krate.len()..];
+            let taken = rest.strip_prefix("::").unwrap_or("");
+            // (a list's names, those of lists in it too)
+            let list = taken.strip_prefix('{').map_or(taken, |l| l.split(';').next().unwrap());
+            let list = if taken.starts_with('{') { list } else { taken.split(|c: char| !c.is_alphanumeric() && !"_*: ".contains(c)).next().unwrap() };
+            let name = |n: &str| list.split(['{', '}', ',', ':']).any(|w| w == n || w.starts_with(&format!("{n} as ")));
+            more |= name_of(taken) != "frame_of";
+            if taken.is_empty() || list.contains("BKind") || ["write", "write_set", "self", "*"].into_iter().any(name) {
+                found.push(format!("{krate}{}", head(rest, 40)));
+            }
+        }
+    }
+    if more {
+        for w in ["to_bytes", "List::of", "index_bytes"] {
+            // (a type's own `fn to_bytes` writes nothing: what calls it does)
+            found.extend(t.match_indices(w).filter(|(i, _)| !t[..*i].ends_with("fn ")).map(|(i, _)| head(&t[i..], 12)));
+        }
+    }
+    let v11 = |kind: &str| ["BKind::", "m7_scene::bricks::Kind::"].iter().any(|k| kind.starts_with(k));
+    // (`from`: where what is found begins, `kind`: where its first argument does)
+    let mut made = |from: usize, kind: usize| {
+        if !v11(&t[kind..]) {
+            let end = t[kind..].find([')', '}', ';']).map_or(t.len(), |e| kind + e + 1);
+            found.push(t[from..end].into());
+        }
+    };
+    for (i, w) in t.match_indices("Object") {
+        let (before, after) = (&t[..i], &t[i + w.len()..]);
+        if before.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        // (past `::<K>`, `<K>` and the end of `<Object<K>>`)
+        let args = after.strip_prefix("::<").or(after.strip_prefix('<')).and_then(|a| a.find('>').map(|e| after.len() - a.len() + e + 1));
+        let mut at = i + w.len() + args.unwrap_or(0);
+        at += usize::from(t[at..].starts_with(">::"));
+        let rest = &t[at..];
+        let body = rest.split('}').next().unwrap();
+        let named = ["{kind:", ",kind:", "{kind,", ",kind,", "{cell:", ",cell:", "{cell,", ",cell,"].iter().any(|f| body.contains(f));
+        // (a type's or a function's head, or a pattern, is no object made)
+        let other = ["->", "struct ", "impl ", "for ", "::", "let "].iter().any(|b| before.ends_with(b));
+        if rest.starts_with("::new") {
+            made(i, at + if rest.starts_with("::new(") { 6 } else { 5 });
+        } else if rest.starts_with('{') && (!other || named && !before.ends_with("let ")) {
+            made(i, at);
+        }
+        // `type A = Object;`
+        let line = before.rfind([';', '{', '}']).map_or(0, |e| e + 1);
+        if before[line..].contains("type ") && before[line..].contains('=') {
+            let from = line + before[line..].find("type ").unwrap();
+            made(from, from);
+        }
+    }
+    for (i, w) in t.match_indices("object") {
+        let (before, after) = (&t[..i], &t[i + w.len()..]);
+        let called = after.starts_with('(') && (before.ends_with('.') || before.ends_with("::"));
+        // (as a function given to another)
+        let given = before.ends_with("::") && after.starts_with([')', ',', ';', '}']) && !before.ends_with("m7_cells::");
+        if called || given {
+            made(i, i + w.len() + usize::from(called));
+        }
+    }
+    found
+}
+
+/// What `written` finds in the game that is format v11's, the bricks of today: `bricks.rs` hands on what
+/// makes the index and has its own name for an object (of its own `Kind`); two lines of `world_bricks.rs` make
+/// or read an object of a kind given to them (`kind: BKind`).
+const V11: [&str; 4] = ["bricks.rs: index_bytes,", "bricks.rs: type Object=m7_cells::object::Object<Kind>;", "world_bricks.rs: Object::new(kind,c)", "world_bricks.rs: object(kind,c)"];
+
+#[test]
+fn a_write_outside_a_files_tests_is_found() {
+    let tests = |inside: &str| format!("#[cfg(test)]\nmod tests {{\n    fn b() {{\n        {inside}\n    }}\n}}\n");
+    let f = |inside: &str| format!("fn a() {{\n    {inside}\n}}\n");
+    // Every way the two format crates have to make an object, or to write a folder.
+    let made = [
+        "m7_osm_format::write_set(root)",
+        "m7_osm_format::write(objects, &root)",
+        "m7_open_format::write(objects, &root)",
+        "m7_open_format::\n        write(objects, &root)",
+        "use m7_open_format::{Far, write as put};",
+        "use m7_osm_format::{Kind as Osm, write};",
+        "use m7_osm_format::*;",
+        "use m7_osm_format as f;",
+        "use m7_osm_format::{self as f, Brick};",
+        "use m7_osm_format::Kind as BKind;",
+        "use m7_osm_format::Object as O;",
+        "Object::new(Osm::Map, c)",
+        "Object::new(Osm::Far, c)",
+        "Object::new(Open::Ground, c)",
+        "Object::new(Open::Far, c)",
+        "Object::new(\n        Open::Far,\n        c,\n    )",
+        "Object::new(kind, c)",
+        "return Object::new(Osm::Map, c);",
+        "return Object::new(Open::Ground, c);",
+        "let o = &mut Object::new(Osm::Map, c);",
+        "let o = match Object::new(Osm::Map, c) { o => o };",
+        "return Object { kind: Osm::Map, cell: c, sections };",
+        "m7_osm_format::Object { sections, kind: Osm::Map, cell: c }",
+        "<Object<Osm>>::new(Osm::Map, c)",
+        "type MapObject = object::Object<Osm>;",
+        "type Made = m7_osm_format::Object;",
+        "let mut o = m7_osm_format::Object::from_bytes(&b)?; o.put(tag, b); std::fs::write(path, o.to_bytes())",
+        "m7_osm_format::List::of(rows)",
+        "use m7_scene::object::{self, Object}; std::fs::write(path, o.to_bytes())",
+        "fn put<K: object::Kind>(o: &object::Object<K>) { std::fs::write(path, o.to_bytes()) }",
+        "object::Object::<Osm>::new(Osm::Far, c)",
+        "m7_open_format::Object::new(k, c)",
+        "[k].map(|k| (Object::new)(k, c))",
+        "Object { kind: Osm::Far, cell: c, sections }",
+        "let o: Object<Osm> = Object { sections, kind: Osm::Far, cell: c };",
+        "map.clone().object(Osm::Map, c)",
+        "map.clone().object(Osm::Far, c)",
+        "map.object(kind, c)",
+        "map\n        .object(\n            Osm::Far, c)",
+        "Map::object(map, Osm::Far, c)",
+        "Ground { from, nodes, ..Default::default() }.object(c)",
+        "Ground::default().object(c)",
+        "Far { nodes, ..Default::default() }.object(c)",
+        "Far::default().object(c)",
+        "let g = ground(c); g.object(c)",
+        "Ground::object(&g, c)",
+        "cells.iter().zip(&all).map(Far::object)",
+    ];
+    for w in made {
+        assert!(!written(&f(w)).is_empty(), "{w}");
+        assert_eq!(written(&(f("read()") + &tests(w) + &f("read()"))), Vec::<String>::new(), "{w}");
+    }
+    // The game's own reading of both, and the bricks of format v11.
+    let read = [
+        "use m7_open_format::{Far, Ground, Kind as Open};",
+        "use m7_osm_format::{Brick as Map, Kind as Osm};",
+        "read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?",
+        "read(&self.root, &self.open, Open::Ground, c)?.map(|o| Ground::of(&o)).transpose()",
+        "open.keys().filter(|k| k.1 == Open::Ground).filter_map(|k| Cell::from_id(k.0))",
+        "let (osm, open) = if c.level == object::LEVEL { (Osm::Map, Open::Ground) } else { (Osm::Far, Open::Far) };",
+        "self.cells_of(Open::Far)",
+        "let o = object::Object::<K>::from_bytes(&b)?;",
+        "read_object(root, &rel)?; object::path(kind, c, sum); object::index_of(&b)",
+        "m7_open_format::frame_of(c); m7_osm_format::FOLDER;",
+        "Object::new(BKind::Heights, c)",
+        "let Object { sections, .. } = o;",
+        "m7_open_format::frame_of(c); std::fs::write(path, v11.to_bytes())",
+        "published.object(BKind::Brick, n)?",
+    ];
+    for r in read {
+        assert_eq!(written(&f(r)), Vec::<String>::new(), "{r}");
+    }
+    assert_eq!(written("fn head_over(c: Cell) -> Object {\n}\nstruct MeshObject {\n}\n"), Vec::<String>::new());
+    let w = made[0];
+    for t in [f(w), f(w) + &tests(w), f("read()") + &tests(w) + &f(w), tests("read()") + &f(w), f("read()") + &tests("read()") + &tests(w)] {
+        assert!(!written(&t).is_empty(), "{t}");
+    }
+    // (a module of another name, and one that is no test's, are the game's own)
+    for t in [tests(w).replace("mod tests", "mod made"), f("read()") + &tests(w).replace("#[cfg(test)]\n", "")] {
+        assert!(!written(&t).is_empty(), "{t}");
+    }
+}
+
 #[test]
 fn the_game_writes_neither_folder() {
-    // (It has neither format, above; nor may it write a folder of its own by their packing.)
+    // It may read both formats; what makes an object of one, or writes the folder, stays in
+    // that folder's baker.
+    let mut found = Vec::new();
     for name in ["m7-physics", "m7-mcp", "m7-scene", "m7-app"] {
         let mut todo = vec![crates().join(name)];
         while let Some(at) = todo.pop() {
@@ -296,12 +511,12 @@ fn the_game_writes_neither_folder() {
                 if p.is_dir() {
                     todo.push(p);
                 } else if p.extension().is_some_and(|x| x == "rs") {
-                    let t = std::fs::read_to_string(&p).unwrap();
-                    for w in ["write_set", "m7_osm_format", "m7_open_format"] {
-                        assert!(!t.contains(w), "{}: {w} is a baker's", p.display());
-                    }
+                    let file = p.file_name().unwrap().to_str().unwrap();
+                    found.extend(written(&std::fs::read_to_string(&p).unwrap()).iter().map(|w| format!("{file}: {w}")));
                 }
             }
         }
     }
+    found.sort();
+    assert_eq!(found, V11, "making an object of a folder, or writing one, is a baker's");
 }
