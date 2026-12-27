@@ -515,7 +515,8 @@ mod reading {
             let of_five = |end: &str| rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(end)).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
             let (places, tops) = (of_five(".places"), of_five(".top.m7l"));
             let picture = picture_of(rel);
-            let fixed = rel == bricks::INDEX || places || tops || of_five(".list");
+            let starts = m7_scene::metadata::starts_cell(rel).is_some();
+            let fixed = rel == bricks::INDEX || places || tops || starts || of_five(".list");
             if named.is_none() && picture.is_none() && !fixed {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
@@ -535,6 +536,7 @@ mod reading {
                 Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
                 None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
                 None if places => m7_scene::places::List::from_bytes(b).is_ok(),
+                None if starts => m7_scene::metadata::starts_of(b).is_ok(),
                 None if tops => TopList::from_bytes(b).is_ok(),
                 None if picture.is_some() => picture.is_some_and(|(c, sum)| b.len() > 8 && TopPicture::checksum(b) == sum && TopPicture::from_bytes(b).is_ok_and(|p| p.cell == c)),
                 None => bricks::List::from_bytes(b).is_ok(),
@@ -552,8 +554,9 @@ mod reading {
             let url = format!("{base}/{rel}");
             let mut last = String::new();
             // (places are asked for once: without them the headers' are there; and so are the
-            // pictures' lists: without them the bricks are shown plain)
-            let spare = places || tops;
+            // pictures' lists: without them the bricks are shown plain; and the chosen starts:
+            // without them a car starts on the road nearest the place)
+            let spare = places || tops || starts;
             let waits = if spare { &[][..] } else { &self.waits[..] };
             for k in 0..=waits.len() {
                 if k > 0 {
@@ -1046,6 +1049,16 @@ mod tests {
         std::fs::create_dir_all(left.parent().unwrap()).unwrap();
         std::fs::write(&left, places.to_bytes()).unwrap();
         assert!(f.get(&other).unwrap_err().ends_with("HTTP 404") && !left.is_file());
+        // (the chosen starts: asked as the places are; a cell that has none, or a file that is not
+        // right, is an error the reader goes on without)
+        let starts = m7_scene::metadata::starts_path(five);
+        assert!(f.get(&starts).unwrap_err().ends_with("HTTP 404"));
+        std::fs::create_dir_all(v11.join(&starts).parent().unwrap()).unwrap();
+        std::fs::write(v11.join(&starts), "{").unwrap();
+        assert!(f.get(&starts).unwrap_err().contains("damaged"));
+        std::fs::write(v11.join(&starts), "{\"starts\": []}").unwrap();
+        assert_eq!(f.get(&starts).unwrap(), b"{\"starts\": []}");
+        assert!(f.get("metadata/starts/1317274.json").is_err() && f.get("metadata/LICENCE.txt").is_err());
         assert_eq!(f.get(&picture).unwrap(), pb);
         assert_eq!(TopList::from_bytes(&f.get(&tops_at(five)).unwrap()).unwrap(), tops);
         let e = f.get(&tops_at(Cell::from_token("4784").unwrap())).unwrap_err();

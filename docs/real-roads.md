@@ -321,7 +321,8 @@ game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 A folder of scene bricks can also be one file, a zip
 that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
 (`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
-folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
+folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them. `metadata/`, where it is there, is our own work
+under the game's licence.
 
 **Two folders, two bakers (format v12, being built;
 `docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** Each baker has an input folder of its own and reads

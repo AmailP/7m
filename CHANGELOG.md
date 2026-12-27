@@ -29,6 +29,8 @@
 - On the new bricks what is done otherwise than by default in one place comes from data files given to the bakers: the tight rows
   in the middle of Castel di Tusa, the houses of Cefalù's old town that the map leaves out. Any
   area can have them, and none needs a new build of the game or the bakers.
+- Where a car starts in a place can be said in a file that comes with the bricks (`metadata/`), online ones too, so a place
+  added later has its start without a new version of the game. Cefalù keeps its level spot on the main street.
 - A castle, a tower or a fort has a level top with battlements, a ruin a broken one, in its top 3 m alone; castles stood as
   jagged grey spikes before. On the new bricks a town's gate and a bell tower have a level top without battlements, and
   what the map calls a ruin is one, whatever it was.

@@ -940,6 +940,8 @@ pub struct Bricks {
     /// The lists of places, with their level-5 cells: those there are, read with the brick
     /// lists.
     pub places: Vec<(Cell, m7_scene::places::List)>,
+    /// Where the car is put for its places, those chosen for the game (`metadata/`).
+    pub starts: Vec<m7_scene::metadata::Start>,
     coarse: Mutex<Vec<((u64, BKind), Arc<Object>)>>,
     full: crate::world_folders::Held<Full>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
@@ -1015,6 +1017,29 @@ fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
     Ok(r)
 }
 
+/// Whether an object could not be read because the set does not have it.
+fn is_absent(e: &str) -> bool {
+    ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a))
+}
+
+/// The starts chosen for the places of level-5 cell `c`. None where the set has no file of them; a file
+/// that is not right is named in the log and left out: its places have the road nearest them.
+fn chosen_starts(root: &Path, c: Cell) -> Vec<m7_scene::metadata::Start> {
+    let rel = m7_scene::metadata::starts_path(c);
+    match crate::world_store::read_object(root, &rel) {
+        Ok(b) => m7_scene::metadata::starts_of(&b).unwrap_or_else(|e| {
+            bevy::log::warn!("{}: {rel} is left out: {e}", root.display());
+            Vec::new()
+        }),
+        Err(e) => {
+            if !is_absent(&e) {
+                bevy::log::warn!("{}: no chosen starts: {e}", root.display());
+            }
+            Vec::new()
+        }
+    }
+}
+
 /// Whether two frames are the same, bit for bit.
 fn same_frame(a: &S2Frame, b: &S2Frame) -> bool {
     let bits = |g: &S2Frame| [g.p0, g.ex, g.ez].map(|v| v.map(f64::to_bits));
@@ -1038,9 +1063,16 @@ impl Bricks {
     /// The regions; with `some`, a level-5 cell that cannot be read is left out, said in the
     /// log, and the others are there without it.
     fn read_regions(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
-        if crate::world_folders::are_at(root) {
-            return Bricks::read_folders(root, some);
+        let two = crate::world_folders::are_at(root);
+        let mut all = if two { Bricks::read_folders(root, some) } else { Bricks::read_lists(root, some) }?;
+        for b in &mut all {
+            b.starts = b.cells.iter().flat_map(|c| chosen_starts(root, *c)).collect();
         }
+        Ok(all)
+    }
+
+    /// The regions of the lists the index names.
+    fn read_lists(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
         type Head = (HashMap<(u64, BKind), u64>, Cell, Scene, S2Frame);
         let list = |c: Cell| -> Result<Head, String> {
             let rel = List::path(c);
@@ -1084,6 +1116,7 @@ impl Bricks {
                     face: first.face,
                     head,
                     places: Vec::new(),
+                    starts: Vec::new(),
                     coarse: Mutex::new(Vec::new()),
                     full: Mutex::new(Vec::new()),
                     drawn: Mutex::new(Vec::new()),
@@ -1100,7 +1133,7 @@ impl Bricks {
             match crate::world_store::read_object(root, &rel).and_then(|b| m7_scene::places::List::from_bytes(&b)) {
                 Ok(l) => b.places.push((c, l)),
                 // (bricks from before the lists: the headers' places)
-                Err(e) if ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a)) => {}
+                Err(e) if is_absent(&e) => {}
                 Err(e) => bevy::log::warn!("places of cell {}: {e}", c.token()),
             }
         }
@@ -1125,6 +1158,7 @@ impl Bricks {
                 face: c.face,
                 head: two.header(first)?,
                 places: Vec::new(),
+                starts: Vec::new(),
                 coarse: Mutex::default(),
                 full: Mutex::default(),
                 drawn: Mutex::default(),
@@ -1700,6 +1734,8 @@ fn is_of_v11(rel: &str) -> bool {
     rel == bricks::INDEX
         || LICENCES.iter().any(|(set, _)| rel.strip_prefix(set) == Some("/LICENCE.txt"))
         || bricks::parse_path(rel).is_some_and(|(k, ..)| KINDS.contains(&k))
+        || rel == m7_scene::metadata::LICENCE_FILE
+        || m7_scene::metadata::starts_cell(rel).is_some()
         || in_osm.is_some_and(|r| TopPicture::parse_path(r).is_some() || of_a_cell(r))
 }
 
@@ -1724,7 +1760,7 @@ fn files_under(root: &Path) -> Vec<String> {
 
 /// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
 /// list names is there under its own checksum, kind and cell, each brick has its measured
-/// ground, the places read, both licences are there as this version writes them, no list lies there that the index does
+/// ground, the places read, the starts chosen for them (`metadata/`, where it is there) are right, the licences are there as this version writes them, no list lies there that the index does
 /// not name, and no file or object that format v11 does not have. Where the globe's pictures are baked (`5/<token>.top.m7l`), they are of these
 /// bricks, and every picture listed is there, whole. Every fault is named.
 pub fn check_whole(dir: &str) -> Result<String, String> {
@@ -1737,6 +1773,7 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
         let fault = || Err(format!("{set}/LICENCE.txt: not this version's text (packaging/world/v11/LICENCE-{set}.txt)"));
         faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b == text { Ok(()) } else { fault() }).err());
     }
+    faults.extend(m7_scene::metadata::faults(&root, &cells));
     for c in &cells {
         let places = m7_scene::places::List::path(*c);
         if root.join(&places).is_file() {
@@ -3517,6 +3554,18 @@ pub(crate) mod tests {
         std::fs::write(&places, "[]").unwrap();
         assert!(check_whole(&folder).unwrap_err().contains(".places: not named by"));
         std::fs::remove_file(&places).unwrap();
+        check_whole(&folder).unwrap();
+        // (what we chose for the game goes with the set, checked: of this set's cells, right, and
+        // with its licence)
+        m7_scene::metadata::put(Path::new("../../assets/metadata"), &root).unwrap();
+        check_whole(&folder).unwrap();
+        let chosen = root.join(m7_scene::metadata::starts_path(five));
+        std::fs::write(&chosen, "{").unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("metadata/starts/"));
+        std::fs::remove_file(&chosen).unwrap();
+        std::fs::remove_file(root.join(m7_scene::metadata::LICENCE_FILE)).unwrap();
+        assert!(check_whole(&folder).unwrap_err().contains("metadata/LICENCE.txt"));
+        std::fs::remove_dir_all(root.join(m7_scene::metadata::FOLDER)).unwrap();
         check_whole(&folder).unwrap();
         // (a folder of any name that holds the index is read as it is)
         let named = base.join("any name");

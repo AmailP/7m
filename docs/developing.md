@@ -238,13 +238,18 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   printed line, a fault in a file stops the run. A house goes by its middle. With `houses_from_lidar`, keep an
   outline off the lines between bricks where blocks of houses reach more than 64 m over one: each brick cuts
   such a block by the part of it that it sees.
+- **Where a car starts in a place** is a file of ours: `assets/metadata/starts/`, one file per area, each start with the
+  place's `name`, a point `near` it, the point `at` which the car stands (latitude, longitude) and its compass bearing `heading_deg`. `cargo run --release -p m7-scene --bin
+  m7-metadata -- SET` checks them and puts them into a set of bricks as its folder `metadata/` (SET holds `open/`, or `index.m7i`), with no
+  bake. A place without a start has the road nearest it. The game reads the file with the set, so
+  a new start needs no build: the made-up area's comes this way too.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
   deflated (the bricks are already), under their names in `v11/` (`index.m7i`,
   `osm/...`, `open/...`), in the order of their names and with one fixed time, so the same
   folder gives the same bytes. The zip takes the index and everything in the two sets (the
-  lists, the bricks, a `LICENCE.txt` if one is there) but the objects no brick list names;
+  lists, the bricks, a `LICENCE.txt` if one is there) and in `metadata/` but the objects no brick list names;
   a listed brick that is missing stops it. The game reads the zip's directory, at its end,
   then each object when it is needed; a zip that is cut short, damaged, compressed or
   without bricks is refused and says which. A zip holds less than 4 GB and 65,535 files.
@@ -424,7 +429,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)), a pack of its own; a folder that holds anything is refused. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
-| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them, and no file of another format among them |
+| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, chosen starts, pictures from above, the licences as this version writes them, and no file of another format among them |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car's own file as the game has it, byte for byte, cabin and driver's view included (a car's option flag, such as `--paint`, is refused); no window |

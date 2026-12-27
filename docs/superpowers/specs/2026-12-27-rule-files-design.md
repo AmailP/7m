@@ -73,5 +73,6 @@ The section is there only where it says something, and so are the tags: a brick 
 ## The proof
 
 `tools/test-made-up-area.sh`, on `tools/made-up-area/`: both built bakers run on it, the join puts the two folders together, and the houses' looks and the houses cut from the heights
-are those of `expected.json`; the same with rule files that hold no rule has none of them. The programs are the same files before and after. The faults of the table above
+are those of `expected.json`; the same with rule files that hold no rule has none of them. The programs are the same files before and after. Where a car starts in the area
+is no rule for a baker: it is a file of ours in the set's folder `metadata/` ([architecture](../../architecture.md#2-containers)), and the same script holds the game to it. The faults of the table above
 are each in a test of the reader, and the programs' tests see one stop a run and one print its line.

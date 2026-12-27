@@ -230,5 +230,8 @@ def middle(ring):
 text("expected.json", json.dumps({
     "houses": {str(k): {t: v for _, area, tags in AREAS if inside(middle(ring), area) for t, v in tags.items()} for k, ring in HOUSES.items()},
     "blocks": [{"what": what, "middle": latlon(middle(ring)), "houses": inside(middle(ring), FROM_LIDAR)} for what, ring in BLOCKS.items()],
-    "start": {"place": "Borgo Inventato", "at": latlon(START), "bearing": BEARING},
+    "start": {"place": "Borgo Inventato", "point": latlon(PLACE_AT), "at": latlon(START), "bearing": BEARING},
 }, ensure_ascii=False, indent=1) + "\n")
+# Where the car starts in the village: chosen for the game, of neither the map nor the heights.
+start = {"name": "Borgo Inventato", "near": latlon(PLACE_AT), "at": latlon(START), "heading_deg": BEARING}
+text("metadata/starts/borgo.json", '{\n "note": "Made up for a test: beside the main street.",\n "starts": [\n  ' + json.dumps(start, ensure_ascii=False) + "\n ]\n}\n")

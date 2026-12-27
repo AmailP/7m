@@ -118,14 +118,14 @@ pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
     let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
     let unlisted = headers.iter().filter(|h| !lists.iter().any(|(c, _)| c.contains(h.home()))).cloned();
     // (the two folders list none: their headers name every place)
-    (!lists.is_empty() || regions.iter().any(|b| b.two.is_some())).then(|| lists.iter().flat_map(of).chain(unlisted).collect())
+    (!lists.is_empty() || regions.iter().any(|b| b.two.is_some())).then(|| started(&regions, lists.iter().flat_map(of).chain(unlisted)))
 }
 
 /// The bricks' own place called `name` (their lists', or the headers' where none is
 /// listed).
 pub fn baked_place(w: &World, name: &str) -> Option<Place> {
     let regions = crate::world_bricks::regions(&w.root).ok()?;
-    let v = listed(&w.root).unwrap_or_else(|| header_places(&regions));
+    let v = listed(&w.root).unwrap_or_else(|| started(&regions, header_places(&regions)));
     v.into_iter().find(|p| p.name == name)
 }
 
@@ -133,9 +133,36 @@ pub fn baked_place(w: &World, name: &str) -> Option<Place> {
 /// listed, of the headers'. None: its bricks cannot be read.
 pub fn stops(w: &World) -> Option<Vec<Place>> {
     let regions = crate::world_bricks::regions(&w.root).ok()?;
-    let mut v = places(w).unwrap_or_else(|| offered(header_places(&regions), w));
+    let mut v = places(w).unwrap_or_else(|| offered(started(&regions, header_places(&regions)), w));
     v.retain(|p| p.stop);
     Some(v)
+}
+
+/// The start chosen for a place in the region it lies in (`metadata/`), where there is one and the
+/// bricks have the ground of it.
+fn chosen<'a>(regions: &'a [Arc<crate::world_bricks::Bricks>], p: &Place) -> Option<&'a m7_scene::metadata::Start> {
+    let five = p.home().parent(m7_scene::bricks::LIST_LEVEL);
+    let there = |c: Cell| regions.iter().any(|b| match &b.two {
+        Some(t) => t.bricks().contains(&c),
+        None => b.rows.contains_key(&(c.id(), m7_scene::bricks::Kind::Brick)),
+    });
+    let b = regions.iter().find(|b| b.cells.contains(&five))?;
+    m7_scene::metadata::start_for(&b.starts, &p.name, p.point).filter(|s| there(p.starting(s).brick))
+}
+
+/// These places, each where the car was chosen to start for it.
+fn started(regions: &[Arc<crate::world_bricks::Bricks>], v: impl IntoIterator<Item = Place>) -> Vec<Place> {
+    v.into_iter().map(|p| chosen(regions, &p).map(|s| p.starting(s)).unwrap_or(p)).collect()
+}
+
+/// Where the car was chosen to start for the place `p` of the world's own directory, in its metres, and
+/// its yaw; None: nothing was chosen for it.
+pub fn chosen_start(w: &World, p: &m7_scene::format::Place) -> Option<([f64; 2], f64)> {
+    let regions = crate::world_bricks::regions(&w.root).ok()?;
+    let at = m7_scene::s2cell::latlon_of_xyz(w.frame.xyz(p.p[0], p.p[1]));
+    let s = chosen(&regions, &Place::new(&p.name, &p.kind, at, None))?;
+    let to_local = |la: f64, lo: f64| w.frame.local_of(m7_scene::s2cell::xyz_of_latlon(la, lo));
+    Some((to_local(s.at[0], s.at[1]), crate::challenge_file::bearing_yaw(&to_local, s.at[0], s.at[1], s.heading_deg)))
 }
 
 /// The places with a start the bricks' headers name, each on the road nearest it.
@@ -380,5 +407,58 @@ mod played_tests {
         assert!(FILE_SCENES, "the tests read them");
         let e = no_file_scene(SceneId::Busa);
         assert!(e.contains("--scene world"), "{e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): its village's start is the one of
+    /// the set's file, for G, `--at` and the world's opening; without the file, and with one that is not
+    /// right, it is the road nearest the village.
+    #[test]
+    #[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_PLAIN"]
+    fn a_place_starts_where_its_file_says() {
+        let area = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/expected.json");
+        let want: serde_json::Value = serde_json::from_slice(&std::fs::read(area).unwrap()).unwrap();
+        let start = &want["start"];
+        let pair = |v: &serde_json::Value| [v[0].as_f64().unwrap(), v[1].as_f64().unwrap()];
+        let folder = |k: &str| PathBuf::from(std::env::var(k).expect(k));
+        // (the told set with a file cut short in the place of its own)
+        let bad = std::env::temp_dir().join(format!("m7-bad-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bad);
+        copy(&folder("M7_MADE_UP"), &bad);
+        let file = std::fs::read_dir(bad.join("metadata/starts")).unwrap().next().unwrap().unwrap().path();
+        std::fs::write(&file, "{\"starts\": [").unwrap();
+        for (root, told) in [(folder("M7_MADE_UP"), true), (folder("M7_MADE_UP_PLAIN"), false), (bad.clone(), false)] {
+            let said = root.display();
+            let list = listed(&root).expect("a list");
+            let p = list.iter().find(|p| Some(p.name.as_str()) == start["place"].as_str()).expect("the village");
+            let near = |a: [f64; 2], b: [f64; 2]| m7_scene::places::metres(a, b);
+            assert!(near(p.point, pair(&start["point"])) < 0.02 && p.stop, "{said}");
+            let w = World::open(&root, None).unwrap();
+            let (at, yaw) = w.layout().spawn;
+            let at = m7_scene::s2cell::latlon_of_xyz(w.frame.xyz(at[0], at[1]));
+            if told {
+                assert_eq!((p.at, p.heading_deg), (pair(&start["at"]), start["bearing"].as_f64()), "{said}");
+                assert!(near(at, p.at) < 0.01, "{said}: opened {} m from the start", near(at, p.at));
+                let to_local = |la: f64, lo: f64| w.frame.local_of(m7_scene::s2cell::xyz_of_latlon(la, lo));
+                let asked = crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], p.heading_deg.unwrap());
+                assert!((yaw - asked).cos() > 0.999_999, "{said}: {yaw} for {asked}");
+            } else {
+                assert_eq!((p.at, p.heading_deg), (p.point, None), "{said}");
+                assert!(near(at, pair(&start["at"])) > 20.0, "{said}: opened at the start of a file it has not");
+            }
+        }
+        std::fs::remove_dir_all(bad).unwrap();
+    }
+
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().map(|e| e.unwrap()) {
+            let to = to.join(e.file_name());
+            if e.path().is_dir() { copy(&e.path(), &to) } else { drop(std::fs::copy(e.path(), to).unwrap()) }
+        }
     }
 }

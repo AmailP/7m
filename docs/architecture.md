@@ -57,6 +57,24 @@ OSM -------------------/
 The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
 ourselves goes to the baker whose source it overrides, in that source's form (none is in either so far). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
+
+A set of bricks has a third folder, `metadata/`, which passes both bakers by:
+
+```
+assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
+```
+
+| Folder | What is in it | Written by | Licence |
+| --- | --- | --- | --- |
+| `osm/` | the map | the ODbL Baker | ODbL 1.0 |
+| `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
+| `metadata/` | what we choose for the game: where a car starts in a place | `m7-metadata`, from `assets/metadata/` | the game's own code's |
+
+The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
+of neither the map nor the heights, which can change without a bake. Every file in it names a place by its plain
+name and a point near it, and one with a way, node or relation number of the map is refused. It holds `starts/` (a file for each level-5 cell); another
+kind of file gets a folder of its own beside that. It lies in the set, so a folder, a zip, an address and a package all carry it, and
+a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
 The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
 together and which nothing here can make any more, but for the lot's platform (`7m --bake-lot`).
 
@@ -610,7 +628,9 @@ Points that hold the design together:
   brick lists (`Bricks::places`; `scene::places`), leaves out a place whose starting brick is absent, adds the
   challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
   `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
-  for the others, and with no list, the headers' places are used.
+  for the others, and with no list, the headers' places are used. Where the set's `metadata/starts/<token>.json`
+  (`m7_scene::metadata`, `Bricks::starts`) has a start for a place, the car is put exactly there (`scene::started`, and
+  `World::layout` for the world's opening); a file that is not right is named in the log and left out.
   The globe shows one of two sources, this machine's bricks or the online ones
   (`world_fetch::Side`), each read by a `Fetcher` of its own; a jump opens its world at that
   source's folder (`globe_jump::start` → `Sim::set_world_at` → `world_store::open_at`, kept by

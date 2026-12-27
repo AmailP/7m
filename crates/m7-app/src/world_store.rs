@@ -594,9 +594,11 @@ impl World {
         let s = self.directory.start;
         // (a start that is a place's own point, which is all a header of `osm/` gives, is taken to the
         // road, as G and `--at` take that place: the ground round it is in memory by now)
-        let bare = self.directory.places.iter().any(|p| p.start == Some(s) && s == [p.p[0], p.p[1], 0.0]);
-        let on = bare.then(|| crate::globe_jump::start_road(self, [s[0], s[1]], None)).flatten();
-        l.spawn = on.map_or(([s[0], s[1]], s[2]), |(q, yaw, ..)| (q, yaw));
+        let of = self.directory.places.iter().filter(|p| p.start == Some(s));
+        let bare = of.clone().any(|p| s == [p.p[0], p.p[1], 0.0]);
+        let on = || bare.then(|| crate::globe_jump::start_road(self, [s[0], s[1]], None)).flatten().map(|(q, yaw, ..)| (q, yaw));
+        // (where a start was chosen for that place, exactly there)
+        l.spawn = of.clone().find_map(|p| crate::scene::chosen_start(self, p)).or_else(on).unwrap_or(([s[0], s[1]], s[2]));
         l
     }
 

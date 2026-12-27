@@ -155,7 +155,7 @@ a shell pattern's `*` passes a `/`, so `v*/5/*` reaches `v11/osm/5/`):
 
 | Keys | Cache-Control |
 |---|---|
-| `v*/5/*` (lists, places, lists of pictures), `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
+| `v*/5/*` (lists, places, lists of pictures), `v*/metadata/*`, `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
 | everything else under `v*/` | `public, max-age=31536000, immutable` |
 
 Content-Type is `application/octet-stream`. Each set's licence is the one the bake wrote
@@ -173,14 +173,15 @@ DIR is the bricks' folder or holds it as `v11/`, and is the whole set to be onli
 2. The bucket's keys under `v11/` are listed (paged), and its index and lists fetched
    **through the S3 endpoint**, not the public address (whose copies may be five minutes
    old). One that is not whole stops the run before any upload; so does a cell the bucket's
-   lists hold and DIR's do not, and a cell with pictures there and none in DIR.
+   lists hold and DIR's do not, a cell with pictures there and none in DIR, and a file of
+   `metadata/` that DIR does not have.
 3. An object the bucket holds under the same name must have the same size, or the run
    stops before uploading anything; one it holds is not uploaded again. The objects DIR's
    lists name and the bucket does not hold are uploaded one level at a time (13, 11, 9),
    eight at once, and each is read back **through the public address**, as a player would
    read it, compared byte for byte (SHA-256) and with its Cache-Control. A level must be
    whole before the next begins. An object no list names stays behind.
-4. Only then, one at a time and in this order, the licences, the places, the pictures'
+4. Only then, one at a time and in this order, the licences, the starts, the places, the pictures'
    lists, the lists, then the index, each when its bytes differ from what the bucket holds
    (the listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
    Cache-Control (its headers asked of the S3 endpoint, `HEAD`), each read back **through
@@ -272,13 +273,14 @@ licence, each with its `LICENCE.txt`:
 | `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (2.7) |
 | `v11/osm/5/<token>.top.m7l` | which pictures there are in a level-5 cell, and how they were made; asked for once, and an address that answers 404 has none: its bricks are shown plain on the globe |
 | `v11/index.m7i` | the level-5 cells that have a list |
+| `v11/metadata/starts/<token>.json`, `v11/metadata/LICENCE.txt` | where a car starts in the places of a level-5 cell: our own choice, under the licence of the game's code (`m7_scene::metadata`), put there by `m7-metadata`. Asked for once as the bricks are opened, so online after the player chose the online bricks; an address that answers 404 has none: the road nearest each place |
 | `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
 
 Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name.
 
 `scripts/publish-world.sh DIR` publishes them (2.2). `7m --check-bricks DIR` reads the index,
-the lists, every object they name under its own checksum, the places, the pictures and the
+the lists, every object they name under its own checksum, the places, the chosen starts, the pictures and the
 licences, and refuses a file that format v11 does not have, by name: each format's files lie
 in a folder of their own. That does not look at what the bricks show:
 before a set goes up, `M7_WORLD=DIR cargo test --release -p m7-scene --test buildings` holds it to

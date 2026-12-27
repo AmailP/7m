@@ -292,6 +292,30 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     }
 }
 
+/// The third folder of a set, `metadata/`, is what we choose for the game: no baker knows of it, and
+/// what its sources (`assets/metadata/`) say is compiled into no program.
+#[test]
+fn what_we_choose_for_the_game_is_no_bakers_and_in_no_program() {
+    let (mut found, mut known) = (Vec::new(), 0);
+    let mut todo: Vec<PathBuf> = std::fs::read_dir(crates()).unwrap().map(|e| e.unwrap().path().join("src")).filter(|p| p.is_dir()).collect();
+    while let Some(at) = todo.pop() {
+        for p in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let t = std::fs::read_to_string(&p).unwrap();
+                let walled = WALLED.iter().any(|w| p.starts_with(crates().join(w.0)));
+                known += usize::from(t.contains("metadata::starts_of"));
+                let embeds = |l: &str| l.contains("include") && l.contains("assets/metadata");
+                let bakes = |l: &str| walled && ["\"metadata", "metadata/", "LICENCE-metadata"].iter().any(|w| l.contains(w));
+                found.extend(t.lines().filter(|l| embeds(l) || bakes(l)).map(|l| format!("{}: {}", p.display(), l.trim())));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    assert!(known > 0, "the game reads it by another name: this test looks for the wrong one");
+}
+
 /// A file without its module of tests: from its first line to the first that closes at the margin.
 fn without_tests(t: &str) -> String {
     let Some((code, rest)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return t.into() };
