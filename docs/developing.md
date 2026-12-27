@@ -236,9 +236,9 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   such a block by the part of it that it sees.
 - **Where a car starts in a place** is a file of ours: `assets/metadata/starts/`, one file per area, each start with the
   place's `name`, a point `near` it, the point `at` which the car stands (latitude, longitude) and its compass bearing `heading_deg`. `cargo run --release -p m7-scene --bin
-  m7-metadata -- SET` checks them and puts them into a set of bricks as its folder `metadata/` (SET holds `osm/` and `open/`), with no
+  m7-metadata -- SET` checks them and puts them into a set of bricks as its folder `metadata/` (SET: a set of format v12, with its `osm/` and `open/`), with no
   bake. The name is the map's, letter for letter, and both points lie within 1500 m of the place. A town or village without a start has the road nearest it; a hamlet or
-  a suburb is a place for `--at` once it has one. A start that fits no place is named in the game's log. The game reads the file with the set, so
+  a suburb is a place for `--at` once it has one. A start that fits no place is named in the game's log when the places are listed (G, `--at`). The game reads the file with the set, so
   a new start needs no build: the made-up area's comes this way too. The zip and `scripts/publish-world.sh` take the folder with the set.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or

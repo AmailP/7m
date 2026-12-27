@@ -123,7 +123,7 @@ pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
         // (said once a run for each)
         static SAID: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
         for s in idle(&regions, &v) {
-            let line = format!("{}: the start for {} near {:?} is for no place here", root.display(), s.name, s.near);
+            let line = format!("{}: the start for {} near {:?} fits no place, or its ground is not here", root.display(), s.name, s.near);
             if SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(line.clone()) {
                 bevy::log::warn!("{line}");
             }
@@ -451,7 +451,7 @@ mod tests {
         let folder = |k: &str| PathBuf::from(std::env::var(k).expect(k));
         // (the told set with another file in the place of its own: one cut short, and one that has the
         // village under another name)
-        let other = |name: &str, change: fn(String) -> String| {
+        let other = |name: &str, change: &dyn Fn(String) -> String| {
             let to = std::env::temp_dir().join(format!("m7-start-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&to);
             copy(&folder("M7_MADE_UP"), &to);
@@ -460,8 +460,8 @@ mod tests {
             std::fs::write(&file, change(text)).unwrap();
             to
         };
-        let bad = other("bad", |t| t[..t.len() / 2].into());
-        let lost = other("lost", |t| t.replace("Borgo Inventato", "Borgo"));
+        let bad = other("bad", &|t| t[..t.len() / 2].into());
+        let lost = other("lost", &|t| t.replace(start["place"].as_str().unwrap(), "Nowhere"));
         // (the hamlet, which has no start of its own, is a place to go to where one was chosen for it)
         for (root, told, hamlet, off) in [(folder("M7_MADE_UP"), true, true, 0), (folder("M7_MADE_UP_PLAIN"), false, false, 0), (bad.clone(), false, false, 0), (lost.clone(), false, true, 1)] {
             let said = root.display();
@@ -487,7 +487,9 @@ mod tests {
                 assert!(near(at, pair(&start["at"])) > 20.0, "{said}: opened at the start of a file it has not");
             }
         }
-        [bad, lost].map(|d| std::fs::remove_dir_all(d).unwrap());
+        for d in [bad, lost] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     fn copy(from: &std::path::Path, to: &std::path::Path) {

@@ -1,7 +1,7 @@
 //! Puts what we choose ourselves for the game (`assets/metadata/`) into a set of scene bricks, as its
 //! folder `metadata/` (`m7_scene::metadata`): checked first, and written only when all of it is right.
 //!
-//!   m7-metadata SET [SOURCES]     SET: the folder that holds `osm/` and `open/`;
+//!   m7-metadata SET [SOURCES]     SET: the folder of a set of format v12 (`osm/`, `open/`);
 //!                                 SOURCES: `assets/metadata` unless given
 
 use std::path::Path;
