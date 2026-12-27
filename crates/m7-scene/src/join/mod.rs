@@ -36,7 +36,7 @@ pub use meets::Square;
 pub use near::MARGIN;
 pub use round::{Maps, Rim};
 
-use crate::format::{paint, wall, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
+use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
 use land::Land;
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
@@ -57,21 +57,11 @@ pub fn frame(c: Cell) -> FrameRec {
 }
 
 /// The terrain of a joined scene, all its ground in it (the coarse too). Sets down what stands on the measured ground where the finished terrain lies lower (beside
-/// a road a steep bank is cut back): the trees, lamps and signs on it, and a terrace's wall that would hang
-/// more than half a metre over it left out there.
+/// a road a steep bank is cut back): the trees, lamps and signs on it.
 pub fn set_down(s: &mut Scene) -> crate::SceneTerrain {
     let mut terrain = crate::SceneTerrain::bare(s);
     for t in &mut s.trees {
         t.p[1] = terrain.ground_at(t.p[0] as f64, t.p[2] as f64) as f32;
-    }
-    let (terraces, others) = std::mem::take(&mut s.walls).into_iter().partition(|w| w.kind == wall::TERRACE);
-    s.walls = others;
-    for w in terraces as Vec<Wall> {
-        let stands: Vec<usize> = (0..w.pts.len()).filter(|&i| w.foot[i] - terrain.ground_at(w.pts[i][0], w.pts[i][1]) < 0.5).collect();
-        for run in stands.chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
-            let of = |v: &[f64]| run.iter().map(|&i| v[i]).collect();
-            s.walls.push(Wall { pts: run.iter().map(|&i| w.pts[i]).collect(), foot: of(&w.foot), top: of(&w.top), ..w });
-        }
     }
     terrain.lay_ground_set(s);
     for p in &mut s.props {
@@ -272,7 +262,7 @@ impl Base {
         s.rails = clear.rails(things::rails_beside(map, &land, &roads, &plan));
         s.buildings = self.houses;
         let holding = clear.walls(holding, false);
-        s.walls = clear.walls(things::walls(map, &land.ground.steps, &land, &roads, plan.houses(), &holding), true);
+        s.walls = clear.walls(things::walls(map, &land, &roads, &holding), true);
         s.cover = things::cover(map, &land);
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(clear.walls(roads.walls(), false));

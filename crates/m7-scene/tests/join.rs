@@ -905,19 +905,15 @@ fn a_road_over_a_step_in_the_ground_bends_no_tighter_than_a_car_can_follow() {
     assert!((y[0] - 20.0).abs() < 0.05 && (y[120] - 26.0).abs() < 0.05, "{} {}", y[0], y[120]);
 }
 
-/// A step in the ground close beside a road is the road's own bank, and one close to a house its
-/// garden's edge: no terrace wall stands there.
+/// The lidar's steps in the ground draw no wall: a field's edge is the ground's own shape.
 #[test]
-fn a_step_beside_a_road_or_a_house_is_no_terrace() {
+fn a_step_in_the_ground_is_no_wall() {
     let m = middle(cell());
     let at = |x: f64, z: f64| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32);
-    let mut g = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
-    // (the road's verge ends 4.1 m from its line)
-    g.steps = [8.0, 12.0, 33.0, 36.0].map(|z| Step { pts: [60.0, 64.0, 68.0].map(|x| at(x, z)).to_vec(), foot: vec![2000; 3], top: vec![2150; 3] }).to_vec();
-    let house = Line { id: 5, pts: ring([m[0] + 55.0, m[1] + 20.0], [m[0] + 75.0, m[1] + 30.0]).to_vec(), ..Default::default() };
-    let s = joined(&Brick { roads: vec![road(m, 200)], houses: vec![house], ..Default::default() }, &g);
-    let left: Vec<f64> = s.walls.iter().filter(|w| w.kind == wall::TERRACE).map(|w| (w.pts[0][1] - m[1]).round()).collect();
-    assert_eq!(left, [12.0, 36.0]);
+    let mut g = ground(cell(), |p| Some(if p[1] > m[1] + 36.0 { 21.5 } else { 20.0 }), |_| 0.0, |_| None);
+    g.steps = [12.0, 36.0].map(|z| Step { pts: [60.0, 64.0, 68.0].map(|x| at(x, z)).to_vec(), foot: vec![2000; 3], top: vec![2150; 3] }).to_vec();
+    let s = joined(&Brick { roads: vec![road(m, 200)], ..Default::default() }, &g);
+    assert!(s.walls.is_empty(), "{:?}", s.walls);
 }
 
 /// A road high on the hill beside a main road, a lane or its like: its bank ends at the main road's
@@ -1013,8 +1009,6 @@ fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
     let trees = s.trees.len();
     join::set_down(&mut s);
     assert!(over(&s) < 0.01 && s.trees.len() == trees, "{}", over(&s));
-    let left: Vec<f64> = s.walls.iter().filter(|w| w.kind == m7_scene::format::wall::TERRACE).map(|w| w.pts[0][1] - m[1]).collect();
-    assert_eq!(left.iter().map(|z| z.round()).collect::<Vec<_>>(), [40.0]);
     s.props.push(m7_scene::format::Prop { kind: prop::SPEED_LIMIT, p: [m[0] + 100.0, 50.0, m[1] + 12.0], yaw: 0.0, value: 50.0 });
     let t = join::set_down(&mut s);
     assert!((s.props[0].p[1] - t.height_at(m[0] + 100.0, m[1] + 12.0)).abs() < 1e-9);

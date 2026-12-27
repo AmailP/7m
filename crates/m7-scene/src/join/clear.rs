@@ -5,7 +5,7 @@
 use super::meets::{square_of, Plan, Square};
 use super::plan::{dist, P2};
 use super::roads::Roads;
-use crate::format::{wall, Line3, Patch, Wall};
+use crate::format::{Line3, Patch, Wall};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -79,7 +79,6 @@ impl<'a> Clear<'a> {
     /// The walls without what stands on paving.
     pub fn walls(&self, walls: Vec<Wall>, mapped: bool) -> Vec<Wall> {
         let one = |w: Wall| {
-            let mapped = mapped && w.kind != wall::TERRACE;
             let mix = |v: &[f64], (i, f): Place| v[i] + f * (v[i + 1] - v[i]);
             let place = |(i, f): Place| [0, 1].map(|d| w.pts[i][d] + f * (w.pts[i + 1][d] - w.pts[i][d]));
             match self.parts(&w.pts, |p, at| self.on(p, 0.5 * w.thick, [mix(&w.foot, at), mix(&w.top, at)], mapped)) {

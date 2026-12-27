@@ -13,7 +13,7 @@ use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
 use m7_osm_format::{barrier, house, key, land, line, over, roof as said, thing, way, Brick, Line};
-use m7_open_format::{Step, Top, NODE};
+use m7_open_format::{Top, NODE};
 
 /// Plaster: whites, creams, ochres, pale pinks (as photographs of the coast's towns show
 /// them; our own choice of colours).
@@ -395,14 +395,10 @@ pub fn town<'a>(map: &Brick, houses: &'a Outlines, land: &Land) -> impl Fn(P2) -
     move |p| town(p) || among(p)
 }
 
-/// The walls of the map and the steps the lidar shows in the ground, off the roads. `held`: the
-/// walls that hold the roads; what lies this near to one [m] is the same step. A step so near to a
-/// road's edge is the road's own bank, and one so near to a house its garden's edge [m] (estimates):
-/// no terrace.
-pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads, houses: &Outlines, held: &[Wall]) -> Vec<Wall> {
+/// The walls of the map, off the roads, with `held`, the walls that hold the roads: a retaining wall
+/// of the map this near to one [m] is the same one.
+pub fn walls(map: &Brick, land: &Land, roads: &Roads, held: &[Wall]) -> Vec<Wall> {
     const SAME: f64 = 3.0;
-    const BANK: f64 = 6.0;
-    const GARDEN: f64 = 4.0;
     let mut out = held.to_vec();
     let mut near = Boxes::new(8.0);
     let parts: Vec<[P2; 2]> = held.iter().flat_map(|w| w.pts.windows(2)).map(|w| [w[0], w[1]]).collect();
@@ -438,17 +434,6 @@ pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads, houses: &O
             };
             let y: Vec<[f64; 2]> = run.iter().map(|&i| of(i)).collect();
             out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick, kind });
-        }
-    }
-    let by_house = |p: P2| {
-        houses.near.find(crate::world::grow(bounds([&p]), GARDEN)).iter().map(|h| &houses.rings[*h]).any(|r| inside(r, p) || (0..r.len()).any(|i| to_piece(p, r[i], r[(i + 1) % r.len()]) < GARDEN))
-    };
-    for s in steps {
-        let pts = metres(&s.pts);
-        let free: Vec<usize> = (0..pts.len()).filter(|&i| roads.gap(pts[i], |_, _| false) > BANK && !by_house(pts[i]) && land.wet(pts[i]) == DRY && other(pts[i])).collect();
-        for run in free.chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
-            let y = |v: &[i32]| run.iter().map(|&i| v[i] as f64 * 0.01).collect();
-            out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y(&s.foot), top: y(&s.top), thick: 0.5, kind: wall::TERRACE });
         }
     }
     out
@@ -1058,7 +1043,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
     };
     // (3 m clear of a house and of a wall 1 m, of a track 4 m: a wall's node counts as 2 m on)
     houses.iter().for_each(|h| stamp(&[&h.pts[..], &h.pts[..1]].concat(), 0.0));
-    walls.iter().filter(|w| w.kind != wall::TERRACE).for_each(|w| stamp(&w.pts, 1.5));
+    walls.iter().for_each(|w| stamp(&w.pts, 1.5));
     rails(map).for_each(|l| stamp(&metres(&l.pts), -1.0));
     tracks(map).for_each(|l| stamp(&metres(&l.pts), 0.5));
     w.spread(&mut taken);
