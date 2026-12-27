@@ -245,6 +245,15 @@ fn guard_rails_belong_to_fast_roads_over_falling_ground() {
     assert_eq!(rails(way::MOTORWAY, true, false, &falls(5.5)).len(), 1);
     assert!(rails(way::UNCLASSIFIED, false, false, &cliff).is_empty());
     assert!(rails(way::SERVICE, false, false, &cliff).is_empty());
+    // (but as wide as a road of two full lanes and its shoulders, by the map, it is one)
+    let wide = |cm: i32| {
+        let mut r = road(m, 300);
+        r.ways[0].kind = way::UNCLASSIFIED;
+        r.ways[0].tags = tags(&[(key::WIDTH, cm)]);
+        let edge = 0.005 * cm as f64 + 1.1;
+        joined(&Brick { roads: vec![r], ..Default::default() }, &ground(cell(), beside(m, -edge, 1.0, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None)).rails.len()
+    };
+    assert_eq!((wide(840), wide(850)), (0, 1));
     // (a rail the map draws beside a road stands at that road's edge)
     let lane = rails(way::SERVICE, false, true, &cliff);
     assert!(lane.len() == 1 && (38..=46).contains(&lane[0]), "{lane:?}");

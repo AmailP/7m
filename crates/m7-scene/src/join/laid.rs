@@ -79,6 +79,9 @@ pub struct Laid {
     pub name: String,
     pub ways: Vec<u64>,
     pub lanes: u8,
+    /// A lane by its class that the map gives the width of a local road (type F, which the table of
+    /// guard rails of DM 2367/2004 has): 8.5 m with its shoulders (not checked in the road norm).
+    pub wide: bool,
     /// One way only, along its points.
     pub oneway: bool,
     /// The number of its first point in the whole road, that road's last one, and from one to
@@ -113,6 +116,7 @@ impl Laid {
         Laid {
             name: self.name.clone(),
             ways: self.ways.clone(),
+            wide: self.wide,
             first: self.first + a,
             pts: self.pts[a..=b].to_vec(),
             normals: self.normals[a..=b].to_vec(),
@@ -625,6 +629,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
         name: long.name.into(),
         ways,
         lanes: lanes(long).unwrap_or(if oneway(long) { 1.0 } else { 2.0 }) as u8,
+        wide: long.kind == way::UNCLASSIFIED && long.tags.get(key::WIDTH).is_some_and(|w| w >= 850),
         oneway: oneway(long),
         first,
         last,

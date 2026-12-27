@@ -78,6 +78,8 @@ pub struct Roads {
     /// Per road, whether a point is on a bridge or in a tunnel.
     pub off_ground: Vec<Vec<bool>>,
     class: Vec<Class>,
+    /// [`Laid::wide`]
+    wide: Vec<bool>,
     near: HashMap<(i32, i32), Vec<(u32, u32)>>,
 }
 
@@ -628,7 +630,7 @@ impl Roads {
 
     pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>, land: &Land) -> Roads {
         let (decks, ends) = (Decks::new(laid, rails), ends(laid, land));
-        let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), near: HashMap::new() };
+        let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), wide: Vec::new(), near: HashMap::new() };
         for r in laid {
             let ri = out.roads.len();
             let (pts, ds) = (&r.pts, r.ds);
@@ -710,6 +712,7 @@ impl Roads {
             });
             out.off_ground.push(off);
             out.class.push(r.class);
+            out.wide.push(r.wide);
             out.roads.push(Road { name: r.name.clone(), kind, osm: r.ways.clone(), lanes: r.lanes, oneway: r.oneway, samples });
         }
         out.stand_piers(land);
@@ -819,11 +822,11 @@ impl Roads {
     /// (DM 223/1992, art. 2). By the road classes of DM 6792/2001 those are the motorways, and
     /// outside towns the main, the provincial and the wider local roads (from 8.5 m across). Which
     /// of the map's types they are is our reading: motorways everywhere; outside towns the types
-    /// down to tertiary, and the slip roads. An unclassified road is a lane, narrower than that.
+    /// down to tertiary, and the slip roads. An unclassified road is a lane, narrower than that, unless the map gives it the width.
     pub fn fast(&self, road: usize, p: P2, town: impl Fn(P2) -> bool) -> bool {
         match self.class[road] {
             Class::Motorway => true,
-            Class::Street => false,
+            Class::Street => self.wide[road] && !town(p),
             Class::Main | Class::Road | Class::Link => !town(p),
         }
     }

@@ -4360,7 +4360,7 @@ fn barrier(tiles: &mut Tiles, pts: &[[f64; 3]]) {
 /// 3 kV DC: OSM `electrified=contact_line`): a mast every 50 m beside the track, its
 /// cantilever over the track and the contact wire.
 /// Level crossing (Italian style, drawn only): the rails' heads and dark flangeway strips
-/// inside them across the road, as its paint; on each road approach, on the traffic's right, a St Andrew's cross (white
+/// inside them across the road, as its paint; on each road approach, where `Crossing::posts` finds room, a St Andrew's cross (white
 /// boards edged red) on a post and a half barrier with its red-and-white boom raised; a
 /// small relay cabin beside the track.
 fn level_crossing(tiles: &mut Tiles, scene: &m7_scene::Scene, t: &SceneTerrain, c: &m7_scene::terrain::Crossing) {
@@ -4416,25 +4416,17 @@ fn level_crossing(tiles: &mut Tiles, scene: &m7_scene::Scene, t: &SceneTerrain, 
         }
     }
     let td = c.along();
-    let rt = c.road_dir;
-    let sin = (rt[0] * td[1] - rt[1] * td[0]).abs().max(0.3);
-    let hw = c.hw[0].max(c.hw[1]);
     let ground = |p: [f64; 2]| t.height_at_bare(p[0], p[1]);
-    for dir in [-1.0f64, 1.0] {
-        // (traffic approaching from this side drives along -dir * rt; its right)
-        let right = [dir * rt[1], -dir * rt[0]];
-        let along = 3.2 / sin + 2.5;
-        let at = |a: f64, r: f64| {
-            [
-                c.centre[0] + dir * a * rt[0] + r * right[0],
-                c.centre[1] + dir * a * rt[1] + r * right[1],
-            ]
-        };
-        let yaw =
-            Quat::from_rotation_arc(Vec3::X, Vec3::new(right[0] as f32, 0.0, right[1] as f32));
-        let face = Vec3::new((dir * rt[0]) as f32, 0.0, (dir * rt[1]) as f32);
+    for [gate, boards] in c.posts(t, scene).into_iter().flatten() {
+        // (across the road from it to the post, and towards the traffic that comes)
+        let across = |q: &m7_scene::terrain::Stand| Vec3::new(q.out[0] as f32, 0.0, q.out[1] as f32);
+        let out = across(&boards);
+        let yaw = Quat::from_rotation_arc(Vec3::X, out);
+        let from = Vec3::new((boards.at[0] - c.centre[0]) as f32, 0.0, (boards.at[1] - c.centre[1]) as f32);
+        let face = Vec3::new(-out.z, 0.0, out.x);
+        let face = if face.dot(from) < 0.0 { -face } else { face };
         // St Andrew's cross.
-        let p = at(along + 1.5, hw + 1.1);
+        let p = boards.at;
         let g = ground(p) as f32;
         let base = v3(p[0], g as f64, p[1]);
         bld.colour = [0.55, 0.56, 0.56, 1.0];
@@ -4448,17 +4440,16 @@ fn level_crossing(tiles: &mut Tiles, scene: &m7_scene::Scene, t: &SceneTerrain, 
             bld.cuboid(c0, Vec3::new(0.57, 0.06, 0.025), rot);
         }
         // Half barrier: cabinet and the raised boom (striped), leaning back a little.
-        let q = at(along, hw + 0.7);
+        let (q, right) = (gate.at, across(&gate));
+        let yaw = Quat::from_rotation_arc(Vec3::X, right);
         let gq = ground(q) as f32;
         let bq = v3(q[0], gq as f64, q[1]);
         bld.colour = [0.62, 0.63, 0.60, 1.0];
         bld.cuboid(bq + Vec3::Y * 0.55, Vec3::new(0.22, 0.55, 0.22), yaw);
-        let len = (hw + 0.4) as f32;
+        let len = (gate.half + 0.4) as f32;
         let segs = 6;
         let tilt = Quat::from_axis_angle(
-            Vec3::new(right[0] as f32, 0.0, right[1] as f32)
-                .cross(Vec3::Y)
-                .normalize_or_zero(),
+            right.cross(Vec3::Y).normalize_or_zero(),
             0.08,
         );
         for k in 0..segs {

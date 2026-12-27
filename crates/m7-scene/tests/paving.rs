@@ -254,6 +254,42 @@ fn roads_that_end_at_one_place_end_at_one_height() {
     assert!(all.is_empty(), "{}", all.join("\n"));
 }
 
+/// A level crossing's barrier and crossed boards stand beside the road on both ways up to it, on the
+/// ground at the road's level: not on paving, not on the track, and with no wall or house between
+/// the road and them, under them or over them.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn a_crossings_signs_stand_beside_the_road() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let all = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        let mut out = Vec::new();
+        for (x, side) in t.crossings().iter().flat_map(|x| x.posts(&t, &s).into_iter().map(move |p| (x, p))) {
+            let Some(stands) = side else {
+                out.push(format!("{} NOT: no place", place(c, x.centre)));
+                continue;
+            };
+            for (q, what) in stands.iter().zip(["barrier", "boards"]) {
+                let at = |f: f64| [0, 1].map(|d| q.at[d] - f * q.out[d]);
+                // (the road's own line, by its samples)
+                let near = s.roads[x.road].samples.iter().map(|r| ((r.p[0] - q.at[0]).hypot(r.p[1] - q.at[1]), r)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+                let up = t.height_at_bare(q.at[0], q.at[1]) - near.y;
+                let from = (near.p[0] - q.at[0]).hypot(near.p[1] - q.at[1]);
+                let gap = |w: &m7_scene::format::Wall, p: P2| w.pts.windows(2).map(|e| edge(&[e[0], e[1]], p)).fold(f64::MAX, f64::min) - 0.5 * w.thick;
+                let wall = s.walls.iter().filter(|w| w.kind != wall::KERB).map(|w| (0..8).map(|k| gap(w, at(0.1 * k as f64))).fold(f64::MAX, f64::min)).fold(f64::MAX, f64::min);
+                let track = s.railway.iter().flat_map(|l| l.pts.windows(2)).map(|e| edge(&[[e[0][0], e[0][2]], [e[1][0], e[1][2]]], q.at)).fold(f64::MAX, f64::min);
+                let paved = t.hits(q.at[0], q.at[1]).iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() < h.lat.asphalt(h.d)) || t.patch_sdf(q.at[0], q.at[1]).is_some_and(|p| p.1 < 0.0);
+                let house = s.buildings.iter().any(|b| inside(&b.pts, q.at));
+                let ok = up.abs() < 0.6 && wall > 0.1 && track > 2.4 && !paved && !house && from < q.half + 1.6;
+                out.push(format!("{} {what} {}: ground {up:.2} m over the road, {:.1} m past its edge, {wall:.1} m from a wall, {track:.1} m from the track{}{}", place(c, q.at), if ok { "stands" } else { "NOT" }, from - q.half, if paved { ", on paving" } else { "" }, if house { ", in a house" } else { "" }));
+            }
+        }
+        out
+    });
+    println!("{} places:\n{}", all.len(), all.join("\n"));
+    assert!(!all.iter().any(|l| l.contains("NOT")), "{}", all.join("\n"));
+}
+
 fn inside(ring: &[P2], p: P2) -> bool {
     (0..ring.len()).filter(|&i| {
         let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);

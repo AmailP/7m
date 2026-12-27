@@ -109,6 +109,69 @@ impl Crossing {
         };
         (0..32).map(at).find(free)
     }
+
+    /// The barrier and the crossed boards of the two ways up to it, on the traffic's right (on its left
+    /// where the right has no room at all): beside the road's edge, on the ground at its level, off
+    /// every road, track and house, with no wall between. Where there is no room they stand further
+    /// from the track, the boards behind the barrier; `None`: no room within `POSTS` of it.
+    pub fn posts(&self, t: &SceneTerrain, s: &Scene) -> [Option<[Stand; 2]>; 2] {
+        let line = |a: [f64; 2], b: [f64; 2], p: [f64; 2]| {
+            let v = [b[0] - a[0], b[1] - a[1]];
+            let f = (((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / (v[0] * v[0] + v[1] * v[1]).max(1e-12)).clamp(0.0, 1.0);
+            (p[0] - a[0] - f * v[0]).hypot(p[1] - a[1] - f * v[1])
+        };
+        let near = |p: &[f64; 2]| (p[0] - self.centre[0]).hypot(p[1] - self.centre[1]) < POSTS + 20.0;
+        let track: Vec<_> = s.railway.iter().flat_map(|l| l.pts.windows(2)).map(|w| [[w[0][0], w[0][2]], [w[1][0], w[1][2]]]).filter(|w| w.iter().any(near) || line(w[0], w[1], self.centre) < POSTS).collect();
+        let off_track = |p: [f64; 2]| track.iter().map(|w| line(w[0], w[1], p)).fold(f64::INFINITY, f64::min);
+        let walls: Vec<_> = s.walls.iter().filter(|w| w.kind != crate::format::wall::KERB).flat_map(|w| w.pts.windows(2).map(|e| (e[0], e[1], 0.5 * w.thick))).filter(|w| near(&w.0) || near(&w.1)).collect();
+        let paved = |p: [f64; 2]| t.hits(p[0], p[1]).iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() < h.lat.asphalt(h.d) + 0.1) || t.patch_sdf(p[0], p[1]).is_some_and(|q| q.1 < 0.1);
+        let q = &s.roads[self.road].samples;
+        let off = |i: &usize| (q[*i].p[0] - self.centre[0]).hypot(q[*i].p[1] - self.centre[1]);
+        let here = (0..q.len()).min_by(|a, b| off(a).total_cmp(&off(b))).unwrap_or(0);
+        // (`wide`: how far the thing itself reaches)
+        let stand = |i: usize, side: f64, past: [f64; 3], wide: f64| {
+            let r = &q[i];
+            let half = r.hw[(side > 0.0) as usize];
+            let out = r.n.map(|n| side * n);
+            past.into_iter().find_map(|d| {
+                let at = |d: f64| [0, 1].map(|k| r.p[k] + (half + d) * out[k]);
+                let p = at(d);
+                let level = |p: [f64; 2]| (t.height_at_bare(p[0], p[1]) - r.y).abs() < LEVEL_POST;
+                let clear = |p: [f64; 2], by: f64| walls.iter().all(|w| line(w.0, w.1, p) > w.2 + by);
+                let free = level(p) && !paved(p) && off_track(p) > OFF_TRACK && clear(p, wide) && [0.0, 0.33, 0.67].iter().all(|f| clear(at(f * d), 0.0)) && !s.buildings.iter().any(|b| crate::backfill::inside_ring(&b.pts, p));
+                free.then_some(Stand { at: p, out, half })
+            })
+        };
+        [-1i64, 1].map(|dir| {
+            let on = |from: f64| {
+                let sum = |i: &usize| (q[*i].s - q[here].s).abs();
+                let all: Vec<usize> = if dir > 0 { (here..q.len()).collect() } else { (0..=here).rev().collect() };
+                all.into_iter().filter(move |i| (from..POSTS).contains(&sum(i))).map(move |i| (i, sum(&i)))
+            };
+            // (traffic comes towards the track: its right is the left of the way out)
+            [-(dir as f64), dir as f64].into_iter().find_map(|side| {
+                let (gate, s) = on(0.0).find_map(|(i, s)| Some((stand(i, side, [0.7, 0.5, 0.35], 0.25)?, s)))?;
+                let boards = on(s + 1.5).find_map(|(i, _)| stand(i, side, [1.1, 0.9, 0.7], 0.35))?;
+                Some([gate, boards])
+            })
+        })
+    }
+}
+
+/// How far from a level crossing's middle, along the road, its barriers and boards may stand, how far
+/// from a track at least (a gate stands 3 m from the nearer rail), and how much over or under the
+/// road's line [m] (chosen).
+const POSTS: f64 = 60.0;
+const OFF_TRACK: f64 = 3.7;
+const LEVEL_POST: f64 = 0.5;
+
+/// Where a barrier or a sign of a level crossing stands: the place, the way to it square from the
+/// road's line, and the road's half width there [m].
+#[derive(Clone, Copy, Debug)]
+pub struct Stand {
+    pub at: [f64; 2],
+    pub out: [f64; 2],
+    pub half: f64,
 }
 
 /// Within this distance of a tunnel portal a road whose embankment would fade over the
