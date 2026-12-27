@@ -324,15 +324,17 @@ struct Ends {
     /// Where a road begins or ends on a bridge or in a tunnel, with the deck's height where the lidar
     /// shows it.
     over: HashMap<[i64; 2], Option<f64>>,
+    /// Where a road's tunnel ends in the hill and another's goes on.
+    inside: BTreeMap<[i64; 2], f64>,
 }
 
-fn end_key(p: P2) -> [i64; 2] {
+pub(super) fn end_key(p: P2) -> [i64; 2] {
     p.map(|v| (v * 100.0).round() as i64)
 }
 
 /// Those of the roads whose end is on the ground, by the place; of several the largest road's.
 fn ends(laid: &[Laid], land: &Land) -> Ends {
-    let mut out = Ends { ground: HashMap::new(), over: HashMap::new() };
+    let mut out = Ends { ground: HashMap::new(), over: HashMap::new(), inside: BTreeMap::new() };
     for r in laid {
         let n = r.pts.len();
         for (whole, first) in r.ends().into_iter().zip([true, false]) {
@@ -355,6 +357,66 @@ fn ends(laid: &[Laid], land: &Land) -> Ends {
             if r.class < e.0 {
                 *e = (r.class, h);
             }
+        }
+    }
+    out.inside = inside(laid, land, &out.ground);
+    out
+}
+
+/// The deck's height where a road's bridge ends at the mouth of its tunnel, where the lidar shows enough of the
+/// deck: `first`, at the tunnel's first point.
+fn deck_at(r: &Laid, land: &Land, mouth: usize, first: bool) -> Option<f64> {
+    let s = r.spans.iter().find(|s| !s.tunnel && mouth.abs_diff(if first { s.to } else { s.from }) <= 2 && s.from >= r.first && s.to < r.first + r.pts.len())?;
+    let deck: Vec<f64> = (s.from..=s.to).filter_map(|i| land.flat(r.pts[i - r.first])).collect();
+    let seen = 5 * deck.len() >= 3 * (s.to - s.from + 1);
+    (if first { deck.last() } else { deck.first() }).copied().filter(|_| seen)
+}
+
+/// The heights where tunnels of two roads meet in the hill: they run as one, straight from the first mouth to
+/// the last.
+fn inside(laid: &[Laid], land: &Land, ground: &HashMap<[i64; 2], (Class, f64)>) -> BTreeMap<[i64; 2], f64> {
+    // (from each such place, the other ends of its tunnels: a height or a place like it, and how far [m])
+    let mut to: BTreeMap<[i64; 2], Vec<(Result<f64, [i64; 2]>, f64)>> = BTreeMap::new();
+    for r in laid {
+        let n = r.pts.len();
+        for s in r.spans.iter().filter(|s| s.tunnel && s.from >= r.first && s.to < r.first + n && s.to > s.from) {
+            let (a, b) = (s.from - r.first, s.to - r.first);
+            let end = |i: usize, past: std::ops::Range<usize>| {
+                let v: Vec<f64> = past.map(|k| land.at(r.pts[k])).filter(|h| h.is_finite()).collect();
+                let key = end_key(r.pts[i]);
+                let own = (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
+                deck_at(r, land, i + r.first, i == a).or(own).or_else(|| ground.get(&key).map(|g| g.1)).ok_or(key)
+            };
+            let ends = [end(a, a.saturating_sub(3)..a), end(b, b + 1..(b + 4).min(n))];
+            for (here, there) in [(ends[0], ends[1]), (ends[1], ends[0])] {
+                if let Err(key) = here {
+                    to.entry(key).or_default().push((there, (b - a) as f64 * r.ds));
+                }
+            }
+        }
+    }
+    to.retain(|_, v| v.len() > 1);
+    // Each place lies on the line between its neighbours: taken out one by one, a place hands its neighbours on
+    // to each other, and then has its height from those that were left.
+    let mut out: BTreeMap<[i64; 2], f64> = BTreeMap::new();
+    let (keys, mut order) = (to.keys().copied().collect::<Vec<_>>(), Vec::new());
+    for key in keys {
+        let mut v = to.remove(&key).unwrap();
+        v.retain(|(h, _)| *h != Err(key));
+        for (n, (h, far)) in v.iter().enumerate() {
+            let Err(next) = h else { continue };
+            let Some(on) = to.get_mut(next) else { continue };
+            on.retain(|(h, _)| *h != Err(key));
+            let all: f64 = v.iter().map(|(_, far)| 1.0 / far).sum();
+            on.extend(v.iter().enumerate().filter(|(m, (h, _))| *m != n && *h != Err(*next)).map(|(_, (h, on))| (*h, far * on * all)));
+        }
+        order.push((key, v));
+    }
+    for (key, v) in order.into_iter().rev() {
+        let known = v.iter().filter_map(|(h, far)| h.or_else(|k| out.get(&k).copied().ok_or(k)).ok().map(|h| (h / far, 1.0 / far)));
+        let (sum, all) = known.fold((0.0, 0.0), |s, k| (s.0 + k.0, s.1 + k.1));
+        if all > 0.0 {
+            out.insert(key, sum / all);
         }
     }
     out
@@ -462,7 +524,7 @@ fn profile(r: &Laid, decks: &Decks, ends: &Ends, land: &Land) -> Profile {
         };
         let (a_, b_) = (a as i64, b as i64);
         // (a road cut in two at a bridge's or a tunnel's end: the other part's)
-        let beyond = |i: usize| ends.ground.get(&end_key(pts[i])).map(|e| e.1);
+        let beyond = |i: usize| ends.ground.get(&end_key(pts[i])).map(|e| e.1).or_else(|| ends.inside.get(&end_key(pts[i])).copied().filter(|_| *tunnel));
         let start = past([a_ - 1, a_ - 2, a_ - 3]).or_else(|| beyond(a));
         let end = past([b_ + 1, b_ + 2, b_ + 3]).or_else(|| beyond(b));
         y[a..=b].fill(f64::NAN);

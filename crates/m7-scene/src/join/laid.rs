@@ -12,6 +12,7 @@ use crate::format::surf;
 use crate::world::grow;
 use m7_osm_format::{key, over, step, surface, way, Brick, Tags};
 use std::collections::HashMap;
+use std::hash::Hash;
 
 /// A road's verge [m]: gravel along a road between towns, and a strip beside a street (both
 /// chosen; the map does not say it).
@@ -199,19 +200,60 @@ impl Chain<'_> {
         (0..self.ways.len()).filter(|k| matches!(self.ways[*k].1.tags.get(key::OVER), Some(over::BRIDGE | over::TUNNEL))).map(|k| (self.ways[k].0, to(k))).filter(|s| s.1 > s.0).collect()
     }
 
-    /// Which of its pieces (each from a point to the next) belong to a bridge or tunnel that comes
-    /// `near` a brick, or to what leads up to it.
-    fn led(&self, near: &Near) -> Vec<bool> {
-        let mut led = vec![false; self.pts.len() - 1];
-        let mut spans = self.spans();
-        let on = |led: &[bool], s: &(usize, usize)| led[s.0..s.1].contains(&true) || near.meets(&metres(&self.pts[s.0..=s.1]));
-        while let Some(n) = spans.iter().position(|s| on(&led, s)) {
-            let (from, to) = spans.swap_remove(n);
-            let (from, to) = (self.at[from].saturating_sub(LEAD), self.at[to] + LEAD);
-            (0..led.len()).filter(|&i| self.at[i + 1] >= from && self.at[i] <= to).for_each(|i| led[i] = true);
+}
+
+/// The roads that go on from the end `from` of one, `left` of them, and where a road is shorter than that those
+/// that go on from its other end: each with whether it is entered at its first point, and how much of it.
+/// `road` gives a road's length and its ends, where they are the whole road's.
+pub fn onward<K: Copy + Eq + Hash>(from: Option<K>, left: u32, at: &HashMap<K, Vec<(usize, bool)>>, road: impl Fn(usize) -> (u32, [Option<K>; 2])) -> Vec<(usize, bool, u32)> {
+    let (mut out, mut most, mut next) = (Vec::new(), HashMap::new(), vec![(from, left)]);
+    while let Some((end, left)) = next.pop() {
+        let Some(p) = end.filter(|p| left > most.get(p).copied().unwrap_or(0)) else { continue };
+        most.insert(p, left);
+        for &(n, first) in at.get(&p).into_iter().flatten() {
+            out.push((n, first, left));
+            let (long, ends) = road(n);
+            next.push((ends[first as usize], left.saturating_sub(long)));
         }
-        led
     }
+    out
+}
+
+/// Which pieces of each road (each from a point to the next) belong to a bridge or tunnel that comes `near` a
+/// brick, or to what leads up to it. Where the road ends there, those that begin or end at the same point go on
+/// from it.
+fn led_of(chains: &[Chain], near: &Near) -> Vec<Vec<bool>> {
+    let mut led: Vec<Vec<bool>> = chains.iter().map(|c| vec![false; c.pts.len() - 1]).collect();
+    let mut spans: Vec<(usize, (usize, usize))> = chains.iter().enumerate().flat_map(|(n, c)| c.spans().into_iter().map(move |s| (n, s))).collect();
+    let (mut now, mut left): (Vec<_>, Vec<_>) = spans.into_iter().partition(|(n, s)| near.meets(&metres(&chains[*n].pts[s.0..=s.1])));
+    let mut at: HashMap<[i32; 2], Vec<(usize, bool)>> = HashMap::new();
+    let whole = |n: usize| {
+        let c: &Chain = &chains[n];
+        [(c.cut[0], c.pts[0]), (c.cut[1], c.pts[c.pts.len() - 1])].map(|(cut, p)| (!cut).then_some(p))
+    };
+    let long = |n: usize| chains[n].at[chains[n].at.len() - 1];
+    if !now.is_empty() {
+        (0..chains.len()).for_each(|n| whole(n).iter().zip([true, false]).for_each(|(p, first)| p.iter().for_each(|p| at.entry(*p).or_default().push((n, first)))));
+    }
+    while !now.is_empty() {
+        for (n, (a, b)) in now {
+            let mut mark = |n: usize, from: u32, to: u32| {
+                let at = &chains[n].at;
+                (0..at.len() - 1).filter(|&i| at[i + 1] >= from && at[i] <= to).for_each(|i| led[n][i] = true);
+            };
+            let (from, to) = (chains[n].at[a], chains[n].at[b]);
+            mark(n, from.saturating_sub(LEAD), to + LEAD);
+            // (what is left of it past the road's own end)
+            for (p, far) in whole(n).into_iter().zip([from, long(n) - to]) {
+                for (o, first, left) in onward(p, LEAD.saturating_sub(far), &at, |n| (long(n), whole(n))) {
+                    if first { mark(o, 0, left) } else { mark(o, long(o).saturating_sub(left), u32::MAX) }
+                }
+            }
+        }
+        spans = left;
+        (now, left) = spans.into_iter().partition(|(n, s)| led[*n][s.0..s.1].contains(&true));
+    }
+    led
 }
 
 /// The roads of some bricks, by their numbers.
@@ -264,21 +306,23 @@ fn chains<'a>(maps: &Maps<'a>) -> Vec<Chain<'a>> {
 /// Where bridges and tunnels near a brick go on into others that are not at hand: the places of
 /// the cuts.
 pub fn open_ends(maps: &Maps, near: &Near) -> Vec<P2> {
-    let ends = |c: Chain| {
-        let led = c.led(near);
+    let chains = chains(maps);
+    let led = led_of(&chains, near);
+    let ends = |(c, led): (&Chain, Vec<bool>)| {
         [(c.cut[0] && led[0], 0), (c.cut[1] && led[led.len() - 1], led.len())].into_iter().filter(|e| e.0).map(|e| metres(&[c.pts[e.1]])[0]).collect::<Vec<_>>()
     };
-    chains(maps).into_iter().filter(|c| c.cut != [false; 2]).flat_map(ends).collect()
+    chains.iter().zip(led).filter(|(c, _)| c.cut != [false; 2]).flat_map(ends).collect()
 }
 
 /// The bridges and tunnels that come near a brick, with what leads up to them.
 pub fn led(maps: &Maps, near: &Near) -> Vec<Vec<P2>> {
-    let of = |c: Chain| {
-        let led = c.led(near);
+    let chains = chains(maps);
+    let led = led_of(&chains, near);
+    let of = |(c, led): (&Chain, Vec<bool>)| {
         let some: Vec<usize> = (0..led.len()).filter(|i| led[*i]).collect();
         some.chunk_by(|a, b| *b == a + 1).map(|r| metres(&c.pts[r[0]..=r[r.len() - 1] + 1])).collect::<Vec<_>>()
     };
-    chains(maps).into_iter().flat_map(of).collect()
+    chains.iter().zip(led).flat_map(of).collect()
 }
 
 /// A run of a road's points.
@@ -295,8 +339,9 @@ struct Run<'a> {
 /// The roads in box `b`, and the bridges and tunnels `near` a brick from end to end.
 fn runs<'a>(maps: &Maps<'a>, b: [f64; 4], near: &Near) -> Vec<Run<'a>> {
     let mut out = Vec::new();
-    for c in chains(maps) {
-        let led = c.led(near);
+    let chains = chains(maps);
+    let led = led_of(&chains, near);
+    for (c, led) in chains.into_iter().zip(led) {
         let some: Vec<usize> = (0..led.len()).filter(|&i| led[i] || meet(bounds(&metres(&c.pts[i..i + 2])), b)).collect();
         for r in some.chunk_by(|a, b| *b == a + 1) {
             let (from, to) = (r[0], r[r.len() - 1] + 1);

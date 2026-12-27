@@ -165,12 +165,12 @@ fn every_level_crossing_is_flush() {
     assert!(!all.iter().any(|l| l.contains("NOT")), "{}", all.join("\n"));
 }
 
-/// Where the ground of two bricks differs at their line, and by how much at most [m]: a node or two each,
-/// the cause not found.
+/// Where the ground of two bricks differs at their line, and by how much at most [m]: a pool whose level each
+/// measures from the part it sees; and two places where the one brick is read a few metres past its line.
 const APART: &[([f64; 2], f64)] = &[([45.925931, 10.819825], 0.20), ([38.002992, 14.239662], 0.05), ([45.915999, 10.922181], 0.03)];
 
-/// Two bricks beside each other, each joined alone, have the same ground, trees and houses at their
-/// line; and a brick joined twice is the same scene.
+/// Two bricks beside each other, each joined alone, have the same roads, ground, walls, trees and houses at
+/// their line; and a brick joined twice is the same scene.
 #[test]
 #[ignore = "reads baked bricks: M7_BRICKS"]
 fn neighbouring_bricks_agree_at_their_line() {
@@ -216,6 +216,18 @@ fn neighbouring_bricks_agree_at_their_line() {
             // (one both have is counted once)
             (by > 0.05 && (other == 1 || by.is_infinite())).then_some((h.pts[0], by))
         }).collect();
+        // (both have a road's points at the same places, a metre apart: those on either side of the line, by the
+        // road's number. Further over, a brick's copy of its neighbour's road is limited in its grade as if it
+        // were its own: it is neither drawn nor driven)
+        let roads = [&s.0, &t.0].map(|s| s.world.roads.iter().zip(&s.roads).flat_map(|(id, r)| r.samples.iter().map(|q| (id.id, q.p, q.y))).filter(|q| on(q.1) && off(q.1) < 1.5).collect::<Vec<(u32, P2, f64)>>());
+        let step = |(id, p, y): &(u32, P2, f64), b: &[(u32, P2, f64)]| {
+            let twins = b.iter().filter(|(i, q, _)| i == id && (p[0] - q[0]).hypot(p[1] - q[1]) < 0.05);
+            twins.map(|(_, _, v)| (y - v).abs()).min_by(f64::total_cmp).unwrap_or(f64::INFINITY)
+        };
+        let steps: Vec<(P2, f64)> = [(0, 1), (1, 0)].iter().flat_map(|&(a, b)| roads[a].iter().map(move |q| (q, b))).map(|(q, b)| (q.1, step(q, &roads[b]))).filter(|s| s.1 > 0.03).collect();
+        if let Some((p, by)) = steps.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+            println!("ROAD APART {} {}: {by:.2} m at {}, {} points", c.token(), n.token(), place(c, *p), steps.len());
+        }
         // (walls by their points, feet and tops, both ways; each brick has its own place for where one begins)
         let walls = [&s.0, &t.0].map(|s| s.walls.iter().flat_map(|w| (1..w.pts.len()).map(|i| (w.pts[i - 1], w.pts[i], w.foot[i], w.top[i]))).filter(|w| on(w.0) && on(w.1)).collect::<Vec<_>>());
         let missed = |a: &[(P2, P2, f64, f64)], b: &[(P2, P2, f64, f64)]| {
@@ -229,15 +241,19 @@ fn neighbouring_bricks_agree_at_their_line() {
         let walls_apart = [missed(&walls[0], &walls[1]), missed(&walls[1], &walls[0])].concat();
         println!("walls {} apart {} {:?}", walls[0].len(), walls_apart.len(), &walls_apart[..walls_apart.len().min(6)]);
         println!("{} {}: ground {:.3} at {}, {over} over 2 cm; trees {} apart {} {}; houses {} apart {} {:?}", c.token(), n.token(), worst.0, place(c, worst.1), trees[0].len(), trees_apart.len(), trees_apart.first().map_or(String::new(), |p| place(c, *p)), houses[0].len(), apart.len(), apart.iter().map(|(p, by)| (place(c, *p), (by * 100.0).round() / 100.0)).collect::<Vec<_>>());
-        Some((worst.0, over + trees_apart.len(), apart.len()))
+        Some((worst.0, over + trees_apart.len(), apart.len(), steps.len(), walls_apart.len(), roads[0].len()))
     };
     let run = || std::iter::from_fn(|| pairs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).filter_map(|p| one(*p)).collect::<Vec<_>>();
-    let all: Vec<(f64, usize, usize)> = std::thread::scope(|s| (0..4).map(|_| s.spawn(run)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+    let all: Vec<(f64, usize, usize, usize, usize, usize)> = std::thread::scope(|s| (0..4).map(|_| s.spawn(run)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
     println!("{} pairs, ground {:.3} m apart at most, ground or trees at {} places, houses {}", all.len(), all.iter().map(|a| a.0).fold(0.0, f64::max), all.iter().map(|a| a.1).sum::<usize>(), all.iter().map(|a| a.2).sum::<usize>());
     // (as it is: nine houses that stand over a line
     // have their floor or their eaves from the ground of one side, all in and beside Arco)
     assert!(!all.is_empty());
     assert!(all.iter().all(|a| a.1 == 0), "ground or trees differ at a line");
+    let [roads, walls, points] = [3, 4, 5].map(|i| all.iter().map(|a| [0, a.1, a.2, a.3, a.4, a.5][i]).sum::<usize>());
+    println!("roads: {roads} of {points} points apart; walls: {walls} apart");
+    assert!(points > 0 && roads == 0, "a road's height differs at a line: ROAD APART above");
+    assert!(walls == 0, "walls differ at a line: above");
     assert!(all.iter().map(|a| a.2).sum::<usize>() <= 9, "more houses differ at a line");
 }
 

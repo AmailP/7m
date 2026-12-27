@@ -49,7 +49,7 @@ use m7_osm_format::{key, over, Brick};
 use meets::Plan;
 use near::Near;
 use roads::Roads;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// The frame a cell's places are in, as a scene records it.
@@ -207,7 +207,7 @@ impl Base {
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
         let plan = Plan::new(c, r.maps, r.bricks);
         // (the main roads first: the terrain lets a road's bank lie on those after it)
-        let mut laid: Vec<_> = plan.roads.iter().flat_map(|r| held(r, &near)).collect();
+        let mut laid: Vec<_> = held(&plan.roads, &near);
         laid.sort_by_key(|r| r.class);
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
@@ -297,31 +297,45 @@ impl Base {
     }
 }
 
-/// The parts of a road `near` a brick, with the bridges and tunnels that touch them from end to end
-/// and what leads up to those. A road that leaves and comes back stays one road, with its bend: the
-/// terrain takes two roads side by side for two, the legs of a hairpin for one.
-fn held(r: &laid::Laid, near: &Near) -> Vec<laid::Laid> {
+/// The parts of the roads `near` a brick, with the bridges and tunnels that touch them from end to end
+/// and what leads up to those, on their own road or on those that go on where it ends. A road that leaves and
+/// comes back stays one road, with its bend: the terrain takes two roads side by side for two, the legs of a
+/// hairpin for one.
+fn held(roads: &[laid::Laid], near: &Near) -> Vec<laid::Laid> {
     /// So much of the road before a bridge and after it is there too [points]: twice what a
     /// road's height is the mean of, and room.
     const LEAD: usize = 45;
-    let n = r.pts.len();
-    let mut keep: Vec<bool> = r.pts.iter().map(|p| near.holds(*p)).collect();
+    let mut keep: Vec<Vec<bool>> = roads.iter().map(|r| r.pts.iter().map(|p| near.holds(*p)).collect()).collect();
+    let whole = |n: usize| {
+        let r: &laid::Laid = &roads[n];
+        [(r.ends()[0], r.pts[0]), (r.ends()[1], r.pts[r.pts.len() - 1])].map(|(whole, p)| whole.then(|| roads::end_key(p)))
+    };
+    let long = |n: usize| roads[n].pts.len() - 1;
+    let mut at: HashMap<[i64; 2], Vec<(usize, bool)>> = HashMap::new();
+    (0..roads.len()).for_each(|n| whole(n).iter().zip([true, false]).for_each(|(p, first)| p.iter().for_each(|p| at.entry(*p).or_default().push((n, first)))));
+    let mut left: Vec<(usize, usize, usize)> = roads.iter().enumerate().flat_map(|(n, r)| r.spans.iter().map(move |s| (n, s.from.max(r.first) - r.first, (s.to - r.first).min(r.pts.len() - 1)))).collect();
     loop {
-        let mut grew = false;
-        for s in &r.spans {
-            let (from, to) = (s.from.max(r.first) - r.first, (s.to - r.first).min(n - 1));
-            if keep[from..=to].contains(&true) {
-                let part = &mut keep[from.saturating_sub(LEAD)..=(to + LEAD).min(n - 1)];
-                grew |= part.contains(&false);
-                part.fill(true);
-            }
-        }
-        if !grew {
+        let (now, later): (Vec<_>, Vec<_>) = left.into_iter().partition(|(n, a, b)| keep[*n][*a..=*b].contains(&true));
+        if now.is_empty() {
             break;
         }
+        for (n, a, b) in now {
+            keep[n][a.saturating_sub(LEAD)..=(b + LEAD).min(long(n))].fill(true);
+            // (what is left of it past the road's own end)
+            for (p, far) in whole(n).into_iter().zip([a, long(n) - b]) {
+                for (o, first, left) in laid::onward(p, LEAD.saturating_sub(far) as u32, &at, |n| (long(n) as u32, whole(n))) {
+                    let (long, left) = (long(o), left as usize);
+                    keep[o][if first { 0..=left.min(long) } else { long.saturating_sub(left)..=long }].fill(true);
+                }
+            }
+        }
+        left = later;
     }
-    let ends = keep.iter().position(|k| *k).zip(keep.iter().rposition(|k| *k));
-    ends.filter(|(a, b)| a < b).map(|(a, b)| r.cut(a, b)).into_iter().collect()
+    let part = |(r, keep): (&laid::Laid, Vec<bool>)| {
+        let ends = keep.iter().position(|k| *k).zip(keep.iter().rposition(|k| *k));
+        ends.filter(|(a, b)| a < b).map(|(a, b)| r.cut(a, b))
+    };
+    roads.iter().zip(keep).filter_map(part).collect()
 }
 
 /// The ground as the scene's sparse 2 m grid, its blocks on the frame's.

@@ -20,6 +20,8 @@
   map's retaining walls stand at their road's edge, as high as the hill beside it asks.
 - On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
   behind a viaduct east of Cefalù climbed 8 m into its bore.
+  A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di
+  Tusa broke off in a step of 15 m. Tunnels of two roads that meet in the hill run as one.
 - On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In
   Cefalù's old town, where the map draws few houses, they come from the lidar.
 - On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the

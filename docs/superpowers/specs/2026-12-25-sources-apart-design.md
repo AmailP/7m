@@ -66,7 +66,8 @@ In both folders, by one rule (`crates/m7-cells/src/cut.rs`):
   in the join alone. There the parts of a line are one line again and the point of the cut is gone, so a joined
   brick is the same as if nothing had been cut, in whatever order the files come.
 - **A bridge or a tunnel is followed** from brick to brick until its end is there, and its ends are read from the ground they
-  stand on.
+  stand on. Where its road ends there, what leads up to it is read on the roads that go on from that point: 90 m, over
+  as many roads as that takes.
 
 The far view follows the same rule with its larger cells.
 
@@ -169,7 +170,9 @@ So the result follows from the files, not from the order in which bricks load.
 
 ### Heights
 
-- **Decks and tunnels** are straight lines between their two ends, and the ends are read from the ground.
+- **Decks and tunnels** are straight lines between their two ends, and the ends are read from the ground. A tunnel that begins
+  at a bridge's end on its road begins at the height of the deck; tunnels of two roads that meet in the hill run as one, straight
+  from the first mouth to the last.
 - **Crests and dips** are eased to a radius of 25 m or more.
 - **A road under a railway bridge** is lowered where the bridge would leave it too little height, and the railway on a bridge lies at the
   level of its banks.
@@ -191,7 +194,7 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 | Roads that end at one place, bridges, tunnels (`roads.rs`) | which ends share a point, and what lies on or under what | one height for all that end there; a road up to a bridge takes the height of its deck, and so does a tunnel that begins at a bridge's end, where the lidar shows the deck |
 | A road's bank (`terrain.rs`) | every road's paving | it ends at another road's edge; where the two stand apart in height, a step in the verge |
 | Retaining walls (`held.rs`) | the road's edge; other roads, the railway, houses | the ground beside it stands 1.5 m or more over the road, or falls away as much, and a bank of 1 in 1 from the road's edge does not hold it (the ground is 1.5 m past the bank within 6 m of the edge) or would run onto another road, the railway or a house; outside a town a wall below a road is for the last case alone. On the lidar's ground alone: the coarse model's, known every 30 m, shows no wall |
-| The map's walls (`held.rs`, `stands`) | the wall's own line, within 6 m of a road's edge | those that hold a road up or the ground over it: 1.5 m or more between the road and the ground behind, and across the wall (read 1.5 m each side of it, over the 2 m nodes that make a slope of an upright face), along the road within 45 degrees, whole or 8 m long; none is added beside one. The ground between road and wall is level with the road. On the coarse model's ground the retaining walls, by their name, fitted to the road: at its edge where it holds the road up or the map's line is nearer, holding the hill read 15 m out, 1 to 7 m of it. The bricks keep every wall of the map |
+| The map's walls (`held.rs`, `stands`) | the wall's own line, within 6 m of a road's edge | those that hold a road up or the ground over it: 1.5 m or more between the road and the ground behind, and across the wall (read 1.5 m each side of it, over the 2 m nodes that make a slope of an upright face), along the road within 45 degrees, whole or 8 m long; none is added beside one. The ground between road and wall is level with the road, and past the wall's ends it runs out to the hill as a bank. On the coarse model's ground the retaining walls, by their name, fitted to the road: at its edge where it holds the road up or the map's line is nearer, holding the hill read 15 m out, 1 to 7 m of it. The bricks keep every wall of the map |
 | Where walls, parapets and rails stop (`clear.rs`) | the paving of every road, junction and car park, the edges of paved squares | the paving's own height, so a bridge over a road keeps its walls |
 | What stands in the lidar and the map does not have (`things.rs`) | the town's land, the houses, the roads | trees at its tops, as elsewhere, and on what stands flat, in a town or outside, a tree every 6 m; the houses are the map's alone. The bricks keep what the lidar shows there, and `join::Unmapped` lists it: place, size, height, how even its surface is |
 | Areas with rules of their own (`rules.rs`) | `assets/scene-rules.ron`: a name, an outline in latitude and longitude, what is switched on | with `houses_from_lidar` the blocks of a town that the map leaves out are cut into houses, 5 to 8 m of front, their heights the lidar's; one across the outline goes by its middle. The file belongs to the game: the bricks are the same with and without it |

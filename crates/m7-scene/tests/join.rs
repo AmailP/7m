@@ -1881,3 +1881,57 @@ fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
     let q = s.roads[0].samples.iter().find(|q| (q.p[0] - x).abs() < 0.6).unwrap();
     assert!((q.y - 65.0).abs() < 1.0, "half way between 90 m and 40 m, not {}", q.y);
 }
+
+/// A bore over the line between two bricks whose road ends at its mouth, in the one brick: the other reads the
+/// roads that go on from there too, and both have it at one height. So they do where what goes on is a second
+/// bore with a road of its own, and where two roads begin at the mouth. The bore, or the two as one, runs
+/// straight from the one mouth to the other; from a bridge's deck where one ends at the mouth, and past a road
+/// too short to have a height of its own.
+#[test]
+fn a_bore_whose_road_ends_at_its_mouth_is_at_one_height_in_both_bricks() {
+    let a = cell();
+    let ([x, z], b) = east_side(a);
+    let bore = |id: u32, from: f64, to: f64| {
+        let mut r = through(id, &[[from, z], [0.5 * (from + to), z], [to, z]]);
+        r.ways[0].tags = tags(&[(key::OVER, over::TUNNEL)]);
+        r
+    };
+    let open = |id: u32, pts: &[P2]| through(id, pts);
+    let h = |p: P2| if p[0] < x - 300.0 { 90.0 } else if p[0] < x + 250.0 { 120.0 } else { 40.0 };
+    let west = open(1, &[[x - 1200.0, z], [x - 1100.0, z], [x - 1000.0, z]]);
+    let one = vec![west.clone(), bore(2, x - 1000.0, x + 300.0), open(3, &[[x + 300.0, z], [x + 400.0, z], [x + 500.0, z]])];
+    let two = vec![west.clone(), bore(2, x - 1000.0, x + 300.0), bore(3, x + 300.0, x + 700.0), open(4, &[[x + 700.0, z], [x + 800.0, z], [x + 900.0, z]])];
+    let fork = [&one[..], &[open(5, &[[x + 300.0, z], [x + 380.0, z + 60.0], [x + 460.0, z + 120.0]])]].concat();
+    let three = vec![west.clone(), bore(2, x - 1000.0, x + 300.0), bore(3, x + 300.0, x + 310.0), bore(6, x + 310.0, x + 700.0), two[3].clone()];
+    let stub = vec![west.clone(), bore(2, x - 1000.0, x + 300.0), open(3, &[[x + 300.0, z], [x + 304.5, z], [x + 309.0, z]]), open(4, &[[x + 309.0, z], [x + 400.0, z], [x + 500.0, z]])];
+    // (a bridge at 90 m over a valley at 60 m, and the bore after it on the same road)
+    let mut over = through(2, &[[x - 1100.0, z], [x - 1000.0, z], [x + 300.0, z]]);
+    let way = over.ways[0].clone();
+    over.ways = vec![Stretch { tags: tags(&[(key::OVER, over::BRIDGE)]), ..way.clone() }, Stretch { from: 1, tags: tags(&[(key::OVER, over::TUNNEL)]), ..way }];
+    let deck = vec![open(1, &[[x - 1200.0, z], [x - 1150.0, z], [x - 1100.0, z]]), over, two[2].clone(), two[3].clone()];
+    // (from 90 m to 40 m over 1,300 m or 1,700 m: the height at the line, 1,000 m in, and where the first bore ends)
+    let (short, long) = ([90.0 - 50.0 * 1000.0 / 1300.0, 40.0], [90.0 - 50.0 * 1000.0 / 1700.0, 90.0 - 50.0 * 1300.0 / 1700.0]);
+    for (name, roads, by_hand) in [("one", one, short), ("two", two, long), ("fork", fork, short), ("three", three, long), ("stub", stub, short), ("deck", deck, long)] {
+        let valley = |p: P2| name == "deck" && (x - 1095.0..x - 1000.5).contains(&p[0]);
+        let h = |p: P2| if valley(p) { 60.0 } else { h(p) };
+        let flat = |p: P2| valley(p).then_some(90.0);
+        let parts = shared(&[a, b], &Brick { roads, ..Default::default() });
+        let maps = [(a, &parts[0]), (b, &parts[1])];
+        let grounds = [a, b].map(|c| ground(c, |p| Some(h(p)), |_| 0.0, flat));
+        let at = |i: usize| {
+            let c = [a, b];
+            assert!(join::leans_on(c[i], &maps).contains(&c[1 - i]), "{name}: {i}");
+            let rim = Rim::of(c[1 - i], &grounds[1 - i]);
+            let past = vec![std::sync::Arc::new(ground(c[1 - i], |p| Some(h(p)), |_| 0.0, flat))];
+            let base = join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &[&rim], past, bricks: [a, b].into(), rules: &Rules::default() });
+            let (edge, inner) = (base.edge(), base.inner());
+            let s = base.scene(inner, &[&edge]);
+            let near = |x: f64| s.roads.iter().flat_map(|r| &r.samples).filter(|q| (q.p[1] - z).abs() < 0.5).min_by(|q, r| (q.p[0] - x).abs().total_cmp(&(r.p[0] - x).abs())).unwrap().y;
+            [0.0, 295.0, 305.0].map(|d| near(x + d))
+        };
+        let (p, q) = (at(0), at(1));
+        assert!(p.iter().zip(&q).all(|(p, q)| (p - q).abs() < 0.01), "{name}: {p:?} and {q:?}");
+        println!("{name}: {p:?}, by hand {by_hand:?}");
+        assert!([0, 1, 1].iter().zip(&p).all(|(k, p)| (p - by_hand[*k]).abs() < 0.5), "{name}: {p:?}, not {by_hand:?}");
+    }
+}
