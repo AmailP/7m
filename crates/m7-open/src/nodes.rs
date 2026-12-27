@@ -23,8 +23,9 @@ const EXACT_EVERY: f64 = 10.0;
 /// not depend on the number of threads).
 pub const BAND: usize = 64;
 
-/// The most nodes that are in memory as one grid: a square of 32 km (5 GB with all that is kept of
-/// a node).
+/// The most nodes that are in memory as one grid, a square of 32 km: past it a file is taken to lie
+/// in a wrong place. (A bake takes about 90 bytes a node, measured on up to 22 million; at this many
+/// that would be some 25 GB, not tried.)
 pub const MOST: usize = 1 << 28;
 
 /// The sums and counts of the pixels round each node, for the nodes from (`i0`, `k0`).

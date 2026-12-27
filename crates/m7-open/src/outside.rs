@@ -390,6 +390,14 @@ fn a_file_in_a_wrong_place_is_named() {
         let odd = (format!("r0/{folder}/odd.tif"), geotiff(4, 4, &[1.0; 16], [px, px], at, 25833), OWN);
         super::compile(&sources(&together(&[&s]).into_iter().chain([odd]).collect::<Vec<_>>()), &[]).err().unwrap()
     };
+    // 300 km off on the same parallel: shorter than a region may be and hardly wide, only its grid is
+    // too large. (The grid is the ground files' own; a surface beyond them is not read.)
+    let from = geo::utm_to_latlon(500_000.0, 4_207_500.0, 33);
+    let e = fault("ground", 1.0, geo::latlon_to_utm(from[0], from[1] + 3.42, 33));
+    assert!(e.contains("r0: a grid of") && e.contains("r0/ground/odd.tif lies farthest from the others"), "{e}");
+    // Farther along it than a region may be long: a surface too.
+    let e = fault("surface", 1.0, geo::latlon_to_utm(from[0], from[1] + 7.0, 33));
+    assert!(e.contains("r0: a grid of") && e.contains("r0/surface/odd.tif lies farthest from the others"), "{e}");
     for folder in ["ground", "surface"] {
         let e = fault(folder, 1.0, [300_000.0, 2_000_000.0]);
         assert!(e.contains("r0: a grid of") && e.contains(&format!("r0/{folder}/odd.tif lies farthest from the others")), "{e}");

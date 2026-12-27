@@ -216,8 +216,9 @@ from the file. The crates it takes, with the versions `Cargo.lock` holds them at
 `m7-inputs` reads the descriptions with `ron` 0.12.3 (MIT or Apache 2.0), which the engine has too. The last two of the
 table are held to their exact version in the manifest, since they decide where a height lies.
 
-Neighbouring regions are read into memory as one grid, today 187 km² at the most; the baker stops at 1,074 km² (2^28
-nodes, about 5 GB). A larger survey needs its ground read in pieces first.
+Neighbouring regions are read into memory as one grid, today 187 km² at the most; a bake takes about 90 bytes a
+node (measured up to 22 million nodes, 88 km²). The baker stops at 1,074 km², 2^28 nodes, which would be some 25 GB (not
+tried). A larger survey needs its ground read in pieces first.
 
 "Above the sea" is each publisher's own surface: the geoid ITALGEO 2005 for the two lidars, EGM2008 for the coarse model.
 `open-sources.ron` says it at each source.
