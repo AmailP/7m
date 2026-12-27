@@ -249,8 +249,10 @@ impl Base {
         let mut s = empty(c);
         let mut held: Vec<&Piece> = pieces.iter().flat_map(|p| p.iter()).filter(|p| holders(c, p.square).contains(&c)).chain(&inner).collect();
         held.sort_by_key(|p| p.square);
-        let (plan, land, mut roads) = (self.plan, self.land, self.roads);
-        let holding = held::walls(&mut roads, &land, &plan, plan.houses(), things::town(map, plan.houses(), &land), things::on_track(map));
+        let (plan, mut land, mut roads) = (self.plan, self.land, self.roads);
+        let town = things::town(map, plan.houses(), &land);
+        let (mapped, holds) = things::walls(map, &mut land, &roads, town);
+        let holding = held::walls(&mut roads, &land, &plan, plan.houses(), &holds, things::town(map, plan.houses(), &land), things::on_track(map));
         s.sea_level = if land.sea { 0.0 } else { NO_SEA };
         s.paint = plan.paved.iter().map(|q| Paint { pts: q.ring.clone(), width: 0.0, dash: [0.0; 2], kind: if meets::in_setts(q) { paint::SETTS } else { paint::SQUARE } }).collect();
         for p in held {
@@ -261,8 +263,8 @@ impl Base {
         let clear = clear::Clear::new(&roads, &plan, &s.patches);
         s.rails = clear.rails(things::rails_beside(map, &land, &roads, &plan));
         s.buildings = self.houses;
-        let holding = clear.walls(holding, false);
-        s.walls = clear.walls(things::walls(map, &land, &roads, &holding), true);
+        s.walls = clear.walls(holding, false);
+        s.walls.extend(clear.walls(mapped, true));
         s.cover = things::cover(map, &land);
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(clear.walls(roads.walls(), false));

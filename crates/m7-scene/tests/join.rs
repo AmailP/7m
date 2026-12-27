@@ -381,6 +381,46 @@ fn a_bridges_parapet_stops_where_another_carriageway_runs() {
     assert_eq!((across(70.0), across(199.0)), (2, 4));
 }
 
+/// A wall of the map stands where it holds up a road, or the ground over one, on its own line and with
+/// none beside it; elsewhere it is not drawn. On the coarse model's ground none is added, and the map's
+/// retaining walls stand by their name.
+#[test]
+fn a_mapped_wall_stands_where_it_holds_a_road() {
+    let m = middle(cell());
+    // (a step 7 m from the road's line, whose edge is at 4.1, from 40 m on; the wall along it from 0)
+    let step = |z: f64, high: f64| move |p: P2| Some(20.0 + if (40.0..260.0).contains(&(p[0] - m[0])) { high * ((p[1] - m[1] - z + 1.0) / 2.0).clamp(0.0, 1.0) } else { 0.0 });
+    let made = |kind: u8, z: f64, g: &Ground| {
+        let w = Line { id: 3, kind, pts: [0.0, 300.0].map(|x| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+        joined(&Brick { roads: vec![road(m, 300)], barriers: vec![w], ..Default::default() }, g)
+    };
+    let near = |x: f64, w: &[Wall]| w.iter().filter(|w| w.pts.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0)).map(|w| ((w.pts[0][1] - m[1]) * 10.0).round() / 10.0).collect::<Vec<_>>();
+    for kind in [barrier::WALL, barrier::RETAINING, barrier::TOWN_WALL] {
+        for high in [8.0, -8.0] {
+            let s = made(kind, 7.0, &ground(cell(), step(7.0, high), |_| 0.0, |_| None));
+            let w = &s.walls;
+            assert_eq!((near(150.0, w), near(20.0, w)), (vec![7.0], vec![]), "{kind}, {high} m");
+            // (level before one that holds a hill, though the hill begins under the road, the wall down to
+            // the road, and the hill as high as it is behind it)
+            if high > 0.0 {
+                let hill = |p: P2| Some(20.0 + if (40.0..260.0).contains(&(p[0] - m[0])) { (0.4 * (p[1] - m[1] - 1.0)).clamp(0.0, 2.0) + (step(7.0, 6.0)(p).unwrap() - 20.0) } else { 0.0 });
+                let s = made(kind, 7.0, &ground(cell(), hill, |_| 0.0, |_| None));
+                let foot = s.walls.iter().flat_map(|w| w.foot.iter()).fold(f64::NEG_INFINITY, |a, b| a.max(*b));
+                assert!(foot < s.roads[0].samples[150].y, "{foot}");
+                let t = SceneTerrain::new(&s);
+                let at = |z: f64| t.ground_at(m[0] + 150.0, m[1] + z) - s.roads[0].samples[150].y;
+                assert!((44..68).all(|z| at(0.1 * z as f64).abs() < 0.2) && at(12.0) > 7.5, "{} {} {}", at(5.0), at(6.7), at(12.0));
+            }
+        }
+        // (in a field, and beside a road on level ground)
+        assert!(made(kind, 30.0, &ground(cell(), step(30.0, 8.0), |_| 0.0, |_| None)).walls.is_empty(), "{kind}");
+        assert!(made(kind, 7.0, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)).walls.is_empty(), "{kind}");
+    }
+    // The same ground, known from the coarse model alone.
+    let coarse = ground_with(cell(), |_| None, |_| 0.0, |_| None, |p| step(7.0, 8.0)(p).unwrap());
+    assert!(made(barrier::WALL, 7.0, &coarse).walls.is_empty());
+    assert_eq!(near(150.0, &made(barrier::RETAINING, 7.0, &coarse).walls), [7.0]);
+}
+
 /// A wall the map draws over a street or a car park is left out there; over a square it stays, but
 /// for the street that crosses it.
 #[test]
@@ -390,9 +430,11 @@ fn a_mapped_wall_leaves_the_paving_a_car_drives_on() {
     let side = through(9, &[at(100.0, 0.0), at(100.0, 40.0), at(100.0, 90.0)]);
     let cm = |p: P2| p.map(|v| (v * 100.0) as i32);
     let across = |kind: u8| {
-        let area = Land { kind, rings: vec![ring(at(80.0, 20.0), at(120.0, 60.0))], ..Default::default() };
-        let w = Line { id: 3, kind: barrier::WALL, pts: vec![cm(at(70.0, 40.0)), cm(at(130.0, 40.0))], ..Default::default() };
-        let s = joined(&Brick { roads: vec![road(m, 200), side.clone()], land: vec![area], barriers: vec![w], ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        let area = Land { kind, rings: vec![ring(at(80.0, 5.0), at(120.0, 60.0))], ..Default::default() };
+        // (it holds the ground over the road, 3 m higher)
+        let g = ground(cell(), |p| Some(20.0 + 3.0 * ((p[1] - m[1] - 6.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+        let w = Line { id: 3, kind: barrier::WALL, pts: vec![cm(at(60.0, 7.0)), cm(at(140.0, 7.0))], ..Default::default() };
+        let s = joined(&Brick { roads: vec![road(m, 200), side.clone()], land: vec![area], barriers: vec![w], ..Default::default() }, &g);
         let walls: Vec<Vec<P2>> = s.walls.iter().filter(|w| w.kind == wall::FREE && w.thick > 0.3).map(|w| w.pts.clone()).collect();
         assert!(standing(&s).iter().all(|q| q.road.is_none()));
         move |x: f64| walls.iter().any(|w| w.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0))

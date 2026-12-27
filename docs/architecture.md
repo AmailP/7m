@@ -70,7 +70,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
 | `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
-| `held` | the roads, the ground, the railway and the houses | retaining walls, where no bank of earth fits |
+| `held` | the roads, the ground, the railway and the houses | retaining walls, where no bank of earth fits; which of the map's walls stand |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses, walls, bollards, culverts, trees, rails, land cover |
 | `signs` | the map, the roads | signs and what they say |

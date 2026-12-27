@@ -2,15 +2,18 @@
 //! hold the ground beside it, or would run onto another road, the railway or a house. It holds the
 //! ground over a road; in a town it also holds the street up where the ground falls away. A wall
 //! belongs to its stretch of road and follows from that road, the ground beside it and the houses:
-//! nothing of it is stored.
+//! nothing of it is stored. Where the map has a wall that does this ([`stands`]) that one stands, on its
+//! own line. The coarse model's ground, known every 30 m, says nothing of a wall: there none is added.
 
 use super::land::{Land, DRY};
 use super::laid::Outlines;
 use super::meets::Plan;
-use super::plan::{bounds, inside, P2};
+use super::plan::{bounds, inside, Win, P2};
 use super::roads::Roads;
 use crate::format::{flags, wall, RoadKind, RoadSample, Wall};
 use crate::terrain::wall_weights;
+use m7_osm_format::barrier;
+use std::collections::BTreeMap;
 
 /// So much higher or lower than the road's edge is the ground behind a wall [m], and so steep the
 /// ground between the two (rise over run): on 2 m nodes a face that is near to upright. Earth
@@ -70,17 +73,98 @@ impl Side<'_> {
     }
 }
 
+/// A place beside a road: the road, its point, the side, how far past its edge [m], the road's height
+/// there and the way out from the road.
+pub struct Beside {
+    pub of: (usize, usize, usize),
+    past: f64,
+    pub level: f64,
+    out: P2,
+}
+
+/// The ground on both sides of a wall of the map is read this far from it [m].
+const ASIDE: f64 = 1.5;
+
+/// The road points beside which a wall of the map stands, with their side, and whether it holds the ground
+/// over the road there.
+pub type Mapped = BTreeMap<(usize, usize, usize), bool>;
+
+impl Beside {
+    /// Whether the ground behind a wall at `p` is over the road.
+    pub fn over(&self, p: P2, land: &Land) -> bool {
+        land.at([p[0] + ASIDE * self.out[0], p[1] + ASIDE * self.out[1]]) > self.level
+    }
+
+    /// The nodes of the ground that lie before a wall at `p`, from the road's edge on, and those under
+    /// the road and behind the wall whose ground would rise between the two: a node is joined with those
+    /// beside it, a cell away.
+    pub fn before(&self, p: P2, w: &Win) -> Vec<usize> {
+        let [x, z] = self.out;
+        let joined = w.cell * x.abs().max(z.abs()).max((x + z).abs());
+        let reach = ((self.past.max(0.0) + joined + w.cell) / w.cell).ceil() as i64;
+        let (i, k) = ((p[0] / w.cell).round() as i64, (p[1] / w.cell).round() as i64);
+        let on = |n: &usize| {
+            let v = [w.place(*n)[0] - p[0], w.place(*n)[1] - p[1]];
+            // (a wall's places are 2 m apart)
+            (-self.past.max(0.0) - joined..=joined).contains(&(v[0] * x + v[1] * z)) && (v[0] * z - v[1] * x).abs() <= 1.5
+        };
+        (-reach..=reach).flat_map(|a| (-reach..=reach).map(move |b| (i + a, k + b))).filter_map(|(i, k)| w.index(i, k)).filter(on).collect()
+    }
+
+    /// How high a wall shows that holds a street up in a town.
+    pub fn parapet(&self) -> f64 {
+        self.level + PARAPET
+    }
+}
+
+/// What `p` is beside: the edges of the roads within `NEAR`, off bridges and out of tunnels, each road's
+/// nearest point.
+pub fn beside(roads: &Roads, p: P2) -> Vec<Beside> {
+    let mut all: Vec<(usize, usize, f64)> = roads.around(p).filter(|(r, i, _)| !roads.off_ground[*r][*i]).collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.cmp(&b.1)));
+    all.dedup_by_key(|a| a.0);
+    let of = |(r, i, d): (usize, usize, f64)| {
+        let s = &roads.roads[r].samples[i];
+        let k = usize::from((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0);
+        let side = Side { ss: &roads.roads[r].samples, k };
+        Beside { of: (r, i, k), past: d - side.edge(i), level: side.level(i), out: s.n.map(|v| side.sign() * v) }
+    };
+    all.into_iter().map(of).filter(|b| b.past <= NEAR).collect()
+}
+
+/// Which of the map's walls stand: those that hold up a road, or the ground over one. This is the one
+/// place that says so; the bricks keep them all. `p` is a place of a wall that runs along `way` there,
+/// `kind` what the map calls it. On the coarse model's ground a retaining wall alone does, by its name.
+pub fn stands(kind: u8, p: P2, way: P2, by: &Beside, land: &Land) -> bool {
+    /// A wall runs along its road, not away from it: under 45 degrees to it.
+    const ALONG: f64 = 0.7;
+    if (way[0] * by.out[0] + way[1] * by.out[1]).abs() > ALONG {
+        return false;
+    }
+    if !land.measured(p) {
+        return kind == barrier::RETAINING;
+    }
+    let at = |d: f64| land.at([p[0] + d * by.out[0], p[1] + d * by.out[1]]);
+    let (front, back) = (at(-ASIDE), at(ASIDE));
+    let up = (back - by.level).signum();
+    up * (back - by.level) >= RISE && up * (back - front) >= RISE
+}
+
 /// The runs of points that are on.
-fn runs(on: &[bool]) -> Vec<(usize, usize)> {
+pub fn runs(on: &[bool]) -> Vec<(usize, usize)> {
     let all: Vec<usize> = (0..on.len()).filter(|&i| on[i]).collect();
     all.chunk_by(|a, b| *b == a + 1).map(|r| (r[0], r[r.len() - 1])).collect()
 }
 
 /// The walls of all roads. Each road's points say on which side a wall stands
 /// (`flags::WALL_LEFT`, `WALL_RIGHT`): there the ground behind keeps its height up to the wall.
-/// `town`: whether a place is in a town; `track`: whether on a railway's bed.
-pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, town: impl Fn(P2) -> bool, track: impl Fn(P2) -> bool) -> Vec<Wall> {
+/// `mapped`: where walls of the map stand; `town`: whether a place is in a
+/// town; `track`: whether on a railway's bed.
+pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, mapped: &Mapped, town: impl Fn(P2) -> bool, track: impl Fn(P2) -> bool) -> Vec<Wall> {
     let mut out = Vec::new();
+    for ((ri, i, k), _) in mapped.iter().filter(|m| *m.1) {
+        roads.roads[*ri].samples[*i].flags |= [flags::WALL_LEFT, flags::WALL_RIGHT][*k];
+    }
     for ri in 0..roads.roads.len() {
         for k in 0..2 {
             let wall = [flags::WALL_LEFT, flags::WALL_RIGHT][k];
@@ -95,7 +179,8 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, tow
                             && plan.inset(side.ss[i].p) <= 0.0
                             && plan.inset(p) <= 0.0
                             && land.wet(p) == DRY
-                            && land.at(side.at(i, BEHIND)).is_finite()
+                            && land.measured(side.at(i, BEHIND))
+                            && !mapped.contains_key(&(ri, i, k))
                             && roads.gap(p, |r, q| r == ri || roads.off_ground[r][q]) > OUT
                             // (nor on the road's own paving farther along: a hairpin's other leg)
                             && !roads.standing(p, 0.5 * THICK).any(|(r, q, _)| r == ri && q.abs_diff(i) > LEAST)
