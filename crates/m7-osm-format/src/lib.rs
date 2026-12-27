@@ -178,7 +178,7 @@ pub mod house {
     /// A roof on posts.
     pub const SHELTER: u8 = 1;
     pub const RUIN: u8 = 2;
-    /// A castle, a tower, a fort.
+    /// A castle, a fort, a tower.
     pub const STRONGHOLD: u8 = 3;
     pub const CHURCH: u8 = 4;
     pub const STATION: u8 = 5;
@@ -189,6 +189,8 @@ pub mod house {
     pub const GARAGE: u8 = 9;
     pub const HOTEL: u8 = 10;
     pub const APARTMENTS: u8 = 11;
+    /// A town's gate, a bell tower: a stronghold's walls without its battlements.
+    pub const PLAIN_TOWER: u8 = 12;
 }
 
 /// What keeps people in or out, or holds the ground.

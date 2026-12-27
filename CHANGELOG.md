@@ -27,6 +27,9 @@
   Tusa). Houses on the hill over a tunnel take nothing of the road in it, and a tunnel's floor reaches its walls.
 - On the new bricks the look of Castel di Tusa's houses (tight rows, a storey or two more, balconies towards the sea, the old
   quarter's ochre walls and weathered tiles) comes from the game's rule file, by area, and any town can have it.
+- A castle, a tower or a fort has a level top with battlements, a ruin a broken one, in its top 3 m alone; castles stood as
+  jagged grey spikes before. On the new bricks a town's gate and a bell tower have a level top without battlements, and
+  what the map calls a ruin is one, whatever it was.
 - On the new bricks a tunnel keeps its floor where streets meet on the hill over it: 36 tunnels had a hole in the drawn floor
   there. Where a street passes under itself the car stands on the pass it drives on; west of Castel di Tusa it stood 9.5 m too high.
 - On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In

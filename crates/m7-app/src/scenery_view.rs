@@ -1914,8 +1914,13 @@ pub(crate) fn dist(a: P2, b: P2) -> f64 {
 }
 
 /// A ruin: thick stone walls with broken, uneven tops (a slow wave along the perimeter
-/// plus rubble noise, a few gaps down to the foundations), no roof.
+/// plus rubble noise, a few gaps down to the foundations), no roof. Only the top `BROKEN` of a
+/// taller one is broken.
 fn ruin(bld: &mut MeshBuilder, b: &Building, k: usize) {
+    // (our own choice, no measurement behind it: the most a ruin's height is guessed to be where nothing gives
+    // it, `join::things`, so a guessed ruin is broken over its whole height)
+    const BROKEN: f64 = 3.2;
+    let broken = b.height.min(BROKEN);
     let stone = rgb(b.wall_rgb);
     let inner = offset(&b.pts, -0.45);
     let n = b.pts.len();
@@ -1928,7 +1933,7 @@ fn ruin(bld: &mut MeshBuilder, b: &Building, k: usize) {
         } else {
             0.62 + 0.3 * (u * 0.33 + phase).sin() + 0.16 * (r - 0.5)
         };
-        b.floor + b.height * h.clamp(0.15, 1.0)
+        b.floor + (b.height - broken) + broken * h.clamp(0.15, 1.0)
     };
     let mut j = 0i64;
     for i in 0..n {
@@ -3320,22 +3325,24 @@ fn octagon_tower(bld: &mut MeshBuilder, b: &Building) {
 }
 
 /// A squat crenellated stone bastion: straight walls from under the ground to the
-/// crenels' sills (`floor + height`), square merlons `roof_h` higher on a parapet 0.55 m
+/// crenels' sills (`floor + height`), square merlons `roof_h` higher (none where it is 0) on a parapet 0.55 m
 /// thick, and inside it a flat terrace 0.9 m below the sills (pale, a little grass).
 fn bastion(bld: &mut MeshBuilder, b: &Building) {
     let wall_c = rgb(b.wall_rgb);
     let sill = b.floor + b.height;
-    let mtop = sill + b.roof_h.max(0.6);
+    let mtop = sill + b.roof_h;
     let terrace = sill - 0.9;
     let n = b.pts.len();
     let c2 = centroid(&b.pts);
-    let inside = v3(c2[0], b.floor + 0.5 * b.height, c2[1]);
     let thick = 0.55;
     let inner = offset(&b.pts, -thick);
     for i in 0..n {
         let j = (i + 1) % n;
         let (a, c) = (b.pts[i], b.pts[j]);
         let (ia, ic) = (inner[i], inner[j]);
+        // (a side's own reference: the outline's middle may lie outside an inner corner)
+        let (o, m) = (out_normal(a, c), lerp2(a, c, 0.5));
+        let off = |d: f64| v3(m[0] + d * o[0], b.floor + 0.5 * b.height, m[1] + d * o[1]);
         // Outer wall to the sills.
         bld.colour = shade(wall_c, 0.93 + 0.06 * (i % 2) as f32);
         bld.quad(
@@ -3343,7 +3350,7 @@ fn bastion(bld: &mut MeshBuilder, b: &Building) {
             v3(c[0], b.foot - SKIRT_DEPTH, c[1]),
             v3(c[0], sill, c[1]),
             v3(a[0], sill, a[1]),
-            Some(inside),
+            Some(off(-1.0)),
         );
         // Parapet: its inner face from the terrace to the sills, the sills' top.
         bld.colour = shade(wall_c, 0.86);
@@ -3352,7 +3359,7 @@ fn bastion(bld: &mut MeshBuilder, b: &Building) {
             v3(ic[0], terrace, ic[1]),
             v3(ic[0], sill, ic[1]),
             v3(ia[0], sill, ia[1]),
-            Some(v3(c2[0] + 40.0 * (a[0] + c[0] - 2.0 * c2[0]), sill, c2[1] + 40.0 * (a[1] + c[1] - 2.0 * c2[1]))),
+            Some(off(1.0)),
         );
         bld.colour = shade(wall_c, 1.05);
         bld.quad(
@@ -3365,9 +3372,9 @@ fn bastion(bld: &mut MeshBuilder, b: &Building) {
         // Merlons: four per side, the corner ones shared in place (each side draws its
         // own; the overlap at the corners is hidden inside both).
         let len = dist(a, c);
-        let (d, o) = ([(c[0] - a[0]) / len, (c[1] - a[1]) / len], out_normal(a, c));
-        let nm = ((len + 1.0) / 2.3).round().max(3.0) as usize;
-        let mw = 1.2f64.min(0.5 * len / nm as f64 + 0.2);
+        let d = [(c[0] - a[0]) / len, (c[1] - a[1]) / len];
+        let nm = if b.roof_h > 0.0 { ((len + 1.0) / 2.3).round().max(3.0) as usize } else { 0 };
+        let mw = 1.2f64.min(0.5 * len / nm.max(1) as f64 + 0.2);
         for q in 0..nm {
             let u0 = if nm > 1 { (len - mw) * q as f64 / (nm - 1) as f64 } else { 0.5 * (len - mw) };
             let u1 = u0 + mw;
@@ -3619,6 +3626,37 @@ mod tests {
         assert!(church_porches(&[porch.clone(), n.clone()]).is_empty());
         let low = |b: &Building| Building { height: 14.0, ..b.clone() };
         assert!(church_porches(&[porch, low(&n), low(&s)]).is_empty());
+    }
+
+    /// A castle's walls are level at the crenels, their merlons all of one height, and every wall of an
+    /// outline with an inner corner faces outward. A gate's walls are the same without merlons. A ruin's top is broken, a tall one's no deeper than a low one's.
+    #[test]
+    fn a_castles_top_is_level_and_a_ruins_broken() {
+        let l = vec![[0.0, 0.0], [0.0, 30.0], [10.0, 30.0], [10.0, 10.0], [30.0, 10.0], [30.0, 0.0]];
+        let of = |roof: u8, height: f64, roof_h: f64| Building { pts: l.clone(), foot: 0.0, floor: 0.0, height, roof, roof_h, ridge: 0.0, wall_rgb: STONE_WALLS[0], roof_rgb: STONE_WALLS[0], marks: Marks::default() };
+        let tops = |merlons: f64| {
+            let mut bld = MeshBuilder::new();
+            bastion(&mut bld, &of(roof::BASTION, 13.0, merlons));
+            let tris = tris_of(&bld);
+            let at: std::collections::BTreeSet<i64> = tris.iter().flatten().filter(|p| p[1] > 12.5).map(|p| (p[1] * 100.0).round() as i64).collect();
+            (tris, at.into_iter().collect::<Vec<_>>())
+        };
+        assert_eq!(tops(0.0).1, [1300]);
+        let (tris, at) = tops(0.6);
+        assert_eq!(at, [1300, 1360]);
+        for i in 0..l.len() {
+            let (a, c) = (l[i], l[(i + 1) % l.len()]);
+            let o = out_normal(a, c);
+            let p = lerp2(a, c, 0.47);
+            let (at, face) = ray_first(&tris, [p[0] + 3.0 * o[0], 5.0, p[1] + 3.0 * o[1]], [-o[0], 0.0, -o[1]]).unwrap();
+            assert!((at - 3.0).abs() < 0.01 && face < -0.9, "side {i}: {at} {face}");
+        }
+        for height in [2.0, 3.2, 6.5, 15.0] {
+            let mut bld = MeshBuilder::new();
+            ruin(&mut bld, &of(roof::NONE, height, 0.0), 7);
+            let tops = tris_of(&bld).iter().flatten().map(|p| p[1]).filter(|y| *y > 0.0).fold((f64::MAX, f64::MIN), |a, y| (a.0.min(y), a.1.max(y)));
+            assert!(tops.0 >= height - 3.2 && tops.1 <= height && tops.1 - tops.0 > 0.5, "{height}: {tops:?}");
+        }
     }
 
     /// Each mark on a house does its own thing to it, and a house without marks is drawn plain, whatever

@@ -64,6 +64,9 @@ fn colour(h: &Line, k: u8) -> Option<[u8; 3]> {
     h.tags.get(k).map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8])
 }
 
+/// How high the battlements of a castle, a fort or a tower stand over its wall [m] (an estimate).
+const MERLON: f64 = 0.6;
+
 /// A house on its ground: as the map describes it, as high as the lidar shows it.
 fn building(h: &Line, land: &Land) -> Option<Building> {
     let pts = metres(&h.pts);
@@ -76,12 +79,13 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     let (ridge, short) = rectangle(&pts);
     let mut d = Draw::of([h.id as i64, 1, 0]);
     let r = d.next();
-    let stone = h.tags.is(key::HISTORIC, 1) || matches!(h.kind, house::RUIN | house::STRONGHOLD | house::CHURCH);
-    // What it is likely to be, where neither the map nor the lidar says (estimates).
+    let stone = h.tags.is(key::HISTORIC, 1) || matches!(h.kind, house::RUIN | house::STRONGHOLD | house::PLAIN_TOWER | house::CHURCH);
+    // What it is likely to be, where neither the map nor the lidar says: all our own estimates, a castle or a
+    // town's gate 6 to 7 m high.
     let (mut height, mut top) = match h.kind {
         house::SHELTER => (2.8 + 0.4 * r, roof::SHELTER),
         house::RUIN => (1.6 + 1.6 * r, roof::NONE),
-        house::STRONGHOLD => (6.0 + r, roof::NONE),
+        house::STRONGHOLD | house::PLAIN_TOWER => (6.0 + r, roof::BASTION),
         house::CHURCH => (8.0 + r, roof::GABLE),
         house::STATION => (6.4 + 0.2 * r, roof::HIP),
         house::GREENHOUSE => (2.6 + 0.4 * r, roof::GABLE),
@@ -90,7 +94,7 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
         _ if size < 250.0 => (if d.next() < 0.6 { 6.1 + 0.5 * r } else { 3.3 + 0.4 * r }, roof::GABLE),
         _ => (6.3 + 0.6 * r, roof::FLAT),
     };
-    let house = !matches!(top, roof::NONE | roof::SHELTER);
+    let house = !matches!(top, roof::NONE | roof::BASTION | roof::SHELTER);
     if house {
         top = match h.tags.get(key::ROOF) {
             Some(said::FLAT) => roof::FLAT,
@@ -132,7 +136,7 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
                 height = (t - rise).max(2.2);
             }
         }
-        Some(t) if h.kind == house::STRONGHOLD => height = t.max(3.0),
+        Some(t) if top == roof::BASTION => height = t.max(3.0),
         _ => {
             if let Some(t) = tagged {
                 height = (t - rise).max(2.2);
@@ -148,12 +152,15 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     };
     let tiles = d.next();
     let cover = match top {
-        roof::NONE => d.pick(&STONE_WALLS),
+        roof::NONE | roof::BASTION => d.pick(&STONE_WALLS),
         roof::FLAT | roof::SHELTER => d.pick(&FLAT),
         _ if h.kind == house::GREENHOUSE => FLAT[1],
         _ if tiles < 0.15 => d.pick(&TAN_TILES),
         _ => d.pick(&TILES),
     };
+    if h.kind == house::STRONGHOLD {
+        rise = MERLON;
+    }
     Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover), marks: Marks::default() })
 }
 

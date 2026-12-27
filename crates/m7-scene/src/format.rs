@@ -606,8 +606,8 @@ pub mod roof {
     /// a flat top behind a thin coping.
     pub const KEEP: u8 = 7;
     /// Squat crenellated stone tower (a bastion): straight walls up to `floor + height`
-    /// (the crenels' sills), square merlons `roof_h` higher, a flat terrace inside the
-    /// parapet just below the sills.
+    /// (the crenels' sills), square merlons `roof_h` higher (none where it is 0: a town's
+    /// gate, a bell tower), a flat terrace inside the parapet just below the sills.
     pub const BASTION: u8 = 8;
     /// A sharp three-sided pyramid (a steel landmark sculpture) over a triangular footprint,
     /// apex `height` above the floor over the footprint's centroid. Drawn in the far field

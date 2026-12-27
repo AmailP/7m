@@ -45,10 +45,16 @@ pub fn house_of(w: &Feature) -> Option<Line> {
         return None;
     }
     let kind = match b {
-        "roof" | "carport" => house::SHELTER,
+        // (a ruin is one whatever it was: a church, a castle)
         "ruins" => house::RUIN,
+        _ if w.is("historic", &["ruins"]) || w.is("ruins", &["yes"]) => house::RUIN,
+        "roof" | "carport" => house::SHELTER,
+        // (a tower is often a building of no kind with `man_made=tower`, or part of a church; its type says which)
+        _ if w.is("tower:type", &["bell_tower"]) => house::PLAIN_TOWER,
+        _ if w.is("tower:type", &["defensive"]) => house::STRONGHOLD,
         "castle" | "tower" | "fort" => house::STRONGHOLD,
-        _ if w.is("historic", &["castle", "tower", "fort", "ruins", "city_gate"]) => house::STRONGHOLD,
+        _ if w.is("historic", &["castle", "tower", "fort"]) => house::STRONGHOLD,
+        _ if w.is("historic", &["city_gate"]) => house::PLAIN_TOWER,
         "church" | "cathedral" | "chapel" => house::CHURCH,
         "train_station" => house::STATION,
         "industrial" | "warehouse" | "commercial" | "retail" | "transportation" | "supermarket" | "hangar" => house::HALL,
@@ -60,7 +66,7 @@ pub fn house_of(w: &Feature) -> Option<Line> {
         _ => house::HOUSE,
     };
     let mut tags = says::house(w);
-    let old = !matches!(kind, house::RUIN | house::STRONGHOLD) && w.tag("historic").is_some_and(|v| v != "no");
+    let old = !matches!(kind, house::RUIN | house::STRONGHOLD | house::PLAIN_TOWER) && w.tag("historic").is_some_and(|v| v != "no");
     tags.say(key::HISTORIC, old.then_some(1));
     Some(Line { id: w.id(), kind, tags, pts: points(&ring), ..Default::default() })
 }
@@ -230,5 +236,54 @@ mod tests {
         assert_eq!(says(&[("building", "yes"), ("historic", "no")]), (house::HOUSE, None));
         assert_eq!(says(&[("building", "yes"), ("historic", "castle")]), (house::STRONGHOLD, None));
         assert_eq!(says(&[("building", "ruins"), ("historic", "ruins")]), (house::RUIN, None));
+    }
+
+    #[test]
+    fn a_castle_a_fort_and_a_tower_are_strongholds() {
+        let kind = |tags: &[(&str, &str)]| house_with(tags).kind;
+        for (k, v) in [("building", "castle"), ("building", "tower"), ("building", "fort"), ("historic", "castle"), ("historic", "tower"), ("historic", "fort")] {
+            assert_eq!(kind(&[("building", "yes"), (k, v)]), house::STRONGHOLD, "{k}={v}");
+        }
+        assert_eq!(kind(&[("building", "tower"), ("tower:type", "defensive")]), house::STRONGHOLD);
+    }
+
+    #[test]
+    fn a_ruin_is_a_ruin_whatever_it_was() {
+        let kind = |tags: &[(&str, &str)]| house_with(tags).kind;
+        for b in ["yes", "church", "bunker", "castle", "tower", "ruins"] {
+            assert_eq!(kind(&[("building", b), ("historic", "ruins")]), house::RUIN, "{b}");
+        }
+        assert_eq!(kind(&[("building", "ruins"), ("historic", "castle")]), house::RUIN);
+        assert_eq!(kind(&[("building", "church")]), house::CHURCH);
+    }
+
+    #[test]
+    fn a_towns_gate_has_no_battlements() {
+        assert_eq!(house_with(&[("building", "yes"), ("historic", "city_gate")]).kind, house::PLAIN_TOWER);
+    }
+
+    #[test]
+    fn a_bell_tower_has_no_battlements() {
+        assert_eq!(house_with(&[("building", "tower"), ("tower:type", "bell_tower")]).kind, house::PLAIN_TOWER);
+    }
+
+    /// The map often has a tower as a building of no kind, with what it is beside it.
+    #[test]
+    fn a_tower_is_told_by_its_type() {
+        let kind = |tags: &[(&str, &str)]| house_with(tags).kind;
+        let tower = |t: &str| kind(&[("building", "yes"), ("man_made", "tower"), ("tower:type", t)]);
+        assert_eq!(tower("bell_tower"), house::PLAIN_TOWER);
+        assert_eq!(tower("defensive"), house::STRONGHOLD);
+        assert_eq!((tower("communication"), tower("firefighter_training")), (house::HOUSE, house::HOUSE));
+        assert_eq!(kind(&[("building", "yes"), ("man_made", "tower")]), house::HOUSE);
+        assert_eq!(kind(&[("building", "ruins"), ("man_made", "tower"), ("tower:type", "defensive")]), house::RUIN);
+    }
+
+    #[test]
+    fn a_building_in_ruins_is_a_ruin() {
+        let kind = |tags: &[(&str, &str)]| house_with(tags).kind;
+        assert_eq!(kind(&[("building", "industrial"), ("ruins", "yes")]), house::RUIN);
+        assert_eq!(kind(&[("building", "yes"), ("ruins", "yes")]), house::RUIN);
+        assert_eq!(kind(&[("building", "industrial"), ("ruins", "no")]), house::HALL);
     }
 }
