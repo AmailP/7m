@@ -137,6 +137,9 @@ pub mod key {
     pub const FENCE: u8 = 69;
     /// 1: a historic building (a castle, a tower or a ruin says so by its kind).
     pub const HISTORIC: u8 = 70;
+    /// 1: a long wall of the house is a row of houses, each with a front of its own. The map has no
+    /// word for it: a rule given to the baker says so.
+    pub const IN_ROWS: u8 = 71;
 
     // Of land, water and rails.
     /// [`super::grows`], [`super::leaf`]

@@ -90,6 +90,11 @@ impl Place {
         Place { name: name.into(), kind: kind.into(), point: at, at, heading_deg, brick: Cell::of_latlon(at[0], at[1], BRICK_LEVEL), stop: stops(kind) }
     }
 
+    /// This place with the start chosen for it.
+    pub fn starting(&self, s: &crate::metadata::Start) -> Place {
+        Place { stop: self.stop, point: self.point, ..Place::new(&self.name, &self.kind, s.at, Some(s.heading_deg)) }
+    }
+
     /// The brick it lies in on the map.
     pub fn home(&self) -> Cell {
         Cell::of_latlon(self.point[0], self.point[1], BRICK_LEVEL)
@@ -160,7 +165,7 @@ impl Edit {
 }
 
 /// Metres between two points of the earth, near enough for ones a few km apart.
-fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
     let (p, q) = (xyz_of_latlon(a[0], a[1]), xyz_of_latlon(b[0], b[1]));
     6_371_000.0 * (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt()
 }

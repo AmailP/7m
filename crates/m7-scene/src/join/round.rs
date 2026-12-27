@@ -8,7 +8,7 @@
 use super::near::Near;
 use super::plan::{bounds, metres, P2};
 use m7_cells::s2cell::Cell;
-use m7_open_format::{Ground, Nodes, Step, Top, NODE, NONE};
+use m7_open_format::{Area, Ground, Nodes, Step, Top, NODE, NONE};
 use m7_osm_format::{key, land, Brick, Land, Line, Water};
 use std::collections::BTreeMap;
 
@@ -148,6 +148,13 @@ pub struct Rim {
     posts: Nodes,
     tops: Vec<Top>,
     steps: Vec<Step>,
+    /// All of them, whole: a block of houses is held against an outline, not against its part in the margin.
+    areas: Vec<Area>,
+}
+
+/// A cell's parts of the areas, a little over its sides ([`over`]): no place is between two parts of one.
+fn areas_over(near: &Near, all: &[Area]) -> Vec<Area> {
+    all.iter().map(|a| Area { outline: over(near, std::slice::from_ref(&a.outline)).remove(0), ..a.clone() }).collect()
 }
 
 impl Rim {
@@ -182,6 +189,7 @@ impl Rim {
             posts: g.posts.clone(),
             tops: g.tops.iter().filter(|t| rim(place(t))).copied().collect(),
             steps: g.steps.iter().filter(|s| metres(&s.pts).iter().any(|p| rim(*p))).cloned().collect(),
+            areas: areas_over(&near, &g.areas),
         }
     }
 }
@@ -222,5 +230,6 @@ pub fn ground(c: Cell, own: &Ground, rims: &[&Rim]) -> Ground {
         posts: rims.iter().fold(own.posts.clone(), |p, r| p.or(&r.posts)),
         tops: own.tops.iter().chain(rims.iter().flat_map(|r| &r.tops).filter(|t| near.holds(place(t)))).copied().collect(),
         steps: own.steps.iter().chain(rims.iter().flat_map(|r| &r.steps).filter(|s| near.meets(&metres(&s.pts)))).cloned().collect(),
+        areas: areas_over(&near, &own.areas).into_iter().chain(rims.iter().flat_map(|r| r.areas.iter().cloned())).collect(),
     }
 }

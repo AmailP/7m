@@ -467,14 +467,19 @@ impl Brick {
     pub fn read(o: &Object) -> Result<Brick, String> {
         let mut out = Brick::default();
         let mut wrong = Ok(());
+        let mut known = 0;
         out.sections(|tag, each| {
             let Some(b) = o.get(tag).filter(|_| wrong.is_ok()) else { return };
+            known += 1;
             wrong = Columns::reader(b).and_then(|mut c| {
                 each(&mut c);
                 c.done()
             });
         });
         wrong?;
+        if known != o.sections.len() {
+            return Err("brick: a section that is not known here".into());
+        }
         for r in &out.roads {
             let ways = r.ways.first().is_some_and(|s| s.from as u64 + r.cut[0] as u64 <= r.first as u64) && r.ways.windows(2).all(|w| w[0].from < w[1].from);
             if r.pts.len() < 2 || !ways || r.first as u64 + r.own() as u64 > r.count as u64 || r.start > r.length {
@@ -567,6 +572,13 @@ mod tests {
         let b = Brick { barriers: vec![Line { pts: (0..5000).map(|i| [i * 1003, 9 - i * 377]).collect(), ..Default::default() }], ..Default::default() };
         let n = m7_cells::object::deflated_len(&b.object(Kind::Map, cell()).payload());
         assert!(n < 200, "{n} bytes for a straight line of 5,000 points");
+    }
+
+    #[test]
+    fn a_section_that_is_not_known_is_an_error() {
+        let mut o = full().object(Kind::Map, cell());
+        o.put(b"ELSE", vec![0]);
+        assert!(Brick::read(&o).unwrap_err().contains("not known"));
     }
 
     #[test]

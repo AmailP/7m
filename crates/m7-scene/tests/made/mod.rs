@@ -4,7 +4,7 @@
 
 use m7_open_format::{frame_of, Ground, Nodes, NODE, POSTS};
 use m7_osm_format::{barrier, house, key, land, line, over, step, surface, way, Brick, Land, Line, Road, Stretch, Tags};
-use m7_scene::join::{self, Records, Rules};
+use m7_scene::join::{self, Records};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Scene, SceneTerrain};
 use std::sync::{Arc, OnceLock};
@@ -88,11 +88,7 @@ pub fn tags(v: &[(u8, i32)]) -> Tags {
 }
 
 pub fn joined(map: &Brick, g: &Ground) -> Scene {
-    joined_by(&Rules::default(), map, g)
-}
-
-pub fn joined_by(rules: &Rules, map: &Brick, g: &Ground) -> Scene {
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into(), rules });
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into() });
     let edge = b.edge();
     let inner = b.inner();
     b.scene(inner, &[&edge])

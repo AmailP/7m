@@ -6,7 +6,8 @@
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
-  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. The game
+  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
+  sources there are is described in `packaging/inputs/`, and any GeoTIFF of heights can be one. The game
   joins the two folders when a brick loads.
 - For developers: the baker that worked map and heights together is gone: `m7-bake`, and
   `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version
@@ -27,8 +28,11 @@
 - On the new bricks a road between towns passes houses that stand at its edge in the middle of what they leave, up to 1.5 m
   from the map's line and in gentle bends; only its lane beside them shrank before (the coast road at Castel di
   Tusa). Houses on the hill over a tunnel take nothing of the road in it, and a tunnel's floor reaches its walls.
-- On the new bricks the look of Castel di Tusa's houses (tight rows, a storey or two more, balconies towards the sea, the old
-  quarter's ochre walls and weathered tiles) comes from the game's rule file, by area, and any town can have it.
+- On the new bricks what is done otherwise than by default in one place comes from data files given to the bakers: the tight rows
+  in the middle of Castel di Tusa, the houses of Cefalù's old town that the map leaves out. Any
+  area can have them, and none needs a new build of the game or the bakers.
+- Where a car starts in a place can be said in a file that comes with the bricks (`metadata/`), online ones too, so a place
+  added later has its start without a new version of the game. Cefalù keeps its level spot on the main street.
 - A castle, a tower or a fort has a level top with battlements, a ruin a broken one, in its top 3 m alone; castles stood as
   jagged grey spikes before. On the new bricks a town's gate and a bell tower have a level top without battlements, and
   what the map calls a ruin is one, whatever it was.

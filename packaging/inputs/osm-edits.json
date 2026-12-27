@@ -1,0 +1,8 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "The map alone (coast/osm.json, coast/osm_extra.json): the houses that share a wall with a neighbour.",
+ "elements": [
+  {"type": "way", "id": -1, "geometry": [{"lat": 38.01055, "lon": 14.24963}, {"lat": 38.01085, "lon": 14.25011}, {"lat": 38.01060, "lon": 14.25122}, {"lat": 38.00936, "lon": 14.25128}, {"lat": 38.00878, "lon": 14.25170}, {"lat": 38.00844, "lon": 14.25246}, {"lat": 38.00830, "lon": 14.25468}, {"lat": 38.00782, "lon": 14.25468}, {"lat": 38.00780, "lon": 14.25334}, {"lat": 38.00743, "lon": 14.25332}, {"lat": 38.00761, "lon": 14.25194}, {"lat": 38.00815, "lon": 14.25186}, {"lat": 38.00854, "lon": 14.25142}, {"lat": 38.00857, "lon": 14.25086}, {"lat": 38.00832, "lon": 14.25072}, {"lat": 38.00841, "lon": 14.25042}, {"lat": 38.00901, "lon": 14.24995}, {"lat": 38.00866, "lon": 14.24963}, {"lat": 38.00855, "lon": 14.24928}, {"lat": 38.00766, "lon": 14.24911}, {"lat": 38.00766, "lon": 14.24879}, {"lat": 38.00863, "lon": 14.24901}, {"lat": 38.00948, "lon": 14.24943}, {"lat": 38.00998, "lon": 14.24951}, {"lat": 38.01055, "lon": 14.24963}], "tags": {"note": "Castel di Tusa: the houses wall to wall, from the point to the shore road", "7m:houses_in_rows": "yes"}}
+ ]
+}

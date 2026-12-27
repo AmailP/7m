@@ -57,7 +57,7 @@ impl Bricks {
         let past = join::leans_on(c, &maps).iter().filter_map(|n| self.grounds.get(n).cloned()).collect();
         let rims: Vec<&Rim> = beside.iter().filter_map(|n| self.rims.get(n)).collect();
         let bricks: BTreeSet<Cell> = beside.iter().copied().filter(|n| self.grounds.contains_key(n)).chain([c]).collect();
-        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, rules: join::Rules::game() }))
+        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks }))
     }
 
     fn scene(&self, c: Cell) -> Scene {
@@ -549,4 +549,53 @@ fn what_the_map_does_not_have_is_listed() {
     println!("{} things the map does not have", lines.len());
     let head = "north\teast\tarea m2\theight m\teven share\tbrick";
     std::fs::write(to, format!("{head}\n{}\n", lines.join("\n"))).unwrap();
+}
+
+/// The made-up area, baked by both bakers and joined: the looks and the houses from the heights are
+/// those its rule files say, and without a rule there are none (`tools/test-made-up-area.sh` bakes both sets).
+#[test]
+#[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_PLAIN"]
+fn an_area_of_files_alone_is_joined_with_its_rules() {
+    let area = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/expected.json");
+    let want: serde_json::Value = serde_json::from_slice(&std::fs::read(area).unwrap()).unwrap();
+    let pair = |v: &serde_json::Value| (v[0].as_f64().unwrap(), v[1].as_f64().unwrap());
+    // Metres between two places in degrees.
+    let apart = |a: (f64, f64), b: (f64, f64)| 111_195.0 * (a.0 - b.0).hypot((a.1 - b.1) * a.0.to_radians().cos());
+    let middle = |c: Cell, pts: &[P2]| {
+        let of = |d: usize| pts.iter().map(|p| p[d]).fold((f64::MAX, f64::MIN), |m, v| (m.0.min(v), m.1.max(v)));
+        degrees(c, [of(0), of(1)].map(|m| 0.5 * (m.0 + m.1)))
+    };
+    for (folder, told) in [("M7_MADE_UP", true), ("M7_MADE_UP_PLAIN", false)] {
+        let folder = std::env::var(folder).expect(folder);
+        let b = Bricks::read(&folder);
+        // Every house of the map that is drawn, and every other house.
+        let mut seen: BTreeMap<String, BTreeSet<bool>> = BTreeMap::new();
+        let mut cut: Vec<(Cell, (f64, f64))> = Vec::new();
+        for c in b.grounds.keys() {
+            let maps = join::beside(*c).into_iter().chain([*c]).filter_map(|c| b.maps.get(&c));
+            let known: Vec<(u64, (f64, f64))> = maps.flat_map(|m| &m.houses).map(|h| (h.id, middle(*c, &h.pts.iter().map(|p| p.map(|v| v as f64 * 0.01)).collect::<Vec<_>>()))).collect();
+            for h in b.scene(*c).buildings {
+                let at = middle(*c, &h.pts);
+                match known.iter().find(|k| apart(k.1, at) < 0.5) {
+                    Some(k) => {
+                        seen.entry(k.0.to_string()).or_default().insert(h.marks.in_rows);
+                    }
+                    None => cut.push((*c, at)),
+                }
+            }
+        }
+        let houses: BTreeMap<String, BTreeSet<bool>> = want["houses"].as_object().unwrap().iter().map(|(id, tags)| (id.clone(), [told && !tags["7m:houses_in_rows"].is_null()].into())).collect();
+        assert_eq!(seen, houses, "{folder}");
+        // The houses from the heights: each by the middle of its block, which is one of those in the area.
+        let blocks: Vec<((f64, f64), bool)> = want["blocks"].as_array().unwrap().iter().map(|b| (pair(&b["middle"]), b["houses"].as_bool().unwrap())).collect();
+        let mut of = vec![0; blocks.len()];
+        for (c, at) in &cut {
+            let n = (0..blocks.len()).min_by(|i, k| apart(blocks[*i].0, *at).total_cmp(&apart(blocks[*k].0, *at))).unwrap();
+            assert!(apart(blocks[n].0, *at) < 60.0, "{folder}: a house of no block at {at:?} in {}", c.token());
+            of[n] += 1;
+        }
+        for (n, (at, houses)) in blocks.iter().enumerate() {
+            assert_eq!(of[n] > 1, told && *houses, "{folder}: {} houses of the block at {at:?}", of[n]);
+        }
+    }
 }

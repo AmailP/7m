@@ -11,6 +11,9 @@
 //!   ([`Records`]), since each folder stores everything once ([`round`]).
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
 //!
+//! What is done otherwise than by default in some place stands in the bricks: a rule given to a
+//! baker puts it there. No place is named here, and no file but the folders' is read.
+//!
 //! A brick follows from the folders' files alone, never from which others are loaded. What two
 //! bricks both hold near their common edge comes out the same in both, since both have the
 //! same shapes and the same ground there; a piece of a junction is made by one of them, its
@@ -26,7 +29,6 @@ mod near;
 mod plan;
 mod roads;
 mod round;
-mod rules;
 mod seat;
 mod side;
 mod signs;
@@ -36,7 +38,6 @@ pub use far::{coarse, header, merged, open_water, over_panorama, panorama, water
 pub use meets::Square;
 pub use near::MARGIN;
 pub use round::{Maps, Rim};
-pub use rules::{Area, Rules};
 pub use things::Unmapped;
 
 use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
@@ -164,8 +165,6 @@ pub struct Records<'r> {
     pub past: Vec<Arc<Ground>>,
     /// Which bricks there are, of it and those beside it.
     pub bricks: BTreeSet<Cell>,
-    /// What is done otherwise than by default, and where.
-    pub rules: &'r Rules,
 }
 
 /// The cells within a brick's margin of a square: those that hold a part of its piece.
@@ -211,7 +210,7 @@ impl Base {
         laid.sort_by_key(|r| r.class);
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
-        let mut houses = things::buildings(&m7_osm_format::frame_of(c), &map, &plan.paved, &land, &roads, r.rules);
+        let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
         seat::seat(&mut houses, &mut land, &roads);
         let mouths = things::mouths(&map, &mut land, &roads);
         let town = things::town(&map, plan.houses(), &land);

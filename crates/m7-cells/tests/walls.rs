@@ -13,11 +13,11 @@ fn crates() -> PathBuf {
 /// or one target.
 const WALLED: [(&str, &[&str]); 6] = [
     ("m7-cells", &["miniz_oxide"]),
-    ("m7-inputs", &[]),
+    ("m7-inputs", &["ron", "serde"]),
     ("m7-osm-format", &["m7-cells"]),
     ("m7-open-format", &["m7-cells"]),
     ("m7-osm", &["m7-cells", "m7-inputs", "m7-osm-format", "serde_json"]),
-    ("m7-open", &["m7-cells", "m7-inputs", "m7-open-format", "miniz_oxide"]),
+    ("m7-open", &["crs-definitions", "flate2", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ron", "ruzstd", "serde", "tiff", "weezl"]),
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs.
@@ -94,7 +94,7 @@ fn no_crate_crosses_the_walls() {
         ("m7-osm", "m7-open-format"),
         ("m7-osm", "m7-scene"),
         ("m7-open", "serde_json"),
-        ("m7-inputs", "serde"),
+        ("m7-inputs", "serde_json"),
         ("m7-cells", "m7-osm-format"),
         ("m7-open-format", "m7-osm-format"),
         ("m7-scene", "m7-osm"),
@@ -156,7 +156,7 @@ fn reaches_out(file: &str, l: &str) -> bool {
         "fs", "File", "OpenOptions", "read_dir", "read_link", "canonicalize", "stdin", "process", "Command", "net", "env", "option_env", "os", "extern", "unsafe", "asm",
         "macro_rules", "cfg_attr",
     ];
-    let door = ["Inputs", "Source", "Form", "m7_inputs", "held_to", "REVIEWED"];
+    let door = ["Inputs", "Source", "Takes", "Form", "m7_inputs", "held_to", "TAKES"];
     let baker = file.starts_with("m7-osm/") || file.starts_with("m7-open/");
     words(l).any(|w| bare.contains(&w) || w.starts_with("include") || baker && door.contains(&w))
 }
@@ -173,7 +173,7 @@ fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     // Attributes by a list: one that names a path takes in a module from elsewhere, and there are
     // more ways to write it than to look for.
     for a in tight.split("#[").skip(1).chain(tight.split("#![").skip(1)) {
-        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\""].iter().any(|k| a.starts_with(k)) {
+        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\"", "serde(deny_unknown_fields)]"].iter().any(|k| a.starts_with(k)) {
             return Err(format!("{file}: #[{}: an attribute this test does not know", a.chars().take(20).collect::<String>()));
         }
     }
@@ -221,13 +221,101 @@ fn only_the_door_opens_a_file() {
         "include_bytes!(\"x\")",
         "p.read_dir()",
         "m7_inputs::Inputs::open(root, &[MAP], LINE)",
-        "Sources::held_to(root, &format!(\"{REVIEWED}{LINE}\"))",
+        "Sources::of(Inputs::held_to(root, &TAKES, MAP, LINE)?)",
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
     for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[path = r\"../x.rs\"]\npub mod x;\n", "#![allow(unused)]\n", "#! // x\n[path = \"x.rs\"]\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
         assert!(code("x", t).is_err(), "{t}");
     }
+}
+
+/// The texts a line of code has.
+fn texts(l: &str) -> impl Iterator<Item = &str> {
+    l.split('"').skip(1).step_by(2)
+}
+
+/// What of these a line of a baker's code names: a source's name anywhere, a folder or a file as a
+/// text or a word of one.
+fn named<'a>(l: &str, sources: &'a BTreeSet<String>, places: &'a BTreeSet<String>) -> Option<&'a String> {
+    let low = l.to_lowercase();
+    let word = |t: &str, p: &str| t.split(|c: char| !c.is_alphanumeric() && !"_-.".contains(c)).any(|w| w.trim_matches('.') == p);
+    sources.iter().find(|s| low.contains(&s.to_lowercase())).or_else(|| places.iter().find(|p| texts(l).any(|t| word(t, p))))
+}
+
+/// (Names in the code's texts. A number that stands for a place, or a function called after one, is
+/// for the reader of a change to see.)
+#[test]
+fn no_source_file_or_place_stands_in_the_bakers_code() {
+    // All there are, from the lists and the descriptions the bakers are given.
+    let (mut sources, mut places): (BTreeSet<String>, BTreeSet<String>) = Default::default();
+    for f in ["osm", "open"] {
+        let read = |n: &str| std::fs::read_to_string(crates().join("../packaging/inputs").join(n)).unwrap();
+        for l in read(&format!("{f}.txt")).lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = l.split('\t').collect();
+            sources.insert(f[3].into());
+            places.extend(f[0].split('/').map(String::from));
+        }
+        let text = read(&format!("{f}-sources.ron"));
+        sources.extend(text.lines().filter_map(|l| Some(l.trim().strip_prefix("name: \"")?.strip_suffix("\",")?.to_string())));
+    }
+    assert!(sources.len() >= 4 && places.len() > 700);
+    // (what a folder is to a baker, which two folders happen to be called too)
+    places.retain(|p| !["ground", "surface"].contains(&p.as_str()));
+    // The coordinates in the rule files.
+    let numbers: BTreeSet<String> = ["osm-edits.json", "open-rules.ron"]
+        .iter()
+        .flat_map(|f| {
+            let t = std::fs::read_to_string(crates().join("../packaging/inputs").join(f)).unwrap();
+            t.split(|c: char| !c.is_ascii_digit() && c != '.').filter(|n| n.len() >= 7).map(String::from).collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(numbers.len() > 50);
+    let mut found = Vec::new();
+    for (name, _) in WALLED {
+        for p in std::fs::read_dir(crates().join(name).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.ends_with("outside.rs")) {
+            let t = std::fs::read_to_string(&p).unwrap();
+            for l in code(name, &t).unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
+                if let Some(n) = named(l, &sources, &places).or_else(|| numbers.iter().find(|n| l.replace('_', "").contains(*n))) {
+                    found.push(format!("{n}: {l}"));
+                }
+            }
+        }
+    }
+    // The one that is there: what the map's service writes at the head of an extract, by which the
+    // door knows the map whatever a file is called, to keep it out of the other baker.
+    assert_eq!(found, ["OpenStreetMap: before(b\"\\\"osm3s\\\"\") && before(b\"www.openstreetmap.org\")"]);
+    // What this looks for.
+    let place = places.iter().find(|p| p.contains('.')).unwrap();
+    for l in [format!("if name == \"{}\" {{", sources.first().unwrap()), format!("const F: &str = \"{place}\";"), format!("let at = \"x/{place}\";"), "const DIR: &str = \"copernicus\";".to_string()] {
+        assert!(named(&l, &sources, &places).is_some(), "{l}");
+    }
+}
+
+/// The third folder of a set, `metadata/`, is what we choose for the game: no baker knows of it, and
+/// what its sources (`assets/metadata/`) say is compiled into no program.
+#[test]
+fn what_we_choose_for_the_game_is_no_bakers_and_in_no_program() {
+    let (mut found, mut known) = (Vec::new(), 0);
+    let mut todo: Vec<PathBuf> = std::fs::read_dir(crates()).unwrap().map(|e| e.unwrap().path().join("src")).filter(|p| p.is_dir()).collect();
+    while let Some(at) = todo.pop() {
+        for p in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let t = std::fs::read_to_string(&p).unwrap();
+                let walled = WALLED.iter().any(|w| p.starts_with(crates().join(w.0)));
+                known += usize::from(t.contains("metadata::starts_of"));
+                // (a path may stand on a line of its own)
+                let embeds = t.split("include_").skip(1).filter(|r| r.split(')').next().unwrap().contains("assets/metadata"));
+                found.extend(embeds.map(|r| format!("{}: include_{}", p.display(), r.lines().next().unwrap())));
+                let bakes = |l: &str| walled && ["\"metadata", "metadata/", "LICENCE-metadata"].iter().any(|w| l.contains(w));
+                found.extend(t.lines().filter(|l| bakes(l)).map(|l| format!("{}: {}", p.display(), l.trim())));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    assert!(known > 0, "the game reads it by another name: this test looks for the wrong one");
 }
 
 /// A file without its module of tests: from its first line to the first that closes at the margin.

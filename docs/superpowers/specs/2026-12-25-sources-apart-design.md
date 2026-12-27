@@ -206,7 +206,7 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 | The map's walls (`held.rs`, `stands`) | the wall's own line, within 6 m of a road's edge | those that hold a road up or the ground over it: 1.5 m or more between the road and the ground behind, and across the wall (read 1.5 m each side of it, over the 2 m nodes that make a slope of an upright face), along the road within 45 degrees, whole or 8 m long; none is added beside one. The ground between road and wall is level with the road, and past the wall's ends it runs out to the hill as a bank. On the coarse model's ground the retaining walls, by their name, fitted to the road: at its edge where it holds the road up or the map's line is nearer, holding the hill read 15 m out, 1 to 7 m of it. The bricks keep every wall of the map |
 | Where walls, parapets and rails stop (`clear.rs`) | the paving of every road, junction and car park, the edges of paved squares | the paving's own height, so a bridge over a road keeps its walls |
 | What stands in the lidar and the map does not have (`things.rs`) | the town's land, the houses, the roads | trees at its tops, as elsewhere, and on what stands flat, in a town or outside, a tree every 6 m; the houses are the map's alone. The bricks keep what the lidar shows there, and `join::Unmapped` lists it: place, size, height, how even its surface is |
-| Areas with rules of their own (`rules.rs`) | `assets/scene-rules.ron`: a name, an outline in latitude and longitude, what is switched on | with `houses_from_lidar` the blocks of a town that the map leaves out are cut into houses, 5 to 8 m of front, their heights the lidar's; one across the outline goes by its middle. `houses_in_rows`, `houses_raised`, `balconies_facing` and `ochre_houses` put a mark on each house whose middle lies inside, and the drawing goes by the marks. The file belongs to the game: the bricks are the same with and without it |
+| Houses by area (`things.rs`) | a tag on the house in `osm/`; an area in the ground of `open/`. Each comes from the rule file of that folder's baker ([design note](2026-12-27-rule-files-design.md)) | a house with the tag is a row of houses, each with a front of its own, unless it is too tall for one or a station. In an area with `houses_from_lidar` the blocks of a town that the map leaves out are cut into houses, 5 to 8 m of front, their heights the lidar's; one across the outline goes by its middle |
 | Houses at the road's level (`seat.rs`) | outline of a house within 6.5 m of a road | the ground before and under it is cut down to the road, by 4 m at most; the roof stays where the lidar has it |
 | Culverts, walls beside a railway tunnel's mouth (`things.rs`) | a stream's line that meets a road; the tunnel's end | both heights |
 | Level crossings (`things.rs`) | a railway's line that meets a road where neither is on a bridge or in a tunnel | the road's height: the rails lie flush with it, and the track climbs back to its own bed over 40 m |
@@ -230,8 +230,11 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
    checksum, size, source, licence, origin. The baker stops, naming every fault, on a file that is not on the
    list, a source that is not its own, a content that is not its source's (an extract of the map, a brick, a scene file or a
    photo is known by its bytes, whatever its name), a link, or a missing file.
-3. **A list read by a person.** The list is held to the reviewed one in the repository (`packaging/inputs/`), which the program
-   carries, in its order. A new input is a change to that file, seen in review. A test holds each file of
+3. **A list read by a person.** The list is held to the reviewed one in the repository (`packaging/inputs/`), which each run is
+   given, in its order. A file beside it describes the sources: the licence, the credit, what each folder holds and what
+   its files leave out (`osm-sources.ron`, `open-sources.ron`). The licences a baker takes stand in its code. A rule file beside them says what is done otherwise than by default in one
+   place (`osm-edits.json`, drawn from the map alone; `open-rules.ron`, drawn from the heights alone). A run prints
+   the checksums of all three. A new input is a change to that file, seen in review. A test holds each file of
    `open/` to the record made when it was fetched from its publisher (`tools/data-manifest.txt`).
 4. **Tests both ways**, by handing each baker the other side's files under every name and line; and a bake
    with everything but the baker's own folder shut to it, which gives the same bytes (`scripts/bake-shut-in.sh`).
@@ -239,6 +242,30 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 
 What no program can see is where a value typed or drawn by a person was read from. So each drawing of ours
 comes with what it was drawn on, and one drawn on the map, on a photo or over the mixed bricks stays out of `open/`.
+
+## Reading the ground's files
+
+The CC Baker reads any GeoTIFF of heights with one reader; where a file lies, its coordinates and its numbers come
+from the file. The crates it takes, with the versions `Cargo.lock` holds them at:
+
+| Crate | Version | Licence | Lines of Rust | What for |
+|---|---|---|---|---|
+| `tiff` | 0.11.3 | MIT | 8 800 | the container, the numbers, the predictors |
+| `flate2` | 1.1.11 | MIT or Apache 2.0 | 8 100 | deflate, each block from its own bytes alone; in the game's tree through the engine |
+| `ruzstd` | 0.9.1 | MIT | 12 600 | Zstandard in Rust; in the game's tree through the engine |
+| `weezl` | 0.1.12 | MIT or Apache 2.0 | 3 300 | LZW; `tiff`'s own use of it refuses valid blocks without an end's mark |
+| `proj4rs` | 0.3.1 | MIT or Apache 2.0 | 15 700 | the formulas of the maps |
+| `crs-definitions` | 0.6.0 | CC0 | 18 700, nearly all a table | the EPSG register's numbers for them |
+
+`m7-inputs` reads the descriptions, and `m7-open` its rule file, with `ron` 0.12.3 and `serde` (both MIT or Apache 2.0), which the engine has too. The last two of the
+table are held to their exact version in the manifest, since they decide where a height lies.
+
+Neighbouring regions are read into memory as one grid, today 187 km² at the most; a bake takes about 90 bytes a
+node (measured up to 22 million nodes, 88 km²). The baker stops at 1,074 km², 2^28 nodes, which would be some 25 GB (not
+tried). A larger survey needs its ground read in pieces first.
+
+"Above the sea" is each publisher's own surface: the geoid ITALGEO 2005 for the two lidars, EGM2008 for the coarse model.
+`open-sources.ron` says it at each source.
 
 ## Steps
 
