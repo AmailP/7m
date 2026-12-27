@@ -1245,7 +1245,7 @@ pub(crate) mod tests {
         let deck = placement().to_frame(DECK_CENTRE);
         sim.world_place = None;
         let since = bevy::platform::time::Instant::now();
-        let goal = crate::sim::Goal::At { p: deck, yaw: 0.0, put: crate::cli::Where::Free };
+        let goal = crate::sim::Goal::At { p: deck, yaw: Some(0.0), put: crate::cli::Where::Free };
         sim.world_left = true;
         sim.world_place = Some(("deck".into(), goal, since));
         sim.reset_in_place(0);
@@ -1606,7 +1606,7 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         // (as `globe_jump::land` puts it down: on a road within reach, else on the place)
-        let q = match crate::globe_jump::landing(&w, p) {
+        let q = match crate::globe_jump::landing(&w, p, None) {
             Some((q, yaw, level, _)) => {
                 sim.teleport_level(0, q, yaw, level);
                 q

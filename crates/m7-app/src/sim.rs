@@ -525,7 +525,7 @@ impl Sim {
     fn goal(&self, at: &str) -> Result<(String, Goal), String> {
         if let Some(c) = crate::cli::at_coords(at) {
             let (x, z, yaw, put) = c?;
-            let goal = Goal::At { p: [x, z], yaw: yaw.to_radians(), put };
+            let goal = Goal::At { p: [x, z], yaw: yaw.map(f64::to_radians), put };
             return Ok((format!("at {x:.0}, {z:.0}"), goal));
         }
         let norm = place_name;
@@ -549,7 +549,7 @@ impl Sim {
             let (p, yaw) = r.box_at;
             let goal = match &self.road {
                 Some(road) => Goal::Spot(crate::road_course::home(&road.terrain, &r)),
-                None => Goal::At { p, yaw, put: Where::Free },
+                None => Goal::At { p, yaw: Some(yaw), put: Where::Free },
             };
             return Ok((label, goal));
         }
@@ -572,14 +572,14 @@ impl Sim {
                     .ok_or_else(unknown)?;
                 // (a brick header gives a place near a road itself as its start: none of its own)
                 if let Some([x, z, yaw]) = p.start.filter(|q| *q != [p.p[0], p.p[1], 0.0]) {
-                    let goal = Goal::At { p: [x, z], yaw, put: Where::Free };
+                    let goal = Goal::At { p: [x, z], yaw: Some(yaw), put: Where::Free };
                     return Ok((format!("{} (at {x:.0}, {z:.0})", p.name), goal));
                 }
                 let on = roads.route_of(p);
                 if on.is_none() {
                     // (bricks cut before their headers held the routes' outline: the road
                     // nearest the place)
-                    let goal = Goal::At { p: p.p, yaw: 0.0, put: Where::Through };
+                    let goal = Goal::At { p: p.p, yaw: None, put: Where::Through };
                     return Ok((format!("{} (the nearest road)", p.name), goal));
                 }
                 (format!("{} (station {:.0} m)", p.name, p.s), p.s, on)
@@ -600,9 +600,9 @@ impl Sim {
             Goal::At { p, yaw, put } => match self.world.clone() {
                 // (as a jump lands: on the nearest road of the bricks round it)
                 Some(w) => self.put_in_world(i, &w, p, yaw, put)?,
-                None => match (put == Where::Free, self.road_reset_point(p, yaw)) {
+                None => match (put == Where::Free, self.road_reset_point(p, yaw.unwrap_or(0.0))) {
                     (false, Some((p, y, level))) => self.teleport_level(i, p, y, level),
-                    _ => self.teleport(i, p, yaw),
+                    _ => self.teleport(i, p, yaw.unwrap_or(0.0)),
                 },
             },
             Goal::Start { p, yaw } => self.teleport(i, p, yaw),
@@ -742,18 +742,19 @@ impl Sim {
         i: usize,
         w: &crate::world_store::World,
         p: [f64; 2],
-        yaw: f64,
+        yaw: Option<f64>,
         put: Where,
     ) -> Result<(), String> {
         let free = put == Where::Free;
         let landing = match put {
-            Where::Through => crate::globe_jump::start_road(w, p),
-            _ => crate::globe_jump::landing(w, p),
+            Where::Through => crate::globe_jump::start_road(w, p, yaw),
+            _ => crate::globe_jump::landing(w, p, yaw),
         };
         if let (false, Some((q, y, level, _))) = (free, landing) {
             self.teleport_level(i, q, y, level);
             return Ok(());
         }
+        let yaw = yaw.unwrap_or(0.0);
         let road = if free { "" } else { ", and no road within 1500 m" };
         if let Some(why) = w.no_ground(p) {
             return Err(format!("no ground at {:.0}, {:.0}: {why}{road}", p[0], p[1]));
@@ -1272,7 +1273,8 @@ impl Sim {
 #[derive(Clone, Debug)]
 pub enum Goal {
     /// At a point: on the nearest road, the nearest that leads through, or on the spot.
-    At { p: [f64; 2], yaw: f64, put: Where },
+    /// `yaw`: the way it is to face, if any was asked for.
+    At { p: [f64; 2], yaw: Option<f64>, put: Where },
     /// One of the scene's start points.
     Start { p: [f64; 2], yaw: f64 },
     /// A place on a road's own level.

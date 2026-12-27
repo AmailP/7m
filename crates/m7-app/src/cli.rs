@@ -287,15 +287,16 @@ pub enum Where {
     Free,
 }
 
-/// `--at`'s value as coordinates: `X,Z[,YAW_DEG][,free|,through]` -> (x, z, yaw in degrees, where).
+/// `--at`'s value as coordinates: `X,Z[,YAW_DEG][,free|,through]` -> (x, z, yaw in degrees if
+/// given, where).
 /// `None`: not coordinates (a name or a station).
-pub fn at_coords(v: &str) -> Option<Result<(f64, f64, f64, Where), String>> {
+pub fn at_coords(v: &str) -> Option<Result<(f64, f64, Option<f64>, Where), String>> {
     if !v.contains(',') {
         return None;
     }
     let words = [(",free", Where::Free), (",through", Where::Through)];
     let (body, put) = words.into_iter().find_map(|(w, p)| Some((v.strip_suffix(w)?, p))).unwrap_or((v, Where::Lane));
-    Some(numbers(body, &[2, 3]).map(|n| (n[0], n[1], n.get(2).copied().unwrap_or(0.0), put)))
+    Some(numbers(body, &[2, 3]).map(|n| (n[0], n[1], n.get(2).copied(), put)))
 }
 
 /// `--at` names: the start points of each scene, from the scene itself (the lot's own list;
@@ -2273,9 +2274,9 @@ mod tests {
             Some(("bus".into(), "out/bus.glb".into()))
         );
         assert_eq!(value_and_file(&e, "--export-vehicle"), None);
-        assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, 0.0, Where::Lane))));
-        assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, 90.0, Where::Free))));
-        assert_eq!(at_coords("1,2,through"), Some(Ok((1.0, 2.0, 0.0, Where::Through))));
+        assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, None, Where::Lane))));
+        assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, Some(90.0), Where::Free))));
+        assert_eq!(at_coords("1,2,through"), Some(Ok((1.0, 2.0, None, Where::Through))));
         assert_eq!(at_coords("cefalu"), None);
         assert_eq!(size_from("800x600"), Some((800, 600)));
         assert_eq!(
