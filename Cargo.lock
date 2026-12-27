@@ -3956,7 +3956,9 @@ dependencies = [
  "m7-inputs",
  "m7-open-format",
  "proj4rs",
+ "ron",
  "ruzstd",
+ "serde",
  "tiff",
  "weezl",
 ]

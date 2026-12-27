@@ -17,7 +17,7 @@ const WALLED: [(&str, &[&str]); 6] = [
     ("m7-osm-format", &["m7-cells"]),
     ("m7-open-format", &["m7-cells"]),
     ("m7-osm", &["m7-cells", "m7-inputs", "m7-osm-format", "serde_json"]),
-    ("m7-open", &["crs-definitions", "flate2", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ruzstd", "tiff", "weezl"]),
+    ("m7-open", &["crs-definitions", "flate2", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ron", "ruzstd", "serde", "tiff", "weezl"]),
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs. (It does

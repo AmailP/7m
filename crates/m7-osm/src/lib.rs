@@ -14,6 +14,7 @@
 //!   for. The shapes are worked out on the whole input and then cut at the cells' sides, so a
 //!   brick is the same bytes either way, and everything is in one brick once.
 
+pub mod edits;
 mod land;
 mod line;
 mod map;

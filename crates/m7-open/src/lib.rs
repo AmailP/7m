@@ -30,6 +30,7 @@ mod mosaic;
 mod nodes;
 #[cfg(test)]
 mod outside;
+pub mod rules;
 mod steps;
 mod system;
 mod tiff;

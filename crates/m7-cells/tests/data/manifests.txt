@@ -64,3 +64,5 @@ m7-open: ruzstd = "0.9"
 m7-open: weezl = "0.1"
 m7-open: proj4rs = { version = "=0.3.1", default-features = false }
 m7-open: crs-definitions = { version = "=0.6.0", default-features = false, features = ["proj4", "wkt"] }
+m7-open: ron = "0.12"
+m7-open: serde = { version = "1", features = ["derive"] }
