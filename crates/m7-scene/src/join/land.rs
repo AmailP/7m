@@ -45,6 +45,7 @@ pub struct Land {
     /// That of bricks further off, on which a bridge ends.
     past: Vec<Arc<Ground>>,
     frame: S2Frame,
+    pub near: Near,
 }
 
 impl Land {
@@ -54,7 +55,7 @@ impl Land {
         let own = &ground.nodes;
         let post = &ground.posts;
         let win = Win { i0: own.i0, k0: own.k0, ni: own.ni, nk: own.nk, cell: NODE, off: 0.0 };
-        let mut land = Land { h: vec![f32::NAN; win.len()], wet: vec![DRY; win.len()], win, lakes: Vec::new(), sea: false, ground: Ground::default(), past, frame: frame_of(c) };
+        let mut land = Land { h: vec![f32::NAN; win.len()], wet: vec![DRY; win.len()], win, lakes: Vec::new(), sea: false, ground: Ground::default(), past, frame: frame_of(c), near: Near::of(c) };
         let mut holes = vec![false; land.h.len()];
         for n in 0..land.h.len() {
             let (i, k) = land.win.node(n);

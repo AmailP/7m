@@ -29,6 +29,14 @@ const BANKS: f64 = 4.0;
 const CROSSING: usize = 40;
 /// The tightest crest or dip of a road [m] (what the baker held the streets to: a car clears it).
 const TIGHTEST: f64 = 25.0;
+/// Where the lidar has no ground the road's height is the coarse model's, a post every 30 m: the mean of
+/// it this far each way [m].
+const POSTS_APART: usize = 30;
+/// A deck another one crosses has its own height where the lidar's is within this of it [m] (less than
+/// a car's clearance under a bridge).
+const OTHER: f64 = 2.0;
+/// So far from the line between two bricks a road's grade is wholly its own [m] ([`off_the_line`]).
+const FADED: f64 = 30.0;
 /// Between two piers [m], and the least height under a deck for one [m] (estimates).
 const PIERS: f64 = 25.0;
 const PIER: f64 = 3.0;
@@ -198,16 +206,21 @@ impl Decks {
         out
     }
 
-    /// Which of a road's points lie under a deck that crosses it.
-    fn under(&self, r: &Laid) -> Vec<bool> {
+    /// Which of a road's points on the ground lie under a deck that crosses it, or, `up`, which of those
+    /// on its own decks lie where another one crosses.
+    fn crossed(&self, r: &Laid, up: bool) -> Vec<bool> {
         let mut under = vec![false; r.pts.len()];
         let side = |p: P2, a: P2, b: P2| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0.0;
         for n in self.near.find(bounds(&r.pts)) {
             let (line, half) = &self.lines[n];
+            // (its own deck)
+            if up && r.pts.iter().any(|p| dist(*p, line[0]) < 1e-6) && r.pts.iter().any(|p| dist(*p, line[line.len() - 1]) < 1e-6) {
+                continue;
+            }
             let near = |i: usize| line.windows(2).any(|w| to_piece(r.pts[i], w[0], w[1]) < half + BANKS);
             let crosses = |i: usize| line.windows(2).any(|w| side(w[0], r.pts[i], r.pts[i + 1]) != side(w[1], r.pts[i], r.pts[i + 1]) && side(r.pts[i], w[0], w[1]) != side(r.pts[i + 1], w[0], w[1]));
-            for i in (0..r.pts.len() - 1).filter(|&i| near(i) && !r.off_ground[i] && crosses(i)) {
-                let far = |step: i64| (0..CROSSING as i64).map(|k| i as i64 + step * k).take_while(|j| (0..r.pts.len() as i64).contains(j) && near(*j as usize) && !r.off_ground[*j as usize]).last().unwrap_or(i as i64) as usize;
+            for i in (0..r.pts.len() - 1).filter(|&i| near(i) && r.off_ground[i] == up && crosses(i)) {
+                let far = |step: i64| (0..CROSSING as i64).map(|k| i as i64 + step * k).take_while(|j| (0..r.pts.len() as i64).contains(j) && near(*j as usize) && r.off_ground[*j as usize] == up).last().unwrap_or(i as i64) as usize;
                 under[far(-1)..=far(1)].fill(true);
             }
         }
@@ -238,13 +251,131 @@ fn eased(y: &mut [f64], ds: f64) {
     }
 }
 
-fn profile(r: &Laid, decks: &Decks, land: &Land) -> Profile {
+/// The steepest a road of a class is built: between the steepest of the design rules for new roads (DM
+/// 6792/2001: motorways 5 to 6 %, roads 6 to 10 %) and what the lidar shows of the hill roads and the
+/// lanes there are (an estimate).
+pub fn steepest(class: Class) -> f64 {
+    match class {
+        Class::Motorway => 0.07,
+        Class::Link => 0.10,
+        Class::Main => 0.12,
+        Class::Road => 0.20,
+        Class::Street => 0.35,
+    }
+}
+
+/// Heights that change by no more than `most` from one to the next: halfway between the lowest such
+/// line above them and the highest one below. What is no steeper anywhere stays as it is.
+fn no_steeper(y: &mut [f64], most: f64) {
+    let line = |sign: f64| {
+        let mut v: Vec<f64> = y.iter().map(|y| sign * y).collect();
+        for i in 1..v.len() {
+            v[i] = v[i].max(v[i - 1] - most);
+        }
+        for i in (1..v.len()).rev() {
+            v[i - 1] = v[i - 1].max(v[i] - most);
+        }
+        v
+    };
+    let (up, down) = (line(1.0), line(-1.0));
+    for (i, y) in y.iter_mut().enumerate() {
+        *y = 0.5 * (up[i] - down[i]);
+    }
+}
+
+/// Heights `y` made into `to`, but not where the road crosses the line between two bricks: how far a
+/// long slope is cut down or a turn levelled hangs on more of the road than either brick knows of
+/// the other's ground, and the two have one height there.
+fn off_the_line(y: &mut [f64], to: &[f64], at: impl Fn(usize) -> P2, land: &Land) {
+    for (i, y) in y.iter_mut().enumerate().filter(|(i, y)| **y != to[*i]) {
+        *y += smooth(land.near.from_line(at(i)) / FADED) * (to[i] - *y);
+    }
+}
+
+/// The same with the heights of some `runs` (first and last point, in order) as they are; where two of
+/// those are too far apart for it, straight from one to the next.
+fn between(y: &mut [f64], runs: &[(usize, usize)], most: f64) {
+    let ends = std::iter::once(0).chain(runs.iter().map(|r| r.1)).zip(runs.iter().map(|r| r.0).chain([y.len() - 1]));
+    for (k, (a, b)) in ends.enumerate().filter(|(_, (a, b))| b > a) {
+        let y = &mut y[a..=b];
+        let l = b - a;
+        let held = [(k > 0).then_some((0, y[0])), (k < runs.len()).then_some((l, y[l]))];
+        if let [Some((_, u)), Some((_, v))] = held {
+            if (v - u).abs() >= most * l as f64 {
+                (0..=l).for_each(|i| y[i] = u + (v - u) * i as f64 / l as f64);
+                continue;
+            }
+        }
+        for (at, h) in held.into_iter().flatten() {
+            y.iter_mut().enumerate().for_each(|(i, y)| *y = y.clamp(h - most * i.abs_diff(at) as f64, h + most * i.abs_diff(at) as f64));
+        }
+        no_steeper(y, most);
+    }
+}
+
+/// The ground's height where a road's first and last points lie, taken a little in from its end: at a
+/// tunnel's mouth the lidar has the cutting's edge.
+struct Ends {
+    ground: HashMap<[i64; 2], (Class, f64)>,
+    /// Where a road begins or ends on a bridge or in a tunnel, with the deck's height where the lidar
+    /// shows it.
+    over: HashMap<[i64; 2], Option<f64>>,
+}
+
+fn end_key(p: P2) -> [i64; 2] {
+    p.map(|v| (v * 100.0).round() as i64)
+}
+
+/// Those of the roads whose end is on the ground, by the place; of several the largest road's.
+fn ends(laid: &[Laid], land: &Land) -> Ends {
+    let mut out = Ends { ground: HashMap::new(), over: HashMap::new() };
+    for r in laid {
+        let n = r.pts.len();
+        for (whole, first) in r.ends().into_iter().zip([true, false]) {
+            let at = |k: usize| if first { k } else { n - 1 - k };
+            if whole && r.off_ground[at(0)] {
+                let post = r.first + at(0);
+                let bore = r.spans.iter().any(|s| s.tunnel && (s.from as usize..=s.to as usize).contains(&post));
+                let v: Vec<f64> = (0..4.min(n)).filter_map(|k| land.flat(r.pts[at(k)])).filter(|_| !bore).collect();
+                out.over.insert(end_key(r.pts[at(0)]), (v.len() > 1).then(|| v.iter().sum::<f64>() / v.len() as f64));
+            }
+            if !whole || n < 8 || (0..8).any(|k| r.off_ground[at(k)]) {
+                continue;
+            }
+            let v: Vec<f64> = (4..8).map(|k| land.at(r.pts[at(k)])).filter(|h| h.is_finite()).collect();
+            if v.is_empty() {
+                continue;
+            }
+            let h = v.iter().sum::<f64>() / v.len() as f64;
+            let e = out.ground.entry(end_key(r.pts[at(0)])).or_insert((r.class, h));
+            if r.class < e.0 {
+                *e = (r.class, h);
+            }
+        }
+    }
+    out
+}
+
+fn profile(r: &Laid, decks: &Decks, ends: &Ends, land: &Land) -> Profile {
     let (pts, first, spans) = (&r.pts, r.first, &r.spans);
     let n = pts.len();
-    let under = decks.under(r);
+    let (under, crossed) = (decks.crossed(r, false), decks.crossed(r, true));
     let mut y: Vec<f64> = pts.iter().zip(&under).map(|(p, u)| if *u { f64::NAN } else { land.at(*p) }).collect();
     filled(&mut y);
-    let deck: Vec<Option<f64>> = pts.iter().zip(&under).map(|(p, u)| land.flat(*p).filter(|_| !u)).collect();
+    let mut deck: Vec<Option<f64>> = pts.iter().zip(&under).map(|(p, u)| land.flat(*p).filter(|_| !u)).collect();
+    // (where another deck crosses its own the lidar has the upper one)
+    for part in (0..n).collect::<Vec<_>>().chunk_by(|a, b| crossed[*a] == crossed[*b]).filter(|c| crossed[c[0]]) {
+        let (a, b) = (part[0], part[part.len() - 1]);
+        let before = (a.saturating_sub(10)..a).rev().find_map(|i| deck[i]);
+        let after = (b + 1..n.min(b + 11)).find_map(|i| deck[i]);
+        let Some((h0, h1)) = before.or(after).zip(after.or(before)) else { continue };
+        for i in part {
+            let own = h0 + (h1 - h0) * (i - a) as f64 / (b - a).max(1) as f64;
+            if deck[*i].is_some_and(|h| (h - own).abs() > OTHER) {
+                deck[*i] = Some(own);
+            }
+        }
+    }
     let stands_clear = |i: usize| deck[i].is_some_and(|d| d - y[i] > CLEAR);
     let mut found = Vec::new();
     let mut taken = vec![false; n];
@@ -287,6 +418,13 @@ fn profile(r: &Laid, decks: &Decks, land: &Land) -> Profile {
         }
         i = j;
     }
+    // (before the mouth or the abutment too, where another road of the map goes on through it)
+    for (i, step) in [(0, 1), (n - 1, -1i64)].into_iter().filter(|(i, _)| !r.off_ground[*i]) {
+        let Some(deck) = ends.over.get(&end_key(pts[i])) else { continue };
+        if let Some(h) = deck.or_else(|| ends.ground.get(&end_key(pts[i])).map(|e| e.1)) {
+            (0..4.min(n as i64)).for_each(|k| y[(i as i64 + step * k) as usize] = h);
+        }
+    }
     let ground = y.clone();
     for (tunnel, a, b, _) in &found {
         let (a, b) = (*a, *b);
@@ -297,8 +435,10 @@ fn profile(r: &Laid, decks: &Decks, land: &Land) -> Profile {
             (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
         };
         let (a_, b_) = (a as i64, b as i64);
-        let start = past([a_ - 1, a_ - 2, a_ - 3]);
-        let end = past([b_ + 1, b_ + 2, b_ + 3]);
+        // (a road cut in two at a bridge's or a tunnel's end: the other part's)
+        let beyond = |i: usize| ends.ground.get(&end_key(pts[i])).map(|e| e.1);
+        let start = past([a_ - 1, a_ - 2, a_ - 3]).or_else(|| beyond(a));
+        let end = past([b_ + 1, b_ + 2, b_ + 3]).or_else(|| beyond(b));
         y[a..=b].fill(f64::NAN);
         let seen = (a..=b).filter(|&i| deck[i].is_some()).count();
         if !tunnel && 5 * seen >= 3 * (b - a + 1) {
@@ -309,7 +449,37 @@ fn profile(r: &Laid, decks: &Decks, land: &Land) -> Profile {
         }
     }
     filled(&mut y);
+    let wide = even(&y, POSTS_APART);
+    for i in 0..n {
+        if !found.iter().any(|f| (f.1..=f.2).contains(&i)) && !land.measured(pts[i]) {
+            y[i] = wide[i];
+        }
+    }
+    // (the mean first: a narrow dip or spike of the lidar's is no hill)
     let mut y = even(&even(&y, EVEN), EVEN);
+    let plain = y.clone();
+    no_steeper(&mut y, steepest(r.class) * r.ds);
+    // A place on both legs of a turn has one height: level round it, and as far before and after as the
+    // grade needs to get there.
+    let most = steepest(r.class) * r.ds;
+    let round = (0.5 * TIGHTEST * steepest(r.class) / r.ds).ceil() as usize;
+    let mut level: Vec<(usize, usize)> = Vec::new();
+    for (a, b) in crate::terrain::turns(n, r.ds, |i| (r.pts[i], r.normals[i], [r.half[0][i], r.half[1][i]])) {
+        let (a, b) = (a.saturating_sub(round), (b + round).min(n - 1));
+        match level.last_mut() {
+            Some(l) if a <= l.1 => l.1 = b,
+            _ => level.push((a, b)),
+        }
+    }
+    if !level.is_empty() {
+        for (a, b) in &level {
+            let h = y[*a..=*b].iter().sum::<f64>() / (b - a + 1) as f64;
+            y[*a..=*b].fill(h);
+        }
+        between(&mut y, &level, most);
+    }
+    let (mut y, to) = (plain, y);
+    off_the_line(&mut y, &to, |i| pts[i], land);
     eased(&mut y, r.ds);
     found.sort_by_key(|f| f.1);
     // A bridge with nothing under it is the road on its bank.
@@ -378,7 +548,7 @@ fn graded(s: &mut [RoadSample]) {
 impl Roads {
     /// Brings a road to the surface of those laid out before it wherever their paving is one with its
     /// own, and back to its own height and tilt past that.
-    fn meet(&self, s: &mut [RoadSample], off: &[bool], ds: f64, land: &Land) {
+    fn meet(&self, s: &mut [RoadSample], off: &[bool], ds: f64, most: f64, land: &Land) {
         let n = s.len();
         // By road: where its paving reaches this one's, how near its line comes, and its surface there.
         let mut on: HashMap<usize, Vec<Option<(f64, f64, f64)>>> = HashMap::new();
@@ -401,7 +571,9 @@ impl Roads {
                 let reach = l.hw[(across >= 0.0) as usize];
                 // (past the other one's end its last height goes on)
                 let up = l.y + l.slope * across.clamp(-reach, reach) + l.dy * along.clamp(-0.5 * ds, 0.5 * ds) - q.y;
-                if d < reach + q.hw[0].max(q.hw[1]) && (!(off[i] || self.off_ground[r][k]) || up.abs() < LEVEL) {
+                // (one road the map cuts in two, or two that end at one place, at any height)
+                let ends = (i == 0 || i == n - 1) && (k == 0 || k == self.roads[r].samples.len() - 1) && v[0].hypot(v[1]) < 0.05;
+                if d < reach + q.hw[0].max(q.hw[1]) && (!(off[i] || self.off_ground[r][k]) || up.abs() < LEVEL || ends) {
                     let tilt = l.slope * (l.n[0] * q.n[0] + l.n[1] * q.n[1]) + l.dy * (l.n[1] * q.n[0] - l.n[0] * q.n[1]);
                     let tilt = tilt.clamp(-STRIP, STRIP);
                     on.entry(r).or_insert_with(|| vec![None; n])[i] = Some((d / (reach + q.hw[0].max(q.hw[1])), up, tilt));
@@ -445,18 +617,24 @@ impl Roads {
             s[i].slope += tilt[1] / tilt[0].max(1.0);
             s[i].crown *= 1.0 - tilt[0].min(1.0);
         }
+        // Between two meetings no steeper than such a road is.
+        let mut y: Vec<f64> = s.iter().map(|q| q.y).collect();
+        let mut to = y.clone();
+        between(&mut to, &runs, most);
+        off_the_line(&mut y, &to, |i| s[i].p, land);
+        s.iter_mut().zip(y).for_each(|(q, y)| q.y = y);
         graded(s);
     }
 
     pub fn new(laid: &[Laid], rails: Vec<(Vec<P2>, f64)>, land: &Land) -> Roads {
-        let decks = Decks::new(laid, rails);
+        let (decks, ends) = (Decks::new(laid, rails), ends(laid, land));
         let mut out = Roads { roads: Vec::new(), pieces: Vec::new(), structures: Vec::new(), off_ground: Vec::new(), class: Vec::new(), near: HashMap::new() };
         for r in laid {
             let ri = out.roads.len();
             let (pts, ds) = (&r.pts, r.ds);
             let n = pts.len();
             let ahead: Vec<P2> = r.normals.iter().map(|n| [n[1], -n[0]]).collect();
-            let Profile { y, over: spans } = profile(r, &decks, land);
+            let Profile { y, over: spans } = profile(r, &decks, &ends, land);
             let street = r.class == Class::Street;
             let bend: Vec<f64> = (0..n)
                 .map(|i| {
@@ -506,7 +684,7 @@ impl Roads {
                 })
                 .collect();
             graded(&mut samples);
-            out.meet(&mut samples, &off, ds, land);
+            out.meet(&mut samples, &off, ds, steepest(r.class) * ds, land);
             for (tunnel, a, b, name) in spans {
                 let half = [0, 1].map(|k| samples[a..=b].iter().map(|s| s.hw[k] + s.verge.max(s.kerb[k])).fold(0.0, f64::max) + if tunnel { 0.7 } else { 0.35 });
                 let kind = if tunnel { StructKind::Tunnel } else { StructKind::Bridge };

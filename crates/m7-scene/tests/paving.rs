@@ -10,7 +10,7 @@ use m7_open_format::Ground;
 use m7_osm_format::{land, Brick};
 use m7_scene::format::wall;
 use m7_scene::join::{self, Base, Piece, Records, Rim};
-use m7_scene::Scene;
+use m7_scene::{RoadKind, Scene};
 use on_paving::{crossings, standing, Stands, P2};
 use std::sync::Arc;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,8 +78,13 @@ fn each(b: &Bricks, one: impl Fn(Cell, Scene) -> Vec<String> + Sync) -> Vec<Stri
 
 /// A place of a brick's frame, north and east [degrees].
 fn place(c: Cell, p: P2) -> String {
+    let (north, east) = degrees(c, p);
+    format!("{north:.6}, {east:.6}")
+}
+
+fn degrees(c: Cell, p: P2) -> (f64, f64) {
     let l = m7_scene::s2cell::latlon_of_xyz(m7_osm_format::frame_of(c).xyz(p[0], p[1]));
-    format!("{:.6}, {:.6}", l[0], l[1])
+    (l[0], l[1])
 }
 
 /// No wall and no rail stands on a road, a junction or a car park. A wall of the map's may stand on
@@ -154,6 +159,99 @@ fn every_level_crossing_is_flush() {
     });
     println!("{} crossings:\n{}", all.len(), all.join("\n"));
     assert!(!all.iter().any(|l| l.contains("NOT")), "{}", all.join("\n"));
+}
+
+/// Steeper than their type's limit, with no room for less: a slip road of 24 m between two roads 4 m
+/// apart where only the coarse model has heights (north and east, in two bricks), and a lane of 40 % for
+/// 12 m between two hairpins, on ground as steep.
+const STEEPER: [[f64; 2]; 3] = [[38.0058, 14.0997], [38.0065, 14.0995], [38.0149, 14.0466]];
+
+/// No road a car drives on is steeper over 10 m than a road of its type is (`steepest` in the join's
+/// roads says what each limit rests on), but for the `STEEPER` ones; and up to half as steep again in
+/// the 30 m before a line between two bricks, where both leave a road as the ground has it.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn no_road_is_steeper_than_its_type() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let all = each(&b, |c, s| {
+        let mut out = Vec::new();
+        for r in &s.roads {
+            let most = match r.kind {
+                RoadKind::Main => 0.12,
+                RoadKind::Link => 0.10,
+                RoadKind::Side => 0.20,
+                RoadKind::Street => 0.35,
+            };
+            let at = |i: usize| {
+                let j = (i + 10).min(r.samples.len() - 1);
+                let (a, b) = (&r.samples[i], &r.samples[j]);
+                ((b.y - a.y).abs() / (b.s - a.s).max(1e-6), i)
+            };
+            let (grade, i) = (0..r.samples.len().saturating_sub(10)).map(at).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+            let line = m7_osm_format::frame_of(c).corners(c);
+            let most = if edge(&line, r.samples[i].p) < 40.0 { 1.5 * most } else { most };
+            let (n, e) = degrees(c, r.samples[i].p);
+            let known = STEEPER.iter().any(|k| (k[0] - n).abs() < 2e-4 && (k[1] - e).abs() < 2e-4) && grade < 0.42;
+            if grade > most + 0.01 && !known {
+                out.push(format!("{} {:?} {:.0} %, limit {:.0} %", place(c, r.samples[i].p), r.kind, 100.0 * grade, 100.0 * most));
+            }
+        }
+        out
+    });
+    println!("{} places:\n{}", all.len(), all.join("\n"));
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// Inside a tight bend the paving is one surface: across a road, from one wheel to the other, it
+/// tilts no more than the road does, but where another road overlaps it. (Not in a road's last 2 m,
+/// where the map's line may end in a hook.)
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn no_step_on_the_inside_of_a_tight_bend() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let all = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        let mut out = Vec::new();
+        for (ri, r) in s.roads.iter().enumerate() {
+            let q = &r.samples;
+            for i in (2..q.len().saturating_sub(2)).step_by(2) {
+                let (a, b) = (&q[i.saturating_sub(4)], &q[(i + 4).min(q.len() - 1)]);
+                if a.n[0] * b.n[0] + a.n[1] * b.n[1] > 0.5 || s.structures.iter().any(|w| w.road as usize == ri && (w.s[0] - 1.0..=w.s[1] + 1.0).contains(&q[i].s)) {
+                    continue;
+                }
+                let [l, r] = [-0.7 * q[i].hw[0], 0.7 * q[i].hw[1]].map(|d| [q[i].p[0] + d * q[i].n[0], q[i].p[1] + d * q[i].n[1]]);
+                if [l, r].iter().any(|p| t.hits(p[0], p[1]).iter().flatten().any(|h| h.road != ri) || t.patch_sdf(p[0], p[1]).is_some()) {
+                    continue;
+                }
+                let tilt = (t.height_at(r[0], r[1]) - t.height_at(l[0], l[1])) / (0.7 * (q[i].hw[0] + q[i].hw[1]));
+                if (tilt - q[i].slope).abs() > 0.1 {
+                    out.push(format!("{} {:.0} %", place(c, q[i].p), 100.0 * tilt));
+                }
+            }
+        }
+        out
+    });
+    println!("{} places:\n{}", all.len(), all.join("\n"));
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// Where the map cuts a road in two, or two roads end at one place, they end at one height, but for the
+/// metre a junction's paving evens out.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn roads_that_end_at_one_place_end_at_one_height() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let all = each(&b, |c, s| {
+        let mut at: BTreeMap<[i64; 2], Vec<(f64, P2)>> = BTreeMap::new();
+        let own = |p: P2| m7_osm_format::frame_of(c).cell(p[0], p[1], 11) == c;
+        for q in s.roads.iter().flat_map(|r| [&r.samples[0], &r.samples[r.samples.len() - 1]]).filter(|q| own(q.p)) {
+            at.entry(q.p.map(|v| (v * 20.0).round() as i64)).or_default().push((q.y, q.p));
+        }
+        let apart = |v: &Vec<(f64, P2)>| v.iter().map(|q| q.0).fold(f64::MIN, f64::max) - v.iter().map(|q| q.0).fold(f64::MAX, f64::min);
+        at.values().filter(|v| apart(v) > 1.0).map(|v| format!("{} {:.2} m apart", place(c, v[0].1), apart(v))).collect()
+    });
+    println!("{} places:\n{}", all.len(), all.join("\n"));
+    assert!(all.is_empty(), "{}", all.join("\n"));
 }
 
 fn inside(ring: &[P2], p: P2) -> bool {

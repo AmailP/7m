@@ -438,9 +438,47 @@ impl RoadRt {
     }
 }
 
+/// So far along itself a road that turns back is looked for [m].
+const TURNS: f64 = 40.0;
+/// Where a road's sections cross this close to its paving, a walk along it can already end on the wrong
+/// one for a place on the paving [m] (0.4 m past it at the tightest bend it was seen in).
+const PAST_PAVING: f64 = 1.0;
+
+/// Where a road turns tighter than it is wide, so that its sections cross on the paving, or a place on
+/// it lies on the leg that comes and on the one that goes: the first and last point of each such turn. `at`: a
+/// point, its normal to the right and the half width to each side; `ds` from one to the next.
+pub(crate) fn turns(n: usize, ds: f64, at: impl Fn(usize) -> ([f64; 2], [f64; 2], [f64; 2])) -> Vec<(usize, usize)> {
+    let far = (TURNS / ds) as usize;
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for i in 0..n {
+        let (p, nr, hw) = at(i);
+        for (k, sign) in [(0, -1.0), (1, 1.0)] {
+            let edge = [0, 1].map(|d| p[d] + sign * hw[k] * nr[d]);
+            let on = |j: &usize| {
+                let (q, _, w) = at(*j);
+                (q[0] - edge[0]).hypot(q[1] - edge[1]) < w[k].min(hw[k]) - 0.05
+            };
+            let crossed = || {
+                let (q, m, w) = (i + 1 < n).then(|| at(i + 1))?;
+                let v = [0, 1].map(|d| q[d] - p[d]);
+                let e = [0, 1].map(|d| q[d] + sign * w[k] * m[d] - edge[d]);
+                (e[0] * v[0] + e[1] * v[1] < 0.0).then_some(i + 1)
+            };
+            let Some(j) = (i + 1..n.min(i + far)).rev().find(on).or_else(crossed) else { continue };
+            match out.last_mut() {
+                Some(l) if i <= l.1 + 1 => l.1 = l.1.max(j),
+                _ => out.push((i, j)),
+            }
+        }
+    }
+    out
+}
+
 struct RoadRt {
     samples: Vec<RoadSample>,
     segs: Vec<Seg>,
+    /// Its `turns`, by the paving and `PAST_PAVING`.
+    turns: Vec<(usize, usize)>,
     /// Per section: `Lateral::lim`.
     lim: Vec<[f64; 2]>,
     /// Per section: held by a wall at the formation edge, per side (`Lateral::hold`).
@@ -1540,7 +1578,7 @@ impl SceneTerrain {
                 wall_weights(ss, &|i| ss[i].flags & flags::CLOSED == 0 && !in_gap(&ss[i]))
             };
             let len = pieces[ri].s1 - pieces[ri].s0;
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns: turns(ss.len(), pieces[ri].ds0, |i| (ss[i].p, ss[i].n, ss[i].hw.map(|w| w + PAST_PAVING))), group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         // (where stone streets run: a patch near one may hold setts)
@@ -2307,6 +2345,19 @@ impl SceneTerrain {
                 }
             }
             if let Some((_, j, tj)) = best {
+                (i, t) = (j, tj);
+            }
+        }
+        // (in a turn tighter than the road is wide a walk ends on either leg: the nearer one is meant)
+        if let Some(&(a, b)) = r.turns.iter().find(|w| i + 15 >= w.0 && i <= w.1 + 15) {
+            let off = |j: usize| {
+                let tj = r.segs[j].invert_t(p);
+                (0.0..=1.0).contains(&tj).then(|| (r.segs[j].d_at(p, tj).abs(), j, tj))
+            };
+            let sg = &r.segs[i];
+            let tc = t.clamp(0.0, 1.0);
+            let now = (p[0] - sg.c0[0] - tc * sg.dc[0]).hypot(p[1] - sg.c0[1] - tc * sg.dc[1]);
+            if let Some((_, j, tj)) = (a.saturating_sub(15)..=(b + 15).min(last)).filter_map(off).min_by(|x, y| x.0.total_cmp(&y.0)).filter(|x| x.0 < now) {
                 (i, t) = (j, tj);
             }
         }

@@ -470,6 +470,158 @@ fn a_road_goes_on_level_under_a_railway_bridge() {
     assert!(top(rail(false)) > 23.0);
 }
 
+/// The steepest a road gets from one of its points to the next.
+fn steepest(r: &m7_scene::format::Road) -> f64 {
+    r.samples.windows(2).map(|w| (w[1].y - w[0].y).abs() / (w[1].s - w[0].s)).fold(0.0, f64::max)
+}
+
+/// Past the lidar's end the coarse model has the cliff beside a road for the road: it goes on no
+/// steeper than a road of its kind is built, and as the lidar has it before.
+#[test]
+fn a_road_keeps_its_grade_where_the_lidar_ends() {
+    let m = middle(cell());
+    let lidar = |p: P2| (p[0] < m[0] + 200.0).then_some(20.0);
+    let coarse = |p: P2| 20.0 + 25.0 * (1.0 - ((p[0] - m[0] - 260.0).abs() - 10.0).clamp(0.0, 20.0) / 20.0);
+    let g = ground_with(cell(), lidar, |_| 0.0, |_| None, coarse);
+    let mut r = road(m, 400);
+    r.ways[0].kind = way::PRIMARY;
+    let s = joined(&Brick { roads: vec![r], ..Default::default() }, &g);
+    assert!(steepest(&s.roads[0]) < 0.125, "{}", steepest(&s.roads[0]));
+    let at = |x: f64| s.roads[0].samples.iter().find(|q| q.p[0] >= m[0] + x).unwrap().y;
+    assert!((at(80.0) - 20.0).abs() < 0.05, "{}", at(80.0));
+}
+
+/// A lane that leaves a road held up on the coarse model's cliff comes down no steeper than a lane does.
+#[test]
+fn a_lane_leaves_a_road_no_steeper_than_a_lane_is() {
+    let m = middle(cell());
+    let bank = |p: P2| Some(if p[1] - m[1] < 6.0 { 32.0 } else { 20.0 });
+    let mut lane = through(9, &(0..=10).map(|i| [m[0] + 100.0, m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
+    lane.ways[0].kind = way::RESIDENTIAL;
+    let s = joined(&Brick { roads: vec![road(m, 200), lane], ..Default::default() }, &ground(cell(), bank, |_| 0.0, |_| None));
+    let lane = &s.roads[s.world.roads.iter().position(|r| r.id == 9).unwrap()];
+    assert!((lane.samples[0].y - 32.0).abs() < 0.3, "it begins at the road: {}", lane.samples[0].y);
+    assert!(steepest(lane) < 0.36, "{}", steepest(lane));
+}
+
+/// A lane turns back on itself tighter than it is wide, on a slope: the paving inside the turn is
+/// one surface, with no step between the leg that comes and the one that goes.
+#[test]
+fn a_hairpin_has_no_step_on_its_inside() {
+    let m = middle(cell());
+    let hill = |p: P2| Some(20.0 + 0.25 * (p[1] - m[1]));
+    let turn = (0..=8).map(|i| (i as f64 / 8.0 * std::f64::consts::PI).sin_cos()).map(|(s, c)| [m[0] + 80.0 + 2.0 * s, m[1] + 42.0 - 2.0 * c]);
+    let pts: Vec<P2> = [[m[0], m[1]]].into_iter().chain(turn).chain([[m[0], m[1] + 84.0]]).collect();
+    let mut lane = through(9, &pts);
+    lane.ways[0].kind = way::RESIDENTIAL;
+    let mut s = joined(&Brick { roads: vec![lane], ..Default::default() }, &ground(cell(), hill, |_| 0.0, |_| None));
+    let t = join::set_down(&mut s);
+    // (inside the turn, on the paving: along lines across both legs)
+    let mut most = (0.0, [0.0; 2]);
+    for x in (60..=82).map(|x| m[0] + x as f64) {
+        let h: Vec<(f64, f64)> = (0..200).map(|k| m[1] + 38.0 + 0.04 * k as f64).map(|z| (z, t.height_at(x, z))).filter(|(z, _)| s.roads[0].samples.iter().any(|q| (q.p[0] - x).hypot(q.p[1] - z) < 2.8)).collect();
+        for w in h.windows(2).filter(|w| w[1].0 - w[0].0 < 0.05) {
+            if (w[1].1 - w[0].1).abs() > most.0 {
+                most = ((w[1].1 - w[0].1).abs(), [x - m[0], w[0].0 - m[1]]);
+            }
+        }
+    }
+    assert!(most.0 < 0.03, "a step of {:.2} m at {:?}", most.0, most.1);
+    assert!(steepest(&s.roads[0]) < 0.36, "{}", steepest(&s.roads[0]));
+}
+
+/// The map cuts a road in two at a tunnel's mouth: the bore begins at the height of the road that
+/// leads into it, not at that of its other end.
+#[test]
+fn a_tunnel_begins_at_the_height_of_the_road_before_it() {
+    let m = middle(cell());
+    let hill = |p: P2| {
+        let x = p[0] - m[0];
+        Some(if x < 100.0 { 30.0 } else if x < 300.0 { 60.0 } else { 10.0 })
+    };
+    let part = |id: u32, a: i32, b: i32, t: &[(u8, i32)]| {
+        let mut r = through(id, &(a..=b).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+        r.ways[0].tags = tags(&[&[(key::WIDTH, 600)], t].concat());
+        r
+    };
+    let roads = vec![part(7, 0, 5, &[]), part(8, 5, 15, &[(key::OVER, over::TUNNEL)]), part(9, 15, 20, &[])];
+    let s = joined(&Brick { roads, ..Default::default() }, &ground(cell(), hill, |_| 0.0, |_| None));
+    let ends = |id: u32| {
+        let q = &s.roads[s.world.roads.iter().position(|r| r.id == id).unwrap()].samples;
+        [q[0].y, q[q.len() - 1].y]
+    };
+    let (before, bore, after) = (ends(7), ends(8), ends(9));
+    assert!((bore[0] - before[1]).abs() < 0.1 && (bore[1] - after[0]).abs() < 0.1, "{before:?} {bore:?} {after:?}");
+    assert!((bore[0] - 30.0).abs() < 1.5 && (bore[1] - 10.0).abs() < 1.5, "{bore:?}");
+}
+
+/// The same with a road that climbs hard up to the mouth: evened out it would end well below it.
+#[test]
+fn a_steep_road_ends_where_the_tunnel_begins() {
+    let m = middle(cell());
+    let hill = |p: P2| {
+        let x = p[0] - m[0];
+        Some(if x < 100.0 { 30.0 - 0.6 * (92.0 - x).clamp(0.0, 20.0) } else { 60.0 })
+    };
+    let part = |id: u32, a: i32, b: i32, t: &[(u8, i32)]| {
+        let mut r = through(id, &(a..=b).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+        r.ways[0].tags = tags(&[&[(key::WIDTH, 600)], t].concat());
+        r
+    };
+    let roads = vec![part(7, 5, 15, &[(key::OVER, over::TUNNEL)]), part(8, 0, 5, &[])];
+    let s = joined(&Brick { roads, ..Default::default() }, &ground(cell(), hill, |_| 0.0, |_| None));
+    let of = |id: u32| &s.roads[s.world.roads.iter().position(|r| r.id == id).unwrap()].samples;
+    let (before, bore) = (of(8).last().unwrap().y, of(7)[0].y);
+    assert!((bore - before).abs() < 0.1, "{before} {bore}");
+}
+
+/// The map cuts a road in two at a bridge's end: the part before it comes up to the deck, though the
+/// ground beside the abutment is lower.
+#[test]
+fn a_road_comes_up_to_the_deck_it_leads_onto() {
+    let m = middle(cell());
+    let valley = |p: P2| Some(if (100.0..300.0).contains(&(p[0] - m[0])) { 5.0 } else { 18.0 });
+    let deck = |p: P2| ((p[1] - m[1]).abs() < 5.0 && (100.0..=300.0).contains(&(p[0] - m[0]))).then_some(20.0);
+    let part = |id: u32, a: i32, b: i32, t: &[(u8, i32)]| {
+        let mut r = through(id, &(a..=b).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+        r.ways[0].tags = tags(&[&[(key::WIDTH, 600)], t].concat());
+        r
+    };
+    let roads = vec![part(7, 0, 5, &[]), part(8, 5, 15, &[(key::OVER, over::BRIDGE)]), part(9, 15, 20, &[])];
+    let s = joined(&Brick { roads, ..Default::default() }, &ground(cell(), valley, |_| 0.0, deck));
+    let ends = |id: u32| {
+        let q = &s.roads[s.world.roads.iter().position(|r| r.id == id).unwrap()].samples;
+        [q[0].y, q[q.len() - 1].y]
+    };
+    let (before, on, after) = (ends(7), ends(8), ends(9));
+    assert!((on[0] - before[1]).abs() < 0.1 && (on[1] - after[0]).abs() < 0.1, "{before:?} {on:?} {after:?}");
+    assert!((on[0] - 20.0).abs() < 0.3 && (on[1] - 20.0).abs() < 0.3, "{on:?}");
+}
+
+/// Where one deck crosses over another the lidar sees the upper one alone.
+#[test]
+fn a_deck_does_not_climb_to_the_one_that_crosses_over_it() {
+    let m = middle(cell());
+    let valley = |p: P2| Some(if (40.0..260.0).contains(&(p[0] - m[0])) || (p[1] - m[1]).abs() > 30.0 { 5.0 } else { 20.0 });
+    let deck = |p: P2| {
+        let (x, z) = (p[0] - m[0], p[1] - m[1]);
+        if (x - 150.0).abs() < 5.0 { Some(32.0) } else { (z.abs() < 5.0 && (40.0..260.0).contains(&x)).then_some(20.0) }
+    };
+    let over = tags(&[(key::WIDTH, 600), (key::OVER, over::BRIDGE)]);
+    let mut low = road(m, 300);
+    let on = low.ways[0].clone();
+    low.ways = vec![on.clone(), Stretch { from: 2, tags: over.clone(), ..on.clone() }, Stretch { from: 13, ..on }];
+    let mut high = through(9, &(-5..=5).map(|i| [m[0] + 150.0, m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
+    high.ways[0].tags = over;
+    let s = joined(&Brick { roads: vec![low, high], ..Default::default() }, &ground(cell(), valley, |_| 0.0, deck));
+    let y = |id: u32, x: f64, z: f64| {
+        let q = &s.roads[s.world.roads.iter().position(|r| r.id == id).unwrap()].samples;
+        q.iter().map(|q| ((q.p[0] - m[0] - x).hypot(q.p[1] - m[1] - z), q.y)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1
+    };
+    assert!((y(7, 150.0, 0.0) - 20.0).abs() < 0.3, "the lower one: {}", y(7, 150.0, 0.0));
+    assert!((y(9, 150.0, 0.0) - 32.0).abs() < 0.3, "the upper one: {}", y(9, 150.0, 0.0));
+}
+
 /// The lidar's ground under and in front of a house runs from the road up to the hill behind it.
 #[test]
 fn a_house_beside_a_road_stands_at_the_roads_level() {
@@ -611,11 +763,11 @@ fn a_stream_goes_under_a_road_in_a_culvert() {
 #[test]
 fn a_road_over_a_step_in_the_ground_bends_no_tighter_than_a_car_can_follow() {
     let m = middle(cell());
-    let s = joined(&Brick { roads: vec![road(m, 200)], ..Default::default() }, &ground(cell(), |p| Some(if p[0] < m[0] + 4.0 { 20.0 } else { 26.0 }), |_| 0.0, |_| None));
+    let s = joined(&Brick { roads: vec![road(m, 200)], ..Default::default() }, &ground(cell(), |p| Some(if p[0] < m[0] + 60.0 { 20.0 } else { 26.0 }), |_| 0.0, |_| None));
     let y: Vec<f64> = s.roads[0].samples.iter().map(|q| q.y).collect();
     let bend = y.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f64::max);
     assert!(bend < 1.0 / 24.0, "a radius of {:.1} m", 1.0 / bend);
-    assert!((y[0] - 20.0).abs() < 0.3 && (y[60] - 26.0).abs() < 0.05, "{} {}", y[0], y[60]);
+    assert!((y[0] - 20.0).abs() < 0.05 && (y[120] - 26.0).abs() < 0.05, "{} {}", y[0], y[120]);
 }
 
 /// A step in the ground close beside a road is the road's own bank, and one close to a house its

@@ -55,6 +55,11 @@ impl Near {
         outside.map(|s| to_piece(p, s[0], s[1])).reduce(f64::min).unwrap_or(0.0)
     }
 
+    /// How far a point lies from the cell's outline, in it or out of it [m].
+    pub fn from_line(&self, p: [f64; 2]) -> f64 {
+        self.sides.iter().map(|s| to_piece(p, s[0], s[1])).fold(f64::MAX, f64::min)
+    }
+
     /// Whether a point lies within [`MARGIN`] of the cell.
     pub fn holds(&self, p: [f64; 2]) -> bool {
         // (most points are told by the sides' own lines)
