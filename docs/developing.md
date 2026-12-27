@@ -234,7 +234,8 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   are rows (`7m:houses_in_rows`), and where a car starts for a place and which way it faces (`7m:start_of`,
   `direction`). `packaging/inputs/open-rules.ron` is for `m7-open`, by coordinates and drawn from the heights alone: an
   area where a town's blocks that the map leaves out get houses (`houses_from_lidar`). What they say is in the
-  bricks, and the join reads it there. A new area needs no build: `tools/made-up-area/` is one, with all its files. A rule that is about nothing in a run is a
+  bricks, and the join reads it there. A new area needs no build: `tools/made-up-area/` is one, with all its files, and
+  `tools/test-made-up-area.sh` bakes it with both bakers and joins it. A rule that is about nothing in a run is a
   printed line, a fault in a file stops the run. A house goes by its middle. With `houses_from_lidar`, keep an
   outline off the lines between bricks where blocks of houses reach more than 64 m over one: each brick cuts
   such a block by the part of it that it sees.

@@ -78,6 +78,6 @@ The two sections are there only where they say something, and so are the tags: a
 
 ## The proof
 
-`tools/made-up-area/`: both built bakers run on it, the join puts the two folders together, and the houses' looks, the houses cut from the heights and the start
-are those of `expected.json`; the same with rule files that hold no rule has none of them. The programs are the same files before and after. A copy with each
-fault of the table above stops, or prints its line.
+`tools/test-made-up-area.sh`, on `tools/made-up-area/`: both built bakers run on it, the join puts the two folders together, and the houses' looks, the houses cut from the heights and the start
+are those of `expected.json`; the same with rule files that hold no rule has none of them. The programs are the same files before and after. The faults of the table above
+are each in a test of the reader, and the programs' tests see one stop a run and one print its line.
