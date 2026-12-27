@@ -284,6 +284,38 @@ fn every_tunnels_floor_reaches_its_lining() {
     assert!(bores > 0 && open.is_empty() && off.is_empty(), "{} tunnels with an open floor, {} roads over one off their own surface", open.len(), off.len());
 }
 
+/// A main road's verge that lies on the paving of a stone street beside it is drawn as that street: its setts, at their
+/// place on it.
+#[test]
+fn a_verge_on_a_stone_street_is_drawn_in_its_setts() {
+    use crate::road_view::{self, Tiles};
+    let t = m7_scene::geo::Tangent::new(38.0, 14.2);
+    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let mut s = m7_scene::Scene::clone(&area.scene);
+    s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb, q.verge) = ([2.3; 2], [0.0; 2], 0.9));
+    // (its paving begins 0.2 m past the main road's edge)
+    let mut street = s.roads[0].clone();
+    street.kind = m7_scene::format::RoadKind::Street;
+    street.samples.iter_mut().for_each(|q| (q.p[1], q.hw, q.surf, q.flags) = (q.p[1] + 4.1, [1.6; 2], surf::STONE, m7_scene::format::flags::NO_CENTRE | m7_scene::format::flags::NO_EDGE));
+    s.roads.push(street);
+    let terrain = std::sync::Arc::new(SceneTerrain::new(&s));
+    let road = crate::scene::RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() };
+    let sh = road_view::shared(&road.terrain, &road.scene);
+    let mut drawn = Drawn::default();
+    for (_, m) in road_view::chunk_tiles(&road, &sh, (0, 0), Tiles::chunk([0.0, 100.0, 0.0, 100.0])).into_layers().filter(|((_, _, l), _)| *l == LAYER_SETTS) {
+        drawn.add(&m.build(), [0.0; 3]);
+    }
+    let t = &road.terrain;
+    for k in 0..30 {
+        let (x, z) = (10.3 + 2.1 * k as f64, 2.9);
+        assert_eq!(t.owner_road(x, z), Some(0));
+        let y = t.height_at(x, z);
+        let place = t.sett_place(x, z, y + 0.3).expect("the tyres feel the street");
+        let here = drawn.at(x, z, y, 0.1);
+        assert!(here.iter().any(|q| apart(q.0, place) < 0.03), "({x:.1}, {z}): {place:.2?}, drawn {here:.2?}");
+    }
+}
+
 /// Every stone street of the bricks is drawn with the setts' pattern. From the records:
 /// each sample of a road laid in stone, over the length of road it stands for, at its middle
 /// and half way to either edge. Where the brick's terrain has stone at such a point, the

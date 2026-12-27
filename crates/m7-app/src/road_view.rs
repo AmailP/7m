@@ -3772,14 +3772,12 @@ fn road_mesh(
             } else {
                 None
             };
-            let on_asphalt = own_asphalt
-                || (gore.is_none()
-                    && matches!(
-                        t.surface_near_model(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.3)
-                            .0,
-                        m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
-                    ));
+            let under = (!own_asphalt && gore.is_none()).then(|| t.surface_near_model(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.3).0);
+            // (... or on a street laid in setts)
+            let on_setts = under == Some(m7_scene::terrain::Surface::Stone);
+            let on_asphalt = own_asphalt || on_setts || matches!(under, Some(m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint));
             let asphalt_c = match a.surf {
+                _ if on_setts => crate::setts_view::LAID,
                 // (the old streets: setts laid in fans, `setts_view`)
                 m7_scene::format::surf::STONE => crate::setts_view::LAID,
                 m7_scene::format::surf::GRAVEL => shade(GRAVEL, 0.93 + 0.14 * jit),
