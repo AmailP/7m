@@ -13,7 +13,8 @@
 #     (scuttle hoop 0.711, cockpit rails 0.571, rear tops 0.611, nose 0.411, roll hoop 1.061 above ground),
 #     tyre 185/55 R13, radius 0.2725 as drawn, widths 0.19 front and 0.215 rear.
 #   the code-built model (sections every 10 cm): widths of the tub (0.286 at the front axle to 0.52 at the
-#     cockpit), underside (0.115), cockpit side line (0.595 rising to 0.645), roll hoop, lamp places.
+#     cockpit), underside (0.115), cockpit side line (0.595 rising to 0.645), roll hoop (feet and height),
+#     head lamp places.
 #   estimates, flagged: screen height (top rail 1.075, above the driver's eye at 0.981), seat, dash and
 #     wheel places, rear wing radii (tyre + 5 cm of travel).
 # Wheel, wing and camera nodes are taken from the starting file where they stand; only their meshes are new.
@@ -80,6 +81,27 @@ class Part:
             for j in range(k):
                 faces.append([i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j])
         return s.add(verts, faces, m)
+    def tube(s, path, r, plane, m):
+        """A six-sided tube along a path of points in the plane with normal `plane`, mitred at its bends."""
+        path = [V(p) for p in path]; u = V(plane).normalized(); rings = []
+        for i, c in enumerate(path):
+            a = (c - path[i - 1]).normalized() if i else (path[1] - c).normalized()
+            b = (path[i + 1] - c).normalized() if i + 1 < len(path) else a
+            t = (a + b).normalized(); v = t.cross(u).normalized() / t.dot(a)
+            rings.append([c + (u * math.cos(k * math.pi / 3) + v * math.sin(k * math.pi / 3)) * r for k in range(6)])
+        return s.loft(rings, m)
+    def round_lamp(s, c, n, u, r, m, m_ring="chrome", sides=12):
+        """A round lamp (or cap): a chrome ring and a domed lens, 22.5 mm proud, sunk 12 mm; its back is left open."""
+        c = V(c); n = V(n).normalized(); u = V(u).normalized(); v = n.cross(u); vs = []
+        for rr, d in ((r, -.012), (r, .010), (r * .80, .015)):
+            for i in range(sides):
+                a = 2 * math.pi * (i + .5) / sides; vs.append(c + (u * math.cos(a) + v * math.sin(a)) * rr + n * d)
+        vs.append(c + n * .0225); fs = []
+        for i in range(sides):
+            j = (i + 1) % sides
+            fs += [([k * sides + i, k * sides + j, (k + 1) * sides + j, (k + 1) * sides + i], m_ring) for k in (0, 1)]
+            fs.append(([2 * sides + i, 2 * sides + j, 3 * sides], m))
+        return s.add(vs, fs, m)
     def arc(s, cy, cz, ri, ro, x0, x1, t0, t1, n, m):
         """A curved strip, closed: around the axis through (cy, cz) along X, from angle t0 to t1
         (degrees, 0 pointing forward, 90 up), radii ri to ro, from x0 to x1."""
@@ -214,8 +236,22 @@ def well():
 
 def screen_y(z): return -.30 + (z - .745) * .11 / .30          # the screen's plane, leaning back 20 degrees
 
+# The roll hoop: one bent tube on two leaning legs, its stays from the middle of the bends to the rear deck. Its height,
+# its feet and the stays' feet stand where the first hoop of this script had them, up to 14 cm from the physics' frame nodes.
+# ESTIMATES by look: the tube 44 mm across, its bends 12 cm in radius.
+HOOP_Y, HOOP_R, BEND, STEPS = .80, .022, .12, 4
+def hoop_path():
+    """From the left foot to the right one, and the middle of the left bend."""
+    foot, top = V((.43, HOOP_Y, .59)), V((.40, HOOP_Y, 1.075))
+    a, b = (foot - top).normalized(), V((-1, 0, 0)); half_angle = a.angle(b) / 2
+    c = top + (a + b).normalized() * BEND / math.sin(half_angle)
+    p, q = top + a * BEND / math.tan(half_angle) - c, top + b * BEND / math.tan(half_angle) - c
+    bend = [c + p.normalized().slerp(q.normalized(), k / STEPS) * BEND for k in range(STEPS + 1)]
+    left = [foot] + bend
+    return left + [mx(q) for q in left[::-1]], bend[STEPS // 2]
+
 def details():
-    d = Part()
+    d = Part(); hoop, hoop_bend = hoop_path()
     for s in (1, -1):
         # rear wings: a curved strip over the wheel, sunk 2 cm into the tub's side
         d.arc(1.1125, .273, .325, .355, s * .50, s * .7875, -8, 188, 8, PAINT)
@@ -229,21 +265,25 @@ def details():
             h2 = half(*ring_at(y + .05)); a2 = h2[4]; a2.x *= s
             n = (b - a).cross(a2 - a) * s
             d.slab((a + b) / 2, n, b - a, (b - a).length * .72, .04, .015, .012, TRIM)
-        # roll hoop and its stays
-        d.bar((s * .43, .80, .59), (s * .40, .80, 1.082), .04, TRIM, up=(0, 1, 0))
-        d.bar((s * .37, .81, 1.06), (s * .37, 1.22, .62), .035, TRIM, up=(1, 0, 0))
+        # the roll hoop's stays
+        d.tube([(s * hoop_bend.x, hoop_bend.y, hoop_bend.z), (s * .37, 1.22, .62)], .019, (1, 0, 0), TRIM)
         # screen posts
         d.bar((s * .478, screen_y(.57), .57), (s * .455, screen_y(1.075), 1.075), .03, "chrome", up=(1, 0, 0))
-        # rear lamps
-        d.slab((s * .37, YT, .50), (0, 1, 0), (1, 0, 0), .09, .07, .0225, .012, "red")
-    d.bar((-.42, .80, 1.075), (.42, .80, 1.075), .04, TRIM)
+        # rear lamps: two round ones a side, tail and brake outside, the turn light inside. ESTIMATE by look: 10 cm across
+        # with the ring, 11.5 cm apart
+        d.round_lamp((s * .415, YT, .50), (0, 1, 0), (1, 0, 0), .05, "red")
+        d.round_lamp((s * .300, YT, .50), (0, 1, 0), (1, 0, 0), .05, "amber")
+    d.tube(hoop, HOOP_R, (0, 1, 0), TRIM)
     d.bar((-.455, screen_y(1.06), 1.06), (.455, screen_y(1.06), 1.06), .03, "chrome", up=(0, .34, -.94))
     d.slab((0, YT, .40), (0, 1, 0), (1, 0, 0), .34, .11, .015, .012, "plate")
+    d.slab((0, YT, .478), (0, 1, 0), (1, 0, 0), .10, .03, .0225, .012, TRIM)                # the plate's lamp
+    d.round_lamp((.24, 1.33, top_z(.24, 1.33)), (0, 0, 1), (1, 0, 0), .05, "chrome")          # the filler cap, on the left of the deck
     # exhaust, on the left only: one pipe out of the bonnet's side into a silencer along the sill
     d.disc((.585, -.50, .27), (0, 1, 0), (1, 0, 0), .055, 8, 1.10, 0, "chrome")
     d.bar((.33, -.80, .36), (.585, -.49, .27), .05, "chrome")
     return d
 
+GLASS = .18                                   # the screen's opacity, by eye
 def glass():
     g = Part(); pts = []
     for x in (.46, .428, .189, 0, -.189, -.428, -.46):
@@ -396,9 +436,10 @@ def main():
     for name, (x, z) in DIALS.items():
         put(name, made(needle())).matrix_world = frame((x, DASH_Y + .008, z), (0, 1, 0), (0, 0, 1))
     # What the car says to the game (models/shared/game.py): the rev counter's 8000 is the limiter plus 400 rpm, rounded up to
-    # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.12 opaque, by eye, where the body
+    # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.08 opaque, by eye, where the body
     # is seen through.
-    say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.12)
+    say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.08)
+    bpy.data.materials["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = GLASS
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))
