@@ -31,7 +31,7 @@ mod side;
 mod signs;
 mod things;
 
-pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse};
+pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use meets::Square;
 pub use near::MARGIN;
 pub use round::{Maps, Rim};

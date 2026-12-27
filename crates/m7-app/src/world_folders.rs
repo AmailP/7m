@@ -35,6 +35,8 @@ pub struct Folders {
     /// By the brick that makes them and the one they are for (itself: all of them).
     edges: Held<Vec<join::Piece>, [Cell; 2]>,
     coarse: Held<Coarse>,
+    /// The levels of lakes by their numbers in the map.
+    lakes: Held<Option<f64>, u64>,
     panoramas: Held<Dense>,
 }
 
@@ -45,6 +47,10 @@ const FAR_HELD: usize = 8;
 /// The maps, the edges' grounds and the junctions shared with neighbours of the bricks round the
 /// car: a brick and the eight beside it, for a few bricks joined at once.
 const NEAR_HELD: usize = 32;
+/// The lakes and ponds of the bricks seen at once.
+const LAKES_HELD: usize = 512;
+/// So many nodes of a lake's surface tell its level [16 m nodes]: a quarter of a square kilometre.
+const SURFACE: usize = 1000;
 /// How far past a region's bricks its far ground is seen [m]: as far as the bakers give it.
 const FAR_VIEW: f64 = 32_000.0;
 
@@ -133,7 +139,7 @@ impl Folders {
                 Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
             }
         }
-        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() })
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The cells of a kind of the open data's folder.
@@ -234,12 +240,15 @@ impl Folders {
         held(&self.maps, FAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Far, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 
+    fn far(&self, c: Cell) -> Result<Arc<Far>, String> {
+        held(&self.fars, COARSE_HELD, c, || Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default()))
+    }
+
     /// The far ground of `c` and of the cells round it, its own first. (A level-9 cell's is on arc
     /// seconds, the same in every frame; a brick's on its frame's own nodes.)
     fn far_grounds(&self, c: Cell) -> Result<Vec<Arc<Far>>, String> {
-        let one = |c| held(&self.fars, COARSE_HELD, c, || Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default()));
         let same = |n: &Cell| c.level == m7_open_format::FAR_LEVEL || n.parent(object::LIST_LEVEL) == c.parent(object::LIST_LEVEL);
-        std::iter::once(c).chain(c.neighbours().into_iter().flatten().filter(same)).map(one).collect()
+        std::iter::once(c).chain(c.neighbours().into_iter().flatten().filter(same)).map(|c| self.far(c)).collect()
     }
 
     /// What is seen from far of level-11 cell `c`; None where nothing was measured.
@@ -252,9 +261,52 @@ impl Folders {
             let maps = of.into_iter().map(|n| Ok((n, self.far_map(n)?))).collect::<Result<Vec<_>, String>>()?;
             let grounds = self.far_grounds(c)?;
             let grounds: Vec<&Far> = grounds.iter().map(|g| &**g).collect();
-            Ok(join::coarse(&by_cell(&maps), grounds[0], &grounds[1..]))
+            let mut failed = None;
+            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], |id| {
+                let nines = maps.iter().filter(|(_, m)| m.waters.iter().any(|w| w.id == id)).map(|m| m.0).collect();
+                self.lake(id, nines).map_err(|e| failed = Some(e)).ok().flatten()
+            });
+            failed.map_or(Ok(made), Err)
         })
         .map(Some)
+    }
+
+    /// The level of the lake `id`, which lies in the level-9 cells `nines` and maybe in more: that of
+    /// the first of its bricks to have measured enough of it, else of the one that measured most.
+    /// None where none did.
+    fn lake(&self, id: u64, nines: Vec<Cell>) -> Result<Option<f64>, String> {
+        held(&self.lakes, LAKES_HELD, id, || {
+            let (mut parts, mut next, mut asked) = (Vec::new(), nines, BTreeSet::new());
+            while let Some(c) = next.pop() {
+                if !asked.insert(c) {
+                    continue;
+                }
+                let m = self.far_map(c)?;
+                if m.waters.iter().any(|w| w.id == id) {
+                    parts.push((c, m));
+                    next.extend(round(c));
+                }
+            }
+            parts.sort_by_key(|p| p.0);
+            let Some(lake) = join::Lake::of(&by_cell(&parts), id) else { return Ok(None) };
+            let (f, b) = (m7_open_format::frame_of(self.cell), lake.bounds());
+            let on = |c: &Cell| {
+                let o = f.bbox(*c);
+                o[0] <= b[1] && o[1] >= b[0] && o[2] <= b[3] && o[3] >= b[2]
+            };
+            let mut most: Option<(f64, usize)> = None;
+            for c in self.bricks().into_iter().filter(on) {
+                let Some(l) = lake.level(&*self.far(c)?) else { continue };
+                if most.is_none_or(|m| l.1 > m.1) {
+                    most = Some(l);
+                }
+                if l.1 >= SURFACE {
+                    break;
+                }
+            }
+            Ok(most.map(|m| m.0))
+        })
+        .map(|l| *l)
     }
 
     /// The panorama of level-9 cell `c`.
@@ -299,7 +351,7 @@ mod tests {
     #[test]
     fn a_brick_waits_for_the_junctions_of_one_being_joined() {
         let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
-        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() };
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             let own = s.spawn(|| {
@@ -328,6 +380,63 @@ mod tests {
         }
         assert_eq!(held(&all, 2, c, || Ok(9)).as_deref(), Ok(&3));
         assert_eq!(held(&all, 2, a, || Ok(9)).as_deref(), Ok(&9));
+    }
+
+    /// The survey's flights differ by some centimetres over one lake: every brick on it has it at one
+    /// level all the same, whichever is asked first, past a level-9 cell's side too.
+    #[test]
+    fn a_lake_has_one_level_in_every_brick() {
+        let root = std::env::temp_dir().join(format!("7m-lake-level-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = Cell::from_token("4784").unwrap();
+        let f = m7_open_format::frame_of(home);
+        // (three bricks in a row, the last one in the level-9 cell beside the others')
+        let first = home.child(8, 8, object::LEVEL - home.level).parent(m7_open_format::FAR_LEVEL).child(2, 1, 2);
+        let mid = |c: Cell| {
+            let b = f.bbox(c);
+            [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])]
+        };
+        let row: Vec<Cell> = (0..3).map(|n| Cell { i: first.i + n, ..first }).collect();
+        let nines: BTreeSet<Cell> = row.iter().map(|c| c.parent(m7_open_format::FAR_LEVEL)).collect();
+        assert_eq!(nines.len(), 2);
+        let (p, q) = (mid(row[0]), mid(row[2]));
+        let lake = [p[0].min(q[0]) - 600.0, p[0].max(q[0]) + 600.0, p[1].min(q[1]) - 600.0, p[1].max(q[1]) + 600.0];
+        let ring = |b: [f64; 4]| [[b[0], b[2]], [b[1], b[2]], [b[1], b[3]], [b[0], b[3]]].map(|p| p.map(|v| (v * 100.0) as i32)).to_vec();
+        let map = Map { waters: vec![m7_osm_format::Water { id: 5, tags: Default::default(), rings: vec![ring(lake)] }], ..Default::default() };
+        let far = |n: usize| {
+            let b = f.bbox(row[n]).map(|v| (v / m7_open_format::FAR_NODE) as i64);
+            let level = [6495, 6486, 6473][n];
+            Far { nodes: m7_open_format::Nodes::of([b[0], b[2], b[1], b[3]], |_, _| Some(level)), ..Default::default() }.object(row[n])
+        };
+        m7_open_format::write((0..3).flat_map(|n| [Ground::default().object(row[n]), far(n)]).collect(), &root).unwrap();
+        m7_osm_format::write(nines.iter().map(|c| map.clone().object(Osm::Far, *c)).collect(), &root).unwrap();
+        for order in [[0, 1, 2], [2, 1, 0]] {
+            let two = Folders::read(&root, home).unwrap();
+            let lakes = order.map(|n| two.coarse(row[n]).unwrap().unwrap().lakes.clone());
+            assert_eq!(lakes, [(); 3].map(|_| lakes[0].clone()));
+            assert_eq!(lakes[0].len(), 1);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The same of every lake in the bricks at `M7_BRICKS`.
+    #[test]
+    #[ignore = "reads the bricks at M7_BRICKS"]
+    fn every_lake_has_one_level_in_the_bricks() {
+        let root = PathBuf::from(std::env::var_os("M7_BRICKS").expect("M7_BRICKS"));
+        for home in cells(&root).unwrap() {
+            let two = Folders::read(&root, home).unwrap();
+            let mut all: std::collections::BTreeMap<u64, Vec<(String, f64)>> = Default::default();
+            for c in two.bricks() {
+                for (id, l) in two.coarse(c).unwrap().iter().flat_map(|k| k.lakes.clone()) {
+                    all.entry(id).or_default().push((c.token(), l));
+                }
+            }
+            all.retain(|_, v| v.len() > 1);
+            println!("{}: {all:?}", home.token());
+            let apart: Vec<_> = all.iter().filter(|(_, v)| v.iter().any(|l| l.1 != v[0].1)).collect();
+            assert!(apart.is_empty(), "{apart:?}");
+        }
     }
 
     /// A region ends at the side of a level-5 cell, what is seen from it does not: the far ground

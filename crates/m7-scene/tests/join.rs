@@ -1208,7 +1208,7 @@ fn a_gap_inland_of_a_coast_is_no_sea_from_far() {
     let map = Brick { lines: vec![coast([0.0, 0.0])], ..Default::default() };
     // (a rock far out: the window goes as far as what was measured)
     let nodes = Nodes::of([-40, -40, 40, 40], |i, k| (k < 0 && !(i.abs() < 9 && (-30..-12).contains(&k)) || (i, k) == (39, 39)).then_some(5000));
-    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[]);
+    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], |_| None);
     let at = |i: i64, k: i64| c.far.h[(k * 16 - c.far.z0 as i64) as usize / 16 * c.far.nx + (i * 16 - c.far.x0 as i64) as usize / 16];
     assert!(at(0, -20).is_nan(), "{}", at(0, -20));
     assert!(at(0, 20) < 0.0, "{}", at(0, 20));
@@ -1221,7 +1221,7 @@ fn a_lake_over_two_bricks_is_one_from_far() {
     let map = Brick { waters: vec![lake], ..Default::default() };
     let part = |i0: i64, surface: i32| Far { nodes: Nodes::of([i0, -40, i0 + 39, 39], |i, k| Some(if i.abs() < 26 && k.abs() < 26 { surface } else { 9000 })), ..Default::default() };
     let (a, b) = (part(-40, 6402), part(0, 6398));
-    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b]);
+    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
     let (a, b) = (of(&a, &b), of(&b, &a));
     let (list, water) = join::waters(&[&a, &b]);
     assert_eq!(list.iter().map(|w| w.level).collect::<Vec<_>>(), [64.0]);

@@ -1,8 +1,9 @@
 //! What is seen from far: a brick's ground every 16 m with its land and lakes, and a level-9
 //! cell's ground, places and seas.
 
-use super::plan::{fill, metres, rings, seaward, Win, P2};
-use super::round::Maps;
+use super::plan::{bounds, fill, metres, rings, seaward, Win, P2};
+use super::near::Near;
+use super::round::{over, Maps};
 use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
@@ -17,6 +18,8 @@ const PANO: f64 = 64.0;
 const PANO_MARGIN: f64 = 1024.0;
 /// The sea's bed where nothing was measured [m] (it is under water from far).
 const BED: f32 = -2.0;
+/// From how many nodes a lake's level is their middle one (an estimate: fewer may all be its shore's).
+const SURFACE: usize = 5;
 
 /// What is seen of a brick from far.
 #[derive(Clone, Debug)]
@@ -31,9 +34,45 @@ pub struct Coarse {
     pub water: Dense,
 }
 
+/// One lake of the map, in however many parts, as rings [m].
+pub struct Lake(Vec<Vec<Vec<P2>>>);
+
+impl Lake {
+    /// The lake `id` of some cells of the far view; None where they have no part of it.
+    pub fn of(maps: &Maps, id: u64) -> Option<Lake> {
+        let parts = maps.iter().flat_map(|(c, m)| {
+            let near = Near::of(*c);
+            m.waters.iter().filter(|w| w.id == id).map(move |w| rings(&over(&near, &w.rings))).collect::<Vec<_>>()
+        });
+        Some(Lake(parts.collect())).filter(|l| !l.0.is_empty())
+    }
+
+    /// The box round it [x0, x1, z0, z1].
+    pub fn bounds(&self) -> [f64; 4] {
+        bounds(self.0.iter().flatten().flatten())
+    }
+
+    /// Its level in a brick's own ground, to 10 cm, and how many nodes of its surface that was read
+    /// from; None where the brick measured none of it. Of its surface the middle height, and of a few
+    /// nodes the lowest.
+    pub fn level(&self, own: &Far) -> Option<(f64, usize)> {
+        let n = &own.nodes;
+        let w = Win { i0: n.i0, k0: n.k0, ni: n.ni, nk: n.nk, cell: FAR_NODE, off: 0.0 };
+        let mut inside = Vec::new();
+        self.0.iter().for_each(|r| fill(r, &w, |m| inside.push(m)));
+        inside.sort_unstable();
+        inside.dedup();
+        let mut seen: Vec<i32> = inside.into_iter().filter_map(|m| n.get(w.node(m).0, w.node(m).1)).collect();
+        seen.sort_unstable();
+        let cm = *seen.get(if seen.len() >= SURFACE { (seen.len() - 1) / 2 } else { 0 })?;
+        Some(((cm as f64 * 0.1).round() * 0.1, seen.len()))
+    }
+}
+
 /// A brick from far, from its ground and that of the bricks beside it (which tell how steep it is at
-/// its edges). `maps`: the far view's cells that come near it.
-pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far]) -> Coarse {
+/// its edges). `maps`: the far view's cells that come near it. `level`: the level of a lake that all
+/// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is.
+pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
     let map = &super::round::far(maps);
     let n = &own.nodes;
     let w = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni: n.ni + 2, nk: n.nk + 2, cell: FAR_NODE, off: 0.0 };
@@ -56,19 +95,15 @@ pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far]) -> Coarse {
         own.sort_unstable();
         own.dedup();
         own.retain(|&m| water[m] == 0.0);
-        let mut seen: Vec<f32> = own.iter().map(|&m| far.h[m]).filter(|h| h.is_finite()).collect();
-        let half = seen.len() >= 5;
-        if seen.is_empty() {
-            for &m in &own {
-                w.beside(m, |m| if far.h[m].is_finite() { seen.push(far.h[m]) });
-            }
-        }
-        if own.is_empty() || seen.is_empty() {
+        if own.is_empty() {
             continue;
         }
-        seen.sort_by(f32::total_cmp);
-        // (to 10 cm: two bricks that each see a part of one lake say the same)
-        let level = (seen[if half { (seen.len() - 1) / 2 } else { 0 }] as f64 * 10.0).round() / 10.0;
+        let shore = || {
+            let mut low = f32::INFINITY;
+            own.iter().for_each(|&m| w.beside(m, |m| low = low.min(far.h[m])));
+            low.is_finite().then(|| (low as f64 * 10.0).round() / 10.0)
+        };
+        let Some(level) = level(parts[0].id).or_else(shore) else { continue };
         lakes.push((parts[0].id, level));
         for m in own {
             water[m] = lakes.len() as f32;
