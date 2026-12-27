@@ -340,8 +340,8 @@ entry and its course; none of them is edited for a new challenge.
   Each baker has an input folder of its own there and reads nothing else; `docs/developing.md`
   says how a file gets into one.
 - Two bakers write scene bricks of format v12, one per licence: `m7-osm` the folder `osm/`,
-  `m7-open` the folder `open/`. The game does not read them yet. Nothing here can make bricks of
-  format v11 any more, which are those the game reads (but for the lot's platform, `7m
+  `m7-open` the folder `open/`. The game joins the two when a brick loads (`m7_scene::join`). Nothing here can make bricks of
+  format v11 any more, which the game reads too (but for the lot's platform, `7m
   --bake-lot`): the packs in use stay as they are.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v11) alone. The game asks no host for anything before the player chooses the online
@@ -350,7 +350,7 @@ entry and its course; none of them is edited for a new challenge.
 - Every place is baked into the one set of bricks for a release, from the same commit: the
   pack in every release package and the online set. The pack is a zip on a GitHub release,
   listed with its checksum in `packaging/bricks.txt`; `scripts/fetch-bricks.sh` unpacks it
-  into `assets/world/v11/`. After a rebake, once the game reads v12: upload the new pack and the online set (with the
+  into `assets/world/v11/`. After a rebake: upload the new pack and the online set (with the
   owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
   `SCENE-LICENCE.md` still credit every source.
 - The scene files (`.m7scene`) are what the bricks are cut from, and what the tests hold them

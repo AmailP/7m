@@ -358,7 +358,8 @@ pub const RESTAURANT_START: LeadStart = LeadStart {
         // Via Cesare Battisti, up from the loop's head to the junction under the railway.
         391662091,
         // The service street west, to where Via Turrisi's upper piece leaves it.
-        1088506693, // Via Turrisi's upper piece, one-way the way it is climbed.
+        199397405,
+        // Via Turrisi's upper piece, one-way the way it is climbed.
         1088506696,
         // Via Turrisi, one-way down to the SS113 (the street this scene's baker builds to
         // the road's edge).
@@ -1374,6 +1375,10 @@ pub fn simplify(pts: &[[f64; 2]], tol: f64) -> Vec<[f64; 2]> {
 /// posts are written as they are, not thinned).
 const SIMPLIFY: f64 = 0.05;
 
+/// Streets the map draws as several ways, one after the other, by the way they are entered on (a scene file has
+/// one road for them, the bricks one for each way): Piazza Garibaldi goes on as Via Spinuzza.
+const GOES_ON: [(u64, &[u64]); 1] = [(1421809447, &[24787775])];
+
 /// The coast run's file from the course found in the scene.
 pub fn coast_file(scene: &Scene, t: &SceneTerrain, r: &Fitted) -> Value {
     let g = m7_scene::world::georef(scene);
@@ -1391,12 +1396,16 @@ pub fn coast_file(scene: &Scene, t: &SceneTerrain, r: &Fitted) -> Value {
         legs.iter()
             .zip(ways)
             .map(|(&(road, a, b), w)| {
-                json!({
+                let mut street = json!({
                     "osm_way": w,
                     "enter": ll(&g, t.road_point(road, a, 0.0).0),
                     "leave": ll(&g, t.road_point(road, b, 0.0).0),
                     "length_m": ((b - a).abs() * 1000.0).round() / 1000.0,
-                })
+                });
+                if let Some((_, on)) = GOES_ON.iter().find(|g| g.0 == *w) {
+                    street["goes_on_as"] = json!(on);
+                }
+                street
             })
             .collect()
     };

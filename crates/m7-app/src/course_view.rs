@@ -562,15 +562,17 @@ pub(crate) fn course_marks(
 
 /// A mark's mesh about its foot (its band, and its gate at the start and the finish), so it
 /// can spring up out of the road (`update_marks`); its foot; and the start gate's banner's
-/// middle, where the paper falls from (`CourseMark`). None with no street under it.
-fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], Option<[f64; 3]>)> {
+/// middle, where the paper falls from (`CourseMark`). None with no street under it. Where the line lies
+/// between the carriageways of a divided road, the band is on both and its foot is the line's middle.
+pub(crate) fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], Option<[f64; 3]>)> {
     let mid = m.mid();
     let x = Across {
         roads,
         on: roads.street_at(mid[0], mid[1], MARK_GROUND, road_course::which(m.way))?,
     };
-    let p = x.on.at.p;
-    let y = x.road_y(p, 0.0);
+    let other = road_course::other_carriageway(roads, &x.on, mid).map(|on| Across { roads, on });
+    let y = x.road_y(x.on.at.p, 0.0);
+    let p = if other.is_some() { mid } else { x.on.at.p };
     // (The posts by their offsets from the street's middle, left first.)
     let posts = m.posts.map(|p| {
         let [a, b] = p.map(|q| x.offset(q));
@@ -578,7 +580,7 @@ fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], Option<[f64
     });
     let mut b = crate::meshes::with_origin(p, || {
         let mut b = MeshBuilder::new();
-        band(&mut b, &x, m.kind);
+        std::iter::once(&x).chain(&other).for_each(|x| band(&mut b, x, m.kind));
         if let Some(posts) = posts {
             gate(&mut b, &x, m.kind, posts);
         }
@@ -990,7 +992,8 @@ mod tests {
 
     /// A world scene of bricks (`M7_WORLD`, cut from the coast road's scene) draws the coast
     /// run's start as the scene file does: its box, START board and flag on the same spots
-    /// and the same ground (1 cm, as the bricks' other answers, `parity_tests`), the box's
+    /// (1 cm, as the bricks' other answers, `parity_tests`), as high over its own ground (the two
+    /// grounds are not the same to the centimetre), the box's
     /// painted sides over it by the paint's lift, with the start's spot for the minimap's dot
     /// and the arrow; nothing of it before its ground is read. Skipped without the bricks or
     /// the scene (`M7_SCENES`); the test never reads the network.
@@ -1039,6 +1042,9 @@ mod tests {
         assert!((a.yaw - b.yaw).abs() < 1e-3, "{} against {}", a.yaw, b.yaw);
         let (fb, bb) = (a.board.expect("a board"), b.board.expect("a board"));
         for (what, p, q) in [("box", a.mid, b.mid), ("flag", a.flag.0, b.flag.0), ("board", fb.0, bb.0)] {
+            // (over the ground under it)
+            let up = |g: &dyn Ground, p: [f64; 3]| [p[0], p[1] - g.bare_y([p[0], p[2]]), p[2]];
+            let (p, q) = (up(file.road.as_ref().unwrap().terrain.as_ref(), p), up(w.terrain.as_ref(), q));
             let off = (0..3).map(|k| (p[k] - q[k]).abs()).fold(0.0, f64::max);
             assert!(off <= 0.01, "{what}: {p:?} against {q:?}");
         }

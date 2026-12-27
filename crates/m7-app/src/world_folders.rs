@@ -1,0 +1,558 @@
+//! The world's two folders of scene bricks, read side by side: `osm/` (the map alone) and
+//! `open/` (the open data alone), each with its own index, lists and licence. A cell's
+//! records are read from each, checked against that folder's list, and joined in memory
+//! (`m7_scene::join`).
+
+use crate::world_store::read_object;
+use m7_scene::join::{self, Coarse, Rim};
+use m7_scene::lattice::Dense;
+use m7_scene::s2cell::Cell;
+use m7_scene::Scene;
+use m7_scene::object::{self, Kind};
+use m7_open_format::{Far, Ground, Kind as Open};
+use m7_osm_format::{Brick as Map, Kind as Osm};
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// The objects of one folder in a region: cell and kind to checksum.
+type Rows<K> = HashMap<(u64, K), u64>;
+/// The last few made of something, the oldest let go first.
+pub type Held<T, K = Cell> = Mutex<Vec<(K, Slot<T>)>>;
+type Slot<T> = Arc<OnceLock<Result<Arc<T>, String>>>;
+
+/// The two folders' objects in one level-5 cell, whose frame they are in, and the far ground seen
+/// from its bricks over its sides.
+pub struct Folders {
+    root: PathBuf,
+    cell: Cell,
+    osm: Rows<Osm>,
+    open: Rows<Open>,
+    maps: Held<Map>,
+    bricks: Held<Map>,
+    rims: Held<Rim>,
+    fars: Held<Far>,
+    /// By the brick that makes them and the one they are for (itself: all of them).
+    edges: Held<Vec<join::Piece>, [Cell; 2]>,
+    coarse: Held<Coarse>,
+    /// The levels of lakes by their numbers in the map.
+    lakes: Held<Option<f64>, u64>,
+    panoramas: Held<Dense>,
+}
+
+/// How many are kept of each: the cells of a far view (its level-9 cell's sixteen bricks and
+/// those round them), and the level-9 cells that meet at a corner, twice.
+const COARSE_HELD: usize = 48;
+const FAR_HELD: usize = 8;
+/// The maps, the edges' grounds and the junctions shared with neighbours of the bricks round the
+/// car: a brick and the eight beside it, for a few bricks joined at once.
+const NEAR_HELD: usize = 32;
+/// The lakes and ponds of the bricks seen at once.
+const LAKES_HELD: usize = 512;
+/// So many nodes of a lake's surface tell its level [16 m nodes]: a quarter of a square kilometre.
+const SURFACE: usize = 1000;
+/// How far past a region's bricks its far ground is seen [m]: as far as the bakers give it.
+const FAR_VIEW: f64 = 32_000.0;
+
+fn index(root: &Path, folder: &str) -> Result<Vec<Cell>, String> {
+    object::index_of(&read_object(root, &format!("{folder}/{}", object::INDEX))?)
+}
+
+/// Whether both folders are at `root`.
+pub fn are_at(root: &Path) -> bool {
+    [m7_osm_format::FOLDER, m7_open_format::FOLDER].iter().all(|f| index(root, f).is_ok())
+}
+
+/// The level-5 cells that have ground (the open data's): without it nothing is drawn.
+pub fn cells(root: &Path) -> Result<Vec<Cell>, String> {
+    index(root, m7_open_format::FOLDER).map_err(|e| format!("{}: {e}", root.display()))
+}
+
+fn rows<K: Kind>(root: &Path, c: Cell) -> Result<Rows<K>, String> {
+    let rel = object::List::<K>::path(c);
+    let l = object::List::<K>::from_bytes(&read_object(root, &rel)?).map_err(|e| format!("{rel}: {e}"))?;
+    Ok(l.rows.into_iter().map(|r| ((r.id, r.kind), r.sum)).collect())
+}
+
+fn read<K: Kind>(root: &Path, rows: &Rows<K>, kind: K, c: Cell) -> Result<Option<object::Object<K>>, String> {
+    let Some(&sum) = rows.get(&(c.id(), kind)) else { return Ok(None) };
+    let rel = object::path(kind, c, sum);
+    let b = read_object(root, &rel)?;
+    let o = object::Object::<K>::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+    if object::Object::<K>::checksum(&b) != sum || o.cell != c || o.kind != kind {
+        return Err(format!("{rel}: not the object listed"));
+    }
+    Ok(Some(o))
+}
+
+/// What is kept of cell `c`, else made: once, whoever else asks waits for it. A failure is not
+/// kept.
+pub fn held<T, K: PartialEq + Copy>(all: &Held<T, K>, most: usize, c: K, make: impl FnOnce() -> Result<T, String>) -> Result<Arc<T>, String> {
+    let slot = {
+        let mut v = all.lock().unwrap();
+        match v.iter().find(|h| h.0 == c) {
+            Some(h) => h.1.clone(),
+            None => {
+                let s = Slot::default();
+                v.push((c, s.clone()));
+                if v.len() > most {
+                    v.remove(0);
+                }
+                s
+            }
+        }
+    };
+    let out = slot.get_or_init(|| make().map(Arc::new)).clone();
+    if out.is_err() {
+        all.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
+    }
+    out
+}
+
+/// The cells round `c` in its frame.
+fn round(c: Cell) -> impl Iterator<Item = Cell> {
+    c.neighbours().into_iter().flatten().filter(move |n| n.parent(object::LIST_LEVEL) == c.parent(object::LIST_LEVEL))
+}
+
+fn by_cell(maps: &[(Cell, Arc<Map>)]) -> Vec<(Cell, &Map)> {
+    maps.iter().map(|m| (m.0, &*m.1)).collect()
+}
+
+impl Folders {
+    /// The objects of level-5 cell `c`. A cell the map's folder does not list has a map with
+    /// nothing in it.
+    pub fn read(root: &Path, c: Cell) -> Result<Folders, String> {
+        let osm = if index(root, m7_osm_format::FOLDER)?.contains(&c) { rows(root, c)? } else { Rows::new() };
+        let mut open: Rows<Open> = rows(root, c)?;
+        let f = m7_open_format::frame_of(c);
+        let bricks = open.keys().filter(|k| k.1 == Open::Ground).filter_map(|k| Cell::from_id(k.0));
+        let seen: Vec<[f64; 4]> = bricks.map(|b| m7_scene::world::grow(f.bbox(b), FAR_VIEW)).collect();
+        let there = index(root, m7_open_format::FOLDER)?;
+        for n in c.neighbours().into_iter().flatten().filter(|n| there.contains(n)) {
+            let near = |id: u64| Cell::from_id(id).filter(|n| n.level == m7_open_format::FAR_LEVEL).is_some_and(|n| {
+                let b = f.bbox(n);
+                seen.iter().any(|s| b[0] < s[1] && b[1] > s[0] && b[2] < s[3] && b[3] > s[2])
+            });
+            match rows(root, n) {
+                Ok(r) => open.extend(r.into_iter().filter(|((id, kind), _)| *kind == Open::Far && near(*id))),
+                // (the region is driven without the hills beyond)
+                Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
+            }
+        }
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
+    }
+
+    /// The cells of a kind of the open data's folder.
+    fn cells_of(&self, kind: Open) -> BTreeSet<Cell> {
+        self.open.keys().filter(|k| k.1 == kind).filter_map(|k| Cell::from_id(k.0)).collect()
+    }
+
+    pub fn bricks(&self) -> BTreeSet<Cell> {
+        self.cells_of(Open::Ground)
+    }
+
+    pub fn far_cells(&self) -> BTreeSet<Cell> {
+        self.cells_of(Open::Far).into_iter().filter(|c| c.level == m7_open_format::FAR_LEVEL).collect()
+    }
+
+    /// The checksums of a cell's objects, one of each folder (0: that folder has none); None
+    /// where there is no ground.
+    pub fn sums(&self, c: Cell) -> Option<(u64, u64)> {
+        let (osm, open) = if c.level == object::LEVEL { (Osm::Map, Open::Ground) } else { (Osm::Far, Open::Far) };
+        Some((self.osm.get(&(c.id(), osm)).copied().unwrap_or(0), *self.open.get(&(c.id(), open))?))
+    }
+
+    fn ground(&self, c: Cell) -> Result<Option<Ground>, String> {
+        read(&self.root, &self.open, Open::Ground, c)?.map(|o| Ground::of(&o)).transpose()
+    }
+
+    fn map(&self, c: Cell) -> Result<Arc<Map>, String> {
+        held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
+    }
+
+    /// What the bricks beside brick `c` need of its ground; None where it has none.
+    fn rim(&self, c: Cell) -> Result<Option<Arc<Rim>>, String> {
+        if !self.open.contains_key(&(c.id(), Open::Ground)) {
+            return Ok(None);
+        }
+        held(&self.rims, NEAR_HELD, c, || Ok(self.ground(c)?.map(|g| Rim::of(c, &g)).unwrap_or_default())).map(Some)
+    }
+
+    /// Brick `c`'s roads and junctions; None where there is no ground.
+    fn base(&self, c: Cell) -> Result<Option<join::Base>, String> {
+        let Some(ground) = self.ground(c)? else { return Ok(None) };
+        held(&self.rims, NEAR_HELD, c, || Ok(Rim::of(c, &ground)))?;
+        // (only the records of the bricks beside it: none of them is built for this)
+        let beside = join::beside(c);
+        let mut maps: Vec<(Cell, Arc<Map>)> = Vec::new();
+        let mut next: Vec<Cell> = std::iter::once(c).chain(beside.iter().copied()).collect();
+        while !next.is_empty() {
+            for n in next {
+                maps.push((n, self.map(n)?));
+            }
+            next = join::further(c, &by_cell(&maps));
+        }
+        let maps = by_cell(&maps);
+        let rims = beside.iter().filter_map(|n| self.rim(*n).transpose()).collect::<Result<Vec<_>, _>>()?;
+        let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).map(|g| g.map(Arc::new)).collect::<Result<_, _>>()?;
+        let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
+        let rims: Vec<&Rim> = rims.iter().map(|r| &**r).collect();
+        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks, rules: join::Rules::game() })))
+    }
+
+    /// The pieces of junctions brick `c` makes that others hold a part of, those for `on` at least. Where
+    /// `c` is being joined itself they are its own, once it has them: its roads are worked out once.
+    fn edge(&self, c: Cell, on: Cell) -> Result<Arc<Vec<join::Piece>>, String> {
+        let joined = self.edges.lock().unwrap().iter().any(|h| h.0 == [c, c]);
+        held(&self.edges, NEAR_HELD, [c, if joined { c } else { on }], || {
+            let of = |b: join::Base| if joined { b.edge() } else { b.shared(on) };
+            Ok(self.base(c)?.map(of).unwrap_or_default())
+        })
+    }
+
+    /// Brick `c` joined; None where there is no ground. The junctions at its edges that a
+    /// brick beside it makes are made here if that one is not loaded yet, from its files.
+    pub fn brick(&self, c: Cell) -> Result<Option<Scene>, String> {
+        // (its own edges first: the bricks beside it wait for them)
+        let mut base = None;
+        let mine = held(&self.edges, NEAR_HELD, [c, c], || {
+            base = self.base(c)?;
+            Ok(base.as_ref().map(join::Base::edge).unwrap_or_default())
+        })?;
+        let Some(base) = (if base.is_some() { base } else { self.base(c)? }) else { return Ok(None) };
+        let owners = base.owners();
+        // (each of the others is a brick's roads and junctions: side by side, and with its
+        // own, where there are threads)
+        #[cfg(not(target_arch = "wasm32"))]
+        let (inner, beside) = std::thread::scope(|sc| {
+            let of: Vec<_> = owners.iter().map(|o| sc.spawn(|| self.edge(*o, c))).collect();
+            let inner = base.inner();
+            (inner, of.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a brick beside it could not be joined".into()))).collect::<Vec<_>>())
+        });
+        #[cfg(target_arch = "wasm32")]
+        let (inner, beside) = (base.inner(), owners.iter().map(|o| self.edge(*o, c)).collect::<Vec<_>>());
+        let pieces = std::iter::once(Ok(mine)).chain(beside).collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(base.scene(inner, &pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>())))
+    }
+
+    /// The map of level-9 cell `c` seen from far.
+    fn far_map(&self, c: Cell) -> Result<Arc<Map>, String> {
+        held(&self.maps, FAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Far, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
+    }
+
+    fn far(&self, c: Cell) -> Result<Arc<Far>, String> {
+        held(&self.fars, COARSE_HELD, c, || Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default()))
+    }
+
+    /// The far ground of `c` and of the cells round it, its own first. (A level-9 cell's is on arc
+    /// seconds, the same in every frame; a brick's on its frame's own nodes.)
+    fn far_grounds(&self, c: Cell) -> Result<Vec<Arc<Far>>, String> {
+        let same = |n: &Cell| c.level == m7_open_format::FAR_LEVEL || n.parent(object::LIST_LEVEL) == c.parent(object::LIST_LEVEL);
+        std::iter::once(c).chain(c.neighbours().into_iter().flatten().filter(same)).map(|c| self.far(c)).collect()
+    }
+
+    /// What is seen from far of level-11 cell `c`; None where nothing was measured.
+    pub fn coarse(&self, c: Cell) -> Result<Option<Arc<Coarse>>, String> {
+        if !self.open.contains_key(&(c.id(), Open::Far)) {
+            return Ok(None);
+        }
+        held(&self.coarse, COARSE_HELD, c, || {
+            let of: BTreeSet<Cell> = round(c).chain([c]).map(|n| n.parent(m7_osm_format::FAR_LEVEL)).collect();
+            let maps = of.into_iter().map(|n| Ok((n, self.far_map(n)?))).collect::<Result<Vec<_>, String>>()?;
+            let grounds = self.far_grounds(c)?;
+            let grounds: Vec<&Far> = grounds.iter().map(|g| &**g).collect();
+            let mut failed = None;
+            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], |id| {
+                let nines = maps.iter().filter(|(_, m)| m.waters.iter().any(|w| w.id == id)).map(|m| m.0).collect();
+                self.lake(id, nines).map_err(|e| failed = Some(e)).ok().flatten()
+            });
+            failed.map_or(Ok(made), Err)
+        })
+        .map(Some)
+    }
+
+    /// The level of the lake `id`, which lies in the level-9 cells `nines` and maybe in more: that of
+    /// the first of its bricks to have measured enough of it, else of the one that measured most.
+    /// None where none did.
+    fn lake(&self, id: u64, nines: Vec<Cell>) -> Result<Option<f64>, String> {
+        held(&self.lakes, LAKES_HELD, id, || {
+            let (mut parts, mut next, mut asked) = (Vec::new(), nines, BTreeSet::new());
+            while let Some(c) = next.pop() {
+                if !asked.insert(c) {
+                    continue;
+                }
+                let m = self.far_map(c)?;
+                if m.waters.iter().any(|w| w.id == id) {
+                    parts.push((c, m));
+                    next.extend(round(c));
+                }
+            }
+            parts.sort_by_key(|p| p.0);
+            let Some(lake) = join::Lake::of(&by_cell(&parts), id) else { return Ok(None) };
+            let (f, b) = (m7_open_format::frame_of(self.cell), lake.bounds());
+            let on = |c: &Cell| {
+                let o = f.bbox(*c);
+                o[0] <= b[1] && o[1] >= b[0] && o[2] <= b[3] && o[3] >= b[2]
+            };
+            let mut most: Option<(f64, usize)> = None;
+            for c in self.bricks().into_iter().filter(on) {
+                let Some(l) = lake.level(&*self.far(c)?) else { continue };
+                if most.is_none_or(|m| l.1 > m.1) {
+                    most = Some(l);
+                }
+                if l.1 >= SURFACE {
+                    break;
+                }
+            }
+            Ok(most.map(|m| m.0))
+        })
+        .map(|l| *l)
+    }
+
+    /// The panorama of level-9 cell `c`.
+    pub fn panorama(&self, c: Cell) -> Result<Option<Arc<Dense>>, String> {
+        if !self.open.contains_key(&(c.id(), Open::Far)) {
+            return Ok(None);
+        }
+        held(&self.panoramas, FAR_HELD, c, || Ok(join::panorama(&m7_open_format::frame_of(self.cell), c, &self.far_grounds(c)?.iter().map(|g| &**g).collect::<Vec<_>>()))).map(Some)
+    }
+
+    /// The header of level-9 cell `c`.
+    pub fn header(&self, c: Cell) -> Result<Scene, String> {
+        let water = self.panorama(c)?.is_some_and(|p| join::open_water(&p));
+        Ok(join::header(self.cell, c, &*self.far_map(c)?, water))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn what_several_ask_for_at_once_is_made_once() {
+        let all: Held<usize> = Mutex::default();
+        let made = AtomicUsize::new(0);
+        let c = Cell::from_token("13173bc").unwrap();
+        let make = || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Ok(made.fetch_add(1, Ordering::SeqCst))
+        };
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| assert_eq!(held(&all, 2, c, make).as_deref(), Ok(&0)));
+            }
+        });
+        assert_eq!(made.load(Ordering::SeqCst), 1);
+    }
+
+    /// Two bricks beside each other are loaded at once: the one that needs the other's junctions
+    /// waits for them, and does not work out that brick's roads a second time.
+    #[test]
+    fn a_brick_waits_for_the_junctions_of_one_being_joined() {
+        let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let own = s.spawn(|| {
+                let make = || {
+                    tell.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    Ok(Vec::new())
+                };
+                held(&f.edges, NEAR_HELD, [a, a], make).unwrap()
+            });
+            told.recv().unwrap();
+            assert!(Arc::ptr_eq(&f.edge(a, b).unwrap(), &own.join().unwrap()));
+        });
+        f.edge(b, a).unwrap();
+        assert_eq!(f.edges.lock().unwrap().iter().map(|h| h.0).collect::<Vec<_>>(), [[a, a], [b, a]]);
+    }
+
+    #[test]
+    fn a_failure_is_not_kept_and_the_oldest_goes_first() {
+        let all: Held<u32> = Mutex::default();
+        let [a, b, c] = ["13173bc", "13173b4", "13173ac"].map(|t| Cell::from_token(t).unwrap());
+        assert!(held(&all, 2, a, || Err("no".into())).is_err());
+        assert_eq!(held(&all, 2, a, || Ok(1)).as_deref(), Ok(&1));
+        for (k, n) in [(b, 2), (c, 3)] {
+            held(&all, 2, k, || Ok(n)).unwrap();
+        }
+        assert_eq!(held(&all, 2, c, || Ok(9)).as_deref(), Ok(&3));
+        assert_eq!(held(&all, 2, a, || Ok(9)).as_deref(), Ok(&9));
+    }
+
+    /// The survey's flights differ by some centimetres over one lake: every brick on it has it at one
+    /// level all the same, whichever is asked first, past a level-9 cell's side too.
+    #[test]
+    fn a_lake_has_one_level_in_every_brick() {
+        let root = std::env::temp_dir().join(format!("7m-lake-level-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = Cell::from_token("4784").unwrap();
+        let f = m7_open_format::frame_of(home);
+        // (three bricks in a row, the last one in the level-9 cell beside the others')
+        let first = home.child(8, 8, object::LEVEL - home.level).parent(m7_open_format::FAR_LEVEL).child(2, 1, 2);
+        let mid = |c: Cell| {
+            let b = f.bbox(c);
+            [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])]
+        };
+        let row: Vec<Cell> = (0..3).map(|n| Cell { i: first.i + n, ..first }).collect();
+        let nines: BTreeSet<Cell> = row.iter().map(|c| c.parent(m7_open_format::FAR_LEVEL)).collect();
+        assert_eq!(nines.len(), 2);
+        let (p, q) = (mid(row[0]), mid(row[2]));
+        let lake = [p[0].min(q[0]) - 600.0, p[0].max(q[0]) + 600.0, p[1].min(q[1]) - 600.0, p[1].max(q[1]) + 600.0];
+        let ring = |b: [f64; 4]| [[b[0], b[2]], [b[1], b[2]], [b[1], b[3]], [b[0], b[3]]].map(|p| p.map(|v| (v * 100.0) as i32)).to_vec();
+        let map = Map { waters: vec![m7_osm_format::Water { id: 5, tags: Default::default(), rings: vec![ring(lake)] }], ..Default::default() };
+        let far = |n: usize| {
+            let b = f.bbox(row[n]).map(|v| (v / m7_open_format::FAR_NODE) as i64);
+            let level = [6495, 6486, 6473][n];
+            Far { nodes: m7_open_format::Nodes::of([b[0], b[2], b[1], b[3]], |_, _| Some(level)), ..Default::default() }.object(row[n])
+        };
+        m7_open_format::write((0..3).flat_map(|n| [Ground::default().object(row[n]), far(n)]).collect(), &root).unwrap();
+        m7_osm_format::write(nines.iter().map(|c| map.clone().object(Osm::Far, *c)).collect(), &root).unwrap();
+        for order in [[0, 1, 2], [2, 1, 0]] {
+            let two = Folders::read(&root, home).unwrap();
+            let lakes = order.map(|n| two.coarse(row[n]).unwrap().unwrap().lakes.clone());
+            assert_eq!(lakes, [(); 3].map(|_| lakes[0].clone()));
+            assert_eq!(lakes[0].len(), 1);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The same of every lake in the bricks at `M7_BRICKS`.
+    #[test]
+    #[ignore = "reads the bricks at M7_BRICKS"]
+    fn every_lake_has_one_level_in_the_bricks() {
+        let root = PathBuf::from(std::env::var_os("M7_BRICKS").expect("M7_BRICKS"));
+        for home in cells(&root).unwrap() {
+            let two = Folders::read(&root, home).unwrap();
+            let mut all: std::collections::BTreeMap<u64, Vec<(String, f64)>> = Default::default();
+            for c in two.bricks() {
+                for (id, l) in two.coarse(c).unwrap().iter().flat_map(|k| k.lakes.clone()) {
+                    all.entry(id).or_default().push((c.token(), l));
+                }
+            }
+            all.retain(|_, v| v.len() > 1);
+            println!("{}: {all:?}", home.token());
+            let apart: Vec<_> = all.iter().filter(|(_, v)| v.iter().any(|l| l.1 != v[0].1)).collect();
+            assert!(apart.is_empty(), "{apart:?}");
+        }
+    }
+
+    /// A region ends at the side of a level-5 cell, what is seen from it does not: the far ground
+    /// over that side is the neighbour's, laid in the region's own frame.
+    #[test]
+    fn far_ground_is_seen_over_the_side_of_a_level_5_cell() {
+        let root = std::env::temp_dir().join(format!("7m-far-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = Cell::from_token("4784").unwrap();
+        // (a brick in the corner of its level-5 cell, and the level-9 cells beside its own)
+        let brick = home.child(0, 0, object::LEVEL - home.level);
+        let nine = brick.parent(m7_open_format::FAR_LEVEL);
+        let over: Vec<Cell> = nine.neighbours().into_iter().flatten().filter(|n| n.parent(object::LIST_LEVEL) != home).collect();
+        assert!(!over.is_empty());
+        let far = |c: Cell| {
+            let f = m7_open_format::frame_of(c);
+            let ll = f.corners(c).map(|p| m7_scene::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])));
+            // (a node every second post, to the south)
+            let by = |a: usize, s: f64| ll.map(|l| (s * l[a] * m7_open_format::POSTS / 2.0) as i64);
+            let (i, k) = (by(1, 1.0), by(0, -1.0));
+            let all = [*i.iter().min().unwrap() - 2, *k.iter().min().unwrap() - 2, *i.iter().max().unwrap() + 2, *k.iter().max().unwrap() + 2];
+            Far { nodes: m7_open_format::Nodes::of(all, |_, _| Some(3000)), ..Default::default() }.object(c)
+        };
+        let away = over[0].parent(object::LIST_LEVEL).children(4).find(|c| over.iter().all(|o| (o.i as i64 - c.i as i64).abs() > 6)).unwrap();
+        // (the brick's own ground from far, 100 m up: the hills beyond, at 300 m, are not levelled with it)
+        let near = {
+            let b = m7_open_format::frame_of(home).bbox(brick).map(|v| (v / m7_open_format::FAR_NODE) as i64);
+            Far { nodes: m7_open_format::Nodes::of([b[0], b[2], b[1], b[3]], |_, _| Some(10_000)), ..Default::default() }.object(brick)
+        };
+        let mut open = vec![Ground::default().object(brick), near, far(nine), far(away)];
+        open.extend(over.iter().map(|c| far(*c)));
+        m7_open_format::write(open, &root).unwrap();
+        m7_osm_format::write(vec![Map::default().object(Osm::Map, brick)], &root).unwrap();
+        let two = Folders::read(&root, home).unwrap();
+        let seen = two.far_cells();
+        assert!(over.iter().all(|c| seen.contains(c)), "{} of {} cells", seen.len(), over.len() + 1);
+        assert!(!seen.contains(&away), "a cell far off");
+        let f = m7_open_format::frame_of(home);
+        for c in over {
+            let b = f.bbox(c);
+            let p = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+            assert_eq!(two.panorama(c).unwrap().unwrap().sample(p[0], p[1]), 300.0, "{}", c.token());
+            assert_eq!(two.header(c).unwrap().world.frame, two.header(nine).unwrap().world.frame);
+        }
+        let w = crate::world_store::World::open(&root, None).unwrap();
+        assert_eq!(w.far_objects().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
+        let b = m7_scene::world::grow(f.bbox(brick), 1000.0);
+        for o in w.far_objects() {
+            let of = o.parts.iter().filter(|p| p.group == 0).flat_map(|p| &p.pos).map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]);
+            let past: Vec<f64> = of.filter(|v| v[0] < b[0] || v[0] > b[1] || v[2] < b[2] || v[2] > b[3]).map(|v| v[1]).collect();
+            assert!(o.parts.iter().flat_map(|p| p.pos.iter().flatten()).all(|v| v.is_finite()), "{}: a corner without a height", o.cell.token());
+            // (the rest are the skirts under the edges)
+            let up = past.iter().filter(|y| (**y - 300.0).abs() < 0.1).count();
+            assert!(up * 10 > past.len() * 8, "{}: {up} of {} corners at 300 m", o.cell.token(), past.len());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// No place has rules of its own: with every name in the map another one, each brick is joined and looks as before,
+    /// but for the names themselves.
+    /// (`assets/scene-rules.ron` is not covered: it does things otherwise by area, not by name.)
+    #[cfg(unix)]
+    #[test]
+    fn a_brick_is_the_same_whatever_its_places_are_called() {
+        use crate::world_bricks::Bricks;
+        use m7_osm_format::{Brick, Kind, Object};
+        let Some((root, regions)) = crate::setts_world_tests::regions() else { return };
+        if !are_at(&root) {
+            eprintln!("*** SKIPPED: no bricks of two folders in M7_WORLD ***");
+            return;
+        }
+        let files = [11, 9].into_iter().flat_map(|l| std::fs::read_dir(root.join(format!("{}/{l}", m7_osm_format::FOLDER))).unwrap());
+        let mut objects: Vec<Object> = files.map(|f| Object::from_bytes(&std::fs::read(f.unwrap().path()).unwrap()).unwrap()).collect();
+        let mut maps: Vec<Option<Brick>> = objects.iter().map(|o| (o.kind == Kind::Map).then(|| Brick::read(o).unwrap())).collect();
+        // (another name that sorts as the old one does: the signs' numbers follow the names' order)
+        let known = maps.iter().flatten().flat_map(|m| m.texts.iter().chain(m.places.iter().map(|p| &p.name))).cloned();
+        let known: Vec<String> = known.collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let other = |n: &mut String| *n = if n.is_empty() { String::new() } else { format!("{:05}", known.binary_search(n).unwrap()) };
+        for (o, m) in objects.iter_mut().zip(&mut maps) {
+            if let Some(mut m) = m.take() {
+                m.texts.iter_mut().chain(m.places.iter_mut().map(|p| &mut p.name)).for_each(other);
+                *o = m.object(Kind::Map, o.cell);
+            }
+        }
+        let to = crate::world_bricks::tests::scratch("other-names");
+        std::fs::create_dir_all(&to).unwrap();
+        m7_osm_format::write(objects, &to).unwrap();
+        std::os::unix::fs::symlink(std::fs::canonicalize(root.join(m7_open_format::FOLDER)).unwrap(), to.join(m7_open_format::FOLDER)).unwrap();
+        let renamed = Bricks::regions_uncached(&to).unwrap();
+        assert_eq!(regions.len(), renamed.len());
+        // What a brick is made of, its names left out, and the names on its signs.
+        let made = |b: &Bricks, c: Cell| {
+            let full = b.full(c).unwrap();
+            let (s, look) = (&full.scene, &full.look);
+            let (mut roads, mut structures) = (s.roads.clone(), s.structures.clone());
+            roads.iter_mut().for_each(|r| r.name.clear());
+            structures.iter_mut().for_each(|g| g.name.clear());
+            let things = (s.buildings.clone(), s.walls.clone(), s.trees.clone(), s.props.clone());
+            let look_of = (look.buildings.clone(), look.trees.clone(), look.porches.clone(), look.core.clone());
+            ((roads, structures), things, look_of, format!("{:?}", full.parked), look.places.clone())
+        };
+        let (mut bricks, mut signs, mut wrong) = (0, 0, Vec::new());
+        for (b, r) in regions.iter().zip(&renamed) {
+            for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
+                let (x, y) = (made(b, c), made(r, c));
+                let same = [x.0 == y.0, x.1 == y.1, x.2 == y.2, x.3 == y.3];
+                for (what, _) in ["roads", "houses and what stands about", "look", "parked cars"].iter().zip(same).filter(|w| !w.1) {
+                    wrong.push(format!("{}: other {what}", c.token()));
+                }
+                assert_eq!(x.4.len(), y.4.len());
+                signs += x.4.iter().zip(&y.4).filter(|(p, q)| p.1 != q.1).count();
+                bricks += 1;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&to);
+        println!("{bricks} bricks, {signs} names on signs changed");
+        assert!(bricks > 0 && signs > 0 && wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

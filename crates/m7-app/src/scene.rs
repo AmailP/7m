@@ -104,26 +104,28 @@ impl SceneId {
 /// starting brick there, and every challenge on the earth whose start box does and whose
 /// course the world builds (`offered`), in G's order
 /// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
-/// None: bricks baked before places were listed.
+/// None: mixed bricks baked before places were listed.
 pub fn places(w: &World) -> Option<Vec<Place>> {
-    listed(w).map(|v| offered(v, w))
+    listed(&w.root).map(|v| offered(v, w))
 }
 
-/// The places of `places` that the bricks themselves list, without the challenges.
-fn listed(w: &World) -> Option<Vec<Place>> {
-    let regions = crate::world_bricks::regions(&w.root).ok()?;
+/// The places of `places` that the bricks at `root` themselves list, without the challenges: no
+/// world of them need be open.
+pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
+    let regions = crate::world_bricks::regions(root).ok()?;
     let headers = header_places(&regions);
     let lists: Vec<&(Cell, List)> = regions.iter().flat_map(|b| &b.places).collect();
     let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
     let unlisted = headers.iter().filter(|h| !lists.iter().any(|(c, _)| c.contains(h.home()))).cloned();
-    (!lists.is_empty()).then(|| lists.iter().flat_map(of).chain(unlisted).collect())
+    // (the two folders list none: their headers name every place)
+    (!lists.is_empty() || regions.iter().any(|b| b.two.is_some())).then(|| lists.iter().flat_map(of).chain(unlisted).collect())
 }
 
 /// The bricks' own place called `name` (their lists', or the headers' where none is
 /// listed).
 pub fn baked_place(w: &World, name: &str) -> Option<Place> {
     let regions = crate::world_bricks::regions(&w.root).ok()?;
-    let v = listed(w).unwrap_or_else(|| header_places(&regions));
+    let v = listed(&w.root).unwrap_or_else(|| header_places(&regions));
     v.into_iter().find(|p| p.name == name)
 }
 
@@ -164,7 +166,7 @@ fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
 
 /// A loaded road scene: the baked data (for drawing) and the physics surface over it.
 pub struct RoadScene {
-    pub scene: Scene,
+    pub scene: Arc<Scene>,
     pub terrain: Arc<SceneTerrain>,
     pub path: PathBuf,
     /// The file's format version and checksum (`FileId`), for the HUD's scene readout.
@@ -354,7 +356,7 @@ fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     let terrain = Arc::new(SceneTerrain::new(&scene));
     terrain.warm();
     eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
-    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), file }))
+    Ok(Arc::new(RoadScene { scene: scene.into(), terrain, path: path.clone(), file }))
 }
 
 /// Right-hand lane centre offset of a cross-section (`m7_scene::shapes`).

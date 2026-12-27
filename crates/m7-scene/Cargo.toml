@@ -8,8 +8,12 @@ description = "Real-road scenes for 7m: the scene's form, its files, and the ter
 [dependencies]
 m7-physics = { path = "../m7-physics" }
 m7-cells = { path = "../m7-cells" }
+m7-osm-format = { path = "../m7-osm-format" }
+m7-open-format = { path = "../m7-open-format" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
+# The rules by area (`join/rules.rs`), a file edited by hand with remarks in it; already in Bevy's tree.
+ron = "0.12"
 # JPEG: the globe's pictures (`topview`); `image` is already in Bevy's tree.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # The bricks' and the globe's packing; already in Bevy's tree.

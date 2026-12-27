@@ -3907,6 +3907,8 @@ dependencies = [
  "hidapi",
  "js-sys",
  "libm",
+ "m7-open-format",
+ "m7-osm-format",
  "m7-physics",
  "m7-scene",
  "miniz_oxide 0.8.9",
@@ -3915,6 +3917,7 @@ dependencies = [
  "objc2-game-controller",
  "png",
  "qrcode",
+ "ron",
  "serde_json",
  "ureq",
  "wasm-bindgen",
@@ -4000,8 +4003,11 @@ version = "0.3.0"
 dependencies = [
  "image",
  "m7-cells",
+ "m7-open-format",
+ "m7-osm-format",
  "m7-physics",
  "miniz_oxide 0.8.9",
+ "ron",
  "serde",
  "serde_json",
 ]

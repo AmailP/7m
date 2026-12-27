@@ -615,7 +615,7 @@ fn sea(
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
     (
         crate::scene::RoadScene {
-            scene,
+            scene: scene.into(),
             terrain,
             path: std::path::PathBuf::new(),
             file: Default::default(),
@@ -1245,7 +1245,7 @@ pub(crate) mod tests {
         let deck = placement().to_frame(DECK_CENTRE);
         sim.world_place = None;
         let since = bevy::platform::time::Instant::now();
-        let goal = crate::sim::Goal::At { p: deck, yaw: 0.0, free: true };
+        let goal = crate::sim::Goal::At { p: deck, yaw: Some(0.0), put: crate::cli::Where::Free };
         sim.world_left = true;
         sim.world_place = Some(("deck".into(), goal, since));
         sim.reset_in_place(0);
@@ -1354,7 +1354,7 @@ pub(crate) mod tests {
             (near, [1.0, 0.0], 600.0),
         );
         assert_eq!(f, jf);
-        let place = &mut road.scene.places[0];
+        let place = &mut Arc::make_mut(&mut road.scene).places[0];
         place.name = "Made-up Town".into();
         place.start = Some([near[0], near[1], 0.0]);
         crate::world_bricks::bake_road(&road, &heights, &f, root, None).unwrap();
@@ -1606,7 +1606,7 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         // (as `globe_jump::land` puts it down: on a road within reach, else on the place)
-        let q = match crate::globe_jump::landing(&w, p) {
+        let q = match crate::globe_jump::landing(&w, p, None) {
             Some((q, yaw, level, _)) => {
                 sim.teleport_level(0, q, yaw, level);
                 q

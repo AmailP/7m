@@ -83,7 +83,11 @@ fn mesh_of(o: &MeshObject, part: usize, keep: &dyn Fn(u64) -> bool, lower: Optio
         return None;
     }
     let (mut pos, mut nor, mut col) = (Vec::with_capacity(3 * n), Vec::with_capacity(3 * n), Vec::with_capacity(3 * n));
+    let mut uv: Vec<[f32; 2]> = Vec::new();
     for (a, c) in ranges {
+        if !p.uv.is_empty() {
+            uv.extend(&p.uv[3 * a as usize..3 * (a + c) as usize]);
+        }
         for t in a as usize..(a + c) as usize {
             let nv = p.nor[t].map(|v| v as f32 / 32767.0);
             for k in 0..3 {
@@ -99,10 +103,13 @@ fn mesh_of(o: &MeshObject, part: usize, keep: &dyn Fn(u64) -> bool, lower: Optio
         }
     }
     let (lo, hi) = pos.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))));
-    let m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+    let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col);
+    if !uv.is_empty() {
+        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    }
     Some((m, n, Aabb::from_min_max(lo, hi)))
 }
 
@@ -137,11 +144,13 @@ struct Mats {
     glass: Handle<StandardMaterial>,
     water: Handle<StandardMaterial>,
     lake: Handle<StandardMaterial>,
+    /// The scenes' one material of the setts (`setts_view::Look`).
+    setts: Handle<StandardMaterial>,
 }
 
 impl Mats {
     /// As the streamed chunks' (`stream::stream`) and the lakes' (`road_view::spawn_road`).
-    fn new(m: &mut Assets<StandardMaterial>) -> Mats {
+    fn new(m: &mut Assets<StandardMaterial>, setts: Handle<StandardMaterial>) -> Mats {
         Mats {
             ground: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() }),
             lamp: m.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() }),
@@ -149,6 +158,7 @@ impl Mats {
             glass: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.12, reflectance: 0.7, ..default() }),
             water: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.25, reflectance: 0.3, alpha_mode: AlphaMode::Blend, ..default() }),
             lake: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.25, reflectance: 0.3, ..default() }),
+            setts,
         }
     }
     fn of(&self, group: u8) -> Handle<StandardMaterial> {
@@ -159,7 +169,8 @@ impl Mats {
             Surface::Paint => self.paint.clone(),
             Surface::Glass => self.glass.clone(),
             Surface::Water => self.water.clone(),
-            Surface::Ground | Surface::Setts => self.ground.clone(),
+            Surface::Setts => self.setts.clone(),
+            Surface::Ground => self.ground.clone(),
         }
     }
 }
@@ -181,12 +192,12 @@ enum Ask {
     Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], bool, CutFor),
 }
 /// The level bricks are cut for, and how often that changed (`stream::Streamer::cut_for`).
-type CutFor = (crate::quality::Preset, u32);
+pub(crate) type CutFor = (crate::quality::Preset, u32);
 /// A chunk cut in bricks: its cell, the question it answers, reference point and parts.
-type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usize)>, String>);
+pub(crate) type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usize)>, String>);
 
 /// The bricks of chunk `c` (`world_bricks::Bricks::cut`) as meshes round one reference point.
-fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bool, (preset, gen): CutFor) -> CutRead {
+pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bool, (preset, gen): CutFor) -> CutRead {
     let mut at = [0.0; 3];
     let parts = b.cut(c).map(|places| {
         if let Some(o) = places.iter().flat_map(|p| &p.1).next() {
@@ -206,6 +217,7 @@ fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bo
                     to.pos.extend(p.pos.into_iter().map(|v| [v[0] + off[0], v[1], v[2] + off[1]]));
                     to.nor.extend(p.nor);
                     to.col.extend(p.col);
+                    to.uv.extend(p.uv);
                 }
             }
             let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::meshfile::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
@@ -310,6 +322,17 @@ impl Drop for ReadAhead {
     }
 }
 
+/// A whole chunk's picture as meshes by group round one reference point (`rel`: its name).
+pub(crate) fn whole_read(mut o: MeshObject, origin: [f64; 2], rel: &str) -> ([f64; 3], Vec<(u8, Mesh, usize, Aabb)>) {
+    // (its records drawn by the game's own functions: the grid ground, trees, shrubs, masonry)
+    let unknown = crate::world_bake::expand(&mut o, origin);
+    if unknown > 0 {
+        warn!("world: {rel}: {unknown} drawing calls of a kind this build does not know, left out");
+    }
+    centre(&mut o);
+    (o.reference, (0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, b)| (o.parts[k].group, m, n, b))).collect())
+}
+
 /// The threads that read chunks: started when a world is first shown, so a run without one
 /// (the lot, a road scene, every run in the browser) starts none.
 struct Readers {
@@ -374,15 +397,9 @@ impl Readers {
                     Err(_) => return,
                 };
                 let d = match chunk(&root, c, kind) {
-                    Ok(mut o) => {
-                        // (its records drawn by the game's own functions: the grid ground,
-                        // trees, shrubs, masonry)
-                        let unknown = crate::world_bake::expand(&mut o, origin);
-                        if unknown > 0 {
-                            warn!("world: {}: {unknown} drawing calls of a kind this build does not know, left out", c.token());
-                        }
-                        centre(&mut o);
-                        (c, round, o.reference, Ok((0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, b)| (o.parts[k].group, m, n, b))).collect()))
+                    Ok(o) => {
+                        let (at, list) = whole_read(o, origin, &c.token());
+                        (c, round, at, Ok(list))
                     }
                     Err(e) => (c, round, [0.0; 3], Err(e)),
                 };
@@ -444,7 +461,7 @@ fn at(reference: [f64; 3]) -> Transform {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>, views: Query<&crate::views::Follows>) {
+pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>, views: Query<&crate::views::Follows>) {
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
         // Another scene (or the world again, anew): everything of ours goes.
@@ -486,9 +503,11 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         wv.failed.clear();
         wv.gen = Some(gen);
         info!("world view: chunks at {} geometry", kind.name());
-        if wv.mats.is_none() {
-            wv.mats = Some(Mats::new(&mut materials));
-        }
+    }
+    // (the pattern follows the quality in force; its handle stays the same)
+    let setts = look.handle(preset, &mut materials, &mut images);
+    if wv.mats.is_none() {
+        wv.mats = Some(Mats::new(&mut materials, setts));
     }
     let mats = wv.mats.as_ref().unwrap();
     // (Loaded round one place, the first car's as shown, as in `stream`.)
@@ -777,6 +796,23 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The setts' group of a brick's picture is drawn with the scenes' one material of the
+    /// setts, the pattern on it, and still is when the quality changes.
+    #[test]
+    fn the_setts_group_has_the_setts_material() {
+        use crate::quality::Preset;
+        let (mut materials, mut images) = (Assets::<StandardMaterial>::default(), Assets::<Image>::default());
+        let mut look = crate::setts_view::Look::default();
+        let made = look.handle(Preset::Low, &mut materials, &mut images);
+        let mats = Mats::new(&mut materials, made);
+        for preset in [Preset::Low, Preset::High] {
+            let now = look.handle(preset, &mut materials, &mut images);
+            assert_eq!(mats.of(crate::road_view::LAYER_SETTS), now, "{preset:?}");
+            assert!(materials.get(&now).unwrap().base_color_texture.is_some());
+        }
+        assert_eq!(mats.of(0), mats.ground);
+    }
 
     /// A chunk cut in bricks stands at its own middle, as a whole one does: the engine
     /// measures how far a mesh has faded out from where its entity stands, and from a corner

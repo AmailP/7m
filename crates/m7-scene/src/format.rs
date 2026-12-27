@@ -363,6 +363,9 @@ pub struct Road {
     /// Lanes in total and whether the ribbon is one-way (in the direction of increasing s).
     pub lanes: u8,
     pub oneway: bool,
+    /// Whether a one-way street has its direction painted on it (the formats before v12 do not say:
+    /// each has).
+    pub arrows: bool,
     pub samples: Vec<RoadSample>,
 }
 
@@ -431,12 +434,17 @@ pub struct Patch {
     /// Kerb height at the nodes [m] (0 = none): where a kerbed pavement runs, the surface
     /// beyond the paved edge is raised by this (see `terrain`); stored in centimetres.
     pub kerb: Vec<f32>,
+    /// The rectangles [x0, x1, z0, z1], on its nodes' lines, that the patch holds within its
+    /// own: only there does it take the roads' place, and it blends into them at their union's
+    /// edge. Empty: in all of it. (In memory alone: a joined brick's patches are squares.)
+    pub within: Vec<[f64; 4]>,
 }
 
 impl Patch {
     #[inline]
     pub fn contains(&self, x: f64, z: f64) -> bool {
         x >= self.x0 && z >= self.z0 && x <= self.x0 + self.cell * (self.nx - 1) as f64 && z <= self.z0 + self.cell * (self.nz - 1) as f64
+            && (self.within.is_empty() || self.within.iter().any(|r| x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3]))
     }
     /// The raster cell holding (x, z) (clamped to the rectangle) and the point within it:
     /// (column, row, across, along), the last two 0 to 1.
@@ -477,9 +485,13 @@ impl Patch {
         }
     }
 
-    /// Distance inside the rectangle from its nearest border [m] (negative outside).
+    /// Distance inside the rectangle, or inside one of those it holds, from its nearest border
+    /// [m] (negative outside).
     #[inline]
     pub fn inset(&self, x: f64, z: f64) -> f64 {
+        if !self.within.is_empty() {
+            return self.within.iter().map(|r| (x - r[0]).min(r[1] - x).min(z - r[2]).min(r[3] - z)).fold(f64::NEG_INFINITY, f64::max);
+        }
         let x1 = self.x0 + self.cell * (self.nx - 1) as f64;
         let z1 = self.z0 + self.cell * (self.nz - 1) as f64;
         (x - self.x0).min(x1 - x).min(z - self.z0).min(z1 - z)
@@ -538,6 +550,20 @@ pub mod paint {
     pub const SETTS: u8 = 7;
 }
 
+/// How a house is drawn beyond its shape and colours. The join sets it (`join::Area`); a scene file
+/// does not hold it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marks {
+    /// A long wall reads as a row of narrow houses, each with a front of its own.
+    pub in_rows: bool,
+    /// Drawn none, one or two storeys taller.
+    pub raised: bool,
+    /// Balconies on the walls that face this way (x, z; of length 1).
+    pub balconies: Option<[f64; 2]>,
+    /// Walls ochre, tan and buff (not bare stone), roof tiles weathered.
+    pub ochre: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Building {
     /// Footprint, counter-clockwise seen from above, not closed.
@@ -554,6 +580,7 @@ pub struct Building {
     pub ridge: f64,
     pub wall_rgb: [u8; 3],
     pub roof_rgb: [u8; 3],
+    pub marks: Marks,
 }
 
 /// The baker's bare-stone wall colours (castles, ruins, historic buildings and the
@@ -579,8 +606,8 @@ pub mod roof {
     /// a flat top behind a thin coping.
     pub const KEEP: u8 = 7;
     /// Squat crenellated stone tower (a bastion): straight walls up to `floor + height`
-    /// (the crenels' sills), square merlons `roof_h` higher, a flat terrace inside the
-    /// parapet just below the sills.
+    /// (the crenels' sills), square merlons `roof_h` higher (none where it is 0: a town's
+    /// gate, a bell tower), a flat terrace inside the parapet just below the sills.
     pub const BASTION: u8 = 8;
     /// A sharp three-sided pyramid (a steel landmark sculpture) over a triangular footprint,
     /// apex `height` above the floor over the footprint's centroid. Drawn in the far field
@@ -781,7 +808,8 @@ pub struct Scene {
     pub grid: Grid,
     pub cover: CoverGrid,
     pub roads: Vec<Road>,
-    /// Guard rails: (x, road-side base height, z) along the rail.
+    /// Guard rails: (x, road-side base height, z) along the rail, the road on its right (the posts
+    /// stand on its left).
     pub rails: Vec<Line3>,
     /// Concrete barriers closing the road ends.
     pub barriers: Vec<Line3>,
@@ -791,7 +819,9 @@ pub struct Scene {
     pub minor: Vec<Line3>,
     pub trees: Vec<Tree>,
     pub structures: Vec<Structure>,
-    pub patches: Vec<Patch>,
+    /// (Shared: a brick's scene, its terrain and the pieces kept for the bricks beside it hold
+    /// the same ones.)
+    pub patches: Vec<std::sync::Arc<Patch>>,
     pub islands: Vec<Island>,
     pub paint: Vec<Paint>,
     pub buildings: Vec<Building>,
@@ -1609,7 +1639,7 @@ impl Scene {
             if samples.len() < 2 {
                 return Err("scene file: road with fewer than 2 samples".into());
             }
-            roads.push(Road { name, kind, osm, lanes, oneway, samples });
+            roads.push(Road { name, kind, osm, lanes, oneway, arrows: true, samples });
         }
         let rails = r.lines()?;
         let barriers = r.lines()?;
@@ -1650,7 +1680,7 @@ impl Scene {
             let h = raw.chunks_exact(4).map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64 / 1000.0 + H_BASE) as f32).collect();
             let sdf = r.take(nx * nz)?.iter().map(|&b| (b as i8 as f64 * SDF_STEP) as f32).collect();
             let kerb = if !v4 || r.u8()? == 0 { vec![0.0; nx * nz] } else { r.take(nx * nz)?.iter().map(|&b| b as f32 / 100.0).collect() };
-            patches.push(Patch { x0, z0, cell, nx, nz, h, sdf, blend, kerb });
+            patches.push(Patch { x0, z0, cell, nx, nz, h, sdf, blend, kerb, within: Vec::new() }.into());
         }
         let n = r.count(1 << 20)?;
         let mut islands = Vec::with_capacity(n);
@@ -1684,6 +1714,7 @@ impl Scene {
                 roof,
                 wall_rgb: [c[0], c[1], c[2]],
                 roof_rgb: [c[3], c[4], c[5]],
+                marks: Marks::default(),
             });
         }
         let n = r.count(1 << 20)?;
@@ -1852,6 +1883,7 @@ mod tests {
                 osm: vec![1, 2],
                 lanes: 2,
                 oneway: false,
+                arrows: true,
                 samples: vec![RoadSample { hw: [4.0, 4.0], kerb: [1.5, 0.0], surf: surf::STONE, ..Default::default() }, RoadSample { s: 1.0, ..Default::default() }],
             }],
             rails: vec![Line3 { pts: vec![[1.0, 2.0, 3.0]] }],
@@ -1861,16 +1893,16 @@ mod tests {
             trees: vec![Tree { p: [1.0, 2.0, 3.0], height: 4.0, kind: 1 }],
             structures: vec![Structure { kind: StructKind::Tunnel, road: 0, s: [1.0, 2.0], half: [4.0, 4.5], height: 5.0, piers: vec![1.5], name: "t".into() }],
             patches: vec![{
-                let mut p = Patch { x0: 0.0, z0: 0.0, cell: 0.5, nx: 2, nz: 2, h: vec![1.0, 2.0, 3.0, 4.25], sdf: vec![-1.0, 0.5, 6.35, -6.35], blend: 3.0, kerb: vec![0.0, 0.12, 0.0, 0.0] };
+                let mut p = Patch { x0: 0.0, z0: 0.0, cell: 0.5, nx: 2, nz: 2, h: vec![1.0, 2.0, 3.0, 4.25], sdf: vec![-1.0, 0.5, 6.35, -6.35], blend: 3.0, kerb: vec![0.0, 0.12, 0.0, 0.0], within: vec![] };
                 p.quantise();
-                p
+                p.into()
             }],
             islands: vec![Island { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], kerb: 0.15 }],
             paint: vec![
                 Paint { pts: vec![[0.0, 0.0], [1.0, 0.0]], width: 0.5, dash: [1.0, 2.0], kind: paint::STOP },
                 Paint { pts: vec![[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]], width: 0.0, dash: [0.0, 0.0], kind: paint::SETTS },
             ],
-            buildings: vec![Building { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], foot: 1.0, floor: 2.0, height: 3.0, roof: roof::GABLE, roof_h: 1.0, ridge: 0.3, wall_rgb: [1, 2, 3], roof_rgb: [4, 5, 6] }],
+            buildings: vec![Building { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], foot: 1.0, floor: 2.0, height: 3.0, roof: roof::GABLE, roof_h: 1.0, ridge: 0.3, wall_rgb: [1, 2, 3], roof_rgb: [4, 5, 6], marks: Marks::default() }],
             walls: vec![Wall { pts: vec![[0.0, 0.0], [1.0, 0.0]], foot: vec![0.0, 0.1], top: vec![1.0, 1.1], thick: 0.3, kind: wall::RETAINING }],
             props: vec![Prop { kind: prop::MILESTONE, p: [1.0, 2.0, 3.0], yaw: 0.5, value: 165.0 }],
             scenery: vec![
@@ -2005,7 +2037,7 @@ mod tests {
             (x >> 11) as f64 / (1u64 << 53) as f64
         };
         let field: Vec<f32> = (0..nx * nz).map(|_| (next() * 40.0 - 20.0) as f32).collect();
-        let p = Patch { x0: -13.25, z0: 4.5, cell: 0.5, nx, nz, h: field.clone(), sdf: field.clone(), blend: 1.0, kerb: vec![] };
+        let p = Patch { x0: -13.25, z0: 4.5, cell: 0.5, nx, nz, h: field.clone(), sdf: field.clone(), blend: 1.0, kerb: vec![], within: vec![] };
         // (the reading as it was before the point was located apart)
         let whole = |v: &[f32], x: f64, z: f64| {
             let fx = ((x - p.x0) / p.cell).clamp(0.0, (p.nx - 1) as f64);

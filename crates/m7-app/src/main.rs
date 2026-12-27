@@ -172,6 +172,8 @@ mod road_course;
 #[cfg(test)]
 mod parity_tests;
 #[cfg(test)]
+mod qa_tests;
+#[cfg(test)]
 mod road_bricks_tests;
 #[cfg(test)]
 mod road_course_tests;
@@ -187,6 +189,8 @@ mod solar;
 mod sim;
 #[cfg(test)]
 mod setts_drive_tests;
+#[cfg(test)]
+mod setts_world_tests;
 mod setts_view;
 mod sim_car;
 mod sight;
@@ -220,6 +224,7 @@ mod world;
 mod world_bake;
 mod world_bricks;
 mod world_fetch;
+mod world_folders;
 mod world_store;
 mod world_view;
 
@@ -952,7 +957,7 @@ fn run(args: Vec<String>) {
     // stops the run rather than starting somewhere else.
     if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse_played(&n)) {
         if id != scene::SceneId::Lot {
-            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene(id) {
+            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene_for(id, arg_value(&args, "--at").as_deref()) {
                 cli::fail(&format!("--scene {}: {e}", id.key()));
             }
         }

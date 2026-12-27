@@ -34,10 +34,14 @@ does not have, and trees. Their sources, credited here too:
   Tarquini S., Isola I., Favalli M., Battistini A., Dotta G. (2023),
   doi:10.13127/tinitaly/1.1. https://doi.org/10.13127/tinitaly/1.1
   Modified: interpolated from its 10 m posts onto a 2 m grid; roads laid on it.
-- Far ground, lidar hole filling and the levels of the lakes beyond the lidar: contains
-  modified Copernicus DEM data, (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space
-  GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. Modified:
-  resampled, shifted by the median lidar - Copernicus difference, blended into the lidar.
+- Far ground, lidar hole filling and the levels of the lakes beyond the lidar: produced
+  using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space
+  GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights
+  reserved. The organisations in charge of the Copernicus programme by law or by
+  delegation do not incur any liability for any use of the Copernicus WorldDEM-30. Whoever
+  passes these objects on passes on this notice and this sentence with them.
+  Modified: resampled, shifted by the median lidar - Copernicus difference, blended into
+  the lidar.
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 

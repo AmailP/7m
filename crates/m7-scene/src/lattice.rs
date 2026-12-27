@@ -8,6 +8,8 @@
 //! grid gives; a node in a missing tile takes the coarse grid's value there, so the
 //! surface stays continuous where the fine corridor ends.
 
+use std::sync::Arc;
+
 /// Marks a missing tile in the index.
 const ABSENT: u32 = u32::MAX;
 
@@ -26,7 +28,9 @@ pub struct Lattice {
     pub tx: usize,
     pub tz: usize,
     index: Vec<u32>,
-    data: Vec<f32>,
+    /// (Shared by copies until one is written: a brick's scene, its terrain and its drawing hold the
+    /// same ground.)
+    data: Arc<Vec<f32>>,
     /// Present tiles in the order they were added (tile x, tile z).
     order: Vec<(u32, u32)>,
 }
@@ -47,7 +51,7 @@ impl Lattice {
     pub fn new(x0: f64, z0: f64, cell: f64, nx: usize, nz: usize, tile: usize) -> Lattice {
         let tile = tile.max(2);
         let (tx, tz) = (nx.div_ceil(tile).max(1), nz.div_ceil(tile).max(1));
-        Lattice { x0, z0, cell, nx, nz, tile, tx, tz, index: vec![ABSENT; tx * tz], data: Vec::new(), order: Vec::new() }
+        Lattice { x0, z0, cell, nx, nz, tile, tx, tz, index: vec![ABSENT; tx * tz], data: Arc::default(), order: Vec::new() }
     }
 
     /// A lattice with every tile present, filled from a dense row-major array.
@@ -78,7 +82,7 @@ impl Lattice {
         }
         let n = self.tile * self.tile;
         self.index[tk * self.tx + ti] = (self.data.len() / n) as u32;
-        self.data.extend(std::iter::repeat_n(f32::NAN, n));
+        Arc::make_mut(&mut self.data).extend(std::iter::repeat_n(f32::NAN, n));
         self.order.push((ti as u32, tk as u32));
     }
 
@@ -138,7 +142,7 @@ impl Lattice {
     #[inline]
     pub fn set(&mut self, i: usize, k: usize, v: f32) {
         if let Some(s) = self.slot(i, k) {
-            self.data[s] = v;
+            Arc::make_mut(&mut self.data)[s] = v;
         }
     }
 
@@ -155,7 +159,7 @@ impl Lattice {
 
     /// Apply `f` to every stored node value.
     pub fn map_values(&mut self, f: impl Fn(f32) -> f32) {
-        for v in &mut self.data {
+        for v in Arc::make_mut(&mut self.data) {
             *v = f(*v);
         }
     }
@@ -176,7 +180,7 @@ impl Lattice {
             return None;
         }
         let n = self.tile * self.tile;
-        Some(&mut self.data[t as usize * n..(t as usize + 1) * n])
+        Some(&mut Arc::make_mut(&mut self.data)[t as usize * n..(t as usize + 1) * n])
     }
 
     /// Bytes held.
@@ -230,6 +234,15 @@ impl Dense {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_shares_its_nodes_until_it_is_written() {
+        let a = Lattice::from_dense(0.0, 0.0, 1.0, 4, 4, 2, &[1.0; 16]);
+        let mut b = a.clone();
+        assert!(std::ptr::eq(a.tile_values(0, 0).unwrap(), b.tile_values(0, 0).unwrap()));
+        b.set(0, 0, 2.0);
+        assert_eq!((a.get(0, 0), b.get(0, 0)), (1.0, 2.0));
+    }
 
     #[test]
     fn sparse_matches_dense_and_tracks_tiles() {
