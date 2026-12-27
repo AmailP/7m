@@ -9,6 +9,7 @@ use crate::road_course::{self, Resolved};
 use crate::scene::SceneId;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
+use m7_scene::roads::{Roads, Which};
 use std::sync::Arc;
 
 /// The timer on one ground, the car put along a path.
@@ -244,6 +245,84 @@ fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
     if let Some(dir) = w.root.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// Every line of the run lies across its street on the bricks, where the road is divided too: each is drawn.
+#[test]
+fn every_line_of_the_run_is_drawn_on_bricks() {
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let mut wrong = Vec::new();
+    for (l, name) in c.split_lines.iter().zip(c.splits.iter().map(|p| &p.name)) {
+        let at = [0, 1].map(|k| 0.5 * (l[0][k] + l[1][k]));
+        g.read(at);
+        if let Err(e) = c.fits(&road_course::street_of(w.as_ref()), Some(at)) {
+            wrong.push(format!("{name}: {e}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} lines:\n{}", wrong.len(), c.split_lines.len(), wrong.join("\n"));
+}
+
+/// The reset key knows the course's street all along the run on the bricks, but for short pieces: it puts the car back
+/// to the last spot it knew, never far. On a divided road that is the carriageway that goes the run's way: a car
+/// there is put on it, facing along the run, and one on the other carriageway is not on the course.
+#[test]
+fn the_reset_key_knows_the_course_all_along_on_bricks() {
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let (mut unknown, mut last) = (Vec::<[(f64, [f64; 2]); 2]>::new(), [f64::MAX; 2]);
+    let (mut divided, mut wrong) = (0, Vec::new());
+    let pts = along(&whole(&c), 2.0, 1.0);
+    for (k, &(line, f)) in pts.iter().enumerate() {
+        let mut p = line;
+        if (p[0] - last[0]).hypot(p[1] - last[1]) > 50.0 {
+            g.read(p);
+            last = p;
+        }
+        // (the way a carriageway goes)
+        let goes = |s: &m7_scene::roads::Stretch| s.at.n[1] * f[0] - s.at.n[0] * f[1];
+        let pair = w.street_at(p[0], p[1], 30.0, Which::Route).and_then(|on| Some((road_course::other_carriageway(w.as_ref(), &on, p)?, on)));
+        let on = if let Some((a, b)) = pair {
+            divided += 1;
+            let (with, against) = if goes(&a) > 0.0 { (a, b) } else { (b, a) };
+            p = with.at.p;
+            // (from its own middle, and from that of the other where the two still lie together)
+            let on = c.on_course(w.as_ref(), p);
+            for (o, from) in [(&on, p), (&c.on_course(w.as_ref(), against.at.p), against.at.p)] {
+                let Some(o) = o else { continue };
+                let (q, yaw, _) = o.lane;
+                let near = (q[0] - p[0]).hypot(q[1] - p[1]);
+                // (or on the road that goes on where this one ends)
+                let road = o.road == with.whole().id || near < 2.0;
+                if !road || near > 10.0 || yaw.cos() * f[0] - yaw.sin() * f[1] < 0.5 {
+                    wrong.push(format!("{from:.1?} going {f:.2?}: put at {q:.1?} facing {yaw:.2}, road {}, not {} at {p:.1?}", o.road, with.whole().id));
+                }
+            }
+            on
+        } else {
+            c.on_course(w.as_ref(), p)
+        };
+        if on.is_none() {
+            let at = (2.0 * k as f64, p);
+            match unknown.last_mut() {
+                Some(r) if at.0 - r[1].0 < 3.0 => r[1] = at,
+                _ => unknown.push([at, at]),
+            }
+        }
+    }
+    // (the way back to the spot before the piece)
+    let back = |r: &[(f64, [f64; 2]); 2]| r[1].0 - r[0].0 + 2.0;
+    let text: Vec<String> = unknown.iter().map(|r| format!("{:.0} m from {:.0} m on, at {:.1?}", back(r), r[0].0, r[0].1)).collect();
+    println!("{} of {} points unknown:\n{}", unknown.iter().map(|r| back(r) / 2.0).sum::<f64>(), pts.len(), text.join("\n"));
+    println!("{divided} points where the road is divided");
+    assert!(wrong.is_empty(), "{divided} points on the divided road, {} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    // (bricks of format v11 have the two carriageways as one road)
+    let two = crate::world_folders::are_at(&crate::world_store::folder().expect("the bricks' folder"));
+    assert!(divided > 0 || !two, "no divided road on the course");
+    // (20 m, a choice: about five cars' lengths)
+    assert!(unknown.iter().all(|r| back(r) < 20.0), "{}", text.join("\n"));
 }
 
 /// The run's life on bricks: Go puts the car in the box from far off, the run waits for the

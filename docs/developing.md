@@ -1746,8 +1746,11 @@ the start box, the start line and its gate's posts, the START board, the route a
 centre line, the ways in to the finish, the splits as checkpoints (a gate line each), the
 finish, the towns, and the route hint's cones. Every point is a latitude and longitude
 (8 decimals, about a millimetre). When the scene loads the game puts the file on the
-scene's roads (`road_course::from_file`): each street found by its way numbers, each line
-taken to its station. A line that does not cross its street is refused, and so is a file that
+scene's roads (`road_course::from_file`): each street found by its way numbers (`osm_way`, and
+`goes_on_as`, a list, where the map draws the street on as other ways: it is entered on the first and
+left on the last), each line taken to its station. A leg of the coast road has no numbers: it is the main road.
+Where that is two carriageways, one way against each other, the file has one line for both: a gate's band lies across
+both, and the car is on the course on the one that goes the run's way (`Resolved::on_course`). A line that does not cross its street is refused, and so is a file that
 is not JSON or misses a field: the log names the file (the built-in copy or the user's,
 by its path), the line and the field, and the scene has no timed run.
 

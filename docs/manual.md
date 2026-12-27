@@ -1049,7 +1049,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   just past the verges where there is none, or against a house at the road's edge, and
   a banner 5 m over the road: green at the
   start, chequered at the finish); each split is a
-  yellow band across the carriageway. The gates are drawn only: a car does not hit them.
+  yellow band across the carriageway (across both, where the road is divided). The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: during a run, every side road that meets the route on the
   way out of the towns (17 of them on this scene; in the towns every side road that meets
@@ -1120,7 +1120,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
   why. R does not: with the clock going it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
-  heading along the run, stopped, and adds **10 s** for each press, paused or not (a
+  heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
+  the other), stopped, and adds **10 s** for each press, paused or not (a
   `RESET +10 s` pop-up, and `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
   you are back (or R puts you back for 10 s), and the clock goes on. A run that finishes is a record

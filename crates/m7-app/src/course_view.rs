@@ -562,15 +562,17 @@ pub(crate) fn course_marks(
 
 /// A mark's mesh about its foot (its band, and its gate at the start and the finish), so it
 /// can spring up out of the road (`update_marks`); its foot; and the start gate's banner's
-/// middle, where the paper falls from (`CourseMark`). None with no street under it.
-fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], Option<[f64; 3]>)> {
+/// middle, where the paper falls from (`CourseMark`). None with no street under it. Where the line lies
+/// between the carriageways of a divided road, the band is on both and its foot is the line's middle.
+pub(crate) fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], Option<[f64; 3]>)> {
     let mid = m.mid();
     let x = Across {
         roads,
         on: roads.street_at(mid[0], mid[1], MARK_GROUND, road_course::which(m.way))?,
     };
-    let p = x.on.at.p;
-    let y = x.road_y(p, 0.0);
+    let other = road_course::other_carriageway(roads, &x.on, mid).map(|on| Across { roads, on });
+    let y = x.road_y(x.on.at.p, 0.0);
+    let p = if other.is_some() { mid } else { x.on.at.p };
     // (The posts by their offsets from the street's middle, left first.)
     let posts = m.posts.map(|p| {
         let [a, b] = p.map(|q| x.offset(q));
@@ -578,7 +580,7 @@ fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], Option<[f64
     });
     let mut b = crate::meshes::with_origin(p, || {
         let mut b = MeshBuilder::new();
-        band(&mut b, &x, m.kind);
+        std::iter::once(&x).chain(&other).for_each(|x| band(&mut b, x, m.kind));
         if let Some(posts) = posts {
             gate(&mut b, &x, m.kind, posts);
         }

@@ -2289,6 +2289,181 @@ fn a_file_that_does_not_fit_is_refused_at_its_field() {
     }
 }
 
+/// On a divided road a line is held to the carriageway under its middle: one across that lies on it though
+/// its other end is nearer to the second carriageway; one beside the road, or along it, does not.
+#[test]
+fn a_line_across_a_divided_road_is_held_to_one_carriageway() {
+    let t = m7_scene::geo::Tangent::new(38.0, 14.2);
+    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let mut s = m7_scene::Scene::clone(&area.scene);
+    s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb) = ([2.2; 2], [0.0; 2]));
+    // (the second carriageway 7.6 m to the left)
+    let mut other = s.roads[0].clone();
+    other.samples.iter_mut().for_each(|q| q.p[1] -= 7.6);
+    s.roads.push(other);
+    let terrain = Arc::new(m7_scene::SceneTerrain::new(&s));
+    let road = RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() };
+    let roads = Arc::new(road);
+    let on = |a: [f64; 2], b: [f64; 2]| road_course::lies_on(&road_course::street_of(&roads), None, &[a, b]).1;
+    assert!(on([10.0, -14.5], [10.0, 14.5]));
+    assert!(on([10.0, 14.5], [10.0, -14.5]));
+    assert!(on([10.0, -22.1], [10.0, 6.9]));
+    assert!(!on([10.0, 5.0], [10.0, 25.0]));
+    assert!(!on([0.0, 2.0], [20.0, 2.0]));
+}
+
+/// A made-up road 200 m along x, 4.6 m wide and one way, and a second like it `apart` to its left: one way
+/// against it or not, of another name if one is given.
+fn two_roads(kind: m7_scene::format::RoadKind, against: bool, apart: f64, name: Option<&str>) -> Arc<RoadScene> {
+    let t = m7_scene::geo::Tangent::new(38.0, 14.2);
+    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let mut s = m7_scene::Scene::clone(&area.scene);
+    (s.roads[0].kind, s.roads[0].oneway) = (kind, true);
+    s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb) = ([2.3; 2], [0.0; 2]));
+    s.roads[0].osm = vec![1];
+    let mut other = s.roads[0].clone();
+    other.osm = vec![2];
+    other.name = name.map_or(other.name, String::from);
+    other.samples.iter_mut().for_each(|q| q.p[1] -= apart);
+    if against {
+        let l = other.samples.iter().map(|q| q.s).fold(0.0, f64::max);
+        other.samples.reverse();
+        other.samples.iter_mut().for_each(|q| (q.s, q.n) = (l - q.s, [-q.n[0], -q.n[1]]));
+    }
+    s.roads.push(other);
+    let terrain = Arc::new(m7_scene::SceneTerrain::new(&s));
+    Arc::new(RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() })
+}
+
+/// A checkpoint of a divided road is painted across both its carriageways, about its line's middle; beside
+/// another street it stays on its own.
+#[test]
+fn a_checkpoint_lies_across_both_carriageways() {
+    use crate::course_view::{mark_mesh, Kind, Mark};
+    use m7_scene::format::RoadKind;
+    let painted = |kind: RoadKind| {
+        let roads = two_roads(kind, true, 7.6, None);
+        let m = Mark { line: [[10.0, 4.0], [10.0, -11.0]], way: Some(1), m: 0.0, kind: Kind::Split, posts: None };
+        let (mesh, foot, _) = mark_mesh(&roads, &m).expect("a street under it");
+        let pos = mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        // (how far across the road the paint lies, in metres of z)
+        let mut z: Vec<i64> = pos.iter().map(|p| ((p[2] as f64 + foot[2]) * 10.0).round() as i64).collect();
+        z.sort();
+        (z[0], *z.last().unwrap(), z.windows(2).map(|w| w[1] - w[0]).max().unwrap(), foot[2])
+    };
+    let (from, to, gap, foot) = painted(RoadKind::Main);
+    assert_eq!((from, to, gap), (-99, 23, 30), "from edge to edge, but for the strip between");
+    assert!((foot + 3.5).abs() < 0.01, "{foot}");
+    assert!(painted(RoadKind::Street).1 - painted(RoadKind::Street).0 == 46, "one street's width");
+}
+
+/// In a junction, on a side street's ground, the car is on the carriageway beside it and not on the one that ended
+/// behind it, though that one's line carried on passes nearer: the fork of a divided road.
+#[test]
+fn a_carriageway_that_ended_behind_the_car_is_not_the_road_it_is_on() {
+    use m7_scene::format::RoadKind;
+    let mut s = m7_scene::Scene::clone(&two_roads(RoadKind::Main, true, 1.0, None).scene);
+    s.roads[1].samples.retain(|q| q.p[0] < -17.0);
+    // (a side street across both)
+    let mut side = s.roads[0].clone();
+    (side.kind, side.osm) = (RoadKind::Side, vec![3]);
+    side.samples.iter_mut().for_each(|q| (q.p, q.n) = ([-q.p[1], q.p[0]], [-q.n[1], q.n[0]]));
+    s.roads.insert(0, side);
+    let terrain = Arc::new(m7_scene::SceneTerrain::new(&s));
+    assert_eq!(terrain.owner_road(0.0, -0.9), Some(0), "the side street's ground");
+    let roads = Arc::new(RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() });
+    let on = |x: f64| road_course::street_beside(&roads, [x, -0.9], None).expect("a road").road().osm[0];
+    assert_eq!(on(0.0), 1);
+}
+
+/// The course's line is on a street as long as it lies on its asphalt, 2.3 m to either side here, and not where the
+/// street has ended, 46 m before it.
+#[test]
+fn a_street_bears_the_line_that_lies_on_its_asphalt() {
+    use m7_scene::roads::{Roads, Which};
+    let roads = two_roads(m7_scene::format::RoadKind::Street, true, 30.0, None);
+    let on = roads.street_at(10.0, 0.0, 5.0, Which::Way(1)).expect("the street");
+    let bears = |z: f64| road_course::bears(&on, [10.0, z]);
+    assert!(bears(0.0) && bears(2.2) && bears(-2.2) && !bears(2.4) && !bears(-2.4));
+    let end = roads.scene.roads[0].samples.iter().map(|q| q.p[0]).fold(f64::MIN, f64::max);
+    let last = roads.street_at(end, 0.0, 5.0, Which::Way(1)).expect("the street's end");
+    assert!(road_course::bears(&last, [end, 0.0]) && !road_course::bears(&last, [end + 46.0, 0.0]));
+}
+
+/// The course's line between the two carriageways of a divided main road is on it. It is not where the two are a
+/// town's one-way streets with houses between them, run the same way, bear two names, or lie both on one side.
+#[test]
+fn a_line_between_two_carriageways_is_on_the_divided_road_alone() {
+    use m7_scene::format::RoadKind;
+    use m7_scene::roads::{Roads, Which};
+    let holds = |kind: RoadKind, against: bool, apart: f64, name: Option<&str>, q: f64| {
+        let roads = two_roads(kind, against, apart, name);
+        let on = roads.street_at(10.0, 0.0, 30.0, Which::Any).expect("the road");
+        road_course::other_carriageway(&roads, &on, [10.0, q]).is_some()
+    };
+    assert!(holds(RoadKind::Main, true, 7.6, None, -3.8));
+    assert!(holds(RoadKind::Main, true, 7.6, None, -3.0));
+    assert!(!holds(RoadKind::Street, true, 20.0, None, -10.0), "two streets of a town, houses between them");
+    assert!(!holds(RoadKind::Main, false, 7.6, None, -3.8), "both one way alike");
+    assert!(!holds(RoadKind::Main, true, 7.6, Some("another road"), -3.8), "two roads");
+    assert!(!holds(RoadKind::Main, true, 7.6, None, 3.8), "beside the road");
+}
+
+/// The way numbers of the course's streets do not touch its version: a run saved before they changed (a file
+/// of that day's form, its driver and times made up) is still the course's record. A slower run does not
+/// replace it, each of its splits is compared, and it is not listed as another version's.
+#[test]
+fn the_course_keeps_the_version_its_times_are_saved_under() {
+    use crate::road_records::{split_gap, Record, Records, Split};
+    let Some(r) = road() else { return };
+    let r = resolved(&r);
+    assert_eq!(r.version, "a2c12348");
+    let saved = Records::from_json(SAVED);
+    let [run] = &saved.runs[..] else { panic!("{} runs", saved.runs.len()) };
+    assert_eq!(saved.best(&run.class, &r.version), Some(run));
+    assert!(saved.older(Some(&r.version)).is_empty());
+    assert_eq!(saved.course(&r.version).map(|c| c.splits.len()), Some(r.splits.len()));
+    assert_eq!(run.splits.len(), r.splits.len());
+    for (was, p) in run.splits.iter().zip(&r.splits) {
+        let now = Split { name: p.name.to_string(), m: p.m, t: was.t + 1.0 };
+        assert_eq!(split_gap(run, &run.start, &now), Some(1.0), "{}", p.name);
+    }
+    let mut after = saved.clone();
+    let slower = Record { version: r.version.clone(), time: run.time + 1.0, ..run.clone() };
+    let noted = after.note_run(slower);
+    assert!(!noted.kept && noted.class_best == Some(run.time));
+    assert_eq!(after, saved);
+}
+
+/// A `road_records.json` as the game wrote it on 24 December 2026.
+const SAVED: &str = r#"{
+  "about": "7m: timed runs on the real roads.",
+  "courses": [{
+    "finish": "Cefalù", "first_seen": "2026-12-24", "length_m": 24129.4, "scene": "tusa-cefalu db4a0614",
+    "splits": [
+      {"m": 2134.6, "name": "Camping Lo Scoglio"}, {"m": 3589.5, "name": "Galleria Tonnara"},
+      {"m": 5296.5, "name": "Milianni"}, {"m": 7829.5, "name": "Ponte Pollina"},
+      {"m": 10596.5, "name": "Spiaggia Rais Gerbi"}, {"m": 13200.5, "name": "Passaggio a livello Santa Maria"},
+      {"m": 15292.5, "name": "Bivio Castelbuono"}, {"m": 17520.5, "name": "Passaggio a livello Sant'Ambrogio"},
+      {"m": 19618.5, "name": "Fiume Carbone"}, {"m": 21692.5, "name": "Contrada San Cosimo"}
+    ],
+    "start": "Lampare", "version": "a2c12348"
+  }],
+  "format": 1,
+  "runs": [{
+    "car": "saloon", "car_name": "saloon", "course": "tusa-cefalu", "date": "2026-12-24", "driver": "Ann",
+    "fitted": "", "game": "0.3.0", "input_aid": false, "resets": 1, "road": "", "scene": "tusa-cefalu db4a0614",
+    "splits": [
+      {"m": 2134.6, "name": "Camping Lo Scoglio", "time_s": 120.0}, {"m": 3589.5, "name": "Galleria Tonnara", "time_s": 200.0},
+      {"m": 5296.5, "name": "Milianni", "time_s": 290.0}, {"m": 7829.5, "name": "Ponte Pollina", "time_s": 400.0},
+      {"m": 10596.5, "name": "Spiaggia Rais Gerbi", "time_s": 520.0}, {"m": 13200.5, "name": "Passaggio a livello Santa Maria", "time_s": 640.0},
+      {"m": 15292.5, "name": "Bivio Castelbuono", "time_s": 740.0}, {"m": 17520.5, "name": "Passaggio a livello Sant'Ambrogio", "time_s": 850.0},
+      {"m": 19618.5, "name": "Fiume Carbone", "time_s": 950.0}, {"m": 21692.5, "name": "Contrada San Cosimo", "time_s": 1050.0}
+    ],
+    "start": "Lampare", "time": "20:00.0", "time_s": 1200.0, "version": "a2c12348"
+  }]
+}"#;
+
 /// The course is put on a scene's roads once and handed to every part (`for_scene`): the
 /// run, the marks, the spawn and `--at` hold the same one.
 #[test]
