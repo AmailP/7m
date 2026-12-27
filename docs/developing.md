@@ -736,7 +736,8 @@ M7_PLACE=21 M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app the_places_to_ch
 ```
 
 - `the_places_to_check_are_driven` drives them, both ways where the road is: the car touches nothing, keeps its lane
-  and arrives, there is no step under its wheels, the paving is the map's and drawn where it is felt. It loads the
+  and arrives, there is no step under its wheels, the paving is the map's and drawn where it is felt. A place marked
+  `stone: true` is stone on the map all along its way: it fails on any asphalt there, junctions included. It loads the
   bricks of the list alone and says in one line each what fails, with latitude, longitude and heading. `M7_PLACE` is
   the number (`id`) of one place, which it keeps for good.
 - `the_list_has_every_combination_of_the_roads` reads the map's records alone: it fails where the roads have a
