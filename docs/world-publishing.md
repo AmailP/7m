@@ -157,11 +157,12 @@ matching pattern; a shell pattern's `*` passes a `/`, so `v*/5/*` reaches `v12/o
 
 | Keys | Cache-Control |
 |---|---|
-| `v*/5/*` (lists), `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
+| `v*/5/*` (lists), `v*/metadata/*`, `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
 | everything else under `v*/` | `public, max-age=31536000, immutable` |
 
 Content-Type is `application/octet-stream`. Each set's licence is the one the bake wrote
-into the folder, from `packaging/world/v12/`.
+into the folder, from `packaging/world/v12/`; `m7-metadata` writes that of `metadata/`, what we chose for the
+game (where a car starts in a place), which a set may be without.
 
 ### 2.2 Publishing: `scripts/publish-world.sh`
 
@@ -176,15 +177,16 @@ of the older format is refused by name.
 2. The bucket's keys under `v12/` are listed (paged), and no others: `v11/` beside it is neither
    read nor changed. The two indexes and their lists are fetched **through the S3 endpoint**, not
    the public address (whose copies may be five minutes old). One that is not whole stops the run
-   before any upload; so does a cell the bucket's lists hold and DIR's do not.
+   before any upload; so does a cell the bucket's lists hold and DIR's do not, and a file of
+   `metadata/` that DIR does not have (it would stay online as it is).
 3. An object the bucket holds under the same name must have the same size, or the run
    stops before uploading anything; one it holds is not uploaded again. The objects DIR's
    lists name and the bucket does not hold are uploaded one level at a time (11, then 9, of both
    folders), eight at once, and each is read back **through the public address**, as a player would
    read it, compared byte for byte (SHA-256) and with its Cache-Control. A level must be
    whole before the next begins. An object no list names stays behind.
-4. Only then, one at a time and in this order, the two licences, the lists (a cell's two
-   together), `osm/index.m7i` and `open/index.m7i`, each when its bytes differ from what the bucket
+4. Only then, one at a time and in this order, the two licences, the files of
+   `metadata/` (its licence, the starts), the lists (a cell's two together), `osm/index.m7i` and `open/index.m7i`, each when its bytes differ from what the bucket
    holds (the listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
    Cache-Control (its headers asked of the S3 endpoint, `HEAD`), each read back **through
    the S3 endpoint**: their names are fixed, so the public address may serve an older copy
@@ -226,7 +228,8 @@ every request's SigV4 signature and the payload hash of every upload, pages its 
 five keys at a time (or as many as a test asks), and quotes ETags as `&#34;`, as some S3
 services do; the listing's fields in R2's order, Size before ETag, which
 the script reads in any order. Checked, on made-up bricks: the order (each level whole, then
-the licences, the lists and the two indexes), every key under `v12/` and nothing beside it asked for, Cache-Control by
+the licences, the lists and the two indexes), the files of `metadata/` with them, and a set without one the bucket has
+refused, every key under `v12/` and nothing beside it asked for, Cache-Control by
 key, the licence's bytes, the fixed names read back through the endpoint and the objects
 through the public address, a fixed name held with the right bytes but another Cache-Control
 uploaded again alone, nothing uploaded twice (three pages listed), a new brick and the

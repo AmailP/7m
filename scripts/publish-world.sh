@@ -11,15 +11,17 @@
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
 # DIR holds the two folders osm/ and open/, or holds them in its v12/, and is the whole set to
-# be online. A brick the bucket's lists hold and DIR's do not stops the run: bake or copy it
-# into DIR first.
+# be online; metadata/, what we chose for the game, goes with them where DIR has it. A brick the
+# bucket's lists hold and DIR's do not stops the run, and so does a file of metadata/: bake or
+# copy it into DIR first.
 #
 # Publishing: the folder is checked first (`7m --check-bricks DIR`, unless --no-check). The
 # bucket's keys under v12/ are listed, and no others: what an older format has beside it is
 # neither read nor changed. What DIR's lists name and the bucket does not hold yet is
 # uploaded, objects first (levels 11, 9), and each is read back through the public address
 # and compared byte for byte, with its Cache-Control. Only when all of them, of both folders,
-# are there are the fixed names uploaded: the two licences, the lists, a cell's two together,
+# are there are the fixed names uploaded: the two licences, the files of metadata/ (its licence
+# and the starts), the lists, a cell's two together,
 # and the two indexes, last (those whose bytes or whose Cache-Control in the bucket differ),
 # read back through the S3 endpoint (a copy at the public address may be an older one). So no
 # list ever names a missing object, and a first set is there for a player when the last file,
@@ -149,10 +151,10 @@ s3() {
 }
 export -f s3
 
-# Whether a key has a fixed name (a list, an index, a licence): its bytes
+# Whether a key has a fixed name (a list, an index, a licence, a file of metadata/): its bytes
 # change when bricks are published, unlike an object named by its checksum.
 fixed_name() {
-  case "$1" in */5/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
+  case "$1" in */5/*|*/metadata/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
 }
 export -f fixed_name
 
@@ -275,6 +277,10 @@ for set in osm open; do
 done > "$work/named"
 { # the fixed names, in the order they go up (the game takes the regions from open/'s index)
   printf '%s\n' osm/LICENCE.txt open/LICENCE.txt
+  if [ -d "$root/metadata" ]; then
+    echo metadata/LICENCE.txt
+    for f in "$root"/metadata/starts/*.json; do [ ! -f "$f" ] || echo "metadata/starts/${f##*/}"; done
+  fi
   sort -u "$work/osm-cells" "$work/open-cells" | while read -r cell; do
     for set in osm open; do [ ! -f "$root/$set/5/$cell.list" ] || echo "$set/5/$cell.list"; done
   done
@@ -345,6 +351,7 @@ for set in osm open; do
   awk -v k="$VF/$set/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held" || continue
   fetch "$VF/$set/index.m7i" "$work/index" || die "cannot fetch the bucket's index of $set"
   whole "$work/index" M7BINDX 8 || die "the bucket's index of $set is not whole"
+  cells "$work/index" >> "$work/online-cells"
   for cell in $(cells "$work/index"); do
     fetch "$VF/$set/5/$cell.list" "$work/list" || die "cannot fetch the bucket's list of $cell in $set"
     whole "$work/list" M7BLIST 17 || die "the bucket's list of $cell in $set is not whole"
@@ -354,6 +361,18 @@ for set in osm open; do
   [ ! -s "$work/dropped" ] ||
     die "the bucket has $(wc -l < "$work/dropped" | tr -d ' ') objects of $set/ of cells this folder does not hold ($(head -n 3 "$work/dropped" | tr '\n' ';') ...): the folder has to be the whole set"
 done
+# (a file of metadata/ would stay online as it is, for places it may not fit any more)
+if [ "$public" = 0 ]; then
+  awk -v p="$VF/metadata/" 'index($1, p) == 1' "$held" > "$work/chosen"
+elif [ -f "$work/online-cells" ]; then
+  sort -u "$work/online-cells" | while read -r cell; do public_line "$VF/metadata/starts/$cell.json" || exit 1; done > "$work/chosen" ||
+    die "the public address does not answer for the starts"
+else
+  : > "$work/chosen"
+fi
+while read -r key _; do
+  [ -f "$root/${key#"$VF/"}" ] || die "the bucket has $key and $root does not"
+done < "$work/chosen"
 
 # The held line of a key, if any.
 held_line() { awk -v k="$1" '$1 == k { print; exit }' "$held"; }
@@ -383,7 +402,7 @@ while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" 
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the lists and the indexes"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the starts, the lists and the indexes"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"
@@ -401,7 +420,7 @@ for level in 11 9; do
 done
 if [ -s "$work/fixed" ]; then
   tr '\t\n' '\0\0' < "$work/fixed" | xargs -0 -n 2 -P 1 bash -c 'put "$0" "$1"' > "$work/done" ||
-    die "a licence, a list or an index did not go up (see above)"
-  echo "licences, lists, indexes: $(count "$work/done") up and read back"
+    die "a licence, a start, a list or an index did not go up (see above)"
+  echo "licences, starts, lists, indexes: $(count "$work/done") up and read back"
 fi
 echo "published $dir to $PUBLIC/$VF/"

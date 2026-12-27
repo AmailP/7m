@@ -15,9 +15,10 @@
 //! The bricks are bytes here: what is in one is its reader's business.
 //!
 //! A pack of format v12 holds the folders `osm/` and `open/`, each with its own index
-//! ([`both_in`]), and nothing beside them.
+//! ([`both_in`]), with `metadata/`, what we chose for the game ([`metadata`]), where the set has
+//! it, and nothing beside them.
 
-use crate::bricks;
+use crate::{bricks, metadata};
 use crate::object::{self, Kind as _};
 use crate::topview::{TopList, TopPicture};
 use std::collections::{BTreeSet, HashMap};
@@ -112,6 +113,9 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
     if both_in(root) {
         let mut names = BTreeSet::new();
         let left = names_of_set::<m7_osm_format::Kind>(root, &mut names)? + names_of_set::<m7_open_format::Kind>(root, &mut names)?;
+        if root.join(metadata::FOLDER).is_dir() {
+            walk(root, metadata::FOLDER, &mut names)?;
+        }
         return Ok((names, left));
     }
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
@@ -359,7 +363,7 @@ mod tests {
     }
 
     /// The two folders of format v12, made up: a brick's map and ground, an object no list
-    /// names.
+    /// names; and what we chose for the game, with a file of another kind beside the three.
     fn two_folders(name: &str) -> (PathBuf, Vec<String>) {
         let root = std::env::temp_dir().join(format!("m7-brick-zip-two-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -369,9 +373,15 @@ mod tests {
         m7_osm_format::write(vec![map.clone()], &root).unwrap();
         m7_open_format::write(vec![ground.clone()], &root).unwrap();
         std::fs::write(root.join(object::path(m7_open_format::Kind::Far, c, 9)), b"an earlier bake's").unwrap();
+        let starts = metadata::starts_path(c.parent(LIST_LEVEL));
+        std::fs::create_dir_all(root.join(&starts).parent().unwrap()).unwrap();
+        std::fs::write(root.join(&starts), "{\"starts\": []}").unwrap();
+        std::fs::write(root.join(metadata::LICENCE_FILE), metadata::LICENCE).unwrap();
+        std::fs::write(root.join("notes.txt"), "beside").unwrap();
         let five = c.parent(LIST_LEVEL).token();
         let of = |set: &str, object: String| [object, format!("{set}/5/{five}.list"), format!("{set}/LICENCE.txt"), format!("{set}/{INDEX}")];
         let mut names = [of("osm", map.path(&map.to_bytes())), of("open", ground.path(&ground.to_bytes()))].concat();
+        names.extend([starts, metadata::LICENCE_FILE.to_string()]);
         names.sort();
         (root, names)
     }

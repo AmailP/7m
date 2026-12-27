@@ -239,7 +239,7 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   m7-metadata -- SET` checks them and puts them into a set of bricks as its folder `metadata/` (SET holds `osm/` and `open/`), with no
   bake. The name is the map's, letter for letter, and both points lie within 1500 m of the place. A town or village without a start has the road nearest it; a hamlet or
   a suburb is a place for `--at` once it has one. A start that fits no place is named in the game's log. The game reads the file with the set, so
-  a new start needs no build: the made-up area's comes this way too.
+  a new start needs no build: the made-up area's comes this way too. The zip and `scripts/publish-world.sh` take the folder with the set.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
@@ -423,7 +423,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)), a pack of its own; a folder that holds anything is refused. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
-| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them (with what a baker adds for a source of its own), and no file of another format among them; of the two folders `osm/` and `open/` also the cells that one has and the other has not, which is no fault |
+| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them (with what a baker adds for a source of its own), and no file of another format among them; of the two folders `osm/` and `open/` also the cells that one has and the other has not, which is no fault, and `metadata/` where the folder has it: its licence, each file right and of a cell with bricks. Any other folder is a fault |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car's own file as the game has it, byte for byte, cabin and driver's view included (a car's option flag, such as `--paint`, is refused); no window |

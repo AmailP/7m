@@ -12,7 +12,8 @@
 # a damaged read-back stopping the run before the lists, a held object of another size
 # stopping it, --dry-run writing nothing, a wrong key refused, the keys read from a keys
 # file when they are not in the environment (and never printed); what the lists name and
-# nothing else, a set that would drop a brick refused, a damaged list in the bucket stopping
+# nothing else, what we chose for the game (metadata/) with it, a set that would drop a brick or a
+# file of metadata/ refused, a damaged list in the bucket stopping
 # the run. Needs bash, curl with --aws-sigv4, python3, and the 7m binary for the check
 # (M7_BIN, default target/release/7m).
 set -euo pipefail
@@ -260,8 +261,32 @@ for how in "" "--dry-run --public"; do
 done
 [ "$(puts)" = "$n" ] || fail "uploaded before the refusal"
 set12="$tmp/a set"
-rm "$tmp/a set/v12/osm/9/"*
-set12="$tmp/a set"
+# (what we chose for the game: its licence and the starts go up before the lists, with the lists'
+# Cache-Control, read back through the endpoint; a set without a file of it the bucket has is refused)
+mkdir -p "$set12/v12/metadata/starts"
+echo licence > "$set12/v12/metadata/LICENCE.txt"
+echo '{"starts": []}' > "$set12/v12/metadata/starts/4784.json"
+echo stray > "$set12/v12/metadata/starts/notes.txt"
+bricks "$set12/v12" 4782114:map:17 4782114:ground:18 478210c:map:19 478210c:ground:18 47821:mapfar:20 47821:far:21 4782134:map:22
+rm -f "$store/public.log"
+publish12 || { cat "$tmp/out"; fail "the starts"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "v12/osm/11/4782134.0000000000000016.map.m7z v12/metadata/LICENCE.txt v12/metadata/starts/4784.json v12/osm/5/4784.list " ] || fail "the starts: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+for k in LICENCE.txt starts/4784.json; do
+  [ "$(cc v12/metadata/$k)" = "public, max-age=300" ] || fail "metadata/$k Cache-Control: $(cc v12/metadata/$k)"
+done
+if grep -q "^v12/metadata/" "$store/public.log"; then fail "a file of metadata/ read back through the public address"; fi
+n=$(puts)
+publish12 || { cat "$tmp/out"; fail "the starts again"; }
+[ "$(puts)" = "$n" ] || fail "the starts uploaded again"
+mv "$set12/v12/metadata" "$tmp/kept"
+for how in "" "--dry-run --public"; do
+  # shellcheck disable=SC2086
+  if publish12 $how; then fail "a set without the starts the bucket has passed"; fi
+  grep -q "the bucket has v12/metadata/.* and .* does not" "$tmp/out" || { cat "$tmp/out"; fail "no word of the bucket's starts"; }
+done
+[ "$(puts)" = "$n" ] || fail "uploaded before the refusal of a set without the starts"
+mv "$tmp/kept" "$set12/v12/metadata"
+rm "$set12/v12/osm/9/"*
 if publish12; then fail "a listed object that is missing passed"; fi
 grep -q "is listed and not in" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing object"; }
 cp "$set12/v12/osm/5/4784.list" "$set12/v12/osm/5/1314.list"
@@ -283,6 +308,6 @@ grep -hq '^v11/' "$store"/*.log && fail "a file of the older format was asked fo
 mv "$set12/v12" "$set12/bricks"
 if scripts/publish-world.sh --dry-run --public "$set12/bricks" > "$tmp/out" 2>&1; then fail "made-up objects passed the check"; fi
 grep -q "$set12/bricks: .* faults" "$tmp/out" || { cat "$tmp/out"; fail "the check did not read the folder given"; }
-pass "scene bricks: what the lists name, then licences, lists, indexes; a dry run without keys; a set that would drop a brick refused"
+pass "scene bricks: what the lists name, then licences, lists, indexes; a dry run without keys; what we chose for the game with them; a set that would drop a brick or a start refused"
 
 echo "PUBLISH TEST PASSED"

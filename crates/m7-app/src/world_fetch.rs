@@ -1150,7 +1150,10 @@ mod tests {
         let cache = scratch("two-cache");
         let mut f = Fetcher::new(Source::Http(format!("{}/{FOLDER}", server.base)), cache.clone(), 1 << 30);
         f.waits = vec![std::time::Duration::ZERO; f.waits.len()];
-        let fixed = ["osm/index.m7i", "open/index.m7i", "osm/5/1314.list", "open/5/1314.list"];
+        // (with what we chose for the game)
+        std::fs::create_dir_all(root.join("metadata/starts")).unwrap();
+        std::fs::write(root.join("metadata/starts/1314.json"), "{\"starts\": []}").unwrap();
+        let fixed = ["osm/index.m7i", "open/index.m7i", "osm/5/1314.list", "open/5/1314.list", "metadata/starts/1314.json"];
         let whole = |f: &Fetcher| {
             for rel in fixed.into_iter().chain(objects.iter().map(|o| o.0.as_str())) {
                 assert_eq!(f.get(rel).unwrap(), std::fs::read(root.join(rel)).unwrap(), "{rel}");
@@ -1158,7 +1161,7 @@ mod tests {
             }
         };
         whole(&f);
-        for no in ["osm/LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i"] {
+        for no in ["osm/LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i", "metadata/LICENCE.txt", "metadata/starts/1317274.json"] {
             assert!(f.get(no).unwrap_err().contains("not a scene brick's name"), "{no}");
         }
         // (the map's bytes under the ground's name)

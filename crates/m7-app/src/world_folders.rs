@@ -6,6 +6,7 @@
 use crate::world_store::read_object;
 use m7_scene::join::{self, Coarse, Rim};
 use m7_scene::lattice::Dense;
+use m7_scene::metadata;
 use m7_scene::s2cell::Cell;
 use m7_scene::Scene;
 use m7_scene::object::{self, Kind, Named};
@@ -327,7 +328,8 @@ impl Folders {
 /// `--check-bricks` of the two folders at `root`: every list and object their indexes name is
 /// there, whole, under its own name; each folder has its licence, this version's text and what
 /// the baker added for a source that text does not name; no list lies there that its index does
-/// not name, and no file of another format. Every fault is named (of a folder whose index or list
+/// not name, and no file of another format. What we chose for the game, `metadata/`, may be beside
+/// them, and is right where it is (`metadata::faults`); any other folder or file is a fault. Every fault is named (of a folder whose index or list
 /// does not read, that one). The cells one folder has and the other has not are named too, as no
 /// fault: the two are baked apart, the map as far as its extract goes, the ground from far as far
 /// as it is seen, and a map with nothing in a cell has no object there.
@@ -335,8 +337,12 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     let mut faults = Vec::new();
     let osm = check_set::<Osm>(root, m7_osm_format::LICENCE, &mut faults);
     let open = check_set::<Open>(root, m7_open_format::LICENCE, &mut faults);
-    let ours = |f: &str| [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
-    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/ or open/")));
+    faults.extend(metadata::faults(root, &index(root, Open::HOME).unwrap_or_default()));
+    let ours = |f: &str| {
+        let baked = [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
+        baked || f == metadata::LICENCE_FILE || metadata::starts_cell(f).is_some()
+    };
+    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/, open/ or metadata/")));
     if !faults.is_empty() {
         return Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  ")));
     }
@@ -470,6 +476,26 @@ mod tests {
                 Some(b) => std::fs::write(root.join(rel), b).unwrap(),
                 None => std::fs::remove_file(root.join(rel)).unwrap(),
             }
+        }
+        // (what we chose for the game: whole with its licence; an older licence, a file that is not
+        // right, one of a cell without bricks and one of another kind are a fault each)
+        std::fs::create_dir_all(root.join("metadata/starts")).unwrap();
+        for (rel, right, wrong) in [
+            (metadata::LICENCE_FILE, Some(metadata::LICENCE), "an older text"),
+            ("metadata/starts/1314.json", Some("{\"starts\": []}"), "{"),
+            ("metadata/starts/4784.json", None, "{\"starts\": []}"),
+            ("metadata/starts/notes.txt", None, "of another kind"),
+            ("other/1314.json", None, "{}"),
+        ] {
+            std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(rel), wrong).unwrap();
+            let e = check().unwrap_err();
+            assert!(e.contains("1 faults") && e.contains(rel), "{rel}: {e}");
+            match right {
+                Some(t) => std::fs::write(root.join(rel), t).unwrap(),
+                None => std::fs::remove_file(root.join(rel)).unwrap(),
+            }
+            check().unwrap();
         }
         assert_eq!(std::fs::read(root.join(&map)).unwrap(), bytes);
         assert_eq!(check().unwrap().lines().count(), 1);
