@@ -3,28 +3,31 @@
 #
 #   scripts/publish-world.sh [--dry-run [--public]] [--no-check] DIR
 #                                              publish the bricks in DIR into the bucket's
-#                                              folder of their format, v11/
+#                                              folder of their format, v12/
 #
 # The bucket: Cloudflare R2, `rattonero-gt`, through its S3 endpoint (signing region
 # `auto`), read by players at https://bricks.gt.rattonero.com (packaging/world.txt). Its
 # public access (that address) and its CORS rules (GET and HEAD from any origin, ETag and
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
-# DIR is the bricks' folder, or holds it as v11/, and is the whole set to be online. A brick
-# the bucket's lists hold and DIR's do not stops the run: bake or copy it into DIR first; so
-# do pictures of a cell the bucket has and DIR does not.
+# DIR holds the two folders osm/ and open/, or holds them in its v12/, and is the whole set to
+# be online. A brick the bucket's lists hold and DIR's do not stops the run: bake or copy it
+# into DIR first.
 #
 # Publishing: the folder is checked first (`7m --check-bricks DIR`, unless --no-check). The
-# bucket's keys under v11/ are listed. What DIR's lists name and the bucket does not hold yet
-# is uploaded, objects first (levels 13, 11, 9; the globe's pictures among them, where
-# there are any), and each is read back through the public address and
-# compared byte for byte, with its Cache-Control. Only when all of them are there are the
-# fixed names uploaded: each set's licence (osm/, open/), the places, the pictures' lists,
-# the lists and the index, last (those whose bytes or whose Cache-Control in the bucket
-# differ), read back through the S3 endpoint (a copy at the public address may be an older
-# one): a player sees the old set or the new one, never a list naming a missing object. An
-# object the bucket already holds under the same name must have the same size, or the run
-# stops. Nothing is deleted. One publisher at a time.
+# bucket's keys under v12/ are listed, and no others: what an older format has beside it is
+# neither read nor changed. What DIR's lists name and the bucket does not hold yet is
+# uploaded, objects first (levels 11, 9), and each is read back through the public address
+# and compared byte for byte, with its Cache-Control. Only when all of them, of both folders,
+# are there are the fixed names uploaded: the two licences, the lists, a cell's two together,
+# and the two indexes, last (those whose bytes or whose Cache-Control in the bucket differ),
+# read back through the S3 endpoint (a copy at the public address may be an older one). So no
+# list ever names a missing object, and a first set is there for a player when the last file,
+# open/'s index, is: the game reads neither folder without both indexes. Over a set that is
+# online already the lists change one after the other: a game that starts in those seconds may
+# read a cell's new map with its old ground. An object the bucket already holds under the
+# same name must have the same size, or the run stops. Nothing is deleted. One publisher at a
+# time.
 #
 # --dry-run lists the bucket and says what would be uploaded; nothing is written to the
 # bucket. With --public it asks the public address about each of DIR's files instead, and
@@ -101,14 +104,17 @@ fi
 
 [ -n "$dir" ] || die "which folder? (see --help)"
 dir=$(cd "$dir" && pwd)
-# The bricks' folder (its index at the top): DIR itself or its v11/.
-export VF=v11
-if [ -f "$dir/index.m7i" ] && [ -d "$dir/osm" ]; then
+# The bricks' folder: DIR itself or its v12/.
+export VF=v12
+two() { [ -f "$1/osm/index.m7i" ] && [ -f "$1/open/index.m7i" ]; }
+if two "$dir"; then
   root=$dir
-elif [ -f "$dir/$VF/index.m7i" ]; then
+elif two "$dir/$VF"; then
   root=$dir/$VF
+elif [ -f "$dir/index.m7i" ] || [ -f "$dir/v11/index.m7i" ]; then
+  die "$dir holds scene bricks of the older format v11: this publishes $VF"
 else
-  die "$dir holds no scene bricks (no index.m7i, in it or in $VF/)"
+  die "$dir holds no scene bricks (no osm/index.m7i and open/index.m7i, in it or in $VF/)"
 fi
 bin=${M7_BIN:-$ROOT/target/release/7m}
 [ "$check" = 0 ] || [ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN"
@@ -143,7 +149,7 @@ s3() {
 }
 export -f s3
 
-# Whether a key has a fixed name (a list, the places, the index, a licence): its bytes
+# Whether a key has a fixed name (a list, an index, a licence): its bytes
 # change when bricks are published, unlike an object named by its checksum.
 fixed_name() {
   case "$1" in */5/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
@@ -215,18 +221,22 @@ work=$(mktemp -d)
 trap 'rm -rf "$held" "$work"' EXIT
 
 # ---- What DIR's lists name -------------------------------------------------
-# The rows of a list as "KEY-UNDER-THE-FOLDER-WITHOUT-LEVEL" parts: cell, kind, checksum. A
-# list is 16 bytes, then rows of 17: the cell's number, the kind's code, the checksum, the
-# numbers' low byte first (m7_scene::bricks::List). A cell's token is its number in
-# hexadecimal without the zeros at its end.
+# The rows of a list of folder SET as "cell kind checksum" lines. A list is 16 bytes, then
+# rows of 17: the cell's number, the kind's code, the checksum, the numbers' low byte first
+# (m7_cells::object::List). A cell's token is its number in hexadecimal without the zeros at
+# its end. An object of the other folder, or of no known kind, has the kind "?".
 hex() { od -An -v -tx1 -j16 "$1" | tr -d ' \n' | fold -w "$2"; echo; }
-rows() {
-  hex "$1" 34 | awk '
+rows() { # SET FILE
+  hex "$2" 34 | awk -v set="$1" '
     function swap(h,  k, o) { o = ""; for (k = 15; k >= 1; k -= 2) o = o substr(h, k, 2); return o }
+    BEGIN {
+      if (set == "osm") { kind["05"] = "map"; kind["08"] = "mapfar" }
+      else { kind["06"] = "ground"; kind["07"] = "far" }
+    }
     length($0) == 34 {
       t = swap(substr($0, 1, 16)); sub(/0+$/, "", t)
-      split("brick heights coarse coarseheights", kinds, " ")
-      print t, kinds[substr($0, 17, 2) + 0], swap(substr($0, 19, 16))
+      c = substr($0, 17, 2)
+      print t, (c in kind ? kind[c] : "?"), swap(substr($0, 19, 16))
     }'
 }
 # Whether a file is an index or a list: FILE MAGIC BYTES-A-ROW (its count fits its length).
@@ -236,21 +246,6 @@ whole() {
   n=$(od -An -tu1 -j12 -N4 "$1" | awk 'NF { print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
   [ "$(size "$1")" = $((16 + $3 * n)) ]
 }
-# The pictures a list of them names, as "LEVEL CHECKSUM" lines (m7_scene::topview::TopList:
-# 26 bytes, their count the last four; rows of 17: the level, the cell's place, the checksum;
-# then, from version 2, 13 bytes of how they were made and from which bricks; the list's own checksum, 8). Fails
-# when the file is no whole list.
-pictures() {
-  local n more
-  [ "$(head -c 6 "$1")" = M7TOPS ] || return 1
-  n=$(od -An -tu1 -j22 -N4 "$1" | awk 'NF { print $1 + 256 * ($2 + 256 * ($3 + 256 * $4)) }')
-  more=$([ "$(od -An -tu1 -j8 -N1 "$1" | tr -d ' ')" = 1 ] && echo 0 || echo 13)
-  [ "$(size "$1")" = $((26 + 17 * n + more + 8)) ] || return 1
-  od -An -v -tx1 -j26 -N$((17 * n)) "$1" | tr -d ' \n' | fold -w 34 | awk '
-    function swap(h,  k, o) { o = ""; for (k = 15; k >= 1; k -= 2) o = o substr(h, k, 2); return o }
-    BEGIN { level["0d"] = 13; level["0b"] = 11; level["09"] = 9 }
-    length($0) == 34 { print level[substr($0, 1, 2)], swap(substr($0, 19, 16)) }'
-}
 # The cells an index names, by their tokens.
 cells() {
   local id
@@ -258,47 +253,32 @@ cells() {
     echo "$id" | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)/\8\7\6\5\4\3\2\1/; s/0*$//'
   done
 }
-# (the game reads the lists the index names, and no other: a region it forgets is lost)
-whole "$root/index.m7i" M7BINDX 8 || die "$root/index.m7i is not a whole index"
-cells "$root/index.m7i" | sort > "$work/index-cells"
-for f in "$root"/osm/5/*.list; do f=${f##*/}; echo "${f%.list}"; done | sort | cmp -s - "$work/index-cells" ||
-  die "$root/index.m7i does not name the lists in osm/5, one for one: cut the bricks into one folder again"
-for f in "$root"/osm/5/*.list; do whole "$f" M7BLIST 17 || die "$f is not a whole list"; done
-for f in "$root"/osm/5/*.list; do rows "$f"; done > "$work/rows"
-while read -r cell kind sum; do
-  set=osm
-  case "$kind" in *heights) set=open ;; esac
-  found=
-  for level in 11 9; do
-    rel=$set/$level/$cell.$sum.$kind.m7z
-    [ ! -f "$root/$rel" ] || found=$rel
+# (the game reads the lists an index names, and no other: a region it forgets is lost)
+for set in osm open; do
+  whole "$root/$set/index.m7i" M7BINDX 8 || die "$root/$set/index.m7i is not a whole index"
+  cells "$root/$set/index.m7i" | sort > "$work/$set-cells"
+  for f in "$root/$set"/5/*.list; do f=${f##*/}; echo "${f%.list}"; done | sort | cmp -s - "$work/$set-cells" ||
+    die "$root/$set/index.m7i does not name the lists in $set/5, one for one: bake the folder again"
+  for f in "$root/$set"/5/*.list; do whole "$f" M7BLIST 17 || die "$f is not a whole list"; done
+  for f in "$root/$set"/5/*.list; do rows "$set" "$f"; done > "$work/$set-rows"
+  [ -s "$work/$set-rows" ] || die "$root/$set lists no brick"
+  while read -r cell kind sum; do
+    [ "$kind" != "?" ] || die "a list of $root/$set names an object of $cell that is none of that folder's"
+    found=
+    for level in 11 9; do
+      rel=$set/$level/$cell.$sum.$kind.m7z
+      [ ! -f "$root/$rel" ] || found=$rel
+    done
+    [ -n "$found" ] || die "$cell.$sum.$kind.m7z is listed and not in $root/$set"
+    printf '%s\t%s\n' "$VF/$found" "$root/$found"
+  done < "$work/$set-rows"
+done > "$work/named"
+{ # the fixed names, in the order they go up (the game takes the regions from open/'s index)
+  printf '%s\n' osm/LICENCE.txt open/LICENCE.txt
+  sort -u "$work/osm-cells" "$work/open-cells" | while read -r cell; do
+    for set in osm open; do [ ! -f "$root/$set/5/$cell.list" ] || echo "$set/5/$cell.list"; done
   done
-  [ -n "$found" ] || die "$cell.$sum.$kind.m7z is listed and not in $root"
-  printf '%s\t%s\n' "$VF/$found" "$root/$found"
-done < "$work/rows" > "$work/named"
-# (the pictures there, once: a list names them by level and checksum)
-for level in 13 11 9; do
-  for f in "$root/osm/$level"/*.top.m7p; do
-    [ -f "$f" ] || continue
-    f=${f##*/} sum=${f%.top.m7p}
-    printf '%s %s %s\n' "$level" "${sum##*.}" "$f"
-  done
-done > "$work/there"
-for f in "$root"/osm/5/*.top.m7l; do
-  [ -f "$f" ] || continue
-  pictures "$f" > "$work/pictures" || die "$f is not a whole list of pictures"
-  awk 'FILENAME == ARGV[1] { name[$1 " " $2] = $3; next }
-    { print $1, $2, (($1 " " $2) in name ? name[$1 " " $2] : "-") }' "$work/there" "$work/pictures" > "$work/found"
-  while read -r level sum name; do
-    [ "$name" != - ] || die "$f lists a picture of level $level, $sum, that is not in $root"
-    printf '%s\t%s\n' "$VF/osm/$level/$name" "$root/osm/$level/$name"
-  done < "$work/found"
-done >> "$work/named"
-[ -s "$work/named" ] || die "$root lists no brick"
-{ # the fixed names, in the order they go up
-  for set in osm open; do printf '%s\n' "$set/LICENCE.txt"; done
-  for f in "$root"/osm/5/*.places "$root"/osm/5/*.top.m7l "$root"/osm/5/*.list; do [ ! -f "$f" ] || printf 'osm/5/%s\n' "${f##*/}"; done
-  echo index.m7i
+  printf '%s\n' osm/index.m7i open/index.m7i
 } | while read -r rel; do
   [ -f "$root/$rel" ] || die "$root has no $rel"
   printf '%s\t%s\n' "$VF/$rel" "$root/$rel"
@@ -359,31 +339,21 @@ fetch() {
     s3 GET "/$1" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" -o "$2"
   fi
 }
-# Whatever the bucket's lists hold has to be in DIR's too (a brick of the same
+# Whatever the bucket's lists hold has to be in DIR's too (an object of the same
 # cell and kind, of this bake or another), or the new lists would drop it.
-if awk -v k="$VF/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held"; then
-  fetch "$VF/index.m7i" "$work/index" || die "cannot fetch the bucket's index"
-  whole "$work/index" M7BINDX 8 || die "the bucket's index is not whole"
+for set in osm open; do
+  awk -v k="$VF/$set/index.m7i" '$1 == k { f = 1 } END { exit !f }' "$held" || continue
+  fetch "$VF/$set/index.m7i" "$work/index" || die "cannot fetch the bucket's index of $set"
+  whole "$work/index" M7BINDX 8 || die "the bucket's index of $set is not whole"
   for cell in $(cells "$work/index"); do
-    fetch "$VF/osm/5/$cell.list" "$work/list" || die "cannot fetch the bucket's list of $cell"
-    whole "$work/list" M7BLIST 17 || die "the bucket's list of $cell is not whole"
-    rows "$work/list"
-  done | cut -d' ' -f1,2 | sort > "$work/online" || die "the bucket's lists could not be read"
-  cut -d' ' -f1,2 "$work/rows" | sort | comm -23 "$work/online" - > "$work/dropped"
+    fetch "$VF/$set/5/$cell.list" "$work/list" || die "cannot fetch the bucket's list of $cell in $set"
+    whole "$work/list" M7BLIST 17 || die "the bucket's list of $cell in $set is not whole"
+    rows "$set" "$work/list"
+  done | cut -d' ' -f1,2 | sort > "$work/online" || die "the bucket's lists of $set could not be read"
+  cut -d' ' -f1,2 "$work/$set-rows" | sort | comm -23 "$work/online" - > "$work/dropped"
   [ ! -s "$work/dropped" ] ||
-    die "the bucket has $(wc -l < "$work/dropped" | tr -d ' ') objects of cells this folder does not hold ($(head -n 3 "$work/dropped" | tr '\n' ';') ...): the folder has to be the whole set"
-  # (the bucket's pictures stay when DIR has none: old ones over the new bricks)
-  while read -r cell; do
-    [ ! -f "$root/osm/5/$cell.top.m7l" ] || continue
-    key=$VF/osm/5/$cell.top.m7l
-    if [ "$public" = 1 ]; then
-      line=$(public_line "$key") || die "the public address does not answer for $key"
-    else
-      line=$(awk -v k="$key" '$1 == k { print; exit }' "$held")
-    fi
-    [ -z "$line" ] || die "the bucket has pictures of cell $cell and $root has none"
-  done < "$work/index-cells"
-fi
+    die "the bucket has $(wc -l < "$work/dropped" | tr -d ' ') objects of $set/ of cells this folder does not hold ($(head -n 3 "$work/dropped" | tr '\n' ';') ...): the folder has to be the whole set"
+done
 
 # The held line of a key, if any.
 held_line() { awk -v k="$1" '$1 == k { print; exit }' "$held"; }
@@ -413,15 +383,15 @@ while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" 
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the places, the lists and the index"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the lists and the indexes"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"
   exit 0
 fi
 
-# The objects, each level whole before the next; then the fixed names.
-for level in 13 11 9; do
+# The objects, each level of both folders whole before the next; then the fixed names.
+for level in 11 9; do
   grep -E "^$VF/(osm|open)/$level/" "$work/objects" > "$work/level" || continue
   n=$(count "$work/level")
   tr '\t\n' '\0\0' < "$work/level" | xargs -0 -n 2 -P "${JOBS:-8}" bash -c 'put "$0" "$1"' > "$work/done" ||
@@ -431,7 +401,7 @@ for level in 13 11 9; do
 done
 if [ -s "$work/fixed" ]; then
   tr '\t\n' '\0\0' < "$work/fixed" | xargs -0 -n 2 -P 1 bash -c 'put "$0" "$1"' > "$work/done" ||
-    die "a licence, a list or the index did not go up (see above)"
-  echo "licences, places, lists, index: $(count "$work/done") up and read back"
+    die "a licence, a list or an index did not go up (see above)"
+  echo "licences, lists, indexes: $(count "$work/done") up and read back"
 fi
 echo "published $dir to $PUBLIC/$VF/"

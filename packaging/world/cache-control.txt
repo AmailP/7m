@@ -1,5 +1,5 @@
 # Cache-Control of the scene bricks in the bucket, by key (scripts/publish-world.sh).
-# The first pattern that matches wins (shell patterns). The lists, the places, the index and
+# The first pattern that matches wins (shell patterns). The lists, the indexes and
 # the licences have fixed names and change when bricks are published: five minutes. Every other
 # object is named by its checksum and never changes: a year, immutable.
 v*/5/*            public, max-age=300

@@ -281,7 +281,6 @@ impl TopList {
     /// level and position and its checksum; in version 2 how they were made (the JPEG's
     /// quality, 0 for without loss, and the side) and the brick list's checksum; FNV-1a 64
     /// of all before it.
-    /// (`scripts/publish-world.sh` reads the rows too.)
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut b = LIST_MAGIC.to_vec();
         b.extend_from_slice(&if self.made.is_some() { VERSION_2 } else { VERSION }.to_le_bytes());

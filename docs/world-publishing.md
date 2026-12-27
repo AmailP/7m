@@ -148,18 +148,20 @@ again with the server off.
 
 ### 2.1 Layout and headers
 
-The files are those of 2.6, in the folder of their format (1.0): every object under its
-level, named by its checksum; the lists, the places, the index and the licences under fixed
-names. Cache-Control comes from `packaging/world/cache-control.txt` (first matching pattern;
-a shell pattern's `*` passes a `/`, so `v*/5/*` reaches `v11/osm/5/`):
+The script publishes format v12: `v12/osm/` and `v12/open/`, each whole in itself, with its
+objects under their level (`11/`, `9/`), named by their checksums, its lists (`5/<token>.list`),
+its index (`index.m7i`) and its licence under fixed names. What is online today is format v11 (2.6),
+in a folder of its own beside it. Cache-Control comes from `packaging/world/cache-control.txt` (first
+matching pattern; a shell pattern's `*` passes a `/`, so `v*/5/*` reaches `v12/osm/5/`, and
+`v*/index.m7i` reaches `v12/open/index.m7i`):
 
 | Keys | Cache-Control |
 |---|---|
-| `v*/5/*` (lists, places, lists of pictures), `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
+| `v*/5/*` (lists), `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
 | everything else under `v*/` | `public, max-age=31536000, immutable` |
 
 Content-Type is `application/octet-stream`. Each set's licence is the one the bake wrote
-into the folder, from `packaging/world/v11/`.
+into the folder, from `packaging/world/v12/`.
 
 ### 2.2 Publishing: `scripts/publish-world.sh`
 
@@ -167,28 +169,33 @@ into the folder, from `packaging/world/v11/`.
 scripts/publish-world.sh [--dry-run [--public]] [--no-check] DIR
 ```
 
-DIR is the bricks' folder or holds it as `v11/`, and is the whole set to be online.
+DIR holds `osm/` and `open/`, or holds them in its `v12/`, and is the whole set to be online. A folder
+of the older format is refused by name.
 
 1. The folder is checked (`7m --check-bricks DIR`; `--no-check` skips it).
-2. The bucket's keys under `v11/` are listed (paged), and its index and lists fetched
-   **through the S3 endpoint**, not the public address (whose copies may be five minutes
-   old). One that is not whole stops the run before any upload; so does a cell the bucket's
-   lists hold and DIR's do not, and a cell with pictures there and none in DIR.
+2. The bucket's keys under `v12/` are listed (paged), and no others: `v11/` beside it is neither
+   read nor changed. The two indexes and their lists are fetched **through the S3 endpoint**, not
+   the public address (whose copies may be five minutes old). One that is not whole stops the run
+   before any upload; so does a cell the bucket's lists hold and DIR's do not.
 3. An object the bucket holds under the same name must have the same size, or the run
    stops before uploading anything; one it holds is not uploaded again. The objects DIR's
-   lists name and the bucket does not hold are uploaded one level at a time (13, 11, 9),
-   eight at once, and each is read back **through the public address**, as a player would
+   lists name and the bucket does not hold are uploaded one level at a time (11, then 9, of both
+   folders), eight at once, and each is read back **through the public address**, as a player would
    read it, compared byte for byte (SHA-256) and with its Cache-Control. A level must be
    whole before the next begins. An object no list names stays behind.
-4. Only then, one at a time and in this order, the licences, the places, the pictures'
-   lists, the lists, then the index, each when its bytes differ from what the bucket holds
-   (the listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
+4. Only then, one at a time and in this order, the two licences, the lists (a cell's two
+   together), `osm/index.m7i` and `open/index.m7i`, each when its bytes differ from what the bucket
+   holds (the listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
    Cache-Control (its headers asked of the S3 endpoint, `HEAD`), each read back **through
    the S3 endpoint**: their names are fixed, so the public address may serve an older copy
    for a while, and Cloudflare's cache takes no notice of a request's
-   `Cache-Control: no-cache`. A list goes up only after every object it names: a player
-   sees the old set or the new one.
+   `Cache-Control: no-cache`.
 5. Nothing is deleted. Objects no longer listed stay (removing them is a later tool).
+
+A list goes up only after every object it names. A first set is there for a player when its last file
+is: the game reads the two folders only when both indexes are there, and takes the regions from
+`open/`'s. Over a set that is online already the lists change one after the other, so a game that starts
+in those seconds may read a cell's new map with its old ground.
 
 `--dry-run` lists the bucket and prints what would go up; nothing is written to the bucket.
 With `--public` it asks the public address about each file instead of the S3 endpoint and
@@ -219,7 +226,7 @@ every request's SigV4 signature and the payload hash of every upload, pages its 
 five keys at a time (or as many as a test asks), and quotes ETags as `&#34;`, as some S3
 services do; the listing's fields in R2's order, Size before ETag, which
 the script reads in any order. Checked, on made-up bricks: the order (each level whole, then
-the licences, the places, the lists and the index), every key under `v11/`, Cache-Control by
+the licences, the lists and the two indexes), every key under `v12/` and nothing beside it asked for, Cache-Control by
 key, the licence's bytes, the fixed names read back through the endpoint and the objects
 through the public address, a fixed name held with the right bytes but another Cache-Control
 uploaded again alone, nothing uploaded twice (three pages listed), a new brick and the
@@ -277,7 +284,7 @@ licence, each with its `LICENCE.txt`:
 Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name.
 
-`scripts/publish-world.sh DIR` publishes them (2.2). `7m --check-bricks DIR` reads the index,
+The script that published them is that of commit 45e21439; today's publishes format v12 (2.2). `7m --check-bricks DIR` reads the index,
 the lists, every object they name under its own checksum, the places, the pictures and the
 licences, and refuses a file that format v11 does not have, by name: each format's files lie
 in a folder of their own. That does not look at what the bricks show:
@@ -296,8 +303,7 @@ the brick's own pieces, the middle view's coarse ground where the brick has no 2
 the lakes and the sea, and the lot's deck, which the game draws and no brick stores. A
 brick's picture is its sixteen tiles' made smaller; a level-9 cell's is put together from up
 to sixteen bricks. The list keeps the checksum of the
-brick list it was made for: `--check-bricks` names pictures of other bricks, and
-`publish-world.sh` stops when the bucket has pictures and DIR has none. The bricks do not
+brick list it was made for: `--check-bricks` names pictures of other bricks. The bricks do not
 need them: a folder without pictures passes the check, and
 they can be uploaded later when the bucket has none of its cells yet.
 
@@ -382,7 +388,7 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   (`globe_world::list`): a folder's or a zip's tiles are on this disk; an address's are
   fetched, or read from the cache, when they are driven to.
 
-**The pictures from above** (2.7): `scripts/publish-world.sh DIR` uploads them with their levels.
+**The pictures from above** (2.7) went up with their levels.
 
 Open:
 - An offline start with nothing cached waits out the tries of the index

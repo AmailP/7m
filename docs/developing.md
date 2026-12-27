@@ -273,7 +273,7 @@ colour where they are in the cloud and in another where they are on this machine
   of the level-11 and level-9 cells above them: files like the bricks' own
   (`osm/<level>/<token>.<sum>.top.m7p`, listed for each level-5 cell in
   `osm/5/<token>.top.m7l`).
-  `--check-bricks` checks them; `scripts/publish-world.sh` uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
+  `--check-bricks` checks them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
 - What exists is read in the background from one of two sources, every area of it. The
   globe starts on the one the game drives the world scene
@@ -315,12 +315,12 @@ colour where they are in the cloud and in another where they are on this machine
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
   -- --ignored --nocapture` fetches every object of a baked folder through it.
   `7m --check-bricks DIR` checks that a folder of scene bricks is whole.
-  `scripts/publish-world.sh [--dry-run [--public]] DIR` publishes it into the bucket's
-  `v11/` (DIR is the whole set to be online; `--dry-run --public` says what would go up
+  `scripts/publish-world.sh [--dry-run [--public]] DIR` publishes the two folders of
+  format v12 into the bucket's `v12/` and touches nothing beside it (DIR is the whole set to be online; `--dry-run --public` says what would go up
   without any credentials). The bucket is
   Cloudflare R2, `rattonero-gt`; its public access and CORS are set in Cloudflare's
   dashboard. The objects the bucket lacks are uploaded and read back through the public
-  address, then the licences, the places, the lists and the index last (also when only their
+  address, then the licences, the lists and the two indexes last (also when only their
   Cache-Control in the bucket is wrong), read back through the S3 endpoint, since the public
   address may serve an older copy of a fixed name; with the R2 keys
   (`R2_*` or `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`) from the environment or from a

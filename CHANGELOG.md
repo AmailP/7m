@@ -14,6 +14,8 @@
   `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game reads
   too. The last version that makes v11 bricks is commit 45e21439. `7m --bake-lot` writes the parking lot's platform as a pack of its own and refuses a folder
   that holds anything.
+- For developers: `scripts/publish-world.sh` publishes the two folders of format v12 into the bucket's `v12/`,
+  their indexes last, and leaves the `v11/` beside it as it is.
 - On the new bricks a wall stands beside a road only where a bank of earth would not hold the
   ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
   The map's own walls stand where they hold up a road or the ground over it. Where there is no lidar the
