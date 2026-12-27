@@ -2095,6 +2095,39 @@ fn a_street_that_passes_under_itself_has_both_its_heights() {
 /// A house on the hill over a tunnel takes nothing of the road under it.
 #[test]
 fn a_house_over_a_tunnel_leaves_its_road_as_wide_as_it_is() {
+/// A street over a tunnel less than a whole bore up keeps its own height, for the eye and the wheels: the bore is as
+/// high as there is room for under its lowest place, less the roof.
+#[test]
+fn a_street_close_over_a_tunnel_stays_where_it_is() {
+    let m = middle(cell());
+    let bore = |up: f64| {
+        let mut r = road(m, 400);
+        let way = r.ways[0].clone();
+        r.ways = vec![way.clone(), Stretch { from: 5, tags: tags(&[(key::OVER, over::TUNNEL)]), ..way.clone() }, Stretch { from: 15, ..way.clone() }];
+        // (across it, half way along)
+        let mut o = through(8, &(0..=6).map(|i| [m[0] + 200.0, m[1] - 60.0 + 20.0 * i as f64]).collect::<Vec<_>>());
+        o.ways[0].id = 77;
+        o.ways[0].kind = way::RESIDENTIAL;
+        let hill = |p: P2| if (m[0] + 102.0..m[0] + 298.0).contains(&p[0]) { 10.0 + up } else { 10.0 };
+        let s = joined(&Brick { roads: vec![r, o], ..Default::default() }, &ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None));
+        let t = SceneTerrain::new(&s);
+        let street = s.roads.iter().find(|r| r.osm == [77]).unwrap();
+        for q in &street.samples {
+            for d in [-q.hw[0] + 0.1, 0.0, q.hw[1] - 0.1] {
+                let y = q.y - q.crown * d.abs() + q.slope * d;
+                let car = t.level_height_bare(q.p[0] + d * q.n[0], q.p[1] + d * q.n[1], y + 0.3);
+                assert!((car - y).abs() < 0.05, "{up} m up, {:.0} m along, {d:.1} across: a car stands {:.2} m off", q.s, car - y);
+            }
+        }
+        let bores: Vec<f64> = s.structures.iter().filter(|g| g.kind == StructKind::Tunnel).map(|g| g.height).collect();
+        assert_eq!(bores.len(), 1);
+        bores[0]
+    };
+    let low = bore(3.5);
+    assert!((2.6..3.0).contains(&low), "{low}");
+    assert_eq!(bore(9.0), 5.0);
+}
+
     let m = middle(cell());
     let mut r = road(m, 400);
     let way = r.ways[0].clone();

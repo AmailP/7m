@@ -43,7 +43,10 @@ const FADED: f64 = 30.0;
 const PIERS: f64 = 25.0;
 const PIER: f64 = 3.0;
 const PARAPET: f64 = 1.0;
+/// The clear height of a tunnel [m], and what lies between it and a road close over it at least [m]: the ground
+/// model's half metre over a bore (`SceneTerrain::clear`) and a finger for the paving's roughness.
 const BORE: f64 = 5.0;
+const ROOF: f64 = 0.55;
 /// Crossfall each way of a straight road and of a street, and the steepest bank of a bend.
 const CROWN: f64 = 0.025;
 const STREET_CROWN: f64 = 0.02;
@@ -821,6 +824,7 @@ impl Roads {
             out.roads.push(Road { name: r.name.clone(), kind, osm: r.ways.clone(), lanes: r.lanes, oneway: r.oneway, arrows: r.oneway && r.marked, samples });
         }
         out.stand_piers(land);
+        out.fit_bores();
         out
     }
 
@@ -898,6 +902,37 @@ impl Roads {
                 })
                 .collect();
             self.structures[k].piers = piers;
+        }
+    }
+
+    /// A tunnel under a road that passes close over it is as high as there is room for: the road over it stays where
+    /// it is. (Up to [`LEVEL`] m the two are one surface, as at a mouth.)
+    fn fit_bores(&mut self) {
+        let high = |s: &RoadSample, d: f64| s.y - s.crown * d.abs() + s.slope * d;
+        for k in 0..self.structures.len() {
+            let st = &self.structures[k];
+            if st.kind != StructKind::Tunnel {
+                continue;
+            }
+            let (own, half) = (st.road as usize, st.half);
+            let mut room = f64::MAX;
+            for q in self.roads[own].samples.iter().filter(|q| q.s >= st.s[0] && q.s <= st.s[1]) {
+                for (o, i, _) in self.around(q.p).filter(|&(o, i, _)| !self.bored(o, i)) {
+                    let s = &self.roads[o].samples[i];
+                    let edge = [0, 1].map(|k| s.hw[k] + s.verge.max(s.kerb[k]));
+                    // (from edge to edge, a metre at a time)
+                    let n = (edge[0] + edge[1]).ceil();
+                    for d in (0..=n as usize).map(|j| (edge[0] + edge[1]) * j as f64 / n - edge[0]) {
+                        let v = [0, 1].map(|c| s.p[c] + d * s.n[c] - q.p[c]);
+                        let (across, on) = (v[0] * q.n[0] + v[1] * q.n[1], v[1] * q.n[0] - v[0] * q.n[1]);
+                        let over = high(s, d) - high(q, across);
+                        if on.abs() < 0.6 && across.abs() <= half[usize::from(across >= 0.0)] && over > LEVEL {
+                            room = room.min(over);
+                        }
+                    }
+                }
+            }
+            self.structures[k].height = BORE.min(room - ROOF);
         }
     }
 

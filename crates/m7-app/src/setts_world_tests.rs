@@ -161,13 +161,38 @@ fn a_brick_is_the_same_whatever_its_places_are_called() {
     assert!(bricks > 0 && signs > 0 && wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The floors of one brick's tunnels: how many there are, how many places on them were asked, and those with no floor,
-/// by tunnel.
+/// The roads that pass over the place `p` on the floor of road `ri`'s tunnel (a metre and more up: less is one surface,
+/// at a mouth) and are drawn, or carry a car, more than 5 cm off their own line (`OVERLAP_DY` where they meet
+/// another road): each with its height over the floor and how far under that it is.
+fn sunk(t: &SceneTerrain, roads: &[m7_scene::format::Road], ri: usize, p: [f64; 3]) -> Vec<(usize, f64, f64)> {
+    let own = |k: usize| {
+        let (s, d, _) = t.nearest_on(k, p[0], p[2])?;
+        let q = t.road_point(k, s, d).0;
+        let at = roads[k].samples.iter().find(|x| x.s >= s)?;
+        let hw = at.hw[usize::from(d > 0.0)];
+        // (at the place itself, between two of the road's points)
+        let s = s + (p[0] - q[0]) * at.n[1] - (p[2] - q[1]) * at.n[0];
+        let y = t.design_y(k, s, d);
+        let here = (q[0] - p[0]).hypot(q[1] - p[2]) < 0.6 && d.abs() <= hw && y > p[1] + 1.0;
+        let drawn = crate::road_view::road_y(t, k, s, d, p[0], p[2]);
+        // (where it meets another road the ground is the junction's, one surface with both up to `OVERLAP_DY`)
+        let alone = t.patch_level(p[0], p[2]).is_none() && t.owner_road(p[0], p[2]) == Some(k);
+        let most = if alone { 0.05 } else { m7_scene::terrain::OVERLAP_DY };
+        (here && (drawn - y).abs() > most).then_some((k, y - p[1], y - drawn))
+    };
+    (0..roads.len()).filter(|k| *k != ri).filter_map(own).collect()
+}
+
+/// The floors of one brick's tunnels: how many there are, how many places on them were asked, those with no floor,
+/// by tunnel, and those where a road over the tunnel is off its own surface.
 #[derive(Default)]
 struct Floors {
     bores: usize,
     asked: usize,
     open: BTreeMap<String, Vec<String>>,
+    off: BTreeMap<String, Vec<String>>,
+    /// Each tunnel by its middle [m], and how high it is.
+    high: Vec<([i64; 2], f64)>,
 }
 
 fn floors(b: &Bricks, brick: Cell) -> Floors {
@@ -182,11 +207,18 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
         let r = &full.scene.roads[g.road as usize];
         let of = format!("{} {} ({:?}, ways {:?})", brick.token(), r.name, r.kind, r.osm);
         let before = out.asked;
+        let middle = r.samples.iter().min_by(|a, b| (a.s - 0.5 * (g.s[0] + g.s[1])).abs().total_cmp(&(b.s - 0.5 * (g.s[0] + g.s[1])).abs())).unwrap();
+        out.high.push((middle.p.map(|v| v.round() as i64), g.height));
         for q in r.samples.iter().filter(|q| q.s > g.s[0] + 0.5 && q.s < g.s[1] - 0.5).step_by(4) {
             for d in [0.1 - g.half[0], -q.hw[0], 0.0, q.hw[1], g.half[1] - 0.1] {
                 let p = [q.p[0] + d * q.n[0], q.p[1] + d * q.n[1]];
                 if f.cell(p[0], p[1], BRICK_LEVEL) == brick {
                     let at = [p[0], t.design_y(g.road as usize, q.s, d), p[1]];
+                    for (k, over, under) in sunk(&t, &full.scene.roads, g.road as usize, at) {
+                        let o = &full.scene.roads[k];
+                        let ll = m7_scene::s2cell::latlon_of_xyz(f.xyz(p[0], p[1]));
+                        out.off.entry(format!("{of} under {} {:?} {:?}", o.name, o.kind, o.osm)).or_default().push(format!("{:.6}, {:.6} ({:.1}, {:.1}, {:.1}): {over:.2} m over the floor, a car {under:.2} m under its surface", ll[0], ll[1], p[0], at[1], p[1]));
+                    }
                     ask.entry(f.cell(p[0], p[1], CHUNK_LEVEL)).or_default().push((at, of.clone(), [q.s - g.s[0], g.s[1] - q.s, d]));
                     out.asked += 1;
                 }
@@ -220,7 +252,8 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
 }
 
 /// The floor of every tunnel is drawn from wall to wall: every 4 m, in the middle, on the paving's edge
-/// and a hand's breadth from the lining, the near pictures have a triangle at the floor's height.
+/// and a hand's breadth from the lining, the near pictures have a triangle at the floor's height. A road over a
+/// tunnel keeps its own surface there, for the eye and the wheels, and a tunnel is as high in every brick.
 #[test]
 fn every_tunnels_floor_reaches_its_lining() {
     let Some((root, regions)) = regions() else { return };
@@ -238,10 +271,17 @@ fn every_tunnels_floor_reaches_its_lining() {
         hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     let (bores, asked) = all.iter().fold((0, 0), |n, f| (n.0 + f.bores, n.1 + f.asked));
-    let open: BTreeMap<String, Vec<String>> = all.into_iter().flat_map(|f| f.open).collect();
+    let mut high = BTreeMap::<[i64; 2], Vec<f64>>::new();
+    all.iter().flat_map(|f| &f.high).for_each(|(at, h)| high.entry(*at).or_default().push(*h));
+    let steps: Vec<_> = high.iter().filter(|(_, h)| h.iter().any(|v| (v - h[0]).abs() > 0.01)).collect();
+    println!("{} tunnels known to more than one brick", high.values().filter(|h| h.len() > 1).count());
+    let (open, off): (Vec<_>, Vec<_>) = all.into_iter().map(|f| (f.open, f.off)).unzip();
+    let [open, off] = [open, off].map(|all| all.into_iter().flatten().collect::<BTreeMap<String, Vec<String>>>());
     println!("{bores} tunnels, {asked} places on their floors, {} tunnels with an open floor:", open.len());
     open.iter().for_each(|(of, at)| println!("  {of}: {} places, {}", at.len(), at[..at.len().min(6)].join("\n    ")));
-    assert!(bores > 0 && open.is_empty(), "{} tunnels with an open floor", open.len());
+    off.iter().for_each(|(of, at)| println!("  OFF {of}: {} places, {}", at.len(), at[..at.len().min(3)].join("\n    ")));
+    assert!(steps.is_empty(), "tunnels with another height in the next brick: {steps:?}");
+    assert!(bores > 0 && open.is_empty() && off.is_empty(), "{} tunnels with an open floor, {} roads over one off their own surface", open.len(), off.len());
 }
 
 /// Every stone street of the bricks is drawn with the setts' pattern. From the records:

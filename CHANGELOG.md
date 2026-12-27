@@ -32,6 +32,8 @@
   what the map calls a ruin is one, whatever it was.
 - On the new bricks a tunnel keeps its floor where streets meet on the hill over it: 36 tunnels had a hole in the drawn floor
   there. Where a street passes under itself the car stands on the pass it drives on; west of Castel di Tusa it stood 9.5 m too high.
+- On the new bricks a street that passes close over a tunnel keeps its height, and the tunnel is as high as there is room for
+  under it: a car on Via Ardaro (45.893011, 10.837526), over the Galleria Englo, stood 4.2 m too low, on the tunnel's floor.
 - On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In
   Cefalù's old town, where the map draws few houses, they come from the lidar.
 - On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the

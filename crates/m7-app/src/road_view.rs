@@ -3512,7 +3512,7 @@ fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
 
 /// Height of road `ri`'s own level at (s, d) and its point (x, z): the deck on a bridge,
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
-fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
+pub(crate) fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
     t.level_height_bare(x, z, t.design_y(ri, s, d) + 0.3)
 }
 
@@ -3531,22 +3531,23 @@ fn left_to_other(t: &SceneTerrain, ri: usize, s: f64, [x, z]: [f64; 2], y: f64) 
     t.owner_road(x, z).is_some_and(|o| o != ri) && !(own.is_some() && (passes(t.owner_level(x, z)) || t.patch_level(x, z).is_some() && passes(Some(t.height_at_bare(x, z)))))
 }
 
-/// The junctions' rectangles that road `ri`'s surface is cut at, `s` along it: none in its own tunnel (a
-/// junction's surface is the highest there, the hill over the bore, and leaves the floor to the road) nor where
-/// its own bridge passes over the junction there.
+/// The junctions' rectangles that road `ri`'s surface is cut at, `s` along it: none where its own bridge passes
+/// over the junction there, and in its own tunnel only where the junction is drawn on the floor (tunnels that
+/// meet), not on the hill over the bore.
 fn rects_at<'a>(t: &SceneTerrain, ri: usize, s: f64, rects: &'a [[f64; 4]]) -> &'a [[f64; 4]] {
     let Some(own) = gap_at(t, ri, s).filter(|_| !rects.is_empty()) else { return rects };
-    if own.kind == m7_scene::format::StructKind::Tunnel {
-        return &[];
-    }
     let ss = t.samples(ri);
     let hw = ss[ss.partition_point(|q| q.s < s).min(ss.len() - 1)].hw;
-    let passes = |(s, d): (f64, f64)| {
+    let tunnel = own.kind == m7_scene::format::StructKind::Tunnel;
+    // (how far from the road a junction lies: over a tunnel its surface as drawn, `height_at_bare`)
+    let off = |(s, d): (f64, f64)| {
         let p = t.road_point(ri, s, d).0;
-        t.patch_level(p[0], p[1]).is_some_and(|l| (l - t.design_y(ri, s, d)).abs() > PASSES)
+        t.patch_level(p[0], p[1]).map(|l| (if tunnel { t.height_at_bare(p[0], p[1]) } else { l } - t.design_y(ri, s, d)).abs())
     };
     // (and a metre on either side: a rectangle's corner)
-    if [0.0, -1.0, 1.0].into_iter().flat_map(|u| [-hw[0], 0.0, hw[1]].map(|d| (s + u, d))).any(passes) {
+    let mut off = [0.0, -1.0, 1.0].into_iter().flat_map(|u| [-hw[0], 0.0, hw[1]].map(|d| (s + u, d))).filter_map(off);
+    let clear = if tunnel { !off.any(|v| v < m7_scene::terrain::OVERLAP_DY) } else { off.any(|v| v > PASSES) };
+    if clear {
         &[]
     } else {
         rects
