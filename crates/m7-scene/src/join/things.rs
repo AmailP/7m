@@ -6,6 +6,7 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
+use crate::terrain::RAIL_TOP;
 use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
@@ -327,6 +328,41 @@ fn rails(map: &Brick) -> impl Iterator<Item = &Line> {
     map.lines.iter().filter(|l| l.kind == line::RAILWAY)
 }
 
+/// The tracks on the ground, those of the map that go on from one another as one: a road crosses a
+/// track once, wherever the map cuts it.
+fn grounded(map: &Brick) -> Vec<Vec<P2>> {
+    let mut all: Vec<Vec<[i32; 2]>> = rails(map).filter(|l| l.tags.get(key::OVER).is_none() && l.pts.len() > 1).map(|l| l.pts.clone()).collect();
+    let ends = |all: &[Vec<[i32; 2]>], p: [i32; 2]| all.iter().flat_map(|l| [l[0], l[l.len() - 1]]).filter(|q| *q == p).count();
+    let mut i = 0;
+    while i < all.len() {
+        let end = all[i][all[i].len() - 1];
+        // (three that meet are a switch)
+        let next = (0..all.len()).find(|&j| j != i && (all[j][0] == end || all[j][all[j].len() - 1] == end)).filter(|_| ends(&all, end) == 2);
+        let start = all[i][0];
+        let head = || (0..all.len()).find(|&j| j != i && all[j][0] == start).filter(|_| ends(&all, start) == 2);
+        if let Some(j) = next {
+            let mut on = all[j].clone();
+            if on[0] != end {
+                on.reverse();
+            }
+            all[i].extend(&on[1..]);
+            all.remove(j);
+            i -= usize::from(j < i);
+        } else if let Some(j) = head() {
+            // (drawn away from one another: the other is turned)
+            let mut on = all[j].clone();
+            on.reverse();
+            on.extend(&all[i][1..]);
+            all[i] = on;
+            all.remove(j);
+            i -= usize::from(j < i);
+        } else {
+            i += 1;
+        }
+    }
+    all.iter().map(|l| metres(l)).collect()
+}
+
 /// Half the width of a railway's deck [m].
 const RAIL_DECK: f64 = 3.0;
 
@@ -459,16 +495,55 @@ fn bank_level(land: &Land, end: P2, from: P2) -> Option<f64> {
     y.get(y.len() / 2).copied().filter(|y| land.at(end).is_nan() || *y > land.at(end))
 }
 
+/// How near its ground a road's surface lies where a track crosses it at its level [m] (a track of
+/// the map's with no bridge that lies farther off is a bridge the map leaves out), and how long the
+/// track takes to come down to the road from its bed [m] (chosen: 2 to 3 cm a metre).
+const NEAR: f64 = 2.0;
+const DOWN: f64 = 40.0;
+
+/// Where tracks cross roads at their level: the place, the bed's height that has the rails' tops
+/// flush with the road, and how much lower than the ground there that is.
+fn at_level(map: &Brick, land: &Land, roads: &Roads) -> Vec<(P2, f64, f64)> {
+    let on = |(p, ground): (P2, f64)| {
+        // (a little past the paving, so that its edge is flush too)
+        let over = roads.standing(p, 1.0).filter(|(r, i, _)| !roads.off_ground[*r][*i]).map(|q| q.2).reduce(f64::max)?;
+        let y = over - RAIL_TOP;
+        Some((p, y, ground - y)).filter(|q| (q.2 - RAIL_TOP).abs() < NEAR)
+    };
+    let level = |l: Vec<P2>| {
+        let pts = split(&l, TRACK);
+        let ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
+        (0..pts.len()).map(|i| (pts[i], even(&ground, i, EVEN))).collect::<Vec<_>>()
+    };
+    grounded(map).into_iter().flat_map(level).filter_map(on).collect()
+}
+
+/// The points of a track are this far apart at most [m] (a road's narrowest paving has one).
+const TRACK: f64 = 2.0;
+/// A track is even over so many of them each way; the lidar's ground is not.
+const EVEN: usize = 6;
+
+/// The mean of what was measured up to `r` places from `i`, none of it past a gap.
+fn even(ground: &[f64], i: usize, r: usize) -> f64 {
+    let (a, b) = ground.split_at(i);
+    let near: Vec<f64> = a.iter().rev().take(r).take_while(|y| y.is_finite()).chain(b.iter().take(r + 1).take_while(|y| y.is_finite())).copied().collect();
+    near.iter().sum::<f64>() / near.len() as f64
+}
+
 /// The railway's tracks, its bridges and the mouths of its tunnels; and the tracks and private
 /// ways, drawn only.
-pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>) {
+pub fn lines(map: &Brick, land: &Land, roads: &Roads) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>) {
     let (mut rail, mut minor, mut built) = (Vec::new(), Vec::new(), Vec::new());
     let level = |l: &[P2], end: bool| if end { bank_level(land, l[l.len() - 1], l[l.len() - 2]) } else { bank_level(land, l[0], l[1]) };
     let ends: Vec<(P2, f64)> = rail_decks(map).iter().flat_map(|(l, _)| [level(l, false).map(|y| (l[0], y)), level(l, true).map(|y| (l[l.len() - 1], y))]).flatten().collect();
-    for (l, track) in rails(map).map(|l| (l, true)).chain(tracks(map).map(|l| (l, false))) {
-        let pts = split(&metres(&l.pts), 4.0);
+    let flush = at_level(map, land, roads);
+    let over = |l: &Line| l.tags.get(key::OVER);
+    let built_on = rails(map).filter(|l| over(l).is_some()).map(|l| (metres(&l.pts), over(l), true));
+    let drawn = tracks(map).map(|l| (metres(&l.pts), over(l), false));
+    for (l, lies, track) in grounded(map).into_iter().map(|l| (l, None, true)).chain(built_on).chain(drawn) {
+        let pts = split(&l, if track { TRACK } else { 4.0 });
         let mut ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
-        if track && l.tags.get(key::OVER).is_none_or(|o| o == over::BRIDGE) {
+        if track && lies.is_none_or(|o| o == over::BRIDGE) {
             // (wholly at the bank's level up to 4 m short of where that was read)
             for (p, y) in pts.iter().zip(&mut ground) {
                 if let Some((d, up)) = ends.iter().map(|e| (dist(e.0, *p), e.1)).min_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -481,14 +556,25 @@ pub fn lines(map: &Brick, land: &Land) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>)
             continue;
         }
         let (a, b) = (pts[0], pts[pts.len() - 1]);
-        let lies = l.tags.get(key::OVER);
         if lies.is_none() {
             for run in (0..pts.len()).filter(|&i| ground[i].is_finite()).collect::<Vec<_>>().chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
+                let down = |i: usize| {
+                    let (a, b) = (pts[i.max(1) - 1], pts[(i + 1).min(pts.len() - 1)]);
+                    let u = [(b[0] - a[0]) / dist(a, b).max(1e-9), (b[1] - a[1]) / dist(a, b).max(1e-9)];
+                    let (mut all, mut sum) = (0.0, 0.0);
+                    // (the crossings of this track, not of the one beside it: the nearest counts most)
+                    for (d, by) in flush.iter().map(|q| ([q.0[0] - pts[i][0], q.0[1] - pts[i][1]], q.2)).filter(|(d, _)| track && (d[0] * u[1] - d[1] * u[0]).abs() < 2.0) {
+                        let far = d[0].hypot(d[1]);
+                        let (w, near) = ((1.0 - far / DOWN).max(0.0), far.max(0.01).powi(-4));
+                        all += near;
+                        sum += near * w * w * (3.0 - 2.0 * w) * by;
+                    }
+                    if all > 0.0 { sum / all } else { 0.0 }
+                };
                 let pts = run.iter().map(|&i| {
-                    // (a track is even over a few metres; the lidar's ground is not)
-                    let near = |r: usize| (i.saturating_sub(r).max(run[0])..=(i + r).min(run[run.len() - 1])).map(|j| ground[j]);
-                    let r = if track { 3 } else { 0 };
-                    [pts[i][0], near(r).sum::<f64>() / near(r).count() as f64, pts[i][1]]
+                    let y = even(&ground, i, if track { EVEN } else { 0 });
+                    let own = flush.iter().find(|q| track && dist(q.0, pts[i]) < 0.02);
+                    [pts[i][0], own.map_or(y - down(i), |q| q.1), pts[i][1]]
                 });
                 let to = if track { &mut rail } else { &mut minor };
                 to.push(Line3 { pts: pts.collect() });

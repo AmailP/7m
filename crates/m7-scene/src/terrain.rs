@@ -76,6 +76,41 @@ pub struct Crossing {
     pub bb: [f64; 4],
 }
 
+/// Half the length and width of the hut beside a level crossing [m], and how far its middle stands
+/// from the track (chosen).
+pub const HUT: [f64; 2] = [1.25, 0.95];
+const HUT_ASIDE: f64 = 4.2;
+
+impl Crossing {
+    /// The direction of the track.
+    pub fn along(&self) -> [f64; 2] {
+        let (a, b) = (self.pts[0], self.pts[self.pts.len() - 1]);
+        let l = (b[0] - a[0]).hypot(b[2] - a[2]).max(1e-9);
+        [(b[0] - a[0]) / l, (b[2] - a[2]) / l]
+    }
+
+    /// Where its hut stands: beside the track, the nearest place to the road that is off every
+    /// road, track and house; `None` if there is none within 20 m of the road.
+    pub fn hut(&self, t: &SceneTerrain, s: &Scene) -> Option<[f64; 2]> {
+        let u = self.along();
+        let sin = (self.road_dir[0] * u[1] - self.road_dir[1] * u[0]).abs().max(0.3);
+        let past = self.hw[0].max(self.hw[1]) / sin + 6.0;
+        let free = |c: &[f64; 2]| {
+            let around = (0..9).map(|i| [(i % 3) as f64 - 1.0, (i / 3) as f64 - 1.0].map(|f| 1.4 * f)).map(|q| {
+                let (a, b) = (HUT[0] * q[0], HUT[1] * q[1]);
+                [c[0] + a * u[0] - b * u[1], c[1] + a * u[1] + b * u[0]]
+            });
+            let track = |p: [f64; 2]| s.railway.iter().flat_map(|l| &l.pts).any(|q| (q[0] - p[0]).hypot(q[2] - p[1]) < 2.4);
+            around.into_iter().all(|p| t.formation_gap(p[0], p[1]) > 0.3 && !track(p) && !s.buildings.iter().any(|b| crate::backfill::inside_ring(&b.pts, p)))
+        };
+        let at = |k: usize| {
+            let (off, a, b) = (past + 2.0 * (k / 4) as f64, [1.0, -1.0][k / 2 % 2], [1.0, -1.0][k % 2]);
+            [0, 1].map(|d| self.centre[d] + a * off * u[d] + b * HUT_ASIDE * [-u[1], u[0]][d])
+        };
+        (0..32).map(at).find(free)
+    }
+}
+
 /// Within this distance of a tunnel portal a road whose embankment would fade over the
 /// track is held by a vertical retaining wall at its formation edge instead [m].
 pub const PORTAL_APPROACH: f64 = 40.0;

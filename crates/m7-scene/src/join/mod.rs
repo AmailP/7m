@@ -270,7 +270,7 @@ impl<'a> Base<'a> {
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(clear.walls(roads.walls(), false));
         s.walls.extend(clear.walls(things::bollards(map, &land, &roads, &plan), false));
-        (s.railway, s.minor, s.scenery) = things::lines(map, &land);
+        (s.railway, s.minor, s.scenery) = things::lines(map, &land, &roads);
         s.walls.extend(clear.walls(things::wings(&s.scenery, &land, &roads), false));
         s.props = things::props(map, &land, &roads);
         let (signs, names) = signs::signs(map, &land, &roads, &plan, &s.walls, things::town(map, plan.houses(), &land));

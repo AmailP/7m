@@ -2172,7 +2172,7 @@ mod tests {
                     }
                 }
             }
-            for (c, n, dir) in crate::road_view::rail_masts(&l.pts, &stations) {
+            for (c, n, dir) in crate::road_view::rail_masts(&l.pts, &stations, |p, y| crate::road_view::beside_road(t, p, y)) {
                 masts += 1;
                 // (the pole from 0.5 m under the bed; the bank's slope 2.4 m out lies 0.16 m
                 // under it)

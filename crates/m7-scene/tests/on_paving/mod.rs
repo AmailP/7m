@@ -1,6 +1,7 @@
 //! What stands on the paving of a scene's roads and junctions, worked out from the scene alone.
 
-use m7_scene::format::{wall, Scene};
+use m7_scene::format::{scenery, wall, Scene};
+use m7_scene::terrain::SceneTerrain;
 use std::collections::HashMap;
 
 pub type P2 = [f64; 2];
@@ -22,6 +23,7 @@ pub struct Stands {
 
 pub const RAIL: u8 = 100;
 
+#[allow(dead_code)]
 /// Every quarter metre of the scene's walls and rails that stands more than 6 cm inside paving at
 /// a car's height over it.
 pub fn standing(s: &Scene) -> Vec<Stands> {
@@ -81,6 +83,40 @@ pub fn standing(s: &Scene) -> Vec<Stands> {
     }
     for w in s.rails.iter().flat_map(|l| l.pts.windows(2)) {
         piece([w[0][0], w[0][2]], [w[1][0], w[1][2]], [w[0], w[1]].map(|p| [p[1] + 0.4, p[1] + 0.8]), RAIL, 0.24);
+    }
+    out
+}
+
+/// The places where a railway's line crosses a road and neither is on a bridge or in a tunnel:
+/// road, the place, and whether the scene's ground knows it as a level crossing; the largest step
+/// a wheel meets in 10 cm along the road there [m].
+#[allow(dead_code)]
+pub fn crossings(s: &Scene, t: &SceneTerrain) -> Vec<(usize, P2, bool, f64)> {
+    let mut out = Vec::new();
+    let off = |r: usize, at: f64| s.structures.iter().any(|q| q.road as usize == r && (q.s[0]..=q.s[1]).contains(&at));
+    let decks: Vec<&[[f64; 3]]> = s.scenery.iter().filter(|q| matches!(q.kind, scenery::RAIL_GIRDER | scenery::RAIL_ARCH)).map(|q| &q.pts[..]).collect();
+    for l in s.railway.iter().filter(|l| !decks.contains(&&l.pts[..])) {
+        for (r, road) in s.roads.iter().enumerate() {
+            for (w, q) in l.pts.windows(2).flat_map(|w| road.samples.windows(2).map(move |q| (w, q))) {
+                let (a, u) = ([w[0][0], w[0][2]], [w[1][0] - w[0][0], w[1][2] - w[0][2]]);
+                let (b, v) = (q[0].p, [q[1].p[0] - q[0].p[0], q[1].p[1] - q[0].p[1]]);
+                let (det, e) = (v[0] * u[1] - v[1] * u[0], [b[0] - a[0], b[1] - a[1]]);
+                let (f, g) = ((v[0] * e[1] - v[1] * e[0]) / det, (u[0] * e[1] - u[1] * e[0]) / det);
+                if det.abs() < 1e-9 || !(0.0..1.0).contains(&f) || !(0.0..1.0).contains(&g) || off(r, q[0].s) {
+                    continue;
+                }
+                let p = [b[0] + g * v[0], b[1] + g * v[1]];
+                let known = t.crossings().iter().any(|c| c.road == r && (c.centre[0] - p[0]).hypot(c.centre[1] - p[1]) < 6.0);
+                let step = |d: f64| {
+                    let y = |k: i32| {
+                        let ([x, z], _, y) = t.road_point(r, q[0].s + 0.1 * k as f64, d);
+                        t.level_height(x, z, y + 0.7)
+                    };
+                    (-60..60).map(|k| (y(k + 1) - y(k)).abs()).fold(0.0, f64::max)
+                };
+                out.push((r, p, known, step(-0.75).max(step(0.75))));
+            }
+        }
     }
     out
 }

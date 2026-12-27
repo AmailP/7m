@@ -1295,7 +1295,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     ground_set(&mut tiles, t, &geo, key);
     for c in t.crossings() {
         if tiles.overlaps(line_box(&c.pts), 12.0) {
-            level_crossing(&mut tiles, t, c);
+            level_crossing(&mut tiles, scene, t, c);
         }
     }
     // (the minor roads' strips, in layers of their own: `build_chunk` makes each a mesh of
@@ -4363,8 +4363,9 @@ fn barrier(tiles: &mut Tiles, pts: &[[f64; 3]]) {
 /// inside them across the road, as its paint; on each road approach, on the traffic's right, a St Andrew's cross (white
 /// boards edged red) on a post and a half barrier with its red-and-white boom raised; a
 /// small relay cabin beside the track.
-fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Crossing) {
+fn level_crossing(tiles: &mut Tiles, scene: &m7_scene::Scene, t: &SceneTerrain, c: &m7_scene::terrain::Crossing) {
     use m7_scene::ground::{RAIL_HALF_W, RAIL_OFF, XING_HOLD, XING_PIECE};
+    use m7_scene::terrain::HUT;
     let bld = tiles.at(c.centre[0], c.centre[1], LAYER_THIN);
     // Over the road's asphalt (and within `XING_HOLD` of its edge) the rails are flush
     // with the road and felt as the road: the ground set leaves the bed out there. Their
@@ -4414,10 +4415,7 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
             }
         }
     }
-    let m = c.pts.len();
-    let (p0, p1) = (c.pts[0], c.pts[m - 1]);
-    let tl = (p1[0] - p0[0]).hypot(p1[2] - p0[2]).max(1e-9);
-    let td = [(p1[0] - p0[0]) / tl, (p1[2] - p0[2]) / tl];
+    let td = c.along();
     let rt = c.road_dir;
     let sin = (rt[0] * td[1] - rt[1] * td[0]).abs().max(0.3);
     let hw = c.hw[0].max(c.hw[1]);
@@ -4477,20 +4475,15 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
             );
         }
     }
-    // Relay cabin beside the track, past the road's edge.
-    let n = [-td[1], td[0]];
-    let off = hw / sin + 6.0;
-    let p = [
-        c.centre[0] + td[0] * off + n[0] * 4.2,
-        c.centre[1] + td[1] * off + n[1] * 4.2,
-    ];
+    let Some(p) = c.hut(t, scene) else { return };
+    // Relay cabin beside the track.
     let g = ground(p) as f32;
     let rot = Quat::from_rotation_arc(Vec3::X, Vec3::new(td[0] as f32, 0.0, td[1] as f32));
     let base = v3(p[0], g as f64, p[1]);
     bld.colour = [0.80, 0.74, 0.62, 1.0];
     bld.cuboid(base + Vec3::Y * 1.1, Vec3::new(1.1, 1.1, 0.8), rot);
     bld.colour = [0.45, 0.44, 0.42, 1.0];
-    bld.cuboid(base + Vec3::Y * 2.27, Vec3::new(1.25, 0.07, 0.95), rot);
+    bld.cuboid(base + Vec3::Y * 2.27, Vec3::new(HUT[0] as f32, 0.07, HUT[1] as f32), rot);
 }
 
 /// The railway's bridge decks (girder, arch and street decks) in plan: centre line and
@@ -4536,31 +4529,54 @@ pub(crate) fn rail_skirt(
 
 /// The railway's masts: per mast its foot point on the bed's line (`c`) and the unit
 /// normal towards its side; the pole stands 2.4 m out from 0.5 m under the bed (into the
-/// ballast bank's slope) to 7 m over it.
-pub(crate) fn rail_masts(pts: &[[f64; 3]], stations: &[[f64; 2]]) -> Vec<(Vec3, Vec3, Vec3)> {
+/// ballast bank's slope) to 7 m over it. `on_road`: whether a place at a height lies on a
+/// road or beside it; a mast due there stands up to 14 m on or back instead.
+pub(crate) fn rail_masts(pts: &[[f64; 3]], stations: &[[f64; 2]], on_road: impl Fn([f64; 2], f64) -> bool) -> Vec<(Vec3, Vec3, Vec3)> {
     const SPAN: f64 = 50.0;
-    let mut out = Vec::new();
-    let mut acc = 0.0f64;
-    let mut next = 0.5 * SPAN;
-    for w in pts.windows(2) {
-        let len = (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2]);
-        while len > 1e-6 && next <= acc + len {
-            let f = ((next - acc) / len) as f32;
-            let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
-            let c = a + (b - a) * f;
-            let dir = (b - a).with_y(0.0).normalize_or_zero();
-            let n = Vec3::new(-dir.z, 0.0, dir.x);
-            next += SPAN;
-            if stations.iter().any(|q| {
-                (q[0] - crate::meshes::wx(c.x)).hypot(q[1] - crate::meshes::wz(c.z)) < crate::structures_view::STATION_REACH
-            }) {
-                continue;
-            }
-            out.push((c, n, dir));
-        }
-        acc += len;
+    let len = |w: &[[f64; 3]]| (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2]);
+    let at = |s: f64| {
+        let mut acc = 0.0;
+        let w = pts.windows(2).find(|w| {
+            acc += len(w);
+            len(w) > 1e-6 && s <= acc
+        })?;
+        let f = ((s - (acc - len(w))) / len(w)) as f32;
+        let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
+        let dir = (b - a).with_y(0.0).normalize_or_zero();
+        (f >= 0.0).then_some((a + (b - a) * f, Vec3::new(-dir.z, 0.0, dir.x), dir))
+    };
+    let plan = |p: Vec3| [crate::meshes::wx(p.x), crate::meshes::wz(p.z)];
+    let all = pts.windows(2).map(len).sum::<f64>();
+    let due = (0..).map(|k| (k as f64 + 0.5) * SPAN).take_while(|s| *s <= all);
+    let stands = |s: f64| {
+        let near = (0..15).map(|k| ((k + 1) / 2) as f64 * if k % 2 == 0 { 2.0 } else { -2.0 });
+        near.filter_map(|by| at(s + by)).find(|(c, n, _)| !on_road(plan(*c + *n * 2.4), c.y as f64))
+    };
+    let clear = |m: &(Vec3, Vec3, Vec3)| {
+        let c = plan(m.0);
+        !stations.iter().any(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < crate::structures_view::STATION_REACH)
+    };
+    due.filter_map(stands).filter(clear).collect()
+}
+
+/// Whether a place lies within half a metre of a road that runs at about height `y` there.
+pub(crate) fn beside_road(t: &SceneTerrain, p: [f64; 2], y: f64) -> bool {
+    t.formation_gap(p[0], p[1]) < 0.5 && (t.level_height_bare(p[0], p[1], y + 1.5) - y).abs() < 1.5
+}
+
+#[cfg(test)]
+mod mast_tests {
+    /// Masts stand 50 m apart; one that a road is in the way of stands before or after it.
+    #[test]
+    fn no_mast_stands_in_a_road() {
+        let track: Vec<[f64; 3]> = (0..=100).map(|i| [2.0 * i as f64, 5.0, 0.0]).collect();
+        let x = |road: [f64; 2]| -> Vec<i32> {
+            super::rail_masts(&track, &[], |p, _| (road[0]..road[1]).contains(&p[0])).iter().map(|m| crate::meshes::wx(m.0.x).round() as i32).collect()
+        };
+        assert_eq!(x([0.0, 0.0]), [25, 75, 125, 175]);
+        assert_eq!(x([70.0, 78.0]), [25, 79, 125, 175]);
+        assert_eq!(x([74.0, 85.0]), [25, 73, 125, 175]);
     }
-    out
 }
 
 /// The track's masts every 50 m (none within `STATION_REACH` of a station in `stations`:
@@ -4574,7 +4590,7 @@ fn railway(
     stations: &[[f64; 2]],
     decks: &[(Vec<[f64; 2]>, f64)],
 ) {
-    for (c, n, dir) in rail_masts(pts, stations) {
+    for (c, n, dir) in rail_masts(pts, stations, |p, y| beside_road(t, p, y)) {
         let bld = tiles.at(crate::meshes::wx(c.x), crate::meshes::wz(c.z), 2);
         let rot = Quat::from_rotation_arc(Vec3::X, dir);
         // Mast (a grey steel pole), its foot in the ballast shoulder (the bank's slope lies

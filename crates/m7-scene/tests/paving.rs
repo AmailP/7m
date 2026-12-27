@@ -11,7 +11,7 @@ use m7_osm_format::{land, Brick};
 use m7_scene::format::wall;
 use m7_scene::join::{self, Base, Piece, Records, Rim};
 use m7_scene::Scene;
-use on_paving::{standing, Stands, P2};
+use on_paving::{crossings, standing, Stands, P2};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// All bricks of a folder.
@@ -127,6 +127,32 @@ fn no_earth_behind_a_wall_lies_on_a_road() {
         out
     });
     assert!(found.is_empty(), "{} places:\n{}", found.len(), found.join("\n"));
+}
+
+/// Wherever a railway crosses a road at its level the rails lie flush with it, and no wheel meets
+/// a step.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn every_level_crossing_is_flush() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let all = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        // (the steepest the track gets on its way down to the road and back)
+        let steep = |p: P2| {
+            let near = s.railway.iter().flat_map(|l| l.pts.windows(2)).filter(|w| (w[0][0] - p[0]).hypot(w[0][2] - p[1]) < 45.0);
+            near.map(|w| (w[1][1] - w[0][1]).abs() / (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2])).fold(0.0, f64::max)
+        };
+        let line = |(_, p, known, step): &(usize, P2, bool, f64)| {
+            let flush = if *known && *step < 0.03 { "flush" } else { "NOT" };
+            format!("{} {flush}, step {:.0} mm, track {:.1} % at most", place(c, *p), step * 1000.0, 100.0 * steep(*p))
+        };
+        let all = crossings(&s, &t);
+        let huts = t.crossings().iter().filter(|c| c.hut(&t, &s).is_some()).count();
+        assert_eq!((t.crossings().len(), huts), (all.len(), all.len()), "one crossing for each, with its hut");
+        all.iter().map(line).collect()
+    });
+    println!("{} crossings:\n{}", all.len(), all.join("\n"));
+    assert!(!all.iter().any(|l| l.contains("NOT")), "{}", all.join("\n"));
 }
 
 fn inside(ring: &[P2], p: P2) -> bool {

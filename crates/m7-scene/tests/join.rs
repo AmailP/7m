@@ -3,7 +3,7 @@
 
 mod on_paving;
 
-use on_paving::standing;
+use on_paving::{crossings, standing};
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
@@ -463,6 +463,44 @@ fn the_edge_of_a_deck_is_no_tree() {
     // (one that stands beside it, taller or lower, is a tree; so is one further off)
     g.tops = vec![top(6.0, 120), top(-6.0, 50), top(20.0, 92)];
     assert_eq!(trees(&g).len(), 3);
+}
+
+/// The lidar finds the top of the track's bed, the road over it included: the rails are flush with
+/// every road they cross at its level, narrow, oblique, sloping or a main one.
+#[test]
+fn a_railway_crosses_a_road_flush_with_it() {
+    let m = middle(cell());
+    let bed = |p: P2| Some(20.0 + 0.02 * (p[0] - m[0]) + 0.03 * (p[1] - m[1]) + 0.5 * (1.0 - ((p[0] - m[0] - 100.0 - 0.4 * (p[1] - m[1])).abs() - 1.5) / 2.0).clamp(0.0, 1.0) * f64::from((p[1] - m[1]).abs() > 5.0));
+    let rail = Line { id: 5, kind: line::RAILWAY, tags: Tags::default(), cut: [false; 2], pts: [[60.0, -100.0], [140.0, 100.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec() };
+    for kind in [way::PRIMARY, way::RESIDENTIAL, way::SERVICE] {
+        let mut r = road(m, 200);
+        r.ways[0].kind = kind;
+        let mut s = joined(&Brick { roads: vec![r], lines: vec![rail.clone()], ..Default::default() }, &ground(cell(), bed, |_| 0.0, |_| None));
+        let t = join::set_down(&mut s);
+        let all = crossings(&s, &t);
+        assert!(all.len() == 1 && all[0].2 && all[0].3 < 0.02, "kind {kind}: {all:?}");
+        // (the track climbs back to its bed: no jolt; the road and its hump take 5 % and more of it here)
+        let steep = s.railway[0].pts.windows(2).map(|w| ((w[1][1] - w[0][1]) / (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2])).abs()).fold(0.0, f64::max);
+        assert!(steep < 0.1, "kind {kind}: {steep}");
+    }
+}
+
+/// The map cuts a track where something about it changes, in the middle of a road too: that is one
+/// crossing, and its hut stands off the road and off the track.
+#[test]
+fn a_track_cut_on_a_road_crosses_it_once() {
+    let m = middle(cell());
+    let part = |id: u64, pts: [P2; 2]| Line { id, kind: line::RAILWAY, tags: Tags::default(), cut: [false; 2], pts: pts.map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec() };
+    // (oblique: 45 degrees; the second part is drawn the same way round, then the other)
+    for second in [[[100.0, 0.0], [160.0, 60.0]], [[160.0, 60.0], [100.0, 0.0]]] {
+        let lines = vec![part(5, [[40.0, -60.0], [100.0, 0.0]]), part(6, second)];
+        let mut s = joined(&Brick { roads: vec![road(m, 200)], lines, ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        let t = join::set_down(&mut s);
+        assert_eq!((s.railway.len(), t.crossings().len()), (1, 1));
+        let hut = t.crossings()[0].hut(&t, &s).expect("a place for it");
+        assert!(t.formation_gap(hut[0], hut[1]) > 1.0);
+        assert!(s.railway[0].pts.iter().all(|p| (p[0] - hut[0]).hypot(p[2] - hut[1]) > 3.5));
+    }
 }
 
 /// The lidar's ground falls away a few metres before a bridge's ends; the rails do not.

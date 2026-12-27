@@ -185,6 +185,7 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 | Where walls, parapets and rails stop (`clear.rs`) | the paving of every road, junction and car park, the edges of paved squares | the paving's own height, so a bridge over a road keeps its walls |
 | Houses at the road's level (`seat.rs`) | outline of a house within 6.5 m of a road | the ground before and under it is cut down to the road, by 4 m at most; the roof stays where the lidar has it |
 | Culverts, walls beside a railway tunnel's mouth (`things.rs`) | a stream's line that meets a road; the tunnel's end | both heights |
+| Level crossings (`things.rs`) | a railway's line that meets a road where neither is on a bridge or in a tunnel | the road's height: the rails lie flush with it, and the track climbs back to its own bed over 40 m |
 | Signs and bollards (`signs.rs`, `things.rs`) | limits, stops, places' names, ways on foot | the finished ground they stand on |
 | Trees (`things.rs`) | kind of the wood they stand in | place and height; the edge of a flat deck or roof is no tree |
 | The sea (`land.rs`) | the coast's line | beyond it, ground nobody measured or below zero |
