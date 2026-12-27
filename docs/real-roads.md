@@ -492,8 +492,7 @@ back along that road until it is clear of every paved surface. In a town that ca
 sign would go, and the sign used to be left standing on the asphalt (81 of the Busa's 885).
 Such a sign now stands on the first clear ground straight out to the right of its node, up
 to 20 m away (117 signs), and with none there either it is left out (5). No sign stands on
-a carriageway; `cargo run --release -p m7-scene --example prop_surfaces -- FILE` counts
-what the signs of a baked scene stand on.
+a carriageway.
 
 **What is missing** (looked at in two dozen pictures, not driven):
 

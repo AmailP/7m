@@ -324,8 +324,7 @@ fn place_car(sim: &mut sim::Sim, at: &str) {
 /// line, `OUT AT CAMERA [YAW,PITCH,DIST]`: AT as `--at`; CAMERA chase, top, high, orbit
 /// (world yaw) or left / right (an orbit from the car's left / right, the yaw relative to
 /// its heading), or `look` with `EX,EY,EZ,TX,TY,TZ`: a fixed camera at the world eye looking
-/// at the world target, the car (placed at AT for the streaming) hidden; the hole survey
-/// (`hole_shots`) uses only these, so every run takes the same pictures. Each shot waits
+/// at the world target, the car (placed at AT for the streaming) hidden. Each shot waits
 /// for the streamed scene to settle, then `--frames` frames.
 #[derive(Resource)]
 struct ShotList {

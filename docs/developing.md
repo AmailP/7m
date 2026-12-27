@@ -184,10 +184,6 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   (`geo::Tangent::cells`), from the cell's centre, its grids starting at whole multiples of
   256 m. The coast road lies some 78 km west and 37 km north of its cell's centre, so its
   places read like `-68626,-36571`.
-- `cargo run --release -p m7-scene --example places -- tusa-cefalu < OLD > NEW` turns the
-  places of the packs up to pack 5 into today's: `--at X,Z,HEADING`, `--shots` lines with
-  their `look`, `[X, Z]` points; with an old and a new scene file after the name also
-  stations of the route (`s NUMBER`). Notes and shot lists taken before pack 6 need it.
 - Scene bricks, format v11 (what the game reads; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`), hold the map and the heights worked
   together. This version reads them and cannot make them: the baker that did, `m7-bake`, with
@@ -727,12 +723,6 @@ the felt ramp (4 to 15 cm). Beside the track, the platforms (within 90 m of a st
 building) are a row apart from the caps and the rest; off the track, the road ends'
 barriers apart from the minor roads; and in the scenery layer the railway's bridge decks
 and the viaducts the track runs on apart from the road viaducts and the arches' masonry.
-`crates/m7-scene/examples/lookup_bench.rs` times the
-physics' height lookup along every road with and without the railway's bed
-(`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
-busy machine its figures move by a few nanoseconds from run to run: compare runs taken
-one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
-instructions retired).
 
 ### The places to check
 

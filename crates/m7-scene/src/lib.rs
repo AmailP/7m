@@ -23,6 +23,13 @@
 //! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
 //!   grid over a view of it.
 
+// (the made-up town of the tests in `tests/`, for the terrain's own)
+#[cfg(test)]
+extern crate self as m7_scene;
+#[cfg(test)]
+#[path = "../tests/made/mod.rs"]
+mod made;
+
 pub mod backfill;
 pub mod brick_zip;
 pub mod bricks;

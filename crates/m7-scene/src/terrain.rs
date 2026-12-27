@@ -859,17 +859,19 @@ mod water_shore_tests {
 mod island_grid_tests {
     use super::*;
 
-    /// A baked scene from `M7_SCENES` (or the checkout's `assets/scenes`), if there.
-    fn baked(name: &str) -> Option<SceneTerrain> {
-        let dir = std::env::var_os("M7_SCENES")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
-        let path = dir.join(format!("{name}.m7scene"));
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
-            return None;
-        };
-        Some(SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene")))
+    /// The made-up town with islands on its junctions' paving: on each patch a square one with a
+    /// kerb, one with many edges beside it, and one that is only painted.
+    fn town() -> SceneTerrain {
+        let mut s = crate::made::town().0.clone();
+        for p in &s.patches {
+            let c = [p.x0 + 0.5 * p.cell * (p.nx - 1) as f64, p.z0 + 0.5 * p.cell * (p.nz - 1) as f64];
+            let square = |x: f64, z: f64, h: f64| vec![[x - h, z - h], [x + h, z - h], [x + h, z + h], [x - h, z + h]];
+            let wavy = (0..200).map(|i| (i as f64 / 200.0 * std::f64::consts::TAU).sin_cos()).map(|(u, v)| [c[0] + 3.0 + (1.2 + 0.2 * (9.0 * u).sin()) * v, c[1] + (1.2 + 0.2 * (9.0 * u).sin()) * u]).collect();
+            s.islands.push(Island { pts: square(c[0], c[1], 1.0), kerb: 0.12 });
+            s.islands.push(Island { pts: wavy, kerb: 0.12 });
+            s.islands.push(Island { pts: square(c[0] - 3.0, c[1], 0.8), kerb: 0.0 });
+        }
+        SceneTerrain::new(&s)
     }
 
     /// The kerb and the surface's island test as they were: every island of the patch,
@@ -891,120 +893,53 @@ mod island_grid_tests {
     }
 
     /// The per-patch island index and the kerb's inset give the kerb and the island test
-    /// to the bit of a walk of every island by `inset`, on both baked scenes: over every
+    /// to the bit of a walk of every island by `inset`: over every
     /// patch with islands on a 0.37 m lattice running 6 m past its rectangle, and across
     /// every island edge at offsets around the kerb's width.
     #[test]
     fn island_kerbs_match_the_walk_of_every_island() {
-        for name in ["tusa-cefalu", "busa"] {
-            let Some(t) = baked(name) else { continue };
-            let (mut n, mut raised) = (0usize, 0usize);
-            let mut check = |pi: usize, x: f64, z: f64| {
-                let (h, on) = kerb_by_walk(&t, pi, x, z);
-                assert_eq!(t.island_kerb(pi, x, z).to_bits(), h.to_bits(), "{name} patch {pi} at {x},{z}");
-                assert_eq!(t.on_raised_island(pi, x, z), on, "{name} patch {pi} at {x},{z}");
-                n += 1;
-                raised += on as usize;
-            };
-            for (pi, pr) in t.patches.iter().enumerate() {
-                if pr.island_index.all.is_empty() {
-                    continue;
+        let t = town();
+        let (mut n, mut raised) = (0usize, 0usize);
+        let mut check = |pi: usize, x: f64, z: f64| {
+            let (h, on) = kerb_by_walk(&t, pi, x, z);
+            assert_eq!(t.island_kerb(pi, x, z).to_bits(), h.to_bits(), "patch {pi} at {x},{z}");
+            assert_eq!(t.on_raised_island(pi, x, z), on, "patch {pi} at {x},{z}");
+            n += 1;
+            raised += on as usize;
+        };
+        for (pi, pr) in t.patches.iter().enumerate() {
+            if pr.island_index.all.is_empty() {
+                continue;
+            }
+            let p = &pr.p;
+            let (x1, z1) = (p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64);
+            let mut z = p.z0 - 6.0;
+            while z <= z1 + 6.0 {
+                let mut x = p.x0 - 6.0;
+                while x <= x1 + 6.0 {
+                    check(pi, x, z);
+                    x += 0.37;
                 }
-                let p = &pr.p;
-                let (x1, z1) = (p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64);
-                let mut z = p.z0 - 6.0;
-                while z <= z1 + 6.0 {
-                    let mut x = p.x0 - 6.0;
-                    while x <= x1 + 6.0 {
-                        check(pi, x, z);
-                        x += 0.37;
-                    }
-                    z += 0.37;
-                }
-                for &ii in &pr.island_index.all {
-                    let isl = &t.islands[ii as usize];
-                    let m = isl.pts.len();
-                    for i in 0..m {
-                        let (a, b) = (isl.pts[i], isl.pts[(i + 1) % m]);
-                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                        let l = dx.hypot(dz).max(1e-9);
-                        let nrm = [-dz / l, dx / l];
-                        for f in [0.1, 0.37, 0.5, 0.83] {
-                            for o in [-1.0, -0.05, -0.031, -0.03, -0.029, -0.001, 0.0, 0.001, 0.029, 0.03, 0.031, 0.05, 1.0] {
-                                check(pi, a[0] + f * dx + o * nrm[0], a[1] + f * dz + o * nrm[1]);
-                            }
+                z += 0.37;
+            }
+            for &ii in &pr.island_index.all {
+                let isl = &t.islands[ii as usize];
+                let m = isl.pts.len();
+                for i in 0..m {
+                    let (a, b) = (isl.pts[i], isl.pts[(i + 1) % m]);
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let l = dx.hypot(dz).max(1e-9);
+                    let nrm = [-dz / l, dx / l];
+                    for f in [0.1, 0.37, 0.5, 0.83] {
+                        for o in [-1.0, -0.05, -0.031, -0.03, -0.029, -0.001, 0.0, 0.001, 0.029, 0.03, 0.031, 0.05, 1.0] {
+                            check(pi, a[0] + f * dx + o * nrm[0], a[1] + f * dz + o * nrm[1]);
                         }
                     }
                 }
             }
-            eprintln!("{name}: {n} points compared, {raised} on a raised island");
-            assert!(raised > 0, "{name}: no point on an island: nothing compared");
         }
-    }
-
-    /// The islands tested and the edges measured by one kerb lookup at (x, z) (what
-    /// `island_kerb` does there).
-    fn kerb_cost(t: &SceneTerrain, pi: usize, x: f64, z: f64) -> (usize, usize) {
-        let mut edges = 0;
-        let near = t.patches[pi].island_index.query(x, z);
-        for &ii in near {
-            let isl = &t.islands[ii as usize];
-            if x < isl.bb[0] || x > isl.bb[1] || z < isl.bb[2] || z > isl.bb[3] {
-                continue;
-            }
-            if isl.pts.len() < ISLAND_GRID_FROM {
-                edges += isl.pts.len();
-                continue;
-            }
-            let g = isl.grid.get_or_init(|| isl.build_grid());
-            let j = (((x - isl.bb[0]) / g.cell[0]) as usize).min(g.nx - 1);
-            let k = (((z - isl.bb[2]) / g.cell[1]) as usize).min(g.nz - 1);
-            if !g.far[k * g.nx + j] {
-                edges += g.near[k * g.nx + j].len();
-            }
-        }
-        (near.len(), edges)
-    }
-
-    /// The kerb lookups' cost in Cefalù's old town, by count: islands tested and island
-    /// edges measured per lookup, on a 0.25 m lattice over 120 m by 120 m around the
-    /// spot the old town's frame-rate bench starts from. Before the patch's island index
-    /// and the kerb's inset (2026-12-19) every lookup there tested all 36 islands of the
-    /// old town's patch, and the bench's drive measured about 10 edges per island it
-    /// stood in the box of; a physics tick makes about 1 600 lookups.
-    #[test]
-    fn old_town_kerb_lookups_stay_cheap() {
-        let Some(t) = baked("tusa-cefalu") else { return };
-        let (cx, cz) = (-10236.5, -2161.0);
-        let Some(c) = t.cell(cx, cz) else {
-            eprintln!("*** SKIPPED: no ground index at the old town's bench spot in this bake ***");
-            return;
-        };
-        let Some(pi) = t.patch_at(c, cx, cz) else {
-            eprintln!("*** SKIPPED: the old town's bench spot is in no patch in this bake ***");
-            return;
-        };
-        let (mut n, mut tested, mut edges, mut worst) = (0usize, 0usize, 0usize, 0usize);
-        let mut z = cz - 60.0;
-        while z <= cz + 60.0 {
-            let mut x = cx - 60.0;
-            while x <= cx + 60.0 {
-                let (a, b) = kerb_cost(&t, pi, x, z);
-                n += 1;
-                tested += a;
-                edges += b;
-                worst = worst.max(a);
-                x += 0.25;
-            }
-            z += 0.25;
-        }
-        let (tested, edges) = (tested as f64 / n as f64, edges as f64 / n as f64);
-        eprintln!(
-            "old town kerb lookups: {} islands in the patch; per lookup {tested:.2} islands tested (worst {worst}), {edges:.2} edges measured",
-            t.patches[pi].island_index.all.len()
-        );
-        assert!(tested <= 4.0 && worst <= 12, "{tested:.2} islands tested per lookup (worst {worst})");
-        assert!(edges <= 2.0, "{edges:.2} edges measured per lookup");
+        eprintln!("{n} points compared, {raised} on a raised island");
+        assert!(raised > 0, "no point on an island: nothing compared");
     }
 
     /// The grid gives the same bits as walking every edge, on a wavy 400-edge outline.
@@ -4447,15 +4382,8 @@ mod place_cell_tests {
     /// the first reading there, which allocates them (inside a physics step).
     #[test]
     fn cells_hold_the_streets_place() {
-        let dir = std::env::var_os("M7_SCENES")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
-        let path = dir.join("tusa-cefalu.m7scene");
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
-            return;
-        };
-        let t = SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene"));
+        // (a terrain of its own: the first reading is timed)
+        let t = SceneTerrain::new(&crate::made::town().0);
         let (mut n, mut worst, mut worst_place) = ([0usize; 3], 0.0f64, 0.0f64);
         let (mut worst_walked, mut unsettled) = (0.0f64, 0usize);
         let (mut largest, mut first) = (0usize, std::time::Duration::ZERO);
@@ -4529,6 +4457,6 @@ mod place_cell_tests {
             largest * std::mem::size_of::<PlaceCell>() / 1000,
             first.as_secs_f64() * 1e3
         );
-        assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 500, "{n:?}");
+        assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 200, "{n:?}");
     }
 }

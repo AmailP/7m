@@ -5270,7 +5270,7 @@ does in the bakes for scene pack 6, which a test counts.)
 
 ### Long routes, panorama, streaming
 
-- **Hole detector (`M7_HOLE_CHECK`, `7m --shots`, examples `hole_shots`, `hole_count`).**
+- **Hole detector (`M7_HOLE_CHECK`, `7m --shots`, example `hole_count`).**
   `M7_HOLE_CHECK=1` draws nothing-below-the-horizon in magenta: the clear colour and the
   sky dome's skirt under the horizon, and the sea plane only over cells within 0.5 m of
   the sea (32 m cells over the scene's grid; under land the plane showed through every
@@ -5287,7 +5287,8 @@ does in the bakes for scene pack 6, which a test counts.)
   fixed camera at a world eye looking at a world target, no easing, the car (placed at AT
   for the streaming) hidden; every shot re-places the chase camera without easing (it had
   lagged behind from the previous shot, often inside a hill); each waits for the streamed
-  scene, then `--frames`; no HUD). `hole_shots SCENE OUTDIR` writes the survey with `look`
+  scene, then `--frames`; no HUD). The survey (a tool since
+  removed with the scene files it read) was written with `look`
   cameras only, placed from scene data, so every run takes the same pictures: every eye
   at least 1.2 m over the ground, road or deck under it, not inside the hill (the ground
   over it unless in a tunnel bore), no lattice vertex 2 m away above it, outside every
