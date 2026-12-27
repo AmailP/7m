@@ -91,7 +91,7 @@ fn tags(v: &[(u8, i32)]) -> Tags {
 }
 
 fn joined(map: &Brick, g: &Ground) -> Scene {
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: &[], bricks: [cell()].into() });
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into() });
     let edge = b.edge();
     let inner = b.inner();
     b.scene(inner, &[&edge])
@@ -826,7 +826,7 @@ fn side_by_side(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy)
     let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
     let rims = [0, 1].map(|i| Rim::of(c[i], &grounds[i]));
     let held = [[&rims[1]], [&rims[0]]];
-    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: &[], bricks: c.into() });
+    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into() });
     let (a, b) = (base(0), base(1));
     let edge = [a.edge(), b.edge()];
     let both: [&[join::Piece]; 2] = [&edge[0], &edge[1]];
@@ -1114,7 +1114,7 @@ fn cut_shapes_are_whole_again_in_any_order() {
     let rim = Rim::of(other, &grounds[1]);
     let rims = [&rim];
     let made = |maps: &[(Cell, &Brick)]| {
-        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: &[], bricks: [a, other].into() });
+        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into() });
         let base = of(a, 0);
         let edge = base.edge();
         let inner = base.inner();
@@ -1168,8 +1168,8 @@ fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
     let maps = [(a, &parts[0]), (b, &parts[1])];
     assert!(join::leans_on(a, &maps).contains(&b));
     let rim = join::Rim::of(a, &gb);
-    let past = [&gb];
-    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past: &past, bricks: [a, b].into() });
+    let past = vec![std::sync::Arc::new(gb)];
+    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into() });
     let edge = base.edge();
     let inner = base.inner();
     let s = base.scene(inner, &[&edge]);

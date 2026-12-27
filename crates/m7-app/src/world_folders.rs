@@ -172,8 +172,8 @@ impl Folders {
         held(&self.rims, NEAR_HELD, c, || Ok(self.ground(c)?.map(|g| Rim::of(c, &g)).unwrap_or_default())).map(Some)
     }
 
-    /// Runs `f` on brick `c`'s roads and junctions; None where there is no ground.
-    fn on_base<T>(&self, c: Cell, f: impl FnOnce(join::Base) -> Result<T, String>) -> Result<Option<T>, String> {
+    /// Brick `c`'s roads and junctions; None where there is no ground.
+    fn base(&self, c: Cell) -> Result<Option<join::Base>, String> {
         let Some(ground) = self.ground(c)? else { return Ok(None) };
         held(&self.rims, NEAR_HELD, c, || Ok(Rim::of(c, &ground)))?;
         // (only the records of the bricks beside it: none of them is built for this)
@@ -188,41 +188,45 @@ impl Folders {
         }
         let maps = by_cell(&maps);
         let rims = beside.iter().filter_map(|n| self.rim(*n).transpose()).collect::<Result<Vec<_>, _>>()?;
-        let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).collect::<Result<Vec<_>, _>>()?;
+        let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).map(|g| g.map(Arc::new)).collect::<Result<_, _>>()?;
         let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
-        let (rims, past): (Vec<&Rim>, Vec<&Ground>) = (rims.iter().map(|r| &**r).collect(), past.iter().collect());
-        f(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past: &past, bricks })).map(Some)
+        let rims: Vec<&Rim> = rims.iter().map(|r| &**r).collect();
+        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks })))
     }
 
-    /// The pieces of junctions brick `c` makes that brick `on` beside it holds a part of (with
-    /// those for other bricks, where `c` was joined itself).
+    /// The pieces of junctions brick `c` makes that others hold a part of, those for `on` at least. Where
+    /// `c` is being joined itself they are its own, once it has them: its roads are worked out once.
     fn edge(&self, c: Cell, on: Cell) -> Result<Arc<Vec<join::Piece>>, String> {
-        let all = self.edges.lock().unwrap().iter().find(|h| h.0 == [c, c]).and_then(|h| h.1.get().cloned());
-        if let Some(Ok(all)) = all {
-            return Ok(all);
-        }
-        held(&self.edges, NEAR_HELD, [c, on], || Ok(self.on_base(c, |b| Ok(b.shared(on)))?.unwrap_or_default()))
+        let joined = self.edges.lock().unwrap().iter().any(|h| h.0 == [c, c]);
+        held(&self.edges, NEAR_HELD, [c, if joined { c } else { on }], || {
+            let of = |b: join::Base| if joined { b.edge() } else { b.shared(on) };
+            Ok(self.base(c)?.map(of).unwrap_or_default())
+        })
     }
 
     /// Brick `c` joined; None where there is no ground. The junctions at its edges that a
     /// brick beside it makes are made here if that one is not loaded yet, from its files.
     pub fn brick(&self, c: Cell) -> Result<Option<Scene>, String> {
-        self.on_base(c, |base| {
-            let owners = base.owners();
-            let own = || (held(&self.edges, NEAR_HELD, [c, c], || Ok(base.edge())), base.inner());
-            // (each of the others is a brick's roads and junctions: side by side, and with its
-            // own, where there are threads)
-            #[cfg(not(target_arch = "wasm32"))]
-            let ((mine, inner), beside) = std::thread::scope(|sc| {
-                let of: Vec<_> = owners.iter().map(|o| sc.spawn(|| self.edge(*o, c))).collect();
-                let own = own();
-                (own, of.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a brick beside it could not be joined".into()))).collect::<Vec<_>>())
-            });
-            #[cfg(target_arch = "wasm32")]
-            let ((mine, inner), beside) = (own(), owners.iter().map(|o| self.edge(*o, c)).collect::<Vec<_>>());
-            let pieces = std::iter::once(mine).chain(beside).collect::<Result<Vec<_>, _>>()?;
-            Ok(base.scene(inner, &pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>()))
-        })
+        // (its own edges first: the bricks beside it wait for them)
+        let mut base = None;
+        let mine = held(&self.edges, NEAR_HELD, [c, c], || {
+            base = self.base(c)?;
+            Ok(base.as_ref().map(join::Base::edge).unwrap_or_default())
+        })?;
+        let Some(base) = (if base.is_some() { base } else { self.base(c)? }) else { return Ok(None) };
+        let owners = base.owners();
+        // (each of the others is a brick's roads and junctions: side by side, and with its
+        // own, where there are threads)
+        #[cfg(not(target_arch = "wasm32"))]
+        let (inner, beside) = std::thread::scope(|sc| {
+            let of: Vec<_> = owners.iter().map(|o| sc.spawn(|| self.edge(*o, c))).collect();
+            let inner = base.inner();
+            (inner, of.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a brick beside it could not be joined".into()))).collect::<Vec<_>>())
+        });
+        #[cfg(target_arch = "wasm32")]
+        let (inner, beside) = (base.inner(), owners.iter().map(|o| self.edge(*o, c)).collect::<Vec<_>>());
+        let pieces = std::iter::once(Ok(mine)).chain(beside).collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(base.scene(inner, &pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>())))
     }
 
     /// The map of level-9 cell `c` seen from far.
@@ -288,6 +292,29 @@ mod tests {
             }
         });
         assert_eq!(made.load(Ordering::SeqCst), 1);
+    }
+
+    /// Two bricks beside each other are loaded at once: the one that needs the other's junctions
+    /// waits for them, and does not work out that brick's roads a second time.
+    #[test]
+    fn a_brick_waits_for_the_junctions_of_one_being_joined() {
+        let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() };
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let own = s.spawn(|| {
+                let make = || {
+                    tell.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    Ok(Vec::new())
+                };
+                held(&f.edges, NEAR_HELD, [a, a], make).unwrap()
+            });
+            told.recv().unwrap();
+            assert!(Arc::ptr_eq(&f.edge(a, b).unwrap(), &own.join().unwrap()));
+        });
+        f.edge(b, a).unwrap();
+        assert_eq!(f.edges.lock().unwrap().iter().map(|h| h.0).collect::<Vec<_>>(), [[a, a], [b, a]]);
     }
 
     #[test]

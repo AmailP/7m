@@ -154,7 +154,7 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
 
 /// The map's houses, and those of a town's blocks it does not hold ([`lots`]).
 pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Building> {
-    let mapped = map.houses.iter().filter_map(|h| building(h, land));
+    let mapped = super::side::each(&map.houses, |h| building(h, land)).into_iter().flatten();
     let more = lots(map, paved, land, roads);
     mapped.chain(more.iter().filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? }))).collect()
 }

@@ -27,6 +27,7 @@ mod plan;
 mod roads;
 mod round;
 mod seat;
+mod side;
 mod signs;
 mod things;
 
@@ -46,6 +47,7 @@ use meets::Plan;
 use near::Near;
 use roads::Roads;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// The frame a cell's places are in, as a scene records it.
 pub fn frame(c: Cell) -> FrameRec {
@@ -160,13 +162,13 @@ pub fn beside(c: Cell) -> Vec<Cell> {
 }
 
 /// What is read for a brick: the files' records, whoever else is loaded.
-pub struct Records<'r, 'a> {
+pub struct Records<'r> {
     /// The maps of the brick, of those [`beside`] it and [`further`] on.
     pub maps: &'r Maps<'r>,
     /// The brick's ground, the rims of those beside it, and that of the bricks it [`leans_on`].
     pub ground: &'r Ground,
     pub rims: &'r [&'r Rim],
-    pub past: &'a [&'a Ground],
+    pub past: Vec<Arc<Ground>>,
     /// Which bricks there are, of it and those beside it.
     pub bricks: BTreeSet<Cell>,
 }
@@ -190,18 +192,18 @@ pub struct Piece {
 }
 
 /// A brick's roads and junctions on its ground.
-pub struct Base<'a> {
+pub struct Base {
     c: Cell,
     /// Of the brick and [`MARGIN`] round it.
     map: Brick,
     plan: Plan,
-    land: Land<'a>,
+    land: Land,
     roads: Roads,
     houses: Vec<Building>,
 }
 
-impl<'a> Base<'a> {
-    pub fn new(c: Cell, r: Records<'_, 'a>) -> Base<'a> {
+impl Base {
+    pub fn new(c: Cell, r: Records) -> Base {
         let near = Near::of(c);
         let map = round::map(c, r.maps);
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
@@ -217,8 +219,8 @@ impl<'a> Base<'a> {
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
-        let one = |p: meets::Piece| Piece { square: p.square, patch: (!p.within.is_empty()).then(|| self.roads.patch(&p, &self.land)), islands: p.islands, paint: p.paint };
-        self.plan.pieces(which).into_iter().map(one).collect()
+        let one = |p: &meets::Piece| Piece { square: p.square, patch: (!p.within.is_empty()).then(|| self.roads.patch(p, &self.land)), islands: p.islands.clone(), paint: p.paint.clone() };
+        side::each(&self.plan.pieces(which), one)
     }
 
     /// Its own squares, those that reach into other bricks (`edge`) or the others.

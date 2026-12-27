@@ -12,12 +12,13 @@ use m7_scene::format::wall;
 use m7_scene::join::{self, Base, Piece, Records, Rim};
 use m7_scene::Scene;
 use on_paving::{crossings, standing, Stands, P2};
+use std::sync::Arc;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// All bricks of a folder.
 struct Bricks {
     maps: BTreeMap<Cell, Brick>,
-    grounds: BTreeMap<Cell, Ground>,
+    grounds: BTreeMap<Cell, Arc<Ground>>,
     rims: BTreeMap<Cell, Rim>,
 }
 
@@ -32,7 +33,7 @@ impl Bricks {
             all.filter_map(of).collect()
         };
         let maps = files("osm", ".map.m7z").into_iter().map(|(c, b)| (c, Brick::read(&m7_osm_format::Object::from_bytes(&b).unwrap()).unwrap())).collect();
-        let grounds: BTreeMap<Cell, Ground> = files("open", ".ground.m7z").into_iter().map(|(c, b)| (c, Ground::of(&m7_open_format::Object::from_bytes(&b).unwrap()).unwrap())).collect();
+        let grounds: BTreeMap<Cell, Arc<Ground>> = files("open", ".ground.m7z").into_iter().map(|(c, b)| (c, Arc::new(Ground::of(&m7_open_format::Object::from_bytes(&b).unwrap()).unwrap()))).collect();
         let rims = grounds.iter().map(|(c, g)| (*c, Rim::of(*c, g))).collect();
         Bricks { maps, grounds, rims }
     }
@@ -49,10 +50,10 @@ impl Bricks {
             }
             maps.extend(next.iter().map(map));
         }
-        let past: Vec<&Ground> = join::leans_on(c, &maps).iter().filter_map(|n| self.grounds.get(n)).collect();
+        let past = join::leans_on(c, &maps).iter().filter_map(|n| self.grounds.get(n).cloned()).collect();
         let rims: Vec<&Rim> = beside.iter().filter_map(|n| self.rims.get(n)).collect();
         let bricks: BTreeSet<Cell> = beside.iter().copied().filter(|n| self.grounds.contains_key(n)).chain([c]).collect();
-        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past: &past, bricks }))
+        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks }))
     }
 
     fn scene(&self, c: Cell) -> Scene {

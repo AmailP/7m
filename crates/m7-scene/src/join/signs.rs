@@ -31,7 +31,7 @@ const TURN: f64 = 5.0;
 
 struct Signs<'a> {
     map: &'a Brick,
-    land: &'a Land<'a>,
+    land: &'a Land,
     roads: &'a Roads,
     plan: &'a Plan,
     walls: Vec<[P2; 2]>,

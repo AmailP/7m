@@ -8,6 +8,7 @@ use super::near::Near;
 use m7_open_format::{frame_of, Ground, NODE, POSTS};
 use m7_osm_format::{line, Brick};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Where nothing was measured beyond the coast's line it is sea up to this height [m] (estimate) ...
 const SEA_MOST: f32 = 1.0;
@@ -29,7 +30,7 @@ const BED: [f64; 3] = [0.4, 0.06, 4.2];
 pub const DRY: u8 = 0;
 pub const SEA: u8 = 1;
 
-pub struct Land<'a> {
+pub struct Land {
     /// The nodes of the 2 m grid it holds, the frame's own.
     pub win: Win,
     /// [m]; NaN outside the brick and its margin.
@@ -42,13 +43,13 @@ pub struct Land<'a> {
     /// The brick's ground with what lies round it ([`super::round::ground`]).
     pub ground: Ground,
     /// That of bricks further off, on which a bridge ends.
-    past: &'a [&'a Ground],
+    past: Vec<Arc<Ground>>,
     frame: S2Frame,
 }
 
-impl<'a> Land<'a> {
+impl Land {
     /// `bricks`: those there are, of `c` and those beside it. Where there is none, nothing is known.
-    pub fn new(c: Cell, map: &Brick, ground: Ground, past: &'a [&'a Ground], bricks: &BTreeSet<Cell>) -> Land<'a> {
+    pub fn new(c: Cell, map: &Brick, ground: Ground, past: Vec<Arc<Ground>>, bricks: &BTreeSet<Cell>) -> Land {
         let (near, frame) = (&Near::of(c), &frame_of(c));
         let own = &ground.nodes;
         let post = &ground.posts;
@@ -222,7 +223,7 @@ impl<'a> Land<'a> {
     /// What `layer` has at the node nearest a place.
     fn nearest(&self, p: P2, layer: impl Fn(&Ground) -> &m7_open_format::Nodes) -> Option<i32> {
         let (i, k) = ((p[0] / NODE).round() as i64, (p[1] / NODE).round() as i64);
-        std::iter::once(&self.ground).chain(self.past.iter().copied()).find_map(|g| layer(g).get(i, k))
+        std::iter::once(&self.ground).chain(self.past.iter().map(|g| &**g)).find_map(|g| layer(g).get(i, k))
     }
 
     /// Whether the ground at a place is the lidar's own, not carried across a hole.

@@ -370,7 +370,9 @@ impl Plan {
     /// These squares made: every one follows from the plan alone, not from which others are
     /// asked for with it.
     pub fn pieces(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
-        let mut nets = Nets { plan: self, made: BTreeMap::new() };
+        let own: Vec<Square> = which.iter().copied().filter(|q| self.zone.contains_key(q)).collect();
+        let made = own.iter().copied().zip(super::side::each(&own, |q| (self.net(*q), vec![NEW; (N + 1) * (N + 1)]))).collect();
+        let mut nets = Nets { plan: self, made };
         let mut islands = nets.islands(which);
         which
             .iter()
