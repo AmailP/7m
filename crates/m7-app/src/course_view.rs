@@ -992,7 +992,8 @@ mod tests {
 
     /// A world scene of bricks (`M7_WORLD`, cut from the coast road's scene) draws the coast
     /// run's start as the scene file does: its box, START board and flag on the same spots
-    /// and the same ground (1 cm, as the bricks' other answers, `parity_tests`), the box's
+    /// (1 cm, as the bricks' other answers, `parity_tests`), as high over its own ground (the two
+    /// grounds are not the same to the centimetre), the box's
     /// painted sides over it by the paint's lift, with the start's spot for the minimap's dot
     /// and the arrow; nothing of it before its ground is read. Skipped without the bricks or
     /// the scene (`M7_SCENES`); the test never reads the network.
@@ -1041,6 +1042,9 @@ mod tests {
         assert!((a.yaw - b.yaw).abs() < 1e-3, "{} against {}", a.yaw, b.yaw);
         let (fb, bb) = (a.board.expect("a board"), b.board.expect("a board"));
         for (what, p, q) in [("box", a.mid, b.mid), ("flag", a.flag.0, b.flag.0), ("board", fb.0, bb.0)] {
+            // (over the ground under it)
+            let up = |g: &dyn Ground, p: [f64; 3]| [p[0], p[1] - g.bare_y([p[0], p[2]]), p[2]];
+            let (p, q) = (up(file.road.as_ref().unwrap().terrain.as_ref(), p), up(w.terrain.as_ref(), q));
             let off = (0..3).map(|k| (p[k] - q[k]).abs()).fold(0.0, f64::max);
             assert!(off <= 0.01, "{what}: {p:?} against {q:?}");
         }
