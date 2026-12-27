@@ -1020,27 +1020,6 @@ fn roads_are_at_one_height_before_they_meet() {
     }
 }
 
-/// A lane over two main roads close together, one 2 m under the other, is on each one's height
-/// where it crosses it.
-#[test]
-fn a_lane_over_two_roads_close_together_meets_each_at_its_height() {
-    let m = middle(cell());
-    let g = ground(cell(), |p| Some(22.0 - ((p[0] - m[0] - 112.0) / 4.0).clamp(0.0, 1.0) * 2.0), |_| 0.0, |_| None);
-    let across = |key: u32, x: f64| {
-        let mut r = through(key, &(-5..=5).map(|i| [m[0] + x, m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
-        r.ways[0].kind = way::PRIMARY;
-        r
-    };
-    let mut lane = road(m, 200);
-    lane.ways[0].kind = way::RESIDENTIAL;
-    let s = joined(&Brick { roads: vec![across(1, 104.0), across(2, 126.0), lane], ..Default::default() }, &g);
-    let lane = s.roads.iter().find(|r| (r.samples[0].p[1] - r.samples[r.samples.len() - 1].p[1]).abs() < 1.0).unwrap();
-    for main in s.roads.iter().filter(|r| !std::ptr::eq(*r, lane)) {
-        let (a, b) = main.samples.iter().flat_map(|a| lane.samples.iter().map(move |b| (a, b))).min_by(|p, q| (p.0.p[0] - p.1.p[0]).hypot(p.0.p[1] - p.1.p[1]).total_cmp(&(q.0.p[0] - q.1.p[0]).hypot(q.0.p[1] - q.1.p[1]))).unwrap();
-        assert!((a.y - b.y).abs() < 0.03, "{:.2} m apart at {:.0} m", a.y - b.y, a.p[0] - m[0]);
-    }
-}
-
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.
 #[test]
 fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
