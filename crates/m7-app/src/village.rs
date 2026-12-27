@@ -2392,3 +2392,91 @@ fn keyhole(
     }
     (pts.to_vec(), w.to_vec())
 }
+
+/// Points every metre along a polyline, the corners at its joins rounded (a running mean
+/// over 7 m, twice).
+fn resample_rounded(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut path: Vec<[f64; 2]> = vec![pts[0]];
+    let mut carry = 0.0;
+    for w in pts.windows(2) {
+        let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        let mut u = 1.0 - carry;
+        while u <= len {
+            let f = u / len;
+            path.push([
+                w[0][0] + f * (w[1][0] - w[0][0]),
+                w[0][1] + f * (w[1][1] - w[0][1]),
+            ]);
+            u += 1.0;
+        }
+        carry = len - (u - 1.0);
+    }
+    for _ in 0..2 {
+        let n = path.len();
+        path = (0..n)
+            .map(|i| {
+                let r = i.saturating_sub(3)..(i + 4).min(n);
+                let k = r.len() as f64;
+                let c = path[r]
+                    .iter()
+                    .fold([0.0, 0.0], |a, q| [a[0] + q[0], a[1] + q[1]]);
+                [c[0] / k, c[1] / k]
+            })
+            .collect();
+    }
+    path
+}
+
+/// Torre Selichente's gravel drive (a made-up street of the scene file): from the SS113
+/// (westbound, turning off right) down to the tower's yard, and from the yard back up onto the SS113 eastbound; gravel counts as a surface to drive on, the rest as in the
+/// village drives (no obstacle contact, no underbody contact, no fault, not stuck).
+#[test]
+#[ignore]
+fn torre_drive_both_ways() {
+    let road = match scene::road(SceneId::TusaCefalu) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}: Torre Selichente drive skipped");
+            return;
+        }
+    };
+    let t = &road.terrain;
+    let lane = [(6352.1, 714.1), (6340.0, 703.0), (6322.0, 694.0), (6305.0, 688.0), (6296.0, 679.0), (6294.0, 670.0), (6299.0, 663.0), (6310.0, 660.0), (6320.0, 660.0)];
+    // (its points in UTM metres about the scene's origin, carried into the scene's frame)
+    use m7_scene::geo::{LocalFrame, Tangent};
+    let hand = LocalFrame::utm([424250.78983527434, 4208385.456292882], 33);
+    let frame = LocalFrame::of_tangent(Tangent::cells(38.02, 14.137), 33);
+    let lane: Vec<[f64; 2]> = lane.iter().map(|&(x, z)| frame.to_local(hand.to_utm([x, z]))).collect();
+    let mid = lane[lane.len() / 2];
+    let Some(ri) = (1..t.road_count()).find(|&ri| {
+        t.nearest_on(ri, mid[0], mid[1])
+            .is_some_and(|x| x.1.abs() < 2.0)
+    }) else {
+        panic!("no ribbon for Torre Selichente's drive");
+    };
+    let (lo, hi) = open_range(t, ri, 3.0);
+    let Some((s0, _, _)) = t.nearest_on(0, lane[0][0], lane[0][1]) else {
+        return;
+    };
+    // (the lane's low end is the yard: its stations run from the SS113 down)
+    let mut down = ribbon_path(t, 0, s0 + 80.0, s0 + 12.0, 1.8);
+    down.extend(ribbon_path(t, ri, lo + 6.0, hi, 0.0));
+    let mut up = ribbon_path(t, ri, hi, lo + 6.0, 0.0);
+    up.extend(ribbon_path(t, 0, s0 + 12.0, s0 + 80.0, 1.8));
+    let layout = Layout::road_scene(&road);
+    let mut sim = Sim::new();
+    let mut runs = Vec::new();
+    for (name, pts) in [
+        ("SS113 -> Torre Selichente's drive -> yard", down),
+        ("yard -> drive -> SS113", up),
+    ] {
+        let mut path = Path::new(resample_rounded(&pts));
+        path.gravel = true;
+        runs.push(drive(&road, &layout, &mut sim, name, &path));
+    }
+    assert_eq!(
+        report(&runs),
+        0,
+        "Torre Selichente's drive with contact, off the drive, underbody contact or faults"
+    );
+}

@@ -4,11 +4,15 @@
 //! has the folders `osm/` and `open/` of bricks of format v12.
 
 mod on_paving;
+#[path = "built/rails.rs"]
+mod rails;
+#[path = "built/solids.rs"]
+mod solids;
 
 use m7_cells::s2cell::Cell;
 use m7_open_format::Ground;
-use m7_osm_format::{land, Brick};
-use m7_scene::format::wall;
+use m7_osm_format::{key, land, Brick};
+use m7_scene::format::{prop, wall};
 use m7_scene::join::{self, Base, Piece, Records, Rim};
 use m7_scene::{RoadKind, Scene};
 use on_paving::{crossings, standing, Stands, P2};
@@ -159,6 +163,177 @@ fn every_level_crossing_is_flush() {
     });
     println!("{} crossings:\n{}", all.len(), all.join("\n"));
     assert!(!all.iter().any(|l| l.contains("NOT")), "{}", all.join("\n"));
+}
+
+/// Two bricks beside each other, each joined alone, have the same ground, trees and houses at their
+/// line; and a brick joined twice is the same scene.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn neighbouring_bricks_agree_at_their_line() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let first = *b.grounds.keys().next().expect("a brick");
+    assert!(b.scene(first) == b.scene(first), "{} joined twice differs", first.token());
+    let pairs: Vec<[Cell; 2]> = b.grounds.keys().flat_map(|c| join::beside(*c).into_iter().filter(|n| n > c && b.grounds.contains_key(n)).map(|n| [*c, n])).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let one = |[c, n]: [Cell; 2]| {
+        let f = m7_osm_format::frame_of(c);
+        // (the side both have; none for two that meet at a corner)
+        let ends: Vec<P2> = f.corners(c).into_iter().filter(|p| f.corners(n).iter().any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.5)).collect();
+        let [p, q] = ends[..] else { return None };
+        let [s, t] = [c, n].map(|c| {
+            let mut s = b.scene(c);
+            let t = join::set_down(&mut s);
+            (s, t)
+        });
+        let long = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let u = [(q[0] - p[0]) / long, (q[1] - p[1]) / long];
+        let off = |a: P2| ((a[0] - p[0]) * u[1] - (a[1] - p[1]) * u[0]).abs();
+        let on = |a: P2| (40.0..long - 40.0).contains(&((a[0] - p[0]) * u[0] + (a[1] - p[1]) * u[1])) && off(a) < 8.0;
+        let mut worst = (0.0, p);
+        let mut over = 0;
+        for (k, d) in (20..(long / 2.0) as usize - 20).flat_map(|k| [-6.0, 0.0, 6.0].map(|d| (k, d))) {
+            let at = [p[0] + 2.0 * k as f64 * u[0] + d * u[1], p[1] + 2.0 * k as f64 * u[1] - d * u[0]];
+            let by = (s.1.ground_at(at[0], at[1]) - t.1.ground_at(at[0], at[1])).abs();
+            over += usize::from(by > 0.02);
+            if by > worst.0 {
+                worst = (by, at);
+            }
+        }
+        let trees = [&s.0, &t.0].map(|s| s.trees.iter().map(|t| t.p.map(f64::from)).filter(|p| on([p[0], p[2]])).collect::<Vec<_>>());
+        let lone = |a: &[[f64; 3]], b: &[[f64; 3]]| a.iter().filter(|p| !b.iter().any(|q| (0..3).all(|i| (p[i] - q[i]).abs() < 0.05))).map(|p| [p[0], p[2]]).collect::<Vec<P2>>();
+        let trees_apart = [lone(&trees[0], &trees[1]), lone(&trees[1], &trees[0])].concat();
+        let houses = [&s.0, &t.0].map(|s| s.buildings.iter().filter(|h| h.pts.iter().any(|p| on(*p))).collect::<Vec<_>>());
+        let apart: Vec<(P2, f64)> = houses[0].iter().filter_map(|h| {
+            let twin = houses[1].iter().find(|o| (o.pts[0][0] - h.pts[0][0]).hypot(o.pts[0][1] - h.pts[0][1]) < 0.05);
+            let by = twin.map_or(f64::INFINITY, |o| (o.floor - h.floor).abs().max((o.floor + o.height - h.floor - h.height).abs()));
+            (by > 0.05).then_some((h.pts[0], by))
+        }).collect();
+        println!("{} {}: ground {:.3} at {}, {over} over 2 cm; trees {} apart {} {}; houses {} apart {} {:?}", c.token(), n.token(), worst.0, place(c, worst.1), trees[0].len(), trees_apart.len(), trees_apart.first().map_or(String::new(), |p| place(c, *p)), houses[0].len(), apart.len(), apart.iter().map(|(p, by)| (place(c, *p), (by * 100.0).round() / 100.0)).collect::<Vec<_>>());
+        Some((worst.0, trees_apart.len(), apart.len()))
+    };
+    let run = || std::iter::from_fn(|| pairs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).filter_map(|p| one(*p)).collect::<Vec<_>>();
+    let all: Vec<(f64, usize, usize)> = std::thread::scope(|s| (0..4).map(|_| s.spawn(run)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+    println!("{} pairs, ground {:.3} m apart at most, trees {}, houses {}", all.len(), all.iter().map(|a| a.0).fold(0.0, f64::max), all.iter().map(|a| a.1).sum::<usize>(), all.iter().map(|a| a.2).sum::<usize>());
+    // (as it is: at 45.925931, 10.819825 two nodes lie 0.19 m apart; nine houses that stand over a line
+    // have their floor or their eaves from the ground of one side, all in and beside Arco)
+    assert!(!all.is_empty());
+    assert!(all.iter().all(|a| a.0 < 0.2 && a.1 == 0), "ground or trees differ at a line");
+    assert!(all.iter().map(|a| a.2).sum::<usize>() <= 9, "more houses differ at a line");
+}
+
+/// Where the track lies too low over a road for a lorry, in the lidar and in the game: the least the
+/// thinnest deck leaves there [m] (0.6 m under girders of 1.2 m).
+const LOW: &[([f64; 2], f64, &str)] = &[
+    ([-85568.6, -37944.8], 2.6, "the SS113 at 38.021603, 14.057887"),
+    ([-66858.0, -36442.0], 3.1, "a lane at 38.009629, 14.271082"),
+    ([-68514.0, -36336.0], 3.1, "Via Nazario Sauro"),
+    ([-67930.7, -36297.0], 2.1, "Via San Giovanni Bosco, two tracks: about 2.6 and 3.1 m in the lidar"),
+    ([-68607.9, -36439.0], 1.7, "Via Cesare Battisti: signed 2.8 m"),
+    ([-89234.0, -39186.0], 2.2, "Via Filippo Juvara, two tracks"),
+];
+
+/// A railway's bridge leaves the roads under it their room, and so do its portals beside a road.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn a_railways_bridges_clear_the_roads_under_them() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let bad = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        let (n, bad) = rails::under_rails(&s, &t, LOW, 0.0);
+        count.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        bad.into_iter().map(|w| format!("{}: {w}", c.token())).collect()
+    });
+    println!("{count:?} crossings, {} problems:\n{}", bad.len(), bad.join("\n"));
+    assert!(count.into_inner() > 0 && bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A no-exit sign stands at the mouth of a street that ends: beside it, on the right going in and
+/// facing the traffic, and no other road begins where the street ends.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn a_no_exit_sign_stands_at_the_mouth_of_a_street_that_ends() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let bad = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        let line = m7_osm_format::frame_of(c).corners(c);
+        let mut out = Vec::new();
+        for sign in s.props.iter().filter(|p| p.kind == prop::NO_EXIT) {
+            let at = [sign.p[0], sign.p[2]];
+            if !inside(&line, at) || edge(&line, at) < 150.0 {
+                continue;
+            }
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let face = [sign.yaw.cos(), -sign.yaw.sin()];
+            // The streets it can be for, and what lies at the end of each.
+            let ends = s.roads.iter().enumerate().filter(|(_, r)| r.kind == RoadKind::Street).filter_map(|(ri, r)| {
+                let near = |q: &m7_scene::format::RoadSample| (q.p[0] - at[0]).hypot(q.p[1] - at[1]);
+                let q = r.samples.iter().min_by(|a, b| near(a).total_cmp(&near(b)))?;
+                let on = [q.n[1], -q.n[0]];
+                let into = if face[0] * on[0] + face[1] * on[1] < 0.0 { 1.0 } else { -1.0 };
+                let turned = (face[0] * on[0] + face[1] * on[1]).abs() > 0.9;
+                let right = ((at[0] - q.p[0]) * q.n[0] + (at[1] - q.p[1]) * q.n[1]) * into > 0.0;
+                let beside = near(q) < q.hw[0].max(q.hw[1]) + q.verge.max(q.kerb[0]).max(q.kerb[1]) + 1.5;
+                let end = if into > 0.0 { r.samples.last()? } else { r.samples.first()? };
+                // (a road whose paving the end reaches, at its height)
+                let goes_on = |h: &m7_scene::terrain::Hit| {
+                    let o = &s.roads[h.road].samples[h.seg];
+                    h.road != ri && h.beyond <= 0.0 && h.d.abs() < o.hw[usize::from(h.d >= 0.0)] + 1.0 && (o.y - end.y).abs() < 1.5
+                };
+                (turned && right && beside).then(|| t.hits(end.p[0], end.p[1]).iter().flatten().filter(|h| goes_on(h)).count())
+            });
+            let ends: Vec<usize> = ends.collect();
+            if !ends.contains(&0) {
+                out.push(format!("{} other roads at its streets' ends: {ends:?}", place(c, at)));
+            }
+        }
+        out
+    });
+    println!("{count:?} signs, {} wrong:\n{}", bad.len(), bad.join("\n"));
+    assert!(count.into_inner() > 0 && bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A one-way road's stations grow the way its traffic goes, by the map's own points.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn one_way_roads_run_with_the_traffic() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let bad = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        let mut out = Vec::new();
+        for r in b.maps.get(&c).iter().flat_map(|m| &m.roads) {
+            for (n, w) in r.ways.iter().enumerate() {
+                let way = w.tags.get(key::ONEWAY).unwrap_or(0);
+                // (its points here, a cut at the brick's side before them or not)
+                let here = |from: u32| (from.saturating_sub(r.first) as usize + usize::from(r.cut[0])).min(r.pts.len() - 1);
+                let last = r.ways.get(n + 1).map_or(r.pts.len() - 1, |x| here(x.from));
+                if way == 0 {
+                    continue;
+                }
+                let pts: Vec<P2> = r.pts[here(w.from)..=last].iter().map(|p| p.map(|v| v as f64 * 0.01)).collect();
+                for (ri, road) in s.roads.iter().enumerate().filter(|(_, q)| q.osm.iter().any(|o| *o as u64 == w.id)) {
+                    let on: Vec<(P2, f64)> = pts.iter().filter_map(|p| Some((*p, t.nearest_on(ri, p[0], p[1])?))).filter(|(_, q)| q.1.abs() < 1.0).map(|(p, q)| (p, q.0)).collect();
+                    // (most of its steps say; the one over the seam of a closed loop jumps farther than
+                    // the road goes there)
+                    let jumps = |w: &[(P2, f64)]| road.samples.last().is_some_and(|l| (w[1].1 - w[0].1).abs() > 0.5 * l.s && (w[1].0[0] - w[0].0[0]).hypot(w[1].0[1] - w[0].0[1]) < 0.4 * l.s);
+                    let steps: Vec<f64> = on.windows(2).filter(|w| !jumps(w)).map(|w| w[1].1 - w[0].1).filter(|d| d.abs() > 0.5).collect();
+                    let along = steps.iter().map(|d| d.signum()).sum::<f64>();
+                    if steps.is_empty() || on.len() == 2 && steps[0].abs() < 2.0 {
+                        continue;
+                    }
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if !road.oneway || along * way as f64 <= 0.0 {
+                        out.push(format!("{} way {} {}: stations {:.0?}, one way {}", place(c, pts[0]), w.id, road.name, on.iter().map(|q| q.1).collect::<Vec<_>>(), road.oneway));
+                    }
+                }
+            }
+        }
+        out
+    });
+    println!("{count:?} ways, {} wrong:\n{}", bad.len(), bad.join("\n"));
+    assert!(count.into_inner() > 100 && bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// Steeper than their type's limit, with no room for less: a slip road of 24 m between two roads 4 m
