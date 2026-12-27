@@ -183,7 +183,10 @@ pub fn fitted(p: P2, way: P2, roads: &Roads, land: &Land) -> Option<Fitted> {
     let b = beside(roads, p).into_iter().filter(|b| b.past > -INSIDE && b.along(way)).min_by(|a, b| a.past.abs().total_cmp(&b.past.abs()))?;
     let out = |past: f64| [0, 1].map(|c| p[c] + (past - b.past) * b.out[c]);
     let hill = land.at(out(POST)) - b.level;
-    hill.is_finite().then(|| Fitted { of: b.of, p: out(b.past.max(CLEAR)), hill })
+    // (one that holds the road up stands at its edge: farther out the nodes, 2 m apart, would leave a trench
+    // before it or earth past it)
+    let past = if hill < 0.0 { CLEAR } else { b.past.max(CLEAR) };
+    hill.is_finite().then(|| Fitted { of: b.of, p: out(past), hill })
 }
 
 /// Whether two places are beside one stretch of a road, on one side: `far` points apart at most.

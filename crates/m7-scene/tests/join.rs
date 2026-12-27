@@ -445,9 +445,10 @@ fn a_retaining_wall_without_the_lidar_fits_its_road() {
     // apart can show it. Of a cliff that begins at the road's edge they show less, and the wall is as much
     // lower: 0.9 m over the road, where 14 m stood flat under the road and rose within 15 m of it)
     let hill = |sign: f64| move |p: P2| 40.0 + sign * (p[1] - m[1]) / 19.1 * 14.0;
-    for sign in [1.0, -1.0] {
+    // (one below the road is as good 3 m outside the edge: it comes to it, with no trench between)
+    for (sign, z) in [(1.0, 3.6), (-1.0, 3.6), (-1.0, 7.1)] {
         let g = ground_with(cell(), |_| None, |_| 0.0, |_| None, hill(sign));
-        let (s, at) = walled(barrier::RETAINING, 3.6, [50.0, 250.0], &g, Brick::default());
+        let (s, at) = walled(barrier::RETAINING, z, [50.0, 250.0], &g, Brick::default());
         assert_eq!(s.walls.len(), 1, "{sign}");
         let w = &s.walls[0];
         assert!(w.pts.iter().all(|p| (4.1..4.9).contains(&(p[1] - m[1]))), "{:?}", w.pts[0]);
@@ -456,7 +457,7 @@ fn a_retaining_wall_without_the_lidar_fits_its_road() {
         let (foot, top) = (w.foot[50] - y, w.top[50] - y);
         match sign > 0.0 {
             true => assert!(foot < 0.0 && (3.0..6.0).contains(&top) && at(150.0, 4.3).abs() < 0.3 && (top..14.0).contains(&at(150.0, 10.0)), "{foot} {top} {} {}", at(150.0, 4.3), at(150.0, 10.0)),
-            false => assert!((-6.0..-3.0).contains(&foot) && top.abs() < 0.3, "{foot} {top}"),
+            false => assert!((-6.0..-3.0).contains(&foot) && top.abs() < 0.3 && at(150.0, 4.2) > -0.3, "{foot} {top}"),
         }
     }
 }

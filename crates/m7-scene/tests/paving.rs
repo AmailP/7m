@@ -503,6 +503,10 @@ fn edge(ring: &[P2], p: P2) -> f64 {
 #[test]
 #[ignore = "reads baked bricks: M7_BRICKS; writes the list M7_UNMAPPED"]
 fn what_the_map_does_not_have_is_listed() {
+    let Ok(to) = std::env::var("M7_UNMAPPED") else {
+        eprintln!("*** SKIPPED: no file to write (M7_UNMAPPED) ***");
+        return;
+    };
     let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
     let mut all: Vec<(f64, String)> = Vec::new();
     for c in b.grounds.keys() {
@@ -514,5 +518,5 @@ fn what_the_map_does_not_have_is_listed() {
     let lines: Vec<String> = all.into_iter().map(|l| l.1).collect();
     println!("{} things the map does not have", lines.len());
     let head = "north\teast\tarea m2\theight m\teven share\tbrick";
-    std::fs::write(std::env::var("M7_UNMAPPED").expect("M7_UNMAPPED"), format!("{head}\n{}\n", lines.join("\n"))).unwrap();
+    std::fs::write(to, format!("{head}\n{}\n", lines.join("\n"))).unwrap();
 }
