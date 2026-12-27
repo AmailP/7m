@@ -426,6 +426,29 @@ impl Roads {
         self.around(p).filter(|(r, i, _)| !left_out(*r, *i)).map(|(r, i, d)| d - form(r, i)).fold(SQUARE, f64::min)
     }
 
+    /// The road points on whose paving a body of half thickness `r` stands at `p`: road, point and
+    /// the road's height there.
+    pub fn standing(&self, p: P2, r: f64) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
+        self.around(p).filter_map(move |(ri, i, _)| {
+            // (between this point and the next: how far across and along each has it)
+            let from = |s: &RoadSample| {
+                let v = [p[0] - s.p[0], p[1] - s.p[1]];
+                (v[0] * s.n[0] + v[1] * s.n[1], v[1] * s.n[0] - v[0] * s.n[1])
+            };
+            let ss = &self.roads[ri].samples;
+            let (a, b) = (&ss[i], ss.get(i + 1)?);
+            let ((d0, u), (d1, v)) = (from(a), from(b));
+            // (across a road's end the body's half thickness counts too)
+            let end = i == 0 && u.abs() < r && u.abs() < v.abs() || i + 2 == ss.len() && v.abs() < r && v.abs() < u.abs();
+            if u * v > 0.0 && !end || (u - v).abs() < 1e-9 {
+                return None;
+            }
+            let mix = |a: f64, b: f64| a + u / (u - v) * (b - a);
+            let (d, k) = (mix(d0, d1), usize::from(d0 >= 0.0));
+            (d.abs() < mix(a.hw[k], b.hw[k]) + r).then(|| (ri, i, mix(a.y, b.y) - a.crown * d.abs() + a.slope * d))
+        })
+    }
+
     /// Whether a road's point is in a tunnel.
     pub fn bored(&self, road: usize, i: usize) -> bool {
         let s = self.roads[road].samples[i].s;

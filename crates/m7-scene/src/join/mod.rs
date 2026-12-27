@@ -16,6 +16,7 @@
 //! same shapes and the same ground there; a piece of a junction is made by one of them, its
 //! owner, and read by the others.
 
+mod clear;
 mod far;
 mod held;
 mod laid;
@@ -260,15 +261,17 @@ impl<'a> Base<'a> {
             s.islands.extend(p.islands.iter().cloned());
             s.paint.extend(p.paint.iter().cloned());
         }
-        s.rails = roads.rails(&land, &plan);
+        let clear = clear::Clear::new(&roads, &plan, &s.patches);
+        s.rails = clear.rails(roads.rails(&land, &plan));
         s.buildings = self.houses;
-        s.walls = things::walls(map, &land.ground.steps, &land, &roads, &holding);
+        let holding = clear.walls(holding, false);
+        s.walls = clear.walls(things::walls(map, &land.ground.steps, &land, &roads, &holding), true);
         s.cover = things::cover(map, &land);
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
-        s.walls.extend(roads.walls());
-        s.walls.extend(things::bollards(map, &land, &roads, &plan));
+        s.walls.extend(clear.walls(roads.walls(), false));
+        s.walls.extend(clear.walls(things::bollards(map, &land, &roads, &plan), false));
         (s.railway, s.minor, s.scenery) = things::lines(map, &land);
-        s.walls.extend(things::wings(&s.scenery, &land, &roads));
+        s.walls.extend(clear.walls(things::wings(&s.scenery, &land, &roads), false));
         s.props = things::props(map, &land, &roads);
         let (signs, names) = signs::signs(map, &land, &roads, &plan, &s.walls, things::town(map, plan.houses(), &land));
         s.props.extend(signs);

@@ -71,6 +71,8 @@ pub struct Paved {
     pub ring: Vec<P2>,
     /// `surf::*`.
     pub surface: u8,
+    /// A square for people on foot, no car park.
+    pub on_foot: bool,
 }
 
 /// What a piece's surface is made of: the paving's edge and what lies on it.
@@ -121,7 +123,7 @@ impl Plan {
             }
             if near.find(at).iter().any(|r| roads[*r].pts.iter().zip(&roads[*r].off_ground).any(|(p, off)| !off && meet(bounds([p]), at) && inside(&ring, *p))) {
                 rects.push(on_net(grow(at, ROUND)));
-                paved.push(Paved { ring, surface: paving(l.tags.get(key::SURFACE), l.kind == land::SQUARE) });
+                paved.push(Paved { ring, surface: paving(l.tags.get(key::SURFACE), l.kind == land::SQUARE), on_foot: l.kind == land::SQUARE });
             }
         }
         // (whichever brick asks, the same one after the other)
@@ -170,6 +172,16 @@ impl Plan {
             if inside(ring, p) { -d } else { d }
         };
         self.squares.get(&square_of(p)).into_iter().flatten().map(one).fold(MOST, f64::min)
+    }
+
+    /// Whether a place lies on a square for people on foot, up to `r` beyond its edge, or as near to a
+    /// car park's edge.
+    pub fn stands_on(&self, p: P2, r: f64) -> bool {
+        self.squares.get(&square_of(p)).into_iter().flatten().any(|n| {
+            let q = &self.paved[*n as usize];
+            let edge = (0..q.ring.len()).any(|i| to_piece(p, q.ring[i], q.ring[(i + 1) % q.ring.len()]) <= r);
+            edge || q.on_foot && inside(&q.ring, p)
+        })
     }
 
     /// How far inside the zone a place lies [m]; 0 and less outside.

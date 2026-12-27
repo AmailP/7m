@@ -1,6 +1,9 @@
 //! The join on made-up places: a map with a thing or two on it, and a ground made from
 //! functions of the place.
 
+mod on_paving;
+
+use on_paving::standing;
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
@@ -221,6 +224,59 @@ fn a_lane_over_falling_ground_has_a_guard_rail() {
     let rails = |g: &Ground| joined(&Brick { roads: vec![r.clone()], ..Default::default() }, g).rails.len();
     assert_eq!(rails(&ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None)), 1);
     assert_eq!(rails(&ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)), 0);
+}
+
+/// Two carriageways that part before a bridge: neither one's parapet stands in the other, and each
+/// has its own where they are apart.
+#[test]
+fn a_bridges_parapet_stops_where_another_carriageway_runs() {
+    let m = middle(cell());
+    let gully = |p: P2| Some(if (40.0..160.0).contains(&(p[0] - m[0])) { 10.0 } else { 20.0 });
+    let bridge = |id: u32, z: f64| {
+        let mut r = through(id, &(0..=10).map(|i| [m[0] + 20.0 * i as f64, m[1] + if i < 5 { 2.0 * z } else { z * (2.0 + 0.8 * (i - 5) as f64) }]).collect::<Vec<_>>());
+        r.ways[0].tags = tags(&[(key::WIDTH, 600), (key::ONEWAY, 1), (key::OVER, over::BRIDGE)]);
+        r
+    };
+    let s = joined(&Brick { roads: vec![bridge(7, -1.0), bridge(9, 1.0)], ..Default::default() }, &ground(cell(), gully, |_| 0.0, |_| None));
+    let of: Vec<&Wall> = s.walls.iter().filter(|w| w.kind == wall::PARAPET).collect();
+    assert!(standing(&s).is_empty(), "{:?}", standing(&s)[0]);
+    // (across the deck: both outer ones all along, both inner ones at the far end alone)
+    let across = |x: f64| of.iter().filter(|w| w.pts.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0)).count();
+    assert_eq!((across(70.0), across(199.0)), (2, 4));
+}
+
+/// A wall the map draws over a street or a car park is left out there; over a square it stays, but
+/// for the street that crosses it.
+#[test]
+fn a_mapped_wall_leaves_the_paving_a_car_drives_on() {
+    let m = middle(cell());
+    let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
+    let side = through(9, &[at(100.0, 0.0), at(100.0, 40.0), at(100.0, 90.0)]);
+    let cm = |p: P2| p.map(|v| (v * 100.0) as i32);
+    let across = |kind: u8| {
+        let area = Land { kind, rings: vec![ring(at(80.0, 20.0), at(120.0, 60.0))], ..Default::default() };
+        let w = Line { id: 3, kind: barrier::WALL, pts: vec![cm(at(70.0, 40.0)), cm(at(130.0, 40.0))], ..Default::default() };
+        let s = joined(&Brick { roads: vec![road(m, 200), side.clone()], land: vec![area], barriers: vec![w], ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        let walls: Vec<Vec<P2>> = s.walls.iter().filter(|w| w.kind == wall::FREE && w.thick > 0.3).map(|w| w.pts.clone()).collect();
+        assert!(standing(&s).iter().all(|q| q.road.is_none()));
+        move |x: f64| walls.iter().any(|w| w.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0))
+    };
+    let (square, park) = (across(land::SQUARE), across(land::PARKING));
+    assert_eq!([74.0, 88.0, 100.0, 112.0, 126.0].map(&square), [true, true, false, true, true]);
+    assert_eq!([74.0, 88.0, 100.0, 112.0, 126.0].map(&park), [true, false, false, false, true]);
+}
+
+/// The wall that holds the hill over one leg of a hairpin does not run out over the other.
+#[test]
+fn a_hairpins_wall_keeps_off_its_other_leg() {
+    let m = middle(cell());
+    let h = |p: P2| Some(50.0 + 1.0 * (p[1] - m[1]));
+    let leg = |z: f64, i: std::ops::Range<i32>| i.map(move |i| [m[0] + 10.0 * i as f64, m[1] + z * i as f64 / 14.0]).collect::<Vec<P2>>();
+    let mut pts = leg(1.0, 0..15);
+    pts.splice(0..0, leg(9.0, 1..15).into_iter().rev());
+    let s = joined(&Brick { roads: vec![through(7, &pts)], ..Default::default() }, &ground(cell(), h, |_| 0.0, |_| None));
+    assert!(s.walls.iter().any(|w| w.kind == wall::RETAINING) && !s.rails.is_empty());
+    assert!(standing(&s).is_empty(), "{:?}", standing(&s)[0]);
 }
 
 /// Two bricks make the wall along a road that crosses their line from the same points.

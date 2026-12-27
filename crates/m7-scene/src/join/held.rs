@@ -93,6 +93,8 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, tow
                             && land.wet(p) == DRY
                             && land.at(side.at(i, BEHIND)).is_finite()
                             && roads.gap(p, |r, q| r == ri || roads.off_ground[r][q]) > OUT
+                            // (nor on the road's own paving farther along: a hairpin's other leg)
+                            && !roads.standing(p, 0.5 * THICK).any(|(r, q, _)| r == ri && q.abs_diff(i) > LEAST)
                     })
                     .collect();
                 let holds = |i: usize| {

@@ -197,6 +197,10 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   (`7m --bake-lot`). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
   every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
   folders and packs list.
+  `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
+  folder that holds `osm/` and `open/` of format v12, joins every brick there and names each
+  place where a wall, a rail or the earth behind a wall lies on paving a car drives on (half a
+  minute for 24 bricks).
   The places G and `--at NAME` go to are listed per level-5 cell in
   `osm/5/<token>.places` (`m7_scene::places`, JSON).
   `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
