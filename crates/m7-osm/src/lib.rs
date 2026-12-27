@@ -2,8 +2,8 @@
 //! `m7_osm_format`; docs/superpowers/specs/2026-12-25-sources-apart-design.md).
 //!
 //! **Nothing but the map can come in.** The baker reads one input folder through one door
-//! ([`m7_inputs::Inputs`]), which stops on a file that is not on the reviewed list or that
-//! is no extract of the map; its crate depends on no reader or format of anything else
+//! ([`m7_inputs::Inputs`]), which stops on a file that is not on the reviewed list, that is
+//! no extract of the map or whose source is under another licence ([`TAKES`]); its crate depends on no reader or format of anything else
 //! (`outside.rs`, `crates/m7-cells/tests/walls.rs`).
 //!
 //! - **What a brick holds** ([`m7_osm_format`]): what the map says and nothing else. The baker
@@ -28,35 +28,34 @@ use m7_cells::cut::Cutter;
 use m7_cells::geo::FRAME_LEVEL;
 use m7_cells::object::LEVEL;
 use m7_cells::s2cell::Cell;
-use m7_inputs::{Form, Inputs, Source};
-use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Tags, Thing, Water, FAR_LEVEL, FOLDER};
+use m7_inputs::{Form, Inputs, Takes};
+use m7_osm_format::{frame_of, land as lands, line as lines, middle, step, way, Brick, Kind, Land, Line, Object, Place, Road, Tags, Thing, Water, FAR_LEVEL, FOLDER, LICENCE};
 use map::Map;
 use roads::Whole;
 use says::Texts;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The one source of this baker.
-pub const SOURCES: [Source; 1] = [Source { name: "OpenStreetMap", licence: "ODbL 1.0", form: Form::MapExtract }];
+/// What this baker takes: extracts of the map, under the map's licence. Which folders hold them,
+/// and whose they are, is described beside the list.
+pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[], credits: LICENCE };
+/// The sources, as they are described beside the list.
+const DESCRIBED: &str = include_str!("../../../packaging/inputs/osm-sources.txt");
 /// The files of the input folder that were read and approved, one by one.
 const REVIEWED: &str = include_str!("../../../packaging/inputs/osm.txt");
-/// A region's files, `<region>/<name>`: roads, railway and coastline; everything else of the
-/// map; the water areas of a wider region. All are Overpass JSON with `out tags geom` (or
-/// `out geom`).
-pub const FILES: [&str; 3] = ["osm.json", "osm_extra.json", "osm_water.json"];
 
-/// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of [`SOURCES`]
-/// and no other, which only this crate can make.
+/// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of what it
+/// [`TAKES`] and nothing else, which only this crate can make.
 pub struct Sources(Inputs);
 
 impl Sources {
     /// The input folder `root`, or every fault found in it.
     pub fn open(root: &Path) -> Result<Sources, String> {
-        Sources::held_to(root, REVIEWED)
+        Sources::held_to(root, DESCRIBED, REVIEWED)
     }
 
-    fn held_to(root: &Path, reviewed: &str) -> Result<Sources, String> {
-        Inputs::open(root, &SOURCES, reviewed).map(Sources)
+    fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
+        Inputs::open(root, &TAKES, described, reviewed).map(Sources)
     }
 
     /// How many files of each source, and its licence.
@@ -64,22 +63,14 @@ impl Sources {
         self.0.summary()
     }
 
-    /// The map of all regions together. Of an element in two of them the region named first on
-    /// the list has the word, and within a region the first file ([`FILES`]). (The files do not
-    /// say how old their data is: the time in their header is the request's.)
+    /// The map of all files together (Overpass JSON with `out tags geom` or `out geom`). Of an
+    /// element in two of them the file named first on the list has the word. (The files do not say
+    /// how old their data is: the time in their header is the request's.)
     fn map(&self) -> Result<Map, String> {
-        let known = |p: &str| p.split_once('/').and_then(|(_, n)| FILES.iter().position(|f| *f == n));
-        if let Some(e) = self.0.entries().iter().find(|e| known(&e.path).is_none()) {
-            return Err(format!("{}: a region's files are {}", e.path, FILES.join(", ")));
-        }
         let mut all = Vec::new();
-        for region in self.0.regions() {
-            for n in 0..FILES.len() {
-                for e in self.0.entries().iter().filter(|e| e.region() == region && known(&e.path) == Some(n)) {
-                    let v = serde_json::from_slice(&self.0.bytes(&e.path)?).map_err(|x| format!("{}: {x}", e.path))?;
-                    all.extend(map::elements_of(&v).map_err(|x| format!("{}: {x}", e.path))?);
-                }
-            }
+        for e in self.0.entries() {
+            let v = serde_json::from_slice(&self.0.bytes(&e.path)?).map_err(|x| format!("{}: {x}", e.path))?;
+            all.extend(map::elements_of(&v).map_err(|x| format!("{}: {x}", e.path))?);
         }
         Ok(Map::of(all))
     }

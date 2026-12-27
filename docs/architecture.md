@@ -54,15 +54,19 @@ platform (`7m --bake-lot`). What holds the wall between them
   `m7-open-format`, over `m7-cells`, which holds only what has no source; a baker depends on its own form, and
   the game on no baker (`crates/m7-cells/tests/walls.rs` reads `Cargo.lock`);
 - a baker reads files only through `m7-inputs`: an input folder of its own, each file on a reviewed
-  list (`packaging/inputs/`) with its source, licence, origin and checksum, and of its source's form
-  by content. Anything else stops the bake.
+  list (`packaging/inputs/osm.txt`, `open.txt`) with its source, licence, origin and checksum, and of
+  the form its folder is said to hold, by content. Anything else stops the bake;
+- a baker names no source, file or place in its code (a test holds this): which sources there are,
+  under which licence, and what each folder holds is described beside the lists
+  (`osm-sources.txt`, `open-sources.txt`); where a GeoTIFF lies, its coordinate system, its scale
+  and its no-data value come from the file.
 
 ```mermaid
 flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
-    rawosm[("for-osm/<br/><i>the map's files,<br/>not in git</i>")]
-    rawopen[("for-open/<br/><i>elevation files,<br/>not in git</i>")]
+    rawosm[("sources/osm/<br/><i>the map's files,<br/>not in git</i>")]
+    rawopen[("sources/open/<br/><i>elevation files,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
@@ -71,7 +75,7 @@ flowchart TB
         scene["<b>m7-scene</b> (lib)<br/>scene and brick formats (v11),<br/>SceneTerrain, the ground set, shapes"]
         osm["<b>m7-osm</b> (lib + bin)<br/>the ODbL Baker"]
         open["<b>m7-open</b> (lib + bin)<br/>the CC Baker"]
-        inputs["<b>m7-inputs</b> (lib)<br/>the door to an input folder:<br/>lists, checksums, content"]
+        inputs["<b>m7-inputs</b> (lib)<br/>the door to an input folder:<br/>lists, descriptions,<br/>checksums, content"]
         fosm["<b>m7-osm-format</b> (lib)<br/>osm/: types, writer, reader"]
         fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
         cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
@@ -109,9 +113,9 @@ flowchart TB
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 700 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 750 together |
-| `m7-inputs` | library | nothing | about 430 |
+| `m7-inputs` | library | nothing | about 670 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 1 950 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`, `miniz_oxide` (GeoTIFF tiles) | about 3 300 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff` and `ruzstd` (GeoTIFF: blocks, compression), `proj4rs` and `crs-definitions` (coordinate systems) | about 4 000 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 18 000, of which the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |

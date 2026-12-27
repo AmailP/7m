@@ -1,377 +1,325 @@
-//! A tiny reader for single-band 32-bit float TIFF rasters (tiled or stripped, either byte
-//! order; uncompressed, or deflate with no / the floating-point predictor), plus the
-//! GeoTIFF pixel size / tie point. Enough for the DEMs; anything else is reported as
-//! unsupported.
+//! GeoTIFF files, whoever wrote them: the numbers of a band, and what the file says of where they
+//! lie and what they are ([`Head`]). TIFF and BigTIFF, either byte order, strips or tiles, bands
+//! together or apart, whole numbers and floating-point ones of 8 to 64 bits; stored as they
+//! are or by PackBits, LZW, deflate or Zstandard, with any of the predictors.
+//!
+//! The `tiff` crate reads them. Zstandard it has through a C library alone: its blocks are
+//! unpacked here (`ruzstd`), and every file goes to it under a header of our own, which says
+//! "numbers, stored so" and nothing of colours ([`band`]).
 
-#[derive(Clone, Debug)]
-pub struct Raster {
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read};
+use tiff::decoder::{ifd::Value, Decoder, DecodingResult, Limits};
+use tiff::tags::{ByteOrder, Tag};
+
+/// The compression number of Zstandard blocks, and of blocks stored as they are.
+const ZSTD: u64 = 50_000;
+const STORED: u64 = 1;
+
+/// What a file says of itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head {
     pub width: usize,
     pub height: usize,
-    /// Row-major, row 0 first (north for a north-up GeoTIFF).
-    pub data: Vec<f32>,
-    /// Map coordinates of the top-left corner of pixel (0, 0) (GeoTIFF tie point), if given.
-    pub origin: Option<[f64; 2]>,
-    /// Pixel size in map units (x, y), if given.
-    pub pixel: Option<[f64; 2]>,
-    /// GDAL nodata value, if given.
+    pub bands: usize,
+    /// Whether its numbers are floating-point ones of 32 bits, as which its no-data value is
+    /// then to be read too.
+    pub single: bool,
+    /// Where the middle of the pixel (column, row) lies: x = p0 + p1 column + p2 row, y = p3 + p4
+    /// column + p5 row, in the units of its coordinates.
+    pub place: Option<[f64; 6]>,
+    /// The keys of its coordinates that are numbers of a register (GeoTIFF's GeoKeys).
+    pub keys: BTreeMap<u16, u16>,
+    /// The number that stands for none, as it is stored.
     pub nodata: Option<f64>,
-    /// GeoTIFF raster type (GeoKey 1025): true = PixelIsPoint (the tie point is the centre
-    /// of pixel (0, 0)), false = PixelIsArea (its top-left corner; the default).
-    pub pixel_is_point: bool,
+    items: Vec<Item>,
 }
 
-impl Raster {
-    pub fn get(&self, col: usize, row: usize) -> f32 {
-        self.data[row * self.width + col]
-    }
+/// A remark in the file about all its bands or one of them (GDAL's `Item`s).
+#[derive(Clone, Debug, PartialEq)]
+struct Item {
+    band: Option<usize>,
+    role: String,
+    text: String,
 }
 
-struct Cursor<'a> {
-    b: &'a [u8],
-    le: bool,
-}
-
-impl Cursor<'_> {
-    fn u16(&self, at: usize) -> Result<u16, String> {
-        let s = self.b.get(at..at + 2).ok_or("tiff: truncated")?;
-        let a = [s[0], s[1]];
-        Ok(if self.le { u16::from_le_bytes(a) } else { u16::from_be_bytes(a) })
-    }
-    fn u32(&self, at: usize) -> Result<u32, String> {
-        let s = self.b.get(at..at + 4).ok_or("tiff: truncated")?;
-        let a = [s[0], s[1], s[2], s[3]];
-        Ok(if self.le { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) })
-    }
-    fn f32(&self, at: usize) -> Result<f32, String> {
-        Ok(f32::from_bits(self.u32(at)?))
-    }
-    fn f64(&self, at: usize) -> Result<f64, String> {
-        let s = self.b.get(at..at + 8).ok_or("tiff: truncated")?;
-        let mut a = [0u8; 8];
-        a.copy_from_slice(s);
-        Ok(if self.le { f64::from_le_bytes(a) } else { f64::from_be_bytes(a) })
+impl Head {
+    /// What the file says of a band (from 1) under this role: `scale`, `offset`, `unittype`.
+    pub fn says(&self, band: usize, role: &str) -> Option<&str> {
+        self.items.iter().find(|i| i.role == role && i.band.is_none_or(|b| b + 1 == band)).map(|i| i.text.as_str())
     }
 }
 
-/// One IFD entry: values decoded to f64 (integers and reals) or raw bytes (ASCII).
-struct Entry {
-    tag: u16,
-    nums: Vec<f64>,
-    text: Vec<u8>,
+type Reader<'a> = Decoder<Cursor<&'a [u8]>>;
+
+fn reader(bytes: &[u8]) -> Result<Reader<'_>, String> {
+    Ok(Decoder::new(Cursor::new(bytes)).map_err(|e| format!("tiff: {e}"))?.with_limits(Limits::unlimited()))
 }
 
-fn type_size(t: u16) -> usize {
-    match t {
-        1 | 2 | 6 | 7 => 1,
-        3 | 8 => 2,
-        4 | 9 | 11 => 4,
-        5 | 10 | 12 => 8,
-        _ => 0,
-    }
+fn tag<T>(d: &mut Reader, n: u16, of: fn(Value) -> tiff::TiffResult<T>) -> Result<Option<T>, String> {
+    d.find_tag(Tag::from_u16_exhaustive(n)).and_then(|v| v.map(of).transpose()).map_err(|e| format!("tiff: tag {n}: {e}"))
 }
 
-fn read_entry(c: &Cursor, at: usize) -> Result<Entry, String> {
-    let tag = c.u16(at)?;
-    let typ = c.u16(at + 2)?;
-    let count = c.u32(at + 4)? as usize;
-    let size = type_size(typ);
-    let total = size.checked_mul(count).ok_or("tiff: bad count")?;
-    let data = if total <= 4 { at + 8 } else { c.u32(at + 8)? as usize };
-    if size == 0 || c.b.len() < data + total {
-        return Ok(Entry { tag, nums: Vec::new(), text: Vec::new() });
-    }
-    let mut nums = Vec::new();
-    let mut text = Vec::new();
-    for i in 0..count {
-        let p = data + i * size;
-        match typ {
-            1 | 7 => nums.push(c.b[p] as f64),
-            2 => text.push(c.b[p]),
-            3 => nums.push(c.u16(p)? as f64),
-            4 => nums.push(c.u32(p)? as f64),
-            8 => nums.push(c.u16(p)? as i16 as f64),
-            9 => nums.push(c.u32(p)? as i32 as f64),
-            11 => nums.push(c.f32(p)? as f64),
-            12 => nums.push(c.f64(p)?),
-            5 => nums.push(c.u32(p)? as f64 / c.u32(p + 4)?.max(1) as f64),
-            _ => {}
+fn number(d: &mut Reader, n: u16, else_: u64) -> Result<u64, String> {
+    Ok(tag(d, n, Value::into_u64)?.unwrap_or(else_))
+}
+
+/// A number written as text.
+fn read(t: &str) -> Result<f64, String> {
+    t.trim_matches(|c: char| c.is_whitespace() || c == '\0').parse().map_err(|_| format!("tiff: '{t}' is no number"))
+}
+
+/// The items of GDAL's metadata: `<Item name="..." sample="0" role="scale">0.01</Item>`.
+fn items(xml: &str) -> Result<Vec<Item>, String> {
+    let mut out = Vec::new();
+    for i in xml.split("<Item").skip(1) {
+        let Some((head, rest)) = i.split_once('>') else { return Err("tiff: metadata cut short".into()) };
+        let say = |k: &str| head.split_once(&format!(" {k}=\"")).and_then(|(_, v)| v.split_once('"')).map(|v| v.0);
+        let band = say("sample").map(|s| s.parse().map_err(|_| format!("tiff: metadata of sample '{s}'"))).transpose()?;
+        if let (Some(role), Some((text, _))) = (say("role"), rest.split_once("</Item>")) {
+            out.push(Item { band, role: role.into(), text: text.trim().into() });
         }
     }
-    Ok(Entry { tag, nums, text })
+    Ok(out)
 }
 
-/// Parse a TIFF file's bytes.
-pub fn read_f32(bytes: &[u8]) -> Result<Raster, String> {
-    let le = match bytes.get(0..2) {
-        Some(b"II") => true,
-        Some(b"MM") => false,
-        _ => return Err("tiff: not a TIFF file".into()),
+/// Where its pixels lie: by a matrix (tag 34264), or by a pixel's size and a tie point (33550,
+/// 33922). `half`: they name the corner of a pixel, not its middle.
+fn place(d: &mut Reader, half: bool) -> Result<Option<[f64; 6]>, String> {
+    let (m, size, tie) = (tag(d, 34264, Value::into_f64_vec)?, tag(d, 33550, Value::into_f64_vec)?, tag(d, 33922, Value::into_f64_vec)?);
+    let p = match (m.as_deref(), size.as_deref(), tie.as_deref()) {
+        (Some(m), None, None) if m.len() == 16 => {
+            // (its third row is the heights': they are to be as they are)
+            if m[8..11] != [0.0; 3] && m[8..11] != [0.0, 0.0, 1.0] || m[11] != 0.0 {
+                return Err("tiff: a matrix that moves the heights too".into());
+            }
+            [m[3], m[0], m[1], m[7], m[4], m[5]]
+        }
+        (None, Some(&[x, y, ref z @ ..]), Some(&[i, j, _, e, n, up])) => {
+            if z.iter().any(|z| *z != 0.0 && *z != 1.0) || up != 0.0 {
+                return Err("tiff: a pixel size or a tie point that moves the heights too".into());
+            }
+            [e - i * x, x, 0.0, n + j * y, 0.0, -y]
+        }
+        (None, None, None) => return Ok(None),
+        _ => return Err("tiff: neither one matrix nor one pixel size and one tie point say where its pixels lie".into()),
     };
-    let c = Cursor { b: bytes, le };
-    if c.u16(2)? != 42 {
-        return Err("tiff: BigTIFF or bad magic (unsupported)".into());
+    let h = if half { 0.5 } else { 0.0 };
+    let p = [p[0] + h * (p[1] + p[2]), p[1], p[2], p[3] + h * (p[4] + p[5]), p[4], p[5]];
+    if !p.iter().all(|v| v.is_finite()) || p[1] * p[5] == p[2] * p[4] {
+        return Err("tiff: pixels without a size".into());
     }
-    let ifd = c.u32(4)? as usize;
-    let n = c.u16(ifd)? as usize;
-    let mut entries = Vec::with_capacity(n);
-    for i in 0..n {
-        entries.push(read_entry(&c, ifd + 2 + 12 * i)?);
-    }
-    let get = |tag: u16| entries.iter().find(|e| e.tag == tag);
-    let one = |tag: u16, def: Option<f64>| -> Result<f64, String> {
-        get(tag).and_then(|e| e.nums.first().copied()).or(def).ok_or(format!("tiff: missing tag {tag}"))
-    };
-    let width = one(256, None)? as usize;
-    let height = one(257, None)? as usize;
-    let bits = one(258, Some(1.0))?;
-    let compression = one(259, Some(1.0))?;
-    let spp = one(277, Some(1.0))?;
-    let format = one(339, Some(1.0))?;
-    let planar = one(284, Some(1.0))?;
-    let predictor = one(317, Some(1.0))?;
-    let deflate = compression == 8.0 || compression == 32946.0;
-    if bits != 32.0 || format != 3.0 || spp != 1.0 || !(compression == 1.0 || deflate) || planar != 1.0 || !(predictor == 1.0 || (deflate && predictor == 3.0)) {
-        return Err(format!(
-            "tiff: only single-band float32, uncompressed or deflate (predictor none / floating point), is supported (bits {bits}, format {format}, samples {spp}, compression {compression}, predictor {predictor})"
-        ));
-    }
-    let nodata = get(42113).and_then(|e| {
-        let s: String = e.text.iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
-        s.trim().parse::<f64>().ok()
-    });
-    let pixel = get(33550).filter(|e| e.nums.len() >= 2).map(|e| [e.nums[0], e.nums[1]]);
-    let origin = get(33922).filter(|e| e.nums.len() >= 6).map(|e| [e.nums[3] - e.nums[0] * pixel.map_or(0.0, |p| p[0]), e.nums[4] + e.nums[1] * pixel.map_or(0.0, |p| p[1])]);
+    Ok(Some(p))
+}
 
-    // GeoKey directory: header (4 shorts), then (key, location, count, value) entries.
-    let pixel_is_point = get(34735)
-        .map(|e| e.nums.chunks(4).skip(1).any(|k| k.len() == 4 && k[0] == 1025.0 && k[1] == 0.0 && k[3] == 2.0))
-        .unwrap_or(false);
-    let mut data = vec![f32::NAN; width * height];
-    // Blocks: tiles (322/323/324/325) or strips (278/273/279). Offset 0 = sparse (nodata).
-    let (bw, bh, offs, counts) = if let (Some(tw), Some(th)) = (get(322), get(323)) {
-        let tw = tw.nums.first().copied().unwrap_or(0.0) as usize;
-        let th = th.nums.first().copied().unwrap_or(0.0) as usize;
-        (tw, th, get(324).map(|e| e.nums.clone()).unwrap_or_default(), get(325).map(|e| e.nums.clone()).unwrap_or_default())
+/// What a file says of itself, none of its numbers read.
+pub fn head(bytes: &[u8]) -> Result<Head, String> {
+    let d = &mut reader(bytes)?;
+    let (width, height) = d.dimensions().map_err(|e| format!("tiff: {e}"))?;
+    let mut keys = BTreeMap::new();
+    if let Some(k) = tag(d, 34735, Value::into_u16_vec)? {
+        for k in k.chunks_exact(4).skip(1) {
+            // (key, where its value stands: 0 is here, how many, the value)
+            if k[1] == 0 {
+                keys.insert(k[0], k[3]);
+            }
+        }
+    }
+    // (1025, what a pixel is: 1 an area, whose corner the file places, as where it does not say;
+    // 2 a point, whose middle)
+    let place = place(d, keys.get(&1025) != Some(&2))?;
+    let nodata = tag(d, 42113, Value::into_string)?.map(|t| read(&t)).transpose()?;
+    let items = tag(d, 42112, Value::into_string)?.map_or(Ok(Vec::new()), |x| items(&x))?;
+    let bands = number(d, 277, 1)? as usize;
+    let single = (tag(d, 258, Value::into_u64_vec)?.and_then(|b| b.first().copied()), tag(d, 339, Value::into_u64_vec)?.and_then(|b| b.first().copied())) == (Some(32), Some(3));
+    // Smaller copies of it may follow; a mask says what of it holds, which nothing here reads.
+    while d.more_images() {
+        d.next_image().map_err(|e| format!("tiff: {e}"))?;
+        if number(d, 254, 0)? & 4 != 0 {
+            return Err("tiff: a mask beside the numbers, which this baker does not read: have it written as no-data".into());
+        }
+    }
+    Ok(Head { width: width as usize, height: height as usize, bands, single, place, keys, nodata, items })
+}
+
+/// A whole number in `n` bytes, in the file's order.
+fn put(out: &mut Vec<u8>, le: bool, v: u64, n: usize) {
+    let b = v.to_le_bytes();
+    if le {
+        out.extend(&b[..n]);
     } else {
-        let rps = one(278, Some(height as f64))? as usize;
-        (width, rps.min(height).max(1), get(273).map(|e| e.nums.clone()).unwrap_or_default(), get(279).map(|e| e.nums.clone()).unwrap_or_default())
-    };
-    if bw == 0 || bh == 0 {
-        return Err("tiff: bad block size".into());
+        out.extend(b[..n].iter().rev());
     }
-    let across = width.div_ceil(bw);
-    let down = height.div_ceil(bh);
-    if offs.len() < across * down {
-        return Err(format!("tiff: {} block offsets, expected {}", offs.len(), across * down));
+}
+
+/// The numbers of a band (from 1), row by row from the first, as they are stored; NaN in a block
+/// the file leaves out.
+pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
+    let d = &mut reader(bytes)?;
+    let (width, height) = d.dimensions().map(|d| (d.0 as usize, d.1 as usize)).map_err(|e| format!("tiff: {e}"))?;
+    let bands = number(d, 277, 1)? as usize;
+    if !(1..=bands).contains(&band) {
+        return Err(format!("tiff: no band {band}, it has {bands}"));
     }
-    let fill = nodata.unwrap_or(f64::NAN) as f32;
-    for by in 0..down {
-        for bx in 0..across {
-            let k = by * across + bx;
-            let off = offs[k] as usize;
-            let len = counts.get(k).copied().unwrap_or(0.0) as usize;
-            if deflate {
-                if off == 0 || len == 0 {
-                    continue;
-                }
-                let raw = bytes.get(off..off + len).ok_or("tiff: block past the end")?;
-                let mut un = miniz_oxide::inflate::decompress_to_vec_zlib(raw).map_err(|e| format!("tiff: deflate: {e:?}"))?;
-                let row_bytes = bw * 4;
-                if un.len() < row_bytes * bh {
-                    return Err("tiff: short deflate block".into());
-                }
-                for r in 0..bh {
-                    let rowb = &mut un[r * row_bytes..(r + 1) * row_bytes];
-                    let vals: Vec<f32> = if predictor == 3.0 {
-                        // Floating-point predictor: byte differences along the row, then the
-                        // bytes of each value split into planes, most significant first.
-                        for i in 1..row_bytes {
-                            rowb[i] = rowb[i].wrapping_add(rowb[i - 1]);
-                        }
-                        (0..bw).map(|i| f32::from_be_bytes([rowb[i], rowb[bw + i], rowb[2 * bw + i], rowb[3 * bw + i]])).collect()
-                    } else {
-                        rowb.chunks_exact(4).map(|q| if le { f32::from_le_bytes([q[0], q[1], q[2], q[3]]) } else { f32::from_be_bytes([q[0], q[1], q[2], q[3]]) }).collect()
-                    };
-                    let row = by * bh + r;
-                    if row >= height {
-                        break;
-                    }
-                    for (col_in, v) in vals.into_iter().enumerate() {
-                        let col = bx * bw + col_in;
-                        if col < width {
-                            data[row * width + col] = v;
-                        }
-                    }
-                }
-                continue;
-            }
-            for r in 0..bh {
-                let row = by * bh + r;
-                if row >= height {
-                    break;
-                }
-                for col_in in 0..bw {
-                    let col = bx * bw + col_in;
-                    if col >= width {
-                        break;
-                    }
-                    let p = off + (r * bw + col_in) * 4;
-                    data[row * width + col] = if off == 0 || p + 4 > off + len { fill } else { c.f32(p)? };
-                }
+    let bits = tag(d, 258, Value::into_u64_vec)?.and_then(|b| b.first().copied()).unwrap_or(1);
+    if ![8, 16, 32, 64].contains(&bits) {
+        return Err(format!("tiff: numbers of {bits} bits"));
+    }
+    let format = tag(d, 339, Value::into_u64_vec)?.and_then(|f| f.first().copied()).unwrap_or(1);
+    let (pack, predictor) = (number(d, 259, STORED)?, number(d, 317, 1)?);
+    let apart = number(d, 284, 1)? == 2;
+    let tiled = tag(d, 322, Value::into_u64)?.is_some();
+    // Its blocks: how wide and high they are, where they begin and how long they are.
+    let (w, h, tags) = if tiled { (number(d, 322, 0)? as usize, number(d, 323, 0)? as usize, [324, 325]) } else { (width, number(d, 278, height as u64)?.min(height as u64) as usize, [273, 279]) };
+    let mut of = |n: u16| tag(d, n, Value::into_u64_vec)?.ok_or(format!("tiff: no tag {n}"));
+    let (from, long) = (of(tags[0])?, of(tags[1])?);
+    let (across, down) = (width.div_ceil(w.max(1)), height.div_ceil(h.max(1)));
+    let each = across * down;
+    if w == 0 || h == 0 || from.len() != each * if apart { bands } else { 1 } || long.len() != from.len() {
+        return Err("tiff: its blocks do not cover it".into());
+    }
+    let first = if apart { (band - 1) * each } else { 0 };
+    let per = if apart { 1 } else { bands };
+    let full = w.checked_mul(h).and_then(|n| n.checked_mul(per * bits as usize / 8)).ok_or("tiff: blocks too large")?;
+
+    // The same blocks of this band under a header of our own, a BigTIFF's.
+    let le = matches!(d.byte_order(), ByteOrder::LittleEndian);
+    let mut out: Vec<u8> = if le { b"II".to_vec() } else { b"MM".to_vec() };
+    for (v, n) in [(43, 2), (8, 2), (0, 2), (0, 8)] {
+        put(&mut out, le, v, n);
+    }
+    let (mut at, mut sizes) = (Vec::new(), Vec::new());
+    for n in first..first + each {
+        let (a, l) = (from[n] as usize, long[n] as usize);
+        at.push(out.len() as u64);
+        if a > 0 && l > 0 {
+            let b = a.checked_add(l).and_then(|e| bytes.get(a..e)).ok_or("tiff: a block past the file's end")?;
+            if pack == ZSTD {
+                let mut z = ruzstd::decoding::StreamingDecoder::new(b).map_err(|e| format!("tiff: zstd: {e}"))?;
+                // (never more than a block holds, whatever it says)
+                z.by_ref().take(full as u64).read_to_end(&mut out).map_err(|e| format!("tiff: zstd: {e}"))?;
+            } else {
+                out.extend(b);
             }
         }
+        let size = out.len() - at[at.len() - 1] as usize;
+        // (the last strip ends with the picture, a tile never does)
+        let whole = if tiled { full } else { full / h * h.min(height - (n - first) * h) };
+        if (pack == ZSTD || pack == STORED) && size > 0 && size < whole {
+            return Err("tiff: a block shorter than its numbers".into());
+        }
+        sizes.push(size as u64);
     }
-    Ok(Raster { width, height, data, origin, pixel, nodata, pixel_is_point })
+    let lists = [&at, &sizes].map(|l| {
+        let a = out.len() as u64;
+        l.iter().for_each(|v| put(&mut out, le, *v, 8));
+        a
+    });
+    let every = |n: u64| (per as u64, vec![n; per]);
+    let one = |n: usize| (1, vec![n as u64]);
+    // (tag, the bytes of a value, how many, the values or where they stand)
+    let mut entries = vec![(256, 4, one(width)), (257, 4, one(height)), (258, 2, every(bits)), (259, 2, one(if pack == ZSTD { STORED } else { pack } as usize)), (262, 2, one(1)), (277, 2, one(per)), (317, 2, one(predictor as usize)), (339, 2, every(format))];
+    let list = |k: usize| (each as u64, vec![if each == 1 { [&at, &sizes][k][0] } else { lists[k] }]);
+    entries.push((tags[0], 8, list(0)));
+    entries.push((tags[1], 8, list(1)));
+    entries.extend(if tiled { vec![(322, 4, one(w)), (323, 4, one(h))] } else { vec![(278, 4, one(h))] });
+    entries.sort_by_key(|e| e.0);
+    // (values that do not fit in their entry stand before the directory)
+    for (_, size, (n, v)) in entries.iter_mut().filter(|e| e.1 == 2 && e.2 .0 > 4) {
+        let a = out.len() as u64;
+        v.iter().for_each(|v| put(&mut out, le, *v, *size));
+        (*n, *v) = (per as u64, vec![a]);
+    }
+    let dir = out.len() as u64;
+    let mut start = Vec::new();
+    put(&mut start, le, dir, 8);
+    out[8..16].copy_from_slice(&start);
+    put(&mut out, le, entries.len() as u64, 8);
+    for (t, size, (n, v)) in entries {
+        put(&mut out, le, t as u64, 2);
+        put(&mut out, le, match size { 2 => 3, 4 => 4, _ => 16 }, 2);
+        put(&mut out, le, n, 8);
+        let to = out.len() + 8;
+        let inside = n as usize * size <= 8;
+        v.iter().for_each(|v| put(&mut out, le, *v, if inside { size } else { 8 }));
+        out.resize(to, 0);
+    }
+    put(&mut out, le, 0, 8);
+
+    let d = &mut reader(&out)?;
+    let mut all = vec![f64::NAN; width * height];
+    let skip = if apart { 0 } else { band - 1 };
+    for n in 0..each {
+        if sizes[n] == 0 {
+            continue;
+        }
+        let (bw, _) = d.chunk_data_dimensions(n as u32);
+        let (x, y) = (n % across * w, n / across * h);
+        let mut lay = |v: &mut dyn Iterator<Item = f64>| {
+            for (m, v) in v.enumerate().filter(|(m, _)| m % per == skip) {
+                let (col, row) = (m / per % bw as usize, m / per / bw as usize);
+                all[(y + row) * width + x + col] = v;
+            }
+        };
+        match d.read_chunk(n as u32).map_err(|e| format!("tiff: {e}"))? {
+            DecodingResult::U8(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::U16(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::U32(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::U64(v) => lay(&mut v.into_iter().map(|v| v as f64)),
+            DecodingResult::I8(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::I16(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::I32(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::I64(v) => lay(&mut v.into_iter().map(|v| v as f64)),
+            DecodingResult::F16(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::F32(v) => lay(&mut v.into_iter().map(f64::from)),
+            DecodingResult::F64(v) => lay(&mut v.into_iter()),
+        }
+    }
+    Ok(all)
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::outside::{file, geotiff};
 
-    /// A tiny tiled little-endian float TIFF (5 x 3 pixels, 4 x 2 tiles: two tiles across,
-    /// two down, the last tile sparse) with GeoTIFF pixel size, tie point and nodata.
-    pub fn synthetic(le: bool) -> Vec<u8> {
-        let (w, h, tw, th) = (5u32, 3u32, 4u32, 2u32);
-        let mut out: Vec<u8> = Vec::new();
-        let u16b = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
-        let u32b = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
-        out.extend_from_slice(if le { b"II" } else { b"MM" });
-        out.extend_from_slice(&u16b(42));
-        out.extend_from_slice(&u32b(0)); // IFD offset, patched below
-        // Tile data: 3 stored tiles of 4x2 floats; value = 10 * row + col (+0.5).
-        let mut offsets = Vec::new();
-        for (tx, ty) in [(0u32, 0u32), (1, 0), (0, 1)] {
-            offsets.push(out.len() as u32);
-            for r in 0..th {
-                for c in 0..tw {
-                    let (row, col) = (ty * th + r, tx * tw + c);
-                    let v = 10.0 * row as f32 + col as f32 + 0.5;
-                    out.extend_from_slice(&u32b(v.to_bits()));
-                }
-            }
+    #[test]
+    fn a_photos_colours_are_read_band_by_band() {
+        let b = file("photo");
+        let h = head(&b).unwrap();
+        assert_eq!((h.width, h.height, h.bands, h.nodata), (20, 10, 3, None));
+        for n in 0..3 {
+            assert_eq!(band(&b, n + 1).unwrap(), (0..200).map(|v| ((v + 50 * n) % 256) as f64).collect::<Vec<_>>());
         }
-        offsets.push(0); // sparse
-        let pix_at = out.len() as u32;
-        for v in [2.0f64, 2.0, 0.0] {
-            out.extend_from_slice(&if le { v.to_le_bytes() } else { v.to_be_bytes() });
-        }
-        let tie_at = out.len() as u32;
-        for v in [0.0f64, 0.0, 0.0, 1000.0, 5000.0, 0.0] {
-            out.extend_from_slice(&if le { v.to_le_bytes() } else { v.to_be_bytes() });
-        }
-        let off_at = out.len() as u32;
-        for o in &offsets {
-            out.extend_from_slice(&u32b(*o));
-        }
-        let cnt_at = out.len() as u32;
-        for o in &offsets {
-            out.extend_from_slice(&u32b(if *o == 0 { 0 } else { tw * th * 4 }));
-        }
-        let nodata_at = out.len() as u32;
-        out.extend_from_slice(b"-9999\0");
-        if out.len() % 2 == 1 {
-            out.push(0);
-        }
-        let ifd = out.len() as u32;
-        let p = &mut out;
-        p[4..8].copy_from_slice(&u32b(ifd));
-        let entries: Vec<(u16, u16, u32, [u8; 4])> = vec![
-            (256, 3, 1, pad2(u16b(w as u16))),
-            (257, 3, 1, pad2(u16b(h as u16))),
-            (258, 3, 1, pad2(u16b(32))),
-            (259, 3, 1, pad2(u16b(1))),
-            (277, 3, 1, pad2(u16b(1))),
-            (322, 3, 1, pad2(u16b(tw as u16))),
-            (323, 3, 1, pad2(u16b(th as u16))),
-            (324, 4, 4, u32b(off_at)),
-            (325, 4, 4, u32b(cnt_at)),
-            (339, 3, 1, pad2(u16b(3))),
-            (33550, 12, 3, u32b(pix_at)),
-            (33922, 12, 6, u32b(tie_at)),
-            (42113, 2, 6, u32b(nodata_at)),
-        ];
-        p.extend_from_slice(&u16b(entries.len() as u16));
-        for (tag, typ, cnt, val) in entries {
-            p.extend_from_slice(&u16b(tag));
-            p.extend_from_slice(&u16b(typ));
-            p.extend_from_slice(&u32b(cnt));
-            p.extend_from_slice(&val);
-        }
-        p.extend_from_slice(&u32b(0));
-        out
-    }
-
-    fn pad2(b: [u8; 2]) -> [u8; 4] {
-        [b[0], b[1], 0, 0]
-    }
-
-    /// A little-endian float GeoTIFF of one strip: `w` x `h` pixels `data` (row 0 north),
-    /// pixel size `px` (x, y) and the north-west corner of pixel (0, 0) at `corner` (x, y):
-    /// a geographic tile as the national lidar's, for tests.
-    pub fn geotiff(w: usize, h: usize, data: &[f32], px: [f64; 2], corner: [f64; 2]) -> Vec<u8> {
-        assert_eq!(data.len(), w * h);
-        let mut out: Vec<u8> = b"II".to_vec();
-        out.extend_from_slice(&42u16.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
-        let data_at = out.len() as u32;
-        for v in data {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        let pix_at = out.len() as u32;
-        for v in [px[0], px[1], 0.0] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        let tie_at = out.len() as u32;
-        for v in [0.0, 0.0, 0.0, corner[0], corner[1], 0.0] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        let nodata_at = out.len() as u32;
-        out.extend_from_slice(b"-9999\0");
-        if out.len() % 2 == 1 {
-            out.push(0);
-        }
-        let ifd = out.len() as u32;
-        out[4..8].copy_from_slice(&ifd.to_le_bytes());
-        let short = |v: u16| pad2(v.to_le_bytes());
-        let entries: Vec<(u16, u16, u32, [u8; 4])> = vec![
-            (256, 4, 1, (w as u32).to_le_bytes()),
-            (257, 4, 1, (h as u32).to_le_bytes()),
-            (258, 3, 1, short(32)),
-            (259, 3, 1, short(1)),
-            (273, 4, 1, data_at.to_le_bytes()),
-            (277, 3, 1, short(1)),
-            (278, 4, 1, (h as u32).to_le_bytes()),
-            (279, 4, 1, ((w * h * 4) as u32).to_le_bytes()),
-            (339, 3, 1, short(3)),
-            (33550, 12, 3, pix_at.to_le_bytes()),
-            (33922, 12, 6, tie_at.to_le_bytes()),
-            (42113, 2, 6, nodata_at.to_le_bytes()),
-        ];
-        out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-        for (tag, typ, cnt, val) in entries {
-            out.extend_from_slice(&tag.to_le_bytes());
-            out.extend_from_slice(&typ.to_le_bytes());
-            out.extend_from_slice(&cnt.to_le_bytes());
-            out.extend_from_slice(&val);
-        }
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out
+        assert!(band(&b, 4).unwrap_err().contains("no band 4"));
     }
 
     #[test]
-    fn reads_tiny_tiled_float_tiff() {
-        for le in [true, false] {
-            let r = read_f32(&synthetic(le)).expect("parse");
-            assert_eq!((r.width, r.height), (5, 3));
-            assert_eq!(r.get(0, 0), 0.5);
-            assert_eq!(r.get(4, 0), 4.5, "second tile across");
-            assert_eq!(r.get(3, 1), 13.5);
-            assert_eq!(r.get(2, 2), 22.5, "second tile row");
-            assert_eq!(r.get(4, 2), -9999.0, "sparse tile = nodata");
-            assert_eq!(r.nodata, Some(-9999.0));
-            assert_eq!(r.pixel, Some([2.0, 2.0]));
-            assert_eq!(r.origin, Some([1000.0, 5000.0]));
+    fn a_file_cut_short_or_in_disorder_is_an_error() {
+        let b = geotiff(3, 2, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2.0, 1.0], [10.0, 20.0], 25832);
+        assert_eq!(band(&b, 1).unwrap(), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        assert_eq!(head(&b).unwrap().place, Some([11.0, 2.0, 0.0, 19.5, 0.0, -1.0]));
+        for n in [0, 4, 7, 20, 60, b.len() - 100] {
+            assert!(head(&b[..n]).is_err(), "{n}");
         }
-        assert!(read_f32(b"not a tiff").is_err());
+        let with = |tag: u16, value: u32| {
+            let mut c = b.clone();
+            let at = (b.len() - 184..b.len()).find(|&n| b[n..n + 2] == tag.to_le_bytes() && b[n + 8..].len() > 4).unwrap();
+            c[at + 8..at + 12].copy_from_slice(&value.to_le_bytes());
+            c
+        };
+        assert!(band(&with(273, 1_000_000), 1).unwrap_err().contains("past the file's end"));
+        assert!(band(&with(279, 8), 1).is_err(), "a block shorter than its numbers");
+        assert!(band(&with(259, 7), 1).is_err(), "a compression it does not read");
+        assert!(band(&with(258, 12), 1).unwrap_err().contains("12 bits"));
+        // A block the file leaves out has no numbers.
+        assert!(band(&with(279, 0), 1).unwrap().iter().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn a_scale_is_the_bands_it_is_given_for() {
+        let i = items("<GDALMetadata>\n  <Item name=\"OFFSET\" sample=\"1\" role=\"offset\">5</Item>\n  <Item name=\"A\">b</Item>\n  <Item name=\"SCALE\" role=\"scale\">0.01</Item>\n</GDALMetadata>").unwrap();
+        let h = Head { width: 1, height: 1, bands: 2, single: false, place: None, keys: BTreeMap::new(), nodata: None, items: i };
+        assert_eq!((h.says(1, "scale"), h.says(2, "scale"), h.says(1, "offset"), h.says(2, "offset")), (Some("0.01"), Some("0.01"), None, Some("5")));
     }
 }

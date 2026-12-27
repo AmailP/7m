@@ -2,12 +2,16 @@
 //! region is ([`Region`], from its files alone), a grid of heights ([`Dem`]), and the
 //! terrain and surface models on one grid ([`Region::read`]).
 
-use crate::ascgrid;
-use crate::geo::{latlon_to_utm, LocalFrame};
-use crate::mosaic::{self, Mosaic};
-use crate::{tiff, NATIONAL, TRENTO};
-use m7_inputs::{Entry, Inputs, Source};
+use crate::geo::{latlon_to_utm, utm_to_latlon, Tangent};
+use crate::heights::Tile;
+use crate::mosaic::Mosaic;
+use crate::nodes::{each, Grid, Sums, BAND};
+use m7_inputs::{Entry, Inputs};
 use m7_open_format::NODE;
+
+/// How much wider than the nodes are apart a pixel may be: a map's metres are up to so much
+/// longer or shorter than the ground's (an equal-area map of a continent: 1 % at its edges).
+const WIDER: f64 = 1.02;
 
 /// Files of one kind of a region, in the list's order.
 #[derive(Clone)]
@@ -22,71 +26,107 @@ impl Files<'_> {
     }
 }
 
-/// A region's lidar: `<region>/ground/` (the bare-earth terrain model) and
-/// `<region>/surface/` (the first-return surface model), of one source.
+/// A region's lidar: the files whose role is `ground` (the bare-earth terrain model) and those
+/// whose role is `surface` (the first-return surface model), of one source.
 pub struct Region<'a> {
-    pub source: Source,
+    /// Its source's place among the inputs'.
+    pub source: usize,
     ground: Files<'a>,
     surface: Files<'a>,
-    /// The UTM zone of the source's grid.
+    /// The spacing of the metric grid its pixels are copies of [m], where they are.
+    copies: Option<f64>,
+    /// The UTM zone its middle lies in.
     pub zone: u32,
     /// The box round its terrain files [xmin, ymin, xmax, ymax], UTM, on whole even metres.
     pub bbox: [f64; 4],
 }
 
-/// The box round boxes.
-fn hull(all: impl IntoIterator<Item = [f64; 4]>) -> [f64; 4] {
-    all.into_iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+/// The box [x0, y0, x1, y1] round points.
+fn hull(all: impl IntoIterator<Item = [f64; 2]>) -> [f64; 4] {
+    all.into_iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[0]), a[3].max(b[1])])
+}
+
+/// The spacing a source's description gives the grid its pixels are copies of [m].
+fn copies(says: &str) -> Result<f64, String> {
+    let of = says.strip_prefix("copies of a ").and_then(|s| s.strip_suffix(" m UTM grid")).and_then(|s| s.parse::<f64>().ok());
+    of.filter(|c| *c > 0.0 && *c <= NODE).ok_or(format!("cells = {says}: not 'copies of a {NODE} m UTM grid', or of a closer one"))
 }
 
 impl<'a> Region<'a> {
-    pub fn of(inputs: &'a Inputs, name: &str) -> Result<Region<'a>, String> {
-        let files = |kind: &str| Files { inputs, entries: inputs.entries().iter().filter(|e| e.path.rsplit_once('/').is_some_and(|p| p.0 == format!("{name}/{kind}"))).collect() };
+    /// The region of this name; None where it has no lidar.
+    pub fn of(inputs: &'a Inputs, name: &str) -> Result<Option<Region<'a>>, String> {
+        let files = |role: &str| Files { inputs, entries: inputs.entries().iter().filter(|e| e.region() == name && e.role == role).collect() };
         let (ground, surface) = (files("ground"), files("surface"));
-        let source = ground.entries.first().ok_or(format!("{name}: no terrain model in {name}/ground"))?.source;
-        for e in inputs.entries().iter().filter(|e| e.region() == name) {
-            if !ground.entries.contains(&e) && !surface.entries.contains(&e) {
-                return Err(format!("{}: a region's files are in {name}/ground and {name}/surface", e.path));
-            }
-            if e.source != source || (e.source != NATIONAL && e.source != TRENTO) {
-                return Err(format!("{}: a region is one lidar's, '{}' beside '{}'", e.path, e.source.name, source.name));
-            }
-        }
-        let named = |e: &Entry, x: String| format!("{}: {x}", e.path);
-        let (zone, bbox) = if source == TRENTO {
-            // The Province's own zone, ETRS89 / UTM 32N (EPSG:25832).
-            let of = |e: &&Entry| ascgrid::header(&ground.bytes(e)?).map(|h| h.bbox()).map_err(|x| named(e, x));
-            (32, hull(ground.entries.iter().map(of).collect::<Result<Vec<_>, _>>()?))
-        } else {
-            let of = |e: &&Entry| tiff::read_f32(&ground.bytes(e)?).and_then(|r| mosaic::extent(&r)).map_err(|x| named(e, x));
-            let d = ground.entries.iter().map(of).collect::<Result<Vec<_>, _>>()?;
-            // The zone its middle lies in: a wrong one stops the bake, no grid being found
-            // in it (`Mosaic::lattice`).
-            let b = hull(d.iter().copied());
-            let zone = ((0.5 * (b[0] + b[2]) + 180.0) / 6.0).floor() as u32 + 1;
-            let corners = d.iter().flat_map(|b| [[b[1], b[0]], [b[1], b[2]], [b[3], b[0]], [b[3], b[2]]]);
-            (zone, hull(corners.map(|c| latlon_to_utm(c[0], c[1], zone)).map(|u| [u[0], u[1], u[0], u[1]])))
+        let Some(first) = ground.entries.first() else {
+            return if surface.entries.is_empty() { Ok(None) } else { Err(format!("{name}: a surface model and no terrain model")) };
         };
-        let [a, b, c, d] = bbox.map(|v| v / NODE);
-        Ok(Region { source, ground, surface, zone, bbox: [a.floor(), b.floor(), c.ceil(), d.ceil()].map(|v| v * NODE) })
+        let source = &inputs.sources()[first.source];
+        if let Some(e) = ground.entries.iter().chain(&surface.entries).find(|e| e.source != first.source) {
+            return Err(format!("{}: a region is one lidar's, '{}' beside '{}'", e.path, inputs.sources()[e.source].name, source.name));
+        }
+        let copies = source.says("cells").map(|c| copies(c).map_err(|x| format!("'{}': {x}", source.name))).transpose()?;
+        let mut round = Vec::new();
+        for e in &ground.entries {
+            round.extend(Tile::of(&ground, e)?.outline());
+        }
+        // The zone its middle lies in: a wrong one stops the bake, no grid being found in it
+        // (`Mosaic::lattice`).
+        let b = hull(round.iter().copied());
+        let zone = ((0.5 * (b[1] + b[3]) + 180.0) / 6.0).floor() as u32 + 1;
+        let [a, b, c, d] = hull(round.iter().map(|p| latlon_to_utm(p[0], p[1], zone))).map(|v| v / NODE);
+        // (a side that lies on a whole one but for the last digits is there)
+        let bbox = [(a + 1e-6).floor(), (b + 1e-6).floor(), (c - 1e-6).ceil(), (d - 1e-6).ceil()].map(|v| v * NODE);
+        Ok(Some(Region { source: first.source, ground, surface, copies, zone, bbox }))
     }
 
     /// The region's two models on the nodes of a frame, at whole multiples of [`NODE`] there: the
     /// nodes the game's ground lattice is anchored on. A node without a source cell is a hole.
     ///
-    /// The Province's cells are averaged as they are ([`ascgrid::load_frame`]). The national
-    /// lidar's geographic pixels are nearest-neighbour copies of a 2 m UTM grid: that grid is
-    /// recovered ([`Mosaic::lattice`], [`Mosaic::reconstruct`]) and averaged by the same rule
-    /// ([`ascgrid::grid_frame`]).
-    pub fn read(&self, frame: &LocalFrame) -> Result<Lidar, String> {
-        let to_local = |u: [f64; 2]| frame.to_local(u);
+    /// The files' own pixels are averaged ([`crate::nodes`]). Where they are copies of a metric
+    /// grid's cells, that grid is found again ([`Mosaic::lattice`], [`Mosaic::reconstruct`]) and
+    /// averaged by the same rule.
+    pub fn read(&self, frame: &Tangent) -> Result<Lidar, String> {
+        let name = &self.ground.inputs.sources()[self.source].name;
+        let of_utm = |u: [f64; 2]| {
+            let ll = utm_to_latlon(u[0], u[1], self.zone);
+            frame.latlon_to_local(ll[0], ll[1])
+        };
+        let b = self.bbox;
+        let sides = (0..=100).map(|n| n as f64 / 100.0).flat_map(|f| {
+            let (e, n) = (b[0] + (b[2] - b[0]) * f, b[1] + (b[3] - b[1]) * f);
+            [[e, b[1]], [e, b[3]], [b[0], n], [b[2], n]]
+        });
+        let bounds = hull(sides.map(of_utm));
         let model = |files: &Files| -> Result<(Dem, Option<[f64; 2]>), String> {
-            if self.source == TRENTO {
-                return Ok((ascgrid::load_frame(files, self.bbox, NODE, &to_local)?, None));
+            let mut sums = Sums::new(bounds, NODE)?;
+            if let Some(cell) = self.copies {
+                let m = Mosaic::load(files)?;
+                let phase = m.lattice(self.zone, cell).ok_or(format!("{name}: no {cell} m UTM grid found under its pixels"))?.0;
+                let g = m.reconstruct(self.zone, phase, cell, self.bbox);
+                let local = |c: f64, r: f64| of_utm([g.e0 + c * g.cell, g.n0 - r * g.cell]);
+                let g = Grid { cols: g.nx, rows: g.nz, h: &g.h, local: &local };
+                each(g.rows.div_ceil(BAND), |n| g.band(n, NODE)).iter().for_each(|p| sums.add(p));
+                return Ok((sums.means(), Some(phase)));
             }
-            let m = Mosaic::load(files)?;
-            let phase = m.lattice(self.zone, NODE).ok_or(format!("{}: no {NODE} m UTM grid found under the geographic pixels", self.source.name))?.0;
-            Ok((ascgrid::grid_frame(&m.reconstruct(self.zone, phase, NODE, self.bbox), self.bbox, NODE, &to_local)?, Some(phase)))
+            let parts = each(files.entries.len(), |n| {
+                let e = files.entries[n];
+                let t = Tile::of(files, e)?;
+                let h = t.heights(files, e)?;
+                let local = |c: f64, r: f64| {
+                    let ll = t.latlon(c, r);
+                    frame.latlon_to_local(ll[0], ll[1])
+                };
+                let g = Grid { cols: t.cols, rows: t.rows, h: &h, local: &local };
+                let p = g.pixel();
+                if p.iter().any(|p| *p > NODE * WIDER) {
+                    return Err(format!("{}: pixels of {:.2} m by {:.2} m: the ground's nodes are {NODE} m apart, and only pixels as close or closer are averaged onto them", t.path, p[0], p[1]));
+                }
+                Ok((0..g.rows.div_ceil(BAND)).map(|n| g.band(n, NODE)).collect::<Vec<_>>())
+            });
+            for p in parts {
+                p?.iter().for_each(|p| sums.add(p));
+            }
+            Ok((sums.means(), None))
         };
         let (dtm, a) = model(&self.ground)?;
         if self.surface.entries.is_empty() {
@@ -95,7 +135,7 @@ impl<'a> Region<'a> {
         let (dsm, b) = model(&self.surface)?;
         if let (Some(a), Some(b)) = (a, b) {
             if (0..2).any(|k| (a[k] - b[k]).abs() >= 0.05) {
-                return Err(format!("{}: the surface model's grid lies at {b:?}, the terrain model's at {a:?}", self.source.name));
+                return Err(format!("{name}: the surface model's grid lies at {b:?}, the terrain model's at {a:?}"));
             }
         }
         Ok(Lidar { dtm, dsm: Some(dsm) })
@@ -129,8 +169,9 @@ pub struct Lidar {
 #[cfg(test)]
 mod frame_lidar_tests {
     use super::*;
+    use crate::geo::LocalFrame;
 
-    /// Geographic lidar pixels (0.00002 deg, as the national lidar's) made by nearest-
+    /// Geographic lidar pixels (0.00002 deg) made by nearest-
     /// neighbour copy of a 2 m UTM grid of a sloping plane, read in a world frame: the
     /// grid's nodes are recovered and block-averaged onto 2 m nodes at whole multiples of
     /// 2 m in the frame, each node the plain mean of the source nodes in its square.
@@ -151,12 +192,12 @@ mod frame_lidar_tests {
                 data[r * w + c] = plane(snap(u[0], pe), snap(u[1], pn)) as f32;
             }
         }
-        let s = crate::outside::sources(&[("r/ground/a.tif".into(), tiff::tests::geotiff(w, h, &data, [px, px], corner), NATIONAL)]);
+        let s = crate::outside::sources(&[("r/ground/a.tif".into(), crate::outside::geotiff(w, h, &data, [px, px], corner, 4326), crate::outside::COPIED)]);
         let r = &s.regions().unwrap()[0];
         let bbox = r.bbox;
         assert_eq!((r.zone, bbox.map(|v| v % 2.0)), (zone, [0.0; 4]));
         let frame = LocalFrame::tangent(38.026, 14.134, zone);
-        let l = r.read(&frame).unwrap();
+        let l = r.read(&frame.tangent.unwrap()).unwrap();
         assert!(l.dsm.is_none());
         let d = &l.dtm;
         assert_eq!((d.x0 % 2.0, d.z0 % 2.0), (0.0, 0.0));

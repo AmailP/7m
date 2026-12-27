@@ -18,9 +18,9 @@ fn run(out: &Path, args: &[&str]) -> Output {
 #[test]
 fn a_folder_that_was_not_reviewed_is_not_baked() {
     // A right file under a right line, in a region of the reviewed list and in one of its own.
-    for path in ["busa/ground/x.asc", "new/ground/x.asc"] {
+    for path in ["busa/ground/x.tif", "new/ground/x.tif"] {
         let (at, out) = (folder("in"), folder("out"));
-        let b = b"ncols 1\nnrows 1\nxllcorner 0\nyllcorner 0\ncellsize 2\n5\n";
+        let b = include_bytes!("data/plain.tif");
         std::fs::create_dir_all(at.join(path).parent().unwrap()).unwrap();
         std::fs::write(at.join(path), b).unwrap();
         std::fs::write(at.join(m7_inputs::LIST), format!("{path}\t{}\t{}\tLiDAR PAT\tCC BY 4.0\ta test\n", m7_inputs::sha256(b), b.len())).unwrap();
@@ -30,7 +30,7 @@ fn a_folder_that_was_not_reviewed_is_not_baked() {
         assert!(said.contains(&format!("{path}: not on the reviewed list this program carries")), "{said}");
         assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "something was written");
         // The reviewed files of a region it has are missed.
-        assert_eq!(said.contains("missing: the reviewed list has it in this region"), path == "busa/ground/x.asc", "{said}");
+        assert_eq!(said.contains("missing: the reviewed list has it in this region"), path == "busa/ground/x.tif", "{said}");
     }
 }
 

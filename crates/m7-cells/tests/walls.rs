@@ -17,7 +17,7 @@ const WALLED: [(&str, &[&str]); 6] = [
     ("m7-osm-format", &["m7-cells"]),
     ("m7-open-format", &["m7-cells"]),
     ("m7-osm", &["m7-cells", "m7-inputs", "m7-osm-format", "serde_json"]),
-    ("m7-open", &["m7-cells", "m7-inputs", "m7-open-format", "miniz_oxide"]),
+    ("m7-open", &["crs-definitions", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ruzstd", "tiff"]),
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs. (It does
@@ -159,7 +159,7 @@ fn reaches_out(file: &str, l: &str) -> bool {
         "fs", "File", "OpenOptions", "read_dir", "read_link", "canonicalize", "stdin", "process", "Command", "net", "env", "option_env", "os", "extern", "unsafe", "asm",
         "macro_rules", "cfg_attr",
     ];
-    let door = ["Inputs", "Source", "Form", "m7_inputs", "held_to", "REVIEWED"];
+    let door = ["Inputs", "Source", "Takes", "Form", "m7_inputs", "held_to", "TAKES", "DESCRIBED", "REVIEWED"];
     let baker = file.starts_with("m7-osm/") || file.starts_with("m7-open/");
     words(l).any(|w| bare.contains(&w) || w.starts_with("include") || baker && door.contains(&w))
 }
@@ -224,12 +224,63 @@ fn only_the_door_opens_a_file() {
         "include_bytes!(\"x\")",
         "p.read_dir()",
         "m7_inputs::Inputs::open(root, &[MAP], LINE)",
-        "Sources::held_to(root, &format!(\"{REVIEWED}{LINE}\"))",
+        "Sources::held_to(root, DESCRIBED, &format!(\"{REVIEWED}{LINE}\"))",
     ] {
         assert!(reaches_out("m7-open/x.rs", l), "{l}");
     }
     for t in ["# [path = \"x.rs\"]\nmod x;\n", "#[path = r\"../x.rs\"]\npub mod x;\n", "#![allow(unused)]\n", "#! // x\n[path = \"x.rs\"]\n", "#[ // the map\npath = \"x.rs\"]\nmod x;\n", "#[\npath = \"x.rs\"\n]\nmod x;\n", "/*\n// */ let a = 1;\n", "\n#[cfg(test)]\nmod tests {\n} pub mod z {\n}\n", "\n#[cfg(test)]\nmod tests {\n}\nfn f() {\n}\n"] {
         assert!(code("x", t).is_err(), "{t}");
+    }
+}
+
+/// The texts a line of code has.
+fn texts(l: &str) -> impl Iterator<Item = &str> {
+    l.split('"').skip(1).step_by(2)
+}
+
+/// What of these a line of a baker's code names: a source's name anywhere, a folder or a file as a
+/// text or a word of one.
+fn named<'a>(l: &str, sources: &'a BTreeSet<String>, places: &'a BTreeSet<String>) -> Option<&'a String> {
+    let low = l.to_lowercase();
+    let word = |t: &str, p: &str| t.split(|c: char| !c.is_alphanumeric() && !"_-.".contains(c)).any(|w| w.trim_matches('.') == p);
+    sources.iter().find(|s| low.contains(&s.to_lowercase())).or_else(|| places.iter().find(|p| texts(l).any(|t| word(t, p))))
+}
+
+#[test]
+fn no_source_file_or_place_stands_in_the_bakers_code() {
+    // All there are, from the lists and the descriptions the bakers carry.
+    let (mut sources, mut places): (BTreeSet<String>, BTreeSet<String>) = Default::default();
+    for f in ["osm", "open"] {
+        let read = |n: &str| std::fs::read_to_string(crates().join("../packaging/inputs").join(n)).unwrap();
+        for l in read(&format!("{f}.txt")).lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = l.split('\t').collect();
+            sources.insert(f[3].into());
+            places.extend(f[0].split('/').map(String::from));
+        }
+        let text = read(&format!("{f}-sources.txt"));
+        sources.extend(text.lines().filter_map(|l| Some(l.strip_prefix('[')?.strip_suffix(']')?.to_string())));
+    }
+    assert!(sources.len() >= 4 && places.len() > 700);
+    // (what a folder is to a baker, which two folders happen to be called too)
+    places.retain(|p| !["ground", "surface"].contains(&p.as_str()));
+    let mut found = Vec::new();
+    for name in ["m7-inputs", "m7-osm", "m7-open"] {
+        for p in std::fs::read_dir(crates().join(name).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.ends_with("outside.rs")) {
+            let t = std::fs::read_to_string(&p).unwrap();
+            for l in code(name, &t).unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
+                if let Some(n) = named(l, &sources, &places) {
+                    found.push(format!("{n}: {l}"));
+                }
+            }
+        }
+    }
+    // The one that is there: what the map's service writes at the head of an extract, by which the
+    // door knows the map whatever a file is called, to keep it out of the other baker.
+    assert_eq!(found, ["OpenStreetMap: before(b\"\\\"osm3s\\\"\") && before(b\"www.openstreetmap.org\")"]);
+    // What this looks for.
+    let place = places.iter().find(|p| p.contains('.')).unwrap();
+    for l in [format!("if name == \"{}\" {{", sources.first().unwrap()), format!("const F: &str = \"{place}\";"), format!("let at = \"x/{place}\";"), "const DIR: &str = \"copernicus\";".to_string()] {
+        assert!(named(&l, &sources, &places).is_some(), "{l}");
     }
 }
 

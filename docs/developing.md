@@ -146,24 +146,29 @@ Workspace:
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
-  v12): `cargo run --release -p m7-osm -- OUT_DIR FOR_OSM [BRICK...]`.
+  v12): `cargo run --release -p m7-osm -- OUT_DIR OSM_SOURCES [BRICK...]`.
 - `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
-  `cargo run --release -p m7-open -- OUT_DIR FOR_OPEN [BRICK...]`.
-  `FOR_OSM` and `FOR_OPEN` are the bakers' input folders. A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
+  `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES [BRICK...]`.
+  `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
   file its path, SHA-256, bytes, source, licence and origin, tabs between. The baker stops on
-  anything not on it, on a content that is not its source's, and on a line that is not in the
+  anything not on it, on a content that is not its folder's, and on a line that is not in the
   reviewed list the program carries (`packaging/inputs/osm.txt`, `open.txt`). To add a file: put
-  it in the folder, add its line to both lists, and have the change to `packaging/inputs/` reviewed; a source that is new also
-  needs its row in the baker's `SOURCES` and its credit in `packaging/world/v12/`. The map
-  never goes into `for-open/`, nor anything made from it.
+  it in the folder, add its line to both lists, and have the change to `packaging/inputs/` reviewed. A new folder or source is described in
+  `packaging/inputs/osm-sources.txt` or `open-sources.txt` (their heads say how), with its credit in
+  `packaging/world/v12/`, and needs no code. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
+  (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
+  a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
+  says, and the baker stops where neither does. The map never goes into `sources/open/`, nor anything made from it.
+  `M7_FOR_OPEN=... cargo test --release -p m7-open --lib -- --ignored every_file` reads a whole folder of heights and
+  prints each source's range (2 s).
 - `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
 - `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists: what has no
   source. Its test `walls` reads `Cargo.lock` and the walled crates' sources: a new crate, a new
   dependency behind the walls, a new line of a manifest there (`tests/data/manifests.txt`) or one that
   opens a file (`tests/data/reaches_out.txt`) is entered there, and seen in review.
-- `scripts/bake-shut-in.sh NEW_OUT_DIR FOR_OSM FOR_OPEN [COMPARE_DIR]` (macOS) bakes both folders with
+- `scripts/bake-shut-in.sh NEW_OUT_DIR OSM_SOURCES OPEN_SOURCES [COMPARE_DIR]` (macOS) bakes both folders with
   everything but each baker's own input shut to it. An extract newly fetched from the map's
   service is checked before its line is approved: `M7_FOR_OSM=... cargo test --release -p m7-osm
   -- --ignored fetched`.

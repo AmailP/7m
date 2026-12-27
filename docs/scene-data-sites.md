@@ -26,6 +26,14 @@ page adds how each site works and what to watch for.
   and tell the owner.
 - Fetch only the tiles the scene needs (its window plus a margin), not whole regions.
 
+## Where the bakers read them
+
+The bakers of format v12 read files in the form `packaging/inputs/open.txt` and `osm.txt` list, not
+as the sites give them: heights as GeoTIFFs, unchanged in value, each line's last column saying what
+was done to the file. A new source is described in `packaging/inputs/open-sources.txt`: its licence, credit
+and folders, and what its files leave out, most often the unit of the heights and what they are measured from.
+Take both from the publisher's own page.
+
 ## The sites
 
 ### Lidar: Ministry of the Environment, "Download Banca Dati PST"

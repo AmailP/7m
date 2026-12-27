@@ -1,4 +1,4 @@
-//! `m7-osm OUT_DIR INPUT_DIR [BRICK...]`: the ODbL Baker. OpenStreetMap in, `OUT_DIR/osm/` out.
+//! `m7-osm OUT_DIR INPUT_DIR [BRICK...]`: the ODbL Baker. The map in, `OUT_DIR/osm/` out.
 
 use m7_cells::object::chosen;
 use std::path::Path;
@@ -28,6 +28,6 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("the ODbL Baker\nusage: m7-osm OUT_DIR INPUT_DIR [BRICK...]\n  writes OUT_DIR/osm/ from OpenStreetMap: the files of INPUT_DIR, each on its list\n  (sources.txt) and on the reviewed one (packaging/inputs/osm.txt).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
+    eprintln!("the ODbL Baker\nusage: m7-osm OUT_DIR INPUT_DIR [BRICK...]\n  writes OUT_DIR/osm/ from the map: the files of INPUT_DIR, each on its list\n  (sources.txt) and on the reviewed one (packaging/inputs/osm.txt).\n  BRICK: a brick to bake, by its cell's token (such as 13173bc); all when none is named");
     std::process::exit(2);
 }

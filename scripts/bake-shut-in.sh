@@ -4,13 +4,13 @@
 # Shut is the content of every file under /Users, /Volumes, /private, /opt, /usr/local,
 # /Library and /Applications, the other baker's output too; a file's size can still be asked.
 # With a set to compare (the OUT_DIR of an ordinary bake), the two must be the same bytes.
-#   scripts/bake-shut-in.sh NEW_OUT_DIR FOR_OSM FOR_OPEN [COMPARE_DIR]
+#   scripts/bake-shut-in.sh NEW_OUT_DIR OSM_SOURCES OPEN_SOURCES [COMPARE_DIR]
 # macOS only (sandbox-exec). It builds the two programs first.
 set -eu
 [ $# -ge 3 ] || { sed -n '2,8p' "$0"; exit 2; }
 [ ! -e "$1" ] || { echo "bake-shut-in: $1 is there already" >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)
-mkdir -p "$1/for-osm" "$1/for-open"
+mkdir -p "$1/by-osm" "$1/by-open"
 out=$(cd "$1" && pwd -P); osm=$(cd "$2" && pwd -P); open=$(cd "$3" && pwd -P)
 [ $# -lt 4 ] || compare=$(cd "$4" && pwd -P)
 cd "$here"
@@ -35,14 +35,14 @@ bake() { # BAKER INPUT OUTPUT and what must be shut to it
     done
     shut "$1" "$2" "$3" "$bin/$1" "$3" "$2"
 }
-bake m7-osm "$osm" "$out/for-osm" "$open/sources.txt"
-bake m7-open "$open" "$out/for-open" "$osm/sources.txt"
-if shut m7-open "$open" "$out/for-open" /bin/cat "$out/for-osm/osm/LICENCE.txt" >/dev/null 2>&1; then
+bake m7-osm "$osm" "$out/by-osm" "$open/sources.txt"
+bake m7-open "$open" "$out/by-open" "$osm/sources.txt"
+if shut m7-open "$open" "$out/by-open" /bin/cat "$out/by-osm/osm/LICENCE.txt" >/dev/null 2>&1; then
     echo "bake-shut-in: m7-open could read osm/" >&2
     exit 1
 fi
-mv "$out/for-osm/osm" "$out/for-open/open" "$out/"
-rmdir "$out/for-osm" "$out/for-open"
+mv "$out/by-osm/osm" "$out/by-open/open" "$out/"
+rmdir "$out/by-osm" "$out/by-open"
 if [ $# -ge 4 ]; then
     diff -r "$compare/osm" "$out/osm"
     diff -r "$compare/open" "$out/open"
