@@ -4132,10 +4132,11 @@ impl SceneTerrain {
 
     /// A hit's place on its street's setts: across from the centre line, along by the
     /// whole road's stations (the same in a scene pack and in every scene brick); past the
-    /// street's end straight on from its last section.
+    /// street's end straight on from its last section. On a bridge or in a tunnel a hit is told
+    /// from the structure's nearer end (`walk`): there the station is the one it was found at.
     #[inline]
     fn place_of(h: &Hit) -> [f64; 2] {
-        [h.d, if h.seg == 0 && h.t <= 0.0 { h.s - h.beyond } else { h.s + h.beyond }]
+        [h.d, if h.gap != NO_GAP { h.raw.2 } else if h.seg == 0 && h.t <= 0.0 { h.s - h.beyond } else { h.s + h.beyond }]
     }
 
     /// The setts laid under a point on the level a point at height `y` belongs to: the
