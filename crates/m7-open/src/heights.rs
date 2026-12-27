@@ -2,13 +2,14 @@
 //! says of itself, with what the description of its source says where the file is silent. Where the
 //! two disagree, or neither says it, the bake stops and names the file and what is missing.
 
+use crate::geo::latlon_to_utm;
 use crate::lidar::Files;
 use crate::system::System;
 use crate::tiff::{self, Head};
 use m7_inputs::{Entry, Source};
 
 /// The keys of a source's description this reads, for `m7_inputs::Takes`.
-pub const KEYS: [&str; 6] = ["system", "heights", "scale", "offset", "nodata", "band"];
+pub const KEYS: [&str; 7] = ["system", "heights", "heights_system", "scale", "offset", "nodata", "band"];
 /// Between these lies every height of dry land [m]: the shore of the lowest lake is at about -430
 /// and the highest top at 8,849 (rounded away from both). A number outside is none, whatever it is for.
 const LAND: [f64; 2] = [-500.0, 9000.0];
@@ -31,6 +32,11 @@ pub struct Tile<'a> {
     nodata: Option<f64>,
     /// Metres are the number times this and plus that.
     scale: [f64; 2],
+}
+
+/// The UTM zone of a longitude [deg].
+pub fn zone_of(lon: f64) -> u32 {
+    ((lon + 180.0) / 6.0).floor() as u32 + 1
 }
 
 /// What a file and its source's description say of one thing: either, or both the same.
@@ -69,15 +75,19 @@ fn unit_of(h: &Head, band: usize) -> Result<Option<f64>, String> {
 }
 
 /// Whether the file counts its heights from the sea (true) or from the ellipsoid, by the register's
-/// number (4096). The register has a great many: those known here are the two geoids of the whole
-/// earth, and, as heights over an ellipsoid, the numbers that GeoTIFF gives to ellipsoids and those
-/// of coordinates (degrees with such a height, which writers put here too); of another the
-/// description has the word.
-fn from_sea(h: &Head) -> Option<bool> {
-    match h.keys.get(&4096)? {
-        3855 | 5773 => Some(true),
-        5001..=5033 => Some(false),
-        k => System::is_one(*k as u32).then_some(false),
+/// number (4096). Known here are the two geoids of the whole earth, in metres, and, as heights over
+/// an ellipsoid, the numbers that GeoTIFF gives to ellipsoids and those of coordinates (degrees with
+/// such a height, which writers put here too). The register has many more, some in feet and some
+/// counted downwards: such a number stops the bake unless the description names it too
+/// (`heights_system`), and then has the word on what it means.
+fn from_sea(h: &Head, described: Option<u32>) -> Result<Option<bool>, String> {
+    let file = h.keys.get(&4096).filter(|k| **k != 0).map(|k| *k as u32);
+    match settled("the heights' EPSG code", file, described)? {
+        Some(3855 | 5773) => Ok(Some(true)),
+        Some(5001..=5033) => Ok(Some(false)),
+        Some(k) if System::is_one(k) => Ok(Some(false)),
+        Some(k) if described != Some(k) => Err(format!("heights of EPSG:{k}, which this baker does not know: they may be in feet or count downwards. Look it up and have the description say it (heights_system = {k}, heights = ...)")),
+        _ => Ok(None),
     }
 }
 
@@ -139,7 +149,7 @@ impl<'a> Tile<'a> {
         });
         let said = said.transpose()?;
         let unit = settled("the heights' unit in metres", unit_of(h, band)?, said.map(|s| s.0))?.ok_or_else(|| missing("what its heights are measured in", "heights"))?;
-        if !settled("heights from the sea", from_sea(h), said.map(|s| s.1))?.ok_or_else(|| missing("what its heights are measured from", "heights"))? {
+        if !settled("heights from the sea", from_sea(h, whole("heights_system")?)?, said.map(|s| s.1))?.ok_or_else(|| missing("what its heights are measured from", "heights"))? {
             return Err("heights over the ellipsoid: this baker has no geoid to bring them to the sea's".into());
         }
         let t = Tile { path, cols: h.width, rows: h.height, place, system, band, single: h.single, nodata, scale: [scale * unit, offset * unit] };
@@ -168,6 +178,18 @@ impl<'a> Tile<'a> {
         (0..=10).flat_map(|n| [[on(n, w), -0.5], [on(n, w), h - 0.5], [-0.5, on(n, h)], [w - 0.5, on(n, h)]]).map(|p| self.latlon(p[0], p[1])).collect()
     }
 
+    /// A pixel's size at its middle [m]: along a row, and down a column.
+    pub fn pixel(&self) -> [f64; 2] {
+        let (c, r) = (self.cols as f64 / 2.0, self.rows as f64 / 2.0);
+        let zone = zone_of(self.latlon(c, r)[1]);
+        let at = |c: f64, r: f64| {
+            let ll = self.latlon(c, r);
+            latlon_to_utm(ll[0], ll[1], zone)
+        };
+        let far = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        [far(at(c - 0.5, r), at(c + 0.5, r)), far(at(c, r - 0.5), at(c, r + 0.5))]
+    }
+
     /// Its heights [m above the sea], row by row; NaN where it has none.
     pub fn heights(&self, files: &Files, e: &Entry) -> Result<Vec<f64>, String> {
         let named = |x: String| format!("{}: {x}", self.path);
@@ -176,6 +198,9 @@ impl<'a> Tile<'a> {
         let none = |v: f64| v.is_nan() || self.nodata.is_some_and(|n| v == n || self.single && v == n as f32 as f64);
         for (n, v) in all.iter_mut().enumerate() {
             if none(*v) {
+                if self.nodata.is_none() {
+                    return Err(named(format!("no height at column {}, row {}, and it is said that every pixel has one", n % self.cols, n / self.cols)));
+                }
                 *v = f64::NAN;
                 continue;
             }
@@ -195,7 +220,7 @@ mod tests {
     use super::*;
     use crate::geo::{Tangent, FRAME_LEVEL};
     use crate::lidar::Dem;
-    use crate::outside::{described_as, file, File, OWN, SEA};
+    use crate::outside::{described_as, file, tagged, File, OWN, SEA};
     use crate::Sources;
     use m7_cells::s2cell::Cell;
 
@@ -326,6 +351,25 @@ mod tests {
     }
 
     #[test]
+    fn a_pixel_without_a_height_is_one_the_file_may_have() {
+        let heights = |b: Vec<u8>, none: &str| {
+            let all: Vec<File> = vec![("hill/ground/a.tif".into(), b, OWN)];
+            let s = described_as(&all, &OWN.described(&[("ground", "hill/ground")], &[SEA, ("nodata", none)]));
+            let f = Files { inputs: &s.0, entries: s.0.entries().iter().collect() };
+            Tile::of(&f, f.entries[0]).and_then(|t| t.heights(&f, f.entries[0]))
+        };
+        // Its only block left out.
+        let zero = |tag: u16| (tag, 4, 1, vec![0; 4]);
+        let empty = tagged(&[zero(273), zero(279), (42113, 0, 0, Vec::new())]);
+        assert!(heights(empty.clone(), "-9999").unwrap().iter().all(|h| h.is_nan()));
+        assert!(heights(empty, "none").unwrap_err().contains("no height at column 0, row 0, and it is said that every pixel has one"));
+        // The value for none with more digits than 32 bits hold: all six pixels are 0.1.
+        let mut b = tagged(&[(42113, 2, 4, b"0.1\0".to_vec())]);
+        b[8..32].copy_from_slice(&[0.1f32; 6].map(f32::to_le_bytes).concat());
+        assert!(heights(b, "0.1").unwrap().iter().all(|h| h.is_nan()));
+    }
+
+    #[test]
     fn what_a_file_says_of_its_heights_is_taken() {
         let h = |keys: &[(u16, u16)]| {
             let mut h = tiff::head(&file("plain")).unwrap();
@@ -343,8 +387,17 @@ mod tests {
         assert!(with(&[(2048, 4265)]).unwrap_err().contains("EPSG:4265: its datum"));
         assert!(with(&[(4099, 9003)]).unwrap_err().contains("the heights' unit"));
         assert!(with(&[(4099, 9095)]).unwrap_err().contains("EPSG:9095"));
+        for (k, what) in [(6360, "feet"), (5715, "downwards"), (9989, "does not know"), (32767, "EPSG:32767")] {
+            assert!(with(&[(4096, k)]).unwrap_err().contains(what), "{k}");
+        }
+        assert!(with(&[(2054, 9105)]).is_ok(), "(a map's degrees are not its own)");
+        assert!(with(&[(1024, 2), (2048, 4326), (2054, 9105)]).unwrap_err().contains("not in metres or in degrees"));
         assert!(with(&[(3076, 9002)]).unwrap_err().contains("not in metres"));
         assert!(with(&[(1024, 3)]).unwrap_err().contains("neither a map nor degrees"));
+        // A number the description names too.
+        let feet = sources("plain", &[("heights", "us feet above the sea"), ("heights_system", "6360")]);
+        assert_eq!(Tile::with("a", &h(&[(4096, 6360)]), &feet.0.sources()[0]).map(|t| t.scale[0]), Ok(US_FOOT));
+        assert!(Tile::with("a", &h(&[(4096, 5703)]), &feet.0.sources()[0]).err().unwrap().contains("the heights' EPSG code: the file says 5703"));
         // Nothing described, all of it in the file.
         let bare = sources("plain", &[]);
         assert_eq!(Tile::with("a", &h(&[(4096, 5773), (4099, 9002)]), &bare.0.sources()[0]).map(|t| t.scale[0]), Ok(FOOT));

@@ -40,6 +40,13 @@ impl System {
         if !unshifted || say("nadgrids").is_some() || say("pm").is_some() {
             return Err(format!("EPSG:{epsg}: its datum is neither WGS84 nor ETRS89, and the shift is not known well enough: have the file brought to one of them"));
         }
+        // (some were withdrawn because they are wrong)
+        if known.wkt.contains("(deprecated)") {
+            return Err(format!("EPSG:{epsg}: withdrawn from the register: have the file name the one that replaced it"));
+        }
+        if known.wkt.contains("COMPD_CS") {
+            return Err(format!("EPSG:{epsg}: a number for places and heights at once: have the file say each by its own"));
+        }
         // (degrees with such a height as their third number)
         if known.wkt.contains("CS[ellipsoidal,3]") {
             return Err(format!("EPSG:{epsg}: heights over the ellipsoid: this baker has no geoid to bring them to the sea's"));
@@ -111,7 +118,7 @@ mod tests {
 
     #[test]
     fn what_cannot_be_placed_well_is_refused() {
-        for (epsg, says) in [(3003, "datum"), (4265, "datum"), (23033, "datum"), (27700, "datum"), (4979, "ellipsoid"), (4937, "ellipsoid"), (3857, ""), (32767, "register"), (900_913, "register"), (4978, "")] {
+        for (epsg, says) in [(3003, "datum"), (4265, "datum"), (23033, "datum"), (27700, "datum"), (4979, "ellipsoid"), (4937, "ellipsoid"), (3857, ""), (7423, "places and heights at once"), (5388, "withdrawn"), (32767, "register"), (900_913, "register"), (4978, "")] {
             assert!(System::of(epsg).err().unwrap().contains(says), "EPSG:{epsg}: {}", System::of(epsg).err().unwrap());
         }
     }

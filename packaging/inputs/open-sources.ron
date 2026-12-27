@@ -1,6 +1,6 @@
 // The sources of the CC Baker, by their names in the list beside (open.txt). A key to a line.
 //   licence   as the list gives it
-//   credit    what the licence file that goes out with the bricks says of it
+//   credit    every notice its licence asks to be passed on; it goes out in the licence file of the bricks
 //   folders   of GeoTIFFs, what each holds and where it is; the first part of a path is its region:
 //     ground    the ground of a region
 //     surface   what the same survey saw first, coming from above: trees, roofs, the ground
@@ -12,6 +12,8 @@
 //               again under them. Without these the pixels are the survey's own.
 //     and what a file leaves out (where a file says it too, both must say the same):
 //     heights   "metres above the sea"; for metres also feet or US feet, for the sea the ellipsoid
+//     heights_system
+//               the EPSG code of its heights, where the file has one this baker does not know
 //     system    the EPSG code of its coordinates
 //     nodata    the number that stands for no height, or "none" where every pixel has one
 //     scale, offset, band

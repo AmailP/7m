@@ -15,9 +15,11 @@ m7-cells = { path = "../m7-cells" }
 m7-open-format = { path = "../m7-open-format" }
 m7-inputs = { path = "../m7-inputs" }
 # GeoTIFF of every usual kind (MIT; image-rs, whose crates Bevy reads pictures with). No JPEG and no
-# fax: no heights come in them. Its Zstandard is a C library and its LZW refuses blocks without
-# an end's mark, so those are ruzstd's and weezl's, below.
-tiff = { version = "0.11", default-features = false, features = ["deflate"] }
+# fax: no heights come in them. The blocks are unpacked by the crates below: its Zstandard is a C
+# library, its LZW refuses blocks without an end's mark, its deflate reads past a block's end.
+tiff = { version = "0.11", default-features = false }
+# Deflate (MIT or Apache 2.0); already in Bevy's tree.
+flate2 = "1.1"
 # Zstandard in Rust (MIT); already in Bevy's tree.
 ruzstd = "0.9"
 # LZW in Rust (MIT or Apache 2.0; image-rs).

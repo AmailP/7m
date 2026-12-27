@@ -53,7 +53,7 @@ use std::path::Path;
 pub const TAKES: Takes = Takes {
     licences: &["CC BY 4.0", "Copernicus DEM licence"],
     roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff)],
-    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5]],
+    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5], heights::KEYS[6]],
 };
 /// How far round a brick the coarse model's far ground goes [m] (as far as the game's far
 /// view reaches past a region).
@@ -209,6 +209,9 @@ fn joined(regions: &[&Region], c5: Cell) -> Result<Models, String> {
     let k0 = all.iter().map(|a| a.1).min().unwrap_or(0) - RIM;
     let nx = all.iter().map(|a| (a.0 - i0 + RIM) as usize + a.2.dtm.nx).max().unwrap_or(0);
     let nz = all.iter().map(|a| (a.1 - k0 + RIM) as usize + a.2.dtm.nz).max().unwrap_or(0);
+    if nx * nz > nodes::MOST {
+        return Err(format!("{}: together a grid of {:.0} km by {:.0} km, more than is in memory at once", regions.iter().map(|r| r.name).collect::<Vec<_>>().join(", "), nx as f64 * NODE / 1000.0, nz as f64 * NODE / 1000.0));
+    }
     let empty = || Dem { x0: i0 as f64 * NODE, z0: k0 as f64 * NODE, nx, nz, h: vec![f64::NAN; nx * nz] };
     let mut out = Models { i0, k0, dtm: empty(), dsm: empty(), whose: vec![0; nx * nz] };
     for (r, (i, k, l)) in regions.iter().zip(all) {

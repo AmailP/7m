@@ -4,20 +4,23 @@
 //! door lets heights of 16 and more in); stored as they are or by PackBits, LZW, deflate or
 //! Zstandard, with any of the predictors.
 //!
-//! The `tiff` crate reads them. Two kinds of block are unpacked here first: Zstandard's, which it
-//! has through a C library alone (`ruzstd`), and LZW's, of which it refuses right ones that lack
-//! their end's mark (`weezl`, which it uses itself). Every file goes to it under a header of our own,
-//! which says "numbers, stored so" and nothing of colours ([`band`]).
+//! The `tiff` crate reads them; their blocks are unpacked here first, each from its own bytes and no
+//! others ([`unpack`]). (The crate has Zstandard through a C library alone, refuses right LZW blocks
+//! that lack their end's mark, and reads a deflate block that is cut short on into the next one.)
+//! Every file goes to it under a header of our own, which says "numbers, stored as they are" and
+//! nothing of colours ([`band`]).
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use tiff::decoder::{ifd::Value, Decoder, DecodingResult, Limits};
 use tiff::tags::{ByteOrder, Tag};
 
-/// The compression number of Zstandard blocks, and of blocks stored as they are.
-const ZSTD: u64 = 50_000;
+/// The numbers of the compressions (deflate has an old one too).
 const STORED: u64 = 1;
 const LZW: u64 = 5;
+const DEFLATE: [u64; 2] = [8, 32_946];
+const PACKBITS: u64 = 32_773;
+const ZSTD: u64 = 50_000;
 /// The most pixels a file has, and bytes a block (16,384 pixels each way; a damaged header can
 /// claim any number).
 const MOST: usize = 1 << 28;
@@ -169,19 +172,54 @@ fn put(out: &mut Vec<u8>, le: bool, v: u64, n: usize) {
     }
 }
 
-/// The `whole` bytes of an LZW block, after those in `out`. (A block may end without the code that
-/// says so.)
-fn unpack(b: &[u8], out: &mut Vec<u8>, whole: usize) -> Result<(), String> {
+/// The first `whole` bytes that a block holds, or what there is of them, after those in `out`.
+fn unpack(pack: u64, b: &[u8], out: &mut Vec<u8>, whole: usize) -> Result<(), String> {
+    match pack {
+        STORED => out.extend(&b[..b.len().min(whole)]),
+        LZW => lzw(b, out, whole)?,
+        PACKBITS => packbits(b, out, whole)?,
+        ZSTD => {
+            let z = ruzstd::decoding::StreamingDecoder::new(b).map_err(|e| format!("tiff: zstd: {e}"))?;
+            z.take(whole as u64).read_to_end(out).map_err(|e| format!("tiff: zstd: {e}"))?;
+        }
+        p if DEFLATE.contains(&p) => {
+            flate2::read::ZlibDecoder::new(b).take(whole as u64).read_to_end(out).map_err(|e| format!("tiff: deflate: {e}"))?;
+        }
+        p => return Err(format!("tiff: compression {p}, which this baker does not read")),
+    }
+    Ok(())
+}
+
+/// PackBits: a byte n, then n + 1 bytes as they are, or one byte 257 - n times; 128 is nothing.
+fn packbits(b: &[u8], out: &mut Vec<u8>, whole: usize) -> Result<(), String> {
+    let (end, mut at) = (out.len() + whole, 0);
+    while out.len() < end && at < b.len() {
+        let n = b[at] as usize;
+        let (to, times) = if n < 128 { (at + 2 + n, 1) } else { (at + 2, 257 - n) };
+        if n == 128 {
+            at += 1;
+            continue;
+        }
+        let run = b.get(at + 1..to).ok_or("tiff: packbits: a block cut short")?;
+        (0..times).for_each(|_| out.extend(run));
+        at = to;
+    }
+    out.truncate(end);
+    Ok(())
+}
+
+/// LZW. (A block may end without the code that says so.)
+fn lzw(b: &[u8], out: &mut Vec<u8>, whole: usize) -> Result<(), String> {
     // (a block begins with the code that clears the table, 9 bits of 100000000; the first writers'
     // had their bits the other way round)
     if b[0] != 0x80 {
         return Err("tiff: lzw: a block that does not begin as one".into());
     }
     let mut d = weezl::decode::Decoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8);
-    let (start, mut read) = (out.len(), 0);
-    let mut at = start;
-    out.resize(start + whole, 0);
-    while at < out.len() {
+    let (end, mut at, mut read) = (out.len() + whole, out.len(), 0);
+    while at < end {
+        // (room for a little at a time: a damaged header can claim any size)
+        out.resize((at + (1 << 16)).min(end), 0);
         let r = d.decode_bytes(&b[read..], &mut out[at..]);
         (read, at) = (read + r.consumed_in, at + r.consumed_out);
         match r.status {
@@ -212,6 +250,9 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     }
     let format = tag(d, 339, Value::into_u64_vec)?.and_then(|f| f.first().copied()).unwrap_or(1);
     let (pack, predictor) = (number(d, 259, STORED)?, number(d, 317, 1)?);
+    if [STORED, PACKBITS].contains(&pack) && predictor != 1 {
+        return Err("tiff: differences (a predictor) in blocks that have none by the format: programs read them in two ways".into());
+    }
     if number(d, 266, 1)? != 1 {
         return Err("tiff: bytes with their bits in reverse".into());
     }
@@ -242,22 +283,14 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
         // (the last strip ends with the picture, a tile never does)
         let whole = if tiled { full } else { full / h * h.min(height - (n - first) * h) };
         at.push(out.len() as u64);
-        if a > 0 && l > 0 {
-            let b = a.checked_add(l).and_then(|e| bytes.get(a..e)).ok_or("tiff: a block past the file's end")?;
-            if pack == ZSTD {
-                let mut z = ruzstd::decoding::StreamingDecoder::new(b).map_err(|e| format!("tiff: zstd: {e}"))?;
-                // (never more than a block holds, whatever it says)
-                z.by_ref().take(full as u64).read_to_end(&mut out).map_err(|e| format!("tiff: zstd: {e}"))?;
-            } else if pack == LZW {
-                unpack(b, &mut out, whole)?;
-            } else {
-                out.extend(b);
+        if a > 0 || l > 0 {
+            let b = a.checked_add(l).and_then(|e| bytes.get(a..e)).filter(|b| a > 0 && !b.is_empty()).ok_or("tiff: a block of nothing or past the file's end")?;
+            unpack(pack, b, &mut out, whole)?;
+            if out.len() - (at[at.len() - 1] as usize) < whole {
+                return Err("tiff: a block shorter than its numbers".into());
             }
         }
         let size = out.len() - at[at.len() - 1] as usize;
-        if [ZSTD, LZW, STORED].contains(&pack) && size > 0 && size < whole {
-            return Err("tiff: a block shorter than its numbers".into());
-        }
         sizes.push(size as u64);
     }
     let lists = [&at, &sizes].map(|l| {
@@ -268,7 +301,7 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
     let every = |n: u64| (per as u64, vec![n; per]);
     let one = |n: usize| (1, vec![n as u64]);
     // (tag, the bytes of a value, how many, the values or where they stand)
-    let mut entries = vec![(256, 4, one(width)), (257, 4, one(height)), (258, 2, every(bits)), (259, 2, one(if [ZSTD, LZW].contains(&pack) { STORED } else { pack } as usize)), (262, 2, one(1)), (277, 2, one(per)), (317, 2, one(predictor as usize)), (339, 2, every(format))];
+    let mut entries = vec![(256, 4, one(width)), (257, 4, one(height)), (258, 2, every(bits)), (259, 2, one(STORED as usize)), (262, 2, one(1)), (277, 2, one(per)), (317, 2, one(predictor as usize)), (339, 2, every(format))];
     let list = |k: usize| (each as u64, vec![if each == 1 { [&at, &sizes][k][0] } else { lists[k] }]);
     entries.push((tags[0], 8, list(0)));
     entries.push((tags[1], 8, list(1)));
@@ -331,7 +364,7 @@ pub fn band(bytes: &[u8], band: usize) -> Result<Vec<f64>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::outside::{file, geotiff};
+    use crate::outside::{file, geotiff, tagged};
 
     #[test]
     fn a_photos_colours_are_read_band_by_band() {
@@ -357,18 +390,90 @@ mod tests {
     }
 
     #[test]
-    fn an_lzw_block_may_lack_its_ends_mark() {
+    fn a_block_gives_its_own_bytes_or_is_short() {
         let all: Vec<u8> = (0..9000u32).map(|n| (n * n / 700 % 251) as u8).collect();
-        let packed = weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8).encode(&all).unwrap();
-        for cut in [0, 1] {
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut z, &all).unwrap();
+        let runs: Vec<u8> = all.chunks(100).flat_map(|c| [&[c.len() as u8 - 1][..], c].concat()).collect();
+        let l = weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8).encode(&all).unwrap();
+        for (pack, b) in [(STORED, all.clone()), (LZW, l.clone()), (DEFLATE[0], z.finish().unwrap()), (PACKBITS, runs)] {
             let mut out = vec![7];
-            unpack(&packed[..packed.len() - cut], &mut out, all.len()).unwrap();
-            assert!(out[0] == 7 && out[1..] == all, "{cut}");
+            unpack(pack, &b, &mut out, all.len()).unwrap();
+            assert!(out[0] == 7 && out[1..] == all, "{pack}");
+            // Cut anywhere: an error, or no more than there is, and that right.
+            for n in 1..b.len() {
+                let mut out = Vec::new();
+                if unpack(pack, &b[..n], &mut out, all.len()).is_ok() {
+                    assert!(out == all[..out.len()] && (out.len() < all.len() || n + 8 > b.len()), "{pack}: {n} of {}", b.len());
+                }
+            }
         }
+        // An LZW block may lack its end's mark.
         let mut out = Vec::new();
-        unpack(&packed[..200], &mut out, all.len()).unwrap();
-        assert!(out.len() < all.len(), "a block cut short is short");
-        assert!(unpack(&[0, 1, 2, 3], &mut out, 5).unwrap_err().contains("does not begin as one"));
+        unpack(LZW, &l[..l.len() - 1], &mut out, all.len()).unwrap();
+        assert_eq!(out, all);
+        assert!(unpack(LZW, &[0, 1, 2, 3], &mut out, 5).unwrap_err().contains("does not begin as one"));
+        let mut out = Vec::new();
+        unpack(PACKBITS, &[128, 254, 9, 1, 4, 5], &mut out, 10).unwrap();
+        assert_eq!(out, [9, 9, 9, 4, 5]);
+        assert!(unpack(7, &[1], &mut out, 5).unwrap_err().contains("compression 7"));
+    }
+
+    #[test]
+    fn a_deflate_block_measured_short_is_an_error() {
+        // (the bytes after it are there, and would go on being read)
+        for name in ["f64-deflate-p3-tiles", "i32-deflate-p2-bigtiff"] {
+            let b = file(name);
+            let all = band(&b, 1).unwrap();
+            let long = tag(&mut reader(&b).unwrap(), if name.contains("tiles") { 325 } else { 279 }, Value::into_u64_vec).unwrap().unwrap();
+            // Its first block's length, wherever it stands in the file, made shorter.
+            let n = long[0];
+            let wide = if name.contains("bigtiff") { 8 } else { 4 };
+            let mut tried = 0;
+            for at in (0..b.len() - wide).filter(|&at| b[at..at + 2] == (n as u16).to_le_bytes()) {
+                let mut c = b.clone();
+                c[at..at + 2].copy_from_slice(&(n as u16 / 2).to_le_bytes());
+                match head(&c).and_then(|_| band(&c, 1)) {
+                    Ok(v) => assert!(v.iter().zip(&all).all(|(a, b)| a == b), "{name}: {at}"),
+                    Err(_) => tried += 1,
+                }
+            }
+            assert!(tried > 0, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_this_baker_does_not_read_is_refused() {
+        let geo = |tag: u16, value: &[f64]| tagged(&[(tag, 12, value.len(), value.iter().flat_map(|v| v.to_le_bytes()).collect())]);
+        let short = |tag: u16, v: u16| tagged(&[(tag, 3, 1, v.to_le_bytes().to_vec())]);
+        assert!(head(&tagged(&[])).is_ok() && band(&tagged(&[]), 1).is_ok());
+        assert!(head(&short(338, 1)).unwrap_err().contains("how much its pixels count"));
+        assert!(head(&short(338, 2)).unwrap_err().contains("how much its pixels count"));
+        assert!(head(&short(338, 0)).is_ok());
+        assert!(band(&short(266, 2), 1).unwrap_err().contains("in reverse"));
+        assert!(band(&short(317, 2), 1).unwrap_err().contains("a predictor"));
+        for size in [[-2.0, 1.0, 0.0], [2.0, -1.0, 0.0], [0.0, 1.0, 0.0]] {
+            assert!(head(&geo(33550, &size)).unwrap_err().contains("not above zero"), "{size:?}");
+        }
+        assert!(head(&geo(33550, &[2.0, 1.0, 5.0])).unwrap_err().contains("moves the heights"));
+        assert!(head(&geo(33922, &[0.0, 0.0, 0.0, 10.0, 20.0, 3.0])).unwrap_err().contains("moves the heights"));
+        let mut m = [0.0; 16];
+        (m[0], m[3], m[5], m[7], m[10], m[15]) = (2.0, 10.0, -1.0, 20.0, 1.0, 1.0);
+        let turned = |m: [f64; 16]| {
+            let b = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+            tagged(&[(34264, 12, 16, b), (33550, 0, 0, Vec::new()), (33922, 0, 0, Vec::new())])
+        };
+        assert_eq!(head(&turned(m)).unwrap().place, head(&tagged(&[])).unwrap().place);
+        m[11] = 4.0;
+        assert!(head(&turned(m)).unwrap_err().contains("moves the heights"));
+        // A second picture that is a mask of the first.
+        let mut b = tagged(&[]);
+        let (dir, second) = (u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize, tagged(&[(254, 4, 1, 4u32.to_le_bytes().to_vec())]));
+        let from = u32::from_le_bytes(second[4..8].try_into().unwrap()) as usize;
+        let (next, at) = (dir + 2 + 12 * u16::from_le_bytes([b[dir], b[dir + 1]]) as usize, b.len() as u32);
+        b[next..next + 4].copy_from_slice(&at.to_le_bytes());
+        b.extend(&second[from..]);
+        assert!(head(&b).unwrap_err().contains("a mask"));
     }
 
     #[test]
@@ -392,7 +497,7 @@ mod tests {
         for (tag, value, says) in [(256, 4_000_000_000, "tiff: "), (257, 4_000_000_000, "tiff: "), (277, 60_000, "tiff: ")] {
             assert!(band(&with(tag, value), 1).unwrap_err().contains(says), "{tag}");
         }
-        // Any one byte of its directory wrong: an error or numbers, never more memory than it has.
+        // Any one byte of its directory wrong: an error or numbers, and never the end of the program.
         for n in b.len() - 190..b.len() {
             for v in [0, 1, 0x7f, 0xff] {
                 let mut c = b.clone();
@@ -400,8 +505,12 @@ mod tests {
                 let _ = (head(&c), band(&c, 1));
             }
         }
-        // A block the file leaves out has no numbers.
-        assert!(band(&with(279, 0), 1).unwrap().iter().all(|v| v.is_nan()));
+        // A block that the file leaves out, by both its numbers, has no heights; one is not enough.
+        assert!(band(&with(279, 0), 1).is_err() && band(&with(273, 0), 1).is_err());
+        let mut none = with(279, 0);
+        let at = (b.len() - 184..b.len()).find(|&n| b[n..n + 2] == 273u16.to_le_bytes()).unwrap();
+        none[at + 8..at + 12].fill(0);
+        assert!(band(&none, 1).unwrap().iter().all(|v| v.is_nan()));
     }
 
     #[test]

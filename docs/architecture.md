@@ -115,7 +115,7 @@ flowchart TB
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 750 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 670 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 1 950 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `ruzstd` and `weezl` (GeoTIFF: blocks, compression), `proj4rs` and `crs-definitions` (coordinate systems) | about 4 000 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems) | about 4 000 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 18 000, of which the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |

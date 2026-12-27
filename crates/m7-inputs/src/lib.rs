@@ -73,6 +73,16 @@ pub fn described(text: &str, takes: &Takes) -> Result<Vec<Source>, String> {
     describe::sources(text, takes).map_err(|f| format!("{} fault(s), nothing baked\n  {}", f.len(), f.join("\n  ")))
 }
 
+/// The licence that goes out with the bricks: this text, and an entry for every source that it
+/// does not have yet, none of its entries beginning with that source's credit.
+pub fn licence(text: &str, sources: &[Source]) -> String {
+    let entries: Vec<String> = text.replace("\n- ", "\n\n- ").split("\n\n").map(|e| describe::words(e.trim().trim_start_matches("- "))).collect();
+    // (a credit is a sentence or more, or the whole entry: not the first words of another's)
+    let has = |c: &str| entries.iter().any(|e| e == c || c.ends_with('.') && e.starts_with(c));
+    let more: String = sources.iter().map(|s| (describe::words(&s.credit), &s.licence)).filter(|c| !has(&c.0)).map(|(c, l)| format!("- {c}\n  Licence: {l}.\n  Modified: brought into these objects, as this text says of the others.\n")).collect();
+    if more.is_empty() { text.into() } else { format!("{text}\nThey also hold data from:\n\n{more}") }
+}
+
 fn region(path: &str) -> &str {
     path.split('/').next().unwrap_or("")
 }
@@ -267,12 +277,9 @@ impl Inputs {
         }
     }
 
-    /// The licence that goes out with the bricks: this text, and the credit of every source that
-    /// it does not have yet.
+    /// The licence that goes out with the bricks: [`licence`] of the sources here.
     pub fn licence(&self, text: &str) -> String {
-        let has = describe::words(text);
-        let more: String = self.sources.iter().map(|s| describe::words(&s.credit)).filter(|c| !has.contains(c)).map(|c| format!("- {c}\n")).collect();
-        if more.is_empty() { text.into() } else { format!("{text}\nAnd data from:\n\n{more}") }
+        licence(text, &self.sources)
     }
 
     /// The content of a file, as the list says it is.

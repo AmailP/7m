@@ -206,7 +206,8 @@ from the file. The crates it takes, with the versions `Cargo.lock` holds them at
 
 | Crate | Version | Licence | Lines of Rust | What for |
 |---|---|---|---|---|
-| `tiff` | 0.11.3 | MIT | 8 800 | the container, the blocks, deflate, PackBits, the predictors |
+| `tiff` | 0.11.3 | MIT | 8 800 | the container, the numbers, the predictors |
+| `flate2` | 1.1.11 | MIT or Apache 2.0 | 8 100 | deflate, each block from its own bytes alone; in the game's tree through the engine |
 | `ruzstd` | 0.9.1 | MIT | 12 600 | Zstandard in Rust; in the game's tree through the engine |
 | `weezl` | 0.1.12 | MIT or Apache 2.0 | 3 300 | LZW; `tiff`'s own use of it refuses valid blocks without an end's mark |
 | `proj4rs` | 0.3.1 | MIT or Apache 2.0 | 15 700 | the formulas of the maps |

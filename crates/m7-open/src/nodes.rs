@@ -23,6 +23,9 @@ const EXACT_EVERY: f64 = 10.0;
 /// not depend on the number of threads).
 pub const BAND: usize = 64;
 
+/// The most nodes that are in memory as one grid: a square of 32 km.
+pub const MOST: usize = 1 << 28;
+
 /// The sums and counts of the pixels round each node, for the nodes from (`i0`, `k0`).
 pub struct Part {
     i0: i64,

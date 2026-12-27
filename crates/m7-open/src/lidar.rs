@@ -3,9 +3,9 @@
 //! terrain and surface models on one grid ([`Region::read`]).
 
 use crate::geo::{latlon_to_utm, utm_to_latlon, Tangent};
-use crate::heights::Tile;
+use crate::heights::{zone_of, Tile};
 use crate::mosaic::Mosaic;
-use crate::nodes::{each, Grid, Sums, BAND};
+use crate::nodes::{each, Grid, Sums, BAND, MOST};
 use m7_inputs::{Entry, Inputs, Source};
 use m7_open_format::NODE;
 
@@ -29,6 +29,7 @@ impl Files<'_> {
 /// A region's lidar: the files whose role is `ground` (the bare-earth terrain model) and those
 /// whose role is `surface` (the first-return surface model), of one source.
 pub struct Region<'a> {
+    pub name: &'a str,
     /// Its source's place among the inputs'.
     pub source: usize,
     ground: Files<'a>,
@@ -46,6 +47,12 @@ fn hull(all: impl IntoIterator<Item = [f64; 2]>) -> [f64; 4] {
     all.into_iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[0]), a[3].max(b[1])])
 }
 
+/// The middle of the box round points.
+fn middle(all: &[[f64; 2]]) -> [f64; 2] {
+    let b = hull(all.iter().copied());
+    [0.5 * (b[0] + b[2]), 0.5 * (b[1] + b[3])]
+}
+
 /// The spacing a source's description gives the grid its pixels are copies of [m]; the map that
 /// grid lies on is UTM's, of the zone of the region.
 fn copies(s: &Source) -> Result<Option<f64>, String> {
@@ -59,7 +66,7 @@ fn copies(s: &Source) -> Result<Option<f64>, String> {
 
 impl<'a> Region<'a> {
     /// The region of this name; None where it has no lidar.
-    pub fn of(inputs: &'a Inputs, name: &str) -> Result<Option<Region<'a>>, String> {
+    pub fn of(inputs: &'a Inputs, name: &'a str) -> Result<Option<Region<'a>>, String> {
         let files = |role: &str| Files { inputs, entries: inputs.entries().iter().filter(|e| e.region() == name && e.role == role).collect() };
         let (ground, surface) = (files("ground"), files("surface"));
         let Some(first) = ground.entries.first() else {
@@ -70,18 +77,41 @@ impl<'a> Region<'a> {
             return Err(format!("{}: a region is one lidar's, '{}' beside '{}'", e.path, inputs.sources()[e.source].name, source.name));
         }
         let copies = copies(source)?;
-        let mut round = Vec::new();
-        for e in &ground.entries {
-            round.extend(Tile::of(&ground, e)?.outline());
+        let mut outlines = Vec::new();
+        for (files, e) in [&ground, &surface].into_iter().flat_map(|f| f.entries.iter().map(move |e| (f, *e))) {
+            let t = Tile::of(files, e)?;
+            let p = t.pixel();
+            // (copies may be a little farther apart than the cells: some of those are then skipped)
+            if p.iter().any(|p| *p > copies.map_or(NODE * WIDER, |c| 1.5 * c)) {
+                return Err(format!("{}: pixels of {:.2} m by {:.2} m: the ground's nodes are {NODE} m apart, and only pixels as close or closer are averaged onto them", t.path, p[0], p[1]));
+            }
+            outlines.push((e, t.outline()));
         }
+        // One file with a wrong place would make the region's box as large as the earth.
+        let mut middles: Vec<[f64; 2]> = outlines.iter().map(|o| middle(&o.1)).collect();
+        let usual = [0, 1].map(|d| {
+            middles.sort_by(|a, b| a[d].total_cmp(&b[d]));
+            middles[middles.len() / 2][d]
+        });
+        let off = |o: &[[f64; 2]]| {
+            let m = middle(o);
+            (m[0] - usual[0]).hypot((m[1] - usual[1]) * usual[0].to_radians().cos())
+        };
+        let last = outlines.iter().max_by(|a, b| off(&a.1).total_cmp(&off(&b.1))).map_or("", |o| &o.0.path);
+        let all = hull(outlines.iter().flat_map(|o| o.1.iter().copied()));
+        let sides = [(all[2] - all[0]) * 111_320.0, (all[3] - all[1]) * 111_320.0 * all[0].abs().min(all[2].abs()).to_radians().cos()];
+        if sides[0] * sides[1] > MOST as f64 * NODE * NODE {
+            return Err(format!("{name}: a region of {:.0} km by {:.0} km, more than is read at once; {last} lies farthest from the others", sides[0] / 1000.0, sides[1] / 1000.0));
+        }
+        let round: Vec<[f64; 2]> = outlines.iter().filter(|o| o.0.role == "ground").flat_map(|o| o.1.iter().copied()).collect();
         // The zone its middle lies in: a wrong one stops the bake, no grid being found in it
         // (`Mosaic::lattice`).
         let b = hull(round.iter().copied());
-        let zone = ((0.5 * (b[1] + b[3]) + 180.0) / 6.0).floor() as u32 + 1;
+        let zone = zone_of(0.5 * (b[1] + b[3]));
         let [a, b, c, d] = hull(round.iter().map(|p| latlon_to_utm(p[0], p[1], zone))).map(|v| v / NODE);
         // (a side that lies on a whole one but for the last digits is there)
         let bbox = [(a + 1e-6).floor(), (b + 1e-6).floor(), (c - 1e-6).ceil(), (d - 1e-6).ceil()].map(|v| v * NODE);
-        Ok(Some(Region { source: first.source, ground, surface, copies, zone, bbox }))
+        Ok(Some(Region { name, source: first.source, ground, surface, copies, zone, bbox }))
     }
 
     /// The region's two models on the nodes of a frame, at whole multiples of [`NODE`] there: the
@@ -122,11 +152,7 @@ impl<'a> Region<'a> {
                     frame.latlon_to_local(ll[0], ll[1])
                 };
                 let g = Grid { cols: t.cols, rows: t.rows, h: &h, local: &local };
-                let p = g.pixel();
-                if p.iter().any(|p| *p > NODE * WIDER) {
-                    return Err(format!("{}: pixels of {:.2} m by {:.2} m: the ground's nodes are {NODE} m apart, and only pixels as close or closer are averaged onto them", t.path, p[0], p[1]));
-                }
-                Ok((0..g.rows.div_ceil(BAND)).map(|n| g.band(n, NODE)).collect::<Vec<_>>())
+                Ok::<_, String>((0..g.rows.div_ceil(BAND)).map(|n| g.band(n, NODE)).collect::<Vec<_>>())
             });
             for p in parts {
                 p?.iter().for_each(|p| sums.add(p));

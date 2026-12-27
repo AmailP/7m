@@ -75,5 +75,5 @@ fn a_source_that_only_the_two_files_name_is_baked() {
     assert!(r.status.success(), "{said}{}", String::from_utf8(r.stderr).unwrap());
     assert!(sums.iter().all(|s| said.contains(&format!("SHA-256 {s}"))), "{said}");
     assert!(std::fs::read_dir(out.join("osm/11")).unwrap().count() > 0);
-    assert!(std::fs::read_to_string(out.join("osm/LICENCE.txt")).unwrap().ends_with("\n- Another map: some people\n"));
+    assert!(std::fs::read_to_string(out.join("osm/LICENCE.txt")).unwrap().contains("\n- Another map: some people\n  Licence: ODbL 1.0.\n"));
 }

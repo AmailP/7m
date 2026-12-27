@@ -10,7 +10,7 @@
 set -eu
 [ $# -ge 3 ] || { sed -n '2,9p' "$0"; exit 2; }
 [ ! -e "$1" ] || { echo "bake-shut-in: $1 is there already" >&2; exit 2; }
-here=$(cd "$(dirname "$0")/.." && pwd)
+here=$(cd "$(dirname "$0")/.." && pwd -P)
 mkdir -p "$1/by-osm" "$1/by-open"
 out=$(cd "$1" && pwd -P); osm=$(cd "$2" && pwd -P); open=$(cd "$3" && pwd -P)
 [ $# -lt 4 ] || compare=$(cd "$4" && pwd -P)
@@ -27,7 +27,7 @@ shut() { # BAKER INPUT OUTPUT, then what to run
             (literal \"$lists/$kind.txt\") (literal \"$lists/$kind-sources.ron\"))" "$@"
 }
 bake() { # BAKER INPUT OUTPUT, the other's input folder and the other's kind, which must be shut to it
-    # (first that its own list can be read and the others cannot)
+    # (first that its own input can be read and what is the other's cannot)
     shut "$1" "$2" "$3" /bin/cat "$2/sources.txt" >/dev/null
     for f in "$4/sources.txt" "$lists/$5.txt" "$lists/$5-sources.ron" "$here/Cargo.toml"; do
         [ -f "$f" ] || { echo "bake-shut-in: $f: not there to try" >&2; exit 1; }

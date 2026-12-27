@@ -249,7 +249,9 @@ fn the_list_and_the_description_are_files_outside_the_folder() {
     // What goes out with the bricks names every source, once.
     let text = "Data:\n- Some lidar: Some\n  people, CC BY 4.0\n";
     assert_eq!(i.licence(text), text);
-    assert_eq!(i.licence("Data:\n"), "Data:\n\nAnd data from:\n\n- Some lidar: Some people, CC BY 4.0\n");
+    // (the first words of another's entry are not its own)
+    assert!(i.licence(&text.replace("4.0", "4.0 and others")).contains("also hold"));
+    assert_eq!(i.licence("Data:\n"), "Data:\n\nThey also hold data from:\n\n- Some lidar: Some people, CC BY 4.0\n  Licence: CC BY 4.0.\n  Modified: brought into these objects, as this text says of the others.\n");
     // Its own list does not approve it.
     let e = Inputs::open(&p, &GRID, &p.join(LIST), &by.join("sources.ron")).unwrap_err();
     assert!(e.contains("lie one inside the other"), "{e}");

@@ -30,7 +30,7 @@ m7-open/lib.rs: fn of(i: Inputs) -> Result<Sources, String> {
 m7-open/lidar.rs: use m7_inputs::{Entry, Inputs, Source};
 m7-open/lidar.rs: pub inputs: &'a Inputs,
 m7-open/lidar.rs: fn copies(s: &Source) -> Result<Option<f64>, String> {
-m7-open/lidar.rs: pub fn of(inputs: &'a Inputs, name: &str) -> Result<Option<Region<'a>>, String> {
+m7-open/lidar.rs: pub fn of(inputs: &'a Inputs, name: &'a str) -> Result<Option<Region<'a>>, String> {
 m7-open/main.rs: let args: Vec<String> = std::env::args().skip(1).collect();
 m7-open/main.rs: m7_inputs::apart(&Path::new(out).join("open"), Path::new(input))?;
 m7-open/main.rs: std::process::exit(1);

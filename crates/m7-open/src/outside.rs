@@ -94,6 +94,35 @@ pub fn geotiff(w: usize, h: usize, data: &[f32], px: [f64; 2], corner: [f64; 2],
     out
 }
 
+/// Such a file of 3 x 2 pixels with these entries (tag, kind, how many, their bytes) in place of
+/// its own or beside them; without those of kind 0.
+pub fn tagged(more: &[(u16, u16, usize, Vec<u8>)]) -> Vec<u8> {
+    let mut b = geotiff(3, 2, &[1.0; 6], [2.0, 1.0], [10.0, 20.0], 25832);
+    let dir = u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize;
+    let mut entries: Vec<Vec<u8>> = b[dir + 2..b.len() - 4].chunks(12).map(|c| c.to_vec()).collect();
+    b.truncate(dir);
+    for (tag, kind, n, bytes) in more {
+        entries.retain(|e| e[..2] != tag.to_le_bytes());
+        if *kind == 0 {
+            continue;
+        }
+        let mut value = bytes.clone();
+        if value.len() > 4 {
+            value = (b.len() as u32).to_le_bytes().to_vec();
+            b.extend(bytes);
+        }
+        value.resize(4, 0);
+        entries.push([&tag.to_le_bytes()[..], &kind.to_le_bytes(), &(*n as u32).to_le_bytes(), &value].concat());
+    }
+    entries.sort_by_key(|e| u16::from_le_bytes([e[0], e[1]]));
+    let dir = b.len() as u32;
+    b[4..8].copy_from_slice(&dir.to_le_bytes());
+    b.extend((entries.len() as u16).to_le_bytes());
+    b.extend(entries.concat());
+    b.extend([0; 4]);
+    b
+}
+
 /// One of the files `tests/data/make.py` has GDAL write.
 pub fn file(name: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name).with_extension("tif")).unwrap()
@@ -349,6 +378,23 @@ fn a_region_is_one_lidars_ground_and_surface() {
     // Pixels that are copies of no grid.
     let e = fault(s.iter().map(|f| (format!("r0/{}", f.0), f.1.clone(), COPIED)).collect());
     assert!(e.contains("not rows of degrees"), "{e}");
+}
+
+#[test]
+fn a_file_in_a_wrong_place_is_named() {
+    let s = scene(100, 0.0, 0.0);
+    let fault = |folder: &str, px: f64, at: [f64; 2]| {
+        let odd = (format!("r0/{folder}/odd.tif"), geotiff(4, 4, &[1.0; 16], [px, px], at, 25833), OWN);
+        super::compile(&sources(&together(&[&s]).into_iter().chain([odd]).collect::<Vec<_>>()), &[]).err().unwrap()
+    };
+    for folder in ["ground", "surface"] {
+        let e = fault(folder, 1.0, [300_000.0, 2_000_000.0]);
+        assert!(e.contains("r0: a region of") && e.contains(&format!("r0/{folder}/odd.tif lies farthest from the others")), "{e}");
+        let e = fault(folder, 500_000.0, [300_000.0, 4_200_000.0]);
+        assert!(e.contains(&format!("r0/{folder}/odd.tif: ")), "{e}");
+        let e = fault(folder, 5.0, [300_000.0, 4_200_000.0]);
+        assert!(e.contains(&format!("r0/{folder}/odd.tif: pixels of 5.0")), "{e}");
+    }
 }
 
 #[test]
@@ -820,9 +866,8 @@ fn the_licence_names_every_source_and_not_the_map() {
     let own = m7_inputs::described(DESCRIBED, &TAKES).unwrap();
     for s in &own {
         assert!(LICENCE.contains(&format!("- {}", s.name)), "{}", s.name);
-        let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(words(LICENCE).contains(&words(&s.credit)), "{}: another credit than its description's", s.name);
     }
+    assert_eq!(m7_inputs::licence(LICENCE, &own), LICENCE, "another credit than a source's description has");
     assert_eq!(LICENCE.lines().filter(|l| l.starts_with("- ")).count(), own.len(), "a credit for a source it does not have");
     for other in ["OpenStreetMap", "ODbL", "Regione", "AGEA", "photo"] {
         assert!(!LICENCE.contains(other), "the text of open/ names {other}");

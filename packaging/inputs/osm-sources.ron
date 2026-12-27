@@ -1,6 +1,6 @@
 // The sources of the ODbL Baker, by their names in the list beside (osm.txt). A key to a line.
 //   licence   as the list gives it
-//   credit    what the licence file that goes out with the bricks says of it
+//   credit    every notice its licence asks to be passed on; it goes out in the licence file of the bricks
 //   folders   what each holds and where it is; the first part of a path is its region:
 //     map       extracts of the map (Overpass JSON). Of an element in two files the one the list
 //               names first has the word.

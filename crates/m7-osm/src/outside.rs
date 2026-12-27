@@ -82,7 +82,7 @@ fn described(all: &[File]) -> String {
 /// The description of a source of this name and licence, its folders holding the map.
 fn source([name, licence]: [&str; 2], folders: &[&str]) -> String {
     let folders: Vec<(&str, &str)> = folders.iter().map(|f| ("map", *f)).collect();
-    format!("(name: {name:?}, licence: {licence:?}, credit: \"{name}\", folders: {folders:?}, says: []),\n")
+    format!("(name: {name:?}, licence: {licence:?}, credit: \"(c) {name} contributors. https://www.openstreetmap.org/copyright\", folders: {folders:?}, says: []),\n")
 }
 
 /// An input folder held to these descriptions and this list.
@@ -287,6 +287,8 @@ fn the_fetched_extracts_hold_what_was_asked_for() {
 #[test]
 fn the_licence_names_the_map_and_no_other_source() {
     assert!(LICENCE.contains("OpenStreetMap contributors") && LICENCE.contains("ODbL"));
+    let own = m7_inputs::described(DESCRIBED, &TAKES).unwrap();
+    assert_eq!(m7_inputs::licence(LICENCE, &own), LICENCE, "another credit than its description's");
     for other in ["CC BY", "lidar", "Copernicus", "TINITALY", "Regione", "AGEA", "Trento", "photo", "elevation"] {
         assert!(!LICENCE.contains(other), "the text of osm/ names {other}");
     }
