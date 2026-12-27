@@ -1471,10 +1471,47 @@ fn something_flat_the_map_leaves_out_has_vegetation() {
 
 /// An area with houses from the lidar whose outline is a box in the frame, `a` to `b`.
 fn area(a: P2, b: P2) -> Rules {
+    Rules { areas: vec![Area { houses_from_lidar: true, ..outlined(a, b) }] }
+}
+
+/// An area with nothing switched on.
+fn outlined(a: P2, b: P2) -> Area {
     let f = frame_of(cell());
     let at = |x: f64, z: f64| m7_cells::s2cell::latlon_of_xyz(f.xyz(x, z));
     let outline = [at(a[0], a[1]), at(b[0], a[1]), at(b[0], b[1]), at(a[0], b[1])].map(|p| (p[0], p[1])).to_vec();
-    Rules { areas: vec![Area { name: "a town".into(), outline, houses_from_lidar: true }] }
+    Area { name: "a town".into(), outline, ..Default::default() }
+}
+
+/// An area marks the houses whose middle it holds, in any town, each switch its own mark; a house outside,
+/// or with no area at all, has none, and a tall block is in no row.
+#[test]
+fn an_area_of_the_rules_marks_its_houses() {
+    use m7_scene::format::Marks;
+    let m = middle(cell());
+    let house = |id, x: f64, height: i32| Line { id, tags: tags(&[(key::HEIGHT, height)]), pts: ring([m[0] + x, m[1]], [m[0] + x + 20.0, m[1] + 16.0]), ..Default::default() };
+    // (the second's middle lies outside, the third is 20 m tall)
+    let map = Brick { houses: vec![house(1, 0.0, 700), house(2, 45.0, 700), house(3, -60.0, 2000)], ..Default::default() };
+    let of = |areas: Vec<Area>| {
+        let s = joined_by(&Rules { areas }, &map, &ground(cell(), |_| Some(10.0), |_| 0.0, |_| None));
+        let mut v: Vec<(f64, Marks)> = s.buildings.iter().map(|b| (b.pts[0][0], b.marks)).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        <[Marks; 3]>::try_from(v.into_iter().map(|q| q.1).collect::<Vec<_>>()).unwrap()
+    };
+    let on = || outlined([m[0] - 100.0, m[1] - 100.0], [m[0] + 50.0, m[1] + 100.0]);
+    let none = Marks::default();
+    assert_eq!(of(vec![]), [none; 3]);
+    assert_eq!(of(vec![on()]), [none; 3]);
+    assert_eq!(of(vec![Area { houses_in_rows: true, ..on() }]), [none, Marks { in_rows: true, ..none }, none]);
+    assert_eq!(of(vec![Area { houses_raised: true, ..on() }]), [none, Marks { raised: true, ..none }, none]);
+    let ochre = Marks { ochre: true, ..none };
+    assert_eq!(of(vec![Area { ochre_houses: true, ..on() }]), [ochre, ochre, none]);
+    // (x runs east and z south)
+    for (bearing, way) in [(0.0, [0.0, -1.0]), (90.0, [1.0, 0.0]), (180.0, [0.0, 1.0])] {
+        let [tall, inside, outside] = of(vec![Area { balconies_facing: Some(bearing), ..on() }]);
+        let got = inside.balconies.unwrap();
+        assert!((got[0] - way[0]).hypot(got[1] - way[1]) < 0.05, "{bearing}: {got:?}");
+        assert_eq!((tall, outside), (inside, none));
+    }
 }
 
 /// Where the rules have an area with houses from the lidar its blocks get them, and nothing outside does:
@@ -1525,6 +1562,62 @@ fn an_area_over_two_bricks_gives_each_house_once() {
     let (one, two) = (houses(0), houses(1));
     assert!(one.len() >= 8 && one == two, "{} and {}", one.len(), two.len());
     assert!(one.windows(2).all(|w| w[0] != w[1]));
+}
+
+/// Houses at the line between two bricks, one of them across it: both bricks draw each the same way, those
+/// inside an area over the line with its marks, the one outside with none.
+#[test]
+fn a_house_at_the_line_has_the_same_marks_in_both_bricks() {
+    use m7_scene::format::Marks;
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let house = |id, d: f64| Line { id, tags: tags(&[(key::HEIGHT, 700)]), pts: ring([x + d, z], [x + d + 14.0, z + 10.0]), ..Default::default() };
+    let map = Brick { houses: vec![house(1, -30.0), house(2, -8.0), house(3, 16.0), house(4, 36.0)], ..Default::default() };
+    let parts = shared(&[a, other], &map);
+    let maps = [(a, &parts[0]), (other, &parts[1])];
+    let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    // (the fourth's middle, 43 m past the line, lies outside)
+    let town = Area { houses_in_rows: true, houses_raised: true, balconies_facing: Some(0.0), ochre_houses: true, ..outlined([x - 60.0, z - 60.0], [x + 40.0, z + 60.0]) };
+    let rules = Rules { areas: vec![town] };
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), rules: &rules });
+    let edges = [base(0).edge(), base(1).edge()];
+    // (by where they stand, from the line)
+    let houses = |n: usize| {
+        let b = base(n);
+        let inner = b.inner();
+        let s = b.scene(inner, &[&edges[0], &edges[1]]);
+        let mut v: Vec<(i64, Marks)> = s.buildings.iter().map(|b| (b.pts.iter().map(|p| (p[0] - x).round() as i64).min().unwrap(), b.marks)).collect();
+        v.sort_by_key(|h| h.0);
+        v
+    };
+    let (one, two) = (houses(0), houses(1));
+    assert_eq!(one.iter().map(|h| h.0).collect::<Vec<_>>(), [-30, -8, 16, 36]);
+    assert_eq!(one, two);
+    assert!(one[..3].iter().all(|(_, m)| m.in_rows && m.raised && m.ochre && m.balconies.is_some()));
+    assert_eq!(one[3].1, Marks::default());
+}
+
+/// A long house over the line whose middle lies past the ground of the first brick, in an area that does not
+/// reach that ground: the first brick marks it all the same, as the second does.
+#[test]
+fn a_house_whose_middle_lies_past_the_ground_has_its_marks() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let map = Brick { houses: vec![Line { id: 1, tags: tags(&[(key::HEIGHT, 700)]), pts: ring([x + 40.0, z], [x + 260.0, z + 12.0]), ..Default::default() }], ..Default::default() };
+    let parts = shared(&[a, other], &map);
+    let maps = [(a, &parts[0]), (other, &parts[1])];
+    let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let rules = Rules { areas: vec![Area { ochre_houses: true, ..outlined([x + 140.0, z - 20.0], [x + 160.0, z + 30.0]) }] };
+    for n in 0..2 {
+        let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), rules: &rules });
+        let edges = [base(0).edge(), base(1).edge()];
+        let b = base(n);
+        let inner = b.inner();
+        let s = b.scene(inner, &[&edges[0], &edges[1]]);
+        assert_eq!(s.buildings.iter().map(|b| b.marks.ochre).collect::<Vec<_>>(), [true], "brick {n}");
+    }
 }
 
 /// A place on the east side of the brick, whole metres, and the brick beyond it.

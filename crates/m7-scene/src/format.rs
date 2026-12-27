@@ -550,6 +550,20 @@ pub mod paint {
     pub const SETTS: u8 = 7;
 }
 
+/// How a house is drawn beyond its shape and colours. The join sets it (`join::Area`); a scene file
+/// does not hold it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marks {
+    /// A long wall reads as a row of narrow houses, each with a front of its own.
+    pub in_rows: bool,
+    /// Drawn none, one or two storeys taller.
+    pub raised: bool,
+    /// Balconies on the walls that face this way (x, z; of length 1).
+    pub balconies: Option<[f64; 2]>,
+    /// Walls ochre, tan and buff (not bare stone), roof tiles weathered.
+    pub ochre: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Building {
     /// Footprint, counter-clockwise seen from above, not closed.
@@ -566,6 +580,7 @@ pub struct Building {
     pub ridge: f64,
     pub wall_rgb: [u8; 3],
     pub roof_rgb: [u8; 3],
+    pub marks: Marks,
 }
 
 /// The baker's bare-stone wall colours (castles, ruins, historic buildings and the
@@ -1699,6 +1714,7 @@ impl Scene {
                 roof,
                 wall_rgb: [c[0], c[1], c[2]],
                 roof_rgb: [c[3], c[4], c[5]],
+                marks: Marks::default(),
             });
         }
         let n = r.count(1 << 20)?;
@@ -1886,7 +1902,7 @@ mod tests {
                 Paint { pts: vec![[0.0, 0.0], [1.0, 0.0]], width: 0.5, dash: [1.0, 2.0], kind: paint::STOP },
                 Paint { pts: vec![[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]], width: 0.0, dash: [0.0, 0.0], kind: paint::SETTS },
             ],
-            buildings: vec![Building { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], foot: 1.0, floor: 2.0, height: 3.0, roof: roof::GABLE, roof_h: 1.0, ridge: 0.3, wall_rgb: [1, 2, 3], roof_rgb: [4, 5, 6] }],
+            buildings: vec![Building { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], foot: 1.0, floor: 2.0, height: 3.0, roof: roof::GABLE, roof_h: 1.0, ridge: 0.3, wall_rgb: [1, 2, 3], roof_rgb: [4, 5, 6], marks: Marks::default() }],
             walls: vec![Wall { pts: vec![[0.0, 0.0], [1.0, 0.0]], foot: vec![0.0, 0.1], top: vec![1.0, 1.1], thick: 0.3, kind: wall::RETAINING }],
             props: vec![Prop { kind: prop::MILESTONE, p: [1.0, 2.0, 3.0], yaw: 0.5, value: 165.0 }],
             scenery: vec![

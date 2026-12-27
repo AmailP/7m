@@ -221,7 +221,10 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   kerbs, railway bed, platforms or decks a brick lacks (seconds).
 - **Rules by area**: [`assets/scene-rules.ron`](../assets/scene-rules.ron), built into the game, has one entry
   for each area where a joined brick differs from the default: a name, an outline in latitude and longitude
-  and what is switched on. A second area is a second entry; a new switch is a field of `join::Area`. Keep an
+  and what is switched on: `houses_from_lidar`, `houses_in_rows`, `houses_raised`, `balconies_facing` (a compass
+  bearing) and `ochre_houses`. A house goes by its middle. The last four put marks on the house
+  (`format::Marks`), and the drawing reads those alone: it knows no area and no place. A second area is a second
+  entry; a new switch is a field of `join::Area`. With `houses_from_lidar`, keep an
   outline off the lines between bricks where blocks of houses reach more than 64 m over one: each brick cuts
   such a block by the part of it that it sees.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out

@@ -611,6 +611,7 @@ mod tests {
             ridge,
             wall_rgb: [0; 3],
             roof_rgb: [0; 3],
+            marks: Default::default(),
         };
         // An L, 3 m wide, arms 20 m and 12 m; then the same ring reversed.
         let l = vec![

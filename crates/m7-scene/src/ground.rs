@@ -3307,6 +3307,7 @@ mod tests {
                 ridge: 0.0,
                 wall_rgb: [222, 176, 100],
                 roof_rgb: [150, 80, 60],
+                marks: Default::default(),
             }],
             walls: vec![],
             props: vec![],

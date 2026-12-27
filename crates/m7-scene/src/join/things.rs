@@ -10,7 +10,7 @@ use super::roads::Roads;
 use super::rules::Rules;
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
-use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
+use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
@@ -31,6 +31,8 @@ const POSTS: [[u8; 3]; 2] = [[150, 146, 140], [170, 168, 162]];
 const LARGE: f64 = 150.0;
 /// A storey [m].
 const STOREY: f64 = 3.0;
+/// A house of a tight row has four storeys at most: what stands higher is a block or a church, drawn whole [m].
+const IN_ROWS: f64 = 4.0 * STOREY + 0.5;
 
 fn area(p: &[P2]) -> f64 {
     0.5 * (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs()
@@ -152,20 +154,37 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
         _ if tiles < 0.15 => d.pick(&TAN_TILES),
         _ => d.pick(&TILES),
     };
-    Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover) })
+    Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover), marks: Marks::default() })
 }
 
 /// The houses: the map's. What the lidar shows where the map has none is vegetation ([`trees`]), and is
 /// listed by [`unmapped`]; in an area whose rules say so ([`Rules`]) a town's blocks get houses there ([`lots`]).
 pub fn buildings(frame: &S2Frame, map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, rules: &Rules) -> Vec<Building> {
-    let mut out: Vec<Building> = super::side::each(&map.houses, |h| building(h, land)).into_iter().flatten().collect();
     let w = land.win;
-    let all = [w.place(0), w.place(w.len() - 1)];
-    if let Some(within) = rules.within(frame, bounds(&all), |a| a.houses_from_lidar) {
+    // (one that lies across an area's outline goes by its middle, which may lie past the ground of this brick:
+    // the neighbour has the same house and must come to the same)
+    let at = |h: &Line| m7_osm_format::middle(&h.pts).map(|v| v as f64 * 0.01);
+    let all = bounds(&map.houses.iter().map(at).chain([w.place(0), w.place(w.len() - 1)]).collect::<Vec<_>>());
+    let rows = rules.within(frame, all, |a| a.houses_in_rows);
+    let raised = rules.within(frame, all, |a| a.houses_raised);
+    let balconies = rules.within(frame, all, |a| a.balconies_facing.is_some());
+    let ochre = rules.within(frame, all, |a| a.ochre_houses);
+    let marked = |h: &Line, b: Building| {
+        let p = at(h);
+        let low = b.height < IN_ROWS && h.kind != house::STATION;
+        let marks = Marks {
+            in_rows: low && rows.as_ref().is_some_and(|f| f(p).is_some()),
+            raised: low && raised.as_ref().is_some_and(|f| f(p).is_some()),
+            balconies: balconies.as_ref().and_then(|f| f(p)?.balconies(frame)),
+            ochre: ochre.as_ref().is_some_and(|f| f(p).is_some()),
+        };
+        Building { marks, ..b }
+    };
+    let mut out: Vec<Building> = super::side::each(&map.houses, |h| building(h, land).map(|b| marked(h, b))).into_iter().flatten().collect();
+    if let Some(within) = rules.within(frame, all, |a| a.houses_from_lidar) {
         let more = lots(map, paved, land, roads);
-        // (one that lies across an area's outline goes by its middle)
-        let here = more.iter().filter(|(h, _)| within(m7_osm_format::middle(&h.pts).map(|v| v as f64 * 0.01)));
-        out.extend(here.filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? })));
+        let here = more.iter().filter(|(h, _)| within(at(h)).is_some());
+        out.extend(here.filter_map(|(h, ridge)| Some(marked(h, Building { ridge: *ridge, ..building(h, land)? }))));
     }
     out
 }

@@ -1211,7 +1211,8 @@ impl Bricks {
             }
             self.lay_coarse(&mut scene, b)?;
             let terrain = m7_scene::join::set_down(&mut scene);
-            let look = crate::scenery_view::Look::of(&scene.clone(), &mut scene);
+            // (no core, which is found by a place's name: the houses carry their marks, `join::Area`)
+            let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
             let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
             parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
             bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
@@ -3030,7 +3031,7 @@ pub(crate) mod tests {
         let s = Arc::make_mut(&mut road.scene);
         for k in 0..12 {
             let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
-            s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] });
+            s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() });
             s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
             s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
         }
@@ -3826,7 +3827,7 @@ pub(crate) mod tests {
             // with another roof on one side (each counted on both).
             let thing = |w: &str| border::THINGS.iter().position(|t| *t == w).unwrap();
             let tree = m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 };
-            let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] };
+            let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() };
             let mut o = sy.clone();
             o.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
             o.scene.trees.push(tree);

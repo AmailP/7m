@@ -70,7 +70,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
 | `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
-| `rules` | `assets/scene-rules.ron` | what is done otherwise than by default, by area: houses from the lidar in an old town |
+| `rules` | `assets/scene-rules.ron` | what is done otherwise than by default, by area: houses from the lidar in an old town; marks on the houses for how they are drawn (tight rows, taller, balconies, ochre walls) |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses, walls, bollards, culverts, trees, rails, land cover |

@@ -6,7 +6,7 @@ use crate::meshes::{cylinder, MeshBuilder};
 use crate::road_view::{hash, shade, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::shapes::{dir_of, roof_planes, roof_rise, shelter_posts};
-use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};
+use m7_scene::format::{prop, roof, wall, Building, Marks, Prop, Wall, STONE_WALLS};
 use m7_scene::geo::Georef;
 use m7_scene::{Scene, SceneTerrain};
 
@@ -264,7 +264,7 @@ pub(crate) fn spawn_scenery(
             },
         );
         if !crate::road_view::low_geometry() {
-            building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at), t, sink);
+            building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref(), t, sink);
         }
     }
     for (wi, w) in scene.walls.iter().enumerate() {
@@ -370,7 +370,7 @@ impl Monuments {
     }
 }
 
-/// Building `b` as drawn (`core`: the village core and its old headland).
+/// Building `b` as drawn, by its marks (`core`: a scene file's village core, which marks its houses).
 ///
 /// `sink`: as `spawn_scenery`'s (a shelter's posts). `monuments`: see `Monuments`. Its
 /// drawn variety (a core house's extra storeys, facade colours, window spacing, shading,
@@ -420,15 +420,14 @@ pub(crate) fn building_mesh(
             // (drawn only: footprint, floor and the colliders stay as baked)
             // (the same shape and colours in both details: a house does not change as the car
             // comes near. The mid one leaves out its shutters and balconies)
-            let in_town = core.is_some_and(|c| in_core(b, c.at));
+            let marks = marks_of(b, core);
             let mut hb = b.clone();
-            // (not the low-lying seafront rows: their lidar heights hold, 2-3 storeys)
-            if in_town && b.floor >= 9.0 {
+            if marks.raised {
                 hb.height += core_lift(k);
             }
-            // (the old headland: ochre, tan and buff walls, weathered brown-orange tiles; not
-            // the castle's wing, its walls the castle's dark stone, no house colour)
-            let pal = if core.is_some_and(|c| c.headland(centroid(&b.pts))) && b.wall_rgb[0] >= STONE_DARK {
+            // (ochre, tan and buff walls, weathered brown-orange tiles; not walls of dark stone,
+            // a castle's, no house colour)
+            let pal = if marks.ochre && b.wall_rgb[0] >= STONE_DARK {
                 hb.wall_rgb = to_u8(mix(
                     rgb(b.wall_rgb),
                     HEADLAND_FACADES[(hash(k as i64, 713) * HEADLAND_FACADES.len() as f32) as usize % HEADLAND_FACADES.len()],
@@ -447,17 +446,17 @@ pub(crate) fn building_mesh(
                     monument(bld, &hb, k, pal, monuments == Monuments::Porch)
                 }
                 Some(axis) => long_block(bld, &hb, k, axis, pal, monuments.town_look()),
-                None => house(bld, &hb, k, in_town, None, pal, false),
+                None => house(bld, &hb, k, marks.in_rows, None, pal, false),
             }
         }
     }
 }
 
 /// Façade detail drawn with the props (their shorter visibility range; near only): the
-/// balconies of the low-lying seafront houses near the village (a slab and a dark railing
-/// per upper storey on each sea-facing wall), and the seafront restaurant's balconied
+/// balconies of a house marked for them (a slab and a dark railing per upper storey on each
+/// wall that faces their way), and the seafront restaurant's balconied
 /// windows, big doors and lean-to canopy (`roof::RESTAURANT`).
-fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t: &SceneTerrain, sink: &dyn Fn(f64, f64) -> f64) {
+fn building_details(bld: &mut MeshBuilder, b: &Building, core: Option<&Core>, t: &SceneTerrain, sink: &dyn Fn(f64, f64) -> f64) {
     let n = b.pts.len();
     let area2: f64 = (0..n).map(|i| b.pts[i][0] * b.pts[(i + 1) % n][1] - b.pts[(i + 1) % n][0] * b.pts[i][1]).sum();
     let ring_s = if area2 > 0.0 { -1.0 } else { 1.0 };
@@ -578,9 +577,9 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t:
         }
         return;
     }
-    // Seafront rows: low-lying houses near the village.
-    let Some(core) = core_at else { return };
-    if !matches!(b.roof, roof::FLAT | roof::GABLE | roof::HIP) || b.floor >= 9.0 || b.height < 5.0 || dist(centroid(&b.pts), core) > 1600.0 {
+    let Some(way) = marks_of(b, core).balconies else { return };
+    // (houses with a storey over the ground's)
+    if !matches!(b.roof, roof::FLAT | roof::GABLE | roof::HIP) || b.height < 5.0 {
         return;
     }
     let storeys = (b.height / 2.9).floor() as usize;
@@ -588,7 +587,8 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t:
     for i in 0..n {
         let o = outw(i);
         let len = dist(b.pts[i], b.pts[(i + 1) % n]);
-        if o[1] > -0.45 || len < 5.0 {
+        // (within 63 degrees of it)
+        if o[0] * way[0] + o[1] * way[1] < 0.45 || len < 5.0 {
             continue;
         }
         let m = ((len / 7.0).round() as usize).max(1);
@@ -892,6 +892,19 @@ fn in_core(b: &Building, p: P2) -> bool {
         && !crate::structures_view::is_station(b)
 }
 
+/// How `b` is drawn: its own marks, or those a scene file's `core` gives it.
+fn marks_of(b: &Building, core: Option<&Core>) -> Marks {
+    let Some(core) = core else { return b.marks };
+    let (c, in_town) = (centroid(&b.pts), in_core(b, core.at));
+    Marks {
+        in_rows: in_town,
+        // (not the low-lying seafront rows: their lidar heights hold, 2-3 storeys)
+        raised: in_town && b.floor >= 9.0,
+        balconies: (b.floor < 9.0 && dist(c, core.at) <= 1600.0).then_some([0.0, -1.0]),
+        ochre: core.headland(c),
+    }
+}
+
 /// The grid a house's place is taken on for its look (`look_key`): per degree of latitude
 /// and of longitude, 222,640 steps of 0.5 / 111,320 degree (0.5 m north-south; east-west
 /// 0.39 m at Tusa, 0.35 m at the Busa). Not a round number of micro-degrees: the map's
@@ -929,7 +942,7 @@ pub(crate) fn wall_key(w: &Wall, geo: &Georef) -> i64 {
     point_key(w.pts[0], geo) as i64
 }
 
-/// Extra wall height of a core house [m]: none, one or two storeys (0.2 / 0.55 / 0.25:
+/// Extra wall height of a raised house [m]: none, one or two storeys (0.2 / 0.55 / 0.25:
 /// about one storey on average; the real houses by the shore are 2-4 storeys, the
 /// lidar-fitted boxes often a storey short of that).
 fn core_lift(k: usize) -> f64 {
@@ -1453,7 +1466,7 @@ fn monument(bld: &mut MeshBuilder, b: &Building, k: usize, pal: &Palette, porch:
 
 /// A house (or a flat-roofed block): foundation skirt, walls up to the roof line,
 /// windows and a door, the roof with a small overhang (gable / hip) or a coping (flat).
-/// In a village core (`core`) a long wall reads as a row of houses: every 6-10 m its own
+/// Marked `in_rows` (`core`) a long wall reads as a row of houses: every 6-10 m its own
 /// facade colour, with a pilaster at each party wall. `inner` (axis, cut positions along
 /// it): walls on those cuts are party walls between fronts of one long block, drawn
 /// plain (no skirt, openings, pilasters or coping) where a neighbour may stand lower.
@@ -3598,6 +3611,7 @@ mod tests {
             ridge: 0.0,
             wall_rgb: STONE_WALLS[0],
             roof_rgb: STONE_WALLS[0],
+            marks: Marks::default(),
         };
         let porch = sq(0.0, 0.0, 9.0, 20.0, roof::FLAT, 14.0);
         let (n, s) = (sq(0.0, -10.0, 10.0, 0.0, roof::KEEP, 37.0), sq(0.0, 20.0, 10.0, 30.0, roof::KEEP, 37.0));
@@ -3605,6 +3619,52 @@ mod tests {
         assert!(church_porches(&[porch.clone(), n.clone()]).is_empty());
         let low = |b: &Building| Building { height: 14.0, ..b.clone() };
         assert!(church_porches(&[porch, low(&n), low(&s)]).is_empty());
+    }
+
+    /// Each mark on a house does its own thing to it, and a house without marks is drawn plain, whatever
+    /// stands near it.
+    #[test]
+    fn a_house_is_drawn_by_its_marks() {
+        let geo = Georef::Utm(m7_scene::geo::LocalFrame::utm([430_000.0, 4_207_000.0], 33));
+        let ground = Wall { pts: vec![[0.0, 0.0], [1100.0, 20.0]], foot: vec![0.0; 2], top: vec![0.0; 2], thick: 0.3, kind: wall::RETAINING };
+        let t = flat_terrain(&[ground]);
+        let at = |x: f64, marks: Marks| Building {
+            pts: vec![[x, 0.0], [x, 10.0], [x + 14.0, 10.0], [x + 14.0, 0.0]],
+            foot: 0.0,
+            floor: 0.0,
+            height: 6.0,
+            roof: roof::FLAT,
+            roof_h: 0.0,
+            ridge: 0.0,
+            wall_rgb: [236, 226, 208],
+            roof_rgb: [150, 146, 140],
+            marks,
+        };
+        // (a place whose house the seed gives a storey or two)
+        let x = (0..50).map(|i| 20.0 * i as f64).find(|&x| core_lift(look_key(&at(x, Marks::default()).pts, &geo)) > 0.0).unwrap();
+        let body = |m: Marks| {
+            let mut b = MeshBuilder::new();
+            building_mesh(&mut b, &at(x, m), None, &geo, &t, &|_, _| 0.0, Monuments::Off);
+            b
+        };
+        let top = |b: &MeshBuilder| b.pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        let plain = body(Marks::default());
+        assert!(top(&body(Marks { raised: true, ..Marks::default() })) > top(&plain) + 2.5);
+        let rows = body(Marks { in_rows: true, ..Marks::default() });
+        assert!(rows.pos.len() > plain.pos.len() && top(&rows) == top(&plain));
+        let ochre = body(Marks { ochre: true, ..Marks::default() });
+        assert!(ochre.pos == plain.pos && ochre.col != plain.col);
+        // Balconies: on the wall that faces their way alone.
+        let details = |m: Marks| {
+            let mut b = MeshBuilder::new();
+            building_details(&mut b, &at(x, m), None, &t, &|_, _| 0.0);
+            b.pos
+        };
+        assert!(details(Marks::default()).is_empty());
+        let south = details(Marks { balconies: Some([0.0, 1.0]), ..Marks::default() });
+        assert!(!south.is_empty() && south.iter().all(|p| p[2] > 9.9), "{south:?}");
+        let north = details(Marks { balconies: Some([0.0, -1.0]), ..Marks::default() });
+        assert!(!north.is_empty() && north.iter().all(|p| p[2] < 0.1));
     }
 
     /// A building's drawn look (its core house's extra storeys, facade colours, shading)
