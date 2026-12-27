@@ -200,6 +200,7 @@ pub struct Base {
     land: Land,
     roads: Roads,
     houses: Vec<Building>,
+    mouths: Vec<things::Mouth>,
 }
 
 impl Base {
@@ -215,7 +216,8 @@ impl Base {
         // (measured over the ground before it is cut for them)
         let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
         seat::seat(&mut houses, &mut land, &roads);
-        Base { c, map, plan, land, roads, houses }
+        let mouths = things::mouths(&map, &mut land, &roads);
+        Base { c, map, plan, land, roads, houses, mouths }
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
@@ -275,7 +277,7 @@ impl Base {
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(clear.walls(roads.walls(), false));
         s.walls.extend(clear.walls(things::bollards(map, &land, &roads, &plan), false));
-        (s.railway, s.minor, s.scenery) = things::lines(map, &land, &roads);
+        (s.railway, s.minor, s.scenery) = things::lines(map, &land, &roads, &self.mouths);
         s.walls.extend(clear.walls(things::wings(&s.scenery, &land, &roads), false));
         s.props = things::props(map, &land, &roads);
         let (signs, names) = signs::signs(map, &land, &roads, &plan, &s.walls, things::town(map, plan.houses(), &land));

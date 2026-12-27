@@ -95,7 +95,15 @@ pub fn crossings(s: &Scene, t: &SceneTerrain) -> Vec<(usize, P2, bool, f64)> {
     let mut out = Vec::new();
     let off = |r: usize, at: f64| s.structures.iter().any(|q| q.road as usize == r && (q.s[0]..=q.s[1]).contains(&at));
     let decks: Vec<&[[f64; 3]]> = s.scenery.iter().filter(|q| matches!(q.kind, scenery::RAIL_GIRDER | scenery::RAIL_ARCH)).map(|q| &q.pts[..]).collect();
-    for l in s.railway.iter().filter(|l| !decks.contains(&&l.pts[..])) {
+    // (on a bridge over the road, which may go on past the map's: no crossing)
+    let bridged = |p: P2| {
+        decks.iter().flat_map(|d| d.windows(2)).any(|w| {
+            let u = [w[1][0] - w[0][0], w[1][2] - w[0][2]];
+            let f = (((p[0] - w[0][0]) * u[0] + (p[1] - w[0][2]) * u[1]) / (u[0] * u[0] + u[1] * u[1]).max(1e-9)).clamp(0.0, 1.0);
+            (p[0] - w[0][0] - f * u[0]).hypot(p[1] - w[0][2] - f * u[1]) < 1.0
+        })
+    };
+    for l in &s.railway {
         for (r, road) in s.roads.iter().enumerate() {
             for (w, q) in l.pts.windows(2).flat_map(|w| road.samples.windows(2).map(move |q| (w, q))) {
                 let (a, u) = ([w[0][0], w[0][2]], [w[1][0] - w[0][0], w[1][2] - w[0][2]]);
@@ -106,6 +114,9 @@ pub fn crossings(s: &Scene, t: &SceneTerrain) -> Vec<(usize, P2, bool, f64)> {
                     continue;
                 }
                 let p = [b[0] + g * v[0], b[1] + g * v[1]];
+                if bridged(p) {
+                    continue;
+                }
                 let known = t.crossings().iter().any(|c| c.road == r && (c.centre[0] - p[0]).hypot(c.centre[1] - p[1]) < 6.0);
                 let step = |d: f64| {
                     let y = |k: i32| {

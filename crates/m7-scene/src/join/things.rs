@@ -6,6 +6,7 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
+use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
 use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
@@ -583,9 +584,174 @@ pub fn rails_beside(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec
     out
 }
 
+/// A road's shoulder that a bridge keeps free [m], the headroom it leaves where the track is high enough
+/// [m], and how deep a girder deck is at most and at least, over girders of 1.2 m [m] (estimates: a
+/// lorry is 4 m high, a plate girder deck of a short span about 0.6 m thick).
+const SHOULDER: f64 = 0.5;
+const HEADROOM: f64 = 4.2;
+const DEPTH: [f64; 2] = [0.6, 1.3];
+const GIRDER: f64 = 1.2;
+/// How far past its ends in the map a bridge is made longer at most [m].
+const LONGER: f64 = 12.0;
+
+/// A railway's bridge as it clears the roads under it: girders on two blocks beside the road, their
+/// faces along it, as deep as its headroom lets them be; what is left of a long one either side
+/// stays on its arches.
+fn over_roads(sc: Scenery, roads: &Roads) -> Vec<Scenery> {
+    let Some(df) = DeckFrame::new(&sc) else { return vec![sc] };
+    // (the road at a place, if its paving or its shoulder is there and a bridge can be over it)
+    let under = |p: P2, y: f64| {
+        roads.standing(p, 3.0).find(|&(r, i, at)| {
+            let s = &roads.roads[r].samples[i];
+            let d = (p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1];
+            let k = usize::from(d >= 0.0);
+            !roads.off_ground[r][i] && at < y - 2.0 && d.abs() < s.hw[k] + s.kerb[k].max(SHOULDER) + 0.1
+        })
+    };
+    let steps = |a: f64, b: f64, by: f64| (0..=((b - a) / by).ceil() as i64).map(move |k| (a + k as f64 * by).min(b));
+    let mut met: Vec<(f64, usize, usize, f64)> = Vec::new();
+    for u in steps(-LONGER, df.total + LONGER, 0.5) {
+        let (p, y, n) = df.along(u);
+        for d in steps(-sc.half, sc.half, 0.5) {
+            met.extend(under([p[0] + d * n[0], p[1] + d * n[1]], y).map(|(r, i, at)| (u, r, i, y - at)));
+        }
+    }
+    if !met.iter().any(|m| (0.0..=df.total).contains(&m.0)) {
+        return vec![sc];
+    }
+    let part = |from: f64, to: f64, kind: u8, height: f64, ends: [Option<P2>; 2]| {
+        let within = steps(0.0, df.total, TRACK).filter(|u| *u > from + 0.5 && *u < to - 0.5);
+        let pts: Vec<[f64; 3]> = std::iter::once(from).chain(within).chain([to]).map(|u| df.along(u)).map(|(p, y, _)| [p[0], y, p[1]]).collect();
+        // (an end face points to the left of the deck, as its own square one does)
+        let face = |k: usize| {
+            let n = df.along([from, to][k]).2;
+            ends[k].map_or(n, |c| if c[0] * n[0] + c[1] * n[1] < 0.0 { [-c[0], -c[1]] } else { c })
+        };
+        Scenery { kind, pts, half: sc.half, height, ends: Some([face(0), face(1)]) }
+    };
+    let along = |u: f64| met.iter().min_by(|a, b| (a.0 - u).abs().total_cmp(&(b.0 - u).abs())).map(|m| roads.roads[m.1].samples[m.2].n).map(|n| [n[1], -n[0]]);
+    // From the map's ends, a long one from the road's edges, outwards until both blocks are clear.
+    let arched = sc.kind == scenery::RAIL_ARCH;
+    let inside = || met.iter().map(|m| m.0).filter(|u| (0.0..=df.total).contains(u));
+    let mut at = if arched { [inside().fold(f64::MAX, f64::min), inside().fold(0.0, f64::max)] } else { [0.0, df.total] };
+    let most = [at[0].min(0.0) - LONGER, at[1].max(df.total) + LONGER];
+    let faces = [along(at[0]), along(at[1])];
+    let room = met.iter().map(|m| m.3).fold(f64::MAX, f64::min);
+    let height = (DEPTH[1] - (HEADROOM - (room - DEPTH[1] - GIRDER)).max(0.0)).max(DEPTH[0]);
+    let mut clear = [false; 2];
+    while !(clear[0] && clear[1]) {
+        let deck = part(at[0], at[1], scenery::RAIL_GIRDER, height, faces);
+        let Some(f) = DeckFrame::new(&deck) else { return vec![sc] };
+        for k in 0..2 {
+            let ([a, b, c, d], y) = f.abutment(k, sc.half);
+            let on = |s: f64, t: f64| [0, 1].map(|i| (a[i] + s * (b[i] - a[i])) * (1.0 - t) + (d[i] + s * (c[i] - d[i])) * t);
+            clear[k] = steps(0.0, 1.0, 0.05).all(|s| steps(0.0, 1.0, 0.2).all(|t| under(on(s, t), y).is_none()));
+            if !clear[k] {
+                at[k] += [-0.5, 0.5][k];
+            }
+        }
+        // (a road along the track: no bridge clears it)
+        if at[0] < most[0] || at[1] > most[1] {
+            return vec![sc];
+        }
+    }
+    if !arched {
+        return vec![part(at[0], at[1], scenery::RAIL_GIRDER, height, faces)];
+    }
+    // (an arch and its two ends take 8 m)
+    let rest = [at[0] > 8.0, df.total - at[1] > 8.0];
+    let at = [if rest[0] { at[0] } else { at[0].min(0.0) }, if rest[1] { at[1] } else { at[1].max(df.total) }];
+    let mut out = vec![part(at[0], at[1], scenery::RAIL_GIRDER, height, faces)];
+    if rest[0] {
+        out.push(part(0.0, at[0], scenery::RAIL_ARCH, sc.height, [None, faces[0]]));
+    }
+    if rest[1] {
+        out.push(part(at[1], df.total, scenery::RAIL_ARCH, sc.height, [faces[1], None]));
+    }
+    out
+}
+
+/// The mouth of a railway tunnel: its foot, the unit vector into the hill, the track's height, and
+/// how far into the hill it stands from the map's place [m] (out of it: negative).
+pub struct Mouth {
+    foot: P2,
+    u: P2,
+    y: f64,
+    moved: f64,
+}
+
+impl Mouth {
+    /// The headwall's half length, and from where to where it goes along the track [m] (as the
+    /// game draws it, `structures_view.rs` portal_scenery).
+    const HEAD: f64 = 6.2;
+    const THICK: [f64; 2] = [-0.5, 3.0];
+
+    /// The point `a` into the hill and `d` across the track.
+    fn at(&self, a: f64, d: f64) -> P2 {
+        [self.foot[0] + a * self.u[0] - d * self.u[1], self.foot[1] + a * self.u[1] + d * self.u[0]]
+    }
+
+    fn portal(&self) -> Scenery {
+        let to = self.at(1.0, 0.0);
+        Scenery { kind: scenery::PORTAL, pts: vec![[self.foot[0], self.y, self.foot[1]], [to[0], self.y, to[1]]], half: 3.2, height: 6.8, ends: None }
+    }
+
+    /// Whether its headwall, moved by `m`, stands beside every road.
+    fn clear(&self, m: f64, roads: &Roads) -> bool {
+        /// From a road's verge or pavement [m] (chosen).
+        const ASIDE: f64 = 0.5;
+        let steps = |a: f64, b: f64| (0..=((b - a) / 0.5).ceil() as usize).map(move |k| (a + 0.5 * k as f64).min(b));
+        steps(Self::THICK[0], Self::THICK[1]).all(|a| steps(-Self::HEAD, Self::HEAD).all(|d| roads.gap(self.at(a + m, d), |r, i| roads.off_ground[r][i]) >= ASIDE))
+    }
+}
+
+/// The mouths of the railway's tunnels that lie on ground at hand. One whose wall would stand in a
+/// road is moved along the track to the nearest place beside it: into the hill, the ground before
+/// it cut down to the track, or out of it.
+pub fn mouths(map: &Brick, land: &mut Land, roads: &Roads) -> Vec<Mouth> {
+    /// The farthest one is moved, and the half width of the cutting [m] (chosen).
+    const MOST: f64 = 10.0;
+    const CUTTING: f64 = 5.0;
+    let mut out = Vec::new();
+    for l in rails(map).filter(|l| l.tags.is(key::OVER, over::TUNNEL)) {
+        let pts = split(&metres(&l.pts), TRACK);
+        if pts.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() <= 20.0 {
+            continue;
+        }
+        for (from, to) in [(pts[0], pts[1]), (pts[pts.len() - 1], pts[pts.len() - 2])] {
+            let y = land.at(from);
+            let open = rails(map).any(|o| !o.tags.is(key::OVER, over::TUNNEL) && [o.pts.first(), o.pts.last()].into_iter().flatten().any(|q| dist(q.map(|v| v as f64 * 0.01), from) < 1.0));
+            if !y.is_finite() || !open {
+                continue;
+            }
+            let d = dist(from, to).max(1e-9);
+            let mut m = Mouth { foot: from, u: [0, 1].map(|k| (to[k] - from[k]) / d), y, moved: 0.0 };
+            m.moved = (0..=(MOST / 0.5) as usize).flat_map(|k| [0.5, -0.5].map(|s| s * k as f64)).find(|a| m.clear(*a, roads)).unwrap_or(0.0);
+            m.foot = m.at(m.moved, 0.0);
+            if m.moved < 0.0 {
+                m.y = m.y.min(land.at(m.foot));
+            }
+            out.push(m);
+        }
+    }
+    let w = land.win;
+    for m in out.iter().filter(|m| m.moved > 0.0) {
+        let e = crate::world::grow(bounds(&[m.foot]), m.moved + CUTTING + Mouth::THICK[1]);
+        let [i0, i1, k0, k1] = [(e[0], 1.0), (e[1], -1.0), (e[2], 1.0), (e[3], -1.0)].map(|(v, up)| (up * (up * v / w.cell).ceil()) as i64);
+        for n in (k0..=k1).flat_map(|k| (i0..=i1).map(move |i| (i, k))).filter_map(|(i, k)| w.index(i, k)) {
+            let v = [w.place(n)[0] - m.foot[0], w.place(n)[1] - m.foot[1]];
+            let (a, d) = (v[0] * m.u[0] + v[1] * m.u[1], v[1] * m.u[0] - v[0] * m.u[1]);
+            if (-m.moved..=Mouth::THICK[1]).contains(&a) && d.abs() <= CUTTING && land.wet[n] == DRY {
+                land.h[n] = land.h[n].min(m.y as f32);
+            }
+        }
+    }
+    out
+}
+
 /// The railway's tracks, its bridges and the mouths of its tunnels; and the tracks and private
 /// ways, drawn only.
-pub fn lines(map: &Brick, land: &Land, roads: &Roads) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>) {
+pub fn lines(map: &Brick, land: &Land, roads: &Roads, mouths: &[Mouth]) -> (Vec<Line3>, Vec<Line3>, Vec<Scenery>) {
     let (mut rail, mut minor, mut built) = (Vec::new(), Vec::new(), Vec::new());
     let level = |l: &[P2], end: bool| if end { bank_level(land, l[l.len() - 1], l[l.len() - 2]) } else { bank_level(land, l[0], l[1]) };
     let ends: Vec<(P2, f64)> = rail_decks(map).iter().flat_map(|(l, _)| [level(l, false).map(|y| (l[0], y)), level(l, true).map(|y| (l[l.len() - 1], y))]).flatten().collect();
@@ -608,7 +774,6 @@ pub fn lines(map: &Brick, land: &Land, roads: &Roads) -> (Vec<Line3>, Vec<Line3>
         if pts.len() < 2 {
             continue;
         }
-        let (a, b) = (pts[0], pts[pts.len() - 1]);
         if lies.is_none() {
             for run in (0..pts.len()).filter(|&i| ground[i].is_finite()).collect::<Vec<_>>().chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
                 let down = |i: usize| {
@@ -650,20 +815,18 @@ pub fn lines(map: &Brick, land: &Land, roads: &Roads) -> (Vec<Line3>, Vec<Line3>
             if track {
                 // (a short span is a steel girder, a long crossing an arched viaduct: estimate)
                 let (kind, height) = if long < 40.0 { (scenery::RAIL_GIRDER, 1.3) } else { (scenery::RAIL_ARCH, 1.2) };
-                built.push(Scenery { kind, pts: deck.clone(), half: RAIL_DECK, height, ends: None });
+                built.extend(over_roads(Scenery { kind, pts: deck.clone(), half: RAIL_DECK, height, ends: None }, roads));
                 rail.push(Line3 { pts: deck });
             } else {
                 minor.push(Line3 { pts: deck });
             }
-        } else if track && long > 20.0 {
-            // (each of its mouths that lies on ground at hand)
-            for (from, to, y) in [(a, pts[1], y0), (b, pts[pts.len() - 2], y1)].into_iter().filter(|e| e.2.is_finite()) {
-                let d = dist(from, to).max(1e-9);
-                let open = rails(map).any(|o| !o.tags.is(key::OVER, over::TUNNEL) && [o.pts.first(), o.pts.last()].into_iter().flatten().any(|q| dist(q.map(|v| v as f64 * 0.01), from) < 1.0));
-                if open {
-                    built.push(Scenery { kind: scenery::PORTAL, pts: vec![[from[0], y, from[1]], [from[0] + (to[0] - from[0]) / d, y, from[1] + (to[1] - from[1]) / d]], half: 3.2, height: 6.8, ends: None });
-                }
-            }
+        }
+    }
+    for m in mouths {
+        built.push(m.portal());
+        // (the track goes on to a mouth moved into the hill)
+        if m.moved > 0.0 {
+            rail.push(Line3 { pts: [-m.moved, 0.0].map(|a| m.at(a, 0.0)).map(|p| [p[0], m.y, p[1]]).to_vec() });
         }
     }
     (rail, minor, built)

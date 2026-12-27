@@ -2,6 +2,10 @@
 //! functions of the place.
 
 mod on_paving;
+#[path = "built/rails.rs"]
+mod rails;
+#[path = "built/solids.rs"]
+mod solids;
 
 use on_paving::{crossings, standing};
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
@@ -517,7 +521,8 @@ fn a_street_that_ends_in_a_town_says_so_at_its_mouth() {
 #[test]
 fn a_road_goes_on_level_under_a_railway_bridge() {
     let m = middle(cell());
-    let bank = |p: P2| Some(20.0 + 6.0 * (1.0 - ((p[0] - m[0] - 100.0).abs() - 5.0) / 3.0).clamp(0.0, 1.0));
+    // (its foot runs out 9 m from the deck's edge)
+    let bank = |p: P2| Some(20.0 + [(5.0, 3.0), (1.0, 9.0)].map(|(high, wide)| high * (1.0 - ((p[0] - m[0] - 100.0).abs() - 5.0) / wide).clamp(0.0, 1.0)).iter().sum::<f64>());
     let rail = |over: bool| {
         let t = if over { tags(&[(key::OVER, over::BRIDGE)]) } else { Tags::default() };
         Line { id: 5, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: [[100.0, -10.0], [100.0, 10.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec() }
@@ -809,6 +814,29 @@ fn a_railway_bridge_lies_at_the_level_of_its_bank() {
     assert!(s.railway.iter().flat_map(|l| &l.pts).all(|p| (p[1] - 26.0).abs() < 0.35), "{:?}", s.railway);
 }
 
+/// A railway's bridge stands on blocks beside the road under it, however askew it crosses and however
+/// short the map has it, and a long one has no pier on it.
+#[test]
+fn a_railway_bridge_stands_clear_of_the_road_under_it() {
+    let m = middle(cell());
+    let cutting = |p: P2| Some(20.0 + 7.0 * (((p[1] - m[1]).abs() - 6.0) / 5.0).clamp(0.0, 1.0));
+    let valley = |p: P2| Some(20.0 + 12.0 * (((p[1] - m[1]).abs() - 35.0) / 10.0).clamp(0.0, 1.0));
+    let made = |half: f64, askew: f64, h: &dyn Fn(P2) -> Option<f64>| {
+        let u = [askew.to_radians().sin(), askew.to_radians().cos()];
+        let rail = |id: u64, a: [f64; 2], t: Tags| Line { id, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: a.map(|a| [m[0] + 100.0 + a * u[0], m[1] + a * u[1]].map(|v| (v * 100.0).round() as i32)).to_vec() };
+        let lines = vec![rail(1, [-120.0, -half], Tags::default()), rail(2, [-half, half], tags(&[(key::OVER, over::BRIDGE)])), rail(3, [half, 120.0], Tags::default())];
+        let mut s = joined(&Brick { roads: vec![road(m, 200)], lines, ..Default::default() }, &ground(cell(), h, |_| 0.0, |_| None));
+        let t = join::set_down(&mut s);
+        (rails::under_rails(&s, &t, &[], 0.0), s.scenery)
+    };
+    for (half, askew) in [(6.5, 0.0), (6.5, 49.0), (3.0, 20.0), (12.0, -49.0)] {
+        let ((n, bad), _) = made(half, askew, &cutting);
+        assert!(n == 1 && bad.is_empty(), "{half} m each way, {askew} degrees: {n} crossings, {bad:?}");
+    }
+    let ((_, bad), built) = made(50.0, 0.0, &valley);
+    assert!(bad.is_empty() && built.iter().any(|b| b.kind == m7_scene::format::scenery::RAIL_ARCH), "{bad:?}, {built:?}");
+}
+
 #[test]
 fn a_railway_tunnels_mouth_has_a_wall_on_each_side_that_holds_the_hill() {
     let m = middle(cell());
@@ -822,6 +850,32 @@ fn a_railway_tunnels_mouth_has_a_wall_on_each_side_that_holds_the_hill() {
     assert_eq!(w.len(), 2, "{w:?}");
     assert!(w.iter().all(|w| w.pts.iter().all(|p| p[1] < m[1] + 58.0 && ((p[0] - m[0] - 100.0).abs() - 5.3).abs() < 0.1)), "beside the track, before the mouth: {w:?}");
     assert!(w.iter().all(|w| (0..w.pts.len()).all(|i| w.foot[i] < 20.0 && w.top[i] > 21.5)), "{w:?}");
+}
+
+/// The wall round a railway tunnel's mouth stands beside a road that passes near it: over the tunnel,
+/// or before it.
+#[test]
+fn a_railway_tunnels_mouth_stands_clear_of_a_road() {
+    let m = middle(cell());
+    let hill = |p: P2| Some(20.0 + if p[1] > m[1] + 60.0 { 12.0 } else { 0.0 });
+    let rail = |id: u64, z: [f64; 2], t: Tags| Line { id, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: z.map(|z| [m[0] + 100.0, m[1] + z].map(|v| (v * 100.0).round() as i32)).to_vec() };
+    for z in [61.0, 57.5] {
+        let lines = vec![rail(1, [0.0, 58.0], Tags::default()), rail(2, [58.0, 140.0], tags(&[(key::OVER, over::TUNNEL)]))];
+        let mut s = joined(&Brick { roads: vec![road([m[0], m[1] + z], 200)], lines, ..Default::default() }, &ground(cell(), hill, |_| 0.0, |_| None));
+        let t = join::set_down(&mut s);
+        let (_, bad) = rails::under_rails(&s, &t, &[], 0.0);
+        assert!(bad.is_empty(), "a road at {z}: {bad:?}");
+        let mouth = s.scenery.iter().find(|b| b.kind == m7_scene::format::scenery::PORTAL).expect("a mouth").pts[0];
+        assert!((mouth[2] - m[1] - 58.0).abs() < 10.5 && (mouth[2] - m[1] - 58.0).abs() > 0.4, "{mouth:?}");
+        assert!(s.railway.iter().flat_map(|l| &l.pts).any(|p| (p[2] - mouth[2]).abs() < 1.0) || mouth[2] < m[1] + 58.0, "the track ends before its tunnel");
+        assert!(t.ground_at(mouth[0], mouth[2] - 1.0) < mouth[1] + 0.3, "the ground lies before the mouth");
+    }
+    // One moved out of the hill stands at the track's height there.
+    let slope = |p: P2| Some(20.0 + (0.5 * (p[1] - m[1] - 50.0)).clamp(0.0, 12.0));
+    let lines = vec![rail(1, [0.0, 58.0], Tags::default()), rail(2, [58.0, 140.0], tags(&[(key::OVER, over::TUNNEL)]))];
+    let s = joined(&Brick { roads: vec![road([m[0], m[1] + 61.0], 200)], lines, ..Default::default() }, &ground(cell(), slope, |_| 0.0, |_| None));
+    let mouth = s.scenery[0].pts[0];
+    assert!(mouth[2] < m[1] + 57.0 && (mouth[1] - slope([mouth[0], mouth[2]]).unwrap()).abs() < 0.3, "{mouth:?}");
 }
 
 #[test]

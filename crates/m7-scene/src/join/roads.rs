@@ -27,6 +27,8 @@ const UNDER: f64 = 1.0;
 /// [m] (an estimate: an abutment and its wing), and no crossing is longer than this each way [m].
 const BANKS: f64 = 4.0;
 const CROSSING: usize = 40;
+/// How much farther out such a bank's foot is looked for [m] (an estimate).
+const FOOT: usize = 8;
 /// The tightest crest or dip of a road [m] (what the baker held the streets to: a car clears it).
 const TIGHTEST: f64 = 25.0;
 /// Where the lidar has no ground the road's height is the coarse model's, a post every 30 m: the mean of
@@ -361,7 +363,20 @@ fn ends(laid: &[Laid], land: &Land) -> Ends {
 fn profile(r: &Laid, decks: &Decks, ends: &Ends, land: &Land) -> Profile {
     let (pts, first, spans) = (&r.pts, r.first, &r.spans);
     let n = pts.len();
-    let (under, crossed) = (decks.crossed(r, false), decks.crossed(r, true));
+    let (deep, crossed) = (decks.crossed(r, false), decks.crossed(r, true));
+    let mut under = deep.clone();
+    // (to the foot of the banks: as far as the ground falls away from the deck)
+    let falls = |i: usize, to: usize| !r.off_ground[to] && land.at(pts[to]) < land.at(pts[i]);
+    for part in (0..n).collect::<Vec<_>>().chunk_by(|a, b| deep[*a] == deep[*b]).filter(|c| deep[c[0]]) {
+        let (mut a, mut b) = (part[0], part[part.len() - 1]);
+        while a > 1 && part[0] - a < FOOT && falls(a - 1, a - 2) {
+            a -= 1;
+        }
+        while b + 2 < n && b - part[part.len() - 1] < FOOT && falls(b + 1, b + 2) {
+            b += 1;
+        }
+        under[a..=b].fill(true);
+    }
     let mut y: Vec<f64> = pts.iter().zip(&under).map(|(p, u)| if *u { f64::NAN } else { land.at(*p) }).collect();
     filled(&mut y);
     let mut deck: Vec<Option<f64>> = pts.iter().zip(&under).map(|(p, u)| land.flat(*p).filter(|_| !u)).collect();
