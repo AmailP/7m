@@ -76,8 +76,9 @@ the join (`m7_scene::join`), in this order for one brick:
 | `far` | both folders | what is seen from far |
 
 `world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours
-own; those are made from the neighbours' files, without building them, and kept. So no brick
-depends on which others are loaded.
+own; those are made from the neighbours' files, without building them, and kept, or waited for where the
+neighbour is being joined itself. So no brick depends on which others are loaded. Work whose parts need nothing of each
+other (junction squares, houses) goes over several threads (`side`), one after the other in a browser.
 
 What holds the wall ([design note](superpowers/specs/2026-12-25-sources-apart-design.md)):
 

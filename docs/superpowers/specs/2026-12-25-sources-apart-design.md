@@ -163,7 +163,8 @@ class, pavements where houses leave room. From those it makes the junctions:
 without building those bricks. Of a neighbour's ground it keeps the 64 m along its sides.
 
 **A junction is never missing.** A brick asks for the pieces its neighbours own before it is shown. If the
-neighbour is not loaded, its shared pieces alone are made from its files, kept, and used again when it loads itself.
+neighbour is being joined too, the brick waits for that one's own pieces, so its roads are worked out once. If it is
+not loaded, its shared pieces alone are made from its files and kept.
 So the result follows from the files, not from the order in which bricks load.
 
 ### Heights

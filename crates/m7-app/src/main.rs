@@ -953,7 +953,7 @@ fn run(args: Vec<String>) {
     // stops the run rather than starting somewhere else.
     if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse_played(&n)) {
         if id != scene::SceneId::Lot {
-            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene(id) {
+            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene_for(id, arg_value(&args, "--at").as_deref()) {
                 cli::fail(&format!("--scene {}: {e}", id.key()));
             }
         }

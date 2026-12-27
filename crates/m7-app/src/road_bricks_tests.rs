@@ -357,6 +357,29 @@ fn go_reaches_the_run_from_another_region() {
     }
 }
 
+/// A run that starts at a place opens the region the place is in at once: the one found from the
+/// bricks' lists alone is the one the place is reached in with the world open. Skipped with
+/// bricks of one region.
+#[test]
+fn a_places_region_is_known_before_any_is_open() {
+    let Some(g) = bricks() else { return };
+    let w = g.sim.world.clone().unwrap();
+    let mut list = crate::scene::listed(&w.root).unwrap();
+    let none: Vec<_> = list.extract_if(.., |p| w.area_of(p.brick).is_none()).map(|p| (p.name, p.at, p.brick.token())).collect();
+    println!("listed, with no brick: {none:?}");
+    let mut seen = std::collections::BTreeSet::new();
+    for p in &list {
+        let there = crate::sim::area_named(&w.root, &p.name).unwrap_or_else(|| panic!("{} is in no region", p.name));
+        assert!(list.iter().any(|q| q.name == p.name && w.area_of(q.brick).is_some_and(|a| a.name == there)), "{} in {there}", p.name);
+        seen.insert(there);
+    }
+    println!("{} places in {seen:?}", list.len());
+    assert_eq!(crate::sim::area_named(&w.root, &road_course::start_name().unwrap()), road_course::region(&w));
+    for at in ["101300,-13050", "nowhere at all"] {
+        assert_eq!(crate::sim::area_named(&w.root, at), None, "{at}");
+    }
+}
+
 /// The marks and the route hints' cones on bricks: each comes when its own ground is in
 /// memory, none before, and stands where the scene file's stands, within a centimetre.
 #[test]

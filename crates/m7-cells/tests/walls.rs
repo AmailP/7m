@@ -237,12 +237,32 @@ fn without_tests(t: &str) -> String {
     format!("{code}\n{after}")
 }
 
+/// What makes an object of either folder, or writes one, in a file of the game: its module of tests apart,
+/// which may write a made-up folder to read.
+fn written(t: &str) -> Option<&'static str> {
+    let t = without_tests(t);
+    ["write_set", "Kind::Map", "Kind::Ground", "osm_format::write", "osm_format::compile", "open_format::write"].into_iter().find(|w| t.contains(w))
+}
+
+#[test]
+fn a_write_outside_a_files_tests_is_found() {
+    let tests = |inside: &str| format!("#[cfg(test)]\nmod tests {{\n    fn b() {{\n        {inside}\n    }}\n}}\n");
+    let f = |inside: &str| format!("fn a() {{\n    {inside}\n}}\n");
+    let w = "m7_osm_format::write_set(root)";
+    assert_eq!(written(&(f("read()") + &tests(w) + &f("read()"))), None);
+    for t in [f(w), f(w) + &tests(w), f("read()") + &tests(w) + &f(w), tests("read()") + &f(w), f("read()") + &tests("read()") + &tests(w)] {
+        assert_eq!(written(&t), Some("write_set"), "{t}");
+    }
+    // (a module of another name, and one that is no test's, are the game's own)
+    for t in [tests(w).replace("mod tests", "mod made"), f("read()") + &tests(w).replace("#[cfg(test)]\n", "")] {
+        assert_eq!(written(&t), Some("write_set"), "{t}");
+    }
+}
+
 #[test]
 fn the_game_writes_neither_folder() {
-    let hidden = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() {}\n}\nfn c() {}\n";
-    assert_eq!(without_tests(hidden), "fn a() {}\nfn c() {}\n");
     // It may read both formats; what makes an object of one, or writes the folder, stays in
-    // that folder's baker. (A file's own tests may write a made-up folder to read.)
+    // that folder's baker.
     for name in ["m7-physics", "m7-mcp", "m7-scene", "m7-app"] {
         let mut todo = vec![crates().join(name)];
         while let Some(at) = todo.pop() {
@@ -250,10 +270,8 @@ fn the_game_writes_neither_folder() {
                 if p.is_dir() {
                     todo.push(p);
                 } else if p.extension().is_some_and(|x| x == "rs") {
-                    let t = std::fs::read_to_string(&p).unwrap();
-                    for w in ["write_set", "Kind::Map", "Kind::Ground", "osm_format::write", "osm_format::compile", "open_format::write"] {
-                        assert!(!without_tests(&t).contains(w), "{}: {w} is a baker's", p.display());
-                    }
+                    let w = written(&std::fs::read_to_string(&p).unwrap());
+                    assert!(w.is_none(), "{}: {} is a baker's", p.display(), w.unwrap());
                 }
             }
         }

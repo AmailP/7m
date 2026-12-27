@@ -10,6 +10,7 @@ use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
 use crate::scene::{RoadScene, SceneId};
+use crate::world_store::AreaFrame;
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::Terrain;
@@ -124,11 +125,27 @@ fn place_name(n: &str) -> String {
 }
 
 /// The place of `list` that `at` names, whole or by its beginning; of several, one in the
-/// area of `w` that is open.
-fn listed<'a>(w: &crate::world_store::World, list: &'a [m7_scene::places::Place], at: &str) -> Option<&'a m7_scene::places::Place> {
+/// area `open` of `areas`.
+fn listed<'a>(areas: &[AreaFrame], open: &str, list: &'a [m7_scene::places::Place], at: &str) -> Option<&'a m7_scene::places::Place> {
     let low = place_name(at);
     let named = list.iter().filter(|p| place_name(&p.name).starts_with(&low));
-    named.min_by_key(|p| (place_name(&p.name) != low, w.area_of(p.brick).is_none_or(|a| a.name != w.area)))
+    named.min_by_key(|p| (place_name(&p.name) != low, crate::world_store::area_of(areas, p.brick).is_none_or(|a| a.name != open)))
+}
+
+/// The area of the bricks at `root` that the place called `at` (or the timed run that starts
+/// there) is in, none of them open yet; None where their lists do not say (a challenge's box, metres).
+pub fn area_named(root: &std::path::Path, at: &str) -> Option<String> {
+    let areas = crate::world_store::areas_of(root).ok()?;
+    if crate::road_course::start_name().is_some_and(|n| place_name(&n) == place_name(at)) {
+        if let Some(a) = crate::road_course::region_of(&areas) {
+            return Some(a);
+        }
+    }
+    let first = crate::world_store::default_area(&areas)?;
+    // (a header names places round its brick too, some where the folder has no brick)
+    let mut list = crate::scene::listed(root)?;
+    list.retain(|p| crate::world_store::area_of(&areas, p.brick).is_some());
+    crate::world_store::area_of(&areas, listed(&areas, &first, &list, at)?.brick).map(|a| a.name.clone())
 }
 
 /// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
@@ -229,6 +246,16 @@ impl Sim {
         self.enter_scene(id, None)
     }
 
+    /// Switch to scene `id` for a car that is to be placed at `at` next: the world opens in the
+    /// area that place is in, and reads no other's ground first.
+    pub fn set_scene_for(&mut self, id: SceneId, at: Option<&str>) -> Result<(), String> {
+        let root = (id == SceneId::World).then(crate::world_store::folder).flatten();
+        match at.zip(root.as_ref()).and_then(|(at, root)| area_named(root, at)) {
+            Some(area) => self.set_world_at(&root.unwrap(), &area),
+            None => self.set_scene(id),
+        }
+    }
+
     /// The world scene in its area `area` (a jump to a place of another area than the one
     /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
     /// The cars' starts in the area before are dropped: they are in its metres.
@@ -258,7 +285,7 @@ impl Sim {
             }
         }
         let list = crate::scene::places(w)?;
-        let a = w.area_of(listed(w, &list, at)?.brick)?;
+        let a = w.area_of(listed(&w.areas, &w.area, &list, at)?.brick)?;
         (a.name != w.area).then(|| a.name.clone())
     }
 
@@ -535,7 +562,7 @@ impl Sim {
             _ => {
                 // (bricks with their places listed: those alone, each with its own start)
                 if let Some((w, list)) = self.world.as_ref().and_then(|w| Some((w, crate::scene::places(w)?))) {
-                    let p = listed(w, &list, at).ok_or_else(unknown)?;
+                    let p = listed(&w.areas, &w.area, &list, at).ok_or_else(unknown)?;
                     return Ok((p.name.clone(), self.goal(&crate::globe_jump::place_words(w, p))?.1));
                 }
                 let full = named_places(roads).find(|p| norm(&p.name) == low);

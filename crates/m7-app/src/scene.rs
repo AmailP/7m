@@ -106,12 +106,13 @@ impl SceneId {
 /// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
 /// None: mixed bricks baked before places were listed.
 pub fn places(w: &World) -> Option<Vec<Place>> {
-    listed(w).map(|v| offered(v, w))
+    listed(&w.root).map(|v| offered(v, w))
 }
 
-/// The places of `places` that the bricks themselves list, without the challenges.
-fn listed(w: &World) -> Option<Vec<Place>> {
-    let regions = crate::world_bricks::regions(&w.root).ok()?;
+/// The places of `places` that the bricks at `root` themselves list, without the challenges: no
+/// world of them need be open.
+pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
+    let regions = crate::world_bricks::regions(root).ok()?;
     let headers = header_places(&regions);
     let lists: Vec<&(Cell, List)> = regions.iter().flat_map(|b| &b.places).collect();
     let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
@@ -124,7 +125,7 @@ fn listed(w: &World) -> Option<Vec<Place>> {
 /// listed).
 pub fn baked_place(w: &World, name: &str) -> Option<Place> {
     let regions = crate::world_bricks::regions(&w.root).ok()?;
-    let v = listed(w).unwrap_or_else(|| header_places(&regions));
+    let v = listed(&w.root).unwrap_or_else(|| header_places(&regions));
     v.into_iter().find(|p| p.name == name)
 }
 

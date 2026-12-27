@@ -286,7 +286,7 @@ fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
 impl World {
     /// The area whose bricks hold cell `brick` (level 11).
     pub fn area_of(&self, brick: Cell) -> Option<&AreaFrame> {
-        self.areas.iter().find(|a| a.bricks.contains(&brick.id()))
+        area_of(&self.areas, brick)
     }
 
     /// The far ground in memory, by its level-9 cells.
@@ -885,10 +885,15 @@ pub fn dist_to(f: &S2Frame, c: Cell, p: [f64; 2]) -> f64 {
     dx.hypot(dz)
 }
 
+/// The area of `areas` whose bricks hold cell `brick` (level 11).
+pub fn area_of(areas: &[AreaFrame], brick: Cell) -> Option<&AreaFrame> {
+    areas.iter().find(|a| a.bricks.contains(&brick.id()))
+}
+
 /// The area a world opens in when none is asked for: the folder's first. (The lot's platform,
 /// `lot_brick::LOT`, is a place G goes to, not a folder's start: it is the default only
 /// alone.)
-fn default_area(areas: &[AreaFrame]) -> Option<String> {
+pub fn default_area(areas: &[AreaFrame]) -> Option<String> {
     let first = areas.iter().find(|a| a.name != crate::lot_brick::LOT).or(areas.first());
     first.map(|a| a.name.clone())
 }
