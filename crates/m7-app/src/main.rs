@@ -172,6 +172,8 @@ mod road_course;
 #[cfg(test)]
 mod parity_tests;
 #[cfg(test)]
+mod qa_tests;
+#[cfg(test)]
 mod road_bricks_tests;
 #[cfg(test)]
 mod road_course_tests;

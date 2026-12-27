@@ -3901,6 +3901,7 @@ dependencies = [
  "objc2-game-controller",
  "png",
  "qrcode",
+ "ron",
  "serde_json",
  "ureq",
  "wasm-bindgen",

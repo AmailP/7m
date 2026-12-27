@@ -83,6 +83,11 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Storage", "Request", "RequestInit", "Response", "Headers", "ReadableStream", "ReadableStreamDefaultReader", "Performance", "Navigator", "console"] }
 
+# The places the road tests drive (`tests/qa-places.ron`, `qa_tests`): the notation of the scene rules, which m7-scene
+# reads with the same version. Tests only.
+[dev-dependencies]
+ron = "0.12"
+
 # iOS controllers (`ios_pad`): gilrs has no iOS backend, so controllers are read through
 # Apple's GameController framework. objc2-game-controller 0.3 is built on objc2 0.6 and
 # objc2-foundation 0.3, both already compiled for iOS in this tree (under bevy_app and

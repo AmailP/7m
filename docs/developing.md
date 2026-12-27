@@ -211,7 +211,7 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   height, and how even its surface is (a roof's is). In the game trees stand there.
   The places G and `--at NAME` go to are listed per level-5 cell in
   `osm/5/<token>.places` (`m7_scene::places`, JSON).
-  `cargo test --release -p m7-app setts_world_tests` (with `M7_WORLD` set) checks that every
+  `cargo test --release -p m7-app -- --ignored every_stone_street` (with `M7_WORLD` set) checks that every
   stone street of the bricks is drawn with the setts' pattern where the tyres meet it.
   `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
@@ -736,6 +736,30 @@ physics' height lookup along every road with and without the railway's bed
 busy machine its figures move by a few nanoseconds from run to run: compare runs taken
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
+
+### The places to check
+
+`crates/m7-app/tests/qa-places.ron` is the list of places the road tests drive, kept by hand: a stretch of up to
+200 m for each combination of the map's attributes the roads have (kind of road, surface, bridge or tunnel, one way,
+roundabout), places where things meet or end, and places where something was wrong once. Neither the game nor the
+bakers read it. Two tests do (`src/qa_tests.rs`), on a folder of bricks of both kinds:
+
+```sh
+M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app qa_tests -- --nocapture
+M7_PLACE=21 M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app the_places_to_check -- --nocapture
+```
+
+- `the_places_to_check_are_driven` drives them, both ways where the road is: the car touches nothing, keeps its lane
+  and arrives, there is no step under its wheels, the paving is the map's and drawn where it is felt. It loads the
+  bricks of the list alone and says in one line each what fails, with latitude, longitude and heading. `M7_PLACE` is
+  the number (`id`) of one place, which it keeps for good.
+- `the_list_has_every_combination_of_the_roads` reads the map's records alone: it fails where the roads have a
+  combination that is not on the list, with the line to add, and where a line of the list lies on no such road.
+
+A fault that is found adds a line. One known and not put right yet has `open: true`: it is reported and does not fail.
+The tests over every road of the bricks (`main_roads_are_driven_both_ways_without_contact`,
+`every_stone_street_is_drawn_with_the_pattern`) take minutes and are run by hand before a release or after a bake of
+every place, with `--ignored`; `M7_TILES=TOKEN,...` holds them to some bricks.
 
 ### The devices' figures
 

@@ -39,7 +39,7 @@ fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
 /// Triangles as drawn, those laid in setts or all: corners (world) and their places on the paving [m],
 /// found by the 4 m squares they touch.
 #[derive(Default)]
-struct Drawn(HashMap<(i32, i32), Vec<[([f64; 3], [f64; 2]); 3]>>);
+pub(crate) struct Drawn(HashMap<(i32, i32), Vec<[([f64; 3], [f64; 2]); 3]>>);
 
 impl Drawn {
     fn square(v: f64) -> i32 {
@@ -55,7 +55,7 @@ impl Drawn {
     }
 
     /// Takes any mesh, standing at `at`.
-    fn add_plain(&mut self, m: &Mesh, at: [f64; 3]) {
+    pub(crate) fn add_plain(&mut self, m: &Mesh, at: [f64; 3]) {
         self.take(m, at, &vec![[0.0; 2]; m.count_vertices()]);
     }
 
@@ -81,7 +81,7 @@ impl Drawn {
 
     /// The places on the paving of the setts drawn at (x, z), within `m` of height `y`, each with the middle
     /// of its triangle.
-    fn at(&self, x: f64, z: f64, y: f64, m: f64) -> Vec<([f64; 2], [f64; 3])> {
+    pub(crate) fn at(&self, x: f64, z: f64, y: f64, m: f64) -> Vec<([f64; 2], [f64; 3])> {
         let near = self.0.get(&(Self::square(x), Self::square(z))).map_or(&[][..], |v| v);
         let hit = |t: &[([f64; 3], [f64; 2]); 3]| {
             let [a, b, c] = t.map(|c| c.0);
@@ -323,10 +323,12 @@ fn a_verge_on_a_stone_street_is_drawn_in_its_setts() {
 /// (`world_view::whole_read`), have a triangle of setts (inside a junction, whose paving
 /// is drawn in cells, but for a few points where the stone ends), and its pattern is at the
 /// place on the paving that the terrain gives the tyres. The mid pictures come in two sizes,
-/// quarters of a chunk and its bricks: each has them all.
+/// quarters of a chunk and its bricks: each has them all. $M7_TILES: these bricks alone (tokens, a comma between them).
 #[test]
+#[ignore = "every stone street of the bricks in $M7_WORLD, or of $M7_TILES among them; minutes"]
 fn every_stone_street_is_drawn_with_the_pattern() {
     let Some((_, regions)) = regions() else { return };
+    let only = std::env::var("M7_TILES").ok();
     /// The mid pictures among the four kinds.
     const MID: [usize; 2] = [1, 2];
     let mut wrong: Vec<String> = Vec::new();
@@ -335,6 +337,10 @@ fn every_stone_street_is_drawn_with_the_pattern() {
         let f = &b.frame;
         let mut bricks: Vec<Cell> = b.brick_cells().into_iter().filter_map(Cell::from_id).collect();
         bricks.sort();
+        bricks.retain(|c| only.as_ref().is_none_or(|o| o.split(',').any(|t| t == c.token())));
+        if bricks.is_empty() {
+            continue;
+        }
         // Metres of stone street: in the records; felt as stone at the middle; drawn so there.
         let (mut metres, mut felt, mut drawn) = (0.0f64, 0.0f64, 0.0f64);
         let (mut edges, mut other) = ([0usize; 4], [0usize; 4]);

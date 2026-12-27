@@ -2344,7 +2344,7 @@ pub(crate) mod tests {
     }
 
     /// The thing of `layout` nearest to `p`, in words. (A house's sides are 0.1 m thick there, `Layout::road`.)
-    fn nearest_thing(layout: &crate::layout::Layout, p: [f64; 2]) -> String {
+    pub(crate) fn nearest_thing(layout: &crate::layout::Layout, p: [f64; 2]) -> String {
         use crate::layout::{ObstacleKind, Shape};
         let gap = |o: &crate::layout::Obstacle| match o.shape {
             Shape::Circle { c, r } => (p[0] - c[0]).hypot(p[1] - c[1]) - r,
@@ -2363,12 +2363,13 @@ pub(crate) mod tests {
         format!("{what}, {:?}", o.shape)
     }
 
-    /// The roadster driven in the right-hand lane of road `ri` from station `s0` to `s1`, at
+    /// The roadster driven in the right-hand lane, or in the `middle` of the paving, of road `ri` from station `s0` to `s1`, at
     /// up to `kmh`, less where the road bends (0.5 g); against the road's direction when `s1` lies
-    /// before `s0`; the obstacles are `layout`'s.
+    /// before `s0`; the obstacles are `layout`'s. It looks 7 m ahead at least, or as far as it goes in 0.9 s
+    /// at `kmh`: a slow car keeps to a narrow bend.
     /// Returns the largest contact force [N] with where it was (0: nothing touched), and the
     /// top speed [km/h]; an error: the car did not get to `s1`.
-    fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64) -> Result<(f64, f64, f64), (f64, String)> {
+    pub(crate) fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64, middle: bool) -> Result<(f64, f64, f64), (f64, String)> {
         use crate::controls::shaping::RawInput;
         let mut sim = crate::sim::Sim::new();
         sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
@@ -2377,7 +2378,8 @@ pub(crate) mod tests {
         let way = if s1 < s0 { -1.0 } else { 1.0 };
         let lane = |s: f64| {
             let v = t.samples(ri);
-            way * crate::scene::lane_offset(&v[v.partition_point(|q| q.s < s).min(v.len() - 1)]).max(0.0)
+            let q = &v[v.partition_point(|q| q.s < s).min(v.len() - 1)];
+            if middle { 0.5 * (q.hw[1] - q.hw[0]) } else { way * crate::scene::lane_offset(q).max(0.0) }
         };
         let (a, yaw, _) = t.road_point(ri, s0, lane(s0));
         let yaw = if way < 0.0 { yaw + std::f64::consts::PI } else { yaw };
@@ -2403,7 +2405,7 @@ pub(crate) mod tests {
                 return Err((s, format!("left its lane at s {s:.0}, {:.0} km/h", 3.6 * v)));
             }
             top = top.max(3.6 * v);
-            let look = (0.9 * v).max(7.0);
+            let look = (0.9 * v).max((0.25 * kmh).min(7.0));
             let aim = (s + way * look).clamp(t.samples(ri)[0].s, t.samples(ri).last().unwrap().s);
             let (tp, _, _) = t.road_point(ri, aim, lane(aim));
             let fl = f.x.hypot(f.z).max(1e-9);
@@ -2411,8 +2413,9 @@ pub(crate) mod tests {
             let alpha = (rel[0] * -fh[1] + rel[1] * fh[0]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
             let delta = (2.0 * sim.cars[0].car.params().wheelbase * alpha.sin() / look).atan();
             let full = sim.cars[0].kind.def().autodrive_full_lock.map_or_else(|| sim.cars[0].car.info().full_lock_deg.abs().to_radians(), |f| f(sim.cars[0].car.params()));
-            let bend = (1..12).map(|k| {
-                let q = s + way * 6.0 * k as f64;
+            // (every 2 m: a street's corner is over in 3)
+            let bend = (1..34).map(|k| {
+                let q = s + way * 2.0 * k as f64;
                 let d = t.road_point(ri, q + 3.0, 0.0).1 - t.road_point(ri, q, 0.0).1;
                 ((d + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).abs() / 3.0
             });
@@ -2467,7 +2470,7 @@ pub(crate) mod tests {
                             }
                             for (from, to) in [(a, z), (z, a)].into_iter().take(if r.oneway { 1 } else { 2 }) {
                                 *metres.lock().unwrap() += z - a;
-                                let said = match drive_through(t, &layout, ri, from, to, 80.0) {
+                                let said = match drive_through(t, &layout, ri, from, to, 80.0, false) {
                                     Ok((f, _, top)) if f == 0.0 => {
                                         eprintln!("DRIVEN {} {}: {from:.0} to {to:.0}, up to {top:.0} km/h", c.token(), r.name);
                                         continue;
@@ -2795,7 +2798,7 @@ pub(crate) mod tests {
                         stuck(r[0], format!("{name} s {:.0} to {:.0}: too little of its road in brick {}", r[0], r[1], c.token()));
                         continue;
                     }
-                    match drive_through(t, &layout, ri, from, to, 90.0) {
+                    match drive_through(t, &layout, ri, from, to, 90.0, false) {
                         Ok((f, s, top)) => {
                             eprintln!("DRIVEN {name}: s {from:.0} to {to:.0}, up to {top:.0} km/h, contact {:.1} kN", f / 1e3);
                             if f > 0.0 {
