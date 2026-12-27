@@ -3681,6 +3681,20 @@ reach of the side roads).
     spot (`each_view_has_its_own_detail_of_the_same_bricks`). Skid marks off the road are laid on
     the near ground, so far behind the car they can stand up to 1.5 m over the mid one. The
     detail follows the car, not the camera: a camera set down elsewhere sees the mid detail.
+  - *Cypresses (`road_view::tree`, kind 2).* The near crown is a six-sided spindle: rings
+    at 0.03, 0.30 and 0.70 of tree height with radii of 0.045, 0.075 and 0.050 of height,
+    then a point at full height (30 triangles). The old cone was 0.26 of tree height
+    across at the foot. The new width comes from seven cypresses on Arco's castle rock,
+    measured by eye in a contributor's photograph (IMG_5839, 24 December 2026, 120 mm
+    equivalent, about 850 m away): 16–19 m tall, 0.12–0.21 of their height across, about 0.15 in
+    the middle. The foot and shoulder, and the level of the widest ring, are visual
+    estimates from the same photograph. The Province of Trento's LiDAR PAT 2014 / 2018
+    (0.5 m, CC BY 4.0) is a cross-check on width: for 52 likely cypress tops on the rock,
+    the median equivalent crown radius (from the area above 0.60 of each tree's height)
+    is 0.076 of its height (median radius 1.18 m; coarse cells tend to overstate it).
+    Mid detail keeps the old cone's base level (0.08 of height) but takes the new width
+    and five sides: five triangles instead of six. Existing v11 bricks hold tree records,
+    not finished crowns, so the new shape needs no rebake.
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules

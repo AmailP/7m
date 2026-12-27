@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Cypresses along the real roads have slender crowns instead of wide cones, with simpler
+  narrow cones in mid detail.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,

@@ -20,6 +20,8 @@ moves the hour.
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
+![A slender cypress in Arco](docs/img/arco-cypress.png)
+
 ![Sunset on the coast road, under the sky of the real day](docs/img/tusa-sunset.png)
 
 ![The low sun and its glow over the coast road at half past three in December, the car already in the bank's shade](docs/img/tusa-sun.png)

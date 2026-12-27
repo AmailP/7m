@@ -5394,23 +5394,43 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
             );
         }
         2 => {
-            // Cypress: tall narrow cone.
+            // Cypress: about 0.15 h across, from seven trees measured by eye in a photo
+            // of Arco's castle rock (0.12–0.21 h across, 16–19 m tall). Trento's 0.5 m lidar
+            // gives a median equivalent radius of 0.076 h from the area above 0.60 h for
+            // 52 likely tops there (1.18 m; coarse cells tend to read wide). The foot,
+            // shoulder and widest ring's height are estimates from the photo.
+            // Mid detail keeps the old cone's base level but narrows it from 0.26 h
+            // across and drops a side (five triangles).
             b.colour = shade([0.15, 0.29, 0.15, 1.0], 0.9 + 0.2 * jit);
-            let r = 0.13 * h;
-            let ring: Vec<Vec3> = (0..6)
-                .map(|i| {
-                    let a = i as f32 / 6.0 * std::f32::consts::TAU + twist;
-                    base + Vec3::new(r * a.cos(), h * 0.08, r * a.sin())
-                })
-                .collect();
+            // (Height, radius), as fractions of the tree's height.
+            let (sides, profile): (usize, &[(f32, f32)]) = if low_geometry() {
+                (5, &[(0.08, 0.075)])
+            } else {
+                (6, &[(0.03, 0.045), (0.30, 0.075), (0.70, 0.050)])
+            };
+            let direction = |i: usize| {
+                let a = i as f32 / sides as f32 * std::f32::consts::TAU + twist;
+                let (sin, cos) = a.sin_cos();
+                Vec3::new(cos, 0.0, sin)
+            };
+            let point = |dir: Vec3, (y, r): (f32, f32)| base + dir * (r * h) + Vec3::Y * (y * h);
             let tip = base + Vec3::Y * h;
-            for i in 0..6 {
-                b.tri(
-                    ring[i],
-                    ring[(i + 1) % 6],
-                    tip,
-                    Some(base + Vec3::Y * h * 0.4),
-                );
+            let first = direction(0);
+            let mut here = first;
+            for i in 1..=sides {
+                let next = if i == sides { first } else { direction(i) };
+                for band in profile.windows(2) {
+                    b.quad(
+                        point(here, band[0]),
+                        point(here, band[1]),
+                        point(next, band[1]),
+                        point(next, band[0]),
+                        None,
+                    );
+                }
+                let top = profile[profile.len() - 1];
+                b.tri(point(here, top), tip, point(next, top), None);
+                here = next;
             }
         }
         3 => {
@@ -5916,6 +5936,54 @@ mod paving_tests {
             keys.len()
         );
         assert_eq!(bad, 0, "grass on paving: {bad} faces");
+    }
+}
+
+#[cfg(test)]
+mod cypress_tests {
+    use super::*;
+
+    fn check_cypress(mid: bool, triangles: usize, profile: &[(f32, f32)]) {
+        let tr = m7_scene::format::Tree {
+            p: [12.0, 3.1, -6.0],
+            height: 20.0,
+            kind: 2,
+        };
+        let base = v3(12.0, 3.0, -6.0);
+        let mut mesh = MeshBuilder::new();
+        with_low(mid, || Call::Tree { tr, k: 53 }.draw(&mut mesh));
+        assert_eq!(mesh.pos.len() / 3, triangles);
+
+        let mut seen = vec![false; profile.len()];
+        for p in &mesh.pos {
+            let p = Vec3::from_array(*p) - base;
+            let i = profile
+                .iter()
+                .position(|&(y, _)| (p.y - y).abs() < 1e-4)
+                .unwrap_or_else(|| panic!("unexpected crown height: {} m", p.y));
+            assert!(
+                (p.x.hypot(p.z) - profile[i].1).abs() < 1e-4,
+                "wrong radius at {} m",
+                p.y
+            );
+            seen[i] = true;
+        }
+        assert!(seen.into_iter().all(|v| v), "missing ring or tip");
+        for (face, n) in mesh.pos.chunks_exact(3).zip(mesh.nor.chunks_exact(3)) {
+            let centre = face.iter().copied().map(Vec3::from_array).sum::<Vec3>() / 3.0 - base;
+            let n = Vec3::from_array(n[0]);
+            assert!(n.x * centre.x + n.z * centre.z > 0.0, "inward crown face");
+        }
+    }
+
+    #[test]
+    fn cypress_near_has_a_slender_spindle() {
+        check_cypress(false, 30, &[(0.6, 0.9), (6.0, 1.5), (14.0, 1.0), (20.0, 0.0)]);
+    }
+
+    #[test]
+    fn cypress_mid_has_a_cheaper_narrow_cone() {
+        check_cypress(true, 5, &[(1.6, 1.5), (20.0, 0.0)]);
     }
 }
 
