@@ -992,7 +992,7 @@ mod tests {
 
     /// A world scene of bricks (`M7_WORLD`, cut from the coast road's scene) draws the coast
     /// run's start as the scene file does: its box, START board and flag on the same spots
-    /// (1 cm, as the bricks' other answers, `parity_tests`), as high over its own ground (the two
+    /// (1 cm), as high over its own ground (the two
     /// grounds are not the same to the centimetre), the box's
     /// painted sides over it by the paint's lift, with the start's spot for the minimap's dot
     /// and the arrow; nothing of it before its ground is read. Skipped without the bricks or

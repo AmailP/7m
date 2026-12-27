@@ -1198,7 +1198,7 @@ fn a_decks_top_is_felt() {
     let mut off = 0usize;
     let lo = SHOULDER_AT_FORMATION + 0.005;
     let (mut strip, mut level_off) = (0usize, 0.0f64);
-    for sc in decks.iter().enumerate() {
+    for sc in decks {
         let hi = sc.half - PARAPET - 0.01;
         assert!(
             hi > lo,
@@ -1460,8 +1460,7 @@ fn every_deck_in_every_chunk_it_reaches() {
 /// to the shoulders' foot (`SHOULDER_HALF`) and from there to 1 cm short of the parapets,
 /// every 5 cm each side of the deck's line, the deck's top at the end less the level felt
 /// 1 cm and 5 cm past it (asked at the deck's top + 5 cm). The ends are as drawn: a skewed
-/// deck's along its abutments. Recorded apart: the decks whose line is the track's (both
-/// ends on a track point), and the street decks whose line lies off the track. Then the
+/// deck's along its abutments. Then the
 /// same wheel rolled on, every 1 cm straight out to 1 m past the fill's back edge
 /// (`deck_fill_quad`): the largest fall within 2 cm on the fill and at or past its back
 /// edge (asked 5 cm over the level felt the centimetre before; a fall off a sleeper's or a
@@ -1474,31 +1473,19 @@ fn every_deck_in_every_chunk_it_reaches() {
 /// anywhere (an open limit, docs/design.md): printed, not held.
 #[test]
 fn the_step_off_a_decks_end() {
-    let (scene, t) = scene();
+    let (_, t) = scene();
     let decks = t.ground_sets().deck_records();
-    let on_track = |p: [f64; 3]| {
-        scene.railway.iter().any(|l| {
-            l.pts
-                .iter()
-                .any(|q| (q[0] - p[0]).hypot(q[2] - p[2]) < 0.01)
-        })
-    };
-    // (per kind of deck (the track's line, off it) and band (over the shoulder, beyond
-    // it): step, place, deck)
-    let mut worst = [[(0.0f64, [0.0; 2], 0usize); 2]; 2];
-    // (rolled on: per kind, band and where (on the fill, at or past its back edge): fall,
-    // place, deck)
-    let mut roll = [[[(0.0f64, [0.0; 2], 0usize); 2]; 2]; 2];
+    // (per band (over the shoulder, beyond it): step, place, deck)
+    let mut worst = [(0.0f64, [0.0; 2], 0usize); 2];
+    // (rolled on: per band and where (on the fill, at or past its back edge): fall, place, deck)
+    let mut roll = [[(0.0f64, [0.0; 2], 0usize); 2]; 2];
     let mut gap = (0.0f64, [0.0; 2], 0usize);
-    let (mut n, mut skewed, mut off_axis) = (0usize, 0usize, 0usize);
+    let (mut n, mut skewed) = (0usize, 0usize);
     for (di, sc) in decks.iter().enumerate() {
         let df = DeckFrame::new(sc).expect("a deck's frame");
         let (e0, e1) = df.ends_at(1.0);
         let skew = e0.abs() > 1e-6 || (e1 - df.total).abs() > 1e-6;
         skewed += skew as usize;
-        let axis = on_track(sc.pts[0]) && on_track(sc.pts[sc.pts.len() - 1]);
-        off_axis += !axis as usize;
-        let kind = !axis as usize;
         let inn = sc.half - PARAPET - 0.01;
         for end in [0usize, 1] {
             let lam = end as f64;
@@ -1525,8 +1512,8 @@ fn the_step_off_a_decks_end() {
                         t.level_height(p[0], p[1], y + 0.05)
                     };
                     let step = (y - felt(0.01, y)).max(y - felt(0.05, y));
-                    if step > worst[kind][band].0 {
-                        worst[kind][band] = (step, q, di);
+                    if step > worst[band].0 {
+                        worst[band] = (step, q, di);
                     }
                     // (to the fill's back edge along o: it is square to the fill's own
                     // outward direction, through its back corners)
@@ -1545,8 +1532,8 @@ fn the_step_off_a_decks_end() {
                         // (over 2 cm: a face's ramp is 1 cm wide, and a sample may fall on it)
                         let w = (d > back - 0.005) as usize;
                         for (hp, bed) in hist {
-                            if !bed && hp - h > roll[kind][band][w].0 {
-                                roll[kind][band][w] = (hp - h, p, di);
+                            if !bed && hp - h > roll[band][w].0 {
+                                roll[band][w] = (hp - h, p, di);
                             }
                         }
                         hist = [hist[1], (h, on_bed)];
@@ -1556,7 +1543,7 @@ fn the_step_off_a_decks_end() {
                 }
                 s += 0.05;
             }
-            if skew && axis {
+            if skew {
                 for sd in [-1.0, 1.0] {
                     // (just outside the shoulders' foot: on the bank's side or the fill)
                     let (q, y) = df.edge(sd * (SHOULDER_HALF + 0.002), lam);
@@ -1576,49 +1563,25 @@ fn the_step_off_a_decks_end() {
         }
     }
     let half = |d: usize| decks[d].half;
-    for (kind, name) in [(0, "on the track's line"), (1, "off it (street decks)")] {
-        println!(
-            "decks {name}: the largest step off an end over the shoulder {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide), beyond the shoulders {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide)",
-            worst[kind][0].0,
-            worst[kind][0].1[0],
-            worst[kind][0].1[1],
-            2.0 * half(worst[kind][0].2),
-            worst[kind][1].0,
-            worst[kind][1].1[0],
-            worst[kind][1].1[1],
-            2.0 * half(worst[kind][1].2),
-        );
-        for (band, bname) in [(0, "over the shoulder"), (1, "beyond the shoulders")] {
-            let r = &roll[kind][band];
-            println!(
-                "  rolled on {bname}: the largest fall within 2 cm on the fill {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide), at or past its back edge {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide)",
-                r[0].0,
-                r[0].1[0],
-                r[0].1[1],
-                2.0 * half(r[0].2),
-                r[1].0,
-                r[1].1[0],
-                r[1].1[1],
-                2.0 * half(r[1].2),
-            );
-        }
+    for (band, name) in [(0, "over the shoulder"), (1, "beyond the shoulders")] {
+        let say = |w: (f64, [f64; 2], usize)| format!("{:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide)", w.0, w.1[0], w.1[1], 2.0 * half(w.2));
+        println!("{name}: the largest step off an end {}; rolled on, the largest fall within 2 cm on the fill {}, at or past its back edge {}", say(worst[band]), say(roll[band][0]), say(roll[band][1]));
     }
     println!(
-        "{n} points at {} decks' ends ({skewed} skewed, {off_axis} off the track's line); on a skewed deck the set's ground starts at most {:.2} m past the deck's drawn end just outside the shoulders' foot, at ({:.1}, {:.1})",
+        "{n} points at {} decks' ends ({skewed} skewed); on a skewed deck the set's ground starts at most {:.2} m past the deck's drawn end just outside the shoulders' foot, at ({:.1}, {:.1})",
         decks.len(),
         gap.0,
         gap.1[0],
         gap.1[1]
     );
     assert!(n > 20, "{n}");
-    for kind in 0..2 {
-        for band in 0..2 {
-            let r = roll[kind][band];
-            assert!(worst[kind][band].0 <= DECK_END_STEP, "{kind} {band}: {:?}", worst[kind][band]);
-            assert!(r[0].0 <= DECK_END_STEP, "rolled on {kind} {band}: {:?}", r[0]);
-            assert!(band == 1 || r[1].0 <= DECK_END_STEP, "past the fill {kind}: {:?}", r[1]);
-        }
+    for band in 0..2 {
+        let r = roll[band];
+        assert!(worst[band].0 <= DECK_END_STEP, "{band}: {:?}", worst[band]);
+        assert!(r[0].0 <= DECK_END_STEP, "rolled on {band}: {:?}", r[0]);
+        assert!(band == 1 || r[1].0 <= DECK_END_STEP, "past the fill: {:?}", r[1]);
     }
+    assert!(skewed > 0 && skewed < decks.len(), "{skewed} skewed decks of {}", decks.len());
     assert!(gap.0 <= DECK_END_GAP, "{gap:?}");
 }
 
@@ -1629,20 +1592,15 @@ const DECK_END_STEP: f64 = 0.01;
 /// set's ground starts [m]: the fill starts at the end.
 const DECK_END_GAP: f64 = 0.02;
 
-/// How far from a tunnel portal's face every fill behind a deck's end stays [m] (stated
-/// here: a fill nearer would run into the headwall's foot,
-/// 0.5 m in front of it and `half + 3` m either side, and would need a cut of its own).
-const FILL_PORTAL_CLEAR: f64 = 30.0;
-
 /// No fill behind a deck's end (`deck_fill_quad`, its outline grown by its sides' `FACE`)
 /// lies on anything it would have to be cut at, so none is: sampled every 0.1 m, no point
 /// on a road's asphalt (`kerb_on_asphalt`, the kerbs' rule, at the fill's level), in a
 /// level crossing's box or on its road within the level margin, on another deck's plan
-/// (`on_rail_deck`, its 1 m margin), in a platform's outline (`slab_hull`); no tunnel portal's face within `FILL_PORTAL_CLEAR`. Printed: the nearest
-/// of each.
+/// (`on_rail_deck`, its 1 m margin), in a platform's outline (`slab_hull`). Printed: the nearest level crossing. (A fill near a
+/// tunnel's mouth is not covered: the made-up town has none.)
 #[test]
 fn no_deck_fill_on_a_road_or_a_structure() {
-    let (scene, t) = scene();
+    let (_, t) = scene();
     let sets = t.ground_sets();
     let decks = sets.deck_records();
     let plans = sets.decks();
@@ -1681,14 +1639,8 @@ fn no_deck_fill_on_a_road_or_a_structure() {
             add(m7_scene::ground::slab_hull(&l, i));
         }
     }
-    let portals: Vec<[f64; 3]> = scene
-        .scenery
-        .iter()
-        .filter(|s| s.kind == m7_scene::format::scenery::PORTAL && !s.pts.is_empty())
-        .map(|s| s.pts[0])
-        .collect();
     let (mut n, mut hit) = (0usize, Vec::new());
-    let (mut near_portal, mut near_xing) = (f64::INFINITY, f64::INFINITY);
+    let mut near_xing = f64::INFINITY;
     for (di, sc) in decks.iter().enumerate() {
         let others: Vec<_> = plans
             .iter()
@@ -1716,10 +1668,6 @@ fn no_deck_fill_on_a_road_or_a_structure() {
                 along(q[2], -1.0, 1.0),
                 along(q[3], 1.0, 1.0),
             ];
-            let e = q[0];
-            for p in &portals {
-                near_portal = near_portal.min((p[0] - e[0]).hypot(p[2] - e[2]));
-            }
             let len = (corners[0][0] - corners[3][0])
                 .hypot(corners[0][2] - corners[3][2])
                 .max((corners[1][0] - corners[2][0]).hypot(corners[1][2] - corners[2][2]));
@@ -1773,7 +1721,7 @@ fn no_deck_fill_on_a_road_or_a_structure() {
         }
     }
     println!(
-        "{n} points on the fills behind {} decks' ends: {} on something; the nearest tunnel portal {near_portal:.1} m from a fill's corner, the nearest level crossing's centre {near_xing:.1} m",
+        "{n} points on the fills behind {} decks' ends: {} on something; the nearest level crossing's centre {near_xing:.1} m",
         decks.len() * 2,
         hit.len()
     );
@@ -1782,10 +1730,6 @@ fn no_deck_fill_on_a_road_or_a_structure() {
         hit.is_empty(),
         "fills on something: {:?}",
         &hit[..hit.len().min(10)]
-    );
-    assert!(
-        near_portal > FILL_PORTAL_CLEAR,
-        "a tunnel portal {near_portal:.1} m from a deck's end"
     );
 }
 

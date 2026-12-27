@@ -1538,6 +1538,34 @@ fn village_made_up_every_street_both_ways() {
     assert_eq!(report(&runs), 0, "street drives with contact, off the paving, underbody contact or faults");
 }
 
+/// The game's own simulation step (`Sim::tick`: the car on the town's ground among its obstacles) with the brakes on, on
+/// an asphalt street, on setts and in a junction of streets in setts: printed; at least 5,000 steps a second on one core
+/// when timings are asserted.
+#[test]
+fn village_steps_a_second() {
+    let road = RoadScene::made(crate::made::town());
+    let m = crate::made::middle(crate::made::cell());
+    let timed = std::env::var_os("M7_PERF_ASSERT").is_some();
+    let n = if timed { 20_000 } else { 2_000 };
+    for (name, at) in [("asphalt", [30.0, 280.0]), ("setts", [30.0, 160.0]), ("a junction in setts", [60.0, 160.0])] {
+        let p = [m[0] + at[0], m[1] + at[1]];
+        let mut sim = Sim::on(&road);
+        sim.cars[0].car = Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        let level = road.terrain.nearest_section(p[0], p[1]).map(|(ri, s, d, _)| road.terrain.design_y(ri, s, d)).expect("a street there");
+        sim.teleport_level(0, p, 0.0, level);
+        let input = RawInput { brake: 0.3, direct_pedals: true, direct_steer: true, ..Default::default() };
+        let t0 = std::time::Instant::now();
+        for _ in 0..n {
+            sim.tick(&input);
+        }
+        let rate = n as f64 / t0.elapsed().as_secs_f64();
+        println!("{name}: {rate:.0} steps/s, {} obstacles in the town", sim.layout.obstacles.len());
+        // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
+        assert!(!timed || rate >= 5000.0, "{name}: only {rate:.0} steps/s");
+    }
+}
+
 /// Every street near a place of a folder of bricks, end to end in both directions: the drives, in
 /// the brick that holds the place, whose path comes within `VILLAGE_RADIUS` metres (default 800) of
 /// it. `M7_WORLD`: the folder; `VILLAGE_NEAR`: the place's name, as the bricks have it.

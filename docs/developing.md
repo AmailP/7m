@@ -167,8 +167,9 @@ Workspace:
   service is checked before its line is approved: `M7_FOR_OSM=... cargo test --release -p m7-osm
   -- --ignored fetched`.
 - `crates/m7-scene`: real-road scenes: the scene bricks the game reads, the scene file and the
-  terrain the physics drives on (see [real-roads.md](real-roads.md)). Its measuring programs
-  (`examples/`) read bricks and scene files and write none.
+  terrain the physics drives on (see [real-roads.md](real-roads.md)). Its two programs in
+  `examples/` are the globe's: `globe_pack` makes its file from Natural Earth's land and lakes, `top_show` turns a
+  baked picture of its map into a JPEG.
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).

@@ -743,10 +743,9 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    match a macOS build only. The test also compares her state each second within a
    tolerance, on every system (`crates/m7-physics/tests/common/near.rs`, which the game's
    tests read by its path), but `ci.yml` still skips it, so the check depends on a run
-   by hand before each physics change. The same holds for one check of the ground set: the hash
-   that ties the earth behind walls to the code before the set
-   (`the_earths_triangles_are_mains`) is compared on macOS arm64 only; on Linux that test
-   runs its two other checks, which cannot see a change inside the earth's builder.
+   by hand before each physics change. The earth behind walls has a gap of its own, on every
+   system: `the_earths_triangles_are_the_walls_own` (`m7-scene`, `tests/ground.rs`) compares the
+   ground set with the earth's builder, so it cannot see a change inside that builder.
    *Change:* the trace taken off the workflow's skipped tests, so that Linux runs it on
    every pull request; its cost is stated before that.
 6. **Physics shares the main thread with rendering** (kept on purpose). Physics time adds

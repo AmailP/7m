@@ -3249,8 +3249,7 @@ reach of the side roads).
   0.01-0.02 % long and north is turned by about half a degree, both ignored. The game
   draws from a render origin near the car, and builds a scene's meshes from the scene's
   middle (`road_view::scene_origin`), so single precision is never asked for more than
-  some 20 km. Up to pack 5 the scenes were in UTM grid metres about an origin of their own
-  (`examples/places.rs` converts).
+  some 20 km. Up to pack 5 the scenes were in UTM grid metres about an origin of their own.
 - **Terrain input (`mosaic.rs`, `bake/input.rs`).** MASE / PST lidar tiles (DTM bare
   earth and DSM first return, 0.00002° WGS84 pixels, PixelIsPoint, −9999 no data) are
   read as one mosaic (any number of tiles on a common lattice; a missing tile is no
@@ -3924,7 +3923,8 @@ reach of the side roads).
     segment) plus half a cell's diagonal and 5 cm of a segment, 150 410 cells, 2.4 % of
     the chunks the track reaches; kept as one bit per 8 m block over those chunks and a
     64-bit mask of cells for each of the 4 732 marked blocks. A lookup outside a marked
-    cell (along every road, all but 474 of the 130 914 points `lookup_bench` asks at)
+    cell (along every road, all but 474 of the 130 914 points asked at by `lookup_bench`, a
+    measuring program since removed)
     reads a bit or two of it and nothing of the chunks, and builds none. Tests
     `every_segment_in_every_chunk_it_reaches` (every corner of every triangle within the bed's reach of its segment and in a
     marked cell) and `the_coarse_map_changes_nothing` (446 million lookups on a 0.25 m
@@ -4243,16 +4243,14 @@ reach of the side roads).
     `level_height` at six heights, `surface_near` and `surface` over 15.2 million points
     at roughness 0, 0.5, 1 and 2, with the set (the same as before the move) and without
     it (the same as main); `lookup_bench`'s checksum; the five ride paths step by step;
-    the set's other triangles the same bits in the same order (683 117, one hash). In the
-    repository, `the_earths_triangles_are_mains` holds every fill triangle, its part and
-    its bits in order, to main's walk over the walls made again in the same run (on every
-    platform; it shares `Backfill` with the set, so it checks what the set does with the
-    earth, not the earth's builder), to the counts main's own code gave at d330a8c on
+    the set's other triangles the same bits in the same order (683 117, one hash). While the scene
+    files were tested, the earth was also held to the counts main's own code gave at d330a8c on
     scene pack 3 (118 699 triangles, 49 748 of walls' tops; on pack 2, at fa0b58d,
-    118 764 and 49 780), and, on a macOS arm64 build only, to the hash of their bits
-    main's code gave (Linux's maths library differs in the last digits: GitHub's Linux
-    runners gave the same counts and another hash; that test went with the scene file it was
-    recorded on), and
+    118 764 and 49 780) and, on macOS arm64, to the hash of their bits. In the
+    repository, on a made-up town, `the_earths_triangles_are_the_walls_own` holds every fill
+    triangle, its part and its bits in order, to a walk over the walls made in the same run (it
+    shares `Backfill` with the set, so it checks what the set does with the earth, not the
+    earth's builder), and its longest edge to a bound; and
     `every_fill_triangle_in_every_chunk_it_reaches` finds each of them, the same bits, in
     every chunk it reaches. The set's `top` never gives the earth
     (`top_never_gives_the_earth`: at every earth triangle's centre and on a 1 m grid over
@@ -4906,7 +4904,7 @@ node within 3 m, on no earlier road's formation) is cut back past the last place
 half of the street where the façades stand closer than the narrowest street (2.5 m:
 nothing a car could reach lies beyond; Cefalù's Vicolo Macello), and one that stops at a
 house's wall until the wall is 1.45 m ahead. A dead end left with less than 45 m² of
-free paving in a 7 m disc round its last 3 m (`bake::dead_end`: room for a three-point
+free paving in a 7 m disc round its last 3 m (room for a three-point
 turn in a 5 m x 9 m bay, an estimate) stays drivable and gets a no-exit sign
 (`prop::NO_EXIT`, its `value` the street) at its mouth, on the right going in: walking
 back from the dead end, once 2 m clear of every other road's formation, the first point

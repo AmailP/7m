@@ -102,7 +102,8 @@ pub fn joined_by(rules: &Rules, map: &Brick, g: &Ground) -> Scene {
 pub const TRACK: f64 = 100.0;
 
 /// A small town, in metres east and south of the brick's middle. A road lies in a cutting along
-/// z = 0; the railway along x = `TRACK` crosses it on a bridge, another road at z = -150 on the level,
+/// z = 0; the railway along x = `TRACK` crosses it on a bridge, another in a cutting at z = -800 on a
+/// skewed one (the road turned by 27 degrees), a third at z = -150 on the level,
 /// and has a station at z = -350 with a siding that runs in beside its platform. A street at x = 290
 /// passes under a wall that holds 3 m of ground. South of the cutting lie streets in setts, one that
 /// turns to asphalt between two junctions, one all in asphalt, and a square in setts.
@@ -114,7 +115,10 @@ pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
         let cm = |p: P2| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32);
         let height = |p: P2| {
             let (x, z) = (p[0] - m[0], p[1] - m[1]);
-            let cutting = 7.0 * ((z.abs() - 6.0) / 5.0).clamp(0.0, 1.0);
+            let bank = |d: f64| 7.0 * ((d.abs() - 6.0) / 5.0).clamp(0.0, 1.0);
+            // (the second road runs 2 m east for 1 m south)
+            let askew = if (0.0..200.0).contains(&x) { bank((x - TRACK - 2.0 * (z + 800.0)) / 5f64.sqrt()) } else { 7.0 };
+            let cutting = bank(z).min(askew);
             let terrace = if x > 294.5 && (-420.0..-200.0).contains(&z) { 3.0 } else { 0.0 };
             Some(20.0 + 0.01 * x + cutting + terrace)
         };
@@ -138,10 +142,13 @@ pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
             along(8, way::RESIDENTIAL, &[(0, surface::SETT), (5, surface::ASPHALT)], [-60.0, 220.0], [180.0, 220.0]),
             along(9, way::RESIDENTIAL, &asphalt, [-60.0, 280.0], [180.0, 280.0]),
             along(10, way::SECONDARY, &asphalt, [200.0, -150.0], [200.0, -50.0]),
+            along(11, way::SECONDARY, &asphalt, [20.0, -840.0], [180.0, -760.0]),
         ];
         let rail = |id: u64, x: f64, z: P2, t: Tags| Line { id, kind: line::RAILWAY, tags: t, cut: [false; 2], pts: z.map(|z| cm([x, z])).to_vec() };
         let lines = vec![
-            rail(1, TRACK, [-900.0, -6.5], Tags::default()),
+            rail(5, TRACK, [-1000.0, -806.5], Tags::default()),
+            rail(6, TRACK, [-806.5, -793.5], tags(&[(key::OVER, over::BRIDGE)])),
+            rail(1, TRACK, [-793.5, -6.5], Tags::default()),
             rail(2, TRACK, [-6.5, 6.5], tags(&[(key::OVER, over::BRIDGE)])),
             rail(3, TRACK, [6.5, 60.0], Tags::default()),
             rail(4, TRACK + 5.0, [-290.0, -200.0], Tags::default()),

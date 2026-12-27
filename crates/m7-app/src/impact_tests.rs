@@ -1,6 +1,5 @@
 //! Severe impacts: a car into the guard rail and the wall of a made-up road, a rail on flat
-//! ground, cars
-//! dropped or rolled onto a rail, wedged in a corner, hitting a rail end, and a seeded
+//! ground, cars dropped or rolled onto a rail, wedged in a corner, hitting a rail end, and a seeded
 //! fuzz of random high-energy impacts. Every run must keep the state finite with no
 //! physics fault, every tick's total contact force within what the structure model
 //! allows for the faces in contact (`ContactStats::force_bound`), and the car's

@@ -959,6 +959,37 @@ mod island_grid_tests {
         assert!(raised > 0, "no point on an island: nothing compared");
     }
 
+    /// What a kerb lookup asks, by count, which no slow machine changes: on a patch of 64 islands, each a ring of 60
+    /// edges 5 m in radius alone in its cell of the index, one island at most and 3 edges on average (2.04 worked out from
+    /// the grid's rule; walking the ring's edges would be 23), at a point every 0.25 m. (The islands `island_kerb` asks
+    /// for and the edges `kerb_inset` measures, counted here beside them.)
+    #[test]
+    fn a_kerb_lookup_asks_few_islands_and_few_edges() {
+        let ring = |i: usize| (0..60).map(|k| (k as f64 / 60.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| [(i % 8) as f64 * 16.0 + 8.0 + 5.0 * c, (i / 8) as f64 * 16.0 + 8.0 + 5.0 * s]).collect();
+        let islands: Vec<IslandRt> = (0..64).map(|i| island_rt(&Island { pts: ring(i), kerb: 0.12 })).collect();
+        let index = IslandIndex::build(0.0, 0.0, 128.0, 128.0, &(0..64).collect::<Vec<_>>(), &islands);
+        let (mut n, mut edges) = (0usize, 0usize);
+        for (i, k) in (0..512).flat_map(|i| (0..512).map(move |k| (i, k))) {
+            let [x, z] = [i, k].map(|v| 0.125 + 0.25 * v as f64);
+            let near = index.query(x, z);
+            assert!(near.len() <= 1, "{} islands at {x},{z}", near.len());
+            for isl in near.iter().map(|&ii| &islands[ii as usize]) {
+                if x < isl.bb[0] || x > isl.bb[1] || z < isl.bb[2] || z > isl.bb[3] {
+                    continue;
+                }
+                let g = isl.grid.get_or_init(|| isl.build_grid());
+                let j = (((x - isl.bb[0]) / g.cell[0]) as usize).min(g.nx - 1);
+                let k = (((z - isl.bb[2]) / g.cell[1]) as usize).min(g.nz - 1);
+                if !g.far[k * g.nx + j] {
+                    edges += g.near[k * g.nx + j].len();
+                }
+            }
+            n += 1;
+        }
+        let edges = edges as f64 / n as f64;
+        assert!(edges > 0.0 && edges <= 3.0, "{edges:.2} edges measured per lookup");
+    }
+
     /// The grid gives the same bits as walking every edge, on a wavy 400-edge outline.
     #[test]
     fn grid_matches_plain_walk() {
