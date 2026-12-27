@@ -153,9 +153,9 @@ flowchart TB
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
-        v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
+        v4["car_view · vehicles<br/>lamps (the cars' lights, placed by<br/>the model files; assets/lamps.json)<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end

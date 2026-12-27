@@ -5,13 +5,22 @@
 //! a click works the lever; toggle switches for HELP (the help card), CAMERA (the next
 //! camera) and, on a car with a roof that opens, ROOF: a round base with a short lever,
 //! up while the help card shows or the roof is open, down otherwise; CAMERA's lever flicks
-//! up at a click and springs back. The pointer over one lights its name and shows a
-//! hand. Not on the touch layer, which has buttons of its own.
+//! up at a click and springs back.
+//!
+//! Between the two dials, where their rims leave room, stand the lamps' switches: LIGHTS at
+//! the top, up while they are on, and the beam at the bottom, up and named HIGH for the main
+//! beam, down and named LOW for the dipped one (moved with the lights off, it holds for when
+//! they come on). In the dials' outer top corners the turn signals' green arrows flash with
+//! them; a click on one pushes the stalk.
+//!
+//! The pointer over one lights it and shows a hand. Not on the touch layer, which has buttons
+//! of its own.
 //!
 //! The look, by eye, after the period's dashboards: a jewelled lamp in a chrome bezel, a
 //! black knob in a chrome ring with a chrome cap; the shapes and the light are our own.
 
 use crate::hud::{text, DIM, NEEDLE};
+use crate::lamps::Side;
 use crate::views::{in_view, under, Follows, HudCams, ViewId, Views};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
@@ -51,6 +60,11 @@ pub enum Knob {
     Camera,
     /// The car's own control (none on a car without one).
     Own,
+    /// The car's lamps, on or off, and which beam.
+    Lights,
+    Beam,
+    /// A turn signal's arrow.
+    Signal(Side),
 }
 
 impl Knob {
@@ -58,6 +72,11 @@ impl Knob {
     pub const LAMPS: [Knob; 2] = [Knob::Aids, Knob::FourWd];
     /// The knobs under the lamps.
     pub const ALL: [Knob; 3] = [Knob::Help, Knob::Camera, Knob::Own];
+
+    /// The switches between the dials, from the top.
+    pub const BETWEEN: [Knob; 2] = [Knob::Lights, Knob::Beam];
+    /// The arrows, in the dials' outer top corners.
+    pub const ARROWS: [Knob; 2] = [Knob::Signal(Side::Left), Knob::Signal(Side::Right)];
 
     /// A lamp's colours, lit and dark (None: a knob).
     fn lamp(self) -> Option<(Color, Color)> {
@@ -77,6 +96,10 @@ impl Knob {
             Knob::Camera => Some("CAMERA"),
             // (the lever is the 4X4 lamp)
             Knob::Own => crate::cars::has_sunroof(kind).then_some("ROOF"),
+            Knob::Lights => Some("LIGHTS"),
+            // (HIGH while the lever is up, `update_dash`)
+            Knob::Beam => Some("LOW"),
+            Knob::Signal(_) => None,
         }
     }
 }
@@ -85,9 +108,16 @@ impl Knob {
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct KnobHover(pub Option<(ViewId, Knob)>);
 
-/// The column of lamp and knobs (hidden on the touch layer).
+/// The column of lamp and knobs, and what stands between the dials (hidden on the touch
+/// layer).
 #[derive(Component)]
 struct DashColumn;
+/// A turn signal's arrow.
+#[derive(Component)]
+struct Arrow(Side);
+/// The arrows' size [px], and their colour dark (lit they have the aids lamp's green).
+const ARROW: f32 = 22.0;
+const ARROW_DARK: Color = Color::srgb(0.13, 0.27, 0.17);
 /// A toggle switch's lever: up for on (HELP: the card shown; ROOF: open), down for off;
 /// CAMERA flicks up and springs back.
 #[derive(Component)]
@@ -131,6 +161,8 @@ struct KnobName(Knob);
 pub struct DashImages {
     pub bezel: Handle<Image>,
     pub knob: Handle<Image>,
+    /// An arrow to the left and one to the right, white (`ImageNode::color` paints them).
+    pub arrows: [Handle<Image>; 2],
 }
 
 impl DashImages {
@@ -138,6 +170,7 @@ impl DashImages {
         DashImages {
             bezel: images.add(chrome_image(LAMP, Part::Bezel)),
             knob: images.add(chrome_image(KNOB, Part::Knob)),
+            arrows: [-1.0, 1.0].map(|side| images.add(arrow_image(side))),
         }
     }
 }
@@ -206,6 +239,65 @@ fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob, view: Vie
     });
 }
 
+/// An arrow to `side` (-1 left, 1 right): a head and a short shaft.
+fn arrow_image(side: f32) -> Image {
+    crate::instruments::smooth_image(44, |x, y| {
+        let (along, across) = (x * side, y.abs());
+        let head = (0.0..0.95).contains(&along) && across < 0.95 - along;
+        let shaft = (-0.85..=0.0).contains(&along) && across < 0.42;
+        (head || shaft).then_some([1.0; 3])
+    })
+}
+
+/// Over `view`'s dials (`between` wide together, `hud::DIAL` high, `pad` in from their
+/// panel's corner): the lamps' switches where the rims leave room, the arrows in the corners.
+pub fn spawn_between(
+    p: &mut ChildSpawnerCommands,
+    img: &DashImages,
+    view: ViewId,
+    pad: f32,
+    between: f32,
+) {
+    p.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(pad),
+            top: px(pad),
+            width: px(between),
+            height: px(crate::hud::DIAL),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            ..default()
+        },
+        DashColumn,
+    ))
+    .with_children(|c| {
+        for k in Knob::BETWEEN {
+            spawn_switch(c, img, k, view);
+        }
+        for (i, k) in Knob::ARROWS.into_iter().enumerate() {
+            let Knob::Signal(side) = k else { continue };
+            let edge = [px(0), Val::Auto];
+            c.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(0),
+                    left: edge[i],
+                    right: edge[1 - i],
+                    width: px(ARROW),
+                    height: px(ARROW),
+                    ..default()
+                },
+                ImageNode::new(img.arrows[i].clone()).with_color(ARROW_DARK),
+                Arrow(side),
+                k,
+                view,
+            ));
+        }
+    });
+}
+
 /// The column beside `view`'s dials: the lamps (AIDS; 4X4 on a car with the lever), then
 /// HELP, CAMERA and the car's ROOF where it has one.
 pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages, view: ViewId) {
@@ -225,62 +317,67 @@ pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages, view: ViewId) {
             spawn_lamp(c, img, k, view);
         }
         for k in Knob::ALL {
-            c.spawn((
+            spawn_switch(c, img, k, view);
+        }
+    });
+}
+
+/// A toggle switch with its name.
+fn spawn_switch(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob, view: ViewId) {
+    c.spawn((
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(2),
+            ..default()
+        },
+        KnobSlot(k),
+        view,
+    ))
+    .with_children(|b| {
+        b.spawn((
+            Node {
+                width: px(KNOB),
+                height: px(KNOB),
+                ..default()
+            },
+            ImageNode::new(img.knob.clone()),
+            k,
+            view,
+        ))
+        .with_children(|t| {
+            // The lever, from the bushing up or down, its tip wider.
+            t.spawn((
                 Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(2),
+                    position_type: PositionType::Absolute,
+                    left: px((KNOB - LEVER_W) * 0.5),
+                    top: px(KNOB * 0.5),
+                    width: px(LEVER_W),
+                    height: px(LEVER_L),
+                    border_radius: BorderRadius::all(px(2)),
                     ..default()
                 },
-                KnobSlot(k),
+                BackgroundColor(LEVER),
+                Lever(k),
                 view,
             ))
-            .with_children(|b| {
-                b.spawn((
+            .with_children(|l| {
+                l.spawn((
                     Node {
-                        width: px(KNOB),
-                        height: px(KNOB),
+                        position_type: PositionType::Absolute,
+                        left: px(-1.5),
+                        bottom: px(-1),
+                        width: px(LEVER_W + 3.0),
+                        height: px(5),
+                        border_radius: BorderRadius::MAX,
                         ..default()
                     },
-                    ImageNode::new(img.knob.clone()),
-                    k,
-                    view,
-                ))
-                .with_children(|t| {
-                    // The lever, from the bushing up or down, its tip wider.
-                    t.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: px((KNOB - LEVER_W) * 0.5),
-                            top: px(KNOB * 0.5),
-                            width: px(LEVER_W),
-                            height: px(LEVER_L),
-                            border_radius: BorderRadius::all(px(2)),
-                            ..default()
-                        },
-                        BackgroundColor(LEVER),
-                        Lever(k),
-                        view,
-                    ))
-                    .with_children(|l| {
-                        l.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(-1.5),
-                                bottom: px(-1),
-                                width: px(LEVER_W + 3.0),
-                                height: px(5),
-                                border_radius: BorderRadius::MAX,
-                                ..default()
-                            },
-                            BackgroundColor(LEVER_TIP),
-                            LeverTip,
-                        ));
-                    });
-                });
-                b.spawn((text("", 9.0, DIM), KnobName(k), view));
+                    BackgroundColor(LEVER_TIP),
+                    LeverTip,
+                ));
             });
-        }
+        });
+        b.spawn((text("", 9.0, DIM), KnobName(k), view));
     });
 }
 
@@ -459,6 +556,9 @@ fn knob_input(
             crate::input::open_close_sunroof(&sim.0, choice.persist);
         }
         Knob::FourWd => {}
+        Knob::Lights => sim.0.cars[i].lamps.on = !sim.0.cars[i].lamps.on,
+        Knob::Beam => sim.0.cars[i].lamps.high = !sim.0.cars[i].lamps.high,
+        Knob::Signal(side) => sim.0.cars[i].lamps.push(side),
     }
 }
 
@@ -491,6 +591,7 @@ fn update_dash(
             Without<KnobSlot>,
         ),
     >,
+    mut arrows: Query<(&ViewId, &Arrow, &mut ImageNode)>,
     (flags, flick, real): (Res<crate::UiFlags>, Res<Flick>, Res<Time<Real>>),
 ) {
     let on_touch = touch.is_some_and(|t| t.enabled);
@@ -515,6 +616,8 @@ fn update_dash(
                     .0
                     .is_some_and(|(v, t)| v == view && real.elapsed_secs_f64() - t < FLICK_S),
                 Knob::Own => crate::cars::options::roof_open(kind).unwrap_or(false),
+                Knob::Lights => car.lamps.on,
+                Knob::Beam => car.lamps.high,
                 _ => false,
             };
             let top = px(if up { KNOB * 0.5 - LEVER_L } else { KNOB * 0.5 });
@@ -555,6 +658,17 @@ fn update_dash(
                 };
             }
         }
+        for (_, a, mut n) in arrows.iter_mut().filter(|a| *a.0 == view) {
+            let lit = car.lamps.flash(a.0);
+            let c = match hover.0 == Some((view, Knob::Signal(a.0))) {
+                _ if lit => LAMP_ON,
+                true => NEEDLE,
+                false => ARROW_DARK,
+            };
+            if n.color != c {
+                n.color = c;
+            }
+        }
         for (_, k, mut t, mut words) in names.iter_mut().filter(|k| *k.0 == view) {
             let c = if hover.0 == Some((view, k.0)) {
                 NEEDLE
@@ -564,7 +678,10 @@ fn update_dash(
             if t.0 != c {
                 t.0 = c;
             }
-            let w = k.0.name(kind).unwrap_or("");
+            let w = match k.0 {
+                Knob::Beam if car.lamps.high => "HIGH",
+                k => k.name(kind).unwrap_or(""),
+            };
             if words.0 != w {
                 words.0 = w.into();
             }

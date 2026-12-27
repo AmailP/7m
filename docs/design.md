@@ -2738,9 +2738,34 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   of its own (it would be one more full-screen pass). Under the telemetry panel, where the
   3D view ends, the old horizon colour is painted: the real sky clears to black and the
   panel's last few percent showed it.
-- **Limits.** No night: the light and the sky use the sun's true azimuth and its
-  elevation held at -6 degrees (end of civil twilight) once it is lower, a stand-in until
-  street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
+- **Night (`dusk.rs`).** One figure, the sun's true height, lays the night over the day's
+  settings, last thing in the frame. Down to -6 degrees (end of civil twilight) nothing
+  changes. From there to -9 the sunlight falls by equal shares to a ten-thousandth; there
+  the scene's one directional light turns to the moon's place, from which it rises to 0.1
+  lux at -12 (end of nautical twilight), a typical full moon's. Over the same 6
+  degrees the base exposure goes from EV100 15 to -0.4 and the meter's range closes on it, so
+  at night the exposure stands still: a meter would open the dark until it looked like day.
+  The painted sky goes from midday at sunset to the same night at -12, its flat colours lit
+  from sunset on. The exposure is one for the whole
+  picture, between the tables' 5 for traffic at night and -3 to -2 for a moonlit land, where a
+  real low beam looks as in the picture chosen by eye. The moon's place and the painted night's
+  colours are chosen by eye.
+- **The cars' lamps (`lamps.rs`).** Where they are comes from the car's model file: the
+  body's connected pieces in the materials `lamp`, `red` and `amber`; what they are like from
+  `assets/lamps.json` (`lamp_file.rs`). A lit lamp is its own
+  piece drawn again 2 mm out, glowing. What it lights are spot lights: the dipped beam one a
+  lamp, its shape computed for each pixel (`dipped_beam.wesl`: cut-off 1 in 100
+  below the horizon, a 15 degree step up to the right); the main beam three a
+  lamp; the red lamps one a car. Their strengths are real, with their sources in the file: at the
+  peak a halogen lamp has 22,740 cd dipped and 75,000 cd on main beam, a tungsten one (la Piera,
+  il Bus) 15,300 and 37,500. One factor is left, an assumption: at night the main beam is drawn
+  8.6 times stronger, since the picture has one exposure where the eye adapts to the dark far
+  road. The shape goes into
+  the engine's own light shader when the game starts, since the engine's light pictures need
+  a feature the Mac's graphics lack; if a newer engine has another shader the game says so
+  and the beam is a plain cone. Signals flash 90 times a minute (the rules allow 60 to
+  120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are estimates.
+- **Limits.** The moon does not move, and there are no stars, clouds or street lamps. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
   detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
   the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the

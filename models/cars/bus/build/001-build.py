@@ -413,6 +413,7 @@ def body():
         d.disc(f((.53, low(.53, .786), .786)), f(nl), (0, 0, 1), .095, 8, .030, .02, "chrome", "lamp")
         d.disc(f((.598, low(.598, .972), .972)), f(nl), (0, 0, 1), .042, 5 if LEAN else 6, .025, .02, "amber")
         d.disc(f((.597, yt(.714), .714)), (0, 1, 0), (0, 0, 1), .045, 6, .025, .012, "red")
+        d.disc(f((.597, yt(.800), .800)), (0, 1, 0), (0, 0, 1), .045, 6, .025, .012, "amber")      # the turn signal; its height is an estimate: 8 mm clear above the red lamp
         if not LEAN: d.slab(f((W, -.86, 1.06)), f((1, 0, 0)), (0, 1, 0), .11, .03, .015, .012, "chrome")                    # door handle
         # the mirror: an arm from the door's front edge, a round head
         a0 = f((.835, -1.53, 1.29)); a1 = f((.99, -1.60, 1.40)); u = (a1 - a0).normalized(); w = u.cross(V((0, 0, 1))).normalized(); v = u.cross(w)

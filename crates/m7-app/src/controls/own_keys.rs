@@ -437,7 +437,7 @@ mod tests {
     }
 
     /// A file saved while the game had the frame flex view: its entry is left out, wherever it
-    /// is and with or without a key, and every other key stays the player's; F is free.
+    /// is and with or without a key, and every other key stays the player's.
     #[test]
     fn a_function_the_game_no_longer_has_is_left_out() {
         let game = game(KEYBOARD.text, None);

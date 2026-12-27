@@ -620,6 +620,15 @@ pub(crate) fn act(
     if pressed(Function::Body) {
         view.body_mode = view.body_mode.next();
     }
+    if pressed(Function::Lights) {
+        sim.0.cars[0].lamps.step();
+    }
+    if pressed(Function::SignalLeft) {
+        sim.0.cars[0].lamps.push(crate::lamps::Side::Left);
+    }
+    if pressed(Function::SignalRight) {
+        sim.0.cars[0].lamps.push(crate::lamps::Side::Right);
+    }
     if pressed(Function::Engine) {
         next_engine(&mut sim.0);
     }
@@ -1793,6 +1802,36 @@ mod tests {
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyT);
         assert!(aid(&w));
+    }
+
+    /// The lamps are off until the driver switches them, F takes them round, also while
+    /// paused; the comma and the period push the signal's stalk; another car in its place
+    /// keeps all of it.
+    #[test]
+    fn f_comma_and_period_work_the_lamps() {
+        use crate::lamps::{Side, Switches};
+        use bevy::prelude::KeyCode;
+        let lamps = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.cars[0].lamps;
+        let mut w = world(crate::sim::Sim::new());
+        assert_eq!(lamps(&w), Switches::default());
+        assert!(!lamps(&w).on);
+        for want in ["low", "high", "off"] {
+            press(&mut w, KeyCode::KeyF);
+            assert_eq!(lamps(&w), Switches::parse(want).unwrap(), "{want}");
+        }
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyF);
+        w.resource_mut::<crate::UiFlags>().paused = false;
+        assert!(lamps(&w).on && !lamps(&w).high);
+        press(&mut w, KeyCode::Comma);
+        assert!(lamps(&w).flash(Side::Left) && !lamps(&w).flash(Side::Right));
+        press(&mut w, KeyCode::Period);
+        assert!(lamps(&w).flash(Side::Right) && !lamps(&w).flash(Side::Left));
+        let was = lamps(&w);
+        press(&mut w, KeyCode::KeyO);
+        assert_eq!(lamps(&w), was);
+        press(&mut w, KeyCode::Period);
+        assert!(!lamps(&w).flash(Side::Right) && lamps(&w).on);
     }
 
     #[test]

@@ -132,7 +132,7 @@ pub fn layer_flag(layer: u8) -> [f32; 3] {
     P[layer as usize % 20]
 }
 
-fn srgb(c: [f32; 3]) -> Color {
+pub(crate) fn srgb(c: [f32; 3]) -> Color {
     Color::srgb(c[0], c[1], c[2])
 }
 
@@ -164,7 +164,7 @@ pub fn sky_colour(y: f32) -> [f32; 3] {
 /// another's a little off, and it lies on layers only its own view sees (its 3D camera,
 /// `views::eye_layer`, and its pictures, `views::picture_layer`).
 #[derive(Component)]
-struct SkyDome;
+pub(crate) struct SkyDome;
 
 /// Radius of the sky dome [m] (inside the camera's far plane, outside the 60 km sea).
 const SKY_R: f32 = 90_000.0;
@@ -279,8 +279,14 @@ pub(crate) struct FlatLight {
 /// drawn unlit, in its own colour (`set_flat`), and lit again when another preset is chosen. On the low-end reference machine the lit path cost
 /// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on
 /// integrated graphics").
-fn flat_light(mut st: ResMut<FlatLight>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let flat = crate::sky::supported() && !crate::sky::enabled();
+fn flat_light(
+    mut st: ResMut<FlatLight>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    dusk: Option<Res<crate::dusk::Dusk>>,
+) {
+    // (Flat colours are midday's: from sunset on the scene is lit, `dusk`.)
+    let day = dusk.is_none_or(|d| d.night() == 0.0);
+    let flat = crate::sky::supported() && !crate::sky::enabled() && day;
     set_flat(flat, &mut st, &mut materials);
 }
 
@@ -2593,9 +2599,12 @@ fn spawn_sun(mut commands: Commands) {
 }
 
 /// The painted midday sun's direction (the real sky's follows the clock, `sky::update_sun`).
-const PAINTED_SUN_DIR: Vec3 = Vec3::new(-0.45, -0.8, 0.35);
+pub(crate) const PAINTED_SUN_DIR: Vec3 = Vec3::new(-0.45, -0.8, 0.35);
 /// The painted sun's colour.
-const PAINTED_SUN_COLOUR: Color = Color::srgb(1.0, 0.97, 0.9);
+pub(crate) const PAINTED_SUN_COLOUR: Color = Color::srgb(1.0, 0.97, 0.9);
+
+/// The painted sky's fill light [lux].
+pub(crate) const FILL_LUX: f32 = 3000.0;
 
 fn spawn_fill(commands: &mut Commands) {
     // The light the sunlit ground and the sky throw back onto the faces turned away from
@@ -2607,7 +2616,7 @@ fn spawn_fill(commands: &mut Commands) {
         // (on the minimap's layer too: it lights the map as it lights the road)
         bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::views::FLAT_LAYER]),
         DirectionalLight {
-            illuminance: 3000.0,
+            illuminance: FILL_LUX,
             shadow_maps_enabled: false,
             color: Color::srgb(1.0, 0.95, 0.88),
             ..default()

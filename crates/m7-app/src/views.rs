@@ -329,7 +329,7 @@ pub(crate) struct FlatSun;
 /// strength and without shadows (`quality` gives every sun the preset's); spawned with the
 /// first sun seen.
 #[allow(clippy::type_complexity)]
-fn light_flat(
+pub(crate) fn light_flat(
     mut commands: Commands,
     suns: Query<(&DirectionalLight, &Transform), With<SceneSun>>,
     mut flat: Query<(&mut DirectionalLight, &mut Transform), (With<FlatSun>, Without<SceneSun>)>,

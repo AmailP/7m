@@ -1358,7 +1358,11 @@ driven street.)
   move while the game is paused, as the key); then toggle switches, a round base with a
   short lever: **HELP** (the lever up while the help card shows), **CAMERA** (the next
   camera; its lever flicks up and springs back) and, on la Piera, **ROOF** (up while
-  the roof is open). The pointer over one lights its name orange.
+  the roof is open). Between the two dials stand the switches of the [lights](#lights):
+  **LIGHTS** at the top (up while they are on) and the beam at the bottom, named **HIGH**
+  with the lever up and **LOW** with it down. The green arrows in the dials' outer top
+  corners flash with the turn signals, and a click on one is the turn signal's key. The
+  pointer over one lights its name orange.
 - Top centre on the Scrub Loop, in the Test Yard and on the coast road: the timed run
   (place, the clock as a total, the penalty counts, the next station, the car's best and
   the record, or how to start; the penalty pop-ups float under it, and on the loop the
@@ -1491,6 +1495,8 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
 | camera / body view | C / B |
 | pause and replay | P |
+| lights: off / low / high | F |
+| turn signal left / right | , / . |
 | input aids on / off | T |
 | engine: 2.0 l / 1.6 l (la Scheggia), cup / free intake (la Peperina) | L |
 | car's own control: la Piera's roof, il Camoscio's lever | X / J |
@@ -2106,11 +2112,30 @@ hills hide it; on `low` there are no shadows at all. The towns' paving (streets,
 kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
 the thin lines along kerbs would show.
 
-There is no night yet: after dusk the light goes no darker than at the end of civil
-twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
-with the glow on the side of the sky where the sun is. Street lamps and headlights would
-come first. In the web build and on the iPad the sky stays the old painted midday and the
-row is not there; nor are there clouds yet.
+After sunset the dusk deepens for about an hour into a real night: the sunlight is gone when
+the sun is 9 degrees below the horizon, and from 12 degrees down only a weak moonlight is
+left, enough to read the hills by. The road then is what your [lights](#lights) show of it.
+On `low` it is midday until sunset, and the same night after it. The moon always stands in
+the same place; there are no stars, no clouds and no street lamps yet. In the web build and
+on the iPad the sky stays the painted midday and the row is not there.
+
+### Lights
+
+Every car has its lamps: low and high beam, tail and stop lamps, turn signals.
+
+- **Low and high beam.** F goes round off, low, high; on the dash LIGHTS turns them on and
+  off and the switch under it picks the beam. The low beam has the European shape: a flat
+  cut-off that rises to the right, over the verge, and leaves the oncoming side dark. It
+  meets a level road some 60 m ahead. The high beam reaches several hundred metres.
+- **Tail and stop lamps.** The tail lamps are lit with the lights; the stop lamps whenever
+  the brake is pressed, day or night, in the replay too.
+- **Turn signals.** The comma key signals left, the full stop right; the same key again
+  stops it. A signal stops by itself once the steering wheel has been turned at least 45
+  degrees into the bend and comes back to straight. The green arrows on the dash flash with
+  the lamps.
+
+By day the lamps glow and light next to nothing. In the web build and on the iPad only the
+glow is drawn, and the lights are switched by keyboard.
 
 ### Reverse view
 

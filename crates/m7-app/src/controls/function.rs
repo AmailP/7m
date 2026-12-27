@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 70;
+pub const NFUNCTION: usize = 73;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -34,6 +34,9 @@ pub enum Function {
     GearReverse,
     /// The car's own control (`input::car_control`): a roof that opens, else the 4x4 lever.
     CarControl,
+    Lights,
+    SignalLeft,
+    SignalRight,
     Engine,
     InputAids,
     Reset,
@@ -293,6 +296,12 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::CarControl, "car_control", Press, Player, ALWAYS,
             "car's own control",
             "car's own control"),
+        row(F::Lights, "lights", Press, Player, ALWAYS,
+            "lights off / low / high", "lights: off / low / high"),
+        row(F::SignalLeft, "signal_left", Press, Player, ALWAYS,
+            "turn signal left", "turn signal left / right"),
+        row(F::SignalRight, "signal_right", Press, Player, ALWAYS,
+            "turn signal right", "turn signal left / right"),
         row(F::Engine, "engine", Press, Player, ALWAYS,
             "switch engine", "switch engine"),
         row(F::InputAids, "input_aids", Press, Player, ALWAYS,
@@ -516,6 +525,9 @@ pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
             Function::Neutral,
             Function::Engine,
             Function::CarControl,
+            Function::Lights,
+            Function::SignalLeft,
+            Function::SignalRight,
             Function::InputAids,
         ],
     ),
@@ -615,8 +627,8 @@ mod tests {
     }
 
     #[test]
-    fn seventy_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 70);
+    fn seventy_three_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 73);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);

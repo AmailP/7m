@@ -170,6 +170,8 @@ pub struct DrivenCar {
     gate: Option<Gate>,
     /// Its shift lamps (`Is::Lamp`), and how far below the limiter each lights [rpm].
     lamps: Vec<(usize, f32)>,
+    /// The lamps on its body, in the model's frame.
+    pub(crate) lamps_lit: crate::lamps::CarLamps,
     glass: Glass,
     /// Its paint (sRGB), for a car that has no colour of the palette (`CarKind::palette_paint`):
     /// its material `paint`'s.
@@ -725,7 +727,9 @@ impl DrivenCar {
             });
         };
         said.insert(0, format!("{} nodes, {triangles} triangles", f.nodes.len()));
+        let on_body = f.nodes.iter().filter(|n| what_is(&n.name) == Some(Is::Body));
         let made = DrivenCar {
+            lamps_lit: crate::lamps::CarLamps::of(on_body, &f.materials),
             kind,
             file: f.file.clone(),
             parts,
@@ -1021,6 +1025,7 @@ impl DrivenCar {
                 car: kind,
                 at: self.eye + offset,
             },
+            self.lamps_lit.placed(offset),
         ));
         for p in &self.parts {
             let at = Transform {

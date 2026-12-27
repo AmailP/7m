@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
+  that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
+  arrows do the same by mouse.
+- Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
+  twilight.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,

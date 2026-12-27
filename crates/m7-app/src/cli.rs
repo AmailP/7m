@@ -511,6 +511,34 @@ pub static OPTIONS: &[Opt] = &[
         example: "--time 16:46",
     },
     Opt {
+        name: "--lights",
+        short: None,
+        takes: Takes::Value("BEAM"),
+        group: Group::Window,
+        about: "The car's lamps at the start.",
+        values: || crate::lamps::Switches::NAMES.join(", "),
+        default: "off",
+        needs: None,
+        check: |v| {
+            one_of(v, &crate::lamps::Switches::NAMES.map(String::from), crate::lamps::Switches::parse(v).is_some())
+        },
+        example: "--time 23:00 --lights high",
+    },
+    Opt {
+        name: "--signal",
+        short: None,
+        takes: Takes::Value("SIDE"),
+        group: Group::Window,
+        about: "The car's turn signal at the start.",
+        values: || crate::lamps::Side::NAMES.join(", "),
+        default: "none",
+        needs: None,
+        check: |v| {
+            one_of(v, &crate::lamps::Side::NAMES.map(String::from), crate::lamps::Side::parse(v).is_some())
+        },
+        example: "--lights low --signal left",
+    },
+    Opt {
         name: "--telemetry",
         short: None,
         takes: Takes::Nothing,

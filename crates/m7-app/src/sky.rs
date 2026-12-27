@@ -7,7 +7,7 @@
 //! ambient light and fog of `world.rs` (`enabled()` false).
 
 use crate::sky_clock::{now_unix, SkyClock};
-use crate::solar::{sun_dir, sun_position, SunPos};
+use crate::solar::{sun_dir, sun_position};
 use crate::SimRes;
 use bevy::prelude::*;
 
@@ -15,16 +15,11 @@ use bevy::prelude::*;
 /// `origin_latlon` of the baked scene (scenes-2) [deg].
 pub const LOT_PLACE: [f64; 2] = [38.02, 14.137];
 
-/// Until there is night lighting, the light and the sky go no darker than at this sun
-/// elevation, the end of civil twilight [deg]: after dusk the scene stays drivable in a deep
-/// blue. A stand-in, not the real night (manual: "Time of day").
-pub const TWILIGHT_FLOOR_DEG: f64 = -6.0;
-
 /// Reflected-light meter calibration: a meter makes the scene's average a mid grey of
 /// 18 % (log2 0.18 = -2.47 stops below a luminance of one). (Camera practice: the K = 12.5
 /// meter constant; the spike's hand-set exposures, EV100 14 at noon and 9.5 at dusk, were
 /// the check.)
-const METER_STOPS: f32 = -2.47;
+pub(crate) const METER_STOPS: f32 = -2.47;
 
 /// The camera's base exposure [EV100]: the sunny-16 rule's daylight exposure (photographic
 /// practice: f/16 at 1/ISO s in full sun is EV100 15; Bevy's `EV100_SUNLIGHT`). It scales
@@ -38,11 +33,11 @@ const METER_STOPS: f32 = -2.47;
 /// materials (the tunnel lamps, the cup cabin's shift lamps) are not scaled by the
 /// exposure and come out 5.3 stops brighter than at Bevy's default (still below their
 /// painted-sky brightness at noon). The skid marks are drawn lit here (`effects.rs`).
-const BASE_EV100: f32 = bevy::camera::Exposure::EV100_SUNLIGHT;
+pub(crate) const BASE_EV100: f32 = bevy::camera::Exposure::EV100_SUNLIGHT;
 
 /// Bevy's default base exposure (`Exposure::default()`, the Blender value) [EV100], which
 /// the meter's histogram range (-8 to +8 stops) was set around.
-const BEVY_EV100: f32 = bevy::camera::Exposure::EV100_BLENDER;
+pub(crate) const BEVY_EV100: f32 = bevy::camera::Exposure::EV100_BLENDER;
 
 /// The glow of bright light scattered in the eye or the lens (bloom): a fraction of every
 /// pixel's light spread around it, energy-conserving and with no threshold, so only light
@@ -104,13 +99,11 @@ impl Default for Place {
     }
 }
 
-/// The sun the light and the sky use: the true one, its elevation held at the twilight
-/// floor after dusk (the azimuth stays true).
-pub fn lit_sun(p: SunPos) -> SunPos {
-    SunPos {
-        elevation_deg: p.elevation_deg.max(TWILIGHT_FLOOR_DEG),
-        azimuth_deg: p.azimuth_deg,
-    }
+/// The average luminances the meter follows, from and to [EV100, as the scene's light], for a
+/// camera whose base exposure is `ev100`: those it follows by default at Bevy's base exposure.
+/// Its base taken off, they are the range of `AutoExposure`.
+pub(crate) fn metered(ev100: f32) -> (f32, f32) {
+    (BEVY_EV100 - 8.0 - ev100, BEVY_EV100 + 8.0 - ev100)
 }
 
 /// The wall clock as the sky reads it (a resource so tests can set it).
@@ -201,17 +194,22 @@ pub fn follow_place(sim: Res<SimRes>, mut place: ResMut<Place>) {
     }
 }
 
-/// Point the sun (the shadow-casting light) from where the sun stands at the shown time.
+/// Point the sun (the shadow-casting light) from where the sun stands at the shown time; once
+/// it is gone (`dusk::SUN_GONE_DEG`) the light is the moon's.
 pub fn update_sun(
     clock: Res<SkyClock>,
     wall: Res<WallClock>,
     place: Res<Place>,
     mut suns: Query<&mut Transform, (With<DirectionalLight>, Without<crate::world::SkyFill>)>,
 ) {
-    let p = lit_sun(sun_position(clock.shown((wall.0)()), place.lat, place.lon));
-    let d = Vec3::from_array(sun_dir(p));
+    let p = sun_position(clock.shown((wall.0)()), place.lat, place.lon);
+    let to = if p.elevation_deg < f64::from(crate::dusk::SUN_GONE_DEG) {
+        crate::dusk::MOON_TO
+    } else {
+        -Vec3::from_array(sun_dir(p))
+    };
     for mut t in &mut suns {
-        let want = Transform::default().looking_to(-d, Vec3::Y);
+        let want = Transform::default().looking_to(to, Vec3::Y);
         if t.rotation != want.rotation {
             t.rotation = want.rotation;
         }
@@ -230,6 +228,7 @@ fn dress_camera(
     use bevy::post_process::auto_exposure::{AutoExposure, AutoExposureCompensationCurve};
     // (the meter's ranges move with the base exposure, so it meters as at Bevy's)
     let shift = BASE_EV100 - BEVY_EV100;
+    let (lo, hi) = metered(BASE_EV100);
     let flat =
         AutoExposureCompensationCurve::from_curve(bevy::curve::cubic_splines::LinearSpline::new([
             Vec2::new(-16.0 - shift, METER_STOPS),
@@ -243,7 +242,7 @@ fn dress_camera(
         bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
         AutoExposure {
             compensation_curve: curves.add(flat),
-            range: (-8.0 - shift)..=(8.0 - shift),
+            range: lo..=hi,
             ..default()
         },
         bevy::camera::Exposure { ev100: BASE_EV100 },
@@ -258,21 +257,6 @@ fn dress_camera(
 mod tests {
     use super::*;
     use crate::solar::unix_from_local;
-
-    #[test]
-    fn floor_keeps_azimuth() {
-        let p = lit_sun(SunPos {
-            elevation_deg: -40.0,
-            azimuth_deg: 10.0,
-        });
-        assert_eq!(p.elevation_deg, -6.0);
-        assert_eq!(p.azimuth_deg, 10.0);
-        let q = lit_sun(SunPos {
-            elevation_deg: 20.0,
-            azimuth_deg: 180.0,
-        });
-        assert_eq!(q.elevation_deg, 20.0);
-    }
 
     #[test]
     fn hole_check_and_platforms_disable_the_atmosphere() {
@@ -320,14 +304,13 @@ mod tests {
         run(&mut world);
         let want = Vec3::from_array(sun_dir(sun_position(noon, LOT_PLACE[0], LOT_PLACE[1])));
         assert!((forward(&mut world) + want).length() < 1e-4);
-        // 02:00: the sun far below, held at the twilight floor (true azimuth)
+        // 02:00: the sun far below, the light is the moon's, from above
         world.insert_resource(SkyClock::tool_run(Some(unix_from_local(
             2026, 12, 17, 2, 0,
         ))));
         run(&mut world);
         let f = forward(&mut world);
-        assert!(f.is_finite());
-        assert!((f.y - (6f32).to_radians().sin()).abs() < 1e-4, "{f:?}");
+        assert!((f - crate::dusk::MOON_TO.normalize()).length() < 1e-4, "{f:?}");
         // another place, another sun
         world.insert_resource(SkyClock::tool_run(Some(noon)));
         world.insert_resource(Place {

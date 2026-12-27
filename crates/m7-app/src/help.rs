@@ -182,6 +182,11 @@ pub const DRIVE: Section = Section {
         row(&[Act(Function::Neutral)], "neutral"),
         row(&[Act(Function::Engine)], "switch engine"),
         row(&[Act(Function::CarControl)], "car's own control"),
+        row(&[Act(Function::Lights)], "lights: off / low / high"),
+        row(
+            &[Pair(Function::SignalLeft, Function::SignalRight)],
+            "turn signal left / right",
+        ),
         row(&[Act(Function::InputAids)], "input aids: on / off"),
     ],
 };

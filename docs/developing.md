@@ -369,6 +369,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |
+| `--lights off\|low\|high` | the car's lamps at the start (default: off; see [the guide](manual.md#lights)) |
+| `--signal left\|right` | the car's turn signal on at the start |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
@@ -418,7 +420,8 @@ Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run
 ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
-(the quality levels' settings from this file instead of the built-in one, below).
+(the quality levels' settings from this file instead of the built-in one, below),
+`M7_LAMPS=FILE` (the same for the cars' lamps).
 
 ### The quality levels' settings
 
@@ -443,6 +446,29 @@ For example, `"casts": { "trees": 60, ... }` under `high`'s `real` shadows lets 
 trees within 60 m of the camera cast. The distance is to the piece of the scene they stand in: 64 m
 square near the car on a level with a `near`, 256 m on the others, where trees farther off in
 the camera's own piece still cast.
+
+### The cars' lamps
+
+Where a car's lamps stand is in its model file: its body's pieces in the materials `lamp` (the
+largest ahead on each side is the headlamp), `red` (at the back: tail and stop lamps) and
+`amber` (turn signals, by side). What they are like, for every car, is
+[`assets/lamps.json`](../assets/lamps.json), built into the game; `M7_LAMPS=FILE` tries another
+file, and a mistake in it is named with its line and field. Angles are in degrees, strengths in
+candela, reaches in metres, colours linear.
+
+| Under | Field | Says |
+| --- | --- | --- |
+| `bulbs`, `cars` | | a headlamp's real peak in candela, low and high, by kind of bulb; which bulb each car has |
+| `low`, `high` | `cones` | the lights of each headlamp: `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` below the horizon, `splay` outwards, whether it casts `shadows` |
+| | `eye` | how many times stronger than it is the beam is drawn at night (1 if left out; an assumption, not the lamp's) |
+| `low` | `shape` | the dipped beam's own shape: the cut-off's `rise` to the right, how far up it goes and how soft its `edge` is, the `bright` spot, the `spread` round it, where the `sides` fade |
+| `rear` | | the red light on the road: `tail` and `stop`, and the brake pedal's travel that lights the stop lamps |
+| `light`, `glow` | | the light's colours, and the lit faces' as drawn |
+| `signal` | | flashes `per_minute`, the `lit` share, and the steering wheel's turn that sets the self-cancelling and lets it go |
+
+The game sorts the lights into the camera's clusters on the processor, on every system
+(`sort_lights_on_the_processor`): the engine's way on the graphics card sizes its lists by a
+number read back from the card, without a limit, and one wrong number ends the game.
 
 ## Live tuning with an MCP client
 

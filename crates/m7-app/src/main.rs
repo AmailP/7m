@@ -56,6 +56,7 @@ mod driver_view_tests;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
+mod dusk;
 #[cfg(not(target_arch = "wasm32"))]
 mod egui_copy;
 mod effects;
@@ -133,6 +134,8 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
+mod lamp_file;
+mod lamps;
 mod laps;
 mod layout;
 mod levels;
@@ -704,6 +707,8 @@ fn run(args: Vec<String>) {
         try_card::TryCard::build(file.as_deref(), arg_value(&args, "--try").as_deref(), show)
     };
 
+    let lamps = arg_value(&args, "--lights").and_then(|v| lamps::Switches::parse(&v));
+    let signal = arg_value(&args, "--signal").and_then(|v| lamps::Side::parse(&v));
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -814,7 +819,14 @@ fn run(args: Vec<String>) {
     })
     .add_plugins((
         world::WorldPlugin,
-        sky::SkyPlugin,
+        (
+            sky::SkyPlugin,
+            dusk::DuskPlugin,
+            lamps::LampsPlugin {
+                start: lamps,
+                signal,
+            },
+        ),
         car_view::CarViewPlugin,
         camera::CameraPlugin,
         effects::EffectsPlugin,
