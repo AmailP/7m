@@ -17,10 +17,11 @@
 # away and named. A file that is there and wrong is named and left alone. Each list's files go to
 # that list's folder and nowhere else. The list a baker asks for, sources.txt, is written anew with
 # the lines of the files that are there; one that has a line of another origin stops the run before
-# anything is written. Five downloads in a row that fail end the run.
+# anything is written. Five downloads in a row that fail or are wrong end the run.
 # SOURCES_URL is another address to fetch from (for tools/test-fetch-sources.sh).
 # Needs curl, awk, and sha256sum or shasum.
 set -euo pipefail
+unset CDPATH # (with it cd could go to another folder of the same name)
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 base=${SOURCES_URL:-https://bricks.gt.rattonero.com/sources}
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
 done
 
 # What packaging/inputs/*-sources.ron says of its sources, a line each: "source", name, licence, and
-# "coarse", folder. It is read in the one layout it is kept in, a key to a line; any other line
+# "folder", name, folder, what it holds. It is read in the one layout it is kept in, a key to a line; any other line
 # stops the run, so nothing in it is passed over.
 described() { # osm|open
   awk -v file="$1-sources.ron" '
@@ -62,24 +63,27 @@ described() { # osm|open
     /^            \("[^"\\]+", "[^"\\]+"\),$/ && at == "says" { next }
     /^            \("[a-z]+", "[^"\\]+"\),$/ && at == "folders" {
       split($0, q, "\"")
-      if (q[2] == "coarse") print "coarse\t" q[4]
+      print "folder\t" name "\t" q[4] "\t" q[2]
       next
     }
     { bad("not in the layout this script reads") }
     END { if (!failed && (at != "end" || !n)) { print "fetch-sources: " file ": no whole list of sources" > "/dev/stderr"; failed = 1 } exit failed }' "$root/packaging/inputs/$1-sources.ron"
 }
 # The lines of a list, without its comments, once every one of them is right: a plain path, a sum,
-# a size, and a source described for this licence's baker, under the licence it is described with.
+# a size, and a source described for this licence's baker, under the licence and in a folder it is
+# described with.
 lines() { # osm|open
   described "$1" | awk -F'\t' -v list="$1.txt" '
     function bad(what) { print "fetch-sources: " list ": " what ": " $0 > "/dev/stderr"; failed = 1; exit 1 }
     FNR == 1 { file++ }
-    file == 1 { if ($1 == "source") licence[$2] = $3; next }
+    file == 1 { if ($1 == "source") licence[$2] = $3; else has[$2 "\t" $3]; next }
     /^#/ || $0 == "" { next }
     NF != 6 { bad("not six columns") }
     $1 !~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$/ { bad("not a plain path") }
     $2 !~ /^[0-9a-f]+$/ || length($2) != 64 || $3 !~ /^[1-9][0-9]*$/ { bad("no SHA-256 or no size") }
     !($4 in licence) || licence[$4] != $5 { bad("not one of its sources under its licence") }
+    { folder = $1; sub(/\/[^\/]*$/, "", folder) }
+    !(($4 "\t" folder) in has) { bad("not in a folder of its source") }
     seen[$1]++ { bad("twice") }
     { print; n++ }
     END { if (!failed && !n) { print "fetch-sources: " list ": no files" > "/dev/stderr"; failed = 1 } exit failed }' - "$root/packaging/inputs/$1.txt"
@@ -88,7 +92,7 @@ lines() { # osm|open
 of_area() { # osm|open
   { described "$1"; lines "$1"; } | awk -F'\t' -v area="$area" '
     $1 == "source" { next }
-    $1 == "coarse" { coarse[$2] = 1; next }
+    $1 == "folder" { if ($4 == "coarse") coarse[$3]; next }
     { folder = $1; sub(/\/[^\/]*$/, "", folder); split($1, p, "/") }
     area == "" || p[1] == area || folder in coarse'
 }
@@ -146,7 +150,7 @@ done
 part=""
 trap '[ -z "$part" ] || rm -f "${part:?}"' EXIT
 trap 'exit 130' INT TERM
-# One file from the store, never more of it than its size and a little, and no wait without end.
+# One file from the store, never more of it than about twice its size, and no wait without end.
 get() { # URL FILE BYTES
   (
     ulimit -f $(($3 / 512 + 2)) 2>/dev/null || true # (curl 7 checks only a size that is announced)
@@ -154,10 +158,10 @@ get() { # URL FILE BYTES
   )
 }
 wrong=0 kept=0 new=0 missing=0 row=0
-failed() { # FILE WHY
-  echo "failed   $1$2" >&2
+failed() { # WHAT IS SAID
+  echo "$1" >&2
   wrong=$((wrong + 1)) row=$((row + 1))
-  [ "$row" -lt 5 ] || die "$row in a row failed; the run ends here ($new fetched)"
+  [ "$row" -lt 5 ] || die "$row in a row failed or were wrong; the run ends here ($new fetched)"
 }
 for k in $kinds; do
   # (read whole first: a loop on a pipe would lose its counts)
@@ -186,24 +190,23 @@ for k in $kinds; do
       continue
     fi
     if ! mkdir -p "${to%/*}" || [ -d "$to.part" ]; then
-      failed "$k/$path" ": $to.part cannot be written"
+      failed "failed   $k/$path: ${to%/*} is no folder, or $to.part is one"
       continue
     fi
     part="$to.part"
     rm -f "${part:?}"
     # (what came decides, not curl's word alone: macOS's curl 8.14.1 with --retry ends with 0 when it failed)
     if get "$base/$k/$path" "$part" "$bytes" && [ -f "$part" ]; then
-      row=0
       if right "$part" "$want" "$bytes"; then
         mv "$part" "$to"
+        row=0
         echo "fetched  $k/$path"
         new=$((new + 1))
       else
-        echo "refused  $k/$path: what came is not the file on the list" >&2
-        wrong=$((wrong + 1))
+        failed "refused  $k/$path: what came is not the file on the list"
       fi
     else
-      failed "$k/$path" ""
+      failed "failed   $k/$path"
     fi
     rm -f "${part:?}"
     part=""

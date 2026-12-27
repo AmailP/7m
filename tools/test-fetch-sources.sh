@@ -202,6 +202,8 @@ list "not six columns" "x/a.tif\\t$sum1\\t$size1\\tA lidar\\tCC BY 4.0"
 list "no SHA-256 or no size" "x/a.tif\\t${sum1%?}\\t$size1\\tA lidar\\tCC BY 4.0\\tmade up"
 list "no SHA-256 or no size" "x/a.tif\\t${sum1%?}g\\t$size1\\tA lidar\\tCC BY 4.0\\tmade up"
 list "no SHA-256 or no size" "x/a.tif\\t$sum1\\t0\\tA lidar\\tCC BY 4.0\\tmade up"
+list "not in a folder of its source" "here/a.tif\\t$sum1\\t$size1\\tA lidar\\tCC BY 4.0\\tmade up"
+list "not in a folder of its source" "far/b.tif\\t$sum1\\t$size1\\tA lidar\\tCC BY 4.0\\tmade up"
 echo "# nothing" > "$repo/packaging/inputs/open.txt"
 stops "no files" "$tmp/four"
 cp "$tmp/open.txt" "$repo/packaging/inputs/open.txt"
@@ -238,7 +240,7 @@ if run "$tmp/eleven"; then fail "a failed file alone passes"; fi
 says "5 there and right, 0 fetched, 0 missing, 1 wrong or failed"
 mkdir "$tmp/eleven/open/far/a.tif.part"
 if run "$tmp/eleven"; then fail "a folder in the way passes"; fi
-says "cannot be written"; says "1 wrong or failed"
+says "a.tif.part is one"; says "1 wrong or failed"
 printf 'here/ground/endless.tif\t%s\t%s\tA lidar\tCC BY 4.0\tmade up\n' "$sum1" "$size1" >> "$repo/packaging/inputs/open.txt"
 if run --only open "$tmp/twelve" here; then fail "a file without an end passes"; fi
 says "open/here/ground/endless.tif"
@@ -247,9 +249,14 @@ says "open/here/ground/endless.tif"
 cp "$tmp/open.txt" "$repo/packaging/inputs/open.txt"
 mv "$web" "$tmp/away"
 if run "$tmp/thirteen"; then fail "no store passes"; fi
-says "5 in a row failed"
+says "5 in a row failed or were wrong"
 [ "$(wc -l < "$tmp/asked" | tr -d ' ')" = 5 ] || fail "went on asking"
-mv "$tmp/away" "$web"
+cp -R "$tmp/away" "$web"
+find "$web" -type f | while IFS= read -r f; do echo "sorry" > "$f"; done
+if run "$tmp/fifteen"; then fail "a store with a wrong page for every file passes"; fi
+says "5 in a row failed or were wrong"
+[ "$(wc -l < "$tmp/asked" | tr -d ' ')" = 5 ] || fail "went on asking for wrong files"
+rm -rf "${web:?}"; mv "$tmp/away" "$web"
 cp "$tmp/kept/sources/open/far/a.tif" "$web/open/far/"
 pass "each failure counts, and five in a row end the run"
 
