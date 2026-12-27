@@ -20,6 +20,8 @@ const VERGE_ROAD: f64 = 1.0;
 const VERGE_STREET: f64 = 0.25;
 /// A street stops this far short of a house [m].
 const HOUSE_GAP: f64 = 0.1;
+/// The most a road goes over to one side for the houses beside it [m].
+const ASIDE: f64 = 1.5;
 /// The narrowest half of a street that a house leaves [m]: a small car's own width and a hand.
 const NARROWEST: f64 = 1.1;
 /// The strip between a street and the houses is a raised pavement when there is this much of
@@ -482,7 +484,7 @@ fn lowest(v: &[f64], half: usize) -> Vec<f64> {
     (0..v.len()).map(|i| v[i.saturating_sub(half)..(i + half + 1).min(v.len())].iter().copied().fold(f64::MAX, f64::min)).collect()
 }
 
-/// Half the way a road between towns takes to move over by 1.5 m, the most it moves for a house [points, 1 m
+/// Half the way a road between towns takes to move over by [`ASIDE`], the most it moves for a house [points, 1 m
 /// apart]: the square root of radius times move. The radius is 96 m, the least at 50 km/h, the limit in towns, on a level road:
 /// V^2 / (127 f), with 0.205 of side friction (the Italian design rules for roads, D.M. 6792 of 2001, 5.2.4: 0.21 at 40 km/h
 /// and 0.20 at 60 in towns).
@@ -589,7 +591,7 @@ pub fn roads(maps: &Maps, b: [f64; 4], near: &Near, houses: &Outlines) -> (Vec<L
     let mut kept = keep.iter();
     runs.retain(|_| *kept.next().unwrap());
     let at = shared(&runs);
-    let mut out: Vec<Laid> = runs.iter().map(|r| laid(r, [0, r.pts.len() - 1].map(|i| at.contains_key(&r.pts[i])), houses)).collect();
+    let mut out: Vec<Laid> = runs.iter().map(|r| laid(r, [0, r.pts.len() - 1].map(|i| at.contains_key(&r.pts[i])), houses, &runs)).collect();
     let mut at: Vec<([i32; 2], Vec<(usize, usize)>)> = at.into_iter().collect();
     at.sort();
     let meetings = at.into_iter().map(|(p, who)| Meeting {
@@ -632,7 +634,36 @@ fn reach(roads: &mut [Laid], at: &Meeting) {
     }
 }
 
-fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
+/// At which of its points a road, `half` wide on either side with its verge, has another beside it that is no street
+/// and goes along with it or against it: so near that the two would meet if each went over to the other's side.
+fn beside(r: &Run, all: &[Run], pts: &[P2], half: f64) -> Vec<bool> {
+    let b = bounds(pts);
+    let mut lines = Vec::new();
+    for o in all.iter().filter(|o| o.key != r.key) {
+        let class = Class::of(o.ways[0].1.kind);
+        if class == Class::Street {
+            continue;
+        }
+        let wide = o.ways.iter().map(|w| width(&w.1, class)).fold(0.0, f64::max);
+        let reach = half + 0.5 * wide + VERGE_ROAD + 2.0 * ASIDE;
+        lines.extend(metres(&o.pts).windows(2).filter(|w| meet(bounds(*w), grow(b, reach))).map(|w| (w[0], w[1], reach)));
+    }
+    let way = |a: P2, b: P2| [0, 1].map(|k| (b[k] - a[k]) / dist(a, b).max(1e-9));
+    let dot = |a: P2, b: P2| a[0] * b[0] + a[1] * b[1];
+    let one = |i: usize| {
+        let along = way(pts[i.max(1) - 1], pts[(i + 1).min(pts.len() - 1)]);
+        lines.iter().any(|&(a, b, reach)| {
+            let d = way(a, b);
+            let on = dot([0, 1].map(|k| pts[i][k] - a[k]), d).clamp(0.0, dist(a, b));
+            let v = [0, 1].map(|k| a[k] + on * d[k] - pts[i][k]);
+            // (beside it, not the road that goes on where it ends)
+            v[0].hypot(v[1]) < reach && dot(along, d).abs() > 0.5f64.sqrt() && dot(v, along).abs() < 0.5f64.sqrt() * v[0].hypot(v[1])
+        })
+    };
+    (0..pts.len()).map(one).collect()
+}
+
+fn laid(r: &Run, shared: [bool; 2], houses: &Outlines, all: &[Run]) -> Laid {
     let class = Class::of(r.ways[0].1.kind);
     let street = class == Class::Street;
     let long = r.length as f64 * 0.001;
@@ -690,14 +721,16 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines) -> Laid {
                     _ if l + r >= 2.0 * need => if l < need { need - l } else { r - need },
                     _ => 0.5 * (r - l),
                 }
-                .clamp(-1.5, 1.5)
+                .clamp(-ASIDE, ASIDE)
             })
             .collect();
         let push = if street {
             smooth(&push, 3.0f64.min(most))
         } else {
-            // (a carriageway stays where the map has it: the other, or a slip road, lies beside it)
-            let held: Vec<bool> = of.iter().map(|w| oneway(&r.ways[*w].1)).collect();
+            // (a carriageway stays where the map has it, with the other, or a slip road, beside it)
+            let moves = push.iter().any(|p| *p != 0.0) && r.ways.iter().any(|w| oneway(&w.1));
+            let beside = if moves { beside(r, all, &pts, 0.5 * wide.iter().fold(0.0, |a: f64, w| a.max(*w)) + verge) } else { vec![false; n] };
+            let held: Vec<bool> = of.iter().zip(&beside).map(|(w, b)| *b && oneway(&r.ways[*w].1)).collect();
             let push: Vec<f64> = push.iter().zip(&held).map(|(p, h)| if *h { 0.0 } else { *p }).collect();
             let left = |o: &Vec<f64>| (0..n).map(|i| if held[i] { 0.0 } else { o[i] - HOUSE_GAP - verge - 0.5 * wide[i] }).collect();
             eased(&push, &open.each_ref().map(left))

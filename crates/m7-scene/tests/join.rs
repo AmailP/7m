@@ -2095,9 +2095,6 @@ fn a_street_that_passes_under_itself_has_both_its_heights() {
     }
 }
 
-/// A house on the hill over a tunnel takes nothing of the road under it.
-#[test]
-fn a_house_over_a_tunnel_leaves_its_road_as_wide_as_it_is() {
 /// A street over a tunnel less than a whole bore up keeps its own height, for the eye and the wheels: the bore is as
 /// high as there is room for under its lowest place, less the roof.
 #[test]
@@ -2131,6 +2128,9 @@ fn a_street_close_over_a_tunnel_stays_where_it_is() {
     assert_eq!(bore(9.0), 5.0);
 }
 
+/// A house on the hill over a tunnel takes nothing of the road under it.
+#[test]
+fn a_house_over_a_tunnel_leaves_its_road_as_wide_as_it_is() {
     let m = middle(cell());
     let mut r = road(m, 400);
     let way = r.ways[0].clone();
@@ -2145,27 +2145,39 @@ fn a_street_close_over_a_tunnel_stays_where_it_is() {
     assert!(s.roads[0].samples.iter().all(|q| q.hw.iter().all(|h| (h - 3.0).abs() < 0.01)), "{:?}", s.roads[0].samples.iter().map(|q| q.hw).fold([9.0f64; 2], |a, b| [0, 1].map(|k| a[k].min(b[k]))));
 }
 
-/// A main road goes over to the middle of what the houses leave, as a street does, and gently; a motorway's
-/// line stays, and that of one carriageway: the other lies beside it.
+/// A main road goes over to the middle of what the houses leave, as a street does, and gently, one way or both; a
+/// motorway's line stays, and that of a one-way road that has another beside it: the other carriageway, a slip road.
 #[test]
 fn a_main_road_goes_round_a_house_beside_it() {
     let m = middle(cell());
-    let of = |kind: u8, more: &[(u8, i32)]| {
+    // (`beside`: the way that another road goes, 10 m off on the free side)
+    let of = |kind: u8, more: &[(u8, i32)], beside: Option<[f64; 2]>| {
         let mut r = road(m, 400);
         r.ways[0].kind = kind;
         r.ways[0].tags = tags(&[&[(key::WIDTH, 700)], more].concat());
+        let more = beside.map(|d| {
+            let mut o = through(8, &(0..=20).map(|i| (i as f64 - 10.0) * 20.0).map(|a| [m[0] + 200.0 + a * d[0], m[1] - 10.0 + a * d[1]]).collect::<Vec<_>>());
+            o.ways[0].kind = kind;
+            o.ways[0].tags = r.ways[0].tags.clone();
+            o
+        });
         let house = Line { id: 9, pts: ring([m[0] + 180.0, m[1] + 2.0], [m[0] + 220.0, m[1] + 12.0]), ..Default::default() };
-        joined(&Brick { roads: vec![r], houses: vec![house], ..Default::default() }, &ground(cell(), |_| Some(10.0), |_| 0.0, |_| None)).roads[0].samples.clone()
+        let s = joined(&Brick { roads: std::iter::once(r).chain(more).collect(), houses: vec![house], ..Default::default() }, &ground(cell(), |_| Some(10.0), |_| 0.0, |_| None));
+        s.roads[s.world.roads.iter().position(|r| r.id == 7).unwrap()].samples.clone()
     };
-    let main = of(way::PRIMARY, &[]);
+    let main = of(way::PRIMARY, &[], None);
     let least = main.iter().flat_map(|q| q.hw).fold(9.0, f64::min);
     assert!(least > 1.9, "{least:.2} m of the lane left");
     let aside = main.iter().map(|q| m[1] - q.p[1]).fold(0.0, f64::max);
     assert!((1.2..1.55).contains(&aside), "{aside:.2} m to the side");
     let turn = main.windows(3).map(|w| (w[2].p[1] - 2.0 * w[1].p[1] + w[0].p[1]).abs() / (w[1].p[0] - w[0].p[0]).powi(2)).fold(0.0, f64::max);
     assert!(turn < 1.0 / 85.0, "a bend of {:.0} m", 1.0 / turn);
-    assert!(of(way::MOTORWAY, &[]).iter().all(|q| (q.p[1] - m[1]).abs() < 0.01));
-    assert!(of(way::PRIMARY, &[(key::ONEWAY, 1)]).iter().all(|q| (q.p[1] - m[1]).abs() < 0.01));
+    let stays = |road: Vec<RoadSample>| road.iter().all(|q| (q.p[1] - m[1]).abs() < 0.01);
+    let one = [(key::ONEWAY, 1)];
+    assert!(stays(of(way::MOTORWAY, &[], None)));
+    assert!(stays(of(way::PRIMARY, &one, Some([-1.0, 0.0]))) && stays(of(way::PRIMARY, &one, Some([1.0, 0.0]))));
+    // (alone, or with a road across it, it goes over)
+    assert!(!stays(of(way::PRIMARY, &one, None)) && !stays(of(way::PRIMARY, &one, Some([0.0, 0.02]))));
 }
 
 /// A main road along the middle of the cell with houses beside it, and a street.
