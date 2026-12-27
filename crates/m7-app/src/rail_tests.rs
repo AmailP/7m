@@ -364,7 +364,7 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
     let deck_over = |x: f64, z: f64| {
         t.level_at(x, z)
             .map(|l| l - under(x, z))
-            .filter(|&h| h > 4.0)
+            .filter(|&h| h > 14.5) // (over the valley's floor, not its steep side)
     };
     // (heading `yaw`: forward is (cos, -sin) in (x, z))
     let ahead = |p: [f64; 2], yaw: f64, d: f64| [p[0] + d * yaw.cos(), p[1] - d * yaw.sin()];

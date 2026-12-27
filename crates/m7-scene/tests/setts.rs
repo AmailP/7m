@@ -132,7 +132,8 @@ fn sett_place_is_the_streets_own_or_the_squares() {
 #[test]
 fn sett_place_same_on_the_piece_and_the_whole() {
     let (scene, t) = scene();
-    let keys = world::road_keys(scene);
+    // (the map's own numbers of its roads: a street's stones are chosen by them)
+    let keys: Vec<u32> = scene.world.roads.iter().map(|p| p.id).collect();
     let pts = stone_points(scene, t, 3000);
     let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
     let mut seen = 0;

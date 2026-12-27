@@ -392,11 +392,11 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
         };
         if let Named::Object(_, c, _) = name {
             out.cells.insert(c);
+            out.objects += 1;
         }
         match read(rel) {
             Ok(b) => {
                 if matches!(name, Named::Object(..)) {
-                    out.objects += 1;
                     out.bytes += b.len();
                 }
                 faults.extend(name.check(&b).err().map(|e| format!("{rel}: {e}")));
@@ -699,7 +699,7 @@ mod tests {
                 let p = sim.cars[0].car.cg_position();
                 [p.x, p.y, p.z]
             };
-            let (from, faults, mut worst) = (here(&sim), sim.cars[0].faults, 0.0f64);
+            let (from, faults, mut worst, start) = (here(&sim), sim.cars[0].faults, f64::NEG_INFINITY, std::time::Instant::now());
             // (a minute and a half at the 50 km/h the autodriver keeps)
             for tick in 0..(90.0 / DT) as usize {
                 let raw = crate::input::autodrive(&mut sim);
@@ -714,6 +714,7 @@ mod tests {
             }
             let to = here(&sim);
             let driven = (to[0] - from[0]).hypot(to[2] - from[2]);
+            println!("{name}: {driven:.0} m driven in {:.1} s of ours, 90 s of the game's; {:.2} m inside the road's edge at the nearest", start.elapsed().as_secs_f64(), -worst);
             assert_eq!(sim.cars[0].faults, faults);
             assert!(driven > 800.0 && worst < 0.0, "{name}: {driven:.0} m driven, {worst:.2} m past the road's edge");
         }

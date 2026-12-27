@@ -102,7 +102,8 @@ pub const TRACK: f64 = 100.0;
 /// skewed one (the road turned by 27 degrees), a third at z = -150 on the level,
 /// and has a station at z = -350 with a siding that runs in beside its platform. A street at x = 290
 /// passes under a wall that holds 3 m of ground. South of the cutting lie streets in setts, one that
-/// turns to asphalt between two junctions, one all in asphalt, and a square in setts.
+/// turns to asphalt between two junctions, one all in asphalt, and a square in setts that the street
+/// at x = 60 crosses.
 /// Two of the wider roads meet at (200, -150).
 pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
     static TOWN: OnceLock<(Scene, Arc<SceneTerrain>)> = OnceLock::new();
@@ -115,7 +116,7 @@ pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
             // (the second road runs 2 m east for 1 m south)
             let askew = if (0.0..200.0).contains(&x) { bank((x - TRACK - 2.0 * (z + 800.0)) / 5f64.sqrt()) } else { 7.0 };
             let cutting = bank(z).min(askew);
-            let terrace = if x > 294.5 && (-420.0..-200.0).contains(&z) { 3.0 } else { 0.0 };
+            let terrace = if x > 295.0 && (-420.0..-200.0).contains(&z) { 3.0 } else { 0.0 };
             Some(20.0 + 0.01 * x + cutting + terrace)
         };
         // (a point every 20 m: roads that cross at one of them share it, as the map's do)
@@ -154,8 +155,8 @@ pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
             roads,
             lines,
             houses: vec![Line { id: 1, kind: house::STATION, pts: box_of([108.0, -365.0], [118.0, -335.0]), ..Default::default() }],
-            barriers: vec![Line { id: 1, kind: barrier::RETAINING, pts: vec![cm([294.0, -400.0]), cm([294.0, -220.0])], ..Default::default() }],
-            land: vec![Land { kind: land::SQUARE, tags: tags(&[(key::SURFACE, surface::SETT)]), rings: vec![box_of([18.0, 178.0], [44.0, 204.0])] }],
+            barriers: vec![Line { id: 1, kind: barrier::RETAINING, pts: vec![cm([294.9, -400.0]), cm([294.9, -220.0])], ..Default::default() }],
+            land: vec![Land { kind: land::SQUARE, tags: tags(&[(key::SURFACE, surface::SETT)]), rings: vec![box_of([18.0, 178.0], [66.0, 204.0])] }],
             ..Default::default()
         };
         let mut s = joined(&map, &ground(cell(), height, |_| 0.0, |_| None));

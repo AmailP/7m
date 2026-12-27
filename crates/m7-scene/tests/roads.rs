@@ -195,17 +195,19 @@ fn hidden_markings_are_not_felt() {
         let jn = t.junction_sections(ri).to_vec();
         let ss = t.samples(ri);
         for (i, q) in ss.iter().enumerate() {
-            if q.flags & flags::CLOSED != 0 || q.median > 0.05 || q.flags & (flags::NO_CENTRE | flags::SOLID_CENTRE) != 0 || i + 1 >= ss.len() {
+            if q.flags & flags::CLOSED != 0 || q.median > 0.05 || q.flags & flags::NO_CENTRE != 0 || i + 1 >= ss.len() {
                 continue;
             }
-            // (the middle of a centre dash, if one falls in this section)
-            let s = q.s.div_euclid(m7_scene::terrain::DASH_PERIOD) * m7_scene::terrain::DASH_PERIOD + 0.5 * m7_scene::terrain::DASH;
+            // (the middle of a centre dash, if one falls in this section; of a solid line the section's own)
+            let solid = q.flags & flags::SOLID_CENTRE != 0;
+            let s = if solid { 0.5 * (q.s + ss[i + 1].s) } else { q.s.div_euclid(m7_scene::terrain::DASH_PERIOD) * m7_scene::terrain::DASH_PERIOD + 0.5 * m7_scene::terrain::DASH };
             if s < q.s || s >= ss[i + 1].s {
                 continue;
             }
             let (p, _, y) = t.road_point(ri, s, 0.0);
             let (sf, h) = t.surface_near(p[0], p[1], y + 0.3);
-            if h.is_none_or(|h| h.road != ri) {
+            // (a junction's paving is no one road's)
+            if !jn[i] && h.is_none_or(|h| h.road != ri) {
                 continue;
             }
             let paint = sf == m7_scene::terrain::Surface::Paint;
@@ -219,7 +221,7 @@ fn hidden_markings_are_not_felt() {
             }
         }
     }
-    println!("centre dashes: {hidden} in junction sections, {shown} painted elsewhere; felt where hidden: {:?}", &bad[..bad.len().min(10)]);
+    println!("centre lines: {hidden} in junction sections, {shown} painted elsewhere; felt where hidden: {:?}", &bad[..bad.len().min(10)]);
     assert!(hidden > 0 && shown > 10, "the check found too few markings");
-    assert!(bad.is_empty(), "{} hidden centre dashes still felt as paint", bad.len());
+    assert!(bad.is_empty(), "{} hidden centre lines still felt as paint", bad.len());
 }

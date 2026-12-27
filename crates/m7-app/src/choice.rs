@@ -435,7 +435,8 @@ mod tests {
         };
         let driver = view(Projection::default(), at(eye[0], eye[1], eye[2]));
         let map = view(Projection::Orthographic(OrthographicProjection::default_3d()), at(eye[0], eye[1] + 300.0, eye[2]));
-        w.run_system_once(choose).unwrap();
+        // (a frame answers so many lines of sight; the rest are asked in the next ones)
+        (0..30).for_each(|_| w.run_system_once(choose).unwrap());
         let left = |v: Entity| w.get::<VisibleEntities>(v).unwrap().get(TypeId::of::<Mesh3d>()).len();
         let hidden = places.iter().filter(|p| p.1).count();
         eprintln!("{hidden} of {} places hidden, {} left to the driver", places.len(), left(driver));

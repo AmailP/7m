@@ -30,7 +30,9 @@ fn check(whole: &Scene, at_least: usize) {
     let mut bricks: Vec<Cell> = cells.iter().map(|c| c.parent(m7_scene::places::BRICK_LEVEL)).collect();
     bricks.sort();
     bricks.dedup();
-    let keys = world::road_keys(whole);
+    // (the map's own numbers of its roads, as the join puts them down: a cut names a road by its place in the list)
+    let keys: Vec<u32> = whole.world.roads.iter().map(|p| p.id).collect();
+    assert_eq!(keys.len(), whole.roads.len());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(4);
