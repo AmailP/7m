@@ -1421,19 +1421,22 @@ fn a_historic_house_has_walls_of_bare_stone_under_its_own_roof() {
 
 /// A castle or a fort stands as high as the lidar shows it, its wall's top level behind merlons,
 /// whatever roof the map gives it; a town's gate or a bell tower the same without merlons, 6 to 7 m high where
-/// nothing says how high; a ruin has no roof and broken walls.
+/// nothing says how high; a ruin has no roof and low broken walls, as high as the map says where it does.
 #[test]
 fn a_castle_has_battlements_a_gate_a_level_top_and_a_ruin_a_broken_one() {
     use m7_osm_format::{house, roof as said};
     let m = middle(cell());
     let house = |id, x: f64, kind, t: &[(u8, i32)]| Line { id, kind, tags: tags(t), pts: ring([m[0] + x, m[1]], [m[0] + x + 20.0, m[1] + 16.0]), ..Default::default() };
-    let map = Brick { houses: vec![house(1, 0.0, house::STRONGHOLD, &[]), house(2, 100.0, house::STRONGHOLD, &[(key::ROOF, said::GABLE)]), house(3, 200.0, house::RUIN, &[]), house(4, 300.0, house::PLAIN_TOWER, &[]), house(5, 400.0, house::PLAIN_TOWER, &[])], ..Default::default() };
-    let over = |p: P2| if [0.0, 300.0].iter().any(|x| (0.0..=20.0).contains(&(p[0] - m[0] - x))) && (0.0..=16.0).contains(&(p[1] - m[1])) { 13.0 } else { 0.0 };
+    let map = Brick { houses: vec![house(1, 0.0, house::STRONGHOLD, &[]), house(2, 100.0, house::STRONGHOLD, &[(key::ROOF, said::GABLE)]), house(3, 200.0, house::RUIN, &[]), house(4, 300.0, house::PLAIN_TOWER, &[]), house(5, 400.0, house::PLAIN_TOWER, &[]), house(6, 500.0, house::RUIN, &[]), house(7, 600.0, house::RUIN, &[(key::HEIGHT, 800)])], ..Default::default() };
+    let over = |p: P2| if [0.0, 300.0, 500.0, 600.0].iter().any(|x| (0.0..=20.0).contains(&(p[0] - m[0] - x))) && (0.0..=16.0).contains(&(p[1] - m[1])) { 13.0 } else { 0.0 };
     let s = joined(&map, &ground(cell(), |_| Some(10.0), over, |_| None));
-    assert_eq!(s.buildings.iter().map(|b| b.roof).collect::<Vec<_>>(), [roof::BASTION, roof::BASTION, roof::NONE, roof::BASTION, roof::BASTION]);
-    assert_eq!(s.buildings.iter().map(|b| b.roof_h > 0.0).collect::<Vec<_>>(), [true, true, false, false, false]);
+    assert_eq!(s.buildings.iter().map(|b| b.roof).collect::<Vec<_>>(), [roof::BASTION, roof::BASTION, roof::NONE, roof::BASTION, roof::BASTION, roof::NONE, roof::NONE]);
+    assert_eq!(s.buildings.iter().map(|b| b.roof_h > 0.0).collect::<Vec<_>>(), [true, true, false, false, false, false, false]);
     let high = |i: usize| s.buildings[i].height;
     assert!((high(0) - 13.0).abs() < 0.3 && (high(3) - 13.0).abs() < 0.3 && (6.0..=7.0).contains(&high(4)), "{} {} {}", high(0), high(3), high(4));
+    // (whatever the lidar shows over it)
+    let low = |i: usize| (1.6..=3.2).contains(&high(i));
+    assert!(low(2) && low(5) && (high(6) - 8.0).abs() < 0.3, "{} {} {}", high(2), high(5), high(6));
     assert!(s.buildings.iter().all(|b| m7_scene::format::STONE_WALLS.contains(&b.wall_rgb)));
 }
 

@@ -45,9 +45,9 @@ pub fn house_of(w: &Feature) -> Option<Line> {
         return None;
     }
     let kind = match b {
-        // (a ruin is one whatever it was: a church, a castle)
+        // (a ruin is one whatever it was: a church, a castle; `ruins=yes` beside a kind is a derelict building that stands)
         "ruins" => house::RUIN,
-        _ if w.is("historic", &["ruins"]) || w.is("ruins", &["yes"]) => house::RUIN,
+        _ if w.is("historic", &["ruins"]) => house::RUIN,
         "roof" | "carport" => house::SHELTER,
         // (a tower is often a building of no kind with `man_made=tower`, or part of a church; its type says which)
         _ if w.is("tower:type", &["bell_tower"]) => house::PLAIN_TOWER,
@@ -280,10 +280,10 @@ mod tests {
     }
 
     #[test]
-    fn a_building_in_ruins_is_a_ruin() {
+    fn a_derelict_building_stands_as_its_kind() {
         let kind = |tags: &[(&str, &str)]| house_with(tags).kind;
-        assert_eq!(kind(&[("building", "industrial"), ("ruins", "yes")]), house::RUIN);
-        assert_eq!(kind(&[("building", "yes"), ("ruins", "yes")]), house::RUIN);
+        assert_eq!(kind(&[("building", "industrial"), ("ruins", "yes")]), house::HALL);
+        assert_eq!(kind(&[("building", "yes"), ("ruins", "yes")]), house::HOUSE);
         assert_eq!(kind(&[("building", "industrial"), ("ruins", "no")]), house::HALL);
     }
 }
