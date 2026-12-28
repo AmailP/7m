@@ -2808,10 +2808,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (drawing fewer pixels and enlarging them under the sharp HUD, as `medium` does, is one), are
   still to be found.
 - **`low` at night, not measured.** By day `low` draws flat colours with no tone mapping, the
-  savings an old computer needs (some 3.5 and 1.5 ms there, "What each part costs on integrated
-  graphics"). From sunset on both come back and the lamps with them, so its nights cost more than
-  its days; by how much on such a computer is not measured, and there is no lower preset. The
-  change from flat to lit is one step, at sunset.
+  savings an old computer needs (some 3.5 ms, and 1.5 with debanding, there, "What each part costs
+  on integrated graphics"). From sunset on the light and the tone mapping come back (debanding
+  stays off), and the lamps with them, so its nights cost more than its days; by how much on such
+  a computer is not measured, and there is no lower preset. The change from flat to lit is one
+  step, at sunset.
 - **What feeds the lamps (`lamp_supply.rs`).** La Piera's lamps follow her engine, by a model of
   her dynamo and its regulator, a tired battery and the wires. The dynamo is joined to the battery
   at every speed. At idle it makes less than the battery holds and takes current from it: the

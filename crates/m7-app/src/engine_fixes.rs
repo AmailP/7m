@@ -101,7 +101,8 @@ pub(crate) mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
 
-    /// A file of one of the engine's crates, from cargo's copy.
+    /// A file of one of the engine's crates, from cargo's copy. (The lamps' test reads one too:
+    /// it stays when this module goes.)
     pub(crate) fn engine_file(krate: &str, file: &str) -> String {
         let lock = include_str!("../../../Cargo.lock");
         let after = lock
