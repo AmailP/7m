@@ -153,7 +153,8 @@ fn part_of(solid: &str, parts: &[&str]) -> Result<usize, String> {
 }
 
 /// `key` for as long as the program runs, as a `Contract` has its root: one copy of each, however
-/// often its file is read again.
+/// often its file is read again. (To go when `Contract` owns its root's name, which waits for the
+/// change that reads the trees' models from `overrides/`: it edits `tree_models` now.)
 fn kept(key: &str) -> &'static str {
     static KEYS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
     let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());

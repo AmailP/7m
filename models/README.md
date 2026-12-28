@@ -85,10 +85,11 @@ writes such names into it; a test holds both
 and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
 The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
 −Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
-`solid_<part>_<n>` are what a car is to hit: upright convex prisms, never drawn. No part may
-have the key's own name, which is the root's: a landmark of one part still names the part for
-what it is (`tower`, and in it `walls`). `landmark_models` reads such a file; the running game
-does not call it yet, and compiles none in. Survey lists stay with their source scripts.
+`solid_<part>_<n>` are what a car is to hit: upright convex prisms, never drawn, whose material
+is not read. No part may have the key's own name, which is the root's: a landmark of one part
+still names the part for what it is (`tower`, and in it `walls`). `landmark_models` reads such a
+file; the running game does not call it yet, and compiles none in. Survey lists stay with their
+source scripts.
 
 ## What a car says to the game
 
