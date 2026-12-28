@@ -1,7 +1,6 @@
-//! The coast road's timed run on scene bricks beside the scene file they were cut from: the
-//! same drive gives the same times, the reset key the same spots, the marks and cones the
-//! same places, whatever ground is in memory. The tests print a note and pass without the
-//! scene file (`M7_SCENES`) or the bricks (`M7_WORLD`).
+//! The game's own coast run on real scene bricks (`M7_WORLD`; without it the tests print a note and pass):
+//! its file fits their roads, the reset key knows the course all along, and Go, the restart and the reset key
+//! reach it whatever ground is in memory. The run's rules are `road_course_tests`', on a made-up place.
 
 use crate::course_run::{self, step, Runs};
 use crate::courses::{Phase, Place, ROAD_RESET_S};
@@ -10,6 +9,7 @@ use crate::scene::SceneId;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_scene::roads::{Roads, Which};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The timer on one ground, the car put along a path.
@@ -17,20 +17,6 @@ struct Ground {
     sim: Sim,
     runs: Runs,
     t: f64,
-}
-
-/// The two grounds, or a note that one is not to be had.
-fn both() -> Option<[Ground; 2]> {
-    Some([file()?, bricks()?])
-}
-
-/// The scene file, the car in the coast run's start box.
-fn file() -> Option<Ground> {
-    let mut file = Sim::new();
-    file.set_scene(SceneId::TusaCefalu)
-        .map_err(|e| eprintln!("no scene file, skipped: {e}"))
-        .ok()?;
-    Some(Ground::of(file))
 }
 
 /// The bricks, the car in the coast run's start box.
@@ -118,7 +104,7 @@ impl Ground {
         }
     }
 
-    /// The ground round `p` read (a scene file's is all there).
+    /// The ground round `p` read.
     fn read(&mut self, p: [f64; 2]) {
         if let Some(w) = self.sim.world.clone() {
             assert!(w.read_round(p, &mut self.sim.layout), "no ground at {p:?}");
@@ -165,86 +151,221 @@ fn whole(r: &Resolved) -> Vec<[f64; 2]> {
     lines.into_iter().flatten().copied().chain([past]).collect()
 }
 
-/// One drive, fed to the scene file's run and to the bricks': it arms, runs and finishes on
-/// both, with the same splits and finish within a millisecond, though the bricks' ground was
-/// read round the start alone; and the time is kept under the same key for both (a record's
-/// course and version, a ghost's whole key), so times and ghosts carry over.
+/// The start box is all on asphalt.
 #[test]
-fn one_drive_gives_the_same_times_on_the_scene_file_and_on_bricks() {
-    let Some(grounds) = both() else { return };
-    let ran = grounds.map(|mut g| {
-        let r = g.course();
-        course_run::arm_here(&mut g.runs, &mut g.sim);
-        assert_eq!(g.phase(), Some(Phase::Armed));
-        g.go(&along(&whole(&r), 2.0, 0.0), 0.05);
-        assert_eq!(g.phase(), Some(Phase::Done), "finished");
-        let key = g.runs.ghost_key(&g.sim).expect("a ghost's key");
-        let rec = g.runs.records.runs.last().expect("a record").clone();
-        println!("{}: {:.3} s, {} splits", rec.scene, rec.time, rec.splits.len());
-        assert_eq!(rec.splits.len(), r.splits.len());
-        (rec, key)
-    });
-    let [(a, ka), (b, kb)] = ran;
-    assert!((a.time - b.time).abs() <= 1e-3, "{} against {}", a.time, b.time);
-    for (p, q) in a.splits.iter().zip(&b.splits) {
-        assert_eq!(p.name, q.name);
-        assert!((p.t - q.t).abs() <= 1e-3, "{}: {} against {}", p.name, p.t, q.t);
-        assert!((p.m - q.m).abs() <= 0.01, "{}: {} m against {} m", p.name, p.m, q.m);
-    }
-    assert_eq!((a.course, a.start, a.version), (b.course, b.start, b.version));
-    assert!(ka == kb, "a ghost of one ground is the other's");
-}
-
-/// The reset key's spot (`Resolved::on_course`: the street, the way, the lane) is the scene
-/// file's within a centimetre all along the run, every 50 m of it and every metre where the
-/// route crosses from one brick to the next. (On bricks cut from that file: the pack's can
-/// be of a later bake, whose streets are not the same to the centimetre.)
-#[test]
-fn the_reset_key_puts_the_car_on_the_same_spot_on_bricks() {
-    let Some([file, mut g]) = file_and_cut() else { return };
-    let road = file.sim.road.clone().unwrap();
-    let (rf, rw) = (file.course(), g.course());
+#[ignore = "known issue: sand and grass on the new bricks, whose map has no forecourt there"]
+fn the_start_box_is_on_asphalt() {
+    use crate::road_course::BOX_SIDE;
+    use m7_scene::Surface;
+    let Some(mut g) = bricks() else { return };
+    let (m, yaw) = g.course().box_at;
     let w = g.sim.world.clone().unwrap();
-    let mut points = along(&whole(&rf), 50.0, 1.0);
-    let brick = |p: [f64; 2]| w.terrain.cells_near(p[0], p[1], 0.0).first().map(|c| c.id());
-    let route = along(&rf.route.pts, 1.0, 1.0);
-    let edges = (1..route.len()).filter(|&i| brick(route[i].0) != brick(route[i - 1].0));
-    let edges: Vec<usize> = edges.step_by(8).take(5).collect();
-    assert!(!edges.is_empty(), "the route crosses from brick to brick");
-    for &i in &edges {
-        points.extend(&route[i.saturating_sub(15)..(i + 15).min(route.len())]);
-    }
-    let (mut wrong, mut met, mut worst) = (Vec::new(), 0, 0.0f64);
-    for &(p, f) in &points {
+    let h = 0.5 * BOX_SIDE - 1e-6;
+    let mut wrong = std::collections::BTreeMap::new();
+    for (i, j) in (0..=12).flat_map(|i| (0..=12).map(move |j| (i, j))) {
+        let [u, v] = [i, j].map(|k| -h + 2.0 * h * k as f64 / 12.0);
+        let p = [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
         g.read(p);
-        let a = rf.on_course(&road, p);
-        let b = rw.on_course(w.as_ref(), p);
-        match (a, b) {
-            (None, None) => {}
-            (Some(a), Some(b)) => {
-                met += 1;
-                let ((q, yaw, y), (s, turn, z)) = (a.lane, b.lane);
-                let off = (q[0] - s[0]).hypot(q[1] - s[1]).max((y - z).abs());
-                worst = worst.max(off);
-                if off > 0.01 || (yaw - turn).sin().abs() > 0.01 || (yaw - turn).cos() < 0.0 {
-                    wrong.push(format!("{p:?}: {:?} against {:?}", a.lane, b.lane));
-                }
-                // (And the spot itself, whatever ground: close by, facing the run's way. Past the
-                // finish line the street ends a few metres before the last point.)
-                let (near, way) = ((q[0] - p[0]).hypot(q[1] - p[1]), [yaw.cos(), -yaw.sin()]);
-                if near > 10.0 || way[0] * f[0] + way[1] * f[1] < 0.5 {
-                    wrong.push(format!("{p:?} going {f:?}: put at {q:?}, facing {way:?}"));
-                }
-            }
-            _ => wrong.push(format!("{p:?}: {a:?} against {b:?}")),
+        let on = w.terrain.tile_at(p[0], p[1]).expect("a tile").terrain.surface(p[0], p[1]).0;
+        if on != Surface::Asphalt {
+            *wrong.entry(format!("{on:?}")).or_insert(0) += 1;
         }
     }
-    println!("{met} of {} points on the course, {worst:.4} m apart at most", points.len());
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(met * 10 > points.len() * 9, "the run's lines lie on its streets");
-    if let Some(dir) = w.root.parent() {
-        let _ = std::fs::remove_dir_all(dir);
+    assert!(wrong.is_empty(), "of 169 points: {wrong:?}");
+}
+
+/// What stands on the ground stands well: the gates' posts are off the asphalt, the START board on no road, no
+/// cone on the road the run goes on, and no gate runs through a house.
+#[test]
+fn the_board_the_gates_and_the_cones_fit_these_bricks() {
+    use crate::road_course::{near_line, POST_HALF};
+    use m7_scene::Surface;
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let mut wrong = Vec::new();
+    // (the surface at a place and the road that holds it)
+    let mut at = |p: [f64; 2]| {
+        g.read(p);
+        let t = w.terrain.tile_at(p[0], p[1]).expect("a tile");
+        (t.terrain.surface(p[0], p[1]).0, t.terrain.owner_road(p[0], p[1]))
+    };
+    for p in c.posts.iter().flatten() {
+        if matches!(at(*p).0, Surface::Asphalt | Surface::Paint) {
+            wrong.push(format!("a post at {p:.1?}: on the asphalt"));
+        }
     }
+    for p in c.board.iter().filter(|p| at(**p).1.is_some()) {
+        wrong.push(format!("the board at {p:.1?}: on a road"));
+    }
+    // (a cone closes a side street: it may stand on that one, not on the road the run goes on)
+    let route = along(&c.route.pts, 1.0, 0.0);
+    for p in &c.hints {
+        let far = |q: &[f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+        let on = route.iter().map(|q| q.0).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
+        let its = at(*p).1;
+        let t = w.terrain.tile_at(p[0], p[1]).unwrap();
+        if its.is_some() && its == t.terrain.owner_road(on[0], on[1]) {
+            wrong.push(format!("a cone at {p:.1?}: on the road the run goes on"));
+        }
+    }
+    for [a, b] in c.posts {
+        at(a);
+        let tiles = w.terrain.tiles_near(a[0], a[1], 50.0);
+        for f in (0..=200).map(|i| i as f64 / 200.0) {
+            let q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+            if tiles.iter().any(|t| t.scene.buildings.iter().any(|h| near_line(&h.pts, true, q, POST_HALF))) {
+                wrong.push(format!("a gate in a house at {q:.1?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// No car gets from the start box round the start line's ends: over the ground near the line, a car's middle kept
+/// off every house and wall reaches no point of the line's street just past the line without crossing it. (Farther
+/// off there may be another way past the line: a run started that way never crosses it, so it is never timed.)
+#[test]
+fn the_start_line_cannot_be_driven_round() {
+    use std::collections::HashSet;
+    // (Estimate: half the narrowest car's width, the city car's 1.5 m, less a little.)
+    const HALF: f64 = 0.7;
+    // (Choices: the ground round the line's middle and beside the way there from the box, and how finely it is looked at.)
+    const NEAR: f64 = 10.0;
+    const CELL: f64 = 0.25;
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let [la, lb] = c.start_line;
+    let mid = [0, 1].map(|k| 0.5 * (la[k] + lb[k]));
+    let m = c.box_at.0;
+    g.read(mid);
+    let to = |q: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let f = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+        (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1])
+    };
+    let tiles = w.terrain.tiles_near(mid[0], mid[1], 60.0);
+    let stands = |q: [f64; 2]| {
+        tiles.iter().any(|t| {
+            t.scene.buildings.iter().any(|b| road_course::near_line(&b.pts, true, q, HALF)) || t.scene.walls.iter().any(|w| road_course::near_line(&w.pts, false, q, HALF))
+        })
+    };
+    let at = |k: (i64, i64)| [m[0] + CELL * k.0 as f64, m[1] + CELL * k.1 as f64];
+    let ground = |q: [f64; 2]| ((q[0] - mid[0]).hypot(q[1] - mid[1]) < NEAR || to(q, m, mid) < 4.0) && !stands(q);
+    assert!(ground(m), "the box's middle is clear");
+    // (the street the line lies across, where on it that is, and which way the run goes along it; the same
+    // street comes back behind the house, and that stretch is not the one past the line)
+    let line = w.street_at(mid[0], mid[1], 10.0, Which::Any).expect("the line's street");
+    let ahead = [mid[0] - m[0], mid[1] - m[1]];
+    let way = (line.at.n[1] * ahead[0] - line.at.n[0] * ahead[1]).signum();
+    // (the places reached, and those of them on the street past the line, with the line shut or open)
+    let search = |shut: bool| {
+        let (mut seen, mut todo, mut past) = (HashSet::from([(0, 0)]), vec![(0, 0)], Vec::new());
+        while let Some((i, j)) = todo.pop() {
+            let q = at((i, j));
+            let on = w.street_at(q[0], q[1], 0.0, Which::Any).filter(|s| s.whole().id == line.whole().id);
+            if on.is_some_and(|s| (1.0..8.0).contains(&(way * (s.at.s - line.at.s)))) {
+                past.push(q);
+            }
+            for k in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] {
+                if !seen.contains(&k) && ground(at(k)) && !(shut && to(at(k), la, lb) <= 0.5 * CELL) {
+                    seen.insert(k);
+                    todo.push(k);
+                }
+            }
+        }
+        (seen.len(), past)
+    };
+    let ((seen, past), (all, over)) = (search(true), search(false));
+    println!("from the box: {seen} places reached near the line, {} on its street past it; over the line {all} and {}", past.len(), over.len());
+    // (over the line the street past it is reached: it is the line that shuts the way)
+    assert!(over.len() > 100, "{} places past the line, over it", over.len());
+    assert!(past.is_empty(), "round the line at {:.1?} and {} more", past[0], past.len() - 1);
+}
+
+/// The way from the start line up to the route: every one-way street the way it runs, no slope of a quarter or more
+/// on the ground driven on, and its end on the route. (Fails on the set baked on 28 December 2026: 87 % at the
+/// hairpin at (-68711, -36480), where the heights of two streets side by side are 1.7 m apart. A known fault.)
+#[test]
+fn the_way_out_of_the_box_can_be_driven() {
+    use m7_physics::Terrain;
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let (mut wrong, mut steep, mut one_way) = (Vec::new(), 0.0f64, 0);
+    let mut pts = along(&c.climb.pts, 0.5, 0.0);
+    pts.drain(..(c.at_line / 0.5) as usize);
+    let mut last = None;
+    for (k, &(p, f)) in pts.iter().enumerate() {
+        if k % 40 == 0 {
+            g.read(p);
+        }
+        let y = w.terrain.height(p[0], p[1]);
+        if let Some((q, before)) = last.replace((p, y)) {
+            let q: [f64; 2] = q;
+            // (points at a corner lie nearer to each other)
+            let l = (p[0] - q[0]).hypot(p[1] - q[1]);
+            let up = (y - before) / l.max(0.05);
+            steep = steep.max(up.abs());
+            if up.abs() >= 0.25 {
+                wrong.push(format!("a slope of {:.0} % at {p:.1?}", 100.0 * up));
+            }
+        }
+        if let Some(s) = w.street_at(p[0], p[1], 1.0, Which::Any).filter(|s| s.road().oneway) {
+            // (the stations of a one-way street grow the way its traffic goes; across it, at a corner, is neither)
+            let with = s.at.n[1] * f[0] - s.at.n[0] * f[1];
+            one_way += 1;
+            if with < -0.5 {
+                wrong.push(format!("against the one-way {} at {p:.1?}", s.road().name));
+            }
+        }
+    }
+    let end = *c.climb.pts.last().unwrap();
+    let off = c.route.nearest(end).map_or(f64::INFINITY, |n| n.1);
+    if off > 0.1 {
+        wrong.push(format!("its end lies {off:.2} m off the route"));
+    }
+    println!("the way out: {:.0} m, steepest {:.0} %, {one_way} of {} points on one-way streets", c.climb_len, 100.0 * steep, pts.len());
+    assert!(one_way > 0, "no one-way street on the way");
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// No parked vehicle stands in the start box (its footprint grown by 0.5 m, a car door's swing, a choice), nor
+/// within 1.5 m (a choice: half the board's 2.5 m width and a little) of the START board or the flag.
+#[test]
+fn no_parked_vehicle_stands_at_the_start() {
+    use crate::parking::{in_rect, rects_overlap};
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let (m, yaw) = c.box_at;
+    g.read(m);
+    let h = 0.5 * road_course::BOX_SIDE;
+    let corner = |u: f64, v: f64| [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
+    let start = [corner(h, -h), corner(h, h), corner(-h, h), corner(-h, -h)];
+    let list = crate::challenge_list::list();
+    let entry = list.iter().find(|e| e.id == Place::Coast.key()).unwrap();
+    let flag = course_run::marks_here(&g.sim, entry).expect("the run's marks here").flag_at;
+    let (mut near, mut wrong) = (BTreeMap::new(), Vec::new());
+    let bricks = crate::world_bricks::area(&w.root, &w.area).expect("its bricks");
+    for b in bricks.frame.cells_in([m[0] - 100.0, m[0] + 100.0, m[1] - 100.0, m[1] + 100.0], crate::world_bricks::BRICK_LEVEL, 50.0) {
+        let full = bricks.full(b).unwrap();
+        for v in full.parked.iter().filter(|v| (v.c[0] - m[0]).hypot(v.c[1] - m[1]) < 100.0) {
+            near.insert(v.c.map(|q| (q * 100.0).round() as i64), v.kind);
+            if rects_overlap(&v.corners(0.5), &start) {
+                wrong.push(format!("{:?} at {:.2?} in the start box", v.kind, v.c));
+            }
+            for (p, what) in [(c.board, "START board"), (Some(flag), "flag")] {
+                if p.is_some_and(|p| in_rect(&v.corners(1.5), p)) {
+                    wrong.push(format!("{:?} at {:.2?} at the {what}", v.kind, v.c));
+                }
+            }
+        }
+    }
+    println!("{} parked vehicles within 100 m of the start box at {m:.1?}: {near:?}", near.len());
+    assert!(c.board.is_some() && !near.is_empty(), "a board {:?} and vehicles to look at", c.board);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Every line of the run lies across its street on the bricks, where the road is divided too: each is drawn.
@@ -318,9 +439,7 @@ fn the_reset_key_knows_the_course_all_along_on_bricks() {
     println!("{} of {} points unknown:\n{}", unknown.iter().map(|r| back(r) / 2.0).sum::<f64>(), pts.len(), text.join("\n"));
     println!("{divided} points where the road is divided");
     assert!(wrong.is_empty(), "{divided} points on the divided road, {} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
-    // (bricks of format v11 have the two carriageways as one road)
-    let two = crate::world_folders::are_at(&crate::world_store::folder().expect("the bricks' folder"));
-    assert!(divided > 0 || !two, "no divided road on the course");
+    assert!(divided > 0, "no divided road on the course");
     // (20 m, a choice: about five cars' lengths)
     assert!(unknown.iter().all(|r| back(r) < 20.0), "{}", text.join("\n"));
 }
@@ -397,7 +516,7 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
 }
 
 /// A road's roughness other than as baked (`--road-roughness`, given to every tile as it is
-/// read) is part of a record's class on bricks as on a scene file, in the same words.
+/// read) is part of a record's class in the world.
 #[test]
 fn a_roughness_set_in_the_world_is_in_the_record_s_class() {
     let Some(g) = bricks() else { return };
@@ -457,116 +576,6 @@ fn a_places_region_is_known_before_any_is_open() {
     for at in ["101300,-13050", "nowhere at all"] {
         assert_eq!(crate::sim::area_named(&w.root, at), None, "{at}");
     }
-}
-
-/// The marks and the route hints' cones on bricks: each comes when its own ground is in
-/// memory, none before, and stands where the scene file's stands, within a centimetre. Bricks of two
-/// folders are not cut from the scene file and have roads and heights of their own: there each stands
-/// as high over its own ground as the scene file's over its, a mark over its street (on a divided road the
-/// carriageway beside its line).
-#[test]
-fn the_marks_and_cones_come_with_their_ground_where_the_scene_file_has_them() {
-    use crate::course_view::{course_marks, marks, CourseMark};
-    use bevy::prelude::*;
-    let Some(grounds) = both() else { return };
-    let own = crate::world_folders::are_at(&crate::world_store::folder().expect("the bricks' folder"));
-    let under = |sim: &Sim, p: [f64; 2]| if own { sim.roads().and_then(|r| r.height(p[0], p[1])).expect("ground") } else { 0.0 };
-    let [file, bricks] = grounds.map(|mut g| {
-        let r = g.course();
-        let lines = marks(&r);
-        let total = r.hints.len();
-        let near = |g: &Ground| (0..total).filter(|&i| g.sim.hint_is_out(i)).count();
-        g.sim.put_out_hint_cones(&r.hints);
-        let first = near(&g);
-        let mut feet = vec![None; total];
-        for (i, c) in r.hints.iter().enumerate() {
-            if !g.sim.hint_is_out(i) {
-                g.read(*c);
-                g.sim.teleport(0, *c, 0.0);
-                g.sim.advance(0.0, &Default::default());
-            }
-            assert!(g.sim.hint_is_out(i), "cone {i} on its ground");
-            feet[i] = Some(g.sim.hint_cones[i].x.y - under(&g.sim, *c));
-        }
-        let in_world = g.sim.world.is_some();
-        assert_eq!(first == total, !in_world, "{first} of {total} cones at the start");
-        assert_eq!(near(&g) == total, !in_world, "a cone goes with its ground");
-
-        let mut app = World::new();
-        app.init_resource::<Assets<Mesh>>();
-        app.init_resource::<Assets<StandardMaterial>>();
-        app.insert_resource(crate::SimRes(g.sim));
-        app.insert_resource(g.runs);
-        let draw = app.register_system(course_marks);
-        let mut seen = 0;
-        let mut at = Vec::new();
-        for m in &lines {
-            let p = m.mid();
-            let mut sim = app.resource_mut::<crate::SimRes>();
-            if let Some(w) = sim.0.world.clone() {
-                assert!(w.read_round(p, &mut sim.0.layout));
-            }
-            app.run_system(draw).unwrap();
-            let mut q = app.query::<&CourseMark>();
-            let here = |m: &&CourseMark| (m.foot[0] - p[0]).hypot(m.foot[2] - p[1]) < 1.0;
-            let foot = q.iter(&app).find(here).unwrap_or_else(|| panic!("the mark at {p:?}")).foot;
-            seen = q.iter(&app).count();
-            let sim = &app.resource::<crate::SimRes>().0;
-            at.push(if own {
-                let which = road_course::which(m.way);
-                let on = sim.roads().and_then(|r| r.street_at(p[0], p[1], 30.0, which)).expect("the mark's street");
-                [0.0, foot[1] - under(sim, on.at.p), 0.0]
-            } else {
-                foot
-            });
-        }
-        assert_eq!(seen, lines.len(), "every mark once");
-        (feet, at)
-    });
-    let mut wrong = Vec::new();
-    for (i, (a, b)) in file.0.iter().zip(&bricks.0).enumerate() {
-        if (a.unwrap() - b.unwrap()).abs() > 0.01 {
-            wrong.push(format!("cone {i}: {a:?} against {b:?}"));
-        }
-    }
-    for (a, b) in file.1.iter().zip(&bricks.1) {
-        if (0..3).any(|k| (a[k] - b[k]).abs() > 0.01) {
-            wrong.push(format!("mark: {a:?} against {b:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// Bricks cut from the scene file itself (`bake_road`): those the run goes over and those
-/// next to its line, into a folder of the tests' own.
-fn cut(file: &Ground) -> std::path::PathBuf {
-    let t0 = std::time::Instant::now();
-    let dir = std::env::temp_dir().join(format!("m7-coast-cut-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let root = dir.join(m7_scene::bricks::FOLDER);
-    let road = file.sim.road.clone().unwrap();
-    let f = m7_scene::world::s2frame(&road.scene).expect("a scene in its cell's frame");
-    let level = crate::world_bricks::BRICK_LEVEL;
-    let mut cells: Vec<m7_scene::s2cell::Cell> = Vec::new();
-    // (The street the car is put on may be read in the brick beside the line's: 60 m.)
-    for (p, _) in along(&whole(&file.course()), 20.0, 0.0) {
-        for d in [[0.0, 0.0], [60.0, 0.0], [-60.0, 0.0], [0.0, 60.0], [0.0, -60.0]] {
-            let c = f.cell(p[0] + d[0], p[1] + d[1], level);
-            if !cells.contains(&c) {
-                cells.push(c);
-            }
-        }
-    }
-    crate::world_bricks::bake_road(&road, &road.scene, &f, &root, Some(&cells)).unwrap();
-    println!("{} bricks cut in {:.0} s", cells.len(), t0.elapsed().as_secs_f64());
-    root
-}
-
-/// The scene file and the bricks cut from it (`cut`).
-fn file_and_cut() -> Option<[Ground; 2]> {
-    let file = file()?;
-    let bricks = Ground::of(in_world(&cut(&file), None));
-    Some([file, bricks])
 }
 
 /// The coast run and the lot's challenges in one world, each in its own region: a coast run

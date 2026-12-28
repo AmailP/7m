@@ -148,17 +148,11 @@ mod tests {
     }
 
     /// A tunnel on the way to its mouth, and the road through a cutting: from the road before
-    /// them, no piece of either is hidden, on every road of the scenes. Needs the baked scenes
-    /// (skipped without them).
+    /// them, no piece of either is hidden, on every road of the made-up places.
     #[test]
     fn a_tunnel_and_a_cutting_are_seen_into_from_before_them() {
         let (mut tunnels, mut pieces) = (0, 0);
-        for id in [crate::scene::SceneId::TusaCefalu, crate::scene::SceneId::Busa] {
-            let Ok(road) = crate::scene::road(id) else {
-                eprintln!("no {id:?} scene: skipped");
-                continue;
-            };
-            let t = &road.terrain;
+        for (place, (_, t)) in [("town", crate::made::town()), ("country", crate::made::country())] {
             let open = Openings::of(t);
             let y = |x: f64, z: f64| open.ground(x, z, t.grid().sample(x, z));
             let mut faults = Vec::new();
@@ -211,9 +205,9 @@ mod tests {
                     }
                 }
             }
-            assert!(faults.is_empty(), "{id:?}: {} hidden: {:?}", faults.len(), &faults[..faults.len().min(12)]);
+            assert!(faults.is_empty(), "{place}: {} hidden: {:?}", faults.len(), &faults[..faults.len().min(12)]);
         }
-        eprintln!("{tunnels} tunnels, {pieces} pieces looked at");
+        assert!(tunnels == 1 && pieces > 50, "{tunnels} tunnels, {pieces} pieces looked at");
     }
 
     /// A gap in the ridge wider than the lines are apart is seen through.

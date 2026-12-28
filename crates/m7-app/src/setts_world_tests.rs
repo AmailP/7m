@@ -25,8 +25,7 @@ pub(crate) fn regions() -> Option<(std::path::PathBuf, Vec<Bricks>)> {
     };
     // (`M7_WORLD` holds the format's folder)
     let at = std::path::PathBuf::from(at);
-    let v11 = at.join("v11");
-    let root = if v11.is_dir() { v11 } else { at };
+    let root = crate::world_fetch::version_root(&at);
     let all = Bricks::regions_uncached(&root).unwrap();
     Some((root, all))
 }
@@ -172,7 +171,7 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
         let round: Vec<Cell> = std::iter::once(c).chain(c.neighbours().into_iter().flatten()).filter(|c| b.brick_cells().contains(&c.parent(BRICK_LEVEL).id())).collect();
         for c in &round {
             drawn.entry(*c).or_insert_with(|| {
-                let (_, _, at, cut) = crate::world_view::cut_read(b, *c, crate::world_bake::build_origin(f, *c), true, (Preset::High, 0));
+                let (_, _, at, cut) = crate::world_view::cut_read(b, *c, crate::world_bake::build_origin(f, *c), (Preset::High, 0));
                 let mut seen = Drawn::default();
                 cut.unwrap().iter().filter(|m| m.0.detail == Detail::Near).for_each(|m| seen.add_plain(&m.2, at));
                 seen
@@ -197,12 +196,7 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
 /// tunnel keeps its own surface there, for the eye and the wheels, and a tunnel is as high in every brick.
 #[test]
 fn every_tunnels_floor_reaches_its_lining() {
-    let Some((root, regions)) = regions() else { return };
-    if !crate::world_folders::are_at(&root) {
-        // (bricks of format v11 hold their floors as they were made: 7 of their 18 tunnels have one that stops short)
-        eprintln!("*** SKIPPED: no bricks of two folders in M7_WORLD ***");
-        return;
-    }
+    let Some((_, regions)) = regions() else { return };
     // (a few bricks at a time: each draws its own chunks, once)
     let bricks: Vec<(&Bricks, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -231,7 +225,7 @@ fn every_tunnels_floor_reaches_its_lining() {
 fn a_verge_on_a_stone_street_is_drawn_in_its_setts() {
     use crate::road_view::{self, Tiles};
     let t = m7_scene::geo::Tangent::new(38.0, 14.2);
-    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let (area, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
     let mut s = m7_scene::Scene::clone(&area.scene);
     s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb, q.verge) = ([2.3; 2], [0.0; 2], 0.9));
     // (its paving begins 0.2 m past the main road's edge)
@@ -240,7 +234,7 @@ fn a_verge_on_a_stone_street_is_drawn_in_its_setts() {
     street.samples.iter_mut().for_each(|q| (q.p[1], q.hw, q.surf, q.flags) = (q.p[1] + 4.1, [1.6; 2], surf::STONE, m7_scene::format::flags::NO_CENTRE | m7_scene::format::flags::NO_EDGE));
     s.roads.push(street);
     let terrain = std::sync::Arc::new(SceneTerrain::new(&s));
-    let road = crate::scene::RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() };
+    let road = crate::scene::RoadScene { scene: s.into(), terrain, parked: Vec::new() };
     let sh = road_view::shared(&road.terrain, &road.scene);
     let mut drawn = Drawn::default();
     for (_, m) in road_view::chunk_tiles(&road, &sh, (0, 0), Tiles::chunk([0.0, 100.0, 0.0, 100.0])).into_layers().filter(|((_, _, l), _)| *l == LAYER_SETTS) {
@@ -319,7 +313,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
                         continue;
                     }
                     let origin = crate::world_bake::build_origin(f, c);
-                    let (_, _, at, cut) = crate::world_view::cut_read(b, c, origin, true, (Preset::Low, 0));
+                    let (_, _, at, cut) = crate::world_view::cut_read(b, c, origin, (Preset::Low, 0));
                     for (place, g, m, _) in cut.unwrap() {
                         if g == LAYER_SETTS {
                             let kind = match place.detail {
@@ -330,7 +324,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
                             seen[kind].add(&m, at);
                         }
                     }
-                    let (at, whole) = crate::world_view::whole_read(b.chunk(c, m7_scene::meshfile::Kind::ChunkFull).unwrap(), origin, "");
+                    let (at, whole) = crate::world_view::whole_read(b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap(), origin, "");
                     for (g, m, _, _) in whole {
                         if g == LAYER_SETTS {
                             seen[3].add(&m, at);
@@ -400,7 +394,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
         }
     }
     // (the lot's deck, a region of its own, has no stone street. Felt as stone is all of it but
-    // where another road's asphalt crosses: 98.8 % of the first set of format v11)
+    // where another road's asphalt crosses)
     assert!(stone > 0.0 && stone_felt > 0.97 * stone, "{stone_felt:.0} of {stone:.0} m of stone street felt as stone");
     println!("{} points of stone drawn without setts:", wrong.len());
     for w in wrong.iter().take(60) {

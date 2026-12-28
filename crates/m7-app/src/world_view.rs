@@ -7,20 +7,19 @@
 //!   ground, trees, shrubs, masonry) are drawn on the reading thread by the game's own
 //!   functions (`world_bake::expand`). Their triangles are
 //!   positioned relative to a reference point on the 256 m grid, placed by the floating
-//!   origin as the streamed chunks are.
+//!   origin.
 //! - **Mid objects** (level 11) within `MID_SHOW` of the car: their ground patches (one per
 //!   chunk cell) except those under a chunk shown.
 //! - **Far objects** (level 9): their patches (one per mid cell) except those under a mid
 //!   shown, and their lakes.
 //! - **The sea**: a surface at the sea level of the far cells within its reach (each
-//!   level-9 header's own, `World::sea_within`; none, none drawn), as a road scene's sea
-//!   plane (`road_view::spawn_road`), over the seabed the chunks and patches draw,
+//!   level-9 header's own, `World::sea_within`; none, none drawn), over the seabed the chunks and patches draw,
 //!   `SEA_REACH` round the car: flat within the chunks' reach, as the chunks, and lowered
 //!   for the curvature beyond it, as the patches are.
 //!
 //! Mid and far meshes are rebuilt from the objects in memory when what covers them changes
 //! or the car has moved `REBUILD_MOVED`, their vertices lowered for the earth's curvature
-//! seen from the car (as the far field's are today, `stream::far_builder`). A chunk is
+//! seen from the car. A chunk is
 //! shown in the same frame as the mid mesh without its patch, so near and distant ground
 //! never overlap nor leave a gap; the skirts under every edge close the steps between
 //! resolutions.
@@ -32,7 +31,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::mesh::PrimitiveTopology;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use m7_scene::meshfile::{Kind, MeshObject};
+use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -44,10 +43,9 @@ pub const MID_SHOW: f64 = 5120.0;
 /// Mid and far meshes are lowered again for the curvature when the car has moved this far
 /// [m].
 const REBUILD_MOVED: f64 = 400.0;
-/// Earth's radius with refraction, as the far field's (`stream::EARTH_R`).
-const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
-/// Chunk triangles handed to the graphics card in a frame at most (beyond the first chunk),
-/// as the streamed chunks' (`stream::SPAWN_TRIS`).
+/// Earth's radius with refraction.
+pub(crate) const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
+/// Chunk triangles handed to the graphics card in a frame at most (beyond the first chunk).
 const SPAWN_TRIS: usize = 100_000;
 const WORKERS: usize = 3;
 /// The sea surface reaches this far round the car [m] (as a road scene's sea plane, 60 km),
@@ -149,7 +147,6 @@ struct Mats {
 }
 
 impl Mats {
-    /// As the streamed chunks' (`stream::stream`) and the lakes' (`road_view::spawn_road`).
     fn new(m: &mut Assets<StandardMaterial>, setts: Handle<StandardMaterial>) -> Mats {
         Mats {
             ground: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() }),
@@ -186,18 +183,18 @@ type ChunkKey = (u32, u32);
 /// and meshes by group.
 type Read = (Cell, u32, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>);
 /// What is asked of a reader: a chunk's picture (root, chunk, kind, the origin its
-/// picture is drawn from, the round), or a chunk cut in bricks (with the scene's town look).
+/// picture is drawn from, the round), or a chunk cut in bricks.
 enum Ask {
     Whole(Arc<std::path::PathBuf>, Cell, Kind, [f64; 2], u32),
-    Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], bool, CutFor),
+    Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], CutFor),
 }
-/// The level bricks are cut for, and how often that changed (`stream::Streamer::cut_for`).
+/// The level bricks are cut for, and how often that changed.
 pub(crate) type CutFor = (crate::quality::Preset, u32);
 /// A chunk cut in bricks: its cell, the question it answers, reference point and parts.
 pub(crate) type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usize)>, String>);
 
 /// The bricks of chunk `c` (`world_bricks::Bricks::cut`) as meshes round one reference point.
-pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bool, (preset, gen): CutFor) -> CutRead {
+pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], (preset, gen): CutFor) -> CutRead {
     let mut at = [0.0; 3];
     let parts = b.cut(c).map(|places| {
         if let Some(o) = places.iter().flat_map(|p| &p.1).next() {
@@ -208,7 +205,7 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
         }
         let mut out = Vec::new();
         for (place, pictures) in places {
-            let mut one: BTreeMap<u8, m7_scene::meshfile::Part> = BTreeMap::new();
+            let mut one: BTreeMap<u8, m7_scene::picture::Part> = BTreeMap::new();
             for mut o in pictures {
                 crate::world_bake::expand(&mut o, origin);
                 let off = [0, 2].map(|a| (o.reference[a] - at[a]) as f32);
@@ -220,9 +217,9 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
                     to.uv.extend(p.uv);
                 }
             }
-            let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::meshfile::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
+            let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::picture::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
             let list = (0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, _)| (o.parts[k].group, m, n))).collect();
-            out.extend(crate::stream::merge_place(&place, list, preset, town).into_iter().map(|(g, m, n)| (place.clone(), g, m, n)));
+            out.extend(crate::stream::merge_place(&place, list, preset).into_iter().map(|(g, m, n)| (place.clone(), g, m, n)));
         }
         out
     });
@@ -235,8 +232,7 @@ fn chunk(root: &std::path::Path, c: Cell, kind: Kind) -> Result<MeshObject, Stri
     crate::world_bricks::of(root, c)?.chunk(c, kind)
 }
 
-/// The geometry a level's chunks are shown at: the mid one where its near detail has a reach
-/// (as in `stream`).
+/// The geometry a level's chunks are shown at: the mid one where its near detail has a reach.
 fn kind_of(preset: crate::quality::Preset) -> Kind {
     if preset.level().near.is_some() { Kind::ChunkLow } else { Kind::ChunkFull }
 }
@@ -388,8 +384,8 @@ impl Readers {
                 let ask = jrx.lock().unwrap().recv();
                 let (root, c, kind, origin, round) = match ask {
                     Ok(Ask::Whole(root, c, kind, origin, round)) => (root, c, kind, origin, round),
-                    Ok(Ask::Cut(b, c, origin, town, of)) => {
-                        if ctx.send(cut_read(&b, c, origin, town, of)).is_err() {
+                    Ok(Ask::Cut(b, c, origin, of)) => {
+                        if ctx.send(cut_read(&b, c, origin, of)).is_err() {
                             return;
                         }
                         continue;
@@ -418,6 +414,11 @@ fn tried_out(f: &(u32, f64)) -> bool {
 }
 
 impl WorldView {
+    /// How many chunks are shown.
+    pub fn shown(&self) -> usize {
+        self.chunks.len()
+    }
+
     /// A chunk that could not be read and has had all its tries again (`RETRY_WAITS`): it
     /// is still asked for now and then, but nothing waits for it any more.
     fn given_up(&self, k: &ChunkKey) -> bool {
@@ -462,6 +463,7 @@ fn at(reference: [f64; 3]) -> Transform {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>, views: Query<&crate::views::Follows>) {
+    let _t = crate::bench::timer(crate::bench::Slot::Stream);
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
         // Another scene (or the world again, anew): everything of ours goes.
@@ -510,7 +512,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         wv.mats = Some(Mats::new(&mut materials, setts));
     }
     let mats = wv.mats.as_ref().unwrap();
-    // (Loaded round one place, the first car's as shown, as in `stream`.)
+    // (Loaded round one place, the first car's as shown.)
     let ([x, _, z], _) = rewind.place(&sim.0);
     let p = [x, z];
     let (load, unload) = preset.radii();
@@ -540,7 +542,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     }
     // The chunks wanted: in reach, listed by their tile (in memory).
     let wanted = wanted(&w, kind, p, load);
-    // (A few at a time, as in `stream`: a car that jumps is not kept waiting for the ground
+    // (A few at a time: a car that jumps is not kept waiting for the ground
     // it has left.)
     for &c in &wanted {
         if wv.pending.len() >= crate::stream::MAX_JOBS {
@@ -568,9 +570,9 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         let mut es = Vec::new();
         for (group, m, _, bb) in list.unwrap_or_default() {
             let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), bb, crate::stream::ChunkGroup(group)));
-            crate::stream::style_chunk_entity(&mut e, group, preset, crate::scene::town_look(&w.directory));
+            crate::stream::style_chunk_entity(&mut e, group, preset);
             if group == crate::road_view::LAYER_RAILS {
-                // (as in `stream`: beside the bricks)
+                // (beside the bricks)
                 e.insert(crate::rails_view::ChunkRails::new(crate::rails_view::Ground::cell(&w.frame, c, r)));
             } else if near.is_some() {
                 e.insert(Place::whole(w.frame.bbox(c)));
@@ -587,7 +589,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             commands.entity(e).despawn();
         }
     }
-    // The bricks of the chunks near a car a view follows, as `stream`'s.
+    // The bricks of the chunks near a car a view follows.
     let cut_for = match wv.cut_for {
         Some(f) if f.0 == preset => f,
         _ => {
@@ -619,7 +621,6 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     }
     let mut all_cut = true;
     if let Some((near, bricks)) = near.and_then(|n| Some((n, crate::world_bricks::area(&w.root, &w.area)?))) {
-        let town = crate::scene::town_look(&w.directory);
         let cars: Vec<[f64; 2]> = views.iter().filter_map(|f| crate::choice::followed(&sim.0, &rewind, f.car)).chain([p]).collect();
         let mut budget = SPAWN_TRIS / 4;
         let mut asked = wv.cuts.values().filter(|c| c.is_none()).count();
@@ -637,13 +638,13 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
                 }
                 Some(Some((cut, r))) => cut.advance(&mut commands, &mut budget, |commands, group, m, _| {
                     let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(*r), crate::stream::ChunkGroup(group), Visibility::Hidden));
-                    crate::stream::style_chunk_entity(&mut e, group, preset, town);
+                    crate::stream::style_chunk_entity(&mut e, group, preset);
                     vec![e.id()]
                 }),
                 None if asked < WORKERS && d <= crate::stream::CUT_AHEAD && wv.uncut.get(key).is_none_or(|f| clock >= f.1) => {
                     asked += 1;
                     wv.cuts.insert(*key, None);
-                    let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), town, cut_for));
+                    let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), cut_for));
                 }
                 _ => {}
             }
@@ -794,6 +795,10 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
 }
 
 #[cfg(test)]
+#[path = "world_low_tests.rs"]
+mod low_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -819,16 +824,12 @@ mod tests {
     /// 450 m away houses beside the car were drawn half gone.
     #[test]
     fn a_cut_chunk_stands_at_its_middle() {
-        use crate::world_bricks::tests::{made_up_area, scratch, two_places};
-        let (ta, qa, _) = two_places();
-        let (road, heights, f) = made_up_area(ta, qa, 1024.0, true, (qa, [1.0, 0.0], 1e6));
-        let root = scratch("cut-middle");
-        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
-        let b = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+        let b = crate::world_bricks::Bricks::open_uncached(crate::world_folders::country()).unwrap();
+        let (f, qa) = (m7_open_format::frame_of(crate::made::cell()), crate::made::middle(crate::made::cell()));
         for (dx, dz) in [(0.0, 0.0), (150.0, 0.0), (0.0, 150.0), (-150.0, -150.0)] {
             let c = f.cell(qa[0] + dx, qa[1] + dz, crate::world_bake::CHUNK_LEVEL);
             let bb = f.bbox(c);
-            let (_, _, at, parts) = cut_read(&b, c, crate::world_bake::build_origin(&f, c), false, (crate::quality::Preset::Low, 0));
+            let (_, _, at, parts) = cut_read(&b, c, crate::world_bake::build_origin(&f, c), (crate::quality::Preset::Low, 0));
             let parts = parts.unwrap();
             assert!(!parts.is_empty());
             for (a, lo, hi) in [(at[0], bb[0], bb[1]), (at[2], bb[2], bb[3])] {
@@ -842,7 +843,6 @@ mod tests {
                 assert!(x > bb[0] - 20.0 && x < bb[1] + 20.0 && z > bb[2] - 20.0 && z < bb[3] + 20.0, "{x} {z} in {bb:?}");
             }
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A chunk that failed every try again is settled, as for the world's settled check

@@ -1152,4 +1152,127 @@ mod tests {
         step(&mut g, &mut runs, &sim);
         assert!(g.rival.ghost.is_none());
     }
+
+    /// A player's folder with every shape of saved time there has been: runs of the coast road noted
+    /// with the scene's name and fingerprint, on the course as it is and on an older version of it, best
+    /// times and ghosts under the cars' keys of today and of before. What is shown of each was written down
+    /// from the last build that drove on scene files, which gives the same lines on these same files: a row
+    /// or a ghost belongs to its course by the course's version, never by the scene's fingerprint.
+    #[test]
+    fn a_players_older_files_are_read_as_ever() {
+        use crate::challenges::Place;
+        // The versions of today: the coast road's by its file, the circuit's by its course.
+        let coast = {
+            let to = |lat: f64, lon: f64| [(lon - 14.1) * 87_800.0, (38.0 - lat) * 111_000.0];
+            let text = include_str!("../../../assets/challenges/coast.json");
+            let c = crate::challenge_file::read("coast.json", text, Some(&to)).unwrap();
+            c.same_as.first().cloned().unwrap_or(c.version)
+        };
+        let sim = crate::sim::Sim::new();
+        let mut runs = Runs::for_tests();
+        crate::course_run::step(&mut runs, &mut { sim }, false);
+        let circuit = runs.courses.iter().find(|c| c.place == Place::Circuit).unwrap().version();
+        assert_eq!((coast.as_str(), circuit.as_str()), ("a2c12348", "ced83083"));
+
+        let dir = std::env::temp_dir().join(format!("m7-older-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, text: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        let run = |version: &str, car: &str, name: &str, time: f64| {
+            json!({"course": "tusa-cefalu", "start": "Lampare", "version": version, "scene": "tusa-cefalu 1a2b3c4d",
+                "driver": "Ann", "car": car, "car_name": name, "fitted": "tyres road", "input_aid": false, "road": "",
+                "time_s": time, "time": "", "resets": 1, "splits": [{"name": "Milianni", "m": 4750.0, "time_s": 290.5}],
+                "date": "2026-12-20", "game": "0.4.0"})
+        };
+        let note = |version: &str| {
+            json!({"version": version, "scene": "tusa-cefalu 1a2b3c4d", "start": "Lampare", "finish": "Cefalù",
+                "length_m": 24129.0, "splits": [{"name": "Milianni", "m": 4750.0}], "first_seen": "2026-12-20"})
+        };
+        let records = json!({"about": "", "format": 1, "courses": [note("0ld0ld00"), note("a2c12348")], "runs": [
+            run("a2c12348", "piera", "la Piera", 1300.0), run("a2c12348", "city-car", "City car", 1250.0),
+            run("0ld0ld00", "piera", "la Piera", 1100.0)]});
+        runs.records = crate::road_records::Records::load(&file("road_records.json", &records.to_string()));
+        // (each car's old key, and today's beside it for one of them)
+        let times = r#"{"yard": {"roadster": {"best_s": 90.5, "furthest": 9}, "scheggia": {"best_s": 88.0, "furthest": 9},
+            "city-car": {"best_s": 107.3, "furthest": 9}, "saloon": {"best_s": 101.0, "furthest": 9}},
+            "circuit": {"hatchback-4x4": {"best_s": 71.5, "furthest": 4, "driving_s": 61.5, "cones": 1, "missed": 0, "over": 0,
+            "name": "Ann", "date": "2026-12-16"}, "cup-hatchback": {"best_s": 66.0, "furthest": 4}, "peperina": {"best_s": null, "furthest": 2}}}"#;
+        runs.bests = crate::courses::Bests::load(&file("best_times.json", times));
+
+        let list = crate::challenge_list::read("list.json", include_str!("../../../assets/challenges/list.json")).unwrap();
+        let mut shown = Vec::new();
+        for id in ["coast", "yard", "circuit"] {
+            let e = list.iter().find(|e| e.id == id).unwrap();
+            for l in crate::road_board::fame(e, &runs, false) {
+                shown.push(format!("{id}: {} ({}) {:.1}, {} splits, {}", l.rec.class.car, l.rec.class.car_label, l.rec.time, l.rec.splits.len(), l.setup));
+            }
+            shown.push(format!("{id}, the row's best: {:?}", ["piera", "scheggia", "peperina"].map(|c| crate::road_board::row(e, &runs, c).best)));
+        }
+        shown.extend(runs.records.courses.iter().map(|c| c.summary()));
+
+        // Ghosts: each under the file name the game gives its key, and found by that key alone. The file is a fixed
+        // text: two moments of a run, packed by another program after `to_json`'s description.
+        const FRAMES: &str = "eJw7wbh88k7HD3rvF79TYmBg+Pef+QJ/P/MPLiD7EpRxgvEKlDWB+RqUdYNlu/gJxgkcDOjgBCOYmsAMpm6wMAAATq8ZNQ";
+        let file = |k: &Key| {
+            let mut v = result(k, 100.0);
+            v["recording"] = json!({"format": 1, "paint": 2, "tyre": [0.25, 0.125], "frames": FRAMES});
+            v.to_string()
+        };
+        // (the coast road's class, in the words of its record)
+        let class = crate::course_run::class_words(&runs.records.runs[0].class);
+        let key = |place: &str, car: &str, course: &str| Key {
+            place: place.into(),
+            car: car.into(),
+            class: if place == "coast" { class.clone() } else { String::new() },
+            course: course.into(),
+        };
+        let mut names = Vec::new();
+        for (place, car, course) in [("coast", "piera", &coast), ("coast", "city-car", &coast), ("coast", "piera", &"0ld0ld00".to_string()),
+            ("circuit", "camoscio", &circuit), ("circuit", "hatchback-4x4", &circuit)] {
+            let k = key(place, car, course);
+            crate::store::create_dir_all(k.file().parent().unwrap()).unwrap();
+            crate::store::write(&k.file(), &file(&k)).unwrap();
+            let found = |k: Key| {
+                let mut s = Slot::default();
+                s.fetch(Some(k), None);
+                s.ghost
+            };
+            let g = found(k.clone()).unwrap_or_else(|| panic!("{k:?}"));
+            assert_eq!((g.look.paint, g.look.tyre, g.frames.len()), (2, Some((0.25, 0.125)), 2));
+            let (a, b) = (g.frames[0], g.frames[1]);
+            assert_eq!((&a[..8], a[N - 1]), (&[100, -68_625_620, 3000, -36_555_000, 0, 0, 0, 32_767][..], -1500));
+            assert_eq!((b[0], b[1], b[8 + 3 * WHEEL], b[8 + 3 * WHEEL + 5]), (200, -68_625_100, 1003, 600));
+            assert!(found(key(place, car, "another")).is_none());
+            names.push(k.file().file_name().unwrap().to_string_lossy().into_owned());
+            let _ = std::fs::remove_file(k.file());
+        }
+        const SHOWN: [&str; 13] = [
+            "coast: city-car (City car) 1250.0, 1 splits, tyres road, aids off",
+            "coast: piera (la Piera) 1300.0, 1 splits, tyres road, aids off",
+            "coast, the row's best: [\"21:40.0\", \"-\", \"-\"]",
+            "yard: scheggia (la Scheggia) 88.0, 0 splits, -",
+            "yard: roadster (roadster) 90.5, 0 splits, -",
+            "yard: saloon (saloon) 101.0, 0 splits, -",
+            "yard: city-car (city-car) 107.3, 0 splits, -",
+            "yard, the row's best: [\"-\", \"1:28.0\", \"-\"]",
+            "circuit: cup-hatchback (cup-hatchback) 66.0, 0 splits, -",
+            "circuit: hatchback-4x4 (hatchback-4x4) 71.5, 0 splits, -",
+            "circuit, the row's best: [\"-\", \"-\", \"-\"]",
+            "Lampare to Cefalù, 24.13 km, 1 splits; scene tusa-cefalu 1a2b3c4d; first seen 2026-12-20",
+            "Lampare to Cefalù, 24.13 km, 1 splits; scene tusa-cefalu 1a2b3c4d; first seen 2026-12-20",
+        ];
+        const NAMES: [&str; 5] = [
+            "coast-piera-edde93d0.json",
+            "coast-city-car-edde93d0.json",
+            "coast-piera-df0e199f.json",
+            "circuit-camoscio-adc76e6c.json",
+            "circuit-hatchback-4x4-adc76e6c.json",
+        ];
+        assert_eq!(shown, SHOWN);
+        assert_eq!(names, NAMES);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

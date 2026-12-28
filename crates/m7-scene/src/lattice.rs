@@ -157,13 +157,6 @@ impl Lattice {
         self.z0 + (self.nz - 1) as f64 * self.cell
     }
 
-    /// Apply `f` to every stored node value.
-    pub fn map_values(&mut self, f: impl Fn(f32) -> f32) {
-        for v in Arc::make_mut(&mut self.data) {
-            *v = f(*v);
-        }
-    }
-
     /// The raw values of a present tile (row-major, `tile` x `tile`).
     pub fn tile_values(&self, ti: usize, tk: usize) -> Option<&[f32]> {
         let t = *self.index.get(tk * self.tx + ti)?;

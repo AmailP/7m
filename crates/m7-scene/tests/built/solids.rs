@@ -1,5 +1,5 @@
 //! What a railway bridge, a tunnel portal and a wall take up as the game draws them, for the
-//! clearance check of the roads under and beside them (`tests/tusa.rs`).
+//! clearance check of the roads under and beside them (`tests/join.rs`, `tests/paving.rs`).
 
 use m7_scene::format::{scenery, Scenery};
 use m7_scene::shapes::{dist, DeckFrame};
@@ -39,7 +39,7 @@ impl Solid {
 /// drawn foot 0.3 m under `foot` to `top`); none for the drawn-only kinds (pavement
 /// kerbs, terrace walls).
 pub fn wall_solids(w: &m7_scene::format::Wall) -> Vec<Solid> {
-    if w.kind == m7_scene::format::wall::KERB || w.kind == m7_scene::format::wall::TERRACE {
+    if w.kind == m7_scene::format::wall::TERRACE {
         return Vec::new();
     }
     let h = 0.5 * w.thick;
@@ -61,7 +61,7 @@ pub fn wall_solids(w: &m7_scene::format::Wall) -> Vec<Solid> {
 }
 
 /// The solids of a railway bridge as the game draws it (`structures_view::rail_bridge`
-/// for `RAIL_GIRDER` / `RAIL_ARCH` / `RAIL_DECK`, `viaduct` for a concrete viaduct): the deck
+/// for `RAIL_GIRDER` / `RAIL_ARCH`, `viaduct` for a concrete viaduct): the deck
 /// with its parapets (down to the girders' feet on a plate girder deck), the abutment
 /// blocks the game puts at the deck's ends where the ground there is 0.3 m or more under
 /// the deck, an arch bridge's spandrel walls, piers and vault. `ground(p)`: the terrain
@@ -81,9 +81,8 @@ pub fn bridge_solids(sc: &Scenery, ground: &dyn Fn(P2) -> f64) -> Vec<Solid> {
         let (la, lb) = (df.lam(i), df.lam(i + 1));
         out.push(Solid { quad: [df.edge(-half, la).0, df.edge(-half, lb).0, df.edge(half, lb).0, df.edge(half, la).0], lo, hi: pts[i][1].max(pts[i + 1][1]) + parapet });
     }
-    if sc.kind == scenery::VIADUCT || sc.kind == scenery::RAIL_DECK {
-        // (a viaduct: piers 30 m apart, none within 5 m of the ends; a deck over a street
-        // bears on the abutment walls along it)
+    if sc.kind == scenery::VIADUCT {
+        // (a viaduct: piers 30 m apart, none within 5 m of the ends)
         return out;
     }
     // Abutment blocks (`DeckFrame::abutment`), where the ground at the deck's end is 0.3 m

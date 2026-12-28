@@ -1072,7 +1072,7 @@ pub fn setup_hint_system(
     time: Res<Time>,
     mut seen: Local<Option<u32>>,
 ) {
-    let gen = sim.0.scene_gen.wrapping_sub(sim.0.scene_reloads);
+    let gen = sim.0.scene_gen;
     // (In the world: once the car is put down where it goes, so the ground under it says.)
     if *seen == Some(gen) || sim.0.world_place.is_some() {
         return;
@@ -1474,9 +1474,10 @@ mod tests {
         assert_eq!(v["builtin"], json!(["drift"]));
         let _ = std::fs::remove_dir_all(&dir);
 
-        // The hint: road scene + default setup only (needs a baked road scene).
-        let mut s = sim();
-        if s.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
+        // The hint: on a road with the default setup only.
+        assert!(road_setup_hint(&sim()).is_none(), "on the lot");
+        let mut s = crate::road_bricks_tests::in_world(crate::world_folders::country(), None);
+        {
             assert!(road_setup_hint(&s).unwrap().contains("'road'"));
             let mut toasts = Vec::new();
             let mut ctx = Ctx {

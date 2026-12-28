@@ -19,20 +19,6 @@ pub struct S2Frame {
     pub ez: [f64; 3],
 }
 
-/// The Busa's world frame (45.885 N, 10.842 E) as fixed numbers, recorded on
-/// aarch64-apple-darwin: the cross-machine checksum (`table_checksum`) starts from these, not
-/// from `Tangent::new`, whose `sin` and `cos` come from the platform's maths library and may
-/// differ in the last bit between systems. The game reads the frame stored in the objects,
-/// so the cells it names are the same everywhere.
-pub fn busa_frame_fixed() -> S2Frame {
-    let b = |v: [u64; 3]| v.map(f64::from_bits);
-    S2Frame {
-        p0: b([0x3fe5_e0aa_a594_953e, 0x3fc0_c28f_2450_994e, 0x3fe6_f965_deee_f59e]),
-        ex: b([0xbe5f_9c95_ad62_b50f, 0x3e84_a1d0_5207_54c9, 0x0000_0000_0000_0000]),
-        ez: b([0x3e7d_b8dc_694c_5c3b, 0x3e56_c4ff_33b8_7542, 0xbe7d_5771_ea2a_31e7]),
-    }
-}
-
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -119,29 +105,6 @@ impl S2Frame {
     }
 }
 
-/// FNV-1a 64 over the leaf cells' numbers and (s, t) bits of 10,000 points of a 20 km
-/// square round the frame's point (the cross-machine check, `examples/s2_table.rs`).
-pub fn table_checksum(f: &S2Frame) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |v: u64| {
-        for b in v.to_le_bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100_0000_01b3);
-        }
-    };
-    for k in 0..100 {
-        for i in 0..100 {
-            let (x, z) = (-10_000.0 + 202.020_202 * i as f64 + 0.137 * k as f64, -10_000.0 + 202.020_202 * k as f64 - 0.071 * i as f64);
-            let (face, s, t) = f.st(x, z);
-            eat(face as u64);
-            eat(s.to_bits());
-            eat(t.to_bits());
-            eat(f.cell(x, z, 30).id());
-        }
-    }
-    h
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,18 +180,40 @@ mod tests {
 
     #[test]
     fn same_numbers_everywhere() {
-        // A checksum of 10,000 cells from plain arithmetic, the same on every machine
-        // (the wasm32 build prints it with `cargo run --example s2_table`), from the
-        // frame's fixed numbers (`busa_frame_fixed`), which are the ones `Tangent::new` gives
-        // on the machine the checksum was recorded on.
-        let f = busa_frame_fixed();
-        assert_eq!(table_checksum(&f), TABLE_CHECKSUM);
+        // A checksum of 10,000 cells from plain arithmetic, the same on every machine. It
+        // starts from a frame's nine numbers as recorded on aarch64-apple-darwin, not from
+        // `Tangent::new`, whose `sin` and `cos` come from the platform's maths library and
+        // may differ in the last bit between systems. The game reads the frame stored in
+        // the objects, so the cells it names are the same everywhere.
+        let b = |v: [u64; 3]| v.map(f64::from_bits);
+        let f = S2Frame {
+            p0: b([0x3fe5_e0aa_a594_953e, 0x3fc0_c28f_2450_994e, 0x3fe6_f965_deee_f59e]),
+            ex: b([0xbe5f_9c95_ad62_b50f, 0x3e84_a1d0_5207_54c9, 0x0000_0000_0000_0000]),
+            ez: b([0x3e7d_b8dc_694c_5c3b, 0x3e56_c4ff_33b8_7542, 0xbe7d_5771_ea2a_31e7]),
+        };
+        assert_eq!(table_checksum(&f), 0x3292_bd02_9b69_04a9);
     }
 
-    /// The checksum (`same_numbers_everywhere`); recorded on aarch64-apple-darwin.
-    pub const TABLE_CHECKSUM: u64 = 0x3292_bd02_9b69_04a9;
-
-    pub fn table_checksum(f: &S2Frame) -> u64 {
-        super::table_checksum(f)
+    /// FNV-1a 64 over the leaf cells' numbers and (s, t) bits of 10,000 points of a 20 km
+    /// square round the frame's point.
+    fn table_checksum(f: &S2Frame) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut eat = |v: u64| {
+            for b in v.to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+        };
+        for k in 0..100 {
+            for i in 0..100 {
+                let (x, z) = (-10_000.0 + 202.020_202 * i as f64 + 0.137 * k as f64, -10_000.0 + 202.020_202 * k as f64 - 0.071 * i as f64);
+                let (face, s, t) = f.st(x, z);
+                eat(face as u64);
+                eat(s.to_bits());
+                eat(t.to_bits());
+                eat(f.cell(x, z, 30).id());
+            }
+        }
+        h
     }
 }

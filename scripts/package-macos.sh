@@ -41,10 +41,10 @@ cp "$BIN/m7-mcp" "$APP/Contents/MacOS/m7-mcp"
 # The icon (CFBundleIconFile below): Finder shows it, and the Dock while the game runs.
 cp assets/7m.icns "$APP/Contents/Resources/7m.icns"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$APP/Contents/Resources/"
-# The world's scene bricks (assets/world/v11), read by the game from Resources/world/.
+# The world's scene bricks (assets/world/v12), read by the game from Resources/world/.
 scripts/fetch-bricks.sh
 mkdir -p "$APP/Contents/Resources/world"
-cp -R assets/world/v11 "$APP/Contents/Resources/world/"
+cp -R assets/world/v12 "$APP/Contents/Resources/world/"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

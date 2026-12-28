@@ -94,8 +94,8 @@ the owner first (a refresh changes every bake).
 
 ### The published scene pack
 
-Baked scenes are assets of the `scenes-N` GitHub releases, listed in `packaging/scenes.txt`;
-`scripts/fetch-scenes.sh` downloads them. A new release needs the owner's word.
+The pack of scene bricks is an asset of a GitHub release, listed in `packaging/bricks.txt`;
+`scripts/fetch-bricks.sh` downloads it. A new release needs the owner's word.
 
 ## Sources looked at, not used (licence)
 
