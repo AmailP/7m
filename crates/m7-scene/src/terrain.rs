@@ -2097,6 +2097,12 @@ impl SceneTerrain {
         let l = self.water_shore[self.water_cell(x, z)?];
         (!l.is_nan()).then_some(l as f64)
     }
+    /// The level of the lake or reservoir whose own water cell (x, z) is in, `None` on dry ground and on
+    /// water the cells do not have (a small pond).
+    pub fn lake_at(&self, x: f64, z: f64) -> Option<f64> {
+        let id = self.water.h[self.water_cell(x, z)?];
+        (id >= 1.0).then(|| self.waters[id as usize - 1].level)
+    }
     pub fn grid(&self) -> &Grid {
         &self.grid
     }
@@ -2142,7 +2148,7 @@ impl SceneTerrain {
                     if i - j0 < 2 {
                         continue;
                     }
-                    let mut w = crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING };
+                    let mut w = crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING, behind: None };
                     for s in &r.samples[j0..i] {
                         let e = s.hw[k] + s.verge.max(s.kerb[k]);
                         let at = |d: f64| [s.p[0] + sign * d * s.n[0], s.p[1] + sign * d * s.n[1]];
@@ -2219,12 +2225,12 @@ impl SceneTerrain {
                     let high = |q: &Option<([f64; 2], f64, f64, f64)>| q.is_some_and(|q| q.2 - q.3 >= LOW);
                     let lo = if wa { 0 } else { pts.iter().position(high).unwrap_or(pts.len()) };
                     let hi = if wb { pts.len() } else { pts.iter().rposition(high).map_or(0, |x| x + 1) };
-                    let mut w = crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING };
+                    let mut w = crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING, behind: None };
                     let mut flush = |w: &mut crate::format::Wall| {
                         if w.pts.len() >= 2 {
-                            out.push(std::mem::replace(w, crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING }));
+                            out.push(std::mem::replace(w, crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING, behind: None }));
                         } else {
-                            *w = crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING };
+                            *w = crate::format::Wall { pts: vec![], foot: vec![], top: vec![], thick: THICK, kind: crate::format::wall::RETAINING, behind: None };
                         }
                     };
                     for q in pts.iter().take(hi).skip(lo) {

@@ -67,10 +67,13 @@ pub fn frame(c: Cell) -> FrameRec {
 /// a road a steep bank is cut back): the trees, lamps and signs on it.
 pub fn set_down(s: &mut Scene) -> crate::SceneTerrain {
     let mut terrain = crate::SceneTerrain::bare(s);
-    for t in &mut s.trees {
-        t.p[1] = terrain.ground_at(t.p[0] as f64, t.p[2] as f64) as f32;
-    }
     terrain.lay_ground_set(s);
+    for t in &mut s.trees {
+        // (behind a wall on the earth it holds)
+        let (x, z) = (t.p[0] as f64, t.p[2] as f64);
+        let ground = terrain.ground_at(x, z);
+        t.p[1] = terrain.ground_sets().fill_at(&terrain, x, z).map_or(ground, |y| y.max(ground)) as f32;
+    }
     for p in &mut s.props {
         p.p[1] = terrain.height_at(p.p[0], p.p[2]);
     }
@@ -212,10 +215,13 @@ impl Base {
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
         let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
-        seat::seat(&mut houses, &mut land, &roads);
+        // (which walls stand is said on the ground as measured: a house behind one is not seated past it)
+        let standing = things::standing(&map, &land, &roads);
+        seat::seat(&mut houses, &mut land, &roads, &standing);
         let mouths = things::mouths(&map, &mut land, &roads);
         let town = things::town(&map, plan.houses(), &land);
-        let kept = things::walls(&map, &mut land, &roads, &plan, town);
+        let kept = things::walls(&map, &standing, &mut land, &roads, town);
+        seat::found(&mut houses, &land);
         Base { c, map, plan, land, roads, houses, mouths, kept }
     }
 

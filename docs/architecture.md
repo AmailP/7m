@@ -86,7 +86,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
+| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
@@ -565,6 +565,13 @@ Points that hold the design together:
   and the props' cones (`lot_brick::props`), which the simulation picks up after a pump (`Sim::sync_cones`).
   It is moved, never turned, so its ground equals the lot scene's to the bit at the same point in its own metres.
   A name the game does not know is a line in the log, and a set without the lot's has none.
+  The lot built in is in no set's world; where on the earth it is, for its sun (`sky::follow_place`) and the
+  globe over it, is read from the same file by `about.rs`: this machine's set when first asked about, one behind an
+  address when its regions are opened, so that no frame waits for a host.
+  The help card's credits come the same way, from `osm/LICENCE.txt` and `open/LICENCE.txt`, each folder's
+  text read and shown apart: what a baker adds there for a new source is on the card. Where a text cannot be read the card has the credits
+  of the format's own text, which every set's begins with. Its last line, with a set or none, names `SCENE-LICENCE.md` for what is
+  the game's own.
   `Sim::lot_here` takes a point on it back into its own metres for the
   reset lift and the feel and sound (`training::place_at`). A set without exact pieces
   asks no lock for them (`WorldTerrain`'s flag). `world::sync_lot_on_bricks` draws the lot there
