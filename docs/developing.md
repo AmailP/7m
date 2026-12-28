@@ -1497,7 +1497,7 @@ The example is Arco's draft,
 |---|---|---|
 | `drawn_from` | a sentence | what the file was drawn from; always there |
 | `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees (an outline, may be left out) |
-| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`; `Near` (the default) or `Always` |
+| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
 | `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
 | `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
@@ -1516,9 +1516,15 @@ refused.
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
 `assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
-by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit, the
+by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit (one less
+than 10 cm tall is refused), the
 node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
-them by the key's own name. Its tests read the castle from disk and hold
+them by the key's own name. What else it refuses, and what it takes from a surface, is in
+[models/README.md](../models/README.md#landmarks). A shape's sides are a car's obstacles, but not
+where they lie inside another shape of the part, and a shape 20 cm thick or less is one line of its
+own thickness (`placed::obstacles`). **Not measured or tried yet**, and owed by the change that puts
+the obstacles into the world: what they cost a step of the physics, a scripted car scraped along the
+long wall and along the ring, and the pieces of sides under the ground, to be dropped. Its tests read the castle from disk and hold
 the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 

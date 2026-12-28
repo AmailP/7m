@@ -13,13 +13,23 @@
 
 use crate::glb::axes;
 use crate::model_contract::{Contract, MaterialIs};
-use crate::models::{self, Node};
+use crate::models::{self, Material, ModelFile, Node};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// The landmarks whose models the repository builds.
 #[cfg(test)]
 pub(crate) const LANDMARKS: [&str; 1] = ["arco-castle"];
+
+/// The most triangles a part may have, seen from near. (Our choice: what a driven car's file is held
+/// to, `models::DRIVEN_BUDGET`, which is seen from nearer. The castle's largest part has 500.)
+const PART_TRIANGLES: usize = 3000;
+
+/// The most triangles the parts of a model may have together, seen from near. (Our choice: drawn
+/// twice on `low`, in the picture and in the shadow, they are 12,000, which goes into the 18,575 that
+/// the parking lot leaves of `bench::BUDGET_TRIS_TARGET`. Four of Arco's castle. No frame rate was
+/// measured for it. A lighter version has fewer than its part, so from far it holds too.)
+const MODEL_TRIANGLES: usize = 6000;
 
 /// How the name of a shape begins.
 const SOLID: &str = "solid_";
@@ -43,12 +53,21 @@ pub(crate) struct LandmarkPart {
     pub solids: Vec<Solid>,
 }
 
-/// Triangles to draw, about a part's foot.
+/// Triangles to draw, about a part's foot. Of a surface it does not carry how rough it is: the
+/// materials' roughness stays in the file. (The castle's are 0.9 to 1: all but dull.)
 pub(crate) struct Drawn {
     /// Three a triangle: (east, up, north) [m].
     pub corners: Vec<[f32; 3]>,
     /// Each corner's colour, sRGB as `MeshBuilder::colour`.
     pub colours: Vec<[f32; 4]>,
+    /// Each corner's normal as the file has it: (east, up, north), 1 long as the format asks (not
+    /// checked). The drawing lights a corner by it and makes none of its own from the triangles: at a
+    /// bend that is to look smooth the two differ.
+    pub normals: Vec<[f32; 3]>,
+    /// For each triangle, whether it is seen from behind too. The drawing draws such a one from both
+    /// sides, lit from behind by its normals turned round (Bevy's `double_sided` with no culling, or
+    /// the triangle a second time the other way round), and every other from its front alone.
+    pub double_sided: Vec<bool>,
 }
 
 impl LandmarkPart {
@@ -59,11 +78,14 @@ impl LandmarkPart {
 }
 
 impl Drawn {
-    fn of(n: &Node) -> Drawn {
-        let corner = |p: &[f32; 3]| own(*p).map(|v| v as f32);
+    fn of(n: &Node, materials: &[Material]) -> Drawn {
+        let own = |p: &[f32; 3]| own(*p).map(|v| v as f32);
+        let both = |&m: &usize| materials[m].double_sided;
         Drawn {
-            corners: n.mesh.pos.iter().map(corner).collect(),
+            corners: n.mesh.pos.iter().map(own).collect(),
             colours: n.mesh.col.iter().map(|c| models::srgb(*c)).collect(),
+            normals: n.mesh.nor.iter().map(own).collect(),
+            double_sided: n.mesh.material.iter().map(both).collect(),
         }
     }
 }
@@ -73,7 +95,7 @@ pub(crate) struct Landmark {
     pub parts: Vec<LandmarkPart>,
 }
 
-/// A corner as the shared reader has it (in the cars' axes) as (east, up, north).
+/// A corner or a direction as the shared reader has it (in the cars' axes) as (east, up, north).
 fn own(p: [f32; 3]) -> [f64; 3] {
     let [x, y, z] = axes::vector(p).map(f64::from);
     [x, y, -z]
@@ -156,6 +178,37 @@ impl Solid {
         }
         Ok(Solid { outline, foot, top })
     }
+
+    /// Whether `p`, seen from above, is inside, or less than `by` [m] outside the line of a side.
+    pub fn holds(&self, p: [f64; 2], by: f64) -> bool {
+        let k = self.outline.len();
+        (0..k).all(|i| {
+            let (a, b) = (self.outline[i], self.outline[(i + 1) % k]);
+            turn(a, b, p) >= -by * (b[0] - a[0]).hypot(b[1] - a[1])
+        })
+    }
+
+    /// How thick it is where it is thinnest [m], and the line along its middle there, from end to end.
+    pub fn middle(&self) -> (f64, [[f64; 2]; 2]) {
+        let k = self.outline.len();
+        let across = |i: usize| {
+            let (a, b) = (self.outline[i], self.outline[(i + 1) % k]);
+            let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let u = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+            let (mut thick, mut lo, mut hi) = (0.0f64, 0.0f64, long);
+            for p in &self.outline {
+                let q = [p[0] - a[0], p[1] - a[1]];
+                let along = q[0] * u[0] + q[1] * u[1];
+                thick = thick.max(q[1] * u[0] - q[0] * u[1]);
+                (lo, hi) = (lo.min(along), hi.max(along));
+            }
+            let h = 0.5 * thick;
+            let at = |s: f64| [a[0] + s * u[0] - h * u[1], a[1] + s * u[1] + h * u[0]];
+            (thick, [at(lo), at(hi)])
+        };
+        let all = (0..k).map(across);
+        all.min_by(|a, b| a.0.total_cmp(&b.0)).expect("an outline")
+    }
 }
 
 /// Which of the parts the shape `solid` is of; the error says what is wrong with its name.
@@ -180,6 +233,61 @@ fn part_of(solid: &str, parts: &[&str]) -> Result<usize, String> {
 /// What a node says is drawn in its place from far.
 fn says_lighter(n: &Node) -> Option<&serde_json::Value> {
     n.extras.as_ref()?.get("m7_lighter")
+}
+
+/// What would be lost without a word: a property `m7_...`, which is said to the game, where none such
+/// is read (`m7_lighter` is, on a node below the root; on the root and on a material none is). And a
+/// node without a name, which no place's file could mean.
+fn unread(model: &ModelFile, bad: &mut Vec<String>) {
+    let mut look = |whose: String, extras: &Option<serde_json::Value>, known: &[&str]| {
+        let all = extras.iter().filter_map(|e| e.as_object());
+        for key in all.flat_map(|o| o.keys()) {
+            if key.starts_with("m7_") && !known.contains(&key.as_str()) {
+                bad.push(format!("{whose}: its property \"{key}\" is not read"));
+            }
+        }
+    };
+    look("the root".into(), &model.extras, &[]);
+    for m in &model.materials {
+        look(format!("material \"{}\"", m.name), &m.extras, &[]);
+    }
+    for n in &model.nodes {
+        look(format!("node \"{}\"", n.name), &n.extras, &["m7_lighter"]);
+    }
+    for n in model.nodes.iter().filter(|n| n.name.trim().is_empty()) {
+        bad.push(format!("node \"{}\": it has no name", n.name));
+    }
+}
+
+/// What is over its limit: a part, the model's parts together, a lighter version (`of`: the part each
+/// of `drawn` is one for) that is not lighter than its part.
+fn too_heavy(drawn: &[&Node], of: &[Option<usize>], bad: &mut Vec<String>) {
+    let count = |i: usize| drawn[i].mesh.material.len();
+    let mut all = 0;
+    for (i, n) in drawn.iter().enumerate() {
+        let (name, k) = (&n.name, count(i));
+        match of[i] {
+            None => {
+                all += k;
+                if k > PART_TRIANGLES {
+                    bad.push(format!(
+                        "node \"{name}\": {k} triangles, a part has at most {PART_TRIANGLES}"
+                    ));
+                }
+            }
+            Some(p) if k >= count(p) => bad.push(format!(
+                "node \"{name}\": {k} triangles, no fewer than the {} of \"{}\", whose lighter version it is",
+                count(p),
+                drawn[p].name
+            )),
+            Some(_) => {}
+        }
+    }
+    if all > MODEL_TRIANGLES {
+        bad.push(format!(
+            "{all} triangles in its parts, a model has at most {MODEL_TRIANGLES}"
+        ));
+    }
 }
 
 /// For each of the nodes `drawn`, the part whose lighter version it is, where it is one: both by
@@ -287,7 +395,9 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
             ));
         }
     }
+    unread(&model, &mut bad);
     let of = lighter_of(&drawn, &solids, &mut bad);
+    too_heavy(&drawn, &of, &mut bad);
     let mut parts = Vec::new();
     // (each part's place among `parts`, by its number among the nodes)
     let mut place = vec![0; drawn.len()];
@@ -300,8 +410,8 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
             let light = of.iter().position(|p| *p == Some(i));
             parts.push(LandmarkPart {
                 name: n.name.clone(),
-                near: Drawn::of(n),
-                lighter: light.map(|k| Drawn::of(drawn[k])),
+                near: Drawn::of(n, &model.materials),
+                lighter: light.map(|k| Drawn::of(drawn[k], &model.materials)),
                 solids: Vec::new(),
             });
         }
@@ -354,7 +464,7 @@ impl Solid {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::models::{tests::a_box, ModelFile};
+    use crate::models::tests::a_box;
     use std::path::PathBuf;
 
     const PARTS: [&str; 5] = ["keep", "summit_tower", "ring_wall", "long_wall", "palace"];
@@ -697,6 +807,73 @@ pub(crate) mod tests {
         assert!(said("solid_a", [0.0, 0.0, 0.5], cube()).contains("apart from its part"));
     }
 
+    /// Two materials in one node, one of them seen from both sides, and a corner lit another way than
+    /// its triangle looks: from near and from far.
+    #[test]
+    fn a_surface_keeps_its_normals_and_its_two_sides() {
+        let mut s = model(&[("a", O, cube()), ("far_off", O, low())]);
+        s.nodes[1].extras = Some(serde_json::json!({ "m7_lighter": "far_off" }));
+        s.materials.push(glb::Material {
+            name: "cloth".into(),
+            double_sided: true,
+            ..s.materials[0].clone()
+        });
+        // (a sheet of two triangles from near, of one from far, lit from the south-east; the lighter
+        // box has no floor)
+        for (mesh, triangles) in [(0, 2), (1, 1)] {
+            let sheet = [[0.0, 3.0, 0.0], [1.0, 3.0, 0.0], [0.0, 3.0, -1.0]];
+            let sheet = glb::Primitive {
+                material: 1,
+                pos: sheet.repeat(triangles),
+                nor: vec![[0.6, 0.0, 0.8]; 3 * triangles],
+                col: None,
+            };
+            s.meshes[mesh].primitives.push(sheet);
+        }
+        let hut = landmark("hut", &glb::write(&s)).unwrap();
+        for (far, boxed, sheet) in [(false, 12, 2), (true, 10, 1)] {
+            let d = hut.parts[0].drawn(far);
+            assert_eq!(d.normals.len(), d.corners.len());
+            let sides = [vec![false; boxed], vec![true; sheet]].concat();
+            assert_eq!(d.double_sided, sides);
+            // East, up and north: the box's own normals look out of it, the sheet's are as given.
+            for (i, n) in d.normals.iter().enumerate() {
+                if i / 3 >= boxed {
+                    assert_eq!(*n, [0.6, 0.0, -0.8]);
+                    continue;
+                }
+                let k = (0..3).find(|&k| n[k].abs() == 1.0).unwrap();
+                let top = if far { 1.0 } else { 2.0 };
+                let face = [[-1.0, 1.0], [0.0, top], [-1.0, 1.0]][k];
+                assert_eq!(d.corners[i][k], face[usize::from(n[k] > 0.0)], "{n:?}");
+            }
+        }
+    }
+
+    /// The castle's walls are lit smoothly round their bends, which their triangles alone do not say.
+    #[test]
+    fn arcos_bends_stay_smooth() {
+        for p in &castle().parts {
+            for far in [false, true] {
+                let d = p.drawn(far);
+                assert_eq!(d.normals.len(), d.corners.len(), "{}", p.name);
+                assert_eq!(d.double_sided, vec![false; d.corners.len() / 3]);
+                let mut bent = 0;
+                for (t, n) in d.corners.chunks_exact(3).zip(d.normals.chunks_exact(3)) {
+                    let [a, b, c] = [t[0], t[1], t[2]].map(bevy::math::Vec3::from);
+                    let face = (c - a).cross(b - a).normalize();
+                    for n in n.iter().map(|n| bevy::math::Vec3::from(*n)) {
+                        assert!((n.length() - 1.0).abs() < 1e-3, "{}: {n}", p.name);
+                        assert!(n.dot(face) > 0.5, "{}: {n} on {face}", p.name);
+                        bent += usize::from(n.dot(face) < 0.999);
+                    }
+                }
+                println!("{}, from far {far}: {bent} corners of a bend", p.name);
+                assert!(bent > 0 || p.name != "ring_wall");
+            }
+        }
+    }
+
     type Nodes<'a> = [(&'a str, [f32; 3], Mesh)];
 
     /// A model whose nodes say what their lighter versions are, each by its number.
@@ -711,9 +888,11 @@ pub(crate) mod tests {
         landmark("hut", &glb::write(&s))
     }
 
-    /// A box half as high as `cube`.
+    /// A box half as high as `cube`, without a floor: two triangles fewer.
     fn low() -> Mesh {
-        a_box([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0])
+        let (pos, nor) = a_box([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0]);
+        let kept = pos.into_iter().zip(nor).filter(|(_, n)| n[1] != -1.0);
+        kept.unzip()
     }
 
     #[test]
@@ -811,6 +990,96 @@ pub(crate) mod tests {
         s.nodes[2].rotation = [0.0, 0.6, 0.0, 0.8];
         let e = landmark("hut", &glb::write(&s)).err().unwrap();
         assert!(e.contains("node \"b\" is turned"), "{e}");
+    }
+
+    /// `n` triangles of a sheet, one over the other.
+    fn sheets(n: usize) -> Mesh {
+        let sheet = [[0.0, 3.0, 0.0], [1.0, 3.0, 0.0], [0.0, 3.0, -1.0]];
+        (sheet.repeat(n), vec![[0.0, 1.0, 0.0]; 3 * n])
+    }
+
+    #[test]
+    fn a_model_too_heavy_is_refused() {
+        assert!(read(&[("a", O, sheets(PART_TRIANGLES))]).is_ok());
+        let e = read(&[("a", O, sheets(PART_TRIANGLES + 1))]).err().unwrap();
+        assert!(
+            e.contains("node \"a\": 3001 triangles") && e.contains("3000"),
+            "{e}"
+        );
+        // Parts that each may be, and are too many together.
+        let half = || sheets(MODEL_TRIANGLES / 2);
+        assert!(read(&[("a", O, half()), ("b", O, half())]).is_ok());
+        let e = read(&[("a", O, half()), ("b", O, half()), ("c", O, sheets(1))]);
+        let e = e.err().unwrap();
+        assert!(e.contains("6001 triangles") && e.contains("6000"), "{e}");
+        // What is drawn in the place of a part, or never, does not count with them.
+        let nodes = [
+            ("a", O, half()),
+            ("b", O, half()),
+            ("far_off", O, sheets(9)),
+            ("solid_a", O, cube()),
+        ];
+        assert!(with_lighter(&nodes, &[(0, "far_off".into())]).is_ok());
+    }
+
+    #[test]
+    fn a_lighter_version_is_lighter() {
+        let nodes = |n| [("a", O, sheets(5)), ("far_off", O, sheets(n))];
+        assert!(with_lighter(&nodes(4), &[(0, "far_off".into())]).is_ok());
+        for n in [5, 6] {
+            let e = with_lighter(&nodes(n), &[(0, "far_off".into())]);
+            let e = e.err().unwrap();
+            let what = format!("node \"far_off\": {n} triangles, no fewer than the 5 of \"a\"");
+            assert!(e.contains(&what), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_node_without_a_name_is_refused() {
+        for name in ["", "  "] {
+            let e = read(&[("a", O, cube()), (name, O, cube())]).err().unwrap();
+            assert!(e.contains(&format!("node \"{name}\"")), "{e}");
+            assert!(e.contains("no name"), "{e}");
+        }
+    }
+
+    /// What a file says to the game and the game does not read would be lost without a word.
+    #[test]
+    fn a_property_that_is_not_read_is_refused() {
+        let nodes = [
+            ("a", O, cube()),
+            ("far_off", O, low()),
+            ("solid_a", O, cube()),
+        ];
+        let says = |key: &str| Some(serde_json::json!({ key: "far_off", "note": 3 }));
+        let read = |s: &glb::Scene| landmark("hut", &glb::write(s));
+        // (another program's property is let be)
+        let mut s = model(&nodes);
+        s.nodes[1].extras = says("m7_lighter");
+        s.nodes[0].extras = Some(serde_json::json!({ "note": "of the root" }));
+        assert!(read(&s).is_ok());
+        for (k, name) in [(1, "a"), (2, "far_off"), (3, "solid_a")] {
+            let mut s = model(&nodes);
+            s.nodes[k].extras = says("m7_ligther");
+            let e = read(&s).err().unwrap();
+            assert!(e.contains(&format!("node \"{name}\"")), "{e}");
+            assert!(e.contains("\"m7_ligther\""), "{e}");
+        }
+        // The root has no lighter version: there even that one is lost.
+        let mut s = model(&nodes);
+        s.nodes[0].extras = says("m7_lighter");
+        let e = read(&s).err().unwrap();
+        assert!(
+            e.contains("the root") && e.contains("\"m7_lighter\""),
+            "{e}"
+        );
+        let mut s = model(&nodes);
+        s.materials[0].extras = says("m7_glass");
+        let e = read(&s).err().unwrap();
+        assert!(
+            e.contains("material \"stone\"") && e.contains("\"m7_glass\""),
+            "{e}"
+        );
     }
 
     #[test]
