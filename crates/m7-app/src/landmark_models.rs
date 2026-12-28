@@ -17,7 +17,8 @@ use crate::models::{self, Material, ModelFile, Node};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-/// The landmarks whose files are in `assets/models/landmarks/`.
+/// The landmarks whose files this module's tests read, from `assets/overrides/open/models/`; the
+/// others are `placed_models_tests::MODELS`.
 #[cfg(test)]
 pub(crate) const LANDMARKS: [&str; 1] = ["arco-castle"];
 
@@ -490,7 +491,7 @@ pub(crate) mod tests {
         std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
-    const CASTLE: &str = "assets/models/landmarks/arco-castle.glb";
+    const CASTLE: &str = "assets/overrides/open/models/arco-castle.glb";
 
     /// Arco's castle as the game takes it.
     pub(crate) fn castle() -> Landmark {
@@ -523,18 +524,6 @@ pub(crate) mod tests {
 
     fn near(a: f64, b: f64) -> bool {
         (a - b).abs() <= 0.001
-    }
-
-    #[test]
-    fn repository_landmarks_are_only_the_declared_glbs() {
-        let folder = root().join("assets/models/landmarks");
-        let mut files: Vec<_> = std::fs::read_dir(&folder)
-            .unwrap_or_else(|e| panic!("{}: {e}", folder.display()))
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| name != ".DS_Store")
-            .collect();
-        files.sort_unstable();
-        assert_eq!(files, LANDMARKS.map(|key| format!("{key}.glb")));
     }
 
     #[test]
@@ -675,15 +664,14 @@ pub(crate) mod tests {
         assert!(4 * count < 1476, "{count} triangles");
     }
 
-    /// The draft of the castle's place (`models/landmarks/arco-castle/place/`) names this model
-    /// and its parts.
+    /// The file of the castle's place names this model and every part of it.
     #[test]
-    fn the_castles_draft_places_the_models_parts() {
-        let text = bytes("models/landmarks/arco-castle/place/arco-castle.ron");
-        let draft = m7_scene::placed::of(std::str::from_utf8(&text).unwrap()).unwrap();
-        assert_eq!(draft.places.len(), 1);
-        assert_eq!(draft.places[0].model, "arco-castle");
-        let mut nodes: Vec<_> = (draft.places[0].parts.iter())
+    fn the_castles_place_has_all_the_models_parts() {
+        let text = bytes("assets/overrides/open/arco-castle.ron");
+        let file = m7_scene::placed::of(std::str::from_utf8(&text).unwrap()).unwrap();
+        assert_eq!(file.places.len(), 1);
+        assert_eq!(file.places[0].model, "arco-castle");
+        let mut nodes: Vec<_> = (file.places[0].parts.iter())
             .map(|p| p.node.clone())
             .collect();
         let mut parts: Vec<_> = castle().parts.into_iter().map(|p| p.name).collect();

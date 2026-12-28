@@ -47,9 +47,7 @@ dir_of() {
 # The model's export, or nothing for a build-only car.
 out_of() {
     case $(dir_of "$1") in
-        models/trees/*) echo "assets/models/trees/$1.glb"; return ;;
-        models/landmarks/arco-castle) echo "assets/models/landmarks/$1.glb"; return ;;
-        models/landmarks/open-canopy | models/landmarks/table)
+        models/trees/* | models/landmarks/open-canopy | models/landmarks/table)
             echo "assets/overrides/ours/models/$1.glb"; return ;;
         models/landmarks/*) echo "assets/overrides/open/models/$1.glb"; return ;;
     esac

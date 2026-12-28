@@ -2,13 +2,9 @@
 
 Models of what stands at a place of its own: buildings that are in a scene once, a canopy, and a table that stands many
 times. Each has a folder with its build script, its README with the source of every figure, and its `built.txt`.
-`models/build.sh KEY` builds one with Blender, without a starting file, into:
-
-- `assets/models/landmarks/` Arco's castle;
-- `assets/overrides/open/models/` the three buildings of the coast, sized and placed on a survey;
-- `assets/overrides/ours/models/` the open canopy and the table, our own work.
-
-The last two are the folders of the [overrides design note](../../docs/superpowers/specs/2026-12-28-overrides-design.md).
+`models/build.sh KEY` builds one with Blender, without a starting file, into the part of `assets/overrides/` it belongs to:
+`open/models/` for the four buildings sized on a survey, `ours/models/` for the open canopy and the table.
+[One table](../README.md#placed-models) has every placed model with its folder, its licence group and its sources.
 The game's reader (`crates/m7-app/src/landmark_models.rs`) takes every one of them in its tests; the game does not draw
 them yet.
 
@@ -37,7 +33,7 @@ them yet.
 - `solid_<part>_1`, `solid_<part>_2` and on (`solid_<part>` for a part with one): what a car hits, each an upright
   convex prism of the material `solid`, never drawn.
 
-Drafts of the places, where there are any, are in `<key>/place/`, one file for each part of `assets/overrides/`.
+Where each stands is said by the places' files, `assets/overrides/open/*.ron` and `assets/overrides/ours/*.ron`.
 `m7_scene::placed` can read them, the game does not yet.
 
 `landmark.py` has what the scripts share beside `models/shared/helpers.py`, all but the one of Arco's castle: walls,

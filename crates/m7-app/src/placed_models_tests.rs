@@ -1,7 +1,9 @@
 //! The landmarks of `assets/overrides/`, built by `models/build.sh` and in no program: each file is
-//! read from disk by the game's own reader (`landmark_models`), as are the drafts of their places.
+//! read from disk by the game's own reader (`landmark_models`), as are the files of their places
+//! (`m7_scene::placed`).
 
-use crate::landmark_models::{landmark, Drawn, Landmark};
+use crate::landmark_models::{landmark, Drawn, Landmark, LANDMARKS};
+use crate::tree_models::TREES;
 use std::path::PathBuf;
 
 /// The folder of what was sized on a survey, and that of our own work.
@@ -72,7 +74,9 @@ fn the_folders_hold_only_the_declared_files() {
         }
     }
     files.sort_unstable();
-    let mut declared = MODELS.map(|m| m.path());
+    let mut declared: Vec<String> = MODELS.iter().map(|m| m.path()).collect();
+    declared.extend(LANDMARKS.map(|key| format!("{OPEN}/{key}.glb")));
+    declared.extend(TREES.map(|key| format!("{OURS}/{key}.glb")));
     declared.sort_unstable();
     assert_eq!(files, declared);
 }
@@ -111,16 +115,61 @@ fn each_model_is_read_as_its_readme_says() {
     }
 }
 
-/// The places of a draft (`models/landmarks/<key>/place/`).
-fn places(file: &str) -> Vec<m7_scene::placed::Place> {
-    let path = root().join("models/landmarks").join(file);
+/// A places' file of `assets/overrides/`.
+fn read(file: &str) -> m7_scene::placed::File {
+    let path = root().join("assets/overrides").join(file);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
-    let read = m7_scene::placed::of(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
-    read.places
+    m7_scene::placed::of(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
 }
 
-/// The parts a draft places, each with its model's key.
-fn draft(file: &str) -> Vec<(String, m7_scene::placed::Part)> {
+fn places(file: &str) -> Vec<m7_scene::placed::Place> {
+    read(file).places
+}
+
+/// Every places' file of the repository reads, and what it names is in its own part: the model, each
+/// node of it, and the files beside it. No part holds a file that is none of these.
+#[test]
+fn every_places_file_reads_and_names_what_is_there() {
+    for part in ["open", "ours"] {
+        let folder = root().join("assets/overrides").join(part);
+        let entries = std::fs::read_dir(&folder).unwrap();
+        let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
+        let (texts, others): (Vec<_>, Vec<_>) = names
+            .filter(|n| n != ".DS_Store" && n != "models")
+            .partition(|n| n.ends_with(".ron"));
+        assert!(!texts.is_empty(), "{part}: no places");
+        let mut named = Vec::new();
+        for name in texts {
+            let name = format!("{part}/{name}");
+            let file = read(&name);
+            for place in &file.places {
+                let path = folder.join(format!("models/{}.glb", place.model));
+                let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let model = landmark(&place.model, &bytes).unwrap_or_else(|e| panic!("{e}"));
+                for p in &place.parts {
+                    let has = model.parts.iter().any(|q| q.name == p.node);
+                    assert!(has, "{name}: {} has no part {:?}", place.model, p.node);
+                }
+            }
+            for sheet in &file.ground {
+                let bytes = std::fs::read(folder.join(&sheet.kept_from_far));
+                let bytes = bytes.unwrap_or_else(|e| panic!("{name}: {e}"));
+                m7_scene::placed::Far::of(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+                named.push(sheet.kept_from_far.clone());
+            }
+            named.extend(file.trees.iter().map(|t| t.list.clone()));
+            named.extend(file.faces.iter().map(|f| f.list.clone()));
+        }
+        let sorted = |mut v: Vec<String>| {
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(sorted(others), sorted(named), "{part}: the files named");
+    }
+}
+
+/// The parts a file places, each with its model's key.
+fn placed(file: &str) -> Vec<(String, m7_scene::placed::Part)> {
     let places = places(file).into_iter();
     let parts = places.flat_map(|p| p.parts.into_iter().map(move |q| (p.model.clone(), q)));
     parts.collect()
@@ -144,9 +193,9 @@ const CANOPY: [f64; 2] = [38.010868, 14.2507317];
 /// The restaurant and the canopy stand where they were measured (E 434228.7, N 4207264.1 and
 /// E 434225.5, N 4207285.7), and the eight tables under the canopy in two rows of four.
 #[test]
-fn the_drafts_place_the_models_parts() {
-    let restaurant = draft("lampare-restaurant/place/lampare-restaurant.ron");
-    let beach = draft("open-canopy/place/open-canopy-and-tables.ron");
+fn the_restaurant_and_the_canopy_stand_where_they_were_measured() {
+    let restaurant = placed("open/lampare-restaurant.ron");
+    let beach = placed("ours/open-canopy-and-tables.ron");
     let measured = [
         ("lampare-restaurant", &restaurant[0], RESTAURANT),
         ("open-canopy", &beach[0], CANOPY),
@@ -186,7 +235,7 @@ fn the_castle_and_the_tower_stand_where_they_were_measured() {
         ("selichente-tower", [38.0146358, 14.2091779], 359.51),
     ];
     for (key, at, north) in measured {
-        let parts = draft(&format!("{key}/place/{key}.ron"));
+        let parts = placed(&format!("open/{key}.ron"));
         let m = MODELS.iter().find(|m| m.key == key).unwrap();
         assert_eq!(parts.len(), 1, "{key}");
         let (model, part) = &parts[0];
@@ -198,17 +247,17 @@ fn the_castle_and_the_tower_stand_where_they_were_measured() {
     }
 }
 
-/// The ground a draft keeps clear of trees holds every corner of its model's solid shapes, and its
+/// The ground a place keeps clear of trees holds every corner of its model's solid shapes, and its
 /// area is the one it was drawn with [m2].
 #[test]
-fn the_drafts_outlines_hold_their_models() {
-    let drafts = [
-        ("tusa-castle/place/tusa-castle.ron", 646.0),
-        ("selichente-tower/place/selichente-tower.ron", 135.0),
-        ("lampare-restaurant/place/lampare-restaurant.ron", 425.0),
-        ("open-canopy/place/open-canopy-and-tables.ron", 84.0),
+fn the_outlines_hold_their_models() {
+    let files = [
+        ("open/tusa-castle.ron", 646.0),
+        ("open/selichente-tower.ron", 135.0),
+        ("open/lampare-restaurant.ron", 425.0),
+        ("ours/open-canopy-and-tables.ron", 84.0),
     ];
-    for (file, area) in drafts {
+    for (file, area) in files {
         let place = &places(file)[0];
         let at = &place.parts[0];
         let (sin, cos) = at.heading_deg.to_radians().sin_cos();

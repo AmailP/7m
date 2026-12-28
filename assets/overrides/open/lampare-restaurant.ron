@@ -1,6 +1,6 @@
-// DRAFT: the game does not read this file yet (m7_scene::placed can). Its form is that of docs/superpowers/specs/2026-12-28-overrides-design.md
-// ("Arco's castle, as the example"). It is to lie in assets/overrides/open/.
-// Credit: ../../../LICENCE.md. Where the figures come from: ../README.md.
+// The game does not read this file yet (m7_scene::placed can). Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Credit: models/LICENCE.md. Where the figures come from: models/landmarks/lampare-restaurant/README.md.
 (
     drawn_from: "The Ministry's lidar; in the plan, the front canopy's depth measured by us on the aerial photo of 2019, its length, the balconies and the margins our own. The model's basis: its README.",
     places: [

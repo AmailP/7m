@@ -22,6 +22,8 @@
 - For developers: `models/build.sh` builds the castle at Castel di Tusa, Torre Selichente, the beach restaurant, an
   open canopy and a table as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
   is to hit; the game does not draw them yet.
+- For developers: every placed model lies in `assets/overrides/`, in the part of its licence group, with the files that
+  say where it stands; Arco's castle and the cypress moved there. The game does not read the folder yet.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
   triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
 - For developers: a landmark's model keeps its normals and its two-sided surfaces when it is read, and is refused when it

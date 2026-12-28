@@ -966,7 +966,7 @@ Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
 - **Driven cars** (`cars/NAME.glb`) are the cars of the car table, each the game's own file as it
   is (`model_files`), the driver's markers with it; its line says so.
 
-Separately, `models/build.sh` builds the tracked `assets/models/trees/<key>.glb` files from
+Separately, `models/build.sh` builds the tracked tree files, `assets/overrides/ours/models/cypress.glb` the one so far, from
 `models/trees/<key>/` and writes each tree's `built.txt`. Tests read the cypress file with the same
 model reader, but the game does not load it yet (see the
 [overrides design note](https://github.com/baol/7m/pull/174)).
@@ -1490,8 +1490,9 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 
 A place's file says what of ours stands there (`m7_scene::placed`;
 [the note](superpowers/specs/2026-12-28-overrides-design.md)). **The game does not read one yet.**
-The example is Arco's draft,
-[`models/landmarks/arco-castle/place/arco-castle.ron`](../models/landmarks/arco-castle/place/arco-castle.ron):
+The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
+and name models and lists of their own part alone. The example is Arco's,
+[`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
 
 | Section | An entry | |
 |---|---|---|
@@ -1507,7 +1508,7 @@ entry, and what the RON parser refuses (an unknown field, say) with its line, al
 
 The far sheet (`<place>.far.json`) has `columns` by `rows` heights from the south-west node, row by
 row from the south, between four `corners` in latitude and longitude. A node's place is its share
-of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place-a-draft)).
+of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place)).
 Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
 refused.
 
@@ -1515,7 +1516,7 @@ refused.
 
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
-`assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
+`assets/overrides/open/models/`. `landmark_models` reads such a file with the cars' own reader: the root
 by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit (one less
 than 10 cm tall is refused), the
 node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
@@ -1526,12 +1527,13 @@ own thickness (`placed::obstacles`). **Not measured or tried yet**, and owed by 
 the obstacles into the world: what they cost a step of the physics, a scripted car scraped along the
 long wall and along the ring, and the pieces of sides under the ground, to be dropped. Its tests read the castle from disk and hold
 the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
-are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
+are lidar survey outputs and lie beside its place's file.
 
 The three buildings of the coast, the open canopy and the table are built the same way, into
 `assets/overrides/open/models/` and `assets/overrides/ours/models/`
-([the list](../models/landmarks/README.md)). `placed_models_tests` reads them with `landmark_models`, holds their
-counts, and reads the drafts of their places; a new one joins its list. `models/landmarks/compare.py` lays the three
+([every placed model](../models/README.md#placed-models)). `placed_models_tests` reads them with `landmark_models` and holds
+their counts; a new one joins its list. It also reads every places' file of `assets/overrides/` and holds what each names to
+the files of its part. `models/landmarks/compare.py` lays the three
 buildings over the lidar.
 
 ### Figures

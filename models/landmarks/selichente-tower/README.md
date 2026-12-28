@@ -20,9 +20,9 @@ under; the ground at its walls differs by 0.2 m (lidar).
 
 For comparison, the tower measures 9.7 by 10.0 m on the photo.
 
-## The place, a draft
+## The place
 
-`place/selichente-tower.ron`, for `assets/overrides/open/`, places it from the lidar, in the form of the
+[`assets/overrides/open/selichente-tower.ron`](../../../assets/overrides/open/selichente-tower.ron) places it from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
 trees. The game does not read it yet.
 

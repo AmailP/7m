@@ -495,13 +495,13 @@ mod tests {
         let trees = crate::tree_models::TREES.map(|k| {
             (
                 format!("models/trees/{k}"),
-                format!("assets/models/trees/{k}.glb"),
+                format!("assets/overrides/ours/models/{k}.glb"),
             )
         });
         let landmarks = crate::landmark_models::LANDMARKS.map(|k| {
             (
                 format!("models/landmarks/{k}"),
-                format!("assets/models/landmarks/{k}.glb"),
+                format!("assets/overrides/open/models/{k}.glb"),
             )
         });
         let placed = crate::placed_models_tests::MODELS

@@ -8,10 +8,10 @@ your option.
 Arco's castle includes figures derived from **Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018**
 (Servizio Geologico), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The [castle's README](landmarks/arco-castle/README.md) describes the source and what was changed
-for the model, skirt height sheet and survey lists. No raw tiles or photographs are included.
+for the model, skirt height sheet and survey lists. The model and its place's files are in `assets/overrides/open/`. No raw tiles or photographs are included.
 
 The three landmarks of the coast (`landmarks/tusa-castle/`, `landmarks/selichente-tower/`,
-`landmarks/lampare-restaurant/`, and their files in `assets/overrides/open/models/`) are licensed the same and
+`landmarks/lampare-restaurant/`, and their files in `assets/overrides/open/`) are licensed the same and
 carry one credit more, for the survey they are sized on: Ministero dell'Ambiente e della Sicurezza
 Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar),
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), <https://gn.mase.gov.it>. Whoever passes them on
@@ -19,7 +19,8 @@ gives that credit and says that the figures were adapted from the survey: places
 read from it and rounded to plain shapes. Each landmark's README lists what was read from it.
 
 The open canopy and the table (`landmarks/open-canopy/`, `landmarks/table/`, and their files in
-`assets/overrides/ours/models/`) are our own work and take nothing from a survey.
+`assets/overrides/ours/`) are our own work and take nothing from a survey. So is the cypress (`trees/cypress/`), drawn by
+eye from a photograph of ours; its README says what it was held against.
 
 The sizes the READMEs mark "photo" are our own measurements, licensed as our own work above. They were made
 on the aerial photo of 2019, which is not in the files. Credit for that photo: Ortofoto AGEA 2019; AGEA;

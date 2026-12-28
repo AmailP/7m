@@ -21,9 +21,9 @@ sizes and its place are our own measurements on the aerial photo, and the rest i
 On the photo the pale area goes on about 2 m past the side by the [restaurant](../lampare-restaurant/README.md), up to
 the rock. It is taken as paving (assumed).
 
-## The places, a draft
+## The places
 
-`place/open-canopy-and-tables.ron`, for `assets/overrides/ours/`, puts the canopy in its place and the
+[`assets/overrides/ours/open-canopy-and-tables.ron`](../../../assets/overrides/ours/open-canopy-and-tables.ron) puts the canopy in its place and the
 [table](../table/README.md) eight times under it, each standing on the game's ground, with the canopy's roof as
 the outline that is to be kept clear of trees. It has the form of the
-[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md) and is a draft: the game does not read it yet.
+[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md). The game does not read it yet.

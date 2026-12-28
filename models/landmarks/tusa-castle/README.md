@@ -46,9 +46,9 @@ their shapes.
 - Left out: a small low house east of `low`, with 4 to 5 m of open court between them (lidar) and a roof of
   its own; the town's houses; the rampart along the cliff.
 
-## The place, a draft
+## The place
 
-`place/tusa-castle.ron`, for `assets/overrides/open/`, places it from the lidar, in the form of the
+[`assets/overrides/open/tusa-castle.ron`](../../../assets/overrides/open/tusa-castle.ron) places it from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
 trees, in one piece with a strip 1 m wide out to `bastion` (own). The game does not read it yet.
 

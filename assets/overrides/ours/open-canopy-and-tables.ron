@@ -1,6 +1,6 @@
-// DRAFT: the game does not read this file yet (m7_scene::placed can). Its form is that of docs/superpowers/specs/2026-12-28-overrides-design.md
-// ("Arco's castle, as the example"). It is to lie in assets/overrides/ours/.
-// Where the figures come from: ../README.md. Credit for the photo: ../../../LICENCE.md.
+// The game does not read this file yet (m7_scene::placed can). Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Where the figures come from: models/landmarks/open-canopy/README.md. Credit for the photo: models/LICENCE.md.
 (
     drawn_from: "Our own work: the canopy's place measured by us on the aerial photo of 2019, the tables' our choice.",
     places: [
