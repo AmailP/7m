@@ -274,33 +274,45 @@ fn chunk_terrain_tiles_its_square() {
     assert!(checked > 100_000 && edge_pts > 1000, "{checked}, {edge_pts}");
 }
 
-/// Dry land under a lake's level is drawn where it is felt, as deep as it lies and as near the lake; only the
-/// lake's own bed, under its water, is left out. A lake 160 m wide behind a bank, a hollow 6 m under its level
-/// on the bank's other side, a road along it.
+/// Ground beside a lake is drawn where it is felt, whatever the lake's level; left out is only the lake's own bed,
+/// with its surface over it. A lake behind a bank; on the bank's other side a hollow 6 m under its level, with a
+/// pond in it that the far view does not have; behind that a second lake, 8 m lower than the first and near
+/// enough to take its level for its own. The surfaces are built as the game does, from a far view's scene.
 #[test]
-fn dry_ground_under_a_lakes_level_is_drawn() {
-    use m7_scene::Cover;
+fn ground_beside_a_lake_is_drawn() {
+    use m7_scene::{format::Water, lattice::Dense, lattice::Lattice, Cover};
     let m = made::middle(made::cell());
-    let (lake, hollow) = ([-180.0, -20.0, -80.0, 80.0], [20.0, 90.0, -80.0, 80.0]);
+    let (high, hollow, pond, lower) = ([-180.0, -20.0, -80.0, 80.0], [20.0, 90.0, -80.0, 80.0], [40.0, 70.0, -50.0, -10.0], [100.0, 230.0, -80.0, 80.0]);
     let within = |p: [f64; 2], b: [f64; 4]| (b[0]..=b[1]).contains(&(p[0] - m[0])) && (b[2]..=b[3]).contains(&(p[1] - m[1]));
-    let height = |p: [f64; 2]| Some(if within(p, lake) { 20.0 } else if within(p, hollow) { 14.0 } else { 22.0 });
-    let map = m7_osm_format::Brick {
-        roads: vec![made::road([m[0] - 200.0, m[1] + 120.0], 400)],
-        waters: vec![m7_osm_format::Water { id: 5, tags: Default::default(), rings: vec![made::ring([m[0] + lake[0], m[1] + lake[2]], [m[0] + lake[1], m[1] + lake[3]])] }],
-        ..Default::default()
-    };
+    let height = |p: [f64; 2]| Some(if within(p, high) { 20.0 } else if within(p, hollow) { 14.0 } else if within(p, lower) { 12.0 } else { 22.0 });
+    let water = |id: u64, b: [f64; 4]| m7_osm_format::Water { id, tags: Default::default(), rings: vec![made::ring([m[0] + b[0], m[1] + b[2]], [m[0] + b[1], m[1] + b[3]])] };
+    let map = m7_osm_format::Brick { roads: vec![made::road([m[0] - 200.0, m[1] + 120.0], 400)], waters: vec![water(5, high), water(6, lower), water(7, pond)], ..Default::default() };
     let mut s = made::joined(&map, &made::ground(made::cell(), height, |_| 0.0, |_| None));
-    // (its level and its nodes, which come from the far view's cells)
-    let at = |j: usize| [m[0] - 600.0 + 60.0 * (j % 21) as f64, m[1] - 600.0 + 60.0 * (j / 21) as f64];
-    s.waters = vec![m7_scene::format::Water { name: "lake".into(), level: 20.0 }];
-    s.water = m7_scene::lattice::Dense { x0: m[0] - 600.0, z0: m[1] - 600.0, cell: 60.0, nx: 21, nz: 21, h: (0..21 * 21).map(|j| within(at(j), lake) as u8 as f32).collect() };
+    // (the lakes' levels and cells, which come from the far view: 16 m nodes, no small pond)
+    let (o, n) = ([((m[0] - 640.0) / 16.0).round() * 16.0, ((m[1] - 640.0) / 16.0).round() * 16.0], 81);
+    let dense = |v: &dyn Fn([f64; 2]) -> f32| Dense { x0: o[0], z0: o[1], cell: 16.0, nx: n, nz: n, h: (0..n * n).map(|j| v([o[0] + 16.0 * (j % n) as f64, o[1] + 16.0 * (j / n) as f64])).collect() };
+    s.waters = vec![Water { name: "high".into(), level: 20.0 }, Water { name: "lower".into(), level: 12.0 }];
+    s.water = dense(&|p| if within(p, high) { 1.0 } else if within(p, lower) { 2.0 } else { 0.0 });
+    let mut far = s.clone();
+    far.grid.fine = Lattice::new(o[0], o[1], 2.0, 8 * (n - 1) + 1, 8 * (n - 1) + 1, m7_scene::format::GRID_TILE);
+    far.cover.cells = Lattice::new(o[0], o[1], 4.0, 4 * (n - 1) + 1, 4 * (n - 1) + 1, m7_scene::format::COVER_TILE);
+    far.grid.far = dense(&|_| 0.0);
+    far.cover.far = dense(&|p| if within(p, high) || within(p, lower) { Cover::Sea } else { Cover::Scrub } as u8 as f32);
+    let ft = Arc::new(m7_scene::SceneTerrain::new(&far));
+    let mut quads = MeshBuilder::new();
+    assert!(road_view::lake_quads(&of(&(far, ft)).0, &mut quads) > 10);
+    let surface = |p: [f64; 2]| {
+        let over = |q: &&[[f32; 3]]| (0..2).all(|a| q.iter().any(|v| v[2 * a] as f64 <= p[a]) && q.iter().any(|v| v[2 * a] as f64 >= p[a]));
+        quads.pos.chunks(6).find(over).map(|q| q[0][1] as f64)
+    };
     let t = Arc::new(m7_scene::SceneTerrain::new(&s));
     let (road, sh) = of(&(s, t));
     let t = &road.terrain;
     for low in [false, true] {
         road_view::LOW_HERE.with(|c| c.set(low));
-        let (mut dry, mut bed, mut missing) = (0, 0, Vec::new());
-        let (a, b) = (key_of(m[0] - 200.0, m[1] - 100.0), key_of(m[0] + 110.0, m[1] + 100.0));
+        // (points: of the hollow, of the pond, of the lower lake, and of the high one's bed left out)
+        let (mut dry, mut small, mut second, mut bed, mut bad) = (0, 0, 0, 0, Vec::new());
+        let (a, b) = (key_of(m[0] - 200.0, m[1] - 100.0), key_of(m[0] + 240.0, m[1] + 100.0));
         for key in (a.0..=b.0).flat_map(|i| (a.1..=b.1).map(move |k| (i, k))) {
             let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
             let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
@@ -309,24 +321,22 @@ fn dry_ground_under_a_lakes_level_is_drawn() {
             for (_, m) in tiles.into_layers().filter(|((_, _, l), _)| *l != road_view::LAYER_WATER) {
                 tops(&m).iter().for_each(|tri| r.add(tri, [0.0, 0.0]));
             }
-            for q in (0..r.nz).flat_map(|k| (0..r.nx).map(move |i| (i, k))).filter(|&(i, k)| r.n[k * r.nx + i] >= 0).map(|(i, k)| (r.at(i, k), r.n[k * r.nx + i])) {
-                let (p, n) = q;
-                let y = t.height_at_bare(p[0], p[1]);
-                if road.scene.cover.at(p[0], p[1]) == Cover::Sea {
-                    bed += (n == 0) as usize;
-                } else if within(p, hollow) && y < 15.0 {
-                    assert_eq!(t.water_near(p[0], p[1]), Some(20.0));
-                    dry += 1;
-                    if n != 1 {
-                        missing.push(p);
-                    }
+            for (p, n) in (0..r.nz).flat_map(|k| (0..r.nx).map(move |i| (i, k))).map(|(i, k)| (r.at(i, k), r.n[k * r.nx + i])).filter(|q| q.1 >= 0) {
+                dry += (within(p, hollow) && !within(p, pond) && t.height_at_bare(p[0], p[1]) < 15.0) as usize;
+                small += within(p, pond) as usize;
+                second += within(p, lower) as usize;
+                if n == 0 && within(p, high) && surface(p) == Some(20.0) {
+                    bed += 1;
+                } else if n == 0 && [high, hollow, lower].iter().any(|&b| within(p, b)) {
+                    bad.push(([p[0] - m[0], p[1] - m[1]], t.height_at_bare(p[0], p[1]), surface(p)));
                 }
             }
         }
         road_view::LOW_HERE.with(|c| c.set(false));
-        assert!(dry > 2000, "{dry} points of the hollow");
-        assert!(bed > 500, "{bed} points of the bed left out: it stays as it was");
-        assert!(missing.is_empty(), "low {low}: {} of {dry} points of the hollow are not drawn: {:?}", missing.len(), &missing[..missing.len().min(3)]);
+        eprintln!("low {low}: {dry} points of the hollow, {small} of the pond, {second} of the lower lake, left out {bed}");
+        assert!(dry > 1500 && small > 200 && second > 1500, "{dry} points of the hollow, {small} of the pond, {second} of the lower lake");
+        assert!(bed > 500, "{bed} points of the high lake's bed left out");
+        assert!(bad.is_empty(), "low {low}: {} points are neither drawn nor under the lake's surface (place, height, surface): {:?}", bad.len(), &bad[..bad.len().min(4)]);
     }
 }
 
