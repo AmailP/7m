@@ -1511,7 +1511,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F11 and Cmd-F or Ctrl-F (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
+(telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -2413,8 +2413,11 @@ preset, also when `auto` quality steps down. On a large screen it is the setting
 most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
 `--resolution 1440` sets it for one run.
 
-**Full screen**: F11, or Cmd-F on a Mac and Ctrl-F elsewhere (a Mac usually keeps F11 for
-showing its desktop), or the drawer's "Window" row, or the window's own button. The game
+A night drive with the high beam on is below 60 frames a second on `high`: 50 to 55 were seen
+at 3200x1800 on one Mac. A smaller size, or `medium`, draws less.
+
+**Full screen**: F11, or the drawer's "Window" row, or the window's own button. (A Mac usually
+keeps F11 for showing its desktop: there use the row or the button.) The game
 opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
 and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
 while notes are being taken: their pins are places on the picture.

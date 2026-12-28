@@ -157,16 +157,12 @@ fn key(
     keys: Res<ButtonInput<KeyCode>>,
     capture: Res<crate::UiCapture>,
     notes: Res<crate::notes::NoteMode>,
-    wheel: Res<crate::wheel::WheelState>,
     mut screen: ResMut<Screen>,
 ) {
     if capture.keyboard || notes.holds() {
         return;
     }
-    // (With the modifier held as one: not a Ctrl that is the player's handbrake, nor AltGr.)
-    let with_cmd = wheel.keys.cmd_down(&keys) && !crate::keymap::alt_held(&keys);
-    let fixed = bindings::keyboard().fixed(Function::FullScreen);
-    if fixed.iter().any(|b| keys.just_pressed(b.key) && (!b.cmd || with_cmd)) {
+    if bindings::keyboard().fixed_pressed(&keys, Function::FullScreen) {
         let full = !screen.full;
         screen.choose_full(full);
     }
@@ -275,7 +271,7 @@ mod tests {
     }
 
     /// The key works while the game drives and over the globe, not while a field has the keys,
-    /// nor in note mode; F alone, or with Alt, is the player's.
+    /// nor in note mode; F, alone or with the command modifier, is another's.
     #[test]
     fn the_key() {
         use bevy::ecs::system::RunSystemOnce;
@@ -289,15 +285,13 @@ mod tests {
             w.insert_resource(keys);
             w.insert_resource(crate::UiCapture { keyboard: typing, ..default() });
             w.insert_resource(crate::notes::NoteMode::default());
-            w.insert_resource(crate::wheel::WheelState::default());
             w.insert_resource(Screen::default());
             w.run_system_once(key).unwrap();
             w.resource::<Screen>().full
         };
-        assert!(pressed(&[], KeyCode::F11, false) && pressed(&[cmd], KeyCode::KeyF, false));
+        assert!(pressed(&[], KeyCode::F11, false));
         assert!(!pressed(&[], KeyCode::F11, true));
-        assert!(!pressed(&[], KeyCode::KeyF, false));
-        assert!(!pressed(&[cmd, KeyCode::AltRight], KeyCode::KeyF, false));
+        assert!(!pressed(&[], KeyCode::KeyF, false) && !pressed(&[cmd], KeyCode::KeyF, false));
     }
 
     #[test]

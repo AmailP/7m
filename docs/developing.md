@@ -597,8 +597,7 @@ refused and the toast says so. Desktop builds only. While the globe is open the 
 globe's (`globe::copy_place`, in the web build too), not the panels'. With the
 command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
 action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
-sound or Cmd-X work the car's own control; nor does a key the game keeps with the modifier
-(Cmd-F, the full screen: `Bindings::fixed_with_cmd`). No new dependency.
+sound or Cmd-X work the car's own control. No new dependency.
 
 The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
 dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
@@ -819,8 +818,7 @@ or Ctrl-R), and is another key than the one without. A file is refused, with its
 when it names a function or a key the game does not know; when one key gives two functions
 that can act at the same time (`Function::shares_a_control_with`: Space is the handbrake and
 the replay's play); when a layout has a key that is reserved, or fixed for a function that
-acts always (F1, Tab, Esc), with `Mod+` or without (one fixed with `Mod+`, the full screen's
-`Mod+KeyF`, leaves the key alone to the layouts); when a function has two keys in one layout,
+acts always (F1, Tab, Esc), with `Mod+` or without; when a function has two keys in one layout,
 or is there twice (the line is the second one's); when a function that acts only while driving, or
 one that takes a position, is under `fixed`; when a variant, of this build or another, holds
 anything but `layouts` of the file's names; or when the throttle, the brake or a steering direction

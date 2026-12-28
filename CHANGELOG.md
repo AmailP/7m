@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Full screen: F11 (Cmd-F on a Mac, Ctrl-F elsewhere), the drawer's "Window" row or `--full-screen on`. The game opens
+- Full screen: F11, the drawer's "Window" row or `--full-screen on`. The game opens
   as you left it.
 - A note keeps the last minute you drove, a `.csv` beside its picture; `7m --replay` drives it again from where it began,
   in the car it was driven in. A connected assistant hears of a new note at once (`wait_for_note`).

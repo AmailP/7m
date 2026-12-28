@@ -46,7 +46,7 @@
     "drawer": ["Tab"],
     "controller_tab": ["F2"],
     "telemetry": ["F3"],
-    "full_screen": ["F11", "Mod+KeyF"],
+    "full_screen": ["F11"],
     "quit": ["Escape"],
     "accept": ["Enter", "NumpadEnter"],
     "back": ["Escape"],
