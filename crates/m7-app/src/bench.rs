@@ -223,9 +223,8 @@ impl Plugin for BenchPlugin {
 
 /// Frames over 16.7, 25 and 50 ms (the whole run, loading included, and the timed part),
 /// each put down to what happened in it or the frame before (rendering of a frame
-/// overlaps the next one's main thread): a preset applied, a far mesh swapped in (with
-/// the chunks it shows), chunk meshes spawned, a long main thread (over 12 ms), else
-/// "render / present".
+/// overlaps the next one's main thread): a preset applied, a cut chunk shown, a long
+/// main thread (over 12 ms), else "render / present".
 fn hitches(tr: &[Row]) -> String {
     let mut out = String::new();
     for (name, sel) in [("whole run", false), ("timed", true)] {

@@ -3065,7 +3065,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
   25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
-  500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,
+  500 fps. `--bench-vsync --bench-trace` (every frame, as it was then: its time, main-thread split,
   chunk meshes spawned and their triangles, far-mesh swaps, preset changes, origin
   moves) showed: in a village crawl and at speed the slow frames are almost all single
   missed refreshes (16.8 / 25 ms) with 1.5-3.5 ms of main thread and no streaming in the
@@ -3229,6 +3229,7 @@ together and is no longer in the repository: `bake/...`, `mosaic.rs` and the fea
 (`low_quality_budget`, `MINOR_BAKES` and others named with a scene pack or a bake). So is what drew those files alone, named on this page
 as it was then: the old streamer (`Streamer::mark_ground`, `stream::far_casts`, `far_ground`, `far_builder`, `walls_centred`), the choice of a
 scene's look (`scene::town_look`: today every scene has the town's), the kerb slabs (`kerb_segment`, `wall::KERB`), the village core (`in_core`)
+the survey tool `drawn_against_felt_survey`
 and `packaging/scenes.txt`. How today's bricks are made and joined is in
 `docs/superpowers/specs/2026-12-25-sources-apart-design.md`. What the car feels and the game
 draws is as described.

@@ -2139,7 +2139,8 @@ pub(crate) mod tests {
     }
 
     /// Each brick parks its own vehicles from its own cut of the map: none stands in one its neighbour parks
-    /// beside their border. On the set of `M7_WORLD`, every brick of it.
+    /// beside their border. On the set of `M7_WORLD` (skipped without it), every brick of it, region by region: a border
+    /// between two level-5 cells is not looked at.
     #[test]
     fn no_two_vehicles_stand_in_each_other_across_a_border() {
         if std::env::var_os("M7_WORLD").is_none() {
