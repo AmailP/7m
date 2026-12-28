@@ -575,14 +575,16 @@ pub(crate) mod tests {
                 let Some(t) = w.terrain.tile_at(q[0], q[1]) else {
                     continue;
                 };
-                let (ri, s, _, _) = t.terrain.nearest_section(q[0], q[1]).unwrap();
-                let (ss, piece) = (t.terrain.samples(ri), t.scene.world.roads[ri]);
-                // (at a corner the section nearest the lane can be the other road's, which may well end there)
+                // (the road it was put on: at a corner the section nearest the lane can be another road's)
                 let on = w.street_at(at[0], at[1], ROAD_REACH, Which::Any).unwrap().whole().id;
-                if piece.id != on {
-                    println!("{at:?}: landed on road {on}, beside the end of road {} at {:.1}", piece.id, ss[ss.len() - 1].s);
-                    continue;
-                }
+                let (ri, s, off) = (0..t.scene.world.roads.len())
+                    .filter(|&r| t.scene.world.roads[r].id == on)
+                    .filter_map(|r| t.terrain.nearest_on(r, q[0], q[1]).map(|n| (r, n.0, n.1.abs())))
+                    .min_by(|a, b| a.2.total_cmp(&b.2))
+                    .unwrap_or_else(|| panic!("{at:?}: road {on} is not where the car landed, {q:?}"));
+                let (ss, piece) = (t.terrain.samples(ri), t.scene.world.roads[ri]);
+                let half = ss.iter().map(|x| x.hw[0].max(x.hw[1])).fold(0.0, f64::max);
+                assert!(off <= half, "{at:?}: {off:.1} m from the middle of road {on}, {half:.1} m wide to a side");
                 let open: Vec<f64> = ss
                     .iter()
                     .filter(|x| x.flags & closed == 0)
