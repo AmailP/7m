@@ -1,6 +1,6 @@
 blender 5.3.1
 in   33a98ba966cf82d5e875305eed0e91babae70eefb39e5b765f0fba95de06d829  models/build.sh
-in   485f0d51df8f151b3ff3115aa51749fc8d90318a75208549c94668a58d2eac2d  models/landmarks/arco-castle/build/001-build.py
+in   5d8f6c7fb385c01790b98f98bd8c301495f98ee05d9876483706a17028990971  models/landmarks/arco-castle/build/001-build.py
 in   eec22d570059f324f66b4ecf92923c1b33252f4b9eab5da4a6fb603844598c90  models/landmarks/arco-castle/rock.json
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
@@ -8,4 +8,4 @@ in   b51497cb6bf29540619786b38d6c85259effa2592f62043e81376837b99b6f89  models/sh
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  d3a353b3cce8ab817619584fef6826f963d38ae27151d624939a2711a89b9d7d  assets/models/landmarks/arco-castle.glb
+out  76fc19c1d1f3fd5394f92a69408ec175d9cf7b2b64aaa8f8803950f27844c3e5  assets/models/landmarks/arco-castle.glb

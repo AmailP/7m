@@ -59,3 +59,58 @@
 ## Review and final checks
 
 Tell `feat/overrides` the review range and evidence once the targeted checks pass, and tell the user in this stream. Address review findings with targeted runs. With latest main merged, run the AGENTS.md full list once: release workspace build and tests, ignored village checks if a scene or road-view change requires them, self-test and wasm build. Compare self-test to the baseline (timing aside); report each result or what was not run. The asset does not change the game view, so there is no gameplay performance claim or screenshot update.
+
+---
+
+# Second part: solid shapes and stage 2's drafts (28 December 2026, after the owner's answers on #174)
+
+The owner's answers make landmarks solid from the first one on and put the castle's files in
+`overrides/open/`. The note was rewritten to them (`feat/overrides`, 28cbc8c0). This part adds the
+solid shapes to the model and prepares the data; still no reader, no game side, nothing drawn.
+
+**Decisions (mine, flagged in the README):**
+
+- A solid is a convex upright prism, one node each: `solid_<part>` where a part has one,
+  `solid_<part>_<n>` from 1 where it has more. A child of the root at its part's place, built about
+  the part's foot. Material `solid`.
+- A wall is one prism per stretch between two traced points, its outline the drawn wall's own
+  mitred corners, its foot the lower of the stretch's two masonry bases, its top the higher of the
+  two tops. So a solid is never less than the masonry; over a sloping top it holds some air.
+- What the model draws as full is one prism (the tower up to its inner level, the palace's room).
+- Every opening is closed to a car: they are dark slabs on a full wall in the drawn model too.
+- The skirts are not solid: they are under the ground.
+- 0.3 m is the test's margin for a masonry corner outside its solid (merlons and window frames
+  stand up to 6 cm proud of a wall).
+
+### Task 4: The solid shapes
+
+**Files:** `models/landmarks/arco-castle/build/001-build.py`, its `README.md`,
+`crates/m7-app/src/landmark_models.rs`; written by the build: the `.glb`, `built.txt`.
+
+- [x] The test first: `solid_of(name) -> Option<&'static str>` names a solid's part; every part has
+  one or more; each solid stands at its part's place, uses `solid` alone, has its corners at two
+  heights with the upper outline over the lower, and is convex (its top's area is its hull's); every
+  drawn corner but the skirts' lies within 0.3 m of a solid seen from above and between that
+  solid's foot and top. Drawn parts keep 1,504 triangles and do not use `solid`. See it fail on
+  today's file.
+- [x] `sides(P2, t, closed)` split out of `wall`, used by both; `solid(part, outline, foot, top)`
+  refuses an outline that is not convex; the build stops at a part without a solid.
+- [x] The drawn parts' geometry is the same as before, compared corner by corner.
+
+### Task 5: Stage 2's drafts, `models/landmarks/arco-castle/place/`
+
+- [x] `survey/far.py rock.json OUT.json` writes `arco-castle.far.json`: the sheet's columns, rows
+  and heights, and its four corners in latitude and longitude, seven decimals. A node's place is
+  read between the corners. Tests: the far corner and a middle node against the inverse series,
+  within 2 cm; heights kept.
+- [x] `arco-castle.ron` in the note's form. Tests: each part's place is its foot's, the ground's
+  outline is the sheet's corners (Python); the file parses and its nodes are the model's parts (Rust).
+- [x] Each says at its head that it is a draft no reader takes.
+
+### Task 6: The map's part, outside the repository
+
+- [x] `arco-castle.json` in the contributor's notes folder, drawn on the map extract alone (ODbL).
+  Check: each point lies in exactly one building of the extract; every wall left standing is held
+  against the model's solids and what still crosses them is reported.
+
+Then the targeted runs, the review, and the full round once.

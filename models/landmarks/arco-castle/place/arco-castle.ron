@@ -1,0 +1,54 @@
+// DRAFT: no reader takes this file yet. Its form is that of docs/superpowers/specs/2026-12-28-overrides-design.md
+// ("Arco's castle, as the example") and may change with the reader. It is to lie in assets/overrides/open/, with the
+// files it names beside it and the model in models/; here they are in ../survey/ and in this folder.
+// Credit: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0. What was made of it: ../README.md.
+(
+    drawn_from: "The Province of Trento's lidar alone (0.5 m). The model's basis: its README.",
+    places: [
+        (
+            label: "Arco's castle",
+            model: "arco-castle",
+            // Each part's foot, where the model has its zero on the lidar's ground. The model's north is the grid's
+            // (UTM 32N), 1.36 degrees east of true north here.
+            parts: [
+                (node: "keep", at: (45.921747, 10.887958),
+                 heading_deg: 1.36, seat: Ground, shown: Always),
+                (node: "summit_tower", at: (45.922635, 10.888722),
+                 heading_deg: 1.36, seat: Ground, shown: Always),
+                (node: "ring_wall", at: (45.922661, 10.888678),
+                 heading_deg: 1.36, seat: Ground, shown: Always),
+                (node: "long_wall", at: (45.922108, 10.887968),
+                 heading_deg: 1.36, seat: Ground, shown: Always),
+                (node: "palace", at: (45.921677, 10.888486),
+                 heading_deg: 1.36, seat: Ground, shown: Always),
+            ],
+        ),
+    ],
+    trees: [
+        (
+            label: "the trees of the castle rock",
+            list: "arco-castle.trees.tsv",
+            // The survey's box less its two boxes over the first houses of the town.
+            outline: [
+                (45.920564, 10.885415), (45.920513, 10.888508), (45.921070, 10.888527),
+                (45.921063, 10.888965), (45.921549, 10.888982), (45.921539, 10.889575),
+                (45.923284, 10.889634), (45.923352, 10.885509),
+            ],
+        ),
+    ],
+    ground: [
+        (
+            label: "the castle rock",
+            kept_from_far: "arco-castle.far.json",
+            // The far sheet's four corners.
+            outline: [
+                (45.921301, 10.887116), (45.921268, 10.889114),
+                (45.923832, 10.889201), (45.923865, 10.887203),
+            ],
+        ),
+    ],
+    // A first survey, of the cliff's upper tier alone: for the stage that reshapes the ground.
+    faces: [
+        (label: "the cliff under the keep and the palace", list: "arco-castle.cliff.tsv"),
+    ],
+)

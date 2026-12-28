@@ -1,8 +1,9 @@
 # Arco's castle
 
-The castle on the rock over Arco, in the Busa: five parts, 1,504 triangles. This is a repository
-model, not part of the running game. It is not compiled in, and no placement, terrain or collision
-reader uses it yet. The trees and cliff traces beside the survey scripts are separate from the model.
+The castle on the rock over Arco, in the Busa: five drawn parts, 1,504 triangles, and beside them
+the plain shapes a car is to hit. This is a repository model, not part of the running game. It is
+not compiled in, and no placement, terrain or collision reader uses it yet. The trees and cliff
+traces beside the survey scripts are separate from the model.
 
 ## Building and placing the parts
 
@@ -16,8 +17,8 @@ The tracked `built.txt` records the inputs and output. The app tests filtered by
 `landmark_models::` and `built_txt` read the GLB with the shared reader and check its form and
 provenance.
 
-The empty root is `arco-castle`; all five mesh nodes are its direct children. The five plain
-materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
+The empty root is `arco-castle`; the five drawn parts and their solid shapes are its direct
+children. The drawn parts' five plain materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
 There are no images or textures. In the GLB, +X is east, +Y up, and −Z north, in metres aligned
 to the ETRS89 / UTM 32N grid. Grid north here is about 1.36° east of true north, from the grid
 convergence at the keep's longitude.
@@ -53,6 +54,61 @@ that bound at each terrain cell centre. The trial's outer three rows are lowered
 respectively, to tuck the sheet beneath the coarser ground it was made for. The asset exports no
 sheet, so any future near or far ground comes from the ground data, not from this GLB.
 
+## What a car hits
+
+Beside each part stand its solid shapes, never drawn: nodes named `solid_<part>_<n>` from 1 (or
+`solid_<part>` for a part with one), in a material of their own, `solid`. Each stands where its
+part's node stands and is built about the part's foot, so it is placed with the part. Each is an
+upright convex prism, to be taken as the game takes a building: an outline seen from above, a foot
+and a top.
+
+| Part | Solid shapes | What they are |
+|---|---:|---|
+| `keep` | 6 | its three standing walls, the low uphill wall and its two stubs; the inside is open |
+| `summit_tower` | 10 | one full block up to the level inside, 8.4 m over its foot, and the walls above it |
+| `ring_wall` | 20 | one for each stretch between two traced points; the inside is open |
+| `long_wall` | 12 | one for each stretch |
+| `palace` | 13 | the room, full; one for each stretch of its walls |
+
+- **A stretch of wall** has the drawn wall's own mitred corners and thickness, the lower of its two
+  bases and the higher of its two tops, as the game takes the walls it draws itself. So the
+  masonry is always inside; where a top slopes, the shape holds some air over it, up to 5.3 m on
+  the long wall. That shows most at the long wall's lower end, which is drawn 1.2 m over the ground
+  and is solid to 5.7 m.
+- **What is drawn full is full**: the tower under its inner level and the palace's room. Whether
+  either is hollow is not known.
+- **Every opening is closed**, as it is in the drawn model, where windows and doors are dark panes
+  on a whole wall: the ring wall's doorway (0.7 m wide), the room's door, the palace's and the
+  keep's windows, the tower's slit. None is wide enough for a car.
+- **The merlons** are inside the keep's walls, whose shapes go up to the merlons' tips.
+- **The skirts have no shape**: they are under the ground.
+
+The build stops at a part without a solid shape and at an outline that is not convex. A test holds
+every corner of the drawn masonry to a shape: within 0.3 m of it seen from above (a choice; frames
+and panes stand up to 6 cm proud) and between its foot and its top.
+
+## The place, a draft
+
+`place/` holds stage 2's data as **drafts: no reader takes them yet**, and their form may change.
+They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
+[design note](https://github.com/baol/7m/pull/174).
+
+- `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
+  the trees' list with its outline; the ground kept from far; the cliff's list.
+- `arco-castle.far.json`: the rock's sheet (`rock.json`) for the view from far, written by
+  `survey/far.py`. **Its form is a proposal.** The sheet is a grid on UTM 32N, so on the map it is
+  turned by 1.36 degrees and its rows run along no parallel. The file gives its four corners in
+  latitude and longitude, and a node's place is read between them: for column `c` of `columns` and
+  row `r` of `rows`, both from 0 at the south-west, take `u = c / (columns - 1)` and
+  `v = r / (rows - 1)`, and add the corners with the shares `(1-u)(1-v)` south-west, `u(1-v)`
+  south-east, `uv` north-east, `(1-u)v` north-west. Over this sheet that is within 1 cm of the
+  projection. Heights are metres above sea level, rows from the south, each from the west. Each cell
+  is cut from its south-west to its north-east corner: the sheet is held under the lidar's ground
+  with that cut alone. Its three outer rows are sunk ("The walls' bases").
+
+What the castle takes the place of on the map is not here: it is drawn on OpenStreetMap, under
+another licence.
+
 ## Surveys
 
 With the original Province tiles in `LIDAR_DIR` (`dtm/*.asc`, `dsm_first/*.asc`), use Python with
@@ -65,6 +121,7 @@ cd models/landmarks/arco-castle
 python3 -IB survey/rock.py  "$LIDAR_DIR" rock.json
 python3 -IB survey/trees.py "$LIDAR_DIR" survey/arco-castle.trees.tsv
 python3 -IB survey/cliff.py "$LIDAR_DIR" survey/arco-castle.cliff.tsv
+python3 -IB survey/far.py   rock.json place/arco-castle.far.json
 python3 -IB survey/test_survey.py
 ```
 

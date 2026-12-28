@@ -1466,7 +1466,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
 `assets/models/landmarks/`. The `landmark_models` test uses the same GLB reader as the cars but
-reads the file from disk; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
+reads the file from disk; the landmark is neither compiled in nor drawn. It also holds the shapes a
+car is to hit (`solid_<part>`, upright prisms) to the drawn walls. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 
 ### Figures

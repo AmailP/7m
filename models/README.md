@@ -84,8 +84,9 @@ writes such names into it; a test holds both
 `models/landmarks/arco-castle/`, with no starting GLB. The build records its inputs in `built.txt`
 and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
 The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
-−Z north; the node translations arrange an assembled preview only. The game does not read or
-compile in this file. Survey lists stay with their source scripts.
+−Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
+`solid_<part>_<n>` are what a car is to hit: upright convex prisms, never drawn. The game does not
+read or compile in this file. Survey lists stay with their source scripts.
 
 ## What a car says to the game
 

@@ -1,5 +1,6 @@
 # Arco's castle: the keep, the summit tower in its ring wall, the wall that climbs between them, and what stands of
 # the palace. One node per part, with its zero at the lidar terrain cell holding its foot. No terrain mesh.
+# Beside each part what a car hits of it: upright convex prisms, never drawn, `solid_<part>` or `solid_<part>_<n>`.
 # Run: models/build.sh arco-castle, or directly:
 #   blender -b --factory-startup --python-exit-code 1 --python models/landmarks/arco-castle/build/001-build.py -- - target/models/arco-castle -
 # (the first and the last argument are the cars' starting file and picture folder, which this build does not have.)
@@ -33,6 +34,7 @@ NEW_MATS.update({
     "stone_pale": (lin("D6D0BE"), 0.0, .9),     # the dressed frames of the keep's large windows
     "opening": (lin("24211E"), 0.0, 1.0),       # windows and doors: dark, as from far
     "rock": (lin("827A69"), 0.0, 1.0),          # the skirts only: bare rock, estimated by eye
+    "solid": (lin("C040C0"), 0.0, 1.0),         # the solid shapes, which are never drawn: a colour nobody takes for stone
 })
 STONE, WORN, PALE, DARK_IN = "stone", "stone_worn", "stone_pale", "opening"
 UP = V((0, 0, 1))
@@ -46,9 +48,9 @@ def opening(part, c, n, w, h, arched=False, m=DARK_IN, proud=.06, sink=.3):
     else: pts += [c + u * w / 2 + UP * h / 2, c - u * w / 2 + UP * h / 2]
     part.prism(pts, n, -sink, proud, m)
 
-def wall(part, pts, t, closed=False, m=STONE, m_top=WORN):
-    """A wall along a line seen from above: pts = [(x, y, top, base)], t its thickness. A step in its top is two points
-    1 cm apart. Corners are mitred; a closed wall ends where it began."""
+def sides(pts, t, closed=False):
+    """The two faces of a wall t thick along a line seen from above, as (left, right) at each of its points. Corners are
+    mitred."""
     k = len(pts); P2 = [V((p[0], p[1])) for p in pts]
     def run(i, step):                                    # the direction of the nearest real stretch before or after a point
         j = i
@@ -59,13 +61,20 @@ def wall(part, pts, t, closed=False, m=STONE, m_top=WORN):
             if d.length > .05: return d.normalized()
             j += step
         return None
-    verts = []; faces = []
+    out = []
     for i in range(k):
         a, b = run(i, -1), run(i, 1); a = a or b; b = b or a
         d = a + b; d = d.normalized() if d.length > 1e-6 else a
         nrm = V((-d.y, d.x)); o = nrm * (t / 2 / max(.5, nrm.dot(V((-a.y, a.x)))))
-        x, y, top, base = pts[i]
-        verts += [(x + o.x, y + o.y, base), (x + o.x, y + o.y, top), (x - o.x, y - o.y, top), (x - o.x, y - o.y, base)]
+        x, y = pts[i][:2]; out.append(((x + o.x, y + o.y), (x - o.x, y - o.y)))
+    return out
+
+def wall(part, pts, t, closed=False, m=STONE, m_top=WORN):
+    """A wall along a line seen from above: pts = [(x, y, top, base)], t its thickness. A step in its top is two points
+    1 cm apart. A closed wall ends where it began."""
+    k = len(pts); verts = []; faces = []
+    for (l, r), (_, _, top, base) in zip(sides(pts, t, closed), pts):
+        verts += [(*l, base), (*l, top), (*r, top), (*r, base)]
     for i in range(k if closed else k - 1):
         p, q = 4 * i, 4 * ((i + 1) % k)
         faces += [[p, q, q + 1, p + 1], ([p + 1, q + 1, q + 2, p + 2], m_top), [p + 2, q + 2, q + 3, p + 3], [p + 3, q + 3, q, p]]
@@ -80,6 +89,28 @@ def steps(line):
         nx, ny = line[i + 1][0] - x, line[i + 1][1] - y; l = math.hypot(nx, ny)
         out += [(x, y, top[0], base), (x + nx / l * .01, y + ny / l * .01, top[1], base)]
     return out
+
+# ------------------------------------------------------------------ what a car hits
+def solid(part, outline, foot, top):
+    """An upright prism a car hits, about the part's foot: its outline seen from above, its foot and its top. The game takes
+    it as it takes a building, so it is convex and stands on nothing else."""
+    o = [V((p[0], p[1])) for p in outline]; k = len(o)
+    turns = [(o[(i + 1) % k] - o[i]).cross(o[(i + 2) % k] - o[(i + 1) % k]) for i in range(k)]
+    if all(c < 0 for c in turns): o.reverse()
+    elif not all(c > 0 for c in turns): raise SystemExit("a solid shape is not convex: %s" % [tuple(p) for p in o])
+    if not top > foot: raise SystemExit("a solid shape from %s to %s" % (foot, top))
+    if not hasattr(part, "solids"): part.solids = []
+    part.solids.append((o, foot, top))
+
+def solid_wall(part, line, t, closed=False):
+    """A wall's solid shapes, one for each stretch of its line [(x, y, top or (before, after), base)]: the drawn wall's own
+    corners, from the lower base of the stretch to its higher top, as the game takes a wall of its own."""
+    at = sides(line, t, closed); k = len(line); two = lambda top: top if isinstance(top, tuple) else (top, top)
+    for i in range(k if closed else k - 1):
+        a, b = line[i], line[(i + 1) % k]
+        if math.hypot(b[0] - a[0], b[1] - a[1]) < .05: continue                          # the 2 cm a closed line ends short of its start
+        (al, ar), (bl, br) = at[i], at[(i + 1) % k]
+        solid(part, [ar, br, bl, al], min(a[3], b[3]), max(two(a[2])[1], two(b[2])[0]))
 
 # ------------------------------------------------------------------ the rock under the castle
 # The 5 m sheet held below the terrain cells (see ../survey/rock.py) bounds the skirts. It is not exported.
@@ -123,7 +154,8 @@ def stands(part, foot, pts, tops, base, t, closed=False):
     `part.skirt` and added when the part is finished, so that both stay closed.)"""
     e0, n0, z0 = foot; k = len(pts); bases = list(base) if isinstance(base, (list, tuple)) else [base] * k
     rel = lambda top: tuple(z - z0 for z in top) if isinstance(top, tuple) else top - z0
-    wall(part, steps([(e - e0, n - n0, rel(top), b - z0) for (e, n), top, b in zip(pts, tops, bases)]), t, closed)
+    line = [(e - e0, n - n0, rel(top), b - z0) for (e, n), top, b in zip(pts, tops, bases)]
+    wall(part, steps(line), t, closed); solid_wall(part, line, t, closed)
     deep = down_along(pts, bases, t, closed)
     if any(d < b - .05 for d, b in zip(deep, bases)):
         wall(skirt_of(part), [(e - e0, n - n0, b - z0, d - z0) for (e, n), b, d in zip(pts, bases, deep)], t, closed, "rock", "rock")
@@ -148,6 +180,7 @@ KDEEP = min(down_along([(KEEP[0] + KC * (u + v), KEEP[1] + KC * (v - u)) for u, 
                                # 2 m under the lowest ground beside it (9 m under the floor), and down to the rock's sheet all round
 MW, MT, NOTCH = 1.5, .6, .9    # a merlon: width (photograph: six on the 14.1 m face, gaps of two thirds of one), thickness and the fork's depth, by eye
 
+def ksolid(part, u0, u1, v0, v1, z0, z1): solid(part, [kp(u0, v0), kp(u1, v0), kp(u1, v1), kp(u0, v1)], z0, z1)
 def kbox(part, u0, u1, v0, v1, z0, z1, m=STONE, m_top=WORN):
     part.prism([kp(u0, v0, z0), kp(u1, v0, z0), kp(u1, v1, z0), kp(u0, v1, z0)], UP, 0, z1 - z0, m, m_top)
 
@@ -162,9 +195,12 @@ def keep():
     p = Part()
     plan = [(-HU, -HV), (HU, -HV), (HU, HV), (HU - KT, HV), (HU - KT, -HV + KT), (-HU + KT, -HV + KT), (-HU + KT, HV), (-HU, HV)]
     p.prism([kp(u, v, KDEEP) for u, v in plan], UP, 0, SILL - KDEEP, STONE, WORN)
+    ksolid(p, -HU, HU, -HV, -HV + KT, KDEEP, TIP)                                        # the three walls that stand, to the merlons' tips
+    for s in (1, -1): ksolid(p, *sorted((s * (HU - KT), s * HU)), -HV, HV, KDEEP, TIP)
     kbox(p, -HU + KT - .05, HU - KT + .05, HV - KT, HV, -1.0, 3.0)                       # what stands of the uphill wall: 233-235 m
+    ksolid(p, -HU + KT - .05, HU - KT + .05, HV - KT, HV, -1.0, 3.0)
     for s in (1, -1):                                                                    # and its stubs at the two ends: 240-241 m
-        u0, u1 = sorted((s * (HU - KT - 1.0), s * (HU - KT + .05))); kbox(p, u0, u1, HV - KT, HV, 2.9, 9.4)
+        u0, u1 = sorted((s * (HU - KT - 1.0), s * (HU - KT + .05))); kbox(p, u0, u1, HV - KT, HV, 2.9, 9.4); ksolid(p, u0, u1, HV - KT, HV, 2.9, 9.4)
     merlons(p, kp(-HU, -HV, SILL), kp(1, 0), kp(0, 1), 2 * HU, 6)                        # south-west: six in the photograph
     side = MT - .02                                                                      # the sides' rows begin 2 cm inside the corner merlons
     merlons(p, kp(HU, -HV + side, SILL), kp(0, 1), kp(-1, 0), 2 * HV - side, 5)          # south-east: five, by the same spacing
@@ -189,10 +225,11 @@ def summit_tower():
     p = Part(); f = 8.4                                                                  # the level inside, 292.6 m
     deep = min(down_along([(TOWER[0] + x, TOWER[1] + y) for x, y in ((-TX, -TY), (TX, -TY), (TX, TY), (-TX, TY))], [TOWER[2] - 4.2] * 4, 0.0, True)) - TOWER[2]
     p.prism([(-TX, -TY, deep), (TX, -TY, deep), (TX, TY, deep), (-TX, TY, deep)], UP, 0, f - deep, STONE, WORN)
+    solid(p, [(-TX, -TY), (TX, -TY), (TX, TY), (-TX, TY)], deep, f)                      # full up to the level inside, as it is drawn
     cx, cy = TX - TT / 2, TY - TT / 2; b = f - .1; hi, sw, low, mid = 14.1, 15.4, 9.3, 12.8
     line = [(-cx, -cy, sw, b), (-2.2, -cy, (sw, 13.8), b), (.65, -cy, (13.8, low), b), (cx, -cy, 9.8, b), (cx, -2.3, (9.8, mid), b),
             (cx, -1.5, (mid, hi), b), (cx, cy, hi, b), (-cx, cy, hi, b), (-cx, -2.2, (hi, sw), b), (-cx, -cy + .02, sw, b)]
-    wall(p, steps(line), TT, closed=True)
+    wall(p, steps(line), TT, closed=True); solid_wall(p, line, TT, closed=True)
     opening(p, (-TX + 2.2, -TY, 4.5), (0, -1, 0), .35, 1.1)                               # the one slit the photograph shows, on the south face
     return p
 
@@ -254,6 +291,7 @@ def palace():
     room = ROOM
     base, top = 236.0, 247.0  # metres above sea level: base about 2 m below ground at the south corner
     p.prism([L(e, n, base) for e, n in room], UP, 0, top - base, STONE, WORN)
+    solid(p, [L(e, n, 0) for e, n in room], base - z0, top - z0)                         # full, as it is drawn
     under = min(down_along(room, [base] * len(room), 0.0, True))
     if under < base:
         skirt_of(p).prism([L(e, n, under) for e, n in room], UP, 0, base - under, "rock")
@@ -279,16 +317,23 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     root = bpy.data.objects.new(ROOT, None); sc.collection.objects.link(root)
-    total = 0
+    total = solids = 0
     for name, foot, make in PARTS:
         part = make(); o = to_obj(name, part); me = finish(o, getattr(part, "skirt", None)); old = o.data; o.data = me; bpy.data.meshes.remove(old); me.name = name
         # Put the pieces together for inspection only. A placement must use the mesh in its own frame.
         o.parent = root; o.location = (foot[0] - KEEP[0], foot[1] - KEEP[1], foot[2] - KEEP[2])
+        hit = getattr(part, "solids", [])
+        if not hit: raise SystemExit("%s has no solid shape: a car would drive through it" % name)
+        for i, (outline, low, high) in enumerate(hit, 1):
+            shape = Part().prism([(q.x, q.y, low) for q in outline], UP, 0, high - low, "solid")
+            s = to_obj("solid_" + name + ("_%d" % i if len(hit) > 1 else ""), shape, tri=True)
+            s.parent = root; s.location = o.location; s.display_type = "WIRE"; s.hide_render = True
         c = checks(o); total += c["tris"]
         zs = [v.co.z for v in me.vertices]; xs = [v.co.x for v in me.vertices]; ys = [v.co.y for v in me.vertices]
-        print("OUT %-13s %4d triangles, open edges %d, long thin %d; foot E %.2f N %.2f at %.1f m; from %.1f to %.1f m over it, %.1f x %.1f m"
-              % (name, c["tris"], c["open_edges"], c["long_thin"], E0 + foot[0], N0 + foot[1], foot[2], min(zs), max(zs), max(xs) - min(xs), max(ys) - min(ys)))
-    print("OUT all parts: %d triangles" % total)
+        solids += len(hit)
+        print("OUT %-13s %4d triangles, open edges %d, long thin %d; foot E %.2f N %.2f at %.1f m; from %.1f to %.1f m over it, %.1f x %.1f m; %d solid shapes"
+              % (name, c["tris"], c["open_edges"], c["long_thin"], E0 + foot[0], N0 + foot[1], foot[2], min(zs), max(zs), max(xs) - min(xs), max(ys) - min(ys), len(hit)))
+    print("OUT all parts: %d triangles, and %d solid shapes, which are not drawn" % (total, solids))
     print("OUT materials:", sorted(m.name for m in bpy.data.materials if m.users))
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, ROOT + ".blend"))

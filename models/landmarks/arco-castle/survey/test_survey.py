@@ -1,11 +1,15 @@
 """Survey checks without the Province's raw tiles. Run with python3 -IB and NumPy."""
 
 import io
+import json
+import math
 from pathlib import Path
+import re
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+CASTLE = Path(__file__).resolve().parents[1]
 
 
 class SurveyTests(unittest.TestCase):
@@ -99,6 +103,42 @@ class SurveyTests(unittest.TestCase):
             "1\t45.921747\t10.887958\t231.3\t45.921677\t10.888486\t100.0",
             "2\t45.921677\t10.888486\t242.5\t45.921747\t10.887958\t90.0",
         ])
+
+    def test_far_sheet_is_the_rocks_and_its_nodes_are_found_between_its_corners(self):
+        from far import place, sheet
+        from lidar import latlon_of_utm32
+
+        rock = json.loads((CASTLE / "rock.json").read_text())
+        far = sheet(rock)
+        self.assertEqual((far["columns"], far["rows"]), (32, 58))
+        self.assertEqual(far["rows_from_the_south"], rock["rows_from_the_south"])
+        for i, j in ((0, 0), (31, 0), (31, 57), (0, 57), (13, 41)):
+            with self.subTest(node=(i, j)):
+                got, want = place(far, i, j), latlon_of_utm32(646330 + 5 * i, 5087035 + 5 * j)
+                off = math.hypot((got[0] - want[0]) * 111_200, (got[1] - want[1]) * 77_400)  # metres a degree here
+                self.assertLessEqual(off, 0.02)
+
+    def test_the_drafts_places_are_the_parts_feet(self):
+        from lidar import latlon_of_utm32
+
+        text = (CASTLE / "place" / "arco-castle.ron").read_text()
+        number = r"(-?[0-9.]+)"
+        found = re.findall(rf'node: "(\w+)", at: \({number}, {number}\)', text)
+        feet = {"keep": (646394.1, 5087086.1), "summit_tower": (646451.0, 5087186.2), "ring_wall": (646447.5, 5087189.0),
+                "long_wall": (646393.9, 5087126.25), "palace": (646435.2, 5087079.3)}
+        want = [(part, *(f"{v:.6f}" for v in latlon_of_utm32(*foot))) for part, foot in feet.items()]
+        self.assertEqual(found, want)
+
+    def test_the_drafts_ground_is_the_far_sheets_box(self):
+        from far import CORNERS
+
+        far = json.loads((CASTLE / "place" / "arco-castle.far.json").read_text())
+        ground = (CASTLE / "place" / "arco-castle.ron").read_text().split("ground: [")[1].split("faces: [")[0]
+        outline = [(float(a), float(b)) for a, b in re.findall(r"\(([0-9.]+), ([0-9.]+)\)", ground)]
+        self.assertEqual(len(outline), len(CORNERS))
+        for got, name in zip(outline, CORNERS):
+            for a, b in zip(got, far["corners"][name]):
+                self.assertAlmostEqual(a, b, delta=1e-6, msg=name)  # (its last digit)
 
 
 if __name__ == "__main__":
