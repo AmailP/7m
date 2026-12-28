@@ -157,6 +157,8 @@ mod origin;
 mod par;
 mod parking;
 mod paths;
+#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
+mod placed;
 mod qr;
 mod quality;
 mod results;
