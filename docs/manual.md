@@ -2019,7 +2019,9 @@ replay) goes on exactly where it was. With at least one note, the picture, a cop
 pins and their texts, and a `.txt` (the screenshot's, plus each note with its pixel and the
 ground point under it: where the camera ray meets the terrain, buildings and walls not
 counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
-data folder when there is no Desktop); a toast says where. The web build copies the notes
+data folder when there is no Desktop); a toast says where. Beside them a `.csv` keeps the last minute you drove
+(about 1.5 MB): `7m --replay` drives it again (see [Telemetry and replay](#telemetry-and-replay)), with
+the command in the `.txt`. The web build copies the notes
 with the location line instead. Notes can be taken over the records pane too (I or F12,
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
@@ -2334,10 +2336,18 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N) and `car` (`scheggia` or `camoscio`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (`scheggia` or `camoscio`). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
-a slow spot can be found by position afterwards. Older recordings without these columns
-still replay.
+a slow spot can be found by position afterwards. After them come the car's attitude (`qw` to `qz`), its
+speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`) and the `area` of the world: with them
+`7m --replay` starts the recorded car where, and as fast as, the first row has it, and puts it
+again wherever it was put in the drive. Older recordings without these columns
+still replay, from the scene's start with la Scheggia.
+
+A replay from a file drives the inputs again and draws nothing: the car is on its standard
+setup, and it parts slowly from the recorded way, sooner where the tyres slide or where the
+recording begins with the clutch slipping (the engine starts at its wheels' speed). The last line
+says how far apart the two ended.
 
 `7m --where [file.csv]` lists where a recorded drive (default: the last one) left the
 asphalt and what it hit:

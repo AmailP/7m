@@ -1257,7 +1257,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("FILE"),
         group: Group::Tools,
-        about: "Headless open-loop replay of a recorded drive's inputs; prints how far the tail got out.",
+        about: "Headless open-loop replay of a recorded drive's inputs, from where its first row has\n\
+                the car (telemetry.csv, or the .csv beside a note); prints how far the tail got out.",
         values: none,
         default: "the last drive's telemetry.csv",
         needs: None,

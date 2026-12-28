@@ -191,7 +191,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · last_drive · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 

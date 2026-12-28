@@ -18,7 +18,7 @@
 //! with the pins and their texts drawn on it, captured once more without the bar or a
 //! text box) and `shot-STAMP.txt` (the screenshot's `.txt`, then `notes: N` and one line
 //! per note with its pixel, where the camera ray through it meets the ground, and its
-//! text). The web build has no files: the location line and the note lines go to the
+//! text) and `shot-STAMP.csv` (the last minute driven, `last_drive`, for `--replay`). The web build has no files: the location line and the note lines go to the
 //! clipboard instead.
 //!
 //! Test hook: `M7_SNAPSHOT_NOTES="X,Y,text;X,Y,text"` with `M7_SNAPSHOT_AT_FRAME=N` adds
@@ -442,6 +442,7 @@ fn notes_update(
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut ui: ResMut<crate::control::ControlUi>,
+    recorder: Res<crate::Recorder>,
     time: Res<Time>,
 ) {
     let nm = &mut *nm;
@@ -522,7 +523,8 @@ fn notes_update(
                 BUSY.store(false, Ordering::SeqCst);
                 return;
             }
-            nm.out = Some(write_text(shot, &lines));
+            let drive = recorder.last_minute();
+            nm.out = Some(write_text(shot, &lines, drive, sim.0.aids.traction));
             nm.phase = Phase::Capture;
             nm.frames = 0;
         }
@@ -607,9 +609,17 @@ fn unfreeze(froze: &mut bool, flags: &mut crate::UiFlags, vt: &mut Time<Virtual>
     }
 }
 
-/// Native: the notes folder, a free base name, the `.txt`. Problems are kept for the toast.
+/// The sidecar's line on the drive's file `csv`, `seconds` long: what replays it.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+fn drive_line(csv: &str, seconds: f64, aids: bool) -> String {
+    let raw = if aids { "" } else { " --raw" };
+    format!("drive: the {seconds:.0} s before, replayed by 7m --replay {csv}{raw}\n")
+}
+
+/// Native: the notes folder, a free base name, the last minute's drive (a recording and its
+/// length), the `.txt`. Problems are kept for the toast.
 #[cfg(not(target_arch = "wasm32"))]
-fn write_text(shot: &Shot, lines: &[String]) -> Out {
+fn write_text(shot: &Shot, lines: &[String], drive: Option<(String, f64)>, aids: bool) -> Out {
     let dir = notes_dir_here();
     let stem = shot
         .clean
@@ -629,7 +639,7 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
     }
     // A free name: never overwrite an earlier set.
     let taken = |b: &str| {
-        ["png", "txt"]
+        ["png", "txt", "csv"]
             .iter()
             .any(|x| dir.join(format!("{b}.{x}")).exists())
             || dir.join(format!("{b}-pins.png")).exists()
@@ -639,8 +649,19 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
         n += 1;
         out.base = format!("{stem}-n{n}");
     }
+    let mut sidecar = shot.rec.sidecar();
+    if let Some((rows, seconds)) = drive {
+        let csv = dir.join(format!("{}.csv", out.base));
+        match std::fs::write(&csv, rows) {
+            Ok(()) => sidecar += &drive_line(&format!("{}.csv", out.base), seconds, aids),
+            Err(e) => {
+                let what = format!("cannot write {}: {e}", csv.display());
+                out.problems.push(what);
+            }
+        }
+    }
     let txt = dir.join(format!("{}.txt", out.base));
-    if let Err(e) = std::fs::write(&txt, notes_text(&shot.rec.sidecar(), lines)) {
+    if let Err(e) = std::fs::write(&txt, notes_text(&sidecar, lines)) {
         out.problems
             .push(format!("cannot write {}: {e}", txt.display()));
     } else {
@@ -650,7 +671,7 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn write_text(_: &Shot, _: &[String]) -> Out {
+fn write_text(_: &Shot, _: &[String], _: Option<(String, f64)>, _: bool) -> Out {
     Out {
         dir: PathBuf::new(),
         base: String::new(),
@@ -1091,6 +1112,15 @@ mod tests {
         assert_eq!(rest.len(), 5);
         // Still one `key: value` per line.
         assert!(t.lines().all(|l| l.split_once(": ").is_some()));
+    }
+
+    #[test]
+    fn the_drives_line_says_how_to_replay_it() {
+        assert_eq!(
+            drive_line("shot-1.csv", 59.98, false),
+            "drive: the 60 s before, replayed by 7m --replay shot-1.csv --raw\n"
+        );
+        assert!(drive_line("shot-1.csv", 12.0, true).ends_with("--replay shot-1.csv\n"));
     }
 
     #[test]
