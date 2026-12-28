@@ -140,7 +140,7 @@ fn sett_place_same_on_the_piece_and_the_whole() {
     let mut pieces = 0;
     let (mut worst, mut cores) = (0.0f64, 0usize);
     for cell in world::tile_cells(scene) {
-        let mut part = world::cut(scene, cell, "", 0);
+        let mut part = world::cut_in(scene, cell, world::MARGIN, world::GROUND_MARGIN);
         if !part.roads.iter().any(|r| r.samples.iter().any(|s| s.surf == surf::STONE)) {
             continue;
         }

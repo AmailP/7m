@@ -2354,7 +2354,7 @@ impl GroundSets {
             }
         }
         // (no line, no level platform and no earth: no set. A platform needs a railway line, and the
-        // baker lays a rail deck along a line's own points: none is dropped)
+        // join lays a rail deck along a line's own points: none is dropped)
         let levels: Vec<(Vec<[f64; 2]>, f64, bool)> = scene
             .world
             .decks
@@ -2644,8 +2644,8 @@ impl GroundSets {
     /// The same set holding the earth behind walls alone (`SceneTerrain::without_ground_set`):
     /// its sources and its marks on the coarse map, its chunks built anew on first use. The
     /// other parts' sources go with their triangles: `platforms`, `deck_records` and
-    /// `decks` are empty here, and the railway's lines dropped (the baker, which samples this
-    /// set, asks for none of them; only a chunk's build of those parts reads them).
+    /// `decks` are empty here, and the railway's lines dropped (only a chunk's build of those parts
+    /// reads them).
     pub fn fill_only(mut self) -> GroundSets {
         self.lines = Vec::new();
         self.platforms = Vec::new();

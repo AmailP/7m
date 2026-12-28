@@ -11,8 +11,7 @@
 //! marks and the run's course are made again from the new figures. A file that does not read
 //! keeps what is there, is reported once (its name, the line and the field) and is tried
 //! again when it changes again. On the lot the list is read again and nothing is rebuilt: its challenges are
-//! built in code, and the list is read there by the globe and the drawer only. A coast
-//! file changed off its scene is checked when that scene is next driven.
+//! built in code, and the list is read there by the globe and the drawer only.
 
 use crate::course_run::Runs;
 use crate::courses::Phase;

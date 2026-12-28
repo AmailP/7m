@@ -429,9 +429,7 @@ fn resolution_borders_are_closed() {
 /// it is drawn from; that the drawn triangles are the set's, bit for bit, is
 /// `drawn_platforms_decks_and_earth_are_the_sets`, and that the set's earth is the walls' own,
 /// `the_earths_triangles_are_the_walls_own` (`m7-scene`'s `tests/ground.rs`). It is kept as a check
-/// of the drawing's f32 vertices against the felt ground. (The other surfaces a car can
-/// stand on are surveyed, with what still stands over the felt ground, by
-/// `drawn_against_felt_survey`.)
+/// of the drawing's f32 vertices against the felt ground.
 #[test]
 fn drawn_ground_is_never_over_the_physics_ground() {
     let (road, sh) = coast();

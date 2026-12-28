@@ -1988,7 +1988,7 @@ while the wheel goes straight on the same kind (up to 3 m a piece, within 1.8 de
 the piece's first step so a bend is not cut, and within 4 mm of the ground at a quarter,
 half and three quarters of its length), so long tracks cost few pieces. Points lie on the
 drawn ground: the physics' level height under the contact (`height_near`) goes through
-the scene's drawn-ground lowering (`mark_ground`, which on the road scenes follows the
+the scene's drawn-ground lowering (which on the roads follows the
 ground drawn up to a few cm lower beside the road); in the training area it is the area's
 own height. Rubber and prints share the graphics preset's budget of quads (800 / 2000 /
 3000), oldest first: a gravel print is three quads, any other piece one. A piece is 80
@@ -2748,7 +2748,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   shadow and the road casts only on `high` (bridge decks): with a high midday sun a slope
   shades little that a player sees. Under the real sky the December sun stands about 29
   degrees up at noon, 11 at 15:30 and 7 at 16:00 (on the coast road, 17 December), so the terrain, the road and the far field cast on
-  `medium` and `high` (`stream::chunk_casts`, `stream::far_casts`). Water, lamps, the verge (grass tufts,
+  `medium` and `high` (`stream::chunk_casts`). Water, lamps, the verge (grass tufts,
   shrubs, posts: small and many) and the masonry faces (2 cm in front of a plain wall face
   that casts the wall's shadow already) still cast none. Measured from the scene's own
   heights along the sun's direction (a scratch test, not kept in the repository: the eye
@@ -3226,7 +3226,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 How the roads of the scene bricks before format v12 were made. The baker told of here worked map and heights
 together and is no longer in the repository: `bake/...`, `mosaic.rs` and the feature files under
 `crates/m7-scene/features/` are in the history up to commit 45e21439, and so are the scene file and the tests that measured it
-(`low_quality_budget`, `MINOR_BAKES` and others named with a scene pack or a bake). How today's bricks are made and joined is in
+(`low_quality_budget`, `MINOR_BAKES` and others named with a scene pack or a bake). So is what drew those files alone, named on this page
+as it was then: the old streamer (`Streamer::mark_ground`, `stream::far_casts`, `far_ground`, `far_builder`, `walls_centred`), the choice of a
+scene's look (`scene::town_look`: today every scene has the town's), the kerb slabs (`kerb_segment`, `wall::KERB`), the village core (`in_core`)
+and `packaging/scenes.txt`. How today's bricks are made and joined is in
 `docs/superpowers/specs/2026-12-25-sources-apart-design.md`. What the car feels and the game
 draws is as described.
 
@@ -3961,7 +3964,7 @@ reach of the side roads).
     set on the track settles on four wheels on the bed and drives 30 m) and
     `drawn_railway_is_felt` (every drawn bed triangle in the set's chunks, full and
     `low`: none over the felt level at its centroid).
-- **Kerbed pavements are felt (`ground::kerb_segment`, stage 2 of *drawn is felt*).** The
+- **Kerbed pavements are felt (`ground::kerb_segment`, stage 2 of *drawn is felt*; until 28 December 2026, no brick has such slabs since).** The
   slabs of the 24 kerbed pavements beside the coast road and the village roads
   (`wall::KERB`, 1 325 points (1 326: the baker decides a kerb's run on the ground, and on
   the new ground one ends a point sooner) 2 m apart, 1.6 m wide, their tops 0.14 m over the
@@ -4206,7 +4209,7 @@ reach of the side roads).
   shaded per wall segment as before), filed where
   that segment starts, as every part of the set is where its own source starts
   (`GroundChunk::anchor`). A scene brick draws what starts in its own cells, and holds all
-  of it (`every_brick_holds_the_ground_set_it_draws`). Until 22 December 2026 the whole
+  of it. Until 22 December 2026 the whole
   chunk was filed under its corner: where a chunk lies across two bricks' border, the walls'
   earth and the kerbs further than a brick's margin (32 m) into the brick without the
   corner were not drawn. The picture's own faces that close the strip's ends
@@ -4631,7 +4634,7 @@ reach of the side roads).
   bridges' stone shading (the road's index, or the first point's metres), junction
   patch surfaces' shading (`junction_view::patch_surface`: the lattice cell's metres) and
   junction islands' kerbs and planting (their centre's metres).
-- **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
+- **Village core (until 28 December 2026; `scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
   or 2 storeys taller (0.2 / 0.55 / 0.25, about one on average; drawn only: footprints,

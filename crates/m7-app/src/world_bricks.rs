@@ -446,7 +446,7 @@ impl Bricks {
 
     /// The scene of felt tile `c`, from its brick and the coarse cells round
     /// it: the brick's cut, its ground (heights plus carving), the far field, its cover and
-    /// the water kept round the cell as `world::cut` keeps them.
+    /// the water kept round the cell as `world::cut_in` keeps them.
     pub fn tile_scene(&self, c: Cell) -> Result<Scene, String> {
         let full = self.full(c.parent(BRICK_LEVEL))?;
         let mut scene = world::recut(&full.scene, c, world::MARGIN);
@@ -665,7 +665,7 @@ impl Bricks {
         let mut out = vec![(*d).clone()];
         for c in cells.into_iter().filter(|&c| Some(c) != home) {
             let mut o = (*d).clone();
-            o.world.tile = Some(m7_scene::format::TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: String::new(), margin: 0.0, bake: 0 });
+            o.world.tile = Some(m7_scene::format::TileRec { face: c.face, level: c.level, i: c.i, j: c.j, margin: 0.0 });
             o.world.kids = c.children(FAR_LEVEL - c.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
             out.push(o);
         }
@@ -720,7 +720,7 @@ impl Bricks {
         d.origin_latlon = m7_scene::s2cell::latlon_of_xyz(self.frame.xyz(start[0], start[1]));
         let dc = self.frame.cell(start[0], start[1], world_bake::DIR_LEVEL);
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
-        d.world.tile = Some(m7_scene::format::TileRec { face: dc.face, level: dc.level, i: dc.i, j: dc.j, area: String::new(), margin: 0.0, bake: 0 });
+        d.world.tile = Some(m7_scene::format::TileRec { face: dc.face, level: dc.level, i: dc.i, j: dc.j, margin: 0.0 });
         d.world.kids = dc.children(FAR_LEVEL - dc.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
         (d, seas.into(), whole)
     }
@@ -1954,7 +1954,7 @@ pub(crate) mod tests {
 
     /// What brick `c` holds of a scene: as far round it as a joined brick reaches.
     fn in_brick(whole: &Scene, c: Cell) -> Scene {
-        world::cut_in(whole, c, "", 0, m7_scene::join::MARGIN, m7_scene::join::MARGIN)
+        world::cut_in(whole, c, m7_scene::join::MARGIN, m7_scene::join::MARGIN)
     }
 
     /// The earth behind terrace walls beside the line between two bricks, further
@@ -2136,5 +2136,46 @@ pub(crate) mod tests {
             assert!(worst < 2e-3, "{} geometry: a vertex of the car {:.1} mm from where it stands", if low { "low" } else { "full" }, worst * 1000.0);
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Each brick parks its own vehicles from its own cut of the map: none stands in one its neighbour parks
+    /// beside their border. On the set of `M7_WORLD`, every brick of it.
+    #[test]
+    fn no_two_vehicles_stand_in_each_other_across_a_border() {
+        if std::env::var_os("M7_WORLD").is_none() {
+            eprintln!("no bricks (M7_WORLD): skipped");
+            return;
+        }
+        let root = crate::world_fetch::home().expect("a set of bricks");
+        // (two footprints: apart along a side of one of them, or in each other)
+        let apart = |a: &[[f64; 2]; 4], b: &[[f64; 2]; 4]| {
+            [a, b].iter().any(|q| {
+                (0..4).any(|i| {
+                    let (p, r) = (q[i], q[(i + 1) % 4]);
+                    let n = [r[1] - p[1], p[0] - r[0]];
+                    let span = |v: &[[f64; 2]; 4]| v.iter().map(|c| c[0] * n[0] + c[1] * n[1]).fold([f64::INFINITY, f64::NEG_INFINITY], |s, d| [s[0].min(d), s[1].max(d)]);
+                    let (x, y) = (span(a), span(b));
+                    x[1] < y[0] || y[1] < x[0]
+                })
+            })
+        };
+        let (mut n, mut bad) = (0, Vec::new());
+        for bricks in Bricks::regions_uncached(&root).unwrap() {
+            let mut all: Vec<(Cell, crate::parking::Parked)> = Vec::new();
+            for b in bricks.two.bricks() {
+                let full = bricks.full(b).unwrap();
+                all.extend(full.parked.iter().map(|p| (b, p.clone())));
+            }
+            n += all.len();
+            for (i, (ba, a)) in all.iter().enumerate() {
+                for (bb, b) in &all[i + 1..] {
+                    if ba != bb && (a.c[0] - b.c[0]).hypot(a.c[1] - b.c[1]) < 15.0 && !apart(&a.corners(0.0), &b.corners(0.0)) {
+                        bad.push(format!("{:?} at {:?} ({}) and {:?} at {:?} ({})", a.kind, a.c, ba.token(), b.kind, b.c, bb.token()));
+                    }
+                }
+            }
+        }
+        assert!(n > 0, "nothing parked in the set");
+        assert!(bad.is_empty(), "{} pairs: {bad:#?}", bad.len());
     }
 }

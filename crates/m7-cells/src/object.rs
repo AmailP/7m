@@ -245,14 +245,6 @@ impl<K: Kind> Row<K> {
     }
 }
 
-/// The first and last leaf numbers under a cell: every cell inside it has its number in
-/// this range, every other cell outside it (S2's `range_min`, `range_max`).
-pub fn id_range(c: Cell) -> (u64, u64) {
-    let id = c.id();
-    let lsb = id & id.wrapping_neg();
-    (id - (lsb - 1), id + (lsb - 1))
-}
-
 /// The objects under one level-5 cell, sorted by (cell number, kind).
 #[derive(Clone, Debug, PartialEq)]
 pub struct List<K> {
@@ -308,39 +300,6 @@ impl<K: Kind> List<K> {
             return Err("brick list: rows out of order".into());
         }
         Ok(List { rows })
-    }
-
-    /// The rows of `c`'s section (every object in cell `c` or below it), and the rest: one
-    /// unbroken run of the table and what is round it.
-    pub fn split(&self, c: Cell) -> (List<K>, List<K>) {
-        let (lo, hi) = id_range(c);
-        let a = self.rows.partition_point(|r| r.id < lo);
-        let b = self.rows.partition_point(|r| r.id <= hi);
-        let mut rest = self.rows[..a].to_vec();
-        rest.extend_from_slice(&self.rows[b..]);
-        (List { rows: self.rows[a..b].to_vec() }, List { rows: rest })
-    }
-
-    /// Two sorted tables as one: where both have a row of the same cell and kind, `newer`'s.
-    pub fn merge(&self, newer: &List<K>) -> List<K> {
-        let mut out = Vec::with_capacity(self.rows.len() + newer.rows.len());
-        let (mut a, mut b) = (self.rows.iter().peekable(), newer.rows.iter().peekable());
-        loop {
-            match (a.peek(), b.peek()) {
-                (Some(x), Some(y)) => match (x.id, x.kind).cmp(&(y.id, y.kind)) {
-                    std::cmp::Ordering::Less => out.push(*a.next().unwrap()),
-                    std::cmp::Ordering::Greater => out.push(*b.next().unwrap()),
-                    std::cmp::Ordering::Equal => {
-                        a.next();
-                        out.push(*b.next().unwrap());
-                    }
-                },
-                (Some(_), None) => out.push(*a.next().unwrap()),
-                (None, Some(_)) => out.push(*b.next().unwrap()),
-                (None, None) => break,
-            }
-        }
-        List { rows: out }
     }
 }
 

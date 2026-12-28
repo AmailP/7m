@@ -8,8 +8,8 @@
 //! brick's margin (`join`'s `MARGIN`), so a brick placed from its own cut of the
 //! map and the whole scene put the same vehicles in the same places. (A vehicle also keeps
 //! clear of those placed before it, so a row of close spots, each deciding the next, could
-//! carry a difference in from beyond the margin; in the bakes for scene pack 6 none does,
-//! `world_bricks`' test counts them.) It walks
+//! carry a difference in from beyond the margin: `no_two_vehicles_stand_in_each_other_across_a_border` holds a
+//! set of bricks to it.) It walks
 //! every street and the other roads through built-up ground kerbside, tries the paved
 //! ground cover (`Cover::Paved`: squares, quays, car parks) along building and wall edges,
 //! and leaves single vehicles in lay-bys of the open main road.

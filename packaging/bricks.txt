@@ -7,6 +7,6 @@
 # write here
 #   base = https://github.com/baol/7m/releases/download/RELEASE
 #   SHA256  FILE.zip
-# Licence and credits: osm/LICENCE.txt and open/LICENCE.txt in the pack.
+# Licence and credits: osm/, open/ and metadata/LICENCE.txt in the pack.
 #
 # No pack is published yet: assets/world/v12/ is filled by hand.

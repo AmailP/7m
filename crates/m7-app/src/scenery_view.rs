@@ -1827,7 +1827,7 @@ fn masonry(
         v += ch;
         course += 1;
     }
-    // The top course: one grey band of cap STONES (joints every block).
+    // The top course: one grey band of cap stones (joints every block).
     let mut j = (u0 / BLOCK).floor() as i64;
     while (j as f64) * BLOCK < u1 {
         let (ba, bb) = ((j as f64 * BLOCK).max(u0), ((j + 1) as f64 * BLOCK).min(u1));

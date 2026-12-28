@@ -257,7 +257,7 @@ fn range_of(whole: &Scene, ri: usize, s0: f64, s1: f64) -> (usize, usize) {
 /// `cell` (a scene brick): its road pieces name the whole roads as `part`'s do. Inside
 /// `part`'s own margin it equals the cut from the whole.
 pub fn recut(part: &Scene, cell: Cell, m: f64) -> Scene {
-    let mut t = cut_in(part, cell, "", 0, m, GROUND_MARGIN);
+    let mut t = cut_in(part, cell, m, GROUND_MARGIN);
     for p in &mut t.world.roads {
         let q = &part.world.roads[p.id as usize];
         let first = q.first + p.first;
@@ -364,15 +364,9 @@ pub fn keyed_pieces(cut: &mut Scene, keys: &[u32]) {
     }
 }
 
-/// The tile of `cell`: what of `whole` its physics needs (see the module text). `bake` is
-/// the whole area's checksum, `area` its name.
-pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
-    cut_in(whole, cell, area, bake, MARGIN, GROUND_MARGIN)
-}
-
-/// [`cut`] with the content reaching `m` beyond the cell and the ground and the cover `gm`
-/// [m].
-pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64) -> Scene {
+/// The tile of `cell`: what of `whole` its physics needs (see the module text), the content reaching `m`
+/// beyond the cell and the ground and the cover `gm` [m].
+pub fn cut_in(whole: &Scene, cell: Cell, m: f64, gm: f64) -> Scene {
     let f = s2frame(whole).expect("a world area");
     let o = Outline { k: f.corners(cell) };
     let (g, gw) = tile_boxes(&f, cell);
@@ -438,7 +432,7 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
     }
     let lines = |v: &[crate::format::Line3]| v.iter().filter(|l| o.meets(l.pts.iter().map(|p| [p[0], p[2]]), m)).cloned().collect::<Vec<_>>();
     Scene {
-        name: format!("{area}:{}", cell.token()),
+        name: cell.token(),
         title: whole.title.clone(),
         attribution: whole.attribution.clone(),
         notes: Vec::new(),
@@ -471,7 +465,7 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
         rough: whole.rough,
         world: WorldExt {
             frame: whole.world.frame,
-            tile: Some(TileRec { face: cell.face, level: cell.level, i: cell.i, j: cell.j, area: area.to_string(), margin: m, bake }),
+            tile: Some(TileRec { face: cell.face, level: cell.level, i: cell.i, j: cell.j, margin: m }),
             roads: pieces,
             kids: Vec::new(),
             parked: Vec::new(),

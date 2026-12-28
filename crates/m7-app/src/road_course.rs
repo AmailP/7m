@@ -266,7 +266,7 @@ pub struct Resolved {
     /// The course's version: the fingerprint of the file's course, or the earlier version
     /// it names as the same course (`challenge_file::Challenge::version`, `same_as`).
     pub version: String,
-    /// The ground's identity, kept with a time (`scene_id`; bricks', their region).
+    /// The ground's identity, kept with a time (the bricks' region).
     pub scene: String,
 }
 

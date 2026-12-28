@@ -577,6 +577,12 @@ pub(crate) mod tests {
                 };
                 let (ri, s, _, _) = t.terrain.nearest_section(q[0], q[1]).unwrap();
                 let (ss, piece) = (t.terrain.samples(ri), t.scene.world.roads[ri]);
+                // (at a corner the section nearest the lane can be the other road's, which may well end there)
+                let on = w.street_at(at[0], at[1], ROAD_REACH, Which::Any).unwrap().whole().id;
+                if piece.id != on {
+                    println!("{at:?}: landed on road {on}, beside the end of road {} at {:.1}", piece.id, ss[ss.len() - 1].s);
+                    continue;
+                }
                 let open: Vec<f64> = ss
                     .iter()
                     .filter(|x| x.flags & closed == 0)

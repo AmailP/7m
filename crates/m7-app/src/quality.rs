@@ -239,7 +239,7 @@ pub enum Step {
 /// windows by their 90th-percentile frame time, so isolated hitches (a chunk upload, a
 /// missed refresh, another program taking the CPU for a moment) never count: only when
 /// one frame in ten is slower than 55 fps in two windows running does it step down.
-/// Frames marked `skip` (streaming spawned or swapped meshes, a preset was applied, the
+/// Frames marked `skip` (a cut chunk was shown, a preset was applied, the
 /// window is unfocused or was resized) are left out.
 #[derive(Clone, Debug, Default)]
 pub struct Governor {
@@ -633,7 +633,7 @@ fn govern(
             g.picked = Some(p);
         }
     }
-    // Frames that say nothing about the steady rate: streaming spawned or swapped meshes
+    // Frames that say nothing about the steady rate: a cut chunk was shown
     // (this frame or the two before: rendering lags the main thread), a preset was
     // applied, the window is unfocused or was resized.
     let act = crate::stream::ACTIVITY.load(Ordering::Relaxed);

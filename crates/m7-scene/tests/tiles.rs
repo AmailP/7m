@@ -40,7 +40,7 @@ fn check(whole: &Scene, at_least: usize) {
             s.spawn(|| loop {
                 let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(&brick) = bricks.get(k) else { break };
-                let mut part = world::cut_in(whole, brick, "", 0, MARGINS[0], MARGINS[1]);
+                let mut part = world::cut_in(whole, brick, MARGINS[0], MARGINS[1]);
                 // (its roads by their own numbers, as a scene brick's)
                 world::keyed_pieces(&mut part, &keys);
                 for &cell in cells.iter().filter(|c| brick.contains(**c)) {

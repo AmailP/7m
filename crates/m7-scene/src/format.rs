@@ -841,12 +841,8 @@ pub struct TileRec {
     pub level: u8,
     pub i: u32,
     pub j: u32,
-    /// The area's name.
-    pub area: String,
     /// How far beyond the cell its content reaches [m].
     pub margin: f64,
-    /// The whole area's checksum.
-    pub bake: u64,
 }
 
 /// A road of a tile: the piece of a whole road of the area, with what the runtime needs

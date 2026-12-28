@@ -167,14 +167,13 @@ pub struct Bench {
 
 /// One frame of the trace: the interval from the previous frame's start to this one's
 /// (what the frame before took, presentation included), this frame's main-thread time,
-/// what streaming did in it (chunk meshes spawned, their triangles, far meshes swapped
-/// in, chunk entities shown), whether a preset was applied, the phase.
+/// how many entities of cut chunks were shown in it, whether a preset was applied, the phase.
 #[derive(Clone, Copy)]
 struct Row {
     t: f32,
     gap_ms: f32,
     main_ms: f32,
-    ev: [u32; 4],
+    shown: u32,
     /// Physics, streaming, HUD main-thread time [ms]; the render origin moved.
     cpu: [f32; 3],
     rebase: bool,
@@ -243,10 +242,8 @@ fn hitches(tr: &[Row]) -> String {
             let prev = [tr[i - 1], tr[i - 2]];
             let c = if prev.iter().any(|q| q.preset) {
                 "preset applied"
-            } else if prev.iter().any(|q| q.ev[2] > 0) {
-                "far mesh swap"
-            } else if prev.iter().any(|q| q.ev[0] > 0) {
-                "chunk meshes spawned"
+            } else if prev.iter().any(|q| q.shown > 0) {
+                "cut chunk shown"
             } else if tr[i - 1].main_ms > 12.0 {
                 "main thread"
             } else {
@@ -427,8 +424,7 @@ fn frame_end(
     {
         static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
         static PRESETS: AtomicU64 = AtomicU64::new(0);
-        let ev =
-            std::array::from_fn(|i| crate::stream::EVENTS[i].swap(0, Ordering::Relaxed) as u32);
+        let shown = crate::stream::SHOWN.swap(0, Ordering::Relaxed) as u32;
         let c = crate::quality::CHANGES.load(Ordering::Relaxed);
         let preset = PRESETS.swap(c, Ordering::Relaxed) != c;
         let t = (now - *T0.get_or_init(|| now)).as_secs_f32();
@@ -437,7 +433,7 @@ fn frame_end(
             t,
             gap_ms: b.gap_ms,
             main_ms: main_ms as f32,
-            ev,
+            shown,
             cpu: cpu.map(|x| x as f32),
             rebase: rebase.delta.is_some(),
             preset,
@@ -545,9 +541,9 @@ fn frame_end(
                 println!("{r}");
                 println!("{}", hitches(&b.trace));
                 if let Some(path) = &b.cfg.trace {
-                    let mut out = String::from("t_s\tframe_ms\tmain_ms\tchunk_meshes\tchunk_tris\tfar_swaps\tshown\tpreset\tmeasure\tkmh\tphysics_ms\tstream_ms\thud_ms\trebase\n");
+                    let mut out = String::from("t_s\tframe_ms\tmain_ms\tshown\tpreset\tmeasure\tkmh\tphysics_ms\tstream_ms\thud_ms\trebase\n");
                     for q in &b.trace {
-                        out += &format!("{:.4}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1}\t{:.2}\t{:.2}\t{:.2}\t{}\n", q.t, q.gap_ms, q.main_ms, q.ev[0], q.ev[1], q.ev[2], q.ev[3], q.preset as u8, q.measure as u8, q.kmh, q.cpu[0], q.cpu[1], q.cpu[2], q.rebase as u8);
+                        out += &format!("{:.4}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{:.1}\t{:.2}\t{:.2}\t{:.2}\t{}\n", q.t, q.gap_ms, q.main_ms, q.shown, q.preset as u8, q.measure as u8, q.kmh, q.cpu[0], q.cpu[1], q.cpu[2], q.rebase as u8);
                     }
                     let _ = std::fs::write(path, out);
                 }

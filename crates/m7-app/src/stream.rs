@@ -11,18 +11,11 @@ pub const MAX_JOBS: usize = 6;
 #[allow(dead_code)] // (the landmarks' shapes below)
 const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
 
-/// Streaming events for `--bench`'s frame trace (counted up, read and reset by the bench):
-/// chunk meshes spawned, their triangles, far meshes swapped in, chunk entities shown.
-pub static EVENTS: [std::sync::atomic::AtomicU64; 4] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+/// Entities of cut chunks shown, for `--bench`'s frame trace (read and reset by the bench).
+pub static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Counted up when a cut chunk is shown (the governor leaves those frames out).
 pub static ACTIVITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-fn event(i: usize, n: u64) {
-    EVENTS[i].fetch_add(n, std::sync::atomic::Ordering::Relaxed);
-    ACTIVITY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
 
 /// A chunk's bricks and the larger places round them, uploaded a few a frame and shown
 /// together: until then the views draw the chunk whole (`choice`).
@@ -49,7 +42,8 @@ impl Cut {
         }
         if self.waiting.is_empty() && !self.shown {
             self.shown = true;
-            event(3, self.parts.len() as u64);
+            SHOWN.fetch_add(self.parts.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            ACTIVITY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             for (e, p) in &self.parts {
                 commands.entity(*e).insert((p.clone(), Visibility::Inherited));
             }
@@ -200,9 +194,12 @@ pub fn style_chunk_entity(
         Some(r) => {
             // Measured from the centre of the entity's own box (`use_aabb`), not from the
             // chunk's corner; the 180 m added is about half a chunk's diagonal (181 m).
+            // (WebGL2 cannot draw a faded range: the pipeline fails validation and the page
+            // stops. There it is a hard cut at the band's middle.)
+            let fade = if cfg!(target_arch = "wasm32") { 210.0..210.0 } else { 180.0..240.0 };
             e.insert(bevy::camera::visibility::VisibilityRange {
                 start_margin: 0.0..0.0,
-                end_margin: (r + 180.0)..(r + 240.0),
+                end_margin: (r + fade.start)..(r + fade.end),
                 use_aabb: true,
             });
         }

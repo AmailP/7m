@@ -495,12 +495,8 @@ level crossing the rails are flush with the asphalt (their heads are drawn on it
 paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
 verge in one step.
 
-The kerbed pavements beside the coast road and in the villages are felt as they are
-drawn: a wheel that mounts one rides on its top, 14 cm over the asphalt's edge as baked,
-and grips as on paving (before, it sank into the slab to the pavement under it). The
-kerb's face is a steep 1 cm ramp: a wheel climbs it as a step. Where a pavement would lie
-on a road's asphalt (on the hairpin of Via Dante Alighieri, and by a centimetre or two on
-a few bends) it stops at the asphalt's edge, so the carriageway feels as before.
+The pavements beside the streets and at their junctions are felt as they are drawn: a wheel that mounts one
+rides on its top, 12 cm over the asphalt's edge, and grips as on paving.
 
 The four station platforms are felt as they are drawn: a car that climbs onto one (its
 edge stands about 0.45 m over the ballast) rides on its top, 0.9 m over the track's
@@ -1416,8 +1412,8 @@ driven street.)
   The usual line of every car fits on one line in a window 1280 pixels wide.
 - Top right: frame rate and physics rate; on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
-  folder**, **from a zip**) and their format. On a road scene also the kilometre along the route and the
-  next place.
+  folder**, **from a zip**) and their format. On a road also its name in a town and the kilometre along
+  the nearest main road.
 - Top right, below them: the minimap, the ground seen from straight above the car with
   the car's heading up; the yellow arrow in the middle is the car. The compass in its
   bottom-right corner is a needle whose red end points north. It turns with the car
@@ -2455,8 +2451,8 @@ again every frame: a CPU three times slower), `--bench-load MS` with `--bench-lo
 and `--bench-gov-up S` (an artificial load to watch the governor step down and back up),
 `--bench-switch S:PRESET,...` (pick a preset at S seconds, as the drawer row does),
 `--bench-vsync` (with vsync: the report then counts frames over 16.7, 25 and 50 ms and
-puts each down to a cause), `--bench-trace FILE` (every frame's time and what streaming
-did in it),
+puts each down to a cause), `--bench-trace FILE` (every frame's time and the chunks
+shown in it),
 `--bench-label TEXT`, `--bench-out FILE` (appends one tab-separated line). For example:
 
 ```sh

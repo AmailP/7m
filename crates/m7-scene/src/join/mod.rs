@@ -288,7 +288,7 @@ impl Base {
         s.props.extend(signs);
         s.places = names;
         s.grid.fine = fine(&land);
-        s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: String::new(), margin: MARGIN, bake: 0 });
+        s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, margin: MARGIN });
         s.structures = things::culverts(map, &roads, &plan);
         s.world.roads = roads.pieces;
         s.structures.extend(roads.structures);

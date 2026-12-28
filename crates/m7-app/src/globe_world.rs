@@ -2,15 +2,15 @@
 //! them are on this disk, the places, and where each area starts.
 //!
 //! The world is a folder of scene bricks (`v12/`, `world_bricks`), laid out the same in a
-//! baked folder, in a zip, in the bucket and in the cache: the index names the level-5
-//! cells, each cell's list names its bricks, and beside each list lie its places. Following the lists is how
+//! baked folder, in a zip, in the bucket and in the cache: the indexes name the level-5
+//! cells, each cell's list names its bricks. Following the lists is how
 //! anything knows what exists; nothing here looks at a file's name to learn it.
 //!
 //! It is read through a [`Reader`]: a folder ([`Folder`]), or a source of `world_fetch`
 //! ([`Fetched`]: a folder, a zip, or a download with its cache).
 //!
-//! No geometry is read: a region's places and starts are its headers' and its places
-//! lists' (`world_bricks::Bricks::directory`), its tiles the cells of the bricks its lists
+//! No geometry is read: a region's places and starts are its headers'
+//! (`world_bricks::Bricks::directory`), its tiles the cells of the bricks its lists
 //! name. A list that cannot be read is noted (`Listing::unread`).
 
 use m7_scene::s2cell::{self, Cell};
@@ -31,7 +31,7 @@ pub trait Reader: Send + Sync {
     }
 }
 
-/// A folder of scene bricks (holding `index.m7i`, `osm/`, `open/`): a bake's.
+/// A folder of scene bricks (holding `osm/` and `open/`): a bake's.
 #[cfg(test)]
 pub struct Folder(pub PathBuf);
 

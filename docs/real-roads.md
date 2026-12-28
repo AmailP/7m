@@ -21,9 +21,8 @@ baker" on this page is that one, "the scene file" is what it wrote, and the file
 place was made from and how; features it says were drawn by hand are not in today's bricks. The places are driven as scene bricks, in the world scene:
 `7m --scene world --baked-url DIR`, or `7m --scene world` with the bricks in
 `assets/world/v12`. `--at TOWN` starts at a
-place name (prefix, e.g. `--at Finale`). On a road scene the HUD's top right
-shows the scene, the kilometre along the route, the distance to the town at the end of
-the route ahead and the next place.
+place name (prefix, e.g. `--at Finale`). The HUD's top right
+shows the street's name in a town and the kilometre along the nearest main road.
 
 **Getting the scene data.** A clone has the small inputs (`window.json`, `ortho.json`, the
 OpenStreetMap extracts); the elevation
@@ -257,13 +256,8 @@ lighter paving, joined to the street without a step; `setts: true` paves one in 
 setts (`paint::SETTS`), the same paving as a stone street's with its fans running north,
 drawn and felt as stone off the streets' asphalt, up to a street's last point: the station
 yard and the parking square by Via Littorio), the seafront parapet and the
-harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
-surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
-refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making)),
-v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
-`Spec::drawing`, `DRAWING_TOWN` for every scene since scene pack 6; the game draws a
-scene of `DRAWING_TOWN` with the Cefalù town work's look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
-keeps its look); the game still reads v3 files.
+harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. (None of these is in today's bricks, whose streets, squares and
+walls are the map's.)
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets

@@ -166,7 +166,7 @@ flowchart TB
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
@@ -515,10 +515,10 @@ Points that hold the design together:
   scene's chunks have the same mesh (`rails_view::Ground`), its pieces read from the rail
   lines of the world tile in memory, the ones its obstacles are made of.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
-  the terrain (the railway bed, kerbs, station platforms, the rules' level platforms, rail bridge decks' tops and the
+  the terrain (the railway bed, station platforms, the rules' level platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
   triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene alone. The views draw a chunk's
-  triangles, each filed where its wall, kerb or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'
+  triangles, each filed where its wall or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'
   strip lies on the earth behind walls by the same rule that draws it, `drawn_earth`) and
   `SceneTerrain` answers the wheels from the same triangles, so the picture
   and the physics cannot drift apart there. A coarse map turns a lookup away at once

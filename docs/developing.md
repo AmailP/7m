@@ -364,11 +364,10 @@ nearest name, `did you mean --car?`), a missing value, a value that is not one o
 option's names or not a number of the right form, an option given twice, a sub-option
 without its option (`--raw` without `--replay`), `--opt=value`, and a word that is not an
 option. Checks that need the world are made when it is built and fail the same way: a
-road scene whose baked file is missing, an `--at` name the scene does not know, a
+world without bricks, an `--at` name the scene does not know, a
 `--setup` the car does not have. In the browser the message goes to the page's loading
 line and the game does not start; that includes `?setup=NAME` for a setup saved in
-another browser (each browser keeps its own). When the page cannot download the road
-scene it still starts in the parking lot, without `?at=`. A `-psn_...` argument, which
+another browser (each browser keeps its own). A `-psn_...` argument, which
 macOS may add when Finder opens the app, is ignored.
 
 | Option | Effect |
@@ -686,29 +685,6 @@ cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
 `--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
 down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
 braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
-
-What is drawn against what the wheels feel, along the whole Tusa - Cefalù route (about
-half a minute; needs the baked scene):
-
-```sh
-cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
-M7_SURVEY_OUT=cells.csv cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
-    # also a CSV of every 32 m cell holding a disagreement over 5 cm, by kind
-```
-
-It samples every chunk along the road on a 0.5 m raster and compares the top drawn
-surface a car could stand on (faces at most 60 degrees off level) with the top level the
-physics feels there. One row per kind of drawn surface: how many points agree within
-2 cm, and how many stand under or over the felt ground in bins (-50 cm, -10, -2, +2,
-+10, +50), with the worst of each and its place. Over means the car would sink into what
-is drawn, under that it would float over it. Read the rows with the kind in mind: the
-railway's two rows include the overhead line and the platforms where they are the top
-drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
-sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
-the felt ramp (4 to 15 cm). Beside the track, the platforms (within 90 m of a station
-building) are a row apart from the caps and the rest; off the track, the road ends'
-barriers apart from the minor roads; and in the scenery layer the railway's bridge decks
-and the viaducts the track runs on apart from the road viaducts and the arches' masonry.
 
 ### The places to check
 
@@ -1808,7 +1784,7 @@ where on the road the slow frames were (see [the guide](manual.md#telemetry-and-
 
 ## Web build
 
-A browser version (WebGL2; the parking lot and the Tusa to Cefalù road, keyboard and gamepad, no
+A browser version (WebGL2; the parking lot, keyboard and gamepad, no
 force feedback) is built by hand with a script, not in CI:
 
     rustup target add wasm32-unknown-unknown

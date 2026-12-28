@@ -13,8 +13,7 @@
 //! - **Far objects** (level 9): their patches (one per mid cell) except those under a mid
 //!   shown, and their lakes.
 //! - **The sea**: a surface at the sea level of the far cells within its reach (each
-//!   level-9 header's own, `World::sea_within`; none, none drawn), as a road scene's sea
-//!   plane (`road_view::spawn_road`), over the seabed the chunks and patches draw,
+//!   level-9 header's own, `World::sea_within`; none, none drawn), over the seabed the chunks and patches draw,
 //!   `SEA_REACH` round the car: flat within the chunks' reach, as the chunks, and lowered
 //!   for the curvature beyond it, as the patches are.
 //!
