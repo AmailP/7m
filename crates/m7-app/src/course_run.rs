@@ -1011,8 +1011,8 @@ fn lot_courses(sim: &crate::sim::Sim) -> Option<(Vec<Course>, Option<OnDeck>)> {
     ))
 }
 
-/// The runs on the earth's own ground open now: the coast run, on its scene file or on
-/// scene bricks (`road_course::here`), its course and the run; none elsewhere.
+/// The runs on the earth's own ground open now: the coast run
+/// (`road_course::here`), its course and the run; none elsewhere.
 fn earth_courses(sim: &crate::sim::Sim) -> Option<(Course, std::sync::Arc<Resolved>)> {
     let r = road_course::here(sim)?;
     Some((road_course::course(&r), r))

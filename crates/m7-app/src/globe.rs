@@ -26,8 +26,7 @@
 //! Every challenge on the earth (`challenge_list`) has a ring of its own at its start box,
 //! gold with a dark line round it where an area's is white, and its name beside it close
 //! in. A click within a challenge's ring chooses its box: Enter lands the car exactly in
-//! it, facing the run's way (`globe_jump`). Nothing is accepted on arrival: the world
-//! scene has no runs (the coast run is on the tusa-cefalu scene of the pack).
+//! it, facing the run's way (`globe_jump`). Nothing is accepted on arrival.
 //!
 //! A click chooses a place (a pin); Enter drives there, in one camera move from the globe
 //! down to the back of the car (`shot`, `globe_shot`): the world scene becomes the

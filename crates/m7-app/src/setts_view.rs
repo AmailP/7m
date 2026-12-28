@@ -141,7 +141,7 @@ pub(crate) fn material(preset: Preset, images: &mut Assets<Image>) -> StandardMa
     }
 }
 
-/// The setts' one material, for a scene file's chunks and a brick's: made for the preset in
+/// The setts' one material, for every brick's chunks: made for the preset in
 /// force and made again when the pattern that asks for changes (replaced in place, so the
 /// chunks drawn keep their material). Making the 1024 pattern takes about half a second: the
 /// views ask for it when a scene is loaded or the quality changes, not when the first stone

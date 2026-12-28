@@ -234,7 +234,7 @@ impl Tangent {
         }
     }
 
-    /// The scene bricks' frame (format v11) for a place at (lat, lon) [deg]: the frame of
+    /// The scene bricks' frame for a place at (lat, lon) [deg]: the frame of
     /// the level-5 cell holding it ([`Tangent::of_cell`]), its origin at the cell's centre.
     /// It depends on the cell alone, so every area baked under the cell is in the same
     /// frame.
@@ -266,7 +266,7 @@ impl Tangent {
     }
 }
 
-/// Where a scene's metres lie on the earth, as the scene file records it
+/// Where a scene's metres lie on the earth, as the scene records it
 /// (`m7_scene::world::georef`): what turns a place of the scene into latitude and longitude.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Georef {

@@ -524,7 +524,7 @@ fn courses_on(at: Placement) {
 }
 
 /// Go in a world for the coast run's entry where no region holds the coast road (these
-/// bricks are the deck's alone): refused in plain words, no scene file is opened and the car
+/// bricks are the deck's alone): refused in plain words, no other scene is opened and the car
 /// stays where it was; the yard on the deck is offered, from the same spot. (With the coast
 /// road in the bricks Go reaches the box: `road_bricks_tests`.)
 #[test]
@@ -553,7 +553,7 @@ fn deck_go_to_the_coast_is_refused_in_a_world_without_it() {
     assert_eq!(
         (sim.scene, sim.scene_gen),
         (scene, gen),
-        "no scene file opened from the world"
+        "no other scene opened from the world"
     );
     assert_eq!(own(&sim, Some(at)), before, "the car not moved");
     assert_eq!(course_run::go_refused(&r, &sim, yard), None);

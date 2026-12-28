@@ -18,7 +18,7 @@
 //! would lie over another track's bed (a line continuing its own track end to end is that
 //! track). No platform lies on a road or a level crossing (a test holds it), so none is cut
 //! there. The level platforms' tops (`crate::decks`). And the railway bridge decks' tops
-//! (`deck_tris`): girder, arch and street decks
+//! (`deck_tris`): girder and arch decks,
 //! flat across at the formation from parapet to parapet (`PARAPET`), felt where they stand
 //! over the bed (past its shoulder's crossing of the formation, 2.16 m out); their sides
 //! are the parapets (drawn walls, not felt); behind each end a fill (`deck_end_tris`) falls
@@ -41,7 +41,7 @@
 //! `backfill::ROUGHNESS` (the one kind not made at 0).
 //!
 //! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
-//! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same
+//! or on the spot by a lookup) and kept. It is a pure function of the scene: the same
 //! bits whatever asked for it first, in whatever order, on any thread, at any graphics
 //! setting. Lookups away from the track cost one slot load and a branch.
 //!
@@ -1101,10 +1101,12 @@ pub fn slab_segment(
     switched
 }
 
-/// A station building (the baker gives `building=train_station` a hipped roof and the
-/// stations' ochre; Castel di Tusa's is cream).
+/// The ochre of a railway station's walls, by which its building is known (no other house has it).
+pub const STATION: [u8; 3] = [222, 176, 100];
+
+/// A station building (the join gives `building=train_station` a hipped roof and `STATION`).
 pub fn is_station(b: &Building) -> bool {
-    matches!(b.wall_rgb, [222, 176, 100] | [236, 226, 198]) && b.roof == roof::HIP
+    b.wall_rgb == STATION && b.roof == roof::HIP
 }
 
 /// Mean of a footprint's points.
@@ -1369,8 +1371,8 @@ pub fn platform_tris(
 /// picture's parapet, `structures_view::rail_bridge`: 0.35 m thick; kept, flagged).
 pub const PARAPET: f64 = 0.35;
 
-/// The railway's bridge decks that carry a top (`rail_decks`' records: girder, arch and
-/// street decks, two points or more), in the scene's order.
+/// The railway's bridge decks that carry a top (`rail_decks`' records: girder and
+/// arch decks, two points or more), in the scene's order.
 pub fn deck_records(scene: &Scene) -> Vec<Scenery> {
     scene
         .scenery
@@ -3173,7 +3175,7 @@ mod tests {
                 roof: roof::HIP,
                 roof_h: 2.0,
                 ridge: 0.0,
-                wall_rgb: [222, 176, 100],
+                wall_rgb: STATION,
                 roof_rgb: [150, 80, 60],
                 marks: Default::default(),
             }],

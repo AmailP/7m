@@ -292,9 +292,7 @@ fn the_reset_key_knows_the_course_all_along_on_bricks() {
     println!("{} of {} points unknown:\n{}", unknown.iter().map(|r| back(r) / 2.0).sum::<f64>(), pts.len(), text.join("\n"));
     println!("{divided} points where the road is divided");
     assert!(wrong.is_empty(), "{divided} points on the divided road, {} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
-    // (bricks of format v11 have the two carriageways as one road)
-    let two = crate::world_folders::are_at(&crate::world_store::folder().expect("the bricks' folder"));
-    assert!(divided > 0 || !two, "no divided road on the course");
+    assert!(divided > 0, "no divided road on the course");
     // (20 m, a choice: about five cars' lengths)
     assert!(unknown.iter().all(|r| back(r) < 20.0), "{}", text.join("\n"));
 }
@@ -371,7 +369,7 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
 }
 
 /// A road's roughness other than as baked (`--road-roughness`, given to every tile as it is
-/// read) is part of a record's class on bricks as on a scene file, in the same words.
+/// read) is part of a record's class in the world.
 #[test]
 fn a_roughness_set_in_the_world_is_in_the_record_s_class() {
     let Some(g) = bricks() else { return };

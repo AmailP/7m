@@ -1684,7 +1684,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
                 }
                 _ => {
                     // (the values only when they are a short fixed list: not the ones read
-                    // from the scene files or the setups folder)
+                    // from the bricks or the setups folder)
                     let values = if LISTED_FROM_FILES.contains(&o.name) {
                         String::new()
                     } else if o.fixed.is_none() {

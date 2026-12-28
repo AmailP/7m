@@ -121,14 +121,14 @@ pub(crate) fn is_minor_layer(layer: u8) -> bool {
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
 /// the rest goes to a scratch builder that is thrown away. With `split` too (the world
-/// scene's picture bake, `world_bake`), what is kept goes to a builder per (S2 cell of its
+/// bricks' pictures, `world_bake`), what is kept goes to a builder per (S2 cell of its
 /// anchor, layer), and the ground's triangles (`ground`) to a builder per layer, to be
 /// clipped to the cells afterwards.
 ///
 /// In split mode the terrain's plain grid triangles and the drawing calls that make many
 /// triangles from a few numbers (trees, hillside shrubs, masonry: `Call`) are kept as
-/// records, not triangles (`take_grids`, `take_calls`): the picture bake stores them so,
-/// and the game draws them with these same functions.
+/// records, not triangles (`take_grids`, `take_calls`): `world_bake` keeps them so,
+/// and draws them with these same functions.
 #[derive(Default)]
 pub(crate) struct Tiles {
     map: BTreeMap<(i32, i32, u8), MeshBuilder>,
@@ -150,8 +150,8 @@ pub(crate) struct Split {
     pub level: u8,
 }
 
-/// A drawing call that makes many triangles from a few numbers, kept as a record by the
-/// picture bake and drawn by the game with the same function (`draw`), so the triangles
+/// A drawing call that makes many triangles from a few numbers, kept as a record by
+/// `world_bake` and drawn with the same function (`draw`), so the triangles
 /// are the same bits. What it draws at `low` follows `low_geometry` when drawn (the game
 /// sets it per chunk: `with_low`).
 #[derive(Clone, Debug, PartialEq)]
@@ -299,7 +299,7 @@ impl Tiles {
         }
     }
 
-    /// A chunk's square [x0, x1, z0, z1] built for the picture bake (see the type).
+    /// A chunk's square [x0, x1, z0, z1] built for `world_bake` (see the type).
     pub(crate) fn split(keep: [f64; 4], split: Split) -> Tiles {
         Tiles {
             keep: Some(keep),
@@ -414,7 +414,7 @@ impl Tiles {
         }
         let sp = self.split.as_ref().unwrap();
         let cell = sp.frame.cell(x, z, sp.level);
-        assert_eq!(cell.face, sp.face, "the picture bake handles one cube face");
+        assert_eq!(cell.face, sp.face, "a brick's pictures lie on one cube face");
         self.calls.entry((cell.i as i32, cell.j as i32, layer)).or_default().push(c);
     }
 
@@ -446,7 +446,7 @@ impl Tiles {
                     None => (0, 0, layer),
                     Some(sp) => {
                         let c = sp.frame.cell(x, z, sp.level);
-                        assert_eq!(c.face, sp.face, "the picture bake handles one cube face");
+                        assert_eq!(c.face, sp.face, "a brick's pictures lie on one cube face");
                         (c.i as i32, c.j as i32, layer)
                     }
                 }

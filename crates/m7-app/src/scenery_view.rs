@@ -1035,11 +1035,9 @@ pub(crate) fn inside_ring(pts: &[P2], p: P2) -> bool {
     c
 }
 
-/// A monument: a building of bare stone (`STONE_WALLS`: the baker's colours for castles,
-/// ruins, historic buildings and the cathedral) 10 m or more to its eaves. In the scenes
-/// today: Cefalù's cathedral and its old town's tall historic buildings (the Osterio Magno,
-/// the Osterio piccolo and others mapped as historic); Castel di Tusa's castle is drawn as
-/// a ruin before this test, and its headland houses are re-coloured. Drawn whole (not as a
+/// A monument: a building of bare stone (`STONE_WALLS`: the join's colours for castles,
+/// ruins, historic buildings and the cathedral) 10 m or more to its eaves. A
+/// ruin is drawn as one before this test. Drawn whole (not as a
 /// row of houses), without a house's windows or door: a row of narrow openings high up on
 /// each wall.
 fn is_monument(b: &Building) -> bool {
@@ -1048,8 +1046,7 @@ fn is_monument(b: &Building) -> bool {
 
 /// The church porches among the buildings (by index): a flat-roofed monument
 /// (`is_monument`) whose ends each touch a bell tower (`roof::KEEP`, `BELFRY_MIN` or taller;
-/// a tower's corner within 1 m of its outline) - Cefalù's cathedral, where the baker puts
-/// the porch between its towers (`Building::roof` of a cathedral).
+/// a tower's corner within 1 m of its outline).
 pub(crate) fn church_porches(bs: &[Building]) -> Vec<usize> {
     let towers: Vec<&Building> = bs.iter().filter(|b| b.roof == roof::KEEP && b.height >= BELFRY_MIN).collect();
     let near = |b: &Building, p: P2| {
@@ -1721,7 +1718,7 @@ const CAP_STONE: [f32; 4] = [0.60, 0.59, 0.56, 1.0];
 const COURSE: f64 = 0.5;
 const BLOCK: f64 = 1.5;
 
-/// `masonry`'s arguments (a recorded call of the picture bake, `road_view::Call`).
+/// `masonry`'s arguments (a recorded call, `road_view::Call`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MasonryArgs {
     pub seed: i64,
@@ -3370,7 +3367,7 @@ mod tests {
         assert_eq!(lifts.len(), 3, "{lifts:?}");
     }
 
-    /// A scene bricks' frame (format v11) for a place: the world frame touching the earth at
+    /// A scene bricks' frame for a place: the world frame touching the earth at
     /// the centre of the level-5 S2 cell holding it (as `geo::Tangent::cells` on the bricks'
     /// branch takes it).
     fn bricks_frame(lat: f64, lon: f64) -> m7_scene::geo::Tangent {

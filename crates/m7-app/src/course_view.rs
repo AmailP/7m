@@ -2,8 +2,8 @@
 //! ground, and its flag stand at all times, placed from the list of challenges
 //! (`challenge_list`): nothing of the run is baked into the scene or read from it to place
 //! them, so the run is a file and an entry, with no rebake. Box, flag and board are drawn
-//! by the one path every challenge's start takes (`world::spawn_start`): on a scene file
-//! by `world` with the lot's starts', in a world scene by `world_starts`. A start is drawn
+//! by the one path every challenge's start takes (`world::spawn_start`): the lot's by
+//! `world`, the world's by `world_starts`. A start is drawn
 //! only for a course built on the ground (`course_run::built`, the list the run reads): a
 //! list entry whose course is not built here, or that has none, has no box and no flag.
 //!
@@ -20,13 +20,12 @@
 //! Drawn only, not solid: the posts stand on the pavement behind the kerb, or beside the
 //! verge, where a car that runs wide is already on the scene's own kerbs and ground, and
 //! the contact model's
-//! obstacles all come from the baked scene (a gate made solid here would be a thing the
-//! scene file does not know, and a post hit would end a run that the timing line
+//! obstacles all come from the bricks (a gate made solid here would be a thing they
+//! do not know, and a post hit would end a run that the timing line
 //! already judges). They are drawn within `MARK_RANGE` of the camera, and cast the sun's
 //! shadow only on the presets that have one (`marks_cast`).
 //!
-//! The marks are drawn from the run's file on the roads there (`course_marks`), one way for a
-//! scene file and for scene bricks: each when the ground under it is in memory, all of them
+//! The marks are drawn from the run's file on the roads there (`course_marks`): each when the ground under it is in memory, all of them
 //! again for another scene, another reading of the list or the files
 //! (`challenge_list::generation`, `--watch-challenges`) or other courses built.
 
@@ -183,8 +182,8 @@ fn drawn_box(t: &dyn Ground, m: crate::challenge_list::Marks, board: Option<[f64
     }
 }
 
-/// The ground the start boxes and flags stand on, as a scene file's terrain and a world
-/// scene's bricks both answer it: one path for both.
+/// The ground the start boxes and flags stand on, as the lot's ground and the world's
+/// bricks both answer it: one path for both.
 pub trait Ground {
     /// The drawn ground's height at `p` (world x, z): a road's surface where a road holds
     /// it, else the ground's.
@@ -464,8 +463,7 @@ pub fn marks_cast(p: crate::quality::Preset) -> bool {
 /// not in memory yet, the course's length [m] and the marks' material.
 type MarksLeft = (StartsKey, Vec<Mark>, f64, Handle<StandardMaterial>);
 
-/// The marks of the coast run built here (`course_run::Runs::coast`), on a scene file as on
-/// scene bricks: each spawned once the ground round it is in memory, all again for another
+/// The marks of the coast run built here (`course_run::Runs::coast`): each spawned once the ground round it is in memory, all again for another
 /// `StartsKey`. A line that does not lie on this ground's street (`Resolved::fits`) is
 /// reported and not drawn.
 #[allow(clippy::too_many_arguments)]
