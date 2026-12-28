@@ -3808,7 +3808,7 @@ reach of the side roads).
   the deepest of 108 over 0.6 m in 17.4 km of wall is 3.98 m). Where two walls stand one behind the
   other, the ground before the second is cut to the terrace between them, not to the road, and the earth behind
   the first lies no higher than that terrace there. Within a cell of a wall's end, where no other wall touches
-  it, nothing behind it is cut: past the end no earth of a wall would hide it. A wall for which nothing was cut has its earth as before. Tests:
+  it, nothing behind it is cut: past the end no earth of a wall would hide it. A closed wall has no end. A wall for which nothing was cut has its earth as before. Tests:
   `the_ground_behind_a_wall_is_the_measured_ground`, `the_ground_between_two_walls_is_the_terrace`,
   `the_ground_at_a_walls_end_is_the_measured_ground`,
   `the_ground_within_a_wall_that_bends_back_is_the_measured_ground`,

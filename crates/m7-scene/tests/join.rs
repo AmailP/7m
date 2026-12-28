@@ -655,31 +655,35 @@ fn the_ground_at_a_walls_end_is_the_measured_ground() {
 /// A wall that bends back beside its own beginning, or closes, holds the ground everywhere but at its ends.
 #[test]
 fn the_ground_within_a_wall_that_bends_back_is_the_measured_ground() {
-    let m = middle(cell());
-    // A place `u` along a ring road of 40 m radius, `out` from the road's middle towards the hill inside it.
-    const R: f64 = 40.0;
-    const HIGH: f64 = 6.0;
-    let round = |u: f64, out: f64| [m[0] + (R - out) * (u / R).cos(), m[1] + (R - out) * (u / R).sin()];
-    let way = 2.0 * std::f64::consts::PI * R;
-    let r = through(7, &(0..=60).map(|i| round(way * i as f64 / 60.0, 0.0)).collect::<Vec<_>>());
-    // (one that closes, and one open for 25 m, whose ends look past each other)
-    for open in [0.0, 25.0] {
-        let hill = |p: P2| 20.0 + if (p[0] - m[0]).hypot(p[1] - m[1]) < R - 6.0 { HIGH } else { 0.0 };
-        let g = ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None);
-        let pts: Vec<[i32; 2]> = (0..=60).map(|i| round(open + (way - open) * i as f64 / 60.0, 6.0).map(|v| (v * 100.0).round() as i32)).collect();
-        let w = Line { id: 3, kind: barrier::RETAINING, pts, ..Default::default() };
-        let t = SceneTerrain::new(&joined(&Brick { roads: vec![r.clone()], barriers: vec![w], ..Default::default() }, &g));
-        // (from 10 m past the wall's one end to 10 m before the other)
-        for u in (open as usize + 10)..(way as usize - 10) {
-            let y = |out: f64| {
-                let p = round(u as f64, 6.0 + out);
-                t.level_height_model(p[0], p[1], 20.0 + HIGH + 1.0) - 20.0
-            };
-            for out in [0.4, 0.8, 1.5] {
-                assert!(y(-out).abs() < 0.3, "open {open} m, {u} m along, {out} m before the wall: {}", y(-out));
-            }
-            for out in [3.0, 4.0, 6.0] {
-                assert!((y(out) - HIGH).abs() < 0.3, "open {open} m, {u} m along, {out} m behind the wall: {}", y(out));
+    // (off the lines of the ground's nodes by so much, each way)
+    for off in [0.0, 0.7, 1.3] {
+        let m = middle(cell()).map(|v| v + off);
+        // A place `u` along a ring road of 40 m radius, `out` from the road's middle towards the hill inside it.
+        const R: f64 = 40.0;
+        const HIGH: f64 = 6.0;
+        let round = |u: f64, out: f64| [m[0] + (R - out) * (u / R).cos(), m[1] + (R - out) * (u / R).sin()];
+        let way = 2.0 * std::f64::consts::PI * R;
+        let r = through(7, &(0..=60).map(|i| round(way * i as f64 / 60.0, 0.0)).collect::<Vec<_>>());
+        // (one that closes, and two that are open, whose ends look past each other)
+        for open in [0.0, 1.0, 25.0] {
+            let hill = |p: P2| 20.0 + if (p[0] - m[0]).hypot(p[1] - m[1]) < R - 6.0 { HIGH } else { 0.0 };
+            let g = ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None);
+            let pts: Vec<[i32; 2]> = (0..=60).map(|i| round(open + (way - open) * i as f64 / 60.0, 6.0).map(|v| (v * 100.0).round() as i32)).collect();
+            let w = Line { id: 3, kind: barrier::RETAINING, pts, ..Default::default() };
+            let t = SceneTerrain::new(&joined(&Brick { roads: vec![r.clone()], barriers: vec![w], ..Default::default() }, &g));
+            // (all round the closed one; from 5 m past an open one's one end to 5 m before the other)
+            let clear = if open > 0.0 { 5.0 } else { 0.0 };
+            for u in (0..).map(|k| open + clear + 0.5 * k as f64).take_while(|u| *u < way - clear) {
+                let y = |out: f64| {
+                    let p = round(u, 6.0 + out);
+                    t.level_height_model(p[0], p[1], 20.0 + HIGH + 1.0) - 20.0
+                };
+                for out in [0.4, 0.8, 1.5] {
+                    assert!(y(-out).abs() < 0.3, "{off} m off the nodes, open {open} m, {u} m along, {out} m before the wall: {}", y(-out));
+                }
+                for out in [3.0, 4.0, 6.0] {
+                    assert!((y(out) - HIGH).abs() < 0.3, "{off} m off the nodes, open {open} m, {u} m along, {out} m behind the wall: {}", y(out));
+                }
             }
         }
     }

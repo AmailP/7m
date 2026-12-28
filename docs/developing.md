@@ -206,7 +206,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   map (`no_trench_behind_a_wall_of_the_map`), level crossings, railway
   bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
-  minute; `M7_ONLY=TOKEN,...` for some bricks). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
+  minute; `M7_ONLY=TOKEN,...` for some bricks, but for the last one). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
   lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
   where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).

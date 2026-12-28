@@ -575,7 +575,11 @@ pub fn walls(map: &Brick, beside: &Lines, land: &mut Land, roads: &Roads, town: 
     let mut before: Vec<std::collections::BTreeSet<usize>> = vec![Default::default(); runs.len()];
     for (n, run) in runs.iter().enumerate() {
         let ends = beside.ends(n, run);
-        for (p, b, hill) in run.pts.iter().zip(&run.by).zip(&run.hills).flat_map(|((p, by), hill)| by.iter().map(move |b| (*p, b, *hill))) {
+        let along = |i: usize, k: usize| run.pts[i.min(k)..=i.max(k)].windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
+        for (at, p, b, hill) in run.pts.iter().zip(&run.by).zip(&run.hills).enumerate().flat_map(|(at, ((p, by), hill))| by.iter().map(move |b| (at, *p, b, *hill))) {
+            // (a node lies at most 3.2 m from its place, so one within a cell of an end has a place within three
+            // cells of it along the wall, which may bend back past its own beginning)
+            let ends: Vec<_> = ends.iter().filter(|e| along(at, e.0) <= 3.0 * land.win.cell).collect();
             let ((r, i, k), over) = (b.of, hill.map_or_else(|| b.over(p, land), |h| h.1 > 0.0));
             let last = roads.roads[r].samples.len() - 1;
             // (a street's side below is held as one of ours holds it)
@@ -597,8 +601,7 @@ pub fn walls(map: &Brick, beside: &Lines, land: &mut Land, roads: &Roads, town: 
                     let on = land.win.place(node);
                     // (behind it only where the wall and its earth hide the cut: the cells round a node reach
                     // one cell on, and past the wall's end the ground is as it was measured)
-                    // (near that end alone: a wall may bend back past its own beginning)
-                    if d > 0.0 && ends.iter().any(|(e, way)| dist(p, *e) <= 3.0 * land.win.cell && (on[0] - e[0]) * way[0] + (on[1] - e[1]) * way[1] > -land.win.cell) {
+                    if d > 0.0 && ends.iter().any(|(_, e, way)| (on[0] - e[0]) * way[0] + (on[1] - e[1]) * way[1] > -land.win.cell) {
                         continue;
                     }
                     let on = [0, 1].map(|c| on[c] - d * out[c]);
@@ -718,14 +721,15 @@ impl Lines {
         self.near.find(bounds([&a, &b])).into_iter().any(|k| cross(&self.pieces[k].2))
     }
 
-    /// The ends of wall `n` that touch no other wall, nor each other, and the way out of each.
-    fn ends(&self, n: usize, run: &Run) -> Vec<(P2, P2)> {
+    /// The ends of wall `n` that touch no other wall, nor each other: the number of the place, the place and the way out.
+    fn ends(&self, n: usize, run: &Run) -> Vec<(usize, P2, P2)> {
         let last = run.pts.len() - 1;
-        if dist(run.pts[0], run.pts[last]) <= run.thick {
+        // (a closed one has places on three sides at least)
+        if last > 2 && dist(run.pts[0], run.pts[last]) <= run.thick {
             return Vec::new();
         }
         let on = |e: P2| self.near.find(bounds([&e])).into_iter().any(|k| self.pieces[k].0 != n && to_piece(e, self.pieces[k].2[0], self.pieces[k].2[1]) <= 0.5 * (self.pieces[k].1 + self.runs[n].thick));
-        [(run.pts[0], run.way[0].map(|v| -v)), (run.pts[last], run.way[last])].into_iter().filter(|e| !on(e.0)).collect()
+        [(0, run.pts[0], run.way[0].map(|v| -v)), (last, run.pts[last], run.way[last])].into_iter().filter(|e| !on(e.1)).collect()
     }
 
     /// The other walls that stand along wall `n` from its place `p` the way `to`, up to `far` off: how far
