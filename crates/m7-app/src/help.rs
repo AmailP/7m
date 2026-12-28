@@ -177,8 +177,10 @@ pub const DRIVE: Section = Section {
         row(&[Act(Function::Brake)], "brake"),
         row(&[Pair(Function::SteerLeft, Function::SteerRight)], "steer"),
         row(&[Act(Function::Handbrake)], "handbrake"),
-        row(&[Act(Function::ShiftUp)], "shift up"),
-        row(&[Act(Function::ShiftDown)], "shift down"),
+        row(
+            &[Pair(Function::ShiftUp, Function::ShiftDown)],
+            "shift up / down",
+        ),
         row(&[Act(Function::Neutral)], "neutral"),
         row(&[Act(Function::Engine)], "switch engine"),
         row(&[Act(Function::CarControl)], "car's own control"),
@@ -260,7 +262,7 @@ pub const PANELS: Section = Section {
 /// browser keeps Cmd-G for itself: no key there until one is chosen in the Keyboard tab.)
 pub const GLOBE: Section = Section {
     title: "GLOBE (BETA)",
-    note: Some("choose where to drive; Esc closes it too"),
+    note: Some("Cmd/Ctrl-C copies the coordinates; Esc closes it too"),
     rows: &[
         desktop(&[Act(Function::Globe)], "open / close the globe"),
         row(&[Word("drag")], "turn the earth; arrow keys too"),
@@ -378,21 +380,6 @@ pub const COLUMNS: [&[Section]; 3] = [
     &[REPLAY, GAMEPAD],
 ];
 
-/// Credits for the real-road scene data (required attribution; full text in
-/// SCENE-LICENCE.md).
-pub const CREDITS: &str = "Road scenes: © OpenStreetMap contributors (ODbL). Terrain: \
-Ministero dell'Ambiente e della Sicurezza Energetica – Geoportale Nazionale, Piano \
-Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified); in the Busa, Provincia \
-Autonoma di Trento – LiDAR PAT 2014 / 2018, CC BY 4.0 (modified); round Etna, TINITALY 1.1, INGV, \
-CC BY 4.0 (modified). Far ground: produced using \
-Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
-provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations \
-in charge of the Copernicus programme by law or by delegation do not incur any liability for any \
-use of the Copernicus WorldDEM-30. Colours checked against \
-Copernicus Sentinel data 2025. On the coast road, road widths and ground types measured on \
-the AGEA orthophotos of 2019 (Regione Siciliana, SITR); no part of the pictures is in the scene. The scenes' map set is offered under the ODbL 1.0 \
-(SCENE-LICENCE.md).";
-
 pub fn shown(r: &Row) -> bool {
     match r.on {
         On::All => true,
@@ -436,7 +423,7 @@ fn help_ui(
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
-    if show(&ctx, &wheel.keys).1 {
+    if show(&ctx, &wheel.keys, &crate::about::credits()).1 {
         flags.help = false;
     }
     Ok(())
@@ -446,8 +433,9 @@ fn help_ui(
 /// was clicked. A click anywhere on the card closes it, as it hides the tuning page's
 /// card and the "Try this" card, by the same means (`qr::click_area`): the click is the
 /// card's and does not reach the game. A click beside the card, on the dimmed view, is
-/// the game's as before (the camera's drag).
-pub fn show(ctx: &egui::Context, map: &KeyMap) -> (egui::Rect, bool) {
+/// the game's as before (the camera's drag). `credits`: whom the scene's data is from
+/// (required attribution; `about::credits`: the loaded set's own words).
+pub fn show(ctx: &egui::Context, map: &KeyMap, credits: &str) -> (egui::Rect, bool) {
     let screen = ctx.content_rect();
     // Dim the view behind the card (drawn only: the scene keeps running underneath).
     ctx.layer_painter(egui::LayerId::new(
@@ -456,7 +444,7 @@ pub fn show(ctx: &egui::Context, map: &KeyMap) -> (egui::Rect, bool) {
     ))
     .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
 
-    let l = layout(ctx, screen, map);
+    let l = layout(ctx, screen, map, credits);
     let (_, rect, clicked) = crate::qr::click_area(
         ctx,
         "help_card",
@@ -597,13 +585,13 @@ impl CardLayout {
 /// The card for a window of `window`'s size with the keys bound in `map`: at the largest
 /// type step at which it fits (the smallest, if none does). Needs only the context's
 /// fonts, so it can be measured without a window (inside a pass: the tests).
-pub fn layout(ctx: &egui::Context, window: egui::Rect, map: &KeyMap) -> CardLayout {
-    let mut l = layout_at(ctx, window, map, TYPE_STEPS[0]);
+pub fn layout(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, credits: &str) -> CardLayout {
+    let mut l = layout_at(ctx, window, map, credits, TYPE_STEPS[0]);
     for step in &TYPE_STEPS[1..] {
         if l.fits() {
             break;
         }
-        l = layout_at(ctx, window, map, *step);
+        l = layout_at(ctx, window, map, credits, *step);
     }
     l
 }
@@ -737,7 +725,7 @@ impl Pen<'_> {
 }
 
 /// The card at one type step (`layout` chooses the step).
-fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, step: f32) -> CardLayout {
+fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, credits: &str, step: f32) -> CardLayout {
     let s = step / TYPE_STEPS[0];
     let pen = Pen { ctx, s };
     let pad = egui::Margin::symmetric((PAD.x * s).round() as i8, (PAD.y * s).round() as i8);
@@ -859,14 +847,14 @@ fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, step: f32) -
     });
 
     // Footer: the scene credits, whole, wrapped inside the card.
-    let rule = bottom + 14.0 * s;
+    let rule = bottom + 10.0 * s;
     draw.push(Draw::Line(rule, 1.0, EDGE));
-    let g = pen.text(CREDITS, 10.5, DIM, w);
-    let credits = egui::Rect::from_min_size(egui::pos2(0.0, rule + 10.0 * s), g.size());
-    draw.push(Draw::Text(credits.min, g));
+    let g = pen.text(credits, 10.5, DIM, w);
+    let foot = egui::Rect::from_min_size(egui::pos2(0.0, rule + 7.0 * s), g.size());
+    draw.push(Draw::Text(foot.min, g));
 
     // Centred in the window, on whole points.
-    let size = egui::vec2(w, credits.max.y);
+    let size = egui::vec2(w, foot.max.y);
     let card = egui::Rect::from_min_size(
         (window.center() - (size / 2.0 + edge)).round(),
         size + 2.0 * edge,
@@ -888,7 +876,7 @@ fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, step: f32) -
         columns: columns.map(|r| r.translate(o)),
         titles: titles.into_iter().map(|r| r.translate(o)).collect(),
         rows,
-        credits: credits.translate(o),
+        credits: foot.translate(o),
         draw,
     }
 }
@@ -1055,7 +1043,7 @@ mod tests {
                 .input(|i| i.pointer.interact_pos())
                 .and_then(|p| ctx.layer_id_at(p))
                 .is_some_and(|l| l.order != egui::Order::Background);
-            let (rect, clicked) = show(&ctx, &map);
+            let (rect, clicked) = show(&ctx, &map, &crate::about::todays_credits());
             let _ = ctx.end_pass();
             (rect, clicked, taken)
         };
@@ -1219,7 +1207,7 @@ mod tests {
             screen_rect: Some(window),
             ..Default::default()
         });
-        let l = layout(&ctx, window, map);
+        let l = layout(&ctx, window, map, &crate::about::todays_credits());
         let _ = ctx.end_pass();
         l
     }
@@ -1241,8 +1229,8 @@ mod tests {
                     screen_rect: Some(window),
                     ..Default::default()
                 });
-                let l = layout(&ctx, window, &map);
-                let (drawn, _) = show(&ctx, &map);
+                let l = layout(&ctx, window, &map, &crate::about::todays_credits());
+                let (drawn, _) = show(&ctx, &map, &crate::about::todays_credits());
                 let _ = ctx.end_pass();
                 seen = Some((l.card, drawn));
             }
@@ -1484,8 +1472,6 @@ mod tests {
             assert!(l.credits.max.y <= l.content.max.y + 0.5);
             assert!(l.credits.height() > 2.0 * 10.5 * l.step / TYPE_STEPS[0]);
         }
-        assert!(CREDITS.contains("OpenStreetMap contributors (ODbL)"));
-        assert!(CREDITS.ends_with("(SCENE-LICENCE.md)."));
     }
 
     /// One short phrase a row: none longer than the 42 characters a column holds at the
@@ -1514,7 +1500,10 @@ mod tests {
             expand(find("steer"), &m),
             [cap(LEFT), cap(RIGHT), Item::Or, cap("A"), cap("D")]
         );
-        assert_eq!(expand(find("shift up"), &m), [cap("K"), Item::Or, cap("E")]);
+        assert_eq!(
+            expand(find("shift up / down"), &m),
+            [cap("K"), cap("M"), Item::Or, cap("E"), cap("Q")]
+        );
         assert_eq!(expand(find("switch engine"), &m), [cap("L")]);
         assert_eq!(expand(find("engine sound: on / off"), &m), [cap("V")]);
         assert_eq!(
@@ -1547,7 +1536,10 @@ mod tests {
             expand(find("engine sound: on / off"), &m),
             [Item::Word("unbound".into())]
         );
-        assert_eq!(expand(find("shift up"), &m), [cap("X"), Item::Or, cap("E")]);
+        assert_eq!(
+            expand(find("shift up / down"), &m),
+            [cap("X"), cap("M"), Item::Or, cap("E"), cap("Q")]
+        );
         // Fixed keys stay as they are.
         assert_eq!(expand(find("telemetry plots"), &m), [cap("F3")]);
         assert_eq!(

@@ -5,6 +5,7 @@
 //!
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
+mod about;
 mod aside;
 mod audio;
 mod bench;
@@ -58,6 +59,7 @@ mod dusk;
 #[cfg(not(target_arch = "wasm32"))]
 mod egui_copy;
 mod effects;
+mod engine_fixes;
 mod feel;
 mod field;
 mod figure;
@@ -131,6 +133,8 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
+#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
+mod landmark_models;
 mod lamp_file;
 mod lamp_supply;
 mod lamps;
@@ -159,6 +163,8 @@ mod origin;
 mod par;
 mod parking;
 mod paths;
+#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
+mod placed;
 mod qr;
 mod quality;
 mod results;
@@ -814,6 +820,7 @@ fn run(args: Vec<String>) {
         world::WorldPlugin,
         (
             sky::SkyPlugin,
+            engine_fixes::EngineFixesPlugin,
             dusk::DuskPlugin,
             lamps::LampsPlugin {
                 start: lamps,

@@ -949,7 +949,7 @@ impl Roads {
                 let pts = some.iter().map(|s| [s.p[0] + d * s.n[0], s.p[1] + d * s.n[1]]).collect();
                 let foot: Vec<f64> = some.iter().map(|s| s.y - s.crown * d.abs() + s.slope * d).collect();
                 let top = foot.iter().map(|f| f + st.height).collect();
-                out.push(Wall { pts, foot, top, thick, kind });
+                out.push(Wall { pts, foot, top, thick, kind, behind: None });
             }
         }
         out

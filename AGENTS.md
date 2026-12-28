@@ -174,8 +174,8 @@ tests first and follow them.
      can move them.
    - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
      how clear the glass is, the rods tied to the axle, the cabin's light, the springs that do not
-     show ("What a car says to the game" in `models/README.md`, written with
-     `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
+     show, its lamps' places and beams (`say_lamps`) ("What a car says to the game" in
+     `models/README.md`, written with `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
      place", same page); the figure that sits there is one file, shared by every car.
      `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
      written by hand: add the new car to it.

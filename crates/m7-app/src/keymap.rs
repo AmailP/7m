@@ -123,8 +123,7 @@ impl Platform {
 
     /// Whether `input` holds the copy key this frame: C pressed now with the command
     /// modifier held and no Alt (Ctrl+Alt is AltGr on Windows and Linux, which types).
-    /// (Read by `egui_copy`, which the web build leaves out.)
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    /// (Read by `egui_copy`, for the panels, and by the globe, `globe::copy_place`.)
     pub fn copy_pressed(self, input: &ButtonInput<KeyCode>) -> bool {
         input.just_pressed(KeyCode::KeyC)
             && input.any_pressed(self.cmd_keys())

@@ -274,6 +274,74 @@ fn chunk_terrain_tiles_its_square() {
     assert!(checked > 100_000 && edge_pts > 1000, "{checked}, {edge_pts}");
 }
 
+/// Ground beside a lake is drawn where it is felt, whatever the lake's level; left out is only the lake's own bed,
+/// with its surface over it. A lake behind a bank; on the bank's other side a hollow 6 m under its level, with a
+/// pond in it that the far view does not have; behind that a second lake, 8 m lower than the first and near
+/// enough to take its level for its own. The surfaces are built as the game does, from a far view's scene.
+#[test]
+fn ground_beside_a_lake_is_drawn() {
+    use m7_scene::{format::Water, lattice::Dense, lattice::Lattice, Cover};
+    let m = made::middle(made::cell());
+    let (high, hollow, pond, lower) = ([-180.0, -20.0, -80.0, 80.0], [20.0, 90.0, -80.0, 80.0], [40.0, 70.0, -50.0, -10.0], [100.0, 230.0, -80.0, 80.0]);
+    // (the pond lies a metre lower than the hollow, whose floor stays dry)
+    let basin = [pond[0] - 6.0, pond[1] + 6.0, pond[2] - 6.0, pond[3] + 6.0];
+    let within = |p: [f64; 2], b: [f64; 4]| (b[0]..=b[1]).contains(&(p[0] - m[0])) && (b[2]..=b[3]).contains(&(p[1] - m[1]));
+    let height = |p: [f64; 2]| Some(if within(p, high) { 20.0 } else if within(p, basin) { 13.0 } else if within(p, hollow) { 14.0 } else if within(p, lower) { 12.0 } else { 22.0 });
+    let water = |id: u64, b: [f64; 4]| m7_osm_format::Water { id, tags: Default::default(), rings: vec![made::ring([m[0] + b[0], m[1] + b[2]], [m[0] + b[1], m[1] + b[3]])] };
+    let map = m7_osm_format::Brick { roads: vec![made::road([m[0] - 200.0, m[1] + 120.0], 400)], waters: vec![water(5, high), water(6, lower), water(7, pond)], ..Default::default() };
+    let mut s = made::joined(&map, &made::ground(made::cell(), height, |_| 0.0, |_| None));
+    // (the lakes' levels and cells, which come from the far view: 16 m nodes, no small pond)
+    let (o, n) = ([((m[0] - 640.0) / 16.0).round() * 16.0, ((m[1] - 640.0) / 16.0).round() * 16.0], 81);
+    let dense = |v: &dyn Fn([f64; 2]) -> f32| Dense { x0: o[0], z0: o[1], cell: 16.0, nx: n, nz: n, h: (0..n * n).map(|j| v([o[0] + 16.0 * (j % n) as f64, o[1] + 16.0 * (j / n) as f64])).collect() };
+    s.waters = vec![Water { name: "high".into(), level: 20.0 }, Water { name: "lower".into(), level: 12.0 }];
+    s.water = dense(&|p| if within(p, high) { 1.0 } else if within(p, lower) { 2.0 } else { 0.0 });
+    let mut far = s.clone();
+    far.grid.fine = Lattice::new(o[0], o[1], 2.0, 8 * (n - 1) + 1, 8 * (n - 1) + 1, m7_scene::format::GRID_TILE);
+    far.cover.cells = Lattice::new(o[0], o[1], 4.0, 4 * (n - 1) + 1, 4 * (n - 1) + 1, m7_scene::format::COVER_TILE);
+    far.grid.far = dense(&|_| 0.0);
+    far.cover.far = dense(&|p| if within(p, high) || within(p, lower) { Cover::Sea } else { Cover::Scrub } as u8 as f32);
+    let ft = Arc::new(m7_scene::SceneTerrain::new(&far));
+    let mut quads = MeshBuilder::new();
+    assert!(road_view::lake_quads(&of(&(far, ft)).0, &mut quads) > 10);
+    let surface = |p: [f64; 2]| {
+        let over = |q: &&[[f32; 3]]| (0..2).all(|a| q.iter().any(|v| v[2 * a] as f64 <= p[a]) && q.iter().any(|v| v[2 * a] as f64 >= p[a]));
+        quads.pos.chunks(6).find(over).map(|q| q[0][1] as f64)
+    };
+    let t = Arc::new(m7_scene::SceneTerrain::new(&s));
+    let (road, sh) = of(&(s, t));
+    let t = &road.terrain;
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        // (points: of the hollow, of the pond, of the lower lake, and of the high one's bed left out)
+        let (mut dry, mut small, mut second, mut bed, mut bad) = (0, 0, 0, 0, Vec::new());
+        let (a, b) = (key_of(m[0] - 200.0, m[1] - 100.0), key_of(m[0] + 240.0, m[1] + 100.0));
+        for key in (a.0..=b.0).flat_map(|i| (a.1..=b.1).map(move |k| (i, k))) {
+            let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+            road_view::terrain_mesh(&mut tiles, t, &road.scene, &sh, key);
+            let mut r = Raster::new([kx, kx + CHUNK, kz, kz + CHUNK], 2.0);
+            for (_, m) in tiles.into_layers().filter(|((_, _, l), _)| *l != road_view::LAYER_WATER) {
+                tops(&m).iter().for_each(|tri| r.add(tri, [0.0, 0.0]));
+            }
+            for (p, n) in (0..r.nz).flat_map(|k| (0..r.nx).map(move |i| (i, k))).map(|(i, k)| (r.at(i, k), r.n[k * r.nx + i])).filter(|q| q.1 >= 0) {
+                dry += (within(p, hollow) && road.scene.cover.at(p[0], p[1]) != Cover::Sea && t.height_at_bare(p[0], p[1]) < 15.0) as usize;
+                small += within(p, pond) as usize;
+                second += within(p, lower) as usize;
+                if n == 0 && within(p, high) && surface(p) == Some(20.0) {
+                    bed += 1;
+                } else if n == 0 && [high, hollow, lower].iter().any(|&b| within(p, b)) {
+                    bad.push(([p[0] - m[0], p[1] - m[1]], t.height_at_bare(p[0], p[1]), surface(p)));
+                }
+            }
+        }
+        road_view::LOW_HERE.with(|c| c.set(false));
+        eprintln!("low {low}: {dry} points of the hollow, {small} of the pond, {second} of the lower lake, left out {bed}");
+        assert!(dry > 1500 && small > 200 && second > 1500, "{dry} points of the hollow, {small} of the pond, {second} of the lower lake");
+        assert!(bed > 500, "{bed} points of the high lake's bed left out");
+        assert!(bad.is_empty(), "low {low}: {} points are neither drawn nor under the lake's surface (place, height, surface): {:?}", bad.len(), &bad[..bad.len().min(4)]);
+    }
+}
+
 /// Wherever two terrain pieces of different resolution meet (inside a chunk or across a
 /// chunk's border, full and `low` geometry), every vertex of the finer edge either lies on
 /// the coarser edge or a skirt covers the gap: the finer piece's skirt reaches under the
@@ -1371,6 +1439,22 @@ fn minor_earth_top(e: &road_view::MinorEarth, x: f64, z: f64, eps: f64) -> Optio
         .reduce(f64::max)
 }
 
+/// Whether (x, z) at height `y` is inside the stone of one of `walls` that hold ground: between its two faces,
+/// under its top and no lower than its faces reach into the ground (0.3 m under its foot).
+fn in_a_walls_stone(walls: &[m7_scene::format::Wall], x: f64, y: f64, z: f64) -> bool {
+    walls.iter().filter(|w| w.kind == m7_scene::format::wall::RETAINING).any(|w| {
+        (1..w.pts.len()).any(|i| {
+            let (a, b) = (w.pts[i - 1], w.pts[i]);
+            let (d, p) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
+            let l = d[0].hypot(d[1]).max(1e-9);
+            let f = (p[0] * d[0] + p[1] * d[1]) / (l * l);
+            let off = (p[0] * d[1] - p[1] * d[0]).abs() / l;
+            let at = |h: &[f64]| h[i - 1] + f * (h[i] - h[i - 1]);
+            (0.0..=1.0).contains(&f) && off < 0.5 * w.thick && (at(&w.foot) - 0.3..at(&w.top)).contains(&y)
+        })
+    })
+}
+
 /// Whether the strip's corner at (x, z), `y` (less the lift), is on the outline of the drawn
 /// earth behind walls: within 2 mm in plan of an edge of an earth triangle at most 2 cm under
 /// it or over it, beyond which (2, 3.5 and 5 mm out, square to the edge) there is no earth,
@@ -1408,7 +1492,7 @@ fn minor_on_outline(e: &road_view::MinorEarth, x: f64, z: f64, y: f64) -> bool {
 /// ground (`level_height` at their own height, roughness 0), less the lift, or further under it than
 /// the terrain may be drawn (`GROUND_BOUND`), with the ten worst places. The corners
 /// are sorted, the kinds adding up to the whole: the strip on the terrain under the drawn
-/// earth (hidden by it; left out), on the drawn earth's outline (`minor_on_outline`; left
+/// earth (hidden by it; left out), inside a wall's stone (`in_a_walls_stone`; hidden by it, left out), on the drawn earth's outline (`minor_on_outline`; left
 /// out), under felt earth inside the drawn earth (none: the strip lies on the earth where
 /// it is the top drawn ground), under felt earth the picture does not draw (the wall's top
 /// band), on the drawn earth over the felt ground, and the rest. Where the strip lies is
@@ -1427,9 +1511,9 @@ fn minor_roads_lie_on_the_ground() {
         let _from = crate::meshes::origin_from(road_view::scene_origin(road));
         let sh = road_view::shared(&t, &road.scene);
         let (mut verts, mut tris, mut lost, mut hang) = (0usize, 0usize, 0usize, 0usize);
-        // (the corners on the terrain hidden under the drawn earth, left out; the corners
-        // seen, and those of them off the felt ground)
-        let (mut hidden, mut seen, mut off) = (0usize, 0usize, 0usize);
+        // (the corners on the terrain hidden under the drawn earth and those inside a wall's stone, left
+        // out; the corners seen, and those of them off the felt ground)
+        let (mut hidden, mut stone, mut seen, mut off) = (0usize, 0usize, 0usize, 0usize);
         // (the corners off it, by kind: on the drawn earth's outline; under the felt earth,
         // inside the drawn earth or where the earth felt is not drawn (the wall's top
         // band); on the drawn earth over the felt ground; the rest)
@@ -1458,6 +1542,11 @@ fn minor_roads_lie_on_the_ground() {
                     // strip on the earth, hidden by the earth)
                     if !on_earth && top.is_some_and(|e| e > y + 1e-4) {
                         hidden += 1;
+                        continue;
+                    }
+                    // (a track close behind a wall reaches into it with its buried strip: the wall hides it)
+                    if in_a_walls_stone(&road.scene.walls, v[0], y, v[2]) {
+                        stone += 1;
                         continue;
                     }
                     seen += 1;
@@ -1545,14 +1634,16 @@ fn minor_roads_lie_on_the_ground() {
         let mut worst_cells: Vec<_> = cells.values().copied().collect();
         worst_cells.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         eprintln!(
-            "{name}: {verts} corners, {hidden} of them on the terrain under the drawn earth (hidden, left out); of the {seen} seen, {off} off the felt ground: {outline} on the drawn earth's outline (left out), {inside} under the felt earth inside the drawn earth, {wall_top} under felt earth not drawn (the wall's top band), {over_felt} on the drawn earth over the felt ground, {other} others"
+            "{name}: {verts} corners, {hidden} of them on the terrain under the drawn earth (hidden, left out), {stone} inside a wall's stone (hidden, left out); of the {seen} seen, {off} off the felt ground: {outline} on the drawn earth's outline (left out), {inside} under the felt earth inside the drawn earth, {wall_top} under felt earth not drawn (the wall's top band), {over_felt} on the drawn earth over the felt ground, {other} others"
         );
         assert_eq!(
             outline + inside + wall_top + over_felt + other,
             off,
             "{name}"
         );
-        assert_eq!(hidden + seen, verts, "{name}");
+        assert_eq!(hidden + stone + seen, verts, "{name}");
+        // (1.1 % in the made-up coast)
+        assert!(stone * 100 <= verts * 2, "{name}: {stone} of {verts} corners inside a wall's stone");
         let counted = off - outline;
         eprintln!(
             "{name}: {counted} of {seen} corners seen ({:.2} %) off the felt ground and not on the earth's outline, in {} ten-metre cells; the worst:",

@@ -376,7 +376,9 @@ impl Filament {
         if dt == 0.0 {
             return self;
         }
-        // Another moment of a replay, before or far after this one.
+        // (A replay run backwards: the lamps go on from the picture before it, as forwards.)
+        let dt = if dt >= -LONGEST_S { dt.abs() } else { dt };
+        // Another moment of a replay, long before or after this one.
         if !(0.0..=LONGEST_S).contains(&dt) {
             return Filament::settled(s, e, self.seed);
         }
@@ -731,6 +733,15 @@ mod tests {
             let now = fast.after(&s, &turning(850.0), dt).light(&s, Bulb::Head);
             assert!((now.light - at(&s, 850.0)).abs() < 0.03, "{dt}: {now:?}");
         }
+    }
+
+    /// A replay run backwards at its own pace costs what it does forwards, and ends the same.
+    #[test]
+    fn backwards_is_as_forwards() {
+        let s = calm();
+        let f = Filament::settled(&s, &turning(3000.0), 1);
+        let e = turning(850.0);
+        assert_eq!(f.after(&s, &e, -1.0 / 60.0), f.after(&s, &e, 1.0 / 60.0));
     }
 
     /// The figures a file may say do not run away, at their ends either, the beat shown at its

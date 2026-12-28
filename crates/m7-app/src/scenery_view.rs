@@ -3281,7 +3281,7 @@ mod tests {
     #[test]
     fn a_house_is_drawn_by_its_marks() {
         let geo = Georef::Utm(m7_scene::geo::LocalFrame::utm([430_000.0, 4_207_000.0], 33));
-        let ground = Wall { pts: vec![[0.0, 0.0], [1100.0, 20.0]], foot: vec![0.0; 2], top: vec![0.0; 2], thick: 0.3, kind: wall::RETAINING };
+        let ground = Wall { pts: vec![[0.0, 0.0], [1100.0, 20.0]], foot: vec![0.0; 2], top: vec![0.0; 2], thick: 0.3, kind: wall::RETAINING, behind: None };
         let t = flat_terrain(&[ground]);
         let at = |x: f64, marks: Marks| Building {
             pts: vec![[x, 0.0], [x, 10.0], [x + 14.0, 10.0], [x + 14.0, 0.0]],
@@ -3480,7 +3480,7 @@ mod tests {
 
     fn free_wall(pts: Vec<P2>) -> Wall {
         let n = pts.len();
-        Wall { pts, foot: vec![0.0; n], top: vec![2.0; n], thick: 0.5, kind: wall::FREE }
+        Wall { pts, foot: vec![0.0; n], top: vec![2.0; n], thick: 0.5, kind: wall::FREE, behind: None }
     }
 
     /// A scene of flat ground at 0 m under `walls`' box (and 50 m about it), for drawing them.
@@ -3535,7 +3535,7 @@ mod tests {
     /// ground behind is drawn pulled down to it there (`road_view::terrain_y`), whatever its height.
     #[test]
     fn the_earth_behind_a_wall_is_closed_at_its_ends() {
-        let w = Wall { pts: vec![[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]], foot: vec![0.0; 3], top: vec![3.0; 3], thick: 0.4, kind: wall::RETAINING };
+        let w = Wall { pts: vec![[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]], foot: vec![0.0; 3], top: vec![3.0; 3], thick: 0.4, kind: wall::RETAINING, behind: None };
         // (2 m up at the wall's line, 3 m behind it, level in front of it)
         let t = terrain_of(std::slice::from_ref(&w), 2.0, |p| if p[1] > 1.0 { 3.0 } else if p[1] > -1.0 { 2.0 } else { 0.0 });
         let mut tiles = crate::road_view::Tiles::chunk([-1e9, 1e9, -1e9, 1e9]);
@@ -4400,19 +4400,21 @@ pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &
     // down from its edge into the ground: where the earth falls away behind a tall wall,
     // e.g. a railway abutment, the strip's underside showed past the wall's end, survey
     // shot deck93_undera)
-    let all: Vec<(usize, [(P2, f64); 4])> = (0..w.pts.len() - 1)
-        .flat_map(|i| bf.quads(i).iter().map(move |&q| (i, q)))
-        .collect();
+    let segs = w.pts.len() - 1;
     let same = |a: (P2, f64), b: (P2, f64)| dist(a.0, b.0) < 1e-6 && (a.1 - b.1).abs() < 1e-6;
-    for (j, (i, q)) in all.iter().enumerate() {
-        let start = j == 0 || !(same(all[j - 1].1[1], q[0]) && same(all[j - 1].1[2], q[3]));
-        let end = j + 1 == all.len() || !(same(all[j + 1].1[0], q[1]) && same(all[j + 1].1[3], q[2]));
+    for (i, q) in (0..segs).flat_map(|i| bf.quads(i).iter().map(move |q| (i, q))) {
+        // (the next piece of its row, on this segment or the one beside it)
+        let near = || (i.saturating_sub(1)..(i + 2).min(segs)).flat_map(|k| bf.quads(k));
+        let start = !near().any(|o| same(o[1], q[0]) && same(o[2], q[3]));
+        let end = !near().any(|o| same(o[0], q[1]) && same(o[3], q[2]));
         for (on, (a, b), other) in [(start, (q[0], q[3]), (q[1], q[2])), (end, (q[1], q[2]), (q[0], q[3]))] {
             let g = |p: P2| t.ground_at(p[0], p[1]) - 0.3;
             // (at the wall the ground is drawn pulled down to its foot, `road_view::terrain_y`)
-            let along = (dist(a.0, w.pts[*i]) / dist(w.pts[*i], w.pts[*i + 1]).max(1e-9)).min(1.0);
-            let foot = w.foot[*i] + along * (w.foot[*i + 1] - w.foot[*i]) - 0.3;
-            let at_wall = g(a.0).min(foot);
+            let along = (dist(a.0, w.pts[i]) / dist(w.pts[i], w.pts[i + 1]).max(1e-9)).min(1.0);
+            let foot = w.foot[i] + along * (w.foot[i + 1] - w.foot[i]) - 0.3;
+            // (the rows farther out do not begin at the wall)
+            let by_wall = dist(a.0, lerp2(w.pts[i], w.pts[i + 1], along)) < w.thick;
+            let at_wall = if by_wall { g(a.0).min(foot) } else { g(a.0) };
             // (none for a low step)
             if !on || dist(a.0, b.0) < 1e-6 || a.1 < at_wall + 0.8 {
                 continue;
@@ -4423,7 +4425,7 @@ pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &
                 0.5 * (a.1 + b.1) - 0.5,
                 0.5 * (other.0 .0[1] + other.1 .0[1]),
             );
-            let bld = tiles.at(w.pts[*i][0], w.pts[*i][1], LAYER_WALLS);
+            let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
             bld.colour = shade(EARTH, 0.9);
             bld.quad(
                 v3(a.0[0], a.1, a.0[1]),

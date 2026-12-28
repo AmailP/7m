@@ -2679,7 +2679,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   horizon and lower its value there is held, the sun being out of sight. Sunrise and
   sunset are the true centre crossing -0.833 degree (34' refraction, 16' semi-diameter),
   scanned by the minute and bisected. The place is the road scene's map origin
-  (`origin_latlon`); the parking lot uses the tusa-cefalu origin (38.02 N, 14.137 E).
+  (`origin_latlon`); the parking lot built in uses the point where the loaded scene bricks have the
+  lot stand (`metadata/grounds/`, `about.rs`), and with none read latitude 0, longitude 0.
 - **Time.** The computer's clock, read only in `sky_clock::now_unix`, plus the drawer's
   shift; `--time` fixes it. Italian time follows the EU rule (UTC+2 from the last Sunday
   of March to the last Sunday of October, 01:00 UTC), written here, no time-zone crate.
@@ -2710,6 +2711,27 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   motorway slip road above the route, were not looked at). The meter starts each run
   from no correction and moves 3 stops a second brightening, 1 darkening, so its first
   seconds differ.
+- **Two faults of the engine (`engine_fixes.rs`).** Bevy 0.20.1 builds its shaders without
+  bounds checks, and two of them wrote outside their buffers. Metal's shader validation
+  showed both (28 December 2026, M5 Pro). The light meter adds up a table of 64 places
+  with 256 invocations, so every picture wrote past its end: the game puts the missing
+  condition into the engine's shader as it starts, and says in the log whether it did or
+  whether the shader has changed. A view that no longer draws (the shadow of a light gone
+  dark) kept its last list of jobs, which then wrote and read at places that belong to
+  others: the game empties the lists after each frame. *Shown:* two hidden runs of this
+  code before the cars had lights, on the coast road, with and without the two, 2,400
+  pictures each, with two lights of the check's own lit from the 1,200th on and switched
+  from the 1,440th, then the view and the cars changed. Without them the meter wrote
+  outside 2,398 times, from the first pictures on, lights or none, and the jobs made 153
+  writes and 825 reads outside, all after the lights began to switch; with them there was
+  none of either. The still picture with a light on is the same (0.01 of 255 steps apart
+  on average). The cars' headlamps leave such jobs too, seen in a run of their own; no
+  other light of the game was seen to. *Not shown:* that the two caused the freezes of the
+  graphics unit in night drives with the car lights. One of those froze after about 6
+  minutes; with a trial of the same two fixes one drive of 14 minutes did not, which is a
+  sign, not a proof. *When they go:* Bevy has its own fixes on its main branch (pull
+  requests 26484 and 26095), in no release yet; a test fails when the engine has them, and
+  then the module goes.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
   1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
   1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
@@ -2776,6 +2798,20 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
   rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
   estimates.
+- **Frame rate, open.** On one night drive on an M5 Pro at `high` (28 December 2026, other
+  programs loading the computer) the game drew 30 to 40 pictures a second at full screen on a
+  6016x3384 screen with the lamps lit, under the floor of 60. In three spells of a second or less
+  with the lamps off it drew 36 to 40, against 31 to 35 just before and after: the lamps, with
+  their shadows, take some 3 to 7 ms a picture, and full screen is under the floor at night
+  without them too. In a window of 3200x1800 it drew 50 to 55 with the main beam. These are read
+  from the drive's log, not from a measurement of its own: what takes how much, and the remedy
+  (drawing fewer pixels and enlarging them under the sharp HUD, as `medium` does, is one), are
+  still to be found.
+- **`low` at night, not measured.** By day `low` draws flat colours with no tone mapping, the
+  savings an old computer needs (some 3.5 and 1.5 ms there, "What each part costs on integrated
+  graphics"). From sunset on both come back and the lamps with them, so its nights cost more than
+  its days; by how much on such a computer is not measured, and there is no lower preset. The
+  change from flat to lit is one step, at sunset.
 - **What feeds the lamps (`lamp_supply.rs`).** La Piera's lamps follow her engine, by a model of
   her dynamo and its regulator, a tired battery and the wires. The dynamo is joined to the battery
   at every speed. At idle it makes less than the battery holds and takes current from it: the
@@ -3203,7 +3239,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   0.4 ms, half the resolution almost nothing: with all of them off the processor is the
   limit again (main thread 9 ms). The owner's decision (2026-12-19): `low` on the
   desktop is the painted sky, no tone mapping or debanding, and flat lighting
-  (`world::flat_light`: every lit opaque material drawn unlit in its own colour; the
+  (`world::flat_light`: by day every lit opaque material drawn unlit in its own colour; the
   see-through ones (glass, smoke, prints, a translucent body), which take their tint from
   the light, stay lit; no brightness factor:
   the flat colours sit well against the painted sky in the pictures). The web and iPad
@@ -3857,6 +3893,29 @@ reach of the side roads).
   them; wherever a wall holds ground, the earth 2 m behind 0.5 m or more over its open
   side, the drawn earth meets the back of its top within 5 cm and does not stand more
   than 0.15 m over the ground at the strip's outer edge).
+- **Behind a wall of the map the ground is the measured ground (`format::Behind`).** The terrain's nodes are
+  2 m apart, so it cannot stand upright at a wall: where the map's wall holds the ground over a road, the join
+  cuts the nodes before it, and those up to one cell behind it, down to the road (`join::held::Beside::before`,
+  `join::things::walls`). The earth behind the wall was laid on that cut ground and lay in a trench with it. Now
+  the wall keeps how much was cut at each node, and its earth follows the ground as measured: from the wall's
+  top to a cell's diagonal (2.83 m) from its middle, and in two rows more to twice that, where no cut node is
+  joined with any more. It stops at paving like any other, but is laid over a road's verge that reaches past the
+  wall, if a free place lies within 0.5 m of the wall's back face, and runs on under a house, whose walls
+  hide it. Known: where the bank of the road reaches past the wall a dip is left 2.5 to 3 m behind it (on 28 December 2026
+  the deepest of 108 over 0.6 m in 17.4 km of wall is 3.98 m). Where two walls stand one behind the
+  other, the ground before the second is cut to the terrace between them, not to the road, and the earth behind
+  the first lies no higher than that terrace there. Within a cell of a wall's end, where no other wall touches
+  it, nothing behind it is cut: past the end no earth of a wall would hide it. A closed wall has no end. A wall for which nothing was cut has its earth as before. Tests:
+  `the_ground_behind_a_wall_is_the_measured_ground`, `the_ground_between_two_walls_is_the_terrace`,
+  `the_ground_at_a_walls_end_is_the_measured_ground`,
+  `the_ground_within_a_wall_that_bends_back_is_the_measured_ground`,
+  `no_trench_behind_a_wall_of_the_map` (reads baked bricks).
+- **A house behind a wall of the map stands on the ground the wall holds (`join::seat`).** Which walls stand is said
+  first, on the ground as measured (`join::things::standing`). A road past one of them does not seat a house, the ground
+  behind the wall is not dug to it, and a house between two roads is dug to each road's level only where no wall
+  stands before that road. When all is cut, every house's walls go down to the lowest ground along them
+  (`seat::found`). Known: a house between two roads one high over the other, whose wall ends beside it, is still
+  dug to the lower one on both sides. Test: `a_house_behind_a_wall_stands_on_the_ground_it_holds`.
 - **The earth behind walls is felt (`m7_scene::backfill`, `SceneTerrain::level_height`).**
   The strip above is one definition in the scene crate: made once when the scene loads,
   against the ground without it (`level_height_bare`), drawn from it
@@ -4426,7 +4485,7 @@ reach of the side roads).
     that difference is the terrain's own, and stage 3's to remove. Where the earth behind
     a wall is drawn over the terrain, the strip lies on the earth (*On the earth behind
     walls*, below). Counted by `minor_roads_lie_on_the_ground`: the corners seen (the
-    strip on the terrain hidden under the drawn earth left out) more than 2 cm off the felt
+    strip on the terrain hidden under the drawn earth, or inside a wall's stone, left out) more than 2 cm off the felt
     level at their own height (`level_height` at roughness 0, less the lift) and not on the
     drawn earth's outline, by bake, each named by its scene file's checksum
     (`MINOR_BAKES`): scene pack 4's tusa-cefalu (0xd3fd_bdd8...) 15 943 of 1 943 483
@@ -5205,6 +5264,8 @@ without it still read): on its lane above the pitches, facing down to them. Grav
 streets (OSM `surface=gravel|compacted|...`, ribbon surface class `surf::GRAVEL`) are the
 ground cover's gravel to the car and drawn in its colour. The sea over a seabed less than 3 m down is drawn
 in a lighter, greener band (its own layer over the sea plane).
+Ground more than 3 m under the water is not drawn, the surface hides it: by a lake only in the lake itself,
+since the ground beside it may lie lower than its level and be dry, or be the bed of a pond or a lower lake.
 
 Squares' outlines are drawn smooth: near an outline the patch's distance field is the
 signed distance to the polygon (where it is within 0.8 m of the raster's), and the line

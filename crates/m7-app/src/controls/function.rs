@@ -273,9 +273,9 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::Handbrake, "handbrake", Held, Player, DRIVING,
             "handbrake", "handbrake"),
         row(F::ShiftUp, "shift_up", Press, Player, DRIVING,
-            "shift up", "shift up"),
+            "shift up", "shift up / down"),
         row(F::ShiftDown, "shift_down", Press, Player, DRIVING,
-            "shift down", "shift down"),
+            "shift down", "shift up / down"),
         row(F::Neutral, "neutral", Press, Player, DRIVING,
             "neutral", "neutral"),
         row(F::Gear1, "gear_1", Held, Player, DRIVING,
@@ -683,7 +683,7 @@ mod tests {
     fn groups_counts() {
         let replay = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("replay_");
         let globe = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("globe_");
-        assert_eq!(count(|d| d.scope == Scope::Player), 29);
+        assert_eq!(count(|d| d.scope == Scope::Player), 32);
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 9);

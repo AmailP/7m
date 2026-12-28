@@ -369,7 +369,11 @@ impl Plugin for LampsPlugin {
                 (fit_lamps, set_lamps).chain().after(crate::Stage::Hud),
             );
         if crate::sky::supported() {
-            app.add_systems(First, patch_light_shader);
+            // (Before the engine takes the new shaders over, as `engine_fixes` does.)
+            app.add_systems(
+                PostUpdate,
+                patch_light_shader.before(bevy::asset::AssetEventSystems),
+            );
         }
     }
 }
@@ -1085,23 +1089,8 @@ mod tests {
     /// beams go into, once each. (Read from cargo's copy of the engine's source.)
     #[test]
     fn the_engine_s_light_shader_takes_the_beams() {
-        let lock = include_str!("../../../Cargo.lock");
-        let after = lock
-            .split_once("name = \"bevy_pbr\"\nversion = \"")
-            .unwrap()
-            .1;
-        let version = after.split_once('"').unwrap().0;
-        let home = std::env::var_os("CARGO_HOME").map(std::path::PathBuf::from);
-        let home = home.unwrap_or_else(|| {
-            let user = std::env::var_os("HOME").or(std::env::var_os("USERPROFILE"));
-            std::path::Path::new(&user.unwrap()).join(".cargo")
-        });
-        let file = format!("bevy_pbr-{version}/src/render/pbr_lighting.wesl");
-        let copies = std::fs::read_dir(home.join("registry/src")).unwrap();
-        let text = copies
-            .filter_map(|d| std::fs::read_to_string(d.unwrap().path().join(&file)).ok())
-            .next()
-            .unwrap_or_else(|| panic!("no {file} in {}", home.display()));
+        let text =
+            crate::engine_fixes::tests::engine_file("bevy_pbr", "src/render/pbr_lighting.wesl");
         for line in [SPOT, CONE] {
             assert_eq!(text.matches(line).count(), 1, "{line}");
         }
