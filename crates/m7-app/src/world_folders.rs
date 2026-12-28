@@ -186,7 +186,7 @@ impl Folders {
     pub fn stands(&self, p: [f64; 2]) -> Result<Standing, String> {
         let c = Cell::of_latlon(p[0], p[1], object::LEVEL);
         let q = m7_open_format::frame_of(self.cell).local_of(m7_scene::s2cell::xyz_of_latlon(p[0], p[1]));
-        Standing::on(&self.decks(c)?, c, q)
+        Standing::on(&self.decks(c)?, c, p, q)
     }
 
     /// Whether the map says anything of a brick here.

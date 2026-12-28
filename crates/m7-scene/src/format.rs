@@ -606,6 +606,35 @@ pub struct Wall {
     pub thick: f64,
     /// `wall::*`.
     pub kind: u8,
+    /// Where the terrain was cut down for this wall or one beside it: the ground it holds.
+    pub behind: Option<std::sync::Arc<Behind>>,
+}
+
+/// The measured ground behind a wall, over the terrain. The terrain's nodes are 2 m apart, so it cannot
+/// stand upright at a wall: it is cut to the level before the wall up to a node behind it, and the earth
+/// behind the wall ([`crate::backfill`]) gives back what was cut there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Behind {
+    /// By node of the terrain's grid (`terrain::MESH_CELL`): how much higher the ground is [m].
+    pub up: std::collections::BTreeMap<(i64, i64), f32>,
+}
+
+impl Behind {
+    /// How much higher the ground is at a place, between the nodes as the terrain is (`SceneTerrain::natural`) [m].
+    pub fn at(&self, x: f64, z: f64) -> f64 {
+        let (fx, fz) = (x / crate::terrain::MESH_CELL, z / crate::terrain::MESH_CELL);
+        let (i, k) = (fx.floor(), fz.floor());
+        let (u, v) = (fx - i, fz - k);
+        let up = |a: i64, b: i64| self.up.get(&(i as i64 + a, k as i64 + b)).map_or(0.0, |h| *h as f64);
+        let (near, far) = (up(0, 0), up(1, 1));
+        if u >= v {
+            let side = up(1, 0);
+            near + u * (side - near) + v * (far - side)
+        } else {
+            let side = up(0, 1);
+            near + v * (side - near) + u * (far - side)
+        }
+    }
 }
 
 pub mod wall {

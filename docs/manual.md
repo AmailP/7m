@@ -1249,8 +1249,11 @@ build reads (`v12`).
 ### The globe
 
 The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
-the touch menu opens it over the game, which waits under it, and the same key closes it;
-`7m --globe` starts with it open. During a timed run it stays shut, as the scene stays, and
+the touch menu opens it over the game, which waits under it, and the same key closes it.
+It opens above your car, marked with a blue dot, near enough to see the ground round it; on the
+parking lot that is the open sea, where the lot's platform stands
+(with no scene bricks nothing says where that is: it opens where you left it, without the dot). `7m --globe` starts with it
+open over the whole earth. During a timed run it stays shut, as the scene stays, and
 the screen says why. Drag (or the
 arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes closer or
 farther about the pointer: the place under it stays under it. PgUp and PgDn do the same about
@@ -1269,6 +1272,12 @@ the ground there...", or "fetching the ground there: 2 bricks left" online) and 
 when it is; choosing another place or Esc calls it off. If the ground cannot be read, the globe
 says why and stays open, your car where it was; Enter tries again. The help
 card (H) lists these keys under GLOBE (BETA).
+
+Cmd-C (Ctrl-C on Windows and Linux) copies the place you chose as latitude and longitude, for
+instance `38.026285, 14.027063`, ready to paste into a map; with none chosen it copies your
+car's place. A line at the bottom says for three seconds what was copied, and which of the two
+it is. It needs a keyboard. (In a browser the copying is not tried yet: the line is shown
+before the browser has answered, which may still refuse.)
 
 The plate at the top left, **this machine | online**, says which bricks the globe shows;
 a click on it or Space shows the other ones. **This machine** is the folder or zip the game was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
@@ -1446,9 +1455,11 @@ edge on every side, from 1280x720 up:
 - In a low window the whole card is set in smaller type, in steps: descriptions of 13.5,
   12.5, 11.5, 10.5 or 9.5 points, the largest at which the card fits, and every key cap
   and gap with them. 1600x900 and larger get the full 13.5 points, 1280x720 gets
-  11.5 points. A window smaller than 1280x720 may still cut the card at the
+  11.5 points (with bricks of many sources, whose credits take more lines, less). A window smaller than 1280x720 may still cut the card at the
   smallest step.
-- The scene credits at the bottom are whole, wrapped to the card's width.
+- The scene credits at the bottom are whole, wrapped to the card's width. They are read from the scene
+  bricks the game has loaded, the map's and the ground's apart, so bricks of a new area bring their own. The last line,
+  the only one when there are no bricks, names the file about the game's own colours and what they were checked against.
 
 What its rows leave out, for room:
 
@@ -1498,7 +1509,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (see below). While replaying,
+(telemetry), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -2072,12 +2083,14 @@ driver" list is each driver's best among those.
 
 ### Time of day
 
-The sun stands where it really stands over the coast between Castel di Tusa and Cefalù at
+The sun stands where it really stands over the scene you are in at
 the shown time: the computer's clock, in Italian time (UTC+1, UTC+2 in summer), moved by
 what is set on the HUD's clock (see [The HUD](#the-hud)). The sky, the sunlight and the haze on the far hills follow
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
-brightens over a few seconds after the sun has gone. The parking lot uses the same place.
+brightens over a few seconds after the sun has gone. The parking lot has the sun of the
+place where the scene bricks have it stand, in the northern Adriatic. Without scene bricks, and until online ones are first read, nothing says where
+it is: the sun then stands as over latitude 0, longitude 0, and the drawer gives no sunrise.
 On `low` the painted sky is drawn instead and the time does not change the picture, and
 the web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
