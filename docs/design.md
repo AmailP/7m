@@ -1307,6 +1307,32 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   bends the suspension, a permanent set kept until the car is reset. Before, a car rolled
   onto one wheel at 185 km/h put 260 kN through it (69 degrees of frame twist in the
   linear frame model) and drove the linkage to its kinematic limit.
+- *Wheel behind a face.* A wheel whose hub is under the ground straight above it, beside a
+  steep face (a wall whose top is felt as ground, a cut bank), has gone in through the
+  face, not down through the top: the top is not ground under it, and it is pushed back out
+  across the face, by the same plane as the body's points below (`Model::behind_face`,
+  `Model::face`). Its depth is what it would be on flat ground with that plane as the
+  ground: the wheel's reach towards the face and the hub's depth behind it. The stiffness,
+  damping, greatest force and friction are the tyre's and the rim's own, as each body point
+  has the body's. What bent the suspension on the way in is taken off the tyre's depth too,
+  so it does not push all the way out again, and in a second hit there is only damping until
+  the wheel is deeper than after the first (a body point has not even that). The push acts
+  at the hub, with sliding friction against the hub's motion that does not drive the wheel's
+  spin, and without the soil's sinkage. A wheel only partly behind the face has the deeper of two contacts, the
+  face's or the road's under the rest of its tread: one contact per wheel, a
+  simplification, so a wheel all behind a face has no road under it. In a wall thinner than
+  twice the hub's depth in it the nearest way out is the far side, as for a body point. A hub over the ground
+  (any kerb, step, ramp, bank or wall top a wheel stands or rolls on) is untouched. Before,
+  every radial element of such a wheel read its full length and the tyre and rim pushed it
+  straight up the wall. Into the made-up town's 3.7 m wall at 14-46 m/s, head-on and at 45
+  degrees (204 runs, the six cars): from about 20 m/s on cars were thrown up to 6.3 m, 66 ended
+  tilted by more than 26 degrees (50 of them on their side or roof, over 70) and la Piera's
+  physics failed in all 11 head-on runs from 26 m/s; now none fails, none ends tilted by 26
+  degrees and the largest rise of the centre of mass is 0.75 m (il Bus).
+  Left as it was: before the hub reaches the face the radial elements that meet it (70
+  degrees either side of straight down, so from 0.94 of a radius off) push partly upward,
+  and just under an edge (the face more than 3 times as far off as the hub is under the
+  top) the top is still the ground.
 - *Body on the ground.* Each underbody / upper-frame contact point passes at most 20 kN
   normal force into the frame (the crush strength of a tube node or the sump); a harder
   hit crushes that point, a permanent set kept until the car is reset (as the rim's).
@@ -1351,7 +1377,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
   the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
   6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
-  the centre of mass 0.81 m, against 1.8 m before the earth behind walls was felt).
+  the centre of mass 0.27 m; 0.91 m before the wheels were pushed back out too).
   Straight up within the crush load, on any slope, is not physics: it is kept for la
   Scheggia's regression trace, whose sill grazes a chamfered block's corner by 0.2-2 mm
   (pushed along the face's normal there too, its trace changed). So that the push does
@@ -2711,6 +2737,26 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   motorway slip road above the route, were not looked at). The meter starts each run
   from no correction and moves 3 stops a second brightening, 1 darkening, so its first
   seconds differ.
+- **Two faults of the engine (`engine_fixes.rs`).** Bevy 0.20.1 builds its shaders without
+  bounds checks, and two of them wrote outside their buffers. Metal's shader validation
+  showed both (28 December 2026, M5 Pro). The light meter adds up a table of 64 places
+  with 256 invocations, so every picture wrote past its end: the game puts the missing
+  condition into the engine's shader as it starts, and says in the log whether it did or
+  whether the shader has changed. A view that no longer draws (the shadow of a light gone
+  dark) kept its last list of jobs, which then wrote and read at places that belong to
+  others: the game empties the lists after each frame. *Shown:* two hidden runs of this
+  code on the coast road, with and without the two, 2,400 pictures each, with two lights
+  of the check's own lit from the 1,200th on and switched from the 1,440th, then the view
+  and the cars changed. Without them the meter wrote outside 2,398 times, from the first
+  pictures on, lights or none, and the jobs made 153 writes and 825 reads outside, all
+  after the lights began to switch; with them there was none of either. The still picture
+  with a light on is the same (0.01 of 255 steps apart on average). No light of the game
+  today was seen to leave such jobs; the car lights, still in the making, do. *Not shown:*
+  that the two caused the freezes of the graphics unit in night drives with the car
+  lights. One of those froze after about 6 minutes; with a trial of the same two fixes one
+  drive of 14 minutes did not, which is a sign, not a proof. *When they go:* Bevy has its
+  own fixes on its main branch (pull requests 26484 and 26095), in no release yet; a test
+  fails when the engine has them, and then the module goes.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
   1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
   1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
@@ -5290,7 +5336,10 @@ does in the bakes for scene pack 6, which a test counts.)
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle
   fails.
-- *Counts.* 265 on `tusa-cefalu`, 85 on `busa` (bakes of 2026-12-22).
+- *Counts.* 1,676 in 25 bricks of the coast and the Busa (28 December 2026): 963 on paved ground, 385 on
+  two-way streets, 314 on one-way ones, 14 on the open main road. 323 of them stand on streets of just
+  5 m, the width a two-way street has where the map gives neither width nor lanes: smoothing leaves an even width as it is, to the
+  last bit (`join/laid.rs`, `smooth_widths`), or `CLEAR_TWOWAY` would turn those streets down.
   `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
   roads, the layout's walls and buildings and each other, and the count.
 

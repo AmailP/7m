@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
+  pavement leaves room. A rounding error had kept them empty.
 - The globe opens above your car, which has a blue dot, near enough to see where you are, with
   no place chosen (it opened on the whole earth, or where you had left it). Cmd-C (Ctrl-C on
   Windows and Linux) copies the place chosen there, or the car's, as `38.026285, 14.027063`.
@@ -9,13 +11,22 @@
   Adriatic, and not of a point in Sicily: on 21 June it rises about 20
   minutes earlier and sets about 27 later. Without scene bricks
   nothing says where the lot is: the sun stands as over latitude 0, longitude 0.
+- Two faults of the engine that wrote outside their memory on the graphics unit are mended: one in the light meter, in
+  every picture under the real sky, and one when a light with shadows goes dark, which was seen with the car lights still
+  in the making and not with any light of the game today. Whether they caused the freezes seen in night drives with those
+  lights is not proven.
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
+  out through the face, and the top of the wall is not ground under it.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
   the made-up area's files again. Its three height files are written once with that GDAL: the same heights, compressed otherwise.
+- For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
+  `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
+  time, a timing has the machine to itself.
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
   car is to hit and a lighter version of each part for far away; the game does not draw it yet.

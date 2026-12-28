@@ -58,6 +58,7 @@ mod drivelog;
 #[cfg(not(target_arch = "wasm32"))]
 mod egui_copy;
 mod effects;
+mod engine_fixes;
 mod feel;
 mod field;
 mod figure;
@@ -813,7 +814,7 @@ fn run(args: Vec<String>) {
     })
     .add_plugins((
         world::WorldPlugin,
-        sky::SkyPlugin,
+        (sky::SkyPlugin, engine_fixes::EngineFixesPlugin),
         car_view::CarViewPlugin,
         camera::CameraPlugin,
         effects::EffectsPlugin,
