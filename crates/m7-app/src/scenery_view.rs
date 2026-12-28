@@ -275,7 +275,7 @@ pub(crate) fn building_mesh(
         roof::KEEP => keep(bld, b),
         roof::BASTION => bastion(bld, b),
         roof::OCTAGON => octagon_tower(bld, b),
-        // (their shapes are kept in `stream`: nothing draws them now)
+        // (their shapes are kept in `stream` for models placed by data)
         roof::PYRAMID | roof::SCULPTURE => {}
         roof::RESTAURANT => {
             let mut hb = b.clone();

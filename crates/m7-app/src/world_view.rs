@@ -44,7 +44,7 @@ pub const MID_SHOW: f64 = 5120.0;
 /// [m].
 const REBUILD_MOVED: f64 = 400.0;
 /// Earth's radius with refraction.
-const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
+pub(crate) const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
 /// Chunk triangles handed to the graphics card in a frame at most (beyond the first chunk).
 const SPAWN_TRIS: usize = 100_000;
 const WORKERS: usize = 3;

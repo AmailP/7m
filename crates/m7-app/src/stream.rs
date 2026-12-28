@@ -8,8 +8,6 @@ use crate::road_view;
 use bevy::prelude::*;
 
 pub const MAX_JOBS: usize = 6;
-#[allow(dead_code)] // (the landmarks' shapes below)
-const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
 
 /// Entities of cut chunks shown, for `--bench`'s frame trace (read and reset by the bench).
 pub static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -286,7 +284,7 @@ pub(crate) fn far_base(x: f64, z: f64, y: f32, slope: f32, r: f64) -> [f32; 4] {
 /// along the footprint's long axis, the rear one white (a big rounded outline), the front
 /// one black (three interlocking rounded shapes, the white showing between them) with two
 /// white strokes, on a low concrete base; both faces of each slab drawn.
-// (no scene draws it now: its shape is kept)
+// (kept for models placed by data)
 #[allow(dead_code)]
 fn sculpture(b: &mut MeshBuilder, bd: &m7_scene::format::Building, centre: [f64; 2], v: &dyn Fn(f64, f64, f64) -> Vec3) {
     let p = &bd.pts;
@@ -298,7 +296,7 @@ fn sculpture(b: &mut MeshBuilder, bd: &m7_scene::format::Building, centre: [f64;
     let u = [along[0] / la, along[1] / la];
     // (w points inland, +z: the black slab, at -w, faces the coast road)
     let w = if across[1] >= 0.0 { [across[0] / lc, across[1] / lc] } else { [-across[0] / lc, -across[1] / lc] };
-    let drop = ((c[0] - centre[0]).powi(2) + (c[1] - centre[1]).powi(2)) / (2.0 * EARTH_R);
+    let drop = ((c[0] - centre[0]).powi(2) + (c[1] - centre[1]).powi(2)) / (2.0 * crate::world_view::EARTH_R);
     let y0 = bd.floor - drop;
     let h = bd.height;
     // (u, v) on a slab `off` metres along `w` from the centre -> world.
@@ -353,7 +351,7 @@ fn sculpture(b: &mut MeshBuilder, bd: &m7_scene::format::Building, centre: [f64;
 
 /// A three-sided pyramid over `bd`'s triangle, apex `height` over its floor above the
 /// centroid; weathered steel, a thin dark slit up one edge.
-// (no scene draws it now: its shape is kept)
+// (kept for models placed by data)
 #[allow(dead_code)]
 fn pyramid(b: &mut MeshBuilder, bd: &m7_scene::format::Building, centre: [f64; 2], v: &dyn Fn(f64, f64, f64) -> Vec3) {
     let c = [
@@ -361,7 +359,7 @@ fn pyramid(b: &mut MeshBuilder, bd: &m7_scene::format::Building, centre: [f64; 2
         (bd.pts[0][1] + bd.pts[1][1] + bd.pts[2][1]) / 3.0,
     ];
     let d2 = (c[0] - centre[0]).powi(2) + (c[1] - centre[1]).powi(2);
-    let drop = d2 / (2.0 * EARTH_R);
+    let drop = d2 / (2.0 * crate::world_view::EARTH_R);
     let (y0, apex_h) = (bd.floor - drop, bd.height);
     let sink = 15.0;
     // (the footprint's corners pushed out along the faces to `sink` below the floor)
