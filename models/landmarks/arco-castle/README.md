@@ -2,8 +2,9 @@
 
 The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, a lighter version
 of each for far away, 312 in all, and the plain shapes a car is to hit. This is a repository model,
-not part of the running game. It is not compiled in, and no placement, terrain or collision reader
-uses it yet. The trees and cliff traces beside the survey scripts are separate from the model.
+not part of the running game. It is not compiled in, and what can read it (`landmark_models`,
+`placed`) is not called by the game yet. The trees and cliff traces beside the survey scripts are
+separate from the model.
 
 ## Building and placing the parts
 

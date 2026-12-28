@@ -1491,8 +1491,9 @@ refused.
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
 `assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
-by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit, every
-other node a part, none of them by the key's own name. Its tests read the castle from disk and hold
+by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit, the
+node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
+them by the key's own name. Its tests read the castle from disk and hold
 the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 

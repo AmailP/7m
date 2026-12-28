@@ -3,8 +3,8 @@
 ## Unreleased
 
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
-- For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a car is to hit; the
-  game does not read it yet.
+- For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
+  car is to hit and a lighter version of each part for far away; the game does not draw it yet.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
   triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on

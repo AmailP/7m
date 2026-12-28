@@ -388,8 +388,8 @@ Points that hold the design together:
 - **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
   file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
-  model through the shared `models::read` into parts and the upright shapes a car hits, any
-  landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
+  model through the shared `models::read` into parts, the lighter version of each for far away
+  and the upright shapes a car hits, any landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
   north read off a meridian there, and gives its triangles and its obstacles, the sides of its
   shapes as `Layout::road` takes a building's. Nothing calls the three: the join and the world
   will, with the reading of a set's `overrides/`

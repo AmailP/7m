@@ -194,7 +194,8 @@ properties `m7_*`):
 - **Where a part meets the ground**: a part's zero is the ground at its place. The place a part's
   node has in the file is for looking at the whole in Blender; the game uses the placement's alone.
 - **Its lighter version**: `m7_lighter` on a node, the name of the node drawn in its place from far.
-  For every model that has one.
+  For every model that has one: a landmark's part names its lighter node as a tree's `near` does.
+  That node stands where the part stands, is no part of its own and has no solid shape.
 - **Its size**: a tree is built 1 m tall and is scaled to the tree's height.
 - **What a car hits**: nodes named `solid_<part>`, or `solid_<part>_<n>` where a part has several,
   never drawn. Each is an upright convex prism: the game
@@ -460,7 +461,7 @@ by way of `feat/landmark-model-arco`, which has its model and surveys as files o
 - **`models/landmarks/arco-castle/`** (build script, README, `rock.json`, `survey/`): the same
   folder, built by `models/build.sh`, with a `built.txt`. `rock.json` stays: the build reads the
   rock's sheet for the walls' bases and the skirts under them. The sheet itself is drawn no more.
-- **The model** (five parts, 1,504 triangles; the trial's sixth part, the rock, 3,534 triangles, is
+- **The model** (five parts, 1,476 triangles, from far 312; the trial's sixth part, the rock, 3,534 triangles, is
   gone): `assets/overrides/open/models/arco-castle.glb`, with its solid shapes. Compiled into no
   program.
 - **`arco-castle.place.json`**, the parts' feet: `assets/overrides/open/arco-castle.ron`, as above.
@@ -602,7 +603,8 @@ like along a stretch, a baker that packs the files, and the browser, which downl
    brick, and not how a kind is drawn in one place.
 2. **Where do placed models live?** In `overrides/`, once per set: `ours/models/` for work of our
    own, `open/models/` for a model measured on a survey.
-3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`,
+3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`, or
+   `solid_<part>_<n>` from 1 where a part has several,
    from the first landmark on.
 4. **How does a model say its lighter version?** `m7_lighter` on the node, naming another node of
    the file.

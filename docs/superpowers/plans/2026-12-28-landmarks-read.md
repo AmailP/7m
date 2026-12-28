@@ -1,7 +1,7 @@
 # Stage 2, first part: a place file read, a landmark's model ready to draw and to hit
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or
-> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`)
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`)
 > syntax for tracking.
 
 **Goal:** The game's code can read a place's file and a landmark's model, and turn a placed part
@@ -116,19 +116,19 @@ impl Far {
   `about` is for the reader and is not kept; the cut is the one the draft says, and another is
   refused; rows of other lengths than `columns`, or other than `rows` of them, are refused.
 
-- [ ] **Step 1: Write the failing tests** (module `tests` at the file's end):
+- [x] **Step 1: Write the failing tests** (module `tests` at the file's end):
   `arcos_draft_reads` (the draft `.ron` from disk: one place of five parts, the keep at
   (45.921747, 10.887958) with heading 1.36, `Ground`, `Always`; one list of trees with eight
   corners; one sheet kept; one list of faces); `every_fault_is_named` (each of the faults above,
   on a text of its own, and two at once both named); `what_is_left_out_has_its_default`;
   `arcos_far_sheet_reads` (32 by 58, its four corners, `place(0, 0)` its south-west corner and
   `place(31, 57)` its north-east, `height(0, 0)` 170.5); `a_far_sheet_out_of_shape_is_refused`.
-- [ ] **Step 2: Run to see them fail.** `cargo test --release -p m7-scene placed::`
-- [ ] **Step 3: Write the module**; add `ron` to `m7-scene` with a line saying why; take
+- [x] **Step 2: Run to see them fail.** `cargo test --release -p m7-scene placed::`
+- [x] **Step 3: Write the module**; add `ron` to `m7-scene` with a line saying why; take
   `outline` out of the draft's `ground` entry.
-- [ ] **Step 4: Run.** `cargo test --release -p m7-scene placed::` and
+- [x] **Step 4: Run.** `cargo test --release -p m7-scene placed::` and
   `cargo test --release -p m7-cells` (the wall reads `Cargo.lock`). Expected: PASS.
-- [ ] **Step 5: Commit** "A place's file and the far ground's sheet are read".
+- [x] **Step 5: Commit** "A place's file and the far ground's sheet are read".
 
 ### Task 2: A landmark's model, read into parts and solid shapes
 
@@ -162,15 +162,15 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String>;
   is the join's to say.
 - The axes are said once, here: the file's +X east, +Y up, −Z north.
 
-- [ ] **Step 1: Write the failing tests**: `arcos_castle_is_five_parts_with_their_shapes` (the
+- [x] **Step 1: Write the failing tests**: `arcos_castle_is_five_parts_with_their_shapes` (the
   counts 6, 10, 20, 12, 13; 1,504 triangles; every corner of a part's masonry within 0.3 m of
   one of its shapes, as the present test has it); `a_solid_of_no_part_is_refused`,
   `a_solid_that_is_no_prism_is_refused` (models put together by the test). The present tests
   stay green.
-- [ ] **Step 2: Run to see them fail.** `cargo test --release -p m7-app -- landmark_models::`
-- [ ] **Step 3: Write it.**
-- [ ] **Step 4: Run.** PASS, with `built_txt` and `--test model_sources`.
-- [ ] **Step 5: Commit** "A landmark's model is read into its parts and the shapes a car hits".
+- [x] **Step 2: Run to see them fail.** `cargo test --release -p m7-app -- landmark_models::`
+- [x] **Step 3: Write it.**
+- [x] **Step 4: Run.** PASS, with `built_txt` and `--test model_sources`.
+- [x] **Step 5: Commit** "A landmark's model is read into its parts and the shapes a car hits".
 
 ### Task 3: A part at a place: its triangles and its obstacles
 
@@ -203,7 +203,7 @@ pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle>;
   `Seat::Height(h)` on `h`.
 - The obstacles are of `ObstacleKind::Wall`. Their height range is the world's.
 
-- [ ] **Step 1: Write the failing tests**, in the Busa's frame (the frame of level-5 cell 4784,
+- [x] **Step 1: Write the failing tests**, in the Busa's frame (the frame of level-5 cell 4784,
   made by the test as `world_folders`' tests make a frame; no brick is read):
   `grid_north_lies_0_415_degrees_east_of_the_frames_minus_z_at_arco` (the trial's figure, within
   0.01°, for a heading of 1.36); `the_long_walls_far_end_lands_where_it_was_surveyed` (the wall
@@ -214,10 +214,10 @@ pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle>;
   at 250 m: four segments, their ends where the turn puts them, their range 250 + foot to
   250 + top); `the_castles_obstacles_close_its_walls` (for the ring wall: every drawn corner
   seen from above lies within 0.4 m of an obstacle's segment or inside a shape).
-- [ ] **Step 2: Run to see them fail.** `cargo test --release -p m7-app -- placed::`
-- [ ] **Step 3: Write it.**
-- [ ] **Step 4: Run.** PASS.
-- [ ] **Step 5: Commit** "A part at a place: the triangles it draws, the obstacles a car hits".
+- [x] **Step 2: Run to see them fail.** `cargo test --release -p m7-app -- placed::`
+- [x] **Step 3: Write it.**
+- [x] **Step 4: Run.** PASS.
+- [x] **Step 5: Commit** "A part at a place: the triangles it draws, the obstacles a car hits".
 
 ### Task 4: The made-up area's landmark
 
@@ -237,15 +237,15 @@ pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle>;
   second part of this stage puts the folder into the baked set. `expected.json` does not change
   yet.
 
-- [ ] **Step 1: Write the failing tests**: in `m7-scene`'s `placed` tests, `the_made_up_tower
+- [x] **Step 1: Write the failing tests**: in `m7-scene`'s `placed` tests, `the_made_up_tower
   _reads` (the `.ron` from disk); in `m7-app`'s `landmark_models` tests, `the_made_up_tower_is_a
   _part_with_its_shape` (12 triangles, one shape of 4 by 4 m from 0 to 9 m).
-- [ ] **Step 2: Run to see them fail.**
-- [ ] **Step 3: Write `make.py`'s part and run it**; a second run changes no file
+- [x] **Step 2: Run to see them fail.**
+- [x] **Step 3: Write `make.py`'s part and run it**; a second run changes no file
   (`git status --short tools/made-up-area`).
-- [ ] **Step 4: Run** the two tests, and `tools/test-made-up-area.sh`, which must pass as it does
+- [x] **Step 4: Run** the two tests, and `tools/test-made-up-area.sh`, which must pass as it does
   today (the baked sets do not have the folder yet).
-- [ ] **Step 5: Commit** "The made-up area has a landmark of its own".
+- [x] **Step 5: Commit** "The made-up area has a landmark of its own".
 
 ### Task 5: The documents
 
@@ -258,10 +258,10 @@ pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle>;
   outline; the far sheet's form (corners, columns, rows, the cut) where the note says it is to
   be settled.
 
-- [ ] **Step 1: Write them.**
-- [ ] **Step 2: Run** `cargo test --release -p m7-cells` and
+- [x] **Step 1: Write them.**
+- [x] **Step 2: Run** `cargo test --release -p m7-cells` and
   `cargo test --release -p m7-app -- place_names`.
-- [ ] **Step 3: Commit** "Docs: a place's file, the far sheet, a landmark's model as the game
+- [x] **Step 3: Commit** "Docs: a place's file, the far sheet, a landmark's model as the game
   reads them".
 
 ## After the tasks
@@ -299,11 +299,11 @@ this pull request.
 - The same photograph shows two openings, one over the other, in the tall wall 1.4 m from the
   corner, at about 241.9 and 237.9 m; the model had three in the short wall.
 
-- [ ] `CORNER` becomes one line round the corner, mitred there (`CORNER_WEST` goes); tops as above,
+- [x] `CORNER` becomes one line round the corner, mitred there (`CORNER_WEST` goes); tops as above,
   thickness 1.0 m as before, base 2 m under the lowest ground beside it (227.0 m); the two openings
   in the tall wall. `models/build.sh arco-castle`: its `.glb` and `built.txt` alone change.
-- [ ] `survey/trees.py` keeps trees off the new line; the list written again if a row moves.
-- [ ] The map's part, outside the repository: its line at the ruin held against the new wall.
+- [x] `survey/trees.py` keeps trees off the new line; the list written again if a row moves.
+- [x] The map's part, outside the repository: its line at the ruin held against the new wall.
 
 ### Task 7: A lighter version of each part
 
@@ -330,18 +330,18 @@ impl LandmarkPart { /// What is drawn of it: from far its lighter version, where
 pub(crate) fn triangles(part: &LandmarkPart, at: &Stand, far: bool) -> (Vec<[f64; 3]>, Vec<[f32; 4]>);
 ```
 
-- [ ] Tests first. The castle: five parts, each with a lighter one, under 300 triangles in all,
+- [x] Tests first. The castle: five parts, each with a lighter one, under 300 triangles in all,
   within the near one's bounds and reaching them to 1 m; the lighter node is no part. Refused with
   the node's name: `m7_lighter` that is no name, names no node, a solid, itself, another part's
   lighter one, or one that has a lighter one itself; a lighter node turned, apart from its part,
   without triangles, or with a shape named for it. `triangles` far and near, and near where a part
   has no lighter one.
-- [ ] The build; then near and lighter side by side in Blender from 350, 700 and 900 m all round and
+- [x] The build; then near and lighter side by side in Blender from 350, 700 and 900 m all round and
   from the photographs' distances (510, 850, 1,630 m), looked at and measured before it is done.
 
 ### Task 8: The note and the documents
 
-- [ ] The note: `solid_<part>_<n>` in the answer to the page's third question; in "Models", that a
+- [x] The note: `solid_<part>_<n>` in the answer to the page's third question; in "Models", that a
   landmark's part names its lighter node as a tree's `near` does. The castle's README, the models'
   README, `docs/developing.md`, `docs/architecture.md`, `CHANGELOG.md`.
 
