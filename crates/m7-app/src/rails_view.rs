@@ -117,7 +117,7 @@ impl End {
 /// The 2 m are counted in the mesh's own f32 numbers, as they always were (`v3`, from the
 /// origin of the meshes built on this thread): two pieces of 1 m sum to 2 m or just under
 /// it by the last bit, so the posts stand where they did only if the line is walked from
-/// the same origin (`road_view::scene_origin` for a streamed chunk).
+/// the same origin (`road_view::scene_origin` for a chunk).
 pub(crate) fn pieces(pts: &[[f64; 3]]) -> impl Iterator<Item = Piece> + '_ {
     let mut since = 0.0f32;
     pts.windows(2).map(move |w| {

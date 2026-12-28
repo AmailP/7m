@@ -579,12 +579,12 @@ pub mod roof {
     /// gate, a bell tower), a flat terrace inside the parapet just below the sills.
     pub const BASTION: u8 = 8;
     /// A sharp three-sided pyramid (a steel landmark sculpture) over a triangular footprint,
-    /// apex `height` above the floor over the footprint's centroid. Drawn in the far field
-    /// only (seen from kilometres away), not in the streamed chunks.
+    /// apex `height` above the floor over the footprint's centroid. Its drawing is
+    /// kept, and nothing draws it now.
     pub const PYRAMID: u8 = 9;
     /// A flat sculpture of two upright slabs (rear white, front black) a few metres
     /// apart along the footprint's (a rectangle's) long axis, `height` tall: the riverbed
-    /// sculpture. Drawn in the far field only, like `PYRAMID`.
+    /// sculpture. Not drawn now, like `PYRAMID`.
     pub const SCULPTURE: u8 = 10;
     /// A seafront restaurant: a hipped tile roof (`roof_h`), a row of balconied windows
     /// upstairs and big doors below on the footprint's first edge, a lean-to canopy along it.

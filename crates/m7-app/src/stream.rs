@@ -65,7 +65,7 @@ impl Plugin for StreamPlugin {
 // ---------------------------------------------------------------------------------------
 // Draw groups
 
-/// The draw group of a streamed chunk entity (see `layer_group`).
+/// The draw group of a chunk's entity (see `layer_group`).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ChunkGroup(pub u8);
 

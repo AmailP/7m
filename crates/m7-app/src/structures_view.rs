@@ -779,7 +779,7 @@ fn culvert(tiles: &mut Tiles, t: &SceneTerrain, st: &Structure) {
 // Motorway scenery
 // ---------------------------------------------------------------------------------------
 
-/// The motorway viaducts' pier concrete (pale, warm), the same as the far field's.
+/// The motorway viaducts' pier concrete (pale, warm).
 pub(crate) const PIER: [f32; 4] = [0.80, 0.78, 0.72, 1.0];
 
 /// The span between a viaduct's piers [m] for its deck's greatest height over the ground
@@ -803,7 +803,7 @@ pub(crate) fn beyond_grid(t: &SceneTerrain, pts: &[[f64; 3]]) -> bool {
 }
 
 /// A viaduct: deck slab (top, sides with a low parapet, underside) along the deck centre
-/// line, piers down to the ground at even spans (`pier_span`, the far field's own).
+/// line, piers down to the ground at even spans (`pier_span`).
 fn viaduct(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]], half: f64, depth: f64) {
     if pts.len() < 2 {
         return;
@@ -834,8 +834,7 @@ fn viaduct(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]], half: f64, dep
         acc[i] = acc[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][2] - pts[i - 1][2]);
     }
     let total = acc[n - 1];
-    // (the deck's height over the grid's ground, as the far field measures it: the same
-    // piers in both)
+    // (the deck's height over the grid's ground)
     let clear = pts.iter().map(|p| p[1] - t.grid().sample(p[0], p[2])).fold(0.0, f64::max);
     let spans = ((total / pier_span(clear)).round() as usize).max(1);
     let piers: Vec<usize> = (1..spans)
@@ -895,7 +894,7 @@ fn viaduct(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]], half: f64, dep
             Some(mid + Vec3::Y * 10.0),
         );
         // Piers (pale warm concrete, their side normals tipped up: the shaded faces read as
-        // concrete in shade, not black, as in the far field).
+        // concrete in shade, not black).
         if piers.contains(&i) {
             let (x, z) = (pts[i][0], pts[i][2]);
             let under = pts[i][1] - depth;

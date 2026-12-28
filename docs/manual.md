@@ -1155,8 +1155,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 The game starts at the scene's own start: the west end of the parking lot, or the
 world scene's first place. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
-and a heading in degrees; a place noted in the road scenes of an older game has other metres, and
-[developing.md](developing.md) says how to convert a place noted before), and in the world a
+and a heading in degrees; a place noted in the road scenes of an older game has other metres
+and is not found again by them), and in the world a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations

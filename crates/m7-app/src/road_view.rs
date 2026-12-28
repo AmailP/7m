@@ -800,7 +800,7 @@ pub(crate) struct Shared {
     /// Retaining walls, by 8 m cell (`WallSeg`).
     walls: std::collections::HashMap<(i32, i32), Vec<WallSeg>>,
     /// Memos of the terrain pieces' level of detail (`piece_lod`), by piece index and
-    /// `low_geometry`: the chunks, their neighbours and the far field's seam all ask.
+    /// `low_geometry`: the chunks and their neighbours all ask.
     lod_memo: LodMemo,
     /// The arrows' stations on each road (`arrow_stations`), found for the first chunk that asks.
     arrows: Vec<std::sync::OnceLock<Vec<f64>>>,
@@ -1723,8 +1723,7 @@ fn others_drop(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64, x: f64, z: f64) 
 }
 
 /// Resolution and vertex drops of the terrain piece with corner (ax, az) (`Lod`; shared by
-/// the chunk meshes, their neighbours' skirts and the far field's seam, which copies the
-/// chunk's edge vertices). A piece a road runs by keeps 2 m (`piece_res_rule`). Any other
+/// the chunk meshes and their neighbours' skirts). A piece a road runs by keeps 2 m (`piece_res_rule`). Any other
 /// is drawn at the coarsest resolution its lattice allows (`Own`) whose triangles stay
 /// within its bound with the drops its neighbours may give its border vertices
 /// (`others_drop`), else at 2 m; each vertex lowered by the largest height its triangles
@@ -1916,8 +1915,7 @@ pub(crate) fn node_drop(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
 }
 
 /// Height of the drawn terrain mesh's vertex at (x, z): the terrain height (`terrain_y`)
-/// less the vertex's drop (`node_drop`; shared by the chunk meshes and the far field's
-/// seam).
+/// less the vertex's drop (`node_drop`).
 pub(crate) fn drawn_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
     terrain_y(t, sh, x, z) - node_drop(t, sh, x, z)
 }
@@ -2157,8 +2155,7 @@ fn piece_res_roads(sh: &Shared, ax: f64, az: f64) -> f64 {
 /// 160 m of them, 16 m within 420 m and 32 m beyond (each piece as coarse as
 /// `LOW_ROAD_BOUND` or `LOW_BOUND` lets it, `piece_lod`); terrain triangles 1 m or more
 /// inside a road's formation or a paved street (hidden under them) left out; junction and
-/// street paving on a 1.5 or 3 m grid instead of 0.5 m; the far field's 64 m
-/// cells only within 3 km, 1 km cells beyond. Else the near one.
+/// street paving on a 1.5 or 3 m grid instead of 0.5 m. Else the near one.
 #[inline]
 pub(crate) fn low_geometry() -> bool {
     LOW_HERE.with(|c| c.get())
@@ -2321,7 +2318,7 @@ pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option
 }
 
 /// Height of a terrain mesh vertex at (x, z): the ground, pulled down under road
-/// formations and raised islands (shared by the chunk meshes and the far field's seam).
+/// formations and raised islands.
 pub(crate) fn terrain_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
     let h = t.ground_at(x, z);
     let gap = t.formation_gap(x, z);

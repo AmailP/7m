@@ -99,7 +99,7 @@ Packages:
     | `course_tests::cutting_across_the_land` | a cut across the Scrub Loop's land is no quicker, or is caught | 17 min |
     | `loop_tests::the_trial_beside_the_carousel` | the Trial is quicker for no car; the 4x4 gets through | 11 min |
     | `loop_tests::the_bowls_berm_gives_a_car_back` | every car too fast into the bowl finishes its lap | 11 min |
-    | `road_eval::road_setup_beats_default_on_the_road` | the road setup against the default on the coast road | 8 min |
+    | `road_eval::road_setup_beats_default_on_the_road` | the road setup against the default on a made-up road | 8 min on the coast road it drove before; not timed since |
   - the slow street drives of a place (`M7_WORLD=DIR VILLAGE_NEAR=PLACE cargo test --release
     -p m7-app -- --ignored village`): every street within `VILLAGE_RADIUS` m, 800 by default,
     of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only

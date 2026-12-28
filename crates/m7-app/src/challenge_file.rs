@@ -5,7 +5,7 @@
 //!
 //! A file on the earth (`"frame": "earth"`) gives every point as latitude and longitude
 //! [deg] and is put into a scene's metres by the scene's georeference (`m7_scene::geo::
-//! Georef`), so the same file serves a scene pack and the bricks; a file on the lot
+//! Georef`), so the same file serves any set of bricks; a file on the lot
 //! (`"frame": "lot"`) gives the lot's own metres (x, z). Headings are compass bearings on
 //! the earth (degrees clockwise from north) and yaws on the lot (degrees, as a car's).
 //!

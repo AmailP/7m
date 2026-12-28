@@ -1,6 +1,6 @@
 # Real roads
 
-Besides the parking lot there is one real-road scene, on the SS113 on the north coast
+Besides the parking lot there is the world, real roads read from bricks. Its first place is on the SS113 on the north coast
 of Sicily:
 
 - `tusa-cefalu`: the whole SS113 from Castel di Tusa to Cefalù, 29.0 km between the end
@@ -9,7 +9,7 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
-A second scene, still in the making, is in the world too: `busa`,
+A second one, still in the making, is `busa`,
 the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 

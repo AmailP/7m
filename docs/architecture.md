@@ -22,7 +22,7 @@ are baked offline and shipped as release assets.
 flowchart LR
     driver(["Driver / owner<br/><i>keyboard, gamepad, wheel, touch</i>"])
     ai(["AI assistant<br/><i>MCP client</i>"])
-    sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: a coast road, a lake valley)<br/>and practice areas, with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
+    sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: the parking lot with its practice areas,<br/>and the world, real roads), with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
     rel["GitHub releases<br/><i>the scene pack, listed in<br/>packaging/bricks.txt</i>"]
     data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), orthophotos</i>"]
@@ -48,14 +48,14 @@ and `m7-open`), and the libraries under them. Dependencies go one way, game → 
 ```
 LiDAR -----------------\
                         >--> CC Baker ----> open/ (CC)  --\
-Overrides of the lidar-/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
+Overrides of the lidar-/                                   >--> V12 Bricks --> Scene Packager --> ScenePacks
 Overrides of the map --\                                  /         \                                  /
                         >--> ODbL Baker --> osm/ (ODbL) -/           \--> Scene Loader (the game) <---/
 OSM -------------------/
 ```
 
 The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
-ourselves goes to the baker whose source it overrides, in that source's form (none is in either so far). No arrow joins the two, and none leads from the bricks back into a
+ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
 A set of bricks has a third folder, `metadata/`, which passes both bakers by:

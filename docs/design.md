@@ -5187,9 +5187,8 @@ cells, the patch smooths it over that distance (`junction::JUMP`), except on and
 
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)
 
-The real-road scenes get static parked vehicles without a scene change: `parking::place`
-derives them from the baked scene once per scene (`for_road`, cached; the time is in the
-log line). Every choice is drawn from a hash of the spot's own place and looks no further
+The real roads get static parked vehicles without a new bake: `parking::place`
+derives them from each brick when it is joined. Every choice is drawn from a hash of the spot's own place and looks no further
 than a scene brick's margin (32 m), so a brick placed from its own cut of the map and the
 whole scene put the same vehicles in the same places. (Vehicles also keep clear of each
 other, so a chain of close spots could carry a difference in from beyond the margin; none
@@ -5270,6 +5269,9 @@ does in the bakes for scene pack 6, which a test counts.)
   roads, the layout's walls and buildings and each other, and the count.
 
 ### Long routes, panorama, streaming
+
+*Before the bricks: the streamer, the far field and the baked panorama told of here drew the old scene files and are gone.
+How the world is drawn today is in the header of `m7-app/src/world_view.rs`.*
 
 - **Hole detector (`M7_HOLE_CHECK`, `7m --shots`, example `hole_count`).**
   `M7_HOLE_CHECK=1` draws nothing-below-the-horizon in magenta: the clear colour and the

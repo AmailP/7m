@@ -4039,7 +4039,7 @@ impl SceneTerrain {
     }
 
     /// A hit's place on its street's setts: across from the centre line, along by the
-    /// whole road's stations (the same in a scene pack and in every scene brick); past the
+    /// whole road's stations (the same in every scene brick); past the
     /// street's end straight on from its last section. On a bridge or in a tunnel a hit is told
     /// from the structure's nearer end (`walk`): there the station is the one it was found at.
     #[inline]
@@ -4052,7 +4052,7 @@ impl SceneTerrain {
     /// paving, (across, along) [m], which `setts` reads. None where the surface is not
     /// stone. On a street, and on a junction that is the street's, across is the offset
     /// from its centre line and along its station; on a square the fans run north: east and
-    /// north in the scene's metres, which a scene pack and its bricks share.
+    /// north in the scene's metres, which all its bricks share.
     pub fn sett_lay(&self, x: f64, z: f64, y: f64) -> Option<(Option<usize>, [f64; 2])> {
         let (sf, hit) = self.surface_near_model(x, z, y);
         if sf != Surface::Stone {

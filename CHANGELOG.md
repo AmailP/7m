@@ -116,25 +116,21 @@
   held still under it.
 - In scenes baked from now on a house stays where a road touches it. One whose outline met a road,
   even by a centimetre, was left out: among them the big one beside the coast run's finish at
-  Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
+  Cefalù and a nursery school in Torbole. It now ends at the road's
   edge; only a building of which a road leaves less than 3 m² or 1 m
   of depth is left out.
 - For developers: `--world-format`, `--check-world`, `--merge-world` and `--check-bricks --against` are
   gone: `7m --check-bricks DIR` checks a folder, any number of scenes in it.
 - The globe shows this machine's bricks and the online ones as squares, in a colour each.
 - Ground no map covers has the same colours beyond a scene's edge as inside it, and all
-  ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
+  ground turns to bare rock between 2,000 and 2,500 m. High slopes were green up to a
   straight line and grey beyond it.
 - The world scene (beta) reads the new scene bricks online, chosen on the
   globe or with `--baked-url` and a bucket's address (its `v12/`).
-- Stone streets in the world scene show their setts laid in fans, as the scene files do: they
+- Stone streets in the world scene show their setts laid in fans: they
   were drawn in one plain colour there. The tyres already met the stones.
-- From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
-  the world scene where the coast road's bricks are in the same folder. Any scene whose far
-  view reaches the sea now has one.
-- In the world scene G puts the car on level road at Cefalù (29 m from where it stood) and
-  at Sarro on Etna, and no longer stops at Zafferana Etnea, where the road is steep right at
-  the end barrier.
+- The sea is drawn as water wherever the far view reaches it; from inland it was land-coloured, and could flicker.
+- In the world scene G puts the car on level road at Cefalù (29 m from where it stood).
 - For car modellers: a car's file says how its parts work. A needle's node carries its dial's
   scale from 0 up (`m7_dial_values`, `m7_dial_deg`), the lever's its gate, a shift lamp's
   how far below the limiter it lights (`m7_lit_below_limiter`), and one without is refused; the
