@@ -62,9 +62,12 @@ la Codamozza and la Lepre the car's last script writes the file as the reader ta
 and la Scatoletta yet.
 
 The same script builds the trees from `trees/<key>/build/`, without a starting file, and
-keeps `assets/models/trees/<key>.glb` and the tree's `built.txt`. The GLB has an empty root
-named by the key, with the mesh nodes `near` and `lighter` at the root's origin. The
-`m7_lighter` property on `near` names the lighter node. Tests read this file; the game does not yet.
+keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; the lists of that folder are then
+written again by the command the script prints. The GLB has an empty root
+named by the key, which is one of the game's kinds of tree, with the mesh nodes `near` and `lighter` at the root's
+origin. The `m7_lighter` property on `near` names the lighter node. The game draws every tree of that kind from the
+file where the scene bricks have it in their `overrides/` ("A kind of tree gets a model" in
+[docs/developing.md](../docs/developing.md)).
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the

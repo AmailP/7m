@@ -34,15 +34,24 @@ fn kind_of(path: &str) -> Option<(&'static str, u8)> {
 /// Read from what `files` lists; every fault as a line, and what has one is left out. A file nothing
 /// here is made of (another model, a place's file) is not asked for.
 #[cfg(test)]
-pub(crate) fn read(files: &[(Part, Listed)], get: &dyn Fn(Part, &Listed) -> Result<Vec<u8>, String>) -> (Overrides, Vec<String>) {
+pub(crate) fn read(
+    files: &[(Part, Listed)],
+    get: &dyn Fn(Part, &Listed) -> Result<Vec<u8>, String>,
+) -> (Overrides, Vec<String>) {
     read_over(files, get, &Overrides::default())
 }
 
 /// `read`, where what `before` has of a kind stands for a file of it that has a fault now.
-fn read_over(files: &[(Part, Listed)], get: &dyn Fn(Part, &Listed) -> Result<Vec<u8>, String>, before: &Overrides) -> (Overrides, Vec<String>) {
+fn read_over(
+    files: &[(Part, Listed)],
+    get: &dyn Fn(Part, &Listed) -> Result<Vec<u8>, String>,
+    before: &Overrides,
+) -> (Overrides, Vec<String>) {
     let (mut out, mut faults) = (Overrides::default(), Vec::new());
     for (part, file) in files {
-        let Some((key, kind)) = kind_of(&file.path) else { continue };
+        let Some((key, kind)) = kind_of(&file.path) else {
+            continue;
+        };
         let name = rel(*part, &file.path);
         if out.trees.contains_key(&kind) {
             faults.push(format!("{name}: a second model of {key}"));
@@ -79,7 +88,11 @@ fn read_for(given: Option<&Path>, root: &Path) -> (Overrides, Vec<String>) {
     read_for_over(given, root, &Overrides::default())
 }
 
-fn read_for_over(given: Option<&Path>, root: &Path, before: &Overrides) -> (Overrides, Vec<String>) {
+fn read_for_over(
+    given: Option<&Path>,
+    root: &Path,
+    before: &Overrides,
+) -> (Overrides, Vec<String>) {
     if let Some(dir) = given {
         let get = |part: Part, file: &Listed| {
             let at = dir.join(part.name()).join(&file.path);
@@ -88,7 +101,11 @@ fn read_for_over(given: Option<&Path>, root: &Path, before: &Overrides) -> (Over
         return read_over(&overrides_in(dir), &get, before);
     }
     match overrides_files(root) {
-        Ok(files) => read_over(&files, &|part, file| read_override(root, part, file), before),
+        Ok(files) => read_over(
+            &files,
+            &|part, file| read_override(root, part, file),
+            before,
+        ),
         Err(e) => (Overrides::default(), vec![e]),
     }
 }
@@ -96,6 +113,7 @@ fn read_for_over(given: Option<&Path>, root: &Path, before: &Overrides) -> (Over
 // ---- The folder given for a run ----------------------------------------------------------
 
 /// The folder read in the place of every set's own: `--overrides DIR`, else `M7_OVERRIDES`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the option is for the desktop)
 pub fn given(args: &[String]) -> Option<PathBuf> {
     let dir = crate::cli::value(args, "--overrides").or_else(|| std::env::var("M7_OVERRIDES").ok());
     dir.filter(|d| !d.is_empty()).map(PathBuf::from)
@@ -105,6 +123,7 @@ pub fn given(args: &[String]) -> Option<PathBuf> {
 static GIVEN: OnceLock<PathBuf> = OnceLock::new();
 
 /// Whether `dir` can be given: a folder that holds one of the three parts at least.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the option is for the desktop)
 fn usable(dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
         return Err(format!("--overrides {}: no such folder", dir.display()));
@@ -116,11 +135,18 @@ fn usable(dir: &Path) -> Result<(), String> {
 }
 
 /// Takes the folder given for this run, if one is, before any brick is drawn.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the option is for the desktop)
 pub fn install(given: Option<PathBuf>) -> Result<(), String> {
     let Some(dir) = given else { return Ok(()) };
     usable(&dir)?;
-    bevy::log::info!("overrides: {} in the place of the bricks' own", dir.display());
-    GIVEN.set(dir).map_err(|_| "--overrides: given twice".to_string())
+    // (printed, as the models' lines are: there is no log yet)
+    println!(
+        "overrides: {} in the place of the bricks' own",
+        dir.display()
+    );
+    GIVEN
+        .set(dir)
+        .map_err(|_| "--overrides: given twice".to_string())
 }
 
 /// The folder on this disk whose files the set at `root` is read from, if it is one: the given one, or
@@ -130,7 +156,8 @@ pub fn folder_of(root: &Path) -> Option<PathBuf> {
 }
 
 fn folder_for(given: Option<&Path>, root: &Path) -> Option<PathBuf> {
-    let own = || (root.is_dir() && !crate::world_fetch::is_fetched(root)).then(|| root.join(FOLDER));
+    let own =
+        || (root.is_dir() && !crate::world_fetch::is_fetched(root)).then(|| root.join(FOLDER));
     given.map(Path::to_path_buf).or_else(own)
 }
 
@@ -140,10 +167,16 @@ fn folder_for(given: Option<&Path>, root: &Path) -> Option<PathBuf> {
 type Stamps = Vec<(String, u64, Option<SystemTime>)>;
 
 fn stamps(root: &Path) -> Stamps {
-    let Some(dir) = folder_of(root) else { return Vec::new() };
+    let Some(dir) = folder_of(root) else {
+        return Vec::new();
+    };
     let one = |(part, file): (Part, Listed)| {
         let m = std::fs::metadata(dir.join(part.name()).join(&file.path)).ok();
-        (rel(part, &file.path), m.as_ref().map_or(0, |m| m.len()), m.and_then(|m| m.modified().ok()))
+        (
+            rel(part, &file.path),
+            m.as_ref().map_or(0, |m| m.len()),
+            m.and_then(|m| m.modified().ok()),
+        )
     };
     overrides_in(&dir).into_iter().map(one).collect()
 }
@@ -178,7 +211,10 @@ pub(crate) fn of(root: &Path) -> Arc<Overrides> {
         for f in faults {
             bevy::log::warn!("{}: {f}: left out", root.display());
         }
-        Kept { seen, made: Arc::new(made) }
+        Kept {
+            seen,
+            made: Arc::new(made),
+        }
     });
     kept.made.clone()
 }
@@ -204,11 +240,18 @@ pub fn look_again(root: &Path) -> Result<bool, String> {
     let before = slot.as_ref().map(|k| k.made.clone()).unwrap_or_default();
     let (made, faults) = read_for_over(GIVEN.get().map(PathBuf::as_path), root, &before);
     let other = made.sum != before.sum;
-    *slot = Some(Kept { seen, made: if other { Arc::new(made) } else { before } });
+    *slot = Some(Kept {
+        seen,
+        made: if other { Arc::new(made) } else { before },
+    });
     if other {
         GENERATION.fetch_add(1, Ordering::Release);
     }
-    if faults.is_empty() { Ok(other) } else { Err(faults.join("; ")) }
+    if faults.is_empty() {
+        Ok(other)
+    } else {
+        Err(faults.join("; "))
+    }
 }
 
 static GENERATION: AtomicU32 = AtomicU32::new(0);
@@ -232,7 +275,8 @@ pub(crate) mod tests {
 
     /// The repository's cypress, changed.
     pub(crate) fn cypress(change: impl FnOnce(&mut glb::Scene)) -> Vec<u8> {
-        let mut s = glb::read(&std::fs::read(assets().join("overrides/ours").join(CYPRESS)).unwrap());
+        let mut s =
+            glb::read(&std::fs::read(assets().join("overrides/ours").join(CYPRESS)).unwrap());
         change(&mut s);
         glb::write(&s)
     }
@@ -241,8 +285,18 @@ pub(crate) mod tests {
     /// the western one to past the middle: the lidar's tops there, on ground the map calls no wood.
     pub(crate) fn wooded(name: &str) -> PathBuf {
         let (map, mut ground) = crate::made::country_records();
-        let node = crate::made::middle(crate::made::cell()).map(|v| (v / m7_open_format::NODE) as i64);
-        ground.tops = (-20..=20).flat_map(|k| (-40..=20).map(move |i| m7_open_format::Top { k: node[1] + 12 * k, i: node[0] + 12 * i, dm: 60, low: false })).collect();
+        let node =
+            crate::made::middle(crate::made::cell()).map(|v| (v / m7_open_format::NODE) as i64);
+        ground.tops = (-20..=20)
+            .flat_map(|k| {
+                (-40..=20).map(move |i| m7_open_format::Top {
+                    k: node[1] + 12 * k,
+                    i: node[0] + 12 * i,
+                    dm: 60,
+                    low: false,
+                })
+            })
+            .collect();
         let map = crate::world_folders::with_villages(map);
         crate::world_folders::set_of(name, map, ground)
     }
@@ -253,7 +307,10 @@ pub(crate) mod tests {
         let to = root.join("overrides/ours/models");
         std::fs::create_dir_all(&to).unwrap();
         let model = cypress(|s| {
-            s.nodes.iter_mut().filter(|n| n.name == "cypress").for_each(|n| n.name = "round".into());
+            s.nodes
+                .iter_mut()
+                .filter(|n| n.name == "cypress")
+                .for_each(|n| n.name = "round".into());
             s.materials[0].colour = colour;
         });
         std::fs::write(to.join("round.glb"), model).unwrap();
@@ -261,8 +318,26 @@ pub(crate) mod tests {
 
     /// What is read of files of these parts, paths and bytes, and the faults.
     fn read_of(files: &[(Part, &str, Vec<u8>)]) -> (Overrides, Vec<String>) {
-        let listed: Vec<(Part, Listed)> = files.iter().map(|f| (f.0, Listed { path: f.1.into(), bytes: 0, sum: 0 })).collect();
-        read(&listed, &|part, l| files.iter().find(|f| f.0 == part && f.1 == l.path).map(|f| f.2.clone()).ok_or("not there".into()))
+        let listed: Vec<(Part, Listed)> = files
+            .iter()
+            .map(|f| {
+                (
+                    f.0,
+                    Listed {
+                        path: f.1.into(),
+                        bytes: 0,
+                        sum: 0,
+                    },
+                )
+            })
+            .collect();
+        read(&listed, &|part, l| {
+            files
+                .iter()
+                .find(|f| f.0 == part && f.1 == l.path)
+                .map(|f| f.2.clone())
+                .ok_or("not there".into())
+        })
     }
 
     #[test]
@@ -285,21 +360,77 @@ pub(crate) mod tests {
         for (bytes, what) in [
             (b"no model".to_vec(), "not a GLB"),
             (good[..good.len() / 2].to_vec(), "not a GLB"),
-            (cypress(|s| s.nodes.retain(|n| n.name != "lighter")), "no node \"lighter\""),
-            (cypress(|s| s.nodes.iter_mut().filter(|n| n.name == "near").for_each(|n| n.extras = None)), "m7_lighter"),
-            (cypress(|s| s.nodes.iter_mut().filter(|n| n.name == "near").for_each(|n| n.extras = Some(serde_json::json!({ "m7_lighter": "near" })))), "m7_lighter"),
-            (cypress(|s| s.nodes.iter_mut().filter(|n| n.name == "near").for_each(|n| n.mesh = None)), "no triangles"),
-            (cypress(|s| s.materials.push(s.materials[0].clone())), "one material"),
+            (
+                cypress(|s| s.nodes.retain(|n| n.name != "lighter")),
+                "no node \"lighter\"",
+            ),
+            (
+                cypress(|s| {
+                    s.nodes
+                        .iter_mut()
+                        .filter(|n| n.name == "near")
+                        .for_each(|n| n.extras = None)
+                }),
+                "m7_lighter",
+            ),
+            (
+                cypress(|s| {
+                    s.nodes
+                        .iter_mut()
+                        .filter(|n| n.name == "near")
+                        .for_each(|n| n.extras = Some(serde_json::json!({ "m7_lighter": "near" })))
+                }),
+                "m7_lighter",
+            ),
+            (
+                cypress(|s| {
+                    s.nodes
+                        .iter_mut()
+                        .filter(|n| n.name == "near")
+                        .for_each(|n| n.mesh = None)
+                }),
+                "no triangles",
+            ),
+            (
+                cypress(|s| s.materials.push(s.materials[0].clone())),
+                "one material",
+            ),
         ] {
             let (o, faults) = read_of(&[(Part::Ours, CYPRESS, bytes)]);
             assert!(o.trees.is_empty() && o.sum == 0, "{what}");
-            assert!(faults.len() == 1 && faults[0].starts_with("overrides/ours/models/cypress.glb: ") && faults[0].contains(what), "{what}: {faults:?}");
+            assert!(
+                faults.len() == 1
+                    && faults[0].starts_with("overrides/ours/models/cypress.glb: ")
+                    && faults[0].contains(what),
+                "{what}: {faults:?}"
+            );
         }
         // (one that cannot be fetched, and a second model of one kind: the first by name stays)
-        let (o, faults) = read(&[(Part::Ours, Listed { path: CYPRESS.into(), bytes: 0, sum: 0 })], &|_, _| Err("overrides/ours/models/cypress.glb: gone".into()));
-        assert!(o.trees.is_empty() && faults == ["overrides/ours/models/cypress.glb: gone"], "{faults:?}");
-        let (o, faults) = read_of(&[(Part::Open, CYPRESS, good.clone()), (Part::Ours, CYPRESS, good)]);
-        assert!(o.trees.len() == 1 && faults.len() == 1 && faults[0].contains("a second model of cypress"), "{faults:?}");
+        let (o, faults) = read(
+            &[(
+                Part::Ours,
+                Listed {
+                    path: CYPRESS.into(),
+                    bytes: 0,
+                    sum: 0,
+                },
+            )],
+            &|_, _| Err("overrides/ours/models/cypress.glb: gone".into()),
+        );
+        assert!(
+            o.trees.is_empty() && faults == ["overrides/ours/models/cypress.glb: gone"],
+            "{faults:?}"
+        );
+        let (o, faults) = read_of(&[
+            (Part::Open, CYPRESS, good.clone()),
+            (Part::Ours, CYPRESS, good),
+        ]);
+        assert!(
+            o.trees.len() == 1
+                && faults.len() == 1
+                && faults[0].contains("a second model of cypress"),
+            "{faults:?}"
+        );
     }
 
     #[test]
@@ -316,21 +447,56 @@ pub(crate) mod tests {
     /// What a later stage reads, or a newer set has, is passed over: not even asked for.
     #[test]
     fn another_models_file_is_no_fault() {
-        let files = ["models/tower.glb", "models/cypress/near.glb", "cypress.glb", "trees.ron", "arco-castle.trees.tsv"];
-        let listed: Vec<(Part, Listed)> = files.iter().map(|f| (Part::Open, Listed { path: f.to_string(), bytes: 0, sum: 0 })).collect();
+        let files = [
+            "models/tower.glb",
+            "models/cypress/near.glb",
+            "cypress.glb",
+            "trees.ron",
+            "arco-castle.trees.tsv",
+        ];
+        let listed: Vec<(Part, Listed)> = files
+            .iter()
+            .map(|f| {
+                (
+                    Part::Open,
+                    Listed {
+                        path: f.to_string(),
+                        bytes: 0,
+                        sum: 0,
+                    },
+                )
+            })
+            .collect();
         let (o, faults) = read(&listed, &|_, l| panic!("{} is asked for", l.path));
-        assert!(o.trees.is_empty() && o.sum == 0 && faults.is_empty(), "{faults:?}");
+        assert!(
+            o.trees.is_empty() && o.sum == 0 && faults.is_empty(),
+            "{faults:?}"
+        );
     }
 
     #[test]
     fn the_sum_says_what_is_read() {
         let one = |bytes: Vec<u8>| read_of(&[(Part::Ours, CYPRESS, bytes)]).0.sum;
-        let (a, b) = (one(cypress(|_| {})), one(cypress(|s| s.materials[0].colour[0] += 0.1)));
+        let (a, b) = (
+            one(cypress(|_| {})),
+            one(cypress(|s| s.materials[0].colour[0] += 0.1)),
+        );
         assert_ne!(a, b);
         assert_eq!(a, one(cypress(|_| {})));
-        let pine = |s: &mut glb::Scene| s.nodes.iter_mut().filter(|n| n.name == "cypress").for_each(|n| n.name = "umbrella-pine".into());
-        let (two, faults) = read_of(&[(Part::Ours, CYPRESS, cypress(|_| {})), (Part::Ours, "models/umbrella-pine.glb", cypress(pine))]);
-        assert_eq!((two.trees.keys().copied().collect::<Vec<_>>(), faults), (vec![1, 2], Vec::new()));
+        let pine = |s: &mut glb::Scene| {
+            s.nodes
+                .iter_mut()
+                .filter(|n| n.name == "cypress")
+                .for_each(|n| n.name = "umbrella-pine".into())
+        };
+        let (two, faults) = read_of(&[
+            (Part::Ours, CYPRESS, cypress(|_| {})),
+            (Part::Ours, "models/umbrella-pine.glb", cypress(pine)),
+        ]);
+        assert_eq!(
+            (two.trees.keys().copied().collect::<Vec<_>>(), faults),
+            (vec![1, 2], Vec::new())
+        );
         assert!(two.sum != a && two.sum != b);
     }
 
@@ -362,23 +528,39 @@ pub(crate) mod tests {
         };
         // Another model in its place.
         let dark = cypress(|s| s.materials[0].colour = [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(next(&|| std::fs::write(&file, &dark).unwrap()), (Ok(true), true));
+        assert_eq!(
+            next(&|| std::fs::write(&file, &dark).unwrap()),
+            (Ok(true), true)
+        );
         assert_eq!(colours(&of(&root)), [(2, [0.0, 0.0, 0.0, 1.0])]);
         // Bytes that are no model, and a file half written: what was read stays.
         for bad in [&b"no model"[..], &good[..good.len() / 2]] {
             let (said, _) = next(&|| std::fs::write(&file, bad).unwrap());
-            assert!(said.unwrap_err().contains("overrides/ours/models/cypress.glb"));
+            assert!(said
+                .unwrap_err()
+                .contains("overrides/ours/models/cypress.glb"));
             assert_eq!(colours(&of(&root)), [(2, [0.0, 0.0, 0.0, 1.0])]);
         }
         // Beside a broken file another is taken in all the same.
-        let palm = cypress(|s| s.nodes.iter_mut().filter(|n| n.name == "cypress").for_each(|n| n.name = "palm".into()));
+        let palm = cypress(|s| {
+            s.nodes
+                .iter_mut()
+                .filter(|n| n.name == "cypress")
+                .for_each(|n| n.name = "palm".into())
+        });
         let (said, more) = next(&|| std::fs::write(models.join("palm.glb"), &palm).unwrap());
         assert!(said.is_err() && more);
         assert_eq!(of(&root).trees.keys().collect::<Vec<_>>(), [&2, &8]);
         // Whole again; and the folder gone, which leaves the trees to the code.
-        assert_eq!(next(&|| std::fs::write(&file, &good).unwrap()), (Ok(true), true));
+        assert_eq!(
+            next(&|| std::fs::write(&file, &good).unwrap()),
+            (Ok(true), true)
+        );
         assert_eq!(colours(&of(&root))[0], colours(&first)[0]);
-        assert_eq!(next(&|| std::fs::remove_dir_all(root.join("overrides")).unwrap()), (Ok(true), true));
+        assert_eq!(
+            next(&|| std::fs::remove_dir_all(root.join("overrides")).unwrap()),
+            (Ok(true), true)
+        );
         assert!(of(&root).trees.is_empty() && of(&root).sum == 0);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -402,10 +584,16 @@ pub(crate) mod tests {
         }
         assert!(usable(&mine).is_ok());
         for no in [dir.join("none"), pack] {
-            assert!(usable(&no).unwrap_err().contains("--overrides"), "{}", no.display());
+            assert!(
+                usable(&no).unwrap_err().contains("--overrides"),
+                "{}",
+                no.display()
+            );
         }
         // (the folder that holds it, or one of its parts, given in its place)
-        assert!(usable(&assets()).unwrap_err().contains("osm/, open/ and ours/"));
+        assert!(usable(&assets())
+            .unwrap_err()
+            .contains("osm/, open/ and ours/"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -343,6 +343,9 @@ entry and its course; none of them is edited for a new challenge.
   this format alone, and says so of an older one.
 - What we choose for the game ourselves (where a car starts in a place, where the lot stands) is in the third folder of a set, `metadata/`: from
   `assets/metadata/`, put there by `m7-metadata`, by no baker, with nothing of the map or the heights in it.
+- What the game puts over the bricks (models of trees so far) is in the fourth, `overrides/`: the source files of `assets/overrides/` as they are,
+  in three parts by licence group (`osm/`, `open/`, `ours/`); no file mixes two. After a change there:
+  `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. `--overrides assets/overrides` drives with it. No baker reads it, and no program has a file of it compiled in.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v12) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place
@@ -354,7 +357,7 @@ entry and its course; none of them is edited for a new challenge.
   owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
   `SCENE-LICENCE.md` still credit every source.
 - No place is named in the running code: what is said of one place is in a data file (`packaging/inputs/`,
-  `assets/metadata/`, `assets/challenges/`), and a test holds it (`place_names_tests.rs`).
+  `assets/metadata/`, `assets/overrides/`, `assets/challenges/`), and a test holds it (`place_names_tests.rs`).
 - A new place needs its region in the bricks, its places for G and `--at`, the manual and
   `docs/real-roads.md`.
 
