@@ -5,6 +5,9 @@ page "7m: rules and models from data files" (train 17). Written on main 22c6d047
 pull request #173 (head f3237721, open on that day), after which the code starts. Nothing here is
 built. What was not looked at is listed under "Not checked".
 
+Changed on 28 December, after it was first sent: the owner asked for a third baker, so the files lie
+in a folder of their own, `overrides/`, and no longer inside `osm/` and `open/`.
+
 ## The aim
 
 What stands in a scene comes from model files, and data files say which model stands where, how
@@ -59,7 +62,7 @@ drawn in one place: a kind has one model everywhere.
 **Roads and junctions are not in this plan.** A road's line, and how roads meet, stay an edit of the
 map through its baker, as the page has it: the baker says which ways are roads and numbers them, so
 that two bricks lay one out alike. What a road is like along a stretch (its width, its surface, its
-rails, its paint) is worked out by the join and could be an override of the map's side by position;
+rails, its paint) is worked out by the join and could be an override of the map's part by position;
 it is left out here to keep the plan to trees, landmarks and the ground off the roads.
 
 What changes what a baker writes stays a rule file of that baker (`osm-edits.json`,
@@ -67,40 +70,41 @@ What changes what a baker writes stays a rule file of that baker (`osm-edits.jso
 
 ## Where it lies
 
-A set of bricks, with the brick that holds Arco (`478213c`, in level-5 cell `4784`, under level-9
-cell `478214`):
+In a folder of its own beside the three, written by a baker of its own (the owner's word of 28
+December). A set of bricks, with the brick that holds Arco (`478213c`, in level-5 cell `4784`, under
+level-9 cell `478214`):
 
 ```
 v12/
-├─ osm/                                     ODbL
-│  ├─ index.m7i, LICENCE.txt
-│  ├─ 5/4784.list                           the baker's: untouched
-│  ├─ 11/478213c.<sum>.map.m7z              untouched
-│  └─ overrides/
-│     ├─ 5/4784.list                        names the override objects of this side
-│     └─ 11/478213c.<sum>.replaced.m7z      which of the map's buildings and walls go
-├─ open/                                    CC BY and our own
-│  ├─ index.m7i, LICENCE.txt
-│  ├─ 5/4784.list                           untouched
-│  ├─ 11/478213c.<sum>.ground.m7z           untouched
-│  └─ overrides/
-│     ├─ NOTICE.txt                         our own work, and what was measured where
-│     ├─ 5/4784.list
-│     ├─ 5/4784.<sum>.wide.m7z              the wide areas of the cell, whole: tree odds
-│     ├─ 11/478213c.<sum>.placed.m7z        placements, trees, small areas, heights, faces
-│     ├─ 9/478214.<sum>.placedfar.m7z       from far: placements, ground kept sharp
-│     └─ models/
-│        ├─ catalogue.json                  fixed name: key → file, node
-│        ├─ library.<sum>.glb               the small models of no place: cypress, ...
-│        └─ arco-castle.<sum>.glb           a landmark: one file
-└─ metadata/                                unchanged
+├─ osm/   open/   metadata/                 untouched: no baker and no brick changes
+└─ overrides/
+   ├─ LICENCE.txt                           which part is under which terms, with the credits
+   ├─ osm/                                  drawn on the map (ODbL)
+   │  ├─ 5/4784.list                        names the objects of this part
+   │  └─ 11/478213c.<sum>.replaced.m7z      which of the map's buildings and walls go
+   ├─ open/                                 read in open data (CC BY and like terms)
+   │  ├─ 5/4784.list
+   │  ├─ 11/478213c.<sum>.placed.m7z        measured places, tree points, heights, faces
+   │  ├─ 9/478214.<sum>.placedfar.m7z       from far: placements, ground kept sharp
+   │  └─ models/
+   │     ├─ catalogue.json                  fixed name: key → file, node
+   │     └─ arco-castle.<sum>.glb           a model measured on a survey
+   └─ ours/                                 our own choices and work (the code's licence)
+      ├─ 5/4784.list
+      ├─ 5/4784.<sum>.wide.m7z              the wide areas of the cell, whole: tree odds
+      ├─ 11/478213c.<sum>.chosen.m7z        small areas' odds, places we chose
+      └─ models/
+         ├─ catalogue.json
+         └─ library.<sum>.glb               the small models of no place: cypress, ...
 ```
 
+- **Three parts, one licence group each.** Every file lies in the part of its group, and names
+  nothing of another part: position is the only link between them, as between `osm/` and `open/`. A
+  part is there only where it has something to say.
 - **The level is a folder and the cell is in the name**, as the bricks have it:
   `<level>/<token>.<sum>.<kind>.m7z`.
-- **The override objects are in the bricks' own container, with lists of their own.** The bakers'
-  lists and bricks keep their bytes, and a rebake leaves the overrides as they are. They have no
-  index of their own: the cells are those of the folder's index.
+- **The override objects are in the bricks' own container, with lists of their own.** They have no
+  index of their own: the cells are those of `open/`'s index.
 - **By brick, by the rule the bricks follow** (`m7-cells/src/cut.rs`): a point is in the brick whose
   cell holds it, an area is cut at the cell's sides. A placement goes by its place, a tree by its
   point.
@@ -110,66 +114,61 @@ v12/
 - **What is shown from far has a record at level 9**, since the far view is made from the level-9
   cells and reads no brick.
 - **Models are stored once per set**, shared by every region, and named by checksum. A record names
-  a key, never a file: a reshaped cypress changes the library and the catalogue, and no brick's
-  object.
+  a key, never a file: a reshaped cypress changes the library and its catalogue, and no brick's
+  object. Each part with models has a catalogue of its own; the game reads both as one table.
 - **A set without `overrides/` is whole**: the game draws it by its defaults.
 
 ## Who writes it
 
-The sources are in the repository, one file per place, never by brick:
+**A third baker**, `m7-overrides`, with a form of its own (`m7-overrides-format`), behind the wall
+as the other two are. The two bakers, their crates and their folders stay as they are.
+
+Its sources are in the repository, one file per place, never by brick. The folder is the baker's
+input folder, in three parts as its output:
 
 ```
-models/trees/cypress/build/, built.txt               →  assets/models/trees/cypress.glb
-models/landmarks/arco-castle/build/, survey/, built.txt
-                                                     →  assets/models/landmarks/arco-castle.glb
-assets/overrides/open/trees.ron                      tree odds by area
-assets/overrides/open/arco-castle.ron                the parts' places, the rock's trees
-assets/overrides/open/arco-castle.trees.tsv          the points
-assets/overrides/open/arco-castle.cliff.tsv          the cliff's line, foot and top
-assets/overrides/osm/arco-castle.json                what of the map the castle replaces
+assets/overrides/
+├─ osm/    arco-castle.json                 what of the map the castle replaces
+├─ open/   arco-castle.ron                  the parts' places, the rock's trees, its ground
+│          arco-castle.trees.tsv            the points
+│          arco-castle.cliff.tsv            the cliff's line, foot and top
+│          arco-castle.far.json             the rock's heights for the far view
+│          models/arco-castle.glb           built by models/build.sh
+└─ ours/   trees.ron                        tree odds by area
+           models/cypress.glb               built by models/build.sh
 ```
 
-The built `.glb` files are tracked, as the cars' are, and compiled into no program.
-
+The models' own sources stay where the cars' are (`models/trees/cypress/`,
+`models/landmarks/arco-castle/`); `models/build.sh` puts a built file where the baker reads it.
 `models/build.sh`, a model's `built.txt` and the test that holds them know cars alone today. The
 stage that tracks the first model of a new family teaches them that family.
 
-**Each side is written by a command of its own baker's crate** (my call): `m7-open-overrides SET
-SOURCES` and `m7-osm-overrides SET SOURCES`. Each reads its own source folder and nothing measured
-or mapped, checks everything first, cuts the records into cells and writes its folder's `overrides/`
-only when all is right, as `m7-metadata` does. Neither reads a lidar file or a map extract, so it
-runs in seconds. One tool for both sides would depend on both formats and write, which the wall
-forbids (`crates/m7-cells/tests/walls.rs`). The open side's command also joins the small models into
-the library, copies the landmarks' files and writes the catalogue and the notice. The map's side's
-command reads the set's own `osm/` to say which of its selectors find nothing.
+**How the baker keeps the groups apart.** It reads each part through the door the other bakers use
+(`m7-inputs`), once for each part, and each time the door takes one licence group and refuses the
+rest: the map's for `osm/`, the open data's for `open/`, the code's for `ours/`. A pass reads one
+part and writes the same part of `overrides/`, so no step of the program holds two groups at once.
+Each file is on its part's list with its checksum, its source and its licence, and that list is held
+to a reviewed one (`packaging/inputs/`), as the bakers' are. The door learns one form, a model (a
+`.glb`, known by its first bytes). The baker reads no brick, as no baker does: nothing leads from a
+set back into one. It cuts the records into cells and writes its folder whole, in seconds, as it
+reads no lidar file and no map extract.
 
-Each source file says in `drawn_from` what its figures were drawn from, as the rule files do. One
-for the map's side is drawn on the map alone; one for the open side on the heights alone, or is our
-own.
-
-**What the wall asks of such a command** (read on main 22d184c6, after pull request #173 was merged
-and after this note was first sent). A baker's crate opens no file but through its door
-(`m7-inputs`): every file it reads is on a reviewed list with its checksum, its source and its
-licence, and has a form the door knows by its bytes. Every line of such a crate that reaches out of
-the program is recorded (`crates/m7-cells/tests/data/reaches_out.txt`), and so is every line of its
-manifest. `m7-open` has no reader of JSON. So the open side's command is more than a small one: the
-models and the override sources are inputs on a reviewed list of their own, the door learns the form
-of a `.glb`, and the catalogue is RON, not JSON. A folder that passes the bakers by has none of this
-to do: `metadata/` is already known to `m7-metadata`, the set's check, the fetcher, the packer and
-the publisher. That is the weight of the first point under "Open, for the owner".
+Each source file says in `drawn_from` what its figures were drawn from, as the rule files do. One of
+`osm/` is drawn on the map alone; one of `open/` on the heights alone; one of `ours/` is a choice or
+a work of our own.
 
 ## What the game does with it
 
 For one brick, in this order:
 
 1. It reads the brick's two objects and those beside it, as today, and with each the override
-   objects of the same cells.
-2. **The map's side first**: the buildings and walls that `replaced` names leave the map's records,
+   objects of the same cells, of the three parts.
+2. **The map's part first**: the buildings and walls that `replaced` names leave the map's records,
    before roads are laid out, houses seated and trees cleared. So the ground is not cut for a house
    that is not drawn.
-3. **The open side**: heights in an outline and faces reshape the ground's records first. Then the
-   tree tops in an outline that takes them away leave them, and the listed tree points join them,
-   marked as given.
+3. **Then `open/` and `ours/`**: heights in an outline and faces reshape the ground's records first.
+   Then the tree tops in an outline that takes them away leave them, and the listed tree points join
+   them, marked as given.
 4. **The join, as today.** A given tree passes the same clearance as any other (houses, walls,
    roads, tracks, water), stands on the game's ground and keeps its kind and height. A top without a
    given kind gets one by the area's odds where an area has some, by the default elsewhere. A
@@ -197,7 +196,7 @@ For one brick, in this order:
 - **A reader of the bricks as they are sees no override.** The set's check is one. The two others
   that the branch's reviews found (the globe's pictures from above, the comparison of bricks with
   their pack) are gone on pull request #173. Should a picture of the bricks be written again, it is
-  made without overrides, so that no tree or model of the open side goes into `osm/`.
+  made without overrides, so that no tree or model of the overrides goes into `osm/`.
 
 ## Models
 
@@ -206,17 +205,17 @@ of it: a place then asks for one file, not thirty. In the repository each stays 
 its own `.glb`. More libraries (by kind of country, say) are more rows of the catalogue; a key lives
 in one file.
 
-**The catalogue** (`open/overrides/models/catalogue.json`):
+**The catalogue** (`overrides/ours/models/catalogue.json`, and
+`overrides/open/models/catalogue.json` for the models measured on a survey):
 
 ```json
 {"models": [
- {"key": "cypress", "file": "library.5c0e6a1f9b2d4e77.glb", "node": "cypress", "work": "ours"},
- {"key": "arco-castle", "file": "arco-castle.93a1f02c7d55e810.glb", "work": "measured",
-  "credit": "Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0"}
+ {"key": "cypress", "file": "library.5c0e6a1f9b2d4e77.glb", "node": "cypress"}
 ]}
 ```
 
-(The checksums here are made up.)
+(The checksum is made up. The catalogue of `open/` names the castle's file the same way, with the
+survey's credit.)
 
 **What a model says to the game** is in the file, as a car's is (`models/shared/game.py`, custom
 properties `m7_*`):
@@ -248,7 +247,7 @@ against the Province's lidar).
 
 ## Tree rules
 
-`assets/overrides/open/trees.ron`:
+`assets/overrides/ours/trees.ron`:
 
 ```ron
 (
@@ -296,7 +295,7 @@ against the Province's lidar).
 The bricks hold the ground on nodes 2 m apart, and the far view draws it in cells of 64 m and of 256
 m. A cliff is lost twice. Near, an upright face becomes a ramp some nodes wide. From far, a crag 130
 m wide by the lidar is a smooth hill, some 40 m lower by eye in one picture from 1.6 km, and a
-castle on it hangs in the air. Three records put it right, all on the open side:
+castle on it hangs in the air. Three records put it right, all in the part `open/`:
 
 - **Heights in an outline** (`heights`): new heights for the brick's own nodes inside it, in whole
   centimetres. For ground the survey has wrong or the averaging onto 2 m has blurred.
@@ -304,12 +303,12 @@ castle on it hangs in the air. Three records put it right, all on the open side:
   breaks: the nodes on its upper side are held to the top, those on its lower side to the foot, and
   an upright face of rock is drawn between the two. The bricks hold terrace walls as such lines
   today (line, foot, top), which the game does not draw.
-- **Ground kept from far** (`kept_from_far_m`): an outline whose ground the far view draws at the
-  spacing it gives (8 m, say) in the place of its own coarse cells. The open side's command reads
-  those heights from the set's own `open/`, with the two records above laid on. So it needs no
-  survey of its own, and near and far cannot differ. At 8 m it can still lie some metres under a
-  cliff's edge: the stage that brings it holds the parts' bases against it, so that no wall hangs
-  from far.
+- **Ground kept from far** (`kept_from_far`): an outline with a grid of heights at a spacing of its
+  own (5 or 8 m, say), which the far view draws in the place of its own coarse cells. The heights
+  are read in the lidar by a survey script, as the branch's sheet of rock is (`rock.json`, 5 m): no
+  baker reads a brick. The grid is held under the true ground, as that sheet is, so that from near
+  the bricks' own ground covers it. The stage that brings it holds the parts' bases against it, so
+  that no wall hangs from far.
 
 What holds for them:
 
@@ -370,7 +369,7 @@ What holds for them:
     ground: [
         (
             label: "the castle rock",
-            kept_from_far_m: 8,
+            kept_from_far: "arco-castle.far.json",
             outline: [
                 (45.921301, 10.887116), (45.921268, 10.889114),
                 (45.923832, 10.889201), (45.923865, 10.887203),
@@ -402,7 +401,8 @@ What holds for them:
   fell, most beside the terrace walls the cypress rows stand by.
 - `shown`: `Near` with the brick (the default), `Always` from far too.
 - `ground` keeps the rock's shape from far, in the place of the sheet of rock the branch draws under
-  the castle. Its outline is that sheet's box (155 by 285 m).
+  the castle. Its outline is that sheet's box (155 by 285 m), and its heights are the sheet's
+  (`rock.json`, turned into latitude and longitude).
 - `faces` names a list (latitude, longitude, foot, top) that a survey script writes from the lidar,
   as the trees' list is written. Neither the script nor the list exists yet.
 - **Seen only, at first.** A car passes through the parts. What they take the place of is held to
@@ -447,8 +447,8 @@ reviews':
   build reads the rock's sheet for the walls' bases and the skirts under them. The sheet itself is
   drawn no more.
 - **`assets/models/landmarks/arco-castle.glb`** (six parts, 5,038 triangles, 3,534 of them the
-  rock's): the tracked export, without the rock (1,504 triangles); compiled in no more, copied into
-  `open/overrides/models/`.
+  rock's): the tracked export, without the rock (1,504 triangles); compiled in no more, an input of
+  the third baker, which puts it into `overrides/open/models/`.
 - **`arco-castle.place.json`**, the parts' feet: `assets/overrides/open/arco-castle.ron`, as above.
 - **`arco-castle.trees.tsv`** (1,602 trees at the tip: 92 cypresses, 931 olives, 579 round):
   `assets/overrides/open/arco-castle.trees.tsv`, in latitude and longitude, an input of the join.
@@ -493,26 +493,26 @@ building stays until its model has solid shapes.
 
 ## Licence groups
 
-- **Which of the map's buildings and walls go**: the map's group (ODbL), in `osm/overrides/`.
+- **Which of the map's buildings and walls go**: the map's group (ODbL), in `overrides/osm/`.
 - **Tree points, outlines, heights and faces read in a lidar**: the survey's (CC BY), credited, in
-  `open/overrides/`.
+  `overrides/open/`.
 - **A model whose sizes were read in a lidar** (the castle): to settle; the credit stands either
-  way. In `open/overrides/models/`.
-- **A model of our own (the cypress), tree odds, the catalogue**: the code's, in `open/overrides/`,
-  marked `ours`.
+  way. In `overrides/open/models/`.
+- **A model of our own (the cypress), tree odds, the catalogue**: the code's, in `overrides/ours/`.
 - **Starts, grounds, challenges**: the code's, in `metadata/`, as today.
 
-Every file holds one group. Position is the only link between the two sides: no file names an object
-of the other folder. `open/LICENCE.txt` and `SCENE-LICENCE.md` come to say that `open/` also holds
-models and choices of our own, which the notice lists.
+Every file holds one group, and lies in the part of its group. Position is the only link between the
+parts: no file names an object of another. `overrides/LICENCE.txt` says which part is under which
+terms and carries every credit, and `SCENE-LICENCE.md` names the fourth folder.
 
 ## What is said aloud
 
 - **An unknown field, no `drawn_from`, an outline that is not closed or crosses itself, a share that
   is no percent**: an error that names the file and the fault; nothing is written.
 - **A key without a model, a node the model does not have**: the same.
-- **A point of the map's side that no building holds, or two; a line with no wall along it**: a
-  printed line when the set has the brick; nothing when it has not.
+- **A point of the map's part that no building holds, or two; a line with no wall along it**: a line
+  in the game's log when the brick loads, and in a test that walks a set (`cargo test -- --ignored`,
+  with `M7_WORLD`). The baker cannot say it: it reads no brick.
 - **A thing to take away within 30 m of a road's paving, for a model without solid shapes**: the
   brick by its defaults; a line in the log.
 - **Heights or a face within 8 m of a road's paving**: not applied there; a line in the log.
@@ -536,12 +536,14 @@ not climb, and an outline kept from far.
 
 1. **The two rule files of the bakers, extended.** For: nothing new beside the bricks. Against:
    every change is a bake; 1,600 tree points and the placements would be in the bricks.
-2. **A third baker and a third folder beside `osm/` and `open/`.** For: the base stays as it is.
-   Against: one folder would hold the map's selectors and the lidar's points together, or be split
-   in two again.
-3. **Files beside the bricks in each licence folder, read by the game** (chosen). For: no bake, no
-   build; each side keeps its group; the bricks keep their bytes. Against: four places learn the new
-   names: the set's check, the fetcher, the packer, the publisher.
+2. **Files in each licence folder (`open/overrides/`, `osm/overrides/`), written by commands of the
+   two bakers' crates.** This note's first proposal. For: no new folder. Against: the two bakers'
+   crates are the most guarded code there is (their doors, their manifests and every line that
+   reaches out of them are recorded), and both would have to open for models and rule files.
+3. **A third baker and a folder of its own, in three parts by licence group** (chosen; the owner's
+   word of 28 December). For: no bake of a brick, no build; the two bakers and their folders are
+   left as they are; one door a group keeps the groups apart. Against: one more top-level folder for
+   the set's check, the fetcher, the packer and the publisher, as `metadata/` was.
 
 ## Stages
 
@@ -549,11 +551,11 @@ This note, with its example files, is the page the train asks for as a first pul
 stage merges and can ship alone. Each ends with targeted checks; the full list runs once before
 review. Each reports the triangles and the frame rate at Arco on `low`.
 
-1. **The cypress from a model file.** `models/trees/cypress/`; the open side's command, for the
-   models alone; the library and the catalogue in a set; `overrides/` known to the set's check, the
-   fetcher, the packer and the publisher; the game draws the cypress from the library where the set
-   has one. Takes the place of pull request #172.
-2. **Placed models, seen only.** The castle's parts on their places; the map's side, `replaced`; the
+1. **The cypress from a model file.** `models/trees/cypress/`; the third baker and its form, for the
+   models of `ours/` alone; the library and its catalogue in a set; `overrides/` known to the set's
+   check, the fetcher, the packer and the publisher; the game draws the cypress from the library
+   where the set has one. Takes the place of pull request #172.
+2. **Placed models, seen only.** The castle's parts on their places; the map's part, `replaced`; the
    level-9 record, with the parts shown from far and the rock's ground kept sharp there (drawn
    only).
 3. **Trees by rule.** Odds by area; listed trees through the join's clearance; the rock's list. The
@@ -572,7 +574,9 @@ the browser, which downloads no brick yet.
 1. **What may a rule change?** Add, take away, change a default's odds, reshape the ground off the
    roads. Roads and junctions are not in this plan. No other value of a brick, and not how a kind is
    drawn in one place.
-2. **Where do placed models live?** In `open/overrides/models/`, once per set.
+2. **Where do placed models live?** In the third baker's folder, once per set:
+   `overrides/ours/models/` for work of our own, `overrides/open/models/` for a model measured on a
+   survey.
 3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`;
    stage 4.
 4. **How does a model say its lighter version?** `m7_lighter` on the node, naming another node of
@@ -580,17 +584,16 @@ the browser, which downloads no brick yet.
 
 ## Open, for the owner
 
-- **The models' folder.** `open/overrides/models/` keeps one reader and one catalogue; `open/`'s
-  licence must then say it holds work of our own, and the models come in through the CC baker's
-  door, on a reviewed list ("What the wall asks of such a command"). A folder `models/` beside the
-  three fits a library that overrides nothing, and is a fourth folder for every tool. `metadata/`
-  fits our own models and has every tool already; it cannot hold the castle, which was measured.
+- **The three parts of `overrides/`.** Settled on 28 December: a third baker and a folder of its
+  own. Still yours to confirm: its split into `osm/`, `open/` and `ours/`, each read through a door
+  of its own group, and that its tracked sources go through the door with a reviewed list, so that
+  an edited rule renews its checksum there.
 - **The licence of a model measured on a lidar.** Whether figures read in CC BY data make the model
   CC BY.
 - **Shapes judged from our own photographs.** The castle's merlons, openings and colours and the
   cypress's width are by eye from photographs of ours: counts and proportions, nothing traced. The
   rule of the two folders keeps a drawing made on a photograph out of `open/`. Whether such a model
-  may lie in `open/overrides/models/`, and what the notice says of it.
+  may lie in `overrides/open/` or `overrides/ours/`, and what the licence file says of it.
 - **The ground.** It meets the work on the ground behind walls and the baker's planned steep rock.
   Whether a face is the same record as a terrace wall, how the far view draws one outline finer than
   its cells, and what a car feels at a face are best settled together.
@@ -599,7 +602,6 @@ the browser, which downloads no brick yet.
 - **The override objects in the bricks' container, with their own lists.** Read on pull request
   #173, not tried: the set's check and the packer go by the kind of object; the fetcher and the
   publishing script name the two folders by hand.
-- **Two commands or a third baker.** Two commands in the bakers' crates keep the wall as it is.
 - **A number of the map in a data file.** Not used here. It would be the way out where a place and a
   type cannot tell two things apart.
 
