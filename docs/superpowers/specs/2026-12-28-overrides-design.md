@@ -299,10 +299,13 @@ castle on it hangs in the air. Three records put it right, all in the part `open
 
 - **Heights in an outline** (`heights`): new heights for the brick's own nodes inside it, in whole
   centimetres. For ground the survey has wrong or the averaging onto 2 m has blurred.
-- **A face** (`faces`): a line with a foot and a top at each of its points. Along it the ground
-  breaks: the nodes on its upper side are held to the top, those on its lower side to the foot, and
-  an upright face of rock is drawn between the two. The bricks hold terrace walls as such lines
-  today (line, foot, top), which the game does not draw.
+- **A face** (`faces`): a line of stations, each with the cliff's crest and its toe: a place and a
+  height for either. Between the two lines the ground is the face, drawn as rock; the nodes above
+  the crest are held to the top and those beyond the toe to the foot. Where crest and toe are one
+  place the face is upright, which a grid of heights cannot hold. The cliff under Arco's castle is
+  not upright: by the survey on the branch `feat/landmark-model-arco` it falls by up to 125 m, and
+  its toe lies 19 to 25 m out from its crest where that was measured. The bricks hold terrace walls
+  as lines with a foot and a top today, which the game does not draw.
 - **Ground kept from far** (`kept_from_far`): an outline with a grid of heights at a spacing of its
   own (5 or 8 m, say), which the far view draws in the place of its own coarse cells. The heights
   are read in the lidar by a survey script, as the branch's sheet of rock is (`rock.json`, 5 m): no
@@ -403,8 +406,10 @@ What holds for them:
 - `ground` keeps the rock's shape from far, in the place of the sheet of rock the branch draws under
   the castle. Its outline is that sheet's box (155 by 285 m), and its heights are the sheet's
   (`rock.json`, turned into latitude and longitude).
-- `faces` names a list (latitude, longitude, foot, top) that a survey script writes from the lidar,
-  as the trees' list is written. Neither the script nor the list exists yet.
+- `faces` names a list: for each station the crest's and the toe's latitude, longitude and height. A
+  survey script writes it from the lidar, as the trees' list is written. A first one is on the
+  branch `feat/landmark-model-arco` (two lines, 34 stations, the crest alone so far); no reader
+  takes it yet.
 - **Seen only, at first.** A car passes through the parts. What they take the place of is held to
   the rule of the roads above.
 
