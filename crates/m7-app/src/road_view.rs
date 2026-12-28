@@ -39,7 +39,7 @@ const TEAL: [f32; 4] = [0.09, 0.45, 0.54, 1.0];
 const SURF: [f32; 4] = [0.93, 0.95, 0.93, 1.0];
 /// Depth [m] where the shallow-water layer has faded out into the sea plane.
 const WATER_FADE: f32 = 4.0;
-/// How far under the water's surface ground is not drawn [m]: the surface hides it.
+/// How far under the water's surface ground is not drawn [m]: the surface hides it (`under_water`).
 const DEEP: f32 = 3.0;
 /// Layer (and draw group, alpha-blended over the sea plane) of the shallow-water band.
 pub(crate) const LAYER_WATER: u8 = 12;
@@ -1246,6 +1246,20 @@ pub(crate) fn tree_calls(
 /// with none).
 pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
     t.water_near(x, z).unwrap_or(t.sea_level())
+}
+
+/// Whether a lake's surface lies over all of these points' box, by the land cover its surface is drawn from
+/// (`lake_quads`): ground beside a lake may lie under its level and be dry. The sea needs no such question, its
+/// surface runs on under the land.
+fn under_water(cover: &m7_scene::format::CoverGrid, pts: &[Vec3]) -> bool {
+    let span = |v: fn(&Vec3) -> f64, cell: f64| {
+        let (a, b) = pts.iter().map(v).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+        let n = ((b - a) / cell).ceil().max(1.0) as usize;
+        (0..=n).map(move |i| a + (b - a) * i as f64 / n as f64)
+    };
+    let cell = cover.cells.cell;
+    let mut xs = span(|p| crate::meshes::wx(p.x), cell);
+    xs.all(|x| span(|p| crate::meshes::wz(p.z), cell).all(|z| cover.at(x, z) == Cover::Sea))
 }
 
 /// The surfaces of the scene's lakes and reservoirs, each flat at its own level, as
@@ -2710,8 +2724,8 @@ fn terrain_mesh_on(
                         if in_water && depth.iter().any(|&d| d > 0.0) && depth.iter().any(|&d| d < fade.max(1e-3)) {
                             water.push((depth.map(shallow_water), tri.map(|v| v.with_y(sl + 0.03))));
                         }
-                        if centre.y < sl - DEEP {
-                            // Deep seabed: hidden under the sea plane anyway.
+                        if centre.y < sl - DEEP && (!piece_lake || under_water(&scene.cover, &tri)) {
+                            // Deep bed: hidden under the water's surface anyway.
                             continue;
                         }
                         let nrm = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
@@ -2792,8 +2806,8 @@ fn terrain_mesh_on(
                     if !need[k] {
                         continue;
                     }
-                    // (deep seabed, its ground left out above: nothing there shows a crack)
-                    if pa.y.max(pb.y) < piece_water as f32 - DEEP {
+                    // (deep bed, its ground left out above: nothing there shows a crack)
+                    if pa.y.max(pb.y) < piece_water as f32 - DEEP && (!piece_lake || under_water(&scene.cover, &[pa, pb])) {
                         continue;
                     }
                     if !tags.is_empty() {

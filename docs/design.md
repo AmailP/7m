@@ -5143,6 +5143,8 @@ without it still read): on its lane above the pitches, facing down to them. Grav
 streets (OSM `surface=gravel|compacted|...`, ribbon surface class `surf::GRAVEL`) are the
 ground cover's gravel to the car and drawn in its colour. The sea over a seabed less than 3 m down is drawn
 in a lighter, greener band (its own layer over the sea plane).
+Ground more than 3 m under the water is not drawn, the surface hides it: by a lake only where the land cover has
+water, since the ground beside a lake may lie lower than its level and be dry.
 
 Squares' outlines are drawn smooth: near an outline the patch's distance field is the
 signed distance to the polygon (where it is within 0.8 m of the raster's), and the line

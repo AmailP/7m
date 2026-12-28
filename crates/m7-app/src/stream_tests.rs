@@ -274,6 +274,62 @@ fn chunk_terrain_tiles_its_square() {
     assert!(checked > 100_000 && edge_pts > 1000, "{checked}, {edge_pts}");
 }
 
+/// Dry land under a lake's level is drawn where it is felt, as deep as it lies and as near the lake; only the
+/// lake's own bed, under its water, is left out. A lake 160 m wide behind a bank, a hollow 6 m under its level
+/// on the bank's other side, a road along it.
+#[test]
+fn dry_ground_under_a_lakes_level_is_drawn() {
+    use m7_scene::Cover;
+    let m = made::middle(made::cell());
+    let (lake, hollow) = ([-180.0, -20.0, -80.0, 80.0], [20.0, 90.0, -80.0, 80.0]);
+    let within = |p: [f64; 2], b: [f64; 4]| (b[0]..=b[1]).contains(&(p[0] - m[0])) && (b[2]..=b[3]).contains(&(p[1] - m[1]));
+    let height = |p: [f64; 2]| Some(if within(p, lake) { 20.0 } else if within(p, hollow) { 14.0 } else { 22.0 });
+    let map = m7_osm_format::Brick {
+        roads: vec![made::road([m[0] - 200.0, m[1] + 120.0], 400)],
+        waters: vec![m7_osm_format::Water { id: 5, tags: Default::default(), rings: vec![made::ring([m[0] + lake[0], m[1] + lake[2]], [m[0] + lake[1], m[1] + lake[3]])] }],
+        ..Default::default()
+    };
+    let mut s = made::joined(&map, &made::ground(made::cell(), height, |_| 0.0, |_| None));
+    // (its level and its nodes, which come from the far view's cells)
+    let at = |j: usize| [m[0] - 600.0 + 60.0 * (j % 21) as f64, m[1] - 600.0 + 60.0 * (j / 21) as f64];
+    s.waters = vec![m7_scene::format::Water { name: "lake".into(), level: 20.0 }];
+    s.water = m7_scene::lattice::Dense { x0: m[0] - 600.0, z0: m[1] - 600.0, cell: 60.0, nx: 21, nz: 21, h: (0..21 * 21).map(|j| within(at(j), lake) as u8 as f32).collect() };
+    let t = Arc::new(m7_scene::SceneTerrain::new(&s));
+    let (road, sh) = of(&(s, t));
+    let t = &road.terrain;
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        let (mut dry, mut bed, mut missing) = (0, 0, Vec::new());
+        let (a, b) = (key_of(m[0] - 200.0, m[1] - 100.0), key_of(m[0] + 110.0, m[1] + 100.0));
+        for key in (a.0..=b.0).flat_map(|i| (a.1..=b.1).map(move |k| (i, k))) {
+            let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+            road_view::terrain_mesh(&mut tiles, t, &road.scene, &sh, key);
+            let mut r = Raster::new([kx, kx + CHUNK, kz, kz + CHUNK], 2.0);
+            for (_, m) in tiles.into_layers().filter(|((_, _, l), _)| *l != road_view::LAYER_WATER) {
+                tops(&m).iter().for_each(|tri| r.add(tri, [0.0, 0.0]));
+            }
+            for q in (0..r.nz).flat_map(|k| (0..r.nx).map(move |i| (i, k))).filter(|&(i, k)| r.n[k * r.nx + i] >= 0).map(|(i, k)| (r.at(i, k), r.n[k * r.nx + i])) {
+                let (p, n) = q;
+                let y = t.height_at_bare(p[0], p[1]);
+                if road.scene.cover.at(p[0], p[1]) == Cover::Sea {
+                    bed += (n == 0) as usize;
+                } else if within(p, hollow) && y < 15.0 {
+                    assert_eq!(t.water_near(p[0], p[1]), Some(20.0));
+                    dry += 1;
+                    if n != 1 {
+                        missing.push(p);
+                    }
+                }
+            }
+        }
+        road_view::LOW_HERE.with(|c| c.set(false));
+        assert!(dry > 2000, "{dry} points of the hollow");
+        assert!(bed > 500, "{bed} points of the bed left out: it stays as it was");
+        assert!(missing.is_empty(), "low {low}: {} of {dry} points of the hollow are not drawn: {:?}", missing.len(), &missing[..missing.len().min(3)]);
+    }
+}
+
 /// Wherever two terrain pieces of different resolution meet (inside a chunk or across a
 /// chunk's border, full and `low` geometry), every vertex of the finer edge either lies on
 /// the coarser edge or a skirt covers the gap: the finer piece's skirt reaches under the
