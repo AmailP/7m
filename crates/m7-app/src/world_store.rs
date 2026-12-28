@@ -1204,7 +1204,7 @@ pub(crate) mod tests {
         // The way to the loaders held up by something else: what is due again stays in the queue.
         let held = gate.lock().unwrap();
         does.store(2, SeqCst);
-        w.jobs.lock().unwrap().send(Job::Mid(Cell { i: 0, j: 0, ..mid })).unwrap();
+        w.jobs.lock().unwrap().send(Job::Mid(tiles[0].parent(crate::world_bake::MID_LEVEL))).unwrap();
         while at_gate.load(SeqCst) == 0 {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
