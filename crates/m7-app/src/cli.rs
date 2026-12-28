@@ -732,6 +732,22 @@ pub static OPTIONS: &[Opt] = &[
         check: not_empty,
         example: "--models my-models --show-vehicle paciosa,mustard --orbit 30,15,8",
     },
+    Opt {
+        name: "--overrides",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Window,
+        about: "Read DIR as the scene bricks' folder overrides/ (its parts osm/, open/, ours/) in\n\
+                the place of the set's own: the repository's assets/overrides, to change a place\n\
+                while driving it. A file that changes is read again within a second. A folder\n\
+                that is not there, or has none of the three parts, stops the run. The\n\
+                environment variable M7_OVERRIDES=DIR does the same. Desktop only.",
+        values: none,
+        default: "",
+        needs: None,
+        check: not_empty,
+        example: "--scene world --overrides assets/overrides",
+    },
     // --- controllers, wheel, tuning
     Opt {
         name: "--no-ffb",
@@ -2182,6 +2198,9 @@ mod tests {
         assert!(m.contains("--models does not work with --export-models"), "{m}");
         let m = wrong(&["--export-car", "bus", "bus.obj"]);
         assert!(m.contains("must end in .glb"), "{m}");
+        let m = wrong(&["--overrides"]);
+        assert!(m.contains("--overrides needs a value"), "{m}");
+        assert_eq!(check(&args(&["--overrides", "assets/overrides"])), Ok(()));
         let m = wrong(&["--telemetry-window", "45"]);
         assert!(m.contains("10, 30, 60"), "{m}");
         let m = wrong(&["--drawer", "nope"]);

@@ -14,7 +14,7 @@
 # file when they are not in the environment (and never printed); what the lists name and
 # nothing else, what we chose for the game (metadata/) with it, a set that would drop a brick or a
 # file of metadata/ refused, a damaged list in the bucket stopping
-# the run. Needs bash, curl with --aws-sigv4, python3, and the 7m binary for the check
+# the run; the overrides (overrides/) with the fixed names, a set that would drop one refused. Needs bash, curl with --aws-sigv4, python3, and the 7m binary for the check
 # (M7_BIN, default target/release/7m).
 set -euo pipefail
 
@@ -310,5 +310,76 @@ mv "$set12/v12" "$set12/bricks"
 if scripts/publish-world.sh --dry-run --public "$set12/bricks" > "$tmp/out" 2>&1; then fail "made-up objects passed the check"; fi
 grep -q "$set12/bricks: .* faults" "$tmp/out" || { cat "$tmp/out"; fail "the check did not read the folder given"; }
 pass "scene bricks: what the lists name, then licences, lists, indexes; a dry run without keys; what we chose for the game with them; a set that would drop a brick or a start refused"
+
+# 13. The overrides: their files go up after the bricks' objects and before the lists, each part's
+# files.txt after the files it names, with the lists' Cache-Control and read back through the endpoint.
+rm -r "$store/objects/$VF"
+set12="$tmp/a set with overrides"
+bricks "$set12/v12" 4782114:map:17 4782114:ground:18 47821:mapfar:20 47821:far:21
+over="$set12/v12/overrides" at=v12/overrides
+mkdir -p "$over/ours/models" "$over/open"
+echo licence > "$over/LICENCE.txt"
+listed() { # PART FILE...: that part's files.txt (the checksums do not matter here)
+  local part=$1; shift
+  { echo "# path, bytes, checksum (tabs between)"
+    for f in "$@"; do printf '%s\t%s\t%016x\n' "$f" "$(wc -c < "$over/$part/$f" | tr -d ' ')" 1; done; } > "$over/$part/files.txt"
+}
+echo "glTF tree" > "$over/ours/models/tree.glb"
+echo "()" > "$over/ours/trees.ron"
+echo "()" > "$over/open/tower.ron"
+echo stray > "$over/open/.DS_Store"
+listed ours models/tree.glb trees.ron
+listed open tower.ron
+n=$(puts)
+rm -f "$store/public.log" "$store/get.log"
+publish12 || { cat "$tmp/out"; fail "the overrides"; }
+new=$(tail -n +$((n + 1)) "$store/put.log" | sed -E 's#^v12/(osm|open)/(11|9)/.*#\2#' | uniq | tr '\n' ' ')
+[ "$new" = "11 9 v12/osm/LICENCE.txt v12/open/LICENCE.txt $at/LICENCE.txt $at/open/tower.ron $at/open/files.txt $at/ours/models/tree.glb $at/ours/trees.ron $at/ours/files.txt v12/osm/5/4784.list v12/open/5/4784.list v12/osm/index.m7i v12/open/index.m7i " ] ||
+  fail "the overrides' order: $new"
+for k in LICENCE.txt open/tower.ron open/files.txt ours/models/tree.glb ours/trees.ron ours/files.txt; do
+  [ "$(cc $at/$k)" = "public, max-age=300" ] || fail "overrides/$k Cache-Control: $(cc $at/$k)"
+  grep -q "^$at/$k\$" "$store/get.log" || fail "overrides/$k not read back through the endpoint"
+done
+if grep -q "^$at/" "$store/public.log"; then fail "a file of overrides/ read back through the public address"; fi
+n=$(puts)
+publish12 || { cat "$tmp/out"; fail "the overrides again"; }
+[ "$(puts)" = "$n" ] || fail "the overrides uploaded again"
+# (a file changed goes up, though its size is the same)
+echo "glTF trea" > "$over/ours/models/tree.glb"
+publish12 || { cat "$tmp/out"; fail "a changed override"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$at/ours/models/tree.glb " ] || fail "a changed override: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY scripts/publish-world.sh --no-check --dry-run --public "$set12" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "the dry run of the overrides online"; }
+grep -q "holds 16 of the folder's 16 files" "$tmp/out" && ! grep -q '^v12/' "$tmp/out" || { cat "$tmp/out"; fail "the dry run of the overrides online: $(cat "$tmp/out")"; }
+# (without a file of the bucket's: one file, a whole part, and the whole folder)
+n=$(puts)
+refused() { # WHAT
+  for how in "" "--dry-run --public"; do
+    # shellcheck disable=SC2086
+    if publish12 $how; then fail "a set without the overrides the bucket has passed ($1)"; fi
+    grep -q "the bucket has $at/.* and .* does not" "$tmp/out" || { cat "$tmp/out"; fail "no word of the bucket's overrides ($1)"; }
+  done
+}
+mv "$over/ours/trees.ron" "$tmp/kept"; listed ours models/tree.glb
+refused "a file"
+mv "$tmp/kept" "$over/ours/trees.ron"; listed ours models/tree.glb trees.ron
+mv "$over/open" "$tmp/kept"
+refused "a part"
+mv "$tmp/kept" "$over/open"
+mv "$over" "$tmp/kept"
+refused "the folder"
+mv "$tmp/kept" "$over"
+# (a file its list names and that is not there; a part without its list)
+mv "$over/ours/trees.ron" "$tmp/kept"
+if publish12; then fail "a list that names a missing file passed"; fi
+grep -q "overrides/ours/trees.ron" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing file"; }
+mv "$tmp/kept" "$over/ours/trees.ron"
+mv "$over/ours/files.txt" "$tmp/kept"
+if publish12; then fail "a part without its list passed"; fi
+grep -q "overrides/ours/files.txt" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing list"; }
+mv "$tmp/kept" "$over/ours/files.txt"
+[ "$(puts)" = "$n" ] || fail "uploaded before a refusal"
+publish12 || { cat "$tmp/out"; fail "the overrides, whole again"; }
+[ "$(puts)" = "$n" ] || fail "the overrides uploaded a third time"
+pass "the overrides: after the bricks and before the lists, each part's list after its files; a set that would drop one refused"
 
 echo "PUBLISH TEST PASSED"

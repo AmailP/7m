@@ -207,7 +207,7 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
         for (place, pictures) in places {
             let mut one: BTreeMap<u8, m7_scene::picture::Part> = BTreeMap::new();
             for mut o in pictures {
-                crate::world_bake::expand(&mut o, origin);
+                drawn_out(b, &mut o, origin);
                 let off = [0, 2].map(|a| (o.reference[a] - at[a]) as f32);
                 for p in o.parts {
                     let to = one.entry(p.group).or_default();
@@ -224,6 +224,11 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
         out
     });
     (c, gen, at, parts)
+}
+
+/// The records of a brick's picture drawn (`world_bake::expand`), its trees with the models its set has.
+fn drawn_out(b: &crate::world_bricks::Bricks, o: &mut MeshObject, origin: [f64; 2]) -> usize {
+    crate::road_view::with_overrides(Some(b.overrides()), || crate::world_bake::expand(o, origin))
 }
 
 /// Chunk `c` of the folder `root`: its picture built from its brick (`world_bricks`, which
@@ -318,10 +323,11 @@ impl Drop for ReadAhead {
     }
 }
 
-/// A whole chunk's picture as meshes by group round one reference point (`rel`: its name).
-pub(crate) fn whole_read(mut o: MeshObject, origin: [f64; 2], rel: &str) -> ([f64; 3], Vec<(u8, Mesh, usize, Aabb)>) {
+/// A whole chunk's picture as meshes by group round one reference point (`rel`: its name); `b`: the
+/// bricks it is of.
+pub(crate) fn whole_read(b: &crate::world_bricks::Bricks, mut o: MeshObject, origin: [f64; 2], rel: &str) -> ([f64; 3], Vec<(u8, Mesh, usize, Aabb)>) {
     // (its records drawn by the game's own functions: the grid ground, trees, shrubs, masonry)
-    let unknown = crate::world_bake::expand(&mut o, origin);
+    let unknown = drawn_out(b, &mut o, origin);
     if unknown > 0 {
         warn!("world: {rel}: {unknown} drawing calls of a kind this build does not know, left out");
     }
@@ -341,7 +347,9 @@ struct Readers {
 
 #[derive(Resource, Default)]
 pub struct WorldView {
-    gen: Option<(u32, bool)>,
+    /// The scene, whether its chunks are of the mid geometry, and what is put over its bricks
+    /// (`overrides::generation`).
+    gen: Option<(u32, bool, u32)>,
     mats: Option<Mats>,
     readers: Option<Readers>,
     /// Chunks shown: their entities and triangles.
@@ -354,7 +362,8 @@ pub struct WorldView {
     /// Those that could not be cut, as `failed`.
     uncut: HashMap<ChunkKey, (u32, f64)>,
     pending: HashSet<ChunkKey>,
-    /// Counts the times everything asked for was dropped (another scene, another geometry):
+    /// Counts the times everything asked for was dropped (another scene, another geometry, other
+    /// overrides):
     /// an answer from an earlier round is not used.
     round: u32,
     ready: Vec<Read>,
@@ -392,11 +401,9 @@ impl Readers {
                     }
                     Err(_) => return,
                 };
-                let d = match chunk(&root, c, kind) {
-                    Ok(o) => {
-                        let (at, list) = whole_read(o, origin, &c.token());
-                        (c, round, at, Ok(list))
-                    }
+                let read = crate::world_bricks::of(&root, c).and_then(|b| Ok(whole_read(&b, b.chunk(c, kind)?, origin, &c.token())));
+                let d = match read {
+                    Ok((at, list)) => (c, round, at, Ok(list)),
                     Err(e) => (c, round, [0.0; 3], Err(e)),
                 };
                 if dtx.send(d).is_err() {
@@ -434,7 +441,7 @@ impl WorldView {
     /// given up (as the world's settled check has it), or the brick lists none there.
     pub fn there(&self, w: &crate::world_store::World, p: [f64; 2]) -> bool {
         let kind = match self.gen {
-            Some((_, true)) => Kind::ChunkLow,
+            Some((_, true, _)) => Kind::ChunkLow,
             Some(_) => Kind::ChunkFull,
             None => return false,
         };
@@ -488,10 +495,11 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     let preset = crate::quality::current();
     let near = preset.level().near;
     let kind = kind_of(preset);
-    let gen = (sim.0.scene_gen, kind == Kind::ChunkLow);
+    let gen = (sim.0.scene_gen, kind == Kind::ChunkLow, crate::overrides::generation());
     if wv.gen != Some(gen) {
         if wv.gen.is_some_and(|g| g.0 == gen.0) {
-            // (the same scene at another geometry: the chunks go, the rest stays)
+            // (the same scene at another geometry or with other overrides: the chunks go, the
+            // rest stays)
             for (_, (es, _)) in wv.chunks.drain() {
                 for e in es {
                     commands.entity(e).despawn();
@@ -843,6 +851,36 @@ mod tests {
                 assert!(x > bb[0] - 20.0 && x < bb[1] + 20.0 && z > bb[2] - 20.0 && z < bb[3] + 20.0, "{x} {z} in {bb:?}");
             }
         }
+    }
+
+    /// The trees of a brick are drawn from the models its set has, in a whole chunk and in one cut in
+    /// bricks, at either detail; those of the same bricks without overrides from code.
+    #[test]
+    fn a_bricks_trees_are_drawn_from_its_sets_models() {
+        use crate::overrides::tests::{round_model, wooded};
+        use crate::world_bricks::Bricks;
+        let sets = ["models-with", "models-without"].map(wooded);
+        // (a colour nothing else has: no green in it, whatever the shade)
+        round_model(&sets[0], [0.8, 0.0, 0.8, 1.0]);
+        let [with, without] = sets.each_ref().map(|s| Bricks::open_uncached(s).unwrap());
+        let ours = |m: &Mesh| match m.attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(bevy::mesh::VertexAttributeValues::Float32x4(c)) => c.iter().filter(|c| c[0] > 0.3 && c[1] == 0.0 && c[0] == c[2]).count() / 3,
+            _ => panic!("a mesh without colours"),
+        };
+        let f = with.frame;
+        let q = crate::made::middle(crate::made::cell());
+        let c = f.cell(q[0], q[1], crate::world_bake::CHUNK_LEVEL);
+        let origin = crate::world_bake::build_origin(&f, c);
+        for (kind, each) in [(Kind::ChunkFull, 30), (Kind::ChunkLow, 5)] {
+            let o = with.chunk(c, kind).unwrap();
+            let trees = o.calls.iter().filter(|c| matches!(crate::road_view::Call::from_words(c.kind, &c.words), Some(crate::road_view::Call::Tree { tr, .. }) if tr.kind == 0)).count();
+            assert!(trees > 0, "no round tree in the chunk");
+            let count = |b: &Bricks| whole_read(b, b.chunk(c, kind).unwrap(), origin, "").1.iter().map(|m| ours(&m.1)).sum::<usize>();
+            assert_eq!((count(&with), count(&without)), (each * trees, 0), "{}", kind.name());
+        }
+        let cut = |b: &Bricks| cut_read(b, c, origin, (crate::quality::Preset::Low, 0)).3.unwrap().iter().map(|p| ours(&p.2)).sum::<usize>();
+        assert!(cut(&with) > 0 && cut(&without) == 0);
+        sets.iter().for_each(|s| std::fs::remove_dir_all(s).unwrap());
     }
 
     /// A chunk that failed every try again is settled, as for the world's settled check

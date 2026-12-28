@@ -1,11 +1,42 @@
-//! The trees' model files (`assets/models/trees/<key>.glb`, built by `models/build.sh` from
-//! `models/trees/<key>/`): what such a file must hold. The game does not draw them yet
-//! (the overrides design note, https://github.com/baol/7m/pull/174).
+//! The trees' model files (`models/<kind>.glb` of a set's `overrides/`; ours are built by
+//! `models/build.sh` from `models/trees/<kind>/` into `assets/overrides/ours/models/`): what such a
+//! file must hold, and the shapes the game draws from it (`road_view::tree`).
 
 use crate::model_contract::{Contract, MaterialIs};
+use crate::models::{self, Node};
 
-/// The kinds of tree that have a model file.
+/// The kinds of tree that have a model file in the repository.
+#[cfg(test)]
 pub(crate) const TREES: [&str; 1] = ["cypress"];
+
+/// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
+pub(crate) const KINDS: [(&str, u8); 10] = [
+    ("round", 0),
+    ("umbrella-pine", 1),
+    ("cypress", 2),
+    ("scrub", 3),
+    ("orchard", 4),
+    ("reeds", 5),
+    ("olive", 6),
+    ("citrus", 7),
+    ("palm", 8),
+    ("broom", 9),
+];
+
+/// A kind's model, 1 m tall, its foot at the origin, in the game's axes.
+pub(crate) struct TreeModel {
+    pub near: Vec<[[f32; 3]; 3]>,
+    /// Drawn in its place at the mid detail.
+    pub lighter: Vec<[[f32; 3]; 3]>,
+    /// sRGB, as `MeshBuilder::colour`.
+    pub colour: [f32; 4],
+}
+
+/// A tree's file in the repository: in the folder a set of scene bricks gets as its `overrides/`.
+#[cfg(test)]
+pub(crate) fn path(key: &str) -> String {
+    format!("assets/overrides/ours/models/{key}.glb")
+}
 
 /// What a tree's file must hold: its root by the kind's key, the shape drawn near and the lighter one.
 pub(crate) fn contract(key: &'static str) -> Contract {
@@ -19,18 +50,47 @@ pub(crate) fn contract(key: &'static str) -> Contract {
     }
 }
 
+/// The model of the kind `key` in the bytes of `file` (its name, for messages).
+pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<TreeModel, String> {
+    let f = models::read(file, bytes, &contract(key)).map_err(|e| e.to_string())?;
+    let fail = |what: &str| Err(format!("{file}: {what}"));
+    // (the contract has both)
+    let (Some(near), Some(lighter)) = (f.node("near"), f.node("lighter")) else {
+        return fail("no node \"near\" or \"lighter\"");
+    };
+    let says = near.extras.as_ref().and_then(|e| e.get("m7_lighter"));
+    if says.and_then(|v| v.as_str()) != Some("lighter") {
+        return fail("node \"near\": its m7_lighter does not name \"lighter\"");
+    }
+    let [foliage] = f.materials.as_slice() else {
+        return fail("a tree has one material");
+    };
+    let shape = |n: &Node| -> Vec<[[f32; 3]; 3]> {
+        let at = |p: &[f32; 3]| n.at.transform_point((*p).into()).to_array();
+        let corners = n.mesh.pos.chunks_exact(3);
+        corners.map(|t| [at(&t[0]), at(&t[1]), at(&t[2])]).collect()
+    };
+    let (near, lighter) = (shape(near), shape(lighter));
+    if near.is_empty() || lighter.is_empty() {
+        return fail("a shape with no triangles");
+    }
+    Ok(TreeModel {
+        near,
+        lighter,
+        colour: models::srgb(foliage.colour),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{self, ModelFile, Node};
+    use crate::models::ModelFile;
     use bevy::prelude::Transform;
 
     fn file(key: &'static str) -> ModelFile {
-        let name = format!("trees/{key}.glb");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/models")
-            .join(&name);
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let name = path(key);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bytes = std::fs::read(root.join(&name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         models::read(&name, &bytes, &contract(key)).unwrap_or_else(|e| panic!("{e}"))
     }
 

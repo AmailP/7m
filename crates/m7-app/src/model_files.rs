@@ -476,7 +476,7 @@ mod tests {
         };
         let cars = CarKind::ALL.map(|k| {
             let key = k.key();
-            (format!("models/cars/{key}"), format!("cars/{key}.glb"))
+            (format!("models/cars/{key}"), format!("assets/models/cars/{key}.glb"))
         });
         let kinds = VehicleKind::ALL
             .into_iter()
@@ -484,12 +484,13 @@ mod tests {
         let kinds = kinds.filter(|k| parked(*k).is_some());
         let kinds = kinds.map(|k| {
             let name = k.name();
-            (format!("models/cars/{name}"), format!("parked/{name}.glb"))
+            (format!("models/cars/{name}"), format!("assets/models/parked/{name}.glb"))
         });
         let trees = crate::tree_models::TREES
-            .map(|k| (format!("models/trees/{k}"), format!("trees/{k}.glb")));
-        let landmarks = crate::landmark_models::LANDMARKS
-            .map(|k| (format!("models/landmarks/{k}"), format!("landmarks/{k}.glb")));
+            .map(|k| (format!("models/trees/{k}"), crate::tree_models::path(k)));
+        let landmarks = crate::landmark_models::LANDMARKS.map(|k| {
+            (format!("models/landmarks/{k}"), format!("assets/models/landmarks/{k}.glb"))
+        });
         let mut wrong = Vec::new();
         for (folder, file) in cars.into_iter().chain(kinds).chain(trees).chain(landmarks) {
             let list = format!("{folder}/built.txt");
@@ -514,11 +515,11 @@ mod tests {
                     _ => panic!("{list}: {line:?}"),
                 }
             }
-            assert_eq!(out, [format!("assets/models/{file}")], "{list}");
+            assert_eq!(out, [file.as_str()], "{list}");
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
-            if file == "landmarks/arco-castle.glb" {
+            if file == "assets/models/landmarks/arco-castle.glb" {
                 need.push(format!("{folder}/rock.json"));
             }
             for path in need.iter().filter(|p| !ins.contains(p)) {

@@ -318,6 +318,30 @@ fn what_we_choose_for_the_game_is_no_bakers_and_in_no_program() {
     assert!(known > 0, "the game reads it by another name: this test looks for the wrong one");
 }
 
+/// What the game puts over the bricks (`assets/overrides/`) is read beside them: no baker knows of
+/// it, and it is compiled into no program, ours or a baker's.
+#[test]
+fn the_overrides_are_no_bakers_and_in_no_program() {
+    let (mut found, mut known) = (Vec::new(), 0);
+    let mut todo: Vec<PathBuf> = std::fs::read_dir(crates()).unwrap().map(|e| e.unwrap().path().join("src")).filter(|p| p.is_dir()).collect();
+    while let Some(at) = todo.pop() {
+        for p in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let t = std::fs::read_to_string(&p).unwrap();
+                let walled = WALLED.iter().any(|w| p.starts_with(crates().join(w.0)));
+                known += usize::from(t.contains("m7_scene::overrides"));
+                let embeds = t.split("include").skip(1).filter(|r| r.split(';').next().unwrap().contains("assets/overrides"));
+                found.extend(embeds.map(|r| format!("{}: include{}", p.display(), r.lines().next().unwrap())));
+                found.extend(t.lines().filter(|l| walled && words(l).any(|w| w == "overrides")).map(|l| format!("{}: {}", p.display(), l.trim())));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    assert!(known > 0, "our own programs know it by another name: this test looks for the wrong one");
+}
+
 /// A file without its module of tests: from its first line to the first that closes at the margin.
 fn without_tests(t: &str) -> String {
     // (a module whose helpers other tests use is seen by the crate)
