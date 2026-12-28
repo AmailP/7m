@@ -407,6 +407,8 @@ impl Bricks {
         let look = crate::scenery_view::Look::of(&mut scene);
         let mut parked = crate::parking::place(&scene, &terrain);
         parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
+        // (the same ones for the contact: `tile_scene` hands each felt tile those in it and near it)
+        scene.world.parked = parked.iter().map(crate::parking::Parked::record).collect();
         bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
         Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed })
     }
