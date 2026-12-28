@@ -389,12 +389,10 @@ pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t
     (stored > 0 || !o.calls.is_empty()).then_some((o, stored))
 }
 
-/// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond
-/// the area's fine ground they are made [m] (the far field's fine ring today: 64 m cells
-/// to 5,120 m round the car; the car stays on the area).
+/// The mid objects' S2 level (about 4 km), their ground's lattice [m] (the far field's
+/// fine ring today: 64 m cells to 5,120 m round the car).
 pub const MID_LEVEL: u8 = 11;
 pub const MID_CELL: f64 = 64.0;
-pub const MID_REACH: f64 = 6000.0;
 /// The far objects' S2 level (about 17 km) and their ground's lattice [m] (the far field's
 /// outer ring today: 256 m cells to 32 km); made wherever the area's panorama reaches.
 pub const FAR_LEVEL: u8 = 9;
@@ -610,14 +608,6 @@ fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_leve
         }
     }
     MeshObject { cell: c, kind, reference: r, parts, grids: Vec::new(), calls: Vec::new(), kids }
-}
-
-/// The parents of `cells` at `level`, sorted.
-pub(crate) fn parents(cells: impl Iterator<Item = Cell>, level: u8) -> Vec<Cell> {
-    let mut v: Vec<Cell> = cells.map(|c| c.parent(level)).collect();
-    v.sort();
-    v.dedup();
-    v
 }
 
 #[cfg(test)]
@@ -1039,11 +1029,4 @@ mod tests {
             assert!(short > 0, "no edge here is further over the ground than a skirt is deep");
         });
     }
-
-    #[test]
-    fn parents_are_named_once() {
-        let c = Cell { face: 2, level: 11, i: 36, j: 774 };
-        assert_eq!(parents([c.child(1, 0, 2), c.child(3, 3, 2), c].into_iter(), 11), vec![c]);
-    }
-
 }

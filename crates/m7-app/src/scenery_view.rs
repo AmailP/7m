@@ -87,37 +87,6 @@ impl Look {
         }
     }
 
-    pub(crate) fn to_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::new();
-        let list = |b: &mut Vec<u8>, v: &[u32]| {
-            b.extend_from_slice(&(v.len() as u32).to_le_bytes());
-            v.iter().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
-        };
-        let pts = |b: &mut Vec<u8>, v: &[P2]| {
-            b.extend_from_slice(&(v.len() as u32).to_le_bytes());
-            v.iter().flatten().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
-        };
-        list(&mut b, &self.buildings);
-        list(&mut b, &self.trees);
-        list(&mut b, &self.porches);
-        match &self.core {
-            None => b.push(0),
-            Some(c) => {
-                b.push(1);
-                pts(&mut b, &[c.at]);
-                pts(&mut b, c.keep.as_slice());
-                pts(&mut b, &c.rail);
-            }
-        }
-        b.extend_from_slice(&(self.places.len() as u32).to_le_bytes());
-        for (k, n) in &self.places {
-            b.extend_from_slice(&k.to_le_bytes());
-            b.extend_from_slice(&(n.len() as u32).to_le_bytes());
-            b.extend_from_slice(n.as_bytes());
-        }
-        b
-    }
-
     pub(crate) fn from_bytes(b: &[u8]) -> Result<Look, String> {
         let mut rd = Reader { b, at: 0 };
         let buildings = rd.list()?;
