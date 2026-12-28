@@ -13,7 +13,7 @@ is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.ratton
 ## 1. In the game: `world_fetch`
 
 One entry point, `world_fetch::Fetcher::get(rel) -> Result<Vec<u8>, String>`: a scene
-brick's object, a list, an index or a file of `metadata/`, by its name in the
+brick's object, a list, an index, a file of `metadata/` or a folder's `LICENCE.txt`, by its name in the
 bricks' folder (2.1; the sum in an object's name is 16 hexadecimal digits). A name that is
 not one of these is refused before anything is asked of a host: no other folder, no `..`.
 
@@ -54,7 +54,7 @@ Nothing is copied.
 | File | Checked |
 |---|---|
 | a brick's object (`.m7z`) | its payload's checksum is the one in its name, and its kind and cell are the ones its name says |
-| an index, a list, a file of `metadata/` | whole and readable; their names carry no sum, and they are asked for once a run |
+| an index, a list, a file of `metadata/`, a folder's `LICENCE.txt` | whole and readable (of a licence text: it credits somebody); their names carry no sum, and they are asked for once a run |
 
 `world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
 index, a zip that opens, or an address given to the run. The scene key offers the world then,
@@ -274,7 +274,7 @@ refused.
 | `open/11/...far.m7z`, `open/9/...far.m7z` | the ground at 16 m, and round about from the coarse model |
 | `osm/5/<token>.list`, `open/5/<token>.list` | the lists of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
 | `osm/index.m7i`, `open/index.m7i` | the level-5 cells that have a list |
-| `osm/LICENCE.txt`, `open/LICENCE.txt` | each folder's credits (`packaging/world/v12/`); a test holds them to `SCENE-LICENCE.md`'s list |
+| `osm/LICENCE.txt`, `open/LICENCE.txt` | each folder's credits (`packaging/world/v12/`); a test holds them to `SCENE-LICENCE.md`'s list; the game shows them on the help card (`about.rs`) |
 | `metadata/starts/<token>.json`, `metadata/grounds/<token>.json`, `metadata/LICENCE.txt` | what we chose for the game: where a car starts in a place, where the lot stands |
 
 Every object (`m7_cells::object::Object`) is deflated and named by its payload's

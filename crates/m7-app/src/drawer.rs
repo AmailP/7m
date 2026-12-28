@@ -1479,7 +1479,7 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     };
     let sun = match place.is_known() {
         true => format!("sunrise {} · sunset {}", or_none(rise), or_none(set)),
-        false => "no scene bricks: nothing says where this is".into(),
+        false => "no scene bricks read: nothing says where this is".into(),
     };
     format!("shown {date}{} (real {}) · {sun}", hm(shown), hm(real))
 }
@@ -2774,7 +2774,7 @@ mod sky_tests {
         let t = unix_from_local(2026, 12, 17, 14, 46);
         assert_eq!(
             sky_text(t, t, &crate::sky::Place::default()),
-            "shown 14:46 (real 14:46) · no scene bricks: nothing says where this is"
+            "shown 14:46 (real 14:46) · no scene bricks read: nothing says where this is"
         );
     }
 }

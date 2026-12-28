@@ -9,6 +9,8 @@
   Adriatic, and not of a point in Sicily: on 21 June it rises about 20
   minutes earlier and sets about 27 later. Without scene bricks
   nothing says where the lot is: the sun stands as over latitude 0, longitude 0.
+- The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
+  bricks of a new area bring their own. They stood in the game before.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.

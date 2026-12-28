@@ -1457,7 +1457,9 @@ edge on every side, from 1280x720 up:
   and gap with them. 1600x900 and larger get the full 13.5 points, 1280x720 gets
   11.5 points. A window smaller than 1280x720 may still cut the card at the
   smallest step.
-- The scene credits at the bottom are whole, wrapped to the card's width.
+- The scene credits at the bottom are whole, wrapped to the card's width. They are read from the scene
+  bricks the game has loaded, the map's and the ground's apart, so bricks of a new area bring their own; with no bricks
+  there are none.
 
 What its rows leave out, for room:
 
@@ -2087,7 +2089,7 @@ what is set on the HUD's clock (see [The HUD](#the-hud)). The sky, the sunlight 
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
 brightens over a few seconds after the sun has gone. The parking lot has the sun of the
-place where the scene bricks have it stand, in the northern Adriatic. Without scene bricks nothing says where
+place where the scene bricks have it stand, in the northern Adriatic. Without scene bricks, and until online ones are first read, nothing says where
 it is: the sun then stands as over latitude 0, longitude 0, and the drawer gives no sunrise.
 On `low` the painted sky is drawn instead and the time does not change the picture, and
 the web and iPad versions draw the painted midday sky (see

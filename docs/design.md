@@ -2679,7 +2679,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   horizon and lower its value there is held, the sun being out of sight. Sunrise and
   sunset are the true centre crossing -0.833 degree (34' refraction, 16' semi-diameter),
   scanned by the minute and bisected. The place is the road scene's map origin
-  (`origin_latlon`); the parking lot uses the tusa-cefalu origin (38.02 N, 14.137 E).
+  (`origin_latlon`); the parking lot built in uses the point where the loaded scene bricks have the
+  lot stand (`metadata/grounds/`, `about.rs`), and with none read latitude 0, longitude 0.
 - **Time.** The computer's clock, read only in `sky_clock::now_unix`, plus the drawer's
   shift; `--time` fixes it. Italian time follows the EU rule (UTC+2 from the last Sunday
   of March to the last Sunday of October, 01:00 UTC), written here, no time-zone crate.

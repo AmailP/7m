@@ -430,8 +430,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 The help card's picture (`docs/img/help.png`) is `7m --size 1600x900 --help-overlay
---screenshot help.png`. The card's layout is a function, `help::layout` (the context's
-fonts, the window's size, the key map), so its fit is tested without a window at
+--screenshot help.png`, with scene bricks on the machine or given (`--baked-url DIR`): its credits are theirs. The card's layout is a function, `help::layout` (the context's
+fonts, the window's size, the key map, the credits), so its fit is tested without a window at
 1280x720, 1600x900 and 1920x1080: `cargo test --release -p m7-app -- help::` (with
 `--nocapture` it prints the card's size, type step and wrapped rows at each). On a Linux
 machine with no display the pictures render under `xvfb-run` with the software Vulkan
