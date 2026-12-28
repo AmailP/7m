@@ -771,9 +771,8 @@ impl Layout {
         // Walls: foot to top; a retaining wall's top is level with the ground above it, so
         // its range ends 0.25 m below the top (a car up there drives past it).
         for wl in &scene.walls {
-            if wl.kind == wall::KERB || wl.kind == wall::TERRACE {
-                // Pavements and hillside terrace walls are drawn only (see `wall::KERB`,
-                // `wall::TERRACE`).
+            if wl.kind == wall::TERRACE {
+                // Hillside terrace walls are drawn only (see `wall::TERRACE`).
                 continue;
             }
             for i in 0..wl.pts.len().saturating_sub(1) {

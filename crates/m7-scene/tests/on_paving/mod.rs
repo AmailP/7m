@@ -1,6 +1,6 @@
 //! What stands on the paving of a scene's roads and junctions, worked out from the scene alone.
 
-use m7_scene::format::{scenery, wall, Scene};
+use m7_scene::format::{scenery, Scene};
 use m7_scene::terrain::SceneTerrain;
 use std::collections::HashMap;
 
@@ -78,7 +78,7 @@ pub fn standing(s: &Scene) -> Vec<Stands> {
             out.extend(most.map(|(deep, road)| Stands { at: p, kind, thick, deep, long: long / n as f64, road }));
         }
     };
-    for w in s.walls.iter().filter(|w| w.kind != wall::KERB) {
+    for w in &s.walls {
         (1..w.pts.len()).for_each(|i| piece(w.pts[i - 1], w.pts[i], [i - 1, i].map(|i| [w.foot[i], w.top[i]]), w.kind, w.thick));
     }
     for w in s.rails.iter().flat_map(|l| l.pts.windows(2)) {

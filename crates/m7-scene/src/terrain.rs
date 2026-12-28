@@ -123,7 +123,7 @@ impl Crossing {
         let near = |p: &[f64; 2]| (p[0] - self.centre[0]).hypot(p[1] - self.centre[1]) < POSTS + 20.0;
         let track: Vec<_> = s.railway.iter().flat_map(|l| l.pts.windows(2)).map(|w| [[w[0][0], w[0][2]], [w[1][0], w[1][2]]]).filter(|w| w.iter().any(near) || line(w[0], w[1], self.centre) < POSTS).collect();
         let off_track = |p: [f64; 2]| track.iter().map(|w| line(w[0], w[1], p)).fold(f64::INFINITY, f64::min);
-        let walls: Vec<_> = s.walls.iter().filter(|w| w.kind != crate::format::wall::KERB).flat_map(|w| w.pts.windows(2).map(|e| (e[0], e[1], 0.5 * w.thick))).filter(|w| near(&w.0) || near(&w.1)).collect();
+        let walls: Vec<_> = s.walls.iter().flat_map(|w| w.pts.windows(2).map(|e| (e[0], e[1], 0.5 * w.thick))).filter(|w| near(&w.0) || near(&w.1)).collect();
         let paved = |p: [f64; 2]| t.hits(p[0], p[1]).iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() < h.lat.asphalt(h.d) + 0.1) || t.patch_sdf(p[0], p[1]).is_some_and(|q| q.1 < 0.1);
         let q = &s.roads[self.road].samples;
         let off = |i: &usize| (q[*i].p[0] - self.centre[0]).hypot(q[*i].p[1] - self.centre[1]);
@@ -1981,12 +1981,11 @@ impl SceneTerrain {
     ///
     /// The roads are `hits`', which keeps one pass of a road that passes (x, z) twice: the
     /// nearer (inside its formation first, then the smaller offset), and the other too only where
-    /// one is a bridge or a tunnel over or under the other. On the hairpin of Via
-    /// Dante Alighieri the two legs' formations overlap at the inner corner, where the
-    /// inner edge folds: a point there is judged by the leg it is nearer to, and can be off
-    /// that leg's asphalt while it lies on the other leg's (the kerb's cut follows the
-    /// nearer leg; `the_asphalt_beside_a_kerb_is_mains` leaves those points out, bounded).
-    pub(crate) fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
+    /// one is a bridge or a tunnel over or under the other. On a
+    /// hairpin whose two legs' formations overlap at the inner corner a point there is judged
+    /// by the leg it is nearer to, and can be off that leg's asphalt while it lies on the
+    /// other leg's.
+    pub fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
         self.hits(x, z).iter().flatten().any(|h| h.beyond == 0.0 && h.lat.asphalt(h.d) - h.d.abs() > inside && (self.plane(h, x, z, rk) - y).abs() <= near)
     }
 

@@ -199,7 +199,7 @@ impl Call {
                 for v in [m.a[0], m.a[1], m.b[0], m.b[1], m.u0, m.u1, m.foot[0], m.foot[1], m.top[0], m.top[1]] {
                     w.extend(d(v));
                 }
-                w.extend([f(m.out.x), f(m.out.y), f(m.out.z), m.rail as u32]);
+                w.extend([f(m.out.x), f(m.out.y), f(m.out.z)]);
                 (3, w)
             }
         }
@@ -213,7 +213,7 @@ impl Call {
             (0, 6) => Call::Tree { tr: m7_scene::format::Tree { p: [f(0), f(1), f(2)], height: f(3), kind: w[4] as u8 }, k: w[5] },
             (1, 6) => Call::Olive { base: Vec3::new(f(0), f(1), f(2)), r: f(3), twist: f(4), colour: col(5) },
             (2, 6) => Call::Scrub { base: Vec3::new(f(0), f(1), f(2)), r: f(3), twist: f(4), colour: col(5) },
-            (3, 26) => Call::Masonry(crate::scenery_view::MasonryArgs {
+            (3, 25) => Call::Masonry(crate::scenery_view::MasonryArgs {
                 seed: (w[0] as u64 | (w[1] as u64) << 32) as i64,
                 a: [d(2), d(4)],
                 b: [d(6), d(8)],
@@ -222,7 +222,6 @@ impl Call {
                 foot: [d(14), d(16)],
                 top: [d(18), d(20)],
                 out: Vec3::new(f(22), f(23), f(24)),
-                rail: w[25] != 0,
             }),
             _ => return None,
         })
@@ -4444,8 +4443,7 @@ const FLANGEWAY: f32 = 0.08;
 /// chunk `key` draws (`own`). The railway's bed: ballast, the bank's sides and rails on
 /// layer 2, the concrete sleepers on layer 6 (drawn to 350 m); `low` leaves out the bank's
 /// sides (as it left out the skirts) and the sleepers' side ramps: what is left lies on or
-/// under the felt bed, never over it. Kerbed pavements on the walls' layer, coloured by
-/// face (`scenery_view::kerb_colour`); station platforms on layer 2
+/// under the felt bed, never over it. Station platforms on layer 2
 /// (`structures_view::platform_colour`); railway bridge decks' tops between the parapets on
 /// the structures' layer (`structures_view::deck_colour`), the fills behind their ends on
 /// layer 2 as the bed (top in the ballast's colour, sides as the bank's, not on `low`);
@@ -4457,11 +4455,10 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
-    // (each wall's look key, `scenery_view::wall_key`, once per wall: by kerb or fill
-    // wall index)
-    let mut keys: std::collections::HashMap<(bool, usize), i64> = std::collections::HashMap::new();
-    let mut key_of = |kerb: bool, wi: usize, w: &m7_scene::format::Wall| {
-        *keys.entry((kerb, wi)).or_insert_with(|| crate::scenery_view::wall_key(w, geo))
+    // (each wall's look key, `scenery_view::wall_key`, once per wall)
+    let mut keys: std::collections::HashMap<usize, i64> = std::collections::HashMap::new();
+    let mut key_of = |wi: usize, w: &m7_scene::format::Wall| {
+        *keys.entry(wi).or_insert_with(|| crate::scenery_view::wall_key(w, geo))
     };
     for (j, tri) in g.tris().iter().enumerate().filter(|(_, tri)| tri.own) {
         let [a, b, c] = tri.p.map(|q| v3(q[0], q[1], q[2]));
@@ -4476,16 +4473,6 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
                 (6, SLEEPER_RGB)
             }
             Part::Rail => (2, RAIL_RGB),
-            Part::Kerb(f) => {
-                let Some((wi, i)) = g.kerb_source(j) else {
-                    continue;
-                };
-                let w = &t.ground_sets().kerbs()[wi];
-                (
-                    crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::kerb_colour(f, key_of(true, wi, w), i),
-                )
-            }
             Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
             Part::Deck { arch } => (
                 crate::structures_view::LAYER_SCENERY,
@@ -4502,7 +4489,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
                 };
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::earth_colour(key_of(false, wi, w), i),
+                    crate::scenery_view::earth_colour(key_of(wi, w), i),
                 )
             }
             Part::WallTop => continue,

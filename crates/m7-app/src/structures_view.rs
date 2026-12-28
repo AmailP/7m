@@ -32,9 +32,8 @@ const LAMP: [f32; 4] = [1.0, 0.96, 0.84, 1.0];
 /// string course along the deck's edge) a lighter stone.
 const STONE: [f32; 4] = [0.64, 0.43, 0.32, 1.0];
 const COPING: [f32; 4] = [0.80, 0.73, 0.60, 1.0];
-/// The masonry of the abutments of plate girder decks and street decks (grey-beige
-/// limestone, like the abutment and wing walls along the roads under them, `wall::RAIL`;
-/// the brick is the arch viaducts').
+/// The masonry of the abutments of plate girder decks (grey-beige limestone; the brick is the
+/// arch viaducts').
 const ABUTMENT: [f32; 4] = [0.67, 0.63, 0.56, 1.0];
 const STEEL: [f32; 4] = [0.30, 0.27, 0.25, 1.0];
 
@@ -270,8 +269,8 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
             scenery::PORTAL if sc.pts.len() >= 2 => {
                 portal_scenery(tiles, t, sc.pts[0], sc.pts[1], sc.half, sc.height)
             }
-            scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK => {
-                rail_bridge(tiles, t, sc, &scene.walls)
+            scenery::RAIL_GIRDER | scenery::RAIL_ARCH => {
+                rail_bridge(tiles, t, sc)
             }
             _ => {}
         }
@@ -1305,15 +1304,10 @@ fn prism(bld: &mut MeshBuilder, quad: &[P2; 4], lo: f64, hi: f64) {
 /// a low parapet. Masonry arch: stone spandrel walls over round arches on piers about
 /// 10 m apart (a solid wall where the deck is too low for an arch); plate girder: two
 /// steel girders under the deck's edges. Both stand on stone abutments at their ends.
-/// A street deck (`scenery::RAIL_DECK`) rests on the abutment walls along the street
-/// (`wall::RAIL`, in `walls`): its slab shows between them (`street_deck_span`), and
-/// beyond them, where the mapped deck runs on over the embankment, its sides and ends are
-/// limestone down into the ground (no slab hanging over a hollow).
 fn rail_bridge(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     sc: &m7_scene::format::Scenery,
-    walls: &[m7_scene::format::Wall],
 ) {
     let (pts, half, depth, arch) = (
         &sc.pts[..],
@@ -1321,8 +1315,6 @@ fn rail_bridge(
         sc.height,
         sc.kind == scenery::RAIL_ARCH,
     );
-    // (a deck over a village street: a slab on the abutment walls, no girders, no blocks)
-    let slab = sc.kind == scenery::RAIL_DECK;
     let n = pts.len();
     let Some(df) = DeckFrame::new(sc) else { return };
     // (a skewed deck's ends run along its abutments: `DeckFrame::edge` at the sample's
@@ -1343,22 +1335,17 @@ fn rail_bridge(
         // it is enclosed by their faces and coping, so not drawn.)
         for sd in [-1.0, 1.0] {
             bld.colour = shade(
-                if arch || slab { STONE } else { CONCRETE },
+                if arch { STONE } else { CONCRETE },
                 0.95 + 0.05 * jit,
             );
             let (o, inn) = (sd * half, sd * (half - m7_scene::ground::PARAPET));
-            // (a street deck's outer faces: `street_deck_sides` below)
-            if !slab {
-                bld.quad(
-                    at(i, o, -depth),
-                    at(i + 1, o, -depth),
-                    at(i + 1, o, 0.8),
-                    at(i, o, 0.8),
-                    Some(mid),
-                );
-            } else {
-                bld.colour = shade(ABUTMENT, 0.95 + 0.05 * jit);
-            }
+            bld.quad(
+                at(i, o, -depth),
+                at(i + 1, o, -depth),
+                at(i + 1, o, 0.8),
+                at(i, o, 0.8),
+                Some(mid),
+            );
             bld.quad(
                 at(i, inn, 0.0),
                 at(i + 1, inn, 0.0),
@@ -1366,7 +1353,7 @@ fn rail_bridge(
                 at(i, inn, 0.8),
                 Some(at(i, sd * 3.0 * half, 0.0)),
             );
-            if arch || slab {
+            if arch {
                 bld.colour = shade(COPING, 0.95 + 0.05 * jit);
             }
             bld.quad(
@@ -1376,7 +1363,7 @@ fn rail_bridge(
                 at(i, o, 0.8),
                 Some(mid),
             );
-            if !arch && !slab {
+            if !arch {
                 // Plate girder under the deck's edge.
                 bld.colour = shade(STEEL, 0.95 + 0.05 * jit);
                 // (a web 6 cm thick with its bottom flange: two faces on one plane, one
@@ -1405,7 +1392,7 @@ fn rail_bridge(
                 );
             }
         }
-        if !arch && !slab {
+        if !arch {
             bld.colour = shade(CONCRETE_DARK, 0.8);
             bld.quad(
                 at(i, -half, -depth),
@@ -1416,9 +1403,6 @@ fn rail_bridge(
             );
         }
     }
-    if slab {
-        street_deck_sides(bld, t, &df, sc, walls, jit);
-    }
     // End faces of the deck (and the parapets' ends): along the end face.
     for (i, out) in [(0usize, -1.0f64), (n - 1, 1.0)] {
         let (p, _, nm) = along(if i == 0 { 0.0 } else { total });
@@ -1428,20 +1412,10 @@ fn rail_bridge(
             pts[i][1] - 0.5 * depth,
             p[1] + out * nm[0] * 5.0,
         );
-        bld.colour = shade(if arch { STONE } else if slab { ABUTMENT } else { CONCRETE }, 0.85);
-        // (a street deck's end: limestone down into the ground under its corners)
-        let low = if slab {
-            let g = [-half, half].map(|s| {
-                let (q, y) = df.edge(s, if i == 0 { 0.0 } else { 1.0 });
-                t.ground_at(q[0], q[1]) - 0.5 - y
-            });
-            g[0].min(g[1]).min(-depth)
-        } else {
-            -depth
-        };
+        bld.colour = shade(if arch { STONE } else { CONCRETE }, 0.85);
         bld.quad(
-            at(i, -half, low),
-            at(i, half, low),
+            at(i, -half, -depth),
+            at(i, half, -depth),
             at(i, half, 0.0),
             at(i, -half, 0.0),
             Some(inside),
@@ -1463,7 +1437,7 @@ fn rail_bridge(
         let (quad, y) = df.abutment(end, half);
         let (p, _, _) = along(if end == 0 { 0.0 } else { total });
         let g = t.ground_at(p[0], p[1]);
-        if slab || y - depth - g < 0.3 {
+        if y - depth - g < 0.3 {
             continue;
         }
         let foot = quad
@@ -1630,197 +1604,6 @@ fn rail_bridge(
             }
         }
     }
-}
-
-/// A street deck's span at lateral offset `s` (`scenery::RAIL_DECK`, a straight deck):
-/// the fractions of the way from its start face to its end face between which its slab
-/// shows: over the roads' formations under its edge there, run on 1 m across the street
-/// beyond them each way (the abutment wall stands 0.35 m past the formation, 0.6 m thick:
-/// the slab bears on it), and over every abutment wall crossing the edge (`wall::RAIL`,
-/// its top at the deck's underside, 0.5 m allowed) to its back face. `None` where no road
-/// runs under the edge (a wall's crossing alone: an abutment can end inside the deck's
-/// width where the street curves under it).
-pub(crate) fn street_deck_span(
-    t: &SceneTerrain,
-    df: &DeckFrame,
-    sc: &m7_scene::format::Scenery,
-    walls: &[m7_scene::format::Wall],
-    s: f64,
-) -> Option<(f64, f64)> {
-    use m7_scene::format::wall;
-    let (e0, y0) = df.edge(s, 0.0);
-    let (e1, y1) = df.edge(s, 1.0);
-    let d = [e1[0] - e0[0], e1[1] - e0[1]];
-    let len = d[0].hypot(d[1]).max(1e-9);
-    // (per crossing: its fraction and half the wall's thickness along the edge, as a fraction)
-    let mut hits: Vec<(f64, f64)> = Vec::new();
-    for w in walls.iter().filter(|w| w.kind == wall::RAIL && w.pts.len() >= 2) {
-        for k in 0..w.pts.len() - 1 {
-            let (a, b) = (w.pts[k], w.pts[k + 1]);
-            let r = [b[0] - a[0], b[1] - a[1]];
-            let den = d[0] * r[1] - d[1] * r[0];
-            if den.abs() < 1e-9 {
-                continue;
-            }
-            let q = [a[0] - e0[0], a[1] - e0[1]];
-            let lam = (q[0] * r[1] - q[1] * r[0]) / den;
-            let v = (q[0] * d[1] - q[1] * d[0]) / den;
-            if !(-0.05..=1.05).contains(&lam) || !(0.0..=1.0).contains(&v) {
-                continue;
-            }
-            let top = w.top[k] + v * (w.top[k + 1] - w.top[k]);
-            if top < y0 + lam * (y1 - y0) - sc.height - 0.5 {
-                continue;
-            }
-            // (sine of the angle between the wall and the edge: a skewed wall is longer
-            // along the edge)
-            let sin = (den / (len * r[0].hypot(r[1]).max(1e-9))).abs().max(0.3);
-            hits.push((lam, 0.5 * w.thick / sin / len));
-        }
-    }
-    // (the roads' formations along the edge, every 0.25 m; the street's direction from
-    // the end faces, which run along it)
-    let mut on = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut u = 0.0;
-    while u <= 1.0 {
-        let (q, _) = df.edge(s, u);
-        if t.hits(q[0], q[1])
-            .iter()
-            .flatten()
-            .any(|h| h.beyond == 0.0 && h.d.abs() <= h.lat.formation(h.d))
-        {
-            on = (on.0.min(u), on.1.max(u));
-        }
-        u += 0.25 / len;
-    }
-    if !on.0.is_finite() {
-        return None;
-    }
-    let sin = sc.ends.map_or(1.0, |e| ((e[0][0] * d[1] - e[0][1] * d[0]) / len).abs().max(0.3));
-    let e = 1.0 / sin / len;
-    let (mut lo, mut hi) = (on.0 - e, on.1 + e);
-    for (lam, half) in hits {
-        lo = lo.min(lam - half);
-        hi = hi.max(lam + half);
-    }
-    Some((lo.max(0.0), hi.min(1.0)))
-}
-
-/// A street deck's sides (`scenery::RAIL_DECK`): its slab's edge (concrete, `sc.height`
-/// deep) and underside over the span between the abutment walls (`street_deck_span`), the
-/// parapet's outer face over its whole length, and beyond the span, where the mapped deck
-/// runs on over the embankment behind the abutments, limestone from its top down to 0.5 m
-/// into the ground (in pieces of at most 1.5 m, following it), closed by the end faces;
-/// not over a road's formation (the slab's edge there). Without a span: the slab all along.
-fn street_deck_sides(
-    bld: &mut MeshBuilder,
-    t: &SceneTerrain,
-    df: &DeckFrame,
-    sc: &m7_scene::format::Scenery,
-    walls: &[m7_scene::format::Wall],
-    jit: f32,
-) {
-    let (half, depth) = (sc.half, sc.height);
-    let span = [-1.0f64, 1.0].map(|sd| street_deck_span(t, df, sc, walls, sd * half).unwrap_or((0.0, 1.0)));
-    let (pm, ym, _) = df.along(0.5 * df.total);
-    let inside = v3(pm[0], ym - 0.5 * depth, pm[1]);
-    let on_road = |q: [f64; 2]| {
-        t.hits(q[0], q[1])
-            .iter()
-            .flatten()
-            .any(|h| h.beyond == 0.0 && h.d.abs() <= h.lat.formation(h.d) + 0.5)
-    };
-    for (k, sd) in [-1.0f64, 1.0].into_iter().enumerate() {
-        let s = sd * half;
-        let pt = |lam: f64, dy: f64| {
-            let (q, y) = df.edge(s, lam);
-            v3(q[0], y + dy, q[1])
-        };
-        // Parapet's outer face, all along.
-        bld.colour = shade(ABUTMENT, 0.95 + 0.05 * jit);
-        bld.quad(pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 0.8), pt(0.0, 0.8), Some(inside));
-        let (la, lb) = span[k];
-        // Slab edge over the span.
-        bld.colour = shade(CONCRETE, 0.95 + 0.05 * jit);
-        bld.quad(pt(la, -depth), pt(lb, -depth), pt(lb, 0.0), pt(la, 0.0), Some(inside));
-        // Beyond it: limestone into the ground (the slab's edge where a road runs under).
-        let len = (df.edge(s, 1.0).0[0] - df.edge(s, 0.0).0[0]).hypot(df.edge(s, 1.0).0[1] - df.edge(s, 0.0).0[1]);
-        for (a, b) in [(0.0, la), (lb, 1.0)] {
-            if b - a < 1e-6 {
-                continue;
-            }
-            let m = ((b - a) * len / 1.5).ceil().max(1.0) as usize;
-            for j in 0..m {
-                let (u0, u1) = (a + (b - a) * j as f64 / m as f64, a + (b - a) * (j + 1) as f64 / m as f64);
-                let low = |u: f64| {
-                    let (q, y) = df.edge(s, u);
-                    (t.ground_at(q[0], q[1]) - 0.5 - y).min(-depth)
-                };
-                let (q, _) = df.edge(s, 0.5 * (u0 + u1));
-                let road = on_road(q);
-                let (d0, d1) = if road { (-depth, -depth) } else { (low(u0), low(u1)) };
-                bld.colour = shade(if road { CONCRETE } else { ABUTMENT }, 0.92 + 0.05 * jit);
-                bld.quad(pt(u0, d0), pt(u1, d1), pt(u1, 0.0), pt(u0, 0.0), Some(inside));
-            }
-        }
-    }
-    // Across the deck where the span ends (the abutment's face under the slab, from the
-    // underside into the ground; where the street's corner runs under it, the opening):
-    // the limestone beyond the span closed towards the opening (from under the deck its
-    // inside showed past the abutment walls' ends).
-    for end in [0usize, 1] {
-        let (la, lb) = if end == 0 { (span[0].0, span[1].0) } else { (span[0].1, span[1].1) };
-        if (end == 0 && la.max(lb) < 1e-6) || (end == 1 && la.min(lb) > 1.0 - 1e-6) {
-            continue;
-        }
-        // (a point inside the limestone, towards the deck's end)
-        let mid = 0.5 * (la + lb);
-        let (pi, yi) = df.edge(0.0, if end == 0 { 0.5 * mid } else { 0.5 * (1.0 + mid) });
-        let behind = v3(pi[0], yi - depth - 1.0, pi[1]);
-        let (qa, qb) = (df.edge(-half, la).0, df.edge(half, lb).0);
-        let m = (((qb[0] - qa[0]).hypot(qb[1] - qa[1])) / 1.5).ceil().max(1.0) as usize;
-        let at = |f: f64| {
-            let (q, y) = (
-                [qa[0] + f * (qb[0] - qa[0]), qa[1] + f * (qb[1] - qa[1])],
-                df.edge(-half, la).1 + f * (df.edge(half, lb).1 - df.edge(-half, la).1),
-            );
-            (q, y)
-        };
-        bld.colour = shade(ABUTMENT, 0.88 + 0.05 * jit);
-        for j in 0..m {
-            let (f0, f1) = (j as f64 / m as f64, (j + 1) as f64 / m as f64);
-            let (c, _) = at(0.5 * (f0 + f1));
-            if on_road(c) {
-                continue;
-            }
-            let (q0, y0) = at(f0);
-            let (q1, y1) = at(f1);
-            let (g0, g1) = (t.ground_at(q0[0], q0[1]) - 0.5, t.ground_at(q1[0], q1[1]) - 0.5);
-            if g0 >= y0 - depth && g1 >= y1 - depth {
-                continue;
-            }
-            bld.quad(
-                v3(q0[0], g0.min(y0 - depth), q0[1]),
-                v3(q1[0], g1.min(y1 - depth), q1[1]),
-                v3(q1[0], y1 - depth, q1[1]),
-                v3(q0[0], y0 - depth, q0[1]),
-                Some(behind),
-            );
-        }
-    }
-    // Underside over the span (its corners on either side's span).
-    bld.colour = shade(CONCRETE_DARK, 0.8);
-    let pt = |s: f64, lam: f64| {
-        let (q, y) = df.edge(s, lam);
-        v3(q[0], y - depth, q[1])
-    };
-    bld.quad(
-        pt(-half, span[0].0),
-        pt(-half, span[0].1),
-        pt(half, span[1].1),
-        pt(half, span[1].0),
-        Some(inside + Vec3::Y * 10.0),
-    );
 }
 
 #[cfg(test)]
@@ -2212,7 +1995,7 @@ mod tests {
         // (the walls of a portal's cutting and approach: not the parapets on the decks over
         // them nor the free field and garden walls beside them)
         for (wi, wl) in scene.walls.iter().enumerate().filter(|(_, w)| {
-            w.pts.len() >= 2 && matches!(w.kind, wall::RETAINING | wall::RAIL | wall::HEADWALL)
+            w.pts.len() >= 2 && matches!(w.kind, wall::RETAINING | wall::HEADWALL)
         }) {
             if !wl.pts.iter().any(|p| {
                 portals

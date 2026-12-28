@@ -16,7 +16,7 @@ fn rail_road_crossings(scene: &Scene) -> Vec<(usize, f64, f64, usize)> {
     let mut out: Vec<(usize, f64, f64, usize)> = Vec::new();
     for (bi, sc) in scene.scenery.iter().enumerate() {
         let rail = match sc.kind {
-            scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK => true,
+            scenery::RAIL_GIRDER | scenery::RAIL_ARCH => true,
             scenery::VIADUCT => sc.pts.iter().all(|p| rail_pts.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[2]) < 3.0)),
             _ => false,
         };

@@ -165,9 +165,7 @@ pub(crate) fn spawn_scenery(
         {
             continue;
         }
-        if w.kind == wall::KERB {
-            // (drawn from the ground set's chunk: `road_view::ground_set`)
-        } else if w.kind == wall::RAILING {
+        if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
             wall_mesh(tiles, t, w, &geo, sink);
@@ -1719,18 +1717,6 @@ const STONES: [[f32; 4]; 3] = [
 ];
 /// The top course of a masonry face (greyer, a little darker).
 const CAP_STONE: [f32; 4] = [0.60, 0.59, 0.56, 1.0];
-/// The railway's masonry (`wall::RAIL`: a bridge's abutment and wing walls along a road
-/// under it): grey-beige limestone, a little greyer than the village's walls, like the
-/// abutments of its girder and street decks (`structures_view::ABUTMENT`; red-brown brick
-/// only on the arch viaducts: a 5 m brick wall closing the view under the street deck at
-/// Via Nazario Sauro was the one brick wall in the village), the top course a lighter
-/// stone.
-const RAIL_STONES: [[f32; 4]; 3] = [
-    [0.67, 0.63, 0.56, 1.0],
-    [0.63, 0.61, 0.57, 1.0],
-    [0.69, 0.64, 0.55, 1.0],
-];
-const RAIL_CAP_STONE: [f32; 4] = [0.76, 0.74, 0.69, 1.0];
 /// Masonry course height [m] (each course 0.42-0.58 m) and block length [m].
 const COURSE: f64 = 0.5;
 const BLOCK: f64 = 1.5;
@@ -1746,19 +1732,17 @@ pub(crate) struct MasonryArgs {
     pub foot: [f64; 2],
     pub top: [f64; 2],
     pub out: Vec3,
-    pub rail: bool,
 }
 
 pub(crate) fn masonry_of(bld: &mut MeshBuilder, m: &MasonryArgs) {
-    masonry(bld, m.seed, m.a, m.b, m.u0, m.u1, m.foot, m.top, m.out, m.rail);
+    masonry(bld, m.seed, m.a, m.b, m.u0, m.u1, m.foot, m.top, m.out);
 }
 
 /// A masonry face over a wall segment: coursed blocks in nearby stone tones, staggered
 /// joints (all from a hash of the wall, the course and the block, so a wall looks the same
 /// on every build), a greyer top course, and darker damp stone near the foot. `a`, `b`:
 /// the face's ends; `u0`, `u1`: their distance along the wall [m]; `foot`, `top`: heights
-/// at the ends; `out`: a point behind the face (the wall's middle); `rail`: the railway's
-/// stone (`RAIL_STONES`).
+/// at the ends; `out`: a point behind the face (the wall's middle).
 #[allow(clippy::too_many_arguments)]
 fn masonry(
     bld: &mut MeshBuilder,
@@ -1770,13 +1754,7 @@ fn masonry(
     foot: [f64; 2],
     top: [f64; 2],
     out: Vec3,
-    rail: bool,
 ) {
-    let (stones, cap_stone) = if rail {
-        (&RAIL_STONES, RAIL_CAP_STONE)
-    } else {
-        (&STONES, CAP_STONE)
-    };
     let len = u1 - u0;
     if len < 1e-3 {
         return;
@@ -1829,7 +1807,7 @@ fn masonry(
                 let (p3, h3) = at(ba, v + ch, false);
                 if (p3.y - p0.y) > 0.01 || (p2.y - p1.y) > 0.01 {
                     let r = hash(seed * 7 + course, j);
-                    let base = stones[(r * 3.0) as usize % 3];
+                    let base = STONES[(r * 3.0) as usize % 3];
                     let c = shade(base, 0.95 + 0.08 * hash(j, seed + course * 17));
                     let n0 = bld.pos.len();
                     bld.quad(p0, p1, p2, p3, Some(out));
@@ -1852,7 +1830,7 @@ fn masonry(
         v += ch;
         course += 1;
     }
-    // The top course: one grey band of cap stones (joints every block).
+    // The top course: one grey band of cap STONES (joints every block).
     let mut j = (u0 / BLOCK).floor() as i64;
     while (j as f64) * BLOCK < u1 {
         let (ba, bb) = ((j as f64 * BLOCK).max(u0), ((j + 1) as f64 * BLOCK).min(u1));
@@ -1863,7 +1841,7 @@ fn masonry(
                 let t = ((u - u0) / len).clamp(0.0, 1.0);
                 p.with_y((top[0] + t * (top[1] - top[0])) as f32)
             };
-            bld.colour = shade(cap_stone, 0.95 + 0.08 * hash(j, seed + 999));
+            bld.colour = shade(CAP_STONE, 0.95 + 0.08 * hash(j, seed + 999));
             bld.quad(p0, p1, tp(p1, bb), tp(p0, ba), Some(out));
         }
         j += 1;
@@ -1946,7 +1924,6 @@ pub(crate) fn wall_mesh(
     let (face, cap) = match w.kind {
         wall::FREE => ([0.70, 0.64, 0.55, 1.0], [0.80, 0.78, 0.73, 1.0]),
         wall::RETAINING => ([0.62, 0.58, 0.52, 1.0], [0.70, 0.69, 0.66, 1.0]),
-        wall::RAIL => ([0.64, 0.43, 0.32, 1.0], [0.80, 0.73, 0.60, 1.0]),
         wall::TERRACE => ([0.64, 0.60, 0.52, 1.0], [0.68, 0.64, 0.56, 1.0]),
         wall::PARAPET => ([0.80, 0.77, 0.69, 1.0], [0.86, 0.84, 0.78, 1.0]),
         wall::BOARDWALK => ([0.50, 0.41, 0.31, 1.0], [0.64, 0.54, 0.41, 1.0]),
@@ -1974,7 +1951,7 @@ pub(crate) fn wall_mesh(
     let stone = !crate::road_view::low_geometry()
         && matches!(
             w.kind,
-            wall::FREE | wall::RETAINING | wall::RAIL | wall::TERRACE | wall::PARAPET
+            wall::FREE | wall::RETAINING | wall::TERRACE | wall::PARAPET
         )
         && w.thick >= 0.2;
     // The foot of segment `i` lowered by the deepest `sink` along its line and both faces
@@ -2021,7 +1998,7 @@ pub(crate) fn wall_mesh(
                     w.pts[i][0],
                     w.pts[i][1],
                     LAYER_MASONRY,
-                    crate::road_view::Call::Masonry(MasonryArgs { seed, a, b, u0: u, u1: u + seg, foot: [y0a, y0b], top: [y1a, y1b], out: mid, rail: w.kind == wall::RAIL }),
+                    crate::road_view::Call::Masonry(MasonryArgs { seed, a, b, u0: u, u1: u + seg, foot: [y0a, y0b], top: [y1a, y1b], out: mid }),
                 );
                 let k = s * (h - 0.02).max(0.0) / h.max(1e-9);
                 (side(i, k), side(i + 1, k))
@@ -2169,8 +2146,6 @@ pub(crate) fn wall_mesh(
     }
 }
 
-/// A kerbed pavement: paving slab between kerbstone strips along both long edges, its
-/// faces down to the foot, end faces.
 /// A metal railing (`wall::RAILING`): square posts about every 2 m and two flat rails,
 /// the top one at `top`, the other halfway down to `foot`; open between them.
 fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
@@ -2203,28 +2178,6 @@ fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
             let slope = Quat::from_rotation_z(((y(1.0, &w.top) - y(0.0, &w.top)) / l).atan() as f32);
             bld.cuboid(v3(m[0], yr, m[1]), Vec3::new((0.5 * l) as f32 + 0.02, 0.03, 0.02), rot * slope);
         }
-    }
-}
-
-/// The colour of a kerbed pavement's triangle (`wall::KERB`, drawn from the ground set's
-/// chunk by `road_view::ground_set`: the very triangles the wheels feel): kerbstones along
-/// its edges (and along a cut at a road's asphalt), paving between them shaded per segment
-/// `seg` of kerb `w` (`GroundChunk::kerb_source`) by the key the kerb's own mesh used
-/// before the set drew it, and its sides' and ends' ramps. The paving's shade is seeded by
-/// `key`, the kerb's `wall_key` (its first point's place on the earth).
-pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, key: i64, seg: usize) -> [f32; 4] {
-    use m7_scene::ground::SlabFace;
-    const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
-    const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
-    const FACE: [f32; 4] = [0.70, 0.69, 0.66, 1.0];
-    match f {
-        SlabFace::Stone => KERBSTONE,
-        SlabFace::Paving => {
-            let jit = hash(seg as i64, key);
-            shade(PAVING, 0.96 + 0.08 * jit)
-        }
-        SlabFace::Side => FACE,
-        SlabFace::End => shade(FACE, 0.9),
     }
 }
 
@@ -3660,11 +3613,10 @@ mod tests {
     /// masonry, block by block (`same_course`: the bricks' true metres stretch a wall by
     /// about 0.3 mm a metre here against the pack's grid metres, so a joint may move by as
     /// much, never a block's colour);
-    /// the earth behind it and a kerb's paving along it the same shades. And the variety
+    /// the earth behind it the same shades. And the variety
     /// stays: the walls' first faces take nearly as many shades as there are walls.
     #[test]
     fn a_wall_looks_the_same_in_a_pack_in_bricks_and_about_another_origin() {
-        use m7_scene::ground::SlabFace;
         let fr = frames();
         let drawn: Vec<(Vec<Wall>, SceneTerrain)> = fr
             .iter()
@@ -3696,7 +3648,6 @@ mod tests {
                 let (k, k0) = (wall_key(w, g), wall_key(w0, g0));
                 for i in 0..w.pts.len() - 1 {
                     assert_eq!(earth_colour(k, i), earth_colour(k0, i), "{name}, wall {wi}: its earth");
-                    assert_eq!(kerb_colour(SlabFace::Paving, k, i), kerb_colour(SlabFace::Paving, k0, i), "{name}, wall {wi}: a kerb's paving");
                 }
             }
         }
@@ -4211,7 +4162,7 @@ mod tests {
         let (mut paved_behind, mut strip_vertices, mut on_paving) = (0usize, 0usize, Vec::new());
         let pav = Paving::new(scene, &|_| true);
         for (wi, w) in scene.walls.iter().enumerate() {
-            if matches!(w.kind, wall::KERB | wall::BORE) || w.pts.len() < 2 {
+            if w.kind == wall::BORE || w.pts.len() < 2 {
                 continue;
             }
             let h = 0.5 * w.thick;

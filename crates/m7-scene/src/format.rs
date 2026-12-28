@@ -615,17 +615,9 @@ pub mod wall {
     pub const HEADWALL: u8 = 3;
     /// Tunnel bore side wall (drawn by the tunnel; contact only).
     pub const BORE: u8 = 4;
-    /// Kerbed pavement (sidewalk) beside the asphalt: a slab `thick` wide centred on `pts`,
-    /// its top at `top`, kerb faces down to `foot`. Drawn only (no contact: the car's
-    /// pieces ride above a kerb, and the wheels follow the terrain, which has no kerb).
-    pub const KERB: u8 = 5;
     /// Dry-stone terrace wall on a hillside away from the streets: drawn only (no contact;
     /// the ones near a street are `RETAINING`).
     pub const TERRACE: u8 = 6;
-    /// A railway bridge's abutment or wing wall along a road under the deck: a retaining
-    /// wall in every respect (contact, the ground held behind it), drawn in the railway's
-    /// red-brown masonry. (A game that does not know it draws it as a free wall.)
-    pub const RAIL: u8 = 7;
     /// A timber boardwalk's plank deck across a beach (`thick` wide, its top at `top`), or
     /// one of its rail posts: a free wall in every respect but its timber colour.
     pub const BOARDWALK: u8 = 8;
@@ -636,9 +628,9 @@ pub mod wall {
     /// its white look. (A game that does not know it draws it as a pale free wall.)
     pub const RENDERED: u8 = 10;
 
-    /// Whether a wall of kind `k` holds up the ground behind it (`RETAINING`, `RAIL`).
+    /// Whether a wall of kind `k` holds up the ground behind it (`RETAINING`).
     pub fn holds_ground(k: u8) -> bool {
-        k == RETAINING || k == RAIL
+        k == RETAINING
     }
 }
 
@@ -708,10 +700,6 @@ pub mod scenery {
     pub const RAIL_GIRDER: u8 = 2;
     /// Railway bridge: a masonry arch viaduct (stone piers and round arches).
     pub const RAIL_ARCH: u8 = 3;
-    /// Railway deck over a village street: a concrete slab with masonry parapets on the
-    /// abutment walls along the street (`wall::RAIL`), its ends along the street
-    /// (`Scenery::ends`); one deck under a double track.
-    pub const RAIL_DECK: u8 = 4;
 }
 
 /// A named place along the route (town, village, hamlet; from OSM place nodes), for the

@@ -11,7 +11,7 @@ use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::shapes::DeckFrame;
 use m7_scene::shapes::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    deck_fill_quad, kerb_on_asphalt, key_of, GroundChunk, Key,
+    deck_fill_quad, key_of, GroundChunk, Key,
     Part, BALLAST_TOP, CHUNK, FACE, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP,
     RAIL_OFF, RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
@@ -1594,7 +1594,7 @@ const DECK_END_GAP: f64 = 0.02;
 
 /// No fill behind a deck's end (`deck_fill_quad`, its outline grown by its sides' `FACE`)
 /// lies on anything it would have to be cut at, so none is: sampled every 0.1 m, no point
-/// on a road's asphalt (`kerb_on_asphalt`, the kerbs' rule, at the fill's level), in a
+/// on a road's asphalt (at the fill's level), in a
 /// level crossing's box or on its road within the level margin, on another deck's plan
 /// (`on_rail_deck`, its 1 m margin), in a platform's outline (`slab_hull`). Printed: the nearest level crossing. (A fill near a
 /// tunnel's mouth is not covered: the made-up town has none.)
@@ -1686,7 +1686,7 @@ fn no_deck_fill_on_a_road_or_a_structure() {
                     let xy = [p[0], p[2]];
                     n += 1;
                     let mut what = Vec::new();
-                    if kerb_on_asphalt(t, p[0], p[2], p[1], 0.0) {
+                    if t.on_asphalt_with(p[0], p[2], p[1], 0.0, m7_scene::terrain::LEVEL_MARGIN, 0.0) {
                         what.push("asphalt");
                     }
                     if t.crossing_road(p[0], p[2], p[1], 0.0)
@@ -1734,7 +1734,7 @@ fn no_deck_fill_on_a_road_or_a_structure() {
 }
 
 /// No platform lies on a road: at every platform triangle of the set (its corners and its
-/// points every 0.25 m or closer) no road's asphalt (`kerb_on_asphalt`, at the road
+/// points every 0.25 m or closer) no road's asphalt (`SceneTerrain::on_asphalt_with`, at the road
 /// roughness 0) and no level crossing's road (`crossing_road`) has its surface within 0.6
 /// m of the platform there, so a platform needs no cut at the asphalt or at a level
 /// crossing (the bed's, `XING_HOLD`).
@@ -1762,7 +1762,7 @@ fn no_platform_on_a_road_or_a_crossing() {
                     let (u, v) = (i as f64 / m as f64, j as f64 / m as f64);
                     let q = [0, 1, 2].map(|r| a[r] + u * (b[r] - a[r]) + v * (cc[r] - a[r]));
                     n += 1;
-                    let road = kerb_on_asphalt(t, q[0], q[2], q[1], 0.0);
+                    let road = t.on_asphalt_with(q[0], q[2], q[1], 0.0, m7_scene::terrain::LEVEL_MARGIN, 0.0);
                     let xing = t
                         .crossing_road(q[0], q[2], q[1], 0.0)
                         .is_some_and(|r| (r - q[1]).abs() <= 0.6);

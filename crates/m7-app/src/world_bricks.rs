@@ -900,7 +900,7 @@ pub(crate) mod tests {
         (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, f)
     }
 
-    /// A road with its kerbed pavements drawn about 136 km from the frame's centre (the
+    /// A road drawn about 136 km from the frame's centre (the
     /// pictures measured from their corner, `meshes::with_origin`) lands where the same road
     /// does at the centre, vertex for vertex within half a millimetre, and on its felt
     /// ground as closely: drawn in the world's f32 numbers it would be off by up to 4 mm.
@@ -1957,11 +1957,11 @@ pub(crate) mod tests {
         world::cut_in(whole, c, "", 0, m7_scene::join::MARGIN, m7_scene::join::MARGIN)
     }
 
-    /// Kerbs and the earth behind terrace walls beside the line between two bricks, further
+    /// The earth behind terrace walls beside the line between two bricks, further
     /// from it than a brick's margin and in a 256 m square that lies in both bricks: each
     /// brick, cut from the scene, draws in its own cells all that the whole scene draws there.
     #[test]
-    fn kerbs_and_the_earth_behind_walls_are_drawn_whole_at_a_bricks_border() {
+    fn the_earth_behind_walls_is_drawn_whole_at_a_bricks_border() {
         use m7_scene::format::{wall, Wall};
         use m7_scene::ground::Part;
         let (ta, qa) = a_place();
@@ -1979,7 +1979,7 @@ pub(crate) mod tests {
             .expect("a brick's edge");
         let (mut road, _) = made_up_area(ta, q, 1024.0, false, ([q[0], q[1] + 200.0], [1.0, 0.0], 1e6));
         // (a terrace: the ground 1.5 m higher north of a line along x, short walls along the
-        // line on both sides of the border, a kerb beside each)
+        // line on both sides of the border)
         let s = Arc::make_mut(&mut road.scene);
         let g = &mut s.grid.fine;
         let step = g.z0 + ((q[1] - g.z0) / g.cell).round() * g.cell;
@@ -1995,11 +1995,10 @@ pub(crate) mod tests {
             let (x, z) = (q[0] + 8.0 * j as f64 + 1.0, step - 1.0);
             let y = made_up_height(x, z);
             s.walls.push(Wall { pts: vec![[x, z], [x + 3.0, z], [x + 6.0, z]], foot: vec![y - 0.3; 3], top: vec![y + 1.5; 3], thick: 0.5, kind: wall::TERRACE });
-            s.walls.push(Wall { pts: vec![[x, z - 20.0], [x + 6.0, z - 20.0]], foot: vec![y - 0.3; 2], top: vec![y + 0.12; 2], thick: 1.5, kind: wall::KERB });
         }
         road.terrain = Arc::new(SceneTerrain::new(&road.scene));
         let group = crate::stream::layer_group(crate::scenery_view::LAYER_WALLS);
-        let (mut faults, mut far) = (Vec::new(), BTreeMap::new());
+        let (mut faults, mut far) = (Vec::new(), 0);
         for b in [west, east] {
             let cut = in_brick(&road.scene, b);
             let terrain = Arc::new(SceneTerrain::new(&cut));
@@ -2027,12 +2026,12 @@ pub(crate) mod tests {
                 let corner = f.cell(key[0] as f64 * CHUNK, key[1] as f64 * CHUNK, BRICK_LEVEL);
                 if f.cell(w.pts[0][0], w.pts[0][1], BRICK_LEVEL) == b && corner != b && world::depth_in(&f, b, w.pts[0][0], w.pts[0][1]) > m7_scene::join::MARGIN + 6.0 {
                     let held = road.terrain.ground_chunk((key[0], key[1])).unwrap().tris();
-                    let n = held.iter().filter(|t| t.own && matches!(t.part, Part::Fill | Part::Kerb(_)) && (t.p[0][0] - w.pts[0][0]).abs() < 7.0 && matches!(t.part, Part::Fill) == (w.kind == wall::TERRACE)).count();
-                    *far.entry(w.kind).or_insert(0) += n;
+                    let n = held.iter().filter(|t| t.own && t.part == Part::Fill && (t.p[0][0] - w.pts[0][0]).abs() < 7.0).count();
+                    far += n;
                 }
             }
         }
-        assert!(far.get(&wall::KERB).is_some_and(|n| *n > 20) && far.get(&wall::TERRACE).is_some_and(|n| *n > 20), "triangles of the case meant, by kind of wall: {far:?}");
+        assert!(far > 20, "triangles of the case meant: {far}");
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 

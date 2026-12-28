@@ -427,7 +427,7 @@ fn resolution_borders_are_closed() {
 /// and corners. Since the earth joined the set this part is nearly circular: the earth
 /// drawn is the set's own triangles, the ones felt, so it checks the drawing against what
 /// it is drawn from; that the drawn triangles are the set's, bit for bit, is
-/// `drawn_kerbs_platforms_decks_and_earth_are_the_sets`, and that the set's earth is the walls' own,
+/// `drawn_platforms_decks_and_earth_are_the_sets`, and that the set's earth is the walls' own,
 /// `the_earths_triangles_are_the_walls_own` (`m7-scene`'s `tests/ground.rs`). It is kept as a check
 /// of the drawing's f32 vertices against the felt ground. (The other surfaces a car can
 /// stand on are surveyed, with what still stands over the felt ground, by
@@ -605,7 +605,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             }
             // The earth behind walls as drawn (the chunk's own `Part::Fill` triangles, at the
             // mesh's f32 corners: drawn as the set has them,
-            // `drawn_kerbs_platforms_decks_and_earth_are_the_sets`): never over the ground
+            // `drawn_platforms_decks_and_earth_are_the_sets`): never over the ground
             // felt there.
             {
                 use m7_physics::Terrain;
@@ -800,7 +800,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             // reached under the lattice reaches under the terrain mesh.
             for w in &road.scene.walls {
                 use m7_scene::format::wall;
-                if [wall::BORE, wall::KERB, wall::RAILING].contains(&w.kind)
+                if [wall::BORE, wall::RAILING].contains(&w.kind)
                     || w.pts.len() < 2
                     || !w.pts.iter().any(|p| in_chunk(p[0], p[1]))
                 {
@@ -1118,19 +1118,17 @@ fn railway_is_felt(road: &RoadScene, sh: &road_view::Shared) {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// What a chunk's mesh holds of the kerbed pavements, the platforms, the rail decks' tops and
+/// What a chunk's mesh holds of the platforms, the rail decks' tops and
 /// the earth behind walls is its ground set's triangles (`road_view::ground_set`): every
-/// triangle of the set's chunk drawn from it (`own`, `Part::Kerb` in the walls' layer,
-/// `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, the fills behind the
+/// triangle of the set's chunk drawn from it (`own`, `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, the fills behind the
 /// decks' ends (`Part::DeckEnd`) in layer 2 in the ballast's colour, `Part::Fill` in the
 /// walls' layer, shaded per wall segment) is in that layer,
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
-/// colour, once. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
-/// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
+/// colour, once. (Nothing else draws them: `structures_view::station` leaves the platform and `rail_bridge` the deck's top to the set,
 /// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
 /// colour, so the layers are not searched for strays by colour.)
 #[test]
-fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
+fn drawn_platforms_decks_and_earth_are_the_sets() {
     let (n, earth) = [town(), coast()].map(|(road, sh)| parts_are_the_sets(road, sh)).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     assert!(n > 10_000 && earth > 250, "{n}, {earth}");
 }
@@ -1175,23 +1173,6 @@ fn parts_are_the_sets(road: &RoadScene, sh: &road_view::Shared) -> (usize, usize
                     (
                         crate::scenery_view::LAYER_WALLS,
                         crate::scenery_view::earth_colour(crate::scenery_view::wall_key(&road.scene.walls[wi], &geo), i),
-                    )
-                }
-                Part::Kerb(f) => {
-                    let (wi, i) = ch.kerb_source(j).expect("a kerb triangle's segment");
-                    let w = &g.kerbs()[wi];
-                    // (the segment named is the triangle's: its corners in its outline)
-                    let hull = m7_scene::ground::kerb_hull(w, i);
-                    assert!(
-                        tri.p.iter().all(|q| (0..hull.len()).all(|h| {
-                            let (a, b) = (hull[h], hull[(h + 1) % hull.len()]);
-                            (b[0] - a[0]) * (q[2] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
-                        })),
-                        "a kerb triangle outside the outline of the segment it is said to be of"
-                    );
-                    (
-                        crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::kerb_colour(f, crate::scenery_view::wall_key(w, &geo), i),
                     )
                 }
                 Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
@@ -1241,7 +1222,7 @@ fn parts_are_the_sets(road: &RoadScene, sh: &road_view::Shared) -> (usize, usize
             n += 1;
         }
     }
-    println!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
+    println!("{n} platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
     // (each of under 0.05 mm2: a crumb of a cut the picture leaves out unseen)
     assert!(tiny <= 2, "{tiny} triangles under the mesh's smallest");
     (n, earth)
