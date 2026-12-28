@@ -1,6 +1,7 @@
 # Arco's castle: the keep, the summit tower in its ring wall, the wall that climbs between them, and what stands of
 # the palace. One node per part, with its zero at the lidar terrain cell holding its foot. No terrain mesh.
-# Beside each part what a car hits of it: upright convex prisms, never drawn, `solid_<part>` or `solid_<part>_<n>`.
+# Beside each part what a car hits of it: upright convex prisms, never drawn, `solid_<part>` or `solid_<part>_<n>`; and what
+# is drawn in its place from far, `lighter_<part>`, which the part names (`m7_lighter`).
 # Run: models/build.sh arco-castle, or directly:
 #   blender -b --factory-startup --python-exit-code 1 --python models/landmarks/arco-castle/build/001-build.py -- - target/models/arco-castle -
 # (the first and the last argument are the cars' starting file and picture folder, which this build does not have.)
@@ -163,6 +164,106 @@ def skirt_of(part):
     if not hasattr(part, "skirt"): part.skirt = Part()
     return part.skirt
 
+# ------------------------------------------------------------------ a part from far
+# The far view begins 350 m from the car on `low`, 700 on `medium`, 900 on `high` (`loaded` in assets/quality.json), where a
+# pixel is 0.56 to 0.75 m (720, 1080 and 1440 lines, a lens of 60 degrees: assumed). So what is under FINE is left out, and a
+# line may move by as much. By the lidar no ground from 350 m on looks down on the keep by more than 8 degrees within 700 m,
+# 11 within 1,500 and 16 beyond: a level face 1.5 m deep is 0.2 to 0.4 m there, and is left out too. So is what no eye on
+# that ground sees, looked at from 120 places of it (every 15 degrees, 350 to 1,500 m away) with the rock's sheet for ground:
+# the inside of the ring but for what looks north (the ridge there is the one ground higher than the castle), of the uphill
+# wall's stump and of the keep's north-west merlons, a skirt on a wall's uphill side, and one less than SHALLOW deep, which the
+# sheet covers.
+FINE = .5
+SHALLOW = 3.5
+class Light:
+    """The faces of a lighter version, each seen from the side its corners run round counter-clockwise; with the way each
+    corner is lit from, or flat."""
+    def __init__(s): s.f = []
+    def face(s, pts, m, lit=None): s.f.append(([V(p) for p in pts], m, lit)); return s
+    def pane(s, c, n, w, h, m=DARK_IN, proud=.06):
+        """An upright pane w wide and h tall before c, seen from where n points."""
+        n = V(n).normalized(); u = UP.cross(n); c = V(c) + n * proud; u = u * (w / 2); v = UP * (h / 2)
+        return s.face([c - u - v, c + u - v, c + u + v, c - u + v], m)
+
+def simpler(line, closed=False):
+    """The fewest points of a wall's line [(x, y, top or (before, after), base)] it can do with: between two that stay, the
+    others lie within FINE of the straight wall, seen from above and at its top (its base, which is under the ground or on
+    the skirt, within twice that). A step of twice FINE or less becomes a slope through its middle."""
+    line = [(x, y, sum(t) / 2 if isinstance(t, tuple) and abs(t[0] - t[1]) <= 2 * FINE else t, b) for x, y, t, b in line]
+    ends = lambda t: t if isinstance(t, tuple) else (t, t)
+    def off(run):                                                                        # how far the points between a run's ends lie from the straight wall
+        (ax, ay, at, ab), (bx, by, bt, bb) = run[0], run[-1]; at, bt = ends(at)[1], ends(bt)[0]
+        dx, dy = bx - ax, by - ay; l2 = dx * dx + dy * dy; worst = 0.0
+        for x, y, t, b in run[1:-1]:
+            if isinstance(t, tuple) or not l2: return 1e9
+            s = max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / l2))
+            worst = max(worst, math.hypot(x - ax - s * dx, y - ay - s * dy), abs(t - at - s * (bt - at)), abs(b - ab - s * (bb - ab)) / 2)
+        return worst
+    def fewest(run):                                                                     # (how many stretches, how far off in all, which points)
+        best = [(0, 0.0, (0,))]
+        for k in range(1, len(run)):
+            best.append(min((best[i][0] + 1, best[i][1] + o, best[i][2] + (k,)) for i in range(k) for o in [off(run[i:k + 1])] if o <= FINE))
+        return best[-1], run
+    if not closed: (_, _, which), run = fewest(line); return [run[i] for i in which]
+    (_, _, which), run = min((fewest(line[s:] + line[:s + 1]) for s in range(len(line))), key=lambda r: r[0][:2])
+    return [run[i] for i in which[:-1]]
+
+def far_wall(light, foot, pts, tops, base, t, closed=False, lid=False, skirts=(False,)):
+    """A wall from far: its two faces (of a closed one the outside, and the inside that looks north), on as few points as it can do with, its two ends, its top
+    where that is seen (`lid`), and the skirt in the rock's colour on its downhill side (`skirts`: on the left of its line or
+    not; a closed wall's outside). As `stands` has them."""
+    e0, n0, z0 = foot; bases = list(base) if isinstance(base, (list, tuple)) else [base] * len(pts)
+    line = simpler([(e - e0, n - n0, top, b) for (e, n), top, b in zip(pts, tops, bases)], closed); k = len(line); face = sides(line, t, closed)
+    deep = down_along([(p[0] + e0, p[1] + n0) for p in line], [p[3] for p in line], t, closed)
+    way = lambda i: (V(line[(i + 1) % k][:2]) - V(line[i % k][:2])).normalized()
+    clockwise = closed and sum(line[j][0] * line[(j + 1) % k][1] - line[(j + 1) % k][0] * line[j][1] for j in range(k)) < 0
+    def lit(q, i, j):                                                                    # a corner of the face from i to j, smooth over a bend as the near wall is
+        d = way(i); o = way(q - 1) if q == i else way(q) if q == j else d
+        if not closed and (q == 0 or q == k - 1) or o.dot(d) < math.cos(math.radians(45)): return d
+        far_ = lambda a: math.dist(line[a % k][:2], line[(a + 1) % k][:2])
+        return (d * far_(i) + o * far_(q - 1 if q == i else q)).normalized()
+    if closed: skirts = (clockwise,)
+    for left in (True, False):                                     # the face on the left of the line, and the other
+        at = lambda q, z: (q, (*face[q % k][0 if left else 1], z - z0))
+        def look(pts, m, i, j):                                                          # (corners given as seen from the right)
+            n = [(-d.y, d.x, 0) if left else (d.y, -d.x, 0) for d in (lit(q, i, j) for q, _ in pts)]; c = [xyz for _, xyz in pts]
+            light.face(c[::-1] if left else c, m, n[::-1] if left else n)
+        last = k if closed else k - 1; i = 0
+        while i < last:
+            j = i + 1
+            while j < last and way(j).dot(way(i)) > math.cos(math.radians(1)): j += 1    # stretches in one line are one face
+            over = []
+            for q in range(j, i - 1, -1):
+                before, after = line[q % k][2] if isinstance(line[q % k][2], tuple) else (line[q % k][2],) * 2
+                if q != j: over.append(at(q, after))
+                if q != i and (q == j or before != after): over.append(at(q, before))
+            north = way(i).x if left else -way(i).x                                      # (of the way this face looks)
+            if not closed or left in skirts or north > .3: look([at(i, line[i % k][3]), at(j, line[j % k][3])] + over, STONE, i, j)     # (its foot straight from end to end)
+            if left in skirts and any(line[q % k][3] - deep[q % k] > SHALLOW for q in range(i, j + 1)):
+                under = [at(q, z) for q, z in ((i, deep[i % k]), (j, deep[j % k]), (j, line[j % k][3]), (i, line[i % k][3]))]
+                look([c for n, c in enumerate(under) if c not in under[:n]], "rock", i, j)     # (three corners where it runs out)
+            i = j
+    for q in () if closed else (0, k - 1):
+        z = line[q][3] - z0, (max(line[q][2]) if isinstance(line[q][2], tuple) else line[q][2]) - z0; a, b = face[q] if q == 0 else face[q][::-1]
+        light.face([(*a, z[0]), (*b, z[0]), (*b, z[1]), (*a, z[1])], STONE)
+    for q in range(k - 1) if lid else ():                                                # (its level stretches are no more seen than any level top)
+        if abs(line[q + 1][2] - line[q][2]) < .2 * math.dist(line[q][:2], line[q + 1][:2]): continue
+        (al, ar), (bl, br) = face[q], face[q + 1]; za, zb = line[q][2] - z0, line[q + 1][2] - z0
+        light.face([(*ar, za), (*br, zb), (*bl, zb), (*al, za)], WORN)
+
+def lighter(name, light):
+    """The faces as an object, each cut in as few triangles as it has corners less two."""
+    bm = bmesh.new(); names = []; ways = []
+    for pts, m, lit in light.f:
+        if m not in names: names.append(m)
+        f = bm.faces.new([bm.verts.new(p) for p in pts]); f.material_index = names.index(m); f.smooth = True
+        f.normal_update(); ways += lit or [tuple(f.normal)] * len(pts)                   # (no corner is shared, so a corner's way is its own)
+    bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="BEAUTY", ngon_method="EAR_CLIP")
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    me.normals_split_custom_set([ways[l.vertex_index] for l in me.loops])
+    for n in names: me.materials.append(mat(n))
+    o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+
 # ------------------------------------------------------------------ the keep
 # Lidar: a rectangle of 11.7 x 14.1 m turned 45 degrees, middle E 394.1 N 86.1; the south-west face (14.1 m, downhill),
 # the south-east and the north-west (11.7 m) stand whole, their tops between 252 and 255 m (taken as sills 252.5, tips
@@ -214,6 +315,31 @@ def keep():
     for z in (18.2, 13.0): opening(p, kp(HU, 0, z), kp(1, 0), .8, 1.1, True)             # south-east: two, one over the other, seen from far only
     return p                                                                             # north-west face: no photograph, left plain
 
+def far_keep(l):
+    a, top, low, stub = HU - KT, SILL, 3.0, 9.4                                          # the walls' inner side; the uphill wall's top and its stubs'
+    q = lambda plan, m=STONE: l.face([kp(*p) for p in plan], m)
+    q([(-HU, -HV, KDEEP), (HU, -HV, KDEEP), (HU, -HV, top), (-HU, -HV, top)])            # south-west, south-east, north-west
+    q([(HU, -HV, KDEEP), (HU, HV, KDEEP), (HU, HV, top), (HU, -HV, top)])
+    q([(-HU, HV, KDEEP), (-HU, -HV, KDEEP), (-HU, -HV, top), (-HU, HV, top)])
+    gap = [(a, stub), (a - 1, stub), (a - 1, low), (1 - a, low), (1 - a, stub), (-a, stub)]
+    q([(HU, HV, KDEEP), (-HU, HV, KDEEP), (-HU, HV, top), (-a, HV, top)] + [(u, HV, z) for u, z in gap[::-1]] + [(a, HV, top), (HU, HV, top)])     # uphill, with the walls' ends
+    for s in (1, -1):                                                                    # the insides of the two side walls
+        inner = [(s * a, HV, -1), (s * a, KT - HV, -1), (s * a, KT - HV, top), (s * a, HV, top)]
+        q(inner if s > 0 else inner[::-1])
+    q([(a, KT - HV, -1), (-a, KT - HV, -1), (-a, KT - HV, top), (a, KT - HV, top)])      # the inside of the south-west wall
+    h = TIP - SILL - NOTCH / 2                                                           # a merlon without its fork, as high as it is in the mean
+    side = MT - .02
+    for a0, along, inward, length, count, backs in ((kp(-HU, -HV, SILL), kp(1, 0), kp(0, 1), 2 * HU, 6, True), (kp(HU, -HV + side, SILL), kp(0, 1), kp(-1, 0), 2 * HV - side, 5, True),
+                                                    (kp(-HU, -HV + side, SILL), kp(0, 1), kp(1, 0), 2 * HV - side, 5, False)):
+        for i in range(count):
+            c = a0 + along * (i * (MW + (length - count * MW) / (count - 1)) + MW / 2) + UP * (h / 2)
+            l.pane(c, -inward, MW, h, STONE, 0)
+            if backs: l.pane(c + inward * MT, inward, MW, h, STONE, 0)
+    # (an arched opening as a pane of its own area; the small square one is hardly over FINE)
+    for u, z, w, t in ((-3.1, 18.2, .85, 1.2), (2.0, 18.2, .85, 1.2), (-2.6, 13.0, .8, 1.1), (1.5, 13.0, 1.0, 1.3)): l.pane(kp(u, -HV, z), kp(0, -1), w, t - w / 4)
+    for u in (-5.3, -1.2, 3.0): l.pane(kp(u, -HV, 7.9), kp(0, -1), 2.0, 3.0, PALE, .03); l.pane(kp(u, -HV, 7.9), kp(0, -1), 1.4, 2.2)
+    for z in (18.2, 13.0): l.pane(kp(HU, 0, z), kp(1, 0), .8, 1.1 - .2)
+
 # ------------------------------------------------------------------ the summit tower
 # Lidar: 6.5 m (east-west) by 7.0 m, square to the compass, middle E 451.0 N 186.2; wall tops 298-299 m, 299-300 at the
 # south-west corner; the south wall is down to 293-294 m between 3.9 and 5.7 m from its west end and the east wall to
@@ -221,9 +347,10 @@ def keep():
 TOWER = (451.0, 186.2, 284.2)
 TX, TY = 3.25, 3.5
 TT = .9                        # ASSUMED wall thickness: the band of high cells is about 1 m wide
+TF = 8.4                       # the level inside, 292.6 m
+def tower_deep(): return min(down_along([(TOWER[0] + x, TOWER[1] + y) for x, y in ((-TX, -TY), (TX, -TY), (TX, TY), (-TX, TY))], [TOWER[2] - 4.2] * 4, 0.0, True)) - TOWER[2]
 def summit_tower():
-    p = Part(); f = 8.4                                                                  # the level inside, 292.6 m
-    deep = min(down_along([(TOWER[0] + x, TOWER[1] + y) for x, y in ((-TX, -TY), (TX, -TY), (TX, TY), (-TX, TY))], [TOWER[2] - 4.2] * 4, 0.0, True)) - TOWER[2]
+    p = Part(); f = TF; deep = tower_deep()
     p.prism([(-TX, -TY, deep), (TX, -TY, deep), (TX, TY, deep), (-TX, TY, deep)], UP, 0, f - deep, STONE, WORN)
     solid(p, [(-TX, -TY), (TX, -TY), (TX, TY), (-TX, TY)], deep, f)                      # full up to the level inside, as it is drawn
     cx, cy = TX - TT / 2, TY - TT / 2; b = f - .1; hi, sw, low, mid = 14.1, 15.4, 9.3, 12.8
@@ -232,6 +359,17 @@ def summit_tower():
     wall(p, steps(line), TT, closed=True); solid_wall(p, line, TT, closed=True)
     opening(p, (-TX + 2.2, -TY, 4.5), (0, -1, 0), .35, 1.1)                               # the one slit the photograph shows, on the south face
     return p
+
+def far_summit_tower(l):
+    d = tower_deep(); hi, sw, low = 14.0, 15.4, 9.5                                      # the walls' tops: as they stand, at the south-west corner, where they are broken
+    def side(a, b, *top): l.face([(*a, d), (*b, d)] + [(*q, z) for q, z in top], STONE)  # from outside, a to b with the tower on the left
+    def back(a, b, z0, z1): l.face([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], STONE)      # and from inside, over the level there
+    SW, SE, NE, NW = (-TX, -TY), (TX, -TY), (TX, TY), (-TX, TY); gap_s, gap_e, pillar_s, pillar_w = (.65, -TY), (TX, -2.1), (-2.2, -TY), (-TX, -2.2)
+    side(SW, SE, (SE, low), (gap_s, low), (gap_s, hi), (pillar_s, hi), (pillar_s, sw), (SW, sw))
+    side(SE, NE, (NE, hi), (gap_e, hi), (gap_e, low), (SE, low))
+    side(NE, NW, (NW, hi), (NE, hi))
+    side(NW, SW, (SW, sw), (pillar_w, sw), (pillar_w, hi), (NW, hi))
+    back(gap_s, SW, TF, hi); back(NE, gap_e, TF, hi); back(NW, NE, TF, hi); back(SW, NW, TF, hi); back(pillar_s, SW, hi, sw); back(SW, pillar_w, hi, sw)
 
 # ------------------------------------------------------------------ the ring wall round the summit
 # Lidar: traced at twenty points, clockwise from the north-west; its top 285.6-287.7 m, the ground 277-283 m outside
@@ -243,13 +381,19 @@ RING_PTS = [(440.75, 199.75, 286.5, 279.4), (442.25, 201.25, 286.6, 281.2), (444
             (447.25, 175.75, 286.4, 278.9), (444.25, 176.75, 286.1, 277.5), (441.75, 178.75, 286.2, 277.3), (440.75, 182.25, 286.0, 277.1),
             (439.75, 186.25, 286.0, 277.6), (439.75, 188.25, 285.9, 278.6), (439.75, 192.75, 286.1, 279.3), (439.75, 196.25, 286.2, 279.8)]
 RT = .8                        # ASSUMED thickness: one or two cells of 0.5 m
+RING_LINE = ([(e, n) for e, n, _, _ in RING_PTS], [top for _, _, top, _ in RING_PTS], [g - 2.0 for _, _, _, g in RING_PTS], RT, True)
 def ring_wall():
     p = Part(); e0, n0, z0 = RING
-    stands(p, RING, [(e, n) for e, n, _, _ in RING_PTS], [top for _, _, top, _ in RING_PTS], [g - 2.0 for _, _, _, g in RING_PTS], RT, True)
+    stands(p, RING, *RING_LINE)
     # The doorway the photograph shows near the wall's south-east corner, 2.7 m under its top: on the south stretch.
     a, b = V(RING_PTS[10][:2]), V(RING_PTS[11][:2]); d = (b - a).normalized(); n = V((-d.y, d.x)); c = a + d * 1.8 + n * (RT / 2)
     opening(p, (c.x - e0, c.y - n0, 283.8 - z0), (n.x, n.y, 0), .7, 1.6)
     return p
+
+def far_ring_wall(l):
+    far_wall(l, RING, *RING_LINE)
+    a, b = V(RING_PTS[10][:2]), V(RING_PTS[11][:2]); d = (b - a).normalized(); c = a + d * 1.8
+    l.pane((c.x - RING[0], c.y - RING[1], 283.8 - RING[2]), (-d.y, d.x, 0), .7, 1.6, proud=RT / 2 + .06)
 
 # ------------------------------------------------------------------ the wall from the keep's terraces up to the ring
 # Lidar: a straight wall of 76 m from E 393.9 N 126.25 to E 438.9 N 188.05, read every 4 m: (metres along it, top, ground
@@ -258,11 +402,13 @@ LONG = (393.9, 126.25, 242.4)
 LONG_D = (.5886, .8084)
 LONG_PTS = [(0, 243.6, 242.4), (4, 248.1, 244.1), (12, 253.4, 248.4), (20, 257.4, 252.9), (28, 261.4, 256.2), (36, 266.7, 261.0),
             (40, 265.4, 261.5), (48, 266.0, 264.7), (52, 269.8, 266.8), (60, 274.8, 271.8), (68, 278.2, 275.2), (72, 280.5, 276.4), (76.4, 281.8, 279.4)]
+LONG_LINE = ([(LONG[0] + s * LONG_D[0], LONG[1] + s * LONG_D[1]) for s, _, _ in LONG_PTS], [top for _, top, _ in LONG_PTS],
+             [g - 2.5 for _, _, g in LONG_PTS], .8)      # thickness ASSUMED, as the ring's
 def long_wall():
-    p = Part(); z0 = LONG[2]
-    at = lambda s: (LONG[0] + s * LONG_D[0], LONG[1] + s * LONG_D[1])
-    stands(p, LONG, [at(s) for s, _, _ in LONG_PTS], [top for _, top, _ in LONG_PTS], [g - 2.5 for _, _, g in LONG_PTS], .8)      # thickness ASSUMED, as the ring's
+    p = Part(); stands(p, LONG, *LONG_LINE)
     return p
+
+def far_long_wall(l): far_wall(l, LONG, *LONG_LINE, lid=True, skirts=(True, False))                            # (it climbs: from below one looks along its top)
 
 # ------------------------------------------------------------------ what stands of the palace, east of the keep
 # The roughest part. Lidar:
@@ -270,55 +416,69 @@ def long_wall():
 #     ground uphill, 7 to 8 m over it at its south corner (a roofed room, taken from how level it is: not known);
 #   - a wall of 250-252 m along its north-east side, and one of 250-252 m going on east of it to E 447.5, on the cliff's
 #     edge, 3 to 5 m over the ground behind it;
-#   - a ruin's corner between keep and palace: a wall of 8.9 m from E 417.0 N 65.5 to E 423.5 N 71.5, 246-248 m, over
-#     ground of 229-238 m, and a shorter one from its south-west end towards the west, 3.5 m, falling from 246 to 241 m.
-# Openings by eye from the photograph taken from the south at 500 m: three, one over the other, on the corner's short
-# wall; two windows and a door on the room's two faces towards the town; one arched on the cliff's edge. Their number and
-# rough places only.
+#   - a ruin's corner between keep and palace: a wall of 7.3 m from E 419.2 N 65.5 to E 423.3 N 71.5, its top at 247.0 m at
+#     the corner, 245.5 m a metre on, then 247.5 m and falling at its end, over ground of 229-238 m; and a short one of 3.0 m
+#     that climbs to the corner from E 416.7 N 67.2, from 239 to 247 m.
+# Openings by eye from the photograph taken from the south at 500 m: two, one over the other, in the ruin's tall wall; two
+# windows and a door on the room's two faces towards the town; one arched on the cliff's edge. Their number and rough places
+# only.
 PALACE = (435.2, 79.3, 242.5)  # DTM cell at the foot, 242.48 m rounded to 0.1 m (not the room's level top)
 ROOM = [(430.6, 79.1), (435.5, 74.4), (440.2, 79.1), (434.4, 84.6)]                      # W, S, E, N
 NORTH_EAST = [(433.0, 84.2), (434.7, 83.0), (436.5, 81.8), (438.2, 80.6)]                # the wall on the room's north-east side
 EDGE = [(440.0, 81.5), (443.5, 81.5), (445.0, 80.2), (447.5, 80.0)]                      # the wall east of it, on the cliff's edge
-CORNER = [(417.0, 65.5), (418.6, 67.0), (420.2, 68.5), (421.9, 70.0), (423.5, 71.5)]     # the ruin's corner: its wall of 8.9 m
-CORNER_WEST = [(413.6, 66.3), (415.3, 65.9), (417.0, 65.5)]                              # and the shorter one from its end
+CORNER = [(416.7, 67.2), (417.95, 66.35), (419.2, 65.5),                                 # the ruin: its short wall up to the corner
+          (419.76, 66.33), (420.22, 66.99), (422.53, 70.37), (423.3, 71.5)]              # and the tall one from there
+# The walls: through (E, N), their tops, base (the ruin's 2 m under the lowest ground beside it), thickness.
+PALACE_WALLS = ((NORTH_EAST, [250.0, (250.0, 251.5), (251.5, 250.5), 250.5], 246.5, .8), (EDGE, [250.0, (250.0, 251.0), (251.0, 252.0), 252.0], 243.0, .8),
+                (CORNER, [239.0, 244.0, 247.0, (247.0, 246.0), (246.0, 247.5), 247.5, 246.5], 227.0, 1.0))
+ROOM_BASE, ROOM_TOP = 236.0, 247.0  # metres above sea level: base about 2 m below ground at the south corner
+# Openings: face (a, b, metres along it, metres out of its line), height, width, tall, arched.
+CORNER_FACE = (CORNER[2], CORNER[6], 1.4, .5)
+PALACE_OPENINGS = ((ROOM[0], ROOM[1], 3.6, 0, 244.4, .8, 1.3, True),                     # the room's south-west face: a window
+                   (ROOM[1], ROOM[2], 2.0, 0, 242.6, 1.0, 1.8, False), (ROOM[1], ROOM[2], 4.7, 0, 244.6, .8, 1.2, True),     # its south-east face: a door and a window
+                   ((445.0, 80.1), (447.5, 80.1), 1.25, .4, 248.6, .8, 1.2, True),       # on the cliff's edge
+                   (*CORNER_FACE, 241.9, .75, 1.5, True), (*CORNER_FACE, 237.9, .6, 1.1, True))      # the ruin's tall wall: two, one over the other
+def palace_openings():
+    """Each as its middle on the line of its face, the way it looks, how far the face stands out of that line, and its size."""
+    for a, b, along, out, z, w, h, arched in PALACE_OPENINGS:
+        a, b = V(a), V(b); d = (b - a).normalized(); c = a + d * along
+        yield (c.x - PALACE[0], c.y - PALACE[1], z - PALACE[2]), (d.y, -d.x, 0), out, w, h, arched
+def room_deep(): return min(down_along(ROOM, [ROOM_BASE] * len(ROOM), 0.0, True))
 def palace():
     p = Part(); e0, n0, z0 = PALACE
     L = lambda e, n, z: (e - e0, n - n0, z - z0)
-    def run(pts, tops, base, t=.8): stands(p, PALACE, pts, tops, base, t)               # a wall through pts (E, N), a top at each
-    def on_face(a, b, along, z, w, h, arched):                                           # an opening on the face from a to b (the room on the left), `along` metres from a
-        a, b = V(a), V(b); d = (b - a).normalized(); c = a + d * along
-        opening(p, L(c.x, c.y, z), (d.y, -d.x, 0), w, h, arched)
-    room = ROOM
-    base, top = 236.0, 247.0  # metres above sea level: base about 2 m below ground at the south corner
+    room, base, top = ROOM, ROOM_BASE, ROOM_TOP
     p.prism([L(e, n, base) for e, n in room], UP, 0, top - base, STONE, WORN)
     solid(p, [L(e, n, 0) for e, n in room], base - z0, top - z0)                         # full, as it is drawn
-    under = min(down_along(room, [base] * len(room), 0.0, True))
+    under = room_deep()
     if under < base:
         skirt_of(p).prism([L(e, n, under) for e, n in room], UP, 0, base - under, "rock")
-    on_face(room[0], room[1], 3.6, 244.4, .8, 1.3, True)                                 # south-west face: a window
-    on_face(room[1], room[2], 2.0, 242.6, 1.0, 1.8, False)                               # south-east face: a door and a window
-    on_face(room[1], room[2], 4.7, 244.6, .8, 1.2, True)
-    run(NORTH_EAST, [250.0, (250.0, 251.5), (251.5, 250.5), 250.5], 246.5)
-    run(EDGE, [250.0, (250.0, 251.0), (251.0, 252.0), 252.0], 243.0)
-    opening(p, L(446.25, 80.1 - .4, 248.6), (0, -1, 0), .8, 1.2, True)
-    run(CORNER, [246.0, (246.0, 248.0), 248.0, (248.0, 246.5), 246.5], 228.5, 1.0)
-    run(CORNER_WEST, [241.0, (241.0, 244.5), 244.5], 228.5, 1.0)
-    for z in (242.9, 240.7, 238.0):                                                      # three, one over the other
-        opening(p, L(415.2, 65.9 - .5, z), (-.23, -.97, 0), .5, .9, True)
+    for c, n, out, w, h, arched in list(palace_openings())[:3]: opening(p, V(c) + V(n) * out, n, w, h, arched)
+    for pts, tops, foot, t in PALACE_WALLS: stands(p, PALACE, pts, tops, foot, t)
+    for c, n, out, w, h, arched in list(palace_openings())[3:]: opening(p, V(c) + V(n) * out, n, w, h, arched)
     return p
 
+def far_palace(l):
+    z = lambda h: h - PALACE[2]; at = [(e - PALACE[0], n - PALACE[1]) for e, n in ROOM]; deep = room_deep()
+    for (ax, ay), (bx, by) in zip(at, at[1:] + at[:1]):
+        l.face([(ax, ay, z(ROOM_BASE)), (bx, by, z(ROOM_BASE)), (bx, by, z(ROOM_TOP)), (ax, ay, z(ROOM_TOP))], STONE)
+        if (ax, ay) == at[1] and ROOM_BASE - deep > SHALLOW: l.face([(ax, ay, z(deep)), (bx, by, z(deep)), (bx, by, z(ROOM_BASE)), (ax, ay, z(ROOM_BASE))], "rock")
+    l.face([(x, y, z(ROOM_TOP)) for x, y in at], WORN)
+    for pts, tops, foot, t in PALACE_WALLS: far_wall(l, PALACE, pts, tops, foot, t, skirts=() if pts is NORTH_EAST else (False,))     # (that one stands behind the room)
+    for c, n, out, w, h, arched in palace_openings(): l.pane(c, n, w, h - w / 4 if arched else h, proud=out + .06)
+
 # ------------------------------------------------------------------ building, counting, writing
-# name, foot (E/N of the origin and DTM height rounded to 0.1 m), builder
-PARTS = (("keep", KEEP, keep), ("summit_tower", TOWER, summit_tower), ("ring_wall", RING, ring_wall), ("long_wall", LONG, long_wall),
-         ("palace", PALACE, palace))
+# name, foot (E/N of the origin and DTM height rounded to 0.1 m), builder, builder of its lighter version
+PARTS = (("keep", KEEP, keep, far_keep), ("summit_tower", TOWER, summit_tower, far_summit_tower), ("ring_wall", RING, ring_wall, far_ring_wall),
+         ("long_wall", LONG, long_wall, far_long_wall), ("palace", PALACE, palace, far_palace))
 
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     root = bpy.data.objects.new(ROOT, None); sc.collection.objects.link(root)
-    total = solids = 0
-    for name, foot, make in PARTS:
+    total = solids = light = 0
+    for name, foot, make, make_light in PARTS:
         part = make(); o = to_obj(name, part); me = finish(o, getattr(part, "skirt", None)); old = o.data; o.data = me; bpy.data.meshes.remove(old); me.name = name
         # Put the pieces together for inspection only. A placement must use the mesh in its own frame.
         o.parent = root; o.location = (foot[0] - KEEP[0], foot[1] - KEEP[1], foot[2] - KEEP[2])
@@ -328,12 +488,14 @@ def main():
             shape = Part().prism([(q.x, q.y, low) for q in outline], UP, 0, high - low, "solid")
             s = to_obj("solid_" + name + ("_%d" % i if len(hit) > 1 else ""), shape, tri=True)
             s.parent = root; s.location = o.location; s.display_type = "WIRE"; s.hide_render = True
-        c = checks(o); total += c["tris"]
+        l = Light(); make_light(l); far = lighter("lighter_" + name, l)
+        far.parent = root; far.location = o.location; far.hide_render = True; o["m7_lighter"] = far.name
+        c = checks(o); total += c["tris"]; light += tris_of(far)
         zs = [v.co.z for v in me.vertices]; xs = [v.co.x for v in me.vertices]; ys = [v.co.y for v in me.vertices]
         solids += len(hit)
-        print("OUT %-13s %4d triangles, open edges %d, long thin %d; foot E %.2f N %.2f at %.1f m; from %.1f to %.1f m over it, %.1f x %.1f m; %d solid shapes"
-              % (name, c["tris"], c["open_edges"], c["long_thin"], E0 + foot[0], N0 + foot[1], foot[2], min(zs), max(zs), max(xs) - min(xs), max(ys) - min(ys), len(hit)))
-    print("OUT all parts: %d triangles, and %d solid shapes, which are not drawn" % (total, solids))
+        print("OUT %-13s %4d triangles, open edges %d, long thin %d; foot E %.2f N %.2f at %.1f m; from %.1f to %.1f m over it, %.1f x %.1f m; %d solid shapes; from far %d triangles"
+              % (name, c["tris"], c["open_edges"], c["long_thin"], E0 + foot[0], N0 + foot[1], foot[2], min(zs), max(zs), max(xs) - min(xs), max(ys) - min(ys), len(hit), tris_of(far)))
+    print("OUT all parts: %d triangles, from far %d, and %d solid shapes, which are not drawn" % (total, light, solids))
     print("OUT materials:", sorted(m.name for m in bpy.data.materials if m.users))
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, ROOT + ".blend"))
