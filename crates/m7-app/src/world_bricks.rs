@@ -255,6 +255,7 @@ fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
         return Ok(r.clone());
     }
     let r: Arc<[Arc<Bricks>]> = Bricks::read_regions(root, true)?.into_iter().map(Arc::new).collect();
+    crate::about::opened(root, r.iter().find_map(|b| b.lot.as_ref()).map(|l| l.given));
     *slot = Some(r.clone());
     Ok(r)
 }
@@ -264,9 +265,10 @@ fn is_absent(e: &str) -> bool {
     ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a))
 }
 
-/// The starts chosen for the places of level-5 cell `c`. None where the set has no file of them; a file
-/// that is not right is named in the log and left out: its places have the road nearest them.
-fn chosen<T>(root: &Path, rel: &str, of: fn(&[u8]) -> Result<Vec<T>, String>) -> Vec<T> {
+/// What the file `rel` of `metadata/` holds: the starts chosen for the places of a level-5 cell, or the
+/// grounds of the game's own there. None where the set has no such file; one that is not right is named in the
+/// log and left out: its places have the road nearest them.
+pub fn chosen<T>(root: &Path, rel: &str, of: fn(&[u8]) -> Result<Vec<T>, String>) -> Vec<T> {
     match crate::world_store::read_object(root, rel) {
         Ok(b) => of(&b).unwrap_or_else(|e| {
             bevy::log::warn!("{}: {rel} is left out: {e}", root.display());
@@ -406,7 +408,10 @@ impl Bricks {
         let terrain = m7_scene::join::set_down(&mut scene);
         let look = crate::scenery_view::Look::of(&mut scene);
         let mut parked = crate::parking::place(&scene, &terrain);
-        parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
+        let starts = crate::challenge_list::marks_in(self.cell, &self.frame);
+        parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b && starts.iter().all(|s| crate::parking::clear_of_start(p, s)));
+        // (the same ones for the contact: `tile_scene` hands each felt tile those in it and near it)
+        scene.world.parked = parked.iter().map(crate::parking::Parked::record).collect();
         bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
         Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed })
     }
@@ -1717,7 +1722,7 @@ pub(crate) mod tests {
         for k in 0..12 {
             let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
             s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() });
-            s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
+            s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0, behind: None });
             s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
         }
         let looks = |s: &Scene| {
@@ -1994,7 +1999,7 @@ pub(crate) mod tests {
         for j in -30..30 {
             let (x, z) = (q[0] + 8.0 * j as f64 + 1.0, step - 1.0);
             let y = made_up_height(x, z);
-            s.walls.push(Wall { pts: vec![[x, z], [x + 3.0, z], [x + 6.0, z]], foot: vec![y - 0.3; 3], top: vec![y + 1.5; 3], thick: 0.5, kind: wall::TERRACE });
+            s.walls.push(Wall { pts: vec![[x, z], [x + 3.0, z], [x + 6.0, z]], foot: vec![y - 0.3; 3], top: vec![y + 1.5; 3], thick: 0.5, kind: wall::TERRACE, behind: None });
         }
         road.terrain = Arc::new(SceneTerrain::new(&road.scene));
         let group = crate::stream::layer_group(crate::scenery_view::LAYER_WALLS);

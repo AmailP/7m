@@ -56,7 +56,18 @@ pub fn copied_texts(commands: &[egui::OutputCommand]) -> impl Iterator<Item = &s
     })
 }
 
-fn copy_key_to_egui(mut contexts: EguiContexts, keys: Res<ButtonInput<KeyCode>>) -> Result {
+/// (Not under the open globe, where the key copies a place, `globe::copy_place`: the panels
+/// are hidden, but text selected in one before would still be copied over it. Notes taken on
+/// the globe are egui's.)
+fn copy_key_to_egui(
+    mut contexts: EguiContexts,
+    keys: Res<ButtonInput<KeyCode>>,
+    globe: Option<Res<crate::globe::Globe>>,
+    notes: Option<Res<crate::notes::NoteMode>>,
+) -> Result {
+    if globe.is_some_and(|g| g.open) && !notes.is_some_and(|n| n.holds()) {
+        return Ok(());
+    }
     let pressed = crate::keymap::Platform::here().copy_pressed(&keys);
     let ctx = contexts.ctx_mut()?;
     if ctx.input(|i| wants_copy(pressed, &i.events)) {

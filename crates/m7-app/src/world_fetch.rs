@@ -531,7 +531,8 @@ mod reading {
             }
         }
 
-        /// A scene brick's object, list or index, or a file of `metadata/`, by its name: read
+        /// A scene brick's object, list or index, a file of `metadata/` or a folder's licence
+        /// text, by its name: read
         /// from the zip or the folder as it is, and from an address as follows. An object
         /// (its checksum in its name) from the cache when it is there,
         /// else downloaded and checked; the lists and the index (fixed names) asked once a
@@ -542,8 +543,9 @@ mod reading {
             }
             let of_two = OfTwo::of(rel);
             let chosen = m7_scene::metadata::cell_of(rel).is_some();
-            let fixed = chosen || of_two.is_some_and(|t| t.fixed());
-            if of_two.is_none() && !chosen {
+            let licence = crate::about::LICENCES.contains(&rel);
+            let fixed = chosen || licence || of_two.is_some_and(|t| t.fixed());
+            if of_two.is_none() && !chosen && !licence {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
@@ -558,7 +560,12 @@ mod reading {
                 let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 s.dirs.contains(rel) || s.out_of_date
             };
-            let good = |b: &[u8]| of_two.map_or_else(|| m7_scene::metadata::check(rel, b).is_ok(), |t| t.is_whole(b));
+            let good = |b: &[u8]| match of_two {
+                Some(t) => t.is_whole(b),
+                // (a page of the host's in its place names nobody)
+                None if licence => std::str::from_utf8(b).is_ok_and(|t| !crate::about::credits_of(t).is_empty()),
+                None => m7_scene::metadata::check(rel, b).is_ok(),
+            };
             if !fixed || asked {
                 if let Ok(b) = std::fs::read(&file) {
                     // (an object kept damaged is deleted and fetched again)
@@ -569,10 +576,15 @@ mod reading {
                     let _ = std::fs::remove_file(&file);
                 }
             }
+            // (a licence text holds up no world: not asked of an address that does not answer)
+            if licence && self.out_of_date() {
+                return Err(format!("{rel}: the address does not answer, and no copy is kept"));
+            }
             let url = format!("{base}/{rel}");
             let mut last = String::new();
-            // (what we chose is asked for once: without it a car starts on the road nearest the place)
-            let waits = if chosen { &[][..] } else { &self.waits[..] };
+            // (what we chose is asked for once: without it a car starts on the road nearest the place; and a
+            // licence text, whose credits the game knows but for a new source's)
+            let waits = if chosen || licence { &[][..] } else { &self.waits[..] };
             for k in 0..=waits.len() {
                 if k > 0 {
                     std::thread::sleep(waits[k - 1]);
@@ -599,13 +611,13 @@ mod reading {
             }
             // (a list or the index the address does not give: the cache's, if any; an address
             // that says it has none has none, whatever another left in the cache)
-            if chosen && last == "HTTP 404" {
+            if (chosen || licence) && last == "HTTP 404" {
                 let _ = std::fs::remove_file(&file);
             } else if fixed {
                 if let Some(b) = std::fs::read(&file).ok().filter(|b| good(b)) {
-                    bevy::log::warn!("world: {rel}: {last}; using the cached copy: the world may be out of date");
-                    // (tried once: one miss does not say the address is gone)
-                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !chosen;
+                    bevy::log::warn!("world: {rel}: {last}; using the cached copy: it may be out of date");
+                    // (tried once: one miss does not say the address is gone; and no text dates the bricks)
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !chosen && !licence;
                     return Ok(b);
                 }
             }
@@ -1058,7 +1070,7 @@ mod tests {
         std::fs::write(root.join(starts), "{").unwrap();
         assert!(f.get(starts).unwrap_err().contains("damaged"));
         std::fs::write(root.join(starts), "{\"starts\": []}").unwrap();
-        let fixed = ["osm/index.m7i", "open/index.m7i", "osm/5/1314.list", "open/5/1314.list", "metadata/starts/1314.json"];
+        let fixed = ["osm/index.m7i", "open/index.m7i", "osm/5/1314.list", "open/5/1314.list", "metadata/starts/1314.json", "osm/LICENCE.txt", "open/LICENCE.txt"];
         let whole = |f: &Fetcher| {
             for rel in fixed.into_iter().chain(objects.iter().map(|o| o.0.as_str())) {
                 assert_eq!(f.get(rel).unwrap(), std::fs::read(root.join(rel)).unwrap(), "{rel}");
@@ -1066,7 +1078,20 @@ mod tests {
             }
         };
         whole(&f);
-        for no in ["osm/LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i", "index.m7i", "osm/5/1314.places", "metadata/LICENCE.txt", "metadata/starts/1317274.json"] {
+        // (a licence text no text of ours: a host's own page)
+        let text = std::fs::read(root.join("osm/LICENCE.txt")).unwrap();
+        std::fs::remove_file(cache.join(FOLDER).join("osm/LICENCE.txt")).unwrap();
+        std::fs::write(root.join("osm/LICENCE.txt"), "<html>Welcome</html>").unwrap();
+        assert!(fetcher(&server, &cache, u64::MAX).get("osm/LICENCE.txt").unwrap_err().contains("damaged"));
+        std::fs::write(root.join("osm/LICENCE.txt"), text).unwrap();
+        whole(&f);
+        // (and an address that has none does not credit whom another did)
+        std::fs::rename(root.join("osm/LICENCE.txt"), root.join("kept")).unwrap();
+        assert!(fetcher(&server, &cache, u64::MAX).get("osm/LICENCE.txt").unwrap_err().ends_with("HTTP 404"));
+        assert!(!cache.join(FOLDER).join("osm/LICENCE.txt").is_file());
+        std::fs::rename(root.join("kept"), root.join("osm/LICENCE.txt")).unwrap();
+        std::fs::copy(root.join("osm/LICENCE.txt"), cache.join(FOLDER).join("osm/LICENCE.txt")).unwrap();
+        for no in ["LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i", "index.m7i", "osm/5/1314.places", "metadata/LICENCE.txt", "metadata/starts/1317274.json"] {
             assert!(f.get(no).unwrap_err().contains("not a scene brick's name"), "{no}");
         }
         // (the map's bytes under the ground's name)

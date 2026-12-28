@@ -249,6 +249,14 @@ pub fn in_world(w: &crate::world_store::World) -> Vec<(Entry, Marks)> {
         .collect()
 }
 
+/// The marks of every start whose box lies in the frame of a level-5 cell, in that frame's metres.
+pub fn marks_in(cell: m7_scene::s2cell::Cell, frame: &m7_scene::s2frame::S2Frame) -> Vec<Marks> {
+    let g = m7_scene::geo::Georef::World(*frame);
+    let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
+    let here = |e: &&Entry| e.on_earth() && m7_scene::s2cell::Cell::of_latlon(e.start.at[0], e.start.at[1], cell.level) == cell;
+    list().iter().filter(here).filter_map(|e| e.marks(Some(&f))).collect()
+}
+
 /// One entry's marks in the open world (as `in_world`), if the world holds its start box.
 pub fn world_marks(w: &crate::world_store::World, e: &Entry) -> Option<Marks> {
     if !e.on_earth() {
@@ -272,6 +280,21 @@ mod tests {
     use super::*;
 
     const LIST: &str = include_str!("../../../assets/challenges/list.json");
+
+    /// A start on the earth is found from the frame it lies in, at its place there, and from no other.
+    #[test]
+    fn a_start_is_known_to_the_bricks_of_its_frame() {
+        use m7_scene::s2cell::{xyz_of_latlon, Cell};
+        let l = list();
+        let e = l.iter().find(|e| e.on_earth()).expect("a start on the earth");
+        let c = Cell::of_latlon(e.start.at[0], e.start.at[1], 5);
+        let f = m7_open_format::frame_of(c);
+        let at = f.local_of(xyz_of_latlon(e.start.at[0], e.start.at[1]));
+        let off = |m: &Marks| (m.box_at[0] - at[0]).hypot(m.box_at[1] - at[1]);
+        assert!(marks_in(c, &f).iter().any(|m| off(m) < 0.01));
+        let away = Cell::of_latlon(-e.start.at[0], e.start.at[1] - 90.0, 5);
+        assert!(marks_in(away, &m7_open_format::frame_of(away)).iter().all(|m| off(m) > 0.01));
+    }
 
     #[test]
     fn the_list_reads_and_keeps_the_saved_keys() {

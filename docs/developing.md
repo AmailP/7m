@@ -223,10 +223,11 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   folders and packs list.
   `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
   folder that holds `osm/` and `open/`, joins every brick there and names each
-  place that is wrong: walls, rails and earth on paving a car drives on, level crossings, railway
+  place that is wrong: walls, rails and earth on paving a car drives on, ground left deep behind a wall of the
+  map (`no_trench_behind_a_wall_of_the_map`), level crossings, railway
   bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
-  minute). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
+  minute; `M7_ONLY=TOKEN,...` for some bricks, but for the last one). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
   lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
   where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
@@ -283,12 +284,13 @@ The globe over the game
 grid of the cells (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk.
 
-- Its key (`globe`, `Mod+KeyG`) and the touch menu open it, not during a timed run
+- Its key (`globe`, `Mod+KeyG`) and the touch menu open it over the car, not during a timed run
   (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
   place at once. Drag turns the earth, the wheel zooms, the arrow keys and
-  Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. A click
+  Page Up / Page Down do the same, Home goes to an area's start, Cmd-C / Ctrl-C copies the
+  place chosen or the car's (`globe::copy_place`), Esc closes it. A click
   chooses a place and Enter drives there: the world scene becomes the scene and the car
   goes onto the nearest road within 1.5 km, in its right-hand lane (`globe_jump`). Only
   where the tile is on this disk; elsewhere the line at the bottom says why not. A
@@ -450,8 +452,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 The help card's picture (`docs/img/help.png`) is `7m --size 1600x900 --help-overlay
---screenshot help.png`. The card's layout is a function, `help::layout` (the context's
-fonts, the window's size, the key map), so its fit is tested without a window at
+--screenshot help.png`, with scene bricks on the machine or given (`--baked-url DIR`): its credits are theirs. The card's layout is a function, `help::layout` (the context's
+fonts, the window's size, the key map, the credits), so its fit is tested without a window at
 1280x720, 1600x900 and 1920x1080: `cargo test --release -p m7-app -- help::` (with
 `--nocapture` it prints the card's size, type step and wrapped rows at each). On a Linux
 machine with no display the pictures render under `xvfb-run` with the software Vulkan
@@ -588,7 +590,8 @@ and the Windows / Super key elsewhere are no modifier), which also names the key
 the game shows (`Platform::copy_key`); its test covers the three platforms by argument.
 Bevy's clipboard is the system one on all three (`arboard`); on Linux it uses Wayland's
 data-control protocol when the compositor offers it, else X11, and with no display it is
-refused and the toast says so. Desktop builds only; the web build is unchanged. With the
+refused and the toast says so. Desktop builds only. While the globe is open the key is the
+globe's (`globe::copy_place`, in the web build too), not the panels'. With the
 command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
 action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
 sound or Cmd-X work the car's own control. No new dependency.
