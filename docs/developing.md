@@ -106,7 +106,10 @@ Packages:
     the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
     on stderr, so that a watch can stop a run whose drive takes too long, with
     `VILLAGE_WALL_S=N` a drive given up after N s of wall-clock time. The streets of the tests'
-    made-up town are driven on every push. And the other `#[ignore]` tests;
+    made-up town are driven on every push;
+  - what `low` draws in a real place (`M7_WORLD=DIR LOW_NEAR="PLACE;PLACE" cargo test --release
+    -p m7-app -- --ignored --nocapture low_keeps_its_budget_round`): the most triangles from a car on any road
+    within 500 m of each place, against the limit. The made-up places are counted on every push. And the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.

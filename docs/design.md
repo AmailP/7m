@@ -3228,7 +3228,7 @@ together and is no longer in the repository: `bake/...`, `mosaic.rs` and the fea
 `crates/m7-scene/features/` are in the history up to commit 45e21439, and so are the scene file and the tests that measured it
 (`low_quality_budget`, `MINOR_BAKES` and others named with a scene pack or a bake). So is what drew those files alone, named on this page
 as it was then: the old streamer (`Streamer::mark_ground`, `stream::far_casts`, `far_ground`, `far_builder`, `walls_centred`), the choice of a
-scene's look (`scene::town_look`: today every scene has the town's), the kerb slabs (`kerb_segment`, `wall::KERB`), the village core (`in_core`)
+scene's look (`scene::town_look`: today every scene has the town's), the kerb slabs (`kerb_segment`, `wall::KERB`), the village core (`in_core`),
 the survey tool `drawn_against_felt_survey`
 and `packaging/scenes.txt`. How today's bricks are made and joined is in
 `docs/superpowers/specs/2026-12-25-sources-apart-design.md`. What the car feels and the game

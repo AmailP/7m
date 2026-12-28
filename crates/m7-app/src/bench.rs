@@ -595,7 +595,7 @@ pub const BUDGET_TRIS_TARGET: u64 = 400_000;
 /// processor of about 2017 with a discrete card and at 16.9 fps on the same processor's integrated
 /// graphics, so on such a chip the frame is bound by per-pixel work, not the triangle
 /// count, and a few per cent of triangles decide nothing. The worst view with Cefalù's
-/// town (the bake of 2026-12-19) is 373.6 k, in the old town; 380 k leaves about 1.7 %.
+/// town (the scene file baked on 2026-12-19, before the bricks) is 373.6 k, in the old town; 380 k leaves about 1.7 %.
 /// (360 k before that, the owner's decision of 2026-12-16, over the 345.5 k then at Castel
 /// di Tusa.)
 pub const BUDGET_TRIS_LIMIT: u64 = 450_000;

@@ -29,8 +29,8 @@ use m7_scene::SceneTerrain;
 use std::any::Any;
 use std::sync::{Arc, Mutex, Weak};
 
-/// What the runs of this course are saved under (never renamed). It is this one race's, and goes
-/// to the race's own file once a race is data whole.
+/// What the runs of this course are saved under (never renamed). It is this one race's:
+/// its place is the race's own file, which does not hold it yet.
 pub const RUNS_KEY: &str = "tusa-cefalu";
 
 /// The coast road's run in the table of timed places (`challenges`): one way, on its
