@@ -252,6 +252,7 @@ fn a_wheel_behind_a_wall_is_pushed_back_out_of_its_face() {
                             }
                             assert!(w.normal.y < 0.75 && w.normal.x < 0.0, "{name} at {v} m/s, hit {hit}: hub {inside:.3} m behind the face, {under:.3} m under the top, normal {:?}", w.normal);
                             let first = *came_in[i].get_or_insert(w.spin_speed.abs());
+                            // (0.5 rad/s: a choice, small beside the tens of rad/s it rolls in with)
                             assert!(w.spin_speed.abs() <= first + 0.5, "{name} at {v} m/s, hit {hit}: wheel {i} came in at {first:.1} rad/s and turns at {:.1}", w.spin_speed);
                         }
                     }
@@ -267,7 +268,8 @@ fn a_wheel_behind_a_wall_is_pushed_back_out_of_its_face() {
 /// normals are upright and the car stays where it is. And standing beside the wall with the
 /// outermost of a tyre's three stations inside its face, the car keeps the road under the rest of the tyre:
 /// two thirds of the tread carry it, so the hub sinks by about half the tyre's deflection
-/// more. Band: half a static deflection and 1 cm.
+/// more. Band: half a static deflection and 1 cm. A guard on the ground a wheel keeps, not a
+/// test of the push out of the face (that is the one above).
 #[test]
 fn a_wheel_on_a_walls_top_stands_and_one_partly_behind_its_face_keeps_the_road() {
     for (name, p) in cars() {

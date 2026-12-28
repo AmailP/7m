@@ -1320,7 +1320,8 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   at the hub, with sliding friction against the hub's motion that does not drive the wheel's
   spin, and without the soil's sinkage. A wheel only partly behind the face has the deeper of two contacts, the
   face's or the road's under the rest of its tread: one contact per wheel, a
-  simplification, so a wheel all behind a face has no road under it. A hub over the ground
+  simplification, so a wheel all behind a face has no road under it. In a wall thinner than
+  twice the hub's depth in it the nearest way out is the far side, as for a body point. A hub over the ground
   (any kerb, step, ramp, bank or wall top a wheel stands or rolls on) is untouched. Before,
   every radial element of such a wheel read its full length and the tyre and rim pushed it
   straight up the wall. Into the made-up town's 3.7 m wall at 14-46 m/s, head-on and at 45
@@ -1376,7 +1377,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
   the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
   6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
-  the centre of mass 0.27 m; 0.81 m before the wheels were pushed back out too).
+  the centre of mass 0.27 m; 0.91 m before the wheels were pushed back out too).
   Straight up within the crush load, on any slope, is not physics: it is kept for la
   Scheggia's regression trace, whose sill grazes a chamfered block's corner by 0.2-2 mm
   (pushed along the face's normal there too, its trace changed). So that the push does
