@@ -97,6 +97,8 @@ These sections are there only where they say something, and so are the tags: a b
 | an area with no house in it | a printed line: another area's extract may be left out of the run |
 | an area over the heights with no measured ground, or nothing that stands on it, in the bricks baked in the run | a printed line |
 | a platform in none of the bricks baked in the run | a printed line |
+| paved ground over 250 m wide, or of another surface | an error, nothing is baked |
+| paved ground with no measured ground in it, in the bricks baked in the run | a printed line |
 | a section or a switch that a reader of the bricks does not know | an error of the reader |
 
 ## The proof

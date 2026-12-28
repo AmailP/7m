@@ -2175,6 +2175,42 @@ fn a_square_in_setts_is_stone_past_a_streets_end() {
     assert_eq!(at(80.0, 1.0), Surface::Asphalt);
 }
 
+/// The paving of two scenes ends at the same places, to a few centimetres.
+fn same_paving(s: &Scene, one: &Scene) {
+    let held = |s: &Scene| s.patches.iter().filter(|w| w.sdf.iter().any(|d| *d < 0.0)).map(|w| ((w.x0 as i64, w.z0 as i64), w.sdf.clone())).collect::<std::collections::BTreeMap<_, _>>();
+    let (s, w) = (held(s), held(one));
+    assert!(!w.is_empty() && s.keys().eq(w.keys()), "paved in the same squares");
+    for (v, w) in s.values().zip(w.values()) {
+        let off = v.iter().zip(w).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(off < 0.06, "the paving's edge is {off} m off in a square, {} roads", one.roads.len());
+    }
+}
+
+/// Paving that a brick's side cuts into two arms, and paving said in two outlines that lie over one another: each
+/// is as the one outline round it is, uncut.
+#[test]
+fn paving_of_any_shape_is_one_over_two_bricks() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let h = |_: P2| Some(4.0);
+    let put = |r: &[P2]| r.iter().map(|p| [x + p[0], z + p[1]]).collect::<Vec<_>>();
+    let part = |c: Cell, rings: &[Vec<P2>]| rings.iter().map(|r| Cutter::new(&frame_of(c), c).ring(&put(r))).filter(|r| !r.is_empty()).map(|r| paving_of(&r)).collect::<Vec<_>>();
+    // (the arms to one side and to the other)
+    let arms = |w: f64| vec![[-45.0 * w, -28.0], [40.0 * w, -28.0], [40.0 * w, 30.0], [-45.0 * w, 30.0], [-45.0 * w, 12.0], [20.0 * w, 12.0], [20.0 * w, -9.0], [-45.0 * w, -9.0]];
+    let over = vec![vec![[-50.0, -30.0], [10.0, -30.0], [10.0, 20.0], [-50.0, 20.0]], vec![[-10.0, -5.0], [45.0, -5.0], [45.0, 40.0], [-10.0, 40.0]]];
+    let round = vec![[-50.0, -30.0], [10.0, -30.0], [10.0, -5.0], [45.0, -5.0], [45.0, 40.0], [-10.0, 40.0], [-10.0, 20.0], [-50.0, 20.0]];
+    for (rings, whole) in [(vec![arms(1.0)], arms(1.0)), (vec![arms(-1.0)], arms(-1.0)), (over, round)] {
+        let map = Brick::default();
+        let (two, _) = side_by_side_paved([a, other], &map, h, [part(a, &rings), part(other, &rings)]);
+        let ([one, _], _) = side_by_side_paved([a, other], &map, h, [vec![paving_of(&put(&whole))], Vec::new()]);
+        same_paving(&two[0], &one);
+    }
+}
+
+fn paving_of(ring: &[P2]) -> Paving {
+    Paving { outline: ring.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect(), surface: paving::Surface::Asphalt }
+}
+
 /// A sand beach with ground a rule says is paved, over the line between two bricks and with no road on it: it is
 /// that surface to its edge, on the ground as it was measured, the same from both bricks and as the outline
 /// uncut; beside it the sand is as it was.
@@ -2200,12 +2236,7 @@ fn paved_ground_of_a_rule_is_paved_over_two_bricks() {
         let both = |map: &Brick| {
             let (two, _) = side_by_side_paved([a, other], map, h, [part(a), part(other)]);
             let ([one, _], _) = side_by_side_paved([a, other], map, h, [vec![Paving { outline: cm(&outline), surface: of }], Vec::new()]);
-            assert!(!one.patches.is_empty() && two[0].patches.len() == one.patches.len());
-            for w in &one.patches {
-                let v = two[0].patches.iter().find(|v| (v.x0, v.z0) == (w.x0, w.z0)).expect("the same squares");
-                let off = v.sdf.iter().zip(&w.sdf).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
-                assert!(off < 0.06, "the paving's edge is {off} m off in a square, {} roads", map.roads.len());
-            }
+            same_paving(&two[0], &one);
             two
         };
         both(&with_street);

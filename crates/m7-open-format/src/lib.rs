@@ -555,7 +555,7 @@ mod tests {
         let tops = vec![Top { k: -70, i: 9, dm: 81, low: false }, Top { k: -70, i: 12, dm: 9, low: true }, Top { k: 4000, i: -8, dm: u32::MAX, low: false }];
         let wall = Step { pts: vec![[-500, 40], [-300, 44], [900, 80]], foot: vec![100, 104, 90], top: vec![250, 260, 251] };
         let stands = Nodes { i0: 4, k0: 5, ni: 3, nk: 1, v: vec![10, NONE, 41] };
-        let paved = vec![Paving { outline: field(300).outline, surface: paving::Surface::Setts }];
+        let paved = vec![Paving { outline: vec![[300, -20], [9000, 5], [-70, 12_000]], surface: paving::Surface::Setts }];
         Ground { from: vec!["a".into(), "b".into()], nodes: some(), posts: Nodes { i0: 1, k0: 1, ni: 1, nk: 1, v: vec![3] }, stands, tops, flat: Nodes::default(), steps: vec![wall], areas: vec![field(0), field(700_000)], paved }
     }
 
