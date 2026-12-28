@@ -24,7 +24,7 @@ const JOINED: f64 = 60.0;
 /// How deep a bed lies at its shore, how much deeper a metre further out, and the most [m]
 /// (estimates: nothing measures a bed here, and it is seen through the shallows alone). The most is
 /// reached 63 m out, within [`super::MARGIN`]: two bricks see the same shore from the line between them.
-const BED: [f64; 3] = [0.4, 0.06, 4.2];
+pub(super) const BED: [f64; 3] = [0.4, 0.06, 4.2];
 
 /// What lies over a node: nothing, the sea, or a lake (its number in [`Land::lakes`] + 2).
 pub const DRY: u8 = 0;

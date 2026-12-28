@@ -1,6 +1,5 @@
-//! Severe impacts: the owner's guard-rail crash on tusa-cefalu replayed on the real scene
-//! (skipped when the scene is not baked), the same kind of hit on flat ground, cars
-//! dropped or rolled onto a rail, wedged in a corner, hitting a rail end, and a seeded
+//! Severe impacts: a car into the guard rail and the wall of a made-up road, a rail on flat
+//! ground, cars dropped or rolled onto a rail, wedged in a corner, hitting a rail end, and a seeded
 //! fuzz of random high-energy impacts. Every run must keep the state finite with no
 //! physics fault, every tick's total contact force within what the structure model
 //! allows for the faces in contact (`ContactStats::force_bound`), and the car's
@@ -10,7 +9,7 @@
 use crate::controls::shaping::RawInput;
 use crate::crash_tests::{crash, show, Barrier};
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
-use crate::scene::SceneId;
+use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Composite};
@@ -244,118 +243,103 @@ fn none(_: usize) -> RawInput {
     }
 }
 
-// ---- The owner's crash on the real road -------------------------------------------------
+// ---- Into a road's own guard rail -------------------------------------------------------
 
-/// Where the replay starts: the recording at 69.904 s (world x, y, z of the chassis
-/// origin) and 9 ms later (heading), road 0 heading west (station decreasing).
-const OWNER_P0: [f64; 3] = [-70410.507, 25.432, -36481.576];
-const OWNER_P1: [f64; 2] = [-70410.889, -36481.533];
-
-/// The recorded (shaped) inputs from 69.904 s: brake 0.7 until 70.0 s, steer ramping to
-/// -0.18 (left) by 70.05 s, held to 70.71 s, back to 0 by 70.84 s.
-fn owner_inputs(i: usize, steer_scale: f64) -> RawInput {
-    let tt = 69.904 + i as f64 * DT;
-    let steer = if tt < 70.05 {
-        -0.048 - (tt - 69.904) / (70.05 - 69.904) * (0.18 - 0.048)
-    } else if tt < 70.71 {
-        -0.18
-    } else if tt < 70.84 {
-        -0.18 * (70.84 - tt) / 0.13
-    } else {
-        0.0
-    };
-    RawInput {
-        steer: steer * steer_scale,
-        brake: if tt < 70.0 { 0.7 } else { 0.0 },
-        direct_steer: true,
-        direct_pedals: true,
-        ..Default::default()
-    }
-}
-
-/// The car on road 0 where the recording was at 69.904 s, in 4th gear at `kmh`.
-fn owner_sim(kmh: f64) -> Option<Sim> {
-    let mut sim = Sim::new();
-    if let Err(e) = sim.set_scene(SceneId::TusaCefalu) {
-        eprintln!("tusa-cefalu not baked: skipped ({e})");
-        return None;
-    }
+/// The car in 4th gear in the right-hand lane of the made-up main road, `angle` deg to the right
+/// of the road's direction, where a guard rail stands 5 m from its middle over falling ground.
+fn beside_the_rail(road: &RoadScene, kmh: f64, angle: f64) -> Sim {
+    let mut sim = Sim::on(road);
     let mut p = CarParams::scheggia();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
-    let yaw = (-(OWNER_P1[1] - OWNER_P0[2])).atan2(OWNER_P1[0] - OWNER_P0[0]);
-    sim.teleport(0, [OWNER_P0[0], OWNER_P0[2]], yaw);
+    let (q, ry, level) = road.terrain.road_point(crate::made::road_at(&road.scene, 0.0), 200.0, 1.75);
+    sim.teleport_level(0, q, ry - angle.to_radians(), level);
     sim.cars[0]
         .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-    Some(sim)
+    sim
 }
 
-/// The recorded hit: at 145 km/h from s 24472 the car is at 135 km/h at s 24452 (as
-/// recorded) and reaches the left guard rail near s 24436. Before the fix this rolled the
-/// car over the rail, the side / wheel faces crushed past their plateaus into the stiff
-/// backstop (3.3 MN) and the suspension was driven past its linkage limit (the old code
-/// panicked there). Now: redirected along the rail, upright.
+/// The roadster into a road's own guard rail at 135-160 km/h and 14-22 deg, 3 s each (the car
+/// goes on wherever it goes: along the rail, across the road). A hit of this kind (135 km/h,
+/// some 18 deg) once rolled the car over the rail, crushed its side past its plateaus into the
+/// stiff backstop (3.3 MN) and drove the suspension past its linkage limit. Now it is redirected
+/// along the rail, upright.
 #[test]
-fn impact_owner_rail_crash_tusa_cefalu() {
-    let Some(mut sim) = owner_sim(145.0) else {
-        return;
-    };
-    let r = run(&mut sim, 2.0, 1.0, |i| owner_inputs(i, 1.0));
-    check("owner's hit, s 24436, recorded inputs", &r);
-    let (_, s, d) = sim.road_position(0).unwrap();
-    eprintln!(
-        "  first contact {:.2} s after the start; end at s {s:.1} d {d:+.2}, {:.1} km/h",
-        r.first_contact_t, r.end_kmh
-    );
-    assert!(
-        r.first_contact_kmh > 120.0 && r.first_contact_kmh < 140.0,
-        "contact at {:.1} km/h",
-        r.first_contact_kmh
-    );
-    assert!(
-        r.tilt_after_hit < 30.0,
-        "rolled {:.0} deg in the second after the hit",
-        r.tilt_after_hit
-    );
-    // (a wall ends and the rail begins 1.5 m on just where the car hits: what it meets there
-    // turns on centimetres, and the runs around this one, `impact_owner_rail_crash_variants`,
-    // peak between 199 and 415 kN, at the structures' plateaus)
-    assert!(r.peak_force < 450e3, "peak {:.0} kN", r.peak_force / 1e3);
-}
-
-/// Around the recorded hit: speeds 135-160 km/h and steering 0.8-1.2 x the recorded,
-/// 3 s each (the car goes on wherever it goes: along the rail, across the road, up the
-/// bank on the other side).
-#[test]
-fn impact_owner_rail_crash_variants() {
-    if owner_sim(145.0).is_none() {
-        return;
-    }
+fn impact_a_roads_guard_rail() {
+    let road = RoadScene::made(crate::made::country());
     let mut worst = (0.0f64, String::new());
-    for kmh in [135.0, 140.0, 150.0, 155.0, 160.0] {
-        for k in [0.8, 0.9, 1.0, 1.1, 1.2] {
-            let mut sim = owner_sim(kmh).unwrap();
-            let r = run(&mut sim, 3.0, 3.0, |i| owner_inputs(i, k));
-            let name = format!("owner's hit at {kmh} km/h, steer x{k}");
+    for kmh in [135.0, 145.0, 160.0] {
+        for angle in [14.0, 18.0, 22.0] {
+            let mut sim = beside_the_rail(&road, kmh, angle);
+            let r = run(&mut sim, 3.0, 3.0, none);
+            let name = format!("a road's rail at {kmh} km/h, {angle} deg");
             check(&name, &r);
+            assert!(r.first_contact_kmh > 0.9 * kmh, "{name}: the rail met at {:.1} km/h", r.first_contact_kmh);
+            assert!(r.tilt_after_hit < 30.0, "{name}: rolled {:.0} deg in the second after the hit", r.tilt_after_hit);
+            // (at the structures' plateaus)
+            assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
             if r.peak_force > worst.0 {
                 worst = (r.peak_force, name);
             }
         }
     }
-    eprintln!(
-        "worst peak contact force {:.0} kN: {}",
-        worst.0 / 1e3,
-        worst.1
-    );
+    eprintln!("worst peak contact force {:.0} kN: {}", worst.0 / 1e3, worst.1);
+}
+
+// ---- Out of a bend, past a wall's end, into a bridge's parapet ----------------------------
+
+/// The steering and brake of a recorded hit, by the tick: brake 0.7 for the first 0.1 s, the steering to 0.18
+/// left by 0.15 s, held to 0.81 s, straight again by 0.94 s; the steering `k` times that.
+fn recorded(i: usize, k: f64) -> RawInput {
+    let t = i as f64 * DT;
+    let steer = match t {
+        t if t < 0.146 => -0.048 - t / 0.146 * (0.18 - 0.048),
+        t if t < 0.806 => -0.18,
+        t if t < 0.936 => -0.18 * (0.936 - t) / 0.13,
+        _ => 0.0,
+    };
+    RawInput { steer: steer * k, brake: if t < 0.096 { 0.7 } else { 0.0 }, direct_steer: true, direct_pedals: true, ..Default::default() }
+}
+
+/// The roadster in 4th gear on the middle line, 12 m before the first of the made-up road's two bends.
+fn before_the_bends(road: &RoadScene, kmh: f64) -> Sim {
+    let mut sim = Sim::on(road);
+    let mut p = CarParams::scheggia();
+    p.start_gear = 4;
+    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
+    let (r, s) = crate::made::bends_at(&road.scene, 0.0);
+    let (q, yaw, level) = road.terrain.road_point(r, s, 0.0);
+    sim.teleport_level(0, q, yaw, level);
+    sim.cars[0].car.set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+    sim
+}
+
+/// Too fast through the bends, 135 to 160 km/h with the recorded steering and a fifth more and less: past a wall
+/// that ends and into the parapet that begins 6 m on, 0.8 m nearer to the road, and over to the other side. The
+/// car stays whole and does not roll over in the second after the hit.
+#[test]
+fn impact_out_of_a_bend_past_a_walls_end() {
+    let road = RoadScene::made(crate::made::country());
+    for (kmh, k) in std::iter::once((145.0, 1.0)).chain([135.0, 140.0, 150.0, 155.0, 160.0].into_iter().flat_map(|v| [0.8, 0.9, 1.0, 1.1, 1.2].map(|k| (v, k)))) {
+        let mut sim = before_the_bends(&road, kmh);
+        let r = run(&mut sim, 3.0, 3.0, |i| recorded(i, k));
+        let name = format!("out of a bend at {kmh} km/h, steering x{k}");
+        check(&name, &r);
+        // (the wall or the parapet: the rail stands farther on)
+        assert!(r.first_contact_kmh > 0.85 * kmh, "{name}: met at {:.1} km/h", r.first_contact_kmh);
+        assert!(r.tilt_after_hit < 30.0, "{name}: rolled {:.0} deg in the second after the hit", r.tilt_after_hit);
+        // (at the structures' plateaus)
+        assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
+    }
 }
 
 // ---- The same kind of hit on flat ground ---------------------------------------------
 
-/// A guard rail hit at 20-30 deg and 100-160 km/h on flat ground (the owner's was ~18
-/// deg at 127 km/h): redirected, not rolled over the rail.
+/// A guard rail hit at 20-30 deg and 100-160 km/h on flat ground (one once
+/// went wrong at ~18 deg and 127 km/h): redirected, not rolled over the rail.
 #[test]
 fn impact_rail_20_to_30deg_100_to_160kmh() {
     for kmh in [100.0, 130.0, 160.0] {
@@ -741,42 +725,26 @@ fn tumble_run(sim: &mut Sim, secs: f64, raw: RawInput) -> Tumble {
     r
 }
 
-/// On tusa-cefalu with the road setup in 3rd gear: from the lane at station `s0`, aimed
-/// `angle` deg off the road toward its right-hand side (looking along increasing s:
-/// house and retaining walls 5-6 m off the centre line around s 25000) at `kmh`, light
-/// throttle, no steering. `along`: driving the way of increasing s (else against it,
-/// aimed at the same side). None when the scene is not baked.
-fn wall_sim(s0: f64, along: bool, angle: f64, kmh: f64) -> Option<Sim> {
-    let mut sim = Sim::new();
-    if let Err(e) = sim.set_scene(SceneId::TusaCefalu) {
-        eprintln!("tusa-cefalu not baked: skipped ({e})");
-        return None;
-    }
+/// On the made-up main road with the road setup in 3rd gear: from the lane at station `s0`, aimed
+/// `angle` deg off the road toward its left-hand side (looking along increasing s: a wall holds 4 m
+/// of ground there, 5 m off the centre line) at `kmh`. `along`: driving the way of increasing s
+/// (else against it, aimed at the same side).
+fn wall_sim(road: &RoadScene, s0: f64, along: bool, angle: f64, kmh: f64) -> Sim {
+    let mut sim = Sim::on(road);
     let (mut p, _) =
         crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
             .unwrap();
     p.start_gear = 3;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
-    let road = sim.road.clone().unwrap();
-    let (q, ry, level) = road
-        .terrain
-        .road_point(0, s0, if along { 1.8 } else { -1.8 });
+    let ri = crate::made::road_at(&road.scene, 0.0);
+    let (q, ry, level) = road.terrain.road_point(ri, s0, if along { 1.8 } else { -1.8 });
     let a = angle.to_radians();
-    sim.teleport_level(
-        0,
-        q,
-        if along {
-            ry - a
-        } else {
-            ry + std::f64::consts::PI + a
-        },
-        level,
-    );
+    sim.teleport_level(0, q, if along { ry + a } else { ry + std::f64::consts::PI - a }, level);
     sim.cars[0]
         .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-    Some(sim)
+    sim
 }
 
 fn throttle(t: f64) -> RawInput {
@@ -817,67 +785,23 @@ fn tumble_check(name: &str, r: &Tumble) {
     );
 }
 
-/// The owner's tumble near s 25046 (offset 4.1 m): into the roadside walls at 35 deg,
-/// 100-140 km/h in 3rd. Before the fix the car tumbled onto the ground on a few frame
-/// nodes with up to 300 kN, the linear frame twisted 77 deg, and the front right linkage
-/// went past its kinematic limit (travel +0.51..0.58 m, coil-over only 0.11 m in): a
-/// physics fault, frozen.
+/// Into a roadside wall at 35 deg, 100-140 km/h in 3rd. In a tumble of this kind the car once
+/// came down on a few frame nodes with up to 300 kN, the linear frame twisted 77 deg, and the
+/// front right linkage went past its kinematic limit (travel +0.51..0.58 m, coil-over only
+/// 0.11 m in): a physics fault, frozen.
 #[test]
-fn impact_tumble_into_walls_tusa_cefalu() {
+fn impact_tumble_into_walls() {
+    let road = RoadScene::made(crate::made::country());
     for kmh in [100.0, 120.0, 140.0] {
-        let Some(mut sim) = wall_sim(25000.0, true, 35.0, kmh) else {
-            return;
-        };
+        let mut sim = wall_sim(&road, 1700.0, true, 35.0, kmh);
         let r = tumble_run(&mut sim, 3.0, throttle(0.3));
-        tumble_check(&format!("walls at s 25000, 35 deg, {kmh} km/h"), &r);
+        assert!(sim.cars[0].car.velocity().norm() < 0.8 * kmh / 3.6, "{kmh} km/h: it met no wall");
+        tumble_check(&format!("a wall at 35 deg, {kmh} km/h"), &r);
     }
-}
-
-/// The owner's fall off the rock cliff on the Busa (20 December 2026): the hatchback 4x4
-/// put down at the cliff's top (`--at 96747.09,-8430.16,-0.42,free`), no input. It slides off backwards
-/// and tumbles some 300 m down the slope. Before the fix, at 19.2 s, the rear left wheel
-/// landed at ~12 m/s into its stop with the body slamming down, the axle rose 0.335 m and
-/// the leaf's front link stood upright (its kinematic limit): a physics fault, frozen.
-/// The stops sat on the dampers then, whose length the leaf's swing barely changes; now
-/// they are on the leaf's line over the seats (with the bump rubbers alone moved, the axle
-/// still reached the limit in droop at 18.1 s, a wheel pulled out by 53 kN).
-#[test]
-fn impact_busa_cliff_camoscio() {
-    let mut sim = Sim::new();
-    sim.set_car(0, crate::cars::CarKind::Camoscio);
-    if let Err(e) = sim.set_scene(SceneId::Busa) {
-        eprintln!("busa not baked: skipped ({e})");
-        return;
-    }
-    sim.place(0, "96747.09,-8430.16,-0.42,free").unwrap();
-    let r = tumble_run(&mut sim, 25.0, RawInput::default());
-    let name = "busa cliff, il Camoscio";
-    eprintln!(
-        "{name}: faults {} | travel max {:.3} m | past stop {:.3} m | frame twist {:.1} deg",
-        r.faults, r.travel, r.past_stop, r.twist
-    );
-    assert!(r.finite, "{name}: non-finite state");
-    assert_eq!(r.faults, 0, "{name}: physics fault");
-    assert!(
-        r.travel < TRAVEL_MAX,
-        "{name}: wheel travel {:.3} m",
-        r.travel
-    );
-    // The rear stops on the leaf line (`PAST_STOP_MAX` is the coil-overs'). The leaf's
-    // kinematic limit, in the stop unit's own compression past its first contact (rigid
-    // frame): bump 0.171 m with both wheels up, 0.118 m with one, the nearest; droop
-    // 0.185 m with both, 0.154 m with one. The bound is the nearest: a pass means no stop
-    // went past it. The worst seen in this fall: 0.113 m, the rear right rubber at
-    // ~140 kN, 5 mm short of it.
-    assert!(
-        r.past_stop < 0.118,
-        "{name}: {:.3} m past a stop",
-        r.past_stop
-    );
 }
 
 /// A car spinning at 8 rad/s about an odd axis, falling onto flat ground at an odd
-/// attitude (the state of the owner's fault: tumbling at 8.2 / 5.7 / 5.2 rad/s, 6 m/s
+/// attitude (the state of a fault once met: tumbling at 8.2 / 5.7 / 5.2 rad/s, 6 m/s
 /// down): wheels, frame nodes, roof land in turn. (These did not fault before the fix
 /// either, even at 9 m/s down: on flat ground the load spreads over more nodes; up to
 /// 43 deg of frame twist, 0.34 m of travel.)
@@ -917,10 +841,10 @@ fn spin_drop(sim: &mut Sim, k: usize) -> String {
     )
 }
 
-/// The longer sweep: stations 24900-25100 every 25 m, both ways, 10/20/35 deg,
+/// The longer sweep: nine stations 25 m apart along the wall, both ways, 10/20/35 deg,
 /// 100/120/140 km/h (162 runs), and 100 spinning drops; about 100 s on one thread.
-/// Before the fix: 26 faults, travel up to 0.60 m, frame twist up to 96 deg, 0.14 m
-/// past a stop; after: 0 faults, 0.38 m, 45 deg, 0.085 m.
+/// (On a real road's walls, before the frame's twist was bounded: 26 faults, travel up to
+/// 0.60 m, 96 deg, 0.14 m past a stop; after: none, 0.38 m, 45 deg, 0.085 m.)
 #[test]
 #[ignore]
 fn impact_tumble_sweep() {
@@ -944,15 +868,14 @@ fn impact_tumble_sweep() {
         tot.twist = tot.twist.max(r.twist);
         runs += 1;
     };
-    if wall_sim(25000.0, true, 0.0, 0.0).is_some() {
-        for s0 in (0..9).map(|k| 24900.0 + 25.0 * k as f64) {
-            for along in [true, false] {
-                for ang in [10.0, 20.0, 35.0] {
-                    for kmh in [100.0, 120.0, 140.0] {
-                        let mut sim = wall_sim(s0, along, ang, kmh).unwrap();
-                        let r = tumble_run(&mut sim, 4.0, throttle(0.3));
-                        add(format!("s {s0} along {along} {ang} deg {kmh} km/h"), r);
-                    }
+    let road = RoadScene::made(crate::made::country());
+    for s0 in (0..9).map(|k| 1650.0 + 25.0 * k as f64) {
+        for along in [true, false] {
+            for ang in [10.0, 20.0, 35.0] {
+                for kmh in [100.0, 120.0, 140.0] {
+                    let mut sim = wall_sim(&road, s0, along, ang, kmh);
+                    let r = tumble_run(&mut sim, 4.0, throttle(0.3));
+                    add(format!("s {s0} along {along} {ang} deg {kmh} km/h"), r);
                 }
             }
         }

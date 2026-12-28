@@ -273,7 +273,7 @@ impl Part for crate::world::Tile {
     }
 }
 
-/// A scene in one part (a scene pack): it answers everywhere.
+/// A scene in one part: it answers everywhere.
 impl<P: Part + 'static> Roads for Arc<P> {
     fn part_at(&self, _: f64, _: f64) -> Option<Arc<dyn Part>> {
         Some(self.clone())

@@ -1,6 +1,6 @@
 //! The lot's timed runs on its deck at sea (the world scene's platform, `lot_brick`), beside
 //! the same on the lot scene: one scripted driver, in the lot's own metres, drives both
-//! (on the deck through the one placement, `lot_brick::placement`), and the runs see the
+//! (on the deck through its placement), and the runs see the
 //! same. The Test Yard's way round and a lap of the Scrub Loop, R's safe spots, and the
 //! ghost recorded on the deck.
 
@@ -10,8 +10,8 @@ use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
 use crate::course_run::{self, step, Frame, Runs};
 use crate::courses::{Phase, Place};
-use crate::lot_brick::tests::{baked, joined, joined_frame};
-use crate::lot_brick::{placement, placement_in, Placement, DECK_CENTRE};
+use crate::lot_brick::{elsewhere, here, open, placement};
+use crate::lot_brick::{Placement, DECK_CENTRE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::TestYard;
 use m7_physics::nalgebra::Point3;
@@ -20,24 +20,11 @@ use std::sync::Arc;
 /// Where the driver is: the lot scene (none) or the deck (its placement).
 pub(crate) type On = Option<Placement>;
 
-/// The platform's world for the deck placed at `at`, opened anew for each simulation (a
-/// world keeps what it has put in one layout: two simulations do not share one): baked in
-/// its own frame (`placement`), or in the frame it joins in the real pack
-/// (`placement_in(joined_frame)`).
+/// The world of the made-up set with the lot placed at `at`, opened anew for each simulation (a
+/// world keeps what it has put in one layout: two simulations do not share one).
 fn world(at: Placement) -> Arc<crate::world_store::World> {
-    let root = if at == placement() {
-        baked()
-    } else if at == joined_at() {
-        joined()
-    } else {
-        panic!("no world baked with the deck at {at:?}")
-    };
-    Arc::new(crate::world_store::World::open(root, None).unwrap())
-}
-
-/// The deck in the joined frame (`lot_brick::tests::joined_frame`).
-fn joined_at() -> Placement {
-    placement_in(&joined_frame())
+    let root = [here(), elsewhere()].into_iter().find(|r| placement(r) == at);
+    Arc::new(open(root.unwrap_or_else(|| panic!("no set with the lot at {at:?}"))))
 }
 
 /// A simulation on the lot (`None`) or in the world with the lot's deck (its placement),
@@ -273,13 +260,13 @@ fn yard_on(at: Placement) {
 
 #[test]
 fn deck_the_yard_runs_as_on_the_lot() {
-    yard_on(placement());
+    yard_on(placement(here()));
 }
 
-/// The same in the frame the deck joins in the real pack, its origin further off.
+/// The same with the lot at another point, on four bricks of another cell.
 #[test]
-fn deck_joined_the_yard_runs_as_on_the_lot() {
-    yard_on(joined_at());
+fn deck_elsewhere_the_yard_runs_as_on_the_lot() {
+    yard_on(placement(elsewhere()));
 }
 
 /// A lap of the Scrub Loop from its start line (as `course_tests::a_lap_driven_is_a_ghost`)
@@ -326,13 +313,13 @@ fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
 /// (`Ghost::view_placed`) it is there, placed.
 #[test]
 fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
-    lap_on(placement());
+    lap_on(placement(here()));
 }
 
-/// The same in the frame the deck joins in the real pack.
+/// The same with the lot at another point.
 #[test]
-fn deck_joined_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
-    lap_on(joined_at());
+fn deck_elsewhere_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
+    lap_on(placement(elsewhere()));
 }
 
 fn lap_on(at: Placement) {
@@ -380,13 +367,13 @@ fn lap_on(at: Placement) {
 /// loop's way at points round the lap, and beside the yard's way.
 #[test]
 fn deck_r_lands_on_the_lots_spots() {
-    r_on(placement());
+    r_on(placement(here()));
 }
 
-/// The same in the frame the deck joins in the real pack.
+/// The same with the lot at another point.
 #[test]
-fn deck_joined_r_lands_on_the_lots_spots() {
-    r_on(joined_at());
+fn deck_elsewhere_r_lands_on_the_lots_spots() {
+    r_on(placement(elsewhere()));
 }
 
 fn r_on(at: Placement) {
@@ -457,12 +444,25 @@ fn r_on(at: Placement) {
 }
 
 /// On the deck the courses are the lot's, their cones where the lot's props start, the
-/// list's lot entries placed and the ground named `lot`; the road setup's hint is not
+/// list's lot entries placed and the ground the lot's; the road setup's hint is not
 /// raised there (the lot has none), and is off the deck; off it the ground is not the lot's,
 /// and the drawer's Go to the yard puts the car in its box on the deck, the run ready.
 #[test]
 fn deck_courses_cones_and_ground() {
-    let at = placement();
+    courses_on(placement(here()));
+}
+
+/// The same with the lot at another point.
+#[test]
+fn deck_elsewhere_courses_cones_and_ground() {
+    courses_on(placement(elsewhere()));
+}
+
+fn courses_on(at: Placement) {
+    let on_the_lot = |sim: &crate::sim::Sim| {
+        let c = sim.cars[0].car.chassis_pose().translation;
+        sim.lot_point(c.x, c.z).is_some()
+    };
     let mut sim = sim_at(
         Some(at),
         CarKind::Scheggia,
@@ -482,7 +482,7 @@ fn deck_courses_cones_and_ground() {
             assert!((c[0] - want[0]).abs() < 1e-9 && (c[1] - want[1]).abs() < 1e-9);
         }
     }
-    assert_eq!(course_run::ground_here(&sim).as_deref(), Some("lot"));
+    assert!(on_the_lot(&sim));
     assert!(
         crate::control::road_setup_hint(&sim).is_none(),
         "no road hint on the deck"
@@ -497,11 +497,7 @@ fn deck_courses_cones_and_ground() {
         crate::control::road_setup_hint(&sim).is_some(),
         "the hint off the deck"
     );
-    assert_eq!(
-        course_run::ground_here(&sim),
-        None,
-        "off the deck: not the lot"
-    );
+    assert!(!on_the_lot(&sim), "off the deck: not the lot");
     // The drawer's Go to the yard, from the sea: to its box on the deck, the run ready.
     let list = crate::challenge_list::read(
         "list.json",
@@ -528,12 +524,12 @@ fn deck_courses_cones_and_ground() {
 }
 
 /// Go in a world for the coast run's entry where no region holds the coast road (these
-/// bricks are the deck's alone): refused in plain words, no scene file is opened and the car
+/// bricks are the deck's alone): refused in plain words, no other scene is opened and the car
 /// stays where it was; the yard on the deck is offered, from the same spot. (With the coast
 /// road in the bricks Go reaches the box: `road_bricks_tests`.)
 #[test]
 fn deck_go_to_the_coast_is_refused_in_a_world_without_it() {
-    let at = placement();
+    let at = placement(here());
     let mut sim = sim_at(
         Some(at),
         CarKind::Scheggia,
@@ -557,8 +553,37 @@ fn deck_go_to_the_coast_is_refused_in_a_world_without_it() {
     assert_eq!(
         (sim.scene, sim.scene_gen),
         (scene, gen),
-        "no scene file opened from the world"
+        "no other scene opened from the world"
     );
     assert_eq!(own(&sim, Some(at)), before, "the car not moved");
     assert_eq!(course_run::go_refused(&r, &sim, yard), None);
+}
+
+/// Over the platform's edge at 60 m/s, on each side: the car falls to the sea and stays there, the game
+/// goes on, and it can be put back up.
+#[test]
+fn deck_a_car_over_the_edge_falls_to_the_sea_and_comes_back() {
+    let on = Some(placement(here()));
+    let [c, [w, d]] = [DECK_CENTRE, crate::lot_brick::DECK_SIZE];
+    for (aim, yaw) in [([1.0, 0.0], 0.0f64), ([-1.0, 0.0], std::f64::consts::PI), ([0.0, -1.0], std::f64::consts::FRAC_PI_2), ([0.0, 1.0], -std::f64::consts::FRAC_PI_2)] {
+        let home = [c[0] + aim[0] * (0.5 * w - 12.0), c[1] + aim[1] * (0.5 * d - 12.0)];
+        let mut sim = sim_at(on, CarKind::Scheggia, home, yaw);
+        let top = sim.cars[0].car.cg_position().y;
+        sim.cars[0].car.set_motion(m7_physics::nalgebra::Vector3::new(60.0, 0.0, 0.0), m7_physics::nalgebra::Vector3::zeros());
+        for _ in 0..60 * 15 {
+            sim.advance(1.0 / 60.0, &RawInput::default());
+        }
+        let q = sim.cars[0].car.cg_position();
+        println!("{aim:?}: from {top:.1} m to {:.1} m, {:.0} m off; held {}, fault {:?}, note {:?}", q.y, (own(&sim, on)[0] - home[0]).hypot(own(&sim, on)[1] - home[1]), sim.world_hold, sim.cars[0].car.fault(), sim.world_note);
+        assert!(q.y.is_finite() && q.y > -10.0 && q.y < 5.0 && !sim.world_hold, "{aim:?}: {q:?}");
+        // (nor is a car put there: it is told why)
+        let why = sim.world.as_ref().unwrap().no_ground([q.x, q.z]);
+        assert!(why.as_ref().is_some_and(|w| w.contains("out at sea")), "{why:?}");
+        sim.teleport(0, scene(on, home), yaw);
+        for _ in 0..60 {
+            sim.advance(1.0 / 60.0, &RawInput::default());
+        }
+        let p = own(&sim, on);
+        assert!((p[0] - home[0]).hypot(p[1] - home[1]) < 1.0 && (sim.cars[0].car.cg_position().y - top).abs() < 0.2, "{aim:?}: back at {p:?}");
+    }
 }

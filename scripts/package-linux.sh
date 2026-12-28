@@ -87,10 +87,10 @@ cp assets/icon-256.png "$APPDIR/7m.png"
 cp assets/icon-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/7m.png"
 ln -sf 7m.png "$APPDIR/.DirIcon"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md packaging/linux/70-7m-wheel.rules "$APPDIR/usr/share/doc/7m/"
-# The world's scene bricks (assets/world/v11), read by the game from usr/share/7m/world/.
+# The world's scene bricks (assets/world/v12), read by the game from usr/share/7m/world/.
 scripts/fetch-bricks.sh
 mkdir -p "$APPDIR/usr/share/7m/world"
-cp -R assets/world/v11 "$APPDIR/usr/share/7m/world/"
+cp -R assets/world/v12 "$APPDIR/usr/share/7m/world/"
 rm -f "$OUT/7m" "$OUT/m7-mcp"
 
 if [ -n "$NATIVE" ]; then

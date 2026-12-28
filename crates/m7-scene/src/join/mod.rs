@@ -9,6 +9,7 @@
 //! - [`set_down`]: its finished terrain, its trees set on it.
 //! - [`beside`], [`further`] and [`leans_on`]: the bricks round it whose records are read with its own
 //!   ([`Records`]), since each folder stores everything once ([`round`]).
+//! - [`decks`]: the level platforms of a brick and beside it.
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
 //!
 //! What is done otherwise than by default in some place stands in the bricks: a rule given to a
@@ -27,6 +28,7 @@ mod land;
 mod meets;
 mod near;
 mod plan;
+mod platforms;
 mod roads;
 mod round;
 mod seat;
@@ -37,10 +39,11 @@ mod things;
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use meets::Square;
 pub use near::MARGIN;
+pub use platforms::decks;
 pub use round::{Maps, Rim};
 pub use things::Unmapped;
 
-use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
+use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
 use land::Land;
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
@@ -87,7 +90,6 @@ fn empty(c: Cell) -> Scene {
         origin_latlon: [0.0; 2],
         start: [0.0; 3],
         sea_level: NO_SEA,
-        drawing: DRAWING_TOWN,
         waters: Vec::new(),
         water: Dense::default(),
         grid: Grid { fine: bare.clone(), far: Dense::default() },
@@ -106,7 +108,6 @@ fn empty(c: Cell) -> Scene {
         walls: Vec::new(),
         props: Vec::new(),
         scenery: Vec::new(),
-        bridge_groups: Vec::new(),
         places: Vec::new(),
         panorama: Dense::default(),
         rough: Default::default(),
@@ -287,7 +288,7 @@ impl Base {
         s.props.extend(signs);
         s.places = names;
         s.grid.fine = fine(&land);
-        s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: String::new(), margin: MARGIN, bake: 0 });
+        s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, margin: MARGIN });
         s.structures = things::culverts(map, &roads, &plan);
         s.world.roads = roads.pieces;
         s.structures.extend(roads.structures);

@@ -5,14 +5,13 @@
 //!
 //! A file on the earth (`"frame": "earth"`) gives every point as latitude and longitude
 //! [deg] and is put into a scene's metres by the scene's georeference (`m7_scene::geo::
-//! Georef`), so the same file serves a scene pack and the bricks; a file on the lot
+//! Georef`), so the same file serves any set of bricks; a file on the lot
 //! (`"frame": "lot"`) gives the lot's own metres (x, z). Headings are compass bearings on
 //! the earth (degrees clockwise from north) and yaws on the lot (degrees, as a car's).
 //!
 //! The file is checked whole when it is read: a field missing, of the wrong kind or out of
 //! range is refused with the file's name, the line and the field (`FileError`), and the
-//! challenge is not offered; the game goes on without it. Nothing here searches a scene:
-//! a scene's names are turned into points once, by the tool (`challenge_fix`).
+//! challenge is not offered; the game goes on without it. Nothing here searches a scene.
 //!
 //! The course's version is a fingerprint of the file's course (everything but its words,
 //! description and `same_as`), so a pack and the bricks of the same place share one
@@ -186,6 +185,14 @@ pub fn bearing_yaw(f: ToLocal, lat: f64, lon: f64, deg: f64) -> f64 {
         lon + step * b.sin() / lat.to_radians().cos(),
     );
     (-(p1[1] - p0[1])).atan2(p1[0] - p0[0])
+}
+
+/// The compass bearing of the yaw `yaw` at (x, z) of the scene's metres [deg, from 0 up to 360]:
+/// [`bearing_yaw`] the other way, `to_latlon` giving a point's latitude and longitude.
+pub fn yaw_bearing(to_latlon: &dyn Fn(f64, f64) -> [f64; 2], x: f64, z: f64, yaw: f64) -> f64 {
+    let (a, b) = (to_latlon(x, z), to_latlon(x + yaw.cos(), z - yaw.sin()));
+    let deg = ((b[1] - a[1]) * a[0].to_radians().cos()).atan2(b[0] - a[0]).to_degrees().rem_euclid(360.0);
+    if deg < 360.0 { deg } else { 0.0 }
 }
 
 /// Reads a challenge's file. `to_local` puts a file on the earth into the scene's metres
@@ -629,6 +636,10 @@ pub fn built_in(id: &str) -> Option<&'static str> {
 /// A challenge's file: the user's copy if there is one, else the game's own; its name (as
 /// errors give it) and its text.
 pub fn load(id: &str) -> Option<(String, String)> {
+    #[cfg(test)]
+    if let Some(made) = crate::made_run::file().filter(|_| id == crate::road_course::PLACE.key) {
+        return Some(made);
+    }
     let user = user_file(id);
     if let Ok(text) = crate::store::read_to_string(&user) {
         return Some((user.display().to_string(), text));
@@ -683,7 +694,7 @@ const ORDER: &[&str] = &[
     "reach_m",
 ];
 
-/// A file's text as written (by the tool, `challenge_fix`): indented, a point or a short list of numbers on one line,
+/// A file's text as the game's own are laid out: indented, a point or a short list of numbers on one line,
 /// a list of points one point to a line.
 #[cfg(test)]
 pub fn pretty(v: &Value) -> String {

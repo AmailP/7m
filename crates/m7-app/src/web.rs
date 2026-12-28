@@ -130,11 +130,9 @@ pub fn failed(why: &str) {
     web_sys::console::error_1(&format!("7m: {why}").into());
 }
 
-/// Web-only systems: the streaming builds on the main thread, the loading panel, and
-/// the panic hook again (Bevy's log plugin installs its own when the app is built).
+/// Web-only systems: the loading panel, and the panic hook again (Bevy's log plugin installs its own when the app is built).
 pub fn install(app: &mut App) {
-    app.add_plugins(crate::stream::web::PumpPlugin)
-        .add_systems(Last, first_frames);
+    app.add_systems(Last, first_frames);
 }
 
 fn first_frames(mut n: Local<u32>) {

@@ -1,28 +1,24 @@
 //! What the world holds, for the globe (`globe`): the tiles of its scene bricks, which of
-//! them are on this disk, the places, where each area starts, and the pictures from above.
+//! them are on this disk, the places, and where each area starts.
 //!
-//! The world is a folder of scene bricks (`v11/`, `world_bricks`), laid out the same in a
-//! baked folder, in a zip, in the bucket and in the cache: the index names the level-5
-//! cells, each cell's list names its bricks, and beside each list lie its places and the
-//! list of its pictures from above (`topview::TopList`). Following the lists is how
+//! The world is a folder of scene bricks (`v12/`, `world_bricks`), laid out the same in a
+//! baked folder, in a zip, in the bucket and in the cache: the indexes name the level-5
+//! cells, each cell's list names its bricks. Following the lists is how
 //! anything knows what exists; nothing here looks at a file's name to learn it.
 //!
 //! It is read through a [`Reader`]: a folder ([`Folder`]), or a source of `world_fetch`
 //! ([`Fetched`]: a folder, a zip, or a download with its cache).
 //!
-//! No geometry is read: a region's places and starts are its headers' and its places
-//! lists' (`world_bricks::Bricks::directory`), its tiles the cells of the bricks its lists
+//! No geometry is read: a region's places and starts are its headers'
+//! (`world_bricks::Bricks::directory`), its tiles the cells of the bricks its lists
 //! name. A list that cannot be read is noted (`Listing::unread`).
 
 use m7_scene::s2cell::{self, Cell};
-use m7_scene::topview::TopList;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-/// Where the world's objects are read from. Names are under the folder of the bricks.
+/// Where the world's bricks are read from.
 pub trait Reader: Send + Sync {
-    /// An object whole.
-    fn whole(&self, rel: &str) -> Result<Vec<u8>, String>;
     /// Whether an object that is not on this disk can be fetched.
     fn fetches(&self) -> bool;
     /// The folder of the bricks on this disk (or their zip), if any.
@@ -35,22 +31,12 @@ pub trait Reader: Send + Sync {
     }
 }
 
-/// A folder of scene bricks (holding `index.m7i`, `osm/`, `open/`): a bake's.
+/// A folder of scene bricks (holding `osm/` and `open/`): a bake's.
 #[cfg(test)]
 pub struct Folder(pub PathBuf);
 
 #[cfg(test)]
-impl Folder {
-    fn file(&self, rel: &str) -> PathBuf {
-        self.0.join(rel)
-    }
-}
-
-#[cfg(test)]
 impl Reader for Folder {
-    fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-        std::fs::read(self.file(rel)).map_err(|e| format!("{rel}: {e}"))
-    }
     fn fetches(&self) -> bool {
         false
     }
@@ -66,9 +52,6 @@ impl Reader for Folder {
 pub struct Fetched(pub std::sync::Arc<crate::world_fetch::Fetcher>);
 
 impl Reader for Fetched {
-    fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-        self.0.get(rel)
-    }
     fn fetches(&self) -> bool {
         matches!(self.0.source(), crate::world_fetch::Source::Http(_))
     }
@@ -121,9 +104,6 @@ pub struct Listing {
     pub tiles: BTreeSet<Cell>,
     /// The tiles whose bricks are on this disk.
     pub on_disk: BTreeSet<Cell>,
-    /// The pictures from above that the cells' lists name (`topview::TopList`), with
-    /// their checksums: of tiles, bricks and level-9 cells.
-    pub pictures: BTreeMap<Cell, u64>,
     pub places: Vec<Place>,
     pub areas: Vec<Area>,
     /// Whether a tile that is not on this disk can be fetched.
@@ -184,21 +164,6 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
         }
         add_places(&mut l, &b.area, &dir);
-        // (a folder without pictures from above is whole: its bricks are shown plain)
-        for &c in &b.cells {
-            let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
-            let Ok(b) = list else { continue };
-            match TopList::from_bytes(&b) {
-                Ok(list) if list.cell == c => {
-                    if reader.whole(&m7_scene::bricks::List::path(c)).is_ok_and(|b| !list.is_of(&b)) {
-                        bevy::log::warn!("{}: pictures of other bricks than these (they are left out)", TopList::path(c));
-                    }
-                    l.pictures.extend(list.pictures);
-                }
-                Ok(_) => bevy::log::warn!("{}: another cell's list of pictures, not shown", TopList::path(c)),
-                Err(e) => bevy::log::warn!("{}: {e}: no pictures", TopList::path(c)),
-            }
-        }
     }
     for c in regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id) {
         for t in c.children(m7_scene::world::TILE_LEVEL - c.level) {
@@ -219,13 +184,10 @@ mod tests {
     /// tiles of every brick, all on this disk; a folder holding no bricks says so.
     #[test]
     fn a_folder_of_bricks_is_listed_from_its_lists() {
-        use crate::world_bricks::tests::{made_up_area, scratch};
+        use crate::world_folders::{town_at, write_areas};
         let at = [37.98, 14.23];
-        let root = scratch("listed").join(m7_scene::bricks::FOLDER);
-        let t = m7_scene::geo::Tangent::cells(at[0], at[1]);
-        let q = t.latlon_to_local(at[0], at[1]);
-        let (road, h, f) = made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-        crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
+        let root = crate::world_bricks::tests::scratch("listed");
+        write_areas([town_at(at, "South Town", 100)], &root);
         let l = list(&Folder(root.clone()));
         assert_eq!(l.unread, Vec::<String>::new());
         assert_eq!(l.dirs, vec![Cell::of_latlon(at[0], at[1], m7_scene::bricks::LIST_LEVEL)]);
@@ -239,7 +201,7 @@ mod tests {
         assert!(none.unread.len() == 1 && none.unread[0].contains("no scene bricks"), "{:?}", none.unread);
     }
 
-    /// Two made-up scenes far apart in one folder, each in its own frame: both level-5
+    /// Two made-up towns far apart in one folder, each in its own frame: both level-5
     /// cells, the tiles of both, each town once, under its own region and where it lies, and
     /// a start at each.
     #[test]

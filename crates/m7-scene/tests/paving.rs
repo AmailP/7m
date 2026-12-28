@@ -498,7 +498,7 @@ fn a_crossings_signs_stand_beside_the_road() {
                 let up = t.height_at_bare(q.at[0], q.at[1]) - near.y;
                 let from = (near.p[0] - q.at[0]).hypot(near.p[1] - q.at[1]);
                 let gap = |w: &m7_scene::format::Wall, p: P2| w.pts.windows(2).map(|e| edge(&[e[0], e[1]], p)).fold(f64::MAX, f64::min) - 0.5 * w.thick;
-                let wall = s.walls.iter().filter(|w| w.kind != wall::KERB).map(|w| (0..8).map(|k| gap(w, at(0.1 * k as f64))).fold(f64::MAX, f64::min)).fold(f64::MAX, f64::min);
+                let wall = s.walls.iter().map(|w| (0..8).map(|k| gap(w, at(0.1 * k as f64))).fold(f64::MAX, f64::min)).fold(f64::MAX, f64::min);
                 let track = s.railway.iter().flat_map(|l| l.pts.windows(2)).map(|e| edge(&[[e[0][0], e[0][2]], [e[1][0], e[1][2]]], q.at)).fold(f64::MAX, f64::min);
                 let paved = t.hits(q.at[0], q.at[1]).iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() < h.lat.asphalt(h.d)) || t.patch_sdf(q.at[0], q.at[1]).is_some_and(|p| p.1 < 0.0);
                 let house = s.buildings.iter().any(|b| inside(&b.pts, q.at));

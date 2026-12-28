@@ -10,7 +10,7 @@ use super::meets::Plan;
 use super::plan::{bounds, dist, inside, metres, to_piece, P2};
 use super::roads::Roads;
 use super::things::heading;
-use crate::format::{prop, wall, Place, Prop, Wall};
+use crate::format::{prop, Place, Prop, Wall};
 use crate::world::grow;
 use m7_osm_format::{key, thing, Brick, Thing};
 
@@ -43,7 +43,7 @@ struct Signs<'a> {
 
 /// The signs of a brick, and the names on them (`Prop::value` counts them).
 pub fn signs(map: &Brick, land: &Land, roads: &Roads, plan: &Plan, walls: &[Wall], town: impl Fn(P2) -> bool) -> (Vec<Prop>, Vec<Place>) {
-    let walls: Vec<[P2; 2]> = walls.iter().filter(|w| w.kind != wall::KERB).flat_map(|w| w.pts.windows(2)).map(|w| [w[0], w[1]]).collect();
+    let walls: Vec<[P2; 2]> = walls.iter().flat_map(|w| w.pts.windows(2)).map(|w| [w[0], w[1]]).collect();
     let mut near = Boxes::new(8.0);
     walls.iter().enumerate().for_each(|(n, w)| near.add(n, grow(bounds(w), 0.5)));
     let mut along = Boxes::new(32.0);

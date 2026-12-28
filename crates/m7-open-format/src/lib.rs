@@ -8,6 +8,7 @@
 //!   too: which is which takes another source), the surface where it is flat over the ground
 //!   (decks, and roofs), and the steps in the ground (terrace walls).
 //! - **[`Far`]**: a brick's ground at 16 m, and a level-9 cell's from the coarse model.
+//! - **[`platform`]**: the level platforms a rule given to the baker puts in a brick. No survey has them.
 //!
 //! **A small hole is filled, a wide one is a hole.** Where the ground was not measured and
 //! measured ground lies close round it (under a house, in a lane, single lines of nodes where
@@ -28,7 +29,9 @@ use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
 use std::path::Path;
 
+pub mod platform;
 mod step;
+pub use platform::Platform;
 pub use step::Step;
 
 /// The folder, and the licence written beside its bricks: every source's credit and terms.
@@ -42,21 +45,26 @@ pub enum Kind {
     Ground,
     /// The same seen from far ([`Far`], `open/11`, `open/9`).
     Far,
+    /// The level platforms in a brick ([`platform`], `open/11`), where there are any.
+    Platforms,
 }
 
 impl m7_cells::object::Kind for Kind {
-    const ALL: &'static [Kind] = &[Kind::Ground, Kind::Far];
+    const ALL: &'static [Kind] = &[Kind::Ground, Kind::Far, Kind::Platforms];
     const HOME: &'static str = FOLDER;
     fn name(self) -> &'static str {
         match self {
             Kind::Ground => "ground",
             Kind::Far => "far",
+            Kind::Platforms => "platforms",
         }
     }
     fn code(self) -> u8 {
         match self {
             Kind::Ground => 6,
             Kind::Far => 7,
+            // (8 is the map's)
+            Kind::Platforms => 9,
         }
     }
 }
@@ -384,15 +392,37 @@ fn areas_to_bytes(areas: &[Area]) -> Vec<u8> {
     let mut last = [0i64; 2];
     for a in areas {
         varint(&mut b, if a.houses_from_lidar { HOUSES_FROM_LIDAR } else { 0 });
-        varint(&mut b, a.outline.len() as u64);
-        for p in &a.outline {
-            for d in 0..2 {
-                step(&mut b, p[d] as i64 - last[d]);
-                last[d] = p[d] as i64;
-            }
-        }
+        ring_to_bytes(&mut b, &a.outline, &mut last);
     }
     b
+}
+
+/// How many corners, and those as steps from the one before, the first from `last`.
+fn ring_to_bytes(b: &mut Vec<u8>, ring: &[[i32; 2]], last: &mut [i64; 2]) {
+    varint(b, ring.len() as u64);
+    for p in ring {
+        for d in 0..2 {
+            step(b, p[d] as i64 - last[d]);
+            last[d] = p[d] as i64;
+        }
+    }
+}
+
+fn ring_from_bytes(b: &[u8], at: &mut usize, last: &mut [i64; 2]) -> Result<Vec<[i32; 2]>, String> {
+    let corners = read_varint(b, at)?;
+    // (two numbers each, of a byte or more)
+    if !(3..=b.len() as u64 / 2).contains(&corners) {
+        return Err(format!("brick: an outline of {corners} corners"));
+    }
+    let mut ring = Vec::with_capacity(corners as usize);
+    for _ in 0..corners {
+        for v in last.iter_mut() {
+            *v = v.wrapping_add(read_step(b, at)?);
+        }
+        let whole = |v: i64| i32::try_from(v).map_err(|_| "brick: an outline off the earth".to_string());
+        ring.push([whole(last[0])?, whole(last[1])?]);
+    }
+    Ok(ring)
 }
 
 fn areas_from_bytes(b: &[u8]) -> Result<Vec<Area>, String> {
@@ -405,20 +435,7 @@ fn areas_from_bytes(b: &[u8]) -> Result<Vec<Area>, String> {
         if on != HOUSES_FROM_LIDAR {
             return Err(format!("brick: an area with switches that are not known here: {on}"));
         }
-        let corners = read_varint(b, &mut at)?;
-        // (two numbers each, of a byte or more)
-        if !(3..=b.len() as u64 / 2).contains(&corners) {
-            return Err(format!("brick: an area of {corners} corners"));
-        }
-        let mut outline = Vec::with_capacity(corners as usize);
-        for _ in 0..corners {
-            for v in &mut last {
-                *v = v.wrapping_add(read_step(b, &mut at)?);
-            }
-            let whole = |v: i64| i32::try_from(v).map_err(|_| "brick: an area off the earth".to_string());
-            outline.push([whole(last[0])?, whole(last[1])?]);
-        }
-        out.push(Area { outline, houses_from_lidar: true });
+        out.push(Area { outline: ring_from_bytes(b, &mut at, &mut last)?, houses_from_lidar: true });
     }
     if out.is_empty() || at != b.len() {
         return Err("brick: areas that are none, or bytes left after them".into());

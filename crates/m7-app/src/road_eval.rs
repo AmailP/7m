@@ -1,27 +1,20 @@
-//! Headless evaluation of a setup on the real road `tusa-cefalu` (the baked
-//! `assets/scenes/tusa-cefalu.m7scene`; without it every check here prints a note and
-//! passes). Deterministic: fixed stretches of road 0, fixed manoeuvres, the game's own
-//! simulation loop (`Sim::tick`, with the keyboard input shaping where a manoeuvre is a
-//! keyboard one) at 1 kHz.
+//! Headless evaluation of a setup on a made-up road ([`plan`]). Deterministic: fixed stretches of the road,
+//! fixed manoeuvres, the game's own simulation loop (`Sim::tick`, with the keyboard input shaping where a
+//! manoeuvre is a keyboard one) at 1 kHz.
 //!
-//! Stretches (road 0 station [m], picked from the scene by curvature and gradient):
-//! - straight 14030-14530 (500 m, plan radius > 10 km, +1.3 %): ride at 100/140/170 km/h;
-//! - crest 11250-11480 (vertical radius ~340 m on a straight): ride at 140 km/h;
-//! - viaduct 27930-28330 (straight onto and across a 137 m bridge deck): ride at 140 km/h;
-//! - the owner's stretch 26530-25600 westbound (bends R 25-150 m, crossfall changing
-//!   between -6.9 and +6.1 %): the fast follower, ride and margins;
-//! - braking zone 3470-3600 eastbound (6.5 % downhill, straight) into a valley and a 23 m
-//!   right-hander: braking 150 -> 60 km/h;
-//! - medium S-bend 17560-17800 (R 61-125 m, left-right-left, 1.5-3.5 % downhill) and fast
-//!   sweeper 20130-20340 (R ~216 m): cornering limit, lift-off and brake-and-turn;
-//! - the 23 m right-hander at 3665: full throttle from the apex in 2nd.
+//! Stretches:
+//! - the straight (640 m, +1.3 %): ride at 100/140/170 km/h, the verge;
+//! - the braking zone (6.5 % downhill, straight), braking 150 -> 60 km/h, and the 23 m right-hander after it:
+//!   full throttle from the apex in 2nd;
+//! - the S-bend (radii 100, 65 and 110 m, left-right-left, 2.5 % downhill) and the sweeper (radius 120 m):
+//!   cornering limit, lift-off and brake-and-turn;
+//! - all the bends westbound: the fast follower, ride and margins.
 //!
 //! Wobble (body-mode settling and yaw response, at 80/120/160 km/h): heave and pitch kicks
 //! on level asphalt (overshoot, damping ratio); a steering-wheel pulse, step and lane
 //! change on level asphalt (yaw overshoot, settling, damping ratio, roll overshoot); a
 //! gamepad-stick pulse, a keyboard tap and 8 s held straight on a wide rough pad through
-//! the game's input shaping; and a stick pulse on the real road (westbound at 130 km/h,
-//! station 14420), the case that reproduces the owner's 1.5 Hz weave.
+//! the game's input shaping; and a stick pulse on the straight, westbound at 130 km/h.
 //!
 //! Report, search and the knife-edge check (ignored, long):
 //!
@@ -33,7 +26,7 @@ use crate::controls::settings::Settings;
 use crate::controls::shaping::{key_rates, RawInput};
 use crate::controls::Controller;
 use crate::layout::Layout;
-use crate::scene::{self, RoadScene, SceneId};
+use crate::scene::{self, RoadScene};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Terrain};
@@ -55,15 +48,77 @@ pub struct Env {
     rails: Layout,
 }
 
-impl Env {
-    pub fn load() -> Option<Env> {
-        let road = match scene::road(SceneId::TusaCefalu) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("{e}: road evaluation skipped");
-                return None;
+/// The straight's end, the hairpin's middle, the S-bend's first bend and the sweeper's: stations [m].
+const DOWN: f64 = 640.0;
+const HAIRPIN: f64 = 848.0;
+const S_IN: f64 = 986.0;
+const SWEEPER_IN: f64 = 1296.0;
+const END: f64 = 1600.0;
+
+/// The road's stretches: length [m], curvature (right positive) [1/m], gradient.
+const PLAN: [(f64, f64, f64); 11] = [
+    (DOWN, 0.0, 0.013),
+    (150.0, 0.0, -0.065),
+    (40.0, 0.0, 0.0),
+    (36.0, 1.0 / 23.0, 0.0),
+    (120.0, 0.0, 0.0),
+    (60.0, -1.0 / 100.0, -0.025),
+    (70.0, 1.0 / 65.0, -0.025),
+    (60.0, -1.0 / 110.0, -0.025),
+    (120.0, 0.0, 0.0),
+    (150.0, -1.0 / 120.0, 0.0),
+    (END - 1446.0, 0.0, 0.0),
+];
+
+/// The road's middle line, each metre of it: place [m] and height [m].
+fn plan() -> Vec<([f64; 2], f64)> {
+    let m = crate::made::middle(crate::made::cell());
+    let (mut p, mut h, mut y) = ([m[0] - 700.0, m[1] - 300.0], 0.0f64, 50.0);
+    let mut out = vec![(p, y)];
+    for (long, turn, up) in PLAN {
+        for _ in 0..long as usize {
+            let way = h + 0.5 * turn;
+            p = [p[0] + way.cos(), p[1] + way.sin()];
+            h += turn;
+            y += up;
+            out.push((p, y));
+        }
+    }
+    out
+}
+
+/// The made-up road joined as the game joins its bricks, the ground beside it level with it.
+fn made_road() -> RoadScene {
+    use m7_open_format::NODE;
+    const REACH: i64 = 20; // nodes to each side
+    let line = plan();
+    let mut near = std::collections::HashMap::<(i64, i64), (f64, f64)>::new();
+    for (p, y) in &line {
+        let at = p.map(|v| (v / NODE).round() as i64);
+        for i in at[0] - REACH..=at[0] + REACH {
+            for k in at[1] - REACH..=at[1] + REACH {
+                let d = (i as f64 * NODE - p[0]).hypot(k as f64 * NODE - p[1]);
+                let n = near.entry((i, k)).or_insert((f64::INFINITY, 0.0));
+                if d < n.0 {
+                    *n = (d, *y);
+                }
             }
-        };
+        }
+    }
+    let height = |p: [f64; 2]| Some(near.get(&((p[0] / NODE).round() as i64, (p[1] / NODE).round() as i64)).map_or(50.0, |n| n.1));
+    let mut road = crate::made::through(1, &line.iter().step_by(4).map(|q| q.0).collect::<Vec<_>>());
+    road.ways[0].tags = crate::made::tags(&[(m7_osm_format::key::WIDTH, 750)]);
+    let map = m7_osm_format::Brick { roads: vec![road], ..Default::default() };
+    let mut s = crate::made::joined(&map, &crate::made::ground(crate::made::cell(), height, |_| 0.0, |_| None));
+    assert_eq!(s.roads.len(), 1);
+    let t = m7_scene::join::set_down(&mut s);
+    RoadScene::made(Box::leak(Box::new((s, Arc::new(t)))))
+}
+
+impl Env {
+    pub fn load() -> Env {
+        static ROAD: std::sync::OnceLock<Arc<RoadScene>> = std::sync::OnceLock::new();
+        let road = ROAD.get_or_init(|| Arc::new(made_road())).clone();
         let t = &road.terrain;
         let kap = t
             .samples(0)
@@ -75,7 +130,7 @@ impl Env {
             })
             .collect();
         let rails = Layout::road(&road.scene);
-        Some(Env { road, kap, rails })
+        Env { road, kap, rails }
     }
 
     fn idx(&self, s: f64) -> usize {
@@ -90,7 +145,10 @@ impl Env {
     /// A simulation on the road scene (one per thread; the car is replaced per run).
     pub fn sim(&self) -> Sim {
         let mut sim = Sim::new();
-        sim.set_scene(SceneId::TusaCefalu).expect("road scene");
+        sim.terrain = self.road.terrain.clone();
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        sim.layout = Layout::default();
+        sim.cones.clear();
         sim
     }
 
@@ -476,7 +534,7 @@ pub struct Brake {
 /// Brake from 150 km/h at `s_brake` with `pedal` (keyboard key with the game's ramp when
 /// `key`) until 60 km/h, the follower steering.
 fn brake_run(env: &Env, sim: &mut Sim, p: &CarParams, pedal: f64, key: bool) -> Brake {
-    let (s0, s_brake) = (3470.0, 3495.0);
+    let (s0, s_brake) = (DOWN + 5.0, DOWN + 30.0);
     let mut d = start(env, sim, p, s0, 1.0, 150.0, None, false);
     let mut out = Brake::default();
     let mut started = None;
@@ -616,14 +674,14 @@ struct Bend {
 }
 
 const S_BEND: Bend = Bend {
-    s0: 17540.0,
-    s1: 17800.0,
+    s0: S_IN - 20.0,
+    s1: S_IN + 200.0,
     lo: 70.0,
     step: 4.0,
 };
 const SWEEPER: Bend = Bend {
-    s0: 15020.0,
-    s1: 15330.0,
+    s0: SWEEPER_IN - 60.0,
+    s1: SWEEPER_IN + 150.0,
     lo: 96.0,
     step: 6.0,
 };
@@ -820,7 +878,7 @@ impl Terrain for Pad {
     }
 }
 
-/// Keyboard step steer on the pad (road 0's surface from the straight at 14030): full left
+/// Keyboard step steer on the pad (the road's surface from `YAW_S`): full left
 /// key for `hold` s at `kmh`, throttle key held or lifted, then keys released for 4 s (the
 /// game's keyboard shaping throughout).
 fn step_steer(
@@ -837,7 +895,7 @@ fn step_steer(
     sim.cars[0].car = Car::new(q);
     sim.terrain = Arc::new(Pad {
         t: env.road.terrain.clone(),
-        s0: 14030.0,
+        s0: YAW_S,
     });
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = Layout::default();
@@ -995,12 +1053,12 @@ fn apex_throttle(
 
 /// Too fast into the S-bend: brake key held for 1.2 s from the turn-in, follower steering.
 fn brake_and_turn(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> Abuse {
-    let mut d = start(env, sim, p, 17520.0, 1.0, kmh, None, false);
+    let mut d = start(env, sim, p, S_IN - 40.0, 1.0, kmh, None, false);
     let mut rec = Rec::new();
     let mut t_in = None;
     loop {
         let mut raw = d.follow(env, sim, kmh * KMH, 0.0);
-        if d.s >= 17590.0 {
+        if d.s >= S_IN + 30.0 {
             let ti = *t_in.get_or_insert(sim.cars[0].car.time());
             raw.direct_pedals = false;
             raw.throttle = 0.0;
@@ -1046,12 +1104,12 @@ pub struct Verge {
 /// over 25 m.
 fn verge(env: &Env, sim: &mut Sim, p: &CarParams) -> Verge {
     let kmh = 100.0;
-    let mut d = start(env, sim, p, 14030.0, 1.0, kmh, None, false);
+    let mut d = start(env, sim, p, 50.0, 1.0, kmh, None, false);
     let ss = env.road.terrain.samples(0);
-    let edge = ss[env.idx(14200.0)].hw[1];
-    let lane = env.lane(14200.0, 1.0);
+    let edge = ss[env.idx(220.0)].hw[1];
+    let lane = env.lane(220.0, 1.0);
     let e_max = edge + 0.6 - p.track_rear / 2.0 - lane;
-    let (a, b, c, e) = (14090.0, 14130.0, 14190.0, 14215.0);
+    let (a, b, c, e) = (110.0, 150.0, 210.0, 235.0);
     let extra = |s: f64| {
         if s < a || s > e {
             0.0
@@ -1092,7 +1150,7 @@ fn verge(env: &Env, sim: &mut Sim, p: &CarParams) -> Verge {
 // after a correction. Measured here as free decays after a standard disturbance:
 // - body: heave, pitch and roll kicks (downwards / nose-down / to the right, so the return
 //   stroke is the rebound one) at 100 km/h on level ground;
-// - yaw: on the pad with road 0's surface (straight at 14030) at 80 / 120 / 160 km/h, a
+// - yaw: on the pad with road 0's surface (from `YAW_S`) at 80 / 120 / 160 km/h, a
 //   steering pulse then the wheel held straight (fixed hands), the same with a gamepad stick
 //   pulse then the stick centred (the game's stick shaping: the stick sets the front slip
 //   angle, centred = wheel free to trail), a steering step, a lane change, and the yaw-rate
@@ -1310,11 +1368,10 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
 }
 
 /// Station of road 0 whose surface the pad has under the car at the start [m].
-const YAW_S: f64 = 14030.0;
+const YAW_S: f64 = 50.0;
 
 /// The keyboard tap from five places 14 m apart: the one with the middle damping. One place
-/// says little: over 25 starts within 84 m of `YAW_S` the damping at 160 km/h ran from 0.40
-/// to 1.00 (median 0.48) with the bumps the car met, alike for both setups.
+/// says little: the damping changes with the bumps the car meets, alike for both setups.
 fn key_taps(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> YawResp {
     let mut r: Vec<YawResp> = [-28.0, -14.0, 0.0, 14.0, 28.0]
         .iter()
@@ -1503,7 +1560,7 @@ pub struct StickResp {
     pub step_over: [f64; 5],
     /// Key tap at 50/80 km/h and stick pulse at 50/80 on the rough pad.
     pub key: [Decay; 2],
-    /// On the real road at 130 km/h.
+    /// On the road at 130 km/h.
     pub road: Decay,
     pub road_spun: bool,
 }
@@ -1565,7 +1622,7 @@ pub fn stick_table(names: &[&str], rs: &[StickResp]) -> String {
         });
     }
     row(
-        "stick pulse road 130 W 14420: overshoot / zeta / f".into(),
+        "stick pulse road 130 W: overshoot / zeta / f".into(),
         &|r| {
             format!(
                 "{:.2}/{:.2}/{:.2}{}",
@@ -1602,16 +1659,15 @@ pub fn stick_table(names: &[&str], rs: &[StickResp]) -> String {
     o
 }
 
-/// The gamepad stick law (`shaping::stick::stick_steer`, the owner's "pendulum" on the real road
-/// with the `road` setup): for `road` and `drift`, a full-stick pulse at 30/80/120/170 km/h
-/// on the straight at 14450 and on level asphalt, full throttle in 1st after a stick tap,
+/// The gamepad stick law (`shaping::stick::stick_steer`): for `road` and `drift`, a full-stick pulse at 30/80/120/170 km/h
+/// on the straight and on level asphalt, full throttle in 1st after a stick tap,
 /// a 15 deg slide at 35 and 80 km/h with the stick centred and the half-stick steps all
 /// meet `pend_failures` (the full sweep to 200 km/h: `stick_pendulum_report`); the stick
 /// centred on the rough pad is within 20 % of a wheel held straight (yaw-rate RMS); the
 /// keyboard tap stays at a damping ratio of 0.45 or more at 50 and 80.
 #[test]
 fn stick_law_damped() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let drift =
         crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
             .unwrap()
@@ -1665,7 +1721,7 @@ fn stick_law_damped() {
 #[test]
 #[ignore]
 fn stick_probe() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let def = CarParams::scheggia();
     let drift =
         crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
@@ -1685,19 +1741,18 @@ fn stick_probe() {
     println!("{}", stick_table(&["default", "drift"], &rs));
 }
 
-/// The owner's case on the real road: westbound at 130 km/h on the straight (from 14560),
-/// the follower driving; at 14420 a stick pulse as in `Yaw::Stick`, then the stick
+/// Westbound at 130 km/h on the straight (from 500 m), the follower driving; at 360 m a stick pulse as in `Yaw::Stick`, then the stick
 /// centred: yaw-rate decay over the next 1.9 s (the car is still on the road), and whether it spun (past 90 deg/s or below 70 % speed).
 fn stick_on_road(env: &Env, sim: &mut Sim, p: &CarParams) -> (Decay, bool) {
     let kmh = 130.0;
-    let mut d = start(env, sim, p, 14560.0, -1.0, kmh, None, false);
+    let mut d = start(env, sim, p, 500.0, -1.0, kmh, None, false);
     sim.cars[0].controller.reset();
     let mut t_in = None;
     let mut after = Vec::new();
     let mut spun = false;
     loop {
         let mut raw = d.follow(env, sim, kmh * KMH, 0.0);
-        if d.s <= 14420.0 {
+        if d.s <= 360.0 {
             let ti = *t_in.get_or_insert(sim.cars[0].car.time());
             let u = sim.cars[0].car.time() - ti;
             raw.direct_steer = false;
@@ -1738,7 +1793,7 @@ pub struct Wobble {
     pub stick: [YawResp; 3],
     pub key: [YawResp; 3],
     pub hold: [YawResp; 3],
-    /// Stick pulse on the real road at 130 km/h.
+    /// Stick pulse on the road at 130 km/h.
     pub road_stick: Decay,
 }
 
@@ -1827,7 +1882,7 @@ pub fn wobble_table(names: &[&str], ws: &[Wobble]) -> String {
         );
     }
     row(
-        "(y) road 130 W at 14420: stick pulse: overshoot / zeta / f",
+        "(y) road 130 W: stick pulse: overshoot / zeta / f",
         &|w| dz(&w.road_stick),
     );
     row(
@@ -1858,7 +1913,7 @@ pub fn wobble_all(env: &Env, ps: &[CarParams]) -> Vec<Wobble> {
 #[test]
 #[ignore]
 fn wobble_probe() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let def = CarParams::scheggia();
     let spec = std::env::var("PROBE").unwrap_or_default();
     let mut ps = vec![def.clone(), road_setup()];
@@ -1964,11 +2019,9 @@ fn route(env: &Env, sim: &mut Sim, p: &CarParams, s0: f64, s1: f64, vmax: f64) -
 #[derive(Clone, Debug, Default)]
 pub struct Metrics {
     pub model: RideModel,
-    /// Straight at 100 / 140 / 170 km/h, crest at 140, viaduct at 140, owner's stretch.
+    /// Straight at 100 / 140 / 170 km/h, the bends westbound.
     pub straight: [Ride; 3],
-    pub crest: Ride,
-    pub bridge: Ride,
-    pub owner: Route,
+    pub bends: Route,
     pub braking: Braking,
     pub s_bend: Corner,
     pub sweeper: Corner,
@@ -2000,12 +2053,10 @@ pub fn evaluate(env: &Env, sim: &mut Sim, p: &CarParams, full: bool) -> Metrics 
         ..Default::default()
     };
     for (i, kmh) in [100.0, 140.0, 170.0].into_iter().enumerate() {
-        m.straight[i] = ride_run(env, sim, p, 14030.0, 14530.0, kmh);
+        m.straight[i] = ride_run(env, sim, p, 50.0, 550.0, kmh);
     }
-    m.crest = ride_run(env, sim, p, 11200.0, 11480.0, 140.0);
-    m.bridge = ride_run(env, sim, p, 27870.0, 28330.0, 140.0);
-    m.owner = route(env, sim, p, 26530.0, 25600.0, 165.0 * KMH);
-    lap("m.owner = route(env, sim, p, 2");
+    m.bends = route(env, sim, p, END - 20.0, DOWN + 30.0, 165.0 * KMH);
+    lap("m.bends = route(env, sim, p, E");
     m.braking = braking(env, sim, p);
     lap("m.braking = braking(env, sim, ");
     let mut us = Vec::new();
@@ -2020,11 +2071,11 @@ pub fn evaluate(env: &Env, sim: &mut Sim, p: &CarParams, full: bool) -> Metrics 
     {
         m.step[i] = step_steer(env, sim, p, kmh, thr, 0.8);
     }
-    m.lift[0] = lift_off(env, sim, p, &SWEEPER, 15190.0, LIFT_KMH[0]);
-    m.lift[1] = lift_off(env, sim, p, &S_BEND, 17650.0, LIFT_KMH[1]);
+    m.lift[0] = lift_off(env, sim, p, &SWEEPER, SWEEPER_IN + 85.0, LIFT_KMH[0]);
+    m.lift[1] = lift_off(env, sim, p, &S_BEND, S_IN + 90.0, LIFT_KMH[1]);
     lap("m.lift[1] = lift_off(env, sim,");
-    m.apex[0] = apex_throttle(env, sim, p, 3600.0, 3668.0, 50.0, 2);
-    m.apex[1] = apex_throttle(env, sim, p, 17600.0, 17662.0, 80.0, 3);
+    m.apex[0] = apex_throttle(env, sim, p, HAIRPIN - 68.0, HAIRPIN, 50.0, 2);
+    m.apex[1] = apex_throttle(env, sim, p, S_IN + 35.0, S_IN + 97.0, 80.0, 3);
     m.brake_turn = brake_and_turn(env, sim, p, 100.0);
     lap("m.brake_turn = brake_and_turn(");
     m.verge = verge(env, sim, p);
@@ -2137,34 +2188,20 @@ pub fn table(names: &[&str], ms: &[Metrics]) -> String {
             &|m| format!("{:.0}", m.straight[i].mean(0)),
         );
     }
-    for (name, f) in [
-        ("crest 140", (|m: &Metrics| m.crest) as fn(&Metrics) -> Ride),
-        ("viaduct 140", |m: &Metrics| m.bridge),
-    ] {
-        row(&format!("(a) {name}: wheel-load CV front / rear"), &|m| {
-            format!("{:.3} / {:.3}", f(m).cv(0), f(m).cv(1))
-        });
-        row(&format!("(a) {name}: min wheel load [N]"), &|m| {
-            format!("{:.0}", f(m).fz_min)
-        });
-        row(&format!("(a) {name}: bump / droop stop time [%]"), &|m| {
-            format!("{:.1} / {:.1}", 100.0 * f(m).bump, 100.0 * f(m).droop)
-        });
-    }
     row(
-        "(a) owner's stretch W (fast follower): CV front / rear",
-        &|m| format!("{:.3} / {:.3}", m.owner.cv[0], m.owner.cv[1]),
+        "(a) bends W (fast follower): CV front / rear",
+        &|m| format!("{:.3} / {:.3}", m.bends.cv[0], m.bends.cv[1]),
     );
     row(
-        "(a) owner's stretch: min wheel load [N] / bump stop [%]",
-        &|m| format!("{:.0} / {:.1}", m.owner.fz_min, 100.0 * m.owner.bump),
+        "(a) bends W: min wheel load [N] / bump stop [%]",
+        &|m| format!("{:.0} / {:.1}", m.bends.fz_min, 100.0 * m.bends.bump),
     );
-    row("(a) owner's stretch: peak underbody force [N]", &|m| {
-        format!("{:.0}", m.owner.under)
+    row("(a) bends W: peak underbody force [N]", &|m| {
+        format!("{:.0}", m.bends.under)
     });
     row(
-        "(a) owner's stretch: mean speed [km/h] / min margin [m]",
-        &|m| format!("{:.1} / {:.2}", m.owner.mean_kmh, m.owner.min_margin),
+        "(a) bends W: mean speed [km/h] / min margin [m]",
+        &|m| format!("{:.1} / {:.2}", m.bends.mean_kmh, m.bends.min_margin),
     );
     let b = |m: &Metrics| m.braking;
     row(
@@ -2305,7 +2342,7 @@ pub fn table(names: &[&str], ms: &[Metrics]) -> String {
 #[test]
 #[ignore]
 fn road_eval_report() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let t0 = std::time::Instant::now();
     let ps = [CarParams::scheggia(), road_setup()];
     let full = std::env::var("FULL").is_ok();
@@ -2374,20 +2411,20 @@ pub fn road_checks(d: &Metrics, r: &Metrics, wd: &Wobble, wr: &Wobble) -> Vec<St
     check(cr < 0.99 * cd, format!("front CV {cr} vs {cd}"));
     let (cr, cd) = (r.straight[1].cv(1), d.straight[1].cv(1));
     check(cr < cd, format!("rear CV {cr} vs {cd}"));
-    // No new underbody strikes on the owner's stretch from the longer bump-stop gap.
+    // No new underbody strikes in the bends from the longer bump-stop gap.
     check(
-        r.owner.under <= d.owner.under + 100.0,
-        format!("owner underbody {} vs {}", r.owner.under, d.owner.under),
+        r.bends.under <= d.bends.under + 100.0,
+        format!("bends: underbody {} vs {}", r.bends.under, d.bends.under),
     );
-    // Owner's stretch: front bump-stop time cut (2.1 -> 0.0 %); front CV may be a little
+    // The bends: front bump-stop time cut (2.1 -> 0.0 %); front CV may be a little
     // worse (measured +1 %).
     check(
-        r.owner.bump < 0.25 * d.owner.bump,
-        format!("bump-stop time {} vs {}", r.owner.bump, d.owner.bump),
+        r.bends.bump < 0.25 * d.bends.bump,
+        format!("bump-stop time {} vs {}", r.bends.bump, d.bends.bump),
     );
     check(
-        r.owner.cv[0] < 1.03 * d.owner.cv[0],
-        format!("owner front CV {} vs {}", r.owner.cv[0], d.owner.cv[0]),
+        r.bends.cv[0] < 1.03 * d.bends.cv[0],
+        format!("bends: front CV {} vs {}", r.bends.cv[0], d.bends.cv[0]),
     );
     // Cornering no worse beyond one refinement step; balance still mild understeer.
     check(
@@ -2482,10 +2519,10 @@ pub fn road_checks(d: &Metrics, r: &Metrics, wd: &Wobble, wr: &Wobble) -> Vec<St
     fail
 }
 
-/// `road` against the default on the real road (skipped without the baked scene).
+/// `road` against the default.
 #[test]
 fn road_setup_beats_default_on_the_road() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let ps = [CarParams::scheggia(), road_setup()];
     let ms = evaluate_all(&env, &ps, false);
     let ws = wobble_all(&env, &ps);
@@ -2500,7 +2537,7 @@ fn road_setup_beats_default_on_the_road() {
 #[test]
 #[ignore]
 fn road_setup_knife_edge() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let road = road_setup();
     let doc: serde_json::Value =
         serde_json::from_str(crate::control::builtin_setup("road").unwrap()).unwrap();
@@ -2591,15 +2628,15 @@ pub fn cost(m: &Metrics, b: &Metrics, p: &CarParams) -> (f64, String) {
         c += v;
         let _ = write!(why, "{tag} {v:.2}  ");
     };
-    // Ride: wheel-load variation relative to the default (10 numbers, 3 at par).
+    // Ride: wheel-load variation relative to the default (6 numbers).
     let cvs = |m: &Metrics| {
         let mut v = Vec::new();
-        for r in [m.straight[1], m.straight[2], m.crest, m.bridge] {
+        for r in [m.straight[1], m.straight[2]] {
             v.push(r.cv(0));
             v.push(r.cv(1));
         }
-        v.push(m.owner.cv[0]);
-        v.push(m.owner.cv[1]);
+        v.push(m.bends.cv[0]);
+        v.push(m.bends.cv[1]);
         v
     };
     let (cm, cb) = (cvs(m), cvs(b));
@@ -2609,10 +2646,8 @@ pub fn cost(m: &Metrics, b: &Metrics, p: &CarParams) -> (f64, String) {
     );
     // No bump-stop contact in normal driving (time fraction, 2 % = 0.4).
     add(
-        20.0 * (m.owner.bump
-            + m.straight.iter().map(|r| r.bump).sum::<f64>()
-            + m.crest.bump
-            + m.bridge.bump),
+        20.0 * (m.bends.bump
+            + m.straight.iter().map(|r| r.bump).sum::<f64>()),
         "bumpstop",
     );
     // Braking: fronts lock before rears by 0.05 of pedal or more; rear load steadiness.
@@ -2689,7 +2724,7 @@ fn describe(p: &CarParams) -> String {
 #[test]
 #[ignore]
 fn road_setup_search() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let def = CarParams::scheggia();
     let base = evaluate_all(&env, std::slice::from_ref(&def), false).remove(0);
     let log = |line: &str| {
@@ -2822,7 +2857,7 @@ fn road_setup_search() {
 #[test]
 #[ignore]
 fn road_setup_probe() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let def = CarParams::scheggia();
     let spec = std::env::var("PROBE").unwrap_or_default();
     let mut ps = vec![def.clone()];
@@ -2856,7 +2891,7 @@ fn road_setup_probe() {
 #[test]
 #[ignore]
 fn road_eval_debug() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let mut sim = env.sim();
     let p = CarParams::scheggia();
     for i in 0..=10 {
@@ -2869,10 +2904,8 @@ fn road_eval_debug() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Stick pendulum: the owner's drive 21 (road setup, gamepad stick, "a lot of pendulum
-// effect"). Hands-off stick pulses at 30-200 km/h on the real road and on level asphalt,
-// full throttle in 1st with the stick centred, slide recovery with the stick centred, and
-// the recording's inputs replayed from its recorded state.
+// Stick pendulum: hands-off stick pulses at 30-200 km/h on the road and on level asphalt, full throttle in
+// 1st with the stick centred and slide recovery with the stick centred.
 
 /// Where a stick manoeuvre runs: road 0 at station `s` (right-hand lane, `dir` +1 along s;
 /// the follower drives the lead-in), or level asphalt (the lot's surface, open space).
@@ -3042,11 +3075,12 @@ pub fn stick_pulse(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground, kmh: f64,
             break;
         }
     }
-    pend_of(&after, 0.4, spun)
+    // (what is left of the way into the lane when the pulse comes turns the other way: not the response)
+    let from = after.iter().position(|r| r * amp > 0.0).unwrap_or(0);
+    pend_of(&after[from..], 0.4, spun)
 }
 
-/// (ii) Full throttle in 1st from 20 km/h, a full stick tap left (0.1 s, as in the
-/// recording at 22.2 s) then the stick centred, for 3 s or to 7000 rpm: the yaw-rate
+/// (ii) Full throttle in 1st from 20 km/h, a full stick tap left (0.1 s) then the stick centred, for 3 s or to 7000 rpm: the yaw-rate
 /// extrema and peak-to-peak from 0.5 s after the tap [deg/s].
 pub fn stick_launch(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground) -> Pend {
     let _ = stick_start(env, sim, p, g, 20.0, Some(1), 0.0);
@@ -3152,11 +3186,8 @@ pub fn stick_recover_catch(
 
 /// Speeds of the hands-off pulses [km/h].
 pub const PEND_KMH: [f64; 8] = [30.0, 60.0, 80.0, 100.0, 120.0, 140.0, 170.0, 200.0];
-/// Road stations of the pulses: the two longest straights of road 0 (14030-14550, plan
-/// radius over 850 m, westbound; 1850-2200, over 650 m, eastbound). The recording's own
-/// stretches (25100, 26400) are bends of 61 and 82 m radius, which a car with the stick
-/// centred leaves within a second whatever the law.
-pub const PEND_ROAD: [Ground; 2] = [Ground::Road(14450.0, -1.0), Ground::Road(1950.0, 1.0)];
+/// Where on the straight the pulses are: westbound and eastbound.
+pub const PEND_ROAD: [Ground; 2] = [Ground::Road(400.0, -1.0), Ground::Road(200.0, 1.0)];
 
 /// All stick pendulum cases for setup `p`.
 #[derive(Clone, Debug, Default)]
@@ -3164,7 +3195,7 @@ pub struct PendReport {
     pub grounds: Vec<Ground>,
     /// Per ground and speed.
     pub pulse: Vec<Vec<Pend>>,
-    /// Road 14450 and lot.
+    /// Road and lot.
     pub launch: Vec<Pend>,
     /// 35 and 80 km/h.
     pub recover: Vec<Pend>,
@@ -3297,7 +3328,7 @@ pub fn pend_table(name: &str, r: &PendReport, kmh: &[f64]) -> String {
             );
         }
     }
-    for (i, n) in ["road 14450", "lot"].iter().enumerate() {
+    for (i, n) in ["road", "lot"].iter().enumerate() {
         let l = &r.launch[i];
         let _ = writeln!(
             o,
@@ -3388,7 +3419,7 @@ pub const T90_SLIP_LAW: [f64; 2] = [0.353, 0.417];
 #[test]
 #[ignore]
 fn stick_pendulum_report() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let drift =
         crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
             .unwrap()
@@ -3682,7 +3713,7 @@ pub fn flick_table(name: &str, r: &FlickReport) -> String {
 /// recovered exactly as with the plain stick (the stick centred, and a flicked catch).
 #[test]
 fn flick_steering_evaluated() {
-    let Some(env) = Env::load() else { return };
+    let env = Env::load();
     let r = flick_report(&env, &road_setup());
     println!("{}", flick_table("road", &r));
     let mut fail = Vec::new();
@@ -3735,161 +3766,4 @@ fn flick_steering_evaluated() {
         }
     }
     assert!(fail.is_empty(), "{fail:#?}");
-}
-
-/// (iv) The owner's drive 21 (`target/drive21_pendulum.csv`, a copy of the recording) from
-/// its recorded state at `t0`: position, heading (the velocity's direction), body velocity,
-/// yaw rate, gear and road-wheel angle; then its stick, triggers and gear changes replayed
-/// open loop to `t1` with the game's shaping and setup `p`. Rows (t, yaw rate [rad/s], rear
-/// slip angle [deg], steer) replayed and recorded; None without the file.
-pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../target/drive21_pendulum.csv"
-    );
-    let text = std::fs::read_to_string(path).ok()?;
-    let mut lines = text.lines();
-    let head: Vec<&str> = lines.next()?.split(',').collect();
-    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
-    let rows: Vec<Vec<f64>> = lines
-        .map(|l| {
-            l.split(',')
-                .map(|x| x.trim().parse().unwrap_or(f64::NAN))
-                .collect()
-        })
-        .collect();
-    let k0 = rows.iter().position(|r| r[0] >= t0)?;
-    let (r0, rp, rn) = (&rows[k0], &rows[k0 - 1], &rows[k0 + 1]);
-    let (cx, cz) = (col("x"), col("z"));
-    let (dx, dz) = (rn[cx] - rp[cx], rn[cz] - rp[cz]);
-    let mut sim = Sim::new();
-    sim.set_scene(SceneId::TusaCefalu).ok()?;
-    let mut q = p.clone();
-    q.start_gear = r0[col("gear")] as i32;
-    sim.cars[0].car = Car::new(q);
-    sim.cars[0].car.set_terrain(sim.terrain.clone());
-    sim.layout = Layout::default();
-    // The heading: whichever sense of the teleport yaw puts the nose along the velocity.
-    let mut yaw = (-dz).atan2(dx);
-    for cand in [(-dz).atan2(dx), dz.atan2(dx)] {
-        sim.teleport(0, [r0[cx], r0[cz]], cand);
-        let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
-        if (f.x * dx + f.z * dz) / dx.hypot(dz) > 0.99 {
-            yaw = cand;
-            break;
-        }
-    }
-    sim.teleport(0, [r0[cx], r0[cz]], yaw);
-    let hold = RawInput {
-        brake: 1.0,
-        direct_pedals: true,
-        direct_steer: true,
-        ..Default::default()
-    };
-    for _ in 0..300 {
-        sim.tick(&hold);
-    }
-    sim.cars[0].car.set_motion(
-        Vector3::new(r0[col("vx")], 0.0, r0[col("vz")]),
-        Vector3::new(0.0, r0[col("yaw_rate")], 0.0),
-    );
-    sim.cars[0].controller.reset();
-    sim.cars[0]
-        .controller
-        .hands_mut()
-        .take_wheel_at(r0[col("steer")]);
-    let mut gear = sim.cars[0].car.gear();
-    let mut t_sim = t0;
-    let mut out = Vec::new();
-    let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
-    for r in &rows[k0..] {
-        if r[0] > t1 {
-            break;
-        }
-        let analog = r[col("analog")] > 0.5;
-        let raw = RawInput {
-            steer: r[1],
-            throttle: r[2],
-            brake: r[3],
-            handbrake: r[4],
-            analog_steer: analog,
-            analog_pedals: analog,
-            ..Default::default()
-        };
-        let g = r[col("gear")] as i32;
-        if g > 0 {
-            while gear < g {
-                sim.cars[0].queue_shift(true);
-                gear += 1;
-            }
-            while gear > g {
-                sim.cars[0].queue_shift(false);
-                gear -= 1;
-            }
-        }
-        while t_sim < r[0] {
-            sim.tick(&raw);
-            t_sim += DT;
-        }
-        let tl = sim.cars[0].car.telemetry();
-        let rec_ar = 0.5 * (r[col("a_rl")] + r[col("a_rr")]);
-        out.push([
-            r[0],
-            tl.yaw_rate,
-            deg(tl.wheels[2].alpha, tl.wheels[3].alpha),
-            sim.cars[0].controller.hands().steer(),
-            r[col("yaw_rate")],
-            rec_ar.to_degrees(),
-            r[col("steer")],
-        ]);
-    }
-    Some(out)
-}
-
-/// Summary of a replay window: yaw-rate extrema (rad/s, merged by sign, above 0.1), the
-/// largest |rear slip angle| [deg] and |steer|, replayed and recorded.
-pub fn replay_summary(rows: &[[f64; 7]], a: f64, b: f64) -> String {
-    let w: Vec<&[f64; 7]> = rows.iter().filter(|r| (a..=b).contains(&r[0])).collect();
-    let mut o = String::new();
-    for (name, (ri, ai, si)) in [("replayed", (1, 2, 3)), ("recorded", (4, 5, 6))] {
-        let r: Vec<f64> = w.iter().map(|x| x[ri]).collect();
-        let e: Vec<String> = extrema(&r, 0.1)
-            .iter()
-            .map(|x| format!("{x:+.2}"))
-            .collect();
-        let ar = w.iter().fold(0.0f64, |m, x| m.max(x[ai].abs()));
-        let st = w.iter().fold(0.0f64, |m, x| m.max(x[si].abs()));
-        let _ = writeln!(
-            o,
-            "  {name}: yaw extrema [{}] rad/s, max |rear slip| {ar:.1} deg, max |steer| {st:.2}",
-            e.join(" ")
-        );
-    }
-    o
-}
-
-/// The recording replayed (ignored: needs the local copy of the recording).
-#[test]
-#[ignore]
-fn drive21_replay() {
-    if Env::load().is_none() {
-        return;
-    }
-    let p = road_setup();
-    for (t0, t1) in [
-        (225.0, 230.0),
-        (229.5, 237.0),
-        (20.5, 25.0),
-        (28.5, 33.6),
-        (183.5, 186.0),
-    ] {
-        let Some(rows) = replay_drive21(&p, t0, t1) else {
-            println!("no recording");
-            return;
-        };
-        println!(
-            "drive 21 replayed {t0}-{t1} s:\n{}",
-            replay_summary(&rows, t0 + 0.5, t1)
-        );
-    }
 }
