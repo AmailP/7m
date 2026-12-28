@@ -28,8 +28,8 @@ the car's ground alone.
 - The function `course_map` in the function table, key F in the keyboard's data file, its
   words on the help card. F or Esc leaves; the car, its run and its clock are as they were.
 - From a gamepad the left stick's click opens it only while the car stands still in a start
-  box and its run is ready and not started (the owner's ruling of 25 December 2026: "Only
-  inside the box, before accepting the race."); B leaves. A stick, trigger or key held on
+  box and its run is ready and not started (decided on 25 December 2026: only
+  inside the box, before the race is accepted); B leaves. A stick, trigger or key held on
   leaving does nothing to the car until it has been let go once.
 - `--course-map [KM[,HEIGHT]]` opens it at a distance along the course (default the car's
   place along it, else the start), for hidden pictures and scripted runs.

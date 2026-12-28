@@ -216,15 +216,17 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
     for p in c.board.iter().filter(|p| at(**p).1.is_some()) {
         wrong.push(format!("the board at {p:.1?}: on a road"));
     }
-    // (a cone closes a side street: it may stand on that one, not on the road the run goes on)
-    let route = along(&c.route.pts, 1.0, 0.0);
+    // (A cone may stand on the road the run goes on: past a corner the run takes, that road's other arm is closed, and
+    // a row ends at the road's edge. What counts is the width left: a vehicle of 2.5 m, the widest a road of this kind
+    // is for, passes on either side of the run's line. In the towns' streets of the ways in, a gate is narrower: there
+    // the script drives through.)
+    const FREE: f64 = 2.5;
+    let line = along(&c.climb.pts, 0.5, 0.0).into_iter().chain(along(&c.route.pts, 0.5, 0.0)).map(|q| q.0);
+    let line: Vec<_> = line.collect();
     for p in &c.hints {
-        let far = |q: &[f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
-        let on = route.iter().map(|q| q.0).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
-        let its = at(*p).1;
-        let t = w.terrain.tile_at(p[0], p[1]).unwrap();
-        if its.is_some() && its == t.terrain.owner_road(on[0], on[1]) {
-            wrong.push(format!("a cone at {p:.1?}: on the road the run goes on"));
+        let far = line.iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f64::INFINITY, f64::min);
+        if far < FREE {
+            wrong.push(format!("a cone at {p:.1?}: {far:.2} m from the run's line"));
         }
     }
     for [a, b] in c.posts {
@@ -303,8 +305,7 @@ fn the_start_line_cannot_be_driven_round() {
 }
 
 /// The way from the start line up to the route: every one-way street the way it runs, no slope of a quarter or more
-/// on the ground driven on, and its end on the route. (Fails on the set baked on 28 December 2026: 87 % at the
-/// hairpin at (-68711, -36480), where the heights of two streets side by side are 1.7 m apart. A known fault.)
+/// on the ground driven on, and its end on the route.
 #[test]
 fn the_way_out_of_the_box_can_be_driven() {
     use m7_physics::Terrain;
@@ -500,10 +501,11 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     g.go(&along(&r.route.pts, 2.0, 1.8)[..1_000], 0.05);
     g.read(left.0);
     g.put(left.0, left.1, 0.05);
-    let lane = r.on_course(g.sim.roads().unwrap(), left.0).expect("on the course").lane;
-    // (Inland, to where the road's ground is let go.)
+    // (Inland, to where the road's ground is let go. R goes by the last place still on the course.)
     let away = [left.0[0], left.0[1] + 6_000.0];
-    g.go(&along(&[left.0, away], 5.0, 0.0), 0.05);
+    let inland = along(&[left.0, away], 5.0, 0.0);
+    let lane = inland.iter().map_while(|q| r.on_course(g.sim.roads().unwrap(), q.0)).last().expect("on the course").lane;
+    g.go(&inland, 0.05);
     g.sim.advance(0.0, &Default::default());
     g.sim.reset_in_place(0);
     g.t += 0.05;
@@ -681,8 +683,7 @@ fn write_the_ground_round_places() {
         };
         let roads: Vec<_> = roads.into_iter().filter_map(of).collect();
         // (the surface every quarter of a metre in a square of 100 m, a letter each: what the car drives on, and what
-        // not; a capital where it is the road the run goes on beside it, as `the_board_the_gates_and_the_cones_fit`
-        // asks)
+        // not; a capital where it is the road the run goes on beside it)
         let mut ground = String::with_capacity(400 * 401);
         let run: Vec<_> = route.iter().map(|q| q.0).filter(|q| near(q, p)).collect();
         for k in 0..400 {

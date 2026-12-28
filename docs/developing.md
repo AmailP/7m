@@ -1811,7 +1811,8 @@ names an earlier version that drives the same course (with the file's version it
 written for), so times saved under it stay current while the file is as written.
 
 `M7_COURSE=draft.json` has the brick tests read a draft of the course in place of the game's file. Drafts are kept in
-`assets/challenges/drafts/`, which the game does not read; when one is taken over, the length and the words in
+`assets/challenges/drafts/`, which the game does not read; when one is taken over it becomes `coast.json` without a
+`same_as` (it is another course: old times are not its), and the length and the words in
 `list.json` change with it. Two more, run by name, help to make one:
 `a_script_drives_the_whole_run_and_touches_no_cone` drives the course with the car's physics and the cones out (seven
 minutes; `M7_FROM=24000` starts there and `M7_TO=24300` ends there, in metres; `M7_CAR=camoscio` takes that car, its
@@ -1835,7 +1836,7 @@ cargo test --release -p m7-app road_course -- --nocapture
 ```
 
 The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
-(the file's `cones`: a row across each side road meeting the route, out only while a
+(the file's `cones`: rows across the side roads meeting the run, out only while a
 run's clock is going, `Sim::hint_cones`) come from the same file. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
 The log has one `timed run:` line for the start, each split, the finish (with its verdict)
 and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the

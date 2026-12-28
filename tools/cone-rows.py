@@ -22,7 +22,7 @@ import math
 import re
 import sys
 
-# At most this far apart [m]: the owner's word for the coast run's rows (25 December 2026).
+# At most this far apart [m]: decided for the coast run's rows on 25 December 2026.
 SPACING = 1.8
 # From the edge of the course's asphalt to a cone's middle [m] (a choice: its foot reaches 0.17 m).
 SET_BACK = 0.5

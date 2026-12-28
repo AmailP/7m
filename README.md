@@ -159,7 +159,7 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 ![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
 
 On the coast road a timed run goes from the restaurant on the Lampare beach at Castel di
-Tusa, up the village's streets and along the SS113 into Cefalù's old town, 24.1 km with
+Tusa, through the village and along the SS113 into Cefalù's old town, 24.4 km with
 ten splits at named places on the way, and keeps records by car and by driver
 (`7m --scene world --at lampare`; see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).

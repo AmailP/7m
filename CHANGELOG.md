@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.4 km in all, and cones
+  close the side streets all along, in the towns too, 902 of them (there were 102). The way into Cefalù by Via
+  Giovanni Meli stays open through a gap of 3.3 m. Best times start afresh; those of the course before stay in the records.
 - The course map (F): the game holds still and a camera flies free over the scene, with
   the timed run's course drawn over it: the main way, the other ways in, the cones, the
   off-route limit, the start, the splits and the finish. A left click drops a numbered
@@ -113,7 +116,7 @@
   and the packages carry the bricks in place of the scene files. The web version has the
   parking lot alone until it reads bricks.
 - The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
-  box, the climb, every split, the finish, the hint cones, R at 10 s, the same best times
+  box, the climb, every split, the finish, the hint cones, R at 10 s, best times
   and ghosts. The records pane's Go and the globe's ring at Lampare reach it from anywhere
   in the world scene, the lot's deck and the Busa included.
 - A challenge's start box, flag, START board, minimap dot and arrow, and its ring on the

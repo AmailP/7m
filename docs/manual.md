@@ -988,9 +988,9 @@ to the lot's wall.
 ### The coast road: Lampare to Cefalù
 
 On the coast road, in the world scene (`--scene world --at lampare`, or **Go** in the records), there is a timed run from the restaurant on
-the Lampare, the fishing beach below the castle at Castel di Tusa, up the village's
-streets to the SS113, west along it to Cefalù and through the town to Via Vittorio
-Emanuele by the shore: 24.1 km with ten splits on the way.
+the Lampare, the fishing beach below the castle at Castel di Tusa, through the village
+to the SS113, west along it to Cefalù and through the town to Via Vittorio
+Emanuele by the shore: 24.4 km with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
@@ -1017,29 +1017,30 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   kept under the name you give, the game's one driver's name (also set in the Records
   tab, below). The restart key puts the car back in the box with the run armed again
   under the same name.
-- **The climb**: from the line the run follows the loop the way it runs, up Via Cesare
-  Battisti to the junction under the railway, west along the street above the beach, up
-  Via Turrisi's one-way upper piece and down Via Turrisi to the SS113: about 540 m, at
-  most 18 % steep, then west along the coast road. There are no splits and no cones on the
-  climb; the readout counts the distance from the start line along it.
+- **Out of Castel di Tusa**: from the line the run follows the loop the way it runs, up Via Cesare
+  Battisti to the junction under the railway, then Via Stazione to the SS113, which is Via
+  Nazionale in the village: 459 m, at
+  most 11 % steep, then west along the coast road. There are no splits on
+  this stretch; the readout counts the distance from the start line along it.
 - **Into Cefalù**: the finish line crosses Via Vittorio Emanuele, the narrow one-way
   street along the shore in the old town, between the houses, 45 m north of its corner
   with Piazza Garibaldi. Two ways lead there from the SS113, and the line counts
   whichever way you cross it:
-  - **the main road** (the course's own, 940 m): off the SS113 at km 23.18 into Via
+  - **the main road** (the course's own, 925 m): off the SS113 at km 23.51 into Via
     Gibilmanna, down Viale Mazzini, round Piazza A. Diaz and Piazza Garibaldi and north
     up Via Vittorio Emanuele to the line. The course's length and the readout's distances
     are measured this way.
-  - **Via Giovanni Meli** (2.34 km, 1.1 km earlier off the SS113, at km 22.07): down Via
+  - **Via Giovanni Meli** (2.34 km, 1.1 km earlier off the SS113, at km 22.40): down Via
     Giovanni Meli where the main road bends, Via Prof. Domenico Portera, Via Giudecca,
     Via Candeloro, Via Veterani and Via Vittorio Emanuele from the north, the last 17 m
-    against the street's one-way, to the line. On this way the readout's distance to the
+    against the street's one-way, to the line. Where it leaves the SS113 the cones leave a
+    gap of 3.3 m. On this way the readout's distance to the
     finish is this way's.
 - **In the towns any street will do**: in Castel di Tusa, from the start to where its
-  houses along the coast road end (1.1 km from the start), and in Cefalù, from the fork
+  houses along the coast road end (1.4 km from the start), and in Cefalù, from the fork
   at Via Giovanni Meli to the finish, you may take any of the town's streets: the run is
-  not called off the route anywhere within 400 m of the course there, no split stands
-  in either town, and no cones close a street that stays in the town.
+  not called off the route anywhere within 400 m of the course there, and no split stands
+  in either town. Cones close the side streets there too, but they only show the way.
 - **On the road**: the start line and the finish line are chequered bands painted across
   the carriageway under a gate over the road (two slim grey posts on the pavements, or
   just past the verges where there is none, or against a house at the road's edge, and
@@ -1047,16 +1048,13 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   start, chequered at the finish); each split is a
   yellow band across the carriageway (across both, where the road is divided). The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
-- **Route hints**: during a run, every side road that meets the route on the
-  way out of the towns (17 of them on this scene; in the towns every side road that meets
-  the route stays in its town, so none there) has a row of cones across it, about 4 m
-  in from the edge of the main road, across its verges and pavements too, no more than
-  1.6 m apart, so the way on is the
+- **Route hints**: during a run, rows of cones close the side roads that meet the run, on
+  the coast road, in the towns and along both ways into Cefalù: 902 cones, in straight rows from edge to
+  edge, no more than about 1.8 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
   a hint, not a rule. They come out when the run is started in the box, stand up
-  afresh at the start line, and are taken in at the finish and when the run is left. The side roads are found from the scene's own roads, so a new scene
-  file moves them; one that runs beside the main road for its first 80 m (a lay-by, a
-  frontage lane) gets none.
+  afresh at the start line, and are taken in at the finish and when the run is left.
+  Each stands where the course's file has it.
 - **Splits**: at each one the readout shows its time and, when this car has a record on
   this course, the difference to that record's time at the same split (minus: ahead);
   the difference then stays beside the clock until the next split, green when ahead,
@@ -1071,22 +1069,22 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   | km | split | where the name comes from |
   | --- | --- | --- |
   | 0.00 | start: Lampare | the forecourt of the restaurant on the beach "Lampare" |
-  | 0.54 | (the SS113) | where Via Turrisi meets the coast road; no split |
-  | 2.13 | Camping Lo Scoglio | the scene's campsite |
-  | 3.59 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
-  | 5.30 | Milianni | the scene's hamlet |
-  | 7.83 | Ponte Pollina | the scene's bridge over the Pollina |
-  | 10.60 | Spiaggia Rais Gerbi | the beach of that name on the map |
-  | 13.20 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
-  | 15.29 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
-  | 17.52 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
-  | 19.62 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
-  | 21.69 | Contrada San Cosimo | the scene's hamlet |
-  | 22.07 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
-  | 23.18 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
-  | 24.13 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
+  | 0.46 | (the SS113) | where Via Stazione meets the coast road; no split |
+  | 2.46 | Camping Lo Scoglio | the scene's campsite |
+  | 3.91 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
+  | 5.62 | Milianni | the scene's hamlet |
+  | 8.15 | Ponte Pollina | the scene's bridge over the Pollina |
+  | 10.92 | Spiaggia Rais Gerbi | the beach of that name on the map |
+  | 13.52 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
+  | 15.61 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
+  | 17.84 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
+  | 19.94 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
+  | 22.01 | Contrada San Cosimo | the scene's hamlet |
+  | 22.40 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
+  | 23.51 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
+  | 24.44 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
-  The splits are about 2 km apart (1.45 to 2.77 km; 2.44 km from the last to the
+  The splits are about 2 km apart (1.46 to 2.77 km; 2.42 km from the last to the
   finish). Other named places were left out
   where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
   Milianni), Finale and the beaches of Costa Turchina, Torre Conca, Ai Pini, Santa Maria
@@ -1108,8 +1106,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
-  notes. Times set on scene pack 6 stay current with the course read from its file: the
-  file names pack 6's course as its own. A copy you have edited is a new course, with its
+  notes. The course through Via Stazione with its 902 cones is a new one again: times set on the course before it
+  stay in the pane under that one. A copy you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
