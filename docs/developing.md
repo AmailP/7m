@@ -221,7 +221,8 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   default in one place is said in a data file given to a baker at each run, one for each baker, and never compiled in.
   `packaging/inputs/osm-edits.json` is for `m7-osm`, in the map's own form and drawn from the map alone: an area whose houses
   are rows (`7m:houses_in_rows`). `packaging/inputs/open-rules.ron` is for `m7-open`, by coordinates and drawn from the heights alone: an
-  area where a town's blocks that the map leaves out get houses (`houses_from_lidar`). What they say is in the
+  area where a town's blocks that the map leaves out get houses (`houses_from_lidar`), a level platform (`platforms`), and
+  ground that is paved (`paved`: an outline of up to 250 m, of `asphalt` or `setts`; the ground keeps its measured heights). What they say is in the
   bricks, and the join reads it there. A new area needs no build: `tools/made-up-area/` is one, with all its files, and
   `tools/test-made-up-area.sh` bakes it with both bakers and joins it. A rule that is about nothing in a run is a
   printed line, a fault in a file stops the run. A house goes by its middle. With `houses_from_lidar`, keep an

@@ -1168,6 +1168,10 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
     for l in lands(map) {
         fill(&rings(&l.rings), &w, |n| kind[n] = Some(l.kind));
     }
+    // (a rule's paving lies on whatever the map says is there)
+    for p in &land.ground.paved {
+        fill(&[metres(&p.outline)], &w, |n| kind[n] = Some(land::PARKING));
+    }
     let mut house = vec![1e9f32; w.len()];
     for h in &map.houses {
         fill(&[metres(&h.pts)], &w, |n| house[n] = 0.0);
