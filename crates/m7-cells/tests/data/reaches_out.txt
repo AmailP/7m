@@ -13,8 +13,9 @@ m7-osm-format/lib.rs: pub const LICENCE: &str = include_str!("../../../packaging
 m7-open-format/lib.rs: pub const LICENCE: &str = include_str!("../../../packaging/world/v12/LICENCE-open.txt");
 m7-osm/lib.rs: use m7_inputs::{Form, Inputs, Takes};
 m7-osm/lib.rs: pub const TAKES: Takes = Takes { licences: &["ODbL 1.0"], roles: &[("map", Form::MapExtract)], keys: &[] };
-m7-osm/lib.rs: pub struct Sources(Inputs);
-m7-osm/lib.rs: Inputs::open(root, &TAKES, reviewed, described).map(Sources)
+m7-osm/lib.rs: pub struct Sources(Inputs, Edits, String);
+m7-osm/lib.rs: let (line, text) = m7_inputs::beside(rules, root)?;
+m7-osm/lib.rs: Ok(Sources(Inputs::open(root, &TAKES, reviewed, described)?, edits, line))
 m7-osm/main.rs: let args: Vec<String> = std::env::args().skip(1).collect();
 m7-osm/main.rs: m7_inputs::apart(&Path::new(out).join("osm"), Path::new(input))?;
 m7-osm/main.rs: std::process::exit(1);
@@ -24,9 +25,10 @@ m7-open/heights.rs: fn with(path: &'a str, h: &Head, s: &Source) -> Result<Tile<
 m7-open/lib.rs: use m7_inputs::{Form, Inputs, Takes};
 m7-open/lib.rs: pub const TAKES: Takes = Takes {
 m7-open/lib.rs: roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff)],
-m7-open/lib.rs: pub struct Sources(Inputs);
-m7-open/lib.rs: Sources::of(Inputs::open(root, &TAKES, reviewed, described)?)
-m7-open/lib.rs: fn of(i: Inputs) -> Result<Sources, String> {
+m7-open/lib.rs: pub struct Sources(Inputs, Rules, String);
+m7-open/lib.rs: let (line, text) = m7_inputs::beside(rules, root)?;
+m7-open/lib.rs: Sources::of(Inputs::open(root, &TAKES, reviewed, described)?, told, line)
+m7-open/lib.rs: fn of(i: Inputs, rules: Rules, line: String) -> Result<Sources, String> {
 m7-open/lidar.rs: use m7_inputs::{Entry, Inputs, Source};
 m7-open/lidar.rs: pub inputs: &'a Inputs,
 m7-open/lidar.rs: fn copies(s: &Source) -> Result<Option<f64>, String> {

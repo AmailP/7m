@@ -550,7 +550,7 @@ pub mod paint {
     pub const SETTS: u8 = 7;
 }
 
-/// How a house is drawn beyond its shape and colours. The join sets it (`join::Area`); a scene file
+/// How a house is drawn beyond its shape and colours. The join sets it from the house's tags; a scene file
 /// does not hold it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Marks {

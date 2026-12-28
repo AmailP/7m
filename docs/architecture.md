@@ -57,6 +57,24 @@ OSM -------------------/
 The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
 ourselves goes to the baker whose source it overrides, in that source's form (none is in either so far). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
+
+A set of bricks has a third folder, `metadata/`, which passes both bakers by:
+
+```
+assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
+```
+
+| Folder | What is in it | Written by | Licence |
+| --- | --- | --- | --- |
+| `osm/` | the map | the ODbL Baker | ODbL 1.0 |
+| `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
+| `metadata/` | what we choose for the game: where a car starts in a place | `m7-metadata`, from `assets/metadata/` | the game's own code's |
+
+The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
+of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
+it: a start names its place by the plain name and a point near it. It holds `starts/` (a file for each level-5 cell); another
+kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
+a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
 The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
 together and which nothing here can make any more, but for the lot's platform (`7m --bake-lot`).
 
@@ -70,10 +88,9 @@ the join (`m7_scene::join`), in this order for one brick:
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
 | `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
-| `rules` | `assets/scene-rules.ron` | what is done otherwise than by default, by area: houses from the lidar in an old town; marks on the houses for how they are drawn (tight rows, taller, balconies, ochre walls) |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
-| `things` | both folders, the roads | houses, walls, bollards, culverts, trees, rails, land cover |
+| `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
 | `signs` | the map, the roads | signs and what they say |
 | `far` | both folders | what is seen from far |
 
@@ -92,7 +109,8 @@ What holds the wall ([design note](superpowers/specs/2026-12-25-sources-apart-de
   the form its folder is said to hold, by content. Anything else stops the bake;
 - a baker names no source, file or place in its code (a test holds this): which sources there are,
   under which licence, and what each folder holds is described beside the lists
-  (`osm-sources.ron`, `open-sources.ron`), and both files are given to the baker at each run; where a GeoTIFF lies, its coordinate system, its scale
+  (`osm-sources.ron`, `open-sources.ron`), and what it does otherwise than by default in one place stands in a rule file of its own
+  (`osm-edits.json`, `open-rules.ron`); all three are given to the baker at each run, and what a rule says is in the bricks; where a GeoTIFF lies, its coordinate system, its scale
   and its no-data value come from the file.
 
 ```mermaid
@@ -148,8 +166,8 @@ flowchart TB
 | `m7-cells` | library | `miniz_oxide` | about 1 700 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 750 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 670 |
-| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 1 950 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems) | about 4 000 |
+| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 700 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 300 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 24 000, of which the join (`join/`) about 5 000 and the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
@@ -610,7 +628,9 @@ Points that hold the design together:
   brick lists (`Bricks::places`; `scene::places`), leaves out a place whose starting brick is absent, adds the
   challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
   `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
-  for the others, and with no list, the headers' places are used.
+  for the others, and with no list, the headers' places are used. Where the set's `metadata/starts/<token>.json`
+  (`m7_scene::metadata`, `Bricks::starts`) has a start for a place, the car is put exactly there (`scene::started`, and
+  `World::layout` for the world's opening); a file that is not right is named in the log and left out.
   The globe shows one of two sources, this machine's bricks or the online ones
   (`world_fetch::Side`), each read by a `Fetcher` of its own; a jump opens its world at that
   source's folder (`globe_jump::start` → `Sim::set_world_at` → `world_store::open_at`, kept by

@@ -194,6 +194,7 @@ pub fn house(w: &Feature) -> Tags {
     t.say(key::ROOF_COLOUR, colour(w, "roof:colour"));
     t.say(key::MADE, made(w, "building:material"));
     t.say(key::ROOF_MADE, made(w, "roof:material"));
+    t.say(key::IN_ROWS, w.is(crate::edits::IN_ROWS, &["yes"]).then_some(1));
     t
 }
 

@@ -41,7 +41,7 @@ pub struct Element {
 }
 
 /// The point of a JSON object with `lat` and `lon`; None where it has none.
-fn point(q: &serde_json::Value) -> Result<Option<Point>, String> {
+pub fn point(q: &serde_json::Value) -> Result<Option<Point>, String> {
     let (Some(lat), Some(lon)) = (q["lat"].as_f64(), q["lon"].as_f64()) else { return Ok(None) };
     let p = Point { lat: (lat * UNIT).round() as i32, lon: (lon * UNIT).round() as i32 };
     if [p.lat as f64 / UNIT, p.lon as f64 / UNIT] != [lat, lon] {
@@ -103,6 +103,35 @@ impl Map {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.elements.len()
+    }
+
+    /// The houses, and the middle of the box round each: latitude and longitude [1e-7 degree].
+    pub fn houses(&self) -> Vec<((Shape, u64), [i32; 2])> {
+        let house = |e: &&Element| e.shape != Shape::Node && e.tags.get("building").is_some_and(|b| b != "no");
+        let all = self.elements.iter().filter(|e| house(&e.1));
+        all.map(|(k, e)| {
+            let pts = || e.lines.iter().flatten().map(|p| [p.lat, p.lon]);
+            let mid = |d: usize| pts().map(|p| p[d] as i64).min().zip(pts().map(|p| p[d] as i64).max()).map_or(0, |(a, b)| (a + b).div_euclid(2) as i32);
+            (*k, [mid(0), mid(1)])
+        })
+        .collect()
+    }
+
+    /// Gives an element a tag.
+    pub fn say(&mut self, of: (Shape, u64), key: &str, value: &str) {
+        if let Some(e) = self.elements.get_mut(&of) {
+            e.tags.insert(key.into(), value.into());
+        }
+    }
+
+    #[cfg(test)]
+    pub fn tags(&self, of: (Shape, u64)) -> Option<&BTreeMap<String, String>> {
+        self.elements.get(&of).map(|e| &e.tags)
+    }
+
+    #[cfg(test)]
+    pub fn set_tags(&mut self, of: (Shape, u64), tags: BTreeMap<String, String>) {
+        self.elements.get_mut(&of).unwrap().tags = tags;
     }
 
     /// The level-5 cells anything of the map lies in.

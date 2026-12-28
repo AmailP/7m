@@ -17,7 +17,7 @@ const WALLED: [(&str, &[&str]); 6] = [
     ("m7-osm-format", &["m7-cells"]),
     ("m7-open-format", &["m7-cells"]),
     ("m7-osm", &["m7-cells", "m7-inputs", "m7-osm-format", "serde_json"]),
-    ("m7-open", &["crs-definitions", "flate2", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ruzstd", "tiff", "weezl"]),
+    ("m7-open", &["crs-definitions", "flate2", "m7-cells", "m7-inputs", "m7-open-format", "proj4rs", "ron", "ruzstd", "serde", "tiff", "weezl"]),
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs.
@@ -262,12 +262,21 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     assert!(sources.len() >= 4 && places.len() > 700);
     // (what a folder is to a baker, which two folders happen to be called too)
     places.retain(|p| !["ground", "surface"].contains(&p.as_str()));
+    // The coordinates in the rule files.
+    let numbers: BTreeSet<String> = ["osm-edits.json", "open-rules.ron"]
+        .iter()
+        .flat_map(|f| {
+            let t = std::fs::read_to_string(crates().join("../packaging/inputs").join(f)).unwrap();
+            t.split(|c: char| !c.is_ascii_digit() && c != '.').filter(|n| n.len() >= 7).map(String::from).collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(numbers.len() > 50);
     let mut found = Vec::new();
     for (name, _) in WALLED {
         for p in std::fs::read_dir(crates().join(name).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.ends_with("outside.rs")) {
             let t = std::fs::read_to_string(&p).unwrap();
             for l in code(name, &t).unwrap().lines().map(str::trim).filter(|l| !l.starts_with("//")) {
-                if let Some(n) = named(l, &sources, &places) {
+                if let Some(n) = named(l, &sources, &places).or_else(|| numbers.iter().find(|n| l.replace('_', "").contains(*n))) {
                     found.push(format!("{n}: {l}"));
                 }
             }
@@ -281,6 +290,32 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     for l in [format!("if name == \"{}\" {{", sources.first().unwrap()), format!("const F: &str = \"{place}\";"), format!("let at = \"x/{place}\";"), "const DIR: &str = \"copernicus\";".to_string()] {
         assert!(named(&l, &sources, &places).is_some(), "{l}");
     }
+}
+
+/// The third folder of a set, `metadata/`, is what we choose for the game: no baker knows of it, and
+/// what its sources (`assets/metadata/`) say is compiled into no program.
+#[test]
+fn what_we_choose_for_the_game_is_no_bakers_and_in_no_program() {
+    let (mut found, mut known) = (Vec::new(), 0);
+    let mut todo: Vec<PathBuf> = std::fs::read_dir(crates()).unwrap().map(|e| e.unwrap().path().join("src")).filter(|p| p.is_dir()).collect();
+    while let Some(at) = todo.pop() {
+        for p in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let t = std::fs::read_to_string(&p).unwrap();
+                let walled = WALLED.iter().any(|w| p.starts_with(crates().join(w.0)));
+                known += usize::from(t.contains("metadata::starts_of"));
+                // (the path may stand on another line, or after a macro of its own)
+                let embeds = t.split("include").skip(1).filter(|r| r.split(';').next().unwrap().contains("assets/metadata"));
+                found.extend(embeds.map(|r| format!("{}: include{}", p.display(), r.lines().next().unwrap())));
+                let bakes = |l: &str| walled && ["\"metadata", "metadata/", "LICENCE-metadata"].iter().any(|w| l.contains(w));
+                found.extend(t.lines().filter(|l| bakes(l)).map(|l| format!("{}: {}", p.display(), l.trim())));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    assert!(known > 0, "the game reads it by another name: this test looks for the wrong one");
 }
 
 /// A file without its module of tests: from its first line to the first that closes at the margin.

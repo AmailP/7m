@@ -1,12 +1,14 @@
 //! The rule of `open/`, held from outside: it is made from the files of the CC Baker's own
-//! input folder and nothing else, and says what they say. A made-up slope by the coast at
+//! input folder and the rules given for them, nothing else, and says what they say. A made-up slope by the coast at
 //! 38.03 N, 14.13 E.
 
 use crate::{geo, write, Region, Sources, TAKES};
+use m7_cells::cut::Cutter;
 use m7_cells::object::{index_of, INDEX, LEVEL};
-use m7_cells::s2cell::Cell;
+use m7_cells::s2cell::{latlon_of_xyz, Cell};
+use m7_cells::s2frame::S2Frame;
 use m7_inputs::{sha256, Form, Inputs, LIST};
-use m7_open_format::{frame_of, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use m7_open_format::{frame_of, Area, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -156,7 +158,7 @@ impl Made {
 
 /// An input folder held to these descriptions and this list.
 fn held_to(root: &Path, described: &str, reviewed: &str) -> Result<Sources, String> {
-    Sources::of(Inputs::held_to(root, &TAKES, &format!("[{described}]"), reviewed)?)
+    Sources::of(Inputs::held_to(root, &TAKES, &format!("[{described}]"), reviewed)?, crate::rules::Rules::default(), String::new())
 }
 
 /// An input folder of these files, and its list.
@@ -895,4 +897,62 @@ fn the_licence_names_every_source_and_not_the_map() {
     for other in ["OpenStreetMap", "ODbL", "Regione", "AGEA", "photo"] {
         assert!(!LICENCE.contains(other), "the text of open/ names {other}");
     }
+}
+
+/// An area of the rules is in each brick it reaches into, cut at the line between them, and nothing else of a
+/// brick changes; one that is about nothing is said.
+#[test]
+fn an_area_of_the_rules_is_in_the_bricks_it_lies_in() {
+    use crate::rules::Rules;
+    let s = sources(&together(&[&scene(400, 0.0, 0.0)]));
+    let plain = super::compile(&s, &[]).unwrap();
+    assert!(plain.idle.is_empty() && ground(&plain.objects).iter().all(|g| g.1.areas.is_empty()));
+    // A box of 100 m round the middle of a side of the first brick that has measured ground on both sides, and
+    // one far off.
+    let grounds: BTreeMap<Cell, Ground> = ground(&plain.objects).into_iter().collect();
+    let has = |f: &S2Frame, p: [f64; 2]| grounds.get(&f.cell(p[0], p[1], LEVEL)).and_then(|g| g.nodes.get((p[0] / NODE).round() as i64, (p[1] / NODE).round() as i64)).is_some();
+    let c = *grounds.keys().next().unwrap();
+    let f = frame_of(c);
+    let g = &grounds[&c].nodes;
+    let node = |n: usize| [(g.i0 + (n % g.ni) as i64) as f64 * NODE, (g.k0 + (n / g.ni) as i64) as f64 * NODE];
+    let box_of = |p: [f64; 2]| [[-50.0, -50.0], [50.0, -50.0], [50.0, 50.0], [-50.0, 50.0]].map(|d| [p[0] + d[0], p[1] + d[1]]);
+    let all_there = |p: [f64; 2]| box_of(p).iter().all(|q| has(&f, *q));
+    let inner = (0..g.v.len()).map(node).find(|p| all_there(*p) && box_of(*p).iter().all(|q| f.cell(q[0], q[1], LEVEL) == c)).expect("a place in one brick");
+    let corners = |p: [f64; 2]| box_of(p).map(|q| latlon_of_xyz(f.xyz(q[0], q[1]))).map(|q| format!("({:.7}, {:.7})", q[0], q[1])).join(", ");
+    let text = |outlines: &[String]| format!("(drawn_from: \"a test\", areas: [{}])", outlines.iter().enumerate().map(|(n, o)| format!("(label: \"area {n}\", houses_from_lidar: true, outline: [{o}])")).collect::<Vec<_>>().join(", "));
+    let Sources(inputs, ..) = s;
+    let told = Sources(inputs, Rules::of(&text(&[corners(inner), "(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)".into()])).unwrap(), String::new());
+    let made = super::compile(&told, &[]).unwrap();
+    assert!(made.idle.iter().any(|l| l.starts_with("area 1: no measured ground")) && !made.idle.iter().any(|l| l.starts_with("area 0: no measured")), "{:?}", made.idle);
+    for (cell, mut g) in ground(&made.objects) {
+        let areas = std::mem::take(&mut g.areas);
+        assert_eq!(g, grounds[&cell]);
+        assert_eq!(areas.len(), (cell == c) as usize, "{}", cell.token());
+        for a in areas {
+            let want = box_of(inner).map(|p| p.map(|v| (v * 100.0).round() as i32));
+            assert!(a.outline.len() == 4 && a.outline.iter().all(|p| want.iter().any(|q| (p[0] - q[0]).abs() <= 2 && (p[1] - q[1]).abs() <= 2)), "{a:?}");
+        }
+    }
+}
+
+/// An outline over the line between two cells is cut there: the parts have no more than the line in common,
+/// and together the area of the whole.
+#[test]
+fn an_area_is_cut_at_the_line_between_two_bricks() {
+    let c = Cell::from_token("13173bc").unwrap();
+    let f = frame_of(c);
+    let k = f.corners(c);
+    let m = [0, 1].map(|d| 0.5 * (k[0][d] + k[1][d]));
+    let whole = [[-80.0, -60.0], [70.0, -90.0], [90.0, 50.0], [-40.0, 80.0]].map(|d| [m[0] + d[0], m[1] + d[1]]);
+    let outline = whole.map(|p| latlon_of_xyz(f.xyz(p[0], p[1])).map(|v| (v * 1e7).round() as i32)).to_vec();
+    let a = crate::rules::Area { label: String::new(), outline, houses_from_lidar: true };
+    let size = |r: &[[f64; 2]]| 0.5 * (0..r.len()).map(|n| r[n][0] * r[(n + 1) % r.len()][1] - r[(n + 1) % r.len()][0] * r[n][1]).sum::<f64>().abs();
+    let round = c.neighbours().into_iter().flatten().chain([c]);
+    let parts: Vec<Area> = round.filter_map(|c| crate::cut_area(&a, &f, &Cutter::new(&f, c))).collect();
+    let sizes: Vec<f64> = parts.iter().map(|p| size(&p.outline.iter().map(|q| [q[0] as f64 / 100.0 - m[0], q[1] as f64 / 100.0 - m[1]]).collect::<Vec<_>>())).collect();
+    let all = size(&whole.map(|p| [p[0] - m[0], p[1] - m[1]]));
+    assert!(sizes.len() == 2 && sizes.iter().all(|s| *s > 1000.0) && (sizes.iter().sum::<f64>() - all).abs() < 10.0, "{sizes:?} of {all}");
+    // On the other side of the earth there is none of it.
+    let far = crate::rules::Area { outline: a.outline.iter().map(|p| [-p[0], p[1] - 1_800_000_000]).collect(), ..a };
+    assert!(crate::cut_area(&far, &f, &Cutter::new(&f, c)).is_none());
 }

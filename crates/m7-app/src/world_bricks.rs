@@ -940,6 +940,8 @@ pub struct Bricks {
     /// The lists of places, with their level-5 cells: those there are, read with the brick
     /// lists.
     pub places: Vec<(Cell, m7_scene::places::List)>,
+    /// Where the car is put for its places, those chosen for the game (`metadata/`).
+    pub starts: Vec<m7_scene::metadata::Start>,
     coarse: Mutex<Vec<((u64, BKind), Arc<Object>)>>,
     full: crate::world_folders::Held<Full>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
@@ -1015,6 +1017,29 @@ fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
     Ok(r)
 }
 
+/// Whether an object could not be read because the set does not have it.
+fn is_absent(e: &str) -> bool {
+    ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a))
+}
+
+/// The starts chosen for the places of level-5 cell `c`. None where the set has no file of them; a file
+/// that is not right is named in the log and left out: its places have the road nearest them.
+fn chosen_starts(root: &Path, c: Cell) -> Vec<m7_scene::metadata::Start> {
+    let rel = m7_scene::metadata::starts_path(c);
+    match crate::world_store::read_object(root, &rel) {
+        Ok(b) => m7_scene::metadata::starts_of(&b).unwrap_or_else(|e| {
+            bevy::log::warn!("{}: {rel} is left out: {e}", root.display());
+            Vec::new()
+        }),
+        Err(e) => {
+            if !is_absent(&e) {
+                bevy::log::warn!("{}: no chosen starts: {e}", root.display());
+            }
+            Vec::new()
+        }
+    }
+}
+
 /// Whether two frames are the same, bit for bit.
 fn same_frame(a: &S2Frame, b: &S2Frame) -> bool {
     let bits = |g: &S2Frame| [g.p0, g.ex, g.ez].map(|v| v.map(f64::to_bits));
@@ -1038,9 +1063,16 @@ impl Bricks {
     /// The regions; with `some`, a level-5 cell that cannot be read is left out, said in the
     /// log, and the others are there without it.
     fn read_regions(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
-        if crate::world_folders::are_at(root) {
-            return Bricks::read_folders(root, some);
+        let two = crate::world_folders::are_at(root);
+        let mut all = if two { Bricks::read_folders(root, some) } else { Bricks::read_lists(root, some) }?;
+        for b in &mut all {
+            b.starts = b.cells.iter().flat_map(|c| chosen_starts(root, *c)).collect();
         }
+        Ok(all)
+    }
+
+    /// The regions of the lists the index names.
+    fn read_lists(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
         type Head = (HashMap<(u64, BKind), u64>, Cell, Scene, S2Frame);
         let list = |c: Cell| -> Result<Head, String> {
             let rel = List::path(c);
@@ -1084,6 +1116,7 @@ impl Bricks {
                     face: first.face,
                     head,
                     places: Vec::new(),
+                    starts: Vec::new(),
                     coarse: Mutex::new(Vec::new()),
                     full: Mutex::new(Vec::new()),
                     drawn: Mutex::new(Vec::new()),
@@ -1100,7 +1133,7 @@ impl Bricks {
             match crate::world_store::read_object(root, &rel).and_then(|b| m7_scene::places::List::from_bytes(&b)) {
                 Ok(l) => b.places.push((c, l)),
                 // (bricks from before the lists: the headers' places)
-                Err(e) if ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a)) => {}
+                Err(e) if is_absent(&e) => {}
                 Err(e) => bevy::log::warn!("places of cell {}: {e}", c.token()),
             }
         }
@@ -1125,6 +1158,7 @@ impl Bricks {
                 face: c.face,
                 head: two.header(first)?,
                 places: Vec::new(),
+                starts: Vec::new(),
                 coarse: Mutex::default(),
                 full: Mutex::default(),
                 drawn: Mutex::default(),
@@ -1211,7 +1245,7 @@ impl Bricks {
             }
             self.lay_coarse(&mut scene, b)?;
             let terrain = m7_scene::join::set_down(&mut scene);
-            // (no core, which is found by a place's name: the houses carry their marks, `join::Area`)
+            // (no core, which is found by a place's name: the houses carry their marks, from their tags)
             let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
             let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
             parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);

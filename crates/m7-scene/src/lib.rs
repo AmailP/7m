@@ -32,6 +32,7 @@ pub mod ground;
 pub mod join;
 pub mod lattice;
 pub mod meshfile;
+pub mod metadata;
 pub mod places;
 pub mod roads;
 pub mod rough;

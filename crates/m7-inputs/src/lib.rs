@@ -207,17 +207,20 @@ pub fn apart(target: &Path, input: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A text a baker is given beside its input folder `root` (a list, a description, its rules): the
+/// line that says which it was, and the text.
+pub fn beside(p: &Path, root: &Path) -> Result<(String, String), String> {
+    // (a folder that approves itself is approved by nobody)
+    apart(p, root)?;
+    let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok((format!("  held to {}, SHA-256 {}\n", p.display(), sha256(t.as_bytes())), t))
+}
+
 impl Inputs {
     /// The input folder `root` of a baker that takes `takes`, held to the files `reviewed` (the
     /// list) and `described` (the sources): [`Inputs::held_to`] their texts.
     pub fn open(root: &Path, takes: &Takes, reviewed: &Path, described: &Path) -> Result<Inputs, String> {
-        let text = |p: &Path| {
-            // (a folder that approves itself is approved by nobody)
-            apart(p, root)?;
-            let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            Ok::<_, String>((format!("  held to {}, SHA-256 {}\n", p.display(), sha256(t.as_bytes())), t))
-        };
-        let ((a, reviewed), (b, described)) = (text(reviewed)?, text(described)?);
+        let ((a, reviewed), (b, described)) = (beside(reviewed, root)?, beside(described, root)?);
         Ok(Inputs { held_to: a + &b, ..Inputs::held_to(root, takes, &described, &reviewed)? })
     }
 

@@ -1,0 +1,7 @@
+{
+ "note": "Made up for a test: beside the main street.",
+ "starts": [
+  {"name": "Borgo Inventato", "near": [47.2005397, -27.35455], "at": [47.1999856, -27.3565297], "heading_deg": 91.5},
+  {"name": "Casale Inventato", "near": [47.1989206, -27.3521744], "at": [47.1991005, -27.3529874], "heading_deg": 180}
+ ]
+}

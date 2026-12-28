@@ -7,7 +7,6 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
-use super::rules::Rules;
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
 use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
@@ -164,34 +163,24 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover), marks: Marks::default() })
 }
 
-/// The houses: the map's. What the lidar shows where the map has none is vegetation ([`trees`]), and is
-/// listed by [`unmapped`]; in an area whose rules say so ([`Rules`]) a town's blocks get houses there ([`lots`]).
-pub fn buildings(frame: &S2Frame, map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, rules: &Rules) -> Vec<Building> {
-    let w = land.win;
-    // (one that lies across an area's outline goes by its middle, which may lie past the ground of this brick:
-    // the neighbour has the same house and must come to the same)
-    let at = |h: &Line| m7_osm_format::middle(&h.pts).map(|v| v as f64 * 0.01);
-    let all = bounds(&map.houses.iter().map(at).chain([w.place(0), w.place(w.len() - 1)]).collect::<Vec<_>>());
-    let rows = rules.within(frame, all, |a| a.houses_in_rows);
-    let raised = rules.within(frame, all, |a| a.houses_raised);
-    let balconies = rules.within(frame, all, |a| a.balconies_facing.is_some());
-    let ochre = rules.within(frame, all, |a| a.ochre_houses);
+/// The houses: the map's, each with the look its tags give it. What the lidar shows where the map has none
+/// is vegetation ([`trees`]), and is listed by [`unmapped`]; in the ground's areas that say so
+/// ([`m7_open_format::Area`]) a town's blocks get houses there ([`lots`]).
+pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Building> {
     let marked = |h: &Line, b: Building| {
-        let p = at(h);
-        let low = b.height < IN_ROWS && h.kind != house::STATION;
-        let marks = Marks {
-            in_rows: low && rows.as_ref().is_some_and(|f| f(p).is_some()),
-            raised: low && raised.as_ref().is_some_and(|f| f(p).is_some()),
-            balconies: balconies.as_ref().and_then(|f| f(p)?.balconies(frame)),
-            ochre: ochre.as_ref().is_some_and(|f| f(p).is_some()),
-        };
-        Building { marks, ..b }
+        let in_rows = h.tags.is(key::IN_ROWS, 1) && b.height < IN_ROWS && h.kind != house::STATION;
+        Building { marks: Marks { in_rows, ..Marks::default() }, ..b }
     };
     let mut out: Vec<Building> = super::side::each(&map.houses, |h| building(h, land).map(|b| marked(h, b))).into_iter().flatten().collect();
-    if let Some(within) = rules.within(frame, all, |a| a.houses_from_lidar) {
+    let areas: Vec<Vec<P2>> = land.ground.areas.iter().filter(|a| a.houses_from_lidar).map(|a| metres(&a.outline)).collect();
+    if !areas.is_empty() {
+        // (one that lies across an area's outline goes by its middle, in every brick that has a part of it)
+        let within = |h: &Line| {
+            let p = m7_osm_format::middle(&h.pts).map(|v| v as f64 * 0.01);
+            areas.iter().any(|a| inside(a, p))
+        };
         let more = lots(map, paved, land, roads);
-        let here = more.iter().filter(|(h, _)| within(at(h)).is_some());
-        out.extend(here.filter_map(|(h, ridge)| Some(marked(h, Building { ridge: *ridge, ..building(h, land)? }))));
+        out.extend(more.iter().filter(|(h, _)| within(h)).filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? })));
     }
     out
 }

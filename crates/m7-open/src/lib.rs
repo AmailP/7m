@@ -9,6 +9,8 @@
 //! - **It knows no source.** Which there are, under which licence, and what each folder holds is
 //!   said in `packaging/inputs/open-sources.ron`; where a file lies, in which coordinates, how
 //!   close its pixels are and how its numbers are heights, by the file itself (`heights.rs`).
+//! - **What it is told beside its sources** ([`rules`]): a file given at each run, with pieces of
+//!   ground by their coordinates and what is switched on there. A brick has the part in its cell.
 //! - **As measured.** No road is cut into the ground and no lake or sea has a bed: both take
 //!   the map. A small hole in the ground is closed from the ground round it (`holes.rs`) before
 //!   anything else is made; a wide one is left a hole.
@@ -30,6 +32,7 @@ mod mosaic;
 mod nodes;
 #[cfg(test)]
 mod outside;
+pub mod rules;
 mod steps;
 mod system;
 mod tiff;
@@ -42,7 +45,8 @@ use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_cells::{geo, geo::FRAME_LEVEL};
 use m7_inputs::{Form, Inputs, Takes};
-use m7_open_format::{frame_of, Far, Ground, Nodes, Object, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, LICENCE, NODE, NONE, POSTS};
+use m7_open_format::{frame_of, Area, Far, Ground, Nodes, Object, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, LICENCE, NODE, NONE, POSTS};
+use rules::Rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -115,6 +119,33 @@ fn cut_step(s: &Step, c: &Cutter) -> Vec<Step> {
         top: p.at.iter().map(|a| between(&s.top, *a)).collect(),
     };
     c.line(&pts).into_iter().map(one).filter(|p| p.pts.windows(2).any(|w| w[0] != w[1])).collect()
+}
+
+/// The part of an area of the rules in a cell; None: none of it.
+fn cut_area(a: &rules::Area, f: &S2Frame, c: &Cutter) -> Option<Area> {
+    let xyz: Vec<[f64; 3]> = a.outline.iter().map(|p| m7_cells::s2cell::xyz_of_latlon(p[0] as f64 / 1e7, p[1] as f64 / 1e7)).collect();
+    // (a frame is good for its own side of the earth alone)
+    if xyz.iter().any(|p| (0..3).map(|k| p[k] * f.p0[k]).sum::<f64>() < 0.9) {
+        return None;
+    }
+    let ring: Vec<[f64; 2]> = xyz.iter().map(|p| f.local_of(*p)).collect();
+    let mut outline: Vec<[i32; 2]> = c.ring(&ring).iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect();
+    outline.dedup();
+    if outline.len() > 1 && outline.first() == outline.last() {
+        outline.pop();
+    }
+    (outline.len() >= 3).then_some(Area { outline, houses_from_lidar: a.houses_from_lidar })
+}
+
+/// Whether one of these nodes that has a value lies in an outline [cm].
+fn any_in(n: &Nodes, outline: &[[i32; 2]]) -> bool {
+    let cm = NODE as i64 * 100;
+    let to = |d: usize| {
+        let of = || outline.iter().map(|p| p[d] as i64);
+        (of().min().unwrap_or(0).div_euclid(cm), of().max().unwrap_or(-1).div_euclid(cm) + 1)
+    };
+    let (i, k) = (to(0), to(1));
+    (k.0..=k.1).any(|k| (i.0..=i.1).any(|i| n.get(i, k).is_some() && m7_cells::outline::holds(outline, [(i * cm) as i32, (k * cm) as i32])))
 }
 
 /// The far ground of a level-9 cell from the coarse model: means of two by two posts [dm].
@@ -275,29 +306,35 @@ pub struct Compiled {
     pub without: BTreeSet<[i64; 2]>,
     /// The bricks asked for that no height was measured in.
     pub empty: Vec<Cell>,
+    /// A line for each rule that is about nothing in the bricks made.
+    pub idle: Vec<String>,
 }
 
 /// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of what it
-/// [`TAKES`] and nothing else, which only this crate can make.
-pub struct Sources(Inputs);
+/// [`TAKES`] and nothing else, which only this crate can make; the rules over it, and the line that
+/// says which file they are.
+pub struct Sources(Inputs, Rules, String);
 
 impl Sources {
-    /// The input folder `root`, held to the `reviewed` list and the sources as `described`, two
-    /// files; or every fault found in it.
-    pub fn open(root: &Path, reviewed: &Path, described: &Path) -> Result<Sources, String> {
-        Sources::of(Inputs::open(root, &TAKES, reviewed, described)?)
+    /// The input folder `root`, held to the `reviewed` list and the sources as `described`, with the
+    /// `rules` over it, three files; or every fault found.
+    pub fn open(root: &Path, reviewed: &Path, described: &Path, rules: &Path) -> Result<Sources, String> {
+        // (the rules first: the input folder takes a while to read)
+        let (line, text) = m7_inputs::beside(rules, root)?;
+        let told = Rules::of(&text).map_err(|e| format!("{}: {e}", rules.display()))?;
+        Sources::of(Inputs::open(root, &TAKES, reviewed, described)?, told, line)
     }
 
-    fn of(i: Inputs) -> Result<Sources, String> {
+    fn of(i: Inputs, rules: Rules, line: String) -> Result<Sources, String> {
         if i.sources().len() > u32::BITS as usize {
             return Err(format!("{} sources: a node keeps whose its height is as a bit for each, of {}", i.sources().len(), u32::BITS));
         }
-        Ok(Sources(i))
+        Ok(Sources(i, rules, line))
     }
 
-    /// How many files of each source, and its licence.
+    /// Which files it is held to, how many files of each source, and its licence.
     pub fn summary(&self) -> String {
-        self.0.summary()
+        self.0.summary() + &self.2
     }
 
     fn regions(&self) -> Result<Vec<Region<'_>>, String> {
@@ -328,6 +365,8 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     let asked = |c: &Cell| bricks.is_empty() || bricks.contains(c);
     let (mut near, mut far): (BTreeMap<Cell, [Object; 2]>, BTreeMap<Cell, (u32, Nodes)>) = Default::default();
     let mut without = BTreeSet::new();
+    // (of each area of the rules, whether it has measured ground, and something that stands on it)
+    let mut met = vec![[false; 2]; sources.1.areas.len()];
     for group in groups(&regions) {
         let mine: Vec<&Region> = group.iter().map(|&n| &regions[n]).collect();
         // (the group is read whole or not at all: what a brick holds cannot hang on which
@@ -377,7 +416,15 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                 let wide = Far { from: sources.names(m.of_nodes(&wide, every)), nodes: wide };
                 let stands = layer(&|a| canopy::stands(m.dtm.h[a], m.dsm.h[a]));
                 let flat = layer(&|a| if flat[a] { cm(m.dsm.h[a]) } else { None });
-                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps }.object(c), wide.object(c)]);
+                let mut areas = Vec::new();
+                for (a, met) in sources.1.areas.iter().zip(&mut met) {
+                    if let Some(part) = cut_area(a, &f, &cut) {
+                        met[0] |= any_in(&nodes, &part.outline);
+                        met[1] |= any_in(&stands, &part.outline);
+                        areas.push(part);
+                    }
+                }
+                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps, areas }.object(c), wide.object(c)]);
                 let b = f.bbox(c);
                 round.extend(f.cells_meeting([b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
             }
@@ -399,16 +446,26 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     let empty = bricks.iter().copied().filter(|c| !near.contains_key(c)).collect();
     let mut objects: Vec<Object> = near.into_values().flatten().collect();
     objects.extend(far.into_iter().filter(|(_, n)| !n.1.is_empty()).map(|(c, (of, nodes))| Far { from: sources.names(of), nodes }.object(c)));
-    Ok(Compiled { objects, without, empty })
+    let nothing = |(a, met): (&rules::Area, &[bool; 2])| {
+        let what = match met {
+            [false, _] => "no measured ground",
+            [true, false] => "nothing that stands on the ground",
+            _ => return None,
+        };
+        Some(format!("{}: {what} in it, in the bricks baked here", a.label))
+    };
+    let idle = sources.1.areas.iter().zip(&met).filter_map(nothing).collect();
+    Ok(Compiled { objects, without, empty, idle })
 }
 
 /// What [`write`] wrote.
 pub struct Written {
     pub objects: usize,
     pub bytes: usize,
-    /// [`Compiled::without`] and [`Compiled::empty`].
+    /// [`Compiled::without`], [`Compiled::empty`] and [`Compiled::idle`].
     pub without: BTreeSet<[i64; 2]>,
     pub empty: Vec<Cell>,
+    pub idle: Vec<String>,
 }
 
 /// Write the folder `open/` under `out`: the ground of these sources as bricks ([`compile`]),
@@ -420,5 +477,5 @@ pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, 
     }
     let made = compile(sources, bricks)?;
     let (objects, bytes) = write_set(&mut made.objects.into_iter(), &sources.0.licence(LICENCE), out)?;
-    Ok(Written { objects, bytes, without: made.without, empty: made.empty })
+    Ok(Written { objects, bytes, without: made.without, empty: made.empty, idle: made.idle })
 }
