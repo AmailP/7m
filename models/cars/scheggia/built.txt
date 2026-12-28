@@ -1,5 +1,5 @@
 blender 5.3.1
-in   f4cbd75e2a6eea910179934454f0c643043446c5ed92bc5d841611f42bf9bd66  models/build.sh
+in   4cc0dafbf8062f06edefde390a4612e9deba04918a06b9ab5c08fa67ff7d5dd3  models/build.sh
 in   c9b918c85a65a1a3a6a2ad98e2cc04566febadce8bdc8dc0af5fe36f3f407472  models/cars/scheggia/build/001-build.py
 in   26a3e4371b113bc4d2b8bbbb590dc738a78c86c4a338fb21f90388ef28e6c8da  models/cars/scheggia/start.glb
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
