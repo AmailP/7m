@@ -4387,7 +4387,7 @@ reach of the side roads).
     that difference is the terrain's own, and stage 3's to remove. Where the earth behind
     a wall is drawn over the terrain, the strip lies on the earth (*On the earth behind
     walls*, below). Counted by `minor_roads_lie_on_the_ground`: the corners seen (the
-    strip on the terrain hidden under the drawn earth left out) more than 2 cm off the felt
+    strip on the terrain hidden under the drawn earth, or inside a wall's stone, left out) more than 2 cm off the felt
     level at their own height (`level_height` at roughness 0, less the lift) and not on the
     drawn earth's outline, by bake, each named by its scene file's checksum
     (`MINOR_BAKES`): scene pack 4's tusa-cefalu (0xd3fd_bdd8...) 15 943 of 1 943 483

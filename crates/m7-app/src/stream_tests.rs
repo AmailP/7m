@@ -1439,6 +1439,20 @@ fn minor_earth_top(e: &road_view::MinorEarth, x: f64, z: f64, eps: f64) -> Optio
         .reduce(f64::max)
 }
 
+/// Whether (x, z) at height `y` is inside the stone of one of `walls`: between its two faces and under its top.
+fn in_a_walls_stone(walls: &[m7_scene::format::Wall], x: f64, y: f64, z: f64) -> bool {
+    walls.iter().any(|w| {
+        (1..w.pts.len()).any(|i| {
+            let (a, b) = (w.pts[i - 1], w.pts[i]);
+            let (d, p) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
+            let l = d[0].hypot(d[1]).max(1e-9);
+            let f = (p[0] * d[0] + p[1] * d[1]) / (l * l);
+            let off = (p[0] * d[1] - p[1] * d[0]).abs() / l;
+            (0.0..=1.0).contains(&f) && off < 0.5 * w.thick && y < w.top[i - 1] + f * (w.top[i] - w.top[i - 1])
+        })
+    })
+}
+
 /// Whether the strip's corner at (x, z), `y` (less the lift), is on the outline of the drawn
 /// earth behind walls: within 2 mm in plan of an edge of an earth triangle at most 2 cm under
 /// it or over it, beyond which (2, 3.5 and 5 mm out, square to the edge) there is no earth,
@@ -1476,7 +1490,7 @@ fn minor_on_outline(e: &road_view::MinorEarth, x: f64, z: f64, y: f64) -> bool {
 /// ground (`level_height` at their own height, roughness 0), less the lift, or further under it than
 /// the terrain may be drawn (`GROUND_BOUND`), with the ten worst places. The corners
 /// are sorted, the kinds adding up to the whole: the strip on the terrain under the drawn
-/// earth (hidden by it; left out), on the drawn earth's outline (`minor_on_outline`; left
+/// earth (hidden by it; left out), inside a wall's stone (`in_a_walls_stone`; hidden by it, left out), on the drawn earth's outline (`minor_on_outline`; left
 /// out), under felt earth inside the drawn earth (none: the strip lies on the earth where
 /// it is the top drawn ground), under felt earth the picture does not draw (the wall's top
 /// band), on the drawn earth over the felt ground, and the rest. Where the strip lies is
@@ -1495,9 +1509,9 @@ fn minor_roads_lie_on_the_ground() {
         let _from = crate::meshes::origin_from(road_view::scene_origin(road));
         let sh = road_view::shared(&t, &road.scene);
         let (mut verts, mut tris, mut lost, mut hang) = (0usize, 0usize, 0usize, 0usize);
-        // (the corners on the terrain hidden under the drawn earth, left out; the corners
-        // seen, and those of them off the felt ground)
-        let (mut hidden, mut seen, mut off) = (0usize, 0usize, 0usize);
+        // (the corners on the terrain hidden under the drawn earth and those inside a wall's stone, left
+        // out; the corners seen, and those of them off the felt ground)
+        let (mut hidden, mut stone, mut seen, mut off) = (0usize, 0usize, 0usize, 0usize);
         // (the corners off it, by kind: on the drawn earth's outline; under the felt earth,
         // inside the drawn earth or where the earth felt is not drawn (the wall's top
         // band); on the drawn earth over the felt ground; the rest)
@@ -1526,6 +1540,11 @@ fn minor_roads_lie_on_the_ground() {
                     // strip on the earth, hidden by the earth)
                     if !on_earth && top.is_some_and(|e| e > y + 1e-4) {
                         hidden += 1;
+                        continue;
+                    }
+                    // (a track close behind a wall reaches into it with its buried strip: the wall hides it)
+                    if in_a_walls_stone(&road.scene.walls, v[0], y, v[2]) {
+                        stone += 1;
                         continue;
                     }
                     seen += 1;
@@ -1613,14 +1632,14 @@ fn minor_roads_lie_on_the_ground() {
         let mut worst_cells: Vec<_> = cells.values().copied().collect();
         worst_cells.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         eprintln!(
-            "{name}: {verts} corners, {hidden} of them on the terrain under the drawn earth (hidden, left out); of the {seen} seen, {off} off the felt ground: {outline} on the drawn earth's outline (left out), {inside} under the felt earth inside the drawn earth, {wall_top} under felt earth not drawn (the wall's top band), {over_felt} on the drawn earth over the felt ground, {other} others"
+            "{name}: {verts} corners, {hidden} of them on the terrain under the drawn earth (hidden, left out), {stone} inside a wall's stone (hidden, left out); of the {seen} seen, {off} off the felt ground: {outline} on the drawn earth's outline (left out), {inside} under the felt earth inside the drawn earth, {wall_top} under felt earth not drawn (the wall's top band), {over_felt} on the drawn earth over the felt ground, {other} others"
         );
         assert_eq!(
             outline + inside + wall_top + over_felt + other,
             off,
             "{name}"
         );
-        assert_eq!(hidden + seen, verts, "{name}");
+        assert_eq!(hidden + stone + seen, verts, "{name}");
         let counted = off - outline;
         eprintln!(
             "{name}: {counted} of {seen} corners seen ({:.2} %) off the felt ground and not on the earth's outline, in {} ten-metre cells; the worst:",
