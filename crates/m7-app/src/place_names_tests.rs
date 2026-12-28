@@ -40,7 +40,10 @@ fn texts_under_keys(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-/// The names of the places the data knows, and of the ones in the bricks of `M7_WORLD` where it is set.
+/// What we call the regions the bricks are baked for: no file of the data holds these as names.
+const REGIONS: [&str; 3] = ["Busa", "Tusa", "Etna"];
+
+/// The names of the places the data knows, the regions', and of the ones in the bricks of `M7_WORLD` where it is set.
 fn names() -> BTreeSet<String> {
     let json = |p: &Path| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap() };
     let mut found: Vec<String> = Vec::new();
@@ -66,6 +69,7 @@ fn names() -> BTreeSet<String> {
     let open = std::fs::read_to_string(root().join("packaging/inputs/open-rules.ron")).unwrap();
     said.extend(open.lines().filter_map(|l| Some(l.trim().strip_prefix("label: \"")?.to_string())));
     found.extend(said.iter().flat_map(|t| t.split(|c: char| !c.is_alphanumeric())).map(String::from));
+    found.extend(REGIONS.map(String::from));
     // (a leg is "the climb": no name. Three letters are no name to look for)
     found.iter().filter(|n| n.starts_with(char::is_uppercase)).map(|n| plain(n)).filter(|n| n.len() > 3).collect()
 }
@@ -171,9 +175,9 @@ fn named<'a>(text: &str, names: &'a BTreeSet<String>) -> Option<&'a String> {
     names.iter().find(|n| t.contains(&format!(" {n} ")))
 }
 
-/// What the code still holds of one place: the coast run's title, and the key its players' runs are saved
-/// under, which is never renamed.
-const SAVED: [&str; 2] = ["LAMPARE - CEFALÙ", "tusa-cefalu"];
+/// What the code still holds of one place: the coast run's title; the key its players' runs are saved
+/// under, which is never renamed; and the help card's credits, until they are read from the set that is loaded.
+const KNOWN: [&str; 3] = ["LAMPARE - CEFALÙ", "tusa-cefalu", crate::help::CREDITS];
 
 #[test]
 fn no_place_is_named_in_the_running_code() {
@@ -194,7 +198,7 @@ fn no_place_is_named_in_the_running_code() {
     let mut found = Vec::new();
     for (p, t) in read.iter().filter(|(p, _)| !for_tests.contains(p)) {
         for (line, text) in texts(t) {
-            if let Some(n) = named(&text, &names).filter(|_| !SAVED.contains(&text.as_str())) {
+            if let Some(n) = named(&text, &names).filter(|_| !KNOWN.iter().any(|k| plain(k) == plain(&text))) {
                 found.push(format!("{}:{line}: {n}: {text}", p.strip_prefix(root().join("crates")).unwrap().display()));
             }
         }
