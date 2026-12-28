@@ -374,7 +374,7 @@ pub(crate) mod tests {
             ("summit_tower", 104, [56.9, 52.9, 100.1]),
             ("ring_wall", 332, [53.4, 52.5, 102.9]),
             ("long_wall", 196, [-0.2, 11.1, 40.15]),
-            ("palace", 372, [41.1, 11.2, -6.8]),
+            ("palace", 344, [41.1, 11.2, -6.8]),
         ] {
             let node = castle.node(name).unwrap();
             assert!(node.parent.is_none(), "{name} is not a child of the root");
@@ -415,7 +415,7 @@ pub(crate) mod tests {
         ];
         assert_eq!(parts, want);
         let corners = |p: &LandmarkPart| p.corners.len();
-        assert_eq!(castle.parts.iter().map(corners).sum::<usize>(), 3 * 1504);
+        assert_eq!(castle.parts.iter().map(corners).sum::<usize>(), 3 * 1476);
         let file = file();
         for p in &castle.parts {
             assert_eq!(p.colours.len(), p.corners.len(), "{}", p.name);

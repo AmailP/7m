@@ -270,17 +270,18 @@ def long_wall():
 #     ground uphill, 7 to 8 m over it at its south corner (a roofed room, taken from how level it is: not known);
 #   - a wall of 250-252 m along its north-east side, and one of 250-252 m going on east of it to E 447.5, on the cliff's
 #     edge, 3 to 5 m over the ground behind it;
-#   - a ruin's corner between keep and palace: a wall of 8.9 m from E 417.0 N 65.5 to E 423.5 N 71.5, 246-248 m, over
-#     ground of 229-238 m, and a shorter one from its south-west end towards the west, 3.5 m, falling from 246 to 241 m.
-# Openings by eye from the photograph taken from the south at 500 m: three, one over the other, on the corner's short
-# wall; two windows and a door on the room's two faces towards the town; one arched on the cliff's edge. Their number and
+#   - a ruin's corner between keep and palace: a wall of 7.3 m from E 419.2 N 65.5 to E 423.3 N 71.5, its top at 247.0 m at
+#     the corner, 245.5 m a metre on, then 247.5 m and falling at its end, over ground of 229-238 m; and a short one of 3.0 m
+#     that climbs to the corner from E 416.7 N 67.2, from 239 to 247 m.
+# Openings by eye from the photograph taken from the south at 500 m: two, one over the other, in the ruin's tall wall; two windows and a door on the room's two faces towards the town; one arched on the cliff's edge. Their number and
 # rough places only.
 PALACE = (435.2, 79.3, 242.5)  # DTM cell at the foot, 242.48 m rounded to 0.1 m (not the room's level top)
 ROOM = [(430.6, 79.1), (435.5, 74.4), (440.2, 79.1), (434.4, 84.6)]                      # W, S, E, N
 NORTH_EAST = [(433.0, 84.2), (434.7, 83.0), (436.5, 81.8), (438.2, 80.6)]                # the wall on the room's north-east side
 EDGE = [(440.0, 81.5), (443.5, 81.5), (445.0, 80.2), (447.5, 80.0)]                      # the wall east of it, on the cliff's edge
-CORNER = [(417.0, 65.5), (418.6, 67.0), (420.2, 68.5), (421.9, 70.0), (423.5, 71.5)]     # the ruin's corner: its wall of 8.9 m
-CORNER_WEST = [(413.6, 66.3), (415.3, 65.9), (417.0, 65.5)]                              # and the shorter one from its end
+CORNER = [(416.7, 67.2), (417.95, 66.35), (419.2, 65.5),                                 # the ruin: its short wall up to the corner
+          (419.76, 66.33), (420.22, 66.99), (422.53, 70.37), (423.3, 71.5)]              # and the tall one from there
+CORNER_TOPS = [239.0, 244.0, 247.0, (247.0, 246.0), (246.0, 247.5), 247.5, 246.5]
 def palace():
     p = Part(); e0, n0, z0 = PALACE
     L = lambda e, n, z: (e - e0, n - n0, z - z0)
@@ -301,10 +302,10 @@ def palace():
     run(NORTH_EAST, [250.0, (250.0, 251.5), (251.5, 250.5), 250.5], 246.5)
     run(EDGE, [250.0, (250.0, 251.0), (251.0, 252.0), 252.0], 243.0)
     opening(p, L(446.25, 80.1 - .4, 248.6), (0, -1, 0), .8, 1.2, True)
-    run(CORNER, [246.0, (246.0, 248.0), 248.0, (248.0, 246.5), 246.5], 228.5, 1.0)
-    run(CORNER_WEST, [241.0, (241.0, 244.5), 244.5], 228.5, 1.0)
-    for z in (242.9, 240.7, 238.0):                                                      # three, one over the other
-        opening(p, L(415.2, 65.9 - .5, z), (-.23, -.97, 0), .5, .9, True)
+    run(CORNER, CORNER_TOPS, 227.0, 1.0)                                                 # 2 m under the lowest ground beside it
+    a, b = V(CORNER[2]), V(CORNER[6]); d = (b - a).normalized(); n = V((d.y, -d.x)); c = a + d * 1.4 + n * .5
+    for z, w, h in ((241.9, .75, 1.5), (237.9, .6, 1.1)):                                # two, one over the other, 1.4 m from the corner
+        opening(p, L(c.x, c.y, z), (n.x, n.y, 0), w, h, True)
     return p
 
 # ------------------------------------------------------------------ building, counting, writing
