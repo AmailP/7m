@@ -28,9 +28,10 @@ takes mise 2026.9.16 or later. After a version is changed in `mise.toml`, `mise 
 mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh` comes from, and stops).
 
 GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
-`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). Without
-mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another GDAL
-may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
+`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). The
+task looks for Python where macOS and Linux have it; on Windows it is elsewhere, and the task has not been tried there.
+Without mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another
+GDAL may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
 height does.
 
 Blender is for `models/build.sh` ([The model files in the game](#the-model-files-in-the-game)): `mise run models` runs
