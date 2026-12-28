@@ -131,6 +131,9 @@ assets/overrides/osm/arco-castle.json                what of the map the castle 
 
 The built `.glb` files are tracked, as the cars' are, and compiled into no program.
 
+`models/build.sh`, a model's `built.txt` and the test that holds them know cars alone today. The
+stage that tracks the first model of a new family teaches them that family.
+
 **Each side is written by a command of its own baker's crate** (my call): `m7-open-overrides SET
 SOURCES` and `m7-osm-overrides SET SOURCES`. Each reads its own source folder and nothing measured
 or mapped, checks everything first, cuts the records into cells and writes its folder's `overrides/`
@@ -175,9 +178,15 @@ For one brick, in this order:
 - **Until a model has solid shapes, it takes away nothing a car can drive into** (my call on how
   that is held). A building or a wall is an obstacle; a model so far is not. The join has the roads:
   where the paving of a road lies within 30 m of the thing to take away (our own choice of a
-  figure), the replacement is not made, by the rule above. Footpaths and steps are no roads. In the
-  map's extract of the Busa (`busa/osm.json`) a footpath runs through the ring wall and steps pass 8
-  m from the palace; the nearest way for cars is a service road 65 m from the palace.
+  figure), the map's thing stays and the part that would take its place is not drawn. Footpaths and
+  steps are no roads. At Arco the rule does not bite, by the measure of the branch's agent in the
+  map's extract: paths and steps touch the outlines to take away, and the nearest ways for wheels
+  are a pedestrian way 51 m from the keep's and an alley 52 m from the palace's. Whether the join
+  lays a pedestrian way as a street was not looked at.
+- **A reader of the bricks as they are sees no override.** The set's check is one. The two others
+  that the branch's reviews found (the globe's pictures from above, the comparison of bricks with
+  their pack) are gone on pull request #173. Should a picture of the bricks be written again, it is
+  made without overrides, so that no tree or model of the open side goes into `osm/`.
 
 ## Models
 
@@ -202,6 +211,9 @@ in one file.
 properties `m7_*`):
 
 - **Its parts**: one node per part, by name. For a landmark, whose parts are each placed alone.
+- **Its axes**: +X east, +Y up, -Z north, as Blender writes a file built with north to +Y.
+- **Where a part meets the ground**: a part's zero is the ground at its place. The place a part's
+  node has in the file is for looking at the whole in Blender; the game uses the placement's alone.
 - **Its lighter version**: `m7_lighter` on a node, the name of the node drawn in its place from far.
   For every model that has one.
 - **Its size**: a tree is built 1 m tall and is scaled to the tree's height.
@@ -254,14 +266,17 @@ against the Province's lidar).
   rows stay as they are.
 - **The default stays in code**, general and by type: today's odds (in woods 12 % cypress, and of
   the tops over 9 m 45 % umbrella pine; the rest round).
-- **An area reaches the tops in woods, or every top that is not scrub** where it says `on: Any` (my
-  call). The castle rock shows why: of the five parts' feet only the long wall's lies in a wood of
-  the map's extract (closed outlines alone were read, not relations).
+- **An area reaches the tall tops in woods, or every tall top whatever the map calls its ground**
+  where it says `on: Any` (my call). The castle rock shows why: of the five parts' feet only the
+  long wall's lies in a wood of the map's extract, and the ring wall's in scrub (read by the
+  branch's agent too; the extracts hold no relation).
 - **Where areas lie over each other, the smaller has the word.**
 - **The draw is the one of today**, by the top's own node, so a tree has one kind in every brick and
   every run.
 - **A single tree** is a line of a list (`.tsv`: latitude, longitude, height, kind), named by a
-  place's file with the outline whose lidar tops it takes the place of. Its kind is a key.
+  place's file with the outline whose lidar tops it takes the place of. Its kind is one of the
+  game's kinds by name (`cypress`, `olive`, `round`), drawn from a model where the catalogue has
+  that key and by the code's shape until then.
 - **Named mixes** ("mediterranean", picked and adjusted by an area) are left for later; the form has
   room for them.
 
@@ -269,8 +284,8 @@ against the Province's lidar).
 
 The bricks hold the ground on nodes 2 m apart, and the far view draws it in cells of 64 m and of 256
 m. A cliff is lost twice. Near, an upright face becomes a ramp some nodes wide. From far, a crag 130
-m wide is a smooth hill some 40 m lower (the branch's measure at Arco), and a castle on it hangs in
-the air. Three records put it right, all on the open side:
+m wide by the lidar is a smooth hill, some 40 m lower by eye in one picture from 1.6 km, and a
+castle on it hangs in the air. Three records put it right, all on the open side:
 
 - **Heights in an outline** (`heights`): new heights for the brick's own nodes inside it, in whole
   centimetres. For ground the survey has wrong or the averaging onto 2 m has blurred.
@@ -281,7 +296,9 @@ the air. Three records put it right, all on the open side:
 - **Ground kept from far** (`kept_from_far_m`): an outline whose ground the far view draws at the
   spacing it gives (8 m, say) in the place of its own coarse cells. The open side's command reads
   those heights from the set's own `open/`, with the two records above laid on. So it needs no
-  survey of its own, and near and far cannot differ.
+  survey of its own, and near and far cannot differ. At 8 m it can still lie some metres under a
+  cliff's edge: the stage that brings it holds the parts' bases against it, so that no wall hangs
+  from far.
 
 What holds for them:
 
@@ -333,8 +350,9 @@ What holds for them:
             label: "the trees of the castle rock",
             list: "arco-castle.trees.tsv",
             outline: [
-                (45.920564, 10.885415), (45.923284, 10.885415),
-                (45.923284, 10.889634), (45.920564, 10.889634),
+                (45.920564, 10.885415), (45.920513, 10.888508), (45.921070, 10.888527),
+                (45.921063, 10.888965), (45.921549, 10.888982), (45.921539, 10.889575),
+                (45.923284, 10.889634), (45.923352, 10.885509),
             ],
         ),
     ],
@@ -343,8 +361,8 @@ What holds for them:
             label: "the castle rock",
             kept_from_far_m: 8,
             outline: [
-                (45.921301, 10.887116), (45.921301, 10.889118),
-                (45.923866, 10.889118), (45.923866, 10.887116),
+                (45.921301, 10.887116), (45.921268, 10.889114),
+                (45.923832, 10.889201), (45.923865, 10.887203),
             ],
         ),
     ],
@@ -355,16 +373,25 @@ What holds for them:
 ```
 
 - The places are the feet of the branch's `arco-castle.place.json`, turned from ETRS89 / UTM 32N
-  into latitude and longitude with the standard series. Not held against a second tool: they fall
-  where the castle is (45.9225, 10.887).
+  into latitude and longitude with the standard series, and held by the branch's agent against a
+  second formula: each within 2 cm of its foot.
 - `heading_deg` is the compass bearing of the model's own north. The model is built on the grid of
-  UTM 32N, whose north stands 1.36° east of true north there (worked out from the longitude, not
-  checked in the game).
-- `seat: Ground` sets a part on the game's ground at its place; the parts reach 2 m and more under
-  it.
+  UTM 32N, whose north stands 1.36° east of true north there (worked out from the longitude, and
+  again by the branch's agent). A check for the builder: the frame's own -z is not true north
+  either. At Arco grid north lies 0.415° east of it (a test of the branch holds that figure), and a
+  reader that takes -z for north turns the 76 m wall by 1.2 m at its end.
+- `seat: Ground` sets a part's zero on the game's ground at its place; the parts reach 2 m and more
+  under it. Two parts of the branch's model have their zero elsewhere, by its agent's reading of the
+  lidar: the ring wall's 0.8 m under the ground at its foot, the palace's 4.5 m over it, at its
+  room's top. The castle's stage builds them anew with their zero on the ground.
+- The trees' outline is the survey's box (320 by 310 m on the grid, so turned 1.36° on the map),
+  less the two boxes over the first houses of the town, where the survey lists nothing on purpose.
+  It lists nothing within 4 m of the cliff and on two roofs either: those tops go with nothing in
+  their place. The join's clearance thins the list further: by the branch's own rule 262 of 1,600
+  fell, most beside the terrace walls the cypress rows stand by.
 - `shown`: `Near` with the brick (the default), `Always` from far too.
 - `ground` keeps the rock's shape from far, in the place of the sheet of rock the branch draws under
-  the castle. Its outline is that sheet's box (155 by 285 m), turned roughly.
+  the castle. Its outline is that sheet's box (155 by 285 m).
 - `faces` names a list (latitude, longitude, foot, top) that a survey script writes from the lidar,
   as the trees' list is written. Neither the script nor the list exists yet.
 - **Seen only, at first.** A car passes through the parts. What they take the place of is held to
@@ -390,36 +417,40 @@ What holds for them:
 (Two of its lines, with made-up places: the real ones are drawn on the map's own outlines.)
 
 - **A point takes away the one building whose outline holds it.** None or two is a fault.
-- **A line takes away the free-standing walls within its distance**, where they run along it.
-  Retaining and terrace walls stay: they hold the ground.
+- **A line takes away the free-standing walls within its distance**, where they run along it: one of
+  the map's walls is the castle's long wall for two thirds of its length alone. What is left of a
+  cut wall and is shorter than 6 m goes too (the trial's figure). Retaining and terrace walls stay:
+  they hold the ground.
 - **No number of the map.** A selector is a place and a type.
 - **No blanket rule.** Nothing goes because it stands inside an outline, so a house the map gains
   later stays.
 
 ### What of the two branches moves where
 
-From `feat/arco-castle` (3287e81d), what each thing becomes:
+From `feat/arco-castle`, what each thing becomes. Its models, scripts and lists are taken from its
+tip (02938765, whose crate does not compile and is not taken); the counts are its agent's and its
+reviews':
 
 - **`models/landmarks/arco-castle/`** (build script, README, `rock.json`, `survey/`): the same
-  folder, built by `models/build.sh`, with a `built.txt`. `rock.json` and `survey/rock.py` go with
-  the part `rock`.
-- **`assets/models/landmarks/arco-castle.glb`** (six parts, 5,038 triangles by its second review,
-  3,534 of them the rock's): the tracked export, without the rock; compiled in no more, copied into
+  folder, built by `models/build.sh`, with a `built.txt`. `rock.json` and `survey/rock.py` stay: the
+  build reads the rock's sheet for the walls' bases and the skirts under them. The sheet itself is
+  drawn no more.
+- **`assets/models/landmarks/arco-castle.glb`** (six parts, 5,038 triangles, 3,534 of them the
+  rock's): the tracked export, without the rock (1,504 triangles); compiled in no more, copied into
   `open/overrides/models/`.
 - **`arco-castle.place.json`**, the parts' feet: `assets/overrides/open/arco-castle.ron`, as above.
-- **`arco-castle.trees.tsv`** (1,600 trees by its second review: 92 cypresses, 930 olives, 578
-  round): `assets/overrides/open/arco-castle.trees.tsv`, in latitude and longitude, an input of the
-  join.
+- **`arco-castle.trees.tsv`** (1,602 trees at the tip: 92 cypresses, 931 olives, 579 round):
+  `assets/overrides/open/arco-castle.trees.tsv`, in latitude and longitude, an input of the join.
 - **`arco-castle.replaces.json`**, lidar lines with distances that came from the map:
   `assets/overrides/osm/arco-castle.json`, drawn anew on the map's own outlines and lines. Its lidar
   lines go.
 - **Its `ground` outline and `roofs`**, against houses made from the lidar's canopy: nothing. The
   join makes no house from the lidar there (no `houses_from_lidar` area), so there is nothing to
   take away. Not checked on bricks of format v12.
-- **`crates/m7-app/src/landmarks.rs`** (930 lines): goes. Reading: the format crates. Taking away
-  and trees: the join. Drawing: one view for every placement.
+- **`crates/m7-app/src/landmarks.rs`** (1,392 lines at 3287e81d): goes. Reading: the format crates.
+  Taking away and trees: the join. Drawing: one view for every placement.
 - **`model_files.rs`, `LANDMARKS`**: goes.
-- **The part `rock`**: goes. Its work is the ground's: the outline kept from far.
+- **The part `rock`**: goes from the model. Its work is the ground's: the outline kept from far.
 
 From `feat/slender-cypress` (pull request #172):
 
@@ -544,6 +575,10 @@ the browser, which downloads no brick yet.
   cannot hold the castle.
 - **The licence of a model measured on a lidar.** Whether figures read in CC BY data make the model
   CC BY.
+- **Shapes judged from our own photographs.** The castle's merlons, openings and colours and the
+  cypress's width are by eye from photographs of ours: counts and proportions, nothing traced. The
+  rule of the two folders keeps a drawing made on a photograph out of `open/`. Whether such a model
+  may lie in `open/overrides/models/`, and what the notice says of it.
 - **The ground.** It meets the work on the ground behind walls and the baker's planned steep rock.
   Whether a face is the same record as a terrace wall, how the far view draws one outline finer than
   its cells, and what a car feels at a face are best settled together.
@@ -561,10 +596,11 @@ the browser, which downloads no brick yet.
 - Pull request #173 was read, not built or run. It was open, with one of its two checks still
   running.
 - What the join of format v12 draws on the castle rock today: no picture was made.
-- The parts' latitudes and longitudes against a second tool; the heading in the game.
-- The branch's triangle and tree counts are its second review's, not counted again here.
+- The heading in the game.
+- The branch's counts and measures are its agent's and its reviews', not taken again here, but for
+  the lines of `landmarks.rs`.
 - How much of the castle rock is wood on the map beyond the parts' feet, and which of the map's ways
-  the join lays as roads (a service road among them or not).
+  the join lays as roads (a pedestrian way or an alley among them or not).
 - The frame rate of anything here.
 - How the ground's mesh takes a break along a line, and how the far view could draw one outline
   finer than its cells: neither was read.
