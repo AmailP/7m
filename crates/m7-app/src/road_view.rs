@@ -41,6 +41,8 @@ const TEAL: [f32; 4] = [0.09, 0.45, 0.54, 1.0];
 const SURF: [f32; 4] = [0.93, 0.95, 0.93, 1.0];
 /// Depth [m] where the shallow-water layer has faded out into the sea plane.
 const WATER_FADE: f32 = 4.0;
+/// How far under the water's surface ground is not drawn [m]: the surface hides it.
+const DEEP: f32 = 3.0;
 /// Layer (and draw group, alpha-blended over the sea plane) of the shallow-water band.
 pub(crate) const LAYER_WATER: u8 = 12;
 /// Layer (and draw group) of the triangles laid in setts: stone streets, the junction
@@ -2960,7 +2962,7 @@ fn terrain_mesh_on(
                         if in_water && depth.iter().any(|&d| d > 0.0) && depth.iter().any(|&d| d < fade.max(1e-3)) {
                             water.push((depth.map(shallow_water), tri.map(|v| v.with_y(sl + 0.03))));
                         }
-                        if centre.y < sl - 3.0 {
+                        if centre.y < sl - DEEP {
                             // Deep seabed: hidden under the sea plane anyway.
                             continue;
                         }
@@ -3043,6 +3045,10 @@ fn terrain_mesh_on(
                 .enumerate()
                 {
                     if !need[k] {
+                        continue;
+                    }
+                    // (deep seabed, its ground left out above: nothing there shows a crack)
+                    if pa.y.max(pb.y) < piece_water as f32 - DEEP {
                         continue;
                     }
                     if !tags.is_empty() {
