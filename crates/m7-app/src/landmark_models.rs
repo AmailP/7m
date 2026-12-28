@@ -2,7 +2,8 @@
 //! beside each the plain shapes a car hits of it
 //! (docs/superpowers/specs/2026-12-28-overrides-design.md, "Models"). Any landmark is taken, by
 //! what its file is: the root named by the key; `solid_<part>` and `solid_<part>_<n>` the shapes
-//! of a part; every other node a part.
+//! of a part; every other node a part. No part may have the key's own name, which is the root's: a
+//! landmark of one part still names the part for what it is (`tower`, and in it `walls`).
 //!
 //! The file's axes are +X east, +Y up and -Z north. Here a place is (east, up, north), or
 //! (east, north) seen from above, in metres from the part's foot (`own`, the one step between).
@@ -179,7 +180,13 @@ fn contract(key: &str) -> Contract {
 /// The model `bytes` of the landmark `key`, or everything wrong with it.
 pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
     let file = format!("{key}.glb");
-    let model = models::read(&file, bytes, &contract(key)).map_err(|e| e.to_string())?;
+    let model = models::read(&file, bytes, &contract(key)).map_err(|mut e| {
+        let twice = format!("node \"{key}\" is there twice");
+        if let Some(p) = e.problems.iter_mut().find(|p| **p == twice) {
+            *p += ": the root has the model's key as its name, so no part may (name it for what it is)";
+        }
+        e.to_string()
+    })?;
     let (solids, drawn): (Vec<&Node>, Vec<&Node>) =
         (model.nodes.iter()).partition(|n| n.name.starts_with(SOLID));
     let mut bad = Vec::new();
@@ -560,6 +567,42 @@ pub(crate) mod tests {
         assert!(said("solid_a", O, Mesh::default()).contains("no triangles"));
         // In the file it stands with its part, or it would stand elsewhere in the game.
         assert!(said("solid_a", [0.0, 0.0, 0.5], cube()).contains("apart from its part"));
+    }
+
+    #[test]
+    fn a_part_by_the_models_own_key_is_refused_and_told_why() {
+        let e = read(&[("hut", O, cube()), ("solid_hut", O, cube())]);
+        let e = e.err().unwrap();
+        assert!(e.contains("node \"hut\" is there twice"), "{e}");
+        assert!(e.contains("the root has the model's key"), "{e}");
+        // (another name twice is that and no more)
+        let e = read(&[("a", O, cube()), ("a", O, cube())]).err().unwrap();
+        assert!(
+            e.contains("\"a\" is there twice") && !e.contains("the root has"),
+            "{e}"
+        );
+    }
+
+    /// The made-up area's landmark (`tools/made-up-area`), whose file its script writes.
+    #[test]
+    fn the_made_up_tower_is_a_part_with_its_shape() {
+        let file = bytes("tools/made-up-area/overrides/open/models/tower.glb");
+        let tower = landmark("tower", &file).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(tower.parts.len(), 1);
+        let walls = &tower.parts[0];
+        assert_eq!(
+            (walls.name.as_str(), walls.corners.len()),
+            ("walls", 3 * 12)
+        );
+        let outline = vec![[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]];
+        let (foot, top) = (0.0, 9.0);
+        assert_eq!(walls.solids, [Solid { outline, foot, top }]);
+        // Every triangle looks out of the box: (east, up, north) is the left-handed way round.
+        for t in walls.corners.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(bevy::math::Vec3::from);
+            let out = (a + b + c) / 3.0 - bevy::math::Vec3::new(0.0, 4.5, 0.0);
+            assert!((c - a).cross(b - a).dot(out) > 0.0, "{t:?}");
+        }
     }
 
     #[test]

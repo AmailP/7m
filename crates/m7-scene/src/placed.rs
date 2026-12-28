@@ -379,6 +379,32 @@ mod tests {
         assert!(e.starts_with("2 fault(s)") && e.contains("a heading of 400") && e.contains("grove.txt"), "{e}");
     }
 
+    /// The made-up area's landmark: its place, and the house of the map it takes the place of.
+    #[test]
+    fn the_made_up_tower_reads() {
+        let file = |name: &str| {
+            let path = format!("{}/../../tools/made-up-area/{name}", env!("CARGO_MANIFEST_DIR"));
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+        };
+        let f = of(&file("overrides/open/tower.ron")).unwrap();
+        assert_eq!((f.places.len(), f.places[0].model.as_str(), f.places[0].parts.len()), (1, "tower", 1));
+        let walls = &f.places[0].parts[0];
+        assert_eq!((walls.node.as_str(), walls.heading_deg, walls.seat), ("walls", 30.0, Seat::Ground));
+        // Its place and the point of the map's part lie in one house of the map, and in no other.
+        let json = |name: &str| -> serde_json::Value { serde_json::from_str(&file(name)).unwrap() };
+        let at = |v: &serde_json::Value| steps([v["lat"].as_f64().unwrap(), v["lon"].as_f64().unwrap()]);
+        let taken = json("overrides/osm/tower.json");
+        let taken = taken["elements"].as_array().unwrap();
+        assert_eq!((taken.len(), taken[0]["type"].as_str(), taken[0]["tags"]["7m:replaced"].as_str()), (1, Some("node"), Some("building")));
+        let map = json("osm/area/map.json");
+        let holds = |p: outline::Corner| -> Vec<i64> {
+            let houses = map["elements"].as_array().unwrap().iter().filter(|e| e["tags"]["building"].is_string());
+            let ring = |e: &serde_json::Value| e["geometry"].as_array().unwrap().iter().skip(1).map(at).collect::<Vec<_>>();
+            houses.filter(|e| outline::holds(&ring(e), p)).map(|e| e["id"].as_i64().unwrap()).collect()
+        };
+        assert_eq!((holds(steps(walls.at)), holds(at(&taken[0]))), (vec![900109], vec![900109]));
+    }
+
     #[test]
     fn arcos_far_sheet_reads() {
         let f = Far::of(&arco("arco-castle.far.json")).unwrap();

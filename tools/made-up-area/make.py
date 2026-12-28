@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import struct
 
 import numpy as np
 from osgeo import gdal, osr
@@ -242,3 +243,72 @@ starts = [
     {"name": "Casale Inventato", "near": latlon(HAMLET_AT), "at": latlon(HAMLET_START), "heading_deg": HAMLET_BEARING},
 ]
 text("metadata/starts/borgo.json", '{\n "note": "Made up for a test: beside the main street.",\n "starts": [\n  ' + ",\n  ".join(json.dumps(s, ensure_ascii=False) for s in starts) + "\n ]\n}\n")
+
+
+# A landmark of the area's own, over the bricks (docs/superpowers/specs/2026-12-28-overrides-design.md): a plain tower in the
+# place of the easternmost house of the main street. Where it stands and where the map has that house are said apart, as
+# they are where the one comes from a survey and the other from the map.
+TOWER_AT, TOWER_HEADING, TOWER_SIDE, TOWER_HIGH = (146, -17), 30, 4, 9
+TOWER_FOR = 900109
+
+
+def model(path, key, part, side, high):
+    """A box that stands on its foot, as binary glTF 2.0 (+X east, +Y up, -Z north): a root by the key, and under it the
+    part and the shape a car hits of it, which are the one mesh."""
+    pos, nor = [], []
+    for k in range(3):
+        for out in (-1, 1):
+            for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):  # a side's corners, counter-clockwise from outside
+                p = [0, 0, 0]
+                p[k], p[(k + 1) % 3], p[(k + 2) % 3] = out, u * out, v
+                pos.append((p[0] * side / 2, (p[1] + 1) * high / 2, p[2] * side / 2))
+                nor.append([out if i == k else 0 for i in range(3)])
+    order = [4 * s + i for s in range(6) for i in (0, 1, 2, 0, 2, 3)]
+    data = [b"".join(struct.pack("<3f", *p) for p in pos), b"".join(struct.pack("<3f", *n) for n in nor), struct.pack(f"<{len(order)}H", *order)]
+    at = [sum(len(d) for d in data[:i]) for i in range(3)]
+    said = {
+        "asset": {"version": "2.0", "generator": "tools/made-up-area/make.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": key, "children": [1, 2]}, {"name": part, "mesh": 0}, {"name": f"solid_{part}", "mesh": 0}],
+        "meshes": [{"name": part, "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
+        "materials": [{"name": "stone", "pbrMetallicRoughness": {"baseColorFactor": [0.45, 0.42, 0.35, 1], "metallicFactor": 0, "roughnessFactor": 1}}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3", "min": [min(p[k] for p in pos) for k in range(3)], "max": [max(p[k] for p in pos) for k in range(3)]},
+            {"bufferView": 1, "componentType": 5126, "count": len(nor), "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5123, "count": len(order), "type": "SCALAR"},
+        ],
+        "bufferViews": [{"buffer": 0, "byteOffset": a, "byteLength": len(d), "target": 34963 if i == 2 else 34962} for i, (a, d) in enumerate(zip(at, data))],
+        "buffers": [{"byteLength": sum(len(d) for d in data)}],
+    }
+    # (each chunk ends on a multiple of 4 bytes: the text with spaces, the numbers with zeros)
+    head, body = json.dumps(said, separators=(",", ":")).encode(), b"".join(data)
+    head, body = head + b" " * (-len(head) % 4), body + bytes(-len(body) % 4)
+    whole = struct.pack("<2I", len(head), 0x4E4F534A) + head + struct.pack("<2I", len(body), 0x004E4942) + body
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<3I", 0x46546C67, 2, 12 + len(whole)) + whole)
+
+
+model("overrides/open/models/tower.glb", "tower", "walls", TOWER_SIDE, TOWER_HIGH)
+text("overrides/open/tower.ron", """// What stands in the made-up village (docs/superpowers/specs/2026-12-28-overrides-design.md).
+(
+    drawn_from: "Made up for a test, as if read in the made-up heights.",
+    places: [
+        (
+            label: "the tower at the street's east end",
+            model: "tower",
+            parts: [
+                (node: "walls", at: ({:.7f}, {:.7f}), heading_deg: {:.1f}, seat: Ground),
+            ],
+        ),
+    ],
+)
+""".format(*latlon(TOWER_AT), TOWER_HEADING))
+elements("overrides/osm/tower.json", {
+    "version": 0.6,
+    "generator": "7m rules",
+    "drawn_from": "Made up for a test, on the made-up map beside.",
+}, [
+    node(-1, middle(HOUSES[TOWER_FOR]), {"note": "the easternmost house of the main street, where the tower stands", "7m:replaced": "building"}),
+])
