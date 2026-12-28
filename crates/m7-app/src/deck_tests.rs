@@ -576,6 +576,9 @@ fn deck_a_car_over_the_edge_falls_to_the_sea_and_comes_back() {
         let q = sim.cars[0].car.cg_position();
         println!("{aim:?}: from {top:.1} m to {:.1} m, {:.0} m off; held {}, fault {:?}, note {:?}", q.y, (own(&sim, on)[0] - home[0]).hypot(own(&sim, on)[1] - home[1]), sim.world_hold, sim.cars[0].car.fault(), sim.world_note);
         assert!(q.y.is_finite() && q.y > -10.0 && q.y < 5.0 && !sim.world_hold, "{aim:?}: {q:?}");
+        // (nor is a car put there: it is told why)
+        let why = sim.world.as_ref().unwrap().no_ground([q.x, q.z]);
+        assert!(why.as_ref().is_some_and(|w| w.contains("out at sea")), "{why:?}");
         sim.teleport(0, scene(on, home), yaw);
         for _ in 0..60 {
             sim.advance(1.0 / 60.0, &RawInput::default());

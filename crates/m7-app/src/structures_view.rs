@@ -125,7 +125,11 @@ fn level_deck(tiles: &mut Tiles, d: &m7_scene::decks::Deck) {
         let bld = tiles.at(m[0], m[1], LAYER_SCENERY);
         bld.colour = CONCRETE_DARK;
         let v = |k: usize| v3(p[k][0], y0, p[k][1]);
-        (2..p.len()).for_each(|k| bld.tri(v(0), v(k - 1), v(k), Some(v3(m[0], y1, m[1]))));
+        // (and its other face, inside the slab: the sun sees that one, so the platform has its whole shadow
+        // where a ground of the game's own covers its top)
+        for from in [y1, y0 - 1.0] {
+            (2..p.len()).for_each(|k| bld.tri(v(0), v(k - 1), v(k), Some(v3(m[0], from, m[1]))));
+        }
     }
 }
 
