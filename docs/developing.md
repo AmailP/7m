@@ -240,6 +240,11 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   bake. The name is the map's, letter for letter, and both points lie within 1500 m of the place. A town or village without a start has the road nearest it; a hamlet or
   a suburb is a place for `--at` once it has one. A start that fits no place is named in the game's log when the places are listed (G, `--at`). The game reads the file with the set, so
   a new start needs no build: the made-up area's comes this way too. The zip and `scripts/publish-world.sh` take the folder with the set.
+- **Where a ground of the game's own stands** is a file of ours too: `assets/metadata/grounds/`, in the set's `metadata/grounds/`, by the
+  same tool: `{"grounds": [{"name": "lot", "at": [LATITUDE, LONGITUDE]}]}`. The parking lot is the one there is. The point is where the lot's middle
+  stands, to the whole metre of the frame there; its height is the top of the level platform under it (`platforms` in `open-rules.ron`), and it
+  always lies the same way, north up in the frame. `--check-bricks` names a ground with no platform under it and a field that is not known. In the
+  game such a file, and a name this game does not know, is one line in the log, and that ground is not shown. A set without a `lot` has none: G does not stop there and `--at lot` says so.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not

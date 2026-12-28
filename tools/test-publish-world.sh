@@ -263,15 +263,16 @@ done
 set12="$tmp/a set"
 # (what we chose for the game: its licence and the starts go up before the lists, with the lists'
 # Cache-Control, read back through the endpoint; a set without a file of it the bucket has is refused)
-mkdir -p "$set12/v12/metadata/starts"
+mkdir -p "$set12/v12/metadata/starts" "$set12/v12/metadata/grounds"
 echo licence > "$set12/v12/metadata/LICENCE.txt"
 echo '{"starts": []}' > "$set12/v12/metadata/starts/4784.json"
+echo '{"grounds": []}' > "$set12/v12/metadata/grounds/4784.json"
 echo stray > "$set12/v12/metadata/starts/notes.txt"
 bricks "$set12/v12" 4782114:map:17 4782114:ground:18 478210c:map:19 478210c:ground:18 47821:mapfar:20 47821:far:21 4782134:map:22
 rm -f "$store/public.log"
 publish12 || { cat "$tmp/out"; fail "the starts"; }
-[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "v12/osm/11/4782134.0000000000000016.map.m7z v12/metadata/LICENCE.txt v12/metadata/starts/4784.json v12/osm/5/4784.list " ] || fail "the starts: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
-for k in LICENCE.txt starts/4784.json; do
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "v12/osm/11/4782134.0000000000000016.map.m7z v12/metadata/LICENCE.txt v12/metadata/starts/4784.json v12/metadata/grounds/4784.json v12/osm/5/4784.list " ] || fail "the starts: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+for k in LICENCE.txt starts/4784.json grounds/4784.json; do
   [ "$(cc v12/metadata/$k)" = "public, max-age=300" ] || fail "metadata/$k Cache-Control: $(cc v12/metadata/$k)"
 done
 if grep -q "^v12/metadata/" "$store/public.log"; then fail "a file of metadata/ read back through the public address"; fi

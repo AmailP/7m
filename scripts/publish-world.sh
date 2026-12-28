@@ -21,7 +21,7 @@
 # uploaded, objects first (levels 11, 9), and each is read back through the public address
 # and compared byte for byte, with its Cache-Control. Only when all of them, of both folders,
 # are there are the fixed names uploaded: the two licences, the files of metadata/ (its licence
-# and the starts), the lists, a cell's two together,
+# and the starts and grounds), the lists, a cell's two together,
 # and the two indexes, last (those whose bytes or whose Cache-Control in the bucket differ),
 # read back through the S3 endpoint (a copy at the public address may be an older one). So no
 # list ever names a missing object, and a first set is there for a player when the last file,
@@ -279,7 +279,9 @@ done > "$work/named"
   printf '%s\n' osm/LICENCE.txt open/LICENCE.txt
   if [ -d "$root/metadata" ]; then
     echo metadata/LICENCE.txt
-    for f in "$root"/metadata/starts/*.json; do [ ! -f "$f" ] || echo "metadata/starts/${f##*/}"; done
+    for d in starts grounds; do
+      for f in "$root/metadata/$d"/*.json; do [ ! -f "$f" ] || echo "metadata/$d/${f##*/}"; done
+    done
   fi
   sort -u "$work/osm-cells" "$work/open-cells" | while read -r cell; do
     for set in osm open; do [ ! -f "$root/$set/5/$cell.list" ] || echo "$set/5/$cell.list"; done
@@ -365,8 +367,10 @@ done
 if [ "$public" = 0 ]; then
   awk -v p="$VF/metadata/" 'index($1, p) == 1' "$held" > "$work/chosen"
 elif [ -f "$work/online-cells" ]; then
-  sort -u "$work/online-cells" | while read -r cell; do public_line "$VF/metadata/starts/$cell.json" || exit 1; done > "$work/chosen" ||
-    die "the public address does not answer for the starts"
+  sort -u "$work/online-cells" | while read -r cell; do
+    for d in starts grounds; do public_line "$VF/metadata/$d/$cell.json" || exit 1; done
+  done > "$work/chosen" ||
+    die "the public address does not answer for the files of metadata/"
 else
   : > "$work/chosen"
 fi
@@ -402,7 +406,7 @@ while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" 
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the starts, the lists and the indexes"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the files of metadata/, the lists and the indexes"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"

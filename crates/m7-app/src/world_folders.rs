@@ -350,7 +350,7 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     faults.extend(metadata::faults(root, &index(root, Open::HOME).unwrap_or_default()));
     let ours = |f: &str| {
         let baked = [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
-        baked || f == metadata::LICENCE_FILE || metadata::starts_cell(f).is_some()
+        baked || f == metadata::LICENCE_FILE || metadata::cell_of(f).is_some()
     };
     faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/, open/ or metadata/")));
     if !faults.is_empty() {
@@ -489,11 +489,12 @@ mod tests {
         }
         // (what we chose for the game: whole with its licence; an older licence, a file that is not
         // right, one of a cell without bricks and one of another kind are a fault each)
-        std::fs::create_dir_all(root.join("metadata/starts")).unwrap();
         for (rel, right, wrong) in [
             (metadata::LICENCE_FILE, Some(metadata::LICENCE), "an older text"),
             ("metadata/starts/1314.json", Some("{\"starts\": []}"), "{"),
             ("metadata/starts/4784.json", None, "{\"starts\": []}"),
+            ("metadata/grounds/1314.json", Some("{\"grounds\": []}"), "{\"grounds\": [{}]}"),
+            ("metadata/grounds/4784.json", None, "{\"grounds\": []}"),
             ("metadata/starts/notes.txt", None, "of another kind"),
             ("other/1314.json", None, "{}"),
         ] {

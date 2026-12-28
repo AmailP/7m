@@ -546,8 +546,8 @@ mod reading {
             let (places, tops) = (of_five(".places"), of_five(".top.m7l"));
             let picture = picture_of(rel);
             let two = OfTwo::of(rel);
-            let starts = m7_scene::metadata::starts_cell(rel).is_some();
-            let fixed = rel == bricks::INDEX || places || tops || starts || two.is_some_and(|t| t.fixed());
+            let chosen = m7_scene::metadata::cell_of(rel).is_some();
+            let fixed = rel == bricks::INDEX || places || tops || chosen || two.is_some_and(|t| t.fixed());
             if named.is_none() && picture.is_none() && !fixed && two.is_none() {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
@@ -567,7 +567,7 @@ mod reading {
                 Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
                 None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
                 None if places => m7_scene::places::List::from_bytes(b).is_ok(),
-                None if starts => m7_scene::metadata::starts_of(b).is_ok(),
+                None if chosen => m7_scene::metadata::check(rel, b).is_ok(),
                 None if tops => TopList::from_bytes(b).is_ok(),
                 None if picture.is_some() => picture.is_some_and(|(c, sum)| b.len() > 8 && TopPicture::checksum(b) == sum && TopPicture::from_bytes(b).is_ok_and(|p| p.cell == c)),
                 None => bricks::List::from_bytes(b).is_ok(),
@@ -587,7 +587,7 @@ mod reading {
             // (places are asked for once: without them the headers' are there; and so are the
             // pictures' lists: without them the bricks are shown plain; and the chosen starts:
             // without them a car starts on the road nearest the place)
-            let spare = places || tops || starts;
+            let spare = places || tops || chosen;
             let waits = if spare { &[][..] } else { &self.waits[..] };
             for k in 0..=waits.len() {
                 if k > 0 {
