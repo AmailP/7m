@@ -17,8 +17,6 @@ mod challenge_file;
 mod challenge_list;
 #[cfg(not(target_arch = "wasm32"))]
 mod challenge_watch;
-#[cfg(test)]
-mod challenge_fix;
 mod data_file;
 mod challenges;
 mod changes;
@@ -118,7 +116,6 @@ mod globe;
 mod globe_ahead;
 mod globe_jump;
 mod globe_shot;
-mod globe_top;
 mod globe_world;
 mod ground_look;
 mod help;
@@ -170,10 +167,18 @@ mod esc;
 mod records_pane;
 mod rewind;
 mod place;
+/// Made-up places, joined from a made-up map and ground: what the tests drive, look at and hit.
+#[cfg(test)]
+#[path = "../../m7-scene/tests/made/mod.rs"]
+mod made;
+#[cfg(test)]
+mod made_run;
 mod road_board;
 mod road_course;
 #[cfg(test)]
-mod parity_tests;
+mod place_names_tests;
+#[cfg(test)]
+mod qa_tests;
 #[cfg(test)]
 mod road_bricks_tests;
 #[cfg(test)]
@@ -190,6 +195,8 @@ mod solar;
 mod sim;
 #[cfg(test)]
 mod setts_drive_tests;
+#[cfg(test)]
+mod setts_world_tests;
 mod setts_view;
 mod sim_car;
 mod sight;
@@ -223,6 +230,7 @@ mod world;
 mod world_bake;
 mod world_bricks;
 mod world_fetch;
+mod world_folders;
 mod world_store;
 mod world_view;
 
@@ -324,8 +332,7 @@ fn place_car(sim: &mut sim::Sim, at: &str) {
 /// line, `OUT AT CAMERA [YAW,PITCH,DIST]`: AT as `--at`; CAMERA chase, top, high, orbit
 /// (world yaw) or left / right (an orbit from the car's left / right, the yaw relative to
 /// its heading), or `look` with `EX,EY,EZ,TX,TY,TZ`: a fixed camera at the world eye looking
-/// at the world target, the car (placed at AT for the streaming) hidden; the hole survey
-/// (`hole_shots`) uses only these, so every run takes the same pictures. Each shot waits
+/// at the world target, the car (placed at AT for the streaming) hidden. Each shot waits
 /// for the streamed scene to settle, then `--frames` frames.
 #[derive(Resource)]
 struct ShotList {
@@ -346,7 +353,6 @@ fn shot_list_driver(
     mut cams: Query<(&views::ViewId, &mut camera::CamState)>,
     offscreen: Res<camera::OffscreenTarget>,
     mut hud: Query<&mut Camera, With<camera::HudCamera>>,
-    streamer: Res<stream::Streamer>,
     mut car: Query<&mut Visibility, With<car_view::CarVisual>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -416,7 +422,7 @@ fn shot_list_driver(
                 };
                 cam.set_orbit(yaw, orbit[1].to_radians(), orbit[2]);
             }
-            if !streamer.settled() && list.wait < 1500 {
+            if !world_view::settled() && list.wait < 1500 {
                 list.wait += 1;
                 return;
             }
@@ -516,22 +522,6 @@ fn run(args: Vec<String>) {
         // A folder of scene bricks as one file (`m7_scene::brick_zip`); no window.
         let out = args.iter().position(|a| a == "--zip-out").map(|k| std::path::Path::new(&args[k + 1]));
         match out.ok_or("--zip-bricks needs --zip-out FILE".to_string()).and_then(|out| m7_scene::brick_zip::pack(std::path::Path::new(&args[i + 1]), out)) {
-            Ok(said) => println!("{said}"),
-            Err(e) => {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    if args.iter().any(|a| a == "--bake-lot") {
-        // The lot's platform at sea, as scene bricks (`lot_brick`); no window.
-        let out = args
-            .iter()
-            .position(|a| a == "--bake-out")
-            .map_or("world-out", |k| args[k + 1].as_str());
-        match lot_brick::bake(out) {
             Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
@@ -962,9 +952,9 @@ fn run(args: Vec<String>) {
 
     // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
     // stops the run rather than starting somewhere else.
-    if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse_played(&n)) {
+    if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n)) {
         if id != scene::SceneId::Lot {
-            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene(id) {
+            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene_for(id, arg_value(&args, "--at").as_deref()) {
                 cli::fail(&format!("--scene {}: {e}", id.key()));
             }
         }
@@ -1300,11 +1290,10 @@ fn screenshot_driver(
     rate: Res<PhysRate>,
     sim: Res<SimRes>,
     offscreen: Res<camera::OffscreenTarget>,
-    streamer: Res<stream::Streamer>,
     mut exit: MessageWriter<AppExit>,
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
-    if !plan.taken && !streamer.settled() && plan.wait < 2000 {
+    if !plan.taken && !world_view::settled() && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }
@@ -1553,7 +1542,11 @@ fn replay(path: &str, aids: bool) {
     let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
     sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
-    if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
+    let scene = incidents::scene_of(&text).unwrap_or_else(|e| {
+        eprintln!("7m: {path}: {e}");
+        std::process::exit(1);
+    });
+    if let Some(id) = scene.filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
             eprintln!("7m: {path} was driven in {}, which cannot be opened here: {e}", id.label());
             std::process::exit(1);
@@ -1682,7 +1675,7 @@ mod recorder_tests {
             "{old},1.0,0.5,{}",
             incidents::fields(
                 [1.0, 2.0, 3.0],
-                scene::SceneId::TusaCefalu,
+                scene::SceneId::World,
                 None,
                 0.0,
                 cars::CarKind::Scheggia
@@ -1696,20 +1689,15 @@ mod recorder_tests {
         assert!(replay_row("t,raw_steer").is_none());
     }
 
-    /// The whole path on the real road: drive off it into whatever is there, write the
-    /// recorder's CSV, find the excursion with `--where`'s code. Skipped without the scene.
+    /// The whole path on a road of a world: drive off it into whatever is there, write the
+    /// recorder's CSV, find the excursion with `--where`'s code.
     #[test]
     fn road_off_road_found_in_the_recording() {
-        let mut sim = Sim::new();
-        if let Err(e) = sim.set_scene(scene::SceneId::TusaCefalu) {
-            eprintln!("tusa-cefalu scene not baked, skipped: {e}");
-            return;
-        }
-        // On the open road east of Cefalù (the junction at s 23209), facing along the route.
-        let t = sim.road.as_ref().unwrap().terrain.clone();
-        let (p, yaw, _) = t.road_point(0, 23209.0, 0.0);
-        let (p, yaw, lvl) = sim.road_reset_point(p, yaw).unwrap();
-        sim.teleport_level(0, p, yaw, lvl);
+        let mut sim = road_bricks_tests::in_world(world_folders::country(), None);
+        // (where the ground beside the road is level, on the right of the way east)
+        let m = made::middle(made::cell());
+        sim.teleport(0, [m[0] - 450.0, m[1] + 1.75], 0.0);
+        lot_brick::settle(&mut sim);
         let mut text = csv_header() + "\n";
         for f in 0..60 * 12 {
             let t = f as f64 / 60.0;
@@ -1730,10 +1718,11 @@ mod recorder_tests {
         assert!(incidents::run(&path.display().to_string()));
         let rec = incidents::parse(&text).unwrap();
         let _ = std::fs::remove_file(&path);
-        assert_eq!(rec.scene, Some(scene::SceneId::TusaCefalu));
+        assert_eq!(rec.scene, Ok(Some(scene::SceneId::World)));
         assert!(rec.rows.iter().all(|r| r.road.is_some() && r.s.is_finite()));
-        // From the right-hand lane (about 4 m from the centre) over the edge.
-        let off = incidents::excursions(&rec.rows, |r| (r.d.abs() > 7.0).then_some(true));
+        // From the right-hand lane over the edge.
+        let roads = sim.roads().unwrap();
+        let off = incidents::excursions(&rec.rows, |r| incidents::off_road(roads, r, incidents::half_track(rec.car)));
         assert!(!off.is_empty() && off[0].t > 3.0, "{off:?}");
         assert!(incidents::impacts(&rec).iter().all(|e| e.force > 100.0));
     }

@@ -5,17 +5,24 @@
 //! **A baker stops, naming every fault, unless**
 //! - each file in the folder is on the folder's list (`sources.txt`), and each file on the
 //!   list is there with its size and SHA-256;
-//! - each line of the list names one of the baker's own sources ([`Source`]) with that
-//!   source's licence, and where the file comes from;
-//! - each file's content is of its source's form ([`Form`]), whatever its name says;
+//! - the sources are described as the baker takes them ([`Takes`]: its licences and no other);
+//! - each line of the list names one of those sources ([`Source`]) with that source's licence,
+//!   and where the file comes from;
+//! - each file lies in a folder of that source, which says what the file is to the baker, and its
+//!   content is of the form that goes with it ([`Form`]), whatever its name says;
 //! - the list is one that was read by a person: its lines are lines of the reviewed list the
-//!   program carries, and of each region it has all of them.
+//!   baker is given (`packaging/inputs/`), and of each region it has all of them.
+//!
+//! The reviewed list and the sources' description are read at each run, from outside the input folder;
+//! the run says which they were ([`Inputs::summary`]).
 //!
 //! What is read afterwards ([`Inputs::bytes`]) is checked again against the list.
 
+mod describe;
 mod form;
 mod sha256;
 
+pub use describe::{Folder, Source, Takes};
 pub use form::Form;
 pub use sha256::sha256;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,15 +35,6 @@ pub const LIST: &str = "sources.txt";
 /// The only other file that need not be on the list: what the folder is, in words.
 pub const README: &str = "README.md";
 
-/// A source a baker takes: its name and its licence as the list gives them, and what its
-/// files are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Source {
-    pub name: &'static str,
-    pub licence: &'static str,
-    pub form: Form,
-}
-
 /// A file of the folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -44,7 +42,11 @@ pub struct Entry {
     pub path: String,
     pub sha256: String,
     pub bytes: u64,
-    pub source: Source,
+    /// What it is to the baker: the role of its folder.
+    pub role: String,
+    /// Its source's place among [`Inputs::sources`].
+    pub source: usize,
+    form: Form,
     /// Where it was taken from.
     pub origin: String,
 }
@@ -54,17 +56,31 @@ impl Entry {
     pub fn region(&self) -> &str {
         region(&self.path)
     }
-    /// The file's own name.
-    pub fn name(&self) -> &str {
-        self.path.rsplit('/').next().unwrap_or("")
-    }
 }
 
 /// An input folder that passed every check.
 #[derive(Clone, Debug)]
 pub struct Inputs {
     root: PathBuf,
+    sources: Vec<Source>,
     entries: Vec<Entry>,
+    /// What it was held to, in words.
+    held_to: String,
+}
+
+/// The sources that `text` describes, as a baker that takes `takes` reads it, or every fault in it.
+pub fn described(text: &str, takes: &Takes) -> Result<Vec<Source>, String> {
+    describe::sources(text, takes).map_err(|f| format!("{} fault(s), nothing baked\n  {}", f.len(), f.join("\n  ")))
+}
+
+/// The licence that goes out with the bricks: this text, and an entry for every source that it
+/// does not have yet, none of its entries beginning with that source's credit.
+pub fn licence(text: &str, sources: &[Source]) -> String {
+    let entries: Vec<String> = text.replace("\n- ", "\n\n- ").split("\n\n").map(|e| describe::words(e.trim().trim_start_matches("- "))).collect();
+    // (a credit is a sentence or more, or the whole entry: not the first words of another's)
+    let has = |c: &str| entries.iter().any(|e| e == c || c.ends_with('.') && e.starts_with(c));
+    let more: String = sources.iter().map(|s| (describe::words(&s.credit), &s.licence)).filter(|c| !has(&c.0)).map(|(c, l)| format!("- {c}\n  Licence: {l}.\n  Modified: brought into these objects, as this text says of the others.\n")).collect();
+    if more.is_empty() { text.into() } else { format!("{text}\nThey also hold data from:\n\n{more}") }
 }
 
 fn region(path: &str) -> &str {
@@ -82,10 +98,11 @@ fn entry(line: &str, sources: &[Source]) -> Result<Entry, String> {
     let [path, sum, bytes, name, licence, origin] = f[..] else {
         return Err(format!("{LIST}: not path, SHA-256, bytes, source, licence and origin set apart by tabs: {line}"));
     };
-    let source = sources.iter().find(|s| s.name == name).ok_or_else(|| {
-        let own: Vec<&str> = sources.iter().map(|s| s.name).collect();
+    let n = sources.iter().position(|s| s.name == name).ok_or_else(|| {
+        let own: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
         format!("{path}: its source is '{name}', which is none of this baker's ({})", own.join("; "))
     })?;
+    let source = &sources[n];
     if licence != source.licence {
         return Err(format!("{path}: '{name}' under '{licence}', this baker takes it under '{}'", source.licence));
     }
@@ -96,11 +113,16 @@ fn entry(line: &str, sources: &[Source]) -> Result<Entry, String> {
     if !plain {
         return Err(format!("{path}: not a file of a region's folder"));
     }
+    let folder = path.rsplit_once('/').map_or("", |p| p.0);
+    let folder = source.folders.iter().find(|f| f.path == folder).ok_or_else(|| {
+        let own: Vec<&str> = source.folders.iter().map(|f| f.path.as_str()).collect();
+        format!("{path}: in no folder of '{name}' ({}): nothing says what it is", own.join(", "))
+    })?;
     if sum.len() != 64 || !sum.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(format!("{path}: no SHA-256 on the list"));
     }
     let bytes = bytes.parse().map_err(|_| format!("{path}: no size on the list"))?;
-    Ok(Entry { path: path.into(), sha256: sum.into(), bytes, source: *source, origin: origin.into() })
+    Ok(Entry { path: path.into(), sha256: sum.into(), bytes, role: folder.role.clone(), source: n, form: folder.form, origin: origin.into() })
 }
 
 /// Every file under `root`, by its path from there. What is neither a file nor a folder (a
@@ -185,10 +207,27 @@ pub fn apart(target: &Path, input: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A text a baker is given beside its input folder `root` (a list, a description, its rules): the
+/// line that says which it was, and the text.
+pub fn beside(p: &Path, root: &Path) -> Result<(String, String), String> {
+    // (a folder that approves itself is approved by nobody)
+    apart(p, root)?;
+    let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok((format!("  held to {}, SHA-256 {}\n", p.display(), sha256(t.as_bytes())), t))
+}
+
 impl Inputs {
-    /// The input folder `root` of a baker whose sources are `sources`, held to `reviewed`, the
-    /// list its program carries. Every file is read whole. The error names every fault found.
-    pub fn open(root: &Path, sources: &[Source], reviewed: &str) -> Result<Inputs, String> {
+    /// The input folder `root` of a baker that takes `takes`, held to the files `reviewed` (the
+    /// list) and `described` (the sources): [`Inputs::held_to`] their texts.
+    pub fn open(root: &Path, takes: &Takes, reviewed: &Path, described: &Path) -> Result<Inputs, String> {
+        let ((a, reviewed), (b, described)) = (beside(reviewed, root)?, beside(described, root)?);
+        Ok(Inputs { held_to: a + &b, ..Inputs::held_to(root, takes, &described, &reviewed)? })
+    }
+
+    /// The input folder `root` of a baker that takes `takes`, its sources as `described`, held to
+    /// this `reviewed` list. Every file is read whole. The error names every fault found.
+    pub fn held_to(root: &Path, takes: &Takes, described: &str, reviewed: &str) -> Result<Inputs, String> {
+        let sources = crate::described(described, takes)?;
         let list = root.join(LIST);
         let text = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}: an input folder has a list of its files", list.display()))?;
         let mut faults = Vec::new();
@@ -201,7 +240,7 @@ impl Inputs {
                 faults.push(format!("{path}: twice on the list"));
                 continue;
             }
-            match entry(l, sources) {
+            match entry(l, &sources) {
                 Ok(e) => entries.push(e),
                 Err(e) => faults.push(e),
             }
@@ -211,7 +250,7 @@ impl Inputs {
         }
         let known: BTreeSet<&str> = lines(reviewed).collect();
         for l in lines(&text).filter(|l| !known.contains(l)) {
-            faults.push(format!("{}: not on the reviewed list this program carries", l.split('\t').next().unwrap_or("")));
+            faults.push(format!("{}: not on the reviewed list", l.split('\t').next().unwrap_or("")));
         }
         let regions: BTreeSet<&str> = listed.iter().map(|p| region(p)).collect();
         for p in known.iter().map(|l| l.split('\t').next().unwrap_or("")) {
@@ -232,13 +271,18 @@ impl Inputs {
             let what = std::fs::read(root.join(p)).map_or("a file that cannot be read", |b| Form::of(&b).words());
             faults.push(format!("{p}: not on the list ({what})"));
         }
-        let inputs = Inputs { root: root.to_path_buf(), entries };
+        let inputs = Inputs { root: root.to_path_buf(), sources, entries, held_to: String::new() };
         faults.extend(each(&inputs.entries, |e| inputs.check(e).err()).into_iter().flatten());
         if faults.is_empty() {
             Ok(inputs)
         } else {
             Err(format!("{}: {} fault(s), nothing baked\n  {}", root.display(), faults.len(), faults.join("\n  ")))
         }
+    }
+
+    /// The licence that goes out with the bricks: [`licence`] of the sources here.
+    pub fn licence(&self, text: &str) -> String {
+        licence(text, &self.sources)
     }
 
     /// The content of a file, as the list says it is.
@@ -250,13 +294,18 @@ impl Inputs {
         }
         let b = std::fs::read(&at).map_err(|x| format!("{}: {x}", e.path))?;
         let form = Form::of(&b);
-        if form != e.source.form {
-            return Err(format!("{}: {}, where '{}' gives {}", e.path, form.words(), e.source.name, e.source.form.words()));
+        if form != e.form {
+            return Err(format!("{}: {}, where '{}' gives {}", e.path, form.words(), self.sources[e.source].name, e.form.words()));
         }
         if b.len() as u64 != e.bytes || sha256(&b) != e.sha256 {
             return Err(format!("{}: not the file on the list (its size or SHA-256 differs)", e.path));
         }
         Ok(b)
+    }
+
+    /// The sources, in their description's order.
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
     }
 
     /// The files, in the list's order.
@@ -284,9 +333,10 @@ impl Inputs {
     pub fn summary(&self) -> String {
         let mut by: BTreeMap<(&str, &str), (usize, u64)> = BTreeMap::new();
         for e in &self.entries {
-            let s = by.entry((e.source.name, e.source.licence)).or_default();
+            let s = by.entry((&self.sources[e.source].name, &self.sources[e.source].licence)).or_default();
             *s = (s.0 + 1, s.1 + e.bytes);
         }
-        by.iter().map(|((n, l), (k, b))| format!("  {n} ({l}): {k} files, {:.1} MB\n", *b as f64 / 1e6)).collect()
+        let files: String = by.iter().map(|((n, l), (k, b))| format!("  {n} ({l}): {k} files, {:.1} MB\n", *b as f64 / 1e6)).collect();
+        files + &self.held_to
     }
 }

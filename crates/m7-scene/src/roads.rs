@@ -26,6 +26,9 @@ pub enum Which<'a> {
     Any,
     /// The scene's route (`RoadKind::Main`).
     Route,
+    /// A road that leads through (the route or another public road, `RoadKind::Side`) with traffic both
+    /// ways: no street, no slip road, no motorway.
+    Through,
     /// The road of this number (`Stretch::whole`).
     Road(u32),
     /// Those of this name.
@@ -42,6 +45,9 @@ pub const END_CLEAR: f64 = 8.0;
 pub const AROUND: f64 = 2000.0;
 /// An asphalt narrower than this is one car's: its middle is driven [m].
 const ONE_CAR: f64 = 5.2;
+/// A side of the road narrower than this (a house or a wall stands in it) has no lane of its own: half of
+/// it would be less than half a car, 0.85 m, and 0.25 m to spare from the edge [m].
+const ONE_LANE: f64 = 2.2;
 
 /// A road at a point: the cross-section nearest to it.
 #[derive(Clone)]
@@ -103,12 +109,13 @@ impl Stretch {
 
     /// The offset of the right-hand lane for a car facing along the road (`along`:
     /// increasing station) or against it, at station `s`: on a road of two lanes the lane's
-    /// middle, on a street a quarter of its asphalt to the right of the middle, on one with
+    /// middle, on a street, or where a house or a wall takes one of the lanes, a quarter of its asphalt to the right of the middle, on one with
     /// room for one car its middle.
     fn lane_offset(&self, s: f64, along: bool) -> f64 {
         let q = self.section(s);
         let total = q.hw[0] + q.hw[1];
-        if self.road().kind == RoadKind::Main || q.kerb == [0.0; 2] && q.hw[0] == q.hw[1] {
+        let (even, main) = (q.hw[0] == q.hw[1], self.road().kind == RoadKind::Main);
+        if main && (even || q.hw[0].min(q.hw[1]) >= ONE_LANE) || even && q.kerb == [0.0; 2] {
             return if along { crate::shapes::lane_offset(q) } else { -crate::shapes::lane_offset_left(q) };
         }
         let side = if total < ONE_CAR { 0.0 } else { (0.25 * total).min(1.3) };
@@ -220,6 +227,7 @@ pub trait Roads: Send + Sync {
         let takes = |k: usize, ri: usize| match which {
             Which::Any => true,
             Which::Route => parts[k].scene().roads[ri].kind == RoadKind::Main,
+            Which::Through => matches!(parts[k].scene().roads[ri], Road { kind: RoadKind::Main | RoadKind::Side, oneway: false, .. }),
             Which::Road(id) => terrains[k].piece(ri).id == id,
             Which::Named(n) => parts[k].scene().roads[ri].name == n,
             Which::Way(w) => parts[k].scene().roads[ri].osm.contains(&w),
@@ -265,7 +273,7 @@ impl Part for crate::world::Tile {
     }
 }
 
-/// A scene in one part (a scene pack): it answers everywhere.
+/// A scene in one part: it answers everywhere.
 impl<P: Part + 'static> Roads for Arc<P> {
     fn part_at(&self, _: f64, _: f64) -> Option<Arc<dyn Part>> {
         Some(self.clone())

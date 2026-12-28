@@ -16,7 +16,7 @@
 //!
 //! Options: `--bench [SECONDS]` (default 30), `--bench-speed KMH` (autodrive target on a
 //! road scene, default 50), `--bench-road NAME` (autodrive follows that road instead of
-//! the main road), `--bench-off msaa,shadows,hud,detail` (switch features off to
+//! the main road), `--bench-off msaa,shadows,hud` (switch features off to
 //! rank their cost), `--bench-stress` (the low-end proxy: every frame burns twice the main
 //! thread's measured CPU time again, as on a CPU three times slower), `--bench-load MS`
 //! (MS of busy main thread every frame: an artificial load for the quality governor),
@@ -57,7 +57,7 @@ pub fn timer(slot: Slot) -> CpuTimer {
 }
 
 /// The features `--bench-off` can switch off (`apply_off`).
-pub const OFF: [&str; 4] = ["msaa", "shadows", "hud", "detail"];
+pub const OFF: [&str; 3] = ["msaa", "shadows", "hud"];
 
 /// What `--bench` was asked for.
 #[derive(Clone, Debug, Default)]
@@ -167,14 +167,13 @@ pub struct Bench {
 
 /// One frame of the trace: the interval from the previous frame's start to this one's
 /// (what the frame before took, presentation included), this frame's main-thread time,
-/// what streaming did in it (chunk meshes spawned, their triangles, far meshes swapped
-/// in, chunk entities shown), whether a preset was applied, the phase.
+/// how many entities of cut chunks were shown in it, whether a preset was applied, the phase.
 #[derive(Clone, Copy)]
 struct Row {
     t: f32,
     gap_ms: f32,
     main_ms: f32,
-    ev: [u32; 4],
+    shown: u32,
     /// Physics, streaming, HUD main-thread time [ms]; the render origin moved.
     cpu: [f32; 3],
     rebase: bool,
@@ -224,9 +223,8 @@ impl Plugin for BenchPlugin {
 
 /// Frames over 16.7, 25 and 50 ms (the whole run, loading included, and the timed part),
 /// each put down to what happened in it or the frame before (rendering of a frame
-/// overlaps the next one's main thread): a preset applied, a far mesh swapped in (with
-/// the chunks it shows), chunk meshes spawned, a long main thread (over 12 ms), else
-/// "render / present".
+/// overlaps the next one's main thread): a preset applied, a cut chunk shown, a long
+/// main thread (over 12 ms), else "render / present".
 fn hitches(tr: &[Row]) -> String {
     let mut out = String::new();
     for (name, sel) in [("whole run", false), ("timed", true)] {
@@ -243,10 +241,8 @@ fn hitches(tr: &[Row]) -> String {
             let prev = [tr[i - 1], tr[i - 2]];
             let c = if prev.iter().any(|q| q.preset) {
                 "preset applied"
-            } else if prev.iter().any(|q| q.ev[2] > 0) {
-                "far mesh swap"
-            } else if prev.iter().any(|q| q.ev[0] > 0) {
-                "chunk meshes spawned"
+            } else if prev.iter().any(|q| q.shown > 0) {
+                "cut chunk shown"
             } else if tr[i - 1].main_ms > 12.0 {
                 "main thread"
             } else {
@@ -356,9 +352,6 @@ fn apply_off(
             *v = Visibility::Hidden;
         }
     }
-    if b.cfg.off("detail") {
-        crate::stream::SKIP_DETAIL.store(true, Ordering::Relaxed);
-    }
     b.applied = true;
 }
 
@@ -400,7 +393,7 @@ fn percentile(sorted: &[f32], p: f64) -> f32 {
 fn frame_end(
     mut b: ResMut<Bench>,
     sim: Res<crate::SimRes>,
-    streamer: Res<crate::stream::Streamer>,
+    bricks: Res<crate::world_view::WorldView>,
     cams: Query<(&VisibleEntities, Option<&Msaa>), With<crate::camera::MainCamera>>,
     suns: Query<&CascadesVisibleEntities, With<DirectionalLight>>,
     mesh_q: Query<&Mesh3d>,
@@ -430,8 +423,7 @@ fn frame_end(
     {
         static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
         static PRESETS: AtomicU64 = AtomicU64::new(0);
-        let ev =
-            std::array::from_fn(|i| crate::stream::EVENTS[i].swap(0, Ordering::Relaxed) as u32);
+        let shown = crate::stream::SHOWN.swap(0, Ordering::Relaxed) as u32;
         let c = crate::quality::CHANGES.load(Ordering::Relaxed);
         let preset = PRESETS.swap(c, Ordering::Relaxed) != c;
         let t = (now - *T0.get_or_init(|| now)).as_secs_f32();
@@ -440,7 +432,7 @@ fn frame_end(
             t,
             gap_ms: b.gap_ms,
             main_ms: main_ms as f32,
-            ev,
+            shown,
             cpu: cpu.map(|x| x as f32),
             rebase: rebase.delta.is_some(),
             preset,
@@ -452,7 +444,7 @@ fn frame_end(
     match b.phase {
         Phase::Settling => {
             let t0 = *b.phase_t.get_or_insert(now);
-            if (streamer.settled() && b.frame_no > 30) || (now - t0).as_secs_f64() > 30.0 {
+            if (crate::world_view::settled() && b.frame_no > 30) || (now - t0).as_secs_f64() > 30.0 {
                 b.phase = Phase::Warm;
                 b.phase_t = Some(now);
             }
@@ -543,14 +535,14 @@ fn frame_end(
                     (w, h, sf),
                     (shade_w, shade_h),
                     &qname,
-                    streamer.loaded().0,
+                    bricks.shown(),
                 );
                 println!("{r}");
                 println!("{}", hitches(&b.trace));
                 if let Some(path) = &b.cfg.trace {
-                    let mut out = String::from("t_s\tframe_ms\tmain_ms\tchunk_meshes\tchunk_tris\tfar_swaps\tshown\tpreset\tmeasure\tkmh\tphysics_ms\tstream_ms\thud_ms\trebase\n");
+                    let mut out = String::from("t_s\tframe_ms\tmain_ms\tshown\tpreset\tmeasure\tkmh\tphysics_ms\tstream_ms\thud_ms\trebase\n");
                     for q in &b.trace {
-                        out += &format!("{:.4}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1}\t{:.2}\t{:.2}\t{:.2}\t{}\n", q.t, q.gap_ms, q.main_ms, q.ev[0], q.ev[1], q.ev[2], q.ev[3], q.preset as u8, q.measure as u8, q.kmh, q.cpu[0], q.cpu[1], q.cpu[2], q.rebase as u8);
+                        out += &format!("{:.4}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{:.1}\t{:.2}\t{:.2}\t{:.2}\t{}\n", q.t, q.gap_ms, q.main_ms, q.shown, q.preset as u8, q.measure as u8, q.kmh, q.cpu[0], q.cpu[1], q.cpu[2], q.rebase as u8);
                     }
                     let _ = std::fs::write(path, out);
                 }
@@ -603,7 +595,7 @@ pub const BUDGET_TRIS_TARGET: u64 = 400_000;
 /// processor of about 2017 with a discrete card and at 16.9 fps on the same processor's integrated
 /// graphics, so on such a chip the frame is bound by per-pixel work, not the triangle
 /// count, and a few per cent of triangles decide nothing. The worst view with Cefalù's
-/// town (the bake of 2026-12-19) is 373.6 k, in the old town; 380 k leaves about 1.7 %.
+/// town (the scene file baked on 2026-12-19, before the bricks) is 373.6 k, in the old town; 380 k leaves about 1.7 %.
 /// (360 k before that, the owner's decision of 2026-12-16, over the 345.5 k then at Castel
 /// di Tusa.)
 pub const BUDGET_TRIS_LIMIT: u64 = 450_000;

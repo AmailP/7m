@@ -384,9 +384,11 @@ pub const CREDITS: &str = "Road scenes: © OpenStreetMap contributors (ODbL). Te
 Ministero dell'Ambiente e della Sicurezza Energetica – Geoportale Nazionale, Piano \
 Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified); in the Busa, Provincia \
 Autonoma di Trento – LiDAR PAT 2014 / 2018, CC BY 4.0 (modified); round Etna, TINITALY 1.1, INGV, \
-CC BY 4.0 (modified). Contains modified \
-Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, \
-provided under COPERNICUS by the European Union and ESA; colours checked against \
+CC BY 4.0 (modified). Far ground: produced using \
+Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 \
+provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations \
+in charge of the Copernicus programme by law or by delegation do not incur any liability for any \
+use of the Copernicus WorldDEM-30. Colours checked against \
 Copernicus Sentinel data 2025. On the coast road, road widths and ground types measured on \
 the AGEA orthophotos of 2019 (Regione Siciliana, SITR); no part of the pictures is in the scene. The scenes' map set is offered under the ODbL 1.0 \
 (SCENE-LICENCE.md).";

@@ -9,16 +9,61 @@
   twilight.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
+- Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
-  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. The game
-  does not read their folders yet.
-- For developers: the baker that worked map and heights together is gone: `m7-bake`, and
-  `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version
-  reads and draws today's bricks (format v11) and cannot make them: `m7-osm` writes the map's folder
-  `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game does not
-  read yet. The last version that makes v11 bricks is commit 45e21439. `7m --bake-lot` writes the parking lot's platform as a pack of its own and refuses a folder
-  that holds anything.
+  is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
+  sources there are is described in `packaging/inputs/`, and any GeoTIFF of heights can be one. The game
+  joins the two folders when a brick loads.
+- For developers: the world has one format, scene bricks v12: the map's folder `osm/`, the open elevation data's
+  folder `open/` and what we chose for the game in `metadata/`. The baker that worked map and heights together
+  (`m7-bake`, `7m --bake-world`, `--bake-top`, `--top-picture`) is gone, and so are the reader of its bricks (v11) and
+  the files of a whole scene (`.m7scene`), with `M7_SCENES`, `scripts/fetch-scenes.sh` and `packaging/scenes.txt`. The last
+  version that makes v11 bricks is commit 45e21439.
+- A folder, a zip or an address of older bricks is refused with a plain message. What an earlier version downloaded stays
+  on your disk; you may delete `scenes/world/v11` in the game's data folder.
+- For developers: no place is named in the running code of the game and the bakers, and a test holds it.
+- For developers: a rule file of `m7-open` can put a level platform anywhere (outline, height above the sea,
+  thickness, surface), drawn and driven on like any ground. A file in the set's `metadata/grounds/` says
+  where the parking lot stands, by its name and a point; it stands on the platform there. A set without such a file has no lot in the world
+  scene. `7m --bake-lot` and `--bake-out` are gone.
+- For developers: `scripts/publish-world.sh` publishes the two folders of format v12 into the bucket's `v12/`,
+  their indexes last, and leaves the `v11/` beside it as it is.
+- On the new bricks a wall stands beside a road only where a bank of earth would not hold the
+  ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
+  The map's own walls stand where they hold up a road or the ground over it. Where there is no lidar the
+  map's retaining walls stand at their road's edge, as high as the hill beside it asks.
+- On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
+  behind a viaduct east of Cefalù climbed 8 m into its bore.
+  A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di
+  Tusa broke off in a step of 15 m. Tunnels of two roads that meet in the hill run as one.
+- On the new bricks a road between towns passes houses that stand at its edge in the middle of what they leave, up to 1.5 m
+  from the map's line and in gentle bends; only its lane beside them shrank before (the coast road at Castel di
+  Tusa). Houses on the hill over a tunnel take nothing of the road in it, and a tunnel's floor reaches its walls.
+- On the new bricks what is done otherwise than by default in one place comes from data files given to the bakers: the tight rows
+  in the middle of Castel di Tusa, the houses of Cefalù's old town that the map leaves out. Any
+  area can have them, and none needs a new build of the game or the bakers.
+- Where a car starts in a place can be said in a file that comes with the bricks (`metadata/`), online ones too, so a place
+  added later has its start without a new version of the game. Cefalù has one, on the main street.
+- A castle, a tower or a fort has a level top with battlements, a ruin a broken one, in its top 3 m alone; castles stood as
+  jagged grey spikes before. On the new bricks a town's gate and a bell tower have a level top without battlements, and
+  what the map calls a ruin is one, whatever it was.
+- On the new bricks a tunnel keeps its floor where streets meet on the hill over it: 36 tunnels had a hole in the drawn floor
+  there. Where a street passes under itself the car stands on the pass it drives on; west of Castel di Tusa it stood 9.5 m too high.
+- On the new bricks a street that passes close over a tunnel keeps its height, and the tunnel is as high as there is room for
+  under it: a car on Via Ardaro (45.893011, 10.837526), over the Galleria Englo, stood 4.2 m too low, on the tunnel's floor.
+- Where the coast road is two carriageways, the checkpoints and lines of the coast run lie across both, and R puts the car
+  back on its own side.
+- On the new bricks every house is one the map has; what else the lidar shows standing is drawn as trees. In
+  Cefalù's old town, where the map draws few houses, they come from the lidar.
+- On the new bricks `--at X,Z,YAW` faces the way asked for, a place's start is in a lane of the
+  nearest road that leads through, and no sky shows between distant ground and a cliff.
+- In every scene a tight bend's paving is one surface: a point there belongs to the nearer leg,
+  and a road keeps its own asphalt where another road's bank would lie on it.
+- For developers: `osm/` holds what the map says and nothing worked out from it. The rules
+  (widths, lanes, pavements, lines, what a missing tag means) and the junctions are the
+  game's, made when a brick loads: each junction piece once, by the brick that holds its
+  middle.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.
@@ -69,38 +114,28 @@
   Drive there and Close. Known limits: with no network, scene bricks read from the cache are
   not said to be possibly out of date; with `--watch-challenges` the rings follow an edited
   file at the next start.
-- A folder of scene bricks in `assets/world/v11` is found as this machine's world.
+- A folder of scene bricks in `assets/world/v12` is found as this machine's world.
 - The globe is drawn alone: over a road scene the driven ground and the sea no longer lie across
   it.
 - Esc closes the globe again (it did nothing), and notes taken over the globe leave the game
   held still under it.
 - In scenes baked from now on a house stays where a road touches it. One whose outline met a road,
   even by a centimetre, was left out: among them the big one beside the coast run's finish at
-  Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
+  Cefalù and a nursery school in Torbole. It now ends at the road's
   edge; only a building of which a road leaves less than 3 m² or 1 m
   of depth is left out.
-- For developers: scene bricks of format v11 (`v11/`) are the one format the game reads and the tools check
-  and publish. `--world-format`, `--check-world`, `--merge-world` and `--check-bricks --against` are
+- For developers: `--world-format`, `--check-world`, `--merge-world` and `--check-bricks --against` are
   gone: `7m --check-bricks DIR` checks a folder, any number of scenes in it.
-- The licence file of the scene bricks' map set credits the elevation data too: the heights of
-  roads and buildings, the houses the map lacks and the trees in it are made from them.
-- The globe shows the ground of the new scene bricks close in: pictures from straight above
-  with the fields, roads, roofs, lakes and the sea, out to the edge of every brick, and the
-  lot's deck. A folder without them still opens, its bricks plain.
+- The globe shows this machine's bricks and the online ones as squares, in a colour each.
 - Ground no map covers has the same colours beyond a scene's edge as inside it, and all
-  ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
+  ground turns to bare rock between 2,000 and 2,500 m. High slopes were green up to a
   straight line and grey beyond it.
-- The world scene (beta) reads the new scene bricks (v11) online, chosen on the
-  globe or with `--baked-url` and a bucket's address (its `v11/`). The older bricks (v10)
-  are no longer read, and an address or a folder of them is refused with a plain message. What
-  an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
-  game's data folder.
-- From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
-  the world scene where the coast road's bricks are in the same folder. Any scene whose far
-  view reaches the sea now has one.
-- In the world scene G puts the car on level road at Cefalù (29 m from where it stood) and
-  at Sarro on Etna, and no longer stops at Zafferana Etnea, where the road is steep right at
-  the end barrier.
+- The world scene (beta) reads the new scene bricks online, chosen on the
+  globe or with `--baked-url` and a bucket's address (its `v12/`).
+- Stone streets in the world scene show their setts laid in fans: they
+  were drawn in one plain colour there. The tyres already met the stones.
+- The sea is drawn as water wherever the far view reaches it; from inland it was land-coloured, and could flicker.
+- In the world scene G puts the car on level road at Cefalù (29 m from where it stood).
 - For car modellers: a car's file says how its parts work. A needle's node carries its dial's
   scale from 0 up (`m7_dial_values`, `m7_dial_deg`), the lever's its gate, a shift lamp's
   how far below the limiter it lights (`m7_lit_below_limiter`), and one without is refused; the
@@ -109,8 +144,7 @@
   lists them, and `models/shared/game.py` writes them from a car's script. A file exported
   before needs its needles' scales, a lever its gate, and shift lamps their place.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
-  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as a
-  region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
+  open sea of the northern Adriatic. G stops there as `lot`, `--at` takes the lot's start names, and
   the deck drives as the lot does. Between the places the deck is bare concrete. The Scrub
   Loop and the Test Yard are run on the deck as on the lot: their start marks, the
   minimap's dots, R's safe spots, the same best times, and the ghosts, which drive on the
@@ -148,9 +182,7 @@
 - In the world scene (a beta) G goes from place to place: the next town, village or
   challenge start whose ground is there, always in the same order, with its name on the
   screen. Everywhere else it goes to the next scene, as before. The places come from
-  a list beside the bricks, made from the map and corrected by a file edited by hand
-  (`assets/places.json`); with bricks baked before the lists, G goes by the places their
-  headers name.
+  the map, in the bricks.
 - The scene no longer changes during a timed run: from the start pressed until the finish or
   lap card is gone, G, the touch menu's scene rows and a Go to a challenge on another scene
   leave the run alone and say so (a refused Go in the records pane itself, which stays

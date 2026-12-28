@@ -26,6 +26,17 @@ page adds how each site works and what to watch for.
   and tell the owner.
 - Fetch only the tiles the scene needs (its window plus a margin), not whole regions.
 
+## Where the bakers read them
+
+The bakers of format v12 read files in the form `packaging/inputs/open.txt` and `osm.txt` list, not
+as the sites give them: heights as GeoTIFFs, unchanged but for the rounding to whole centimetres of some, each line's last column saying what
+was done to the file. A new source is described in `packaging/inputs/open-sources.ron`: its licence, credit
+and folders, and what its files leave out, most often the unit of the heights and what they are measured from.
+Take both from the publisher's own page.
+
+`scripts/fetch-sources.sh FOLDER [AREA]` downloads those files, the ones on the two lists and no others,
+from the project's own store into `FOLDER/osm` and `FOLDER/open`, and checks each one's size and SHA-256.
+
 ## The sites
 
 ### Lidar: Ministry of the Environment, "Download Banca Dati PST"
@@ -83,8 +94,8 @@ the owner first (a refresh changes every bake).
 
 ### The published scene pack
 
-Baked scenes are assets of the `scenes-N` GitHub releases, listed in `packaging/scenes.txt`;
-`scripts/fetch-scenes.sh` downloads them. A new release needs the owner's word.
+The pack of scene bricks is an asset of a GitHub release, listed in `packaging/bricks.txt`;
+`scripts/fetch-bricks.sh` downloads it. A new release needs the owner's word.
 
 ## Sources looked at, not used (licence)
 

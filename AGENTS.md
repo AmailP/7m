@@ -71,7 +71,7 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   traced. The raw data folders (`data/`: lidar, imagery) stay out of git, and nothing in
   them is deleted or overwritten. Ask the owner before downloading anything.
 - **Outward steps need the owner's word**: push, pull request, merge, tag, release,
-  uploading scene files. Commit locally and say what is ready.
+  uploading scene bricks. Commit locally and say what is ready.
 - Scripts and lists keep LF line endings. No new dependencies without a reason given.
   `cargo fmt` only on code you changed.
 
@@ -97,10 +97,9 @@ on their screen:
 
 ```sh
 export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
-export M7_SCENES=$PWD/assets/scenes        # the scene files the tests read
 cargo build --release --workspace          # no warnings allowed
 cargo test --release --workspace --no-fail-fast
-cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
+M7_WORLD=<bricks> VILLAGE_NEAR=<place> cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
 ./target/release/7m --selftest             # ends with SELFTEST PASSED
 cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
 ```
@@ -340,21 +339,22 @@ entry and its course; none of them is edited for a new challenge.
   Each baker has an input folder of its own there and reads nothing else; `docs/developing.md`
   says how a file gets into one.
 - Two bakers write scene bricks of format v12, one per licence: `m7-osm` the folder `osm/`,
-  `m7-open` the folder `open/`. The game does not read them yet. Nothing here can make bricks of
-  format v11 any more, which are those the game reads (but for the lot's platform, `7m
-  --bake-lot`): the packs in use stay as they are.
+  `m7-open` the folder `open/`. The game joins the two when a brick loads (`m7_scene::join`). The game reads
+  this format alone, and says so of an older one.
+- What we choose for the game ourselves (where a car starts in a place, where the lot stands) is in the third folder of a set, `metadata/`: from
+  `assets/metadata/`, put there by `m7-metadata`, by no baker, with nothing of the map or the heights in it.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
-  (format v11) alone. The game asks no host for anything before the player chooses the online
+  (format v12) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place
   (`world_fetch::Fetcher::call`).
 - Every place is baked into the one set of bricks for a release, from the same commit: the
   pack in every release package and the online set. The pack is a zip on a GitHub release,
   listed with its checksum in `packaging/bricks.txt`; `scripts/fetch-bricks.sh` unpacks it
-  into `assets/world/v11/`. After a rebake, once the game reads v12: upload the new pack and the online set (with the
+  into `assets/world/v12/`. After a rebake: upload the new pack and the online set (with the
   owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
   `SCENE-LICENCE.md` still credit every source.
-- The scene files (`.m7scene`) are what the bricks are cut from, and what the tests hold them
-  to: `packaging/scenes.txt`, `scripts/fetch-scenes.sh`, `assets/scenes/`.
+- No place is named in the running code: what is said of one place is in a data file (`packaging/inputs/`,
+  `assets/metadata/`, `assets/challenges/`), and a test holds it (`place_names_tests.rs`).
 - A new place needs its region in the bricks, its places for G and `--at`, the manual and
   `docs/real-roads.md`.
 

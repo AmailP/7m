@@ -1,0 +1,9 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "Made up for a test, on the made-up map beside.",
+ "elements": [
+  {"type": "way", "id": -1, "geometry": [{"lat": 47.1996402, "lon": -27.3573479}, {"lat": 47.1996402, "lon": -27.3560282}, {"lat": 47.199946, "lon": -27.3560282}, {"lat": 47.199946, "lon": -27.3573479}, {"lat": 47.1996402, "lon": -27.3573479}], "tags": {"note": "the long houses in the west", "7m:houses_in_rows": "yes"}},
+  {"type": "way", "id": -2, "geometry": [{"lat": 47.1996402, "lon": -27.354286}, {"lat": 47.1996402, "lon": -27.3530982}, {"lat": 47.199946, "lon": -27.3530982}, {"lat": 47.199946, "lon": -27.354286}, {"lat": 47.1996402, "lon": -27.354286}], "tags": {"note": "the houses in the east", "7m:houses_in_rows": "yes"}}
+ ]
+}

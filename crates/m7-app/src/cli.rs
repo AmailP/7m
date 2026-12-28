@@ -175,7 +175,7 @@ pub fn car_names() -> Vec<String> {
     CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
 }
 pub fn scene_names() -> Vec<String> {
-    SceneId::PLAYED.iter().map(|s| s.key().to_string()).collect()
+    SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
 }
 fn reverse_view_names() -> Vec<String> {
     crate::camera::ReverseView::ALL
@@ -276,30 +276,41 @@ pub fn bench_switch_from(v: &str) -> Option<Vec<(f64, Option<crate::quality::Pre
         .collect()
 }
 
-/// `--at`'s value as coordinates: `X,Z[,YAW_DEG][,free]` -> (x, z, yaw in degrees, free).
+/// Where a car is put for a point of `--at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    /// In the lane of the nearest road.
+    Lane,
+    /// Of the nearest road that leads through (`Which::Through`), as for a place on the map.
+    Through,
+    /// At the point itself.
+    Free,
+}
+
+/// `--at`'s value as coordinates: `X,Z[,YAW_DEG][,free|,through]` -> (x, z, yaw in degrees if
+/// given, where).
 /// `None`: not coordinates (a name or a station).
-pub fn at_coords(v: &str) -> Option<Result<(f64, f64, f64, bool), String>> {
+pub fn at_coords(v: &str) -> Option<Result<(f64, f64, Option<f64>, Where), String>> {
     if !v.contains(',') {
         return None;
     }
-    let (body, free) = match v.strip_suffix(",free") {
-        Some(b) => (b, true),
-        None => (v, false),
-    };
-    Some(numbers(body, &[2, 3]).map(|n| (n[0], n[1], n.get(2).copied().unwrap_or(0.0), free)))
+    let words = [(",free", Where::Free), (",through", Where::Through)];
+    let (body, put) = words.into_iter().find_map(|(w, p)| Some((v.strip_suffix(w)?, p))).unwrap_or((v, Where::Lane));
+    Some(numbers(body, &[2, 3]).map(|n| (n[0], n[1], n.get(2).copied(), put)))
 }
 
 /// `--at` names: the start points of each scene, from the scene itself (the lot's own list;
-/// a road scene's places, read from its baked file when it is there).
+/// the world's places, read from its bricks when they are there).
 fn at_values() -> String {
     let mut out = String::from(
         "X,Z[,YAW_DEG][,free]: a position in metres; on a road scene on the nearest right-hand\n\
-         lane, facing the way closest to YAW_DEG (exactly there with ,free)\n\
+         lane, facing the way closest to YAW_DEG (exactly there with ,free; on the nearest road\n\
+         that leads through, not a street, with ,through)\n\
          STATION: on a road scene, metres along the route (facing west)\n\
-         NAME: one of the scene's names below (case, - and _ as spaces do not matter; on a\n\
-         road scene the start of a name will do: castel, finale)",
+         NAME: one of the scene's names below (case, - and _ as spaces do not matter; in the\n\
+         world the start of a name will do)",
     );
-    for id in SceneId::PLAYED {
+    for id in SceneId::ALL {
         let line = match crate::sim::start_names(id) {
             Ok(names) if names.is_empty() => "(no named start points)".to_string(),
             Ok(names) => names.join(", "),
@@ -331,7 +342,7 @@ fn setup_values() -> String {
 }
 
 fn scene_values() -> String {
-    SceneId::PLAYED
+    SceneId::ALL
         .iter()
         .map(|s| {
             format!(
@@ -372,16 +383,13 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("NAME"),
         group: Group::Start,
         about: "Start in this scene: the parking lot, or the world, the roads baked in bricks.\n\
-                The world is read from this machine (--baked-url, M7_WORLD, assets/world/v11);\n\
+                The world is read from this machine (--baked-url, M7_WORLD, assets/world/v12);\n\
                 without bricks there 7m stops with an error. The online bricks are chosen on\n\
                 the globe (Cmd-G or Ctrl-G, then Space), or by giving their address with --baked-url.",
         values: scene_values,
         default: "lot",
         needs: None,
-        check: |v| match SceneId::parse(v).filter(|id| !id.played()) {
-            Some(id) => Err(crate::scene::no_file_scene(id)),
-            None => one_of(v, &scene_names(), SceneId::parse_played(v).is_some()),
-        },
+        check: |v| one_of(v, &scene_names(), SceneId::parse(v).is_some()),
         example: "--scene world",
     },
     Opt {
@@ -414,7 +422,7 @@ pub static OPTIONS: &[Opt] = &[
             Some(r) => r.map(|_| ()),
             None => not_empty(v),
         },
-        example: "--scene world --at finale",
+        example: "--at gravel",
     },
     Opt {
         name: "--setup",
@@ -440,7 +448,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "the name last set in the records pane, else Player",
         needs: None,
         check: not_empty,
-        example: "--scene world --at lampare --driver Mia",
+        example: "--scene world --driver Mia",
     },
     Opt {
         name: "--road-roughness",
@@ -1266,41 +1274,14 @@ pub static OPTIONS: &[Opt] = &[
         example: "--replay --raw",
     },
     Opt {
-        name: "--bake-lot",
-        short: None,
-        takes: Takes::Nothing,
-        group: Group::Tools,
-        about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
-                round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
-                DIR/v11/ (--bake-out), a pack of its own; a folder that holds files is\n\
-                refused. No window.",
-        values: none,
-        default: "",
-        needs: None,
-        check: any,
-        example: "--bake-lot --bake-out world",
-    },
-    Opt {
-        name: "--bake-out",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "Where --bake-lot writes its region of scene bricks: under DIR/v11/.",
-        values: none,
-        default: "world-out",
-        needs: Some("--bake-lot"),
-        check: any,
-        example: "--bake-lot --bake-out world",
-    },
-    Opt {
         name: "--check-bricks",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Check a folder of scene bricks: the index, every list and every object they\n\
-                name whole and under its own checksum, the places and the licences there; a file of\n\
-                another format among them is refused. DIR: the bricks' folder or a folder\n\
-                holding it (v11/). No window.",
+                name whole and under its own checksum, and the licences there; a file of another\n\
+                format among them is refused. DIR: the bricks' folder (or the one that\n\
+                holds osm/ and open/), or a folder holding it as v12/. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1312,7 +1293,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Write the scene bricks in DIR (DIR/v11/ or that folder itself)\n\
+        about: "Write the scene bricks in DIR (DIR/v12/ or that folder itself)\n\
                 as one zip, --zip-out: a scene pack as one file, which --baked-url and M7_WORLD\n\
                 read as they read the folder. The same folder gives the same bytes. No window.",
         values: none,
@@ -1355,12 +1336,12 @@ pub static OPTIONS: &[Opt] = &[
                 or a zip of scene bricks (--zip-bricks). An address is asked from the\n\
                 start of the run; without one no host is, until online is chosen on the\n\
                 globe.\n\
-                The bricks of every area are in one folder, v11/: a bucket's address or a\n\
-                folder holding v11/ is read in its v11/, an address ending in /v11 or a folder\n\
-                holding the bricks' index.m7i itself as given. Older versions are refused. Wins\n\
+                The bricks of every area are in one folder, v12/: a bucket's address or a\n\
+                folder holding v12/ is read in its v12/, an address ending in /v12 or a folder\n\
+                holding osm/ and open/ itself as given. Older versions are refused. Wins\n\
                 over M7_WORLD (read the same way) and over the game's own bricks.",
         values: none,
-        default: "assets/world/v11, here or by the program",
+        default: "assets/world/v12, here or by the program",
         needs: None,
         check: |v| {
             if let Some(e) = crate::world_fetch::wrong_version(v) {
@@ -1370,13 +1351,12 @@ pub static OPTIONS: &[Opt] = &[
                 return z.map(|_| ());
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || local.join(m7_scene::bricks::INDEX).is_file() {
+            if v.starts_with("http://") || v.starts_with("https://") || m7_scene::brick_zip::both_in(&local) {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder or a zip of baked bricks ({} holds no {})",
-                    local.display(),
-                    m7_scene::bricks::INDEX
+                    "neither an http(s) address nor a folder or a zip of scene bricks (none in {})",
+                    local.display()
                 ))
             }
         },
@@ -1732,7 +1712,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
                 }
                 _ => {
                     // (the values only when they are a short fixed list: not the ones read
-                    // from the scene files or the setups folder)
+                    // from the bricks or the setups folder)
                     let values = if LISTED_FROM_FILES.contains(&o.name) {
                         String::new()
                     } else if o.fixed.is_none() {
@@ -1877,8 +1857,7 @@ pub fn help_text() -> String {
         }
     }
     out += &format!(
-        "\nFILES\n\n  {}\n  Set M7_HOME to keep everything in one folder of your choice, M7_SCENES to\n  \
-         point at a folder of baked road scenes.\n\
+        "\nFILES\n\n  {}\n  Set M7_HOME to keep everything in one folder of your choice.\n\
          \nMORE\n\n  docs/manual.md (playing), docs/developing.md (tools and options in depth)\n",
         crate::paths::describe().replace('\n', "\n  ")
     );
@@ -2291,8 +2270,9 @@ mod tests {
             Some(("bus".into(), "out/bus.glb".into()))
         );
         assert_eq!(value_and_file(&e, "--export-vehicle"), None);
-        assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, 0.0, false))));
-        assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, 90.0, true))));
+        assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, None, Where::Lane))));
+        assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, Some(90.0), Where::Free))));
+        assert_eq!(at_coords("1,2,through"), Some(Ok((1.0, 2.0, None, Where::Through))));
         assert_eq!(at_coords("cefalu"), None);
         assert_eq!(size_from("800x600"), Some((800, 600)));
         assert_eq!(

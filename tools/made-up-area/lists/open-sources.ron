@@ -1,0 +1,15 @@
+[
+    (
+        name: "Made-up heights",
+        licence: "CC BY 4.0",
+        credit: "Made-up heights of a village that is not there, for a test of 7m.",
+        folders: [
+            ("ground", "area/ground"),
+            ("surface", "area/surface"),
+            ("coarse", "coarse"),
+        ],
+        says: [
+            ("heights", "metres above the sea"),
+        ],
+    ),
+]

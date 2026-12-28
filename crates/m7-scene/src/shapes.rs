@@ -3,7 +3,7 @@
 //! top line, a building's roof planes and an open shelter's posts. One definition each, read
 //! by the terrain, the picture and the collisions.
 
-use crate::format::{roof, Building, Road, RoadSample, Scenery, Structure};
+use crate::format::{roof, Building, RoadSample, Scenery};
 use crate::terrain::shoulder;
 use std::collections::HashMap;
 
@@ -11,6 +11,70 @@ pub type P2 = [f64; 2];
 
 pub fn dist(a: P2, b: P2) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// Which side of a -> b the point `c` lies on: twice the triangle's area, signed as [`area2`].
+pub fn orient(a: P2, b: P2, c: P2) -> f64 {
+    (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1])
+}
+
+/// Twice a ring's area, signed by the way it runs.
+pub fn area2(pts: &[P2]) -> f64 {
+    let n = pts.len();
+    (0..n)
+        .map(|i| pts[i][1] * pts[(i + 1) % n][0] - pts[i][0] * pts[(i + 1) % n][1])
+        .sum()
+}
+
+/// Ear-clipping triangulation of a simple ring (either orientation); falls back to a fan.
+pub fn triangulate(pts: &[P2]) -> Vec<[usize; 3]> {
+    let n = pts.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let sign = if area2(pts) >= 0.0 { 1.0 } else { -1.0 };
+    let mut idx: Vec<usize> = (0..n).collect();
+    let mut out = Vec::new();
+    let mut guard = 0;
+    while idx.len() > 3 && guard < 4 * n * n {
+        guard += 1;
+        let m = idx.len();
+        let mut found = false;
+        for k in 0..m {
+            let (ia, ib, ic) = (idx[(k + m - 1) % m], idx[k], idx[(k + 1) % m]);
+            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
+            if sign * orient(a, b, c) <= 1e-12 {
+                continue;
+            }
+            let blocked = idx.iter().any(|&j| {
+                if j == ia || j == ib || j == ic {
+                    return false;
+                }
+                let p = pts[j];
+                sign * orient(a, b, p) >= 0.0
+                    && sign * orient(b, c, p) >= 0.0
+                    && sign * orient(c, a, p) >= 0.0
+            });
+            if blocked {
+                continue;
+            }
+            out.push([ia, ib, ic]);
+            idx.remove(k);
+            found = true;
+            break;
+        }
+        if !found {
+            break;
+        }
+    }
+    if idx.len() == 3 {
+        out.push([idx[0], idx[1], idx[2]]);
+    } else {
+        for k in 1..idx.len().saturating_sub(1) {
+            out.push([idx[0], idx[k], idx[k + 1]]);
+        }
+    }
+    out
 }
 
 /// Lane centre offset to the right of the centre line for a cross-section.
@@ -104,134 +168,6 @@ impl SegIndex {
 
 /// Longest span of a road bridge's deck between piers [m].
 pub const SPAN: f64 = 25.0;
-
-/// A road bridge's centre line within its range: (point, unit tangent, height) per sample.
-fn bridge_line(roads: &[Road], st: &Structure) -> Vec<(P2, P2, f64)> {
-    let ss = &roads[st.road as usize].samples;
-    let tang = |i: usize| {
-        let (a, b) = (ss[i.saturating_sub(1)].p, ss[(i + 1).min(ss.len() - 1)].p);
-        let l = dist(a, b).max(1e-9);
-        [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
-    };
-    // (the exact ends, interpolated between the samples, first and last)
-    let end = |s: f64| {
-        let i = ss.partition_point(|q| q.s <= s).clamp(1, ss.len() - 1) - 1;
-        let (a, b) = (&ss[i], &ss[i + 1]);
-        let f = ((s - a.s) / (b.s - a.s).max(1e-9)).clamp(0.0, 1.0);
-        ([a.p[0] + f * (b.p[0] - a.p[0]), a.p[1] + f * (b.p[1] - a.p[1])], tang(i), a.y + f * (b.y - a.y))
-    };
-    let mut out = vec![end(st.s[0])];
-    out.extend(ss.iter().enumerate().filter(|(_, q)| q.s > st.s[0] + 1e-6 && q.s < st.s[1] - 1e-6).map(|(i, q)| (q.p, tang(i), q.y)));
-    out.push(end(st.s[1]));
-    out
-}
-
-/// The frame of a group: origin, unit axis (the members' mean direction), its right normal.
-fn group_axis(roads: &[Road], structs: &[Structure], g: &[usize]) -> (P2, P2, P2) {
-    let (mut u, mut o, mut first): ([f64; 2], [f64; 2], Option<P2>) = ([0.0; 2], [0.0; 2], None);
-    for &k in g {
-        let l = bridge_line(roads, &structs[k]);
-        let (a, b) = (l[0].0, l[l.len() - 1].0);
-        let len = dist(a, b).max(1e-9);
-        let mut t = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-        if let Some(f) = first {
-            if t[0] * f[0] + t[1] * f[1] < 0.0 {
-                t = [-t[0], -t[1]];
-            }
-        } else {
-            first = Some(t);
-        }
-        u = [u[0] + len * t[0], u[1] + len * t[1]];
-        o = [o[0] + 0.5 * (a[0] + b[0]), o[1] + 0.5 * (a[1] + b[1])];
-    }
-    let l = u[0].hypot(u[1]).max(1e-9);
-    let u = [u[0] / l, u[1] / l];
-    let o = [o[0] / g.len() as f64, o[1] / g.len() as f64];
-    (o, u, [-u[1], u[0]])
-}
-
-/// One deck under a group of road bridges, as the game draws it: cross-sections square to
-/// the group's axis every metre between its two end lines, each from the leftmost to the
-/// rightmost deck edge of the members there.
-#[derive(Clone, Debug)]
-pub struct GroupDeck {
-    pub o: P2,
-    pub u: P2,
-    pub nm: P2,
-    /// (along the axis, left and right edge across it, mean centre-line height there)
-    pub secs: Vec<(f64, [f64; 2], f64)>,
-}
-
-impl GroupDeck {
-    pub fn at(&self, a: f64, v: f64) -> P2 {
-        [self.o[0] + a * self.u[0] + v * self.nm[0], self.o[1] + a * self.u[1] + v * self.nm[1]]
-    }
-    pub fn along(&self, p: P2) -> (f64, f64) {
-        let q = [p[0] - self.o[0], p[1] - self.o[1]];
-        (q[0] * self.u[0] + q[1] * self.u[1], q[0] * self.nm[0] + q[1] * self.nm[1])
-    }
-}
-
-/// Member `st`'s centre line where it crosses the line `a` along the group's axis: its
-/// point, unit tangent, right normal, height and station (within its range).
-fn member_at(roads: &[Road], st: &Structure, o: P2, u: P2, a: f64, tol: f64) -> Option<(P2, P2, P2, f64, f64)> {
-    let ss = &roads[st.road as usize].samples;
-    let pr = |p: P2| (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1];
-    for i in 0..ss.len() - 1 {
-        let (q0, q1) = (&ss[i], &ss[i + 1]);
-        if q1.s < st.s[0] - tol - 1.0 || q0.s > st.s[1] + tol + 1.0 {
-            continue;
-        }
-        let (f0, f1) = (pr(q0.p) - a, pr(q1.p) - a);
-        if (f0 <= 0.0 && f1 >= 0.0) || (f0 >= 0.0 && f1 <= 0.0) {
-            let f = if (f1 - f0).abs() < 1e-12 { 0.0 } else { -f0 / (f1 - f0) };
-            let s = q0.s + f * (q1.s - q0.s);
-            if s < st.s[0] - tol || s > st.s[1] + tol {
-                continue;
-            }
-            let p = [q0.p[0] + f * (q1.p[0] - q0.p[0]), q0.p[1] + f * (q1.p[1] - q0.p[1])];
-            let l = dist(q0.p, q1.p).max(1e-9);
-            let t = [(q1.p[0] - q0.p[0]) / l, (q1.p[1] - q0.p[1]) / l];
-            return Some((p, t, [-t[1], t[0]], q0.y + f * (q1.y - q0.y), s));
-        }
-    }
-    None
-}
-
-/// The deck of a group (`Scene::bridge_groups`) from the baked ribbons and structures.
-pub fn group_deck(roads: &[Road], structs: &[Structure], g: &[usize]) -> GroupDeck {
-    let (o, u, nm) = group_axis(roads, structs, g);
-    let pr = |p: P2| (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1];
-    let (mut a0, mut a1) = (f64::INFINITY, f64::NEG_INFINITY);
-    for &k in g {
-        let l = bridge_line(roads, &structs[k]);
-        for p in [l[0].0, l[l.len() - 1].0] {
-            a0 = a0.min(pr(p));
-            a1 = a1.max(pr(p));
-        }
-    }
-    let n = ((a1 - a0) / 1.0).ceil().max(1.0) as usize;
-    let mut secs = Vec::new();
-    for k in 0..=n {
-        let a = (a0 + 0.02) + (a1 - a0 - 0.04) * k as f64 / n as f64;
-        let (mut lo, mut hi, mut ys, mut m) = (f64::INFINITY, f64::NEG_INFINITY, 0.0, 0);
-        for &q in g {
-            let st = &structs[q];
-            let Some((p, t, nq, y, _)) = member_at(roads, st, o, u, a, 0.05) else { continue };
-            let v = (p[0] - o[0]) * nm[0] + (p[1] - o[1]) * nm[1];
-            let c = (t[0] * u[0] + t[1] * u[1]).abs().max(0.5);
-            let (l, r) = if nq[0] * nm[0] + nq[1] * nm[1] >= 0.0 { (st.half[0], st.half[1]) } else { (st.half[1], st.half[0]) };
-            lo = lo.min(v - l / c);
-            hi = hi.max(v + r / c);
-            ys += y;
-            m += 1;
-        }
-        if m > 0 {
-            secs.push((a, [lo, hi], ys / m as f64));
-        }
-    }
-    GroupDeck { o, u, nm, secs }
-}
 
 /// A railway deck's plan as the game draws it (`structures_view::rail_bridge`): its line (`Scenery::pts`), arc length along it, the normals, and
 /// its end faces (`Scenery::ends`: square to the line unless given; a skewed deck is a
@@ -611,6 +547,7 @@ mod tests {
             ridge,
             wall_rgb: [0; 3],
             roof_rgb: [0; 3],
+            marks: Default::default(),
         };
         // An L, 3 m wide, arms 20 m and 12 m; then the same ring reversed.
         let l = vec![

@@ -14,7 +14,7 @@
 //! The list is read once and kept; `--watch-challenges` reads it again when the user's
 //! copy changes (`reload`), and each reading of it or of a challenge's file moves the
 //! `generation` on, by which what is built from them is built again. Its readers: the
-//! courses' marks in a scene file and in a world scene (`course_view`), the places G goes
+//! courses' marks in a world scene (`course_view`), the places G goes
 //! through (`globe_jump`), the globe's rings (`globe`) and the records pane (`road_board`).
 
 use crate::challenge_file::{bearing_yaw, Kind, ToLocal};
@@ -38,7 +38,7 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub kind: Kind,
-    /// `lot`, or the key of the baked scene it lies in.
+    /// `lot`, or where on the earth it lies, in the few words the drawer's list shows.
     pub ground: String,
     /// The route's length; none for a challenge of set tasks with no route (the yard).
     pub length_m: Option<f64>,
@@ -221,7 +221,7 @@ fn moved() {
 }
 
 /// A challenge's own file changed (`--watch-challenges`): what is built from it (the coast
-/// run's course, `road_course::for_scene`) and from it with the list (the marks) is built
+/// run's course, `road_course::for_world`) and from it with the list (the marks) is built
 /// again at its next asking.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
 pub fn file_moved() {
@@ -239,21 +239,9 @@ pub fn file_generation() -> u64 {
     FILE_GENERATION.load(Ordering::Relaxed)
 }
 
-/// The entries on a baked scene's ground (`scene.name`), with their marks in its metres.
-pub fn on_scene(scene: &m7_scene::Scene) -> Vec<(Entry, Marks)> {
-    let g = m7_scene::world::georef(scene);
-    let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
-    list()
-        .iter()
-        .filter(|e| e.on_earth() && e.ground == scene.name)
-        .filter_map(|e| Some((e.clone(), e.marks(Some(&f))?)))
-        .collect()
-}
-
 /// The entries a world scene holds, with their marks in its frame's metres: those on the
 /// earth whose start box lies where the open world has ground (`world_store::AreaFrame::
-/// holds`: in a folder or zip of scene bricks, a brick of it there). A world has no areas
-/// to match the entry's `ground` by: the place is the earth's.
+/// holds`: in a folder or zip of scene bricks, a brick of it there).
 pub fn in_world(w: &crate::world_store::World) -> Vec<(Entry, Marks)> {
     list()
         .iter()
@@ -274,13 +262,9 @@ pub fn world_marks(w: &crate::world_store::World, e: &Entry) -> Option<Marks> {
     e.marks(Some(&f))
 }
 
-/// Where an entry lies, in a few words: its scene's (`SceneId::short`; its key for a scene
-/// this build does not know).
-pub fn where_text(e: &Entry) -> String {
-    match crate::scene::SceneId::parse(&e.ground) {
-        Some(s) => s.short().to_string(),
-        None => e.ground.clone(),
-    }
+/// Where an entry lies, in a few words.
+pub fn where_text(e: &Entry) -> &str {
+    if e.on_earth() { &e.ground } else { crate::scene::SceneId::Lot.label() }
 }
 
 #[cfg(test)]
@@ -359,7 +343,7 @@ mod tests {
         }
     }
 
-    /// Where each entry lies, in the drawer's words: the lot's, the coast road's scene.
+    /// Where each entry lies, in the drawer's words: the lot's, the coast road's.
     #[test]
     fn entries_say_where_they_are() {
         let l = read("list.json", LIST).unwrap();

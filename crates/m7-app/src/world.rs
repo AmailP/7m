@@ -84,12 +84,10 @@ const HAZE: [f32; 3] = [0.86, 0.87, 0.85];
 /// at 400 m, 20 % at 4 km, 80 % at the panorama's 30 km).
 pub const ROAD_FOG_DENSITY: f32 = 5.5e-5;
 
-/// The hole detector (`M7_HOLE_CHECK`): 1 shows every pixel where no geometry is drawn
+/// The hole detector (`M7_HOLE_CHECK=1`): shows every pixel where no geometry is drawn
 /// below the horizon in `HOLE` magenta (the clear colour and the sky dome's skirt under the
 /// horizon), so a look through a house wall, behind a wall or under a deck into nothing is
-/// unmistakable; 2 also draws the scene's back faces in `BACK_FACE` yellow (a one-sided
-/// mesh seen from the wrong side); 3 (diagnosis) keeps every chunk layer its own mesh and
-/// draws its back faces in the layer's colour (`layer_flag`). 0 (default): off.
+/// unmistakable. 0 (default): off.
 pub fn hole_check() -> u8 {
     static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
@@ -100,37 +98,8 @@ pub fn hole_check() -> u8 {
     })
 }
 
-/// The hole detector's colours (sRGB): nothing drawn below the horizon, a back face.
+/// The hole detector's colour (sRGB): nothing drawn below the horizon.
 pub const HOLE: [f32; 3] = [1.0, 0.0, 1.0];
-pub const BACK_FACE: [f32; 3] = [1.0, 1.0, 0.0];
-
-/// `M7_HOLE_CHECK=3`: a chunk layer's back-face colour (linear; 0.5 comes out as sRGB 188).
-pub fn layer_flag(layer: u8) -> [f32; 3] {
-    const P: [[f32; 3]; 20] = [
-        [1.0, 0.0, 0.0], // 0 terrain
-        [0.0, 1.0, 0.0], // 1 road surfaces
-        [0.0, 0.0, 1.0], // 2 barriers, railway
-        [0.5, 0.5, 1.0], // 3
-        [1.0, 1.0, 0.0], // 4 buildings
-        [0.0, 1.0, 1.0], // 5 walls
-        [0.5, 1.0, 0.5], // 6
-        [1.0, 0.5, 0.0], // 7 junction surfaces
-        [0.5, 1.0, 0.0], // 8 junction paint
-        [1.0, 0.0, 0.5], // 9 structures
-        [0.0, 0.5, 1.0], // 10 scenery
-        [1.0, 0.5, 1.0], // 11
-        [0.5, 0.0, 1.0], // 12 water
-        [1.0, 1.0, 0.5], // 13
-        [0.0, 1.0, 0.5], // 14 masonry
-        [0.5, 0.0, 0.0], // 15
-        [0.0, 0.5, 0.0], // 16
-        [0.0, 0.0, 0.5], // 17
-        [0.5, 0.5, 0.0], // 18 minor roads
-        [0.5, 0.0, 0.5], // 19 minor roads on the earth behind walls
-    ];
-    // (20 the setts, 21 the guard rails: the colours of 0 and 1 again)
-    P[layer as usize % 20]
-}
 
 pub(crate) fn srgb(c: [f32; 3]) -> Color {
     Color::srgb(c[0], c[1], c[2])
@@ -507,58 +476,21 @@ fn sync_world(
     for e in &old {
         commands.entity(e).despawn();
     }
-    let base = match &sim.0.road {
-        // (the world scene: its baked objects are drawn by `world_view`)
-        None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
-        Some(road) => {
-            crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            spawn_road_starts(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                road,
-                crate::quality::current().light_lot(),
-            );
-            // Aerial perspective: next to nothing within a few hundred metres, a clear tint
-            // by 3-5 km, the mountains 15-30 km inland pale silhouettes.
-            FogBase::Exponential(ROAD_FOG_DENSITY)
-        }
-        None => {
-            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, key.1);
-            // (The lot's grass ends 300 m out: it fades into the horizon before that.)
-            FogBase::Linear(160.0, 520.0)
-        }
+    let base = if sim.0.in_lot() {
+        spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, key.1);
+        // (The lot's grass ends 300 m out: it fades into the horizon before that.)
+        FogBase::Linear(160.0, 520.0)
+    } else {
+        // (the world's baked objects are drawn by `world_view`) Aerial perspective: next to
+        // nothing within a few hundred metres, a clear tint by 3-5 km, the mountains 15-30 km
+        // inland pale silhouettes.
+        FogBase::Exponential(ROAD_FOG_DENSITY)
     };
     for mut f in &mut fog {
         f.color = srgb(HORIZON);
         f.falloff = base.falloff(0.0);
     }
     commands.insert_resource(base);
-}
-
-/// A road scene's starts (`spawn_start`): the coast run's box, flag and dot, and its
-/// board, which comes with the course when the run is accepted (`course_view`), drawn
-/// only when its course is built there (`course_view::start_box`, from `road_course::for_scene` as the run's courses
-/// are). The list's entries with no run on the scene have no start. Returns what was
-/// spawned.
-pub(crate) fn spawn_road_starts(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    road: &crate::scene::RoadScene,
-    coarse: bool,
-) -> Vec<Entity> {
-    match crate::course_view::start_box(road) {
-        Some(b) => spawn_start(
-            commands,
-            meshes,
-            materials,
-            &b.placed(crate::courses::Place::Coast),
-            road.terrain.as_ref(),
-            coarse,
-        ),
-        None => Vec::new(),
-    }
 }
 
 /// What is drawn of a brick's exact piece in the world scene (the platform's lot at sea).
@@ -606,7 +538,7 @@ fn sync_lot_on_bricks(
     for o in &old {
         commands.entity(o).try_despawn();
     }
-    let n = spawn_lot_on(&mut commands, &mut meshes, &mut materials, coarse, &piece);
+    spawn_lot_on(&mut commands, &mut meshes, &mut materials, coarse, &piece);
     // The cones, in render space (`update_cones`), the courses' where the lot's props
     // start; the courses' start marks, placed.
     let courses = crate::courses::courses(props.courses_from());
@@ -642,23 +574,22 @@ fn sync_lot_on_bricks(
         commands.entity(e).insert(OnBricks);
     }
     info!(
-        "lot on bricks: drawn at {:?}, {} m up, {:?} between the places (the deck's box {n} triangles), {} cones",
+        "lot on bricks: drawn at {:?}, {} m up, {} cones",
         piece.at.offset,
         piece.at.lift,
-        piece.between,
         sim.0.cones.len()
     );
 }
 
 /// The lot drawn on exact piece `p` (see `sync_lot_on_bricks`), its cones aside: the root
-/// and its children spawned. Returns the triangles of the deck's box.
+/// and its children spawned.
 fn spawn_lot_on(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     coarse: bool,
     p: &crate::lot_brick::Piece,
-) -> usize {
+) {
     let lot = Layout::parking_lot();
     let terrain = lot.terrain();
     let own = p.outline.map(|v| v as f32);
@@ -677,92 +608,10 @@ fn spawn_lot_on(
         terrain: &terrain,
         root: Some(root),
         clip: Some(own),
-        bare: p.between == crate::lot_brick::Between::Bare,
+        bare: true,
         cones: None,
     };
     spawn_lot_in(commands, meshes, materials, coarse, &on);
-    let deck = deck_box(own, crate::lot_brick::DECK_DEPTH);
-    let n = deck.pos.len() / 3;
-    let mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.9,
-        ..default()
-    });
-    put(
-        commands,
-        Some(root),
-        (WorldEntity, Mesh3d(meshes.add(deck.build())), MeshMaterial3d(mat)),
-    );
-    n
-}
-
-#[cfg(test)]
-/// The lot of exact piece `p` for a picture from above (`m7_scene::topview`), on cell `c`:
-/// what the game draws there (`spawn_lot_on`), its meshes read back into one part in the
-/// piece's own metres. Without what is blended over the ground (stains, tyre marks).
-pub(crate) fn lot_from_above(p: &crate::lot_brick::Piece, c: m7_scene::s2cell::Cell) -> m7_scene::meshfile::MeshObject {
-    use m7_scene::meshfile::{quantise_colour, quantise_normal, Kind, MeshObject, Part};
-    let (mut meshes, mut materials) = (Assets::<Mesh>::default(), Assets::<StandardMaterial>::default());
-    let mut world = World::new();
-    let mut queue = bevy::ecs::world::CommandQueue::default();
-    spawn_lot_on(&mut Commands::new(&mut queue, &world), &mut meshes, &mut materials, false, p);
-    queue.apply(&mut world);
-    let mut part = Part::default();
-    for (mesh, material) in world.query::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>().iter(&world) {
-        if materials.get(&material.0).is_none_or(|m| m.alpha_mode != AlphaMode::Opaque) {
-            continue;
-        }
-        let Some(m) = meshes.get(&mesh.0) else { continue };
-        let floats = |a| m.attribute(a).and_then(|v| v.as_float3());
-        let (Some(pos), Some(nor)) = (floats(Mesh::ATTRIBUTE_POSITION), floats(Mesh::ATTRIBUTE_NORMAL)) else { continue };
-        let Some(bevy::mesh::VertexAttributeValues::Float32x4(col)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else { continue };
-        let corners: Vec<usize> = m.indices().map_or_else(|| (0..pos.len()).collect(), |i| i.iter().collect());
-        for t in corners.chunks_exact(3) {
-            for &k in t {
-                part.pos.push(pos[k]);
-                // (vertex colours are linear, the pictures' are the palette's sRGB)
-                part.col.push(quantise_colour(Color::from(LinearRgba::from_f32_array(col[k])).to_srgba().to_f32_array()));
-            }
-            let n = t.iter().map(|&k| Vec3::from(nor[k])).sum::<Vec3>().normalize_or(Vec3::Y);
-            part.nor.push(quantise_normal(n.into()));
-        }
-    }
-    let reference = [p.at.offset[0], p.at.lift, p.at.offset[1]];
-    MeshObject { cell: c, kind: Kind::ChunkFull, reference, parts: vec![part], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
-}
-
-/// The deck's sides and underside under the outline `o` (x0, x1, z0, z1), `depth` deep below
-/// its top at 0: a plain box with no top (the lot's ground is its top, and the places' dips
-/// go below it).
-fn deck_box(o: [f32; 4], depth: f32) -> MeshBuilder {
-    let mut b = MeshBuilder::new();
-    b.colour = CONCRETE;
-    let (y0, y1) = (-depth, -0.02);
-    let mid = Vec3::new(0.5 * (o[0] + o[1]), 0.5 * (y0 + y1), 0.5 * (o[2] + o[3]));
-    let k = [
-        Vec2::new(o[0], o[2]),
-        Vec2::new(o[1], o[2]),
-        Vec2::new(o[1], o[3]),
-        Vec2::new(o[0], o[3]),
-    ];
-    for i in 0..4 {
-        let (p, q) = (k[i], k[(i + 1) % 4]);
-        b.quad(
-            Vec3::new(p.x, y1, p.y),
-            Vec3::new(q.x, y1, q.y),
-            Vec3::new(q.x, y0, q.y),
-            Vec3::new(p.x, y0, p.y),
-            Some(mid),
-        );
-    }
-    b.quad(
-        Vec3::new(o[0], y0, o[2]),
-        Vec3::new(o[1], y0, o[2]),
-        Vec3::new(o[1], y0, o[3]),
-        Vec3::new(o[0], y0, o[3]),
-        Some(mid),
-    );
-    b
 }
 
 /// What the world is built for: the scene, and on the lot whether its geometry is the
@@ -1559,7 +1408,7 @@ struct LotOn<'a> {
     /// The outline its grass and trees keep inside (x0, x1, z0, z1; the deck's); none: as
     /// far as they reach.
     clip: Option<[f32; 4]>,
-    /// The bare deck between the places (`lot_brick::Between::Bare`): concrete where the
+    /// The bare deck between the places (on a platform): concrete where the
     /// grass is, no trees (their random numbers still drawn); the places and the lot
     /// itself as they are.
     bare: bool,
@@ -2391,8 +2240,7 @@ pub(crate) fn start_paint(s: &PlacedStart, g: &dyn crate::course_view::Ground) -
 /// just inside it and `POLE_BACK` behind its face, the cloth flying out away from the box,
 /// then back over the board; then behind the board's middle, the same two ways (a
 /// shorter reach, where the first spots are not clear). Tests only: the game stands every
-/// flag where the list of challenges puts it; this is how the list's flags were first
-/// placed (`challenge_fix::write_list`), and a test holds the list's lot flags to it
+/// flag where the list of challenges puts it, and a test holds the list's lot flags to this
 /// (`challenge_list`'s `the_lot_entries_are_the_lot_s_courses`).
 #[cfg(test)]
 pub(crate) fn flag_choices(mid: [f64; 2], board: [f64; 2], turn: f32) -> Vec<([f64; 2], f32)> {
@@ -3167,47 +3015,17 @@ mod tests {
         }
     }
 
-    /// The deck in the globe's picture of its tile, though its brick holds no picture of it:
-    /// its asphalt and concrete are drawn at the deck's middle, the sea off its edge.
-    #[test]
-    fn lot_brick_is_in_the_picture_from_above() {
-        let b = crate::world_bricks::Bricks::open_uncached(crate::lot_brick::tests::baked()).unwrap();
-        let piece = b.full(crate::lot_brick::brick()).unwrap().placed.clone().expect("the platform's sections").pieces[0].0.clone();
-        let o = piece.outline;
-        // (the colour at a point of the lot's own metres, in the picture of its tile)
-        let at = |q: [f64; 2]| -> [u8; 3] {
-            let p = piece.at.to_frame(q);
-            let tile = b.frame.cell(p[0], p[1], m7_scene::world::TILE_LEVEL);
-            let mut canvas = m7_scene::topview::Canvas::new(tile, b.frame.clone(), 256);
-            b.draw_from_above(tile, &mut canvas, |_| true).unwrap();
-            let pic = canvas.finish();
-            assert!(pic.cover() > 0.99, "{}: {:.2} drawn", tile.token(), pic.cover());
-            let ((_, s, t), st) = (b.frame.st(p[0], p[1]), tile.st_bounds());
-            let [i, j] = [(s - st[0]) / (st[1] - st[0]), (t - st[2]) / (st[3] - st[2])].map(|v| (v * 256.0) as usize);
-            let k = 4 * (j * 256 + i);
-            [pic.rgba[k], pic.rgba[k + 1], pic.rgba[k + 2]]
-        };
-        let middle = at([0.5 * (o[0] + o[1]), 0.5 * (o[2] + o[3])]);
-        let sea = at([o[1] + 60.0, 0.5 * (o[2] + o[3])]);
-        let blue = |c: [u8; 3]| c[2] as i32 - c[0] as i32;
-        assert!(blue(middle) < 15, "the deck: {middle:?}");
-        assert!(blue(sea) > 15, "the sea: {sea:?}");
-    }
-
     /// The platform's brick on `low` in the world scene, at the deck's middle: the lot as
-    /// drawn there (kept to the deck, the bare deck as baked and today's garden), the deck's
-    /// box, and what the world's view draws round it (every chunk of the brick, the mid
+    /// drawn there (kept to its outline), and what the world's view draws round it (every chunk of the brick, the mid
     /// objects within `world_view::MID_SHOW` and the far objects, each whole: an upper
     /// bound, as the view leaves out the distant patches under nearer ground). Held to the
     /// same target as the lot scene.
     #[test]
     fn lot_brick_triangles() {
-        let root = crate::lot_brick::tests::baked();
-        let b = crate::world_bricks::Bricks::open_uncached(root).unwrap();
-        let brick = crate::lot_brick::brick();
-        let placed = b.full(brick).unwrap().placed.clone().expect("the platform's sections");
+        let b = crate::world_bricks::regions(crate::lot_brick::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap().clone();
+        let brick = b.lot.as_ref().unwrap().home;
+        let placed = b.full(brick).unwrap().placed.clone().expect("the platform's sections").1;
         let baked = placed.pieces[0].0.clone();
-        assert_eq!(baked.between, crate::lot_brick::Between::Bare);
         let tri = |m: &Mesh| -> usize {
             match m.indices() {
                 Some(i) => i.len() / 3,
@@ -3215,15 +3033,15 @@ mod tests {
             }
         };
         let mut chunks = 0;
-        for o in b.chunks(brick, true).unwrap().values() {
-            let mut o = o.clone();
+        for o in brick.children(m7_scene::world::TILE_LEVEL - brick.level).flat_map(|t| b.chunks(t, true).unwrap().values().cloned().collect::<Vec<_>>()) {
+            let mut o = o;
             crate::world_bake::expand(&mut o, crate::world_bake::build_origin(&b.frame, brick));
             chunks += o.triangles();
         }
         let d = baked.at.box_to_frame(baked.outline);
         let centre = [0.5 * (d[0] + d[1]), 0.5 * (d[2] + d[3])];
         let r = crate::world_view::MID_SHOW;
-        let mid_cells = b.frame.cells_in(
+        let mut mid_cells = b.frame.cells_in(
             [centre[0] - r, centre[0] + r, centre[1] - r, centre[1] + r],
             crate::world_bake::MID_LEVEL,
             1000.0,
@@ -3233,31 +3051,27 @@ mod tests {
             Ok(o) => o.triangles(),
             Err(e) => panic!("{}: {e}", c.token()),
         };
+        // (the game asks for those the set has)
+        mid_cells.retain(|c| b.identity(*c) != 0);
         let n_mid = mid_cells.len();
         let mids: usize = mid_cells.into_iter().map(&mut tris).sum();
         let n_far = far_cells.len();
         let fars: usize = far_cells.into_iter().map(|(c, _)| tris(c)).sum();
-        for between in [crate::lot_brick::Between::Bare, crate::lot_brick::Between::Garden] {
-            let piece = crate::lot_brick::Piece { between, ..baked.clone() };
-            let mut world = World::new();
-            world.init_resource::<Assets<Mesh>>();
-            world.init_resource::<Assets<StandardMaterial>>();
-            let mut st: SystemState<(Commands, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>)> =
-                SystemState::new(&mut world);
-            let deck = {
-                let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
-                spawn_lot_on(&mut c, &mut m, &mut mat, true, &piece)
-            };
-            st.apply(&mut world);
-            let mut q = world.query::<&Mesh3d>();
-            let meshes = world.resource::<Assets<Mesh>>();
-            let lot: usize = q.iter(&world).map(|h| meshes.get(&h.0).map_or(0, tri)).sum();
-            let total = lot + chunks + mids + fars;
-            println!(
-                "lot brick (low, {between:?}): {total} triangles: the lot drawn on the deck {lot} (of which the deck's box {deck}), the brick's chunks {chunks}, {n_mid} mid objects {mids}, {n_far} far objects {fars}"
-            );
-            assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{between:?}: {total}");
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut st: SystemState<(Commands, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>)> = SystemState::new(&mut world);
+        {
+            let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
+            spawn_lot_on(&mut c, &mut m, &mut mat, true, &baked);
         }
+        st.apply(&mut world);
+        let mut q = world.query::<&Mesh3d>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let lot: usize = q.iter(&world).map(|h| meshes.get(&h.0).map_or(0, tri)).sum();
+        let total = lot + chunks + mids + fars;
+        println!("lot in the world (low): {total} triangles: the lot {lot}, its brick's chunks with the platform {chunks}, {n_mid} mid objects {mids}, {n_far} far objects {fars}");
+        assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
     }
 
     /// The flag's triangles at each fineness (the lot's budget at `low` holds 68), and
@@ -3296,7 +3110,7 @@ mod tests {
             ResMut<'w, Assets<Mesh>>,
             ResMut<'w, Assets<StandardMaterial>>,
         );
-        let at = crate::lot_brick::placement();
+        let at = crate::lot_brick::placement(crate::lot_brick::here());
         let lot = Layout::parking_lot();
         let terrain = lot.terrain();
         let courses = crate::courses::courses(lot.lot_cones);
@@ -3435,7 +3249,7 @@ mod tests {
     }
 
     /// The starts drawn on `sim`'s ground by the paths the game draws them by (the lot
-    /// scene's, `spawn_lot`; a road scene's, `spawn_road_starts`; the deck's at sea,
+    /// scene's, `spawn_lot`; the deck's at sea,
     /// `sync_lot_on_bricks`; a world's, `course_view::world_starts`), as the places of
     /// their `StartSpot`s, world boxes and painted boxes (`StartPaint`), and the places of
     /// the courses the run builds there (`course_run::Runs::courses`), each sorted; and
@@ -3468,12 +3282,8 @@ mod tests {
         {
             let (mut c, mut m, mut mt) = st.get_mut(&mut world).unwrap();
             let coarse = crate::quality::current().light_lot();
-            match &sim.road {
-                Some(road) => {
-                    spawn_road_starts(&mut c, &mut m, &mut mt, road, coarse);
-                }
-                None if sim.in_lot() => spawn_lot(&mut c, &sim, &mut m, &mut mt, coarse),
-                None => {}
+            if sim.in_lot() {
+                spawn_lot(&mut c, &sim, &mut m, &mut mt, coarse);
             }
         }
         st.apply(&mut world);
@@ -3576,23 +3386,21 @@ mod tests {
     /// arrow, which follow the `StartSpot`s) are those of the courses built there, from
     /// the same list the run reads, each painted box where its challenge's files put it
     /// and of their size (`boxes_off`): the lot scene's two, the deck's two at sea in a world,
-    /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`) and on the world from
-    /// bricks on the coast (skipped without `M7_WORLD`; the lot's, if its deck is in the
+    /// the coast run's on the world from bricks on the coast (skipped without `M7_WORLD`; the lot's, if its deck is in the
     /// pack and read, are its own). One row per ground: what must be built and drawn there, and what must
     /// not; every ground that is wrong is named in one message.
     #[test]
     fn every_ground_draws_the_starts_of_its_built_courses() {
-        use crate::scene::SceneId;
         type Open = fn() -> Option<crate::sim::Sim>;
         let lot: &[&str] = &["circuit", "yard"];
         let coast: &[&str] = &["coast"];
-        let rows: [(&str, Open, &[&str], &[&str]); 4] = [
+        let rows: [(&str, Open, &[&str], &[&str]); 3] = [
             ("the lot scene", || Some(crate::sim::Sim::new()), lot, coast),
             (
                 "the deck at sea in a world",
                 || {
                     Some(crate::deck_tests::sim_at(
-                        Some(crate::lot_brick::placement()),
+                        Some(crate::lot_brick::placement(crate::lot_brick::here())),
                         crate::cars::CarKind::Scheggia,
                         Layout::parking_lot().spawn.0,
                         0.0,
@@ -3600,16 +3408,6 @@ mod tests {
                 },
                 lot,
                 coast,
-            ),
-            (
-                "tusa-cefalu",
-                || {
-                    let mut s = crate::sim::Sim::new();
-                    s.set_scene(SceneId::TusaCefalu).ok()?;
-                    Some(s)
-                },
-                coast,
-                lot,
             ),
             (
                 "the world from bricks on the coast",
@@ -3627,7 +3425,7 @@ mod tests {
         let mut wrong = Vec::new();
         for (ground, open, must, never) in rows {
             let Some(sim) = open() else {
-                eprintln!("{ground}: not to be had here (M7_SCENES, M7_WORLD): skipped");
+                eprintln!("{ground}: not to be had here (M7_WORLD): skipped");
                 continue;
             };
             let (drawn, built, off) = starts_and_courses(sim);

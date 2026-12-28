@@ -1,0 +1,48 @@
+// Rules over the heights, for the CC Baker (docs/superpowers/specs/2026-12-27-rule-files-design.md).
+(
+    drawn_from: "The lidar alone (coast/ground, coast/surface): what stands more than 2.5 m over the ground, wall to wall, between the shore, the foot of the rock and the wider streets in the south.",
+    areas: [
+        (
+            label: "the old town of Cefalù",
+            houses_from_lidar: true,
+            outline: [
+                (38.04042, 14.01951),
+                (38.04163, 14.02174),
+                (38.04150, 14.02245),
+                (38.04075, 14.02481),
+                (38.04037, 14.02410),
+                (38.03962, 14.02413),
+                (38.03954, 14.02358),
+                (38.03897, 14.02355),
+                (38.03848, 14.02300),
+                (38.03792, 14.02283),
+                (38.03749, 14.02256),
+                (38.03708, 14.02266),
+                (38.03676, 14.02204),
+                (38.03673, 14.02153),
+                (38.03708, 14.02105),
+                (38.03770, 14.02040),
+                (38.03762, 14.01985),
+                (38.03797, 14.01958),
+                (38.03873, 14.01978),
+                (38.03991, 14.01978),
+            ],
+        ),
+    ],
+    // Ours, measured from nothing: the parking lot's ground at sea in the northern Adriatic, 810 m by 420 m with its top
+    // 90 m above the water. What stands on it is said in assets/metadata/grounds/.
+    platforms: [
+        (
+            label: "the platform at sea",
+            outline: [
+                (44.7011786, 13.2147198),
+                (44.7011212, 13.2249374),
+                (44.6973432, 13.2248944),
+                (44.6974006, 13.2146775),
+            ],
+            top_m: 90.0,
+            thick_m: 4.0,
+            surface: "concrete",
+        ),
+    ],
+)

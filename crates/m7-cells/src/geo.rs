@@ -108,12 +108,6 @@ impl LocalFrame {
     pub fn tangent(lat0: f64, lon0: f64, zone: u32) -> LocalFrame {
         LocalFrame { origin: latlon_to_utm(lat0, lon0, zone), zone, tangent: Some(Tangent::new(lat0, lon0)) }
     }
-    /// The world frame `t`, its UTM inputs in `zone`; `origin` is the UTM position of its
-    /// (0, 0).
-    pub fn of_tangent(t: Tangent, zone: u32) -> LocalFrame {
-        let ll = t.local_to_latlon(0.0, 0.0);
-        LocalFrame { origin: latlon_to_utm(ll[0], ll[1], zone), zone, tangent: Some(t) }
-    }
     /// UTM easting / northing to local (x, z).
     pub fn to_local(&self, utm: [f64; 2]) -> [f64; 2] {
         match &self.tangent {
@@ -234,7 +228,7 @@ impl Tangent {
         }
     }
 
-    /// The scene bricks' frame (format v11) for a place at (lat, lon) [deg]: the frame of
+    /// The scene bricks' frame for a place at (lat, lon) [deg]: the frame of
     /// the level-5 cell holding it ([`Tangent::of_cell`]), its origin at the cell's centre.
     /// It depends on the cell alone, so every area baked under the cell is in the same
     /// frame.
@@ -266,7 +260,7 @@ impl Tangent {
     }
 }
 
-/// Where a scene's metres lie on the earth, as the scene file records it
+/// Where a scene's metres lie on the earth, as the scene records it
 /// (`m7_scene::world::georef`): what turns a place of the scene into latitude and longitude.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Georef {

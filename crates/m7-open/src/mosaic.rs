@@ -1,9 +1,10 @@
-//! A mosaic of geographic (longitude / latitude) float raster tiles on one common pixel
-//! grid, e.g. the national lidar terrain and surface models (0.00002° pixels, 1000 x 1000
-//! pixel tiles of 0.02° x 0.02°), and the metric grid their pixels are copies of.
+//! Files in degrees on one common pixel grid, whose pixels are copies of a metric grid's cells,
+//! and that grid, found again under them.
 
+use crate::heights::Tile;
 use crate::lidar::Files;
-use crate::tiff;
+use crate::system::System;
+use m7_inputs::Entry;
 use std::collections::HashMap;
 
 pub struct Mosaic {
@@ -15,56 +16,48 @@ pub struct Mosaic {
     lat0: f64,
     tw: i64,
     th: i64,
-    tiles: HashMap<(i64, i64), Vec<f32>>,
-}
-
-/// A tile's pixel-centre grid: (centre of pixel (0, 0) as (lon, lat), pixel size).
-fn centre_grid(r: &tiff::Raster) -> Result<([f64; 2], [f64; 2]), String> {
-    let px = r.pixel.ok_or("no GeoTIFF pixel size (tag 33550)")?;
-    let o = r.origin.ok_or("no GeoTIFF tie point (tag 33922)")?;
-    // PixelIsPoint: the tie point is the centre of pixel (0, 0); PixelIsArea: its corner.
-    let c = if r.pixel_is_point { o } else { [o[0] + 0.5 * px[0], o[1] - 0.5 * px[1]] };
-    Ok((c, px))
-}
-
-/// The degrees a tile covers [west, south, east, north].
-pub fn extent(r: &tiff::Raster) -> Result<[f64; 4], String> {
-    let (c, px) = centre_grid(r)?;
-    Ok([c[0] - 0.5 * px[0], c[1] - (r.height as f64 - 0.5) * px[1], c[0] + (r.width as f64 - 0.5) * px[0], c[1] + 0.5 * px[1]])
+    tiles: HashMap<(i64, i64), Vec<f64>>,
 }
 
 impl Mosaic {
-    /// These tiles as one. Values at or below -1000 (the -9999 no-data of the sea and
-    /// unsurveyed areas) and the GDAL nodata value are missing.
+    /// These files as one.
     pub fn load(files: &Files) -> Result<Mosaic, String> {
         let mut m = Mosaic { dlon: 0.0, dlat: 0.0, lon0: 0.0, lat0: 0.0, tw: 0, th: 0, tiles: HashMap::new() };
-        for f in &files.entries {
-            let r = tiff::read_f32(&files.bytes(f)?).map_err(|e| format!("{}: {e}", f.path))?;
-            let (c, px) = centre_grid(&r).map_err(|e| format!("{}: {e}", f.path))?;
-            if m.tiles.is_empty() {
-                (m.dlon, m.dlat, m.lon0, m.lat0, m.tw, m.th) = (px[0], px[1], c[0], c[1], r.width as i64, r.height as i64);
-            } else if (px[0] - m.dlon).abs() > 1e-6 * m.dlon || (px[1] - m.dlat).abs() > 1e-6 * m.dlat || r.width as i64 != m.tw || r.height as i64 != m.th {
-                return Err(format!("{}: pixel size or tile size differs from the other tiles", f.path));
-            }
-            let fc = (c[0] - m.lon0) / m.dlon;
-            let fr = (m.lat0 - c[1]) / m.dlat;
-            let (col, row) = (fc.round() as i64, fr.round() as i64);
-            if (fc - col as f64).abs() > 0.01 || (fr - row as f64).abs() > 0.01 || col.rem_euclid(m.tw) != 0 || row.rem_euclid(m.th) != 0 {
-                return Err(format!("{}: tile is not on the common tile grid", f.path));
-            }
-            let nodata = r.nodata.unwrap_or(-9999.0) as f32;
-            let data: Vec<f32> = r.data.iter().map(|&v| if !v.is_finite() || v <= -1000.0 || v == nodata || v > 1e30 { f32::NAN } else { v }).collect();
-            m.tiles.insert((col / m.tw, row / m.th), data);
+        for e in &files.entries {
+            m.add(files, e)?;
         }
         Ok(m)
     }
 
+    fn add(&mut self, files: &Files, e: &Entry) -> Result<(), String> {
+        let t = Tile::of(files, e)?;
+        let [lon, dlon, a, lat, b, down] = t.place;
+        if !matches!(t.system, System::Degrees) || a != 0.0 || b != 0.0 || dlon <= 0.0 || down >= 0.0 {
+            return Err(format!("{}: its pixels are not rows of degrees from the north-west, as copies of a metric grid are", t.path));
+        }
+        let (dlat, w, h) = (-down, t.cols as i64, t.rows as i64);
+        if self.tiles.is_empty() {
+            (self.dlon, self.dlat, self.lon0, self.lat0, self.tw, self.th) = (dlon, dlat, lon, lat, w, h);
+        } else if (dlon - self.dlon).abs() > 1e-6 * self.dlon || (dlat - self.dlat).abs() > 1e-6 * self.dlat || w != self.tw || h != self.th {
+            return Err(format!("{}: pixel size or tile size differs from the other tiles", t.path));
+        }
+        let (fc, fr) = ((lon - self.lon0) / self.dlon, (self.lat0 - lat) / self.dlat);
+        let (col, row) = (fc.round() as i64, fr.round() as i64);
+        if (fc - col as f64).abs() > 0.01 || (fr - row as f64).abs() > 0.01 || col.rem_euclid(w) != 0 || row.rem_euclid(h) != 0 {
+            return Err(format!("{}: tile is not on the common tile grid", t.path));
+        }
+        if self.tiles.insert((col / w, row / h), t.heights(files, e)?).is_some() {
+            return Err(format!("{}: a second tile for one place", t.path));
+        }
+        Ok(())
+    }
+
     /// Global pixel (col east, row south); NaN when missing or outside the tiles.
-    pub fn pixel(&self, col: i64, row: i64) -> f32 {
+    pub fn pixel(&self, col: i64, row: i64) -> f64 {
         let (tc, tr) = (col.div_euclid(self.tw), row.div_euclid(self.th));
         match self.tiles.get(&(tc, tr)) {
             Some(d) => d[(row.rem_euclid(self.th) * self.tw + col.rem_euclid(self.tw)) as usize],
-            None => f32::NAN,
+            None => f64::NAN,
         }
     }
 }
@@ -101,7 +94,7 @@ impl Mosaic {
     pub fn lattice(&self, zone: u32, cell: f64) -> Option<([f64; 2], f64)> {
         use crate::geo::latlon_to_utm;
         // Pairs of valid neighbours (east, south) over all tiles, every 7th pixel.
-        let mut pairs: Vec<([f64; 2], [f64; 2], f32, f32)> = Vec::new(); // (a, b, values)
+        let mut pairs: Vec<([f64; 2], [f64; 2], f64, f64)> = Vec::new(); // (a, b, values)
         let mut keys: Vec<&(i64, i64)> = self.tiles.keys().collect();
         keys.sort();
         for &(tc, tr) in keys {
@@ -185,7 +178,7 @@ impl Mosaic {
                     if d == 0 || d > 2 || (a[1 - axis] - b[1 - axis]).abs() > 0.5 * cell {
                         continue;
                     }
-                    let dh = (va - vb).abs() as f64;
+                    let dh = (va - vb).abs();
                     if d == 1 {
                         s1 += dh;
                         n1 += 1;
@@ -237,7 +230,7 @@ impl Mosaic {
                             let (c, r) = self.nearest(ll[0], ll[1]);
                             // The pixel nearest to the node, or a neighbour, whose own nearest
                             // node is this one.
-                            let mut best: Option<(f64, f32)> = None;
+                            let mut best: Option<(f64, f64)> = None;
                             for dr in -1..=1 {
                                 for dc in -1..=1 {
                                     let (la, lo) = self.centre(c + dc, r + dr);
@@ -255,7 +248,7 @@ impl Mosaic {
                             }
                             if let Some((_, v)) = best {
                                 crow[i] = true;
-                                hrow[i] = v as f64;
+                                hrow[i] = v;
                             }
                         }
                     }

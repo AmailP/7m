@@ -176,12 +176,7 @@ Then pack the globe's file (from the repository root):
   cargo run --release -p m7-scene --example globe_pack     # -> crates/m7-scene/globe/earth.m7globe
 The same inputs give the same bytes (docs/developing.md, "The world scene's globe").
 EOF
-        return
     fi
-    cat <<EOF
-The game also finds scenes in \$M7_SCENES/ or scenes/ in the user folder (see
-docs/manual.md, "Where your files live").
-EOF
 }
 
 if [ "$mode" = check ]; then

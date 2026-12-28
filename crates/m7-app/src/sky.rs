@@ -176,19 +176,12 @@ pub fn undress(
 /// The atmosphere's entities (`world::switch_sky`).
 pub type AirQuery<'w, 's> = Query<'w, 's, Entity, With<Air>>;
 
-/// The scene's place: the road scene's map origin, the lot's `LOT_PLACE`.
+/// The scene's place: the world's area's, the lot's `LOT_PLACE`.
 pub fn follow_place(sim: Res<SimRes>, mut place: ResMut<Place>) {
-    let p = match (&sim.0.road, &sim.0.world) {
-        (Some(road), _) => Place {
-            lat: road.scene.origin_latlon[0],
-            lon: road.scene.origin_latlon[1],
-        },
-        (None, Some(w)) => Place {
-            lat: w.directory.origin_latlon[0],
-            lon: w.directory.origin_latlon[1],
-        },
-        (None, None) => Place::default(),
-    };
+    let p = sim.0.world.as_ref().map_or_else(Place::default, |w| Place {
+        lat: w.directory.origin_latlon[0],
+        lon: w.directory.origin_latlon[1],
+    });
     if *place != p {
         *place = p;
     }

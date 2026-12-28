@@ -1,6 +1,6 @@
 //! The hole detector's counter: for every PNG in the given folders (screenshots taken with
-//! `M7_HOLE_CHECK=2 7m --shots ...`), the pixels in the hole colour (magenta: nothing drawn
-//! below the horizon) and the back-face colour (yellow), worst first.
+//! `M7_HOLE_CHECK=1 7m --shots ...`), the pixels in the hole colour (magenta: nothing drawn
+//! below the horizon) and in the colour of back faces in older pictures (yellow), worst first.
 //! `cargo run --release -p m7-app --example hole_count -- DIR... [--min N] [--magenta M --yellow Y]`
 //! (`--magenta` / `--yellow`: also count the images with at least M magenta / Y yellow
 //! pixels, the survey's flag thresholds.)

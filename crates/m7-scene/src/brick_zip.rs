@@ -1,21 +1,21 @@
-//! A scene pack as one file: a zip of the scene bricks a folder of them (`v11/`,
-//! [`crate::bricks`]) holds, each under its name in that folder (`index.m7i`,
-//! `osm/5/<token>.list`, `osm/11/<token>.<sum>.brick.m7z`, ...).
+//! A scene pack as one file: a zip of what a folder of scene bricks holds ([`crate::bricks`]):
+//! `osm/` and `open/`, each with its own index ([`both_in`]), and `metadata/`, what we chose for
+//! the game ([`metadata`]), where the set has it; each file under its name in that folder
+//! (`osm/index.m7i`, `open/11/<token>.<sum>.ground.m7z`, ...), and nothing beside them.
 //!
 //! - **Stored, not deflated**: the bricks are deflated already. Any zip program opens the
 //!   file; a zip made by one is read too, if its files are stored.
 //! - **The same bytes for the same folder** ([`pack`]): the names in order, one fixed time,
-//!   no attributes. The objects no list names (an earlier bake's) are left out, the globe's
-//!   pictures (`topview`) among them.
+//!   no attributes. The objects no list names (an earlier bake's) are left out.
 //! - **Read on demand** ([`BrickZip`]): opening reads the directory at the file's end, then
 //!   each file is read when asked for and checked against its CRC-32.
-//! - **Limits**: the plain zip format, so under 4 GB and 65,535 files (the coast road's
-//!   scene file is about 50 MB deflated); a larger one is refused when it is written.
+//! - **Limits**: the plain zip format, so under 4 GB and 65,535 files; a larger one is refused
+//!   when it is written.
 //!
 //! The bricks are bytes here: what is in one is its reader's business.
 
-use crate::bricks;
-use crate::topview::{TopList, TopPicture};
+use crate::{bricks, metadata};
+use crate::object::{self, Kind as _};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -75,45 +75,55 @@ fn walk(root: &Path, dir: &str, names: &mut BTreeSet<String>) -> Result<(), Stri
     Ok(())
 }
 
-/// The names of the files a pack of the folder of bricks `root` holds: its index and what
-/// is in its two sets, without the objects no list names; and how many those are.
-fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
+/// Said of bricks with one index over both folders, as the format had it before.
+pub const OLDER: &str = "scene bricks of an older format, which this version does not read";
+
+/// The indexes of the two folders.
+fn indexes() -> [String; 2] {
+    [m7_osm_format::Kind::HOME, m7_open_format::Kind::HOME].map(|set| format!("{set}/{}", object::INDEX))
+}
+
+/// Whether the folder `root` holds the two folders, each with its index.
+pub fn both_in(root: &Path) -> bool {
+    indexes().iter().all(|i| std::fs::read(root.join(i)).is_ok_and(|b| object::index_of(&b).is_ok()))
+}
+
+/// The names a pack holds of one of the two folders under `root` (all but the objects no list
+/// names), put into `names`; how many were left out.
+fn names_of_set<K: object::Kind>(root: &Path, names: &mut BTreeSet<String>) -> Result<usize, String> {
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{}: {e}", root.join(rel).display()));
-    let mut listed = BTreeSet::new();
-    for c in bricks::index_of(&read(bricks::INDEX)?).map_err(|e| format!("{}: {e}", root.join(bricks::INDEX).display()))? {
-        let rel = bricks::List::path(c);
-        let bytes = read(&rel)?;
-        let list = bricks::List::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
-        listed.extend(list.rows.iter().map(|r| r.path()));
-        // (the globe's pictures, where they are baked)
-        let tops = format!("{}/{}", bricks::OSM, TopList::path(c));
-        if root.join(&tops).is_file() {
-            let l = TopList::from_bytes(&read(&tops)?).map_err(|e| format!("{tops}: {e}"))?;
-            if !l.is_of(&bytes) {
-                return Err(format!("{tops}: pictures of other bricks than the list's: draw them again"));
-            }
-            listed.extend(l.pictures.iter().map(|(c, sum)| format!("{}/{}", bricks::OSM, TopPicture::path(*c, *sum))));
-        }
-    }
-    let mut names = BTreeSet::from([bricks::INDEX.to_string()]);
-    for set in [bricks::OSM, bricks::OPEN] {
-        walk(root, set, &mut names)?;
-    }
-    if let Some(gone) = listed.iter().find(|l| !names.contains(*l)) {
+    let listed: BTreeSet<String> = object::listed::<K>(&read)?.into_iter().collect();
+    let mut there = BTreeSet::new();
+    walk(root, K::HOME, &mut there)?;
+    if let Some(gone) = listed.iter().find(|l| !there.contains(*l)) {
         return Err(format!("{}: {gone} is listed and missing from the folder", root.display()));
     }
-    let all = names.len();
-    let object = |n: &str| bricks::parse_path(n).is_some() || n.split_once('/').is_some_and(|(_, p)| TopPicture::parse_path(p).is_some());
-    names.retain(|n| !object(n) || listed.contains(n));
-    let left = all - names.len();
+    let all = there.len();
+    there.retain(|n| object::parse_path::<K>(n).is_none() || listed.contains(n));
+    let left = all - there.len();
+    names.append(&mut there);
+    Ok(left)
+}
+
+/// The names of the files a pack of the folder of bricks `root` holds, without the objects no
+/// list names; and how many those are.
+fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
+    if !both_in(root) {
+        let why = if root.join(object::INDEX).is_file() { OLDER.into() } else { format!("no scene bricks ({} and {})", indexes()[0], indexes()[1]) };
+        return Err(format!("{}: {why}", root.display()));
+    }
+    let mut names = BTreeSet::new();
+    let left = names_of_set::<m7_osm_format::Kind>(root, &mut names)? + names_of_set::<m7_open_format::Kind>(root, &mut names)?;
+    if root.join(metadata::FOLDER).is_dir() {
+        walk(root, metadata::FOLDER, &mut names)?;
+    }
     Ok((names, left))
 }
 
-/// Write the folder of bricks `dir` (`.../v11`, or a folder holding its `v11/`) as one zip,
-/// `out`. Returns what was done.
+/// Write the folder of bricks `dir`, or the one of this version in it, as one zip, `out`. Returns what was done.
 pub fn pack(dir: &Path, out: &Path) -> Result<String, String> {
-    let v11 = dir.join(bricks::FOLDER);
-    let root = if v11.join(bricks::INDEX).is_file() { &v11 } else { dir };
+    let ours = dir.join(bricks::FOLDER);
+    let root = if both_in(&ours) { &ours } else { dir };
     let (names, left) = names_of(root)?;
     // (there it would replace a file of the folder's, or be packed itself the next time)
     let to = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -215,10 +225,13 @@ impl<R: Read + Seek> BrickZip<R> {
             return Err(damaged());
         }
         let z = BrickZip { from: Mutex::new(from), entries };
-        if !z.has(bricks::INDEX) {
-            return Err(format!("a zip with no scene bricks in it (no {})", bricks::INDEX));
+        let both = indexes();
+        if !both.iter().all(|i| z.has(i)) {
+            return Err(if z.has(object::INDEX) { OLDER.into() } else { format!("a zip with no scene bricks in it (no {} and {})", both[0], both[1]) });
         }
-        bricks::index_of(&z.read(bricks::INDEX)?)?;
+        for i in both {
+            object::index_of(&z.read(&i)?).map_err(|e| format!("{i}: {e}"))?;
+        }
         Ok(z)
     }
 
@@ -253,38 +266,39 @@ fn read_at(from: &mut (impl Read + Seek), at: u64, len: u64) -> Result<Vec<u8>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bricks::{index_bytes, path, Kind, List, Row, INDEX, LIST_LEVEL};
+    use crate::bricks::LIST_LEVEL;
+    use crate::object::INDEX;
     use crate::s2cell::Cell;
     use std::io::Cursor;
     use std::path::PathBuf;
 
-    /// A folder of made-up bricks: two listed, with bytes that are no brick of version 1,
-    /// one object no list names, a half-written file, a licence, a list of places; and the names a pack has.
+    /// A made-up folder of bricks: a brick's map and ground, an object no list
+    /// names; and what we chose for the game, with a file of another kind beside the three.
     fn folder(name: &str) -> (PathBuf, Vec<String>) {
         let root = std::env::temp_dir().join(format!("m7-brick-zip-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let c = Cell::from_token("1317274").unwrap();
-        let five = c.parent(LIST_LEVEL);
-        let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: 7 }, Row { id: c.id(), kind: Kind::Heights, sum: 8 }]);
-        let picture = |sum: u64| format!("osm/{}", TopPicture::path(c, sum));
-        let tops = TopList { cell: five, pictures: vec![(c, 9)], made: Some((Default::default(), crate::format::fnv1a(&list.to_bytes()))) };
-        let packed = [
-            (INDEX.to_string(), index_bytes(&[five])),
-            (path(Kind::Heights, c, 8), (0..3000u32).map(|v| (v * 7 % 251) as u8).collect()),
-            (path(Kind::Brick, c, 7), b"a brick of some later version".to_vec()),
-            (List::path(five), list.to_bytes()),
-            ("osm/LICENCE.txt".to_string(), Vec::new()),
-            (crate::places::List::path(five), crate::places::List::default().to_bytes()),
-            (picture(9), b"a picture from above".to_vec()),
-            (format!("osm/{}", TopList::path(five)), tops.to_bytes()),
-        ];
-        let left = [(path(Kind::Brick, c, 6), b"an earlier bake's".to_vec()), (picture(10), b"an earlier picture".to_vec()), ("osm/11/half.part".to_string(), vec![1])];
-        for (rel, b) in packed.iter().chain(&left) {
-            let f = root.join(rel);
-            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            std::fs::write(f, b).unwrap();
-        }
-        (root, packed.into_iter().map(|p| p.0).collect())
+        let map = m7_osm_format::Object { kind: m7_osm_format::Kind::Map, cell: c, sections: vec![(*b"TEST", vec![1])] };
+        let ground = m7_open_format::Object { kind: m7_open_format::Kind::Ground, cell: c, sections: vec![(*b"TEST", vec![2])] };
+        m7_osm_format::write(vec![map.clone()], &root).unwrap();
+        m7_open_format::write(vec![ground.clone()], &root).unwrap();
+        std::fs::write(root.join(object::path(m7_open_format::Kind::Far, c, 9)), b"an earlier bake's").unwrap();
+        let starts = metadata::starts_path(c.parent(LIST_LEVEL));
+        std::fs::create_dir_all(root.join(&starts).parent().unwrap()).unwrap();
+        std::fs::write(root.join(&starts), "{\"starts\": []}").unwrap();
+        std::fs::write(root.join(metadata::LICENCE_FILE), metadata::LICENCE).unwrap();
+        std::fs::write(root.join("notes.txt"), "beside").unwrap();
+        let five = c.parent(LIST_LEVEL).token();
+        let of = |set: &str, object: String| [object, format!("{set}/5/{five}.list"), format!("{set}/LICENCE.txt"), format!("{set}/{INDEX}")];
+        let mut names = [of("osm", map.path(&map.to_bytes())), of("open", ground.path(&ground.to_bytes()))].concat();
+        names.extend([starts, metadata::LICENCE_FILE.to_string()]);
+        names.sort();
+        (root, names)
+    }
+
+    /// The brick's ground among `names`, and its list.
+    fn ground_and_list(names: &[String]) -> [&String; 2] {
+        [".ground.m7z", "open/5/1314.list"].map(|e| names.iter().find(|n| n.ends_with(e)).unwrap())
     }
 
     fn zip_of(root: &Path) -> Vec<u8> {
@@ -305,9 +319,7 @@ mod tests {
         let z = BrickZip::open(Cursor::new(zip_of(&root))).unwrap();
         let mut got: Vec<&str> = z.names().collect();
         got.sort();
-        let mut want: Vec<&str> = names.iter().map(String::as_str).collect();
-        want.sort();
-        assert_eq!(got, want);
+        assert_eq!(got, names);
         for n in &names {
             assert_eq!(z.read(n).unwrap(), std::fs::read(root.join(n)).unwrap(), "{n}");
         }
@@ -326,47 +338,47 @@ mod tests {
 
     #[test]
     fn a_folder_missing_a_listed_brick_is_not_packed() {
-        // (pictures of other bricks)
-        let (root, names) = folder("others");
-        std::fs::write(root.join(&names[3]), List::of(vec![Row { id: Cell::from_token("1317274").unwrap().id(), kind: Kind::Brick, sum: 7 }]).to_bytes()).unwrap();
-        assert!(pack(&root, &root.with_extension("zip")).unwrap_err().contains("pictures of other bricks"));
+        let (root, names) = folder("missing");
+        let ground = ground_and_list(&names)[0];
+        std::fs::remove_file(root.join(ground)).unwrap();
+        let out = root.with_extension("zip");
+        let e = pack(&root, &out).unwrap_err();
+        assert!(e.contains(ground) && e.contains("missing"), "{e}");
+        // (nor one of the two folders without its index)
+        std::fs::remove_file(root.join("osm").join(INDEX)).unwrap();
+        assert!(!both_in(&root) && pack(&root, &out).unwrap_err().contains("no scene bricks"));
+        assert!(!out.exists());
         std::fs::remove_dir_all(root).unwrap();
-        // (an object, and a picture from above)
-        for gone in [1, 6] {
-            let (root, names) = folder("missing");
-            std::fs::remove_file(root.join(&names[gone])).unwrap();
-            let out = root.with_extension("zip");
-            let e = pack(&root, &out).unwrap_err();
-            assert!(e.contains(&names[gone]) && e.contains("missing"), "{e}");
-            assert!(!out.exists());
-            std::fs::remove_dir_all(root).unwrap();
-        }
     }
 
-    /// A folder holding two versions (another's beside `v11/`): its bricks are packed.
+    /// A folder holding two versions (an older one's beside ours): ours is packed, and the
+    /// older one is refused by name, from its folder and from a zip of it.
     #[test]
     fn the_bricks_of_a_folder_of_two_versions_are_packed() {
         let (root, _) = folder("both");
         let world = root.with_extension("world");
         let _ = std::fs::remove_dir_all(&world);
-        std::fs::create_dir_all(world.join("v9")).unwrap();
-        std::fs::write(world.join("v9").join(INDEX), b"another format's index").unwrap();
+        std::fs::create_dir_all(world.join("v11")).unwrap();
+        std::fs::write(world.join("v11").join(INDEX), b"one index over both folders").unwrap();
         let want = zip_of(&root);
         std::fs::rename(&root, world.join(crate::bricks::FOLDER)).unwrap();
         assert_eq!(zip_of(&world), want);
-        let e = pack(&world.join("v9"), &world.join("no.zip")).unwrap_err();
-        assert!(e.contains("v9") && e.contains("not a 7m brick index"), "{e}");
+        let e = pack(&world.join("v11"), &world.join("no.zip")).unwrap_err();
+        assert!(e.contains("v11") && e.contains("older format"), "{e}");
+        let old = world.join("old.zip");
+        write(&world.join("v11"), &BTreeSet::from([INDEX.to_string()]), &old).unwrap();
+        assert!(refused(std::fs::read(&old).unwrap()).contains("older format"));
         std::fs::remove_dir_all(world).unwrap();
     }
 
     #[test]
     fn a_zip_is_not_written_into_the_folder_it_packs() {
         let (root, _) = folder("inside");
-        for out in [INDEX, "osm/a.zip"] {
+        for out in ["osm/index.m7i", "osm/a.zip"] {
             let e = pack(&root, &root.join(out)).unwrap_err();
             assert!(e.contains("inside the folder"), "{e}");
         }
-        assert!(crate::bricks::index_of(&std::fs::read(root.join(INDEX)).unwrap()).is_ok());
+        assert!(both_in(&root));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -388,12 +400,13 @@ mod tests {
     #[test]
     fn opening_reads_the_end_and_not_the_bricks() {
         let (root, names) = folder("count");
-        std::fs::write(root.join(&names[1]), vec![5u8; 4_000_000]).unwrap();
+        let [ground, list] = ground_and_list(&names);
+        std::fs::write(root.join(ground), vec![5u8; 4_000_000]).unwrap();
         let read = std::rc::Rc::new(std::cell::Cell::new(0));
         let z = BrickZip::open(Counted(Cursor::new(zip_of(&root)), read.clone())).unwrap();
         assert!(read.get() < 100_000, "{} bytes read to open", read.get());
         read.set(0);
-        z.read(&names[2]).unwrap();
+        z.read(list).unwrap();
         assert!(read.get() < 1000, "{} bytes read for a small file", read.get());
         std::fs::remove_dir_all(root).unwrap();
     }

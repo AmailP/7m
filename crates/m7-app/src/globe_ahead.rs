@@ -168,7 +168,7 @@ impl Ahead {
                 None if !ground_is_there(&k.w, there, k.p) || !k.w.mids_near(k.p) => Ok(Step::Ground(k)),
                 None => {
                     // (where the jump will put the car: `globe_jump::land`)
-                    let on_road = place.heading.is_none().then(|| landing(&k.w, k.p)).flatten();
+                    let on_road = place.heading.is_none().then(|| landing(&k.w, k.p, None)).flatten();
                     match on_road {
                         Some((q, ..)) => Ok(q),
                         None => k.w.no_ground(k.p).map_or(Ok(k.p), Err),
@@ -355,7 +355,7 @@ mod tests {
         // (the north's ground: its bricks' heights put aside)
         let brick = Cell::of_latlon(north[0], north[1], crate::world_bricks::BRICK_LEVEL);
         let heights = |on: bool| {
-            let dir = root.join(m7_scene::bricks::OPEN).join(brick.level.to_string());
+            let dir = root.join(m7_open_format::FOLDER).join(brick.level.to_string());
             let mut n = 0;
             for f in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
                 let name = f.to_string_lossy().to_string();

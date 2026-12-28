@@ -89,18 +89,55 @@ pub(crate) fn surface_y(t: &SceneTerrain, isl: &Islands, x: f64, z: f64) -> f64 
     t.height_at_bare(x, z) - isl.kerb_add(x, z)
 }
 
-/// Rectangles [x0, x1, z0, z1] of the junction patches.
+/// Rectangles [x0, x1, z0, z1] in which the junction patches take the roads' place: a patch's
+/// own, or those it holds (one that several patches hold a part of once).
 pub(crate) fn patch_rects(t: &SceneTerrain) -> Vec<[f64; 4]> {
-    t.patches()
-        .map(|p| {
-            [
-                p.x0,
-                p.x0 + p.cell * (p.nx - 1) as f64,
-                p.z0,
-                p.z0 + p.cell * (p.nz - 1) as f64,
-            ]
-        })
-        .collect()
+    let whole = t.patches().filter(|p| p.within.is_empty()).map(|p| {
+        [
+            p.x0,
+            p.x0 + p.cell * (p.nx - 1) as f64,
+            p.z0,
+            p.z0 + p.cell * (p.nz - 1) as f64,
+        ]
+    });
+    let mut held = std::collections::BTreeSet::new();
+    let parts = t.patches().flat_map(|p| p.within.iter().copied()).filter(|r| held.insert(r.map(f64::to_bits)));
+    whole.chain(parts).collect()
+}
+
+/// The junctions' rectangles (`patch_rects`), found by place: a town's brick has a thousand,
+/// and each piece of road and each point of the ground beside it asks for those over it.
+pub(crate) struct Rects {
+    all: Vec<[f64; 4]>,
+    /// Which of them reach into each square of `RECTS_CELL`.
+    cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
+}
+
+const RECTS_CELL: f64 = 64.0;
+
+impl Rects {
+    pub(crate) fn new(all: Vec<[f64; 4]>) -> Rects {
+        let mut cells: std::collections::HashMap<(i32, i32), Vec<u32>> = Default::default();
+        let at = |v: f64| (v / RECTS_CELL).floor() as i32;
+        for (n, r) in all.iter().enumerate() {
+            for i in at(r[0])..=at(r[1]) {
+                for k in at(r[2])..=at(r[3]) {
+                    cells.entry((i, k)).or_default().push(n as u32);
+                }
+            }
+        }
+        Rects { all, cells }
+    }
+
+    pub(crate) fn all(&self) -> &[[f64; 4]] {
+        &self.all
+    }
+
+    /// Whether one of them holds the point (their edges are theirs).
+    pub(crate) fn hold(&self, x: f64, z: f64) -> bool {
+        let c = ((x / RECTS_CELL).floor() as i32, (z / RECTS_CELL).floor() as i32);
+        self.cells.get(&c).is_some_and(|v| v.iter().any(|&n| inside_any(&self.all[n as usize..=n as usize], x, z)))
+    }
 }
 
 pub(crate) fn inside_any(rects: &[[f64; 4]], x: f64, z: f64) -> bool {
@@ -126,7 +163,6 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             )
         })
         .collect();
-    let town = crate::scene::town_look(scene);
     for (pi, p) in t.patches().enumerate() {
         if tiles.overlaps(
             [
@@ -137,12 +173,12 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             ],
             4.0,
         ) {
-            patch_surface(tiles, t, isl, pi, p, &squares, town);
+            patch_surface(tiles, t, isl, pi, p, &squares);
         }
     }
     for o in &isl.v {
         if tiles.overlaps(o.bb(), 4.0) {
-            island(tiles, t, isl, o.pts(), o.kerb());
+            island(tiles, t, isl, o);
         }
     }
     for p in scene
@@ -308,7 +344,6 @@ fn patch_surface(
     pi: usize,
     p: &Patch,
     squares: &[SquareOutline],
-    town: bool,
 ) {
     let (nx, nz) = (p.nx, p.nz);
     let mut hy = vec![f32::NAN; nx * nz];
@@ -371,10 +406,9 @@ fn patch_surface(
     // retaining wall's cut reaches (`wall_cut` is asked at a cell's centre and reaches 1 m
     // from the wall's line: at 3 m a cell the line crosses could be missed, its face drawn
     // across the step). Cefalù's paving at 1.5 m everywhere: 106 k of the 429 k triangles of
-    // the worst `low` view, at 3 m everywhere 47 k (`stream::tests::low_quality_budget`,
-    // full bake of 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
-    // edge, under which the skirts reach. Only with the town work's look, `town`
-    // (`scene::town_look`); without it 1.5 m everywhere.)
+    // the worst `low` view, at 3 m everywhere 47 k (full bake of
+    // 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
+    // edge, under which the skirts reach.)
     // (whether the patch has any but asphalt: a street, asked every 2 m, or a square in
     // setts; the paving of one without is not asked piece by piece)
     let every = ((2.0 / p.cell) as usize).max(1);
@@ -384,11 +418,7 @@ fn patch_surface(
             t.hits(x, z).iter().flatten().any(|h| h.lat.surf != m7_scene::format::surf::ASPHALT)
         })
     });
-    let (fine, coarse) = match (crate::road_view::low_geometry(), town) {
-        (true, true) => (3, 6),
-        (true, false) => (3, 3),
-        (false, _) => (1, 1),
-    };
+    let (fine, coarse) = if crate::road_view::low_geometry() { (3, 6) } else { (1, 1) };
     let bnx = (nx - 1).div_ceil(coarse);
     let mut walled: Vec<Option<bool>> = vec![None; bnx * (nz - 1).div_ceil(coarse)];
     // (a block whose cells are filed in more than one brick is drawn in its smallest cells
@@ -401,10 +431,22 @@ fn patch_surface(
         n > 1 && tiles.apart(&[at(i, k), at(i + n - 1, k), at(i, k + n - 1), at(i + n - 1, k + n - 1)])
     };
     let mut split: Vec<Option<bool>> = vec![None; walled.len()];
+    // (whether the cells of a block lie in the part the patch takes up: all, or some)
+    let held = |i: usize, k: usize, n: usize| {
+        let in_it = |(i, k): (usize, usize)| {
+            let (x, z) = node(i, k);
+            p.within.is_empty() || inside_any(&p.within, x + 0.5 * p.cell, z + 0.5 * p.cell)
+        };
+        let mut all = (k..(k + n).min(nz - 1)).flat_map(|k| (i..(i + n).min(nx - 1)).map(move |i| (i, k))).map(in_it);
+        let first = all.next().unwrap_or(false);
+        (first, all.all(|h| h == first))
+    };
     for k in 0..nz - 1 {
         for i in 0..nx - 1 {
             let (bi, bk) = (i / coarse, k / coarse);
-            let split = *split[bk * bnx + bi].get_or_insert_with(|| apart(tiles, bi * coarse, bk * coarse, coarse));
+            let split = *split[bk * bnx + bi].get_or_insert_with(|| {
+                apart(tiles, bi * coarse, bk * coarse, coarse) || coarse > 1 && !held(bi * coarse, bk * coarse, coarse).1
+            });
             if !split && (i % fine != 0 || k % fine != 0) {
                 continue;
             }
@@ -418,11 +460,14 @@ fn patch_surface(
                 })
             });
             let st = match (split, wall) {
-                (true, _) if apart(tiles, i / fine * fine, k / fine * fine, fine) => 1,
+                (true, _) if apart(tiles, i / fine * fine, k / fine * fine, fine) || fine > 1 && !held(i / fine * fine, k / fine * fine, fine).1 => 1,
                 (true, _) | (_, true) => fine,
                 _ => coarse,
             };
             if i % st != 0 || k % st != 0 {
+                continue;
+            }
+            if !held(i, k, 1).0 {
                 continue;
             }
             let (i1, k1) = ((i + st).min(nx - 1), (k + st).min(nz - 1));
@@ -465,13 +510,8 @@ fn patch_surface(
             let sq4 = sqv.map(|q| q.0);
             // (a footway's paving in the village pavements' grey; a square paved in setts in
             // the stone streets' setts, as `SceneTerrain::surface` has it)
-            // (asked at the drawn cell's centre; without the town work's look, `town`, half a
-            // lattice cell in from its corner, as before it)
-            let pm = if town {
-                0.5 * st as f64 * p.cell
-            } else {
-                0.5 * p.cell
-            };
+            // (asked at the drawn cell's centre)
+            let pm = 0.5 * st as f64 * p.cell;
             let paved_as = |kind: u8| {
                 squares.iter().any(|(q, bb, k)| {
                     *k == kind
@@ -778,16 +818,17 @@ fn fill_holes(p: &Patch, sd: &mut [f64]) {
 /// (stair steps of a cell along diagonal edges, of several where an edge runs at a shallow
 /// angle), so it is smoothed with a 5 x 5 binomial kernel three times (straight edges stay
 /// where they are); around raised islands the paving runs
-/// on under the kerb.
+/// on under the kerb. A joined brick's distances are exact, and its patches meet side by side:
+/// those stay as they are.
 fn smooth_sdf(p: &Patch, isl: &Islands) -> Vec<f64> {
     let (nx, nz) = (p.nx, p.nz);
     const K: [f64; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
     let raw: Vec<f64> = p.sdf.iter().map(|&v| v as f64).collect();
     let mut cur = raw.clone();
-    let mut out = vec![0.0; nx * nz];
+    let mut out = raw.clone();
     // (three passes: the baked contour also steps by two to four cells where the paving
     // meets a ribbon at a shallow angle, a saw-tooth paved edge, road68_00045)
-    for _ in 0..3 {
+    for _ in 0..if p.within.is_empty() { 3 } else { 0 } {
         let mut tmp = vec![0.0; nx * nz];
         for k in 0..nz {
             for i in 0..nx {
@@ -838,9 +879,17 @@ fn smooth_sdf(p: &Patch, isl: &Islands) -> Vec<f64> {
 // Islands
 // ---------------------------------------------------------------------------------------
 
+/// How far under its kerb an island's earth lies [m].
+const EARTH_UNDER: f64 = 0.03;
+
+/// The paving under an island's flat top stays at least this far under it [m]; where the
+/// ground rises more, the top is drawn on the ground.
+const LID_CLEAR: f32 = 0.03;
+
 /// A raised island: kerb faces all round, a kerb top band, a planted / earth top a little
-/// below the kerb.
-fn island(tiles: &mut Tiles, t: &SceneTerrain, isl: &Islands, pts: &[P2], kerb: f64) {
+/// below the kerb. The top follows the ground felt there, which may rise in the middle.
+fn island(tiles: &mut Tiles, t: &SceneTerrain, isl: &Islands, o: &m7_scene::terrain::IslandOutline) {
+    let (pts, kerb) = (o.pts(), o.kerb());
     let ring: Vec<P2> = if area2(pts) >= 0.0 {
         pts.to_vec()
     } else {
@@ -891,17 +940,55 @@ fn island(tiles: &mut Tiles, t: &SceneTerrain, isl: &Islands, pts: &[P2], kerb: 
         bld.quad(
             v3(ia[0], yi[i] + kerb, ia[1]),
             v3(ib[0], yi[j] + kerb, ib[1]),
-            v3(ib[0], yi[j] + kerb - 0.03, ib[1]),
-            v3(ia[0], yi[i] + kerb - 0.03, ia[1]),
+            v3(ib[0], yi[j] + kerb - EARTH_UNDER, ib[1]),
+            v3(ia[0], yi[i] + kerb - EARTH_UNDER, ia[1]),
             Some(out),
         );
     }
     let top = mix(SOIL, PLANTED, 0.35 + 0.4 * hash((c[0] * 10.0) as i64, 5));
-    for (k, tri) in triangulate(&inner).into_iter().enumerate() {
-        let jit = hash(k as i64, (c[1] * 10.0) as i64);
-        bld.colour = shade(top, 0.97 + 0.04 * jit);
-        let v = tri.map(|j| v3(inner[j][0], yi[j] + kerb - 0.03, inner[j][1]));
-        bld.tri(v[0], v[1], v[2], Some(below));
+    // (cut in cells at the kerb's inner edge)
+    let step = if crate::road_view::low_geometry() { 1.0 } else { 0.5 };
+    let cells = |lo: f64, hi: f64| (lo / step).floor() as i64..(hi / step).ceil() as i64;
+    let bb = o.bb();
+    let depth = |i: i64, k: i64| o.inset(i as f64 * step, k as f64 * step, 2.0).unwrap_or(-2.0);
+    // (one flat lid, where the paving under it stays under it)
+    let lid: Vec<[Vec3; 3]> = triangulate(&inner).into_iter().map(|t| t.map(|j| v3(inner[j][0], yi[j] + kerb - EARTH_UNDER, inner[j][1]))).collect();
+    let through = |q: Vec3| {
+        lid.iter().any(|t| {
+            let side = |a: Vec3, b: Vec3| (b.x - a.x) * (q.z - a.z) - (b.z - a.z) * (q.x - a.x);
+            let w = [side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1])];
+            let sum: f32 = w.iter().sum();
+            sum.abs() > 1e-6 && w.iter().all(|v| v / sum >= 0.0) && q.y > (0..3).map(|k| w[k] / sum * t[k].y).sum::<f32>() - LID_CLEAR
+        })
+    };
+    // (a joined brick's islands alone: the baked scenes have whole blocks of houses as islands)
+    let rises = t.patches().any(|p| !p.within.is_empty()) && cells(bb[2], bb[3]).any(|k| {
+        cells(bb[0], bb[1]).any(|i| {
+            let q = [i as f64 * step, k as f64 * step];
+            depth(i, k) > KERB_TOP && through(v3(q[0], y(q), q[1]))
+        })
+    });
+    if !rises {
+        for (k, v) in lid.iter().enumerate() {
+            let jit = hash(k as i64, (c[1] * 10.0) as i64);
+            bld.colour = shade(top, 0.97 + 0.04 * jit);
+            bld.tri(v[0], v[1], v[2], Some(below));
+        }
+        return;
+    }
+    for k in cells(bb[2], bb[3]) {
+        for i in cells(bb[0], bb[1]) {
+            let corner = |a: i64, b: i64| ((i + a) as f64 * step, (k + b) as f64 * step, KERB_TOP - depth(i + a, k + b));
+            let c4 = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+            if c4.iter().all(|c| c.2 >= 0.0) {
+                continue;
+            }
+            let v = c4.map(|(x, z, s)| Cv { p: v3(x, y([x, z]) + kerb - EARTH_UNDER, z), s, edge: false });
+            bld.colour = shade(top, 0.97 + 0.04 * hash((i as f64 * step).floor() as i64, (k as f64 * step).floor() as i64));
+            for tri in if (v[0].s - v[2].s).abs() <= (v[1].s - v[3].s).abs() { [[0, 1, 2], [0, 2, 3]] } else { [[0, 1, 3], [1, 2, 3]] } {
+                fan(bld, &clip_s(&tri.map(|j| v[j]), 0.0, true, false));
+            }
+        }
     }
 }
 

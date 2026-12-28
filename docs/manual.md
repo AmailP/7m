@@ -495,12 +495,8 @@ level crossing the rails are flush with the asphalt (their heads are drawn on it
 paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
 verge in one step.
 
-The kerbed pavements beside the coast road and in the villages are felt as they are
-drawn: a wheel that mounts one rides on its top, 14 cm over the asphalt's edge as baked,
-and grips as on paving (before, it sank into the slab to the pavement under it). The
-kerb's face is a steep 1 cm ramp: a wheel climbs it as a step. Where a pavement would lie
-on a road's asphalt (on the hairpin of Via Dante Alighieri, and by a centimetre or two on
-a few bends) it stops at the asphalt's edge, so the carriageway feels as before.
+The pavements beside the streets and at their junctions are felt as they are drawn: a wheel that mounts one
+rides on its top, 12 cm over the asphalt's edge, and grips as on paving.
 
 The four station platforms are felt as they are drawn: a car that climbs onto one (its
 edge stands about 0.45 m over the ballast) rides on its top, 0.9 m over the track's
@@ -1049,7 +1045,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   just past the verges where there is none, or against a house at the road's edge, and
   a banner 5 m over the road: green at the
   start, chequered at the finish); each split is a
-  yellow band across the carriageway. The gates are drawn only: a car does not hit them.
+  yellow band across the carriageway (across both, where the road is divided). The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: during a run, every side road that meets the route on the
   way out of the towns (17 of them on this scene; in the towns every side road that meets
@@ -1120,7 +1116,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
   why. R does not: with the clock going it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
-  heading along the run, stopped, and adds **10 s** for each press, paused or not (a
+  heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
+  the other), stopped, and adds **10 s** for each press, paused or not (a
   `RESET +10 s` pop-up, and `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
   you are back (or R puts you back for 10 s), and the clock goes on. A run that finishes is a record
@@ -1133,7 +1130,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 - **Records** are kept by driver and by car: for each course version, driver and car
   set-up, the best run with its split times (each with the resets' seconds so far) and
   its resets (counted in its time), the day, the game's version, the course
-  version and the scene file it was driven on. The set-up is what is fitted (engine, tyre
+  version and the scene it was driven on. The set-up is what is fitted (engine, tyre
   set, who changes gear on la Piera), whether the input aid was on at any time of the
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
   or wet).
@@ -1158,8 +1155,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 The game starts at the scene's own start: the west end of the parking lot, or the
 world scene's first place. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
-and a heading in degrees; a place noted in the road scenes of an older game has other metres, and
-[developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a
+and a heading in degrees; a place noted in the road scenes of an older game has other metres
+and is not found again by them), and in the world a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
@@ -1186,7 +1183,7 @@ at once with a message saying what it takes, rather than starting somewhere else
 world: the real roads, in baked bricks. With bricks on this computer G and the touch menu
 go to it, and `--scene world` starts there; the globe (Cmd-G, or Ctrl-G on Windows and
 Linux: below) opens it at any place. Bricks on this computer are the folder or zip named
-with `--baked-url`, or a baked world in `assets/world` (its `v11/`).
+with `--baked-url`, or a baked world in `assets/world` (its `v12/`).
 
 **The game contacts no other computer until you choose the online bricks**: with the switch
 on the globe (**this machine | online**, below), or by starting it with an address
@@ -1196,7 +1193,7 @@ bricks on this machine.
 
 The game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
-Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
+Every area baked so far is in it (the Busa, the coast road with Cefalù); `--scene
 world` starts in the first of them its index names (in
 Sicily), and a jump from the globe opens the area of the place you chose. Online bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most for each version of the bricks); `--baked-url` names another place to take
@@ -1220,14 +1217,12 @@ scene, with the same start box, splits, finish, best times and ghosts; its marks
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
 and the game with it, the clock of a run under way too; the reset key does nothing until the
-car is there (after a minute and a half without the ground it takes the car back). The road and kilometre readout and
-`--at` with a place's name or a station are there with bricks baked from now on (older
-ones do not list the roads' stations: there a name goes to the road nearest the place).
-Bricks that list their places also take the names of the challenges whose run is in the
+car is there (after a minute and a half without the ground it takes the car back). `--at` also takes the names of the challenges whose run is in the
 world, and a name whose own ground is not baked is not known.
 The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
 the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
-bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)).
+bricks say where it stands (see [real-roads.md](real-roads.md#the-lot-at-sea)); bricks that do
+not have no `lot`, and `--at lot` says so.
 G stops there as `lot`, `--at` takes the lot's own start names (`gravel`, `circuit`,
 `yard-slalom`, ...), and **Go** on the Scrub Loop or the Test Yard in the records pane puts
 the car in its start box on the deck, from anywhere in the world scene. Between the places
@@ -1241,13 +1236,15 @@ start (Cmd-R / Ctrl-R; Backspace in the browser) brings it back to its start, th
 G or `--at` brought it to. R there only puts it on its wheels on the seabed.
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
-the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
-nearest road among those read, or onto the ground at the place; a station, or a place on
-a route, whose road is not read by then is refused. A place with no ground
+the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). For a town or
+a village, with G or by its name, that is the nearest road that leads through and has traffic both ways,
+not a street of its old town (`X,Z,through` asks for the same). On a one-way road the car faces the way
+its traffic goes. If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+nearest road among those read, or onto the ground at the place. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this
-build reads (`v11`).
+build reads (`v12`).
 
 ### The globe
 
@@ -1259,9 +1256,8 @@ arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes
 farther about the pointer: the place under it stays under it. PgUp and PgDn do the same about
 the middle of the picture, and so does the wheel with the pointer off the earth.
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
-it shows a map of the bricks, pictures of the ground from straight above (where the pack or
-the download has them; its bricks are plain squares otherwise); click a place on it and press Enter, and the view dives onto
-the place and comes down behind the car on the nearest road. Every challenge on the earth
+it shows the bricks as coloured squares, those on this machine and those online apart; click a
+place on one and press Enter, and the view dives onto the place and comes down behind the car on the nearest road. Every challenge on the earth
 whose run is in the world has a gold ring at its start box, named beside it close in;
 click inside the ring and press Enter, and the car lands in the box itself, facing the
 way the run goes.
@@ -1328,8 +1324,8 @@ asphalt:
   speed, the stones passing under the tread: about 83 Hz at 30 km/h, 139 Hz at 50 km/h.
 
 On `low` the setts are drawn from a smaller pattern without the sharpening at shallow
-angles; the stones under the tyres are the same on every preset. In the world scene the
-stone streets are felt and heard as here but drawn in plain stone grey for now.
+angles; the stones under the tyres are the same on every preset. The world scene's stone
+streets, Arco's old lanes among them, are drawn, felt and heard the same way.
 
 ## Village lanes with no exit
 
@@ -1420,8 +1416,8 @@ driven street.)
   The usual line of every car fits on one line in a window 1280 pixels wide.
 - Top right: frame rate and physics rate; on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
-  folder**, **from a zip**) and their format. On a road scene also the kilometre along the route and the
-  next place.
+  folder**, **from a zip**) and their format. On a road also its name in a town and the kilometre along
+  the nearest main road.
 - Top right, below them: the minimap, the ground seen from straight above the car with
   the car's heading up; the yellow arrow in the middle is the car. The compass in its
   bottom-right corner is a needle whose red end points north. It turns with the car
@@ -2474,14 +2470,14 @@ exits with code 2 when a budget is exceeded. Options: `--bench-speed KMH` (autod
 speed on a road scene, default 50), `--bench-road NAME` (autodrive follows the road of
 that name, or the one road whose name holds it, `Ruggero` for Corso Ruggero, instead of
 the main road: start on it with `--at`; for a town's streets, which
-are short, with a low `--bench-speed`), `--bench-off msaa,shadows,hud,detail` (switch a
+are short, with a low `--bench-speed`), `--bench-off msaa,shadows,hud` (switch a
 feature off to see what it costs), `--bench-stress` (burns twice the main thread's time
 again every frame: a CPU three times slower), `--bench-load MS` with `--bench-load-for S`
 and `--bench-gov-up S` (an artificial load to watch the governor step down and back up),
 `--bench-switch S:PRESET,...` (pick a preset at S seconds, as the drawer row does),
 `--bench-vsync` (with vsync: the report then counts frames over 16.7, 25 and 50 ms and
-puts each down to a cause), `--bench-trace FILE` (every frame's time and what streaming
-did in it),
+puts each down to a cause), `--bench-trace FILE` (every frame's time and the chunks
+shown in it),
 `--bench-label TEXT`, `--bench-out FILE` (appends one tab-separated line). For example:
 
 ```sh
@@ -2494,16 +2490,11 @@ budgets measured on a fast machine, not measured on old hardware**: per frame at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
 main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
-limit fails. Counted headlessly along the main road of each road scene, both ways (a count that agrees
-with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` keeps to the
-limit on the scenes of pack 6: at worst 441 k on the coast road and 440 k on the Busa's. One view
-in 250 is over the target. The towns' side streets are not held to the limit. The limit is an
+limit fails. The limit is an
 assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
 graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
 card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
-count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
-triangles and draws headlessly along the coast road, `low_quality_budget_busa` the triangles
-along the Busa's. If you have such a machine,
+count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game

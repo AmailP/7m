@@ -10,8 +10,7 @@
 //!
 //! A sett triangle's vertex colour is the stone's plain colour (`PLAIN`); the pattern
 //! holds each texel's colour over `LIFT` times that, and the material multiplies by
-//! `LIFT`, so the three together are the texel's colour, and a mesh drawn without the
-//! pattern (a stored picture without coordinates) is the paving's mean colour.
+//! `LIFT`, so the three together are the texel's colour.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -142,12 +141,12 @@ pub(crate) fn material(preset: Preset, images: &mut Assets<Image>) -> StandardMa
     }
 }
 
-/// The setts' material of the chunks, made for the preset in force and made again when
-/// the pattern that asks for changes (replaced in place, so the chunks drawn keep their
-/// material). Making the 1024 pattern takes about half a second: the stream asks for
-/// it when a road scene is loaded or the quality changes, not when the first stone street
-/// comes into view.
-#[derive(Default)]
+/// The setts' one material, for every brick's chunks: made for the preset in
+/// force and made again when the pattern that asks for changes (replaced in place, so the
+/// chunks drawn keep their material). Making the 1024 pattern takes about half a second: the
+/// views ask for it when a scene is loaded or the quality changes, not when the first stone
+/// street comes into view.
+#[derive(Resource, Default)]
 pub(crate) struct Look {
     /// The pattern's size and filter it was made with, and the material.
     made: Option<((usize, u16), Handle<StandardMaterial>)>,

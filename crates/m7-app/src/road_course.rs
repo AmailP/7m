@@ -6,14 +6,12 @@
 //! The course is its file's (`assets/challenges/coast.json`, `challenge_file`), where every
 //! point is on the earth: its lines, its start box and the centre lines it is driven along,
 //! put into the metres of the ground open now (`place`). It is timed and measured along the
-//! file's own lines, so it is the same on a scene file and on scene bricks, whatever ground
-//! is in memory. The roads (`m7_scene::roads::Roads`) are asked for what only they know: the
-//! street the car is on (`Resolved::on_course`) and whether the file fits them
-//! (`Resolved::fits`), both where there is ground. Nothing is searched by name here: the
-//! names were turned into points once, by the tool that wrote the file (`challenge_fix`, a
-//! test). A line that lies off its street is refused with the file, the line and the field:
-//! a scene file goes on without its run, scene bricks (whose ground comes later) without
-//! that line's band (`course_view`).
+//! file's own lines, so it is the same whatever ground is in memory. The roads
+//! (`m7_scene::roads::Roads`) are asked for what only they know: the street the car is on
+//! (`Resolved::on_course`) and whether the file fits them (`Resolved::fits`), both where there
+//! is ground. Nothing is searched by name here.
+//! A line that lies off its street is refused with the file, the line and the field,
+//! and drawn without its band (`course_view`).
 //!
 //! The start stands off the route: its box, its line and the streets climbed from there to
 //! the route (`Resolved::climb`). The finish stands off the route in the same way, with the
@@ -25,14 +23,15 @@
 //! under it stay current (`road_records`).
 
 use crate::data_file::FileError;
-use m7_scene::format::{RoadSample, Scene};
-use m7_scene::roads::{Roads, Spot, Which};
+use m7_scene::format::{RoadKind, RoadSample};
+use m7_scene::roads::{Roads, Spot, Stretch, Which};
 use m7_scene::SceneTerrain;
 use std::any::Any;
 use std::sync::{Arc, Mutex, Weak};
 
-/// The scene file the course is on.
-pub const SCENE_KEY: &str = "tusa-cefalu";
+/// What the runs of this course are saved under (never renamed). It is this one race's:
+/// its place is the race's own file, which does not hold it yet.
+pub const RUNS_KEY: &str = "tusa-cefalu";
 
 /// The coast road's run in the table of timed places (`challenges`): one way, on its
 /// ground, its course built when the ground is opened (`course`); no challenge of the lot.
@@ -53,17 +52,6 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
 pub const POST_HALF: f64 = 0.06;
 /// The start box's side [m] (as the lot's challenges': 6 m by 6 m).
 pub const BOX_SIDE: f64 = 6.0;
-/// The START board stands at least this far beyond the start box's side, level with its
-/// far side, on the right-hand side for the run's way, else on the left [m] (a choice),
-/// moved out by up to `BOARD_SEARCH` until it is off every road and `BOARD_CLEAR` from
-/// every building and wall (`board_spot`).
-#[cfg(test)]
-pub const BOARD_OUT: f64 = 1.0;
-#[cfg(test)]
-pub const BOARD_SEARCH: f64 = 6.0;
-/// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
-/// board's 2.5 m width and a little).
-pub const BOARD_CLEAR: f64 = 1.5;
 /// The car is on the route while within this distance of the course's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);
 /// farther, the readout says it is off the route (the run goes on).
@@ -158,6 +146,13 @@ impl Path {
             }
         }
         best
+    }
+
+    /// The line's point at `u` [m] along it.
+    fn point(&self, u: f64) -> [f64; 2] {
+        let i = self.at.partition_point(|&a| a <= u).clamp(1, self.pts.len() - 1);
+        let (a, w) = (self.pts[i - 1], self.way(u));
+        [a[0] + (u - self.at[i - 1]) * w[0], a[1] + (u - self.at[i - 1]) * w[1]]
     }
 
     /// The way the line runs at `u` [m] along it (a unit vector, x, z).
@@ -273,7 +268,7 @@ pub struct Resolved {
     /// The course's version: the fingerprint of the file's course, or the earlier version
     /// it names as the same course (`challenge_file::Challenge::version`, `same_as`).
     pub version: String,
-    /// The ground's identity, kept with a time (`scene_id`; bricks', their region).
+    /// The ground's identity, kept with a time (the bricks' region).
     pub scene: String,
 }
 
@@ -344,7 +339,7 @@ impl Resolved {
 
     /// The course's own street under `p` (on its asphalt, kerbs or verge), where the run
     /// drives it; the nearest of them, `None` when `p` is on none (off the road, on
-    /// another street, or no ground in memory there).
+    /// another street, on a one-way road against its way, or no ground in memory there).
     pub fn on_course(&self, roads: &dyn Roads, p: [f64; 2]) -> Option<OnCourse> {
         let on = |st: &Driven| {
             let path = match st.of {
@@ -355,27 +350,33 @@ impl Resolved {
             if path.nearest(p)?.1 > STREET_REACH {
                 return None;
             }
-            let on = roads.street_at(p[0], p[1], STREET_REACH, which(st.way))?;
+            let on = street_beside(roads, p, st.way)?;
             // (The street's centre beside the car lies on the part of the line driven
             // along it, a metre past either end at most.)
             let n = on.at.n;
             let c = [p[0] - on.d * n[0], p[1] - on.d * n[1]];
             let (u, off) = path.nearest_from(st.span[0] - ON_LINE, c)?;
-            if off > ON_LINE || u > st.span[1] + ON_LINE {
+            let q = path.point(u);
+            if u > st.span[1] + ON_LINE || !(off <= ON_LINE || bears(&on, q) || other_carriageway(roads, &on, q).is_some()) {
                 return None;
             }
             let w = path.way(u);
             let dir = if w[0] * n[1] - w[1] * n[0] >= 0.0 { 1.0 } else { -1.0 };
-            Some((on, dir))
+            if dir > 0.0 || !on.road().oneway {
+                return Some((on, dir));
+            }
+            // The carriageway that comes against the run is not the course's (a car put there would face its
+            // traffic): the other is, where it holds the car too, as at the fork where the two part.
+            let mut other = other_carriageway(roads, &on, path.point(u))?;
+            let (c, n) = (other.at.p, other.at.n);
+            other.d = (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1];
+            holds(&other).then_some((other, 1.0))
         };
         self.streets
             .iter()
             .filter_map(on)
             .min_by(|a, b| a.0.d.abs().total_cmp(&b.0.d.abs()))
-            .filter(|(on, _)| {
-                let k = usize::from(on.d > 0.0);
-                on.d.abs() <= on.at.hw[k] + on.at.kerb[k] + on.at.verge
-            })
+            .filter(|(on, _)| holds(on))
             .map(|(on, dir)| OnCourse {
                 road: on.whole().id,
                 s: on.s,
@@ -396,28 +397,12 @@ impl Resolved {
     /// within `ON_LINE` of this point (a line's middle), where the rest has no ground yet.
     /// `Err` is the first that does not fit, at its field.
     pub fn fits(&self, street: Street, near: Option<[f64; 2]>) -> Result<(), FileError> {
-        // (Off the street at `p`: to its right positive; past its end, all the way to it.)
-        let off = |way: Option<u64>, p: [f64; 2]| {
-            let (at, d) = street(p, way)?;
-            let far = (p[0] - at.p[0]).hypot(p[1] - at.p[1]);
-            Some(if far * far > d * d + 1.0 { far } else { d })
-        };
         for f in &self.fits {
             let at = middle(&f.line);
             if near.is_some_and(|p| (p[0] - at[0]).hypot(p[1] - at[1]) > ON_LINE) {
                 continue;
             }
-            let m = off(f.way, at);
-            let fits = match f.line[..] {
-                [a, b] => match (off(f.way, a), off(f.way, b)) {
-                    // (Its ends on either side, its middle no farther off than they are.)
-                    (Some(a), Some(b)) => {
-                        a.signum() != b.signum() && m.is_some_and(|m| m.abs() < a.abs().max(b.abs()))
-                    }
-                    _ => false,
-                },
-                _ => m.is_some_and(|m| m.abs() <= ON_LINE),
-            };
+            let (m, fits) = lies_on(street, f.way, &f.line);
             if !fits {
                 let what = match m {
                     Some(m) => format!("{:.0} m off its street: not this ground's", m.abs()),
@@ -448,37 +433,103 @@ impl Resolved {
     }
 }
 
-/// How `Resolved::fits` finds a street: the cross-section of the way's road (none: the
-/// route) nearest a point, and the point's offset across it [m].
-pub type Street<'a> = &'a dyn Fn([f64; 2], Option<u64>) -> Option<(RoadSample, f64)>;
-
-/// `Street` on the roads in memory.
-pub fn street_of(roads: &dyn Roads) -> impl Fn([f64; 2], Option<u64>) -> Option<(RoadSample, f64)> + '_ {
-    |p, way| {
-        let on = roads.street_at(p[0], p[1], FIT_REACH, which(way))?;
-        Some((on.at, on.d))
-    }
+/// Whether the point `p` a street was found for is on its asphalt, kerbs or verge.
+fn holds(on: &Stretch) -> bool {
+    let k = usize::from(on.d > 0.0);
+    on.d.abs() <= on.at.hw[k] + on.at.kerb[k] + on.at.verge
 }
 
-/// `Street` on a scene file's roads, its first the route.
-fn street_in(road: &crate::scene::RoadScene) -> impl Fn([f64; 2], Option<u64>) -> Option<(RoadSample, f64)> + '_ {
-    |p, way| {
-        let t = &road.terrain;
-        let is = |k: usize, r: &m7_scene::Road| match way {
-            None => k == 0,
-            Some(w) => k > 0 && r.osm.contains(&w),
-        };
-        let roads = road.scene.roads.iter().enumerate();
-        roads
-            .filter(|(k, r)| is(*k, r))
-            .filter_map(|(k, _)| {
-                let (s, d, _) = t.nearest_on(k, p[0], p[1])?;
-                Some((*sample_on(t, k, s), d))
-            })
-            .min_by(|a, b| {
-                let far = |q: &RoadSample| (q.p[0] - p[0]).hypot(q.p[1] - p[1]);
-                far(&a.0).total_cmp(&far(&b.0))
-            })
+/// How far along a street from the nearest of its points a car is still beside it, not past its end [m]: its points
+/// are up to 1.25 m apart (measured on the bricks), so a car beside it is within 0.63 m of one, and a little more on
+/// the inside of a bend.
+const PAST: f64 = 2.0;
+
+fn beside(on: &Stretch, p: [f64; 2]) -> bool {
+    let past = (p[0] - on.at.p[0]) * on.at.n[1] - (p[1] - on.at.p[1]) * on.at.n[0];
+    past.abs() <= PAST
+}
+
+/// The street of the way (none: the route) that the point `p` is beside. `Roads::street_at` goes by the offset across
+/// a road, also past its end: in a junction, on a side street's ground, that may be a carriageway that ended behind
+/// the car. Then it is the nearest of those that have not ended, if there is one.
+pub(crate) fn street_beside(roads: &dyn Roads, p: [f64; 2], way: Option<u64>) -> Option<Stretch> {
+    let on = roads.street_at(p[0], p[1], STREET_REACH, which(way))?;
+    if beside(&on, p) {
+        return Some(on);
+    }
+    let mut ids = Vec::new();
+    for part in roads.parts_near(p[0], p[1], STREET_REACH) {
+        for (ri, r) in part.scene().roads.iter().enumerate() {
+            if way.map_or(r.kind == RoadKind::Main, |w| r.osm.contains(&w)) {
+                ids.push(part.terrain().piece(ri).id);
+            }
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    ids.into_iter()
+        .filter_map(|id| roads.street_at(p[0], p[1], STREET_REACH, Which::Road(id)))
+        .filter(|s| beside(s, p))
+        .min_by(|a, b| a.d.abs().total_cmp(&b.d.abs()))
+        .or(Some(on))
+}
+
+/// Whether the point `q` of the course's line lies on the asphalt of the street found, and not past its end: a baker
+/// may have moved the street a little to pass a house, and at a roundabout the map draws a road's arms apart.
+pub(crate) fn bears(on: &Stretch, q: [f64; 2]) -> bool {
+    let (c, n) = (on.at.p, on.at.n);
+    let d = (q[0] - c[0]) * n[0] + (q[1] - c[1]) * n[1];
+    d.abs() <= on.at.hw[usize::from(d > 0.0)] && beside(on, q)
+}
+
+/// The other carriageway, where the point `q` of the course's line lies between the two of a divided main road, `on`
+/// one of them: a one-way main road, and across the line from it another of the same name, one way against it.
+/// (The course has one line for both; the map draws each carriageway on its own.)
+pub(crate) fn other_carriageway(roads: &dyn Roads, on: &Stretch, q: [f64; 2]) -> Option<Stretch> {
+    let c = on.at.p;
+    let across = [2.0 * q[0] - c[0], 2.0 * q[1] - c[1]];
+    let other = roads.street_at(across[0], across[1], STREET_REACH, Which::Route)?;
+    let (a, b) = (on.road(), other.road());
+    let side = |s: &Stretch| (q[0] - s.at.p[0]) * on.at.n[0] + (q[1] - s.at.p[1]) * on.at.n[1];
+    let one_road = a.kind == RoadKind::Main && b.kind == RoadKind::Main && a.oneway && b.oneway && a.name == b.name;
+    let against = on.at.n[0] * other.at.n[0] + on.at.n[1] * other.at.n[1] < 0.0;
+    (one_road && against && side(on) * side(&other) < 0.0).then_some(other)
+}
+
+/// Whether a point lies on its street's centre line, or a line across its street, and how far off the
+/// street the point or the line's middle is [m]. The whole line is held to one road, the one under its
+/// middle: where the road is divided, its ends may lie nearer to the other carriageway.
+pub(crate) fn lies_on(street: Street, way: Option<u64>, line: &[[f64; 2]]) -> (Option<f64>, bool) {
+    let at = middle(line);
+    let points: Vec<[f64; 2]> = std::iter::once(at).chain(line.iter().copied()).collect();
+    let Some(found) = street(at, way, &points) else { return (None, false) };
+    // (To its right positive; past its end, all the way to it.)
+    let off: Vec<f64> = points
+        .iter()
+        .zip(found)
+        .map(|(p, (at, d))| {
+            let far = (p[0] - at.p[0]).hypot(p[1] - at.p[1]);
+            if far * far > d * d + 1.0 { far } else { d }
+        })
+        .collect();
+    let fits = match off[..] {
+        // (Its ends on either side, its middle no farther off than they are.)
+        [m, a, b] => a.signum() != b.signum() && m.abs() < a.abs().max(b.abs()),
+        _ => off[0].abs() <= ON_LINE,
+    };
+    (Some(off[0]), fits)
+}
+
+/// How `Resolved::fits` finds a street: of the way's roads (none: the route's) the one nearest the
+/// first point, its cross-section nearest each of the others, and their offsets across it [m].
+pub type Street<'a> = &'a dyn Fn([f64; 2], Option<u64>, &[[f64; 2]]) -> Option<Vec<(RoadSample, f64)>>;
+
+/// `Street` on the roads in memory.
+pub fn street_of(roads: &dyn Roads) -> impl Fn([f64; 2], Option<u64>, &[[f64; 2]]) -> Option<Vec<(RoadSample, f64)>> + '_ {
+    |at, way, points| {
+        let road = Which::Road(roads.street_at(at[0], at[1], FIT_REACH, which(way))?.whole().id);
+        let near = |p: &[f64; 2]| roads.street_at(p[0], p[1], FIT_REACH, road).map(|on| (on.at, on.d));
+        points.iter().map(near).collect()
     }
 }
 
@@ -536,43 +587,9 @@ impl Fnv {
         self.bytes(s.as_bytes());
         self.bytes(&[0]);
     }
-    /// A length rounded to `q` metres.
-    pub fn metres(&mut self, v: f64, q: f64) {
-        self.bytes(&((v / q).round() as i64).to_le_bytes());
-    }
     pub fn hex(self) -> String {
         format!("{:08x}", (self.0 ^ (self.0 >> 32)) as u32)
     }
-}
-
-/// The scene's identity: its name and a fingerprint of what it holds (every road's
-/// samples to the centimetre, the places, and how many buildings, walls, trees and
-/// props). The same bake gives the same identity on every platform (the web build has
-/// no file to hash: this is read from the scene itself).
-pub fn scene_id(scene: &Scene) -> String {
-    let mut h = Fnv::default();
-    h.str(&scene.name);
-    for r in &scene.roads {
-        h.str(&r.name);
-        for smp in &r.samples {
-            h.metres(smp.p[0], 0.01);
-            h.metres(smp.p[1], 0.01);
-            h.metres(smp.y, 0.01);
-        }
-    }
-    for p in &scene.places {
-        h.str(&p.name);
-        h.metres(p.s, 0.01);
-    }
-    for n in [
-        scene.buildings.len(),
-        scene.walls.len(),
-        scene.trees.len(),
-        scene.props.len(),
-    ] {
-        h.bytes(&(n as u64).to_le_bytes());
-    }
-    format!("{} {}", scene.name, h.hex())
 }
 
 /// The run's course for the timer (`courses::Course`): the start line, a line per split
@@ -629,14 +646,6 @@ pub fn course(r: &Resolved) -> crate::courses::Course {
     }
 }
 
-/// The scene file's own start and `--at lampare` there: the car in the start box's middle,
-/// facing the start line's middle: (x, z), yaw, the ground's level there
-/// (`Sim::teleport_level`).
-pub fn home(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64, f64) {
-    let (p, yaw) = r.box_at;
-    (p, yaw, t.height_at_bare(p[0], p[1]))
-}
-
 /// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
 /// inside it too).
 #[cfg(test)]
@@ -671,14 +680,6 @@ pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> boo
     inside
 }
 
-/// The start names `--at` knows on this scene (the course's start, as its file names it).
-pub fn start_names(scene_key: &str) -> Vec<String> {
-    if scene_key != SCENE_KEY {
-        return Vec::new();
-    }
-    start_name().into_iter().collect()
-}
-
 /// The course's start as its file names it.
 pub fn start_name() -> Option<String> {
     let (_, text) = crate::challenge_file::load(PLACE.key)?;
@@ -686,18 +687,12 @@ pub fn start_name() -> Option<String> {
     v["start"]["name"].as_str().map(str::to_string)
 }
 
-/// The coast run on the ground open now: a scene file's (`for_scene`), or that of a world
-/// of bricks (`for_world`); none elsewhere.
+/// The coast run on the ground open now (`for_world`); none on the lot.
 pub fn here(sim: &crate::sim::Sim) -> Option<Arc<Resolved>> {
-    match (&sim.road, &sim.world) {
-        (Some(road), _) => for_scene(road),
-        (None, Some(w)) => for_world(w),
-        (None, None) => None,
-    }
+    for_world(sim.world.as_ref()?)
 }
 
-/// The run as placed on a ground, and the region of the world of bricks that holds it whole
-/// (scene files have none).
+/// The run as placed on a ground, and the region of the world of bricks that holds it whole.
 #[derive(Clone, Default)]
 struct Placed {
     run: Option<Arc<Resolved>>,
@@ -733,16 +728,6 @@ fn once(
     }
     done.push((Arc::downgrade(&terrain), generation, placed.clone()));
     placed
-}
-
-/// The coast run on a scene file (`once`; the coast road's: other scene files have none).
-pub fn for_scene(road: &crate::scene::RoadScene) -> Option<Arc<Resolved>> {
-    if road.scene.name != SCENE_KEY {
-        return None;
-    }
-    let run = || Ok(Some(Arc::new(from_file(road)?)));
-    let placed = || run().map(|run| Placed { run, region: None });
-    once(road.terrain.clone(), placed).run
 }
 
 /// The coast run in the region of a world of bricks open now, when that is the one that
@@ -818,32 +803,6 @@ fn placed_in(areas: &[crate::world_store::AreaFrame], open: &str) -> Result<(Res
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
     placed_in(&w.areas, &w.area).map(|r| r.0)
-}
-
-/// The coast run's course on a scene file's ground, from its file (`challenge_file::load`:
-/// the user's copy if there is one, else the game's own). `Err` names the file, the line
-/// and the field of what does not fit the scene (`FileError`), or says the scene is another.
-pub fn from_file(road: &crate::scene::RoadScene) -> Result<Resolved, String> {
-    if road.scene.name != SCENE_KEY {
-        return Err(format!(
-            "the timed run is on {SCENE_KEY}, not {}",
-            road.scene.name
-        ));
-    }
-    let (file, text) = crate::challenge_file::load(PLACE.key).ok_or("no coast.json")?;
-    on_scene(road, &file, &text).map_err(|e| e.to_string())
-}
-
-/// A file's course on a scene file's ground, all of it checked against its roads.
-pub fn on_scene(
-    road: &crate::scene::RoadScene,
-    file: &str,
-    text: &str,
-) -> Result<Resolved, FileError> {
-    let g = m7_scene::world::georef(&road.scene);
-    let r = place(&g, file, text, scene_id(&road.scene))?;
-    r.fits(&street_in(road), None)?;
-    Ok(r)
 }
 
 /// A file's point on a street's centre line is this near it [m] (a choice: the file's
@@ -939,12 +898,9 @@ pub fn place(
                 ));
             };
             fit(Some(st.way), &[st.enter], format!("{f}.enter"));
-            fit(Some(st.way), &[st.leave], format!("{f}.leave"));
-            streets.push(Driven {
-                way: Some(st.way),
-                of,
-                span: [a, b],
-            });
+            fit(Some(*st.goes_on_as.last().unwrap_or(&st.way)), &[st.leave], format!("{f}.leave"));
+            let ways = std::iter::once(&st.way).chain(&st.goes_on_as);
+            streets.extend(ways.map(|w| Driven { way: Some(*w), of, span: [a, b] }));
             from = b - ON_LINE;
         }
     }

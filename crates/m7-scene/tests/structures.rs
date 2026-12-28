@@ -47,12 +47,11 @@ fn scene() -> Scene {
         origin_latlon: [0.0, 0.0],
         start: [10.0, 1.5, 0.0],
         sea_level: -100.0,
-        drawing: 0,
         waters: Vec::new(),
         water: Default::default(),
         grid: Grid::dense(x0, z0, cell, nx, nz, h),
         cover: CoverGrid::dense(x0, z0, 4.0, 151, 51, vec![Cover::Grass as u8; 151 * 51]),
-        roads: vec![Road { name: "test".into(), kind: RoadKind::Main, osm: vec![], lanes: 2, oneway: false, samples }],
+        roads: vec![Road { name: "test".into(), kind: RoadKind::Main, osm: vec![], lanes: 2, oneway: false, arrows: true, samples }],
         rails: vec![],
         barriers: vec![],
         railway: vec![],
@@ -69,7 +68,6 @@ fn scene() -> Scene {
         walls: vec![],
         props: vec![],
         scenery: vec![],
-        bridge_groups: vec![],
         places: vec![],
         panorama: Default::default(),
         rough: RoughSpec { seed: 1, gd0: 0.0, patches_per_km: 0.0 },
@@ -98,6 +96,20 @@ fn levels_in_tunnel_and_on_bridge() {
     assert!((t.height_near(325.0, 8.0, 0.5) + 15.0).abs() < 0.05, "beside the deck: {}", t.height_near(325.0, 8.0, 0.5));
     assert!(t.ground_at(301.0, 0.0) < -1.1, "abutment: ground {} under the deck end", t.ground_at(301.0, 0.0));
     assert!(t.level_at(325.0, 0.0).is_some() && t.level_at(325.0, 8.0).is_none());
+}
+
+/// In a tunnel laid in setts the stones are drawn where the tyres meet them: a corner's place runs on along the street
+/// from mouth to mouth, in the bore's second half too.
+#[test]
+fn setts_run_on_through_a_tunnel() {
+    let mut s = scene();
+    s.roads[0].samples.iter_mut().for_each(|q| q.surf = surf::STONE);
+    let t = SceneTerrain::new(&s);
+    for x in [98.0, 110.0, 149.0, 151.0, 175.5, 199.0, 202.0] {
+        let felt = t.sett_place(x, 1.0, 0.3).expect("stone");
+        let drawn = t.sett_place_on(0, x, 1.0, x);
+        assert!((0..2).all(|i| (felt[i] - drawn[i]).abs() < 1e-9 && (felt[i] - [1.0, x][i]).abs() < 1e-9), "at {x}: {felt:?} {drawn:?}");
+    }
 }
 
 /// Drive the whole road at ~50 km/h: through the bore on its floor, over the deck.

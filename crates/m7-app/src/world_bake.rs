@@ -8,7 +8,7 @@
 //! by), and the ground's own triangles (the terrain mesh and the shallow-water band) are
 //! clipped to the cells they cross (`chunk_pieces`). A skirt hangs `SKIRT_DEPTH` under every
 //! edge of a cell's ground, for the seam with a coarser object shown beside it. A cell is a
-//! picture object (`m7_scene::meshfile`, `cell_object`); the distant view's cells are
+//! picture object (`m7_scene::picture`, `cell_object`); the distant view's cells are
 //! patches of ground on a coarser lattice (`distant_object`).
 //!
 //! What the picture holds is what the game draws of the scene, partitioned: no triangle is
@@ -18,17 +18,16 @@
 use crate::meshes::MeshBuilder;
 use crate::road_view::{self, Call, GridPiece, Split, Tiles, CHUNK};
 use crate::scene::RoadScene;
-use m7_scene::meshfile::{self, Kind, MeshObject, Part};
+use m7_scene::picture::{self, Kind, MeshObject, Part};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::sync::Arc;
 
-/// The chunks' S2 level (267 x 230 m at the Busa).
+/// The chunks' S2 level (about 270 x 230 m in Sicily).
 pub const CHUNK_LEVEL: u8 = 15;
-/// Depth of the skirt under a cell's ground edge [m] (as the far field's today,
-/// `stream::SEAM_SKIRT`).
+/// Depth of the skirt under a cell's ground edge [m].
 pub const SKIRT_DEPTH: f64 = 20.0;
 
 /// A vertex while clipping: x, y, z and the sRGB colour.
@@ -121,9 +120,7 @@ impl CellOut {
     pub(crate) fn merge(&mut self, o: CellOut) {
         for (layer, b) in o.layers {
             let dst = self.layers.entry(layer).or_insert_with(MeshBuilder::new);
-            dst.pos.extend(b.pos);
-            dst.nor.extend(b.nor);
-            dst.col.extend(b.col);
+            dst.append(b);
         }
         self.grids.extend(o.grids);
         self.calls.extend(o.calls);
@@ -224,9 +221,10 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
 }
 
 /// The skirt under a cell's ground: along each stretch of its outline where the ground's
-/// triangles have an edge on it, `SKIRT_DEPTH` down, facing out; `foot` is how far down it
-/// may reach under an edge (`road_view::strip_foot`: a tunnel's roof).
-fn skirts(ground: &MeshBuilder, o: &Outline, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, b: &mut MeshBuilder) {
+/// triangles have an edge on it, `SKIRT_DEPTH` down, facing out; from the ground beside it where
+/// `beside` an edge that is lower; `foot` is how far down it may reach under an edge
+/// (`road_view::strip_foot`: a tunnel's roof).
+fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, b: &mut MeshBuilder) {
     let n = ground.pos.len() / 3;
     for t in 0..n {
         for k in 0..3 {
@@ -242,7 +240,8 @@ fn skirts(ground: &MeshBuilder, o: &Outline, foot: impl Fn(bevy::math::Vec3, bev
                     if foot >= va.y.max(vc.y) {
                         break;
                     }
-                    let down = |v: Vec3| Vec3::new(v.x, (v.y - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
+                    let low = beside(va, vc);
+                    let down = |v: Vec3| Vec3::new(v.x, (v.y.min(low) - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
                     let (va2, vc2) = (down(va), down(vc));
                     // (facing away from the cell's middle)
                     let mid = crate::meshes::to_f32(0.5 * (o.k[0][0] + o.k[2][0]), 0.5 * (o.k[0][1] + o.k[2][1]));
@@ -280,14 +279,14 @@ fn object(f: &S2Frame, cell: Cell, kind: Kind, c: CellOut) -> MeshObject {
     let grids = c
         .grids
         .iter()
-        .map(|g| meshfile::GridRec { ax: g.ax, az: g.az, res: g.res, n: g.n as u8, hs: g.hs.clone(), tris: g.tris.iter().map(|&(i, col)| (i as u16, meshfile::quantise_colour(col))).collect(), skirts: g.skirts.iter().map(|&(e, d)| (e as u16, d)).collect() })
+        .map(|g| picture::GridRec { ax: g.ax, az: g.az, res: g.res, n: g.n as u8, hs: g.hs.clone(), tris: g.tris.iter().map(|&(i, col)| (i as u16, picture::quantise_colour(col))).collect(), skirts: g.skirts.iter().map(|&(e, d)| (e as u16, d)).collect() })
         .collect();
     let calls = c
         .calls
         .iter()
         .map(|(layer, call)| {
             let (kind, words) = call.to_words();
-            meshfile::CallRec { group: crate::stream::layer_group(*layer), kind, words }
+            picture::CallRec { group: crate::stream::layer_group(*layer), kind, words }
         })
         .collect();
     MeshObject { cell, kind, reference, parts, grids, calls, kids: Vec::new() }
@@ -304,13 +303,14 @@ fn add_part(parts: &mut Vec<Part>, group: u8, b: &MeshBuilder, reference: [f64; 
             parts.last_mut().unwrap()
         }
     };
+    part.uv.extend(&b.uv);
     for t in 0..b.pos.len() / 3 {
         for k in 0..3 {
             let p = b.pos[3 * t + k];
             part.pos.push([p[0] - off[0], p[1], p[2] - off[1]]);
-            part.col.push(meshfile::quantise_colour(b.col[3 * t + k]));
+            part.col.push(picture::quantise_colour(b.col[3 * t + k]));
         }
-        part.nor.push(meshfile::quantise_normal(b.nor[3 * t]));
+        part.nor.push(picture::quantise_normal(b.nor[3 * t]));
     }
 }
 
@@ -378,7 +378,7 @@ pub fn build_origin(f: &S2Frame, c: Cell) -> [f64; 2] {
 pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t: &m7_scene::SceneTerrain, sh: &road_view::Shared) -> Option<(MeshObject, usize)> {
     if let Some(gb) = c.layers.get(&0) {
         let mut sk = MeshBuilder::new();
-        skirts(gb, &Outline::new(f, cell), |a, c| road_view::strip_foot(t, sh, a, c), &mut sk);
+        skirts(gb, &Outline::new(f, cell), |_, _| f32::INFINITY, |a, c| road_view::strip_foot(t, sh, a, c), &mut sk);
         let g0 = c.layers.get_mut(&0).unwrap();
         g0.pos.extend(sk.pos);
         g0.nor.extend(sk.nor);
@@ -389,29 +389,10 @@ pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t
     (stored > 0 || !o.calls.is_empty()).then_some((o, stored))
 }
 
-#[cfg(test)]
-/// A whole baked scene read as the game reads a road scene, with
-/// its frame.
-pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), String> {
-    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let scene = m7_scene::Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-    let id = crate::scene::FileId::of_bytes(&bytes);
-    drop(bytes);
-    if scene.world.tile.is_some() {
-        return Err(format!("{}: a tile, not a whole scene", file.display()));
-    }
-    let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: no frame in it", file.display()))?;
-    let face = f.cell(0.0, 0.0, CHUNK_LEVEL).face;
-    let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-    Ok((RoadScene { scene, terrain, path: file.to_path_buf(), file: id }, f, face))
-}
-
-/// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond
-/// the area's fine ground they are made [m] (the far field's fine ring today: 64 m cells
-/// to 5,120 m round the car; the car stays on the area).
+/// The mid objects' S2 level (about 4 km), their ground's lattice [m] (the far field's
+/// fine ring today: 64 m cells to 5,120 m round the car).
 pub const MID_LEVEL: u8 = 11;
 pub const MID_CELL: f64 = 64.0;
-pub const MID_REACH: f64 = 6000.0;
 /// The far objects' S2 level (about 17 km) and their ground's lattice [m] (the far field's
 /// outer ring today: 256 m cells to 32 km); made wherever the area's panorama reaches.
 pub const FAR_LEVEL: u8 = 9;
@@ -423,17 +404,15 @@ pub const DIR_LEVEL: u8 = 5;
 pub const LAKE_GROUP: u8 = 40;
 
 /// The ground of the distant view on a lattice of `cell` m anchored on whole multiples of
-/// it in the frame: heights and colours by the far field's rules today
-/// (`stream::far_builder`, before its lowering for the earth's curvature, which the game
-/// does as it shows an object): the area's ground where it has some, its panorama
+/// it in the frame: heights and colours, before the lowering for the
+/// earth's curvature, which the game does as it shows an object: the area's ground where it has some, its panorama
 /// elsewhere; the land cover's colours averaged over a third of a cell, the far palette
 /// beyond the cover. A node is the same bits whichever object asks for it.
 pub(crate) struct Land<'a> {
     pub(crate) road: &'a RoadScene,
     pub(crate) cell: f64,
-    /// Whether the ground may have gaps: the coarse cells of scene bricks, baked over one
-    /// another by several bakes (`world_bricks::coarse_over`), have no far field where no
-    /// bake had one, and the panorama is drawn there. A whole area's has none.
+    /// Whether the ground may have gaps: scene bricks have no far field where the set
+    /// ends, and the panorama is drawn there. A whole area's has none.
     pub(crate) gaps: bool,
 }
 
@@ -462,7 +441,8 @@ impl Land<'_> {
         let y = self.height(x, z);
         let sx = (self.height(x + c, z) - self.height(x - c, z)) / (2.0 * c);
         let sz = (self.height(x, z + c) - self.height(x, z - c)) / (2.0 * c);
-        let slope = sx.hypot(sz) as f32;
+        // (at the rim of what is known, taken as level)
+        let slope = if self.gaps && (sx + sz).is_nan() { 0.0 } else { sx.hypot(sz) as f32 };
         let g = self.road.terrain.grid();
         let cover = &self.road.scene.cover;
         let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !(self.gaps && g.sample(x, z).is_nan()) {
@@ -485,6 +465,18 @@ impl Land<'_> {
         [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64]
     }
 
+    /// The lowest ground along an edge between two nodes, a quarter of the lattice's step to either
+    /// side of it included: the ground beside the edge, drawn from nodes of its own, falls down a cliff
+    /// that this lattice steps over.
+    fn lowest(&self, a: bevy::math::Vec3, c: bevy::math::Vec3) -> f32 {
+        let at = |v: bevy::math::Vec3| [crate::meshes::wx(v.x), crate::meshes::wz(v.z)];
+        let (p, q, r) = (at(a), at(c), 0.25 * self.cell);
+        let n = ((q[0] - p[0]).hypot(q[1] - p[1]) / r).ceil();
+        let along = (0..=n as usize).map(|j| [0, 1].map(|k| p[k] + (q[k] - p[k]) * j as f64 / n));
+        let round = [[0.0, 0.0], [r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]];
+        along.flat_map(|p| round.map(|d| self.height(p[0] + d[0], p[1] + d[1]) as f32)).fold(f32::INFINITY, f32::min)
+    }
+
     /// The ground of cell `c`: the lattice's triangles clipped to its outline, with the
     /// skirt under its edges.
     fn patch(&self, f: &S2Frame, c: Cell, b: &mut MeshBuilder) {
@@ -502,7 +494,8 @@ impl Land<'_> {
         for k in k0..k1 {
             for i in i0..i1 {
                 let q = [at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)];
-                if has_sea && q.iter().all(|v| v[1] < sea + 0.2) {
+                // (no ground where nothing is known of it)
+                if q.iter().any(|v| v[1].is_nan()) || has_sea && q.iter().all(|v| v[1] < sea + 0.2) {
                     continue;
                 }
                 for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
@@ -518,7 +511,7 @@ impl Land<'_> {
         }
         let mut sk = MeshBuilder::new();
         // (seen from afar only: it knows no tunnels)
-        skirts(&ground, &o, |_, _| f32::NEG_INFINITY, &mut sk);
+        skirts(&ground, &o, |a, c| self.lowest(a, c), |_, _| f32::NEG_INFINITY, &mut sk);
         b.pos.extend(ground.pos);
         b.nor.extend(ground.nor);
         b.col.extend(ground.col);
@@ -546,9 +539,9 @@ fn part_of(b: &MeshBuilder, r: [f64; 3], part: &mut Part) {
         for k in 0..3 {
             let p = b.pos[3 * t + k];
             part.pos.push([p[0] - off[0], p[1], p[2] - off[1]]);
-            part.col.push(meshfile::quantise_colour(b.col[3 * t + k]));
+            part.col.push(picture::quantise_colour(b.col[3 * t + k]));
         }
-        part.nor.push(meshfile::quantise_normal(b.nor[3 * t]));
+        part.nor.push(picture::quantise_normal(b.nor[3 * t]));
     }
 }
 
@@ -573,34 +566,6 @@ pub(crate) fn lakes_from(road: &RoadScene, origin: [f64; 2]) -> MeshBuilder {
 /// cell's build origin, `build_origin`); `kids`, its children's checksums.
 pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
     crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
-}
-
-#[cfg(test)]
-/// The water of brick `road` over cell `c` seen from above, as an object: its lakes'
-/// surfaces (`lakes_from`) and, where the scene has a sea, the sea's level under the whole
-/// cell (the land above it covers it, as in the game). From the brick alone.
-pub(crate) fn waters_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
-    let (origin, r) = (build_origin(f, c), reference_of(f, c));
-    let mut b = lakes_from(road, origin);
-    crate::meshes::with_origin(origin, || {
-        if road.scene.has_sea() {
-            let (bb, y) = (f.bbox(c), road.scene.sea_level);
-            let v = |x: f64, z: f64| road_view::v3(x, y, z);
-            b.colour = road_view::SEA;
-            b.quad(v(bb[0], bb[2]), v(bb[1], bb[2]), v(bb[1], bb[3]), v(bb[0], bb[3]), Some(road_view::v3(bb[0], y - 1.0e4, bb[2])));
-        }
-        let mut p = Part { group: LAKE_GROUP, ..Default::default() };
-        part_of(&b, r, &mut p);
-        MeshObject { cell: c, kind: Kind::Far, reference: r, parts: vec![p], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
-    })
-}
-
-#[cfg(test)]
-/// The coarse ground of `road` over cell `c`, as the middle view draws it (`Land`): what is
-/// seen where a brick has no fine ground.
-pub(crate) fn coarse_ground_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
-    let land = Land { road, cell: MID_CELL, gaps: true };
-    distant_object(&land, f, c, Kind::Mid, c.level, None, Vec::new())
 }
 
 fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
@@ -644,35 +609,28 @@ fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_leve
     MeshObject { cell: c, kind, reference: r, parts, grids: Vec::new(), calls: Vec::new(), kids }
 }
 
-/// The parents of `cells` at `level`, sorted.
-pub(crate) fn parents(cells: impl Iterator<Item = Cell>, level: u8) -> Vec<Cell> {
-    let mut v: Vec<Cell> = cells.map(|c| c.parent(level)).collect();
-    v.sort();
-    v.dedup();
-    v
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::meshes::{wx, wz};
 
-    /// The baked Busa, if at hand (`$M7_SCENES/busa.m7scene`).
-    fn busa_area() -> Option<&'static (RoadScene, S2Frame, u8)> {
-        static A: std::sync::OnceLock<Option<(RoadScene, S2Frame, u8)>> = std::sync::OnceLock::new();
-        A.get_or_init(|| {
-            let dir = std::env::var("M7_SCENES").ok()?;
-            load_area(&std::path::Path::new(&dir).join("busa.m7scene")).ok()
-        })
-        .as_ref()
+    /// The made-up town (`made::town`: streets in setts and in asphalt, a square, crossings, a wall), its frame
+    /// and face.
+    fn town() -> (RoadScene, S2Frame, u8) {
+        let of = crate::made::town();
+        (RoadScene::made(of), m7_scene::world::s2frame(&of.0).unwrap(), crate::made::cell().face)
     }
 
-    /// The middle of the scene's 2 m ground [m] and the square chunk holding it: the tests
-    /// below look round it (the scene lies far from its frame's origin).
-    fn middle(road: &RoadScene) -> ([f64; 2], (i32, i32)) {
-        let g = road.terrain.grid();
-        let m = [0.5 * (g.x0 + g.x_max()), 0.5 * (g.z0 + g.z_max())];
-        (m, ((m[0] / CHUNK).floor() as i32, (m[1] / CHUNK).floor() as i32))
+    /// The middle of the town [m]: the tests below look round it (it lies far from its frame's origin).
+    fn middle() -> [f64; 2] {
+        crate::made::middle(crate::made::cell())
+    }
+
+    /// The square chunks over the town's streets.
+    fn chunks() -> impl Iterator<Item = (i32, i32)> {
+        let k = |v: f64| (v / CHUNK).floor() as i32;
+        let m = middle();
+        (k(m[1] - 200.0)..=k(m[1] + 360.0)).flat_map(move |j| (k(m[0] - 100.0)..=k(m[0] + 300.0)).map(move |i| (i, j)))
     }
 
     #[test]
@@ -713,19 +671,17 @@ mod tests {
 
     #[test]
     fn the_picture_is_the_game_s_partitioned() {
-        // For square chunks of the Busa area, at both geometries: every triangle the game
+        // For the square chunks of a made-up town, at both geometries: every triangle the game
         // builds for the chunk is in the split build, once (the ground's before clipping,
         // the records drawn). At the low one a road's and a square's pieces across a border are
         // drawn in their finest (`Tiles::apart`), and the two builds have different borders,
         // the square's and the cells': here both are given both (`Tiles::with_borders`). And
         // the clipped ground covers what the game's did (plan area) with every piece inside
         // its cell.
-        let Some((road, f, face)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
+        let (road, f, face) = town();
+        let (road, f) = (&road, &f);
         let key = |p: [f32; 3], c: [f32; 4]| (p.map(f32::to_bits), c.map(f32::to_bits));
-        let (m, mid) = middle(road);
+        let m = middle();
         // (measured from a brick's corner, as the game's pictures are: `build_origin`)
         let _back = crate::meshes::origin_from(build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL)));
         for low in [true, false] {
@@ -733,12 +689,11 @@ mod tests {
             road_view::LOW_HERE.with(|c| c.set(low));
             let sh = road_view::shared(&road.terrain, &road.scene);
             let (mut tris, mut ground_area, mut records) = (0usize, 0.0f64, (0usize, 0usize));
-            for n in 0..24i32 {
-                let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
+            for k in chunks() {
                 let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
                 let game = road_view::chunk_tiles(road, &sh, k, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]).with_borders(f, CHUNK_LEVEL));
                 let want: Vec<_> = game.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
-                let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: *face, level: CHUNK_LEVEL }).with_borders(f, CHUNK_LEVEL));
+                let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: face, level: CHUNK_LEVEL }).with_borders(f, CHUNK_LEVEL));
                 let mut ground = split.take_ground();
                 let grids = split.take_grids();
                 let calls = split.take_calls();
@@ -774,10 +729,10 @@ mod tests {
                 // The ground clipped: same plan area, every piece inside its cell.
                 let a0: f64 = ground.values().map(plan).sum();
                 assert!(gb_area <= a0);
-                let pieces = chunk_pieces(road, &sh, k, f, *face, CHUNK_LEVEL);
+                let pieces = chunk_pieces(road, &sh, k, f, face, CHUNK_LEVEL);
                 let mut a1 = 0.0;
                 for ((i, j), co) in &pieces {
-                    let c = Cell { face: *face, level: CHUNK_LEVEL, i: *i, j: *j };
+                    let c = Cell { face: face, level: CHUNK_LEVEL, i: *i, j: *j };
                     let mut check = |b: &MeshBuilder| {
                         for t in 0..b.pos.len() / 3 {
                             let tri: [V; 3] = std::array::from_fn(|q| { let p = b.pos[3 * t + q]; [wx(p[0]), 0.0, wz(p[2]), 0.0, 0.0, 0.0, 0.0] });
@@ -806,7 +761,7 @@ mod tests {
                 ground_area += a0;
             }
             eprintln!(
-                "{} geometry: {tris} triangles of 24 chunks the same ({} as grid records, {} drawing calls); {:.2} km2 of ground clipped to cells",
+                "{} geometry: {tris} triangles the same ({} as grid records, {} drawing calls); {:.2} km2 of ground clipped to cells",
                 if low { "low" } else { "full" },
                 records.0,
                 records.1,
@@ -817,7 +772,7 @@ mod tests {
     }
 
     /// The pieces drawn finer because they lie across a border (`Tiles::apart`) leave no hole
-    /// and lie on nothing drawn already. For the same chunks at the low geometry, with the
+    /// and lie on nothing drawn already. For the same town at the low geometry, with the
     /// cells' borders and without: only roads' and squares' surfaces change, none of the new
     /// pieces is there twice, and over every point of what changed lie as many surfaces as
     /// with the coarse pieces or with the full geometry's (the two outlines differ by a
@@ -828,10 +783,8 @@ mod tests {
         const STEP: f64 = 0.25; // between the points looked at [m]: half a square's lattice cell
         const EDGE: f64 = 0.005; // a point so near a triangle's edge is left out [m]
         const BIN: f64 = 4.0;
-        let Some((road, f, _)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
+        let (road, f, _) = town();
+        let (road, f) = (&road, &f);
         let surfaces = [1, crate::junction_view::LAYER_JUNCTION, road_view::LAYER_SETTS];
         type Tri = (u8, [[u32; 3]; 3], [[u32; 4]; 3]);
         let tris = |t: Tiles| {
@@ -891,7 +844,7 @@ mod tests {
             }
             Some(n)
         };
-        let (m, mid) = middle(road);
+        let m = middle();
         let _back = crate::meshes::origin_from(build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL)));
         let shared = [true, false].map(|low| {
             road_view::LOW_HERE.with(|c| c.set(low));
@@ -899,8 +852,7 @@ mod tests {
         });
         let (mut changed, mut looked, mut open) = (BTreeMap::<u8, usize>::new(), 0, 0);
         let (mut twice, mut wrong) = (Vec::new(), Vec::new());
-        for n in 0..24i32 {
-            let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
+        for k in chunks() {
             let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
             let build = |low: bool, borders: bool| {
                 road_view::LOW_HERE.with(|c| c.set(low));
@@ -946,14 +898,12 @@ mod tests {
     }
 
     #[test]
-    fn objects_draw_what_the_bake_had() {
-        // Cells of square chunks of the Busa, at both geometries: the object written with
-        // its records, read back and drawn (`expand`, as the game reads it) holds the same
-        // triangles as the object with every record drawn at bake time, to the bit.
-        let Some((road, f, face)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
+    fn an_objects_records_draw_its_triangles() {
+        // Cells of a made-up town's square chunks, at both geometries: an object's records
+        // drawn (`expand`, as the game does) are the same triangles as the object with every record drawn
+        // as it was built, to the bit.
+        let (road, f, face) = town();
+        let (road, f) = (&road, &f);
         let tri_keys = |o: &MeshObject| {
             let mut v: Vec<(u8, [u32; 9], [i16; 3], [[u8; 4]; 3])> = o
                 .parts
@@ -963,19 +913,18 @@ mod tests {
             v.sort();
             v
         };
-        let (m, mid) = middle(road);
+        let m = middle();
         let origin = build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL));
         let _back = crate::meshes::origin_from(origin);
         for low in [true, false] {
             road_view::LOW_HERE.with(|c| c.set(low));
             let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
             let sh = road_view::shared(&road.terrain, &road.scene);
-            let (mut cells, mut tris, mut bytes) = (0, 0, (0usize, 0usize));
-            for n in 0..6i32 {
-                let k = (mid.0 - 5 + n * 2, mid.1 - 3 + n);
-                for ((i, j), co) in chunk_pieces(road, &sh, k, f, *face, CHUNK_LEVEL) {
-                    let cell = Cell { face: *face, level: CHUNK_LEVEL, i, j };
-                    // (every record drawn now, as the bake stored them before)
+            let (mut cells, mut tris) = (0, 0);
+            for k in chunks() {
+                for ((i, j), co) in chunk_pieces(road, &sh, k, f, face, CHUNK_LEVEL) {
+                    let cell = Cell { face: face, level: CHUNK_LEVEL, i, j };
+                    // (every record drawn as it is built)
                     let mut raw = CellOut { layers: co.layers.iter().map(|(l, b)| (*l, copy(b))).collect(), ..Default::default() };
                     for g in &co.grids {
                         g.draw(raw.layers.entry(0).or_insert_with(MeshBuilder::new));
@@ -984,35 +933,28 @@ mod tests {
                         c.draw(raw.layers.entry(*l).or_insert_with(MeshBuilder::new));
                     }
                     let want = object(f, cell, kind, raw);
-                    let o = object(f, cell, kind, co);
-                    let b = o.to_bytes();
-                    let mut back = MeshObject::from_bytes(&b).unwrap();
-                    assert_eq!(back, o);
-                    assert_eq!(expand(&mut back, origin), 0);
-                    let (a, c) = (tri_keys(&want), tri_keys(&back));
+                    let mut o = object(f, cell, kind, co);
+                    assert_eq!(expand(&mut o, origin), 0);
+                    let (a, c) = (tri_keys(&want), tri_keys(&o));
                     assert_eq!(a.len(), c.len(), "cell {cell}");
-                    assert!(a == c, "cell {cell}: drawn from its records, not the triangles the bake had");
+                    assert!(a == c, "cell {cell}: drawn from its records, not its triangles");
                     cells += 1;
                     tris += a.len();
-                    bytes.0 += want.to_bytes().len();
-                    bytes.1 += b.len();
                 }
             }
-            eprintln!("{} geometry: {cells} cells, {tris} triangles the same; objects {:.2} MB with records, {:.2} MB as triangles", kind.name(), bytes.1 as f64 / 1e6, bytes.0 as f64 / 1e6);
+            eprintln!("{} geometry: {cells} cells, {tris} triangles the same", kind.name());
         }
         road_view::LOW_HERE.with(|c| c.set(false));
     }
 
     #[test]
     fn distant_patches_cover_their_cells_and_meet() {
-        // Mid patches (64 m lattice) of chunk cells and far patches (256 m) of mid cells on
-        // the Busa (no sea: every cell is covered): the ground's plan area is the cell's,
+        // Mid patches (64 m lattice) of chunk cells and far patches (256 m) of mid cells of
+        // a made-up place (no sea: every cell is covered): the ground's plan area is the cell's,
         // and two neighbours have the same points on their shared edge, to the bit.
-        let Some((road, f, _)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
-        let (m, _) = middle(road);
+        let (road, f, _) = town();
+        let (road, f) = (&road, &f);
+        let m = middle();
         for (cell, level) in [(MID_CELL, CHUNK_LEVEL), (FAR_CELL, MID_LEVEL)] {
             let land = Land { road, cell, gaps: false };
             let a = f.cell(m[0] + 150.0, m[1] - 80.0, level);
@@ -1044,10 +986,46 @@ mod tests {
         }
     }
 
+    /// At a cliff between two nodes of a distant ground its edge stands over the ground beside it, which
+    /// is drawn there from its own nodes: the skirt under it reaches that ground, so no sky shows between.
     #[test]
-    fn parents_are_named_once() {
-        let c = Cell { face: 2, level: 11, i: 36, j: 774 };
-        assert_eq!(parents([c.child(1, 0, 2), c.child(3, 3, 2), c].into_iter(), 11), vec![c]);
+    fn a_distant_edge_reaches_the_foot_of_a_cliff() {
+        let (t, at) = (m7_scene::geo::Tangent::cells(37.98, 14.23), [1000.0, 700.0]);
+        let (mut road, f) = crate::world_bricks::tests::made_up_area(t, at, 1200.0, false, (at, [1.0, 0.0], 100.0));
+        // (150 m down in 16 m, 20 m past a node)
+        let edge = (at[0] / MID_CELL).round() * MID_CELL + 20.0;
+        let cliff = |x: f64| 300.0 - 150.0 * ((x - edge) / 16.0).clamp(0.0, 1.0);
+        let scene = Arc::get_mut(&mut road.scene).unwrap();
+        let g = &mut scene.grid;
+        let far = &mut g.far;
+        for n in 0..far.h.len() {
+            far.h[n] = cliff(far.x0 + (n % far.nx) as f64 * far.cell) as f32;
+        }
+        let (x0, z0, nx, nz) = (g.fine.x0, g.fine.z0, g.fine.nx, g.fine.nz);
+        g.fine = m7_scene::lattice::Lattice::new(x0, z0, 2.0, nx, nz, m7_scene::format::GRID_TILE);
+        road.terrain = Arc::new(m7_scene::SceneTerrain::new(&road.scene));
+        let land = Land { road: &road, cell: MID_CELL, gaps: true };
+        let c = f.cell(edge, at[1], CHUNK_LEVEL);
+        let mut b = MeshBuilder::new();
+        crate::meshes::with_origin(build_origin(&f, c), || {
+            land.patch(&f, c, &mut b);
+            let mut short = 0;
+            for t in b.pos.chunks_exact(3).zip(b.nor.chunks_exact(3)).filter(|(_, n)| n[0][1].abs() < 1e-3 && n[0] != [0.0; 3]).map(|(p, _)| p) {
+                // (each of a skirt's two triangles reaches from its edge to its foot)
+                let top = t.iter().map(|p| p[1]).fold(f32::MIN, f32::max) as f64;
+                let foot = t.iter().map(|p| p[1]).fold(f32::MAX, f32::min) as f64;
+                for p in t {
+                    let x = crate::meshes::wx(p[0]);
+                    short += usize::from(top - SKIRT_DEPTH > cliff(x));
+                    assert!(foot < cliff(x), "at {x:.1} (the cliff at {edge:.1}): the skirt ends at {foot:.1}, the ground is at {:.1}", cliff(x));
+                }
+                let (lo, hi) = t.iter().map(|p| crate::meshes::wx(p[0])).fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+                for j in 0..=8 {
+                    let x = lo + (hi - lo) * j as f64 / 8.0;
+                    assert!(foot < cliff(x), "at {x:.1} (the cliff at {edge:.1}): the skirt ends at {foot:.1}, the ground is at {:.1}", cliff(x));
+                }
+            }
+            assert!(short > 0, "no edge here is further over the ground than a skirt is deep");
+        });
     }
-
 }

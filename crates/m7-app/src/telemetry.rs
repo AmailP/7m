@@ -496,7 +496,6 @@ pub(crate) fn record_and_replay(
     // (A card's own pause, "Who's driving?", the records pane, the quit card: no replay
     // asked for, the plots stay as they were.)
     cards: crate::esc::CardPause,
-    streamer: Option<Res<crate::stream::Streamer>>,
     bricks: Option<Res<crate::world_view::WorldView>>,
     menu: Option<Res<crate::touch_menu::TouchMenu>>,
 ) {
@@ -515,7 +514,7 @@ pub(crate) fn record_and_replay(
             rw.pending_back = Some(back);
         }
     }
-    let there = |sim: &Sim, p| ground_there(sim, streamer.as_deref(), bricks.as_deref(), p);
+    let there = |sim: &Sim, p| ground_there(sim, bricks.as_deref(), p);
     let dt = time.delta_secs_f64();
     rw.follow_changes(&sim.0);
     if flags.paused && !rw.active {
@@ -626,18 +625,16 @@ fn read_round(sim: &mut Sim, p: [f64; 3]) {
     }
 }
 
-/// Whether the ground at `p` (world) is there to be seen: a road scene's chunk on screen,
-/// the world's bricks in memory and drawn; the lot's always is.
+/// Whether the ground at `p` (world) is there to be seen: the world's bricks in memory and drawn; the lot's always is.
 fn ground_there(
     sim: &Sim,
-    streamer: Option<&crate::stream::Streamer>,
     bricks: Option<&crate::world_view::WorldView>,
     p: [f64; 3],
 ) -> bool {
     let at = [p[0], p[2]];
     match &sim.world {
         Some(w) => w.ready_near(at) && bricks.is_none_or(|b| b.there(w, at)),
-        None => streamer.is_none_or(|s| s.there(p[0], p[2])),
+        None => true,
     }
 }
 
@@ -2063,25 +2060,25 @@ mod tests {
         drive::same(w.resource::<Rewind>().shown().unwrap(), end).unwrap();
     }
 
+    /// A car put down in a made-up world.
+    fn in_a_world() -> Sim {
+        use crate::lot_brick::{here, open, settle, world_sim};
+        let mut sim = world_sim(&std::sync::Arc::new(open(here())));
+        settle(&mut sim);
+        sim
+    }
+
     /// While the live car waits for its ground after a replay: P or the menu brings the
     /// replay back, paused where it was; the ground there, the drive goes on. And a place
     /// scrubbed to has the whole wait, whatever was waited for elsewhere.
     #[test]
     fn the_wait_for_the_ground_is_a_pause_the_player_can_take_back() {
         let raw = crate::controls::shaping::RawInput::default();
-        let mut sim = Sim::new();
-        if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
-            eprintln!(
-                "*** SKIPPED the_wait_for_the_ground_is_a_pause_the_player_can_take_back: {e} ***"
-            );
-            return;
-        }
-        let mut w = drive::world(sim);
+        let mut w = drive::world(in_a_world());
         w.init_resource::<crate::touch_menu::TouchMenu>();
         let was = drive::go(&mut w, &raw, 60);
-        // (a streamer of the scene that never shows a chunk)
-        let road = w.resource::<SimRes>().0.road.clone().unwrap();
-        w.insert_resource(crate::stream::Streamer::blind(road));
+        // (a view of the world that never shows a chunk)
+        w.insert_resource(crate::world_view::WorldView::default());
         w.resource_mut::<UiFlags>().paused = true;
         drive::frame(&mut w, &raw);
         w.resource_mut::<Rewind>().apply(Act::Seek(was[20].t));
@@ -2144,18 +2141,10 @@ mod tests {
     fn a_card_opened_in_the_wait_for_the_ground_holds_the_pause() {
         use crate::records_pane::RecordsPane;
         let raw = crate::controls::shaping::RawInput::default();
-        let mut sim = Sim::new();
-        if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
-            eprintln!(
-                "*** SKIPPED a_card_opened_in_the_wait_for_the_ground_holds_the_pause: {e} ***"
-            );
-            return;
-        }
-        let mut w = drive::world(sim);
+        let mut w = drive::world(in_a_world());
         w.init_resource::<RecordsPane>();
         let was = drive::go(&mut w, &raw, 60);
-        let road = w.resource::<SimRes>().0.road.clone().unwrap();
-        w.insert_resource(crate::stream::Streamer::blind(road));
+        w.insert_resource(crate::world_view::WorldView::default());
         let open = |w: &mut World| {
             w.resource_scope(|w, mut pane: Mut<RecordsPane>| {
                 pane.open(&mut w.resource_mut::<UiFlags>())

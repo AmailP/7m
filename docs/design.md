@@ -30,8 +30,7 @@ Cargo workspace:
   Bevy, no I/O, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
-- `crates/m7-scene`: real-road scenes. The scene bricks and scene files the game and the tests
-  read, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
+- `crates/m7-scene`: real-road scenes. The join of the scene bricks' folders, the scene it makes, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
   (for the trait).
 - `crates/m7-mcp`: stdio MCP server that relays setup-tuning tools to a running game over
   its local control channel (opened only with `--control`).
@@ -1989,7 +1988,7 @@ while the wheel goes straight on the same kind (up to 3 m a piece, within 1.8 de
 the piece's first step so a bend is not cut, and within 4 mm of the ground at a quarter,
 half and three quarters of its length), so long tracks cost few pieces. Points lie on the
 drawn ground: the physics' level height under the contact (`height_near`) goes through
-the scene's drawn-ground lowering (`mark_ground`, which on the road scenes follows the
+the scene's drawn-ground lowering (which on the roads follows the
 ground drawn up to a few cm lower beside the road); in the training area it is the area's
 own height. Rubber and prints share the graphics preset's budget of quads (800 / 2000 /
 3000), oldest first: a gravel print is three quads, any other piece one. A piece is 80
@@ -2774,7 +2773,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   shadow and the road casts only on `high` (bridge decks): with a high midday sun a slope
   shades little that a player sees. Under the real sky the December sun stands about 29
   degrees up at noon, 11 at 15:30 and 7 at 16:00 (on the coast road, 17 December), so the terrain, the road and the far field cast on
-  `medium` and `high` (`stream::chunk_casts`, `stream::far_casts`). Water, lamps, the verge (grass tufts,
+  `medium` and `high` (`stream::chunk_casts`). Water, lamps, the verge (grass tufts,
   shrubs, posts: small and many) and the masonry faces (2 cm in front of a plain wall face
   that casts the wall's shadow already) still cast none. Measured from the scene's own
   heights along the sun's direction (a scratch test, not kept in the repository: the eye
@@ -2876,7 +2875,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   made from published outside dimensions and by eye; no drawing was measured. Its sills
   are at the physics' 0.300 m. The parked vans are la Berta's own file (1477 triangles
   with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
-- It is 2399 triangles: 1082 the body, 22 the glass, 392 the four wheels and 903 the
+- It is 2431 triangles: 1114 the body, 22 the glass, 392 the four wheels and 903 the
   cabin with its steering wheel, lever and needle.
 - The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's
@@ -3091,7 +3090,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
   25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
-  500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,
+  500 fps. `--bench-vsync --bench-trace` (every frame, as it was then: its time, main-thread split,
   chunk meshes spawned and their triangles, far-mesh swaps, preset changes, origin
   moves) showed: in a village crawl and at speed the slow frames are almost all single
   missed refreshes (16.8 / 25 ms) with 1.5-3.5 ms of main thread and no streaming in the
@@ -3249,9 +3248,15 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ## Real-road scenes (`m7-scene`)
 
-How the roads of today's scene bricks were made. The baker told of here worked map and heights
+How the roads of the scene bricks before format v12 were made. The baker told of here worked map and heights
 together and is no longer in the repository: `bake/...`, `mosaic.rs` and the feature files under
-`crates/m7-scene/features/` are in the history up to commit 45e21439. What the car feels and the game
+`crates/m7-scene/features/` are in the history up to commit 45e21439, and so are the scene file and the tests that measured it
+(`low_quality_budget`, `MINOR_BAKES` and others named with a scene pack or a bake). So is what drew those files alone, named on this page
+as it was then: the old streamer (`Streamer::mark_ground`, `stream::far_casts`, `far_ground`, `far_builder`, `walls_centred`), the choice of a
+scene's look (`scene::town_look`: today every scene has the town's), the kerb slabs (`kerb_segment`, `wall::KERB`), the village core (`in_core`),
+the survey tool `drawn_against_felt_survey`
+and `packaging/scenes.txt`. How today's bricks are made and joined is in
+`docs/superpowers/specs/2026-12-25-sources-apart-design.md`. What the car feels and the game
 draws is as described.
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
@@ -3274,8 +3279,7 @@ reach of the side roads).
   0.01-0.02 % long and north is turned by about half a degree, both ignored. The game
   draws from a render origin near the car, and builds a scene's meshes from the scene's
   middle (`road_view::scene_origin`), so single precision is never asked for more than
-  some 20 km. Up to pack 5 the scenes were in UTM grid metres about an origin of their own
-  (`examples/places.rs` converts).
+  some 20 km. Up to pack 5 the scenes were in UTM grid metres about an origin of their own.
 - **Terrain input (`mosaic.rs`, `bake/input.rs`).** MASE / PST lidar tiles (DTM bare
   earth and DSM first return, 0.00002° WGS84 pixels, PixelIsPoint, −9999 no data) are
   read as one mosaic (any number of tiles on a common lattice; a missing tile is no
@@ -3562,7 +3566,8 @@ reach of the side roads).
     road's asphalt, the standard deviation of the front left wheel's load is 222 N
     against 64 N on la Scheggia (road setup) and 126 N against 53 N on la Piera;
     of the rack torque at the column 0.44 against 0.14 N m and 0.10 against 0.04 N m.
-    Measured on scene pack 6; the test holds them within a third.
+    Measured on scene pack 6; the test drives a made-up lane and main road, straight and
+    level, and holds them within a third.
   - *Frame rate.* Offscreen at 1600x900 on the development machine (Apple M-series
     laptop), from Via Castello and from Via Vittorio Emanuele, with the pattern read
     with 16, 4 and 1 samples: 160/151, 160/152 and 160/152 frames a second on
@@ -3864,7 +3869,7 @@ reach of the side roads).
   lake shore round Riva and Arco), has no railway and no rail deck, so no bed, platform
   or deck; it has 28 kerbed pavements (694 points) and the earth behind 9 165 walls
   (851 771 triangles, 386 616 of them walls' tops; main's own code gives the same
-  triangles, the same bits, `docs/developing.md`, "The earth's hash"). The ground set
+  triangles, the same bits). The ground set
   there is 887 291 triangles in 637 chunks, 176.1 MB with every chunk built.
   - *Busa's memory: this stage's largest cost.* Main d330a8c built no chunk of a set on
     busa (no railway, so no bed; the earth had its own index, counted inside main's
@@ -3948,7 +3953,8 @@ reach of the side roads).
     segment) plus half a cell's diagonal and 5 cm of a segment, 150 410 cells, 2.4 % of
     the chunks the track reaches; kept as one bit per 8 m block over those chunks and a
     64-bit mask of cells for each of the 4 732 marked blocks. A lookup outside a marked
-    cell (along every road, all but 474 of the 130 914 points `lookup_bench` asks at)
+    cell (along every road, all but 474 of the 130 914 points asked at by `lookup_bench`, a
+    measuring program since removed)
     reads a bit or two of it and nothing of the chunks, and builds none. Tests
     `every_segment_in_every_chunk_it_reaches` (every corner of every triangle within the bed's reach of its segment and in a
     marked cell) and `the_coarse_map_changes_nothing` (446 million lookups on a 0.25 m
@@ -3984,7 +3990,7 @@ reach of the side roads).
     set on the track settles on four wheels on the bed and drives 30 m) and
     `drawn_railway_is_felt` (every drawn bed triangle in the set's chunks, full and
     `low`: none over the felt level at its centroid).
-- **Kerbed pavements are felt (`ground::kerb_segment`, stage 2 of *drawn is felt*).** The
+- **Kerbed pavements are felt (`ground::kerb_segment`, stage 2 of *drawn is felt*; until 28 December 2026, no brick has such slabs since).** The
   slabs of the 24 kerbed pavements beside the coast road and the village roads
   (`wall::KERB`, 1 325 points (1 326: the baker decides a kerb's run on the ground, and on
   the new ground one ends a point sooner) 2 m apart, 1.6 m wide, their tops 0.14 m over the
@@ -4229,7 +4235,7 @@ reach of the side roads).
   shaded per wall segment as before), filed where
   that segment starts, as every part of the set is where its own source starts
   (`GroundChunk::anchor`). A scene brick draws what starts in its own cells, and holds all
-  of it (`every_brick_holds_the_ground_set_it_draws`). Until 22 December 2026 the whole
+  of it. Until 22 December 2026 the whole
   chunk was filed under its corner: where a chunk lies across two bricks' border, the walls'
   earth and the kerbs further than a brick's margin (32 m) into the brick without the
   corner were not drawn. The picture's own faces that close the strip's ends
@@ -4267,16 +4273,14 @@ reach of the side roads).
     `level_height` at six heights, `surface_near` and `surface` over 15.2 million points
     at roughness 0, 0.5, 1 and 2, with the set (the same as before the move) and without
     it (the same as main); `lookup_bench`'s checksum; the five ride paths step by step;
-    the set's other triangles the same bits in the same order (683 117, one hash). In the
-    repository, `the_earths_triangles_are_mains` holds every fill triangle, its part and
-    its bits in order, to main's walk over the walls made again in the same run (on every
-    platform; it shares `Backfill` with the set, so it checks what the set does with the
-    earth, not the earth's builder), to the counts main's own code gave at d330a8c on
+    the set's other triangles the same bits in the same order (683 117, one hash). While the scene
+    files were tested, the earth was also held to the counts main's own code gave at d330a8c on
     scene pack 3 (118 699 triangles, 49 748 of walls' tops; on pack 2, at fa0b58d,
-    118 764 and 49 780), and, on a macOS arm64 build only, to the hash of their bits
-    main's code gave (Linux's maths library differs in the last digits: GitHub's Linux
-    runners gave the same counts and another hash; the way to recompute it after a rebake
-    is in `docs/developing.md`, "The earth's hash"), and
+    118 764 and 49 780) and, on macOS arm64, to the hash of their bits. In the
+    repository, on a made-up town, `the_earths_triangles_are_the_walls_own` holds every fill
+    triangle, its part and its bits in order, to a walk over the walls made in the same run (it
+    shares `Backfill` with the set, so it checks what the set does with the earth, not the
+    earth's builder), and its longest edge to a bound; and
     `every_fill_triangle_in_every_chunk_it_reaches` finds each of them, the same bits, in
     every chunk it reaches. The set's `top` never gives the earth
     (`top_never_gives_the_earth`: at every earth triangle's centre and on a 1 m grid over
@@ -4628,8 +4632,8 @@ reach of the side roads).
   cells' edges the map's corners, whole tenths of a micro-degree, can sit exactly),
   hashed. Never by its place in the scene's list, nor by the frame its scene is kept in:
   a scene and its scene bricks draw every house
-  alike, about any origin (all 5,346 houses of tusa-cefalu,
-  `every_house_of_the_scene_keeps_its_look_in_another_frame`). A house added or dropped
+  alike, about any origin (`a_house_looks_the_same_in_a_pack_and_in_bricks`; counted once
+  over the 5,346 houses of one real scene). A house added or dropped
   elsewhere changes no other house's look; a house changes when its own outline does, or
   when its corners' mean sits near a cell's edge and a rebake moves it across: rounding
   every corner to 1 cm moves 25 of the 5,346 keys, moving every corner 1 cm east 139
@@ -4647,8 +4651,7 @@ reach of the side roads).
   (`a_tree_looks_the_same_in_a_pack_in_bricks_and_about_another_origin`) except near a
   cell's edge: its foot is kept in f32, a few mm of rounding at tens of km from the
   frame's origin, and of tusa-cefalu's 191,267 trees 1,297 (0.7 %) take another key in
-  the bricks' frame, 67 with the pack's origin moved 5 km / 3 km
-  (`every_tree_of_the_scene_keeps_its_look_in_another_frame`). Still seeded by the scene's metres
+  the bricks' frame, 67 with the pack's origin moved 5 km / 3 km (counted once). Still seeded by the scene's metres
   or a list index: the terrain's per-triangle shading and the hillside olives and scrub
   (the terrain lattice's cells), the ground's colour noise (`ground_look`), the far
   field's ground shading (`stream::far_builder` and the world bake's far ground: the
@@ -4657,7 +4660,7 @@ reach of the side roads).
   bridges' stone shading (the road's index, or the first point's metres), junction
   patch surfaces' shading (`junction_view::patch_surface`: the lattice cell's metres) and
   junction islands' kerbs and planting (their centre's metres).
-- **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
+- **Village core (until 28 December 2026; `scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
   or 2 storeys taller (0.2 / 0.55 / 0.25, about one on average; drawn only: footprints,
@@ -4727,9 +4730,7 @@ reach of the side roads).
   under a formation edge within 1.5 m of another ribbon's formation (at the island's north
   corner, where the give-way sign stands, it showed as a thin dark line along the grass's
   edge). Drawn only: the tyres still feel the paved gore as asphalt. Debug: `M7_HIDE_LAYERS=1,7` leaves out those mesh layers
-  (0 terrain, 1 ribbons, 7 junction patches, 9 structures, ...); `M7_LAYER_TINT=1` tints
-  each layer instead (terrain red, ribbons blue, junctions yellow, structures green, walls
-  magenta, masonry cyan, buildings orange), keeping the shading.
+  (0 terrain, 1 ribbons, 7 junction patches, 9 structures, ...).
 - **No grass on paving (December 2026).** In the village the island rule above took any
   unpaved spot with asphalt within 40 m all round for an island: two grass patches in
   the piazza's asphalt (x 10489 z 1457), a grass strip over half a street, a grass tongue
@@ -4849,7 +4850,8 @@ reach of the side roads).
     the mean of the two spans (`shared_side`), so the beam has no slit where it kinks (three
     rails meeting at one point, which neither scene has, keep each its own). A hundred
     dents 1 m deep add 10 390 triangles on the coast road and 10 640 at Busa, about 105 each
-    (`rails_view::tests::a_hundred_dents_and_their_triangles`). Making the rails of the
+    (counted once; `rails_view::tests::ten_dents_and_their_triangles` holds a dent to 112).
+    Making the rails of the
     chunk with most of them again (Busa, 569 m, 8 860 triangles) takes 0.4 ms on an Apple
     laptop, and looking up its pieces' obstacles, once, 0.2 ms
     (timed on 2026-12-24).
@@ -4884,15 +4886,14 @@ reach of the side roads).
     the end. `rail_tests`: every car sliding along a rail of 1 m pieces at 100-130 km/h
     and 15-25 deg, also with the rail 0.15 m below the car's ground (contained, no
     floor on the beam, no contact on the far side), every car dropped across a rail, a
-    barrier and a low wall (rests on it); and, ignored as it needs the baked scene,
-    la Peperina into the rails of tusa-cefalu s 21300-21960 at 100-130 km/h, 15-25 deg
-    (`cargo test --release -p m7-app rail_owner -- --ignored`). Tumbling (`impact_tumble_*`): the owner's tumble over the roadside walls near
-    tusa-cefalu s 25046 (road setup, 3rd gear, 35 deg at 100-140 km/h; it faulted
-    before the body-contact crush limit), and an ignored sweep of 162 wall hits around it
-    (s 24900-25100, both ways, 10-35 deg, 100-140 km/h) plus 100 cars spinning at 8
-    rad/s dropped onto flat ground: no fault, wheel travel under 0.42 m (in chassis axes,
-    frame twist included; the worst 0.38 m), coil-overs at most 0.10 m past their stops'
-    first contact (worst 0.085 m). Before: 26 faults, travel up to 0.60 m.
+    barrier and a low wall (rests on it), and every car into a wall that holds 3 m of ground.
+    Tumbling (`impact_tumble_*`): into the wall beside a made-up road (road setup, 3rd gear,
+    35 deg at 100-140 km/h; hits of this kind faulted before the body-contact crush limit),
+    and an ignored sweep of 162 wall hits along it (both ways, 10-35 deg, 100-140 km/h) plus
+    100 cars spinning at 8 rad/s dropped onto flat ground: no fault, wheel travel under 0.42 m
+    (in chassis axes, frame twist included), coil-overs at most 0.10 m past their stops' first
+    contact. On a real road's walls the worst were 0.38 m and 0.085 m; before the limit, 26
+    faults and travel up to 0.60 m.
 
 
 ### Drivable areas (village streets)
@@ -4931,7 +4932,7 @@ node within 3 m, on no earlier road's formation) is cut back past the last place
 half of the street where the façades stand closer than the narrowest street (2.5 m:
 nothing a car could reach lies beyond; Cefalù's Vicolo Macello), and one that stops at a
 house's wall until the wall is 1.45 m ahead. A dead end left with less than 45 m² of
-free paving in a 7 m disc round its last 3 m (`bake::dead_end`: room for a three-point
+free paving in a 7 m disc round its last 3 m (room for a three-point
 turn in a 5 m x 9 m bay, an estimate) stays drivable and gets a no-exit sign
 (`prop::NO_EXIT`, its `value` the street) at its mouth, on the right going in: walking
 back from the dead end, once 2 m clear of every other road's formation, the first point
@@ -5211,9 +5212,8 @@ cells, the patch smooths it over that distance (`junction::JUMP`), except on and
 
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)
 
-The real-road scenes get static parked vehicles without a scene change: `parking::place`
-derives them from the baked scene once per scene (`for_road`, cached; the time is in the
-log line). Every choice is drawn from a hash of the spot's own place and looks no further
+The real roads get static parked vehicles without a new bake: `parking::place`
+derives them from each brick when it is joined. Every choice is drawn from a hash of the spot's own place and looks no further
 than a scene brick's margin (32 m), so a brick placed from its own cut of the map and the
 whole scene put the same vehicles in the same places. (Vehicles also keep clear of each
 other, so a chain of close spots could carry a difference in from beyond the margin; none
@@ -5295,24 +5295,23 @@ does in the bakes for scene pack 6, which a test counts.)
 
 ### Long routes, panorama, streaming
 
-- **Hole detector (`M7_HOLE_CHECK`, `7m --shots`, examples `hole_shots`, `hole_count`).**
+*Before the bricks: the streamer, the far field and the baked panorama told of here drew the old scene files and are gone.
+How the world is drawn today is in the header of `m7-app/src/world_view.rs`.*
+
+- **Hole detector (`M7_HOLE_CHECK`, `7m --shots`, example `hole_count`).**
   `M7_HOLE_CHECK=1` draws nothing-below-the-horizon in magenta: the clear colour and the
   sky dome's skirt under the horizon, and the sea plane only over cells within 0.5 m of
   the sea (32 m cells over the scene's grid; under land the plane showed through every
-  hole as water); `=2` also draws every chunk mesh's back faces in yellow (a copy with
-  front faces culled, emissive on black, same visibility range), except the draw groups
-  made of open panels on purpose (`stream::two_sided_by_design`: trees, palms and
-  hillside crowns, props and sleepers, lamps, verge tufts, parked vehicles and glass, and
-  `road_view::LAYER_THIN`: the contact wire, level crossing signs, drawn with group 2
-  otherwise; and the guard rails, `road_view::LAYER_RAILS`), and the main camera has no tone mapping so the flags come out
-  pure. Two faces on one plane facing opposite ways (the plate girders' webs were drawn
-  so) flag too: the back one wins the depth test. `7m --shots FILE` takes many
+  hole as water). The main camera has no tone mapping then, so the flags come out pure. (Until
+  December 2026 `=2` also drew every chunk mesh's back faces in yellow; the figures below
+  are from it.) `7m --shots FILE` takes many
   screenshots in one run (lines `OUT AT CAMERA [YAW,PITCH,DIST]`, CAMERA `chase`, `top`,
   `high`, `orbit` or `left` / `right` of the car's heading, or `look EX,EY,EZ,TX,TY,TZ`: a
   fixed camera at a world eye looking at a world target, no easing, the car (placed at AT
   for the streaming) hidden; every shot re-places the chase camera without easing (it had
   lagged behind from the previous shot, often inside a hill); each waits for the streamed
-  scene, then `--frames`; no HUD). `hole_shots SCENE OUTDIR` writes the survey with `look`
+  scene, then `--frames`; no HUD). The survey (a tool since
+  removed with the scene files it read) was written with `look`
   cameras only, placed from scene data, so every run takes the same pictures: every eye
   at least 1.2 m over the ground, road or deck under it, not inside the hill (the ground
   over it unless in a tunnel bore), no lattice vertex 2 m away above it, outside every
@@ -5328,12 +5327,7 @@ does in the bakes for scene pack 6, which a test counts.)
   the ground under it) and from a road passing beneath: 1763 shots. `hole_count DIR`
   counts the flagged pixels per image, worst first, marking images more than half yellow
   as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
-  `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
-  its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
-  red, road green, railway / rails blue, minor roads olive, minor roads on the earth
-  behind walls purple, buildings yellow, walls cyan,
-  junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
-  names the layer it came from.
+  `--yellow` 1000 pixels).
   Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow
   799,041 -> 188,573): the eaves fascia of a sloped gable end rose to the ridge's
   height on its high side (`house`), a triangle seen from behind over 1,755 roofs (test

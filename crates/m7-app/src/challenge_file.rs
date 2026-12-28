@@ -5,14 +5,13 @@
 //!
 //! A file on the earth (`"frame": "earth"`) gives every point as latitude and longitude
 //! [deg] and is put into a scene's metres by the scene's georeference (`m7_scene::geo::
-//! Georef`), so the same file serves a scene pack and the bricks; a file on the lot
+//! Georef`), so the same file serves any set of bricks; a file on the lot
 //! (`"frame": "lot"`) gives the lot's own metres (x, z). Headings are compass bearings on
 //! the earth (degrees clockwise from north) and yaws on the lot (degrees, as a car's).
 //!
 //! The file is checked whole when it is read: a field missing, of the wrong kind or out of
 //! range is refused with the file's name, the line and the field (`FileError`), and the
-//! challenge is not offered; the game goes on without it. Nothing here searches a scene:
-//! a scene's names are turned into points once, by the tool (`challenge_fix`).
+//! challenge is not offered; the game goes on without it. Nothing here searches a scene.
 //!
 //! The course's version is a fingerprint of the file's course (everything but its words,
 //! description and `same_as`), so a pack and the bricks of the same place share one
@@ -90,6 +89,8 @@ pub struct Leg {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Street {
     pub way: u64,
+    /// The ways it goes on as, in order (a street the map draws as several; none: it is one way).
+    pub goes_on_as: Vec<u64>,
     pub enter: [f64; 2],
     pub leave: [f64; 2],
     pub length: f64,
@@ -184,6 +185,14 @@ pub fn bearing_yaw(f: ToLocal, lat: f64, lon: f64, deg: f64) -> f64 {
         lon + step * b.sin() / lat.to_radians().cos(),
     );
     (-(p1[1] - p0[1])).atan2(p1[0] - p0[0])
+}
+
+/// The compass bearing of the yaw `yaw` at (x, z) of the scene's metres [deg, from 0 up to 360]:
+/// [`bearing_yaw`] the other way, `to_latlon` giving a point's latitude and longitude.
+pub fn yaw_bearing(to_latlon: &dyn Fn(f64, f64) -> [f64; 2], x: f64, z: f64, yaw: f64) -> f64 {
+    let (a, b) = (to_latlon(x, z), to_latlon(x + yaw.cos(), z - yaw.sin()));
+    let deg = ((b[1] - a[1]) * a[0].to_radians().cos()).atan2(b[0] - a[0]).to_degrees().rem_euclid(360.0);
+    if deg < 360.0 { deg } else { 0.0 }
 }
 
 /// Reads a challenge's file. `to_local` puts a file on the earth into the scene's metres
@@ -294,24 +303,16 @@ impl Reader<'_> {
         }
     }
 
+    /// The way numbers of a list that may be left out.
+    fn ways(&self, v: &Value, path: &[Seg], name: &'static str) -> Result<Vec<u64>, FileError> {
+        let Some(w) = self.opt(v, name) else { return Ok(Vec::new()) };
+        let path = join(path, key(name));
+        let one = |(i, x): (usize, &Value)| x.as_u64().ok_or_else(|| self.err(&join(&path, Seg::Idx(i)), "should be a way's number".into()));
+        self.arr(w, &path)?.iter().enumerate().map(one).collect()
+    }
+
     fn leg(&self, v: &Value, path: &[Seg]) -> Result<Leg, FileError> {
-        let ways_path = join(path, key("osm_ways"));
-        let osm_ways = match self.opt(v, "osm_ways") {
-            None => Vec::new(),
-            Some(w) => self
-                .arr(w, &ways_path)?
-                .iter()
-                .enumerate()
-                .map(|(i, x)| {
-                    x.as_u64().ok_or_else(|| {
-                        self.err(
-                            &join(&ways_path, Seg::Idx(i)),
-                            "should be a way's number".into(),
-                        )
-                    })
-                })
-                .collect::<Result<_, _>>()?,
-        };
+        let osm_ways = self.ways(v, path, "osm_ways")?;
         let streets = match self.opt(v, "streets") {
             None => Vec::new(),
             Some(a) => {
@@ -326,6 +327,7 @@ impl Reader<'_> {
                         })?;
                         Ok(Street {
                             way,
+                            goes_on_as: self.ways(x, &p, "goes_on_as")?,
                             enter: self
                                 .point(self.get(x, &p, "enter")?, &join(&p, key("enter")))?,
                             leave: self
@@ -634,6 +636,10 @@ pub fn built_in(id: &str) -> Option<&'static str> {
 /// A challenge's file: the user's copy if there is one, else the game's own; its name (as
 /// errors give it) and its text.
 pub fn load(id: &str) -> Option<(String, String)> {
+    #[cfg(test)]
+    if let Some(made) = crate::made_run::file().filter(|_| id == crate::road_course::PLACE.key) {
+        return Some(made);
+    }
     let user = user_file(id);
     if let Ok(text) = crate::store::read_to_string(&user) {
         return Some((user.display().to_string(), text));
@@ -681,13 +687,14 @@ const ORDER: &[&str] = &[
     "enter",
     "leave",
     "length_m",
+    "goes_on_as",
     "visible",
     "either_way",
     "to",
     "reach_m",
 ];
 
-/// A file's text as written (by the tool, `challenge_fix`): indented, a point or a short list of numbers on one line,
+/// A file's text as the game's own are laid out: indented, a point or a short list of numbers on one line,
 /// a list of points one point to a line.
 #[cfg(test)]
 pub fn pretty(v: &Value) -> String {
