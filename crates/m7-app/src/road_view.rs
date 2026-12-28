@@ -3239,9 +3239,6 @@ fn outside_rects(poly: Vec<Vec3>, rects: &[[f64; 4]]) -> Vec<Vec<Vec3>> {
 /// [m]: more than half the widest formation and the longest painted or mended piece.
 const RECTS_NEAR: f64 = 64.0;
 
-/// How far a group member's ribbon runs on past the group deck's end line onto the deck [m].
-const DECK_LAP: f64 = 0.03;
-
 /// The bridge or tunnel road `ri` is on at station `s`, if any.
 fn gap_at(t: &SceneTerrain, ri: usize, s: f64) -> Option<&m7_scene::terrain::Gap> {
     t.gaps(ri).iter().find(|g| s >= g.s[0] && s <= g.s[1])
@@ -3323,22 +3320,6 @@ fn road_mesh(
     rects: &[[f64; 4]],
 ) {
     let ss = t.samples(ri);
-    // The decks of the bridge groups this road is part of (by structure index).
-    let decks: Vec<(usize, m7_scene::shapes::GroupDeck)> = t
-        .gaps(ri)
-        .iter()
-        .filter_map(|g| t.bridge_group(g.index).map(|gi| (g.index, gi)))
-        .map(|(k, gi)| {
-            let g: Vec<usize> = scene.bridge_groups[gi]
-                .iter()
-                .map(|&q| q as usize)
-                .collect();
-            (
-                k,
-                m7_scene::shapes::group_deck(&scene.roads, &scene.structures, &g),
-            )
-        })
-        .collect();
     let low = low_geometry();
     let mut next = 0;
     for i in 0..ss.len() - 1 {
@@ -3366,11 +3347,8 @@ fn road_mesh(
         if ka.len() != kb.len() {
             continue;
         }
-        let gap_any = gap_at(t, ri, a.s).or_else(|| gap_at(t, ri, b.s)).copied();
+        let gap = gap_at(t, ri, a.s).or_else(|| gap_at(t, ri, b.s)).copied();
         let rects = rects_at(t, ri, 0.5 * (a.s + b.s), rects);
-        // (a member of a bridge group: its sections are drawn up to the group's common end
-        // lines, whatever their stations - see below)
-        let gap = gap_any.filter(|g| t.bridge_group(g.index).is_none());
         if let Some(g) = gap {
             for k in ka.iter_mut().chain(kb.iter_mut()) {
                 // Just inside the level's half widths (beyond them the ground is the hill
@@ -3382,71 +3360,6 @@ fn road_mesh(
             let p = [s.p[0] + d * s.n[0], s.p[1] + d * s.n[1]];
             v3(p[0], road_y(t, ri, s.s, d, p[0], p[1]), p[1])
         };
-        // On a bridge that is part of a group of bridges side by side the group's one deck
-        // carries the surface (`structures_view::group_bridge`): only the part of a section
-        // beyond the deck's end line is drawn here.
-        // The section's part beyond the deck's end line (the end lines are skewed against
-        // the member's own ends: a section inside its bridge's stations can reach past the
-        // line, one outside them onto the deck).
-        let mut keep: Option<[f32; 3]> = None;
-        let mut near_deck = false;
-        {
-            let corners = [
-                (a, -(a.hw[0] + a.verge)),
-                (a, a.hw[1] + a.verge),
-                (b, -(b.hw[0] + b.verge)),
-                (b, b.hw[1] + b.verge),
-            ]
-            .map(|(q, d)| [q.p[0] + d * q.n[0], q.p[1] + d * q.n[1]]);
-            let mut skip = false;
-            for (_, gd) in &decks {
-                let (e0, e1) = (gd.secs[0].0 - 0.02, gd.secs[gd.secs.len() - 1].0 + 0.02);
-                let al: Vec<f64> = corners.iter().map(|c| gd.along(*c).0).collect();
-                let (lo, hi) = (
-                    al.iter().cloned().fold(f64::INFINITY, f64::min),
-                    al.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
-                );
-                let across: Vec<f64> = corners.iter().map(|c| gd.along(*c).1).collect();
-                let wide = gd
-                    .secs
-                    .iter()
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |w, sc| {
-                        (w.0.min(sc.1[0]), w.1.max(sc.1[1]))
-                    });
-                if hi < e0
-                    || lo > e1
-                    || across.iter().all(|&v| v < wide.0 - 1.0)
-                    || across.iter().all(|&v| v > wide.1 + 1.0)
-                {
-                    continue;
-                }
-                near_deck = true;
-                if lo >= e0 && hi <= e1 {
-                    skip = true;
-                    break;
-                }
-                let ou = gd.o[0] * gd.u[0] + gd.o[1] * gd.u[1];
-                let near_start = 0.5 * (lo + hi) < 0.5 * (e0 + e1);
-                // (cut 3 cm onto the deck, not 2 cm short of its end line: the gap showed
-                // the abutment's top as a light line across the road at each end line)
-                let (c0, c1) = (
-                    gd.secs[0].0 + DECK_LAP,
-                    gd.secs[gd.secs.len() - 1].0 - DECK_LAP,
-                );
-                keep = Some(model_plane(if near_start {
-                    [gd.u[0], gd.u[1], -ou - c0]
-                } else {
-                    [-gd.u[0], -gd.u[1], ou + c1]
-                }));
-            }
-            if skip {
-                continue;
-            }
-            if gap_any.is_some() && gap.is_none() && keep.is_none() && !near_deck {
-                // (a group member's bridge away from every group deck: should not happen)
-                continue;
-            }
-        }
         let ra: Vec<Vec3> = ka.iter().map(|&d| pt(a, d)).collect();
         let rb: Vec<Vec3> = kb.iter().map(|&d| pt(b, d)).collect();
         let mid = 0.5 * (a.p[0] + b.p[0]);
@@ -3455,11 +3368,10 @@ fn road_mesh(
         // Asphalt laid in different years: about half the 40-90 m stretches a little
         // darker or lighter (sharp joints across the road), and a faint darker band down
         // each lane's middle between the wheel tracks (vertex colours, no triangles).
-        // (One tone, the base, wherever this ribbon overlaps another's formation or comes
-        // near a bridge group's deck: two ribbons' stretches of different years would meet
-        // in patches there; a junction patch and a group deck are drawn in the base tone.)
-        let shared = near_deck
-            || gap_any.is_some()
+        // (One tone, the base, wherever this ribbon overlaps another's formation or is
+        // on a structure: two ribbons' stretches of different years would meet
+        // in patches there; a junction patch is drawn in the base tone.)
+        let shared = gap.is_some()
             || [
                 (a, -(a.hw[0] + a.verge)),
                 (a, a.hw[1] + a.verge),
@@ -3554,11 +3466,6 @@ fn road_mesh(
             };
             let n0 = bld.pos.len();
             for pc in outside_rects(vec![ra[j], ra[j + 1], rb[j + 1], rb[j]], rects)
-                .into_iter()
-                .map(|pc| match keep {
-                    Some(h) => clip3(&pc, h),
-                    None => pc,
-                })
             {
                 // (in an island between ribbons: cut along the other carriageways' edges, grass
                 // off all of them right to where the edges meet, see `island_wedge`)
@@ -3659,8 +3566,8 @@ fn road_mesh(
                 }
             }
         }
-        if gap.is_some() || gap_any.is_some() || keep.is_some() {
-            // The deck's sides / the bore's walls / the group deck's abutment close the edges.
+        if gap.is_some() {
+            // The deck's sides / the bore's walls close the edges.
             continue;
         }
         // The ground strips beyond the formation edges (`STRIP`; the terrain is held under
@@ -4081,7 +3988,7 @@ fn repairs(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
         // None where the surface is shared (on or near a bridge, on another ribbon's
         // formation, in a junction patch): drawn at this ribbon's own design height, a
         // patch there floated over or sank under the surface drawn (another ribbon's, a
-        // patch's, a group deck's) and showed as a lighter or darker rectangle.
+        // patch's) and showed as a lighter or darker rectangle.
         let shared = t
             .gaps(ri)
             .iter()

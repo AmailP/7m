@@ -792,9 +792,6 @@ pub struct Scene {
     pub walls: Vec<Wall>,
     pub props: Vec<Prop>,
     pub scenery: Vec<Scenery>,
-    /// Road bridges side by side made one structure:
-    /// indices into `structures`, two or more per group.
-    pub bridge_groups: Vec<Vec<u32>>,
     /// Sorted by station.
     pub places: Vec<Place>,
     /// Far-field heights around everything (not drivable; empty if none).

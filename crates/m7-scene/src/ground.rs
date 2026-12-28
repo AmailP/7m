@@ -3343,7 +3343,6 @@ mod tests {
             walls: vec![],
             props: vec![],
             scenery: vec![],
-            bridge_groups: vec![],
             places: vec![],
             panorama: Default::default(),
             rough: RoughSpec::default(),

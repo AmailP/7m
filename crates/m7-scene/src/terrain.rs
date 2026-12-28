@@ -283,9 +283,6 @@ pub(crate) fn wall_weights(ss: &[RoadSample], open: &dyn Fn(usize) -> bool) -> V
     }
     out
 }
-/// How far past its own ends a bridge group member's deck may reach (to the group's
-/// common end lines, skewed against the member) [m].
-const GROUP_SKEW: f64 = 12.0;
 /// Ribbons overlapping at heights less than this apart share one surface: asphalt wins
 /// over a verge, two verges are a paved gore [m].
 pub const OVERLAP_DY: f64 = 0.3;
@@ -508,8 +505,8 @@ impl RoadRt {
         }
         let far = WALK + 45 + self.longest_turn;
         let to = &self.segs[(i + far).min(self.segs.len() - 1)];
-        let n = self.gaps.partition_point(|g| g.s[0] < to.s0 + to.len + GROUP_SKEW);
-        n > 0 && self.gap_end[n - 1] > self.segs[i.saturating_sub(far)].s0 - GROUP_SKEW
+        let n = self.gaps.partition_point(|g| g.s[0] < to.s0 + to.len);
+        n > 0 && self.gap_end[n - 1] > self.segs[i.saturating_sub(far)].s0
     }
 }
 
@@ -576,13 +573,6 @@ struct RoadRt {
     /// Its length from its first station to its last [m] (a world tile's piece: its whole
     /// road's, `format::RoadPiece`).
     len: f64,
-    /// Per gap: for a member of a bridge group, the group deck's frame and end lines
-    /// (origin, unit axis, first and last end line along it): a point is on the deck
-    /// between the two common end lines, whatever station its projection has (a member's
-    /// own end, square to it, is skewed against them).
-    group_ends: Vec<Option<([f64; 2], [f64; 2], f64, f64)>>,
-    /// The gaps with `group_ends` set, ascending (what a lookup outside every gap scans).
-    grouped: Vec<u32>,
 }
 
 /// A point located on a road: segment, quad parameter, distance along, lateral offset,
@@ -1387,8 +1377,6 @@ pub struct SceneTerrain {
     /// Wet ground (see `set_moisture`).
     wet: AtomicBool,
     near: SampleIndex,
-    /// Per structure: the index of its bridge group (`Scene::bridge_groups`), or `u32::MAX`.
-    bridge_group: Vec<u32>,
     /// Ground made once as triangles, as drawn (`ground`): the railway's bed, kerbs,
     /// platforms, rail decks' tops and the earth behind walls (`backfill`), felt by
     /// `level_height`.
@@ -1626,7 +1614,7 @@ impl SceneTerrain {
             let len = pieces[ri].s1 - pieces[ri].s0;
             let turns = turns(ss.len(), pieces[ri].ds0, |i| (ss[i].p, ss[i].n, ss[i].hw.map(|w| w + PAST_PAVING)));
             let longest_turn = turns.iter().map(|w| w.1 - w.0).max().unwrap_or(0);
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns, longest_turn, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns, longest_turn, gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         // (where stone streets run: a patch near one may hold setts)
@@ -1868,41 +1856,8 @@ impl SceneTerrain {
             wet: AtomicBool::new(false),
             near: SampleIndex::new(&roads),
             roads,
-            bridge_group: {
-                let mut v = vec![u32::MAX; scene.structures.len()];
-                for (gi, g) in scene.bridge_groups.iter().enumerate() {
-                    for &k in g {
-                        if let Some(x) = v.get_mut(k as usize) {
-                            *x = gi as u32;
-                        }
-                    }
-                }
-                v
-            },
             ground: crate::ground::GroundSets::empty(),
         };
-        // The bridge groups' end lines (`RoadRt::group_ends`).
-        for (gi, g) in scene.bridge_groups.iter().enumerate() {
-            let g: Vec<usize> = g.iter().map(|&k| k as usize).collect();
-            if g.iter().any(|&k| k >= scene.structures.len() || scene.structures[k].road as usize >= t.roads.len()) {
-                continue;
-            }
-            let gd = crate::shapes::group_deck(&scene.roads, &scene.structures, &g);
-            if gd.secs.len() < 2 {
-                continue;
-            }
-            let (a0, a1) = (gd.secs[0].0 - 0.02, gd.secs[gd.secs.len() - 1].0 + 0.02);
-            for r in t.roads.iter_mut() {
-                for (k, gp) in r.gaps.iter().enumerate() {
-                    if t.bridge_group.get(gp.index).is_some_and(|&x| x as usize == gi) {
-                        r.group_ends[k] = Some((gd.o, gd.u, a0, a1));
-                    }
-                }
-            }
-        }
-        for r in t.roads.iter_mut() {
-            r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
-        }
         t.xings = t.find_crossings(scene);
         t
     }
@@ -2291,11 +2246,6 @@ impl SceneTerrain {
         out
     }
 
-    /// The bridge group (`Scene::bridge_groups`) structure `index` belongs to, if any.
-    pub fn bridge_group(&self, index: usize) -> Option<usize> {
-        self.bridge_group.get(index).filter(|&&g| g != u32::MAX).map(|&g| g as usize)
-    }
-
     pub fn gaps(&self, road: usize) -> &[Gap] {
         &self.roads[road].gaps
     }
@@ -2429,21 +2379,7 @@ impl SceneTerrain {
         let mut hit = Hit { road: ri, seg: i, t, s, d, beyond, lat: Lateral::default(), gap: NO_GAP, raw };
         // Inside a bridge or tunnel: the formation stops at the structure's ends.
         if !r.gaps.is_empty() {
-            let mut gi = r.gap_at(s);
-            // (a bridge group's member: on the deck between the group's common end lines)
-            let between = |e: &([f64; 2], [f64; 2], f64, f64)| {
-                let a = (p[0] - e.0[0]) * e.1[0] + (p[1] - e.0[1]) * e.1[1];
-                a >= e.2 && a <= e.3
-            };
-            if let Some(g) = gi {
-                if r.group_ends[g].as_ref().is_some_and(|e| !between(e)) {
-                    gi = None;
-                }
-            } else if !r.grouped.is_empty() {
-                // (the first such gap in index order, as a scan of all the gaps would find)
-                gi = r.grouped.iter().map(|&g| g as usize).find(|&g| r.group_ends[g].as_ref().is_some_and(|e| s > r.gaps[g].s[0] - GROUP_SKEW && s < r.gaps[g].s[1] + GROUP_SKEW && between(e)));
-            }
-            if let Some(g) = gi {
+            if let Some(g) = r.gap_at(s) {
                 let gp = &r.gaps[g];
                 let end = if s - gp.s[0] < gp.s[1] - s { gp.s[0] } else { gp.s[1] };
                 let (si, st) = self.seg_at(ri, end);
@@ -2864,16 +2800,15 @@ impl SceneTerrain {
     /// Whether (x, z), off every ribbon's carriageway, belongs to the grass of an island
     /// between ribbons: between two (non-street, open) ribbons at one height (within reach
     /// of both formations, their centre lines on opposite sides of the point) and enclosed by
-    /// paving (as `enclosed_by_paving`). Unlike that test it also takes the paved gore and a
-    /// group deck's paved strip between two members: the island is drawn as grass right up
-    /// to the asphalt edges, to the point where they meet (the paved gore's ragged end and the
-    /// deck's asphalt cells cut a notch into the km 11.6 island's tip). Drawn only.
+    /// paving (as `enclosed_by_paving`). Unlike that test it also takes the paved gore: the
+    /// island is drawn as grass right up to the asphalt edges, to the point where they meet
+    /// (the paved gore's ragged end cut a notch into the island's tip). Drawn only.
     pub fn island_wedge(&self, x: f64, z: f64) -> bool {
         const ISLAND_REACH: f64 = 40.0;
         let hits = self.hits(x, z);
         let mut near: Vec<(Hit, f64)> = Vec::new();
         for h in hits.iter().flatten() {
-            // (on a structure the hit's raw section: a group member's ribbon ends at its deck)
+            // (on a structure the hit's raw section)
             if self.roads[h.road].street || (h.beyond > 0.0 && h.gap == NO_GAP) {
                 continue;
             }
@@ -3793,16 +3728,12 @@ impl SceneTerrain {
                 Hit { seg, t, s, beyond: 0.0, lat: self.lateral(h.road, seg, t), ..*h }
             };
             let raw = raw_of(&h);
-            // (decks side by side at one level, a group's members: the asphalt of any of
+            // (decks side by side at one level: the asphalt of any of
             // them is asphalt, whichever deck the level came from)
             if raw.d.abs() > raw.lat.asphalt(raw.d) {
                 let others: Vec<Hit> = hits.iter().flatten().filter(|o| o.road != h.road && self.level_of(o, x, z, rk).is_some_and(|l| (l - best.0).abs() < 0.03)).map(raw_of).collect();
                 if let Some(o) = others.iter().find(|o| o.d.abs() <= o.lat.asphalt(o.d)) {
                     return (self.road_surface(o, x, z), Some(*o));
-                }
-                // (between two members' lanes, on both decks: the gore, paved)
-                if self.bridge_group(self.roads[h.road].gaps[h.gap as usize].index).is_some() && !others.is_empty() {
-                    return (Surface::Asphalt, Some(raw));
                 }
             }
             return (if raw.d.abs() <= raw.lat.formation(raw.d) { self.road_surface(&raw, x, z) } else { Surface::Verge }, Some(raw));

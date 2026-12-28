@@ -890,7 +890,6 @@ pub(crate) mod tests {
             walls: Vec::new(),
             props: Vec::new(),
             scenery: Vec::new(),
-            bridge_groups: Vec::new(),
             // (a place of the map at its point: a start where the road passes near it)
             places: vec![m7_scene::format::Place { name: format!("place at {:.0}, {:.0}", at[0], at[1]), kind: "village".into(), s: 0.0, p: at, start: None }],
             panorama,

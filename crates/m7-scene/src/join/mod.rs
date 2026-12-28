@@ -108,7 +108,6 @@ fn empty(c: Cell) -> Scene {
         walls: Vec::new(),
         props: Vec::new(),
         scenery: Vec::new(),
-        bridge_groups: Vec::new(),
         places: Vec::new(),
         panorama: Dense::default(),
         rough: Default::default(),

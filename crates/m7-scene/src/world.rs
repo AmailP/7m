@@ -384,9 +384,7 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
             ranges.insert(ri, (a.saturating_sub(1), (b + 1).min(r.samples.len() - 1)));
         }
     }
-    // Structures whole, and through bridge groups the other members (and their roads):
-    // until nothing grows.
-    let group_of: std::collections::HashMap<usize, usize> = whole.bridge_groups.iter().enumerate().flat_map(|(gi, g)| g.iter().map(move |&k| (k as usize, gi))).collect();
+    // Structures whole, until nothing grows.
     let mut keep_st = vec![false; whole.structures.len()];
     loop {
         let mut grew = false;
@@ -404,21 +402,6 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
                 if l2 < lo || h2 > hi {
                     ranges.insert(ri, (lo.min(l2), hi.max(h2)));
                     grew = true;
-                }
-                for &m in group_of.get(&k).map(|&gi| &whole.bridge_groups[gi]).into_iter().flatten() {
-                    let m = m as usize;
-                    if !keep_st[m] {
-                        keep_st[m] = true;
-                        grew = true;
-                    }
-                    let o = &whole.structures[m];
-                    let r2 = range_of(whole, o.road as usize, o.s[0], o.s[1]);
-                    let e = ranges.entry(o.road as usize).or_insert(r2);
-                    let merged = (e.0.min(r2.0), e.1.max(r2.1));
-                    if merged != *e {
-                        *e = merged;
-                        grew = true;
-                    }
                 }
             }
         }
@@ -453,7 +436,6 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
             structures.push(crate::format::Structure { road: road_map[&(st.road as usize)] as u32, ..st.clone() });
         }
     }
-    let bridge_groups = whole.bridge_groups.iter().filter(|gr| gr.iter().all(|k| st_map.contains_key(&(*k as usize)))).map(|gr| gr.iter().map(|k| st_map[&(*k as usize)] as u32).collect()).collect();
     let lines = |v: &[crate::format::Line3]| v.iter().filter(|l| o.meets(l.pts.iter().map(|p| [p[0], p[2]]), m)).cloned().collect::<Vec<_>>();
     Scene {
         name: format!("{area}:{}", cell.token()),
@@ -484,7 +466,6 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
         props: whole.props.iter().filter(|p| o.near(p.p[0], p.p[2], m)).cloned().collect(),
         // (by its points: `ends` are directions, not places)
         scenery: whole.scenery.iter().filter(|s| o.meets(s.pts.iter().map(|p| [p[0], p[2]]), m)).cloned().collect(),
-        bridge_groups,
         places: Vec::new(),
         panorama: Dense::default(),
         rough: whole.rough,
