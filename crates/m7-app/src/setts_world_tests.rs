@@ -324,7 +324,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
                             seen[kind].add(&m, at);
                         }
                     }
-                    let (at, whole) = crate::world_view::whole_read(b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap(), origin, "");
+                    let (at, whole) = crate::world_view::whole_read(b, b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap(), origin, "");
                     for (g, m, _, _) in whole {
                         if g == LAYER_SETTS {
                             seen[3].add(&m, at);

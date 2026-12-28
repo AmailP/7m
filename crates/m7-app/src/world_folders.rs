@@ -146,6 +146,11 @@ impl Folders {
         Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
+    /// The set they are of.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The cells of a kind of the open data's folder.
     fn cells_of(&self, kind: Open) -> BTreeSet<Cell> {
         self.open.keys().filter(|k| k.1 == kind).filter_map(|k| Cell::from_id(k.0)).collect()

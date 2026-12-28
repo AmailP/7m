@@ -106,6 +106,27 @@ pub(crate) mod tests {
         glb::write(&s)
     }
 
+    /// The made-up open country as a set of its own, with a round tree every 24 m round its middle: the
+    /// lidar's tops there, on ground the map calls no wood.
+    pub(crate) fn wooded(name: &str) -> PathBuf {
+        let (map, mut ground) = crate::made::country_records();
+        let node = crate::made::middle(crate::made::cell()).map(|v| (v / m7_open_format::NODE) as i64);
+        ground.tops = (-20..=20).flat_map(|k| (-20..=20).map(move |i| m7_open_format::Top { k: node[1] + 12 * k, i: node[0] + 12 * i, dm: 60, low: false })).collect();
+        crate::world_folders::set_of(name, map, ground)
+    }
+
+    /// Puts the cypress's shape into the set at `root` as the model of its round trees, in this colour
+    /// (linear).
+    pub(crate) fn round_model(root: &Path, colour: [f32; 4]) {
+        let to = root.join("overrides/ours/models");
+        std::fs::create_dir_all(&to).unwrap();
+        let model = cypress(|s| {
+            s.nodes.iter_mut().filter(|n| n.name == "cypress").for_each(|n| n.name = "round".into());
+            s.materials[0].colour = colour;
+        });
+        std::fs::write(to.join("round.glb"), model).unwrap();
+    }
+
     /// What is read of files of these parts, paths and bytes, and the faults.
     fn read_of(files: &[(Part, &str, Vec<u8>)]) -> (Overrides, Vec<String>) {
         let listed: Vec<(Part, Listed)> = files.iter().map(|f| (f.0, Listed { path: f.1.into(), bytes: 0, sum: 0 })).collect();

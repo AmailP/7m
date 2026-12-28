@@ -2173,6 +2173,32 @@ pub(crate) fn with_low<R>(low: bool, f: impl FnOnce() -> R) -> R {
     r
 }
 
+thread_local! {
+    /// What the overrides of the set whose bricks are drawn on this thread say (`with_overrides`).
+    static OVERRIDES: std::cell::RefCell<Option<std::sync::Arc<crate::overrides::Overrides>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with what is drawn on this thread taken as of a set of bricks with these overrides. Outside
+/// it (the lot, a scene that is no set's) and with None, all is drawn as the code draws it.
+///
+/// Those before are put back however `f` ends (a panic caught on the thread too).
+pub(crate) fn with_overrides<R>(o: Option<std::sync::Arc<crate::overrides::Overrides>>, f: impl FnOnce() -> R) -> R {
+    struct Back(Option<std::sync::Arc<crate::overrides::Overrides>>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let before = self.0.take();
+            OVERRIDES.with(|c| *c.borrow_mut() = before);
+        }
+    }
+    let _back = Back(OVERRIDES.with(|c| c.replace(o)));
+    f()
+}
+
+/// The model of a kind of tree in the set being drawn, if it has one.
+fn tree_model(kind: u8) -> Option<std::sync::Arc<crate::tree_models::TreeModel>> {
+    OVERRIDES.with(|c| c.borrow().as_ref()?.trees.get(&kind).cloned())
+}
+
 /// Distance from a piece to the nearest road point, less the piece's half diagonal [m].
 fn piece_dist(sh: &Shared, ax: f64, az: f64) -> f64 {
     let c = [ax + 0.5 * PIECE, az + 0.5 * PIECE];
@@ -5097,6 +5123,15 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
     let h = tr.height;
     let jit = hash(k as i64, 77);
     let twist = jit * 3.0;
+    if let Some(m) = tree_model(tr.kind) {
+        b.colour = shade(m.colour, 0.9 + 0.2 * jit);
+        let turn = Quat::from_rotation_y(twist);
+        for t in if low_geometry() { &m.lighter } else { &m.near } {
+            let [p, q, r] = t.map(|p| base + turn * (Vec3::from(p) * h));
+            b.tri(p, q, r, None);
+        }
+        return;
+    }
     let trunk = [0.40, 0.30, 0.20, 1.0];
     // (`low`: three-sided trunks, simpler crowns, see `blob`.)
     let ts = if low_geometry() { 3 } else { 4 };
@@ -5478,6 +5513,72 @@ fn delineator(b: &mut MeshBuilder, base: Vec3, along: Vec3, right: bool) {
             Vec3::new(0.004, 0.045, 0.03),
             rot,
         );
+    }
+}
+
+#[cfg(test)]
+mod tree_model_tests {
+    use super::*;
+    use crate::overrides::{self, Overrides};
+    use m7_scene::format::Tree;
+    use std::sync::Arc;
+
+    const HEIGHT: f32 = 20.0;
+
+    /// A tree's triangles, drawn at either detail with what `o` says.
+    fn drawn(o: Option<Arc<Overrides>>, low: bool, kind: u8) -> MeshBuilder {
+        let mut b = MeshBuilder::new();
+        let tr = Tree { p: [12.0, 3.1, -6.0], height: HEIGHT, kind };
+        with_overrides(o, || with_low(low, || Call::Tree { tr, k: 7 }.draw(&mut b)));
+        b
+    }
+
+    /// The triangles are `n`, with corners on each of `rings` (height over the tree's base, distance
+    /// from its axis) and on nothing else, and every face looks outward.
+    fn is_the_shape(b: &MeshBuilder, n: usize, rings: &[(f32, f32)]) {
+        assert_eq!(b.pos.len(), 3 * n);
+        let base = Vec3::new(12.0, 3.0, -6.0);
+        let mut met = vec![false; rings.len()];
+        for p in &b.pos {
+            let v = Vec3::from(*p) - base;
+            let on = rings.iter().position(|r| (v.y - r.0).abs() < 2e-3 && (v.x.hypot(v.z) - r.1).abs() < 2e-3);
+            met[on.unwrap_or_else(|| panic!("a corner at {v}"))] = true;
+        }
+        assert!(met.iter().all(|m| *m), "{met:?}");
+        for (t, nor) in b.pos.chunks_exact(3).zip(b.nor.chunks_exact(3)) {
+            let mid = t.iter().map(|p| Vec3::from(*p)).sum::<Vec3>() / 3.0 - base;
+            assert!(Vec3::from(nor[0]).dot(Vec3::new(mid.x, 0.0, mid.z)) > 0.0, "a face looks inward");
+        }
+    }
+
+    #[test]
+    fn a_cypress_is_drawn_from_its_model() {
+        let o = overrides::of(&overrides::tests::assets());
+        is_the_shape(&drawn(Some(o.clone()), false, 2), 30, &[(0.6, 0.9), (6.0, 1.5), (14.0, 1.0), (20.0, 0.0)]);
+        let low = drawn(Some(o.clone()), true, 2);
+        is_the_shape(&low, 5, &[(1.6, 1.5), (20.0, 0.0)]);
+        // (shaded as the code's own is, by the same draw)
+        let (code, model) = (drawn(None, true, 2).col[0], low.col[0]);
+        assert!(code.iter().zip(model).all(|(a, b)| (a - b).abs() < 1e-3), "{code:?}, {model:?}");
+    }
+
+    /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
+    #[test]
+    fn every_other_tree_is_the_codes() {
+        let o = overrides::of(&overrides::tests::assets());
+        let same = |a: &MeshBuilder, b: &MeshBuilder| a.pos == b.pos && a.nor == b.nor && a.col == b.col;
+        for low in [false, true] {
+            for kind in (0..=9).filter(|k| *k != 2) {
+                assert!(same(&drawn(Some(o.clone()), low, kind), &drawn(None, low, kind)), "kind {kind}");
+            }
+            assert_eq!(drawn(None, low, 2).pos.len(), 3 * 6);
+            assert!(same(&drawn(Some(Arc::default()), low, 2), &drawn(None, low, 2)));
+        }
+        let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_overrides(Some(o.clone()), || panic!("left"))));
+        assert!(left.is_err());
+        let mut b = MeshBuilder::new();
+        Call::Tree { tr: Tree { p: [0.0; 3], height: HEIGHT, kind: 2 }, k: 7 }.draw(&mut b);
+        assert_eq!(b.pos.len(), 3 * 6);
     }
 }
 

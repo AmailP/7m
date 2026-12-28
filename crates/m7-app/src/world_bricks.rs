@@ -367,13 +367,19 @@ impl Bricks {
     }
 
     /// The identity of cell `c`'s objects (both sets), for the lists of children; 0: none.
-    /// A felt tile's is its brick's and its own cell's.
+    /// A felt tile's is its brick's and its own cell's. What the set's overrides say is part of it.
     pub fn identity(&self, c: Cell) -> u64 {
-        let of = |c: Cell| self.two.sums(c).map_or(0, |(a, b)| identity(a, b));
+        let over = self.overrides().sum;
+        let of = |c: Cell| self.two.sums(c).map_or(0, |(a, b)| if over == 0 { identity(a, b) } else { identity(identity(a, b), over) });
         if c.level != TILE_LEVEL {
             return of(c);
         }
         Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id()))
+    }
+
+    /// What is put over the set's bricks.
+    pub fn overrides(&self) -> Arc<crate::overrides::Overrides> {
+        crate::overrides::of(self.two.root())
     }
 
     /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
@@ -1698,6 +1704,27 @@ pub(crate) mod tests {
         assert!(bent > 0, "the rail in the chunk is bent");
         let drawn = g.resource::<Assets<Mesh>>().get(&g.get::<Mesh3d>(e).unwrap().0).unwrap();
         assert!(points(drawn).is_some() && points(drawn) == points(&want), "drawn as it is bent");
+    }
+
+    /// What is put over a set's bricks is part of what they are; without it they are what they were.
+    #[test]
+    fn a_bricks_identity_takes_its_overrides_in() {
+        let (map, ground) = crate::made::town_records();
+        let root = crate::world_folders::set_of("identity", map, ground);
+        let c = crate::made::cell();
+        let bare = Bricks::open_uncached(&root).unwrap();
+        let (a, b) = bare.two.sums(c).unwrap();
+        assert_eq!(bare.identity(c), identity(a, b));
+        // (another folder, as a set's overrides are read once a run)
+        let with = scratch("identity-with");
+        std::fs::rename(&root, &with).unwrap();
+        m7_scene::overrides::put(&crate::overrides::tests::assets().join("overrides"), &with).unwrap();
+        let over = Bricks::open_uncached(&with).unwrap();
+        for of in [c, c.child(1, 1, TILE_LEVEL - BRICK_LEVEL), c.parent(FAR_LEVEL)] {
+            assert!(over.identity(of) != 0 && over.identity(of) != bare.identity(of), "level {}", of.level);
+        }
+        assert_eq!(over.identity(c.neighbours()[0].unwrap()), 0, "no brick there");
+        std::fs::remove_dir_all(with).unwrap();
     }
 
     /// A house, a wall and a tree on the line between two bricks keep the seeds of their looks
