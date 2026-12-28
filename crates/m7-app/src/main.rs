@@ -130,7 +130,7 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
-#[cfg(test)]
+#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
 mod landmark_models;
 mod laps;
 mod layout;
