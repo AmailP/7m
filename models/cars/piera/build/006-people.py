@@ -18,18 +18,18 @@ say_see_through(.12)
 # Her glass is 0.59 of il Bus's by area, measured in the two models, and a smaller mirror gathers less of the same bulb's light;
 # that the light goes with the area is assumed.
 say_lamps("tungsten-1960", strength=.59)
-# Her dynamo and a tired battery (the owner's choice). From a workshop manual of such cars: the charge lamp goes out at 1100 rpm of
+# Her dynamo and a tired battery (our choice). From a workshop manual of such cars: the charge lamp goes out at 1100 rpm of
 # the engine, at 12.6 V; the regulators hold 14.2 V and 16 A. From a wiring diagram of them: one coil fires both cylinders, and the lamps share
-# its way from the battery to the ignition switch. Her cut-out relay is left out (the owner's choice): the dynamo is joined to the
+# its way from the battery to the ignition switch. Her cut-out relay is left out (our choice): the dynamo is joined to the
 # battery at every speed, and takes current from it where it makes less than the battery holds.
 # From the parts catalogue: bore 67.4 mm, stroke 70 mm, compression 7.1 (swept, stroke, squeeze). ESTIMATES, all the others: dies (400
 # to 700 rpm), inner, field (.05 to .15 s), load (two 40 W bulbs 6.7 A, small lamps 2.5), the battery (half charged, old; ohms
 # .04, a good one .015), rod, piston (.25 to .45 kg), belt (dynamo and fan, .010 to .016), and for the beat:
-#   shared .20 ohm, very worn contacts: the owner's choice for an old car (sound wires .03 to .055 by their length and likely
+#   shared .20 ohm, very worn contacts: our choice for an old car (sound wires .03 to .055 by their length and likely
 #     section; worn contacts from .10)
 #   coil 3.2 ohm (2.6 to 4), 7 mH (hardly matters), points closed .43 of the time (.40 to .50)
 #   uneven .15 (.10 for a smooth engine, .30 for one that stumbles)
-#   look 10, SET BY EYE, derived from nothing (the owner's choice, of two tried side by side on 28 December 2026). The calculated
+#   look 10, SET BY EYE, derived from nothing (our choice, of two tried side by side on 28 December 2026). The calculated
 #     size is 1: at 900 rpm out of gear, low beam, night, it moves the lit road by 1.0 of the screen's 255 steps, a lit wall by 1.5
 #     and the tail lamps' glass by 4.6; ten times as much by 7.7, 12 and 43.
 # A good battery would be rest=12.6, ohms=.015, sag=.25, lift=1.6.
