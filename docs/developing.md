@@ -37,7 +37,8 @@ Blender is for `models/build.sh` ([The model files in the game](#the-model-files
 `mise run models` fetches the pinned Blender the first time (a download of 360 to 425 MB, 950 MB on the disk of a Mac)
 and runs the script with it; what follows goes to the script, so `mise run models --check` compares every model.
 `mise install blender` fetches it alone. Tried on macOS arm64 only, where every model came out the same, byte for byte;
-Blender has no build for Macs with Intel processors nor for Linux on arm64.
+Blender has no build for Macs with Intel processors nor for Linux on arm64, and its Linux build wants glibc 2.28 or
+later, so it is not for Alpine, although `mise.lock` lists it for musl too.
 
 Packages:
 
