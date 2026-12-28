@@ -127,11 +127,18 @@ fn places(file: &str) -> Vec<m7_scene::placed::Place> {
 }
 
 /// Every places' file of the repository reads, and what it names is in its own part: the model, each
-/// node of it, and the files beside it. No part holds a file that is none of these.
+/// node of it, and the files beside it. No part holds a file that is none of these, and there is no
+/// third part yet.
 #[test]
 fn every_places_file_reads_and_names_what_is_there() {
-    for part in ["open", "ours"] {
-        let folder = root().join("assets/overrides").join(part);
+    let overrides = root().join("assets/overrides");
+    let parts = std::fs::read_dir(&overrides).unwrap();
+    let parts = parts.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let mut parts: Vec<_> = parts.filter(|n| n != ".DS_Store").collect();
+    parts.sort_unstable();
+    assert_eq!(parts, ["open", "ours"]);
+    for part in parts {
+        let folder = overrides.join(&part);
         let entries = std::fs::read_dir(&folder).unwrap();
         let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
         let (texts, others): (Vec<_>, Vec<_>) = names

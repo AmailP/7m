@@ -1,7 +1,7 @@
 # Licence of the models
 
-The models of cars, trees and landmarks, the scripts that build them, the files they start from and the exported
-`.glb` files, here, in `assets/models/` and in `assets/overrides/`, are licensed as the rest of the repository: under either of
+The models of cars, trees and landmarks, the scripts that build them, the files they start from, the exported
+`.glb` files and the files that say where they stand, here, in `assets/models/` and in `assets/overrides/`, are licensed as the rest of the repository: under either of
 the [Apache License, Version 2.0](../LICENSE-APACHE) or the [MIT licence](../LICENSE-MIT), at
 your option.
 

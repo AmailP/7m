@@ -119,7 +119,7 @@ class SurveyTests(unittest.TestCase):
                 off = math.hypot((got[0] - want[0]) * 111_200, (got[1] - want[1]) * 77_400)  # metres a degree here
                 self.assertLessEqual(off, 0.02)
 
-    def test_the_drafts_places_are_the_parts_feet(self):
+    def test_the_places_are_the_parts_feet(self):
         from lidar import latlon_of_utm32
 
         text = PLACE.read_text()
