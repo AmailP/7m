@@ -91,7 +91,7 @@ and panes stand up to 6 cm proud) and between its foot and its top.
 
 `place/` holds stage 2's data as **drafts: no reader takes them yet**, and their form may change.
 They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
-[design note](https://github.com/baol/7m/pull/174).
+[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
   the trees' list with its outline; the ground kept from far; the cliff's list.
