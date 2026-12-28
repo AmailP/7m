@@ -169,7 +169,13 @@ pub fn spawn_view<'a>(
         view.insert((picture, Msaa::Sample4));
     }
     match profile.light {
-        Light::Scene => view.insert((SceneLit, crate::camera::painted_fog())),
+        // (`ShadowLodOrigin`: from which camera the lamps' shadows take the drawing distances;
+        // without it the engine takes the one that draws to the window, the HUD's.)
+        Light::Scene => view.insert((
+            SceneLit,
+            crate::camera::painted_fog(),
+            bevy::camera::ShadowLodOrigin,
+        )),
         Light::Flat => view.insert(bevy::light::AmbientLight {
             color: crate::world::AMBIENT_COLOUR,
             brightness: crate::world::PAINTED_AMBIENT,
@@ -325,14 +331,15 @@ pub fn fit_image(images: &mut Assets<Image>, image: &Handle<Image>, want: UVec2)
 #[derive(Component)]
 pub(crate) struct FlatSun;
 
-/// Keep the flat sun in the scene's sun's direction and colour, at the painted midday's
-/// strength and without shadows (`quality` gives every sun the preset's); spawned with the
+/// Keep the flat sun in the scene's sun's direction and colour (at night the moon's direction
+/// alone: a picture in flat light is a midday's), at the painted midday's strength and without shadows (`quality` gives every sun the preset's); spawned with the
 /// first sun seen.
 #[allow(clippy::type_complexity)]
 pub(crate) fn light_flat(
     mut commands: Commands,
     suns: Query<(&DirectionalLight, &Transform), With<SceneSun>>,
     mut flat: Query<(&mut DirectionalLight, &mut Transform), (With<FlatSun>, Without<SceneSun>)>,
+    dusk: Option<Res<crate::dusk::Dusk>>,
 ) {
     let Some((sun, at)) = suns.iter().next() else {
         return;
@@ -346,8 +353,12 @@ pub(crate) fn light_flat(
         commands.spawn((FlatSun, light, *at, RenderLayers::layer(FLAT_LAYER)));
         return;
     };
-    if light.color != sun.color || light.shadow_maps_enabled {
-        light.color = sun.color;
+    let colour = match dusk.is_some_and(|d| d.night() > 0.0) {
+        true => crate::world::PAINTED_SUN_COLOUR,
+        false => sun.color,
+    };
+    if light.color != colour || light.shadow_maps_enabled {
+        light.color = colour;
         light.shadow_maps_enabled = false;
     }
     t.set_if_neq(*at);

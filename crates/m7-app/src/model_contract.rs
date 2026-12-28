@@ -80,9 +80,10 @@ pub fn attachment(name: &str) -> bool {
 }
 
 /// Whether a node is a place only, with nothing drawn of it, by its name: a figure's marker
-/// (`figure_contract::mark`) or the end of a rod (`model_extras::rod`).
+/// (`figure_contract::mark`), the end of a rod (`model_extras::rod`) or a lamp's place
+/// (`lamp_file::light`).
 fn is_place(name: &str) -> bool {
-    is_mark(name) || is_rod(name)
+    is_mark(name) || is_rod(name) || crate::lamp_file::light(name).is_some()
 }
 
 /// Whether an attachment is a trim's part, by its name: measured with the body.

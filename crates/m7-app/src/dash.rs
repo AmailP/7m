@@ -659,7 +659,7 @@ fn update_dash(
             }
         }
         for (_, a, mut n) in arrows.iter_mut().filter(|a| *a.0 == view) {
-            let lit = car.lamps.flash(a.0);
+            let lit = car.lamps.flash(a.0, crate::lamps::of_kind(car.kind).flash);
             let c = match hover.0 == Some((view, Knob::Signal(a.0))) {
                 _ if lit => LAMP_ON,
                 true => NEEDLE,

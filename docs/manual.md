@@ -2084,8 +2084,8 @@ what is set on the HUD's clock (see [The HUD](#the-hud)). The sky, the sunlight 
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
 brightens over a few seconds after the sun has gone. The parking lot uses the same place.
-On `low` the painted sky is drawn instead and the time does not change the picture, and
-the web and iPad versions draw the painted midday sky (see
+On `low` the painted sky is drawn instead: midday until sunset, then the night comes as on the
+others. The web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 The clock moves the time up to 12 hours either way in 5-minute steps, and the date up
@@ -2131,7 +2131,7 @@ Every car has its lamps: low and high beam, tail and stop lamps, turn signals.
   the lamps.
 
 By day the lamps glow and light next to nothing. In the web build and on the iPad only the
-glow is drawn, and the lights are switched by keyboard.
+glow is drawn; the iPad has no dash, so there the lights need a keyboard.
 
 ### Reverse view
 
@@ -2413,9 +2413,9 @@ iPad versions and a distant haze in place of the real day's sky, with its atmosp
 light that adapts to the brightness, glow and tone mapping, and it draws every solid
 surface in its own colour, without light and shade: a wall facing the sun and one in its
 shade look alike. Glass, smoke and tyre prints in loose ground keep their light; a see-through car body
-too. There is no time of day on
-`low`: it is always a bright day, and the HUD's clock and `--time` only
-take effect on the other presets. A soft shade lies on the ground under the car, so it
+too. On `low` it is a bright
+midday until sunset; then the same night falls as on the other presets, and by night the solid
+surfaces are lit there too. A soft shade lies on the ground under the car, so it
 stands on the road. Picking `medium` or `high` brings the real sky and the light back at
 once, and the governor's steps do the same. The web, iPhone and iPad versions keep their
 lit painted sky on every preset.

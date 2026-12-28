@@ -439,6 +439,8 @@ def main():
     # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.08 opaque, by eye, where the body
     # is seen through.
     say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.08)
+    # The headlamps have the game's beam: no measured beam of a lamp of her years is here yet.
+    say_lamps()
     bpy.data.materials["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = GLASS
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))

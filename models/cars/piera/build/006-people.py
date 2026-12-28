@@ -14,4 +14,6 @@ say_dial("needle_speed", 120)
 say_gate([-9, -14, 9, -7, -9, -7, 9, 7, -9, 7])
 say_unshadowed("cabin", "cabin_trim")
 say_see_through(.12)
+# The headlamps are the 1960s', with a tungsten bulb (assumed): a derived beam, as its file says.
+say_lamps("tungsten-1960")
 write(sys.argv[sys.argv.index("--") + 1:])

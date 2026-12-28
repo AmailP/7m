@@ -174,7 +174,6 @@ fn dress(
             Option<&mut bevy::camera::Exposure>,
             Option<&mut AutoExposure>,
             Option<&mut DistanceFog>,
-            Has<bevy::camera::ShadowLodOrigin>,
             &Tonemapping,
         ),
         With<SceneLit>,
@@ -209,7 +208,7 @@ fn dress(
     } else {
         dusk.base_ev100()
     };
-    for (cam, exposure, meter, fog, lod, tones) in &mut cams {
+    for (cam, exposure, meter, fog, tones) in &mut cams {
         match exposure {
             Some(mut e) => e.ev100 = ev100,
             None => {
@@ -228,11 +227,6 @@ fn dress(
         }
         if let Some(mut f) = fog {
             f.color = fade_colour(day::srgb(day::HORIZON).to_linear(), FOG_NIGHT, n);
-        }
-        if !lod {
-            // (Which camera the lamps' shadows take the drawing distances from: without it the
-            // engine takes the one that draws to the window, the HUD's.)
-            commands.entity(cam).insert(bevy::camera::ShadowLodOrigin);
         }
         // (`low` has no tone mapping by day, `world::set_sky`; by night its lamps need it.)
         let want = if *on {
@@ -287,7 +281,7 @@ mod tests {
             assert_eq!(at(-60.0).night_under(painted), 1.0);
         }
         assert_eq!(at(NIGHT_DEG).sun(), (MOON_LUX, MOON_COLOUR));
-        assert_eq!(at(NIGHT_DEG).base_ev100(), NIGHT_EV100);
+        assert!((at(NIGHT_DEG).base_ev100() - NIGHT_EV100).abs() < 1e-5);
         for k in 0..700 {
             let (a, b) = (at(-k as f32 * 0.02), at(-(k + 1) as f32 * 0.02));
             assert!((a.base_ev100() - b.base_ev100()).abs() < 0.1);

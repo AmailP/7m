@@ -2720,7 +2720,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   and the car show none, and the picture darkens by about 5 %, the light the glow moves.
   The minimap keeps the painted midday's look under the real sky: its sun
   (`views::FlatSun`), ambient light and exposure are the painted sky's, the sun standing
-  where the real one does.
+  where the real one does (at night where the moon does, in midday's colour).
   At Bevy's default base exposure the sun's disc overflowed and the sky was above the
   bloom's firefly filter's knee, which flattened the sun to the sky's level, hence the
   base exposure above. The
@@ -2749,20 +2749,26 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   picture, between the tables' 5 for traffic at night and -3 to -2 for a moonlit land, where a
   real low beam looks as in the picture chosen by eye. The moon's place and the painted night's
   colours are chosen by eye.
-- **The cars' lamps (`lamps.rs`).** Where they are comes from the car's model file: the
-  body's connected pieces in the materials `lamp`, `red` and `amber`; what they are like from
-  `assets/lamps.json` (`lamp_file.rs`). A lit lamp is its own
-  piece drawn again 2 mm out, glowing. What it lights are spot lights: the dipped beam one a
-  lamp, its shape computed for each pixel (`dipped_beam.wesl`: cut-off 1 in 100
-  below the horizon, a 15 degree step up to the right); the main beam three a
-  lamp; the red lamps one a car. Their strengths are real, with their sources in the file: at the
-  peak a halogen lamp has 22,740 cd dipped and 75,000 cd on main beam, a tungsten one (la Piera,
-  il Bus) 15,300 and 37,500. One factor is left, an assumption: at night the main beam is drawn
+- **The cars' lamps (`lamps.rs`).** Where they are, where they point and how they shine comes from
+  the car's model file. A lit lamp is its own piece drawn again 2 mm out, glowing. What it lights
+  are spot lights: one with shadows for a headlamp in either beam, one without for each red or amber lamp.
+  A headlamp's light is a table of candela by angle (`assets/beams/`), looked up for each pixel
+  between its angles (`lamp_beam.wesl`). One table is measured: the median of the headlamps of
+  Europe's 20 best-selling cars of 2000 (report UMTRI-2001-19, University of Michigan), 18,900 cd
+  dipped and 48,500 cd on main beam. Its cut-off is that median's: softer than one lamp's, as the
+  report itself says. The tungsten table is derived: the same light by the share that the approval
+  rules ask of a tungsten lamp against a halogen one, two thirds on main beam, half at the dipped
+  beam's bright spot and up to 0.74 beside it; la Piera and il Bus have it, and it is the same for
+  both, since the rules do not tell a small lamp from a large one. Under 5 degrees down, on the road
+  nearer than some 7 m, there is no measurement: the lowest figures go on (assumed). The dipped beam
+  does not lean with the car in a bend. One
+  factor is no lamp's, an assumption: at night the main beam is drawn
   8.6 times stronger, since the picture has one exposure where the eye adapts to the dark far
-  road. The shape goes into
+  road. The tables go into
   the engine's own light shader when the game starts, since the engine's light pictures need
   a feature the Mac's graphics lack; if a newer engine has another shader the game says so
-  and the beam is a plain cone. Signals flash 90 times a minute (the rules allow 60 to
+  and the beam is a plain cone. Tail, stop and turn lamps have strengths inside the rules' limits.
+  Signals flash 90 times a minute (the rules allow 60 to
   120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are estimates.
 - **Limits.** The moon does not move, and there are no stars, clouds or street lamps. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole

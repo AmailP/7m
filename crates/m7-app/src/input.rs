@@ -1811,6 +1811,7 @@ mod tests {
     fn f_comma_and_period_work_the_lamps() {
         use crate::lamps::{Side, Switches};
         use bevy::prelude::KeyCode;
+        let of = crate::lamp_file::Flash { hz: 1.5, lit: 0.5 };
         let lamps = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.cars[0].lamps;
         let mut w = world(crate::sim::Sim::new());
         assert_eq!(lamps(&w), Switches::default());
@@ -1824,14 +1825,14 @@ mod tests {
         w.resource_mut::<crate::UiFlags>().paused = false;
         assert!(lamps(&w).on && !lamps(&w).high);
         press(&mut w, KeyCode::Comma);
-        assert!(lamps(&w).flash(Side::Left) && !lamps(&w).flash(Side::Right));
+        assert!(lamps(&w).flash(Side::Left, of) && !lamps(&w).flash(Side::Right, of));
         press(&mut w, KeyCode::Period);
-        assert!(lamps(&w).flash(Side::Right) && !lamps(&w).flash(Side::Left));
+        assert!(lamps(&w).flash(Side::Right, of) && !lamps(&w).flash(Side::Left, of));
         let was = lamps(&w);
         press(&mut w, KeyCode::KeyO);
         assert_eq!(lamps(&w), was);
         press(&mut w, KeyCode::Period);
-        assert!(!lamps(&w).flash(Side::Right) && lamps(&w).on);
+        assert!(!lamps(&w).flash(Side::Right, of) && lamps(&w).on);
     }
 
     #[test]

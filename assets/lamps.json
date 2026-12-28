@@ -1,41 +1,39 @@
 {
-  "bulbs": {
-    "halogen": {
-      "low": 22740, "high": 75000,
-      "basis": "low: median peak measured on sold cars' low beams, UMTRI-2004-23 (US, 12.8 V); high: assumed, inside the 30,000 to 150,000 cd of ECE Regulation 20 (1971, H4), and the US limit for each side from 1978"
+  "car": {
+    "light_head": {
+      "m7_low": { "beam": "halogen-2000", "strength": 1 },
+      "m7_high": { "beam": "halogen-2000", "strength": 1 }
     },
-    "tungsten": {
-      "low": 15300, "high": 37500,
-      "basis": "low: the halogen figure by the bulbs' flux, R2 675 lm to H4 1000 lm, in the same reflector (assumed); high: the US limit for each side until 1978"
+    "light_rear": {
+      "m7_tail": {
+        "cd": 4, "colour": [1, 0.0039, 0.0023],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      },
+      "m7_stop": {
+        "cd": 60, "colour": [1, 0.0039, 0.0023],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      }
+    },
+    "light_turn_front": {
+      "m7_turn": {
+        "cd": 175, "colour": [1, 0.19, 0],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      },
+      "m7_flash": { "per_minute": 90, "lit": 0.5 }
+    },
+    "light_turn_rear": {
+      "m7_turn": {
+        "cd": 50, "colour": [1, 0.19, 0],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      }
     }
   },
-  "cars": {
-    "scheggia": "halogen", "camoscio": "halogen", "piera": "tungsten",
-    "peperina": "halogen", "paciosa": "halogen", "bus": "tungsten"
+  "reach": { "low": 250, "high": 1200 },
+  "eye": {
+    "high": 8.6,
+    "why": "assumed, not the lamp's: the picture has one exposure, set by the bright road near the car, where the eye adapts to the dark far road it looks at; by it the high beam looks as in the picture chosen by eye"
   },
-  "low": {
-    "cones": [{ "share": 0.87, "reach": 250, "angles": [50, 50], "dip": 0.573, "splay": 0, "shadows": true }],
-    "shape": {
-      "rise": 15, "rise_to": 3, "edge": [-0.15, 0.3],
-      "bright": { "at": [1.5, -0.8], "width": [6, 1.5] },
-      "spread": { "share": 0.2, "width": 20, "fall": 3.5 },
-      "sides": [22, 48]
-    }
-  },
-  "high": {
-    "eye": 8.6,
-    "why": "assumed, not the lamp's: the picture has one exposure, set by the bright road near the car, where the eye adapts to the dark far road it looks at; by it the high beam looks as in the picture chosen by eye",
-    "cones": [
-      { "share": 1, "reach": 1200, "angles": [0, 7], "dip": -2, "splay": 3.5, "shadows": true },
-      { "share": 0.213, "reach": 800, "angles": [0, 19], "dip": -10, "splay": 8, "shadows": true },
-      { "share": 0.00167, "reach": 120, "angles": [4, 34], "dip": 6, "splay": 6, "shadows": false }
-    ]
-  },
-  "rear": {
-    "tail": 1.6, "stop": 24, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "brake": 0.02,
-    "basis": "a fifth of two lamps at the least that ECE Regulation 7 allows on their axis (4 and 60 cd each): the road is lit well below the axis (the fifth is assumed)"
-  },
-  "light": { "head": [1, 0.73, 0.42], "rear": [1, 0.0039, 0.0023] },
   "glow": { "head": [6, 5.4, 4.2], "tail": [0.45, 0.008, 0.005], "stop": [4, 0.1, 0.06], "turn": [4, 1.1, 0.03] },
-  "signal": { "per_minute": 90, "lit": 0.5, "set": 45, "free": 15 }
+  "brake": 0.02,
+  "stalk": { "set": 45, "free": 15 }
 }

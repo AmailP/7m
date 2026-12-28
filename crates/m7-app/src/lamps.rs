@@ -1,17 +1,18 @@
 //! The cars' lamps: dipped and main beam, tail and stop lamps, turn signals.
 //!
-//! Where they are comes from the car's own file (`CarLamps::of`): the pieces of its body in
-//! the materials `lamp`, `red` and `amber`. How they are switched is the simulated car's
-//! (`SimCar::lamps`). Their beams, colours and rhythm are data (`lamp_file`). What a lamp looks like lit is its own piece, drawn glowing; what it
-//! lights are spot lights, where there is a night to light (`sky::supported`).
+//! Where they are and how they shine comes from the car's own file (`CarLamps::of`): the pieces
+//! of its body in the materials `lamp`, `red` and `amber`, and the lamps' places with their beams
+//! (`lamp_file::LIGHTS`). How they are switched is the simulated car's (`SimCar::lamps`). What a
+//! lamp looks like lit is its own piece, drawn glowing; what it lights are spot lights, where
+//! there is a night to light (`sky::supported`).
 //!
 //! The lights have the lamps' own strengths, day and night. The lit faces are drawn as at night,
 //! and by day and at dusk taken back by the exposure (`set_lamps`).
 
 use crate::car_view::{BodyMode, SimCarOf, ViewSettings};
 use crate::dusk::Dusk;
-use crate::lamp_file::{lamps, Beam};
-use crate::models::{Material, Node, Pieces};
+use crate::lamp_file::{lamps, light, says, Cone, Flash, Head, Says, Table, LIGHTS, WIDEST};
+use crate::models::{Material, ModelFile, Node, Pieces};
 use crate::SimRes;
 use bevy::prelude::*;
 
@@ -58,10 +59,6 @@ pub struct Switches {
     signal: Option<Signal>,
 }
 
-fn signal() -> &'static crate::lamp_file::Signal {
-    &lamps().signal
-}
-
 impl Switches {
     pub const NAMES: [&str; 3] = ["off", "low", "high"];
 
@@ -100,16 +97,16 @@ impl Switches {
         let Some(s) = &mut self.signal else { return };
         s.on_for += dt;
         let into = wheel_deg * s.side.sign();
-        s.set |= into >= signal().set;
-        if s.set && into <= signal().free {
+        s.set |= into >= lamps().set;
+        if s.set && into <= lamps().free {
             self.signal = None;
         }
     }
 
-    /// Whether `side`'s turn signals are lit now (each flash begins lit).
-    pub fn flash(&self, side: Side) -> bool {
+    /// Whether `side`'s turn signals are lit now in the car's rhythm (each flash begins lit).
+    pub fn flash(&self, side: Side, of: Flash) -> bool {
         self.signal
-            .is_some_and(|s| s.side == side && (s.on_for * signal().hz).fract() < signal().lit)
+            .is_some_and(|s| s.side == side && (s.on_for * of.hz).fract() < of.lit)
     }
 }
 
@@ -123,67 +120,140 @@ struct Glow {
     nor: Vec<Vec3>,
 }
 
+/// A lamp that lights something, at the middle of its glass, foremost or rearmost.
+#[derive(Clone, Debug)]
+struct Lamp {
+    at: Vec3,
+    /// Where it points.
+    to: Vec3,
+    says: Says,
+}
+
 /// A car's lamps in its model's frame (X forwards, Y up, Z right); on the root of a drawn car,
 /// in the chassis'.
-#[derive(Component, Clone, Default)]
+#[derive(Component, Clone)]
 pub struct CarLamps {
-    /// The headlamps' foremost points at mid height, left and right.
-    heads: [Option<Vec3>; 2],
-    /// The middle between the red lamps, at their rearmost.
-    rear: Option<Vec3>,
-    /// The faces: headlamps, red lamps, the amber ones on the left and on the right.
-    faces: [Glow; 4],
+    lamps: Vec<Lamp>,
+    /// The turn signals' rhythm.
+    pub flash: Flash,
+    /// The lit faces: the headlamps with a dipped beam, those with a main beam alone, the red
+    /// lamps, the amber ones on the left and on the right.
+    faces: [Glow; 5],
 }
 
 /// The place of each kind in `CarLamps::faces`.
 const HEAD: usize = 0;
-const RED: usize = 1;
-const AMBER: usize = 2;
+const MAIN: usize = 1;
+const RED: usize = 2;
+const AMBER: usize = 3;
 
 /// How far a lit face stands off the lamp it covers [m].
 const OFF_THE_GLASS: f32 = 0.002;
+/// The farthest a lamp's place may be from the middle of its glass, seen from ahead [m]. (Less
+/// than from a headlamp to a fog lamp under it, 0.23 on il Camoscio.)
+const AT_ITS_GLASS: f32 = 0.1;
+
+/// The glass of a lamp: its material, its middle, foremost or rearmost, its size seen from ahead.
+struct Pane {
+    material: &'static str,
+    at: Vec3,
+    size: f32,
+    glow: Glow,
+}
 
 impl CarLamps {
-    /// The lamps on the nodes of a car's body. On each side the largest piece of `lamp` ahead
-    /// of the middle is the headlamp (a smaller one is a fog lamp); all the red behind it is
-    /// tail and stop lamp, all the amber turn signal.
-    pub fn of<'a>(body: impl Iterator<Item = &'a Node>, materials: &[Material]) -> CarLamps {
-        let mut out = CarLamps::default();
-        let mut heads: [(f32, Glow); 2] = Default::default();
-        for n in body {
-            for (material, glow) in pieces(n, materials) {
-                let (lo, hi) = glow.bounds();
-                let mid = (lo + hi) / 2.0;
-                let side = (mid.z > 0.0) as usize;
-                match material {
-                    "lamp" if mid.x > 0.0 => {
-                        let size = (hi - lo).y * (hi - lo).z;
-                        if size > heads[side].0 {
-                            out.heads[side] = Some(mid.with_x(hi.x));
-                            heads[side] = (size, glow);
-                        }
-                    }
-                    "red" if mid.x < 0.0 => {
-                        let was = out.rear.unwrap_or(mid.with_x(lo.x));
-                        out.rear = Some(Vec3::new(was.x.min(lo.x), (was.y + mid.y) / 2.0, 0.0));
-                        out.faces[RED].join(glow);
-                    }
-                    "amber" => out.faces[AMBER + side].join(glow),
-                    _ => {}
+    /// The lamps of a car's file: at its lamps' places, and where it has none of a kind, at the
+    /// body's glass, shining as the game has it. `body`: whether a node is of the body.
+    pub fn of(f: &ModelFile, body: impl Fn(&Node) -> bool) -> Result<CarLamps, Vec<String>> {
+        let mut panes = Vec::new();
+        for n in f.nodes.iter().filter(|n| body(n)) {
+            pieces(n, &f.materials, &mut panes);
+        }
+        let mut lamps: Vec<Lamp> = Vec::new();
+        let mut flash = None;
+        let mut bad = Vec::new();
+        for (kind, (base, material)) in LIGHTS.into_iter().enumerate() {
+            // (Red ahead is no tail lamp; the turn signals' amber is at both ends.)
+            let ahead = [true, false, true, false][kind];
+            let glass = |p: &&Pane| p.material == material && (p.at.x > 0.0) == ahead;
+            let mut own = Vec::new();
+            for n in f.nodes.iter().filter(|n| light(&n.name) == Some(kind)) {
+                let (at, to) = (n.at.translation, n.at.rotation * Vec3::X);
+                let near = |p: &Pane| (p.at - at).yz().length() < AT_ITS_GLASS;
+                if !panes.iter().filter(glass).any(near) {
+                    bad.push(format!(
+                        "node \"{}\": no glass of the body in `{material}` within {AT_ITS_GLASS} m \
+                         of it",
+                        n.name
+                    ));
+                }
+                match says(&n.name, kind, n.extras.as_ref()) {
+                    Ok(says) => own.push(Lamp { at, to, says }),
+                    Err(e) => bad.push(e),
                 }
             }
+            // (A place in the middle is one lamp.)
+            let beside = |l: &&Lamp| l.at.z.abs() > 0.01;
+            let across: Vec<Lamp> = (own.iter().filter(beside).cloned())
+                .map(|l| Lamp {
+                    at: l.at * Vec3::new(1.0, 1.0, -1.0),
+                    to: l.to * Vec3::new(1.0, 1.0, -1.0),
+                    ..l
+                })
+                .collect();
+            own.extend(across);
+            if own.is_empty() {
+                let says = says(base, kind, None).expect("the game's own");
+                for side in [-1.0, 1.0] {
+                    let at_side = panes.iter().filter(glass).filter(|p| p.at.z * side > 0.0);
+                    let largest = at_side.max_by(|a, b| a.size.total_cmp(&b.size));
+                    own.extend(largest.map(|p| Lamp {
+                        at: p.at,
+                        to: if ahead { Vec3::X } else { Vec3::NEG_X },
+                        says: says.clone(),
+                    }));
+                }
+            }
+            flash = flash.or(own.iter().find_map(|l| l.says.flash));
+            lamps.extend(own);
         }
-        for (_, glow) in heads {
-            out.faces[HEAD].join(glow);
+        if !bad.is_empty() {
+            return Err(bad);
         }
-        out
+        let mut faces: [Glow; 5] = Default::default();
+        for p in panes {
+            let to = match p.material {
+                "lamp" => {
+                    let near = |l: &&Lamp| (l.at - p.at).yz().length() < AT_ITS_GLASS;
+                    let head = |l: &&Lamp| l.says.low.is_some() || l.says.high.is_some();
+                    match lamps.iter().filter(head).find(near) {
+                        Some(l) if l.says.low.is_some() => HEAD,
+                        Some(_) => MAIN,
+                        None => continue,
+                    }
+                }
+                "red" if p.at.x < 0.0 => RED,
+                "amber" => AMBER + (p.at.z > 0.0) as usize,
+                _ => continue,
+            };
+            faces[to].join(p.glow);
+        }
+        let flash = flash.unwrap_or_else(|| {
+            let k = LIGHTS.iter().position(|(n, _)| *n == "light_turn_front");
+            let game = says("light_turn_front", k.expect("listed"), None).expect("the game's own");
+            game.flash.expect("the front turn signal has it")
+        });
+        Ok(CarLamps {
+            lamps,
+            flash,
+            faces,
+        })
     }
 
     /// The lamps with the model's frame at `offset` in the chassis'.
     pub fn placed(&self, offset: Vec3) -> CarLamps {
         let mut out = self.clone();
-        for p in (out.heads.iter_mut().flatten())
-            .chain(&mut out.rear)
+        for p in (out.lamps.iter_mut().map(|l| &mut l.at))
             .chain(out.faces.iter_mut().flat_map(|g| &mut g.pos))
         {
             *p += offset;
@@ -192,11 +262,18 @@ impl CarLamps {
     }
 }
 
-/// A node's faces in the three materials, piece by piece, in the model's frame.
-fn pieces<'a>(n: &Node, materials: &'a [Material]) -> Vec<(&'a str, Glow)> {
-    let mut out = Vec::new();
-    for name in ["lamp", "red", "amber"] {
-        let Some(m) = materials.iter().position(|m| m.name == name) else {
+/// The lamps of the car the run draws for `kind`.
+pub fn of_kind(kind: crate::cars::CarKind) -> &'static CarLamps {
+    let given = crate::models::in_use().and_then(|r| r.car(kind));
+    &given
+        .unwrap_or_else(|| crate::models::own_car(kind))
+        .lamps_lit
+}
+
+/// A node's glass in the three materials, piece by piece, in the model's frame.
+fn pieces(n: &Node, materials: &[Material], out: &mut Vec<Pane>) {
+    for material in ["lamp", "red", "amber"] {
+        let Some(m) = materials.iter().position(|m| m.name == material) else {
             continue;
         };
         let mesh = n.mesh.only(|t| n.mesh.material[t] == m);
@@ -207,10 +284,17 @@ fn pieces<'a>(n: &Node, materials: &'a [Material]) -> Vec<(&'a str, Glow)> {
             g.pos.push(n.at.transform_point((*p).into()));
             g.nor.push(n.at.rotation * Vec3::from(*d));
         }
-        let name = materials[m].name.as_str();
-        out.extend(glows.into_values().map(|g| (name, g)));
+        out.extend(glows.into_values().map(|glow| {
+            let (lo, hi) = glow.bounds();
+            let mid = (lo + hi) / 2.0;
+            Pane {
+                material,
+                at: mid.with_x(if mid.x > 0.0 { hi.x } else { lo.x }),
+                size: (hi - lo).y * (hi - lo).z,
+                glow,
+            }
+        }));
     }
-    out
 }
 
 impl Glow {
@@ -242,7 +326,7 @@ impl Glow {
 // What they light
 
 pub struct LampsPlugin {
-    /// The switches the run starts with (`--lights`); `None`: by the light.
+    /// The switches the run starts with (`--lights`); `None`: off.
     pub start: Option<Switches>,
     /// The turn signal it starts with (`--signal`).
     pub signal: Option<Side>,
@@ -274,12 +358,13 @@ impl Plugin for LampsPlugin {
 
 /// The lamps as the run starts them.
 fn start_lamps(mut start: ResMut<Start>, mut sim: ResMut<SimRes>) {
-    if let Some(side) = start.1.take() {
-        sim.0.cars[0].lamps.push(side);
-    }
-    if let Some(s) = start.0.take() {
-        for car in &mut sim.0.cars {
+    let (switches, signal) = (start.0.take(), start.1.take());
+    for car in &mut sim.0.cars {
+        if let Some(s) = switches {
             (car.lamps.on, car.lamps.high) = (s.on, s.high);
+        }
+        if let Some(side) = signal {
+            car.lamps.push(side);
         }
     }
 }
@@ -302,17 +387,72 @@ fn sort_lights_on_the_processor(set: Option<ResMut<bevy::light::cluster::GlobalC
     }
 }
 
-/// Where the engine's light shader takes a spot light's cone, and what stands there with the
-/// dipped beam's shape in it.
+/// The function by which the engine's light shader is known (the fog's shader has the next line
+/// too, not the function).
+const SPOT: &str = "fn spot_light(";
+/// Where it takes a spot light's cone, and what stands there with the headlamps' beams in it.
 const CONE: &str = "let spot_attenuation = attenuation * attenuation;";
-const CONE_AND_SHAPE: &str = "var spot_attenuation = attenuation * attenuation;
+const CONE_AND_BEAM: &str = "var spot_attenuation = attenuation * attenuation;
     if (*light).light_custom_data.z > 9000.0 {
-        spot_attenuation *= dipped_beam(spot_dir, -normalize(light_to_frag));
+        let widest = degrees(acos(-(*light).light_custom_data.w / (*light).light_custom_data.z));
+        spot_attenuation *=
+            beam_share(beam_of(widest), spot_dir, -normalize(light_to_frag));
     }";
 
-/// Adds the dipped beam's shape to the engine's spot lights: the engine's own light pictures
+/// The headlamps' beams of all the cars, each once.
+fn tables() -> Vec<&'static Table> {
+    let mut out: Vec<&Table> = Vec::new();
+    for kind in crate::cars::CarKind::ALL {
+        let says = of_kind(kind).lamps.iter().map(|l| &l.says);
+        for h in says.flat_map(|s| [s.low, s.high]).flatten() {
+            if !out.contains(&h.table) {
+                out.push(h.table);
+            }
+        }
+    }
+    out
+}
+
+/// By how much the cone of one beam is wider than that of the one before it in `tables` [deg]:
+/// by its cone the shader knows a light's beam. (The beams are dark from `WIDEST` on, so
+/// nothing is seen of it.)
+const STEP: f32 = 0.25;
+
+/// The half angle of the cone of the light with this beam [rad].
+fn widest(table: &Table, all: &[&Table]) -> f32 {
+    let i = all.iter().position(|t| *t == table).unwrap_or(0);
+    (WIDEST + (i as f32 + 1.0) * STEP).to_radians()
+}
+
+/// The beams' tables as the shader reads them (`lamp_beam.wesl`), and which one a cone means.
+fn tables_text(all: &[&Table]) -> String {
+    let (mut places, mut figures) = (Vec::new(), Vec::new());
+    for t in all {
+        let (columns, rows) = (t.across.len(), t.up.len());
+        places.push(format!("vec3<i32>({}, {columns}, {rows})", figures.len()));
+        let own = t.across.iter().chain(&t.up).chain(&t.shares);
+        figures.extend(own.map(|x| format!("{x:?}")));
+    }
+    format!(
+        "
+const BEAM_PLACES: array<vec3<i32>, {}> = array<vec3<i32>, {0}>({});
+const BEAM_FIGURES: array<f32, {}> = array<f32, {2}>({});
+
+fn beam_of(widest: f32) -> i32 {{
+    return clamp(i32(round((widest - {WIDEST:?}) / {STEP:?})) - 1, 0, {});
+}}
+",
+        places.len(),
+        places.join(", "),
+        figures.len(),
+        figures.join(", "),
+        places.len() - 1,
+    )
+}
+
+/// Adds the headlamps' beams to the engine's spot lights: the engine's own light pictures
 /// for this need a feature the Mac's graphics lack. A spot whose inner and outer angles are
-/// equal (its scale then is the engine's largest, 10,000) gets the shape; the others stay as
+/// equal (its scale then is the engine's largest, 10,000) gets the beam; the others stay as
 /// they are.
 fn patch_light_shader(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local<u32>) {
     use bevy::shader::Source;
@@ -323,18 +463,21 @@ fn patch_light_shader(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local
     };
     *frames += 1;
     let found = shaders.iter().find_map(|(id, s)| match &s.source {
-        Source::Wesl(t) | Source::Wgsl(t) if t.contains(CONE) => Some((id, t.to_string())),
+        Source::Wesl(t) | Source::Wgsl(t) if t.contains(SPOT) && t.contains(CONE) => {
+            Some((id, t.to_string()))
+        }
         _ => None,
     });
     let Some((id, text)) = found else {
         if *frames == LAST {
-            error!("the dipped beam has no shape: the engine's light shader has changed");
+            error!("the headlamps' beams have no shape: the engine's light shader has changed");
         }
         return;
     };
     *frames = LAST;
-    let text =
-        text.replace(CONE, CONE_AND_SHAPE) + &lamps().shape + include_str!("dipped_beam.wesl");
+    let text = text.replace(CONE, CONE_AND_BEAM)
+        + include_str!("lamp_beam.wesl")
+        + &tables_text(&tables());
     if let Some(mut s) = shaders.get_mut(id) {
         s.source = match s.source {
             Source::Wesl(_) => Source::Wesl(text.into()),
@@ -343,16 +486,25 @@ fn patch_light_shader(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local
     };
 }
 
-/// A headlamp's light of car `car`: which cone, and the lamp's side (-1 left, 1 right).
-#[derive(Component)]
-struct HeadLight {
-    car: usize,
-    cone: usize,
-    side: f32,
+/// When a lamp's light is on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum When {
+    Low,
+    High,
+    Tail,
+    Stop,
+    Turn(Side),
 }
-/// The red lamps' light of a car.
+
+/// A light of car `car`, `cd` strong.
 #[derive(Component)]
-struct RearLight(usize);
+struct LampLight {
+    car: usize,
+    when: When,
+    cd: f32,
+    shadows: bool,
+}
+
 /// The lit faces of a car, one kind (`CarLamps::faces`).
 #[derive(Component)]
 struct Face {
@@ -367,9 +519,7 @@ fn fit_lamps(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let figures = lamps();
-    let cones = |b: &Beam| b.cones.len();
-    let cones = cones(&figures.low).max(cones(&figures.high));
+    let tables = tables();
     for (root, of, lamps) in &cars {
         let car = of.0;
         for (kind, glow) in lamps.faces.iter().enumerate() {
@@ -393,41 +543,74 @@ fn fit_lamps(
         if !crate::sky::supported() {
             continue;
         }
-        for (side, at) in [-1.0, 1.0].into_iter().zip(lamps.heads) {
-            let Some(at) = at else { continue };
-            for cone in 0..cones {
-                commands.spawn((
-                    ChildOf(root),
-                    HeadLight { car, cone, side },
-                    SpotLight {
-                        color: figures.head_colour.into(),
-                        radius: 0.08,
-                        ..default()
-                    },
-                    // (just ahead of the glass, so the body does not shade it)
-                    Transform::from_translation(at + Vec3::X * 0.06),
-                    Visibility::Hidden,
-                ));
-            }
-        }
-        if let Some(at) = lamps.rear {
+        let all = lamps.lamps.iter();
+        for (l, when, colour, c) in all.flat_map(|l| lights(l, &tables)) {
+            // (Its axis dips and turns outwards from where the lamp points.)
+            let ((sin, cos), side) = (c.splay.sin_cos(), l.at.z.signum());
+            let to = (l.to * cos + Vec3::Z * side * sin) * c.dip.cos() - Vec3::Y * c.dip.sin();
             commands.spawn((
                 ChildOf(root),
-                RearLight(car),
+                LampLight {
+                    car,
+                    when,
+                    cd: c.cd,
+                    shadows: c.shadows,
+                },
                 SpotLight {
-                    color: figures.rear_colour.into(),
-                    range: figures.rear.reach,
-                    radius: 0.3,
-                    inner_angle: figures.rear.angles[0],
-                    outer_angle: figures.rear.angles[1],
+                    color: colour.into(),
+                    intensity: c.cd * LUMENS,
+                    range: c.reach,
+                    radius: if l.at.x > 0.0 { 0.08 } else { 0.3 },
+                    inner_angle: c.angles[0],
+                    outer_angle: c.angles[1],
                     ..default()
                 },
-                Transform::from_translation(at - Vec3::X * 0.05)
-                    .looking_to(Vec3::new(-1.0, -figures.rear.dip.tan(), 0.0), Vec3::Y),
+                // (just off the glass, so the body does not shade it)
+                Transform::from_translation(l.at + l.to * 0.06).looking_to(to, Vec3::Y),
                 Visibility::Hidden,
             ));
         }
     }
+}
+
+/// The engine's measure of a light [lm] for one candela.
+const LUMENS: f32 = 4.0 * std::f32::consts::PI;
+
+/// The lights of a lamp: when each is on, its colour and its cone.
+fn lights<'a>(l: &'a Lamp, all: &[&Table]) -> Vec<(&'a Lamp, When, LinearRgba, Cone)> {
+    let mut out = Vec::new();
+    let [low, high] = lamps().reach;
+    let mut head = |h: &Head, when, reach| {
+        let cone = Cone {
+            cd: h.table.peak * h.strength,
+            reach,
+            angles: [widest(h.table, all); 2],
+            dip: 0.0,
+            splay: 0.0,
+            shadows: true,
+        };
+        out.push((l, when, h.colour, cone));
+    };
+    if let Some(h) = &l.says.low {
+        head(h, When::Low, low);
+    }
+    if let Some(h) = &l.says.high {
+        head(h, When::High, high);
+    }
+    let side = if l.at.z < 0.0 {
+        Side::Left
+    } else {
+        Side::Right
+    };
+    for (beam, when) in [
+        (&l.says.tail, When::Tail),
+        (&l.says.stop, When::Stop),
+        (&l.says.turn, When::Turn(side)),
+    ] {
+        let Some(b) = beam else { continue };
+        out.extend(b.cones.iter().map(|c| (l, when, b.colour, *c)));
+    }
+    out
 }
 
 fn show(on: bool) -> Visibility {
@@ -446,14 +629,10 @@ fn set_lamps(
     dusk: Res<Dusk>,
     rewind: Res<crate::telemetry::Rewind>,
     view: Res<ViewSettings>,
-    mut heads: Query<
-        (&HeadLight, &mut SpotLight, &mut Transform, &mut Visibility),
-        Without<RearLight>,
-    >,
-    mut rears: Query<(&RearLight, &mut SpotLight, &mut Visibility), Without<HeadLight>>,
+    mut lights: Query<(&LampLight, &mut SpotLight, &mut Visibility)>,
     mut faces: Query<
         (&Face, &MeshMaterial3d<StandardMaterial>, &mut Visibility),
-        (Without<HeadLight>, Without<RearLight>),
+        Without<LampLight>,
     >,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -463,50 +642,42 @@ fn set_lamps(
     let lit = night > 0.0 || crate::sky::enabled();
     let shadows = crate::quality::current().shadow().is_some();
     let braking = |i: usize| match rewind.shown_of(i) {
-        Some(v) => v.ch[crate::rewind::ch::BRK] > figures.rear.brake,
-        None => sim.0.cars[i].controls.brake as f32 > figures.rear.brake,
+        Some(v) => v.ch[crate::rewind::ch::BRK] >= figures.brake,
+        None => sim.0.cars[i].controls.brake as f32 >= figures.brake,
     };
-    let lumens = |cd: f32| cd * 4.0 * std::f32::consts::PI;
-    for (h, mut light, mut at, mut seen) in &mut heads {
-        let s = sim.0.cars[h.car].lamps;
-        let bulb = figures.bulb(sim.0.cars[h.car].kind);
-        let (beam, peak) = if s.high {
-            (&figures.high, bulb.high)
-        } else {
-            (&figures.low, bulb.low)
+    for (l, mut light, mut seen) in &mut lights {
+        let car = &sim.0.cars[l.car];
+        let (s, stop) = (&car.lamps, braking(l.car));
+        let on = match l.when {
+            When::Low => s.on && !s.high,
+            When::High => s.on && s.high,
+            When::Tail => s.on && !stop,
+            When::Stop => stop,
+            When::Turn(side) => s.flash(side, of_kind(car.kind).flash),
         };
-        let cone = beam.cones.get(h.cone).filter(|_| s.on && lit);
-        seen.set_if_neq(show(cone.is_some()));
-        let Some(c) = cone else { continue };
-        light.intensity = lumens(peak * c.share * beam.eye.powf(night));
-        light.range = c.reach;
-        [light.inner_angle, light.outer_angle] = c.angles;
-        light.shadow_maps_enabled = shadows && c.shadows;
-        let (sin, cos) = c.dip.sin_cos();
-        let (out, ahead) = (h.side * c.splay).sin_cos();
-        at.rotation = Transform::default()
-            .looking_to(Vec3::new(cos * ahead, -sin, cos * out), Vec3::Y)
-            .rotation;
-    }
-    for (of, mut light, mut seen) in &mut rears {
-        let stop = braking(of.0);
-        light.intensity = lumens(if stop {
-            figures.rear.stop
+        seen.set_if_neq(show(on && lit));
+        let eye = if l.when == When::High {
+            figures.eye
         } else {
-            figures.rear.tail
-        });
-        seen.set_if_neq(show(lit && (stop || sim.0.cars[of.0].lamps.on)));
+            1.0
+        };
+        let (strong, shaded) = (l.cd * LUMENS * eye.powf(night), shadows && l.shadows);
+        if (light.intensity, light.shadow_maps_enabled) != (strong, shaded) {
+            (light.intensity, light.shadow_maps_enabled) = (strong, shaded);
+        }
     }
     let body = view.body_mode != BodyMode::FrameOnly;
     let share = (-dusk.meter_opens()).exp2();
     for (f, m, mut seen) in &mut faces {
         let s = &sim.0.cars[f.car].lamps;
+        let flash = |side| s.flash(side, of_kind(sim.0.cars[f.car].kind).flash);
         let glow = match f.kind {
             HEAD => s.on.then_some(figures.glow.head),
+            MAIN => (s.on && s.high).then_some(figures.glow.head),
             RED if braking(f.car) => Some(figures.glow.stop),
             RED => s.on.then_some(figures.glow.tail),
-            AMBER => s.flash(Side::Left).then_some(figures.glow.turn),
-            _ => s.flash(Side::Right).then_some(figures.glow.turn),
+            AMBER => flash(Side::Left).then_some(figures.glow.turn),
+            _ => flash(Side::Right).then_some(figures.glow.turn),
         };
         seen.set_if_neq(show(body && glow.is_some()));
         let Some(glow) = glow else { continue };
@@ -527,29 +698,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_key_goes_round_and_the_beam_stays() {
+    fn the_key_goes_round() {
         let mut s = Switches::default();
         for want in ["low", "high", "off"] {
             s.step();
             assert_eq!(s, Switches::parse(want).unwrap(), "{want}");
         }
-        s.high = true;
-        s.on = true;
-        s.on = false;
-        assert!(s.high);
         assert_eq!(Switches::parse("on"), None);
     }
 
     #[test]
     fn the_stalk_flashes_and_comes_back_after_the_bend() {
+        let f = Flash { hz: 1.5, lit: 0.5 };
         let mut s = Switches::default();
         s.push(Side::Left);
-        assert!(s.flash(Side::Left) && !s.flash(Side::Right));
+        assert!(s.flash(Side::Left, f) && !s.flash(Side::Right, f));
         // Half a flash later it is dark, a whole one later lit.
-        s.tick(0.5 / signal().hz + 0.01, 0.0);
-        assert!(!s.flash(Side::Left));
-        s.tick(0.5 / signal().hz, 0.0);
-        assert!(s.flash(Side::Left));
+        s.tick(0.5 / f.hz + 0.01, 0.0);
+        assert!(!s.flash(Side::Left, f));
+        s.tick(0.5 / f.hz, 0.0);
+        assert!(s.flash(Side::Left, f));
         // A lane's worth of steering, or the wrong way: it stays.
         for wheel in [-30.0, 0.0, 200.0, 0.0] {
             s.tick(0.0, wheel);
@@ -564,30 +732,41 @@ mod tests {
         // Pushed twice: off; pushed the other way: across.
         s.push(Side::Left);
         s.push(Side::Right);
-        assert!(s.flash(Side::Right) && !s.flash(Side::Left));
+        assert!(s.flash(Side::Right, f) && !s.flash(Side::Left, f));
         s.push(Side::Right);
         assert!(s.signal.is_none());
     }
 
-    /// Every car's own file has two headlamps, red lamps at the tail, and amber ones front and
-    /// rear on both sides, mirrored.
+    /// A car's file of the game's, as read.
+    fn file(kind: crate::cars::CarKind) -> ModelFile {
+        let contract = crate::model_contract::driven(kind);
+        crate::models::read("test", crate::model_files::car(kind), &contract).unwrap()
+    }
+
+    /// Every car's own file says how its lamps shine, each lamp stands at its glass, and it has
+    /// two headlamps, red lamps at the tail, and amber ones front and rear on both sides.
     #[test]
     fn every_car_has_its_lamps() {
         for kind in crate::cars::CarKind::ALL {
-            let l = &crate::models::own_car(kind).lamps_lit;
-            let [Some(a), Some(b)] = l.heads else {
-                panic!("{kind:?}: {:?}", l.heads)
-            };
-            assert!(
-                (a - b * Vec3::new(1.0, 1.0, -1.0)).length() < 0.01,
-                "{kind:?}"
-            );
-            assert!(
-                a.x > 1.0 && (0.4..1.0).contains(&a.y) && a.z < -0.3,
-                "{kind:?}: {a}"
-            );
-            let rear = l.rear.unwrap_or_else(|| panic!("{kind:?}: no red lamps"));
-            assert!(rear.x < -1.0, "{kind:?}: {rear}");
+            let f = file(kind);
+            for (name, _) in LIGHTS {
+                let node = f.nodes.iter().find(|n| n.name == name);
+                assert!(node.is_some(), "{kind:?} has no {name}");
+            }
+            let l = of_kind(kind);
+            let count = |has: fn(&Says) -> bool| l.lamps.iter().filter(|l| has(&l.says)).count();
+            assert_eq!(count(|s| s.low.is_some()), 2, "{kind:?}");
+            assert!(count(|s| s.high.is_some()) >= 2, "{kind:?}");
+            assert_eq!(count(|s| s.tail.is_some() && s.stop.is_some()), 2);
+            assert_eq!(count(|s| s.turn.is_some()), 4, "{kind:?}");
+            for h in l.lamps.iter().filter(|l| l.says.low.is_some()) {
+                let at = h.at;
+                assert!(
+                    at.x > 1.0 && (0.4..1.0).contains(&at.y) && at.z.abs() > 0.3,
+                    "{kind:?}: {at}"
+                );
+            }
+            assert!(!l.faces[HEAD].pos.is_empty() && !l.faces[RED].pos.is_empty());
             for (side, g) in [-1.0, 1.0].into_iter().zip(&l.faces[AMBER..]) {
                 assert!(g.pos.iter().all(|p| p.z * side > 0.0), "{kind:?}");
                 let (lo, hi) = g.bounds();
@@ -596,9 +775,52 @@ mod tests {
         }
     }
 
-    /// What is lit on a car at a height of the sun: its headlamps' lights, its rear light's
-    /// strength [cd], its lit faces by kind.
-    fn lit(sun_deg: f32, switches: Switches, brake: f64) -> (usize, Option<f32>, Vec<usize>) {
+    /// A file without places for its lamps has them at its glass, as the game has them; a place
+    /// away from any glass, and a wrong figure, are refused with the node's name.
+    #[test]
+    fn a_car_that_says_nothing_has_the_games_lamps() {
+        use serde_json::json;
+        let kind = crate::cars::CarKind::Camoscio;
+        let body = |n: &Node| n.name == "body";
+        let at = |l: &CarLamps| l.lamps.iter().map(|l| l.at).collect::<Vec<_>>();
+        let own = of_kind(kind);
+        let mut f = file(kind);
+        f.nodes.retain(|n| light(&n.name).is_none());
+        let bare = CarLamps::of(&f, body).unwrap();
+        assert_eq!(bare.lamps.len(), own.lamps.len());
+        for (a, b) in at(&bare).iter().zip(at(own)) {
+            assert!((*a - b).yz().length() < 0.02, "{a} {b}");
+        }
+        let game = says("light_head", 0, None).unwrap();
+        assert!(bare.lamps[0].says == game && bare.flash == own.flash);
+        assert_eq!(bare.faces[HEAD].pos.len(), own.faces[HEAD].pos.len());
+        let mut with = |y: f32, extras| {
+            f.nodes.push(Node {
+                name: "light_head".into(),
+                at: Transform::from_translation(own.lamps[0].at.with_y(y)),
+                parent: None,
+                mesh: Default::default(),
+                extras: Some(extras),
+            });
+            let made = CarLamps::of(&f, body);
+            f.nodes.pop();
+            made.err().unwrap_or_default().concat()
+        };
+        let y = own.lamps[0].at.y;
+        assert_eq!(with(y, json!({})), "");
+        for (y, extras, what) in [
+            (y + 0.5, json!({}), "no glass"),
+            (y, json!({ "m7_low": { "strength": 0 } }), "m7_low.strength"),
+            (y, json!({ "m7_low": { "beam": "x" } }), "\"x\""),
+        ] {
+            let e = with(y, extras);
+            assert!(e.contains("light_head") && e.contains(what), "{e}");
+        }
+    }
+
+    /// What is lit on a car at a height of the sun: when its lit lights are on, each lamp's
+    /// once, and its lit faces by kind.
+    fn lit(sun_deg: f32, switches: Switches, brake: f64) -> (Vec<When>, Vec<usize>) {
         use bevy::ecs::system::RunSystemOnce;
         let mut sim = crate::sim::Sim::new();
         sim.cars[0].lamps = switches;
@@ -615,46 +837,55 @@ mod tests {
         w.run_system_once(fit_lamps).unwrap();
         w.run_system_once(set_lamps).unwrap();
         let on = |v: &Visibility| *v != Visibility::Hidden;
-        let mut q = w.query_filtered::<&Visibility, With<HeadLight>>();
-        let heads = q.iter(&w).filter(|v| on(v)).count();
-        let mut q = w.query_filtered::<(&SpotLight, &Visibility), With<RearLight>>();
-        let rear = q.iter(&w).find(|(_, v)| on(v));
-        let rear = rear.map(|(l, _)| l.intensity / (4.0 * std::f32::consts::PI));
+        let mut q = w.query::<(&LampLight, &Visibility)>();
+        let mut lights: Vec<_> = (q.iter(&w).filter(|(_, v)| on(v)))
+            .map(|(l, _)| l.when)
+            .collect();
+        lights.sort_by_key(|w| format!("{w:?}"));
         let mut q = w.query::<(&Face, &Visibility)>();
         let mut faces: Vec<_> = (q.iter(&w).filter(|(_, v)| on(v)))
             .map(|(f, _)| f.kind)
             .collect();
         faces.sort_unstable();
-        (heads, rear, faces)
+        (lights, faces)
     }
 
-    /// At dusk and at night alike: nothing is lit unless it is switched on, the stop lamps
-    /// follow the pedal alone, and the beams are the ones of the file on both sides.
+    /// At dusk and at night alike: nothing is lit unless it is switched on, and the stop lamps
+    /// follow the pedal alone.
     #[test]
     fn the_lamps_are_lit_as_switched_and_braked() {
-        let f = lamps();
-        let near = |got: Option<f32>, want: f32| got.is_some_and(|g| (g / want - 1.0).abs() < 1e-3);
+        let foot = lamps().brake as f64;
         let at = |name: &str| Switches::parse(name).unwrap();
+        let kind = crate::sim::Sim::new().cars[0].kind;
+        let own = &of_kind(kind).lamps;
+        let high = own.iter().filter(|l| l.says.high.is_some()).count();
         for sun in [-60.0, -8.0] {
             // Dark, also with a foot that only rests on the pedal.
-            for foot in [0.0, f.rear.brake as f64 * 0.99] {
-                assert_eq!(lit(sun, at("off"), foot), (0, None, vec![]), "{sun} {foot}");
+            for foot in [0.0, foot * 0.99] {
+                assert_eq!(lit(sun, at("off"), foot), (vec![], vec![]), "{sun} {foot}");
             }
-            let (heads, rear, faces) = lit(sun, at("off"), 0.5);
-            assert_eq!((heads, faces), (0, vec![RED]), "{sun}");
-            assert!(near(rear, f.rear.stop), "{sun}: {rear:?}");
-            for (name, beam) in [("low", &f.low), ("high", &f.high)] {
-                for (foot, want) in [(0.0, f.rear.tail), (0.5, f.rear.stop)] {
-                    let (heads, rear, faces) = lit(sun, at(name), foot);
-                    assert_eq!(heads, 2 * beam.cones.len(), "{sun} {name}");
+            let braked = lit(sun, at("off"), 0.5);
+            assert_eq!(braked, (vec![When::Stop; 2], vec![RED]), "{sun}");
+            for (name, beam, n) in [("low", When::Low, 2), ("high", When::High, high)] {
+                for (foot, red) in [(0.0, When::Tail), (0.5, When::Stop)] {
+                    let (lights, faces) = lit(sun, at(name), foot);
+                    assert_eq!(
+                        lights,
+                        [vec![beam; n], vec![red; 2]].concat(),
+                        "{sun} {name}"
+                    );
                     assert_eq!(faces, [HEAD, RED], "{sun} {name}");
-                    assert!(near(rear, want), "{sun} {name} {foot}: {rear:?}");
                 }
             }
             for (side, k) in [(Side::Left, AMBER), (Side::Right, AMBER + 1)] {
                 let mut s = at("off");
                 s.push(side);
-                assert_eq!(lit(sun, s, 0.0), (0, None, vec![k]), "{sun} {side:?}");
+                let signal = lit(sun, s, 0.0);
+                assert_eq!(
+                    signal,
+                    (vec![When::Turn(side); 2], vec![k]),
+                    "{sun} {side:?}"
+                );
             }
         }
     }
@@ -682,13 +913,25 @@ mod tests {
         assert!(set.gpu_clustering.is_none() && set.supports_storage_buffers);
     }
 
-    /// The dipped beam's shape goes into the engine's light shader once, with its figures.
+    /// Each headlamp points ahead and each lamp of the tail back, on both sides alike.
     #[test]
-    fn the_dipped_beam_is_put_into_the_light_shader() {
+    fn the_lamps_point_where_their_places_do() {
+        for kind in crate::cars::CarKind::ALL {
+            for l in &of_kind(kind).lamps {
+                let ahead = Vec3::X * l.at.x.signum();
+                assert!(l.to.distance(ahead) < 1e-3, "{kind:?}: {} {}", l.at, l.to);
+            }
+        }
+    }
+
+    /// The headlamps' beams go into the engine's light shader once, with their figures.
+    #[test]
+    fn the_beams_are_put_into_the_light_shader() {
         use bevy::ecs::system::RunSystemOnce;
         let mut shaders = Assets::<Shader>::default();
-        let other = shaders.add(Shader::from_wgsl("fn other() {}", "other.wgsl"));
-        let light = format!("fn spot_light() {{\n    {CONE}\n}}\n");
+        let fog = format!("fn fog() {{\n    {CONE}\n}}\n");
+        let other = shaders.add(Shader::from_wgsl(fog.clone(), "fog.wgsl"));
+        let light = format!("{SPOT}) {{\n    {CONE}\n}}\n");
         let light = shaders.add(Shader::from_wgsl(light, "light.wgsl"));
         let mut w = World::new();
         w.insert_resource(shaders);
@@ -697,9 +940,125 @@ mod tests {
             let all = w.resource::<Assets<Shader>>();
             all.get(h).unwrap().source.as_str().to_string()
         };
-        assert_eq!(text(&other), "fn other() {}");
+        assert_eq!(text(&other), fog);
         let light = text(&light);
-        assert!(!light.contains(CONE) && light.contains(CONE_AND_SHAPE));
-        assert!(light.contains(&lamps().shape) && light.contains("fn dipped_beam("));
+        assert!(!light.contains(CONE) && light.contains(CONE_AND_BEAM));
+        assert!(light.contains("fn beam_share("));
+        // Every car's beams are there, and a light's cone says which: no two the same.
+        let all = tables();
+        assert!(all.len() >= 2 && light.contains(&tables_text(&all)));
+        let cones: Vec<_> = all.iter().map(|t| widest(t, &all).to_degrees()).collect();
+        for (i, c) in cones.iter().enumerate() {
+            let read = ((c - WIDEST) / STEP).round() as usize;
+            assert!(read == i + 1 && *c < 80.0, "{c}");
+        }
+    }
+
+    /// What the graphics card makes of the beams is what their tables say: the shader's own
+    /// lines, run there for a lamp that points north and a little down, at each table's own
+    /// angles, between them and beyond them. (Needs a graphics card: run by name, `--ignored`.)
+    #[test]
+    #[ignore = "needs a graphics card"]
+    fn a_lamp_gives_what_its_table_says() {
+        use bevy::render::render_resource::*;
+        let all = tables();
+        let axis = Vec3::new(0.0, -0.02, -1.0).normalize();
+        let right = axis.cross(Vec3::Y).normalize();
+        let up = right.cross(axis);
+        let mut asked = Vec::new();
+        for (k, t) in all.iter().enumerate() {
+            let own = (t.across.iter().step_by(3)).flat_map(|h| t.up.iter().map(|v| (*h, *v)));
+            let more = [
+                (0.3, -0.7),
+                (-3.3, -1.9),
+                (7.7, 0.4),
+                (-20.0, -12.0),
+                (3.0, 11.0),
+            ];
+            asked.extend(own.chain(more).map(|(h, v)| (k, h, v)));
+        }
+        let mut data: Vec<f32> = axis.extend(0.0).to_array().to_vec();
+        for (k, h, v) in &asked {
+            let ((sh, ch), (sv, cv)) = (h.to_radians().sin_cos(), v.to_radians().sin_cos());
+            let d = (right * sh + axis * ch) * cv + up * sv;
+            data.extend(d.extend(widest(all[*k], &all).to_degrees()).to_array());
+        }
+        let bytes: Vec<u8> = data.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let text = format!(
+            "@group(0) @binding(0) var<storage, read_write> data: array<vec4<f32>>;
+            @compute @workgroup_size(1)
+            fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
+                let d = data[id.x + 1u];
+                data[id.x + 1u].x = beam_share(beam_of(d.w), data[0].xyz, d.xyz);
+            }}
+            {}{}",
+            include_str!("lamp_beam.wesl"),
+            tables_text(&all)
+        );
+        let made = bevy::tasks::block_on(bevy::render::renderer::initialize_renderer(
+            bevy::render::settings::Backends::all(),
+            None,
+            &Default::default(),
+        ));
+        let (device, queue) = (&made.0, &made.1);
+        let buffer = |usage, bytes: &[u8]| {
+            device.create_buffer_with_data(&BufferInitDescriptor {
+                label: None,
+                contents: bytes,
+                usage,
+            })
+        };
+        let store = buffer(BufferUsages::STORAGE | BufferUsages::COPY_SRC, &bytes);
+        let back = buffer(
+            BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+            &vec![0; bytes.len()],
+        );
+        let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {
+            label: None,
+            source: ShaderSource::Wgsl(text.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let layout: BindGroupLayout = pipeline.get_bind_group_layout(0).into();
+        let group = device.create_bind_group(
+            None,
+            &layout,
+            &[BindGroupEntry {
+                binding: 0,
+                resource: store.as_entire_binding(),
+            }],
+        );
+        let mut orders = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = orders.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(asked.len() as u32, 1, 1);
+        }
+        orders.copy_buffer_to_buffer(&store, 0, &back, 0, bytes.len() as u64);
+        queue.submit([orders.finish()]);
+        back.slice(..).map_async(MapMode::Read, |r| r.unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        let got = back.slice(..).get_mapped_range().unwrap().to_vec();
+        for (i, (k, h, v)) in asked.iter().enumerate() {
+            let at = (i + 1) * 16;
+            let share = f32::from_le_bytes(got[at..at + 4].try_into().unwrap());
+            let off = (h.to_radians().cos() * v.to_radians().cos())
+                .acos()
+                .to_degrees();
+            let x = ((off - 40.0) / 10.0).clamp(0.0, 1.0);
+            let want = all[*k].cd(*h, *v) * (1.0 - x * x * (3.0 - 2.0 * x));
+            let cd = share * all[*k].peak;
+            assert!(
+                (cd - want).abs() <= 0.01 * want + 0.1,
+                "beam {k}, {h} {v}: {cd}, {want}"
+            );
+        }
     }
 }

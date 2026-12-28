@@ -472,22 +472,48 @@ the camera's own piece still cast.
 
 ### The cars' lamps
 
-Where a car's lamps stand is in its model file: its body's pieces in the materials `lamp` (the
-largest ahead on each side is the headlamp), `red` (at the back: tail and stop lamps) and
-`amber` (turn signals, by side). What they are like, for every car, is
-[`assets/lamps.json`](../assets/lamps.json), built into the game; `M7_LAMPS=FILE` tries another
-file, and a mistake in it is named with its line and field. Angles are in degrees, strengths in
-candela, reaches in metres, colours linear.
+Each car's model file says where its lamps are, where they point and how they shine: places
+without faces, `light_head`, `light_rear`, `light_turn_front` and `light_turn_rear`, on the car's
+left or in its middle (the game sets the right one opposite; `light_head_2` is a second pair).
+A lamp stands at its glass, a piece of the body in the material `lamp`, `red` or `amber`, and
+lights along its node's own forwards. `say_lamps` in `models/shared/game.py` writes them, and a
+new car brings its lights with its file.
 
-| Under | Field | Says |
+A headlamp's light is a file of [`assets/beams/`](../assets/beams), which the car's file names:
+candela by angle, for the low and the high beam, on angles of the file's own. With `--models DIR`,
+`DIR/beams/NAME.json` is read beside the game's.
+
+| Beam | What it is | Cars |
 | --- | --- | --- |
-| `bulbs`, `cars` | | a headlamp's real peak in candela, low and high, by kind of bulb; which bulb each car has |
-| `low`, `high` | `cones` | the lights of each headlamp: `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` below the horizon, `splay` outwards, whether it casts `shadows` |
-| | `eye` | how many times stronger than it is the beam is drawn at night (1 if left out; an assumption, not the lamp's) |
-| `low` | `shape` | the dipped beam's own shape: the cut-off's `rise` to the right, how far up it goes and how soft its `edge` is, the `bright` spot, the `spread` round it, where the `sides` fade |
-| `rear` | | the red light on the road: `tail` and `stop`, and the brake pedal's travel that lights the stop lamps |
-| `light`, `glow` | | the light's colours, and the lit faces' as drawn |
-| `signal` | | flashes `per_minute`, the `lit` share, and the steering wheel's turn that sets the self-cancelling and lets it go |
+| `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; and, as the game's own beam, la Scheggia, il Camoscio and la Paciosa, whose lamps are older than it |
+| `tungsten-1960` | derived from it by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, il Bus |
+
+Each file says in words where its figures come from and what is assumed.
+
+[`assets/lamps.json`](../assets/lamps.json), built into the game, has the rest; `M7_LAMPS=FILE`
+tries another file. A mistake in it is named with its line and field, one in a car's file with
+its node and field. Angles are in degrees, strengths in candela, reaches in metres, colours linear.
+
+| Under | Says |
+| --- | --- |
+| `car` | what a car is taken to say where its file says nothing: the same names, the same fields |
+| `reach` | how far the game follows the `low` and the `high` beam |
+| `eye` | how many times stronger than it is the high beam is drawn at night (an assumption, not the lamp's) |
+| `glow` | the lit faces' colours, as drawn |
+| `brake` | the brake pedal's travel that lights the stop lamps |
+| `stalk` | the steering wheel's turn that sets the turn signal's self-cancelling and lets it go |
+
+A lamp's custom properties:
+
+| Property | On | Says |
+| --- | --- | --- |
+| `m7_low`, `m7_high` | `light_head` | `beam`, the file's name, and `strength`, how many times stronger than it the lamp is |
+| `m7_tail`, `m7_stop` | `light_rear` | `cd`, the peak; `colour`; `cones`, each with its `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` and outward `splay` from where the lamp points, and whether it casts `shadows` |
+| `m7_turn` | `light_turn_front`, `light_turn_rear` | the same |
+| `m7_flash` | `light_turn_front` | flashes `per_minute` and the `lit` share, for all the car's turn signals |
+
+`cargo test -p m7-app a_lamp_gives_what_its_table_says -- --ignored` runs the beams' shader lines
+on the graphics card and compares them with the tables.
 
 The game sorts the lights into the camera's clusters on the processor, on every system
 (`sort_lights_on_the_processor`): the engine's way on the graphics card sizes its lists by a
@@ -1013,6 +1039,7 @@ Conventions:
 | `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
 | `foot_l`, `foot_r`; for another seat `foot_l_passenger`, ... | the same | a marker: where that figure's soles rest |
 | `hand_l`, `hand_r`; for another seat `hand_l_passenger`, ... | the same | a marker: where its hands hold, with the wheel straight. The driver's hang on `steering_wheel` |
+| `light_head`, `light_rear`, `light_turn_front`, `light_turn_rear` | driven; where one is missing, the game's lamp at the largest glass of its kind | a place without faces at a lamp's glass, pointing where it lights; its extras say how |
 | `rod_shaft`, ... (`rod_` and a word) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 
 A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the bus's cabin).
@@ -1105,6 +1132,7 @@ file with the daylight in its colours would have it twice.
 | `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_rear` |
 | `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
 | `m7_radius` | a `rod_` node | the rod's radius [m] |
+| `m7_low`, `m7_high`, `m7_tail`, `m7_stop`, `m7_turn`, `m7_flash` | a `light_` node | the lamp's light ([the cars' lamps](#the-cars-lamps)) |
 | `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
 | `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
 | `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
@@ -1385,11 +1413,12 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 | one roughness on a node, within 0.001: the game draws a node with one material | `node "body" has materials of 2 roughnesses (0.50, 0.90): the game draws a node with one` |
 | one roughness for all of the glass | `the glass nodes have roughnesses from 0.12 to 0.77: the game draws all the glass with one` |
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
-| no faces on `camera_forward`, `camera_back` or a rod's node | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
+| no faces on `camera_forward`, `camera_back`, a rod's node or a lamp's place | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
 | a lever with a gate: `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1 | `node "gear_lever" has no `m7_gate_deg`: give the node ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
 | a needle with a scale: two values, the first 0 (the HUD's dials start there) and the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there`; `... starts at 20: a dial is to start at 0, as the HUD's dial of the same car does` |
 | a shift lamp with its place under the limiter, 0 to 2800 rpm (an assumption, to find a lamp that says the engine speed itself) | `node "shift_lamp_2": `m7_lit_below_limiter` is to be the lamp's distance below the limiter in rpm; it is not there`; `... is to be from 0 to 2800 rpm; it is 6050` |
 | a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
+| a lamp's place at its glass, and a light the game can read: a beam there is, figures in their range, no unknown field | `node "light_head": no glass of the body in `lamp` within 0.1 m of it`; `node "light_head": `m7_low.beam` should be one of the beams halogen-2000, tungsten-1960, is "x"` |
 | glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
 | the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
 | a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |

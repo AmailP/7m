@@ -17,4 +17,6 @@ say_gate([-9, 14.4, 9, -6, -9, -6, 9, 6, -9, 6])
 say_unshadowed("cabin", "cabin_trim")
 say_rod("shaft", body=(0, .355, .27), end=(0, -.22, 0), radius=.028)
 say_springs_hidden("wheel_fl", "wheel_fr")
+# The headlamps have the game's beam: no measured beam of a lamp of her years is here yet.
+say_lamps()
 write(sys.argv[sys.argv.index("--") + 1:])

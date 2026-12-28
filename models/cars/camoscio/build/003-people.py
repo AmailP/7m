@@ -17,4 +17,6 @@ for side, x in (("l", .50), ("r", -.50)):
     say_rod("leaf_front_" + side, body=(x, .575, .31), end=(x, 0, .045), radius=.018)
     say_rod("leaf_rear_" + side, body=(x, 1.595, .33), end=(x, 0, .045), radius=.018)
 say_rod("shaft", body=(.06, -.80, .30), end=(.09, -.10, 0), radius=.022)
+# The headlamps have the game's beam: no measured beam of a lamp of his years is here yet.
+say_lamps()
 write(sys.argv[sys.argv.index("--") + 1:])

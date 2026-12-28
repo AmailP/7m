@@ -69,6 +69,8 @@ enum Is {
     Marker,
     /// Where a rod tied to the axle meets the body (`extras::rod`): the same.
     Rod,
+    /// A lamp's place (`lamp_file::light`): the same.
+    Light,
 }
 
 fn what_is(name: &str) -> Option<Is> {
@@ -100,10 +102,12 @@ fn what_is(name: &str) -> Option<Is> {
     };
     let marker = || figures::is_mark(name).then_some(Is::Marker);
     let rod = || extras::is_rod(name).then_some(Is::Rod);
+    let light = || crate::lamp_file::light(name).map(|_| Is::Light);
     (exact.or_else(lamp).or_else(wheel))
         .or_else(still)
         .or_else(marker)
         .or_else(rod)
+        .or_else(light)
 }
 
 /// One node to draw.
@@ -533,9 +537,10 @@ impl DrivenCar {
             if is == Is::Marker {
                 continue; // (`markers`)
             }
-            if matches!(is, Is::View | Is::Rod) && !n.mesh.pos.is_empty() {
+            if matches!(is, Is::View | Is::Rod | Is::Light) && !n.mesh.pos.is_empty() {
                 let what = match is {
                     Is::View => "a camera",
+                    Is::Light => "a lamp's place",
                     _ => "a rod's end",
                 };
                 bad.push(format!(
@@ -559,6 +564,9 @@ impl DrivenCar {
                     said.push(format!("the driver's eye at {eye:.3}"));
                 }
                 continue;
+            }
+            if is == Is::Light {
+                continue; // (`lamps::CarLamps::of`)
             }
             if is == Is::Rod {
                 match (extras::rod(f, n), f.node(extras::TIES[0])) {
@@ -718,8 +726,10 @@ impl DrivenCar {
                 own.map(|m| srgb(m.colour))
             }
         };
-        let (Ok(unshadowed), Ok(springs_hidden), Ok(glass), true) =
-            (unshadowed, springs_hidden, glass, bad.is_empty())
+        let body = |n: &crate::models::Node| what_is(&n.name) == Some(Is::Body);
+        let lamps_lit = crate::lamps::CarLamps::of(f, body).map_err(|e| bad.extend(e));
+        let (Ok(unshadowed), Ok(springs_hidden), Ok(glass), Ok(lamps_lit), true) =
+            (unshadowed, springs_hidden, glass, lamps_lit, bad.is_empty())
         else {
             return Err(ModelError {
                 file: f.file.clone(),
@@ -727,9 +737,8 @@ impl DrivenCar {
             });
         };
         said.insert(0, format!("{} nodes, {triangles} triangles", f.nodes.len()));
-        let on_body = f.nodes.iter().filter(|n| what_is(&n.name) == Some(Is::Body));
         let made = DrivenCar {
-            lamps_lit: crate::lamps::CarLamps::of(on_body, &f.materials),
+            lamps_lit,
             kind,
             file: f.file.clone(),
             parts,
@@ -1036,7 +1045,7 @@ impl DrivenCar {
             let axis = base * Vec3::X;
             let mat = match p.is {
                 Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle => continue,
-                Is::Cloth | Is::View | Is::Marker | Is::Rod => continue,
+                Is::Cloth | Is::View | Is::Marker | Is::Rod | Is::Light => continue,
                 Is::Glass => glass_mat.clone(),
                 // (Lit: glowing over the dark lamps in the cabin.)
                 Is::Lamp(_) => materials.add(StandardMaterial {

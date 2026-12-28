@@ -58,7 +58,7 @@ pub struct Record {
     pub replay: Option<f64>,
     /// Window size (logical pixels), for `--size`.
     pub size: [u32; 2],
-    /// The sky's time [Unix s] (`sky.rs`; `None` where the painted sky is used).
+    /// The sky's time [Unix s] (`None` where it is always midday).
     pub sky_time: Option<f64>,
 }
 
@@ -363,7 +363,7 @@ pub(crate) fn snapshot_system(
         replay: rewind.active.then(|| rewind.cursor_rel()),
         size,
         sky_time: sky_clock
-            .filter(|_| crate::sky::enabled())
+            .filter(|_| crate::sky::supported())
             .map(|c| c.shown(crate::sky_clock::now_unix())),
     };
     let captured = Arc::new(AtomicBool::new(false));
