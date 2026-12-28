@@ -6,14 +6,25 @@ day), after which the code starts. Nothing here is built. What was not looked at
 
 ## The aim
 
-Trees and landmarks come from model files, and data files say what stands where. Two examples lead the format:
+What stands in a scene comes from model files, and data files say which model stands where, how often, and what it takes
+the place of. The code holds general defaults by type and nothing of one place: no coordinate, no place name, no number of
+the map, in the game or in the bakers. A place gets its own look, or a new place is added, without a bake and without a
+build, in the packaged set and in the online one.
 
-- **The slender cypress**: one model for a kind of tree, drawn wherever the scene has that kind.
-- **Arco's castle**: a landmark of several parts, each on a place of its own, with the trees of its rock one by one, and
-  with the map's own ruin, houses and walls gone where the castle takes their place.
+One form carries every case:
 
-No coordinate, place name or number of the map stands in the code of the game or of the bakers. A place changes without a
-bake and without a build, in the packaged set and in the online one.
+| Case | For example |
+|---|---|
+| a kind of thing, drawn from one model wherever the scene has it | a cypress, an olive |
+| how often a kind stands in an area | 30 % cypresses on one hill, 1 % along a coast |
+| one model at one place, in the place of what the map has there | the castle at Castel di Tusa (38.0105, 14.2502), drawn today as a grey block; Torre Selichente (38.0145, 14.2092), where nothing is drawn (both by the owner's report, not looked at here) |
+| one model with what belongs to it | the restaurant on the Lampare beach (38.0107, 14.2509) with its canopy |
+| one model at many places | tables, parasols, boats, rocks |
+| a landmark of several parts, each on a place of its own, with single trees round it | Arco's castle on its rock |
+
+Two of them are worked through here, because their material exists: **the slender cypress** (pull request #172) and
+**Arco's castle** (the branch `feat/arco-castle`). The landmarks of the coast road at Tusa are the same form with other
+files, and are held against it in "The coast's landmarks in this form" below; their models are not made yet.
 
 ## The words
 
@@ -296,6 +307,21 @@ of ours, held against the Province's lidar).
 | the new shape of kind 2 in `road_view::tree` | `models/trees/cypress/build/001-build.py`, the first node of the library |
 | its two tests of the shape | the model's contract: triangles, rings, faces outward |
 | its picture and its paragraph in `docs/design.md` | reused, with the stage that brings the model |
+
+### The coast's landmarks in this form
+
+None of these is drawn or measured yet: the lines say what each would be, not its figures. The places are the page's.
+
+| Landmark | In `assets/overrides/open/` | In `assets/overrides/osm/` | Needs beyond Arco's example |
+|---|---|---|---|
+| the castle at Castel di Tusa | one placement, one part | a point: the building the map calls a castle there | nothing |
+| Torre Selichente | one placement, one part | nothing: the map has no building there | nothing |
+| the restaurant on the Lampare, its canopy and tables | a placement with two parts, and one key (`table`) at many places | a point, if the model takes the place of the map's building | the coast run starts on its forecourt, so what a car hits there matters: stage 4 before anything is taken away |
+| rocks, boats, parasols | one key at many places: a list, as the trees' is | nothing | a heading for each line of a list, which a tree does not have |
+
+So the form holds them with one addition, a heading in a list's lines. Whether a road passes within 30 m of the castle at
+Castel di Tusa was not looked at: if one does, by the rule of the roads its building stays until its model has solid
+shapes.
 
 ## Licence groups
 
