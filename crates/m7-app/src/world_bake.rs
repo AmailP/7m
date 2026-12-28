@@ -1002,7 +1002,7 @@ mod tests {
     #[test]
     fn a_distant_edge_reaches_the_foot_of_a_cliff() {
         let (t, at) = (m7_scene::geo::Tangent::cells(37.98, 14.23), [1000.0, 700.0]);
-        let (mut road, _, f) = crate::world_bricks::tests::made_up_area(t, at, 1200.0, false, (at, [1.0, 0.0], 100.0));
+        let (mut road, f) = crate::world_bricks::tests::made_up_area(t, at, 1200.0, false, (at, [1.0, 0.0], 100.0));
         // (150 m down in 16 m, 20 m past a node)
         let edge = (at[0] / MID_CELL).round() * MID_CELL + 20.0;
         let cliff = |x: f64| 300.0 - 150.0 * ((x - edge) / 16.0).clamp(0.0, 1.0);

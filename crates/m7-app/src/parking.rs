@@ -1124,7 +1124,7 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::layout::{Layout, ObstacleKind, Shape};
     use crate::scene::RoadScene;
@@ -1134,7 +1134,7 @@ mod tests {
     /// along z = -60 that crosses a gully on a bridge at x = -600, three streets south of it, two 9.5 m wide and one 8 m, two one-way
     /// streets across them, houses along all of them, a wall by the second street that holds 2 m of ground, and
     /// an asphalt square with a wall round it.
-    fn village() -> (m7_osm_format::Brick, m7_open_format::Ground) {
+    pub(crate) fn village() -> (m7_osm_format::Brick, m7_open_format::Ground) {
         use crate::made::{cell, ground, middle, ring, tags, through, P2};
         use m7_osm_format::{barrier, house, key, land, over, surface, way, Brick, Land, Line, Stretch};
         let m = middle(cell());

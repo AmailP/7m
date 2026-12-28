@@ -2672,7 +2672,7 @@ mod tests {
     #[test]
     fn a_tunnel_passes_under_a_junction() {
         let q = [1000.0, 700.0];
-        let (made, _, _) = crate::world_bricks::tests::made_up_area(m7_scene::geo::Tangent::cells(37.98, 14.23), q, 1024.0, false, (q, [1.0, 0.0], 200.0));
+        let (made, _) = crate::world_bricks::tests::made_up_area(m7_scene::geo::Tangent::cells(37.98, 14.23), q, 1024.0, false, (q, [1.0, 0.0], 200.0));
         let mut s = (*made.scene).clone();
         let m = s.roads[0].samples[100].clone();
         s.structures.push(m7_scene::format::Structure { kind: StructKind::Tunnel, road: 0, s: [m.s - 60.0, m.s + 60.0], half: [4.5, 4.5], height: 5.0, piers: Vec::new(), name: String::new() });
@@ -2695,7 +2695,7 @@ mod tests {
         use m7_scene::format::flags::ATTACHED;
         let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
         let q = [1000.0, 700.0];
-        let (made, _, _) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 200.0));
+        let (made, _) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 200.0));
         let mut s = (*made.scene).clone();
         let mouth = 100;
         let mut inside = s.roads[0].clone();

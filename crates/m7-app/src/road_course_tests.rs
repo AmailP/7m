@@ -1716,7 +1716,7 @@ fn a_file_that_does_not_fit_is_refused_at_its_field() {
 #[test]
 fn a_line_across_a_divided_road_is_held_to_one_carriageway() {
     let t = m7_scene::geo::Tangent::new(38.0, 14.2);
-    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let (area, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
     let mut s = m7_scene::Scene::clone(&area.scene);
     s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb) = ([2.2; 2], [0.0; 2]));
     // (the second carriageway 7.6 m to the left)
@@ -1738,7 +1738,7 @@ fn a_line_across_a_divided_road_is_held_to_one_carriageway() {
 /// against it or not, of another name if one is given.
 fn two_roads(kind: m7_scene::format::RoadKind, against: bool, apart: f64, name: Option<&str>) -> Arc<RoadScene> {
     let t = m7_scene::geo::Tangent::new(38.0, 14.2);
-    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let (area, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
     let mut s = m7_scene::Scene::clone(&area.scene);
     (s.roads[0].kind, s.roads[0].oneway) = (kind, true);
     s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb) = ([2.3; 2], [0.0; 2]));

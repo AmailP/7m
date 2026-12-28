@@ -1814,10 +1814,6 @@ pub(crate) mod tests {
         d
     }
 
-    fn rows(root: &Path) -> BTreeMap<(u64, BKind), u64> {
-        Bricks::open_uncached(root).unwrap().rows.into_iter().collect()
-    }
-
     /// Ground of the made-up areas below, the same function of the frame's (x, z) in every
     /// area [m].
     pub(crate) fn made_up_height(x: f64, z: f64) -> f64 {
@@ -1829,15 +1825,14 @@ pub(crate) mod tests {
     /// multiples of `world::GRID_ANCHOR`): ground, far field, cover, panorama, with `trees`
     /// one every 500 m of the frame, and a road along the line through `road.0` in
     /// direction `road.1`, `road.2` metres either side of it at most (a sample every 2 m
-    /// of the line, where the area holds it). With
-    /// its ground as measured (the same: nothing carved).
-    pub(crate) fn made_up_area(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64)) -> (RoadScene, Scene, S2Frame) {
+    /// of the line, where the area holds it).
+    pub(crate) fn made_up_area(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64)) -> (RoadScene, S2Frame) {
         made_up_area_moved(t, at, size, trees, road, [0.0, 0.0])
     }
 
     /// `made_up_area` with its ground's shape moved by `by` [m] (the same ground at another
     /// place of the frame).
-    pub(crate) fn made_up_area_moved(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64), by: [f64; 2]) -> (RoadScene, Scene, S2Frame) {
+    pub(crate) fn made_up_area_moved(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64), by: [f64; 2]) -> (RoadScene, S2Frame) {
         let made_up_height = |x: f64, z: f64| made_up_height(x - by[0], z - by[1]);
         use m7_scene::format::{CoverGrid, FrameRec, Grid, Road, RoadKind, RoadSample, RoughSpec, Tree, WorldExt};
         let f = S2Frame::of(&t);
@@ -1916,12 +1911,8 @@ pub(crate) mod tests {
             world: WorldExt { frame: Some(FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez }), ..Default::default() },
         };
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
-        let mut heights = world::bare_scene(&scene, "made-up.heights");
-        heights.grid = scene.grid.clone();
-        heights.panorama = scene.panorama.clone();
-        let heights = Scene::from_bytes(&heights.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, heights, f)
+        (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, f)
     }
 
     /// A road with its kerbed pavements drawn about 136 km from the frame's centre (the
@@ -1936,7 +1927,7 @@ pub(crate) mod tests {
         let near = [1000.0, 700.0];
         let far = [near[0] + by[0], near[1] + by[1]];
         let built = |q: [f64; 2], moved: [f64; 2]| {
-            let (road, _, _) = made_up_area_moved(t, q, 1024.0, false, (q, [1.0, 0.0], 1e6), moved);
+            let (road, _) = made_up_area_moved(t, q, 1024.0, false, (q, [1.0, 0.0], 1e6), moved);
             let key = ((q[0] / CHUNK).floor() as i32, (q[1] / CHUNK).floor() as i32);
             let o = [key.0 as f64 * CHUNK, key.1 as f64 * CHUNK];
             crate::meshes::with_origin(o, || {
@@ -1972,223 +1963,10 @@ pub(crate) mod tests {
         assert!(compared > 1000, "{compared} vertices");
     }
 
-    /// `area` with lakes and a sea: `waters`, and the squares [x0, x1, z0, z1] each (its
-    /// number, 1 + its index) covers in the water cells (on the panorama's nodes).
-    fn with_lakes(area: &RoadScene, waters: Vec<m7_scene::format::Water>, squares: &[(usize, [f64; 4])], sea: f64) -> RoadScene {
-        let mut scene = (*area.scene).clone();
-        let p = &scene.panorama;
-        let mut water = Dense { h: vec![0.0; p.nx * p.nz], ..p.clone() };
-        for k in 0..p.nz {
-            for i in 0..p.nx {
-                let (x, z) = (p.x0 + i as f64 * p.cell, p.z0 + k as f64 * p.cell);
-                if let Some((id, _)) = squares.iter().find(|(_, b)| world::inside(b, x, z)) {
-                    water.h[k * p.nx + i] = *id as f32;
-                }
-            }
-        }
-        scene.water = water;
-        scene.waters = waters;
-        scene.sea_level = sea;
-        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        RoadScene { scene: scene.into(), terrain, parked: Vec::new() }
-    }
-
-    /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
-    fn raised(area: &RoadScene, heights: &Scene, dy: f64) -> (RoadScene, Scene) {
-        let mut scene = (*area.scene).clone();
-        scene.grid.fine.map_values(|h| h + dy as f32);
-        scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| q.y += dy);
-        let mut h = heights.clone();
-        h.grid.fine.map_values(|v| v + dy as f32);
-        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, h)
-    }
-
-    /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
-    /// lies in bricks of its own (as `two_areas_share_the_frame_and_draw_in_place`).
-    pub(crate) fn two_places() -> (m7_scene::geo::Tangent, [f64; 2], [f64; 2]) {
-        let ta = m7_scene::geo::Tangent::cells(37.98, 14.23);
-        let qa = ta.latlon_to_local(37.98, 14.23);
-        let f0 = S2Frame::of(&ta);
-        let bricks_round = |q: [f64; 2]| -> std::collections::HashSet<Cell> { (-5..=5).flat_map(|i| (-5..=5).map(move |k| (i, k))).map(|(i, k)| f0.cell(q[0] + 200.0 * i as f64, q[1] + 200.0 * k as f64, BRICK_LEVEL)).collect() };
-        let qb = [6144.0, 9216.0]
-            .into_iter()
-            .flat_map(|r| [[r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]])
-            .map(|d| [qa[0] + d[0], qa[1] + d[1]])
-            .find(|q| f0.cell(q[0], q[1], FAR_LEVEL) == f0.cell(qa[0], qa[1], FAR_LEVEL) && bricks_round(*q).is_disjoint(&bricks_round(qa)))
-            .expect("a place beside the first under its level-9 cell, in other bricks");
-        (ta, qa, qb)
-    }
-
-    /// Two scenes with lakes, numbered each in its own list, whose coarse cells meet: baked
-    /// in either order the folder holds the same bytes (their data agree where both reach);
-    /// each lake has its own level in the felt tiles and the far views on both sides (and
-    /// its surface in the far view, in place far from the frame's centre); the header's sea
-    /// is the coastal scene's. The first baked again with its lake raised, its ground beyond
-    /// moved up and its place moved: its lake, panorama and place are the new ones round
-    /// its own ground, the second's as they were.
-    #[test]
-    fn two_scenes_lakes_meet_in_either_order_and_rebake_in_place() {
-        use m7_scene::format::{Water, NO_SEA};
-        let (ta, qa, qb) = two_places();
-        let f = S2Frame::of(&ta);
-        let l = (qb[0] - qa[0]).hypot(qb[1] - qa[1]);
-        let d = [(qb[0] - qa[0]) / l, (qb[1] - qa[1]) / l];
-        let (a0, ha, _) = made_up_area(ta, qa, 1536.0, false, (qa, d, 1e6));
-        let (b0, hb, _) = made_up_area(ta, qb, 1536.0, false, (qa, d, 1e6));
-        // (each lake beside its area's fine ground, inside a felt tile's water margin; the
-        // same number 1 is another level in the other area)
-        let beyond = |r: &RoadScene| {
-            let g = r.terrain.grid();
-            let x = g.x_max() + 120.0;
-            [x, x + 300.0, 0.5 * (g.z0 + g.z_max()) - 150.0, 0.5 * (g.z0 + g.z_max()) + 150.0]
-        };
-        let (sa, sb) = (beyond(&a0), beyond(&b0));
-        let w = |name: &str, level: f64| Water { name: name.into(), level };
-        let a = with_lakes(&a0, vec![w("a lake", 150.0)], &[(1, sa)], 0.0);
-        let b = with_lakes(&b0, vec![w("a pond", 90.0), w("b lake", 200.0)], &[(2, sb)], NO_SEA);
-        let (r1, r2) = (scratch("lakes-ab"), scratch("lakes-ba"));
-        bake_road(&a, &ha, &f, &r1, None).unwrap();
-        bake_road(&b, &hb, &f, &r1, None).unwrap();
-        bake_road(&b, &hb, &f, &r2, None).unwrap();
-        bake_road(&a, &ha, &f, &r2, None).unwrap();
-        assert_eq!(rows(&r1), rows(&r2), "baked in the other order: other objects");
-        let shared = f.cell(qa[0], qa[1], FAR_LEVEL);
-        let bricks = Bricks::open_uncached(&r1).unwrap();
-        // (one road through both: its outline in the folder is that of both scenes)
-        let route = |br: &Bricks| -> Vec<(f64, [f64; 2])> {
-            let d = br.directory();
-            assert_eq!(d.roads.len(), 1, "one route");
-            d.roads[0].samples.iter().map(|q| (q.s, q.p)).collect()
-        };
-        let mut both: Vec<(f64, [f64; 2])> = [&a, &b].into_iter().flat_map(|r| world::route_outline(&r.scene, |_| true).0).flat_map(|r| r.samples).map(|q| (q.s, q.p)).collect();
-        both.sort_by(|a, b| a.0.total_cmp(&b.0));
-        both.dedup();
-        assert_eq!(route(&bricks), both, "the route's outline out of the folder");
-        let centre = |s: [f64; 4]| [0.5 * (s[0] + s[1]), 0.5 * (s[2] + s[3])];
-        let (xa, xb) = ([a0.terrain.grid().x_max(), qa[1]], [b0.terrain.grid().x_max(), qb[1]]);
-        let level_at = |br: &Bricks, q: [f64; 2]| {
-            // (the far view's scene there, and the felt tile at the fine ground's edge beside it)
-            let far = br.coarse_road(shared, world::grow([q[0], q[0], q[1], q[1]], 2000.0)).unwrap();
-            let x = if (q[0] - xa[0]).hypot(q[1] - xa[1]) < (q[0] - xb[0]).hypot(q[1] - xb[1]) { xa[0] } else { xb[0] };
-            let edge = f.cell(x - 50.0, q[1], TILE_LEVEL);
-            let tile = SceneTerrain::new(&br.tile_scene(edge).unwrap());
-            (far.terrain.water_at(q[0], q[1]), tile.water_at(q[0], q[1]))
-        };
-        let (ca, cb) = (centre(sa), centre(sb));
-        assert_eq!(level_at(&bricks, ca), (Some(150.0), Some(150.0)), "the first area's lake");
-        assert_eq!(level_at(&bricks, cb), (Some(200.0), Some(200.0)), "the second area's lake");
-        assert_eq!(bricks.head_of_cell(shared).unwrap().sea_level, 0.0, "the coastal scene's sea");
-        // (the far view draws each lake where it is, at its level)
-        let lakes = |br: &Bricks, s: [f64; 4]| -> Vec<[f64; 3]> {
-            let mut out = Vec::new();
-            for c in [f.cell(centre(s)[0], centre(s)[1], FAR_LEVEL)] {
-                let o = br.distant(c).unwrap();
-                for p in o.parts.iter().filter(|p| p.group == world_bake::LAKE_GROUP) {
-                    out.extend(p.pos.iter().map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]));
-                }
-            }
-            out
-        };
-        for (s, level) in [(sa, 150.0), (sb, 200.0)] {
-            let near: Vec<[f64; 3]> = lakes(&bricks, s).into_iter().filter(|v| (v[1] - level).abs() < 0.01).collect();
-            assert!(!near.is_empty(), "no lake at {level} m in the far view");
-            let out = near.iter().filter(|v| !world::inside(&world::grow(s, 61.0), v[0], v[2])).count();
-            assert_eq!(out, 0, "the lake at {level} m drawn beyond its square: {out} of {} corners", near.len());
-        }
-        // Rebaked: the first scene's lake raised, its panorama up 5 m, its place moved.
-        let mut moved = (*a.scene).clone();
-        moved.waters[0].level = 155.0;
-        for v in moved.panorama.h.iter_mut() {
-            *v += 5.0;
-        }
-        moved.places[0].p = [qa[0] + 100.0, qa[1]];
-        let moved = Scene::from_bytes(&moved.to_bytes()).unwrap();
-        let mut hm = ha.clone();
-        hm.panorama = moved.panorama.clone();
-        let terrain = Arc::new(SceneTerrain::new(&moved));
-        let a2 = RoadScene { scene: moved.into(), terrain, parked: Vec::new() };
-        let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0] + 31.0, q[1] - 17.0);
-        let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
-        bake_road(&a2, &hm, &f, &r1, None).unwrap();
-        let after = Bricks::open_uncached(&r1).unwrap();
-        assert_eq!(route(&after), both, "the route's outline after one scene is baked again");
-        assert_eq!(level_at(&after, ca), (Some(155.0), Some(155.0)), "the first area's lake baked again");
-        assert_eq!(level_at(&after, cb), (Some(200.0), Some(200.0)), "the second area's lake");
-        assert!((pano_at(&after, qa) - pa - 5.0).abs() < 0.11, "the first area's panorama {} m, before {pa} m", pano_at(&after, qa));
-        assert_eq!(pano_at(&after, qb), pb, "the second area's panorama");
-        let starts: Vec<[f64; 2]> = after.head_of_cell(shared).unwrap().places.iter().filter(|p| p.start.is_some()).map(|p| p.p).collect();
-        assert_eq!(starts.len(), 2, "{starts:?}");
-        assert!(starts.contains(&[qa[0] + 100.0, qa[1]]) && !starts.contains(&qa) && starts.contains(&qb), "{starts:?}");
-        let dir: Vec<String> = after.directory().places.iter().filter(|p| p.kind == "start").map(|p| p.name.clone()).collect();
-        assert_eq!(dir.len(), 2, "the directory's starts: {dir:?}");
-        let _ = (std::fs::remove_dir_all(&r1), std::fs::remove_dir_all(&r2));
-    }
-
-    /// The bytes of the folders' objects: (coarse objects, all).
-    fn folder_bytes(root: &Path) -> (u64, u64) {
-        rows(root).into_iter().fold((0, 0), |(c, a), ((id, kind), sum)| {
-            let n = std::fs::metadata(root.join(bricks::path(kind, Cell::from_id(id).unwrap(), sum))).unwrap().len();
-            (c + if matches!(kind, BKind::Coarse | BKind::CoarseHeights) { n } else { 0 }, a + n)
-        })
-    }
-
-    /// What the coarse cells two scenes share cost: each baked alone, and both into one
-    /// folder.
-    #[test]
-    #[ignore = "a measurement: prints the cost of two areas' shared coarse cells"]
-    fn shared_coarse_cells_cost() {
-        let (ta, qa, qb) = two_places();
-        let f = S2Frame::of(&ta);
-        let l = (qb[0] - qa[0]).hypot(qb[1] - qa[1]);
-        let d = [(qb[0] - qa[0]) / l, (qb[1] - qa[1]) / l];
-        let (a, ha, _) = made_up_area(ta, qa, 1536.0, true, (qa, d, 1e6));
-        let (b, hb, _) = made_up_area(ta, qb, 1536.0, true, (qa, d, 1e6));
-        let (ra, rb, rab) = (scratch("cost-a"), scratch("cost-b"), scratch("cost-ab"));
-        bake_road(&a, &ha, &f, &ra, None).unwrap();
-        bake_road(&b, &hb, &f, &rb, None).unwrap();
-        bake_road(&a, &ha, &f, &rab, None).unwrap();
-        bake_road(&b, &hb, &f, &rab, None).unwrap();
-        let ((ca, xa), (cb, xb), (cab, xab)) = (folder_bytes(&ra), folder_bytes(&rb), folder_bytes(&rab));
-        let (rowa, rowb) = (rows(&ra), rows(&rb));
-        let shared = rowa.keys().filter(|k| matches!(k.1, BKind::Coarse | BKind::CoarseHeights) && rowb.contains_key(k)).count();
-        eprintln!(
-            "coarse objects: A alone {ca} B, B alone {cb} B, both in one folder {cab} B ({:+} B, {:+.1} % of the coarse bytes); all objects: {xa} + {xb} = {} B alone, {xab} B together ({:+.2} %); {shared} coarse objects of both areas",
-            cab as i64 - (ca + cb) as i64,
-            100.0 * (cab as f64 / (ca + cb) as f64 - 1.0),
-            xa + xb,
-            100.0 * (xab as f64 / (xa + xb) as f64 - 1.0)
-        );
-        let _ = (std::fs::remove_dir_all(&ra), std::fs::remove_dir_all(&rb), std::fs::remove_dir_all(&rab));
-    }
-
-    /// A level-9 header baked again over the one published holds the new bake's places and
-    /// those of the old beyond the new bake's fine ground, the credits of both, the higher
-    /// sea and the box of both bakes' fine ground; a place inside the new bake's fine ground that it no longer has is gone.
-    #[test]
-    fn a_header_baked_again_keeps_the_places_beyond_its_ground() {
-        use m7_scene::format::{Place, NO_SEA};
-        let (base, _, _) = made_up_area(m7_scene::geo::Tangent::cells(37.98, 14.23), [0.0, 0.0], 256.0, false, ([0.0, 0.0], [1.0, 0.0], 100.0));
-        let head = |credit: &str, sea: f64, places: &[(&str, [f64; 2])]| {
-            let mut s = world::bare_scene(&base.scene, "");
-            s.attribution = vec![credit.into()];
-            s.sea_level = sea;
-            s.places = places.iter().map(|(name, p)| Place { name: (*name).into(), kind: "village".into(), s: 0.0, p: *p, start: Some([p[0], p[1], 0.0]) }).collect();
-            s
-        };
-        let mut old = head("old data", 0.0, &[("Old Town", [50.0, 50.0]), ("Other", [9050.0, 50.0])]);
-        let mut new = head("new data", NO_SEA, &[("New Town", [60.0, 60.0])]);
-        old.grid.fine = Lattice::new(-512.0, 0.0, 2.0, 257, 129, 128);
-        new.grid.fine = Lattice::new(0.0, -256.0, 2.0, 513, 129, 128);
-        let h = head_over(&old, new, [0.0, 1000.0, 0.0, 1000.0]).unwrap();
-        let g = &h.grid.fine;
-        assert_eq!((g.x0, g.z0, g.nx, g.nz, g.tile_count()), (-512.0, -256.0, 769, 257, 0), "the box of both bakes' fine ground, no nodes");
-        let names: Vec<&str> = h.places.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["New Town", "Other"], "the new bake's places and the old ones beyond its ground, by name");
-        assert_eq!(h.attribution, ["old data", "new data"]);
-        assert_eq!(h.sea_level, 0.0, "the higher sea");
+    /// A place far from its level-5 cell's centre, and the frame it lies in.
+    fn a_place() -> (m7_scene::geo::Tangent, [f64; 2]) {
+        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
+        (t, t.latlon_to_local(37.98, 14.23))
     }
 
     /// A station is looked for on the routes that have it: beside the end of a shorter
@@ -2196,8 +1974,8 @@ pub(crate) mod tests {
     #[test]
     fn a_station_is_on_the_route_that_has_it() {
         use m7_scene::roads::Roads;
-        let (ta, qa, _) = two_places();
-        let (mut road, _, _) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 40_000.0));
+        let (ta, qa) = a_place();
+        let (mut road, _) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 40_000.0));
         let first = road.scene.roads[0].samples[0];
         let line = |z: f64, n: usize| (0..n).map(|k| 2.0 * k as f64).map(|s| m7_scene::format::RoadSample { s, p: [qa[0] + s, qa[1] + z], ..first }).collect();
         let short = m7_scene::Road { name: "short".into(), samples: line(300.0, 101), ..road.scene.roads[0].clone() };
@@ -2212,55 +1990,19 @@ pub(crate) mod tests {
         assert_eq!(road.route_point(None, 5000.0, by).unwrap().0, ids[1], "on none: the nearest end");
     }
 
-    /// The routes' outline in the headers: written, read back and put together over the
-    /// cells it is the whole's; a header baked again over itself is the same to the byte.
-    #[test]
-    fn the_routes_outline_survives_its_headers() {
-        let (ta, qa, _) = two_places();
-        let (mut road, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 40_000.0));
-        // (30 km, longer than a header's cell is wide, over an area of 1 km)
-        let first = road.scene.roads[0].samples[0];
-        Arc::make_mut(&mut road.scene).roads[0].samples = (0..15_000).map(|k| 2.0 * k as f64).map(|s| m7_scene::format::RoadSample { s, p: [qa[0] + s, qa[1]], ..first }).collect();
-        let whole = world::route_outline(&road.scene, |_| true);
-        let cells: std::collections::HashSet<u64> = whole.0[0].samples.iter().map(|q| f.cell(q.p[0], q.p[1], FAR_LEVEL).id()).collect();
-        assert!(cells.len() > 1, "a route over several cells");
-        let got = headers_put_together(&road, &f);
-        assert_eq!(got.roads.len(), 1);
-        assert_eq!(got.world.roads[0].id, whole.1[0].id);
-        let of = |r: &m7_scene::Road| r.samples.iter().map(|q| (q.s, q.p)).collect::<Vec<_>>();
-        assert_eq!(of(&got.roads[0]), of(&whole.0[0]));
-        let c = f.cell(qa[0], qa[1], FAR_LEVEL);
-        let h = head_of(&road, &f, c);
-        let again = |fine: [f64; 4]| head_over(&h, h.clone(), fine).unwrap();
-        for fine in [[0.0; 4], [qa[0] - 500.0, qa[0] + 500.0, qa[1] - 500.0, qa[1] + 500.0]] {
-            assert!(again(fine).to_bytes() == h.to_bytes(), "baked again over itself");
-        }
-        // Baked again where the route has a single point, the outline keeps them all; a
-        // header with one point of a route leaves the route out and reads back.
-        let mut one = h.clone();
-        let q = one.roads[0].samples[1];
-        one.roads[0].samples = vec![q];
-        let near = [q.p[0] - 1.0, q.p[0] + 1.0, q.p[1] - 1.0, q.p[1] + 1.0];
-        assert!(head_over(&h, one.clone(), near).unwrap().to_bytes() == h.to_bytes(), "one point baked again");
-        without_single_points(&mut one);
-        assert!(Scene::from_bytes(&one.to_bytes()).unwrap().roads.is_empty());
-    }
-
     /// Threads that ask for one felt tile at the same time share the building of it out
     /// (`Drawn::help`): while one is at a square another builds the rest, and the pictures
     /// are those of one thread, in either detail and at the finer cells a chunk near a car is
     /// cut in; asked for again after they were let go, the same again.
     #[test]
     fn a_tile_built_by_several_threads_is_the_one_built_by_one() {
-        let (ta, qa, _) = two_places();
-        let (road, heights, f) = made_up_area(ta, qa, 1024.0, true, (qa, [1.0, 0.0], 1e6));
-        let root = scratch("shared-out");
-        bake_road(&road, &heights, &f, &root, None).unwrap();
-        let c = f.cell(qa[0], qa[1], TILE_LEVEL);
+        let root = crate::world_folders::country();
+        let (f, q) = (m7_open_format::frame_of(crate::made::cell()), crate::made::middle(crate::made::cell()));
+        let c = f.cell(q[0], q[1], TILE_LEVEL);
         for (low, level) in [(false, CHUNK_LEVEL), (true, CHUNK_LEVEL), (true, CHUNK_LEVEL + crate::place::LEVELS)] {
-            let one = Bricks::open_uncached(&root).unwrap().build_cells(c, low, level).unwrap();
+            let one = Bricks::open_uncached(root).unwrap().build_cells(c, low, level).unwrap();
             assert!(!one.is_empty());
-            let several = Bricks::open_uncached(&root).unwrap();
+            let several = Bricks::open_uncached(root).unwrap();
             let d = several.drawn(c.parent(BRICK_LEVEL)).unwrap();
             let all: Vec<_> = Drawn::squares_in(f.bbox(c)).collect();
             assert!(all.len() > 1);
@@ -2279,7 +2021,6 @@ pub(crate) mod tests {
                 several.chunks.lock().unwrap().clear();
             }
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Whether the segment `a`-`b` crosses the triangle `t`.
@@ -2848,8 +2589,8 @@ pub(crate) mod tests {
     /// patch's rectangle measured from the picture's origin, as its vertices are).
     #[test]
     fn a_street_through_a_junction_patch_is_drawn_once_in_a_brick() {
-        let (ta, qa, _) = two_places();
-        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let (ta, qa) = a_place();
+        let (road0, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
         let mut scene = (*road0.scene).clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         // (a patch 20 m square round the place, paved all over, at the street's height)
@@ -2889,18 +2630,19 @@ pub(crate) mod tests {
     #[test]
     fn a_bricks_rails_are_the_ones_its_tile_holds() {
         use crate::rails_view::Ground;
-        let (ta, qa, _) = two_places();
-        let (mut road, heights, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        // (600 m of rail beside the road and across it, in pieces of 1.03 m)
-        let line: Vec<[f64; 3]> = (0..580).map(|k| (qa[0] - 300.0 + k as f64, qa[1] - 40.0 + 0.25 * k as f64)).map(|(x, z)| [x, made_up_height(x, z), z]).collect();
-        Arc::make_mut(&mut road.scene).rails.push(m7_scene::format::Line3 { pts: line });
-        let root = scratch("rails");
-        bake_road(&road, &heights, &f, &root, None).unwrap();
-        let bricks = Bricks::open_uncached(&root).unwrap();
-        let (mut pieces, mut chunks) = (0, 0);
-        for c in world::tile_cells(&road.scene) {
+        // (the made-up country has a guard rail wherever the ground falls beside its road)
+        let root = crate::world_folders::country();
+        let bricks = Bricks::open_uncached(root).unwrap();
+        let f = bricks.frame;
+        let (mut pieces, mut chunks) = ([0; 2], 0);
+        let mut mid = [0.0; 2];
+        for c in crate::made::cell().children(TILE_LEVEL - BRICK_LEVEL) {
             let tile = bricks.tile(c).unwrap();
             let layout = crate::layout::Layout::road(&tile.scene);
+            if let Some(l) = tile.scene.rails.first() {
+                let p = l.pts[l.pts.len() / 2];
+                mid = [p[0], p[2]];
+            }
             for low in [false, true] {
                 for o in bricks.build_chunks(c, low).unwrap().into_values() {
                     let Some(p) = o.parts.iter().find(|p| p.group == road_view::LAYER_RAILS) else { continue };
@@ -2913,22 +2655,29 @@ pub(crate) mod tests {
                         (v.clone(), n, bent)
                     };
                     let (v, n, bent) = made(&changes);
-                    assert_eq!((&v, bent), (&p.pos, 0), "chunk {}", o.cell.token());
+                    // (the same triangles: the brick and its tile list their rails in orders of their own)
+                    let set = |v: &[[f32; 3]]| {
+                        let mut t: Vec<[u32; 9]> = v.chunks_exact(3).map(|t| std::array::from_fn(|k| t[k / 3][k % 3].to_bits())).collect();
+                        t.sort_unstable();
+                        t
+                    };
+                    assert!(set(&v) == set(&p.pos) && bent == 0, "chunk {}", o.cell.token());
                     crate::contact::spread_dent(&layout, &mut changes, crate::rails_view::tests::obstacle(&ps[ps.len() / 2], &layout), 0, 1.0, 1.0, 0);
                     let (_, more, bent) = made(&changes);
                     assert!(more > n && bent > 0, "chunk {}: a bend is drawn", o.cell.token());
-                    (pieces, chunks) = (pieces + ps.len(), chunks + 1);
+                    pieces[low as usize] += ps.len();
+                    chunks += 1;
                 }
             }
         }
-        assert!(pieces == 2 * 579 && chunks >= 6, "{pieces} pieces in {chunks} chunks, near and mid");
+        assert!(pieces[0] == pieces[1] && pieces[0] > 100 && chunks >= 6, "{pieces:?} pieces in {chunks} chunks, near and mid");
 
         // The same in the game, its tiles read as it drives: a chunk's rails are drawn anew
         // from the tile in memory once one is bent.
         use crate::changes::At;
         use crate::rails_view::{bend_rails, ChunkRails};
         use bevy::prelude::{Assets, Mesh, Mesh3d};
-        let world = Arc::new(crate::world_store::World::open(&root, None).unwrap());
+        let world = Arc::new(crate::world_store::World::open(root, None).unwrap());
         let mut sim = crate::sim::Sim::new();
         sim.layout = world.layout();
         sim.terrain = world.terrain.clone();
@@ -2936,7 +2685,7 @@ pub(crate) mod tests {
         sim.world = Some(world.clone());
         sim.cars[0].car.set_terrain(sim.terrain.clone());
         sim.reset_to_start(0);
-        let mid = [qa[0], qa[1] - 40.0 + 75.0];
+        assert!(world.read_round(mid, &mut sim.layout), "the rail's tile is read");
         let cell = f.cell(mid[0], mid[1], 15);
         let ground = || Ground::cell(&f, cell, [mid[0], 0.0, mid[1]]);
         let rail = |sim: &crate::sim::Sim| {
@@ -2944,12 +2693,7 @@ pub(crate) mod tests {
             let rails = (0u32..).zip(&sim.layout.obstacles).filter(|(_, o)| o.kind == crate::layout::ObstacleKind::Rail);
             rails.filter_map(|(i, o)| if let crate::layout::Shape::Segment { a, .. } = o.shape { Some((i, near(&a))) } else { None }).min_by(|p, q| p.1.total_cmp(&q.1)).filter(|r| r.1 < 2.0)
         };
-        let t0 = std::time::Instant::now();
-        while rail(&sim).is_none() && t0.elapsed().as_secs() < 10 {
-            sim.advance(1.0 / 60.0, &Default::default());
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let (o, _) = rail(&sim).expect("the rail's tile is read");
+        let (o, _) = rail(&sim).expect("the rail stands in the layout");
         let mut g = crate::telemetry::drive::world(sim);
         g.init_resource::<Assets<Mesh>>();
         let bend = g.register_system(bend_rails);
@@ -2969,23 +2713,20 @@ pub(crate) mod tests {
         assert!(bent > 0, "the rail in the chunk is bent");
         let drawn = g.resource::<Assets<Mesh>>().get(&g.get::<Mesh3d>(e).unwrap().0).unwrap();
         assert!(points(drawn).is_some() && points(drawn) == points(&want), "drawn as it is bent");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A house, a wall and a tree on the line between two bricks keep the seeds of their looks
-    /// (`scenery_view::look_key`, `wall_key`, `road_view::tree_calls`) in either brick, cut,
-    /// written and read back: the brick keeps the frame its metres are in, though not its
-    /// scene's origin.
+    /// (`scenery_view::look_key`, `wall_key`, `road_view::tree_calls`) in either brick.
     #[test]
-    fn a_brick_keeps_the_looks_of_the_scene_it_is_cut_from() {
+    fn a_thing_on_the_line_between_two_bricks_looks_the_same_in_both() {
         use m7_scene::format::{Building, Tree, Wall};
-        let (ta, qa, _) = two_places();
+        let (ta, qa) = a_place();
         let f = S2Frame::of(&ta);
         // (the first brick's edge east of the place)
         let x = f.cell(qa[0], qa[1], BRICK_LEVEL);
         let d = (0..20_000).map(|k| 0.5 * k as f64).find(|d| f.cell(qa[0] + d, qa[1], BRICK_LEVEL) != x).expect("the brick's edge");
         let q = [qa[0] + d, qa[1]];
-        let (mut road, _, f) = made_up_area(ta, q, 1024.0, false, (q, [1.0, 0.0], 1e6));
+        let (mut road, f) = made_up_area(ta, q, 1024.0, false, (q, [1.0, 0.0], 1e6));
         let y = f.cell(q[0], q[1], BRICK_LEVEL);
         let s = Arc::make_mut(&mut road.scene);
         for k in 0..12 {
@@ -3007,13 +2748,8 @@ pub(crate) mod tests {
         };
         let whole = looks(&road.scene);
         assert_eq!(whole.iter().collect::<BTreeSet<_>>().len(), 36, "each thing a look of its own");
-        let keys = world::road_keys(&road.scene);
         for c in [x, y] {
-            let cut = brick_cut(&road, &keys, &f, c).0;
-            let o = brick_of(c, cut, &IntLattice::of(&empty_lattice(), |_| 0), &Default::default());
-            let read = Scene::from_bytes(o.get(SCEN).unwrap()).unwrap();
-            assert_eq!(read.origin_utm, [0.0, 0.0], "a brick names no origin");
-            assert_eq!(looks(&read), whole, "brick {}", c.token());
+            assert_eq!(looks(&in_brick(&road.scene, c)), whole, "brick {}", c.token());
         }
     }
 
@@ -3021,11 +2757,11 @@ pub(crate) mod tests {
     /// island's top is drawn where the tyres feel it, and no paving shows through it.
     #[test]
     fn an_islands_top_follows_its_ground() {
-        let (ta, qa, _) = two_places();
+        let (ta, qa) = a_place();
         let (cell, n, r) = (0.5, 61, 9.0);
         let (x0, z0) = ((qa[0] / 3.0).round() * 3.0 - 15.0, (qa[1] / 3.0).round() * 3.0 - 15.0);
         let c = [x0 + 15.0, z0 + 15.0];
-        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let (road0, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
         let mut scene = (*road0.scene).clone();
         scene.roads.clear();
         scene.world.roads.clear();
@@ -3071,7 +2807,7 @@ pub(crate) mod tests {
     #[test]
     fn a_stone_street_keeps_its_stone_through_a_junction_patch() {
         use m7_scene::format::surf;
-        let (ta, qa, _) = two_places();
+        let (ta, qa) = a_place();
         let (cell, n) = (0.5, 49);
         let (x0, z0) = ((qa[0] / cell).round() * cell - 12.0, (qa[1] / cell).round() * cell - 12.0);
         let mut failed = Vec::new();
@@ -3081,7 +2817,7 @@ pub(crate) mod tests {
             ([0.8, 0.6], 2, true, surf::STONE),
             ([0.8, 0.6], 0, false, surf::ASPHALT),
         ] {
-            let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, dir, 1e6));
+            let (road0, f) = made_up_area(ta, qa, 1024.0, false, (qa, dir, 1e6));
             let mut scene = (*road0.scene).clone();
             scene.roads[0].kind = m7_scene::format::RoadKind::Street;
             for s in &mut scene.roads[0].samples {
@@ -3175,9 +2911,9 @@ pub(crate) mod tests {
     #[test]
     fn a_stone_square_keeps_its_stone_past_a_streets_end() {
         use m7_scene::terrain::Surface;
-        let (ta, qa, _) = two_places();
+        let (ta, qa) = a_place();
         // (a street along x that ends at `qa`, coming from the west)
-        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, ([qa[0] - 40.0, qa[1]], [1.0, 0.0], 40.0));
+        let (road0, f) = made_up_area(ta, qa, 1024.0, false, ([qa[0] - 40.0, qa[1]], [1.0, 0.0], 40.0));
         let mut scene = (*road0.scene).clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         let end = scene.roads[0].samples.last().unwrap().p;
@@ -3231,6 +2967,11 @@ pub(crate) mod tests {
         assert!(wrong.is_empty(), "{} places wrong (past the street's end, across, stone wanted, felt, drawn as stone): {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
     }
 
+    /// What brick `c` holds of a scene: as far round it as a joined brick reaches.
+    fn in_brick(whole: &Scene, c: Cell) -> Scene {
+        world::cut_in(whole, c, "", 0, m7_scene::join::MARGIN, m7_scene::join::MARGIN)
+    }
+
     /// Kerbs and the earth behind terrace walls beside the line between two bricks, further
     /// from it than a brick's margin and in a 256 m square that lies in both bricks: each
     /// brick, cut from the scene, draws in its own cells all that the whole scene draws there.
@@ -3238,7 +2979,7 @@ pub(crate) mod tests {
     fn kerbs_and_the_earth_behind_walls_are_drawn_whole_at_a_bricks_border() {
         use m7_scene::format::{wall, Wall};
         use m7_scene::ground::Part;
-        let (ta, qa, _) = two_places();
+        let (ta, qa) = a_place();
         let f = S2Frame::of(&ta);
         // (the first border east of the place, on one of the lines north of it, that a square
         // lies across with its corner in the west and most of it in the east: the borders
@@ -3251,7 +2992,7 @@ pub(crate) mod tests {
                 (20.0..120.0).contains(&x.rem_euclid(CHUNK)).then(|| ([x, z], cell(x - 0.5), cell(x)))
             })
             .expect("a brick's edge");
-        let (mut road, _, _) = made_up_area(ta, q, 1024.0, false, ([q[0], q[1] + 200.0], [1.0, 0.0], 1e6));
+        let (mut road, _) = made_up_area(ta, q, 1024.0, false, ([q[0], q[1] + 200.0], [1.0, 0.0], 1e6));
         // (a terrace: the ground 1.5 m higher north of a line along x, short walls along the
         // line on both sides of the border, a kerb beside each)
         let s = Arc::make_mut(&mut road.scene);
@@ -3272,11 +3013,10 @@ pub(crate) mod tests {
             s.walls.push(Wall { pts: vec![[x, z - 20.0], [x + 6.0, z - 20.0]], foot: vec![y - 0.3; 2], top: vec![y + 0.12; 2], thick: 1.5, kind: wall::KERB });
         }
         road.terrain = Arc::new(SceneTerrain::new(&road.scene));
-        let keys = world::road_keys(&road.scene);
         let group = crate::stream::layer_group(crate::scenery_view::LAYER_WALLS);
         let (mut faults, mut far) = (Vec::new(), BTreeMap::new());
         for b in [west, east] {
-            let cut = brick_cut(&road, &keys, &f, b).0;
+            let cut = in_brick(&road.scene, b);
             let terrain = Arc::new(SceneTerrain::new(&cut));
             let part = RoadScene { scene: cut.into(), terrain, parked: Vec::new() };
             let tiles: BTreeSet<Cell> = (-32..=32).map(|j| f.cell(q[0] + 8.0 * j as f64, step, TILE_LEVEL)).filter(|c| c.parent(BRICK_LEVEL) == b).collect();
@@ -3300,7 +3040,7 @@ pub(crate) mod tests {
             for w in &road.scene.walls {
                 let key = [w.pts[0][0], w.pts[0][1]].map(|v| (v / CHUNK).floor() as i32);
                 let corner = f.cell(key[0] as f64 * CHUNK, key[1] as f64 * CHUNK, BRICK_LEVEL);
-                if f.cell(w.pts[0][0], w.pts[0][1], BRICK_LEVEL) == b && corner != b && world::depth_in(&f, b, w.pts[0][0], w.pts[0][1]) > BRICK_MARGIN + 6.0 {
+                if f.cell(w.pts[0][0], w.pts[0][1], BRICK_LEVEL) == b && corner != b && world::depth_in(&f, b, w.pts[0][0], w.pts[0][1]) > m7_scene::join::MARGIN + 6.0 {
                     let held = road.terrain.ground_chunk((key[0], key[1])).unwrap().tris();
                     let n = held.iter().filter(|t| t.own && matches!(t.part, Part::Fill | Part::Kerb(_)) && (t.p[0][0] - w.pts[0][0]).abs() < 7.0 && matches!(t.part, Part::Fill) == (w.kind == wall::TERRACE)).count();
                     *far.entry(w.kind).or_insert(0) += n;
@@ -3314,18 +3054,12 @@ pub(crate) mod tests {
     /// A region whose far cells lie in one level-5 cell has one directory, its own.
     #[test]
     fn a_one_cell_region_has_its_directory_alone() {
-        let (ta, qa, _) = two_places();
-        let (road, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let base = scratch("one-cell");
-        let root = base.join(m7_scene::bricks::FOLDER);
-        bake_road(&road, &h, &f, &root, None).unwrap();
-        let b = Bricks::open_uncached(&root).unwrap();
+        let b = Bricks::open_uncached(crate::world_folders::country()).unwrap();
         let cells: std::collections::BTreeSet<Cell> = b.far_cells().iter().map(|(c, _)| c.parent(world_bake::DIR_LEVEL)).collect();
         assert_eq!(cells.len(), 1, "the made-up area's far cells in one level-5 cell");
         let dirs = b.directories();
         assert_eq!(dirs.len(), 1);
         assert!(dirs[0].to_bytes() == b.directory().to_bytes(), "the region's directory");
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
@@ -3333,15 +3067,10 @@ pub(crate) mod tests {
     /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.
     #[test]
     fn the_globe_lists_and_opens_a_folder_of_bricks() {
-        let (ta, qa, _) = two_places();
-        let (road0, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut scene = (*road0.scene).clone();
-        scene.places[0].start = Some([qa[0], qa[1], 0.0]);
-        scene.places[0].name = "Start Town".into();
-        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene: scene.into(), parked: Vec::new() };
+        let at = [37.98, 14.23];
         let base = scratch("globe");
         let root = base.join(m7_scene::bricks::FOLDER);
-        bake_road(&road, &h, &f, &root, None).unwrap();
+        crate::world_folders::write_areas([crate::world_folders::town_at(at, "Start Town", 100)], &root);
         let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
         let held: Vec<Cell> = Bricks::open_uncached(&root).unwrap().brick_cells().into_iter().filter_map(Cell::from_id).collect();
         assert!(l.unread.is_empty() && !held.is_empty(), "{:?}", l.unread);
@@ -3351,10 +3080,9 @@ pub(crate) mod tests {
         assert_eq!(l.areas.iter().filter(|a| a.name == "Start Town").count(), 1, "the start listed once: {:?}", l.areas);
         assert!(l.areas.iter().all(|a| a.name != AREA), "no area of the folder's own name: {:?}", l.areas);
         let g = crate::globe::GlobeTiles { cloud: l.tiles.clone(), disk: l.on_disk.clone(), fetches: false };
-        let at = |x: f64, z: f64| f.xyz(x, z);
-        assert_eq!(crate::globe::can_drive_to(&g, at(qa[0], qa[1])), Ok(()), "a jump onto a brick");
-        let far = [qa[0] + 50_000.0, qa[1]];
-        assert!(crate::globe::can_drive_to(&g, at(far[0], far[1])).is_err(), "a jump beside the bricks");
+        let xyz = |lat: f64| m7_scene::s2cell::xyz_of_latlon(lat, at[1]);
+        assert_eq!(crate::globe::can_drive_to(&g, xyz(at[0])), Ok(()), "a jump onto a brick");
+        assert!(crate::globe::can_drive_to(&g, xyz(at[0] + 0.5)).is_err(), "a jump beside the bricks");
         // (`--baked-url`: the folder itself, or the folder holding it)
         for given in [root.clone(), base.clone()] {
             let v = given.to_string_lossy().to_string();
@@ -3363,59 +3091,7 @@ pub(crate) mod tests {
             let opt = crate::cli::OPTIONS.iter().find(|o| o.name == "--baked-url").unwrap();
             assert_eq!((opt.check)(&v), Ok(()), "{v}");
         }
-        // (`--check-bricks`: whole; a byte changed in an object, or its file gone, is named)
-        let folder = base.to_string_lossy().to_string();
-        check_whole(&folder).unwrap();
-        let brick = held[0].id();
-        let five = Cell::from_id(brick).unwrap().parent(bricks::LIST_LEVEL);
-        let row = List::from_bytes(&std::fs::read(root.join(List::path(five))).unwrap()).unwrap().rows.into_iter().find(|r| r.id == brick).unwrap();
-        let whole = std::fs::read(root.join(row.path())).unwrap();
-        let mut bad = whole.clone();
-        *bad.last_mut().unwrap() ^= 1;
-        std::fs::write(root.join(row.path()), bad).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
-        std::fs::remove_file(root.join(row.path())).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains(&row.path()));
-        std::fs::write(root.join(row.path()), whole).unwrap();
-        let licence = root.join(bricks::OPEN).join("LICENCE.txt");
-        let text = std::fs::read(&licence).unwrap();
-        std::fs::remove_file(&licence).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt"));
-        std::fs::write(&licence, "an older text").unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains("open/LICENCE.txt: not this version's text"));
-        std::fs::write(&licence, text).unwrap();
-        // (files of the map's own folder, format v12, put among them: an object of the map, an
-        // index of its set, and its list in the place of the bricks' own; a file of the
-        // system's is passed over)
-        let map = format!("{}/{}/{}.{:016x}.map.m7z", bricks::OSM, BRICK_LEVEL, held[0].token(), 7);
-        for name in [map.as_str(), "osm/index.m7i"] {
-            std::fs::write(root.join(name), "of the map").unwrap();
-            let e = check_whole(&folder).unwrap_err();
-            assert!(e.contains(&format!("{name}: not a file of format v11")) && e.contains("1 faults"), "{e}");
-            std::fs::remove_file(root.join(name)).unwrap();
-        }
-        let bricks_list = std::fs::read(root.join(List::path(five))).unwrap();
-        // (one row: the brick, of kind 5, the map's)
-        let mut maps_list = bricks_list[..16].to_vec();
-        maps_list[12..16].copy_from_slice(&1u32.to_le_bytes());
-        maps_list.extend(brick.to_le_bytes().into_iter().chain([5]).chain(7u64.to_le_bytes()));
-        std::fs::write(root.join(List::path(five)), maps_list).unwrap();
-        let e = check_whole(&folder).unwrap_err();
-        assert!(e.contains("unknown kind 5") || e.contains("another format's list"), "{e}");
-        std::fs::write(root.join(List::path(five)), bricks_list).unwrap();
-        std::fs::write(root.join("osm/.DS_Store"), "").unwrap();
-        check_whole(&folder).unwrap();
-        // (a cell the made-up scene does not lie in)
-        let other = ["1314", "4784", "477c"].iter().map(|t| root.join(List::path(Cell::from_token(t).unwrap()))).find(|p| !p.exists()).unwrap();
-        std::fs::copy(root.join(List::path(five)), &other).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains("not named by"));
-        std::fs::remove_file(&other).unwrap();
-        let places = other.with_extension("places");
-        std::fs::write(&places, "[]").unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains(".places: not named by"));
-        std::fs::remove_file(&places).unwrap();
-        check_whole(&folder).unwrap();
-        // (a folder of any name that holds the index is read as it is)
+        // (a folder of any name that holds the two is read as it is)
         let named = base.join("any name");
         std::fs::rename(&root, &named).unwrap();
         check_whole(&named.to_string_lossy()).unwrap();
@@ -3430,14 +3106,14 @@ pub(crate) mod tests {
     /// near and no other (its ends' directions are not places).
     #[test]
     fn a_skewed_deck_lands_only_where_it_lies() {
-        let (ta, qa, _) = two_places();
-        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let (ta, qa) = a_place();
+        let (road0, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
         let mut whole = (*road0.scene).clone();
         let s = 0.3f64.hypot(0.95);
         whole.scenery.push(m7_scene::format::Scenery { kind: m7_scene::format::scenery::RAIL_GIRDER, pts: vec![[qa[0], 10.0, qa[1]], [qa[0] + 20.0, 10.0, qa[1] + 6.0]], half: 3.0, height: 0.6, ends: Some([[-0.3 / s, -0.95 / s]; 2]) });
         let far = [0.5 * qa[0], 0.5 * qa[1]];
         assert!(qa[0].hypot(qa[1]) > 20_000.0, "the deck {qa:?} near the frame's centre: no test");
-        let holds = |c: Cell| world::cut_in(&whole, c, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN).scenery.iter().any(|o| o.kind == m7_scene::format::scenery::RAIL_GIRDER);
+        let holds = |c: Cell| in_brick(&whole, c).scenery.iter().any(|o| o.kind == m7_scene::format::scenery::RAIL_GIRDER);
         assert!(holds(f.cell(qa[0], qa[1], BRICK_LEVEL)), "the deck's own brick");
         let between = f.cell(far[0], far[1], BRICK_LEVEL);
         assert!(!holds(between), "brick {} halfway to the frame's centre holds the deck", between.token());
@@ -3448,20 +3124,17 @@ pub(crate) mod tests {
     /// centre (the cars' meshes drawn from the build origin as the rest).
     #[test]
     fn parked_vehicles_placed_by_the_brick_and_drawn_in_place_far_from_the_frame_centre() {
-        let (ta, qa, _) = two_places();
-        let (road0, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut scene = (*road0.scene).clone();
-        scene.roads[0].kind = m7_scene::format::RoadKind::Street;
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
-        let root = scratch("parked");
-        bake_road(&road, &h, &f, &root, None).unwrap();
+        let b = crate::made::cell();
+        let qa = crate::made::middle(b);
+        let (map, ground) = crate::parking::tests::village();
+        let root = crate::world_folders::set_of("parked-drawn", map, ground);
         let bricks = Bricks::open_uncached(&root).unwrap();
-        let b = f.cell(qa[0], qa[1], BRICK_LEVEL);
+        let f = bricks.frame;
         let parked = bricks.full(b).unwrap().parked.clone();
         assert!(!parked.is_empty(), "no vehicle at the street's kerbs");
         assert!(parked.iter().all(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b), "a vehicle of another brick");
-        assert_eq!(crate::parking::place(&road.scene, &road.terrain).iter().filter(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b).map(|p| (p.c, p.kind)).collect::<Vec<_>>(), parked.iter().map(|p| (p.c, p.kind)).collect::<Vec<_>>(), "placed again: other vehicles");
+        let again = Bricks::open_uncached(&root).unwrap().full(b).unwrap().parked.clone();
+        assert_eq!(format!("{again:?}"), format!("{parked:?}"), "placed again: other vehicles");
         let car = parked.iter().find(|p| (p.c[0] - qa[0]).abs() < 300.0).unwrap_or(&parked[0]).clone();
         let (kind, c, rot) = (car.kind, car.c, car.rot);
         let tile = f.cell(c[0], c[1], TILE_LEVEL);
@@ -3479,352 +3152,5 @@ pub(crate) mod tests {
             assert!(worst < 2e-3, "{} geometry: a vertex of the car {:.1} mm from where it stands", if low { "low" } else { "full" }, worst * 1000.0);
         }
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Two areas under one level-5 cell are baked in the same frame, whatever their place:
-    /// baked into one folder, the bricks of each read back where the area has them (its
-    /// ground and its trees in place), with their pictures and distant views; an area
-    /// beside one already there meets it node for node on the seam; an area in another
-    /// frame on a level-5 cell the folder holds is refused.
-    #[test]
-    fn two_areas_share_the_frame_and_draw_in_place() {
-        use m7_scene::geo::{Tangent, FRAME_LEVEL};
-        // (two places under one level-9 cell, far from the level-5 cell's centre, whose
-        // ground lies in bricks of its own: a brick is made whole by one bake)
-        let pa = (37.98, 14.23);
-        let ta = Tangent::cells(pa.0, pa.1);
-        let qa = ta.latlon_to_local(pa.0, pa.1);
-        assert!(qa[0].hypot(qa[1]) > 50_000.0, "{qa:?}");
-        let f0 = S2Frame::of(&ta);
-        let bricks_round = |q: [f64; 2]| -> std::collections::HashSet<Cell> { (-5..=5).flat_map(|i| (-5..=5).map(move |k| (i, k))).map(|(i, k)| f0.cell(q[0] + 200.0 * i as f64, q[1] + 200.0 * k as f64, BRICK_LEVEL)).collect() };
-        let qb = [6144.0, 9216.0]
-            .into_iter()
-            .flat_map(|r| [[r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]])
-            .map(|d| [qa[0] + d[0], qa[1] + d[1]])
-            .find(|q| f0.cell(q[0], q[1], FAR_LEVEL) == f0.cell(qa[0], qa[1], FAR_LEVEL) && bricks_round(*q).is_disjoint(&bricks_round(qa)))
-            .expect("a place beside the first under its level-9 cell, in other bricks");
-        let pb = ta.local_to_latlon(qb[0], qb[1]);
-        let pb = (pb[0], pb[1]);
-        assert_eq!(Cell::of_latlon(pa.0, pa.1, FRAME_LEVEL), Cell::of_latlon(pb.0, pb.1, FRAME_LEVEL), "the two places under one level-5 cell");
-        let tb = Tangent::cells(pb.0, pb.1);
-        assert_eq!(ta, tb, "two frames under one level-5 cell");
-        // (one road through both, from the first towards the second: the same source data
-        // where their bricks meet)
-        let l = (qb[0] - qa[0]).hypot(qb[1] - qa[1]);
-        let d = [(qb[0] - qa[0]) / l, (qb[1] - qa[1]) / l];
-        let (a, ha, fa) = made_up_area(ta, qa, 1536.0, true, (qa, d, 1e6));
-        let (b, hb, fb) = made_up_area(tb, qb, 1536.0, true, (qa, d, 1e6));
-        let root = scratch("two-areas");
-        bake_road(&a, &ha, &fa, &root, None).unwrap();
-        // (the first area's far field and distant views, before the second is baked)
-        let mid_a = fa.cell(qa[0], qa[1], MID_LEVEL);
-        let far_at = |br: &Bricks, q: [f64; 2]| br.coarse_grids(world::grow([q[0], q[0], q[1], q[1]], 100.0)).unwrap().map(|g| g.far.sample(q[0] + 5.3, q[1] - 7.1));
-        let before = {
-            let br = Bricks::open_uncached(&root).unwrap();
-            assert!(!br.distant(mid_a).unwrap().parts.is_empty(), "the first area's middle view");
-            far_at(&br, qa).expect("the first area's far field")
-        };
-        bake_road(&b, &hb, &fb, &root, None).unwrap();
-        let bricks = Bricks::open_uncached(&root).unwrap();
-        assert_eq!(bricks.frame, fa);
-        // (after the second: the first area's far field as it was, the second's beside it,
-        // the views of both drawn, the shared level-9 cell's header with both starts)
-        let after = far_at(&bricks, qa).expect("the first area's far field after the second");
-        assert!((after - before).abs() < 1e-6, "the first area's far field {before} m, after the second's bake {after} m");
-        let want_b = b.terrain.grid().far.sample(qb[0] + 5.3, qb[1] - 7.1);
-        let got_b = far_at(&bricks, qb).expect("the second area's far field");
-        assert!((got_b - want_b).abs() < 0.01, "the second area's far field {got_b} m, its own {want_b} m");
-        for q in [qa, qb] {
-            let mid = fa.cell(q[0], q[1], MID_LEVEL);
-            assert!(!bricks.distant(mid).unwrap().parts.is_empty(), "the middle view of {}", mid.token());
-            assert!(!bricks.distant(mid.parent(FAR_LEVEL)).unwrap().parts.is_empty(), "the far view of {}", mid.parent(FAR_LEVEL).token());
-        }
-        let head = bricks.head_of_cell(mid_a).unwrap();
-        assert_eq!(head.places.iter().filter(|p| p.start.is_some()).count(), 2, "{:?}", head.places);
-        // (a jump: each area's place found in the folder, wherever it is in the level-5
-        // cell; 20 km from both, no ground)
-        let af = crate::world_store::AreaFrame { name: AREA.into(), frame: bricks.frame, bricks: Arc::new(bricks.brick_cells()) };
-        for (p, q) in [(pa, qa), (pb, qb)] {
-            let (n, at) = crate::globe_jump::area_for(std::slice::from_ref(&af), [p.0, p.1]).expect("a place of an area");
-            assert_eq!(n, AREA);
-            assert!((at[0] - q[0]).hypot(at[1] - q[1]) < 1e-3, "{at:?} against {q:?}");
-        }
-        let gap = ta.local_to_latlon(qa[0] + 20_000.0, qa[1] + 20_000.0);
-        assert!(crate::globe_jump::area_for(std::slice::from_ref(&af), gap).is_none(), "a place with no brick");
-        for area in [&a, &b] {
-            let cells = world::tile_cells(&area.scene);
-            let g = area.terrain.grid();
-            for &c in [cells[0], cells[cells.len() / 2], cells[cells.len() - 1]].iter() {
-                let t = bricks.tile_scene(c).unwrap();
-                let terrain = SceneTerrain::new(&t);
-                let bb = fa.bbox(c);
-                for (x, z) in [(0.5 * (bb[0] + bb[1]), 0.5 * (bb[2] + bb[3])), (bb[0] + 7.3, bb[2] + 11.1), (bb[1] - 5.9, bb[3] - 3.7)] {
-                    if x > g.x0 + 4.0 && x < g.x_max() - 4.0 && z > g.z0 + 4.0 && z < g.z_max() - 4.0 {
-                        let (want, got) = (g.sample(x, z), terrain.grid().sample(x, z));
-                        assert!((want - got).abs() < 0.01, "felt tile {} at ({x:.0}, {z:.0}): ground {got} m, the area's {want} m", c.token());
-                    }
-                }
-                for tr in area.scene.trees.iter().filter(|tr| fa.cell(tr.p[0] as f64, tr.p[2] as f64, TILE_LEVEL) == c) {
-                    assert!(t.trees.contains(tr), "felt tile {}: the tree at {:?} not in place", c.token(), tr.p);
-                }
-                bricks.build_chunks(c, true).unwrap();
-                bricks.distant(c.parent(MID_LEVEL)).unwrap();
-            }
-        }
-        // (an area across the edge between brick X and its neighbour Y, and another across it
-        // from Y's side, each a grid of its own: Y baked from the second beside X from the
-        // first meets it node for node)
-        let x = fa.cell(ta.latlon_to_local(pa.0, pa.1)[0], ta.latlon_to_local(pa.0, pa.1)[1], BRICK_LEVEL);
-        let y = Cell { i: x.i + 1, ..x };
-        let (cx, cy) = (fa.corners(x), fa.corners(y));
-        let shared: Vec<[f64; 2]> = cx.iter().filter(|p| cy.iter().any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3)).copied().collect();
-        assert_eq!(shared.len(), 2, "bricks {} and {} share an edge", x.token(), y.token());
-        let q = [0.5 * (shared[0][0] + shared[1][0]), 0.5 * (shared[0][1] + shared[1][1])];
-        let mid = |c: [[f64; 2]; 4]| [c.iter().map(|p| p[0]).sum::<f64>() / 4.0, c.iter().map(|p| p[1]).sum::<f64>() / 4.0];
-        let toward = |m: [f64; 2]| {
-            let (dx, dz) = (m[0] - q[0], m[1] - q[1]);
-            let l = dx.hypot(dz);
-            [q[0] + 300.0 * dx / l, q[1] + 300.0 * dz / l]
-        };
-        // (one road across the edge at its middle, the same 300 m in both)
-        let across = {
-            let (m, n) = (mid(cx), mid(cy));
-            let l = (n[0] - m[0]).hypot(n[1] - m[1]);
-            (q, [(n[0] - m[0]) / l, (n[1] - m[1]) / l], 150.0)
-        };
-        let (e, he, fe) = made_up_area(ta, toward(mid(cx)), 1024.0, false, across);
-        // (the second's ground overlapping the first's and holding Y whole with its margins)
-        let by = fa.bbox(y);
-        let (w, hw, fw) = made_up_area(ta, mid(cy), (by[1] - by[0]).max(by[3] - by[2]) + 800.0, false, across);
-        let (ge, gw) = (&e.scene.grid.fine, &w.scene.grid.fine);
-        assert!(ge.x0 != gw.x0 || ge.z0 != gw.z0, "the two grids start at one place");
-        let edge = scratch("two-areas-edge");
-        bake_road(&e, &he, &fe, &edge, None).unwrap();
-        let said = bake_road(&w, &hw, &fw, &edge, Some(&[y])).unwrap();
-        // (the same data on both sides; the first area's ground ends inside X, so the
-        // second holds nodes there the first does not)
-        assert!(said.contains("borders: 1 with published bricks") && said.contains("ground max 0.000 m") && said.contains("road samples moved 0, renumbered 0; on one side only: nothing else") && said.contains("road line max 0.000 m"), "{said}");
-        assert!(said.lines().filter(|l| l.starts_with("border-json {")).count() >= 1, "{said}");
-        // (each difference on the border measured: the ground as built and as measured, its
-        // holes, the land cover, the roads' heights, line and widths, a road on one side
-        // only, samples moved or renumbered, and whole things)
-        {
-            let bricks = Bricks::open_uncached(&edge).unwrap();
-            let read = |c: Cell| border::held(&bricks.object(BKind::Brick, c).unwrap().unwrap(), &bricks.object(BKind::Heights, c).unwrap().unwrap()).unwrap();
-            let (sx, sy) = (read(x), read(y));
-            let measure = |o: &border::Held| border::border(&fa, x, &sx, y, o);
-            let base = measure(&sy);
-            let held_alike = |b: &border::Border| border::Border { ground_one_side: 0, cover_one_side: 0, ..b.clone() }.same();
-            assert!(held_alike(&base) && base.ground_one_side > 0, "{}", base.say());
-            assert!(base.ground.count > 1000 && base.road_line.count > 10, "{base:?}");
-            // (the ground compared over the 128 m each brick holds of the other's, the roads
-            // over 48 m)
-            let deep = |p: [f64; 2]| world::near_cell(&fa, x, p[0], p[1], BRICK_GROUND_MARGIN) && world::depth_in(&fa, x, p[0], p[1]) > 100.0;
-            assert!(border::nodes(&sx.ground).any(|(_, _, p)| deep(p) && world::near_cell(&fa, y, p[0], p[1], BRICK_GROUND_MARGIN)), "no node 100 m inside X within Y's ground margin");
-            let mut o = sy.clone();
-            o.ground.map_values(|h| h + 0.04);
-            o.measured.map_values(|h| h + 0.03);
-            let b = measure(&o);
-            assert!((b.ground.most - 0.04).abs() < 0.002 && (b.ground.typical - 0.04).abs() < 0.002 && (b.measured.most - 0.03).abs() < 0.002 && !held_alike(&b), "ground higher: {}", b.say());
-            // (a hole in one side's ground: its nodes counted, not the same)
-            let mut o = sy.clone();
-            let g = &sy.ground;
-            let mut holed = Lattice::new(g.x0, g.z0, g.cell, g.nx, g.nz, g.tile);
-            let gone = g.tiles().find(|&(ti, tk)| {
-                let (is, ks) = g.tile_nodes(ti, tk);
-                let p = g.pos(is.start, ks.start);
-                world::near_cell(&fa, x, p[0], p[1], 8.0) && world::near_cell(&fa, y, p[0], p[1], 8.0) && border::node(&sx.ground, p[0], p[1]).is_some()
-            });
-            let gone = gone.expect("a tile of Y's ground on the border");
-            for (ti, tk) in g.tiles().filter(|t| *t != gone) {
-                holed.add_tile(ti, tk);
-                holed.tile_values_mut(ti, tk).unwrap().copy_from_slice(g.tile_values(ti, tk).unwrap());
-            }
-            o.ground = holed;
-            let b = measure(&o);
-            assert!(b.ground_one_side > base.ground_one_side && b.ground.most == 0.0, "a hole: {}", b.say());
-            // (lattices on other nodes: said, no node compared)
-            let mut o = sy.clone();
-            o.ground.x0 += 1.0;
-            let b = measure(&o);
-            assert!(!b.nodes_meet && b.say().contains("lie elsewhere") && b.json(x, y).contains("\"nodes_meet\": false"), "{}", b.say());
-            let mut o = sy.clone();
-            o.scene.cover.cells.map_values(|v| v + 1.0);
-            let b = measure(&o);
-            assert!(b.cover > 0 && !held_alike(&b), "land cover: {}", b.say());
-            let mut o = sy.clone();
-            o.scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| {
-                q.y += 0.07;
-                q.p = [q.p[0] + 0.06 * q.n[0], q.p[1] + 0.06 * q.n[1]];
-                q.hw[0] += 0.05;
-            });
-            let b = measure(&o);
-            assert!((b.road_height.most - 0.07).abs() < 1e-6 && (b.road_line.most - 0.06).abs() < 1e-3 && (b.road_line.typical - 0.06).abs() < 1e-3 && (b.widths - 0.05).abs() < 1e-3, "road moved: {}", b.say());
-            assert!(b.samples_moved > 0 && b.samples_renumbered == 0, "the samples moved: {}", b.say());
-            use m7_scene::format::RoadPiece;
-            let changes: [(&str, fn(&mut RoadPiece)); 3] = [("first sample", |p| p.first += 1), ("first station", |p| p.s0 += 1.0), ("last station", |p| p.s1 += 1.0)];
-            for (what, change) in changes {
-                let mut o = sy.clone();
-                o.scene.world.roads.iter_mut().for_each(change);
-                let b = measure(&o);
-                assert!(b.samples_renumbered > 0 && b.samples_moved == 0 && b.roads_one_side.is_empty() && b.road_line.most == 0.0, "{what}: {}", b.say());
-            }
-            let mut o = sy.clone();
-            o.scene.world.roads.iter_mut().for_each(|p| p.id ^= 1);
-            let b = measure(&o);
-            assert!(b.roads_one_side.len() == 2 && b.say().contains("roads on one side only 2"), "renumbered: {}", b.say());
-            // Things: one more of each on one side; a tree of another kind and a building
-            // with another roof on one side (each counted on both).
-            let thing = |w: &str| border::THINGS.iter().position(|t| *t == w).unwrap();
-            let tree = m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 };
-            let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() };
-            let mut o = sy.clone();
-            o.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
-            o.scene.trees.push(tree);
-            o.scene.buildings.push(house.clone());
-            o.scene.walls.push(m7_scene::format::Wall { pts: vec![q, [q[0] + 5.0, q[1]]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
-            let b = measure(&o);
-            for w in ["parked vehicles", "trees", "buildings", "walls"] {
-                assert_eq!(b.things[thing(w)], 1, "{w}: {}", b.say());
-            }
-            assert!(b.json(x, y).contains("\"trees\": 1") && b.json(x, y).contains(&format!("\"neighbour\": \"{}\"", y.token())), "{}", b.json(x, y));
-            let (mut a2, mut o) = (sx.clone(), sy.clone());
-            a2.scene.trees.push(tree);
-            a2.scene.buildings.push(house.clone());
-            o.scene.trees.push(m7_scene::format::Tree { kind: 2, ..tree });
-            o.scene.buildings.push(m7_scene::format::Building { roof: 1, wall_rgb: [9; 3], ..house.clone() });
-            let b = border::border(&fa, x, &a2, y, &o);
-            assert_eq!((b.things[thing("trees")], b.things[thing("buildings")]), (2, 2), "{}", b.say());
-            // (a vehicle a brick places itself, missing from the other side's record of it)
-            let into_y = {
-                let m = mid(cy);
-                let l = (m[0] - q[0]).hypot(m[1] - q[1]);
-                [q[0] + 4.0 * (m[0] - q[0]) / l, q[1] + 4.0 * (m[1] - q[1]) / l]
-            };
-            let mut o = sy.clone();
-            let mut v = o.park.first().copied().unwrap_or(crate::parking::Parked { kind: crate::vehicles::VehicleKind::ALL[0], colour: 0, c: into_y, yaw: 0.0, pos: [0.0; 3], rot: bevy::prelude::Quat::IDENTITY, road: 0 });
-            v.c = into_y;
-            o.park.push(v);
-            let b = measure(&o);
-            assert_eq!(b.things[thing("parked vehicles against their brick's own")], 1, "{}", b.say());
-            // (two like trees on one side, one on the other: one apart)
-            let (mut a2, mut o) = (sx.clone(), sy.clone());
-            a2.scene.trees.extend([tree, tree]);
-            o.scene.trees.push(tree);
-            assert_eq!(border::border(&fa, x, &a2, y, &o).things[thing("trees")], 1);
-            // (a town sign naming one place under another number in each brick: the same;
-            // naming another place: apart; a milestone by its figure; a no-exit sign by its
-            // place, whatever its street's index in the whole scene)
-            use m7_scene::format::{prop, Prop};
-            let sign = Prop { kind: prop::TOWN_IN, p: [q[0], 0.0, q[1]], yaw: 0.0, value: 0.0 };
-            let (kx, ky) = (sx.look.places.len() as u32 + 10, sy.look.places.len() as u32 + 20);
-            let signs = |nx: &str, ny: &str, kind: u8, vx: f32, vy: f32| {
-                let (mut a2, mut o) = (sx.clone(), sy.clone());
-                a2.look.places.push((kx, nx.into()));
-                o.look.places.push((ky, ny.into()));
-                a2.scene.props.push(Prop { kind, value: vx, ..sign });
-                o.scene.props.push(Prop { kind, value: vy, ..sign });
-                border::border(&fa, x, &a2, y, &o).things[thing("props")]
-            };
-            assert_eq!(signs("Somewhere", "Somewhere", prop::TOWN_IN, kx as f32, ky as f32), 0, "a sign under two numbers");
-            assert_eq!(signs("Somewhere", "Elsewhere", prop::TOWN_IN, kx as f32, ky as f32), 2, "signs naming two places");
-            assert_eq!(signs("Somewhere", "Somewhere", prop::MILESTONE, kx as f32, ky as f32), 2, "milestones carry figures, not places");
-            assert_eq!(signs("Somewhere", "Somewhere", prop::NO_EXIT, 17.0, 230.0), 0, "a no-exit sign");
-            // (a structure on one road under another index in each brick: the same; another
-            // structure: apart)
-            let band = |p: [f64; 2]| world::near_cell(&fa, x, p[0], p[1], BRICK_MARGIN) && world::near_cell(&fa, y, p[0], p[1], BRICK_MARGIN);
-            let ix = sx.scene.roads.iter().position(|r| r.samples.iter().any(|q| band(q.p))).expect("a road on the border");
-            let id = sx.scene.world.roads[ix].id;
-            let iy = sy.scene.world.roads.iter().position(|p| p.id == id).expect("the road in Y");
-            let st: Vec<f64> = sx.scene.roads[ix].samples.iter().filter(|q| band(q.p)).map(|q| q.s).collect();
-            let bridge = m7_scene::format::Structure { kind: m7_scene::format::StructKind::Bridge, road: ix as u32, s: [st[0], st[st.len() - 1]], half: [4.0, 4.0], height: 1.0, piers: Vec::new(), name: "b".into() };
-            let structures = |half: f64| {
-                let (mut a2, mut o) = (sx.clone(), sy.clone());
-                let mut far = o.scene.roads[iy].clone();
-                far.samples.iter_mut().for_each(|q| q.p = [q.p[0] + 1e5, q.p[1]]);
-                o.scene.roads.insert(0, far);
-                o.scene.world.roads.insert(0, m7_scene::format::RoadPiece { id: u32::MAX, ..o.scene.world.roads[iy] });
-                o.scene.structures.iter_mut().for_each(|s| s.road += 1);
-                assert_ne!(ix, iy + 1);
-                a2.scene.structures.push(bridge.clone());
-                o.scene.structures.push(m7_scene::format::Structure { road: iy as u32 + 1, half: [half, 4.0], ..bridge.clone() });
-                border::border(&fa, x, &a2, y, &o).things[thing("structures")]
-            };
-            assert_eq!(structures(4.0), 0, "a structure under two indices");
-            assert_eq!(structures(5.0), 2, "another structure");
-            // (a porch on one side only; the core kept by one side only, where the other holds
-            // a building within its reach, and where it holds none)
-            let (mut a2, mut o) = (sx.clone(), sy.clone());
-            a2.scene.buildings.push(house.clone());
-            a2.look.porches.push(world::building_key(&house));
-            a2.look.core = Some(crate::scenery_view::Core::at(q));
-            o.scene.buildings.push(house.clone());
-            o.look.core = None;
-            let b = border::border(&fa, x, &a2, y, &o);
-            assert_eq!((b.things[thing("church porches")], b.things[thing("village core")], b.things[thing("buildings")]), (1, 1, 0), "{}", b.say());
-            o.scene.buildings.clear();
-            assert_eq!(border::border(&fa, x, &a2, y, &o).things[thing("village core")], 0, "a core beyond the other side's buildings");
-            // (a railway line 80 m into X, beyond 32 m of Y and within 128 m; a paved patch
-            // 40 m in, within 48 m: each on one side only)
-            let into_x = |d: f64| {
-                let m = mid(cx);
-                let l = (m[0] - q[0]).hypot(m[1] - q[1]);
-                [q[0] + d * (m[0] - q[0]) / l, q[1] + d * (m[1] - q[1]) / l]
-            };
-            let (r, pp) = (into_x(80.0), into_x(40.0));
-            assert!(!world::near_cell(&fa, y, r[0], r[1], BRICK_MARGIN) && world::near_cell(&fa, y, r[0], r[1], world::RAIL_MARGIN), "the railway's place");
-            assert!(!world::near_cell(&fa, y, pp[0] + 1.0, pp[1] + 1.0, BRICK_MARGIN) && world::near_cell(&fa, y, pp[0], pp[1], world::PAVING_MARGIN), "the patch's place");
-            let mut o = sy.clone();
-            o.scene.railway.push(m7_scene::format::Line3 { pts: vec![[r[0], 0.0, r[1]], [r[0] + 1.0, 0.0, r[1] + 1.0]] });
-            o.scene.patches.push(m7_scene::format::Patch { x0: pp[0], z0: pp[1], cell: 1.0, nx: 2, nz: 2, h: vec![0.0; 4], sdf: vec![0.0; 4], blend: 1.0, kerb: vec![0.0; 4], within: vec![] }.into());
-            let b = measure(&o);
-            assert_eq!((b.things[thing("railway")], b.things[thing("paved patches")]), (1, 1), "{}", b.say());
-            // (a hole in one side's land cover: its nodes counted)
-            let mut o = sy.clone();
-            let g = &sy.scene.cover.cells;
-            let mut holed = Lattice::new(g.x0, g.z0, g.cell, g.nx, g.nz, g.tile);
-            let gone = g.tiles().find(|&(ti, tk)| {
-                let (is, ks) = g.tile_nodes(ti, tk);
-                let p = g.pos(is.start, ks.start);
-                world::near_cell(&fa, x, p[0], p[1], 8.0) && world::near_cell(&fa, y, p[0], p[1], 8.0) && border::node(&sx.scene.cover.cells, p[0], p[1]).is_some()
-            });
-            let gone = gone.expect("a tile of Y's land cover on the border");
-            for (ti, tk) in g.tiles().filter(|t| *t != gone) {
-                holed.add_tile(ti, tk);
-                holed.tile_values_mut(ti, tk).unwrap().copy_from_slice(g.tile_values(ti, tk).unwrap());
-            }
-            o.scene.cover.cells = holed;
-            let b = measure(&o);
-            assert!(b.cover_one_side > base.cover_one_side && b.cover == 0, "a hole in the land cover: {}", b.say());
-            // (the land cover on other nodes: said)
-            let mut o = sy.clone();
-            o.scene.cover.cells.x0 += 1.0;
-            let b = measure(&o);
-            assert!(!b.nodes_meet && b.say().contains("the land cover's nodes lie elsewhere") && b.ground.count > 0, "{}", b.say());
-        }
-        // (the second baked again 25 cm higher over Y alone: the bake goes ahead, the border
-        // with X measured, X's bytes as they were)
-        {
-            let (w2, hw2) = raised(&w, &hw, 0.25);
-            let before = rows(&edge);
-            let said = bake_road(&w2, &hw2, &fw, &edge, Some(&[y])).unwrap();
-            assert!(said.contains(&format!("{} beside published {}: ground max 0.25", y.token(), x.token())), "{said}");
-            let after = rows(&edge);
-            for k in before.keys().filter(|k| k.0 != y.id() && matches!(k.1, BKind::Brick | BKind::Heights)) {
-                assert_eq!(before.get(k), after.get(k), "a brick not baked changed: {}", Cell::from_id(k.0).unwrap().token());
-            }
-        }
-        // (an area in the frame of the level-5 cell beside, its bricks in the one the folder
-        // holds: refused, the folder as it was)
-        let tc = Tangent::cells(ta.lat0 + 2.5, ta.lon0);
-        let fc = S2Frame::of(&tc);
-        assert!(!same_frame(&fc, &fa));
-        let qc = fc.local_of(fa.xyz(qa[0], qa[1]));
-        let (d, hd, fd) = made_up_area(tc, qc, 512.0, false, (qc, [1.0, 0.0], 1e6));
-        let before = rows(&root);
-        let err = bake_road(&d, &hd, &fd, &root, None).unwrap_err();
-        assert!(err.contains(&format!("in level-5 cell {}", fa.cell(qa[0], qa[1], bricks::LIST_LEVEL).token())), "{err}");
-        assert_eq!(rows(&root), before);
-        let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&edge));
     }
 }

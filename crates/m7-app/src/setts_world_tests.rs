@@ -231,7 +231,7 @@ fn every_tunnels_floor_reaches_its_lining() {
 fn a_verge_on_a_stone_street_is_drawn_in_its_setts() {
     use crate::road_view::{self, Tiles};
     let t = m7_scene::geo::Tangent::new(38.0, 14.2);
-    let (area, _, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
+    let (area, _) = crate::world_bricks::tests::made_up_area(t, [0.0, 0.0], 600.0, false, ([0.0, 0.0], [1.0, 0.0], 200.0));
     let mut s = m7_scene::Scene::clone(&area.scene);
     s.roads[0].samples.iter_mut().for_each(|q| (q.hw, q.kerb, q.verge) = ([2.3; 2], [0.0; 2], 0.9));
     // (its paving begins 0.2 m past the main road's edge)
