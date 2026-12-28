@@ -379,7 +379,9 @@ Points that hold the design together:
   game does not read the folder: `models/build.sh` puts what it reads into `assets/models/`,
   the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
-  of the car's writes for the reader.
+  of the car's writes for the reader. The same script builds tree sources in `models/trees/`
+  into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
+  passes them to the shared model reader; they do not enter `model_files`' embedded assets.
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
   it and knows none by name, nor any car; a test reads the two sources for such names, and
