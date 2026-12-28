@@ -52,7 +52,7 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
                 .starts
                 .clone()
         },
-        board: |_| crate::challenges::lot_board(crate::challenges::Place::Yard),
+        board: || crate::challenges::lot_board(crate::challenges::Place::Yard),
     }),
 };
 /// Wet over dry asphalt (see the module notes): the figure used and its source band.

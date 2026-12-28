@@ -231,7 +231,7 @@ built for them, and their cones are in the lot's physics from the start
   named by key in the file (the loop's `A` and `trial`), and what stands on the land (the
   loop's trees and stones, the yard's parked cars). A file gives points only for a way its
   ground lacks; points given with a key the ground has must be the ground's within a
-  millimetre. On bricks the ground gives them from the brick.
+  millimetre.
 - Reading a data file, with its errors naming the file, the line and the field
   (`data_file`): the one way the game reads its data files. The challenge files use it
   first; the setups' and the bindings' files move to it in their own change.

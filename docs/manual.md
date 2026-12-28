@@ -1084,7 +1084,7 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   | 23.51 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
   | 24.44 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
-  The splits are about 2 km apart (1.46 to 2.77 km; 2.42 km from the last to the
+  The splits are about 2 km apart (1.45 to 2.77 km; 2.42 km from the last to the
   finish). Other named places were left out
   where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
   Milianni), Finale and the beaches of Costa Turchina, Torre Conca, Ai Pini, Santa Maria
@@ -2611,6 +2611,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

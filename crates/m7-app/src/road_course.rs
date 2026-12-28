@@ -272,7 +272,7 @@ pub struct Resolved {
     pub board: Option<[f64; 2]>,
     /// The gates' posts' middles (x, z), left and right: the start's, the finish's.
     pub posts: [[[f64; 2]; 2]; 2],
-    /// The route hint's cones, across the side roads meeting the route.
+    /// The route hint's cones, across the side roads meeting the run, along the ways in too.
     pub hints: Vec<[f64; 2]>,
     /// How far from the course the readout says the car is off it [m] (the file's
     /// `rules.off_route_m`, else `OFF_ROUTE`).

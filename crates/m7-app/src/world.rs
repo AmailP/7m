@@ -2017,7 +2017,7 @@ pub(crate) fn lot_start(
             m.box_yaw.to_degrees()
         );
     }
-    let (side, turn) = (ch.board)(sb);
+    let (side, turn) = (ch.board)();
     let size = turned_size(sb, m.box_yaw);
     let mid = frame(mid_at);
     let line = match course.start {
@@ -3271,7 +3271,7 @@ mod tests {
         let courses = crate::courses::courses(sim.layout.lot_cones);
         for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
             let sb = course.start_box;
-            let (side, turn) = (ch.board)(sb);
+            let (side, turn) = (ch.board)();
             let mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
             let (q, fly) = flag_choices(mid, [side, sb[3]], turn)[0];
             let inside = |p: [f64; 2]| {

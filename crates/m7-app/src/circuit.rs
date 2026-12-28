@@ -84,7 +84,7 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
                 .starts
                 .clone()
         },
-        board: |_| crate::challenges::lot_board(crate::challenges::Place::Circuit),
+        board: || crate::challenges::lot_board(crate::challenges::Place::Circuit),
     }),
 };
 

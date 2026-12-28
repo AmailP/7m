@@ -193,7 +193,7 @@ fn the_start_box_is_on_asphalt() {
 }
 
 /// What stands on the ground stands well: the gates' posts are off the asphalt, the START board on no road, no
-/// cone on the road the run goes on, and no gate runs through a house.
+/// cone in the run's way, and no gate runs through a house.
 #[test]
 fn the_board_the_gates_and_the_cones_fit_these_bricks() {
     use crate::road_course::{near_line, POST_HALF};
@@ -217,18 +217,39 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
         wrong.push(format!("the board at {p:.1?}: on a road"));
     }
     // (A cone may stand on the road the run goes on: past a corner the run takes, that road's other arm is closed, and
-    // a row ends at the road's edge. What counts is the width left: a vehicle of 2.5 m, the widest a road of this kind
-    // is for, passes on either side of the run's line. In the towns' streets of the ways in, a gate is narrower: there
-    // the script drives through.)
+    // a row ends at the road's edge. What counts is the width left up to a cone's foot. On the climb and the coast road
+    // 2.5 m on either side of the run's line, a choice: a lane and its shoulder. In the towns' narrow streets of the
+    // ways in, half the widest car, the bus, 1.75 m by its manual.)
     const FREE: f64 = 2.5;
-    let line = along(&c.climb.pts, 0.5, 0.0).into_iter().chain(along(&c.route.pts, 0.5, 0.0)).map(|q| q.0);
-    let line: Vec<_> = line.collect();
-    for p in &c.hints {
-        let far = line.iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f64::INFINITY, f64::min);
-        if far < FREE {
-            wrong.push(format!("a cone at {p:.1?}: {far:.2} m from the run's line"));
+    const FREE_IN: f64 = 0.5 * 1.75;
+    let far = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let line: Vec<_> = along(&c.climb.pts, 0.5, 0.0).into_iter().chain(along(&c.route.pts, 0.5, 0.0)).collect();
+    let ins: Vec<_> = c.ins.iter().flat_map(|w| along(&w.path.pts, 0.5, 0.0)).collect();
+    let mut divided = 0;
+    for &p in &c.hints {
+        for (what, line, free) in [("run's line", &line, FREE), ("way in", &ins, FREE_IN)] {
+            let off = line.iter().map(|q| far(q.0, p)).fold(f64::INFINITY, f64::min);
+            if off < free + crate::cones::CONE_BASE {
+                wrong.push(format!("a cone at {p:.1?}: {off:.2} m from the {what}"));
+            }
+        }
+        // (a divided road has one line for both carriageways: there the car's own lane is held too. A row may narrow it,
+        // so a choice: the widest car, on the lane's middle, still passes the cone's foot)
+        let near: Vec<_> = line.iter().filter(|q| far(q.0, p) < 15.0).copied().collect();
+        if near.is_empty() {
+            continue;
+        }
+        g.read(p);
+        let lanes: Vec<_> = near.into_iter().filter_map(|q| own_carriageway(&g, &c, q)).collect();
+        divided += usize::from(!lanes.is_empty());
+        let off = lanes.iter().map(|&q| far(q, p)).fold(f64::INFINITY, f64::min);
+        if off < FREE_IN + crate::cones::CONE_BASE {
+            wrong.push(format!("a cone at {p:.1?}: {off:.2} m from the run's lane on the divided road"));
         }
     }
+    println!("{divided} of {} cones beside a divided road", c.hints.len());
+    assert!(divided > 0, "no divided road found: the lane was never compared");
+    let mut at = |p: [f64; 2]| g.read(p);
     for [a, b] in c.posts {
         at(a);
         let tiles = w.terrain.tiles_near(a[0], a[1], 50.0);
@@ -505,6 +526,8 @@ fn go_restart_and_reset_reach_ground_that_is_not_in_memory() {
     let away = [left.0[0], left.0[1] + 6_000.0];
     let inland = along(&[left.0, away], 5.0, 0.0);
     let lane = inland.iter().map_while(|q| r.on_course(g.sim.roads().unwrap(), q.0)).last().expect("on the course").lane;
+    // (Seen on these bricks: 5 m inland. A choice above it: the course does not reach far off its road.)
+    assert!((lane.0[0] - left.0[0]).hypot(lane.0[1] - left.0[1]) < 15.0, "on the course as far as {:?}", lane.0);
     g.go(&inland, 0.05);
     g.sim.advance(0.0, &Default::default());
     g.sim.reset_in_place(0);
@@ -833,7 +856,7 @@ fn back_from_behind(mut g: Ground, way: usize, places: &[[f64; 2]]) -> (Vec<usiz
                 break;
             }
             // (behind the row is a street of the course too, another part of it: the car is put back on that)
-            let street = c.on_course(w.as_ref(), behind).map(|o| o.lane.0);
+            let street = c.on_course(w.as_ref(), behind).map(|o| o.lane);
             streets += usize::from(street.is_some());
             let resets = |g: &Ground| g.runs.run.as_ref().map_or(0, |r| r.1.road_resets);
             let before = resets(&g);
@@ -841,10 +864,15 @@ fn back_from_behind(mut g: Ground, way: usize, places: &[[f64; 2]]) -> (Vec<usiz
             step(&mut g.runs, &mut g.sim, false);
             g.settle();
             looked.push(k);
-            let (at, to) = (g.at(), street.unwrap_or(known));
+            let (at, to) = (g.at(), street.map_or(known, |l| l.0));
             let nose = g.sim.cars[0].car.chassis_pose().rotation * Vector3::x();
-            // (at a corner the way of either street: of the line within 12 m, a choice)
-            let along = street.is_some() || line.iter().any(|(l, f)| far(*l, at) < 12.0 && nose.x * f[0] + nose.z * f[1] > 0.5);
+            // (on another street of the course, that lane's way; else, at a corner the way of either street: of the line
+            // within 12 m, a choice)
+            let goes = |f: [f64; 2]| nose.x * f[0] + nose.z * f[1] > 0.5;
+            let along = match street {
+                Some((_, yaw, _)) => goes([yaw.cos(), -yaw.sin()]),
+                None => line.iter().any(|(l, f)| far(*l, at) < 12.0 && goes(*f)),
+            };
             let paved = paved(&g, at);
             // (to the metre, as it settles on its wheels; 40 m back at most, a choice: the course's street is not known
             // for some metres at a junction or where a divided road begins)

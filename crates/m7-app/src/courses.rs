@@ -619,8 +619,8 @@ pub(crate) fn every(corners: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
 /// travel, which the R key's ways of that key follow (`challenge_file::RWay`), and what
 /// stands on it that R keeps clear of (`solids`: centre and radius; the file adds its gate's
 /// posts and its own `keep_clear`). The loop's ways and solids (`circuit::place_ground`);
-/// the yard's parked cars on its flat ground. While the ground is built in code they come
-/// from its code; on bricks, from the brick.
+/// the yard's parked cars on its flat ground. They come from the ground's
+/// code, on the lot and on its deck in the bricks.
 #[derive(Clone, Debug, Default)]
 pub struct PlaceGround {
     pub ways: Vec<(&'static str, Way)>,

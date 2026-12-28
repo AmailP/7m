@@ -557,8 +557,8 @@ Points that hold the design together:
   paint, raised ground, the places' pieces and height fields) is one run of bytes
   (`lot_record.rs`): tagged sections, every f64 kept as its bits. `Layout::parking_lot`
   reads it; it is written once a run from the builders (`Layout::built_lot`,
-  `Layout::terrain_built`) and the challenges' files (their cones and `--at` points,
-  `Layout::with_challenges`), and a test holds that the two give the same lot to the bit.
+  `Layout::terrain_built`), and the challenges' cones and `--at` points are added from their files after it is
+  read (`Layout::with_challenges`); a test holds that the two give the same lot to the bit.
   Still read from the builders' statics: the loop's and the yard's own geometry
   (`Circuit::shared`, `TestYard::shared`) and what a course takes from its ground (R's
   ways and what stands on the land, `courses::place_ground`), `training::place_at`, the

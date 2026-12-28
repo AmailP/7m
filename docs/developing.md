@@ -1736,7 +1736,7 @@ drawn again, on the lot and on its deck in the bricks (`world::redraw_lot_starts
 built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
-save. A coast run under way is not changed: the change waits until it is over. The list
+save. A timed run under way is not changed: the change waits until it is over. The list
 is also read by the globe (a ring at every challenge whose run the side shown holds) and the records
 pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does).
 
@@ -1760,14 +1760,12 @@ key the ground has (the loop's `A` and `trial`) is the ground's own centre line,
 points given with it must be those to a millimetre; a way the ground lacks (the yard's,
 round its tasks) carries its points and the step its spots are taken at (`every_m`). The
 loop's trees and stones and the yard's parked cars, which R keeps clear of, are the
-ground's too. While the lot is built in code its ground is code; on bricks it is the
-brick's.
+ground's too, which is code, on the lot and on its deck in the bricks.
 
 A copy in the user's folder (`challenges/circuit.json`, `challenges/yard.json`) is read
 before the built-in one; a copy that does not read, gives a way its ground does not fit,
 moves the gate's posts off the ones standing, or has no START board on the box's far edge
-is named in the log and the game's own file is used. A bake of the lot's brick reads the
-game's own files only. With `--watch-challenges` a
+is named in the log and the game's own file is used. With `--watch-challenges` a
 saved copy moves the box (its paint and the START word before it with it), the board,
 the lines, the home and R's spots a second later; the yard's and the loop's own ground
 paint stays, being the ground's. The
@@ -1784,7 +1782,7 @@ The course is a data file, `assets/challenges/coast.json`, built into the game. 
 is the one every challenge file has (`crates/m7-app/src/challenge_file.rs`, the design
 note `docs/superpowers/specs/2026-12-21-challenge-files-design.md`): its type and rules,
 the start box, the start line and its gate's posts, the START board, the route as legs
-(the climb, the coast road), each with its streets' OpenStreetMap way numbers and its
+(out of Castel di Tusa, the coast road), each with its streets' OpenStreetMap way numbers and its
 centre line, the ways in to the finish, the splits as checkpoints (a gate line each), the
 finish, the towns, and the route hint's cones. Every point is a latitude and longitude
 (8 decimals, about a millimetre). When the scene loads the game puts the file on the

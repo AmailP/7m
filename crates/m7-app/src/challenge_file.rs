@@ -828,8 +828,8 @@ fn read_on_ground(place: Place, name: &str, text: &str) -> Result<Challenge, Str
     Ok(c)
 }
 
-/// The game's own file of the lot challenge `place`, read (not the user's copy): for a
-/// bake and for the tests that check the game's own files.
+/// The game's own file of the lot challenge `place`, read (not the user's copy): what
+/// `lot` falls back on, and what the tests check.
 pub fn lot_own(place: Place) -> Challenge {
     let id = place.key();
     let text = built_in(id).expect("a lot challenge's file is built in");
@@ -1273,6 +1273,17 @@ mod tests {
             .collect();
         let file: Vec<Check> = loop_.checkpoints.iter().map(|k| k.check.clone()).collect();
         assert_eq!(file, lines, "the loop's stations");
+        // (the lines that judge a shortcut: a station's own made longer, and the Trial's)
+        for (k, s) in loop_.checkpoints.iter().zip(&st[1..]) {
+            let long = |[a, b]: [[f64; 2]; 2], by: [f64; 2]| {
+                let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+                [[a[0] - u[0] * by[0], a[1] - u[1] * by[0]], [b[0] + u[0] * by[1], b[1] + u[1] * by[1]]]
+            };
+            assert_eq!(k.near, Some(long([s.a, s.b], s.reach)), "{}", s.key);
+            assert_eq!(k.alt, s.alt, "{}", s.key);
+            assert_eq!(k.alt_near, s.alt.map(|l| long(l, s.alt_reach)), "{}", s.key);
+        }
         let y = crate::test_yard::TestYard::shared();
         let yard = lot_own(Place::Yard);
         let checks: Vec<Check> = y.challenges.iter().flat_map(|c| c.checks.clone()).collect();

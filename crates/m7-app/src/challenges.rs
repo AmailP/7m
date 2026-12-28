@@ -75,9 +75,9 @@ pub struct Challenge {
     /// Its named start points for `--at` (name, position, yaw), the first named as the
     /// place's key.
     pub starts: fn() -> Vec<(String, [f64; 2], f64)>,
-    /// The START board by the start box `(x0, x1, z0, z1)`: its x on the box's far edge
-    /// (z1) and its turn about the vertical [rad].
-    pub board: fn(start_box: [f64; 4]) -> (f64, f32),
+    /// The START board by the start box: its x on the box's far edge and its turn about the
+    /// vertical [rad].
+    pub board: fn() -> (f64, f32),
 }
 
 /// The course of the lot challenge `place`, from its file (`challenge_file::lot`), its
@@ -299,7 +299,7 @@ mod tests {
     fn each_board_stands_beside_its_box() {
         for ((p, c), course) in Place::lot().zip(crate::courses::courses(0)) {
             let b = course.start_box;
-            let (x, _) = (c.board)(b);
+            let (x, _) = (c.board)();
             assert!(
                 x < b[0] || x > b[1],
                 "{p:?}: the board at x {x} over the box {b:?}"

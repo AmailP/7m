@@ -418,11 +418,10 @@
     metre too high.
   - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
 - The coast road's timed run is read from a file, `coast.json`, with every point a place on
-  the earth: the same course, the same splits, gates and cones. A copy in `challenges/`, beside
+  the earth. A copy in `challenges/`, beside
   your folder of saved setups, is read instead, so a split or the finish can be moved by
   editing it; a file the game cannot use is named in the log with its line and field.
-  **Saved times:** the times set on scene pack 6 stay current (the file names that course
-  as its own); an edited copy is a new course with a new list; nothing is deleted.
+  **Saved times:** an edited copy is a new course with a new list; nothing is deleted.
 - Parked cars are placed by rules that look only at what stands round each one, so the
   world scene's bricks and the whole scene park the same cars.
 - In the world scene R puts the car back on the nearest road, in its lane, and the tyres
@@ -475,18 +474,17 @@
 - The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
   the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
   from the SS113 and the line counts from either side: the main road (Via Gibilmanna,
-  Viale Mazzini, Piazza Garibaldi), along which the run is measured, 24.1 km, and Via
+  Viale Mazzini, Piazza Garibaldi), along which the run is measured, and Via
   Giovanni Meli through the old town, 1.1 km earlier off the coast road. In Castel di
-  Tusa (from the start to the village's end, 1.1 km) and in Cefalù (from Via Giovanni
-  Meli on) any street will do: the readout never calls the car off the route there, no
-  split stands there and no cones close the towns' streets. The ten splits stay where
+  Tusa (from the start to the village's end, 1.4 km) and in Cefalù (from Via Giovanni
+  Meli on) any street will do: the readout never calls the car off the route there and no
+  split stands there. The ten splits stay where
   they were. Times set on the old course stay apart from the new course's.
 
 - The coast road's timed run starts at the restaurant by the sea at Lampare: the start
   box stands on the forecourt in front of it. The start line and its gate cross Via
-  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
-  Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
-  Cefalù. The climb (0.54 km) counts in the run's length; the readout counts
+  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs through the village to the SS113, then goes on to
+  Cefalù. The climb counts in the run's length; the readout counts
   the climb and does not call it off the route. The gates' posts are slimmer (120 mm)
   and stand on the pavement beside the road, no longer 1 m beyond it. Times set on the
   old course stay apart from the new course's, as for any change of the course.

@@ -3,7 +3,7 @@
 //! `list.json`, `coast.json`, `circuit.json` and `yard.json` in the user's `challenges`
 //! folder). Native builds only.
 //!
-//! Once a second the two files' modification times are compared with those last seen (a
+//! Once a second the four files' modification times are compared with those last seen (a
 //! copy made or removed is a change too: then the game's own is read). A change waits
 //! while a timed run is under way, on any ground (its start pressed, armed or running): what is
 //! read builds the courses again, and the run is not changed. Then the list is read again (`challenge_list::reload`) and the coast run's file

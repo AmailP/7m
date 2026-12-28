@@ -1893,16 +1893,24 @@ fn no_split_past_the_fork_or_in_a_town() {
     assert!((last[0] - fork).abs() <= 1.5 && last[1] == f64::INFINITY);
 }
 
-/// The way numbers of the course's streets do not touch its version: a run saved before they changed (a file
-/// of that day's form, its driver and times made up) is still the course's record. A slower run does not
-/// replace it, each of its splits is compared, and it is not listed as another version's. (The
-/// game's own file alone, on the earth's grid there: no scene is needed.)
+/// The course's version, under which its times are saved: another number is another course, whose best times
+/// start afresh. A run saved under it (a file of 24 December 2026's form, its driver and times made up) is the
+/// course's record: a slower one does not replace it, each of its splits is compared, and it is not listed as
+/// another version's. A run on the course before (102 cones, over Via Turrisi) is kept and listed as that
+/// version's, and is no record here. (The game's own file alone, on the earth's grid there: no scene is needed.)
 #[test]
 fn the_course_keeps_the_version_its_times_are_saved_under() {
     use crate::road_records::{split_gap, Record, Records, Split};
     let r = own();
-    assert_eq!(r.version, "a2c12348");
-    let saved = Records::from_json(SAVED);
+    assert_eq!(r.version, "17d1d01d");
+    let before = Records::from_json(SAVED);
+    assert_eq!(before.runs.len(), 1);
+    assert_eq!(before.best(&before.runs[0].class, &r.version), None);
+    assert_eq!(before.older(Some(&r.version)).len(), 1);
+    let mut saved = Records::from_json(&SAVED.replace("a2c12348", &r.version));
+    for (was, p) in saved.runs[0].splits.iter_mut().zip(&r.splits) {
+        was.m = p.m;
+    }
     let [run] = &saved.runs[..] else { panic!("{} runs", saved.runs.len()) };
     assert_eq!(saved.best(&run.class, &r.version), Some(run));
     assert!(saved.older(Some(&r.version)).is_empty());
