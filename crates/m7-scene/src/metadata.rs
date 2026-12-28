@@ -214,13 +214,17 @@ mod tests {
         }
     }
 
-    /// The files we have are right.
+    /// The files we have are right, and each spot is a round one of our choice: five decimals (a metre),
+    /// whole degrees.
     #[test]
     fn our_own_files_are_right() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/metadata").join(STARTS);
         let mut starts = 0;
         for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
-            starts += starts_of(&std::fs::read(&p).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", p.display())).len();
+            let all = starts_of(&std::fs::read(&p).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            let round = |v: f64| (v - v.round()).abs() < 1e-6;
+            assert!(all.iter().all(|s| s.at.iter().all(|v| round(v * 1e5)) && round(s.heading_deg)), "{}: {all:?}", p.display());
+            starts += all.len();
         }
         assert!(starts > 0);
     }
