@@ -187,6 +187,8 @@ mod road_course;
 #[cfg(test)]
 mod place_names_tests;
 #[cfg(test)]
+mod placed_models_tests;
+#[cfg(test)]
 mod qa_tests;
 #[cfg(test)]
 mod road_bricks_tests;

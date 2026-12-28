@@ -378,13 +378,14 @@ Points that hold the design together:
   the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
-  into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
+  into tracked GLBs under `assets/overrides/ours/models/`. Only the test-only `tree_models` module
   passes them to the shared model reader; they do not enter `model_files`' embedded assets.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
-  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
-  file is in no program: the tests read it from disk. It is
+  `models/landmarks/<key>/` into `assets/overrides/open/models/` (sized on a survey) or
+  `assets/overrides/ours/models/` (our own work); the places' files lie beside `models/`. The
+  files are in no program: the tests read them from disk. They are
   not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
-  stay with the landmark's sources.
+  lie beside its place's file, their scripts with the landmark's sources.
 - **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
   file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's

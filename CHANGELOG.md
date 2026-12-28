@@ -13,6 +13,8 @@
 - Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
   twilight. On `low`, where it was always midday, it is now midday until sunset, and the nights there take more of
   the graphics unit than the days (how much is not measured).
+- More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
+  pavement leaves room. A rounding error had kept them empty.
 - The globe opens above your car, which has a blue dot, near enough to see where you are, with
   no place chosen (it opened on the whole earth, or where you had left it). Cmd-C (Ctrl-C on
   Windows and Linux) copies the place chosen there, or the car's, as `38.026285, 14.027063`.
@@ -26,6 +28,8 @@
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
+  out through the face, and the top of the wall is not ground under it.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
@@ -33,6 +37,11 @@
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
   car is to hit and a lighter version of each part for far away; the game does not draw it yet.
+- For developers: `models/build.sh` builds the castle at Castel di Tusa, Torre Selichente, the beach restaurant, an
+  open canopy and a table as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
+  is to hit; the game does not draw them yet.
+- For developers: every placed model lies in `assets/overrides/`, in the part of its licence group, with the files that
+  say where it stands; Arco's castle and the cypress moved there. The game does not read the folder yet.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
   triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
 - For developers: a landmark's model keeps its normals and its two-sided surfaces when it is read, and is refused when it
