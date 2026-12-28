@@ -147,7 +147,6 @@ mod model_export;
 mod model_extras;
 mod model_files;
 mod models;
-#[cfg(test)]
 mod tree_models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
@@ -155,6 +154,7 @@ mod notes;
 mod origin;
 #[cfg(test)]
 mod par;
+mod overrides;
 mod parking;
 mod paths;
 #[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)

@@ -354,7 +354,7 @@ impl Folders {
 /// the baker added for a source that text does not name; no list lies there that its index does
 /// not name, and no file of another format. What we chose for the game, `metadata/`, may be beside
 /// them, and so may the overrides, `overrides/`; each is right where it is (`metadata::faults`,
-/// `overrides::faults`). Any other folder or file is a fault. Every fault is named (of a folder whose index or list
+/// `overrides::faults`), and the game reads what it takes of the overrides. Any other folder or file is a fault. Every fault is named (of a folder whose index or list
 /// does not read, that one). The cells one folder has and the other has not are named too, as no
 /// fault: the two are baked apart, the map as far as its extract goes, the ground from far as far
 /// as it is seen, and a map with nothing in a cell has no object there.
@@ -366,6 +366,7 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     faults.extend(metadata::faults(root, &cells));
     faults.extend(cells.iter().flat_map(|c| in_the_air(root, *c)));
     faults.extend(overrides::faults(&root.join(overrides::FOLDER)));
+    faults.extend(crate::overrides::read_set(root).1);
     let ours = |f: &str| {
         // (what is wrong in these three is said above)
         let known = [Osm::HOME, Open::HOME, overrides::FOLDER].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
@@ -564,6 +565,13 @@ mod tests {
                 None => std::fs::remove_file(root.join(rel)).unwrap(),
             }
         }
+        // (a model of a kind of tree that the game cannot read, though the list has it as it is)
+        std::fs::write(ours.join("models/cypress.glb"), "no model").unwrap();
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
+        let e = check().unwrap_err();
+        assert!(e.contains("1 faults") && e.contains("overrides/ours/models/cypress.glb: not a GLB"), "{e}");
+        std::fs::remove_file(ours.join("models/cypress.glb")).unwrap();
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
         assert_eq!(std::fs::read(root.join(&map)).unwrap(), bytes);
         assert_eq!(check().unwrap().lines().count(), 1);
         // (a brick of the map without ground is named, and no fault)
