@@ -89,14 +89,15 @@ and panes stand up to 6 cm proud) and between its foot and its top.
 
 ## The place, a draft
 
-`place/` holds stage 2's data as **drafts: no reader takes them yet**, and their form may change.
-They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
+`place/` holds stage 2's data as **drafts**: `m7_scene::placed` can read them, the game does not
+yet, and their form may change. They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
-  the trees' list with its outline; the ground kept from far; the cliff's list.
+  the trees' list with its outline; the ground kept from far, by its sheet alone, whose corners are
+  its outline; the cliff's list.
 - `arco-castle.far.json`: the rock's sheet (`rock.json`) for the view from far, written by
-  `survey/far.py`. **Its form is a proposal.** The sheet is a grid on UTM 32N, so on the map it is
+  `survey/far.py`. The sheet is a grid on UTM 32N, so on the map it is
   turned by 1.36 degrees and its rows run along no parallel. The file gives its four corners in
   latitude and longitude, and a node's place is read between them: for column `c` of `columns` and
   row `r` of `rows`, both from 0 at the south-west, take `u = c / (columns - 1)` and

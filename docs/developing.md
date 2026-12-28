@@ -1461,13 +1461,39 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 (after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
 2026 without `wasm-opt`.
 
+### What stands in a place
+
+A place's file says what of ours stands there (`m7_scene::placed`;
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). **The game does not read one yet.**
+The example is Arco's draft,
+[`models/landmarks/arco-castle/place/arco-castle.ron`](../models/landmarks/arco-castle/place/arco-castle.ron):
+
+| Section | An entry | |
+|---|---|---|
+| `drawn_from` | a sentence | what the file was drawn from; always there |
+| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees (an outline, may be left out) |
+| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`; `Near` (the default) or `Always` |
+| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
+| `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
+| `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
+
+A section may be left out. A file with a fault is not taken at all: each fault is named with its
+entry, and what the RON parser refuses (an unknown field, say) with its line, alone.
+
+The far sheet (`<place>.far.json`) has `columns` by `rows` heights from the south-west node, row by
+row from the south, between four `corners` in latitude and longitude. A node's place is its share
+of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place-a-draft)).
+Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
+refused.
+
 ### Landmark model sources
 
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
-`assets/models/landmarks/`. The `landmark_models` test uses the same GLB reader as the cars but
-reads the file from disk; the landmark is neither compiled in nor drawn. It also holds the shapes a
-car is to hit (`solid_<part>`, upright prisms) to the drawn walls. Its tree and cliff TSVs
+`assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
+by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit, every
+other node a part, none of them by the key's own name. Its tests read the castle from disk and hold
+the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 
 ### Figures

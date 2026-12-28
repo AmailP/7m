@@ -1,5 +1,5 @@
 {
- "about": "DRAFT, no reader takes it yet: ground kept from far, one grid of heights in metres above sea level",
+ "about": "DRAFT, the game does not read it yet: ground kept from far, one grid of heights in metres above sea level",
  "drawn_from": "Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0: a sheet held under its terrain model",
  "cell_m": 5,
  "columns": 32,

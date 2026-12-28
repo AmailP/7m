@@ -187,14 +187,17 @@ for the baker that may come later, with the measures in hand.
 **What a model says to the game** is in the file, as a car's is (`models/shared/game.py`, custom
 properties `m7_*`):
 
-- **Its parts**: one node per part, by name. For a landmark, whose parts are each placed alone.
+- **Its parts**: one node per part, by name. For a landmark, whose parts are each placed alone. None
+  has the key's own name, which is the root's and may stand in the file once: a landmark of one part
+  still names the part for what it is (`tower`, and in it `walls`).
 - **Its axes**: +X east, +Y up, -Z north, as Blender writes a file built with north to +Y.
 - **Where a part meets the ground**: a part's zero is the ground at its place. The place a part's
   node has in the file is for looking at the whole in Blender; the game uses the placement's alone.
 - **Its lighter version**: `m7_lighter` on a node, the name of the node drawn in its place from far.
   For every model that has one.
 - **Its size**: a tree is built 1 m tall and is scaled to the tree's height.
-- **What a car hits**: nodes named `solid_<part>`, never drawn. Each is an upright prism: the game
+- **What a car hits**: nodes named `solid_<part>`, or `solid_<part>_<n>` where a part has several,
+  never drawn. Each is an upright convex prism: the game
   takes its outline seen from above, its foot and its top, as it takes a building's (my call). A
   part's solid shapes are placed with the part.
 
@@ -310,12 +313,18 @@ castle on it hangs in the air. Three records put it right, all in the part `open
   one face is not enough: a cliff in tiers is a face for each. The bricks hold terrace walls as
   lines with a foot and a top today, which the game does not draw; whether a face and a terrace wall
   are one kind of record is settled when this stage starts (the owner's answer).
-- **Ground kept from far** (`kept_from_far`): an outline with a grid of heights at a spacing of its
+- **Ground kept from far** (`kept_from_far`): a grid of heights at a spacing of its
   own (5 or 8 m, say), which the far view draws in the place of its own coarse cells. The heights
   are read in the lidar by a survey script, as the castle's sheet of rock is (`rock.json`, 5 m). The
   grid is held under the true ground, as that sheet is, so that from near the bricks' own ground
   covers it. The stage that brings it holds the parts' bases against it, so that no wall hangs from
-  far.
+  far. The grid's four corners are its outline; the place's file has none beside them.
+
+  **Its file** (`<place>.far.json`): `drawn_from`; `cell_m`, about how far its nodes stand apart;
+  `columns` and `rows`; `corners`, the four in latitude and longitude; `rows_from_the_south`, the
+  heights above the sea, each row from the west. A node is found by its share of the way between
+  the corners, so a grid that lies turned on the map needs no projection to read. `cut` says how a
+  cell is made two triangles, from its south-west to its north-east corner: the one way there is.
 
 What holds for them:
 
@@ -376,10 +385,6 @@ What holds for them:
         (
             label: "the castle rock",
             kept_from_far: "arco-castle.far.json",
-            outline: [
-                (45.921301, 10.887116), (45.921268, 10.889114),
-                (45.923832, 10.889201), (45.923865, 10.887203),
-            ],
         ),
     ],
     faces: [
@@ -408,7 +413,8 @@ What holds for them:
   fell, most beside the terrace walls the cypress rows stand by.
 - `shown`: `Near` with the brick (the default), `Always` from far too.
 - `ground` keeps the rock's shape from far, in the place of the sheet of rock the trial draws under
-  the castle. Its outline is that sheet's box (155 by 285 m), and its heights are the sheet's
+  the castle. It names the sheet and no outline: the sheet's corners are that (a box of 155 by
+  285 m), so that one fact stands in one file. Its heights are the sheet's
   (`rock.json`, turned into latitude and longitude).
 - `faces` names a list: for each station its trace, and the crest's and the toe's latitude,
   longitude and height. A survey script writes it from the lidar, as the trees' list is written. A
