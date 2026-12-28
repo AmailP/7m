@@ -118,5 +118,8 @@ def compare(folder, key, part, e, n, zero, reach):
 KINDS = ("DSMFirst", "DTM")
 if __name__ == "__main__":
     if len(sys.argv) < 2: raise SystemExit(__doc__)
-    for key in sys.argv[2:] or PLACES:
+    keys = sys.argv[2:] or list(PLACES)
+    unknown = [k for k in keys if k not in PLACES]
+    if unknown: raise SystemExit(f"compare.py: not compared with the lidar: {', '.join(unknown)} (these are: {', '.join(PLACES)})")
+    for key in keys:
         for p in PLACES[key]: compare(sys.argv[1], key, *p)

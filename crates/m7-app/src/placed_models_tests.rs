@@ -111,29 +111,63 @@ fn each_model_is_read_as_its_readme_says() {
     }
 }
 
-/// The drafts of the places (`models/landmarks/<key>/place/`) read, and name these models' parts.
+/// The parts a draft (`models/landmarks/<key>/place/`) places, each with its model's key.
+fn draft(file: &str) -> Vec<(String, m7_scene::placed::Part)> {
+    let path = root().join("models/landmarks").join(file);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let read = m7_scene::placed::of(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let places = read.places.into_iter();
+    let parts = places.flat_map(|p| p.parts.into_iter().map(move |q| (p.model.clone(), q)));
+    parts.collect()
+}
+
+/// How far `at` is from `from`, both in degrees: east and north [m]. (A sphere of the earth's
+/// mean radius: good to 0.3 %.)
+fn away(at: [f64; 2], from: [f64; 2]) -> [f64; 2] {
+    let north = (at[0] - from[0]).to_radians() * 6_371_000.0;
+    let east = (at[1] - from[1]).to_radians() * 6_371_000.0 * from[0].to_radians().cos();
+    [east, north]
+}
+
+/// Grid north (EPSG:25833) from true north at the beach [deg]: the way the models are built.
+const GRID: f64 = 359.54;
+
+/// The restaurant's and the canopy's measured places in latitude and longitude [deg].
+const RESTAURANT: [f64; 2] = [38.0106736, 14.2507702];
+const CANOPY: [f64; 2] = [38.010868, 14.2507317];
+
+/// The restaurant and the canopy stand where they were measured (E 434228.7, N 4207264.1 and
+/// E 434225.5, N 4207285.7), and the eight tables under the canopy in two rows of four.
 #[test]
 fn the_drafts_place_the_models_parts() {
-    let drafts = [
-        (
-            "lampare-restaurant/place/lampare-restaurant.ron",
-            vec!["lampare-restaurant"],
-        ),
-        (
-            "open-canopy/place/open-canopy-and-tables.ron",
-            [vec!["open-canopy"], vec!["table"; 8]].concat(),
-        ),
+    let restaurant = draft("lampare-restaurant/place/lampare-restaurant.ron");
+    let beach = draft("open-canopy/place/open-canopy-and-tables.ron");
+    let measured = [
+        ("lampare-restaurant", &restaurant[0], RESTAURANT),
+        ("open-canopy", &beach[0], CANOPY),
     ];
-    for (file, wanted) in drafts {
-        let path = root().join("models/landmarks").join(file);
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
-        let draft = m7_scene::placed::of(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
-        let models: Vec<_> = draft.places.iter().map(|p| p.model.as_str()).collect();
-        assert_eq!(models, wanted, "{file}");
-        for p in &draft.places {
-            let m = MODELS.iter().find(|m| m.key == p.model).unwrap();
-            let nodes: Vec<_> = p.parts.iter().map(|p| p.node.as_str()).collect();
-            assert_eq!(nodes, [m.part], "{file}");
-        }
+    for (key, (model, part), at) in measured {
+        assert_eq!(model, key);
+        let [e, n] = away(part.at, at);
+        assert!(e.hypot(n) < 0.1, "{key}: {e} m east, {n} m north");
+        assert_eq!(part.heading_deg, GRID, "{key}");
+    }
+    assert_eq!((restaurant.len(), beach.len()), (1, 9));
+    for (model, part) in restaurant.iter().chain(&beach) {
+        let m = MODELS.iter().find(|m| m.key == model).unwrap();
+        assert_eq!(part.node, m.part, "{model}");
+        assert_eq!(part.seat, m7_scene::placed::Seat::Ground, "{model}");
+    }
+    // The canopy's long side lies 34 degrees clockwise of the grid's east.
+    let turn = (GRID + 34.0 - 360.0).to_radians();
+    let across = [-1.5, 1.5];
+    let wanted = across.map(|v| [-4.05, -1.35, 1.35, 4.05].map(|u| [u, v]));
+    for ((model, part), [u, v]) in beach[1..].iter().zip(wanted.concat()) {
+        assert_eq!(model, "table");
+        let [e, n] = away(part.at, CANOPY);
+        let (sin, cos) = turn.sin_cos();
+        let off = (e * cos - n * sin - u).hypot(e * sin + n * cos - v);
+        assert!(off < 0.2, "the table at {u}, {v} is {off} m off");
+        assert!((part.heading_deg - turn.to_degrees()).abs() < 0.01);
     }
 }
