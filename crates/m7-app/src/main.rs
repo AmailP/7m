@@ -131,6 +131,8 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
+#[cfg(test)]
+mod landmark_models;
 mod laps;
 mod layout;
 mod levels;

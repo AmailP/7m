@@ -210,7 +210,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -363,7 +363,7 @@ Points that hold the design together:
   came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
   the parked one, whose wheels are then checked against the car's physics.
-- **The model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
+- **The cars' model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
   in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
   Every run hands their bytes to the same reader as a folder's (`models::registry`),
   in the browser too, where there are no folders and no threads and they are read one after
@@ -380,6 +380,11 @@ Points that hold the design together:
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
   into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
   passes them to the shared model reader; they do not enter `model_files`' embedded assets.
+- **Landmark sources do not feed the running game.** `models/build.sh` builds
+  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. The test-only
+  `landmark_models` reads the file from disk with `models::read` and checks its parts. It is
+  not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
+  stay with the landmark's sources.
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
   it and knows none by name, nor any car; a test reads the two sources for such names, and

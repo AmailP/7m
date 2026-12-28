@@ -1436,7 +1436,7 @@ gave and where a parked car is not the size of its kind's figures or over its bu
 `models/build.sh` builds them with Blender 5.3.1:
 
 ```sh
-models/build.sh                 # every car and tree; exports in assets/models/, each with its built.txt
+models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
 models/build.sh --open paciosa  # build one and open its .blend
@@ -1463,6 +1463,15 @@ not been measured with these files; with the thirteen written from the builders 
 them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB
 (after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
 2026 without `wasm-opt`.
+
+### Landmark model sources
+
+`models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
+from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
+`assets/models/landmarks/`. The `landmark_models` test uses the same GLB reader as the cars but
+reads the file from disk; the landmark is neither compiled in nor drawn. It also holds the shapes a
+car is to hit (`solid_<part>`, upright prisms) to the drawn walls. Its tree and cliff TSVs
+are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 
 ### Figures
 
