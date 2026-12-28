@@ -53,8 +53,14 @@ this form" below; their models are not made yet.
 - **Reshape the ground**: heights in an outline; a face along a line, where the ground breaks as a
   cliff; an outline whose ground the far view keeps sharp.
 
-It may not change a road or a junction, reshape the ground at a road, take away what it cannot name
-by position and type, or change how a kind is drawn in one place: a kind has one model everywhere.
+It does not take away what it cannot name by position and type, and it does not change how a kind is
+drawn in one place: a kind has one model everywhere.
+
+**Roads and junctions are not in this plan.** A road's line, and how roads meet, stay an edit of the
+map through its baker, as the page has it: the baker says which ways are roads and numbers them, so
+that two bricks lay one out alike. What a road is like along a stretch (its width, its surface, its
+rails, its paint) is worked out by the join and could be an override of the map's side by position;
+it is left out here to keep the plan to trees, landmarks and the ground off the roads.
 
 What changes what a baker writes stays a rule file of that baker (`osm-edits.json`,
 `open-rules.ron`: rows of houses, houses from the lidar, platforms). An override changes no brick.
@@ -516,13 +522,14 @@ review. Each reports the triangles and the frame rate at Arco on `low`.
 
 Left for later, in this form: the other kinds of trees, mixes and libraries by kind of country,
 building looks, Castel di Tusa's castle, Torre Selichente and the canopy on the Lampare (the page's
-steps 1 to 3, which are stage 3's format with other files), and the browser, which downloads no
-brick yet.
+steps 1 to 3, which are stage 3's format with other files), what a road is like along a stretch, and
+the browser, which downloads no brick yet.
 
 ## The page's four questions, as proposed here
 
 1. **What may a rule change?** Add, take away, change a default's odds, reshape the ground off the
-   roads. No other value of a brick, and not how a kind is drawn in one place.
+   roads. Roads and junctions are not in this plan. No other value of a brick, and not how a kind is
+   drawn in one place.
 2. **Where do placed models live?** In `open/overrides/models/`, once per set.
 3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`;
    stage 4.
