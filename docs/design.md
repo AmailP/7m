@@ -2711,6 +2711,26 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   motorway slip road above the route, were not looked at). The meter starts each run
   from no correction and moves 3 stops a second brightening, 1 darkening, so its first
   seconds differ.
+- **Two faults of the engine (`engine_fixes.rs`).** Bevy 0.20.1 builds its shaders without
+  bounds checks, and two of them wrote outside their buffers. Metal's shader validation
+  showed both (28 December 2026, M5 Pro). The light meter adds up a table of 64 places
+  with 256 invocations, so every picture wrote past its end: the game puts the missing
+  condition into the engine's shader as it starts, and says in the log whether it did or
+  whether the shader has changed. A view that no longer draws (the shadow of a light gone
+  dark) kept its last list of jobs, which then wrote and read at places that belong to
+  others: the game empties the lists after each frame. *Shown:* two hidden runs of this
+  code on the coast road, with and without the two, 2,400 pictures each, with two lights
+  of the check's own lit from the 1,200th on and switched from the 1,440th, then the view
+  and the cars changed. Without them the meter wrote outside 2,398 times, from the first
+  pictures on, lights or none, and the jobs made 153 writes and 825 reads outside, all
+  after the lights began to switch; with them there was none of either. The still picture
+  with a light on is the same (0.01 of 255 steps apart on average). No light of the game
+  today was seen to leave such jobs; the car lights, still in the making, do. *Not shown:*
+  that the two caused the freezes of the graphics unit in night drives with the car
+  lights. One of those froze after about 6 minutes; with a trial of the same two fixes one
+  drive of 14 minutes did not, which is a sign, not a proof. *When they go:* Bevy has its
+  own fixes on its main branch (pull requests 26484 and 26095), in no release yet; a test
+  fails when the engine has them, and then the module goes.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
   1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
   1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
