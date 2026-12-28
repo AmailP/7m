@@ -34,7 +34,7 @@ says which. The plan is in
 With Blender 5.3.1:
 
 ```sh
-models/build.sh                 # every car and tree
+models/build.sh                 # every car, tree and landmark
 models/build.sh piera lepre     # these cars only
 models/build.sh cypress         # just the cypress
 models/build.sh --check         # build all, and say which tracked export differs
@@ -77,6 +77,16 @@ blender -b target/models/zeppa/zeppa.blend --python models/shared/check.py -- ch
 No file here names a folder of the machine it was made on, and no `.blend` is kept, as Blender
 writes such names into it; a test holds both
 (`crates/m7-app/tests/model_sources.rs`).
+
+## Landmarks
+
+[Arco's castle](landmarks/arco-castle/README.md) is built by `models/build.sh arco-castle` from
+`models/landmarks/arco-castle/`, with no starting GLB. The build records its inputs in `built.txt`
+and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
+The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
+−Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
+`solid_<part>_<n>` are what a car is to hit: upright convex prisms, never drawn. The game does not
+read or compile in this file. Survey lists stay with their source scripts.
 
 ## What a car says to the game
 

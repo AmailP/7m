@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(files, 13);
     }
 
-    /// `packaging/models.txt` lists every file with its checksum.
+    /// `packaging/models.txt` lists every built-in file with its checksum.
     #[test]
     fn the_list_has_every_checksum() {
         // (The standard's own example.)
@@ -374,7 +374,7 @@ mod tests {
             .filter(|l| !l.is_empty() && !l.starts_with('#'));
         let listed: Vec<&str> = lines.collect();
         assert_eq!(listed, want, "the lines should be:\n{}", want.join("\n"));
-        // And the folder holds these files and no other (`.DS_Store` apart, which git ignores).
+        // The built-in families hold these files and no other (`.DS_Store` apart).
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
         let mut there = Vec::new();
         for folder in ["cars", "parked", "people"] {
@@ -389,7 +389,7 @@ mod tests {
         let names: Vec<&str> = want.iter().map(|l| &l[66..]).collect();
         assert_eq!(
             there, names,
-            "assets/models holds other files than the game's"
+            "the built-in model folders hold other files than the game's"
         );
     }
 
@@ -488,8 +488,10 @@ mod tests {
         });
         let trees = crate::tree_models::TREES
             .map(|k| (format!("models/trees/{k}"), format!("trees/{k}.glb")));
+        let landmarks = crate::landmark_models::LANDMARKS
+            .map(|k| (format!("models/landmarks/{k}"), format!("landmarks/{k}.glb")));
         let mut wrong = Vec::new();
-        for (folder, file) in cars.into_iter().chain(kinds).chain(trees) {
+        for (folder, file) in cars.into_iter().chain(kinds).chain(trees).chain(landmarks) {
             let list = format!("{folder}/built.txt");
             let text = String::from_utf8(read(&list)).unwrap();
             let mut lines = text.lines();
@@ -516,6 +518,9 @@ mod tests {
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
+            if file == "landmarks/arco-castle.glb" {
+                need.push(format!("{folder}/rock.json"));
+            }
             for path in need.iter().filter(|p| !ins.contains(p)) {
                 wrong.push(format!("{list}: no line for {path}"));
             }
