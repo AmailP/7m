@@ -15,11 +15,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-case "${M7_SLOT:-}" in full | alone) ;; *) exec scripts/slot.py full scripts/check.sh ;; esac
-
 # (An older cargo knows no CARGO_BUILD_WARNINGS, and says nothing of it.)
 minor=$(cargo --version | sed -n 's/^cargo 1\.\([0-9]*\)\..*/\1/p')
 [ "${minor:-0}" -ge 97 ] || { echo "scripts/check.sh needs cargo 1.97 or later (here: $(cargo --version))" >&2; exit 2; }
+
+case "${M7_SLOT:-}" in full | alone) ;; *) exec scripts/slot.py full scripts/check.sh ;; esac
 
 target=${CARGO_TARGET_DIR:-$PWD/target}
 # (Warnings stop a step without building anything again, as RUSTFLAGS would.)
@@ -32,8 +32,9 @@ if [ -z "${M7_HOME:-}" ]; then
   scratch=$(mktemp -d)
   export M7_HOME=$scratch
 fi
-# (Stopped: slot.py tells every process of the round, and the scratch folder goes after them.)
-trap 'wait; [ -z "$scratch" ] || rm -rf "$scratch"' EXIT
+# (Stopped: slot.py tells every process of the round, this one too, perhaps a second time after a
+# Ctrl-C; the scratch folder goes after the steps.)
+trap 'trap "" INT TERM HUP; wait; [ -z "$scratch" ] || rm -rf "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 

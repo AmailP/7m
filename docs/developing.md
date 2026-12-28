@@ -637,12 +637,12 @@ Settings go to a scratch folder unless `M7_HOME` is set.
 | `scripts/slot.py full COMMAND` | a full round (`scripts/check.sh` asks by itself), or all of `m7-app`'s tests | two at a time, the rest in the order they asked |
 | `scripts/slot.py alone COMMAND` | a timing: frame rate, build time | in its turn among the full rounds, once nothing else runs; all others wait until it ends |
 
-The commands in this document are written without it. `scripts/slot.py status` lists what runs and what waits. The script passes the command's exit
-code on, says whom it waits for and keeps a Mac awake meanwhile. It counts only what is
-started through it, in all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a
-killed run gives its slot back by itself, and stopping the script stops all that its command
-started. `tools/test-slot.py` tests both scripts without
-building anything.
+The commands in this document are written without it. `scripts/slot.py status` lists
+what runs and what waits. The script passes the command's exit code on, says whom it
+waits for and keeps a Mac awake meanwhile. It counts only what is started through it, in
+all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run gives its
+slot back by itself, and stopping the script stops all that its command started.
+`tools/test-slot.py` tests both scripts without building anything.
 
 For a targeted test of the game add
 `--config profile.release.package.m7-app.codegen-units=16`: the compiler then works on

@@ -126,7 +126,9 @@ class Run:
 
 
 def tree(pid):
-    """`pid` and every process under it, parents first."""
+    """`pid` and every process under it, parents first (`pid` alone on a system without `ps`)."""
+    if not shutil.which("ps"):
+        return [pid]
     out = subprocess.run(["ps", "-axo", "pid=,ppid="], stdout=subprocess.PIPE, text=True).stdout
     pairs, found = [tuple(map(int, l.split())) for l in out.splitlines()], [pid]
     for parent in found:

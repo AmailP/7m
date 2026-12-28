@@ -5,8 +5,9 @@ kept in a temporary folder, apart from the machine's own.
 
     tools/test-slot.py
 
-Standard library only; about a quarter of a minute.
+Standard library only; about half a minute.
 """
+import importlib.util
 import os
 import re
 import signal
@@ -30,6 +31,8 @@ class Scratch(unittest.TestCase):
         self.dir = os.path.realpath(d.name)
         self.env = {k: v for k, v in os.environ.items() if k not in ("M7_SLOT", "CARGO_TARGET_DIR", "VILLAGE_NEAR")}
         self.env["M7_SLOTS"] = self.dir + "/slots"
+        # (Every loop of the commands ends when this file goes, with the folder at the latest.)
+        open(self.dir + "/lives", "w").close()
         self.procs = []
         self.addCleanup(self.stop)
 
@@ -60,7 +63,7 @@ class Scratch(unittest.TestCase):
 class Slots(Scratch):
     def job(self, kind, name):
         """A run called `name` that lasts until `end(name)`."""
-        sh = 'echo +%s >> log; while [ ! -e end-%s ] && [ ! -e all ]; do sleep 0.05; done; echo -%s >> log' % ((name,) * 3)
+        sh = 'echo +%s >> log; while [ ! -e end-%s ] && [ -e lives ] && [ ! -e all ]; do sleep 0.05; done; echo -%s >> log' % ((name,) * 3)
         p = subprocess.Popen([sys.executable, SLOT, kind, "sh", "-c", sh], cwd=self.dir, env=self.env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.procs.append(p)
@@ -189,7 +192,7 @@ class Slots(Scratch):
 
     def test_what_a_run_leaves_behind_holds_no_slot(self):
         for _ in range(2):
-            subprocess.run([sys.executable, SLOT, "full", "sh", "-c", "(while [ ! -e all ]; do sleep 0.05; done) >/dev/null 2>&1 &"],
+            subprocess.run([sys.executable, SLOT, "full", "sh", "-c", "(while [ -e lives ] && [ ! -e all ]; do sleep 0.05; done) >/dev/null 2>&1 &"],
                            cwd=self.dir, env=self.env, check=True)
         self.job("full", "a")
         self.starts("a")
@@ -203,7 +206,7 @@ class Slots(Scratch):
         self.assertIn("told", self.log())
 
     def test_a_stopped_run_keeps_its_slot_while_a_part_of_it_goes_on(self):
-        sh = "(trap '' TERM; while [ ! -e all ] && [ ! -e end-part ]; do sleep 0.05; done) & echo +t >> log; wait"
+        sh = "(trap '' TERM; while [ -e lives ] && [ ! -e all ] && [ ! -e end-part ]; do sleep 0.05; done) & echo +t >> log; wait"
         p = subprocess.Popen([sys.executable, SLOT, "full", "sh", "-c", sh], cwd=self.dir, env=self.env,
                              stderr=subprocess.PIPE, text=True)
         self.addCleanup(p.stderr.close)
@@ -220,7 +223,7 @@ class Slots(Scratch):
 
     def test_a_stop_reaches_what_the_command_started(self):
         # (As cargo and its test program: a stop of the first alone leaves the second running.)
-        sh = "sh -c 'echo $$ > part; echo +t >> log; while [ ! -e all ]; do sleep 0.05; done' & wait"
+        sh = "sh -c 'echo $$ > part; echo +t >> log; while [ -e lives ] && [ ! -e all ]; do sleep 0.05; done' & wait"
         for number in (signal.SIGTERM, signal.SIGINT):
             with self.subTest(number):
                 p = subprocess.Popen([sys.executable, SLOT, "full", "sh", "-c", sh], cwd=self.dir, env=self.env)
@@ -260,14 +263,18 @@ class Slots(Scratch):
         self.assertIn("-t", self.log())
 
     def test_a_small_run_held_by_a_timing_goes_before_the_next_timing(self):
-        self.job("alone", "a"), self.starts("a")
-        self.job("small", "s"), self.queued("s")
-        self.job("alone", "b"), self.queued("b")
-        self.end("a")
-        self.starts("s")
-        self.held("b")
-        self.end("s")
-        self.starts("b")
+        # (Asked of the rule itself: with real runs the small one often looks first and wins anyway.)
+        spec = importlib.util.spec_from_file_location("slot", SLOT)
+        slot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(slot)
+        run = lambda ticket, kind, state="waiting": dict(ticket=ticket, kind=kind, state=state)
+        first, small, second = run(1, "alone", "running"), run(2, "small"), run(3, "alone")
+        self.assertEqual(slot.waits_for(small, [first, small, second]), [first])
+        self.assertEqual(slot.waits_for(second, [small, second]), [small])
+        self.assertEqual(slot.waits_for(small, [small, second]), [])
+        # (A small run asked for after the timing does not hold it.)
+        late = run(4, "small")
+        self.assertEqual(slot.waits_for(second, [second, late]), [])
 
     def test_a_slots_folder_that_went_away_does_not_fail_a_run(self):
         r = subprocess.run([sys.executable, SLOT, "small", "sh", "-c", 'rm -r "$M7_SLOTS"'], env=self.env)
@@ -302,6 +309,8 @@ CARGO = r"""#!/bin/sh
 case "$*" in *wasm32*) n=web ;; *--ignored*) n=village ;; *test*) n=test ;; *) n=build ;; esac
 echo "+$n" >> "$LOG/log"
 echo "$n: $* | target ${CARGO_TARGET_DIR:-none} | home ${M7_HOME:-none} | snapshot ${M7_SNAPSHOT_AT_FRAME:-none} | slot ${M7_SLOT:-none} | warnings ${CARGO_BUILD_WARNINGS:-none}" >> "$LOG/asked"
+i=0
+while [ "${HANG:-}" = $n ] && [ -e "$LOG/lives" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done
 if [ $n = build ]; then
   mkdir -p "$CARGO_TARGET_DIR/release"
   printf '#!/bin/sh\necho +selftest >> "$LOG/log"\necho line\necho "SELFTEST ${SELFTEST:-PASSED}"\n' > "$CARGO_TARGET_DIR/release/7m"
@@ -319,7 +328,7 @@ echo "-$n" >> "$LOG/log"
 
 
 class FullRound(Scratch):
-    def check(self, **env):
+    def round(self, **env):
         os.makedirs(self.dir + "/bin", exist_ok=True)
         with open(self.dir + "/bin/cargo", "w") as f:
             f.write(CARGO)
@@ -327,7 +336,10 @@ class FullRound(Scratch):
         env = dict(self.env, PATH=self.dir + "/bin:" + self.env["PATH"], LOG=self.dir,
                    CARGO_TARGET_DIR=self.dir + "/target", **env)
         env.pop("M7_HOME", None)
-        r = subprocess.run([CHECK], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return env
+
+    def check(self, **env):
+        r = subprocess.run([CHECK], env=self.round(**env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         if not os.path.exists(self.dir + "/asked"):
             return r.returncode, r.stdout, {}
         with open(self.dir + "/asked") as f:
@@ -355,6 +367,21 @@ class FullRound(Scratch):
         code, said, asked = self.check(CARGO_IS="1.96.1")
         self.assertEqual((code, asked), (2, {}))
         self.assertIn("1.97", said)
+
+    def test_a_stopped_round_takes_its_scratch_folder_along(self):
+        for number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(number):
+                # (In a group of its own, told whole, as Ctrl-C in a terminal does.)
+                p = subprocess.Popen([CHECK], env=self.round(HANG="build", TMPDIR=self.dir), start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.until(lambda: os.path.exists(self.dir + "/asked"), "the build did not start")
+                with open(self.dir + "/asked") as f:
+                    home = re.search(r"home (\S+)", f.read()).group(1)
+                self.assertTrue(os.path.isdir(home), home)
+                os.killpg(p.pid, number)
+                self.assertEqual(p.wait(timeout=10), 128 + number)
+                self.assertFalse(os.path.exists(home))
+                os.unlink(self.dir + "/asked")
 
     def test_a_build_that_fails_ends_the_round(self):
         code, said, asked = self.check(FAIL="build")
