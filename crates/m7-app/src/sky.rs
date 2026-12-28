@@ -11,10 +11,6 @@ use crate::solar::{sun_dir, sun_position, SunPos};
 use crate::SimRes;
 use bevy::prelude::*;
 
-/// Where the parking lot is (it has no map of its own): the tusa-cefalu scene's origin,
-/// `origin_latlon` of the baked scene (scenes-2) [deg].
-pub const LOT_PLACE: [f64; 2] = [38.02, 14.137];
-
 /// Until there is night lighting, the light and the sky go no darker than at this sun
 /// elevation, the end of civil twilight [deg]: after dusk the scene stays drivable in a deep
 /// blue. A stand-in, not the real night (manual: "Time of day").
@@ -89,18 +85,19 @@ pub fn enabled_for(hole_check: u8, wasm: bool, ios: bool) -> bool {
 }
 
 /// The place the sky is computed for: latitude, longitude [deg, east positive].
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+///
+/// The default is no place: where no set of scene bricks says where the ground is, the sun
+/// stands as over the zero of both, so that there is a day and a night (`is_known`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {
     pub lat: f64,
     pub lon: f64,
 }
 
-impl Default for Place {
-    fn default() -> Self {
-        Place {
-            lat: LOT_PLACE[0],
-            lon: LOT_PLACE[1],
-        }
+impl Place {
+    /// Whether it was read from a set.
+    pub fn is_known(&self) -> bool {
+        *self != Place::default()
     }
 }
 
@@ -183,15 +180,17 @@ pub fn undress(
 /// The atmosphere's entities (`world::switch_sky`).
 pub type AirQuery<'w, 's> = Query<'w, 's, Entity, With<Air>>;
 
-/// The scene's place: the world's area's, the lot's `LOT_PLACE`.
+/// The scene's place: the world's area's; on the lot built in, where this run's set of bricks
+/// has the lot stand (`about::lot`), and with no such set none.
 pub fn follow_place(sim: Res<SimRes>, mut place: ResMut<Place>) {
-    let p = sim.0.world.as_ref().map_or_else(Place::default, |w| Place {
-        lat: w.directory.origin_latlon[0],
-        lon: w.directory.origin_latlon[1],
-    });
+    let p = place_of(sim.0.world.as_ref().map(|w| w.directory.origin_latlon), crate::about::lot);
     if *place != p {
         *place = p;
     }
+}
+
+fn place_of(world: Option<[f64; 2]>, lot: impl FnOnce() -> Option<[f64; 2]>) -> Place {
+    world.or_else(lot).map_or_else(Place::default, |[lat, lon]| Place { lat, lon })
 }
 
 /// Point the sun (the shadow-casting light) from where the sun stands at the shown time.
@@ -304,14 +303,15 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(SkyClock::tool_run(Some(noon)));
         world.insert_resource(WallClock(|| 0.0));
-        world.insert_resource(Place::default());
+        let at = Place { lat: 41.0, lon: 12.0 };
+        world.insert_resource(at);
         world.spawn((DirectionalLight::default(), Transform::default()));
         let run = |w: &mut World| {
             let id = w.register_system(update_sun);
             w.run_system(id).unwrap();
         };
         run(&mut world);
-        let want = Vec3::from_array(sun_dir(sun_position(noon, LOT_PLACE[0], LOT_PLACE[1])));
+        let want = Vec3::from_array(sun_dir(sun_position(noon, at.lat, at.lon)));
         assert!((forward(&mut world) + want).length() < 1e-4);
         // 02:00: the sun far below, held at the twilight floor (true azimuth)
         world.insert_resource(SkyClock::tool_run(Some(unix_from_local(
@@ -329,5 +329,29 @@ mod tests {
         });
         run(&mut world);
         assert!((forward(&mut world) + want).length() > 1e-3);
+    }
+
+    /// The lot built in has the sun of the place its set gives it, another set's another; the
+    /// world its own area's; with no set there is no place.
+    #[test]
+    fn the_lot_s_sun_is_that_of_its_set_s_place() {
+        let of = |root: &std::path::Path| place_of(None, || crate::about::of(root).lot);
+        let (here, elsewhere) = (of(crate::lot_brick::here()), of(crate::lot_brick::elsewhere()));
+        assert!(here.is_known() && elsewhere.is_known() && here != elsewhere);
+        let [lat, lon] = crate::about::of(crate::lot_brick::here()).lot.unwrap();
+        assert_eq!(here, Place { lat, lon });
+        // (built in and in the world the lot has one sun: the two places are within its length)
+        let w = crate::lot_brick::open(crate::lot_brick::here()).directory.origin_latlon;
+        assert!((w[0] - lat).abs() < 0.01 && (w[1] - lon).abs() < 0.01, "{w:?} for {lat}, {lon}");
+        assert_eq!(place_of(Some([10.0, 20.0]), || Some([lat, lon])), Place { lat: 10.0, lon: 20.0 });
+        assert!(!place_of(None, || None).is_known());
+        // (as the game sets it, on the lot)
+        let mut world = World::new();
+        world.insert_resource(SimRes(crate::sim::Sim::new()));
+        world.insert_resource(Place::default());
+        let id = world.register_system(follow_place);
+        world.run_system(id).unwrap();
+        let [lat, lon] = crate::about::lot().unwrap();
+        assert_eq!(*world.resource::<Place>(), Place { lat, lon });
     }
 }

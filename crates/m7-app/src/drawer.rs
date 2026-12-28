@@ -1458,7 +1458,7 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
 /// Graphics quality: auto or a fixed preset (see `quality`).
 /// The time-of-day row's line: the shown and the real time (the shown date too when the
 /// HUD's clock has moved it off today), and the shown day's sunrise and sunset at the scene
-/// (Rome time).
+/// (Rome time), where a set of bricks says where that is.
 pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     use crate::solar::{local_hm, rise_set};
     let hm = |t: f64| {
@@ -1468,6 +1468,8 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     // (The shown Rome day's UTC midnight: sunrise and sunset in Italy fall inside that UTC
     // day.)
     let (day, ..) = local_hm(shown);
+    // (sunrise and sunset to the nearest minute, as the almanacs give them)
+    let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
     let (rise, set) = rise_set(day as f64 * 86_400.0, place.lat, place.lon);
     let date = if day != local_hm(real).0 {
         let (d, y) = crate::instruments::date_words(day);
@@ -1475,15 +1477,11 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     } else {
         String::new()
     };
-    // (sunrise and sunset to the nearest minute, as the almanacs give them)
-    let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
-    format!(
-        "shown {date}{} (real {}) · sunrise {} · sunset {}",
-        hm(shown),
-        hm(real),
-        or_none(rise),
-        or_none(set)
-    )
+    let sun = match place.is_known() {
+        true => format!("sunrise {} · sunset {}", or_none(rise), or_none(set)),
+        false => "no scene bricks: nothing says where this is".into(),
+    };
+    format!("shown {date}{} (real {}) · {sun}", hm(shown), hm(real))
 }
 
 /// The drawer's time-of-day row: the shown time and when the sun rises and sets on the
@@ -2772,6 +2770,12 @@ mod sky_tests {
             &place
         )
         .starts_with("shown 21 JUN 2027 14:46 (real 14:46)"));
+        // No place known: no sunrise of one.
+        let t = unix_from_local(2026, 12, 17, 14, 46);
+        assert_eq!(
+            sky_text(t, t, &crate::sky::Place::default()),
+            "shown 14:46 (real 14:46) · no scene bricks: nothing says where this is"
+        );
     }
 }
 

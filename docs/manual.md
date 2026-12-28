@@ -1251,7 +1251,8 @@ build reads (`v12`).
 The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
 the touch menu opens it over the game, which waits under it, and the same key closes it.
 It opens above your car, marked with a blue dot, near enough to see the ground round it; on the
-parking lot that is the open sea, where the lot's platform stands. `7m --globe` starts with it
+parking lot that is the open sea, where the lot's platform stands
+(with no scene bricks nothing says where that is: it opens where you left it, without the dot). `7m --globe` starts with it
 open over the whole earth. During a timed run it stays shut, as the scene stays, and
 the screen says why. Drag (or the
 arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes closer or
@@ -2080,12 +2081,14 @@ driver" list is each driver's best among those.
 
 ### Time of day
 
-The sun stands where it really stands over the coast between Castel di Tusa and Cefalù at
+The sun stands where it really stands over the scene you are in at
 the shown time: the computer's clock, in Italian time (UTC+1, UTC+2 in summer), moved by
 what is set on the HUD's clock (see [The HUD](#the-hud)). The sky, the sunlight and the haze on the far hills follow
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
-brightens over a few seconds after the sun has gone. The parking lot uses the same place.
+brightens over a few seconds after the sun has gone. The parking lot has the sun of the
+place where the scene bricks have it stand, in the northern Adriatic. Without scene bricks nothing says where
+it is: the sun then stands as over latitude 0, longitude 0, and the drawer gives no sunrise.
 On `low` the painted sky is drawn instead and the time does not change the picture, and
 the web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).

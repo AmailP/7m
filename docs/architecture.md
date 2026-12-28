@@ -548,6 +548,9 @@ Points that hold the design together:
   and the props' cones (`lot_brick::props`), which the simulation picks up after a pump (`Sim::sync_cones`).
   It is moved, never turned, so its ground equals the lot scene's to the bit at the same point in its own metres.
   A name the game does not know is a line in the log, and a set without the lot's has none.
+  The lot built in is in no set's world; where on the earth it is, for its sun (`sky::follow_place`) and the
+  globe over it, is read from the same file by `about.rs`: this machine's set when first asked about, one behind an
+  address when its regions are opened, so that no frame waits for a host.
   `Sim::lot_here` takes a point on it back into its own metres for the
   reset lift and the feel and sound (`training::place_at`). A set without exact pieces
   asks no lock for them (`WorldTerrain`'s flag). `world::sync_lot_on_bricks` draws the lot there
