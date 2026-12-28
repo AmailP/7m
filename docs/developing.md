@@ -626,10 +626,45 @@ touch control under it (`touch_view::track_touches` reads the card's place from
 ## Tests and physics tools
 
 ```sh
+scripts/check.sh                      # the full round: build, tests, self-test, web build
 cargo test --release --workspace      # unit, physics and drivability tests
 ./target/release/7m --selftest        # headless end-to-end check
 cargo run -p m7-physics --release --example report     # handling metrics
 ```
+
+`scripts/check.sh` is the round every change passes before it goes up for review. It builds
+the workspace, then runs all tests with the web build beside them, then the self-test; with
+`VILLAGE_NEAR` (and `M7_WORLD`) set, the slow street drives of that place too. `M7_WORLD`
+holds for the whole round, so the tests that skip without bricks run as well. A compiler
+warning fails a step (`CARGO_BUILD_WARNINGS=deny`, cargo 1.97 or later; it builds nothing
+again). The web build has its own folder, `target/web`, because two cargos in one folder
+wait for each other; its first build there compiles Bevy for the web once more. Each step's
+output is in `target/check/`, and the last line is `CHECK PASSED` or `CHECK FAILED` with the
+steps' names. Settings go to a scratch folder unless `M7_HOME` is set.
+
+`scripts/slot.py` shares one machine among several checkouts and agents:
+
+| Start with | For | When it starts |
+|---|---|---|
+| `scripts/slot.py small COMMAND` | whatever is neither of the two below: a targeted test, one build, the self-test, a render, a model build, a bake, a package | at once |
+| `scripts/slot.py full COMMAND` | a full round (`scripts/check.sh` asks by itself), or all of `m7-app`'s tests | two at a time, the rest in the order they asked |
+| `scripts/slot.py alone COMMAND` | a timing: frame rate, build time | in its turn among the full rounds, once nothing else runs; all others wait until it ends |
+
+The commands in this document are written without it. `scripts/slot.py status` lists
+what runs and what waits. The script passes the command's exit code on, says whom it
+waits for and keeps a Mac awake meanwhile. It counts only what is started through it, in
+all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run gives its
+slot back by itself, and stopping the script stops all that its command started.
+`tools/test-slot.py` tests both scripts without building anything.
+
+For a targeted test of the game add `--config
+profile.release.package.m7-app.codegen-units=16`: the compiler then works on `m7-app` on
+several cores instead of one, and no other crate is built differently. With `--bin 7m` the
+unit tests are built without the game's own binary, so `target/release/7m` stays as it was:
+build it before a self-test or a render. After a small edit to `m7-app` the compile took 236
+s without the two, 207 s with `--bin 7m` alone and 75 s with both (Apple M5 Max, 18 cores,
+28 December 2026, each timed once with no other build running). 256 units were no faster
+than 16. The full round's build is kept beside it: going back to it built nothing again.
 
 The tests do not depend on the machine's speed or load: the throughput checks (physics
 steps per second, nearest-section lookups) only print their figures unless
