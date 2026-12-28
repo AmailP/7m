@@ -45,7 +45,7 @@ const TOP: &str = "only with pictures from above in a folder of bricks, or the t
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
 const TOOL: &str =
-    "a tool's option (--bake-lot and the like), which the page does not pass on (`web::OPTIONS`)";
+    "a tool's option (--zip-bricks and the like), which the page does not pass on (`web::OPTIONS`)";
 
 /// The lines of `text` that the browser build has: without the items under `#[cfg(test)]`
 /// and `#[cfg(not(... "wasm32" ...))]`. An item ends where the source's layout ends it: a

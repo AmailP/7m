@@ -525,22 +525,6 @@ fn run(args: Vec<String>) {
         }
         return;
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    if args.iter().any(|a| a == "--bake-lot") {
-        // The lot's platform at sea, as scene bricks (`lot_brick`); no window.
-        let out = args
-            .iter()
-            .position(|a| a == "--bake-out")
-            .map_or("world-out", |k| args[k + 1].as_str());
-        match lot_brick::bake(out) {
-            Ok(said) => println!("{said}"),
-            Err(e) => {
-                eprintln!("7m: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     if let Some(i) = args.iter().position(|a| a == "--check-bricks") {
         // A folder of scene bricks checked whole (`world_bricks`); no window.
         match world_bricks::check_whole(&args[i + 1]) {

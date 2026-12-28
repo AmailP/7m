@@ -2213,6 +2213,14 @@ fn a_platform_is_seen_from_far() {
     assert!(c.far.nx < 40 && c.far.nz < 40, "{} by {} nodes", c.far.nx, c.far.nz);
     assert_eq!((c.far.sample(4208.0, 4096.0), c.cover.sample(4208.0, 4096.0)), (90.0, Cover::Paved as u8 as f64));
     assert_eq!((c.far.nx, c.far.nz), (c.water.nx, c.water.nz));
+    // The sea round it, where nothing was measured: there, and its bed too deep to be seen.
+    let mut far = c.far.clone();
+    let mut cover = c.cover.clone();
+    let round = join::panorama(&m7_open_format::frame_of(cell()), cell().parent(9), &[&Far::default()]);
+    assert!(join::open_water(&round));
+    join::over_panorama(&mut far, &mut cover, &round, true);
+    let sea = (0..far.h.len()).filter(|&m| c.far.h[m].is_nan()).collect::<Vec<_>>();
+    assert!(!sea.is_empty() && sea.iter().all(|&m| far.h[m] < -3.0 && cover.h[m] == Cover::Sea as u8 as f32));
     // A brick with nothing measured and no platform has no grid at all.
     assert!(join::coarse(&[], &Far::default(), &[], &[], |_| None).far.is_empty());
 }

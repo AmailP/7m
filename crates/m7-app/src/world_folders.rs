@@ -3,6 +3,7 @@
 //! records are read from each, checked against that folder's list, and joined in memory
 //! (`m7_scene::join`).
 
+use crate::lot_brick::{Standing, LOT, NO_PLATFORM};
 use crate::world_store::read_object;
 use m7_scene::decks::Deck;
 use m7_scene::join::{self, Coarse, Rim};
@@ -173,6 +174,18 @@ impl Folders {
         let one = |n: Cell| Ok(read(&self.root, &self.open, Open::Platforms, n)?.map(|o| m7_open_format::platform::of(&o)).transpose()?.map(|p| (n, p)));
         let all = round(c).chain([c]).filter_map(|n| one(n).transpose()).collect::<Result<Vec<_>, String>>()?;
         Ok(join::decks(c, &all))
+    }
+
+    /// The lot with its middle at `p` (latitude, longitude), or why nothing carries it there.
+    pub fn stands(&self, p: [f64; 2]) -> Result<Standing, String> {
+        let c = Cell::of_latlon(p[0], p[1], object::LEVEL);
+        let q = m7_open_format::frame_of(self.cell).local_of(m7_scene::s2cell::xyz_of_latlon(p[0], p[1]));
+        Standing::on(&self.decks(c)?, c, q)
+    }
+
+    /// Whether the map says anything of a brick here.
+    pub fn has_map(&self) -> bool {
+        self.osm.keys().any(|k| k.1 == Osm::Map)
     }
 
     fn map(&self, c: Cell) -> Result<Arc<Map>, String> {
@@ -347,7 +360,9 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     let mut faults = Vec::new();
     let osm = check_set::<Osm>(root, m7_osm_format::LICENCE, &mut faults);
     let open = check_set::<Open>(root, m7_open_format::LICENCE, &mut faults);
-    faults.extend(metadata::faults(root, &index(root, Open::HOME).unwrap_or_default()));
+    let cells = index(root, Open::HOME).unwrap_or_default();
+    faults.extend(metadata::faults(root, &cells));
+    faults.extend(cells.iter().flat_map(|c| in_the_air(root, *c)));
     let ours = |f: &str| {
         let baked = [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
         baked || f == metadata::LICENCE_FILE || metadata::cell_of(f).is_some()
@@ -367,6 +382,18 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
         }
     }
     Ok(said)
+}
+
+/// The grounds of the game's own that no platform carries where the set puts them, in level-5 cell `c`.
+/// (A name this game does not know is a newer game's: it stands on a platform too, how large is its own.)
+fn in_the_air(root: &Path, c: Cell) -> Vec<String> {
+    let rel = metadata::grounds_path(c);
+    let grounds = std::fs::read(root.join(&rel)).ok().and_then(|b| metadata::grounds_of(&b).ok()).unwrap_or_default();
+    let one = |g: &metadata::Ground| {
+        let of = Folders::read(root, c).and_then(|two| two.stands(g.at));
+        of.err().filter(|e| g.name == LOT || e == NO_PLATFORM).map(|e| format!("{rel}: {}: {e}", g.name))
+    };
+    grounds.iter().filter_map(one).collect()
 }
 
 /// What the lists of one folder name: the cells with an object, how many objects, their bytes.
@@ -432,7 +459,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::made_up;
+pub(crate) use tests::{area, made_up};
 
 #[cfg(test)]
 mod tests {
@@ -647,7 +674,7 @@ mod tests {
 
     /// A made-up area in the brick at `latlon`: flat ground 100 m up, a main road 2.4 km long from
     /// west to east through its middle, and a place of the map beside it.
-    fn area(latlon: [f64; 2], name: &str, kind: &str, called: &str) -> (Vec<object::Object<Osm>>, Vec<object::Object<Open>>) {
+    pub(crate) fn area(latlon: [f64; 2], name: &str, kind: &str, called: &str) -> (Vec<object::Object<Osm>>, Vec<object::Object<Open>>) {
         use m7_open_format::{Nodes, NODE};
         use m7_osm_format::{key, step, way, Place, Road, Stretch};
         let c = Cell::of_latlon(latlon[0], latlon[1], object::LEVEL);

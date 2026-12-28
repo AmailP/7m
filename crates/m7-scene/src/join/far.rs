@@ -209,9 +209,10 @@ pub fn panorama(f: &S2Frame, c: Cell, grounds: &[&Far]) -> Dense {
     Dense { x0: w.i0 as f64 * PANO, z0: w.k0 as f64 * PANO, cell: PANO, nx: w.ni, nz: w.nk, h: (0..w.len()).map(at).collect() }
 }
 
-/// Whether a panorama shows open water (a coarse model has it at 0).
+/// Whether a panorama shows open water: a coarse model has it at 0, or leaves out what holds nothing else
+/// (the ground round a platform far off shore).
 pub fn open_water(panorama: &Dense) -> bool {
-    panorama.h.contains(&BED)
+    panorama.h.contains(&BED) || panorama.h.iter().all(|h| h.is_nan())
 }
 
 /// The header of level-9 cell `c` seen in the frame of the cells round `home`: that frame, its sea, its places, and the box its bricks'
@@ -242,13 +243,13 @@ pub fn header(home: Cell, c: Cell, map: &Brick, water: bool) -> Scene {
 }
 
 /// The far ground with what the panorama has where no brick measured any; the sea's bed
-/// under it where that is at sea level.
+/// under it where that is at sea level, and the deepest bed there is, which is out of sight, where it has nothing.
 pub fn over_panorama(far: &mut Dense, cover: &mut Dense, panorama: &Dense, sea: bool) {
     for m in (0..far.h.len()).filter(|&m| far.h[m].is_nan()).collect::<Vec<_>>() {
         let p = [far.x0 + (m % far.nx) as f64 * far.cell, far.z0 + (m / far.nx) as f64 * far.cell];
         let h = if panorama.is_empty() { f64::NAN } else { panorama.sample(p[0], p[1]) };
         let wet = !h.is_finite() || sea && h <= 0.05;
-        far.h[m] = if wet { BED } else { h as f32 };
+        far.h[m] = if !h.is_finite() { -super::land::BED[2] as f32 } else if wet { BED } else { h as f32 };
         cover.h[m] = if wet { Cover::Sea } else { Cover::unmapped(h, 0.0, p[0], p[1]) } as u8 as f32;
     }
 }

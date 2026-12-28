@@ -553,6 +553,9 @@ impl Sim {
                 true => "it has no named ones: give X,Z[,YAW_DEG] in metres".to_string(),
                 false => format!("known: {}; or X,Z[,YAW_DEG] in metres", names.join(", ")),
             };
+            if self.world.as_ref().is_some_and(|w| crate::lot_brick::is_place(at) && crate::lot_brick::region(w).is_none()) {
+                return format!("the parking lot, with its start '{at}', stands nowhere in these scene bricks; {known}");
+            }
             format!("no start point '{at}' in the {}; {known}", self.scene.label())
         };
         let roads = self.roads().ok_or_else(unknown)?;

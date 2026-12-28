@@ -341,9 +341,8 @@ entry and its course; none of them is edited for a new challenge.
   says how a file gets into one.
 - Two bakers write scene bricks of format v12, one per licence: `m7-osm` the folder `osm/`,
   `m7-open` the folder `open/`. The game joins the two when a brick loads (`m7_scene::join`). Nothing here can make bricks of
-  format v11 any more, which the game reads too (but for the lot's platform, `7m
-  --bake-lot`): the packs in use stay as they are.
-- What we choose for the game ourselves (where a car starts in a place) is in the third folder of a set, `metadata/`: from
+  format v11 any more, which the game reads too: the packs in use stay as they are.
+- What we choose for the game ourselves (where a car starts in a place, where the lot stands) is in the third folder of a set, `metadata/`: from
   `assets/metadata/`, put there by `m7-metadata`, by no baker, with nothing of the map or the heights in it.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v11) alone. The game asks no host for anything before the player chooses the online

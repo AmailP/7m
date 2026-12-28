@@ -1249,33 +1249,6 @@ pub static OPTIONS: &[Opt] = &[
         example: "--replay --raw",
     },
     Opt {
-        name: "--bake-lot",
-        short: None,
-        takes: Takes::Nothing,
-        group: Group::Tools,
-        about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
-                round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
-                DIR/v11/ (--bake-out), a pack of its own; a folder that holds files is\n\
-                refused. No window.",
-        values: none,
-        default: "",
-        needs: None,
-        check: any,
-        example: "--bake-lot --bake-out world",
-    },
-    Opt {
-        name: "--bake-out",
-        short: None,
-        takes: Takes::Value("DIR"),
-        group: Group::Tools,
-        about: "Where --bake-lot writes its region of scene bricks: under DIR/v11/.",
-        values: none,
-        default: "world-out",
-        needs: Some("--bake-lot"),
-        check: any,
-        example: "--bake-lot --bake-out world",
-    },
-    Opt {
         name: "--check-bricks",
         short: None,
         takes: Takes::Value("DIR"),

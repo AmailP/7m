@@ -75,7 +75,7 @@ enum Job {
 type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>);
 
 /// A brick's exact ground and fixed obstacles, by its cell's id.
-type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
+pub type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
 
 enum Done {
     Mid(Cell, Result<Arc<MeshObject>, String>),
@@ -240,7 +240,7 @@ fn read_tile(b: &Bricks, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>), Stri
     let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
     let mut placed = None;
     match b.full(brick) {
-        Ok(f) => placed = f.placed.clone().map(|p| (brick.id(), p)),
+        Ok(f) => placed = f.placed.clone(),
         Err(e) => {
             static SAID: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
             if SAID.lock().unwrap().insert(brick.id()) {
@@ -899,11 +899,11 @@ pub fn area_of(areas: &[AreaFrame], brick: Cell) -> Option<&AreaFrame> {
     areas.iter().find(|a| a.bricks.contains(&brick.id()))
 }
 
-/// The area a world opens in when none is asked for: the folder's first. (The lot's platform,
-/// `lot_brick::LOT`, is a place G goes to, not a folder's start: it is the default only
-/// alone.)
+/// The area a world opens in when none is asked for: the folder's own ([`crate::world_bricks::AREA`]),
+/// else its first. (The lot's platform is a place G goes to, not a folder's start: it is the
+/// default only alone.)
 pub fn default_area(areas: &[AreaFrame]) -> Option<String> {
-    let first = areas.iter().find(|a| a.name != crate::lot_brick::LOT).or(areas.first());
+    let first = areas.iter().find(|a| a.name == crate::world_bricks::AREA).or(areas.iter().find(|a| a.name != crate::lot_brick::LOT)).or(areas.first());
     first.map(|a| a.name.clone())
 }
 

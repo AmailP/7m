@@ -1247,10 +1247,7 @@ pub fn marks_here(
             // (Its brick not read yet: where it will be.)
             let at = match sim.layout.lot_props {
                 Some(l) => l.at,
-                None if crate::lot_brick::region(w).as_ref() == Some(&w.area) => {
-                    crate::lot_brick::placement_in(&w.frame)
-                }
-                None => return None,
+                None => crate::lot_brick::placement_here(w)?,
             };
             let m = e.marks(None)?;
             return Some(crate::challenge_list::Marks {

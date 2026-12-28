@@ -615,50 +615,23 @@ and in Sarro).
 ## The lot at sea
 
 The parking lot, the training area, the Scrub Loop and the Test Yard also stand on a
-platform in the northern Adriatic, in brick `477d1ac` (44.6992 N, 13.2202 E), as one
-region of scene bricks. `7m --bake-lot --bake-out DIR` writes it under `DIR/v11/` in
-under a minute and with no source data, a pack of its own in its level-5 cell's frame; a
-folder that holds anything is refused. In the coast-and-Busa pack in use it is one more brick
-of the Busa's region, in that region's frame.
+platform in the northern Adriatic, near 44.6992 N, 13.2198 E. Two files put them there, and
+no code knows the place:
 
-- **The sea**: sea level 0 m and cover `Sea` all round, over a flat seabed at -40 m (an
-  estimate of the open water's depth there). No 2 m ground: the far field answers.
-- **The deck**: 810 m by 420 m, its top 90 m above the sea, its middle (the lot's point
-  122.5, 40) at the brick's middle to the whole metre; its sides and underside are drawn
-  as a plain box for now.
-- **The lot on it**, in two sections of the brick's object, each with its placement (the
-  offset into the frame, the lift of 90 m): `SHAP`, the exact ground (the lot's raised
-  features over its flat ground, and the places' pieces and height fields with their
-  soils, and what the ground shows between the places: the bare deck by default);
-  `OBST`, the fixed obstacles in their order, the parked cars' boxes among them. They are
-  today's builders turned into data, so the deck drives to the bit as the lot does.
-- **Its parked cars** are boxes in `OBST`, not records of the bricks' `PARK` section: a
-  `PARK` record becomes a capsule sized from its vehicle, not the lot's box (half 0.92 m
-  across, 2.12 m along): la Berta's (the van) 6 cm narrower and 2 cm longer, la
-  Paciosa's (the saloon) 7 cm narrower and 1.5 cm longer, la Lepre's (the sports saloon)
-  12.5 cm narrower and 19 cm shorter, the box's corners 0.39 to 0.55 m outside it, turned
-  by the car's yaw where the box is not, added with the tiles' obstacles ahead of the
-  lot's (so every index after them moves), and drawn a second time beside the lot's own
-  drawing. A `PARK` kind that holds an exact box comes with the picture step.
-- **Its cones** are loose props, not the brick's: the lot's 23 (out) and the challenges'
-  (the yard's 33, waiting for their run) come from the game's record of the lot, placed
-  on the deck by its placement, each kept in its place.
-- **Its places**: `lot` at the lot's spawn, where G stops, and the 50 start names of the
-  lot (`gravel`, `circuit`, `yard-slalom`, ...), which G passes by; `--at` takes them all.
-- **Its area** is `lot`: the region's name in its headers, so the areas already in a
-  folder keep theirs.
-
-The lot's picture on the deck is still drawn from the game's own record of the lot, by
-the piece's `between`: bare concrete between the places, with no grass or trees (the
-default), or today's garden; the brick holds what the physics reads.
-
-**Its timed runs are the lot's**, through the piece's one placement: the courses are built
-in the lot's own metres, their cones where the lot's props start in the world's list
-(`layout::LotProps`), and the car, its cones and its moves (the restart key's home, R's safe
-spots, judged on the piece's own ground) are taken through the placement; the start marks
-and the minimap's dots stand at the lot's points placed, and a ghost is kept in the lot's
-metres, so one recorded on the lot drives on the deck and back. Not there yet: the legs
-and the boom, and water (off the deck the car falls to the seabed).
+- **The platform** is an entry of `packaging/inputs/open-rules.ron`: its outline in latitude and
+  longitude (810 m by 420 m), its top 90 m above the sea, 4 m thick, of concrete. `m7-open` writes it into
+  `open/`, and the join makes it ground, drawn and driven on. Nothing is measured there: the sea lies
+  round it at 0 m over a flat bed 4.2 m down (an estimate, deep enough to be out of sight), where a car that
+  leaves the platform lands.
+- **The lot's point** is `assets/metadata/grounds/lot.json`: the name `lot` and where its middle (its
+  point 122.5, 40) stands, taken to the whole metre. It has no height, which is the platform's top there. The lot
+  always stands in the same direction, its x to the east of the area's frame. With no
+  platform under it, or one it reaches past, the lot is not shown, the log says why and `7m --check-bricks` names it.
+- **What stands on it** is the lot as the game builds it: its exact ground, its fixed obstacles in
+  their order (the parked cars' boxes among them), its cones, each kept in its place. So it drives to
+  the bit as the lot scene does, wherever its point is.
+- **Its places**: `lot` at the lot's spawn, where G stops, and the lot's start names
+  (`gravel`, `circuit`, `yard-slalom`, ...), which G passes by; `--at` takes them all.
 
 ## The places by hand
 

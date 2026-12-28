@@ -76,7 +76,7 @@ it: a start names its place by the plain name and a point near it. It holds `sta
 kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
 a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
 The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
-together and which nothing here can make any more, but for the lot's platform (`7m --bake-lot`).
+together and which nothing here can make any more.
 
 `osm/` holds what the map says and no more: no width by class, no junction, no triangle. The game applies the rules in
 the join (`m7_scene::join`), in this order for one brick:
@@ -541,39 +541,27 @@ Points that hold the design together:
   Still read from the builders' statics: the loop's and the yard's own geometry
   (`Circuit::shared`, `TestYard::shared`) and the courses and R's spots built on them,
   `training::place_at`, the places' looks and sounds, and the views.
-- **A brick may carry exact ground and fixed obstacles** (`lot_brick.rs`): two sections
-  of its object in the map's set, each with its placement (an offset to the frame's
-  metres, a lift for heights). `SHAP` holds its layout's version (a brick of another one
-  is refused, by name), then exact pieces (an outline, the look between its
-  shapes, a ground of raised features over a flat base and places on node lattices and
-  height fields, asked first, and the name of what the game puts on it: `lot`, the lot's
-  props list and drawing), `OBST` obstacles in their written order. Cones are loose
-  props and never a brick's: the lot's and its challenges' come from the lot's record
-  (`lot_brick::props`), placed by the placement of the piece named `lot`. Stage 4a has
-  one platform, so one piece of that name. A
-  brick read carries the sections (`Bricks::full`); `world_store` puts
-  each piece into the physics as an exact piece of `WorldTerrain`
+- **A ground of the game's own stands on a platform** (`lot_brick.rs`). The set's `metadata/grounds/` gives a
+  name and a point; the platform under the point is ground of the set (`m7_scene::decks`, a rule of `m7-open`'s), and its top the
+  height. When a set's regions are opened, `lot_brick::Standing` takes the point to the whole metre of its region's
+  frame; the bricks the lot's outline meets then carry the lot's exact ground, built by the lot's own builders, and
+  `world_store` puts it into the physics once, as an exact piece of `WorldTerrain`
   (`m7_scene::world::Exact`: inside its box it answers before the tiles, in its own
-  metres, heights lifted, `flat_region` forwarded), and appends the obstacles once, one
-  block in their order (not matched by their bits against the tiles'),
-  and the props' cones, which the simulation picks up after a pump (`Sim::sync_cones`).
-  `Sim::lot_here` takes a point on the piece named `lot` back into its own metres for the
-  reset lift and the feel and sound (`training::place_at`). A pack without exact pieces
-  asks no lock for them (`WorldTerrain`'s flag). The one brick that carries them is the lot's
-  platform at sea (`7m --bake-lot`: brick 477d1ac, the sea round it, a region named
-  `lot`), its sections today's builders turned into data, its ground equal to the lot's to
-  the bit at the same point in its own metres. **The lot's picture is still drawn from the
-  program's record; the brick holds its physics**: `world::sync_lot_on_bricks` draws the
-  lot on the piece named `lot` (`spawn_lot_in`, the lot scene's own drawing under one
-  root at the piece's offset and lift, kept to the deck: by its `between`, the bare
-  deck's concrete between the places with no planting, the default, or today's grass and
-  trees), a plain box for the deck's sides and underside, and the courses' start marks.
+  metres, heights lifted, `flat_region` forwarded), with its obstacles as one
+  block in their order (not matched by their bits against the tiles')
+  and the props' cones (`lot_brick::props`), which the simulation picks up after a pump (`Sim::sync_cones`).
+  It is moved, never turned, so its ground equals the lot scene's to the bit at the same point in its own metres.
+  A name the game does not know is a line in the log, and a set without the lot's has none.
+  `Sim::lot_here` takes a point on it back into its own metres for the
+  reset lift and the feel and sound (`training::place_at`). A set without exact pieces
+  asks no lock for them (`WorldTerrain`'s flag). `world::sync_lot_on_bricks` draws the lot there
+  (the lot scene's own drawing under one root at its offset and lift, on bare concrete between the places, with no planting)
+  and the courses' start marks; the platform's sides and underside are the set's.
   The lot's timed runs go through the same placement (`course_run::OnDeck`): the courses
   are the lot's, in its own metres, their cones from where the lot's props start
   (`layout::LotProps`); the car is seen, put home and put on R's spots (judged on the
   piece's ground) through it, and the ghost is kept in the lot's metres and drawn placed
-  (`Ghost::view_placed`). Not on the deck yet: the legs and the boom (4c), water
-  (stage 5).
+  (`Ghost::view_placed`).
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only

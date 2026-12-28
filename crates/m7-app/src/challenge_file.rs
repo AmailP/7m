@@ -187,6 +187,14 @@ pub fn bearing_yaw(f: ToLocal, lat: f64, lon: f64, deg: f64) -> f64 {
     (-(p1[1] - p0[1])).atan2(p1[0] - p0[0])
 }
 
+/// The compass bearing of the yaw `yaw` at (x, z) of the scene's metres [deg, from 0 up to 360]:
+/// [`bearing_yaw`] the other way, `to_latlon` giving a point's latitude and longitude.
+pub fn yaw_bearing(to_latlon: &dyn Fn(f64, f64) -> [f64; 2], x: f64, z: f64, yaw: f64) -> f64 {
+    let (a, b) = (to_latlon(x, z), to_latlon(x + yaw.cos(), z - yaw.sin()));
+    let deg = ((b[1] - a[1]) * a[0].to_radians().cos()).atan2(b[0] - a[0]).to_degrees().rem_euclid(360.0);
+    if deg < 360.0 { deg } else { 0.0 }
+}
+
 /// Reads a challenge's file. `to_local` puts a file on the earth into the scene's metres
 /// (`None`: no scene with a georeference, which refuses a file on the earth).
 pub fn read(file: &str, text: &str, to_local: Option<ToLocal>) -> Result<Challenge, FileError> {

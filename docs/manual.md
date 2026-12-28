@@ -1228,7 +1228,8 @@ Bricks that list their places also take the names of the challenges whose run is
 world, and a name whose own ground is not baked is not known.
 The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
 the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
-bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)).
+bricks say where it stands (see [real-roads.md](real-roads.md#the-lot-at-sea)); bricks that do
+not have no `lot`, and `--at lot` says so.
 G stops there as `lot`, `--at` takes the lot's own start names (`gravel`, `circuit`,
 `yard-slalom`, ...), and **Go** on the Scrub Loop or the Test Yard in the records pane puts
 the car in its start box on the deck, from anywhere in the world scene. Between the places

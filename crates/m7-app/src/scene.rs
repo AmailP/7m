@@ -128,16 +128,10 @@ pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
                 bevy::log::warn!("{line}");
             }
         }
-        started(&regions, v)
+        // (the lot's own, where the set puts it: they have their starts)
+        let lot = regions.iter().flat_map(|b| b.lot.iter().flat_map(|l| l.places(&b.frame)));
+        started(&regions, v).into_iter().chain(lot).collect()
     })
-}
-
-/// The bricks' own place called `name` (their lists', or the headers' where none is
-/// listed).
-pub fn baked_place(w: &World, name: &str) -> Option<Place> {
-    let regions = crate::world_bricks::regions(&w.root).ok()?;
-    let v = listed(&w.root).unwrap_or_else(|| started(&regions, header_places(&regions)));
-    v.into_iter().find(|p| p.name == name)
 }
 
 /// The places G stops at in the scene of bricks `w`: of `places`, or, where none are

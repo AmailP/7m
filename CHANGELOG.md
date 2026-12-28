@@ -14,8 +14,11 @@
   `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version
   reads and draws today's bricks (format v11) and cannot make them: `m7-osm` writes the map's folder
   `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game reads
-  too. The last version that makes v11 bricks is commit 45e21439. `7m --bake-lot` writes the parking lot's platform as a pack of its own and refuses a folder
-  that holds anything.
+  too. The last version that makes v11 bricks is commit 45e21439.
+- For developers: a rule file of `m7-open` can put a level platform anywhere (outline, height above the sea,
+  thickness, surface), drawn and driven on like any ground. A file in the set's `metadata/grounds/` says
+  where the parking lot stands, by its name and a point; it stands on the platform there. A set without such a file has no lot in the world
+  scene. `7m --bake-lot` and `--bake-out` are gone.
 - For developers: `scripts/publish-world.sh` publishes the two folders of format v12 into the bucket's `v12/`,
   their indexes last, and leaves the `v11/` beside it as it is.
 - On the new bricks a wall stands beside a road only where a bank of earth would not hold the
@@ -145,8 +148,7 @@
   lists them, and `models/shared/game.py` writes them from a car's script. A file exported
   before needs its needles' scales, a lever its gate, and shift lamps their place.
 - The parking lot and its places can stand in the world scene, on a deck 90 m above the
-  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as a
-  region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
+  open sea of the northern Adriatic. G stops there as `lot`, `--at` takes the lot's start names, and
   the deck drives as the lot does. Between the places the deck is bare concrete. The Scrub
   Loop and the Test Yard are run on the deck as on the lot: their start marks, the
   minimap's dots, R's safe spots, the same best times, and the ghosts, which drive on the

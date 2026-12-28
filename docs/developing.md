@@ -198,8 +198,7 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   together. This version reads them and cannot make them: the baker that did, `m7-bake`, with
   `7m --bake-world`, is in the history up to commit 45e21439. `m7-osm` and `m7-open` write format
   v12, which the game reads too: `M7_WORLD=DIR/v11`, where
-  that folder holds `osm/` and `open/` (it has to be called `v11` so far). The one brick still written here is the lot's platform
-  (`7m --bake-lot`). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
+  that folder holds `osm/` and `open/` (it has to be called `v11` so far). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
   every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
   folders and packs list.
   `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
@@ -426,7 +425,6 @@ macOS may add when Finder opens the app, is ignored.
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
-| `--bake-lot --bake-out DIR` | the lot's platform at sea as scene bricks under `DIR/v11/`: brick 477d1ac (44.6992 N, 13.2202 E), the sea round it, and the lot on a deck 90 m up in the brick's sections `SHAP` and `OBST`, its cones placed as props (see [real-roads.md](real-roads.md#the-lot-at-sea)), a pack of its own; a folder that holds anything is refused. Drive it with `--scene world --baked-url DIR --at lot` (or any of the lot's start names); no window |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them (with what a baker adds for a source of its own), and no file of another format among them; of the two folders `osm/` and `open/` also the cells that one has and the other has not, which is no fault, and `metadata/` where the folder has it: its licence, each file right and of a cell with bricks. Any other folder is a fault |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
