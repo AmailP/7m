@@ -25,6 +25,12 @@ fn bricks() -> Option<Ground> {
         eprintln!("no bricks (M7_WORLD), skipped");
         return None;
     }
+    // (`M7_COURSE`: a draft of the run's file, read in these tests in place of the game's own)
+    if let Ok(draft) = std::env::var("M7_COURSE") {
+        let user = crate::challenge_file::user_file("coast");
+        std::fs::create_dir_all(user.parent().unwrap()).unwrap();
+        std::fs::write(user, std::fs::read(draft).expect("M7_COURSE")).unwrap();
+    }
     let root = crate::world_store::folder().expect("the bricks' folder");
     Some(Ground::of(in_world(&root, None)))
 }
@@ -614,4 +620,237 @@ fn go_leads_from_the_coast_run_to_the_lot_and_back() {
         assert_eq!(g.runs.placed().is_some(), p != Place::Coast, "the lot's own metres");
         assert_eq!(g.sim.world.as_ref().unwrap().area == lot, p != Place::Coast);
     }
+}
+
+/// A tool, no check: the ground round the places of `M7_ROUND` (a file, a latitude and a longitude on each line)
+/// as the bricks have it, written to `M7_OUT` (JSON, in the coast region's metres): roads with their cross-sections,
+/// houses, walls, and the coast run's own lines and cones. `tools/cone-rows.py` builds rows of cones from it. The
+/// file holds the map's data: it stays out of the repository.
+#[test]
+#[ignore]
+fn write_the_ground_round_places() {
+    use serde_json::json;
+    // (Choice: past the widest crossroads, and what a picture of the place shows.)
+    const ROUND: f64 = 150.0;
+    let (Ok(places), Ok(out)) = (std::env::var("M7_ROUND"), std::env::var("M7_OUT")) else {
+        eprintln!("M7_ROUND and M7_OUT not set: nothing to write");
+        return;
+    };
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let geo = w.georef();
+    let near = |q: &[f64; 2], p: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) < ROUND;
+    let route = along(&c.route.pts, 1.0, 0.0);
+    let mut spots = Vec::new();
+    for l in std::fs::read_to_string(places).expect("M7_ROUND").lines() {
+        let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().expect("latitude longitude")).collect();
+        let p = geo.latlon_to_local(v[0], v[1]);
+        g.read(p);
+        let (mut roads, mut houses, mut walls) = (BTreeMap::new(), Vec::new(), Vec::new());
+        for t in w.terrain.tiles_near(p[0], p[1], ROUND) {
+            for (i, r) in t.scene.roads.iter().enumerate() {
+                let own = roads.entry(t.terrain.piece(i).id).or_insert_with(|| (r.clone(), BTreeMap::new()));
+                for q in r.samples.iter().filter(|q| near(&q.p, p)) {
+                    let at = json!([q.s, q.p[0], q.p[1], q.n[0], q.n[1], q.hw[0], q.hw[1], q.verge, q.kerb[0], q.kerb[1], q.y, q.flags]);
+                    own.1.insert((q.s * 100.0).round() as i64, at);
+                }
+            }
+            let cell = t.scene.buildings.iter().filter(|b| b.pts.iter().any(|q| near(q, p)));
+            houses.extend(cell.map(|b| json!(b.pts)));
+            let cell = t.scene.walls.iter().filter(|b| b.pts.iter().any(|q| near(q, p)));
+            walls.extend(cell.map(|b| json!({"pts": b.pts, "thick": b.thick, "kind": b.kind})));
+        }
+        let of = |(id, (r, at)): (u32, (m7_scene::format::Road, BTreeMap<i64, serde_json::Value>))| {
+            let at: Vec<_> = at.into_values().collect();
+            (!at.is_empty()).then(|| json!({"id": id, "name": r.name, "kind": format!("{:?}", r.kind), "osm": r.osm, "oneway": r.oneway, "at": at}))
+        };
+        let roads: Vec<_> = roads.into_iter().filter_map(of).collect();
+        // (the surface every quarter of a metre in a square of 100 m, a letter each: what the car drives on, and what
+        // not; a capital where it is the road the run goes on beside it, as `the_board_the_gates_and_the_cones_fit`
+        // asks)
+        let mut ground = String::with_capacity(400 * 401);
+        let run: Vec<_> = route.iter().map(|q| q.0).filter(|q| near(q, p)).collect();
+        for k in 0..400 {
+            let z = p[1] - 50.0 + 0.25 * (k as f64 + 0.5);
+            for i in 0..400 {
+                let x = p[0] - 50.0 + 0.25 * (i as f64 + 0.5);
+                let t = w.terrain.tile_at(x, z);
+                let far = |q: &[f64; 2]| (q[0] - x).hypot(q[1] - z);
+                let on = run.iter().min_by(|a, b| far(a).total_cmp(&far(b))).filter(|q| far(q) < 20.0);
+                let own = t.as_ref().zip(on).is_some_and(|(t, q)| {
+                    let its = t.terrain.owner_road(x, z);
+                    its.is_some() && its == t.terrain.owner_road(q[0], q[1])
+                });
+                let what = match t.map(|t| t.terrain.surface(x, z).0) {
+                    Some(m7_scene::Surface::Asphalt | m7_scene::Surface::Paint) => 'a',
+                    Some(m7_scene::Surface::Stone) => 's',
+                    Some(m7_scene::Surface::Pavement) => 'p',
+                    Some(m7_scene::Surface::Island) => 'i',
+                    Some(m7_scene::Surface::Verge) => 'v',
+                    _ => '.',
+                };
+                ground.push(if own { what.to_ascii_uppercase() } else { what });
+            }
+            ground.push('\n');
+        }
+        println!("{} {}: {} roads, {} houses, {} walls", v[0], v[1], roads.len(), houses.len(), walls.len());
+        spots.push(json!({"latlon": [v[0], v[1]], "p": p, "roads": roads, "houses": houses, "walls": walls, "ground": ground}));
+    }
+    let o = [0.0, 0.0];
+    let all = json!({
+        "climb": c.climb.pts, "route": c.route.pts, "ins": c.ins.iter().map(|i| &i.path.pts).collect::<Vec<_>>(),
+        "climb_len": c.climb_len, "at_line": c.at_line, "in_from": c.ins.iter().map(|i| i.from).collect::<Vec<_>>(),
+        "length": c.length(), "splits": c.splits.iter().map(|s| (&s.name, s.m)).collect::<Vec<_>>(),
+        "split_lines": c.split_lines, "start_line": c.start_line, "finish_line": c.finish_line, "box": c.box_at,
+        "version": c.version, "cones": c.hints, "zero": geo.latlon(o), "spots": spots,
+    });
+    std::fs::write(out, all.to_string()).expect("M7_OUT");
+}
+
+/// The whole run driven by a script, with the car's physics and the cones out: from the first asphalt, along the course's
+/// line at 50 km/h at most, backing up where a corner is too sharp, over the finish. No cone is touched and the run counts as finished. Slow (24 km).
+#[test]
+#[ignore]
+fn a_script_drives_the_whole_run_and_touches_no_cone() {
+    // (Choices: the pace on straight road [m/s], the sideways grip used in bends [m/s2], how far round a corner
+    // the line is rounded, how far ahead the script looks at least and how far off the line it may be [m], and the
+    // cosine of the turn from which a corner is taken by backing up.)
+    const PACE: f64 = 50.0 / 3.6;
+    const SIDE: f64 = 2.0;
+    const ROUND: f64 = 5.0;
+    const LOOK: f64 = 4.5;
+    const WIDE: f64 = 10.0;
+    const SHARP: f64 = -0.4;
+        let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    // (its corners rounded, as a car takes them: each point the middle of the line `ROUND` either way)
+    let sharp = along(&whole(&c), 0.5, 0.0);
+    let soft: Vec<_> = (0..sharp.len())
+        .map(|i| {
+            let n = ((2.0 * ROUND) as usize).min(i).min(sharp.len() - 1 - i);
+            let sum = sharp[i - n..=i + n].iter().fold([0.0; 2], |s, q| [s[0] + q.0[0], s[1] + q.0[1]]);
+            sum.map(|s| s / (2 * n + 1) as f64)
+        })
+        .collect();
+    let line = along(&soft, 0.5, 0.0);
+    g.sim.reset_cones();
+    course_run::arm_here(&mut g.runs, &mut g.sim);
+    // (`M7_FROM`: where on the line the car sets off under its own power [m], carried there from the box. 25: past
+    // the beach, whose loose sand under the box holds la Scheggia: known issue, `the_start_box_is_on_asphalt`)
+    let from = std::env::var("M7_FROM").map_or(25.0, |m| m.parse::<f64>().expect("M7_FROM"));
+    let mut i = (2.0 * from) as usize;
+    g.go(&line[..i], 0.05);
+    if i > 0 {
+        g.read(line[i].0);
+        g.put(line[i].0, line[i].1, 0.05);
+    }
+    let (mut read, mut still, mut far, mut shift, mut tick) = (g.at(), 0, 0.0f64, 0, 0u64);
+    let (mut back, mut backed, mut until) = (None::<([f64; 2], u64)>, 0, 0);
+    let mut hit = std::collections::BTreeSet::new();
+    while g.phase() != Some(Phase::Done) && i + 4 < line.len() {
+        let car = &g.sim.cars[0].car;
+        let (tl, pose, wb) = (*car.telemetry(), car.chassis_pose(), car.params().wheelbase);
+        let lock = car.info().full_lock_deg.abs().to_radians();
+        let f = pose.rotation * Vector3::x();
+        let p = g.at();
+        let off = |k: usize| (line[k].0[0] - p[0]).hypot(line[k].0[1] - p[1]);
+        while i + 1 < line.len() && off(i + 1) <= off(i) {
+            i += 1;
+        }
+        far = far.max(off(i));
+        assert!(off(i) < WIDE, "{:.1} m off the line at km {:.3}: {p:.1?}", off(i), i as f64 * 0.0005);
+        let v = tl.speed;
+        let at = line[(i + (2.0 * (0.6 * v).max(LOOK)) as usize).min(line.len() - 1)].0;
+        let rel = [at[0] - p[0], at[1] - p[1]];
+        let (l, h) = (rel[0].hypot(rel[1]).max(0.1), f.x.hypot(f.z));
+        let sin = (rel[1] * f.x - rel[0] * f.z) / (l * h);
+        let ahead = rel[0] * f.x + rel[1] * f.z;
+        let turn = if ahead > 0.0 { (2.0 * wb * sin / l).atan() } else { sin.signum() * lock };
+        // (the tightest bend within the braking distance)
+        let mut want = PACE;
+        for k in (0..(2.0 * (8.0 + v * v / 4.0)) as usize).step_by(4) {
+            let (Some(a), Some(b)) = (line.get(i + k), line.get(i + k + 16)) else { break };
+            let bend = (a.1[0] * b.1[1] - a.1[1] * b.1[0]).atan2(a.1[0] * b.1[0] + a.1[1] * b.1[1]).abs() / 8.0;
+            let there = (SIDE / bend.max(1e-4)).sqrt().max(2.5);
+            want = want.min((there * there + 2.0 * 2.0 * 0.5 * k as f64).sqrt());
+        }
+        let e = want - v;
+        // (a corner too sharp for one sweep: stop, back up on the other lock, go on)
+        let gear = tl.gear;
+        let askew = sin.atan2(ahead / (l * h));
+        let behind = &line[i.saturating_sub(16)].1;
+        let turns = (0..32).step_by(4).filter_map(|k| line.get(i + k)).any(|q| q.1[0] * behind[0] + q.1[1] * behind[1] < SHARP);
+        let limit = if turns { 0.9 } else { 1.5 };
+        if back.is_none() && tick > until && gear > 0 && v < 4.0 && askew.abs() > limit {
+            back = Some((p, tick));
+            backed += 1;
+        }
+        if let Some((b, since)) = back {
+            // (a soft verge may hold the wheels: then on again, forwards)
+            let stuck = tick > since + 7_000;
+            if gear < 0 && (askew.abs() < 0.3 || (p[0] - b[0]).hypot(p[1] - b[1]) > 5.0 || stuck) {
+                back = None;
+                until = if stuck { tick + 4_000 } else { 0 };
+            }
+        }
+        let mut raw = crate::controls::shaping::RawInput {
+            direct_steer: true,
+            direct_pedals: true,
+            steer: (turn / lock).clamp(-1.0, 1.0),
+            // (gently off the line: on the beach's loose sand a wheel that spins digs itself in)
+            throttle: match v < 3.0 && i < 100 {
+                true if tl.rpm > 2_200.0 => 0.0,
+                true => 0.2,
+                false => (0.2 + 0.3 * e).clamp(0.0, 0.8),
+            },
+            brake: (-0.25 * e - 0.1).clamp(0.0, 1.0),
+            ..Default::default()
+        };
+        if back.is_some() || gear <= 0 {
+            let go = back.is_some() && gear < 0;
+            raw.steer = if go { -raw.steer.signum() } else { raw.steer };
+            raw.throttle = if go && v < 1.5 { 0.35 } else { 0.0 };
+            raw.brake = if go { 0.0 } else { 0.5 };
+        }
+        if back.is_some() {
+            if gear >= 0 && v < 0.3 && tick >= shift + 700 {
+                g.sim.cars[0].queue_shift(false);
+                shift = tick;
+            }
+        } else if tick >= shift + 700 {
+            // (by the car's speed: wheels that spin on the beach's sand are no reason for the next gear)
+            if tl.gear <= 0 || tl.rpm > 4500.0 && tl.gear < 4 && v > 5.0 * tl.gear as f64 {
+                g.sim.cars[0].queue_shift(true);
+                shift = tick;
+            } else if tl.rpm < 1800.0 && tl.gear > 1 {
+                g.sim.cars[0].queue_shift(false);
+                shift = tick;
+            }
+        }
+        for _ in 0..10 {
+            g.sim.tick(&raw);
+        }
+        tick += 10;
+        step(&mut g.runs, &mut g.sim, false);
+        still = if v < 0.3 { still + 1 } else { 0 };
+        assert!(still < 3000, "stands still at km {:.3}: {p:.1?}, gear {} at {:.0} rpm, on {:?}", i as f64 * 0.0005, tl.gear, tl.rpm, g.sim.world.as_ref().and_then(|w| w.terrain.tile_at(p[0], p[1])).map(|t| t.terrain.surface(p[0], p[1]).0));
+        for (k, q) in g.sim.hint_cones.iter().enumerate() {
+            if q.hit && hit.insert(k) {
+                eprintln!("cone {k} hit at km {:.3}, {p:.1?}", i as f64 * 0.0005);
+            }
+        }
+        if (p[0] - read[0]).hypot(p[1] - read[1]) > 50.0 {
+            g.read(p);
+            g.sim.stand_cones();
+            read = p;
+        }
+        if tick % 60_000 == 0 {
+            eprintln!("{:4} s  km {:.2}  {:.0} km/h  {:?}", tick / 1000, i as f64 * 0.0005, v * 3.6, g.phase());
+        }
+    }
+    let run = g.runs.run.as_ref().map(|r| (r.1.phase, r.1.result, r.1.penalties()));
+    eprintln!("{} cones out, {} hit, {far:.2} m off the line at most, backed up {backed} times, {run:?}", c.hints.len(), hit.len());
+    assert_eq!(g.phase(), Some(Phase::Done), "the run is finished");
+    assert!(hit.is_empty(), "cones touched: {hit:?}");
 }
