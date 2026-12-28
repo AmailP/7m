@@ -2,8 +2,8 @@
 //! ground, and its flag stand at all times, placed from the list of challenges
 //! (`challenge_list`): nothing of the run is baked into the scene or read from it to place
 //! them, so the run is a file and an entry, with no rebake. Box, flag and board are drawn
-//! by the one path every challenge's start takes (`world::spawn_start`): on a scene file
-//! by `world` with the lot's starts', in a world scene by `world_starts`. A start is drawn
+//! by the one path every challenge's start takes (`world::spawn_start`): the lot's by
+//! `world`, the world's by `world_starts`. A start is drawn
 //! only for a course built on the ground (`course_run::built`, the list the run reads): a
 //! list entry whose course is not built here, or that has none, has no box and no flag.
 //!
@@ -20,20 +20,18 @@
 //! Drawn only, not solid: the posts stand on the pavement behind the kerb, or beside the
 //! verge, where a car that runs wide is already on the scene's own kerbs and ground, and
 //! the contact model's
-//! obstacles all come from the baked scene (a gate made solid here would be a thing the
-//! scene file does not know, and a post hit would end a run that the timing line
+//! obstacles all come from the bricks (a gate made solid here would be a thing they
+//! do not know, and a post hit would end a run that the timing line
 //! already judges). They are drawn within `MARK_RANGE` of the camera, and cast the sun's
 //! shadow only on the presets that have one (`marks_cast`).
 //!
-//! The marks are drawn from the run's file on the roads there (`course_marks`), one way for a
-//! scene file and for scene bricks: each when the ground under it is in memory, all of them
+//! The marks are drawn from the run's file on the roads there (`course_marks`): each when the ground under it is in memory, all of them
 //! again for another scene, another reading of the list or the files
 //! (`challenge_list::generation`, `--watch-challenges`) or other courses built.
 
 use crate::meshes::MeshBuilder;
 use crate::road_course::{self, Resolved, POST_HALF};
 use crate::road_view::PAINT_LIFT;
-use crate::scene::RoadScene;
 use bevy::prelude::*;
 use m7_scene::roads::{Roads, Stretch};
 use m7_scene::SceneTerrain;
@@ -145,17 +143,6 @@ impl StartBox {
 /// The start box's painted sides' width [m] (as the Scrub Loop's box).
 pub const BOX_LINE: f64 = 0.3;
 
-/// The coast run's start box, flag and START board on a scene file (none without its run:
-/// `road_course::for_scene`): the box and the board from the run's file, the flag from its
-/// entry in the list.
-pub fn start_box(road: &RoadScene) -> Option<StartBox> {
-    let r = road_course::for_scene(road)?;
-    let (_, m) = crate::challenge_list::on_scene(&road.scene)
-        .into_iter()
-        .find(|(e, _)| e.id == road_course::PLACE.key)?;
-    Some(run_box(road.terrain.as_ref(), m, &r))
-}
-
 /// The coast run's start as drawn on either ground: its flag from the list (`m`), its box
 /// and its START board from the run's file, the box the run is judged by: a list whose box
 /// lies more than `LIST_BOX_OFF` from it is reported, and the file's is drawn.
@@ -195,8 +182,8 @@ fn drawn_box(t: &dyn Ground, m: crate::challenge_list::Marks, board: Option<[f64
     }
 }
 
-/// The ground the start boxes and flags stand on, as a scene file's terrain and a world
-/// scene's bricks both answer it: one path for both.
+/// The ground the start boxes and flags stand on, as the lot's ground and the world's
+/// bricks both answer it: one path for both.
 pub trait Ground {
     /// The drawn ground's height at `p` (world x, z): a road's surface where a road holds
     /// it, else the ground's.
@@ -226,26 +213,6 @@ impl Ground for m7_scene::world::WorldTerrain {
         self.tile_at(p[0], p[1])
             .map_or(m7_scene::world::NO_GROUND, |t| t.terrain.bare_y(p))
     }
-}
-
-/// The start flag's cloth keeps this far from every building and wall seen from above
-/// [m] (a choice: its swing, 0.22 m either way at most, and a little air).
-#[cfg(test)]
-pub const CLOTH_CLEAR: f64 = 0.5;
-
-/// Whether `q` lies within `clear` of a building or a wall (a kerb is not one).
-#[cfg(test)]
-pub(crate) fn near_built(scene: &m7_scene::Scene, q: [f64; 2], clear: f64) -> bool {
-    use crate::road_course::near_line;
-    scene
-        .buildings
-        .iter()
-        .any(|b| near_line(&b.pts, true, q, clear))
-        || scene
-            .walls
-            .iter()
-            .filter(|w| w.kind != m7_scene::format::wall::KERB)
-            .any(|w| near_line(&w.pts, false, q, clear))
 }
 
 /// The drawn ground's height at `p`: a road's surface where a road holds it, else the
@@ -496,8 +463,7 @@ pub fn marks_cast(p: crate::quality::Preset) -> bool {
 /// not in memory yet, the course's length [m] and the marks' material.
 type MarksLeft = (StartsKey, Vec<Mark>, f64, Handle<StandardMaterial>);
 
-/// The marks of the coast run built here (`course_run::Runs::coast`), on a scene file as on
-/// scene bricks: each spawned once the ground round it is in memory, all again for another
+/// The marks of the coast run built here (`course_run::Runs::coast`): each spawned once the ground round it is in memory, all again for another
 /// `StartsKey`. A line that does not lie on this ground's street (`Resolved::fits`) is
 /// reported and not drawn.
 #[allow(clippy::too_many_arguments)]
@@ -987,27 +953,19 @@ pub(crate) fn show_hint_cones(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::SceneId;
-    use crate::sim::Sim;
 
-    /// A world scene of bricks (`M7_WORLD`, cut from the coast road's scene) draws the coast
-    /// run's start as the scene file does: its box, START board and flag on the same spots
-    /// (1 cm, as the bricks' other answers, `parity_tests`), as high over its own ground (the two
-    /// grounds are not the same to the centimetre), the box's
-    /// painted sides over it by the paint's lift, with the start's spot for the minimap's dot
-    /// and the arrow; nothing of it before its ground is read. Skipped without the bricks or
-    /// the scene (`M7_SCENES`); the test never reads the network.
+    /// A world of bricks (`M7_WORLD`) draws the coast run's start: its box and board where the run's file puts
+    /// them, the box's painted sides over its ground by the paint's lift, with the start's spot for the
+    /// minimap's dot and the arrow; nothing of it before its ground is read. Skipped without the bricks.
     #[test]
-    fn a_world_of_bricks_draws_the_coast_start_as_the_scene_file_does() {
+    fn a_world_of_bricks_draws_the_coast_start() {
         use crate::challenges::Place;
-        let mut file = Sim::new();
-        if std::env::var_os("M7_WORLD").is_none() || file.set_scene(SceneId::TusaCefalu).is_err() {
-            eprintln!("no bricks (M7_WORLD) or no coast scene (M7_SCENES): skipped");
+        if std::env::var_os("M7_WORLD").is_none() {
+            eprintln!("no bricks (M7_WORLD): skipped");
             return;
         }
         let mut bricks = crate::road_bricks_tests::on_the_coast().expect("the coast's bricks");
         let r = road_course::here(&bricks).expect("the coast run on these bricks");
-        let a = start_box(&file.road.clone().unwrap()).expect("the file's start box");
         let w = bricks.world.clone().unwrap();
         let mut runs = crate::course_run::Runs::for_tests();
         // (Far from the box, on the route.)
@@ -1039,15 +997,10 @@ mod tests {
         assert_eq!((place, at), (Place::Coast, run_box(w.terrain.as_ref(), here.clone(), &r).mid));
 
         let b = run_box(w.terrain.as_ref(), here, &r);
-        assert!((a.yaw - b.yaw).abs() < 1e-3, "{} against {}", a.yaw, b.yaw);
-        let (fb, bb) = (a.board.expect("a board"), b.board.expect("a board"));
-        for (what, p, q) in [("box", a.mid, b.mid), ("flag", a.flag.0, b.flag.0), ("board", fb.0, bb.0)] {
-            // (over the ground under it)
-            let up = |g: &dyn Ground, p: [f64; 3]| [p[0], p[1] - g.bare_y([p[0], p[2]]), p[2]];
-            let (p, q) = (up(file.road.as_ref().unwrap().terrain.as_ref(), p), up(w.terrain.as_ref(), q));
-            let off = (0..3).map(|k| (p[k] - q[k]).abs()).fold(0.0, f64::max);
-            assert!(off <= 0.01, "{what}: {p:?} against {q:?}");
-        }
+        assert!((r.box_at.1 - b.yaw).abs() < 1e-3, "{} against {}", r.box_at.1, b.yaw);
+        let off = |p: [f64; 2], q: [f64; 3]| (p[0] - q[0]).hypot(p[1] - q[2]);
+        assert!(off(r.box_at.0, b.mid) < 0.01, "{:?} against {:?}", r.box_at.0, b.mid);
+        assert!(off(r.board.expect("a board"), b.board.expect("a board").0) < 0.01);
         // The painted sides on the bricks' ground, over it by the paint's lift.
         let m = crate::world::start_paint(&b.placed(Place::Coast), w.terrain.as_ref());
         assert!(!m.pos.is_empty());

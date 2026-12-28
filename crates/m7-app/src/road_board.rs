@@ -62,7 +62,7 @@ pub fn row(e: &Entry, runs: &Runs, car: &str) -> Row {
         length: e
             .length_m
             .map_or(NONE.to_string(), |m| format!("{:.1} km", m / 1000.0)),
-        place: crate::challenge_list::where_text(e),
+        place: crate::challenge_list::where_text(e).to_string(),
         best: best.map_or(NONE.to_string(), clock_text),
     }
 }

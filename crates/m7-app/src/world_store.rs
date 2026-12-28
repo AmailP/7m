@@ -1,8 +1,8 @@
 //! The world scene in the game: its scene bricks (`world_bricks`) read from a folder, a zip
-//! or the cache of a download (docs/superpowers/specs/2026-12-20-scene-bricks-v11.md).
+//! or the cache of a download.
 //!
-//! The folder is a version folder (`v11/`) as `world_bricks` writes it, holding one area
-//! (`world_bricks`: a region, the bricks that share a frame) or several. A World is one area
+//! The folder is a version folder (`v12/`), holding one area (`world_bricks`: a region, the
+//! bricks of a level-5 cell, which share a frame) or several. A World is one area
 //! of it, on that area's own frame: opening it puts the area's directory together (the
 //! frame, the start, the places, the credits) and builds the far objects it lists, then,
 //! blocking, the mid objects round the start and the felt tiles within `TILE_WANT` of it.
@@ -25,7 +25,7 @@
 
 use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
 use crate::world_bricks::Bricks;
-use m7_scene::meshfile::{Kind, MeshObject};
+use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use m7_scene::world::{Tile, WorldTerrain, TILE_LEVEL};
@@ -75,7 +75,7 @@ enum Job {
 type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>);
 
 /// A brick's exact ground and fixed obstacles, by its cell's id.
-type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
+pub type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
 
 enum Done {
     Mid(Cell, Result<Arc<MeshObject>, String>),
@@ -238,7 +238,7 @@ fn read_tile(b: &Bricks, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>), Stri
     let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
     let mut placed = None;
     match b.full(brick) {
-        Ok(f) => placed = f.placed.clone().map(|p| (brick.id(), p)),
+        Ok(f) => placed = f.placed.clone(),
         Err(e) => {
             static SAID: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
             if SAID.lock().unwrap().insert(brick.id()) {
@@ -896,11 +896,11 @@ pub fn area_of(areas: &[AreaFrame], brick: Cell) -> Option<&AreaFrame> {
     areas.iter().find(|a| a.bricks.contains(&brick.id()))
 }
 
-/// The area a world opens in when none is asked for: the folder's first. (The lot's platform,
-/// `lot_brick::LOT`, is a place G goes to, not a folder's start: it is the default only
-/// alone.)
+/// The area a world opens in when none is asked for: the folder's own ([`crate::world_bricks::AREA`]),
+/// else its first. (The lot's platform is a place G goes to, not a folder's start: it is the
+/// default only alone.)
 pub fn default_area(areas: &[AreaFrame]) -> Option<String> {
-    let first = areas.iter().find(|a| a.name != crate::lot_brick::LOT).or(areas.first());
+    let first = areas.iter().find(|a| a.name == crate::world_bricks::AREA).or(areas.iter().find(|a| a.name != crate::lot_brick::LOT)).or(areas.first());
     first.map(|a| a.name.clone())
 }
 
@@ -984,45 +984,45 @@ pub(crate) mod tests {
         }
     }
 
-    /// A brick of the coast road (the start's, cut from the scene file, whose ground stands
-    /// for the measured one) read from its folder and from a zip of it: every object the
+    /// A made-up brick (`world_folders::country`) read from its folder and from a zip of it: every object the
     /// same bytes, and the same world opened, ground, obstacles and pictures.
     #[test]
     fn a_zip_of_bricks_opens_as_its_folder() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("the coast road is not baked: skipped");
-            return;
-        };
         let dir = std::env::temp_dir().join(format!("m7-store-zip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (root, file) = (dir.join(m7_scene::bricks::FOLDER), dir.join("pack.zip"));
-        let f = m7_scene::world::s2frame(&road.scene).unwrap();
-        let s = road.scene.start;
-        let home = f.cell(s[0], s[1], crate::world_bricks::BRICK_LEVEL);
-        crate::world_bricks::bake_road(&road, &road.scene, &f, &root, Some(&[home])).unwrap();
-        m7_scene::brick_zip::pack(&root, &file).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let (root, file) = (crate::world_folders::country(), dir.join("pack.zip"));
+        let home = crate::made::cell();
+        m7_scene::brick_zip::pack(root, &file).unwrap();
 
-        let of_folder = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
-        let of_zip = crate::world_bricks::Bricks::open_uncached(&file).unwrap();
-        assert!(of_folder.rows == of_zip.rows && !of_zip.rows.is_empty());
-        for (&(id, kind), &sum) in &of_zip.rows {
-            let rel = m7_scene::bricks::path(kind, Cell::from_id(id).unwrap(), sum);
-            assert!(read_object(&file, &rel).unwrap() == std::fs::read(root.join(&rel)).unwrap(), "{rel}");
+        let mut folders = vec![root.to_path_buf()];
+        let mut n = 0;
+        while let Some(d) = folders.pop() {
+            for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
+                if e.is_dir() {
+                    folders.push(e);
+                } else {
+                    let rel = e.strip_prefix(root).unwrap().to_str().unwrap();
+                    assert!(read_object(&file, rel).unwrap() == std::fs::read(&e).unwrap(), "{rel}");
+                    n += 1;
+                }
+            }
         }
-        let (a, b) = (World::open(&root, None).unwrap(), World::open(&file, None).unwrap());
+        assert!(n >= 7, "{n} files");
+        let (a, b) = (World::open(root, None).unwrap(), World::open(&file, None).unwrap());
         assert!(!a.areas[0].bricks.is_empty() && a.areas[0].bricks == b.areas[0].bricks);
         let tiles = |w: &World| w.terrain.loaded().into_iter().map(|c| (c.i, c.j)).collect::<std::collections::BTreeSet<_>>();
         assert!(!tiles(&a).is_empty());
         assert_eq!(tiles(&a), tiles(&b));
         let obstacles = |w: &World| w.layout().obstacles.iter().map(bits).collect::<HashSet<_>>();
         assert!(obstacles(&a) == obstacles(&b));
-        let height = |w: &World| m7_physics::Terrain::height(&*w.terrain, s[0], s[1]).to_bits();
+        let height = |w: &World| m7_physics::Terrain::height(&*w.terrain, crate::made::middle(home)[0], crate::made::middle(home)[1]).to_bits();
         assert_eq!(height(&a), height(&b));
-        let picture = |root: &Path| crate::world_bricks::of(root, home).unwrap().distant(home).unwrap().to_bytes();
-        assert!(picture(&root) == picture(&file));
+        let scene = |root: &Path| crate::world_bricks::of(root, home).unwrap().full(home).unwrap().scene.clone();
+        assert!(format!("{:?}", scene(root)) == format!("{:?}", scene(&file)));
         // (cut short: refused in words, not taken for a folder)
         let short = dir.join("short.zip");
-        std::fs::write(&short, &std::fs::read(&file).unwrap()[..100_000]).unwrap();
+        std::fs::write(&short, &std::fs::read(&file).unwrap()[..1000]).unwrap();
         let e = World::open(&short, None).err().unwrap();
         assert!(e.matches("short.zip").count() == 1 && e.contains("cut short"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1038,13 +1038,13 @@ pub(crate) mod tests {
         AreaFrame { name: name.into(), frame, bricks: Arc::new(bricks) }
     }
 
-    /// Two made-up scenes 19 km apart in one frame, a road through the middle of each, baked
-    /// into one folder of bricks (once a run; the tests only read it).
+    /// Two made-up towns 19 km apart in one frame, a road through each, in one folder of bricks
+    /// (once a run; the tests only read it).
     struct Far {
         root: PathBuf,
-        /// The start, the first scene's middle.
+        /// The start, the first town.
         home: [f64; 2],
-        /// The second's middle, 300 m inside its brick, beside the edge to `beside`.
+        /// The second town, 300 m inside its brick, beside the edge to `beside`.
         there: [f64; 2],
         /// The felt tiles at `home` and `there`.
         tiles: [Cell; 2],
@@ -1056,11 +1056,12 @@ pub(crate) mod tests {
         static FAR: std::sync::OnceLock<Far> = std::sync::OnceLock::new();
         FAR.get_or_init(|| {
             use crate::world_bake::FAR_LEVEL;
-            use crate::world_bricks::{tests::made_up_area, BRICK_LEVEL};
-            let root = crate::world_bricks::tests::scratch("far-world").join(m7_scene::bricks::FOLDER);
-            let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
-            let f = S2Frame::of(&t);
-            let home = t.latlon_to_local(37.98, 14.23);
+            use crate::world_bricks::BRICK_LEVEL;
+            use crate::world_folders::{bare, town_at, write_areas};
+            let root = crate::world_bricks::tests::scratch("far-world");
+            let start = [37.98, 14.23];
+            let f = m7_open_format::frame_of(Cell::of_latlon(start[0], start[1], BRICK_LEVEL));
+            let home = f.local_of(m7_scene::s2cell::xyz_of_latlon(start[0], start[1]));
             // (the middle of an edge of the brick there, then 300 m towards its middle)
             let brick = f.cell(home[0] - 19_000.0, home[1] - 2_000.0, BRICK_LEVEL);
             let k = f.corners(brick);
@@ -1069,18 +1070,12 @@ pub(crate) mod tests {
             let l = (middle[0] - edge[0]).hypot(middle[1] - edge[1]);
             let along = |d: f64| [edge[0] + (middle[0] - edge[0]) * d / l, edge[1] + (middle[1] - edge[1]) * d / l];
             let (there, over) = (along(300.0), along(-50.0));
-            for (name, q) in [("A home", home), ("B far end", there)] {
-                let (road, h, f) = made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-                let mut scene = (*road.scene).clone();
-                scene.places = vec![m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) }];
-                let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-                let road = crate::scene::RoadScene { terrain, scene: scene.into(), path: Default::default(), file: Default::default() };
-                crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
-            }
             let tiles = [home, there].map(|p| f.cell(p[0], p[1], TILE_LEVEL));
             assert_ne!(tiles[0].parent(FAR_LEVEL), tiles[1].parent(FAR_LEVEL));
             let beside = f.cell(over[0], over[1], BRICK_LEVEL);
             assert_ne!(beside, brick);
+            let far = m7_scene::s2cell::latlon_of_xyz(f.xyz(there[0], there[1]));
+            write_areas([town_at(start, "A home", 100), town_at(far, "B far end", 100), bare(beside, 100)], &root);
             Far { root, home, there, tiles, beside }
         })
     }
@@ -1107,9 +1102,8 @@ pub(crate) mod tests {
     /// Whether the car's centre of mass at `y` is that of a car standing on `w`'s ground at `p`.
     fn stands(w: &World, p: [f64; 2], y: f64) -> bool {
         let h = m7_physics::Terrain::height(&*w.terrain, p[0], p[1]);
-        // (the ground is the made-up scenes': to 0.3 m, on and beside their roads)
-        let made_up = crate::world_bricks::tests::made_up_height(p[0], p[1]);
-        assert!((h - made_up).abs() < 0.3, "ground at {h} m, the scene's at {made_up} m");
+        // (the made-up ground is 100 m up: to 0.3 m, on and beside the roads)
+        assert!((h - 100.0).abs() < 0.3, "ground at {h} m");
         y > h && y < h + 2.0
     }
 
@@ -1210,7 +1204,7 @@ pub(crate) mod tests {
         // The way to the loaders held up by something else: what is due again stays in the queue.
         let held = gate.lock().unwrap();
         does.store(2, SeqCst);
-        w.jobs.lock().unwrap().send(Job::Mid(Cell { i: 0, j: 0, ..mid })).unwrap();
+        w.jobs.lock().unwrap().send(Job::Mid(tiles[0].parent(crate::world_bake::MID_LEVEL))).unwrap();
         while at_gate.load(SeqCst) == 0 {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -1398,7 +1392,7 @@ pub(crate) mod tests {
         let mut sim = world_sim(&w);
         let before = sim.cars[0].car.cg_position();
         let mut said = Vec::new();
-        // (between the two scenes, no brick)
+        // (between the two towns, no brick)
         let sea = format!("{:.0},{:.0}", home[0] - 9000.0, home[1] - 1000.0);
         for at in [format!("{sea},0,free"), sea] {
             let e = match sim.place(0, &at) {
@@ -1493,8 +1487,8 @@ pub(crate) mod tests {
         assert_eq!(areas.len(), 2);
         assert_eq!(World::open(&root, None).unwrap().area, areas[0].name);
         for latlon in at {
-            let t = m7_scene::geo::Tangent::cells(latlon[0], latlon[1]);
-            let (f, q) = (S2Frame::of(&t), t.latlon_to_local(latlon[0], latlon[1]));
+            let f = m7_open_format::frame_of(Cell::of_latlon(latlon[0], latlon[1], crate::world_bricks::BRICK_LEVEL));
+            let q = f.local_of(m7_scene::s2cell::xyz_of_latlon(latlon[0], latlon[1]));
             let (area, p) = crate::globe_jump::area_of_place(&areas, latlon).unwrap();
             assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01, "{p:?}, {q:?}");
             let w = World::open(&root, Some(&area)).unwrap();
@@ -1502,7 +1496,8 @@ pub(crate) mod tests {
             // Its own frame: its start is in its own tile.
             assert_eq!((w.frame.p0, w.frame.ex, w.frame.ez), (f.p0, f.ex, f.ez));
             let s = w.directory.start;
-            assert!((s[0] - q[0]).hypot(s[1] - q[1]) < 1.0, "{s:?}, {q:?}");
+            // (in a lane of the road through the town)
+            assert!((s[0] - q[0]).hypot(s[1] - q[1]) < 5.0, "{s:?}, {q:?}");
             let tile = f.cell(s[0], s[1], TILE_LEVEL);
             let own = crate::world_bricks::area(&root, &area).unwrap();
             let sorted = |mut v: Vec<Cell>| {
@@ -1528,26 +1523,22 @@ pub(crate) mod tests {
     }
 
     /// Driven through by the store as the game does (`pump` every 20 m, the tiles read on
-    /// its threads), the bricks' ground is that of the scene they were cut from: at every
-    /// point along a 4 km line where the store says the ground is there, the height and the
-    /// ground felt equal the whole scene's, to the bit. Before the ground is there, it says
+    /// its threads), the bricks' ground is that of the country they hold, joined whole: at every
+    /// point along a 3 km line where the store says the ground is there, the height and the
+    /// ground felt equal the whole country's, to the bit. Before the ground is there, it says
     /// so.
     #[test]
     fn the_store_gives_the_area_s_ground() {
         use m7_physics::Terrain;
-        let base = crate::world_bricks::tests::scratch("store-ground");
-        let root = base.join(m7_scene::bricks::FOLDER);
-        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
-        let q = t.latlon_to_local(37.98, 14.23);
-        let d = [0.8, -0.6];
-        let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 4096.0, false, (q, d, 1e6));
-        crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
-        let (w, area) = (World::open(&root, None).unwrap(), &road.terrain);
+        let road = crate::scene::RoadScene::made(crate::made::country());
+        let q = crate::made::middle(crate::made::cell());
+        let d = [0.995, -0.1];
+        let (w, area) = (World::open(crate::world_folders::country(), None).unwrap(), &road.terrain);
         let mut layout = w.layout();
-        let from = [q[0] - 2000.0 * d[0], q[1] - 2000.0 * d[1]];
+        let from = [q[0] - 1500.0 * d[0], q[1] - 1500.0 * d[1]];
         let (mut checked, mut waited) = (0, 0);
         let mut obstacles = layout.obstacles.len();
-        for k in 0..=200 {
+        for k in 0..=150 {
             let p = [from[0] + 20.0 * k as f64 * d[0], from[1] + 20.0 * k as f64 * d[1]];
             w.pump(p, &mut layout);
             // (time for the threads, as frames give it; at most `WAIT_S` a step)
@@ -1572,7 +1563,7 @@ pub(crate) mod tests {
         }
         println!("{checked} points the same; {waited} waits of 5 ms; {} tiles in memory at the end", w.terrain.loaded().len());
         // Far from where it was, the first tiles are let go.
+        w.pump([from[0] + TILE_DROP + 2000.0, from[1]], &mut layout);
         assert!(!w.terrain.has(w.frame.cell(from[0], from[1], TILE_LEVEL)));
-        std::fs::remove_dir_all(&base).ok();
     }
 }

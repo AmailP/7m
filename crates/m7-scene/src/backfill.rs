@@ -51,38 +51,25 @@ pub fn inside_ring(pts: &[P2], p: P2) -> bool {
 
 /// Paving the earth strip behind a wall must not cover or cross: road formations and
 /// junction paving (`SceneTerrain::formation_gap`), bridge decks near the wall's top,
-/// kerbed pavements (`wall::KERB` slabs) and building footprints. Buildings and pavements
-/// are indexed on an 8 m grid.
+/// and building footprints. Buildings are indexed on an 8 m grid.
 pub struct Paving {
     cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
-    /// Building rings, and pavements as (polyline, half width).
-    shapes: Vec<(Vec<P2>, f64)>,
+    /// Building rings.
+    shapes: Vec<Vec<P2>>,
 }
 
 const PAVING_CELL: f64 = 8.0;
 
 impl Paving {
-    /// The paving index over the scene's buildings and pavements within `keep` (a box
+    /// The paving index over the scene's buildings within `keep` (a box
     /// [x0, x1, z0, z1]; `None`: all).
     pub fn new(scene: &Scene, keep: &dyn Fn([f64; 4]) -> bool) -> Paving {
         let mut p = Paving {
             cells: Default::default(),
             shapes: Vec::new(),
         };
-        let rings = scene
-            .buildings
-            .iter()
-            .filter(|b| b.pts.len() >= 3)
-            .map(|b| (b.pts.clone(), -1.0));
-        let kerbs = scene
-            .walls
-            .iter()
-            .filter(|w| w.kind == wall::KERB && w.pts.len() >= 2)
-            .map(|w| (w.pts.clone(), 0.5 * w.thick));
-        for (pts, h) in rings.chain(kerbs) {
-            let bb = bbox2(&pts);
-            let m = h.max(0.0);
-            let bb = [bb[0] - m, bb[1] + m, bb[2] - m, bb[3] + m];
+        for pts in scene.buildings.iter().map(|b| &b.pts).filter(|p| p.len() >= 3) {
+            let bb = bbox2(pts);
             if !keep(bb) {
                 continue;
             }
@@ -93,7 +80,7 @@ impl Paving {
                     p.cells.entry((i, j)).or_default().push(k);
                 }
             }
-            p.shapes.push((pts, h));
+            p.shapes.push(pts.clone());
         }
         p
     }
@@ -113,26 +100,8 @@ impl Paving {
         )) else {
             return false;
         };
-        v.iter().any(|&k| {
-            let (pts, h) = &self.shapes[k as usize];
-            if *h < 0.0 {
-                inside_ring(pts, [x, z])
-            } else {
-                pts.windows(2).any(|s| seg_dist(s[0], s[1], [x, z]) <= *h)
-            }
-        })
+        v.iter().any(|&k| inside_ring(&self.shapes[k as usize], [x, z]))
     }
-}
-
-fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
-    let d = [b[0] - a[0], b[1] - a[1]];
-    let l2 = d[0] * d[0] + d[1] * d[1];
-    let u = if l2 > 1e-12 {
-        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (p[0] - a[0] - u * d[0]).hypot(p[1] - a[1] - u * d[1])
 }
 
 /// The earth behind a wall that holds ground (`wall::holds_ground`, terrace walls): per

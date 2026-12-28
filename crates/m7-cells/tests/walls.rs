@@ -320,7 +320,9 @@ fn what_we_choose_for_the_game_is_no_bakers_and_in_no_program() {
 
 /// A file without its module of tests: from its first line to the first that closes at the margin.
 fn without_tests(t: &str) -> String {
-    let Some((code, rest)) = t.split_once("\n#[cfg(test)]\nmod tests {\n") else { return t.into() };
+    // (a module whose helpers other tests use is seen by the crate)
+    let own = ["", "pub(crate) "].into_iter().find_map(|seen| t.split_once(&format!("\n#[cfg(test)]\n{seen}mod tests {{\n")));
+    let Some((code, rest)) = own else { return t.into() };
     let after = rest.split_once("\n}\n").map_or("", |r| r.1);
     format!("{code}\n{after}")
 }
@@ -353,17 +355,14 @@ fn squeezed(t: &str) -> String {
 /// What makes an object of either folder, or writes one, in a file of the game: its module of tests apart,
 /// which may write a made-up folder to read. Whatever a piece of the map or of the ground is built
 /// from, it becomes an object by `Object::new`, by `Object { .. }` or by its own `object(..)`: each is
-/// found, of any kind, but where the kind is written out as one of format v11 (`BKind`); so is another
-/// name for `Object`. An object read, changed and written again goes through `to_bytes`: found in a file
+/// found, of any kind; so is another name for `Object`. An object read, changed and written again goes through `to_bytes`: found in a file
 /// that takes more from a format than `frame_of`, or takes the objects both are made of. Reading is allowed. (A macro, or a format crate under
 /// another name in `Cargo.toml`, would hide one.)
 fn written(t: &str) -> Vec<String> {
     let t = squeezed(&without_tests(t));
     let mut found: Vec<String> = Vec::new();
     for w in ["write_set", "Kind::Map", "Kind::Ground", "osm_format::compile", "Object as ", "object::Kind as ", "object::*"] {
-        // (`BKind` is format v11's)
-        let own = |i: usize| !(w.starts_with("Kind") && t[..i].ends_with('B'));
-        found.extend(t.match_indices(w).filter(|(i, _)| own(*i)).map(|_| w.to_string()));
+        found.extend(t.match_indices(w).map(|_| w.to_string()));
     }
     // The format crates: their writers by path or taken in by name, and all of a crate at once or under
     // another name, where nothing would be seen.
@@ -383,7 +382,7 @@ fn written(t: &str) -> Vec<String> {
             let list = if taken.starts_with('{') { list } else { taken.split(|c: char| !c.is_alphanumeric() && !"_*: ".contains(c)).next().unwrap() };
             let name = |n: &str| list.split(['{', '}', ',', ':']).any(|w| w == n || w.starts_with(&format!("{n} as ")));
             more |= name_of(taken) != "frame_of";
-            if taken.is_empty() || list.contains("BKind") || ["write", "write_set", "self", "*"].into_iter().any(name) {
+            if taken.is_empty() || ["write", "write_set", "self", "*"].into_iter().any(name) {
                 found.push(format!("{krate}{}", head(rest, 40)));
             }
         }
@@ -394,13 +393,10 @@ fn written(t: &str) -> Vec<String> {
             found.extend(t.match_indices(w).filter(|(i, _)| !t[..*i].ends_with("fn ")).map(|(i, _)| head(&t[i..], 12)));
         }
     }
-    let v11 = |kind: &str| ["BKind::", "m7_scene::bricks::Kind::"].iter().any(|k| kind.starts_with(k));
     // (`from`: where what is found begins, `kind`: where its first argument does)
     let mut made = |from: usize, kind: usize| {
-        if !v11(&t[kind..]) {
-            let end = t[kind..].find([')', '}', ';']).map_or(t.len(), |e| kind + e + 1);
-            found.push(t[from..end].into());
-        }
+        let end = t[kind..].find([')', '}', ';']).map_or(t.len(), |e| kind + e + 1);
+        found.push(t[from..end].into());
     };
     for (i, w) in t.match_indices("Object") {
         let (before, after) = (&t[..i], &t[i + w.len()..]);
@@ -440,11 +436,6 @@ fn written(t: &str) -> Vec<String> {
     found
 }
 
-/// What `written` finds in the game that is format v11's, the bricks of today: `bricks.rs` hands on what
-/// makes the index and has its own name for an object (of its own `Kind`); two lines of `world_bricks.rs` make
-/// or read an object of a kind given to them (`kind: BKind`).
-const V11: [&str; 4] = ["bricks.rs: index_bytes,", "bricks.rs: type Object=m7_cells::object::Object<Kind>;", "world_bricks.rs: Object::new(kind,c)", "world_bricks.rs: object(kind,c)"];
-
 #[test]
 fn a_write_outside_a_files_tests_is_found() {
     let tests = |inside: &str| format!("#[cfg(test)]\nmod tests {{\n    fn b() {{\n        {inside}\n    }}\n}}\n");
@@ -460,7 +451,6 @@ fn a_write_outside_a_files_tests_is_found() {
         "use m7_osm_format::*;",
         "use m7_osm_format as f;",
         "use m7_osm_format::{self as f, Brick};",
-        "use m7_osm_format::Kind as BKind;",
         "use m7_osm_format::Object as O;",
         "Object::new(Osm::Map, c)",
         "Object::new(Osm::Far, c)",
@@ -503,7 +493,7 @@ fn a_write_outside_a_files_tests_is_found() {
         assert!(!written(&f(w)).is_empty(), "{w}");
         assert_eq!(written(&(f("read()") + &tests(w) + &f("read()"))), Vec::<String>::new(), "{w}");
     }
-    // The game's own reading of both, and the bricks of format v11.
+    // The game's own reading of both.
     let read = [
         "use m7_open_format::{Far, Ground, Kind as Open};",
         "use m7_osm_format::{Brick as Map, Kind as Osm};",
@@ -515,16 +505,14 @@ fn a_write_outside_a_files_tests_is_found() {
         "let o = object::Object::<K>::from_bytes(&b)?;",
         "read_object(root, &rel)?; object::path(kind, c, sum); object::index_of(&b)",
         "m7_open_format::frame_of(c); m7_osm_format::FOLDER;",
-        "Object::new(BKind::Heights, c)",
         "let Object { sections, .. } = o;",
-        "m7_open_format::frame_of(c); std::fs::write(path, v11.to_bytes())",
-        "published.object(BKind::Brick, n)?",
     ];
     for r in read {
         assert_eq!(written(&f(r)), Vec::<String>::new(), "{r}");
     }
     assert_eq!(written("fn head_over(c: Cell) -> Object {\n}\nstruct MeshObject {\n}\n"), Vec::<String>::new());
     let w = made[0];
+    assert_eq!(written(&(f("read()") + &tests(w).replace("mod tests", "pub(crate) mod tests"))), Vec::<String>::new());
     for t in [f(w), f(w) + &tests(w), f("read()") + &tests(w) + &f(w), tests("read()") + &f(w), f("read()") + &tests("read()") + &tests(w)] {
         assert!(!written(&t).is_empty(), "{t}");
     }
@@ -552,6 +540,5 @@ fn the_game_writes_neither_folder() {
             }
         }
     }
-    found.sort();
-    assert_eq!(found, V11, "making an object of a folder, or writing one, is a baker's");
+    assert_eq!(found, Vec::<String>::new(), "making an object of a folder, or writing one, is a baker's");
 }

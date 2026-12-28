@@ -771,9 +771,8 @@ impl Layout {
         // Walls: foot to top; a retaining wall's top is level with the ground above it, so
         // its range ends 0.25 m below the top (a car up there drives past it).
         for wl in &scene.walls {
-            if wl.kind == wall::KERB || wl.kind == wall::TERRACE {
-                // Pavements and hillside terrace walls are drawn only (see `wall::KERB`,
-                // `wall::TERRACE`).
+            if wl.kind == wall::TERRACE {
+                // Hillside terrace walls are drawn only (see `wall::TERRACE`).
                 continue;
             }
             for i in 0..wl.pts.len().saturating_sub(1) {
@@ -830,22 +829,13 @@ impl Layout {
         l
     }
 
-    /// The game's layout of a loaded road scene: `road` plus the colliders of its parked
-    /// vehicles (`parking`, `vehicles::obstacle`), and on the coast road its start in the
-    /// timed run's start box.
+    /// The layout of a made-up place: `road` plus the colliders of its parked vehicles
+    /// (`parking`, `vehicles::obstacle`).
+    #[cfg(test)]
     pub fn road_scene(road: &crate::scene::RoadScene) -> Layout {
         let mut l = Layout::road(&road.scene);
-        for p in crate::parking::for_road(road).iter() {
-            l.obstacles
-                .push(crate::vehicles::obstacle(p.kind, p.c, p.yaw));
-        }
+        l.obstacles.extend(road.parked.iter().map(|p| crate::vehicles::obstacle(p.kind, p.c, p.yaw)));
         l.grid = Some(ObstacleGrid::build(&l.obstacles));
-        // The coast road's scene starts in its timed run's start box at Lampare, not at
-        // the baked scene's own start (`road_course::home`).
-        if let Some(r) = crate::road_course::for_scene(road) {
-            let (p, yaw, _) = crate::road_course::home(&road.terrain, &r);
-            l.spawn = (p, yaw);
-        }
         l
     }
 

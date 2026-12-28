@@ -137,15 +137,13 @@ impl Preset {
         self.level().pixels
     }
 
-    /// Visibility range of a chunk draw group [m] in a scene drawn with the town work's look
-    /// (`town`, `scene::town_look`) or without it; `None`: to any distance.
+    /// Visibility range of a chunk draw group [m]; `None`: to any distance.
     ///
-    /// On `low` with that look, buildings and walls to 200 m (Cefalù's 1 450 town houses: in
+    /// On `low`, buildings and walls to 200 m (Cefalù's 1 450 town houses: in
     /// the full bake of 2026-12-17 their group took 77 k triangles of the worst view at 350 m,
     /// 46 k at 200 m) and the minor roads' strips to 200 m (56 k of the worst view in the town
-    /// bake of 2026-12-19, drawn to any distance), counted by
-    /// `stream::tests::low_quality_budget`.
-    pub fn range(self, group: u8, town: bool) -> Option<f32> {
+    /// bake of 2026-12-19, drawn to any distance), counted as `--bench` counts.
+    pub fn range(self, group: u8) -> Option<f32> {
         use crate::{parking as p, road_view as r, scenery_view as s};
         let reach = &self.level().reach;
         match group {
@@ -156,8 +154,8 @@ impl Preset {
             s::LAYER_MASONRY => Some(reach.masonry),
             // (the minor roads' strip where it lies on the earth behind a wall: as far as
             // that earth, drawn with the walls)
-            s::LAYER_BUILDINGS | s::LAYER_WALLS | r::LAYER_MINOR_EARTH => Some(reach.buildings[town as usize]),
-            r::LAYER_MINOR => reach.minor_roads[town as usize],
+            s::LAYER_BUILDINGS | s::LAYER_WALLS | r::LAYER_MINOR_EARTH => Some(reach.buildings),
+            r::LAYER_MINOR => reach.minor_roads,
             _ => None,
         }
     }
@@ -241,7 +239,7 @@ pub enum Step {
 /// windows by their 90th-percentile frame time, so isolated hitches (a chunk upload, a
 /// missed refresh, another program taking the CPU for a moment) never count: only when
 /// one frame in ten is slower than 55 fps in two windows running does it step down.
-/// Frames marked `skip` (streaming spawned or swapped meshes, a preset was applied, the
+/// Frames marked `skip` (a cut chunk was shown, a preset was applied, the
 /// window is unfocused or was resized) are left out.
 #[derive(Clone, Debug, Default)]
 pub struct Governor {
@@ -635,7 +633,7 @@ fn govern(
             g.picked = Some(p);
         }
     }
-    // Frames that say nothing about the steady rate: streaming spawned or swapped meshes
+    // Frames that say nothing about the steady rate: a cut chunk was shown
     // (this frame or the two before: rendering lags the main thread), a preset was
     // applied, the window is unfocused or was resized.
     let act = crate::stream::ACTIVITY.load(Ordering::Relaxed);
@@ -692,9 +690,7 @@ fn apply(
     cams: Query<Entity, With<crate::camera::MainCamera>>,
     mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
-    chunks: Query<(Entity, &crate::stream::ChunkGroup, Has<crate::world_view::ViewEntity>)>,
-    streamer: Option<Res<crate::stream::Streamer>>,
-    sim: Option<Res<crate::SimRes>>,
+    chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
 ) {
     let p = g.preset;
     if g.applied == Some(p) {
@@ -729,25 +725,8 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
-    // (the road scene's chunks with its look, the world view's with the world directory's,
-    // as each was styled when it was spawned)
-    let town = streamer.as_ref().is_some_and(|s| s.town_look());
-    let world_town = sim
-        .as_ref()
-        .and_then(|s| s.0.world.as_ref())
-        .is_some_and(|w| crate::scene::town_look(&w.directory));
-    for (e, grp, of_world) in &chunks {
-        let town = if of_world { world_town } else { town };
-        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
-    }
-    if let Some(far) = streamer.as_ref().and_then(|s| s.far_entity()) {
-        if crate::stream::far_casts(crate::sky::enabled()) {
-            commands
-                .entity(far)
-                .remove::<bevy::light::NotShadowCaster>();
-        } else {
-            commands.entity(far).insert(bevy::light::NotShadowCaster);
-        }
+    for (e, grp) in &chunks {
+        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
     }
     g.applied = Some(p);
 }
@@ -761,7 +740,7 @@ mod tests {
     #[test]
     fn high_shadows_reach_as_far_as_the_trees() {
         let s = Preset::High.shadow_under(true).unwrap();
-        assert_eq!(Some(s.distance), Preset::High.range(3, true));
+        assert_eq!(Some(s.distance), Preset::High.range(3));
         assert_eq!(s.size, 4096);
         let c = CascadeShadowConfigBuilder {
             num_cascades: s.cascades,
@@ -790,17 +769,14 @@ mod tests {
         );
     }
 
-    /// Without the town work's look every draw range is the one of before it: `low` draws
-    /// buildings and walls to 350 m, and only the town's look shortens them to 200 m (held
-    /// back from the released scenes, `scene::town_look`).
+    /// `low` draws buildings and walls, and the minor roads' strips, to 200 m; the others draw
+    /// those strips to any distance.
     #[test]
-    fn low_draws_buildings_to_350_m_without_the_town_look() {
-        let b = crate::scenery_view::LAYER_BUILDINGS;
-        assert_eq!(Preset::Low.range(b, false), Some(350.0));
-        assert_eq!(Preset::Low.range(b, true), Some(200.0));
-        for p in [Preset::Medium, Preset::High] {
-            assert_eq!(p.range(b, false), p.range(b, true));
-        }
+    fn low_draws_buildings_and_minor_roads_to_200_m() {
+        let of = |p: Preset| [crate::scenery_view::LAYER_BUILDINGS, crate::road_view::LAYER_MINOR].map(|g| p.range(g));
+        assert_eq!(of(Preset::Low), [Some(200.0); 2]);
+        assert_eq!(of(Preset::Medium), [Some(770.0), None]);
+        assert_eq!(of(Preset::High), [Some(1100.0), None]);
     }
 
     /// `low` is for old integrated graphics: no shadows, no multisampling, and the painted
@@ -819,21 +795,8 @@ mod tests {
         }
     }
 
-    /// The minor roads' strips: 200 m on `low` with the town work's look, no range otherwise
-    /// (as before it, on every preset and every scene without the look).
-    #[test]
-    fn minor_roads_to_200_m_only_on_low_with_the_town_look() {
-        let m = crate::road_view::LAYER_MINOR;
-        assert_eq!(Preset::Low.range(m, true), Some(200.0));
-        assert_eq!(Preset::Low.range(m, false), None);
-        for p in [Preset::Medium, Preset::High] {
-            assert_eq!(p.range(m, true), None);
-            assert_eq!(p.range(m, false), None);
-        }
-    }
-
     /// The strip on the earth behind walls: drawn exactly as far as the walls and that
-    /// earth (their group), on every preset, with the town work's look and without.
+    /// earth (their group), on every preset.
     #[test]
     fn minor_roads_on_the_earth_as_far_as_the_walls() {
         let (e, w) = (
@@ -841,10 +804,8 @@ mod tests {
             crate::stream::layer_group(crate::scenery_view::LAYER_WALLS),
         );
         for p in Preset::ALL {
-            for town in [false, true] {
-                assert_eq!(p.range(e, town), p.range(w, town), "{p:?} {town}");
-                assert!(p.range(e, town).is_some(), "{p:?} {town}");
-            }
+            assert_eq!(p.range(e), p.range(w), "{p:?}");
+            assert!(p.range(e).is_some(), "{p:?}");
         }
     }
 

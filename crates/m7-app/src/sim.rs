@@ -10,7 +10,9 @@ use crate::contact::{resolve, CarKin, ContactState};
 use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
-use crate::scene::{RoadScene, SceneId};
+#[cfg(test)]
+use crate::scene::RoadScene;
+use crate::scene::SceneId;
 use crate::world_store::AreaFrame;
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
@@ -54,13 +56,10 @@ pub struct Sim {
     pub cars: Vec<SimCar>,
     pub layout: Layout,
     /// Ground under the cars (also handed to each car): the lot's `layout.terrain()`, or
-    /// the road scene's terrain.
+    /// the world's.
     pub terrain: Arc<dyn Terrain>,
-    /// Which world this is, and the road scene's data when it is one.
     pub scene: SceneId,
-    pub road: Option<Arc<RoadScene>>,
-    /// The world scene's baked objects when it is the scene (`world_store`; `road` is then
-    /// None).
+    /// The world scene's baked objects when it is the scene (`world_store`).
     pub world: Option<Arc<crate::world_store::World>>,
     /// The world scene: the simulation is holding, the ground round player 1's car not
     /// read yet.
@@ -86,18 +85,15 @@ pub struct Sim {
     /// A place asked for in the world scene that has no ground (out at sea, beyond the
     /// bricks): why, and since when, for the screen (`hud`) for a few seconds.
     pub world_said: Option<(String, bevy::platform::time::Instant)>,
-    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow),
-    /// and when the scene is read again (`reload_scene`).
+    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
-    /// How many of `scene_gen`'s steps were the scene read again, not a scene entered.
-    pub scene_reloads: u32,
     pub cones: Vec<Cone>,
     /// Per cone: whether it is out. The lot's training cones always are; a challenge's
     /// (the loop's, the yard's) only from the start of its run until the run is left
     /// (`course_run`). A cone that is not out is neither stepped nor touched by a car.
     pub cones_out: Vec<bool>,
     /// The coast road's route hints: cones across the side roads' mouths while a timed
-    /// run's clock is going (`course_run`, `challenge_fix::mouths`), with their spots; they
+    /// run's clock is going (`course_run`), with their spots; they
     /// are hit as the lot's cones are. Empty otherwise.
     pub hint_cones: Vec<Cone>,
     hint_spots: Vec<[f64; 2]>,
@@ -150,7 +146,7 @@ pub fn area_named(root: &std::path::Path, at: &str) -> Option<String> {
 }
 
 /// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
-/// start points, a road scene's places (read from its baked file, `scene::place_names`).
+/// start points, the world's places.
 pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
     match id {
         SceneId::Lot => Ok(Layout::parking_lot()
@@ -166,11 +162,6 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             let w = crate::world_store::world()?;
             Ok(crate::scene::places(&w).unwrap_or_default().into_iter().map(|p| p.name).collect())
         }
-        _ => crate::scene::place_names(id).map(|names| {
-            let mut v = crate::road_course::start_names(id.key());
-            v.extend(names);
-            v
-        }),
     }
 }
 
@@ -207,7 +198,6 @@ impl Sim {
             layout,
             terrain,
             scene: SceneId::Lot,
-            road: None,
             world: None,
             world_hold: false,
             world_note: None,
@@ -218,7 +208,6 @@ impl Sim {
             world_said: None,
             scene_gen: 0,
             cones_out,
-            scene_reloads: 0,
             cones,
             hint_cones: Vec::new(),
             hint_spots: Vec::new(),
@@ -242,7 +231,7 @@ impl Sim {
     }
 
     /// Switch worlds. Every car goes to the new scene's start; cones exist on the lot only.
-    /// On error (road scene not baked) nothing changes.
+    /// On error (no bricks) nothing changes.
     pub fn set_scene(&mut self, id: SceneId) -> Result<(), String> {
         self.enter_scene(id, None)
     }
@@ -295,17 +284,6 @@ impl Sim {
             SceneId::Lot => {
                 self.layout = Layout::parking_lot();
                 self.terrain = Arc::new(self.layout.terrain());
-                self.road = None;
-                self.world = None;
-            }
-            SceneId::TusaCefalu | SceneId::Busa => {
-                if !crate::scene::FILE_SCENES {
-                    return Err(crate::scene::no_file_scene(id));
-                }
-                let road = crate::scene::road(id)?;
-                self.layout = Layout::road_scene(&road);
-                self.terrain = road.terrain.clone();
-                self.road = Some(road);
                 self.world = None;
             }
             SceneId::World => {
@@ -315,7 +293,6 @@ impl Sim {
                 };
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();
-                self.road = None;
                 self.world = Some(w);
             }
         }
@@ -339,42 +316,17 @@ impl Sim {
         Ok(())
     }
 
-    /// The current road scene read again (`--watch-challenges`: its marks moved). The
-    /// world is rebuilt as on a scene switch (a new `scene_gen`), each car stays where it
-    /// is, stopped, on the new ground at the level nearest its own (a street under a
-    /// bridge stays under it), even if the edit put something there. Nothing happens on the
-    /// lot.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub fn reload_scene(&mut self, road: Arc<RoadScene>) {
-        if self.road.is_none() {
-            return;
+    /// The cars on the ground of `road` among its obstacles, with no scene of their own.
+    #[cfg(test)]
+    pub(crate) fn on(road: &RoadScene) -> Sim {
+        let mut s = Sim::new();
+        s.layout = Layout::road_scene(road);
+        s.terrain = road.terrain.clone();
+        s.cones.clear();
+        for c in &mut s.cars {
+            c.car.set_terrain(s.terrain.clone());
         }
-        let poses: Vec<_> = self
-            .cars
-            .iter()
-            .map(|c| {
-                let pose = c.car.chassis_pose();
-                let f = pose.rotation * Vector3::x();
-                (
-                    [pose.translation.x, pose.translation.z],
-                    (-f.z).atan2(f.x),
-                    pose.translation.y,
-                )
-            })
-            .collect();
-        self.layout = Layout::road_scene(&road);
-        self.terrain = road.terrain.clone();
-        self.road = Some(road);
-        self.changes.clear();
-        for c in &mut self.cars {
-            c.contact_state = ContactState::default();
-        }
-        self.scene_gen = self.scene_gen.wrapping_add(1);
-        self.scene_reloads = self.scene_reloads.wrapping_add(1);
-        for (i, (p, yaw, y)) in poses.into_iter().enumerate() {
-            self.cars[i].car.set_terrain(self.terrain.clone());
-            self.teleport_level(i, p, yaw, y);
-        }
+        s
     }
 
     /// Switch car `i`: a new car model of that kind on its default setup, at the current
@@ -540,6 +492,9 @@ impl Sim {
                 true => "it has no named ones: give X,Z[,YAW_DEG] in metres".to_string(),
                 false => format!("known: {}; or X,Z[,YAW_DEG] in metres", names.join(", ")),
             };
+            if self.world.as_ref().is_some_and(|w| crate::lot_brick::is_place(at) && crate::lot_brick::region(w).is_none()) {
+                return format!("the parking lot, with its start '{at}', stands nowhere in these scene bricks; {known}");
+            }
             format!("no start point '{at}' in the {}; {known}", self.scene.label())
         };
         let roads = self.roads().ok_or_else(unknown)?;
@@ -547,11 +502,7 @@ impl Sim {
         if let Some(r) = crate::road_course::here(self).filter(|r| norm(&r.start.name) == low) {
             let label = format!("the timed run's start, {}", r.start.name);
             let (p, yaw) = r.box_at;
-            let goal = match &self.road {
-                Some(road) => Goal::Spot(crate::road_course::home(&road.terrain, &r)),
-                None => Goal::At { p, yaw: Some(yaw), put: Where::Free },
-            };
-            return Ok((label, goal));
+            return Ok((label, Goal::At { p, yaw: Some(yaw), put: Where::Free }));
         }
         // A station of the route (of several, the one it is nearest to the car on), or a
         // place: its own start, else the route at its station.
@@ -656,10 +607,9 @@ impl Sim {
         c.resets_in_place = c.resets_in_place.wrapping_add(1);
     }
 
-    /// The roads of the scene, a pack's or the scene bricks' in memory (None on the lot).
+    /// The roads of the scene bricks in memory (None on the lot).
     pub fn roads(&self) -> Option<&dyn Roads> {
-        let pack = self.road.as_ref().map(|r| r as &dyn Roads);
-        pack.or_else(|| self.world.as_deref().map(|w| w as &dyn Roads))
+        self.world.as_deref().map(|w| w as &dyn Roads)
     }
 
     /// Nearest right-hand lane point, heading and the height of that road's own level there
@@ -829,7 +779,7 @@ impl Sim {
         // own metres.)
         let here = self.lot_here(p[0], p[1]);
         let q = here.unwrap_or(p);
-        let lift = if self.road.is_some() || (self.world.is_some() && here.is_none()) {
+        let lift = if self.world.is_some() && here.is_none() {
             0.12
         } else if let Some(area) = crate::training::place_at(q[0], q[1]) {
             let h0 = area.height(q[0], q[1]);
@@ -1752,12 +1702,6 @@ mod tests {
         );
         sim.set_scene(crate::scene::SceneId::Lot).unwrap();
         assert_eq!(kept(&sim), (0, 0), "a scene chosen");
-        if let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) {
-            sim.set_scene(crate::scene::SceneId::TusaCefalu).unwrap();
-            sim.changes.lay(mark, 100);
-            sim.reload_scene(road);
-            assert_eq!(kept(&sim), (0, 0), "a scene read again");
-        }
     }
 
     /// A square hit does not throw the cone up (the owner's "cones fly away!"). At 40 km/h the cone's lowest point stays
@@ -1810,66 +1754,47 @@ mod tests {
         }
     }
 
-    /// Lot -> Tusa-Cefalù -> lot. Without the baked scene the switch must fail cleanly and leave
-    /// the lot as it was.
+    /// A made-up country's bricks opened (`world_folders`), the car put down at its first village.
+    fn to_the_country(sim: &mut Sim) {
+        let root = crate::world_folders::country();
+        let region = area_named(root, crate::world_folders::VILLAGES[0]).expect("the region with the village");
+        sim.set_world_at(root, &region).unwrap();
+        crate::lot_brick::settle(sim);
+    }
+
+    /// The lot, a world of bricks, the lot again. A folder that is not there is refused, and
+    /// leaves the lot as it was.
     #[test]
     fn scene_switch_round_trip() {
         let mut sim = Sim::new();
         let cones = sim.cones.len();
         assert!(cones > 0);
-        match sim.set_scene(SceneId::TusaCefalu) {
-            Err(e) => {
-                assert!(e.contains("not baked") || e.contains("m7scene"), "{e}");
-                assert_eq!(sim.scene, SceneId::Lot);
-                assert_eq!(sim.cones.len(), cones);
-                eprintln!("tusa-cefalu scene not baked: switch test reduced to the error path");
-            }
-            Ok(()) => {
-                assert_eq!(sim.scene, SceneId::TusaCefalu);
-                assert!(sim.cones.is_empty(), "no cones on the road");
-                assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
-                // Drive off from the start: 3 s of throttle, the car stays finite and on
-                // the asphalt of the main road.
-                let raw = RawInput {
-                    throttle: 0.6,
-                    ..Default::default()
-                };
-                let t0 = std::time::Instant::now();
-                for _ in 0..3000 {
-                    sim.tick(&raw);
-                }
-                let road_rate = 3000.0 / t0.elapsed().as_secs_f64();
-                assert!(sim.cars[0].car_is_finite());
-                assert_eq!(sim.cars[0].nan_resets, 0);
-                let p = sim.cars[0].car.cg_position();
-                let (surface, _) = sim
-                    .road
-                    .as_ref()
-                    .unwrap()
-                    .terrain
-                    .surface_near(p.x, p.z, p.y);
-                assert!(
-                    matches!(
-                        surface,
-                        m7_scene::Surface::Asphalt | m7_scene::Surface::Paint
-                    ),
-                    "{surface:?} at {p:?}"
-                );
-                assert!(sim.cars[0].car.telemetry().speed > 5.0);
-                // Reset in place puts it back in a lane.
-                sim.reset_in_place(0);
-                assert!(sim.cars[0].car_is_finite());
-                sim.set_scene(SceneId::Lot).unwrap();
-                assert_eq!(sim.cones.len(), cones);
-                let t0 = std::time::Instant::now();
-                for _ in 0..3000 {
-                    sim.tick(&raw);
-                }
-                let lot_rate = 3000.0 / t0.elapsed().as_secs_f64();
-                eprintln!("full sim ticks/s (car + contacts), first 3 s from the start: tusa-cefalu {road_rate:.0}, lot {lot_rate:.0}");
-                assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
-            }
+        assert!(sim.set_world_at(std::path::Path::new("/no/such/folder"), "nowhere").is_err());
+        assert_eq!((sim.scene, sim.cones.len()), (SceneId::Lot, cones));
+        to_the_country(&mut sim);
+        assert_eq!(sim.scene, SceneId::World);
+        assert!(sim.cones.is_empty(), "no cones on the road");
+        assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
+        // Drive off from the start: 3 s of throttle, the car stays finite and on the asphalt.
+        let raw = RawInput {
+            throttle: 0.6,
+            ..Default::default()
+        };
+        for _ in 0..3000 {
+            sim.tick(&raw);
         }
+        assert!(sim.cars[0].car_is_finite());
+        assert_eq!(sim.cars[0].nan_resets, 0);
+        let p = sim.cars[0].car.cg_position();
+        let on = sim.roads().unwrap().street_at(p.x, p.z, 20.0, m7_scene::roads::Which::Any).expect("a road under the car");
+        assert!(on.d.abs() < on.at.hw[usize::from(on.d > 0.0)], "{} m off the middle", on.d);
+        assert!(sim.cars[0].car.telemetry().speed > 5.0);
+        // Reset in place puts it back in a lane.
+        sim.reset_in_place(0);
+        assert!(sim.cars[0].car_is_finite());
+        sim.set_scene(SceneId::Lot).unwrap();
+        assert_eq!(sim.cones.len(), cones);
+        assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
     }
 
     /// The player's car change keeps the car where it stands, facing the same way, and
@@ -1971,33 +1896,40 @@ mod tests {
         }
     }
 
-    /// On a road scene (when it is baked): a car change keeps the car where it is, off
-    /// the lane too, on the level it was on; back to the start goes to the start.
+    /// In a world: a car change keeps the car where it is, off the lane too, on the level it
+    /// was on (the road's, a bridge's over its valley, a tunnel's under its hill); back to the
+    /// start goes to the start.
     #[test]
-    fn a_car_change_in_place_on_a_road_scene() {
+    fn a_car_change_in_place_in_a_world() {
         let mut sim = Sim::new();
-        if sim.set_scene(SceneId::TusaCefalu).is_err() {
-            eprintln!("tusa-cefalu not baked: the road part of the in-place test skipped");
-            return;
-        }
+        to_the_country(&mut sim);
         let hold = RawInput {
             brake: 1.0,
             direct_pedals: true,
             ..Default::default()
         };
-        for chosen in [None, Some("2000")] {
+        for chosen in [None, Some(crate::world_folders::VILLAGES[1])] {
             if let Some(at) = chosen {
                 sim.set_start(0, at).unwrap();
+                crate::lot_brick::settle(&mut sim);
             }
             let start = {
                 sim.reset_to_start(0);
+                crate::lot_brick::settle(&mut sim);
                 pose(&sim)
             };
-            for station in ["1000", "5000", "12000"] {
-                sim.place(0, station).unwrap();
+            let m = crate::made::middle(crate::made::cell());
+            for (station, x, up) in [("the road", -700.0, 30.0), ("the bridge", -240.0, 30.0), ("the tunnel", 340.0, 30.0)] {
+                // (twice: the first may have to wait for its ground, and then asks for no level)
+                for _ in 0..2 {
+                    sim.teleport_level(0, [m[0] + x, m[1] + 1.75], 0.0, up);
+                    crate::lot_brick::settle(&mut sim);
+                }
                 // Off the lane by a metre, turned a little: kept as it is, not snapped.
                 let (x, z, yaw) = pose(&sim);
-                sim.teleport(0, [x + 1.0 * yaw.sin(), z + 1.0 * yaw.cos()], yaw + 0.2);
+                let y = sim.cars[0].car.chassis_pose().translation.y;
+                assert!((up..up + 1.5).contains(&y), "{station}: {y} m up");
+                sim.teleport_level(0, [x + 1.0 * yaw.sin(), z + 1.0 * yaw.cos()], yaw + 0.2, y);
                 for _ in 0..100 {
                     sim.tick(&hold);
                 }
@@ -2012,11 +1944,7 @@ mod tests {
                     "{station}, {kind:?}: {now:?} vs {was:?}"
                 );
                 // On the level it was on: the same ground under its centre, not dropped in
-                // from high up, and not set down lower than the car stood by more than the
-                // sleepers stand over the ballast (4 cm; rounded up to 5): 1 m off the lane
-                // at 12000 two wheels stand on the railway's bed beside the road, now felt,
-                // and the car rolled on it stood its origin 8.7 mm over the next car set
-                // down level there (on plain road the next car starts 3 cm higher).
+                // from high up, and not set down lower than the car stood by more than 5 cm.
                 let y1 = sim.cars[0].car.chassis_pose().translation.y;
                 let level = |y: f64| sim.terrain.height_near(was.0, was.1, y);
                 assert_eq!(level(y1), level(y), "{station}, {kind:?}: another level");
@@ -2035,6 +1963,7 @@ mod tests {
                 );
             }
             sim.reset_to_start(0);
+            crate::lot_brick::settle(&mut sim);
             assert!(near(pose(&sim), start), "{chosen:?}");
         }
     }
@@ -2079,7 +2008,7 @@ mod tests {
         sim.reset_to_start(0);
         assert!(near(pose(&sim), chosen));
         // A start chosen in another scene does not apply here: the lot's own start.
-        sim.cars[0].start_at = Some((SceneId::TusaCefalu, "-60,12,90".into()));
+        sim.cars[0].start_at = Some((SceneId::World, "-60,12,90".into()));
         sim.set_car(0, CarKind::Piera);
         assert!(near(pose(&sim), spawn), "{:?}", pose(&sim));
     }
@@ -2113,29 +2042,29 @@ mod tests {
         assert!(near(pose(&sim), chosen));
     }
 
-    /// On the road scene (when it is baked): a place's start is kept across a car change
-    /// and a trip to the lot and back.
+    /// In a world: a place's start is kept across a car change and a trip to the lot and back.
     #[test]
-    fn the_chosen_start_on_a_road_scene() {
+    fn the_chosen_start_in_a_world() {
         let mut sim = Sim::new();
-        if sim.set_scene(SceneId::TusaCefalu).is_err() {
-            eprintln!("tusa-cefalu not baked: road part of the start test skipped");
-            return;
-        }
-        let names = start_names(SceneId::TusaCefalu).unwrap();
-        assert_eq!(names, sim.start_names());
-        let place = names.last().expect("the road has places").clone();
+        to_the_country(&mut sim);
+        let place = crate::world_folders::VILLAGES[1].to_string();
+        let mut names = sim.start_names();
+        names.sort();
+        assert_eq!(names, crate::world_folders::VILLAGES);
         sim.set_start(0, &place).unwrap();
+        crate::lot_brick::settle(&mut sim);
         let chosen = pose(&sim);
         sim.set_car(0, CarKind::Peperina);
+        crate::lot_brick::settle(&mut sim);
         assert!(near(pose(&sim), chosen), "{:?} vs {chosen:?}", pose(&sim));
         sim.set_scene(SceneId::Lot).unwrap();
         assert!(near(pose(&sim), (-80.0, 0.0, 0.0)), "the lot's own start");
-        sim.set_scene(SceneId::TusaCefalu).unwrap();
-        assert!(
-            near(pose(&sim), chosen),
-            "back on the road: the chosen start"
-        );
+        // (into the bricks again as the game goes back to them, not by a jump to a place)
+        let root = crate::world_folders::country();
+        let region = area_named(root, &place).unwrap();
+        sim.enter_scene(SceneId::World, Some((root, &region))).unwrap();
+        crate::lot_brick::settle(&mut sim);
+        assert!(near(pose(&sim), chosen), "back on the road: the chosen start");
         let e = sim.place(0, "atlantis").unwrap_err();
         assert!(e.contains(&place), "{e}");
     }

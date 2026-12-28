@@ -30,6 +30,8 @@ struct Place {
     /// What road of the map it is: kind, surface, over or under, one way or both, roundabout.
     road: Option<String>,
     said: String,
+    /// Stone on the map all along the way: no asphalt under the car.
+    stone: bool,
     open: bool,
 }
 
@@ -49,6 +51,7 @@ fn places() -> Vec<Place> {
                 metres: p["metres"].as_f64().unwrap_or(ROUND_IT),
                 road: text("road"),
                 said: text("why").or(text("road")).expect("a word on it"),
+                stone: p["stone"].as_bool().unwrap_or(false),
                 open: p["open"].as_bool().unwrap_or(false),
             }
         })
@@ -60,7 +63,7 @@ fn places() -> Vec<Place> {
 /// The folder of the bricks, if it is one of two folders.
 fn folder() -> Option<PathBuf> {
     let at = PathBuf::from(std::env::var_os("M7_WORLD")?);
-    let at = if at.join("v11").is_dir() { at.join("v11") } else { at };
+    let at = crate::world_fetch::version_root(&at);
     crate::world_folders::are_at(&at).then_some(at)
 }
 
@@ -275,6 +278,22 @@ fn wrong(p: &Place, w: &Way, b: &Bricks, road: &crate::scene::RoadScene, layout:
     if worst.0 > STEP {
         out.push(format!("a step of {:.0} mm {}", 1000.0 * worst.0, there(lo + worst.1)));
     }
+    // (asked every metre under the car's middle and its two tracks, in each lane it drives)
+    if p.stone {
+        let asphalt: Vec<String> = (0..=(hi - lo) as usize)
+            .filter_map(|k| {
+                let s = lo + k as f64;
+                let ways: &[f64] = if w.both && !narrow { &[1.0, -1.0] } else { &[1.0] };
+                let under = ways.iter().flat_map(|way| [-0.6, 0.0, 0.6].map(|d| place(s, way * lane(s) + d)));
+                let q = under.into_iter().find(|q| t.surface_near_model(q[0], q[2], q[1] + 0.3).0 == Surface::Asphalt)?;
+                let ll = latlon_of_xyz(b.frame.xyz(q[0], q[2]));
+                Some(format!("{:.6}, {:.6}", ll[0], ll[1]))
+            })
+            .collect();
+        if !asphalt.is_empty() {
+            out.push(format!("asphalt on a way of stone, at {}", asphalt.join("; ")));
+        }
+    }
     let (mut asked, mut other, mut undrawn) = (0, 0, Vec::new());
     let mut drawn: BTreeMap<Cell, Drawn> = BTreeMap::new();
     for k in 0..((hi - lo) / 2.0) as usize {
@@ -301,7 +320,7 @@ fn wrong(p: &Place, w: &Way, b: &Bricks, road: &crate::scene::RoadScene, layout:
         other += usize::from(p.road.as_ref().is_some_and(|r| r.split(", ").nth(1) != Some(own)) || own != "gravel" && felt != own);
         let mut seen = |c: Cell, m: f64| {
             let near = drawn.entry(c).or_insert_with(|| {
-                let (_, _, at, cut) = crate::world_view::cut_read(b, c, crate::world_bake::build_origin(&b.frame, c), true, (Preset::Low, 0));
+                let (_, _, at, cut) = crate::world_view::cut_read(b, c, crate::world_bake::build_origin(&b.frame, c), (Preset::Low, 0));
                 let mut seen = Drawn::default();
                 cut.unwrap().iter().filter(|m| m.0.detail == Detail::Near).for_each(|m| seen.add_plain(&m.2, at));
                 seen
@@ -342,8 +361,8 @@ const NARROW: f64 = 3.6;
 const DRAWN: f64 = 0.05;
 
 /// Every place of the list is driven, both ways where the road is: the car touches nothing, keeps its lane and
-/// arrives; no step under its wheels; the paving is the map's, and drawn where it is felt. A place marked `open` is
-/// reported and does not fail. $M7_PLACE: the number of one place, to drive it alone.
+/// arrives; no step under its wheels; the paving is the map's, and drawn where it is felt; no asphalt on a way marked
+/// `stone`. A place marked `open` is reported and does not fail. $M7_PLACE: the number of one place, to drive it alone.
 #[test]
 fn the_places_to_check_are_driven() {
     let Some(root) = folder() else {
@@ -364,7 +383,7 @@ fn the_places_to_check_are_driven() {
         let t0 = std::time::Instant::now();
         let b = regions.iter().find(|b| b.brick_cells().contains(&brick.id())).unwrap_or_else(|| panic!("no brick {}", brick.token()));
         let full = b.full(*brick).unwrap();
-        let road = crate::scene::RoadScene { scene: full.scene.clone(), terrain: Arc::new(SceneTerrain::new(&full.scene)), path: Default::default(), file: Default::default() };
+        let road = crate::scene::RoadScene { scene: full.scene.clone(), terrain: Arc::new(SceneTerrain::new(&full.scene)), parked: Vec::new() };
         let layout = crate::layout::Layout::road_scene(&road);
         let read = t0.elapsed().as_secs_f64();
         let next = std::sync::atomic::AtomicUsize::new(0);

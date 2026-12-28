@@ -123,7 +123,7 @@ impl Crossing {
         let near = |p: &[f64; 2]| (p[0] - self.centre[0]).hypot(p[1] - self.centre[1]) < POSTS + 20.0;
         let track: Vec<_> = s.railway.iter().flat_map(|l| l.pts.windows(2)).map(|w| [[w[0][0], w[0][2]], [w[1][0], w[1][2]]]).filter(|w| w.iter().any(near) || line(w[0], w[1], self.centre) < POSTS).collect();
         let off_track = |p: [f64; 2]| track.iter().map(|w| line(w[0], w[1], p)).fold(f64::INFINITY, f64::min);
-        let walls: Vec<_> = s.walls.iter().filter(|w| w.kind != crate::format::wall::KERB).flat_map(|w| w.pts.windows(2).map(|e| (e[0], e[1], 0.5 * w.thick))).filter(|w| near(&w.0) || near(&w.1)).collect();
+        let walls: Vec<_> = s.walls.iter().flat_map(|w| w.pts.windows(2).map(|e| (e[0], e[1], 0.5 * w.thick))).filter(|w| near(&w.0) || near(&w.1)).collect();
         let paved = |p: [f64; 2]| t.hits(p[0], p[1]).iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() < h.lat.asphalt(h.d) + 0.1) || t.patch_sdf(p[0], p[1]).is_some_and(|q| q.1 < 0.1);
         let q = &s.roads[self.road].samples;
         let off = |i: &usize| (q[*i].p[0] - self.centre[0]).hypot(q[*i].p[1] - self.centre[1]);
@@ -283,9 +283,6 @@ pub(crate) fn wall_weights(ss: &[RoadSample], open: &dyn Fn(usize) -> bool) -> V
     }
     out
 }
-/// How far past its own ends a bridge group member's deck may reach (to the group's
-/// common end lines, skewed against the member) [m].
-const GROUP_SKEW: f64 = 12.0;
 /// Ribbons overlapping at heights less than this apart share one surface: asphalt wins
 /// over a verge, two verges are a paved gore [m].
 pub const OVERLAP_DY: f64 = 0.3;
@@ -508,8 +505,8 @@ impl RoadRt {
         }
         let far = WALK + 45 + self.longest_turn;
         let to = &self.segs[(i + far).min(self.segs.len() - 1)];
-        let n = self.gaps.partition_point(|g| g.s[0] < to.s0 + to.len + GROUP_SKEW);
-        n > 0 && self.gap_end[n - 1] > self.segs[i.saturating_sub(far)].s0 - GROUP_SKEW
+        let n = self.gaps.partition_point(|g| g.s[0] < to.s0 + to.len);
+        n > 0 && self.gap_end[n - 1] > self.segs[i.saturating_sub(far)].s0
     }
 }
 
@@ -576,13 +573,6 @@ struct RoadRt {
     /// Its length from its first station to its last [m] (a world tile's piece: its whole
     /// road's, `format::RoadPiece`).
     len: f64,
-    /// Per gap: for a member of a bridge group, the group deck's frame and end lines
-    /// (origin, unit axis, first and last end line along it): a point is on the deck
-    /// between the two common end lines, whatever station its projection has (a member's
-    /// own end, square to it, is skewed against them).
-    group_ends: Vec<Option<([f64; 2], [f64; 2], f64, f64)>>,
-    /// The gaps with `group_ends` set, ascending (what a lookup outside every gap scans).
-    grouped: Vec<u32>,
 }
 
 /// A point located on a road: segment, quad parameter, distance along, lateral offset,
@@ -876,17 +866,19 @@ mod water_shore_tests {
 mod island_grid_tests {
     use super::*;
 
-    /// A baked scene from `M7_SCENES` (or the checkout's `assets/scenes`), if there.
-    fn baked(name: &str) -> Option<SceneTerrain> {
-        let dir = std::env::var_os("M7_SCENES")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
-        let path = dir.join(format!("{name}.m7scene"));
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
-            return None;
-        };
-        Some(SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene")))
+    /// The made-up town with islands on its junctions' paving: on each patch a square one with a
+    /// kerb, one with many edges beside it, and one that is only painted.
+    fn town() -> SceneTerrain {
+        let mut s = crate::made::town().0.clone();
+        for p in &s.patches {
+            let c = [p.x0 + 0.5 * p.cell * (p.nx - 1) as f64, p.z0 + 0.5 * p.cell * (p.nz - 1) as f64];
+            let square = |x: f64, z: f64, h: f64| vec![[x - h, z - h], [x + h, z - h], [x + h, z + h], [x - h, z + h]];
+            let wavy = (0..200).map(|i| (i as f64 / 200.0 * std::f64::consts::TAU).sin_cos()).map(|(u, v)| [c[0] + 3.0 + (1.2 + 0.2 * (9.0 * u).sin()) * v, c[1] + (1.2 + 0.2 * (9.0 * u).sin()) * u]).collect();
+            s.islands.push(Island { pts: square(c[0], c[1], 1.0), kerb: 0.12 });
+            s.islands.push(Island { pts: wavy, kerb: 0.12 });
+            s.islands.push(Island { pts: square(c[0] - 3.0, c[1], 0.8), kerb: 0.0 });
+        }
+        SceneTerrain::new(&s)
     }
 
     /// The kerb and the surface's island test as they were: every island of the patch,
@@ -908,120 +900,84 @@ mod island_grid_tests {
     }
 
     /// The per-patch island index and the kerb's inset give the kerb and the island test
-    /// to the bit of a walk of every island by `inset`, on both baked scenes: over every
+    /// to the bit of a walk of every island by `inset`: over every
     /// patch with islands on a 0.37 m lattice running 6 m past its rectangle, and across
     /// every island edge at offsets around the kerb's width.
     #[test]
     fn island_kerbs_match_the_walk_of_every_island() {
-        for name in ["tusa-cefalu", "busa"] {
-            let Some(t) = baked(name) else { continue };
-            let (mut n, mut raised) = (0usize, 0usize);
-            let mut check = |pi: usize, x: f64, z: f64| {
-                let (h, on) = kerb_by_walk(&t, pi, x, z);
-                assert_eq!(t.island_kerb(pi, x, z).to_bits(), h.to_bits(), "{name} patch {pi} at {x},{z}");
-                assert_eq!(t.on_raised_island(pi, x, z), on, "{name} patch {pi} at {x},{z}");
-                n += 1;
-                raised += on as usize;
-            };
-            for (pi, pr) in t.patches.iter().enumerate() {
-                if pr.island_index.all.is_empty() {
-                    continue;
+        let t = town();
+        let (mut n, mut raised) = (0usize, 0usize);
+        let mut check = |pi: usize, x: f64, z: f64| {
+            let (h, on) = kerb_by_walk(&t, pi, x, z);
+            assert_eq!(t.island_kerb(pi, x, z).to_bits(), h.to_bits(), "patch {pi} at {x},{z}");
+            assert_eq!(t.on_raised_island(pi, x, z), on, "patch {pi} at {x},{z}");
+            n += 1;
+            raised += on as usize;
+        };
+        for (pi, pr) in t.patches.iter().enumerate() {
+            if pr.island_index.all.is_empty() {
+                continue;
+            }
+            let p = &pr.p;
+            let (x1, z1) = (p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64);
+            let mut z = p.z0 - 6.0;
+            while z <= z1 + 6.0 {
+                let mut x = p.x0 - 6.0;
+                while x <= x1 + 6.0 {
+                    check(pi, x, z);
+                    x += 0.37;
                 }
-                let p = &pr.p;
-                let (x1, z1) = (p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64);
-                let mut z = p.z0 - 6.0;
-                while z <= z1 + 6.0 {
-                    let mut x = p.x0 - 6.0;
-                    while x <= x1 + 6.0 {
-                        check(pi, x, z);
-                        x += 0.37;
-                    }
-                    z += 0.37;
-                }
-                for &ii in &pr.island_index.all {
-                    let isl = &t.islands[ii as usize];
-                    let m = isl.pts.len();
-                    for i in 0..m {
-                        let (a, b) = (isl.pts[i], isl.pts[(i + 1) % m]);
-                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                        let l = dx.hypot(dz).max(1e-9);
-                        let nrm = [-dz / l, dx / l];
-                        for f in [0.1, 0.37, 0.5, 0.83] {
-                            for o in [-1.0, -0.05, -0.031, -0.03, -0.029, -0.001, 0.0, 0.001, 0.029, 0.03, 0.031, 0.05, 1.0] {
-                                check(pi, a[0] + f * dx + o * nrm[0], a[1] + f * dz + o * nrm[1]);
-                            }
+                z += 0.37;
+            }
+            for &ii in &pr.island_index.all {
+                let isl = &t.islands[ii as usize];
+                let m = isl.pts.len();
+                for i in 0..m {
+                    let (a, b) = (isl.pts[i], isl.pts[(i + 1) % m]);
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let l = dx.hypot(dz).max(1e-9);
+                    let nrm = [-dz / l, dx / l];
+                    for f in [0.1, 0.37, 0.5, 0.83] {
+                        for o in [-1.0, -0.05, -0.031, -0.03, -0.029, -0.001, 0.0, 0.001, 0.029, 0.03, 0.031, 0.05, 1.0] {
+                            check(pi, a[0] + f * dx + o * nrm[0], a[1] + f * dz + o * nrm[1]);
                         }
                     }
                 }
             }
-            eprintln!("{name}: {n} points compared, {raised} on a raised island");
-            assert!(raised > 0, "{name}: no point on an island: nothing compared");
         }
+        eprintln!("{n} points compared, {raised} on a raised island");
+        assert!(raised > 0, "no point on an island: nothing compared");
     }
 
-    /// The islands tested and the edges measured by one kerb lookup at (x, z) (what
-    /// `island_kerb` does there).
-    fn kerb_cost(t: &SceneTerrain, pi: usize, x: f64, z: f64) -> (usize, usize) {
-        let mut edges = 0;
-        let near = t.patches[pi].island_index.query(x, z);
-        for &ii in near {
-            let isl = &t.islands[ii as usize];
-            if x < isl.bb[0] || x > isl.bb[1] || z < isl.bb[2] || z > isl.bb[3] {
-                continue;
-            }
-            if isl.pts.len() < ISLAND_GRID_FROM {
-                edges += isl.pts.len();
-                continue;
-            }
-            let g = isl.grid.get_or_init(|| isl.build_grid());
-            let j = (((x - isl.bb[0]) / g.cell[0]) as usize).min(g.nx - 1);
-            let k = (((z - isl.bb[2]) / g.cell[1]) as usize).min(g.nz - 1);
-            if !g.far[k * g.nx + j] {
-                edges += g.near[k * g.nx + j].len();
-            }
-        }
-        (near.len(), edges)
-    }
-
-    /// The kerb lookups' cost in Cefalù's old town, by count: islands tested and island
-    /// edges measured per lookup, on a 0.25 m lattice over 120 m by 120 m around the
-    /// spot the old town's frame-rate bench starts from. Before the patch's island index
-    /// and the kerb's inset (2026-12-19) every lookup there tested all 36 islands of the
-    /// old town's patch, and the bench's drive measured about 10 edges per island it
-    /// stood in the box of; a physics tick makes about 1 600 lookups.
+    /// What a kerb lookup asks, by count, which no slow machine changes: on a patch of 64 islands, each a ring of 60
+    /// edges 5 m in radius alone in its cell of the index, one island at most and 3 edges on average (2.04 worked out from
+    /// the grid's rule; walking the ring's edges would be 23), at a point every 0.25 m. (The islands `island_kerb` asks
+    /// for and the edges `kerb_inset` measures, counted here beside them.)
     #[test]
-    fn old_town_kerb_lookups_stay_cheap() {
-        let Some(t) = baked("tusa-cefalu") else { return };
-        let (cx, cz) = (-10236.5, -2161.0);
-        let Some(c) = t.cell(cx, cz) else {
-            eprintln!("*** SKIPPED: no ground index at the old town's bench spot in this bake ***");
-            return;
-        };
-        let Some(pi) = t.patch_at(c, cx, cz) else {
-            eprintln!("*** SKIPPED: the old town's bench spot is in no patch in this bake ***");
-            return;
-        };
-        let (mut n, mut tested, mut edges, mut worst) = (0usize, 0usize, 0usize, 0usize);
-        let mut z = cz - 60.0;
-        while z <= cz + 60.0 {
-            let mut x = cx - 60.0;
-            while x <= cx + 60.0 {
-                let (a, b) = kerb_cost(&t, pi, x, z);
-                n += 1;
-                tested += a;
-                edges += b;
-                worst = worst.max(a);
-                x += 0.25;
+    fn a_kerb_lookup_asks_few_islands_and_few_edges() {
+        let ring = |i: usize| (0..60).map(|k| (k as f64 / 60.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| [(i % 8) as f64 * 16.0 + 8.0 + 5.0 * c, (i / 8) as f64 * 16.0 + 8.0 + 5.0 * s]).collect();
+        let islands: Vec<IslandRt> = (0..64).map(|i| island_rt(&Island { pts: ring(i), kerb: 0.12 })).collect();
+        let index = IslandIndex::build(0.0, 0.0, 128.0, 128.0, &(0..64).collect::<Vec<_>>(), &islands);
+        let (mut n, mut edges) = (0usize, 0usize);
+        for (i, k) in (0..512).flat_map(|i| (0..512).map(move |k| (i, k))) {
+            let [x, z] = [i, k].map(|v| 0.125 + 0.25 * v as f64);
+            let near = index.query(x, z);
+            assert!(near.len() <= 1, "{} islands at {x},{z}", near.len());
+            for isl in near.iter().map(|&ii| &islands[ii as usize]) {
+                if x < isl.bb[0] || x > isl.bb[1] || z < isl.bb[2] || z > isl.bb[3] {
+                    continue;
+                }
+                let g = isl.grid.get_or_init(|| isl.build_grid());
+                let j = (((x - isl.bb[0]) / g.cell[0]) as usize).min(g.nx - 1);
+                let k = (((z - isl.bb[2]) / g.cell[1]) as usize).min(g.nz - 1);
+                if !g.far[k * g.nx + j] {
+                    edges += g.near[k * g.nx + j].len();
+                }
             }
-            z += 0.25;
+            n += 1;
         }
-        let (tested, edges) = (tested as f64 / n as f64, edges as f64 / n as f64);
-        eprintln!(
-            "old town kerb lookups: {} islands in the patch; per lookup {tested:.2} islands tested (worst {worst}), {edges:.2} edges measured",
-            t.patches[pi].island_index.all.len()
-        );
-        assert!(tested <= 4.0 && worst <= 12, "{tested:.2} islands tested per lookup (worst {worst})");
-        assert!(edges <= 2.0, "{edges:.2} edges measured per lookup");
+        let edges = edges as f64 / n as f64;
+        assert!(edges > 0.0 && edges <= 3.0, "{edges:.2} edges measured per lookup");
     }
 
     /// The grid gives the same bits as walking every edge, on a wavy 400-edge outline.
@@ -1421,8 +1377,6 @@ pub struct SceneTerrain {
     /// Wet ground (see `set_moisture`).
     wet: AtomicBool,
     near: SampleIndex,
-    /// Per structure: the index of its bridge group (`Scene::bridge_groups`), or `u32::MAX`.
-    bridge_group: Vec<u32>,
     /// Ground made once as triangles, as drawn (`ground`): the railway's bed, kerbs,
     /// platforms, rail decks' tops and the earth behind walls (`backfill`), felt by
     /// `level_height`.
@@ -1660,7 +1614,7 @@ impl SceneTerrain {
             let len = pieces[ri].s1 - pieces[ri].s0;
             let turns = turns(ss.len(), pieces[ri].ds0, |i| (ss[i].p, ss[i].n, ss[i].hw.map(|w| w + PAST_PAVING)));
             let longest_turn = turns.iter().map(|w| w.1 - w.0).max().unwrap_or(0);
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns, longest_turn, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, turns, longest_turn, gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         // (where stone streets run: a patch near one may hold setts)
@@ -1902,41 +1856,8 @@ impl SceneTerrain {
             wet: AtomicBool::new(false),
             near: SampleIndex::new(&roads),
             roads,
-            bridge_group: {
-                let mut v = vec![u32::MAX; scene.structures.len()];
-                for (gi, g) in scene.bridge_groups.iter().enumerate() {
-                    for &k in g {
-                        if let Some(x) = v.get_mut(k as usize) {
-                            *x = gi as u32;
-                        }
-                    }
-                }
-                v
-            },
             ground: crate::ground::GroundSets::empty(),
         };
-        // The bridge groups' end lines (`RoadRt::group_ends`).
-        for (gi, g) in scene.bridge_groups.iter().enumerate() {
-            let g: Vec<usize> = g.iter().map(|&k| k as usize).collect();
-            if g.iter().any(|&k| k >= scene.structures.len() || scene.structures[k].road as usize >= t.roads.len()) {
-                continue;
-            }
-            let gd = crate::shapes::group_deck(&scene.roads, &scene.structures, &g);
-            if gd.secs.len() < 2 {
-                continue;
-            }
-            let (a0, a1) = (gd.secs[0].0 - 0.02, gd.secs[gd.secs.len() - 1].0 + 0.02);
-            for r in t.roads.iter_mut() {
-                for (k, gp) in r.gaps.iter().enumerate() {
-                    if t.bridge_group.get(gp.index).is_some_and(|&x| x as usize == gi) {
-                        r.group_ends[k] = Some((gd.o, gd.u, a0, a1));
-                    }
-                }
-            }
-        }
-        for r in t.roads.iter_mut() {
-            r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
-        }
         t.xings = t.find_crossings(scene);
         t
     }
@@ -2060,12 +1981,11 @@ impl SceneTerrain {
     ///
     /// The roads are `hits`', which keeps one pass of a road that passes (x, z) twice: the
     /// nearer (inside its formation first, then the smaller offset), and the other too only where
-    /// one is a bridge or a tunnel over or under the other. On the hairpin of Via
-    /// Dante Alighieri the two legs' formations overlap at the inner corner, where the
-    /// inner edge folds: a point there is judged by the leg it is nearer to, and can be off
-    /// that leg's asphalt while it lies on the other leg's (the kerb's cut follows the
-    /// nearer leg; `the_asphalt_beside_a_kerb_is_mains` leaves those points out, bounded).
-    pub(crate) fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
+    /// one is a bridge or a tunnel over or under the other. On a
+    /// hairpin whose two legs' formations overlap at the inner corner a point there is judged
+    /// by the leg it is nearer to, and can be off that leg's asphalt while it lies on the
+    /// other leg's.
+    pub fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
         self.hits(x, z).iter().flatten().any(|h| h.beyond == 0.0 && h.lat.asphalt(h.d) - h.d.abs() > inside && (self.plane(h, x, z, rk) - y).abs() <= near)
     }
 
@@ -2171,12 +2091,6 @@ impl SceneTerrain {
         let (fi, fk) = (((x - w.x0) / w.cell).round(), ((z - w.z0) / w.cell).round());
         (fi >= 0.0 && fk >= 0.0 && (fi as usize) < w.nx && (fk as usize) < w.nz).then(|| fk as usize * w.nx + fi as usize)
     }
-    /// The level of the lake or reservoir over (x, z), if its cell is under one (the
-    /// cells are coarse: at a shore ask the land cover whether a point is in the water).
-    pub fn water_at(&self, x: f64, z: f64) -> Option<f64> {
-        let id = self.water.h[self.water_cell(x, z)?] as usize;
-        (id != 0).then(|| self.waters[id - 1].level)
-    }
     /// The level of the highest lake or reservoir within [`WATER_SHORE`] of (x, z): the
     /// water whose shore a point is on, or that it is in.
     pub fn water_near(&self, x: f64, z: f64) -> Option<f64> {
@@ -2207,7 +2121,6 @@ impl SceneTerrain {
         let s = &self.roads[road].samples;
         s[s.len() - 1].s - s[0].s
     }
-    /// Bridges and tunnels of a road.
     /// The retaining walls holding roads at their formation edge beside tunnel portals'
     /// approaches (`Lateral::hold`): masonry from the ground at the foot up to the verge.
     pub fn portal_walls(&self) -> Vec<crate::format::Wall> {
@@ -2330,11 +2243,6 @@ impl SceneTerrain {
             }
         }
         out
-    }
-
-    /// The bridge group (`Scene::bridge_groups`) structure `index` belongs to, if any.
-    pub fn bridge_group(&self, index: usize) -> Option<usize> {
-        self.bridge_group.get(index).filter(|&&g| g != u32::MAX).map(|&g| g as usize)
     }
 
     pub fn gaps(&self, road: usize) -> &[Gap] {
@@ -2470,21 +2378,7 @@ impl SceneTerrain {
         let mut hit = Hit { road: ri, seg: i, t, s, d, beyond, lat: Lateral::default(), gap: NO_GAP, raw };
         // Inside a bridge or tunnel: the formation stops at the structure's ends.
         if !r.gaps.is_empty() {
-            let mut gi = r.gap_at(s);
-            // (a bridge group's member: on the deck between the group's common end lines)
-            let between = |e: &([f64; 2], [f64; 2], f64, f64)| {
-                let a = (p[0] - e.0[0]) * e.1[0] + (p[1] - e.0[1]) * e.1[1];
-                a >= e.2 && a <= e.3
-            };
-            if let Some(g) = gi {
-                if r.group_ends[g].as_ref().is_some_and(|e| !between(e)) {
-                    gi = None;
-                }
-            } else if !r.grouped.is_empty() {
-                // (the first such gap in index order, as a scan of all the gaps would find)
-                gi = r.grouped.iter().map(|&g| g as usize).find(|&g| r.group_ends[g].as_ref().is_some_and(|e| s > r.gaps[g].s[0] - GROUP_SKEW && s < r.gaps[g].s[1] + GROUP_SKEW && between(e)));
-            }
-            if let Some(g) = gi {
+            if let Some(g) = r.gap_at(s) {
                 let gp = &r.gaps[g];
                 let end = if s - gp.s[0] < gp.s[1] - s { gp.s[0] } else { gp.s[1] };
                 let (si, st) = self.seg_at(ri, end);
@@ -2905,16 +2799,15 @@ impl SceneTerrain {
     /// Whether (x, z), off every ribbon's carriageway, belongs to the grass of an island
     /// between ribbons: between two (non-street, open) ribbons at one height (within reach
     /// of both formations, their centre lines on opposite sides of the point) and enclosed by
-    /// paving (as `enclosed_by_paving`). Unlike that test it also takes the paved gore and a
-    /// group deck's paved strip between two members: the island is drawn as grass right up
-    /// to the asphalt edges, to the point where they meet (the paved gore's ragged end and the
-    /// deck's asphalt cells cut a notch into the km 11.6 island's tip). Drawn only.
+    /// paving (as `enclosed_by_paving`). Unlike that test it also takes the paved gore: the
+    /// island is drawn as grass right up to the asphalt edges, to the point where they meet
+    /// (the paved gore's ragged end cut a notch into the island's tip). Drawn only.
     pub fn island_wedge(&self, x: f64, z: f64) -> bool {
         const ISLAND_REACH: f64 = 40.0;
         let hits = self.hits(x, z);
         let mut near: Vec<(Hit, f64)> = Vec::new();
         for h in hits.iter().flatten() {
-            // (on a structure the hit's raw section: a group member's ribbon ends at its deck)
+            // (on a structure the hit's raw section)
             if self.roads[h.road].street || (h.beyond > 0.0 && h.gap == NO_GAP) {
                 continue;
             }
@@ -3834,16 +3727,12 @@ impl SceneTerrain {
                 Hit { seg, t, s, beyond: 0.0, lat: self.lateral(h.road, seg, t), ..*h }
             };
             let raw = raw_of(&h);
-            // (decks side by side at one level, a group's members: the asphalt of any of
+            // (decks side by side at one level: the asphalt of any of
             // them is asphalt, whichever deck the level came from)
             if raw.d.abs() > raw.lat.asphalt(raw.d) {
                 let others: Vec<Hit> = hits.iter().flatten().filter(|o| o.road != h.road && self.level_of(o, x, z, rk).is_some_and(|l| (l - best.0).abs() < 0.03)).map(raw_of).collect();
                 if let Some(o) = others.iter().find(|o| o.d.abs() <= o.lat.asphalt(o.d)) {
                     return (self.road_surface(o, x, z), Some(*o));
-                }
-                // (between two members' lanes, on both decks: the gore, paved)
-                if self.bridge_group(self.roads[h.road].gaps[h.gap as usize].index).is_some() && !others.is_empty() {
-                    return (Surface::Asphalt, Some(raw));
                 }
             }
             return (if raw.d.abs() <= raw.lat.formation(raw.d) { self.road_surface(&raw, x, z) } else { Surface::Verge }, Some(raw));
@@ -4150,7 +4039,7 @@ impl SceneTerrain {
     }
 
     /// A hit's place on its street's setts: across from the centre line, along by the
-    /// whole road's stations (the same in a scene pack and in every scene brick); past the
+    /// whole road's stations (the same in every scene brick); past the
     /// street's end straight on from its last section. On a bridge or in a tunnel a hit is told
     /// from the structure's nearer end (`walk`): there the station is the one it was found at.
     #[inline]
@@ -4163,7 +4052,7 @@ impl SceneTerrain {
     /// paving, (across, along) [m], which `setts` reads. None where the surface is not
     /// stone. On a street, and on a junction that is the street's, across is the offset
     /// from its centre line and along its station; on a square the fans run north: east and
-    /// north in the scene's metres, which a scene pack and its bricks share.
+    /// north in the scene's metres, which all its bricks share.
     pub fn sett_lay(&self, x: f64, z: f64, y: f64) -> Option<(Option<usize>, [f64; 2])> {
         let (sf, hit) = self.surface_near_model(x, z, y);
         if sf != Surface::Stone {
@@ -4466,15 +4355,8 @@ mod place_cell_tests {
     /// the first reading there, which allocates them (inside a physics step).
     #[test]
     fn cells_hold_the_streets_place() {
-        let dir = std::env::var_os("M7_SCENES")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
-        let path = dir.join("tusa-cefalu.m7scene");
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
-            return;
-        };
-        let t = SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene"));
+        // (a terrain of its own: the first reading is timed)
+        let t = SceneTerrain::new(&crate::made::town().0);
         let (mut n, mut worst, mut worst_place) = ([0usize; 3], 0.0f64, 0.0f64);
         let (mut worst_walked, mut unsettled) = (0.0f64, 0usize);
         let (mut largest, mut first) = (0usize, std::time::Duration::ZERO);
@@ -4548,6 +4430,6 @@ mod place_cell_tests {
             largest * std::mem::size_of::<PlaceCell>() / 1000,
             first.as_secs_f64() * 1e3
         );
-        assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 500, "{n:?}");
+        assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 200, "{n:?}");
     }
 }

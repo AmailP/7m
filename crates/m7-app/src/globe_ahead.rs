@@ -355,7 +355,7 @@ mod tests {
         // (the north's ground: its bricks' heights put aside)
         let brick = Cell::of_latlon(north[0], north[1], crate::world_bricks::BRICK_LEVEL);
         let heights = |on: bool| {
-            let dir = root.join(m7_scene::bricks::OPEN).join(brick.level.to_string());
+            let dir = root.join(m7_open_format::FOLDER).join(brick.level.to_string());
             let mut n = 0;
             for f in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
                 let name = f.to_string_lossy().to_string();

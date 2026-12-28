@@ -13,13 +13,13 @@ use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
+use crate::ground::STATION;
 use m7_osm_format::{barrier, house, key, land, line, over, roof as said, thing, way, Brick, Line};
 use m7_open_format::{Top, NODE};
 
 /// Plaster: whites, creams, ochres, pale pinks (as photographs of the coast's towns show
 /// them; our own choice of colours).
 const PLASTER: [[u8; 3]; 12] = [[238, 234, 224], [232, 224, 204], [236, 222, 188], [226, 200, 150], [214, 180, 120], [232, 204, 186], [224, 186, 168], [218, 208, 190], [242, 238, 230], [206, 190, 160], [240, 196, 156], [238, 206, 200]];
-const STATION: [u8; 3] = [222, 176, 100];
 /// Terracotta tiles, the older roofs' tan ones, and flat roofs' greys and creams.
 const TILES: [[u8; 3]; 5] = [[208, 112, 78], [202, 108, 74], [212, 118, 82], [204, 114, 80], [200, 106, 72]];
 const TAN_TILES: [[u8; 3]; 3] = [[176, 132, 96], [168, 124, 90], [184, 140, 104]];

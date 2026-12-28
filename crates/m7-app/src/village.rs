@@ -1,18 +1,15 @@
-//! Headless drives through the drivable village of `tusa-cefalu` (the streets the baker
-//! builds inside a spec's drivable area, `RoadKind::Street`): every street end to end in
-//! both directions, and a drive from the SS113 down to the harbour and back. Each run uses
+//! Headless drives through a place's streets (`RoadKind::Street`), every one end to end in both
+//! directions: on the made-up town, and near any place of a folder of bricks. Each run uses
 //! the game's own simulation loop (`Sim::tick`) with the scene's obstacles (buildings,
 //! walls, bollards) and checks every tick: no obstacle contact, no wheel off a paved surface
 //! (asphalt, paint, stone setts; a pavement counts as off), no underbody contact, no
-//! physics fault. Without the baked scene the tests print a note and pass.
+//! physics fault.
 //!
-//!     cargo test --release -p m7-app village_ -- --ignored --nocapture
-//!
-//! (`M7_SCENES=DIR` reads the scene from DIR instead of `assets/scenes`.)
+//!     M7_WORLD=DIR VILLAGE_NEAR=PLACE cargo test --release -p m7-app village_near -- --ignored --nocapture
 
 use crate::controls::shaping::RawInput;
 use crate::layout::Layout;
-use crate::scene::{self, RoadScene, SceneId};
+use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, Terrain};
@@ -38,17 +35,11 @@ struct Path {
     kap: Vec<f64>,
     /// Paved width at each point [m] (a narrow lane is driven slower).
     w: Vec<f64>,
-    /// Gravel counts as a surface to drive on (a landmark's gravel drive).
+    /// Gravel counts as a surface to drive on (a gravel street).
     gravel: bool,
-    /// Target speed [km/h] (`V_STREET` unless set).
-    v: f64,
 }
 
 impl Path {
-    fn new(pts: Vec<[f64; 2]>) -> Path {
-        let n = pts.len();
-        Path::with_widths(pts, vec![10.0; n])
-    }
     fn with_widths(pts: Vec<[f64; 2]>, w: Vec<f64>) -> Path {
         let n = pts.len();
         let kap = (0..n)
@@ -66,25 +57,8 @@ impl Path {
             kap,
             w,
             gravel: false,
-            v: V_STREET,
         }
     }
-}
-
-/// The centre line (offset `d`, positive right of travel) of road `ri` from station `s0`
-/// to `s1` (either way) every metre.
-fn ribbon_path(t: &m7_scene::SceneTerrain, ri: usize, s0: f64, s1: f64, d: f64) -> Vec<[f64; 2]> {
-    let dir = (s1 - s0).signum();
-    let n = (s1 - s0).abs().floor() as usize;
-    let ss = t.samples(ri);
-    (0..=n)
-        .map(|k| {
-            let s = s0 + dir * k as f64;
-            let q = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
-            // (the middle of the asphalt, `d` to the right of travel from there)
-            t.road_point(ri, s, 0.5 * (q.hw[1] - q.hw[0]) + dir * d).0
-        })
-        .collect()
 }
 
 /// Open station range of road `ri` (inside its end barriers), shortened by `clear` [m].
@@ -623,7 +597,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     let mut run = Run {
         name: name.into(),
         length,
-        v_min_set: path.v,
+        v_min_set: V_STREET,
         min_up: 1.0,
         ..Default::default()
     };
@@ -668,7 +642,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             .min_up
             .min((sim.cars[0].car.chassis_pose().rotation * Vector3::y()).y);
         // Speed: the street speed, less ahead of a bend (lateral 0.25 g), less near the end.
-        let mut v_set = path.v * KMH;
+        let mut v_set = V_STREET * KMH;
         for k in i..(i + 25).min(n) {
             // (0.25 g in the bend; in a lane narrower than 4 m, slower: 8 km/h per metre
             // over 2 m.)
@@ -1073,7 +1047,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     run
 }
 
-/// Every street of the village, both ways, and the harbour drive.
+/// Every street of a scene, both ways.
 fn plans(road: &RoadScene) -> Vec<(String, Path)> {
     let t = &road.terrain;
     let sc = &road.scene;
@@ -1254,76 +1228,17 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
             out.push((format!("{ri:3} {} {way} ({:.0} m)", r.name, hi - lo), path));
         }
     }
-    // SS113 -> Via Porto Marina -> the quay, and back.
-    if let Some(pm) = sc
-        .roads
-        .iter()
-        .position(|r| r.kind == RoadKind::Street && r.name == "Via Porto Marina")
-    {
-        let (lo, hi) = open_range(t, pm, 3.0);
-        let p_lo = t.road_point(pm, lo, 0.0).0;
-        let p_hi = t.road_point(pm, hi, 0.0).0;
-        let d_lo = t
-            .nearest_on(0, p_lo[0], p_lo[1])
-            .map_or(f64::INFINITY, |o| o.1.abs());
-        let d_hi = t
-            .nearest_on(0, p_hi[0], p_hi[1])
-            .map_or(f64::INFINITY, |o| o.1.abs());
-        let (top, quay) = if d_lo < d_hi { (lo, hi) } else { (hi, lo) };
-        let p_top = t.road_point(pm, top, 0.0).0;
-        if let Some((s_join, _, _)) = t.nearest_on(0, p_top[0], p_top[1]) {
-            let lane = |s: f64| {
-                scene::lane_offset(
-                    &t.samples(0)[(s.round().max(0.0) as usize).min(t.samples(0).len() - 1)],
-                )
-                .max(1.5)
-            };
-            // Down: 300 m of the SS113 eastbound (increasing s) before the junction.
-            let s_in = s_join - 300.0;
-            let mut down: Vec<[f64; 2]> = (0..=(s_join - 8.0 - s_in) as usize)
-                .map(|k| t.road_point(0, s_in + k as f64, lane(s_in + k as f64)).0)
-                .collect();
-            down.extend(ribbon_path(t, pm, top, quay, 0.0));
-            out.push(("SS113 -> Via Porto Marina -> quay".into(), Path::new(down)));
-            // Up: from the quay to the SS113 and 300 m on westbound.
-            let mut up = ribbon_path(t, pm, quay, top, 0.0);
-            let s_out = s_join - 300.0;
-            up.extend((0..=(s_join - 8.0 - s_out) as usize).map(|k| {
-                let s = s_join - 8.0 - k as f64;
-                t.road_point(0, s, -lane(s)).0
-            }));
-            out.push(("quay -> Via Porto Marina -> SS113".into(), Path::new(up)));
-        }
-    }
     out
 }
 
-fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
-    run_scene(SceneId::TusaCefalu, only, &|_| true)
-}
-
-/// Every street drive of scene `id` whose path `keep` takes, run on as many threads as
-/// there are cores (up to 10).
-fn run_scene(
-    id: SceneId,
-    only: Option<&str>,
-    keep: &(dyn Fn(&Path) -> bool + Sync),
-) -> Option<Vec<Run>> {
-    let road = match scene::road(id) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("{e}: village drives skipped");
-            return None;
-        }
-    };
-    if !road.scene.roads.iter().any(|r| r.kind == RoadKind::Street) {
-        eprintln!("no village streets in this scene: village drives skipped");
-        return None;
-    }
-    let layout = Layout::road_scene(&road);
-    let plans: Vec<(String, Path)> = plans(&road)
+/// Every street drive of `road` whose path `keep` takes, run on as many threads as there are
+/// cores (up to 10). `VILLAGE_ONLY=NAME`: only those whose name contains NAME.
+fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<Run> {
+    let only = std::env::var("VILLAGE_ONLY").ok();
+    let layout = Layout::road_scene(road);
+    let plans: Vec<(String, Path)> = plans(road)
         .into_iter()
-        .filter(|(n, p)| only.is_none_or(|o| n.contains(o)) && keep(p))
+        .filter(|(n, p)| only.as_ref().is_none_or(|o| n.contains(o)) && keep(p))
         .collect();
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -1334,7 +1249,7 @@ fn run_scene(
         for _ in 0..threads {
             sc.spawn(|| {
                 let mut sim = Sim::new();
-                sim.set_scene(id).expect("road scene");
+                sim.cones.clear();
                 loop {
                     let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((name, path)) = plans.get(k) else {
@@ -1347,7 +1262,7 @@ fn run_scene(
                     if progress {
                         eprintln!("VILLAGE START {name}");
                     }
-                    let r = drive(&road, &layout, &mut sim, name, path);
+                    let r = drive(road, &layout, &mut sim, name, path);
                     if progress {
                         eprintln!("VILLAGE DONE {name} in {:.0} s", t0.elapsed().as_secs_f64());
                     }
@@ -1358,7 +1273,7 @@ fn run_scene(
     });
     let mut v = out.into_inner().unwrap();
     v.sort_by_key(|x| x.0);
-    Some(v.into_iter().map(|x| x.1).collect())
+    v.into_iter().map(|x| x.1).collect()
 }
 
 fn report(runs: &[Run]) -> usize {
@@ -1489,785 +1404,6 @@ fn car_turning_circle_and_clearance() {
     assert!(r > 5.0 && r < 15.0 && l > 5.0 && l < 15.0);
 }
 
-/// The station yard at Castel di Tusa is paved in setts (`paint::SETTS`): the tyres feel
-/// stone on it, and not on the service street's asphalt running across it.
-#[test]
-fn station_yard_setts_are_stone() {
-    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-        return;
-    };
-    if !road.scene.paint.iter().any(|q| q.kind == m7_scene::format::paint::SETTS) {
-        eprintln!("no squares paved in setts in this scene (baked before format v7): skipped");
-        return;
-    }
-    let t = &road.terrain;
-    let inside = |pts: &[[f64; 2]], p: [f64; 2]| {
-        let mut c = false;
-        for i in 0..pts.len() {
-            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
-                c = !c;
-            }
-        }
-        c
-    };
-    let on_setts = |p: [f64; 2]| {
-        road.scene
-            .paint
-            .iter()
-            .any(|q| q.kind == m7_scene::format::paint::SETTS && inside(&q.pts, p))
-    };
-    // A point on the yard, off every street.
-    let yard = [-67748.6, -36273.6];
-    assert!(on_setts(yard), "the station yard is not paved in setts");
-    assert_eq!(t.surface(yard[0], yard[1]).0, Surface::Stone, "the yard at {yard:?}");
-    // The service street into the yard (from the main road's verge at (-67846, -36268)): on its
-    // centre line 40 m in, inside the yard's outline.
-    let ri = (0..t.road_count())
-        .find(|&r| {
-            let s = t.samples(r);
-            t.is_street(r) && (s[0].p[0] + 67845.7).hypot(s[0].p[1] + 36267.7) < 3.0
-        })
-        .expect("the service street into the station yard");
-    let (p, _, _) = t.road_point(ri, 40.0, 0.0);
-    assert!(on_setts(p), "the street's point {p:?} is not inside the yard's outline");
-    let (sf, h) = t.surface(p[0], p[1]);
-    assert!(h.is_some_and(|h| h.d.abs() <= h.lat.asphalt(h.d)), "{p:?} is not on a street's asphalt");
-    assert_eq!(sf, Surface::Asphalt, "the street at {p:?}");
-}
-
-/// Why a junction of stone streets still has asphalt in it (`STONE_JUNCTIONS`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Why {
-    /// Paving no street covers is asphalt whatever the streets round it are
-    /// (`SceneTerrain::surface`'s last answer in a junction patch), and that alone.
-    Fill,
-    /// A street the map gives no surface, baked as asphalt (`UNTAGGED_BETWEEN_STONE`); the
-    /// row's figure holds the `Fill` round it as well.
-    Untagged,
-}
-
-/// A junction whose streets are all stone with asphalt in it.
-struct StoneJunction {
-    scene: SceneId,
-    name: &'static str,
-    /// Its place, metres of the scene.
-    at: [f64; 2],
-    /// The asphalt in it in scene pack 6, on the test's grid [m2].
-    m2: f64,
-    why: Why,
-}
-
-/// The streets of Cefal\u{f9} to which the map gives no surface and which meet stone streets at
-/// both ends (map ways: Via Madonna degli Angeli, Vicolo Saraceni, Via Vanni). Taken as stone
-/// here: an assumption, not yet confirmed for the real streets.
-const UNTAGGED_BETWEEN_STONE: [u64; 3] = [251_048_021, 54_893_728, 71_747_854];
-
-/// The junctions of stone streets with asphalt in them in scene pack 6 (2026-12-22). The list
-/// only shrinks: `stone_junctions_are_stone` fails when one of them has no asphalt left (its row
-/// goes), when one has less than its figure (the figure is lowered) or more, and on any
-/// junction that is not here. A street is named as its ribbon is; one ribbon can be made of
-/// several of the map's ways.
-const STONE_JUNCTIONS: &[StoneJunction] = &[
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_721.1, -36_437.8], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_709.4, -36_482.3], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Tusa / service street", at: [-68_740.4, -36_412.9], m2: 5.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi / service street", at: [-68_701.9, -36_465.6], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Littorio / service street", at: [-68_650.2, -36_437.6], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Alesa / Via Littorio / Via Messina", at: [-68_667.2, -36_416.5], m2: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Cesare Battisti", at: [-68_607.1, -36_508.1], m2: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Bagni Cicerone", at: [-88_880.8, -39_816.6], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / service street", at: [-88_807.7, -39_776.2], m2: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Carbonari / Vicolo Saraceni", at: [-88_718.0, -39_743.6], m2: 33.5, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Carbonari", at: [-88_795.7, -39_763.8], m2: 5.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Salita Saraceni / Via Costa / Vicolo Saraceni", at: [-88_689.6, -39_736.7], m2: 28.5, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Vittorio Emanuele", at: [-88_865.8, -39_812.5], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Bagni Cicerone / Via Nicola Botta / Via Vittorio Emanuele", at: [-88_863.7, -39_873.3], m2: 3.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Costa / Via Madonna degli Angeli / Via Passafiume", at: [-88_668.1, -39_936.9], m2: 34.0, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Mandralisca", at: [-88_684.5, -40_006.1], m2: 5.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Giovanni Amendola", at: [-88_709.2, -39_824.9], m2: 0.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Giovanni Amendola", at: [-88_844.0, -39_802.6], m2: 3.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Gioeni / Via Vittorio Emanuele", at: [-88_863.3, -39_904.9], m2: 2.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Gioeni / Via Madonna degli Angeli", at: [-88_696.1, -39_930.0], m2: 7.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Vanni", at: [-88_705.8, -39_853.9], m2: 28.0, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Bagni Cicerone / Via Vanni / Via Vittorio Emanuele", at: [-88_864.9, -39_838.4], m2: 30.25, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Nicola Botta", at: [-88_701.5, -39_890.3], m2: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via 25 Novembre 1856", at: [-88_689.8, -39_965.9], m2: 5.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via 25 Novembre 1856 / Via Vittorio Emanuele", at: [-88_865.1, -39_937.9], m2: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Carlo Ortolani di Bordonaro / Via Veterani / Via Vittorio Emanuele", at: [-88_868.6, -40_041.9], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Passafiume / service street", at: [-88_634.0, -39_959.4], m2: 61.25, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Mandralisca / Via Vittorio Emanuele", at: [-88_867.2, -39_980.9], m2: 2.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Carlo Ortolani di Bordonaro / Via Porpora", at: [-88_672.5, -40_133.1], m2: 3.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Candeloro / Via Veterani", at: [-88_674.5, -40_092.6], m2: 5.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Auria / Via Candeloro", at: [-88_636.4, -40_098.3], m2: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Auria / Via Porpora", at: [-88_635.5, -40_123.3], m2: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Candeloro / Via Porpora", at: [-88_577.9, -40_111.5], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "service street", at: [97_795.7, -9_261.9], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Via Giovanni Segantini", at: [101_549.8, -13_347.9], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini", at: [101_655.5, -13_458.4], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza San Giuseppe / Via Giovanni Segantini", at: [101_631.4, -13_448.1], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini / Vicolo delle Ere", at: [101_641.3, -13_454.9], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Piazzale Giovanni Segantini / Via Giovanni Segantini", at: [101_382.1, -13_227.2], m2: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via G. Bettinazzi / Vicolo degli Orti", at: [101_533.6, -13_366.4], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini / Via al Castello", at: [101_406.1, -13_310.1], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via del Dosso / Vicolo scale", at: [101_258.5, -13_388.1], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via del Dosso / Vicolo Stretto", at: [101_350.5, -13_346.8], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Piazza III Novembre", at: [101_368.4, -13_287.1], m2: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza III Novembre / Via Monte Santo / Via San Bernardino / Via Vergolano", at: [101_191.9, -13_350.4], m2: 15.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza III Novembre / Via del Dosso", at: [101_363.0, -13_315.6], m2: 1.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Via Bruno Galas / Via Foro Boario / Via Sant'Anna", at: [101_408.8, -13_222.1], m2: 8.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Piazzale Giovanni Segantini / Via Giovanni Segantini", at: [101_384.0, -13_235.4], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazzale Giovanni Segantini / pedestrian street", at: [101_375.4, -13_207.3], m2: 30.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Bruno Galas / pedestrian street", at: [101_408.7, -13_190.5], m2: 3.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via del Dosso / Vicolo Tortuoso", at: [101_304.7, -13_366.6], m2: 0.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Piazzale Giovanni Segantini", at: [101_344.0, -13_233.8], m2: 13.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Via Giovanni Segantini", at: [101_391.5, -13_283.4], m2: 1.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Bruno Galas / Via Foro Boario", at: [101_408.3, -13_179.0], m2: 3.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazzale Giovanni Segantini / Viale delle Magnolie / pedestrian street", at: [101_339.1, -13_218.3], m2: 22.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via San Bernardino / Via Stranfora", at: [101_260.9, -13_428.3], m2: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Vicolo Cieco / Vicolo scale", at: [101_266.5, -13_393.5], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "service street", at: [98_422.9, -9_450.0], m2: 0.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Erto", at: [101_273.8, -13_459.8], m2: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Vicolo Erto", at: [101_289.5, -13_453.2], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Umido", at: [101_277.5, -13_478.1], m2: 2.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Curvo", at: [101_278.1, -13_489.5], m2: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via orbia", at: [101_282.3, -13_618.3], m2: 8.5, why: Why::Fill },
-];
-
-/// Every junction whose streets are all stone is stone all over, but those listed
-/// (`STONE_JUNCTIONS`). A junction is a street's end with another street within 9 m, ends
-/// closer than 8 m to each other counted once; its streets are those with a point within 9 m,
-/// and it is asked every 0.5 m within 9 m on the junction's paving. Every one that fails is
-/// named.
-#[test]
-fn stone_junctions_are_stone() {
-    use m7_scene::format::surf;
-    const REACH: f64 = 9.0;
-    const APART: f64 = 8.0;
-    const STEP: f64 = 0.5;
-    let mut faults: Vec<String> = Vec::new();
-    for id in [SceneId::TusaCefalu, SceneId::Busa] {
-        let Ok(road) = scene::road(id) else {
-            println!("{id:?}: no scene file, skipped");
-            continue;
-        };
-        let (t, roads) = (&road.terrain, &road.scene.roads);
-        let near = |a: [f64; 2], b: [f64; 2], r: f64| (a[0] - b[0]).hypot(a[1] - b[1]) < r;
-        let untagged = |ri: usize| roads[ri].osm.iter().any(|w| UNTAGGED_BETWEEN_STONE.contains(w));
-        let mut seen: Vec<[f64; 2]> = Vec::new();
-        let mut found: Vec<([f64; 2], String, f64, Why)> = Vec::new();
-        for e in roads.iter().filter(|r| r.kind == RoadKind::Street).flat_map(|r| [r.samples.first(), r.samples.last()]).flatten() {
-            if seen.iter().any(|&p| near(p, e.p, APART)) {
-                continue;
-            }
-            let at: Vec<(usize, u8)> = roads.iter().enumerate().flat_map(|(ri, r)| r.samples.iter().filter(|s| near(s.p, e.p, REACH)).map(move |s| (ri, s.surf))).collect();
-            let meet: std::collections::BTreeSet<usize> = at.iter().map(|a| a.0).collect();
-            if meet.len() < 2 {
-                continue;
-            }
-            seen.push(e.p);
-            if !at.iter().all(|&(ri, s)| s == surf::STONE || untagged(ri)) {
-                continue;
-            }
-            let n = (REACH / STEP) as i32;
-            let (mut fill, mut lane) = (0, 0);
-            for (i, k) in (-n..=n).flat_map(|i| (-n..=n).map(move |k| (i, k))) {
-                let p = [e.p[0] + STEP * i as f64, e.p[1] + STEP * k as f64];
-                if !near(p, e.p, REACH) || t.patch_sdf(p[0], p[1]).is_none_or(|(_, d)| d > 0.0) {
-                    continue;
-                }
-                match t.surface(p[0], p[1]) {
-                    (Surface::Asphalt, None) => fill += 1,
-                    // (a street further off reaching in keeps its own surface)
-                    (Surface::Asphalt, Some(h)) if untagged(h.road) || h.lat.surf == surf::STONE => lane += 1,
-                    _ => {}
-                }
-            }
-            let m2 = STEP * STEP * (fill + lane) as f64;
-            let mut names: Vec<&str> = meet.iter().map(|&ri| roads[ri].name.as_str()).collect();
-            names.sort();
-            names.dedup();
-            found.push((e.p, names.join(" / "), m2, if lane > 0 { Why::Untagged } else { Why::Fill }));
-        }
-        let rows: Vec<&StoneJunction> = STONE_JUNCTIONS.iter().filter(|r| r.scene == id).collect();
-        let of = |p: [f64; 2]| rows.iter().filter(|r| near(r.at, p, APART)).min_by(|a, b| (a.at[0] - p[0]).hypot(a.at[1] - p[1]).total_cmp(&(b.at[0] - p[0]).hypot(b.at[1] - p[1])));
-        println!("{id:?}: {} junctions, {} of stone streets alone, {} of them with asphalt", seen.len(), found.len(), found.iter().filter(|j| j.2 > 0.0).count());
-        for (p, name, m2, why) in &found {
-            match of(*p) {
-                None if *m2 > 0.0 => faults.push(format!("{id:?} {name} at [{:.1}, {:.1}]: {m2} m2 of asphalt ({why:?})", p[0], p[1])),
-                Some(r) if *m2 == 0.0 => faults.push(format!("{id:?} {}: stone all over, remove its row", r.name)),
-                Some(r) if *m2 != r.m2 => faults.push(format!("{id:?} {}: {m2} m2 of asphalt, {} listed{}", r.name, r.m2, if *m2 < r.m2 { ": lower its figure" } else { "" })),
-                Some(r) if *why != r.why => faults.push(format!("{id:?} {}: {why:?}, listed as {:?}", r.name, r.why)),
-                _ => {}
-            }
-        }
-        for r in &rows {
-            if !found.iter().any(|j| near(r.at, j.0, APART)) {
-                faults.push(format!("{id:?} {}: no junction of stone streets at {:?} any more, remove its row", r.name, r.at));
-            }
-        }
-    }
-    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
-}
-
-/// A square paved in setts is stone wherever no street runs over it, also where a street's
-/// lane would run on past its last point: in Piazza Duomo, Cefal\u{f9}, a block of 4 m by 3 m
-/// past the ends of Via Mandralisca and Corso Ruggero was asphalt.
-#[test]
-fn setts_squares_are_stone_past_the_streets_ends() {
-    use m7_scene::format::paint;
-    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-        println!("no scene file, skipped");
-        return;
-    };
-    let t = &road.terrain;
-    let (mut asphalt, mut past, mut squares) = (Vec::new(), 0, 0);
-    for q in road.scene.paint.iter().filter(|q| q.kind == paint::SETTS) {
-        squares += 1;
-        let bb = crate::road_view::bbox2(q.pts.iter().copied());
-        for (i, k) in (0..((bb[1] - bb[0]) / 0.5) as i32).flat_map(|i| (0..((bb[3] - bb[2]) / 0.5) as i32).map(move |k| (i, k))) {
-            let p = [bb[0] + 0.5 * i as f64, bb[2] + 0.5 * k as f64];
-            if !m7_scene::backfill::inside_ring(&q.pts, p) || t.patch_sdf(p[0], p[1]).is_none_or(|(_, d)| d > 0.0) {
-                continue;
-            }
-            let hits = t.hits(p[0], p[1]);
-            let lane = |h: &m7_scene::terrain::Hit| h.d.abs() <= h.lat.asphalt(h.d) + m7_scene::terrain::SQUARE_EDGE;
-            if hits.iter().flatten().any(|h| h.beyond == 0.0 && lane(h)) {
-                continue;
-            }
-            past += hits.iter().flatten().any(lane) as usize;
-            if t.surface(p[0], p[1]).0 == Surface::Asphalt {
-                asphalt.push(p);
-            }
-        }
-    }
-    println!("{squares} squares in setts, {past} places in them past a street's end");
-    assert!(squares == 0 || past > 100, "only {past} places past a street's end");
-    assert!(asphalt.is_empty(), "asphalt at {} places in squares paved in setts: {:?}", asphalt.len(), &asphalt[..asphalt.len().min(12)]);
-}
-
-/// The ramps on the one deck of road bridges side by side at the junction near the
-/// route's km 11.6 (`Scene::bridge_groups`; roads 25, 26 and 29), each driven end to end
-/// both ways at 40 km/h with the game's loop and every obstacle: no contact with a wall, no
-/// wheel off the paving, no underbody contact, no fault, the car upright throughout.
-#[test]
-#[ignore]
-fn ramp_bridges_both_ways() {
-    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-        return;
-    };
-    if road.scene.bridge_groups.is_empty() {
-        eprintln!("no bridge groups in this scene: ramp drives skipped");
-        return;
-    }
-    let t = &road.terrain;
-    let layout = Layout::road_scene(&road);
-    let mut sim = Sim::new();
-    sim.set_scene(SceneId::TusaCefalu).expect("road scene");
-    let mut runs = Vec::new();
-    for ri in [25usize, 26, 29, 44] {
-        let (lo, hi) = open_range(t, ri, 3.0);
-        for (a, b, way) in [(lo, hi, "+"), (hi, lo, "-")] {
-            let mut path = Path::new(ribbon_path(t, ri, a, b, 0.0));
-            path.v = 40.0;
-            let name = format!("road {ri} {} {way}", road.scene.roads[ri].name);
-            let r = drive(&road, &layout, &mut sim, &name, &path);
-            println!("  {name}: min up {:.3}", r.min_up);
-            runs.push(r);
-        }
-    }
-    // Through the node south of the deck (-81515.8, -37163.9), where roads 29, 32, 35, 36, 42
-    // and 44 meet next to it: on each of them, both ways, into the node and on along the
-    // ribbon that leaves it straightest.
-    let node = [-81515.8, -37163.9];
-    let at_node = |ri: usize| {
-        let ss = t.samples(ri);
-        let d = |q: &m7_scene::RoadSample| (q.p[0] - node[0]).hypot(q.p[1] - node[1]);
-        (d(&ss[0]) < 1.0, d(&ss[ss.len() - 1]) < 1.0)
-    };
-    let meets = [32usize, 29, 36, 35, 42, 44];
-    if meets.iter().all(|&ri| {
-        ri < road.scene.roads.len() && {
-            let e = at_node(ri);
-            e.0 || e.1
-        }
-    }) {
-        // (far end and node end of each, in stations)
-        let span = |ri: usize| {
-            let (lo, hi) = open_range(t, ri, 3.0);
-            let ss = t.samples(ri);
-            if at_node(ri).0 {
-                (hi.min(ss[0].s + 30.0), ss[0].s)
-            } else {
-                (lo.max(ss[ss.len() - 1].s - 30.0), ss[ss.len() - 1].s)
-            }
-        };
-        for pair in meets.chunks(2) {
-            for (a, b) in [(pair[0], pair[1]), (pair[1], pair[0])] {
-                let (fa, na) = span(a);
-                let (fb, nb) = span(b);
-                let mut pts = ribbon_path(t, a, fa, na, 0.0);
-                pts.extend(ribbon_path(t, b, nb + (fb - nb).signum() * 2.0, fb, 0.0));
-                let mut path = Path::new(pts);
-                path.v = 25.0;
-                let name = format!("node: road {a} into road {b}");
-                let r = drive(&road, &layout, &mut sim, &name, &path);
-                println!("  {name}: min up {:.3}", r.min_up);
-                runs.push(r);
-            }
-        }
-    } else {
-        eprintln!("the node's roads are not where they were: node drives skipped");
-    }
-    let bad = report(&runs);
-    let tilted = runs.iter().filter(|r| r.min_up < 0.9).count();
-    assert!(
-        bad == 0 && tilted == 0,
-        "{bad} ramp drives not clean, {tilted} tilted"
-    );
-}
-
-#[test]
-#[ignore]
-fn village_every_street_both_ways() {
-    let only = std::env::var("VILLAGE_ONLY").ok();
-    let Some(mut runs) = run_all(only.as_deref()) else {
-        return;
-    };
-    // (the 14 m turn-round lane by (-88606, -39404) in Cefalù, 4 m in radius: the scripted
-    // car needs two goes, swings 3 m off the lane onto the head of the street beside it, a
-    // ramp of 28 %, and its underbody brushes the crest: 102 ticks, at most 0.5 kN)
-    let lane = scene::road(SceneId::TusaCefalu).ok().and_then(|road| {
-        let t = &road.terrain;
-        (1..t.road_count()).find(|&ri| t.road_length(ri) < 25.0 && t.nearest_on(ri, -88606.9, -39404.1).is_some_and(|x| x.1.abs() < 0.5))
-    });
-    let lane = lane.map(|ri| format!("{ri} "));
-    for r in runs.iter_mut().filter(|r| lane.as_ref().is_some_and(|l| r.name.trim_start().starts_with(l.as_str())) && r.name.contains(" - (") && r.under <= 150) {
-        println!("{}: underbody {} ticks, the known brush", r.name, r.under);
-        r.under = 0;
-    }
-    assert_eq!(
-        report(&runs),
-        0,
-        "village drives with contact, off the paving, underbody contact or faults"
-    );
-}
-
-/// Every street of a scene near one of its places end to end in both directions: the
-/// drives whose path comes within `VILLAGE_RADIUS` metres (default 800) of the place named
-/// `VILLAGE_NEAR`, in the scene `VILLAGE_SCENE` (a scene key) read from `M7_SCENES`
-/// (the scene pack's file). Without `VILLAGE_SCENE` and `VILLAGE_NEAR` it
-/// says so and passes; with one of them, or a value it cannot use, or no such scene, place
-/// or street, it fails.
-///
-///     VILLAGE_SCENE=KEY VILLAGE_NEAR=PLACE cargo test --release -p m7-app village_near_a_place -- --ignored --nocapture
-#[test]
-#[ignore]
-fn village_near_a_place_every_street_both_ways() {
-    let only = std::env::var("VILLAGE_ONLY").ok();
-    let (scene_key, place) = (
-        std::env::var("VILLAGE_SCENE").ok(),
-        std::env::var("VILLAGE_NEAR").ok(),
-    );
-    let (scene_key, place) = match (scene_key, place) {
-        (None, None) => {
-            eprintln!(
-                "VILLAGE_SCENE (a scene key) and VILLAGE_NEAR (a place's name) not set: skipped"
-            );
-            return;
-        }
-        (Some(k), Some(p)) => (k, p),
-        _ => panic!("VILLAGE_SCENE and VILLAGE_NEAR go together"),
-    };
-    let id = SceneId::parse(&scene_key)
-        .unwrap_or_else(|| panic!("VILLAGE_SCENE={scene_key:?}: not a scene key"));
-    let radius: f64 = match std::env::var("VILLAGE_RADIUS") {
-        Ok(v) => match v.parse::<f64>() {
-            Ok(r) if r.is_finite() && r > 0.0 => r,
-            _ => panic!("VILLAGE_RADIUS={v:?}: a distance in metres above 0"),
-        },
-        Err(_) => 800.0,
-    };
-    let road = scene::road(id).unwrap_or_else(|e| panic!("{}: {e}", id.key()));
-    let centre = match road.scene.places.iter().find(|p| p.name == place) {
-        Some(p) => p.p,
-        None => panic!("no place {place:?} in {}", id.key()),
-    };
-    let near = |p: &Path| {
-        p.pts
-            .iter()
-            .any(|q| (q[0] - centre[0]).hypot(q[1] - centre[1]) < radius)
-    };
-    let runs = run_scene(id, only.as_deref(), &near)
-        .unwrap_or_else(|| panic!("{}: no streets in the scene", id.key()));
-    assert!(!runs.is_empty(), "no streets within {radius} m of {place}");
-    assert_eq!(
-        report(&runs),
-        0,
-        "street drives with contact, off the paving, underbody contact or faults"
-    );
-}
-
-/// Every one-way village street gets its direction arrows (at least one outside the
-/// junction patches); every bollard of the scene is an obstacle in the game's layout.
-#[test]
-#[ignore]
-fn village_oneway_arrows_and_solid_bollards() {
-    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-        return;
-    };
-    let t = road.terrain.as_ref();
-    let rects = crate::junction_view::patch_rects(t);
-    let (mut oneway, mut arrows, mut bare) = (0, 0, Vec::new());
-    for (ri, r) in road.scene.roads.iter().enumerate() {
-        if r.kind != RoadKind::Street || !r.oneway {
-            continue;
-        }
-        oneway += 1;
-        let st = crate::road_view::arrow_stations(t, ri, &rects);
-        arrows += st.len();
-        if st.is_empty() {
-            bare.push(format!("{ri} {}", r.name));
-        }
-    }
-    let layout = Layout::road_scene(&road);
-    let posts: Vec<_> = road
-        .scene
-        .walls
-        .iter()
-        .filter(|w| {
-            w.kind == m7_scene::format::wall::FREE
-                && w.pts.len() == 2
-                && (w.pts[0][0] - w.pts[1][0]).hypot(w.pts[0][1] - w.pts[1][1]) < 0.2
-        })
-        .collect();
-    let solid = posts
-        .iter()
-        .filter(|w| layout.obstacles.iter().any(|o| matches!(o.shape, crate::layout::Shape::Segment { a, .. } if (a[0] - w.pts[0][0]).abs() < 1e-9 && (a[1] - w.pts[0][1]).abs() < 1e-9)))
-        .count();
-    println!("one-way streets {oneway}, arrows {arrows}, without an arrow: {bare:?}; bollards {}, solid {solid}", posts.len());
-    assert!(oneway > 0 && bare.is_empty());
-    assert_eq!(solid, posts.len());
-}
-
-/// The game's own simulation step (`Sim::tick`: the car on the scene's terrain with every
-/// obstacle of the village's layout, buildings, walls, bollards, rails) at three places in
-/// the village: at least 5,000 steps per second on one core.
-#[test]
-#[ignore]
-fn village_physics_throughput_with_obstacles() {
-    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-        return;
-    };
-    let layout = Layout::road_scene(&road);
-    let t = &road.terrain;
-    let p = crate::road_eval::road_setup();
-    let mut worst = f64::INFINITY;
-    for (name, ri_name, s) in [
-        ("Via Nazario Sauro", "Via Nazario Sauro", 100.0),
-        ("Via Castello (setts)", "Via Castello", 20.0),
-        ("Via Messina", "Via Messina", 30.0),
-    ] {
-        let Some(ri) = road.scene.roads.iter().position(|r| r.name == ri_name) else {
-            continue;
-        };
-        let (a, _, _) = t.road_point(ri, s, 0.0);
-        let (b, _, _) = t.road_point(ri, s + 2.0, 0.0);
-        let mut sim = Sim::new();
-        sim.cars[0].car = Car::new(p.clone());
-        sim.terrain = t.clone();
-        sim.cars[0].car.set_terrain(sim.terrain.clone());
-        sim.layout = layout.clone();
-        let level = t
-            .nearest_section(a[0], a[1])
-            .map_or(f64::INFINITY, |(ri, s, d, _)| t.design_y(ri, s, d));
-        sim.teleport_level(0, a, -(b[1] - a[1]).atan2(b[0] - a[0]), level);
-        let input = RawInput {
-            brake: 0.3,
-            direct_pedals: true,
-            direct_steer: true,
-            ..Default::default()
-        };
-        let n = 20_000;
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            sim.tick(&input);
-        }
-        let rate = n as f64 / t0.elapsed().as_secs_f64();
-        let near = layout
-            .obstacles
-            .iter()
-            .filter(|o| match o.shape {
-                crate::layout::Shape::Segment { a: q, .. } => {
-                    (q[0] - a[0]).hypot(q[1] - a[1]) < 30.0
-                }
-                _ => false,
-            })
-            .count();
-        println!("village physics with obstacles at {name}: {rate:.0} steps/s ({near} obstacles within 30 m, {} in the layout)", layout.obstacles.len());
-        worst = worst.min(rate);
-    }
-    assert!(worst >= 5000.0, "{worst}");
-}
-
-/// A tour of the village, the game's own loop with every obstacle, in six legs (see the
-/// comments below; the car is turned round at the quay between them). Contact, wheels off the paving, underbody contact and
-/// faults are logged; none is allowed.
-#[test]
-#[ignore]
-fn village_tour() {
-    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-        return;
-    };
-    let sc = &road.scene;
-    let t = road.terrain.as_ref();
-    let street = |name: &str, near: [f64; 2]| {
-        (0..sc.roads.len())
-            .filter(|&ri| sc.roads[ri].kind == RoadKind::Street && sc.roads[ri].name == name)
-            .min_by(|&a, &b| {
-                let d = |ri: usize| {
-                    t.nearest_on(ri, near[0], near[1])
-                        .map_or(f64::INFINITY, |o| {
-                            o.1.abs()
-                                + (o.0
-                                    - o.0.clamp(
-                                        t.samples(ri)[0].s,
-                                        t.samples(ri)[t.samples(ri).len() - 1].s,
-                                    ))
-                                .abs()
-                        })
-                };
-                d(a).total_cmp(&d(b))
-            })
-    };
-    // A ribbon from the station nearest `a` to the station nearest `b` (inside its open range).
-    let rib = |ri: usize, a: [f64; 2], b: [f64; 2]| {
-        let (lo, hi) = open_range(t, ri, 3.0);
-        let s = |p: [f64; 2]| {
-            t.nearest_on(ri, p[0], p[1])
-                .map_or(lo, |o| o.0.clamp(lo, hi))
-        };
-        ribbon_path(t, ri, s(a), s(b), 0.0)
-    };
-    // The SS113 from the station nearest `a` (8 m past it) to the one nearest `b` (8 m short), in its right lane.
-    let ss113 = |a: [f64; 2], b: [f64; 2], before: f64, after: f64| {
-        let s = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).map_or(0.0, |o| o.0);
-        let (sa, sb) = (s(a), s(b));
-        let dir = (sb - sa).signum();
-        let (s0, s1) = (sa - dir * before + dir * 8.0, sb + dir * after - dir * 8.0);
-        let n = ((s1 - s0) * dir).max(0.0) as usize;
-        (0..=n)
-            .map(|k| {
-                let s = s0 + dir * k as f64;
-                let q = &t.samples(0)[(s.round().max(0.0) as usize).min(t.samples(0).len() - 1)];
-                let lane = scene::lane_offset(q).max(1.5);
-                t.road_point(0, s, dir * lane).0
-            })
-            .collect::<Vec<_>>()
-    };
-    let names = [
-        ("Via Porto Marina", [-68599.0, -36302.9]),
-        ("Via Stazione", [-68499.0, -36273.9]),
-        ("Via Nazario Sauro", [-68518.9, -36348.9]),
-        ("Via Europa Unita", [-68018.7, -36343.7]),
-        ("Via San Giovanni Bosco", [-67968.7, -36293.7]),
-    ];
-    let mut ids = Vec::new();
-    for (n, p) in names {
-        let Some(ri) = street(n, p) else {
-            eprintln!("no {n}: village tour skipped");
-            return;
-        };
-        ids.push(ri);
-    }
-    let end = |ri: usize, near: [f64; 2]| {
-        let (lo, hi) = open_range(t, ri, 3.0);
-        let (a, b) = (t.road_point(ri, lo, 0.0).0, t.road_point(ri, hi, 0.0).0);
-        if (a[0] - near[0]).hypot(a[1] - near[1]) < (b[0] - near[0]).hypot(b[1] - near[1]) {
-            a
-        } else {
-            b
-        }
-    };
-    let (pm, st, ns, eu, gb) = (ids[0], ids[1], ids[2], ids[3], ids[4]);
-    let pm_top = end(pm, [-68599.0, -36302.9]);
-    let pm_quay = end(pm, [-68800.1, -36186.9]);
-    let sv_low = end(st, [-68564.0, -36355.9]);
-    let st_top = end(st, [-68414.9, -36203.8]);
-    let ns_far = end(ns, [-68116.8, -36318.8]);
-    let eu_far = end(eu, [-67927.7, -36365.7]);
-    let gb_top = end(gb, [-68010.7, -36241.7]);
-    let s_pm = t.nearest_on(0, pm_top[0], pm_top[1]).map_or(0.0, |o| o.0);
-    let s_gb = t.nearest_on(0, gb_top[0], gb_top[1]).map_or(0.0, |o| o.0);
-    let dir = (s_gb - s_pm).signum();
-    // Leg 1: 300 m of the SS113 towards the village, down Via Porto Marina to the harbour.
-    let pre = t.road_point(0, s_pm - 300.0 * dir, 0.0).0;
-    let mut leg1: Vec<[f64; 2]> = Vec::new();
-    leg1.extend(ss113(pre, pm_top, 0.0, 0.0));
-    leg1.extend(rib(pm, pm_top, pm_quay));
-    // Leg 2 (the car turned round at the quay: this driver does no three-point turns): back
-    // up Via Porto Marina, along the SS113 through the village to Via San Giovanni Bosco,
-    // down it (30 %), Via Europa Unita, Via Nazario Sauro through the lower town to the
-    // station junction, up Via Stazione to the SS113 and 300 m on.
-    let mut leg2: Vec<[f64; 2]> = Vec::new();
-    leg2.extend(rib(pm, pm_quay, pm_top));
-    leg2.extend(ss113(pm_top, gb_top, 0.0, 0.0));
-    leg2.extend(rib(gb, gb_top, eu_far));
-    leg2.extend(rib(eu, eu_far, ns_far));
-    leg2.extend(rib(ns, ns_far, sv_low));
-    leg2.extend(rib(st, sv_low, st_top));
-    let s_st = t.nearest_on(0, st_top[0], st_top[1]).map_or(0.0, |o| o.0);
-    let post = t.road_point(0, s_st + 300.0 * dir, 0.0).0;
-    leg2.extend(ss113(st_top, post, 0.0, 0.0));
-    // The old centre is a knot of hairpins (Via Turrisi's lower arm, the Via Medici /
-    // Via Turrisi V) and dead ends, so it is driven in four legs, the car turned round at
-    // each dead end. Leg 3: from the SS113 300 m past Via Stazione (leg 2 backwards) down it to the
-    // station junction, west along the service street under the old town, up Via Littorio
-    // and along Via Alesa to its end. Leg 4: back along Via Alesa and on along Via Messina
-    // to its end. Leg 5: from the SS113 300 m before Via Castello up it to the Via Turrisi
-    // corner and on along Via Castello to the castle. Leg 6: back to the corner and down
-    // Via Turrisi to Via Medici.
-    let old = [
-        ("service street", [-68650.0, -36438.0]),
-        ("Via Littorio", [-68659.0, -36428.0]),
-        ("Via Alesa", [-68684.0, -36431.0]),
-        ("Via Messina", [-68639.0, -36389.0]),
-        ("Via Castello", [-68734.0, -36464.0]),
-        ("Via Castello", [-68714.0, -36514.0]),
-        ("Via Turrisi", [-68721.0, -36454.0]),
-    ];
-    let mut oid = Vec::new();
-    for (n, p) in old {
-        let Some(ri) = street(n, p) else {
-            eprintln!("no {n}: village tour skipped");
-            return;
-        };
-        oid.push(ri);
-    }
-    let (sv, li, al, me, ca, mut cs, tu) = (oid[0], oid[1], oid[2], oid[3], oid[4], oid[5], oid[6]);
-    // (The arm to the castle: the other Via Castello ribbon, if the nearest-street lookup
-    // picked the same one twice.)
-    if cs == ca {
-        if let Some(r) = (0..sc.roads.len()).find(|&r| {
-            r != ca && sc.roads[r].kind == RoadKind::Street && sc.roads[r].name == "Via Castello"
-        }) {
-            cs = r;
-        }
-    }
-    let li_low = end(li, [-68650.0, -36438.0]);
-    let li_top = end(li, [-68667.0, -36417.0]);
-    let al_end = end(al, [-68700.0, -36444.0]);
-    let me_end = end(me, [-68613.0, -36361.9]);
-    let ca_low = end(ca, [-68744.0, -36442.0]);
-    let corner = end(ca, [-68725.0, -36485.0]);
-    let castle = end(cs, [-68704.0, -36541.0]);
-    let tu_low = end(tu, [-68721.0, -36438.0]);
-    let s_ca = t.nearest_on(0, ca_low[0], ca_low[1]).map_or(0.0, |o| o.0);
-    let pre3 = t.road_point(0, s_st + 300.0 * dir, 0.0).0;
-    let pre5 = t.road_point(0, s_ca - 300.0 * dir, 0.0).0;
-    let mut leg3: Vec<[f64; 2]> = Vec::new();
-    leg3.extend(ss113(pre3, st_top, 0.0, 0.0));
-    leg3.extend(rib(st, st_top, sv_low));
-    leg3.extend(rib(sv, sv_low, li_low));
-    leg3.extend(rib(li, li_low, li_top));
-    leg3.extend(rib(al, li_top, al_end));
-    let mut leg4: Vec<[f64; 2]> = Vec::new();
-    leg4.extend(rib(al, al_end, li_top));
-    leg4.extend(rib(me, li_top, me_end));
-    // (Stopping 8 m short of Via Messina's dead end, a wall across it.)
-    leg4.truncate(leg4.len().saturating_sub(8));
-    let mut leg5: Vec<[f64; 2]> = Vec::new();
-    leg5.extend(ss113(pre5, ca_low, 0.0, 0.0));
-    leg5.extend(rib(ca, ca_low, corner));
-    leg5.extend(rib(cs, corner, castle));
-    let mut leg6: Vec<[f64; 2]> = Vec::new();
-    leg6.extend(rib(cs, castle, corner));
-    leg6.extend(rib(tu, corner, tu_low));
-    // (Resampled every metre across the joins.)
-    let resample = |pts: &[[f64; 2]]| {
-        let mut path: Vec<[f64; 2]> = vec![pts[0]];
-        let mut carry = 0.0;
-        for w in pts.windows(2) {
-            let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
-            let mut u = 1.0 - carry;
-            while u <= len {
-                let f = u / len;
-                path.push([
-                    w[0][0] + f * (w[1][0] - w[0][0]),
-                    w[0][1] + f * (w[1][1] - w[0][1]),
-                ]);
-                u += 1.0;
-            }
-            carry = len - (u - 1.0);
-        }
-        // (Corners at the joins rounded: a running mean over 7 m, twice.)
-        for _ in 0..2 {
-            let n = path.len();
-            path = (0..n)
-                .map(|i| {
-                    let r = i.saturating_sub(3)..(i + 4).min(n);
-                    let k = r.len() as f64;
-                    let c = path[r]
-                        .iter()
-                        .fold([0.0, 0.0], |a, q| [a[0] + q[0], a[1] + q[1]]);
-                    [c[0] / k, c[1] / k]
-                })
-                .collect();
-        }
-        path
-    };
-    let layout = Layout::road_scene(&road);
-    let mut sim = Sim::new();
-    let r1 = drive(
-        &road,
-        &layout,
-        &mut sim,
-        "village tour 1: SS113, harbour",
-        &Path::new(resample(&leg1)),
-    );
-    let r2 = drive(
-        &road,
-        &layout,
-        &mut sim,
-        "village tour 2: harbour, SS113, up and down the hill, lower town, SS113",
-        &Path::new(resample(&leg2)),
-    );
-    let r3 = drive(
-        &road,
-        &layout,
-        &mut sim,
-        "village tour 3: SS113, Via Stazione, Via Littorio, Via Alesa",
-        &Path::new(resample(&leg3)),
-    );
-    let r4 = drive(
-        &road,
-        &layout,
-        &mut sim,
-        "village tour 4: Via Alesa, Via Messina",
-        &Path::new(resample(&leg4)),
-    );
-    let r5 = drive(
-        &road,
-        &layout,
-        &mut sim,
-        "village tour 5: SS113, Via Castello to the castle",
-        &Path::new(resample(&leg5)),
-    );
-    let r6 = drive(
-        &road,
-        &layout,
-        &mut sim,
-        "village tour 6: Via Castello, Via Turrisi to Via Medici",
-        &Path::new(resample(&leg6)),
-    );
-    let run = [r1, r2, r3, r4, r5, r6];
-    assert_eq!(
-        report(&run),
-        0,
-        "village tour with contact, off the paving, underbody contact or faults"
-    );
-}
-
 /// The path's sharpest U-turn (heading change over 2.5 rad within 18 m) re-drawn as a
 /// keyhole where the paving allows (see `plans`).
 fn keyhole(
@@ -2393,90 +1529,66 @@ fn keyhole(
     (pts.to_vec(), w.to_vec())
 }
 
-/// Points every metre along a polyline, the corners at its joins rounded (a running mean
-/// over 7 m, twice).
-fn resample_rounded(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
-    let mut path: Vec<[f64; 2]> = vec![pts[0]];
-    let mut carry = 0.0;
-    for w in pts.windows(2) {
-        let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
-        let mut u = 1.0 - carry;
-        while u <= len {
-            let f = u / len;
-            path.push([
-                w[0][0] + f * (w[1][0] - w[0][0]),
-                w[0][1] + f * (w[1][1] - w[0][1]),
-            ]);
-            u += 1.0;
-        }
-        carry = len - (u - 1.0);
-    }
-    for _ in 0..2 {
-        let n = path.len();
-        path = (0..n)
-            .map(|i| {
-                let r = i.saturating_sub(3)..(i + 4).min(n);
-                let k = r.len() as f64;
-                let c = path[r]
-                    .iter()
-                    .fold([0.0, 0.0], |a, q| [a[0] + q[0], a[1] + q[1]]);
-                [c[0] / k, c[1] / k]
-            })
-            .collect();
-    }
-    path
+/// Every street of the made-up town, end to end in both directions.
+#[test]
+fn village_made_up_every_street_both_ways() {
+    let road = Arc::new(RoadScene::made(crate::made::town()));
+    let runs = run_all(&road, &|_| true);
+    assert!(std::env::var_os("VILLAGE_ONLY").is_some() || runs.len() >= 14, "{} drives", runs.len());
+    assert_eq!(report(&runs), 0, "street drives with contact, off the paving, underbody contact or faults");
 }
 
-/// Torre Selichente's gravel drive (a made-up street of the scene file): from the SS113
-/// (westbound, turning off right) down to the tower's yard, and from the yard back up onto the SS113 eastbound; gravel counts as a surface to drive on, the rest as in the
-/// village drives (no obstacle contact, no underbody contact, no fault, not stuck).
+/// The game's own simulation step (`Sim::tick`: the car on the town's ground among its obstacles) with the brakes on, on
+/// an asphalt street, on setts and in a junction of streets in setts: printed; at least 5,000 steps a second on one core
+/// when timings are asserted.
 #[test]
-#[ignore = "drives a minute; reads the scene file"]
-fn torre_drive_both_ways() {
-    let road = match scene::road(SceneId::TusaCefalu) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("{e}: Torre Selichente drive skipped");
-            return;
+fn village_steps_a_second() {
+    let road = RoadScene::made(crate::made::town());
+    let m = crate::made::middle(crate::made::cell());
+    let timed = std::env::var_os("M7_PERF_ASSERT").is_some();
+    let n = if timed { 20_000 } else { 2_000 };
+    for (name, at) in [("asphalt", [30.0, 280.0]), ("setts", [30.0, 160.0]), ("a junction in setts", [60.0, 160.0])] {
+        let p = [m[0] + at[0], m[1] + at[1]];
+        let mut sim = Sim::on(&road);
+        sim.cars[0].car = Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        let level = road.terrain.nearest_section(p[0], p[1]).map(|(ri, s, d, _)| road.terrain.design_y(ri, s, d)).expect("a street there");
+        sim.teleport_level(0, p, 0.0, level);
+        let input = RawInput { brake: 0.3, direct_pedals: true, direct_steer: true, ..Default::default() };
+        let t0 = std::time::Instant::now();
+        for _ in 0..n {
+            sim.tick(&input);
         }
-    };
-    let t = &road.terrain;
-    let lane = [(6352.1, 714.1), (6340.0, 703.0), (6322.0, 694.0), (6305.0, 688.0), (6296.0, 679.0), (6294.0, 670.0), (6299.0, 663.0), (6310.0, 660.0), (6320.0, 660.0)];
-    // (its points in UTM metres about the scene's origin, carried into the scene's frame)
-    use m7_scene::geo::{LocalFrame, Tangent};
-    let hand = LocalFrame::utm([424250.78983527434, 4208385.456292882], 33);
-    let frame = LocalFrame::of_tangent(Tangent::cells(38.02, 14.137), 33);
-    let lane: Vec<[f64; 2]> = lane.iter().map(|&(x, z)| frame.to_local(hand.to_utm([x, z]))).collect();
-    let mid = lane[lane.len() / 2];
-    let Some(ri) = (1..t.road_count()).find(|&ri| {
-        t.nearest_on(ri, mid[0], mid[1])
-            .is_some_and(|x| x.1.abs() < 2.0)
-    }) else {
-        panic!("no ribbon for Torre Selichente's drive");
-    };
-    let (lo, hi) = open_range(t, ri, 3.0);
-    let Some((s0, _, _)) = t.nearest_on(0, lane[0][0], lane[0][1]) else {
-        return;
-    };
-    // (the lane's low end is the yard: its stations run from the SS113 down)
-    let mut down = ribbon_path(t, 0, s0 + 80.0, s0 + 12.0, 1.8);
-    down.extend(ribbon_path(t, ri, lo + 6.0, hi, 0.0));
-    let mut up = ribbon_path(t, ri, hi, lo + 6.0, 0.0);
-    up.extend(ribbon_path(t, 0, s0 + 12.0, s0 + 80.0, 1.8));
-    let layout = Layout::road_scene(&road);
-    let mut sim = Sim::new();
-    let mut runs = Vec::new();
-    for (name, pts) in [
-        ("SS113 -> Torre Selichente's drive -> yard", down),
-        ("yard -> drive -> SS113", up),
-    ] {
-        let mut path = Path::new(resample_rounded(&pts));
-        path.gravel = true;
-        runs.push(drive(&road, &layout, &mut sim, name, &path));
+        let rate = n as f64 / t0.elapsed().as_secs_f64();
+        println!("{name}: {rate:.0} steps/s, {} obstacles in the town", sim.layout.obstacles.len());
+        // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
+        assert!(!timed || rate >= 5000.0, "{name}: only {rate:.0} steps/s");
     }
-    assert_eq!(
-        report(&runs),
-        0,
-        "Torre Selichente's drive with contact, off the drive, underbody contact or faults"
-    );
+}
+
+/// Every street near a place of a folder of bricks, end to end in both directions: the drives, in
+/// the brick that holds the place, whose path comes within `VILLAGE_RADIUS` metres (default 800) of
+/// it. `M7_WORLD`: the folder; `VILLAGE_NEAR`: the place's name, as the bricks have it.
+#[test]
+#[ignore = "needs a folder of bricks in $M7_WORLD and a place of it in $VILLAGE_NEAR; minutes"]
+fn village_near_a_place_every_street_both_ways() {
+    use crate::world_bricks::Bricks;
+    let root = crate::world_store::folder().expect("a folder of bricks (M7_WORLD)");
+    let name = std::env::var("VILLAGE_NEAR").expect("a place's name (VILLAGE_NEAR)");
+    let radius: f64 = std::env::var("VILLAGE_RADIUS").map_or(800.0, |v| v.parse().expect("VILLAGE_RADIUS: metres"));
+    let place = crate::scene::listed(&root).unwrap_or_default().into_iter().find(|p| p.name == name);
+    let place = place.unwrap_or_else(|| panic!("no place {name:?} in {}", root.display()));
+    let regions = Bricks::regions_uncached(&root).unwrap();
+    let b = regions.iter().find(|b| b.brick_cells().contains(&place.brick.id())).expect("the place's brick");
+    let full = b.full(place.brick).unwrap();
+    let road = Arc::new(RoadScene {
+        scene: full.scene.clone(),
+        terrain: Arc::new(m7_scene::SceneTerrain::new(&full.scene)),
+        parked: full.parked.clone(),
+    });
+    let c = b.frame.local_of(m7_scene::s2cell::xyz_of_latlon(place.at[0], place.at[1]));
+    let near = |p: &Path| p.pts.iter().any(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < radius);
+    let runs = run_all(&road, &near);
+    assert!(!runs.is_empty(), "no streets within {radius} m of {name}");
+    assert_eq!(report(&runs), 0, "street drives with contact, off the paving, underbody contact or faults");
 }

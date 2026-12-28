@@ -23,14 +23,10 @@
 //! source's ground when a place there is driven to. The tiles listed, those on this disk, the
 //! places' names and where each area starts. Close in, the places are named; a ring marks an area's start.
 //!
-//! Close in, the tiles on this disk show the map: pictures of the world from straight
-//! above, baked from its own objects (`globe_top`, `m7_scene::topview`).
-//!
 //! Every challenge on the earth (`challenge_list`) has a ring of its own at its start box,
 //! gold with a dark line round it where an area's is white, and its name beside it close
 //! in. A click within a challenge's ring chooses its box: Enter lands the car exactly in
-//! it, facing the run's way (`globe_jump`). Nothing is accepted on arrival: the world
-//! scene has no runs (the coast run is on the tusa-cefalu scene of the pack).
+//! it, facing the run's way (`globe_jump`). Nothing is accepted on arrival.
 //!
 //! A click chooses a place (a pin); Enter drives there, in one camera move from the globe
 //! down to the back of the car (`shot`, `globe_shot`): the world scene becomes the
@@ -46,7 +42,6 @@ use crate::controls::driver::read_keyboard;
 use crate::controls::players::players;
 use crate::controls::{bindings, Function};
 use crate::globe_shot::{DIVE_RATE, DIVE_TO, SLIDE_RATE};
-use crate::globe_top::Tops;
 use crate::globe_world::{Area, Listing, Place, Reader};
 use crate::world_fetch::Side;
 use crate::keymap::fixed_first;
@@ -325,7 +320,7 @@ impl GlobeWorld {
 /// What exists, read through `reader` (`globe_world::list`): the tiles of the bricks
 /// listed are in the cloud's colour, those on this disk in the disk's. Where the bricks
 /// cannot be read, nothing is known and nothing is lit.
-/// Also returned: the listing (for the pictures), and what was found in words.
+/// Also returned: the listing, and what was found in words.
 pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, String) {
     let mut l = crate::globe_world::list(reader);
     let unread = match l.unread.len() {
@@ -337,12 +332,11 @@ pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, Stri
         return (GlobeTiles::default(), GlobeWorld::default(), l, said);
     }
     let said = format!(
-        "{}: {} regions, {} tiles listed, {} of them on this disk, {} pictures from above, {} places, {} areas{unread}",
+        "{}: {} regions, {} tiles listed, {} of them on this disk, {} places, {} areas{unread}",
         reader.name(),
         l.dirs.len(),
         l.tiles.len(),
         l.on_disk.len(),
-        l.pictures.len(),
         l.places.len(),
         l.areas.len(),
     );
@@ -369,7 +363,7 @@ struct Sides(Box<dyn Fn(Side) -> Result<Arc<dyn Reader>, String> + Send + Sync>)
 type Loaded = (GlobeTiles, GlobeWorld, Listing, String);
 
 /// The reading of the world under way (`receive` takes what it hands over), and the
-/// reader, kept for the pictures, for asking what is on this disk and for the jump (None:
+/// reader, kept for asking what is on this disk and for the jump (None:
 /// this side has no bricks).
 #[derive(Resource, Default)]
 struct Source {
@@ -445,7 +439,6 @@ fn switch_side(
     mut source: ResMut<Source>,
     mut tiles: ResMut<GlobeTiles>,
     mut world: ResMut<GlobeWorld>,
-    mut tops: ResMut<Tops>,
     mut left: ResMut<Left>,
 ) {
     let key = bindings::keyboard().fixed_pressed(&keys, Function::GlobeSource) && !notes.holds();
@@ -459,26 +452,21 @@ fn switch_side(
     match std::mem::replace(&mut left.0, keep.then_some(was)) {
         Some(back) => {
             (*source, *tiles, *world) = back;
-            *tops = match (&source.reader, &source.listing) {
-                (Some(r), Some(l)) => Tops::new(r.clone(), l),
-                _ => Tops::default(),
-            };
             (globe.loaded, globe.said, globe.drawn) = (source.listing.is_some(), None, None);
         }
         None => {
             let reader = (sides.0)(globe.side);
-            globe.show(reader, &mut source, &mut tiles, &mut world, &mut tops);
+            globe.show(reader, &mut source, &mut tiles, &mut world);
         }
     }
 }
 
-/// The world as read in the background, taken in: the tiles, the places, the pictures.
+/// The world as read in the background, taken in: the tiles and the places.
 fn receive(
     mut source: ResMut<Source>,
     mut globe: ResMut<Globe>,
     mut tiles: ResMut<GlobeTiles>,
     mut world: ResMut<GlobeWorld>,
-    mut tops: ResMut<Tops>,
 ) {
     use std::sync::mpsc::TryRecvError;
     let got = match source.loading.lock().unwrap().as_ref().map(|r| r.try_recv()) {
@@ -499,7 +487,6 @@ fn receive(
     info!("globe: {said}");
     *tiles = t;
     *world = w;
-    *tops = Tops::new(reader.clone(), &listing);
     globe.loaded = true;
     globe.drawn = None;
     if tiles.cloud.is_empty() {
@@ -664,9 +651,8 @@ impl Globe {
         source: &mut Source,
         tiles: &mut GlobeTiles,
         world: &mut GlobeWorld,
-        tops: &mut Tops,
     ) {
-        (*tiles, *world, *tops) = Default::default();
+        (*tiles, *world) = Default::default();
         self.drawn = None;
         let read = Source::read(reader);
         (self.loaded, self.said) = (read.is_err(), read.as_ref().err().cloned());
@@ -708,7 +694,6 @@ impl Plugin for GlobePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(GlobeTiles::default())
             .insert_resource(GlobeWorld::default())
-            .insert_resource(Tops::default())
             .insert_resource(Source::default())
             .insert_resource(Sides(Box::new(crate::globe_world::reader_of)))
             .init_resource::<Left>()
@@ -793,10 +778,9 @@ fn first_read(
     mut source: ResMut<Source>,
     mut tiles: ResMut<GlobeTiles>,
     mut world: ResMut<GlobeWorld>,
-    mut tops: ResMut<Tops>,
 ) {
     let reader = crate::globe_world::reader_of(globe.side);
-    globe.show(reader, &mut source, &mut tiles, &mut world, &mut tops);
+    globe.show(reader, &mut source, &mut tiles, &mut world);
 }
 
 #[derive(Component)]
@@ -1947,39 +1931,6 @@ fn near_cap(c: Cell, middle: [f64; 3], cap: f64) -> bool {
     g::angle(mid, middle) <= cap + 1.5 * cell_km(c.level) / R
 }
 
-/// A cell's patch for its picture: the patch's corners take the picture's 0 to 1.
-fn picture_mesh(c: Cell) -> Mesh {
-    const N: usize = 4;
-    let (pts, tris) = g::st_patch(c.face, c.st_bounds(), N);
-    let uv: Vec<[f32; 2]> = (0..=N)
-        .flat_map(|j| (0..=N).map(move |i| [i as f32 / N as f32, j as f32 / N as f32]))
-        .collect();
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(
-        Mesh::ATTRIBUTE_POSITION,
-        pts.iter().map(|&d| vertex(d, R)).collect::<Vec<_>>(),
-    )
-    .with_inserted_attribute(
-        Mesh::ATTRIBUTE_NORMAL,
-        pts.iter().map(|&d| vertex(d, 1.0)).collect::<Vec<_>>(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-    .with_inserted_indices(Indices::U32(tris))
-}
-
-/// With a picture under it, a cell keeps its colour (the disk's or the cloud's) as an edge
-/// of this width only [points]: the picture says the rest.
-const PICTURED_EDGE: f64 = 1.5;
-
-/// The share of a cell's area inside that edge, for a cell `wide` points across (never
-/// under a half).
-fn inside_edge(wide: f64) -> f64 {
-    (1.0 - 2.0 * PICTURED_EDGE / wide.max(1.0)).max(0.7).powi(2)
-}
-
 fn lit_cells(tiles: &GlobeTiles, level: u8, middle: [f64; 3], cap: f64) -> Vec<(Cell, f32)> {
     let mut all: std::collections::BTreeMap<Cell, (u32, u32)> = Default::default();
     for c in &tiles.cloud {
@@ -2004,9 +1955,6 @@ fn overlay(
     hud: HudCams,
     old: Query<Entity, With<Overlay>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut tops: ResMut<Tops>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     if !globe.open {
         return;
@@ -2027,70 +1975,16 @@ fn overlay(
     let (middle, cap) = (v.middle(), v.cap(w, h));
     let (strength, cell_level) = levels_for(v, h);
 
-    // The map: the pictures of the cells in view, of the level that suits the zoom (read
-    // in the background, of a download fetched: each appears when it is there).
-    tops.begin();
-    let picture_level = crate::globe_top::level_for(|l| cell_km(l) / v.km_per_point(h));
-    if let Some(level) = picture_level {
-        let cells: Vec<Cell> = tops.cells(level).collect();
-        for c in cells.into_iter().filter(|c| near_cap(*c, middle, cap)) {
-            let shown = tops.get(
-                c,
-                &mut images,
-                &mut meshes,
-                &mut materials,
-                picture_mesh,
-                |image| StandardMaterial {
-                    base_color_texture: Some(image),
-                    ..layer(Color::WHITE, -3.5)
-                },
-            );
-            match shown {
-                Ok(Some(s)) => {
-                    commands.spawn((
-                        Overlay,
-                        Mesh3d(s.mesh.clone()),
-                        MeshMaterial3d(s.material.clone()),
-                        Transform::default(),
-                        RenderLayers::layer(LAYER),
-                        bevy::light::NotShadowCaster,
-                        bevy::light::NotShadowReceiver,
-                    ));
-                }
-                Ok(None) => {}
-                // (being read: this again next frame)
-                Err(()) => globe.drawn = None,
-            }
-        }
-    }
-
     // The lit cells. A tile is in the cloud's colour or the disk's. A coarser cell holding
     // tiles of both is the cloud's colour with a square of the disk's in its middle, as
-    // much of the cell's area as the share of its tiles that are on disk. Over a picture
-    // a cell's colour is an edge round it only: the picture says the rest.
+    // much of the cell's area as the share of its tiles that are on disk.
     let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (cloud, disk) = (linear(CLOUD), linear(DISK));
     for (c, on_disk) in lit_cells(&tiles, cell_level, middle, cap) {
         // (a piece of a cell no longer than a degree, as the lines')
         let n = (cell_km(c.level) / R).to_degrees().ceil().max(1.0) as usize;
-        let pictured = picture_level.is_some_and(|l| c.level >= l && tops.has(c.parent(l)));
-        // (all of one state: its colour as an edge; of both, a coarser cell: the cloud's
-        // as a frame, the middle left to the picture)
-        let whole = on_disk >= 1.0 || on_disk <= 0.0;
-        let (square, frame) = match (pictured, whole) {
-            (true, true) => (Vec::new(), Vec::new()),
-            (true, false) => (Vec::new(), g::cell_inset(c, n, on_disk as f64).1),
-            (false, _) => g::cell_inset(c, n, on_disk as f64),
-        };
-        let edge = match (pictured, whole) {
-            (true, true) => {
-                let wide = cell_km(c.level) / v.km_per_point(h);
-                g::cell_inset(c, n, inside_edge(wide)).1
-            }
-            _ => Vec::new(),
-        };
-        let edge_colour = if on_disk >= 1.0 { disk } else { cloud };
-        for (parts, colour) in [(frame, cloud), (square, disk), (edge, edge_colour)] {
+        let (square, frame) = g::cell_inset(c, n, on_disk as f64);
+        for (parts, colour) in [(frame, cloud), (square, disk)] {
             for (p, t) in parts {
                 let base = pos.len() as u32;
                 pos.extend(p.iter().map(|&d| vertex(d, R)));
@@ -2999,16 +2893,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pictured_cell_keeps_a_thin_edge() {
-        // 1.5 points each side whatever the zoom: of a tile 108 points wide (14 km up) and
-        // one 380 wide (4 km up); a cell too small for that keeps half its area clear.
-        let edge = |wide: f64| wide * (1.0 - inside_edge(wide).sqrt()) / 2.0;
-        assert!((edge(108.0) - PICTURED_EDGE).abs() < 1e-9);
-        assert!((edge(380.0) - PICTURED_EDGE).abs() < 1e-9);
-        assert!((inside_edge(4.0) - 0.49).abs() < 1e-9);
-    }
-
-    #[test]
     fn a_tile_is_driven_to_when_it_is_here_or_can_be_fetched() {
         let here = Cell::of_latlon(45.885, 10.842, TILE);
         let there = Cell::of_latlon(45.95, 10.90, TILE);
@@ -3049,9 +2933,8 @@ mod tests {
              mut globe: ResMut<Globe>,
              mut source: ResMut<Source>,
              mut tiles: ResMut<GlobeTiles>,
-             mut world: ResMut<GlobeWorld>,
-             mut tops: ResMut<Tops>| {
-                globe.show(reader, &mut source, &mut tiles, &mut world, &mut tops);
+             mut world: ResMut<GlobeWorld>| {
+                globe.show(reader, &mut source, &mut tiles, &mut world);
             },
             reader,
         )
@@ -3070,7 +2953,6 @@ mod tests {
         w.init_resource::<Source>();
         w.init_resource::<GlobeTiles>();
         w.init_resource::<GlobeWorld>();
-        w.init_resource::<Tops>();
         w
     }
 
@@ -3098,20 +2980,17 @@ mod tests {
     }
 
     /// Two folders of bricks (the second stands in for the online ones) hold an area of the
-    /// same name, the second's ground some 20 m higher: the car stands on the ground of the
+    /// same name, the second's ground 20 m higher: the car stands on the ground of the
     /// side it was driven to from, and the world left open goes on reading its own folder.
     #[test]
     fn a_jump_lands_on_the_ground_of_the_side_shown() {
         use crate::globe_jump::{start, tests::{apart, standing}, ROAD_REACH};
-        use crate::world_bricks::tests::{made_up_area_moved, scratch};
-        let base = scratch("sides");
+        use crate::world_folders::{town_at, write_areas};
+        let base = crate::world_bricks::tests::scratch("sides");
         let at = [37.98, 14.23];
-        let roots = [("local", 0.0), ("online", -5000.0)].map(|(name, by)| {
-            let root = base.join(name).join(m7_scene::bricks::FOLDER);
-            let t = m7_scene::geo::Tangent::cells(at[0], at[1]);
-            let q = t.latlon_to_local(at[0], at[1]);
-            let (road, h, f) = made_up_area_moved(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0), [by, 0.0]);
-            crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
+        let roots = [("local", 100), ("online", 120)].map(|(name, up)| {
+            let root = base.join(name);
+            write_areas([town_at(at, "South Town", up)], &root);
             root
         });
         let mut w = globe_world_of(Side::Local);
@@ -3133,7 +3012,7 @@ mod tests {
         }
         assert_eq!(opened[0].area, opened[1].area, "the same name in both");
         let higher = heights[1] - heights[0];
-        assert!((12.0..28.0).contains(&higher), "{heights:?}: 20 m and the waves' 3 m either way");
+        assert!((higher - 20.0).abs() < 0.05, "{heights:?}");
         assert!((heights[2] - heights[0]).abs() < 0.05, "{heights:?}: the first side's again");
         // The world of the second side, still held, reads on from its own folder.
         let p = opened[1].frame.local_of(s2cell::xyz_of_latlon(at[0], at[1]));
@@ -3148,7 +3027,7 @@ mod tests {
             m7_physics::terrain::Terrain::height(&*w.terrain, far[0], far[1])
         };
         let (a, b) = (ground(&opened[2]), ground(&opened[1]));
-        assert!((12.0..28.0).contains(&(b - a)), "{a} and {b}");
+        assert!((b - a - 20.0).abs() < 0.05, "{a} and {b}");
 
         // Esc in the dive, the ground still being read: the car lands all the same; driven
         // off meanwhile, it is left where it is.
@@ -3399,18 +3278,13 @@ mod tests {
     fn space_and_the_plate_switch_sides() {
         use bevy::ecs::system::RunSystemOnce;
         use crate::globe_world::Folder;
-        /// A folder of bricks whose list of pictures is read only once it is let go.
+        /// A folder of bricks that is read only once it is let go.
         struct Slow(Folder, Arc<Mutex<()>>, Arc<std::sync::atomic::AtomicUsize>);
         impl Reader for Slow {
-            fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-                // (asked for once in a reading of the one region's one cell)
-                if rel.ends_with(".top.m7l") {
-                    self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    drop(self.1.lock());
-                }
-                self.0.whole(rel)
-            }
             fn fetches(&self) -> bool {
+                // (asked for once in a reading)
+                self.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                drop(self.1.lock());
                 false
             }
             fn home(&self) -> Option<std::path::PathBuf> {
@@ -3422,11 +3296,8 @@ mod tests {
         }
         let gate = Arc::new(Mutex::new(()));
         let held = gate.lock().unwrap();
-        let base = crate::world_bricks::tests::scratch("switch").join(m7_scene::bricks::FOLDER);
-        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
-        let q = t.latlon_to_local(37.98, 14.23);
-        let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-        crate::world_bricks::bake_road(&road, &h, &f, &base, None).unwrap();
+        let base = crate::world_bricks::tests::scratch("switch");
+        crate::world_folders::write_areas([crate::world_folders::town_at([37.98, 14.23], "South Town", 100)], &base);
         let mut w = globe_world_of(Side::Local);
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<crate::globe_jump::Jump>();
@@ -3507,7 +3378,7 @@ mod tests {
         use crate::world_fetch::asked::hosts;
         assert_eq!(crate::world_fetch::own_side(), Side::Local, "M7_WORLD is a folder or a zip, or not set");
         let mut sim = crate::sim::Sim::new();
-        for id in SceneId::PLAYED {
+        for id in SceneId::ALL {
             if id.available() {
                 sim.set_scene(id).unwrap();
             }
@@ -3525,8 +3396,7 @@ mod tests {
             let said = if key {
                 crate::input::next_scene(&mut sim, &runs, &mut Default::default()).map(|_| ())
             } else {
-                // (as the shipped game: a road's ground is the world's bricks)
-                crate::course_run::go_with(&mut runs, &mut sim, coast, false)
+                crate::course_run::go(&mut runs, &mut sim, coast)
             };
             let want = if said.is_ok() { SceneId::World } else { SceneId::Lot };
             assert_eq!(sim.scene, want, "refused with nothing changed, or there: {said:?}");
@@ -3555,7 +3425,7 @@ mod tests {
         assert_eq!(w.resource::<Globe>().side, Side::Online);
         wait(&mut w);
         let asked = hosts();
-        let index = format!("/{}/{}", m7_scene::bricks::FOLDER, m7_scene::bricks::INDEX);
+        let index = format!("/{}/{}/{}", m7_scene::bricks::FOLDER, m7_open_format::FOLDER, m7_scene::object::INDEX);
         assert!(asked.first().is_some_and(|a| a.starts_with("https://") && a.ends_with(&index)), "{asked:?}");
         assert!(w.resource::<Globe>().said.is_some(), "the globe says they could not be read");
     }

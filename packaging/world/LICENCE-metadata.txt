@@ -1,9 +1,11 @@
 7m world scene: licence of the files in this folder (metadata/)
 
 These files are what the authors of the driving game 7m (https://github.com/baol/7m) chose
-for the game themselves, such as the spot where a car starts in a place and the way it
-faces. They hold nothing of the map in osm/ and nothing measured in open/, the folders
-beside this one, which have licences of their own.
+for the game themselves: the spot where a car starts in a place and the way it faces, and
+the point on the earth where a ground of the game's own stands, such as its parking lot,
+by name (which way it lies is the game's own and always the same). They hold nothing of
+the map in osm/ and nothing measured in open/, the folders beside this one, which have
+licences of their own.
 
 Copyright (c) 2026 the 7m authors. Under the licence of the game's own code: the MIT
 License (https://opensource.org/license/mit) or the Apache License, Version 2.0

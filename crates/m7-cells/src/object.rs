@@ -245,14 +245,6 @@ impl<K: Kind> Row<K> {
     }
 }
 
-/// The first and last leaf numbers under a cell: every cell inside it has its number in
-/// this range, every other cell outside it (S2's `range_min`, `range_max`).
-pub fn id_range(c: Cell) -> (u64, u64) {
-    let id = c.id();
-    let lsb = id & id.wrapping_neg();
-    (id - (lsb - 1), id + (lsb - 1))
-}
-
 /// The objects under one level-5 cell, sorted by (cell number, kind).
 #[derive(Clone, Debug, PartialEq)]
 pub struct List<K> {
@@ -309,39 +301,6 @@ impl<K: Kind> List<K> {
         }
         Ok(List { rows })
     }
-
-    /// The rows of `c`'s section (every object in cell `c` or below it), and the rest: one
-    /// unbroken run of the table and what is round it.
-    pub fn split(&self, c: Cell) -> (List<K>, List<K>) {
-        let (lo, hi) = id_range(c);
-        let a = self.rows.partition_point(|r| r.id < lo);
-        let b = self.rows.partition_point(|r| r.id <= hi);
-        let mut rest = self.rows[..a].to_vec();
-        rest.extend_from_slice(&self.rows[b..]);
-        (List { rows: self.rows[a..b].to_vec() }, List { rows: rest })
-    }
-
-    /// Two sorted tables as one: where both have a row of the same cell and kind, `newer`'s.
-    pub fn merge(&self, newer: &List<K>) -> List<K> {
-        let mut out = Vec::with_capacity(self.rows.len() + newer.rows.len());
-        let (mut a, mut b) = (self.rows.iter().peekable(), newer.rows.iter().peekable());
-        loop {
-            match (a.peek(), b.peek()) {
-                (Some(x), Some(y)) => match (x.id, x.kind).cmp(&(y.id, y.kind)) {
-                    std::cmp::Ordering::Less => out.push(*a.next().unwrap()),
-                    std::cmp::Ordering::Greater => out.push(*b.next().unwrap()),
-                    std::cmp::Ordering::Equal => {
-                        a.next();
-                        out.push(*b.next().unwrap());
-                    }
-                },
-                (Some(_), None) => out.push(*a.next().unwrap()),
-                (None, Some(_)) => out.push(*b.next().unwrap()),
-                (None, None) => break,
-            }
-        }
-        List { rows: out }
-    }
 }
 
 /// The index: the level-5 cells that have a list, sorted.
@@ -367,6 +326,57 @@ pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
         return Err("brick index: cut short or too long".into());
     }
     b[16..].chunks_exact(8).map(|c| Cell::from_id(u64::from_le_bytes(c.try_into().unwrap())).ok_or("brick index: not a cell".to_string())).collect()
+}
+
+/// A file of the folder of `K`'s objects, by its name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Named<K> {
+    Index,
+    List(Cell),
+    Object(K, Cell, u64),
+}
+
+impl<K: Kind> Named<K> {
+    /// What `rel` (`<set>/...`) names; None: no index, list or object of this folder.
+    pub fn of(rel: &str) -> Option<Named<K>> {
+        if let Some((kind, c, sum)) = parse_path(rel) {
+            return Some(Named::Object(kind, c, sum));
+        }
+        let name = rel.strip_prefix(K::HOME)?.strip_prefix('/')?;
+        if name == INDEX {
+            return Some(Named::Index);
+        }
+        let c = Cell::from_token(name.split_once('/')?.1.strip_suffix(".list")?).filter(|c| c.level == LIST_LEVEL)?;
+        (List::<K>::path(c) == rel).then_some(Named::List(c))
+    }
+
+    /// Whether `b` is what the name says, whole.
+    pub fn check(&self, b: &[u8]) -> Result<(), String> {
+        let right = match *self {
+            Named::Index => index_of(b).map(|_| true)?,
+            Named::List(c) => List::<K>::from_bytes(b)?.rows.iter().all(|r| r.cell().level >= LIST_LEVEL && r.cell().parent(LIST_LEVEL) == c),
+            Named::Object(kind, c, sum) => {
+                let o = Object::<K>::from_bytes(b)?;
+                Object::<K>::checksum(b) == sum && o.kind == kind && o.cell == c
+            }
+        };
+        if right { Ok(()) } else { Err("another file's bytes".into()) }
+    }
+}
+
+/// The files the index of the folder of `K`'s objects names, itself first: the lists, and the
+/// objects they name.
+pub fn listed<K: Kind>(read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<Vec<String>, String> {
+    let index = format!("{}/{INDEX}", K::HOME);
+    let cells = index_of(&read(&index)?).map_err(|e| format!("{index}: {e}"))?;
+    let mut names = vec![index];
+    for c in cells {
+        let rel = List::<K>::path(c);
+        let list = List::<K>::from_bytes(&read(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
+        names.push(rel);
+        names.extend(list.rows.iter().map(Row::path));
+    }
+    Ok(names)
 }
 
 /// Write the folder of these objects' kinds ([`Kind::HOME`]) under `out`: the objects, their

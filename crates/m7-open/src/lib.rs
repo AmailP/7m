@@ -19,6 +19,8 @@
 //! - **Which bricks**: those with a height in their cell, or of them the ones asked for: a brick is
 //!   the same bytes either way. A cell of the far ground is there when its box meets a
 //!   brick's, grown by [`REACH`].
+//! - **A level platform** a rule puts somewhere is an object of its own in each brick it lies in. Such a brick
+//!   is there also where nothing was measured: its ground is one wide hole.
 //! - **Regions that meet are one ground**: at each node the region named first on the list has
 //!   the word, for the ground and for what stands on it, and the rest is found on that.
 //! - **What the tops are** (a tree, a roof, a bridge) takes the map too.
@@ -45,7 +47,7 @@ use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_cells::{geo, geo::FRAME_LEVEL};
 use m7_inputs::{Form, Inputs, Takes};
-use m7_open_format::{frame_of, Area, Far, Ground, Nodes, Object, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, LICENCE, NODE, NONE, POSTS};
+use m7_open_format::{frame_of, platform, Area, Far, Ground, Nodes, Object, Platform, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, LICENCE, NODE, NONE, POSTS};
 use rules::Rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -123,7 +125,12 @@ fn cut_step(s: &Step, c: &Cutter) -> Vec<Step> {
 
 /// The part of an area of the rules in a cell; None: none of it.
 fn cut_area(a: &rules::Area, f: &S2Frame, c: &Cutter) -> Option<Area> {
-    let xyz: Vec<[f64; 3]> = a.outline.iter().map(|p| m7_cells::s2cell::xyz_of_latlon(p[0] as f64 / 1e7, p[1] as f64 / 1e7)).collect();
+    cut_outline(&a.outline, f, c).map(|outline| Area { outline, houses_from_lidar: a.houses_from_lidar })
+}
+
+/// The part of a rule's outline in a cell [cm]; None: none of it.
+fn cut_outline(ring: &[m7_cells::outline::Corner], f: &S2Frame, c: &Cutter) -> Option<Vec<[i32; 2]>> {
+    let xyz: Vec<[f64; 3]> = ring.iter().map(|p| m7_cells::s2cell::xyz_of_latlon(p[0] as f64 / 1e7, p[1] as f64 / 1e7)).collect();
     // (a frame is good for its own side of the earth alone)
     if xyz.iter().any(|p| (0..3).map(|k| p[k] * f.p0[k]).sum::<f64>() < 0.9) {
         return None;
@@ -134,7 +141,28 @@ fn cut_area(a: &rules::Area, f: &S2Frame, c: &Cutter) -> Option<Area> {
     if outline.len() > 1 && outline.first() == outline.last() {
         outline.pop();
     }
-    (outline.len() >= 3).then_some(Area { outline, houses_from_lidar: a.houses_from_lidar })
+    (outline.len() >= 3).then_some(outline)
+}
+
+/// The platforms of the rules by brick, those of `asked`; and of each platform whether it is in one.
+fn platforms(all: &[rules::Platform], asked: impl Fn(&Cell) -> bool) -> (BTreeMap<Cell, Vec<Platform>>, Vec<bool>) {
+    let mut by: BTreeMap<Cell, Vec<Platform>> = BTreeMap::new();
+    let mut met = vec![false; all.len()];
+    for (p, met) in all.iter().zip(&mut met) {
+        let at: Vec<[f64; 2]> = p.outline.iter().map(|q| [q[0] as f64 / 1e7, q[1] as f64 / 1e7]).collect();
+        for c5 in at.iter().map(|q| Cell::of_latlon(q[0], q[1], FRAME_LEVEL)).collect::<BTreeSet<_>>() {
+            let f = frame_of(c5);
+            let pts = at.iter().map(|q| f.local_of(m7_cells::s2cell::xyz_of_latlon(q[0], q[1])));
+            let b = pts.fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |b, q| [b[0].min(q[0]), b[1].max(q[0]), b[2].min(q[1]), b[3].max(q[1])]);
+            for c in f.cells_meeting(b, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
+                if let Some(outline) = cut_outline(&p.outline, &f, &Cutter::new(&f, c)) {
+                    by.entry(c).or_default().push(Platform { outline, top: p.top, thick: p.thick, surface: p.surface });
+                    *met = true;
+                }
+            }
+        }
+    }
+    (by, met)
 }
 
 /// Whether one of these nodes that has a value lies in an outline [cm].
@@ -359,10 +387,11 @@ impl Sources {
 /// The bricks of the ground of these sources: those of `bricks`, all when it names none.
 pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     let regions = sources.regions()?;
-    if regions.is_empty() {
-        return Err("0 regions of lidar: nothing to bake".into());
-    }
     let asked = |c: &Cell| bricks.is_empty() || bricks.contains(c);
+    let (platforms, stood) = platforms(&sources.1.platforms, asked);
+    if regions.is_empty() && platforms.is_empty() {
+        return Err("0 regions of lidar and no platform: nothing to bake".into());
+    }
     let (mut near, mut far): (BTreeMap<Cell, [Object; 2]>, BTreeMap<Cell, (u32, Nodes)>) = Default::default();
     let mut without = BTreeSet::new();
     // (of each area of the rules, whether it has measured ground, and something that stands on it)
@@ -443,9 +472,16 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
             }
         }
     }
+    // (a brick with a platform is there where nothing was measured too, and the far cell it lies in)
+    for c in platforms.keys().filter(|c| !near.contains_key(c)).copied().collect::<Vec<_>>() {
+        near.insert(c, [Ground::default().object(c), Far::default().object(c)]);
+        far.entry(c.parent(FAR_LEVEL)).or_default();
+    }
+    let held: BTreeSet<Cell> = platforms.keys().map(|c| c.parent(FAR_LEVEL)).collect();
     let empty = bricks.iter().copied().filter(|c| !near.contains_key(c)).collect();
     let mut objects: Vec<Object> = near.into_values().flatten().collect();
-    objects.extend(far.into_iter().filter(|(_, n)| !n.1.is_empty()).map(|(c, (of, nodes))| Far { from: sources.names(of), nodes }.object(c)));
+    objects.extend(platforms.iter().map(|(c, p)| platform::object(p, *c)));
+    objects.extend(far.into_iter().filter(|(c, n)| !n.1.is_empty() || held.contains(c)).map(|(c, (of, nodes))| Far { from: sources.names(of), nodes }.object(c)));
     let nothing = |(a, met): (&rules::Area, &[bool; 2])| {
         let what = match met {
             [false, _] => "no measured ground",
@@ -454,7 +490,8 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
         };
         Some(format!("{}: {what} in it, in the bricks baked here", a.label))
     };
-    let idle = sources.1.areas.iter().zip(&met).filter_map(nothing).collect();
+    let mut idle: Vec<String> = sources.1.areas.iter().zip(&met).filter_map(nothing).collect();
+    idle.extend(sources.1.platforms.iter().zip(&stood).filter(|(_, stood)| !**stood).map(|(p, _)| format!("{}: in none of the bricks baked here", p.label)));
     Ok(Compiled { objects, without, empty, idle })
 }
 

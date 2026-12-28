@@ -26,7 +26,7 @@ egui_plot = "=0.37.0"
 png = "0.18"
 winit = { version = "0.30", default-features = false }
 # The ghosts' files (`ghost`), deflated: a three-minute run would be megabytes of text
-# without. Already in the tree (m7-scene's scene files). MIT OR Apache-2.0 OR Zlib.
+# without. Already in the tree (m7-scene's bricks). MIT OR Apache-2.0 OR Zlib.
 miniz_oxide = "0.8"
 # The tuning page's address as a QR code (`qr`, on the console and on screen). Pure Rust, no
 # dependencies with its default features off (those add image and vector output), MIT OR
