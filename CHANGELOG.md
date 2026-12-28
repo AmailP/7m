@@ -22,6 +22,8 @@
   thickness, surface), drawn and driven on like any ground. A file in the set's `metadata/grounds/` says
   where the parking lot stands, by its name and a point; it stands on the platform there. A set without such a file has no lot in the world
   scene. `7m --bake-lot` and `--bake-out` are gone.
+- For developers: a rule file of `m7-open` can also say that a piece of ground is paved (outline, `asphalt` or `setts`); it keeps
+  its measured heights, and is driven on and drawn as a car park of the map is.
 - For developers: `scripts/publish-world.sh` publishes the two folders of format v12 into the bucket's `v12/`,
   their indexes last, and leaves the `v11/` beside it as it is.
 - On the new bricks a wall stands beside a road only where a bank of earth would not hold the

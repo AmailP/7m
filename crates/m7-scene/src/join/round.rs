@@ -8,7 +8,7 @@
 use super::near::Near;
 use super::plan::{bounds, metres, P2};
 use m7_cells::s2cell::Cell;
-use m7_open_format::{Area, Ground, Nodes, Step, Top, NODE, NONE};
+use m7_open_format::{Area, Ground, Nodes, Paving, Step, Top, NODE, NONE};
 use m7_osm_format::{key, land, Brick, Land, Line, Water};
 use std::collections::BTreeMap;
 
@@ -150,11 +150,18 @@ pub struct Rim {
     steps: Vec<Step>,
     /// All of them, whole: a block of houses is held against an outline, not against its part in the margin.
     areas: Vec<Area>,
+    /// The same of the paving.
+    paved: Vec<Paving>,
 }
 
 /// A cell's parts of the areas, a little over its sides ([`over`]): no place is between two parts of one.
 fn areas_over(near: &Near, all: &[Area]) -> Vec<Area> {
     all.iter().map(|a| Area { outline: over(near, std::slice::from_ref(&a.outline)).remove(0), ..a.clone() }).collect()
+}
+
+/// The same of the paving.
+fn paved_over(near: &Near, all: &[Paving]) -> Vec<Paving> {
+    all.iter().map(|p| Paving { outline: over(near, std::slice::from_ref(&p.outline)).remove(0), ..p.clone() }).collect()
 }
 
 impl Rim {
@@ -190,6 +197,7 @@ impl Rim {
             tops: g.tops.iter().filter(|t| rim(place(t))).copied().collect(),
             steps: g.steps.iter().filter(|s| metres(&s.pts).iter().any(|p| rim(*p))).cloned().collect(),
             areas: areas_over(&near, &g.areas),
+            paved: paved_over(&near, &g.paved),
         }
     }
 }
@@ -231,5 +239,6 @@ pub fn ground(c: Cell, own: &Ground, rims: &[&Rim]) -> Ground {
         tops: own.tops.iter().chain(rims.iter().flat_map(|r| &r.tops).filter(|t| near.holds(place(t)))).copied().collect(),
         steps: own.steps.iter().chain(rims.iter().flat_map(|r| &r.steps).filter(|s| near.meets(&metres(&s.pts)))).cloned().collect(),
         areas: areas_over(&near, &own.areas).into_iter().chain(rims.iter().flat_map(|r| r.areas.iter().cloned())).collect(),
+        paved: paved_over(&near, &own.paved).into_iter().chain(rims.iter().flat_map(|r| r.paved.iter().cloned())).collect(),
     }
 }

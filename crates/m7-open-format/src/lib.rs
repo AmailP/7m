@@ -6,7 +6,8 @@
 //!   brick's frame, the coarser surface model's own posts where the 2 m model has nothing,
 //!   how high the surface stands over the ground, the tops of what stands there (trees, and roofs
 //!   too: which is which takes another source), the surface where it is flat over the ground
-//!   (decks, and roofs), and the steps in the ground (terrace walls).
+//!   (decks, and roofs), and the steps in the ground (terrace walls). With it what a rule given to the baker
+//!   says of a piece of it: houses from the lidar ([`Area`]), paving ([`Paving`]).
 //! - **[`Far`]**: a brick's ground at 16 m, and a level-9 cell's from the coarse model.
 //! - **[`platform`]**: the level platforms a rule given to the baker puts in a brick. No survey has them.
 //!
@@ -29,8 +30,10 @@ use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
 use std::path::Path;
 
+pub mod paving;
 pub mod platform;
 mod step;
+pub use paving::Paving;
 pub use platform::Platform;
 pub use step::Step;
 
@@ -307,6 +310,8 @@ pub struct Ground {
     pub steps: Vec<Step>,
     /// In the order of the rules. A brick without one has no section for them.
     pub areas: Vec<Area>,
+    /// The same of the ground a rule says is paved.
+    pub paved: Vec<Paving>,
 }
 
 /// The ground seen from far.
@@ -327,6 +332,7 @@ const TOPS: &[u8; 4] = b"TOPS";
 const FLAT: &[u8; 4] = b"FLAT";
 const STEPS: &[u8; 4] = b"STEP";
 const AREAS: &[u8; 4] = b"AREA";
+const PAVED: &[u8; 4] = b"PAVE";
 /// The bit of each switch of an area.
 const HOUSES_FROM_LIDAR: u64 = 1;
 
@@ -456,18 +462,22 @@ impl Ground {
         if !self.areas.is_empty() {
             o.put(AREAS, areas_to_bytes(&self.areas));
         }
+        if !self.paved.is_empty() {
+            o.put(PAVED, paving::to_bytes(&self.paved));
+        }
         o
     }
 
     pub fn of(o: &Object) -> Result<Ground, String> {
         of_kind(o, Kind::Ground)?;
-        if o.sections.iter().any(|s| ![FROM, NODES, POST, STANDS, TOPS, FLAT, STEPS, AREAS].contains(&&s.0)) {
+        if o.sections.iter().any(|s| ![FROM, NODES, POST, STANDS, TOPS, FLAT, STEPS, AREAS, PAVED].contains(&&s.0)) {
             return Err("brick: a section that is not known here".into());
         }
         let nodes = |tag| Nodes::from_bytes(section(o, tag)?);
         let (tops, steps) = (tops_from_bytes(section(o, TOPS)?)?, step::from_bytes(section(o, STEPS)?)?);
         let areas = o.get(AREAS).map_or(Ok(Vec::new()), areas_from_bytes)?;
-        Ok(Ground { from: names(o)?, nodes: nodes(NODES)?, posts: nodes(POST)?, stands: nodes(STANDS)?, tops, flat: nodes(FLAT)?, steps, areas })
+        let paved = o.get(PAVED).map_or(Ok(Vec::new()), paving::from_bytes)?;
+        Ok(Ground { from: names(o)?, nodes: nodes(NODES)?, posts: nodes(POST)?, stands: nodes(STANDS)?, tops, flat: nodes(FLAT)?, steps, areas, paved })
     }
 }
 
@@ -545,7 +555,8 @@ mod tests {
         let tops = vec![Top { k: -70, i: 9, dm: 81, low: false }, Top { k: -70, i: 12, dm: 9, low: true }, Top { k: 4000, i: -8, dm: u32::MAX, low: false }];
         let wall = Step { pts: vec![[-500, 40], [-300, 44], [900, 80]], foot: vec![100, 104, 90], top: vec![250, 260, 251] };
         let stands = Nodes { i0: 4, k0: 5, ni: 3, nk: 1, v: vec![10, NONE, 41] };
-        Ground { from: vec!["a".into(), "b".into()], nodes: some(), posts: Nodes { i0: 1, k0: 1, ni: 1, nk: 1, v: vec![3] }, stands, tops, flat: Nodes::default(), steps: vec![wall], areas: vec![field(0), field(700_000)] }
+        let paved = vec![Paving { outline: vec![[300, -20], [9000, 5], [-70, 12_000]], surface: paving::Surface::Setts }];
+        Ground { from: vec!["a".into(), "b".into()], nodes: some(), posts: Nodes { i0: 1, k0: 1, ni: 1, nk: 1, v: vec![3] }, stands, tops, flat: Nodes::default(), steps: vec![wall], areas: vec![field(0), field(700_000)], paved }
     }
 
     #[test]
@@ -563,8 +574,8 @@ mod tests {
         for s in 0..whole.sections.len() {
             let mut o = whole.clone();
             o.sections.remove(s);
-            // (without areas it is a ground with none)
-            assert!(&whole.sections[s].0 == AREAS || Ground::of(&o).is_err(), "without its section {s}");
+            // (without areas or paving it is a ground with none)
+            assert!([AREAS, PAVED].contains(&&whole.sections[s].0) || Ground::of(&o).is_err(), "without its section {s}");
             let b = &whole.sections[s].1;
             for n in 0..b.len() {
                 // (the names are text: cut short they are other names)
@@ -587,8 +598,10 @@ mod tests {
     #[test]
     fn a_ground_without_a_rule_says_nothing_of_rules() {
         let c = Cell::from_token("13173bc").unwrap();
-        let o = Ground { areas: Vec::new(), ..a_ground() }.object(c);
-        assert!(o.get(AREAS).is_none() && a_ground().object(c).get(AREAS).is_some());
+        let o = Ground { areas: Vec::new(), paved: Vec::new(), ..a_ground() }.object(c);
+        for tag in [AREAS, PAVED] {
+            assert!(o.get(tag).is_none() && a_ground().object(c).get(tag).is_some());
+        }
     }
 
     #[test]

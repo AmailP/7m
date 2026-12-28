@@ -164,6 +164,7 @@ text("lists/open-rules.ron", f"""// Rules over the heights (docs/superpowers/spe
         ),
     ],
     platforms: [],
+    paved: [],
 )
 """)
 # The heights: 640 m by 480 m of 1 m, and a coarse model round it, a metre higher.

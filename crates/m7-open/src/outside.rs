@@ -8,7 +8,7 @@ use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_inputs::{sha256, Form, Inputs, LIST};
-use m7_open_format::{frame_of, Area, Far, Ground, Kind, List, Nodes, Object, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use m7_open_format::{frame_of, Area, Far, Ground, Kind, List, Nodes, Object, Paving, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -899,8 +899,8 @@ fn the_licence_names_every_source_and_not_the_map() {
     }
 }
 
-/// An area of the rules is in each brick it reaches into, cut at the line between them, and nothing else of a
-/// brick changes; one that is about nothing is said.
+/// An area of the rules is in each brick it reaches into, cut at the line between them, and so is paved ground;
+/// nothing else of a brick changes; one that is about nothing is said.
 #[test]
 fn an_area_of_the_rules_is_in_the_bricks_it_lies_in() {
     use crate::rules::Rules;
@@ -919,13 +919,17 @@ fn an_area_of_the_rules_is_in_the_bricks_it_lies_in() {
     let all_there = |p: [f64; 2]| box_of(p).iter().all(|q| has(&f, *q));
     let inner = (0..g.v.len()).map(node).find(|p| all_there(*p) && box_of(*p).iter().all(|q| f.cell(q[0], q[1], LEVEL) == c)).expect("a place in one brick");
     let corners = |p: [f64; 2]| box_of(p).map(|q| latlon_of_xyz(f.xyz(q[0], q[1]))).map(|q| format!("({:.7}, {:.7})", q[0], q[1])).join(", ");
-    let text = |outlines: &[String]| format!("(drawn_from: \"a test\", areas: [{}], platforms: [])", outlines.iter().enumerate().map(|(n, o)| format!("(label: \"area {n}\", houses_from_lidar: true, outline: [{o}])")).collect::<Vec<_>>().join(", "));
+    let each = |outlines: &[String], what: &str, says: &str| outlines.iter().enumerate().map(|(n, o)| format!("(label: \"{what} {n}\", {says}, outline: [{o}])")).collect::<Vec<_>>().join(", ");
+    let text = |outlines: &[String]| format!("(drawn_from: \"a test\", areas: [{}], platforms: [], paved: [{}])", each(outlines, "area", "houses_from_lidar: true"), each(outlines, "yard", "surface: \"setts\""));
     let Sources(inputs, ..) = s;
-    let told = Sources(inputs, Rules::of(&text(&[corners(inner), "(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)".into()])).unwrap(), String::new());
+    let told = Sources(inputs, Rules::of(&text(&[corners(inner), "(0.0, 0.0), (0.0, 0.001), (0.001, 0.001)".into()])).unwrap(), String::new());
     let made = super::compile(&told, &[]).unwrap();
     assert!(made.idle.iter().any(|l| l.starts_with("area 1: no measured ground")) && !made.idle.iter().any(|l| l.starts_with("area 0: no measured")), "{:?}", made.idle);
+    assert_eq!(made.idle.iter().filter(|l| l.starts_with("yard")).collect::<Vec<_>>(), ["yard 1: no measured ground in it, in the bricks baked here"]);
     for (cell, mut g) in ground(&made.objects) {
         let areas = std::mem::take(&mut g.areas);
+        let paved = std::mem::take(&mut g.paved);
+        assert_eq!(paved, areas.iter().map(|a| Paving { outline: a.outline.clone(), surface: m7_open_format::paving::Surface::Setts }).collect::<Vec<_>>());
         assert_eq!(g, grounds[&cell]);
         assert_eq!(areas.len(), (cell == c) as usize, "{}", cell.token());
         for a in areas {
@@ -975,7 +979,7 @@ fn a_platform_stands_where_the_rules_say() {
     let corners = |m: [f64; 2]| [[-80.0, -60.0], [70.0, -60.0], [70.0, 60.0], [-80.0, 60.0]].map(|d| latlon_of_xyz(f.xyz(m[0] + d[0], m[1] + d[1]))).map(|q| format!("({:.7}, {:.7})", q[0], q[1])).join(", ");
     let deck = |n: usize, m| format!("(label: \"deck {n}\", top_m: {n}0.0, thick_m: 4.0, surface: \"concrete\", outline: [{}])", corners(m));
     let Sources(inputs, ..) = s;
-    let told = Sources(inputs, Rules::of(&format!("(drawn_from: \"a test\", areas: [], platforms: [{}, {}])", deck(1, on), deck(2, within))).unwrap(), String::new());
+    let told = Sources(inputs, Rules::of(&format!("(drawn_from: \"a test\", areas: [], platforms: [{}, {}], paved: [])", deck(1, on), deck(2, within))).unwrap(), String::new());
     let made = super::compile(&told, &[]).unwrap();
     assert!(made.idle.is_empty(), "{:?}", made.idle);
     let (with, rest): (Vec<_>, Vec<_>) = made.objects.into_iter().partition(|o| o.cell.parent(FRAME_LEVEL) == c.parent(FRAME_LEVEL));
