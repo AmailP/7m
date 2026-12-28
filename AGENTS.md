@@ -97,39 +97,59 @@ on their screen:
 
 ```sh
 export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
-cargo build --release --workspace          # no warnings allowed
-cargo test --release --workspace --no-fail-fast
-M7_WORLD=<bricks> VILLAGE_NEAR=<place> cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
-./target/release/7m --selftest             # ends with SELFTEST PASSED
-cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
+
+# A targeted run: what the change touches, at once.
+scripts/slot.py small cargo test --release -p m7-physics --test paciosa
+scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 \
+    -p m7-app --bin 7m course_tests::
+# The game itself, before a self-test or a render: the tests above do not build it.
+scripts/slot.py small cargo build --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app
+scripts/slot.py small ./target/release/7m --selftest      # ends with SELFTEST PASSED
+
+# The full round, once and last: the workspace's build and its tests, the self-test (ends with
+# SELFTEST PASSED) and the web build, no warnings allowed. Its last line is CHECK PASSED.
+scripts/check.sh
+M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives too: slow; after scene or road-view changes
 ```
 
-- **One full round per change, last.** The list above takes 12 minutes on a quiet machine
-  and 25–35 when other sessions are checking too; it heats the machine for everyone, and
-  the same checks on GitHub are paid, so neither is a way to find out whether a change
-  works. The order is:
+- **Every build, test, render and bake goes through `scripts/slot.py`**, also those of the
+  agents you started and the ones the docs show without it. No wait loops of your own:
+  `pgrep` for cargo or Blender keeps no order among those who wait.
+  - `small`: whatever is neither of the two below: a targeted test, one build, the self-test,
+    a render, a model build, a bake, a package. It starts at once, so start no more side by
+    side than the work needs.
+  - `full`: a full round (`scripts/check.sh` asks for it by itself) or all of `m7-app`'s
+    tests, which use every core. Two run at a time on a machine, the rest in the order they
+    asked.
+  - `alone`: a timing (`--bench`, `M7_PERF_ASSERT=1`, a comparison of build times). It has
+    the machine to itself, so it is for timings only, one command at a time.
+  - `scripts/slot.py status` says what runs and what waits.
+- **Targeted tests of `m7-app` take the `codegen-units=16` above**: it lets the compiler work
+  on that one crate on several cores, and touches no other. With `--bin 7m` a test run
+  leaves `target/release/7m` as it was last built. The full round keeps the plain release
+  profile, the one that ships.
+- **One full round per change, last.** It took 19 minutes on 28 December 2026; it heats the
+  machine for everyone, and the same checks on GitHub are paid, so neither is a way to find
+  out whether a change works. The order is:
   1. While working, build and run only what the change touches: the test files or
-     modules it affects (`cargo test --release -p m7-physics --test paciosa`,
-     `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render
-     when the change shows there.
+     modules it affects, as above, and the self-test or a render when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
      little margin (budgets, bands, speed floors), anything that failed before. Fix until
      they are green.
   3. Then the separate reviewer reads the change. Its findings are fixed with targeted
      runs again, until the reviewer has nothing left that must or should be fixed.
-  4. Only then, with the latest main merged, run the whole list once, on the final code.
+  4. Only then, with the latest main merged, run the full round once, on the final code.
      A change to docs alone does not need it.
   A failure in the full round is fixed with targeted runs, then the full round is run
   once more. Do not run it earlier "to see", do not run it again after a fix that only
   touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
-  made once, at a moment of low load, not repeated in alternation; one build or test run
-  at a time, also across the agents you started.
+  made once, in an `alone` slot, not repeated in alternation.
 - **A change is what goes up for review**, not each step of the work. A plan whose steps
   land in one pull request ends each step with the targeted runs above (the step's own
   tests, the self-test against its saved copy when the step shows there) and runs the
-  whole list once, after the last step. Only a stage that merges on its own (its own pull
+  full round once, after the last step. Only a stage that merges on its own (its own pull
   request) is a change and gets its own full round. A plan says so: "each step ends with
-  targeted checks; the full list runs once before review", not "each step ends with the
+  targeted checks; the full round runs once before review", not "each step ends with the
   project's checks".
 - The self-test and the tests' scripted drivers drive on the frozen figures in
   `assets/controls/fixtures/`, whose values never change: a feel is tuned in the game's own
