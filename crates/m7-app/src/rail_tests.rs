@@ -352,9 +352,10 @@ fn a_car_driven_into_a_wall_stops_against_it() {
 /// level, as `--at` does off the road), its nose under the deck: its wheels and body points
 /// ask for the ground at their own height, so it is set on the ground under the deck, not
 /// lifted onto the deck over it. Three places along a deck 15 m over a valley, a metre beside
-/// its edge, every car. Regression band: lifted under 0.5 m over its rest height on the ground
-/// under its centre (asking at the top level, a corner under the deck found the deck and the
-/// car was lifted by its height).
+/// its edge, every car, the first on the valley's side. A car is put down level, so on a slope its
+/// uphill side stands it higher: it is lifted by what the ground under its wheels and its body asks
+/// for (0.52-0.67 m at the first place, under a deck 5.2 m up), to 5 cm, and by nothing more (asking at the top level, a corner under the deck found the
+/// deck and the car was lifted by its height).
 #[test]
 fn reset_beside_a_bridge_deck_stays_on_the_ground() {
     let mut sim = Sim::on(&RoadScene::made(crate::made::country()));
@@ -364,7 +365,7 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
     let deck_over = |x: f64, z: f64| {
         t.level_at(x, z)
             .map(|l| l - under(x, z))
-            .filter(|&h| h > 14.5) // (over the valley's floor, not its steep side)
+            .filter(|&h| h > 4.0)
     };
     // (heading `yaw`: forward is (cos, -sin) in (x, z))
     let ahead = |p: [f64; 2], yaw: f64, d: f64| [p[0] + d * yaw.cos(), p[1] - d * yaw.sin()];
@@ -410,17 +411,26 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
             car_of(&mut sim, kind);
             let cg0 = sim.cars[0].car.cg_position().y;
             sim.teleport_level(0, p, yaw, f64::INFINITY);
-            let ground = sim.terrain.height_near(p[0], p[1], f64::INFINITY);
-            let lift = sim.cars[0].car.cg_position().y - (cg0 + 0.12 + ground);
+            let ground = under(p[0], p[1]);
+            let car = &sim.cars[0].car;
+            // (over its rest height on the ground under its centre)
+            let lift = car.cg_position().y - (cg0 + ground);
+            // (how much the ground under the deck asks for: what a wheel's stands over the
+            // centre's, or what a point of the body would be in it)
+            let pose = car.chassis_pose();
+            let wheels = (0..4).map(|i| car.wheel_pose(i).translation.vector).map(|w| under(w.x, w.z) - ground);
+            let body = car.frame_nodes().iter().map(|n| pose * n).map(|n| under(n.x, n.z) - (n.y - lift));
+            let (wheels, body) = (wheels.fold(0.0, f64::max), body.fold(0.0, f64::max));
+            let asked = wheels.max(body);
             let (nose, tail) = (ahead(p, yaw, 1.8), ahead(p, yaw, -1.8));
             println!(
-                "{kind:?} at ({:.1}, {:.1}), the deck {h:.1} m over the ground under its nose: lifted {lift:.3} m (the ground under nose and tail {:+.2} / {:+.2} m from under the centre)",
+                "{kind:?} at ({:.1}, {:.1}), the deck {h:.1} m over the ground under its nose: lifted {lift:.3} m, the ground asks for {wheels:.3} m by its wheels and {body:.3} m by its body (the ground under nose and tail {:+.2} / {:+.2} m from under the centre)",
                 p[0],
                 p[1],
                 under(nose[0], nose[1]) - ground,
                 under(tail[0], tail[1]) - ground
             );
-            assert!(lift < 0.5, "{kind:?} at {p:?}: lifted {lift:.2} m");
+            assert!(lift < asked + 0.05, "{kind:?} at {p:?}: lifted {lift:.2} m, the ground asks for {asked:.2} m");
         }
     }
 }
