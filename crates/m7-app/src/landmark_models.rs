@@ -17,7 +17,7 @@ use crate::models::{self, Node};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-/// The landmarks whose models the repository builds.
+/// The landmarks whose files are in `assets/models/landmarks/`.
 #[cfg(test)]
 pub(crate) const LANDMARKS: [&str; 1] = ["arco-castle"];
 

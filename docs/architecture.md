@@ -381,8 +381,9 @@ Points that hold the design together:
   into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
   passes them to the shared model reader; they do not enter `model_files`' embedded assets.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
-  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
-  file is in no program: the tests read it from disk. It is
+  `models/landmarks/<key>/` into `assets/models/landmarks/` (Arco's castle), `assets/overrides/open/models/`
+  (sized on a survey) or `assets/overrides/ours/models/` (our own work). The
+  files are in no program: the tests read them from disk. They are
   not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
   stay with the landmark's sources.
 - **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's

@@ -1,0 +1,16 @@
+// DRAFT: the game does not read this file yet (m7_scene::placed can). Its form is that of docs/superpowers/specs/2026-12-28-overrides-design.md
+// ("Arco's castle, as the example"). It is to lie in assets/overrides/open/.
+// Credit: ../../../LICENCE.md. Where the figures come from: ../README.md.
+(
+    drawn_from: "The Ministry's lidar alone. The model's basis: its README.",
+    places: [
+        (
+            label: "the restaurant on the beach",
+            model: "lampare-restaurant",
+            // The model's north is the grid's (EPSG:25833), 0.46 degrees west of true north here.
+            parts: [
+                (node: "restaurant", at: (38.010674, 14.250770), heading_deg: 359.54, seat: Ground, shown: Near),
+            ],
+        ),
+    ],
+)

@@ -1432,8 +1432,8 @@ Peperina, la Paciosa and the bus with the driver's markers their `people` script
 car's writes the file as the game reads it today (la Piera's roof states joined, the two
 parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
 la Scatoletta are not in the game. A test (`cargo test -p m7-app --test model_sources`) holds
-`models/` and `assets/models/` free of `.blend` files and of paths of the machine a file was
-made on.
+`models/`, `assets/models/` and `assets/overrides/` free of `.blend` files and of paths of the
+machine a file was made on.
 
 ### The model files in the game
 
@@ -1455,9 +1455,9 @@ gave and where a parked car is not the size of its kind's figures or over its bu
 runs it with the one [mise](#building-from-source) installs):
 
 ```sh
-models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
+models/build.sh                 # every car, tree and landmark; exports in assets/, each with its built.txt
 models/build.sh piera lepre     # these cars only
-models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
+models/build.sh --check         # build all into target/models/ and say which file of assets/ differs
 models/build.sh --open paciosa  # build one and open its .blend
 ```
 
@@ -1518,6 +1518,12 @@ node a part names as `m7_lighter` what is drawn of it from far, every other node
 them by the key's own name. Its tests read the castle from disk and hold
 the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
+
+The three buildings of the coast, the open canopy and the table are built the same way, into
+`assets/overrides/open/models/` and `assets/overrides/ours/models/`
+([the list](../models/landmarks/README.md)). `placed_models_tests` reads them with `landmark_models`, holds their
+counts, and reads the drafts of their places; a new one joins its list. `models/landmarks/compare.py` lays the three
+buildings over the lidar.
 
 ### Figures
 

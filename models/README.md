@@ -95,6 +95,10 @@ name, which is the root's: a landmark of one part still names the part for what 
 and in it `walls`). `landmark_models` reads such a file; the running game does not call it yet,
 and compiles none in. Survey lists stay with their source scripts.
 
+The other landmarks are three buildings of the coast, an open canopy and a table. Their files go to
+`assets/overrides/open/models/` (sized on a survey) and `assets/overrides/ours/models/` (our own work);
+[`landmarks/README.md`](landmarks/README.md) lists all of them and says what a file holds.
+
 ## What a car says to the game
 
 The game moves a driven car's needles, lever and rods and stands its cockpit camera by what the

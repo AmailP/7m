@@ -1,0 +1,57 @@
+// DRAFT: the game does not read this file yet (m7_scene::placed can). Its form is that of docs/superpowers/specs/2026-12-28-overrides-design.md
+// ("Arco's castle, as the example"). It is to lie in assets/overrides/ours/.
+// Where the figures come from: ../README.md. Credit for the photo: ../../../LICENCE.md.
+(
+    drawn_from: "Our own work: the canopy's place measured by us on the aerial photo of 2019, the tables' our choice.",
+    places: [
+        (
+            label: "the open canopy on the beach",
+            model: "open-canopy",
+            // The model's north is the grid's (EPSG:25833), 0.46 degrees west of true north here.
+            parts: [
+                (node: "canopy", at: (38.010868, 14.250732), heading_deg: 359.54, seat: Ground, shown: Near),
+            ],
+        ),
+        // The tables under it: one model, eight times, two rows of four, turned with the canopy (34 degrees).
+        (
+            label: "table 1 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010877, 14.250684), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 2 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010863, 14.250709), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 3 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010850, 14.250735), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 4 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010837, 14.250761), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 5 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010899, 14.250703), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 6 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010886, 14.250728), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 7 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010873, 14.250754), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+        (
+            label: "table 8 under the canopy",
+            model: "table",
+            parts: [(node: "set", at: (38.010859, 14.250780), heading_deg: 33.54, seat: Ground, shown: Near)],
+        ),
+    ],
+)

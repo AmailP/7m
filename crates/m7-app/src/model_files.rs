@@ -476,7 +476,10 @@ mod tests {
         };
         let cars = CarKind::ALL.map(|k| {
             let key = k.key();
-            (format!("models/cars/{key}"), format!("cars/{key}.glb"))
+            (
+                format!("models/cars/{key}"),
+                format!("assets/models/cars/{key}.glb"),
+            )
         });
         let kinds = VehicleKind::ALL
             .into_iter()
@@ -484,14 +487,33 @@ mod tests {
         let kinds = kinds.filter(|k| parked(*k).is_some());
         let kinds = kinds.map(|k| {
             let name = k.name();
-            (format!("models/cars/{name}"), format!("parked/{name}.glb"))
+            (
+                format!("models/cars/{name}"),
+                format!("assets/models/parked/{name}.glb"),
+            )
         });
-        let trees = crate::tree_models::TREES
-            .map(|k| (format!("models/trees/{k}"), format!("trees/{k}.glb")));
-        let landmarks = crate::landmark_models::LANDMARKS
-            .map(|k| (format!("models/landmarks/{k}"), format!("landmarks/{k}.glb")));
+        let trees = crate::tree_models::TREES.map(|k| {
+            (
+                format!("models/trees/{k}"),
+                format!("assets/models/trees/{k}.glb"),
+            )
+        });
+        let landmarks = crate::landmark_models::LANDMARKS.map(|k| {
+            (
+                format!("models/landmarks/{k}"),
+                format!("assets/models/landmarks/{k}.glb"),
+            )
+        });
+        let placed = crate::placed_models_tests::MODELS
+            .map(|m| (format!("models/landmarks/{}", m.key), m.path()));
         let mut wrong = Vec::new();
-        for (folder, file) in cars.into_iter().chain(kinds).chain(trees).chain(landmarks) {
+        for (folder, file) in cars
+            .into_iter()
+            .chain(kinds)
+            .chain(trees)
+            .chain(landmarks)
+            .chain(placed)
+        {
             let list = format!("{folder}/built.txt");
             let text = String::from_utf8(read(&list)).unwrap();
             let mut lines = text.lines();
@@ -514,12 +536,14 @@ mod tests {
                     _ => panic!("{list}: {line:?}"),
                 }
             }
-            assert_eq!(out, [format!("assets/models/{file}")], "{list}");
+            assert_eq!(out, [file], "{list}");
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
-            if file == "landmarks/arco-castle.glb" {
+            if folder == "models/landmarks/arco-castle" {
                 need.push(format!("{folder}/rock.json"));
+            } else if folder.starts_with("models/landmarks/") {
+                need.push("models/landmarks/landmark.py".to_string());
             }
             for path in need.iter().filter(|p| !ins.contains(p)) {
                 wrong.push(format!("{list}: no line for {path}"));
