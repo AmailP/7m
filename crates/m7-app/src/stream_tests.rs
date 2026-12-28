@@ -1109,8 +1109,9 @@ fn railway_is_felt(road: &RoadScene, sh: &road_view::Shared) {
         );
         assert!(n > 300, "{n} triangles");
         assert!(worst.0 <= 0.001, "drawn {:+.4} m over the felt top", worst.0);
-        // (the rest lies under the model's ground: the shoulders in a cutting, at a platform and under a
-        // crossing's road; 18 % in the town)
+        // (measured: 82.2 % in the town, 83.0 % in the country, full and low alike. The rest is all under the
+        // model's ground, `model`: the bed's shoulders in a cutting, at a platform and under a crossing's road, of
+        // which these short lines have more for their length than a railway in open country)
         assert!(on + other > 0.8 * all, "{:.0} of {all:.0} m2 felt", on + other);
     }
     road_view::LOW_HERE.with(|c| c.set(false));
@@ -1189,6 +1190,7 @@ fn parts_are_the_sets(road: &RoadScene, sh: &road_view::Shared) -> (usize, usize
             }
             let off = crate::meshes::to_f32(x0, z0);
             let v = w.map(|q| [q.x - off[0], q.y, q.z - off[1]]);
+            // (one triangle from two sources is refused, not counted)
             assert!(want.insert((layer, norm(v)), linear(col)).is_none(), "chunk {key:?}: a triangle twice in the set: {:?}", tri.p);
         }
         if want.is_empty() {
