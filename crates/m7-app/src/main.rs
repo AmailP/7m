@@ -8,6 +8,8 @@
 mod about;
 mod aside;
 mod audio;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod awake;
 mod bench;
 #[cfg(test)]
 mod browser_tests;
@@ -910,6 +912,12 @@ fn run(args: Vec<String>) {
     // gamepad messages.
     #[cfg(target_os = "ios")]
     app.add_plugins(ios_pad::IosPadPlugin);
+
+    // The screen stays on while the game is played (`awake`; not in tool runs).
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    if !tool_run {
+        app.add_plugins(awake::AwakePlugin);
+    }
 
     // Live-tuning control channel and the tuning page: closed unless `--control`,
     // `--control-port N`, `--control-lan` or `--control-key K` is given (127.0.0.1 only,

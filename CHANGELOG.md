@@ -4,6 +4,7 @@
 
 - Full screen: F11 (Cmd-F on a Mac, Ctrl-F elsewhere), the drawer's "Window" row or `--full-screen on`. The game opens
   as you left it.
+- The screen stays on while you drive or watch a replay (macOS, Windows and Linux).
 - The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
   quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most
   3200x1800, enlarged on a larger window or screen.

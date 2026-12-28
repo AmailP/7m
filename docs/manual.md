@@ -2407,6 +2407,11 @@ opens as you left it, the first time in a window; `--full-screen on` or `off` is
 and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
 while notes are being taken: their pins are places on the picture.
 
+**The screen stays on** while the game is in front and you drive, with a wheel or a gamepad
+too, and while a replay plays. Paused, behind another window, or five minutes after the car
+was last driven or a control moved, the computer's own setting holds again. (macOS, Windows
+and Linux; on Linux where the desktop offers it to programs.)
+
 `low` is meant for old office computers with integrated graphics, whose frame is limited
 by the work done for every pixel (on such a computer of about 2017 the game as released drew 18
 frames a second on `low`, and about 95 in a test build with these savings). It draws the painted sky of the web and
