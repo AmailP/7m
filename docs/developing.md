@@ -55,7 +55,7 @@ Packages:
   The iOS code can be type-checked from Linux with `cargo check --target
   aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
-- All four scripts put the world's scene bricks into the package: `assets/world/v11/`, filled
+- All four scripts put the world's scene bricks into the package: `assets/world/v12/`, filled
   by `scripts/fetch-bricks.sh` from the pack listed in `packaging/bricks.txt`, or by hand
   while none is listed.
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
@@ -74,9 +74,9 @@ Packages:
   job builds the game with warnings as errors, runs its tests and the self-test (its
   last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
   the scene crate and the MCP server, with warnings as errors too, and checks that the
-  web build compiles. Both fetch the scene files first (`scripts/fetch-scenes.sh`),
-  so the tests that drive on the baked road run there; without the scene they pass
-  without doing anything. A newer push cancels the run in progress; it never runs on a
+  web build compiles. The tests drive on made-up places that
+  they write themselves; those that need a baked set of bricks (`M7_WORLD`) say so and pass
+  without doing anything there. A newer push cancels the run in progress; it never runs on a
   schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
   and that run saves the build cache every pull request reads; pull requests save none
   (theirs would be read by themselves alone). Main's cache is missing after a new stable
@@ -175,16 +175,14 @@ Workspace:
   everything but each baker's own input shut to it. An extract newly fetched from the map's
   service is checked before its line is approved: `M7_FOR_OSM=... cargo test --release -p m7-osm
   -- --ignored fetched`.
-- `crates/m7-scene`: real-road scenes: the scene bricks the game reads, the scene file and the
-  terrain the physics drives on (see [real-roads.md](real-roads.md)). Its two programs in
-  `examples/` are the globe's: `globe_pack` makes its file from Natural Earth's land and lakes, `top_show` turns a
-  baked picture of its map into a JPEG.
+- `crates/m7-scene`: real-road scenes: the join of the scene bricks' folders, the scene it makes and the
+  terrain the physics drives on (see [real-roads.md](real-roads.md)). Its program in
+  `examples/`, `globe_pack`, makes the globe's file from Natural Earth's land and lakes.
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
 
-The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::PLAYED`: a road
-baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`; design in
+The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::ALL`; design in
 `docs/superpowers/specs/2026-12-19-world-scene-design.md`, plan in
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
@@ -193,16 +191,14 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   (`geo::Tangent::cells`), from the cell's centre, its grids starting at whole multiples of
   256 m. The coast road lies some 78 km west and 37 km north of its cell's centre, so its
   places read like `-68626,-36571`.
-- Scene bricks, format v11 (what the game reads; design note
-  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`), hold the map and the heights worked
-  together. This version reads them and cannot make them: the baker that did, `m7-bake`, with
-  `7m --bake-world`, is in the history up to commit 45e21439. `m7-osm` and `m7-open` write format
-  v12, which the game reads too: `M7_WORLD=DIR/v11`, where
-  that folder holds `osm/` and `open/` (it has to be called `v11` so far). `M7_BRICKS=FOLDER/v11,PACK.zip cargo test --release -p m7-app
+- Scene bricks, format v12 (what the game reads), are written by `m7-osm` and `m7-open`, a folder each, and joined by the game
+  (`docs/superpowers/specs/2026-12-25-sources-apart-design.md`). `M7_WORLD=DIR` drives a folder that holds `osm/` and
+  `open/`, or holds them in its `v12/`. The bricks of older formats are refused by name; the baker of format v11, `m7-bake`, is in the
+  history up to commit 45e21439. `M7_BRICKS=FOLDER,PACK.zip cargo test --release -p m7-app
   every_listed_place_has_ground -- --ignored --nocapture` puts the car at every place such
   folders and packs list.
   `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
-  folder that holds `osm/` and `open/` of format v12, joins every brick there and names each
+  folder that holds `osm/` and `open/`, joins every brick there and names each
   place that is wrong: walls, rails and earth on paving a car drives on, level crossings, railway
   bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
@@ -213,16 +209,11 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   `what_the_map_does_not_have_is_listed` of the same tests writes to the file `$M7_UNMAPPED` what the
   lidar shows in the towns and the map does not have, a line each: latitude and longitude, area,
   height, and how even its surface is (a roof's is). In the game trees stand there.
-  The places G and `--at NAME` go to are listed per level-5 cell in
-  `osm/5/<token>.places` (`m7_scene::places`, JSON).
+  The places G and `--at NAME` go to are the map's, in the bricks (`m7_scene::places`).
   `cargo test --release -p m7-app -- --ignored every_stone_street` (with `M7_WORLD` set) checks that every
   stone street of the bricks is drawn with the setts' pattern where the tyres meet it.
-  `M7_WORLD=OUT_DIR/v11` drives a folder of bricks;
-  so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
-  `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v11/`.
-  `cargo test --release -p m7-app -- --ignored every_brick_holds_the_ground_set_it_draws`
-  cuts every scene in `$M7_SCENES` into its bricks and names each square whose walls' earth,
-  kerbs, railway bed, platforms or decks a brick lacks (seconds).
+  An address serving a folder that has the bricks in its `v12/` drives them too (`python3 -m http.server -d OUT_DIR 8000` and
+  `M7_WORLD=http://localhost:8000`), downloaded into the cache as the bucket's `v12/`.
 - **Rules by area** ([design note](superpowers/specs/2026-12-27-rule-files-design.md)): what is done otherwise than by
   default in one place is said in a data file given to a baker at each run, one for each baker, and never compiled in.
   `packaging/inputs/osm-edits.json` is for `m7-osm`, in the map's own form and drawn from the map alone: an area whose houses
@@ -245,18 +236,18 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   always lies the same way, north up in the frame. `--check-bricks` names a ground with no platform under it and a field that is not known. In the
   game such a file, and a name this game does not know, is one line in the log, and that ground is not shown. A set without a `lot` has none: G does not stop there and `--at lot` says so.
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
-  coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
+  coast.zip` writes the bricks of `OUT_DIR` (or of its `v12/`) as a zip, and `M7_WORLD=coast.zip` or
   `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
-  deflated (the bricks are already), under their names in `v11/` (`index.m7i`,
-  `osm/...`, `open/...`), in the order of their names and with one fixed time, so the same
-  folder gives the same bytes. The zip takes the index and everything in the two sets (the
-  lists, the bricks, a `LICENCE.txt` if one is there) but the objects no brick list names;
+  deflated (the bricks are already), under their names in that folder (`osm/...`,
+  `open/...`, `metadata/...`), in the order of their names and with one fixed time, so the same
+  folder gives the same bytes. The zip takes everything in the two folders (the indexes, the
+  lists, the bricks, their `LICENCE.txt`) but the objects no brick list names, and `metadata/` where the set has it;
   a listed brick that is missing stops it. The game reads the zip's directory, at its end,
   then each object when it is needed; a zip that is cut short, damaged, compressed or
   without bricks is refused and says which. A zip holds less than 4 GB and 65,535 files.
 - `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
-  folder or an address, read in its `v11/`), else `assets/world/v11/` (git ignores it);
-  or, once online is chosen on the globe, the bucket's `v11/` with its cache in `scenes/world/v11/` of the user data folder
+  folder or an address, read in its `v12/`), else `assets/world/v12/` (git ignores it);
+  or, once online is chosen on the globe, the bucket's `v12/` with its cache in `scenes/world/v12/` of the user data folder
   (`world_store`, `world_view`). One area at a time is open, on its own frame (the
   index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in.
@@ -295,7 +286,7 @@ colour where they are in the cloud and in another where they are on this machine
   (`Fetcher::call`), which the tests refuse and count. Its switch (Space, or a click) goes to the other
   side (`world_fetch::Side`, `side`): this machine's is the folder or zip given, else
   `assets/world`; the online one the address given, else the bucket of
-  `packaging/world.txt`, with its cache in `scenes/world/v11` of the user data folder. `M7_GLOBE_SOURCE=local`
+  `packaging/world.txt`, with its cache in `scenes/world/v12` of the user data folder. `M7_GLOBE_SOURCE=local`
   or `online` starts it on that side, for a picture. `M7_GLOBE_AIM=1` shows the
   crosshair without a controller, for a picture too. A side is read once in a run (again
   when it could not be read whole): bricks baked while the game runs show at the next start. An open world reads from the folder it
@@ -318,9 +309,9 @@ colour where they are in the cloud and in another where they are on this machine
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-cells/tests/data/s2_reference.txt`) with Google's S2 library for Go.
 - Fetching and publishing ([world-publishing.md](world-publishing.md)): `Fetcher::get`
-  gives an object by its name under the scene bricks' folder (`v11/`), from
+  gives an object by its name under the scene bricks' folder (`v12/`), from
   `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), or, chosen on the globe, from the bucket
-  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v11/`
+  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v12/`
   in the user data folder. `cargo test
   --release -p m7-app world_fetch` runs it against a local server;
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
@@ -404,9 +395,9 @@ macOS may add when Finder opens the app, is ignored.
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
-| `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v11`) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
-| `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
+| `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
+| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the boxes, flags and course stand where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
@@ -418,7 +409,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v12/` is read in its `v12/`, an address ending in `/v12` or a folder holding `osm/` and `open/` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, the licences as this version writes them (with what a baker adds for a source of its own), and no file of another format among them; of the two folders `osm/` and `open/` also the cells that one has and the other has not, which is no fault, and `metadata/` where the folder has it: its licence, each file right and of a cell with bricks. Any other folder is a fault |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
@@ -605,11 +596,9 @@ steps per second, nearest-section lookups) only print their figures unless
 `M7_PERF_ASSERT=1` is set (the physics tests' step costs then time 20 s of driving
 instead of 2 s), and the chunk-streaming tests use modelled build times.
 
-The game's tests read the baked scenes from `M7_SCENES` alone when it is set, and a file
-of the scene pack (`packaging/scenes.txt`) missing there fails the test that asked for it,
-naming the folder: a test that skipped would pass having tested nothing. Unset, the
-scenes are looked for as the game looks for them, and a pack file found nowhere fails the
-same way.
+The game's tests drive on made-up places, written as a set of bricks into a scratch folder by the tests themselves
+(`world_folders`, `made_run`, `m7-scene/tests/made/`), so a clone tests what CI tests. With `M7_WORLD` set, the tests of
+the coast road and of the places to check run on that set too; without it they print that they were skipped.
 
 Building a car costs 0.2-0.35 s of CPU (its frame's modes and its own 3.2 s settle), as
 much as a few seconds of driving. The physics tests that run a car many times build it
@@ -618,15 +607,6 @@ once and put it back as built before each run (`as_built` in
 the 40 m constant-radius ramp, is made once and shared (`once` in
 `crates/m7-physics/tests/once`). Runs that are independent go side by side over the cores
 (`par_map` in `crates/m7-physics/tests/par`).
-
-The lot's platform tests bake a folder of a made-up area beside the lot (`lot_brick`'s
-`lot_brick_g_reaches_the_lot_beside_an_area`) and delete it when done; with
-`M7_KEEP_LOT_BESIDE=1` the folder is kept and its path printed, for a picture run with G
-(`--scene world --baked-url DIR --keys 300:next_scene`):
-
-```sh
-M7_KEEP_LOT_BESIDE=1 cargo test --release -p m7-app lot_brick_g_reaches -- --nocapture
-```
 
 The training area's report of every car through every piece (slow, about half a minute
 on many cores; what the guide's [training area](manual.md#the-training-area) section quotes):
@@ -738,8 +718,8 @@ roundabout), places where things meet or end, and places where something was wro
 bakers read it. Two tests do (`src/qa_tests.rs`), on a folder of bricks of both kinds:
 
 ```sh
-M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app qa_tests -- --nocapture
-M7_PLACE=21 M7_WORLD=OUT_DIR/v11 cargo test --release -p m7-app the_places_to_check -- --nocapture
+M7_WORLD=OUT_DIR cargo test --release -p m7-app qa_tests -- --nocapture
+M7_PLACE=21 M7_WORLD=OUT_DIR cargo test --release -p m7-app the_places_to_check -- --nocapture
 ```
 
 - `the_places_to_check_are_driven` drives them, both ways where the road is: the car touches nothing, keeps its lane
@@ -1641,8 +1621,7 @@ built on the ground (`course_run::built`, the courses the run reads; an entry wi
 course file has none), drawn by one path on every ground (`world::spawn_start`): on the
 lot and its deck at sea the loop's and the yard's box stands where the list's `start`
 puts it, of the size its course gives (`Course::start_box`, until `circuit.json` and
-`yard.json` carry it), and the coast run's where its file's `box` does; and the parked cars keep clear of the coast run's when its road
-scene loads (`parking::clear_of_starts`). The
+`yard.json` carry it), and the coast run's where its file's `box` does. The
 coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
@@ -1650,8 +1629,7 @@ read instead at the next launch; a copy that does not read is named in the log w
 line and field, and the game's own list is used. With `7m --watch-challenges` the game
 reads the copies of the list and of `coast.json` again a second after they are saved
 (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
-is checked against the coast road's scene when that is the one driven, and the scene is
-rebuilt round the car (`Sim::reload_scene`), so the painted
+is checked against the ground the car is on, and the painted
 boxes, the flags and the course's marks move to where the files now put them. The boxes of the Scrub Loop and the Test Yard, on the lot and on its deck in the
 bricks, keep the place they were drawn at until the next launch. What is
 built from the list and the files is kept per reading of them
@@ -1695,14 +1673,12 @@ names an earlier version that drives the same course (with the file's version it
 written for), so times saved under it stay current while the file is as written.
 
 A rebake from the same map data needs no new
-file: `the_file_fits_this_scene` checks on the baked scene that every line reaches across
-its street, the posts and the board stand off the asphalt and the cones off the route.
+file: a line that does not reach across its street on the bricks is refused as the file is read, and named in the log.
 Only new map data (way numbers that
-change) or a moved building beside a gate can make the file stale; the same test says
-which line or post. `road_course_tests.rs` also checks that the start box stands on plain
-asphalt before the line, that the climb reaches the route with no step or slope a car
-cannot take, and that a drive up the climb and down the lane times each split and the
-finish:
+change) or a moved building beside a gate can make the file stale: with `M7_WORLD` set, `road_bricks_tests.rs` checks on
+that set that the board, the gates and the cones fit it, that every line is drawn, and (a known fault today, so ignored)
+that the start box is on asphalt. `road_course_tests.rs` drives a made-up course: each split and the finish timed, the
+rules of a reset, a wrong turn and a line crossed backwards:
 
 ```sh
 cargo test --release -p m7-app road_course -- --nocapture

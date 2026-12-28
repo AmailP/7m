@@ -53,8 +53,7 @@ impl SceneId {
 /// The places of the scene of bricks `w`, of every region of its folder, that have their
 /// starting brick there, and every challenge on the earth whose start box does and whose
 /// course the world builds (`offered`), in G's order
-/// (`m7_scene::places`): the listed ones, with the headers' for bricks no list answers for.
-/// None: mixed bricks baked before places were listed.
+/// (`m7_scene::places`). None: its bricks cannot be read.
 pub fn places(w: &World) -> Option<Vec<Place>> {
     listed(&w.root).map(|v| offered(v, w))
 }
@@ -77,11 +76,9 @@ pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
     Some(started(&regions, v).into_iter().chain(lot).collect())
 }
 
-/// The places G stops at in the scene of bricks `w`: of `places`, or, where none are
-/// listed, of the headers'. None: its bricks cannot be read.
+/// The places of `places` G stops at.
 pub fn stops(w: &World) -> Option<Vec<Place>> {
-    let regions = crate::world_bricks::regions(&w.root).ok()?;
-    let mut v = places(w).unwrap_or_else(|| offered(started(&regions, header_places(&regions)), w));
+    let mut v = places(w)?;
     v.retain(|p| p.stop);
     Some(v)
 }

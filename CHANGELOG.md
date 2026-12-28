@@ -10,11 +10,14 @@
   is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
   sources there are is described in `packaging/inputs/`, and any GeoTIFF of heights can be one. The game
   joins the two folders when a brick loads.
-- For developers: the baker that worked map and heights together is gone: `m7-bake`, and
-  `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again. This version
-  reads and draws today's bricks (format v11) and cannot make them: `m7-osm` writes the map's folder
-  `osm/` and `m7-open` the open elevation data's folder `open/`, both of format v12, which the game reads
-  too. The last version that makes v11 bricks is commit 45e21439.
+- For developers: the world has one format, scene bricks v12: the map's folder `osm/`, the open elevation data's
+  folder `open/` and what we chose for the game in `metadata/`. The baker that worked map and heights together
+  (`m7-bake`, `7m --bake-world`, `--bake-top`, `--top-picture`) is gone, and so are the reader of its bricks (v11) and
+  the files of a whole scene (`.m7scene`), with `M7_SCENES`, `scripts/fetch-scenes.sh` and `packaging/scenes.txt`. The last
+  version that makes v11 bricks is commit 45e21439.
+- A folder, a zip or an address of older bricks is refused with a plain message. What an earlier version downloaded stays
+  on your disk; you may delete `scenes/world/v11` in the game's data folder.
+- For developers: no place is named in the running code of the game and the bakers, and a test holds it.
 - For developers: a rule file of `m7-open` can put a level platform anywhere (outline, height above the sea,
   thickness, surface), drawn and driven on like any ground. A file in the set's `metadata/grounds/` says
   where the parking lot stands, by its name and a point; it stands on the platform there. A set without such a file has no lot in the world
@@ -106,7 +109,7 @@
   Drive there and Close. Known limits: with no network, scene bricks read from the cache are
   not said to be possibly out of date; with `--watch-challenges` the rings follow an edited
   file at the next start.
-- A folder of scene bricks in `assets/world/v11` is found as this machine's world.
+- A folder of scene bricks in `assets/world/v12` is found as this machine's world.
 - The globe is drawn alone: over a road scene the driven ground and the sea no longer lie across
   it.
 - Esc closes the globe again (it did nothing), and notes taken over the globe leave the game
@@ -116,22 +119,14 @@
   Cefalù, a nursery school in Torbole and a row of thirteen on Etna. It now ends at the road's
   edge; only a building of which a road leaves less than 3 m² or 1 m
   of depth is left out.
-- For developers: scene bricks of format v11 (`v11/`) are the one format the game reads and the tools check
-  and publish. `--world-format`, `--check-world`, `--merge-world` and `--check-bricks --against` are
+- For developers: `--world-format`, `--check-world`, `--merge-world` and `--check-bricks --against` are
   gone: `7m --check-bricks DIR` checks a folder, any number of scenes in it.
-- The licence file of the scene bricks' map set credits the elevation data too: the heights of
-  roads and buildings, the houses the map lacks and the trees in it are made from them.
-- The globe shows the ground of the new scene bricks close in: pictures from straight above
-  with the fields, roads, roofs, lakes and the sea, out to the edge of every brick, and the
-  lot's deck. A folder without them still opens, its bricks plain.
+- The globe shows this machine's bricks and the online ones as squares, in a colour each.
 - Ground no map covers has the same colours beyond a scene's edge as inside it, and all
   ground turns to bare rock between 2,000 and 2,500 m. Etna's upper slopes were green up to a
   straight line and grey beyond it.
-- The world scene (beta) reads the new scene bricks (v11) online, chosen on the
-  globe or with `--baked-url` and a bucket's address (its `v11/`). The older bricks (v10)
-  are no longer read, and an address or a folder of them is refused with a plain message. What
-  an earlier version downloaded stays on your disk; you may delete `scenes/world/v10` in the
-  game's data folder.
+- The world scene (beta) reads the new scene bricks online, chosen on the
+  globe or with `--baked-url` and a bucket's address (its `v12/`).
 - Stone streets in the world scene show their setts laid in fans, as the scene files do: they
   were drawn in one plain colour there. The tyres already met the stones.
 - From Etna's road the Ionian Sea is drawn as water; it was land-coloured, and flickered in
@@ -186,9 +181,7 @@
 - In the world scene (a beta) G goes from place to place: the next town, village or
   challenge start whose ground is there, always in the same order, with its name on the
   screen. Everywhere else it goes to the next scene, as before. The places come from
-  a list beside the bricks, made from the map and corrected by a file edited by hand
-  (`assets/places.json`); with bricks baked before the lists, G goes by the places their
-  headers name.
+  the map, in the bricks.
 - The scene no longer changes during a timed run: from the start pressed until the finish or
   lap card is gone, G, the touch menu's scene rows and a Go to a challenge on another scene
   leave the run alone and say so (a refused Go in the records pane itself, which stays

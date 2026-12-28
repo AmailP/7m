@@ -30,8 +30,7 @@ Cargo workspace:
   Bevy, no I/O, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
-- `crates/m7-scene`: real-road scenes. The scene bricks and scene files the game and the tests
-  read, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
+- `crates/m7-scene`: real-road scenes. The join of the scene bricks' folders, the scene it makes, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
   (for the trait).
 - `crates/m7-mcp`: stdio MCP server that relays setup-tuning tools to a running game over
   its local control channel (opened only with `--control`).
@@ -3224,9 +3223,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ## Real-road scenes (`m7-scene`)
 
-How the roads of today's scene bricks were made. The baker told of here worked map and heights
+How the roads of the scene bricks before format v12 were made. The baker told of here worked map and heights
 together and is no longer in the repository: `bake/...`, `mosaic.rs` and the feature files under
-`crates/m7-scene/features/` are in the history up to commit 45e21439. What the car feels and the game
+`crates/m7-scene/features/` are in the history up to commit 45e21439, and so are the scene file and the tests that measured it
+(`low_quality_budget`, `MINOR_BAKES` and others named with a scene pack or a bake). How today's bricks are made and joined is in
+`docs/superpowers/specs/2026-12-25-sources-apart-design.md`. What the car feels and the game
 draws is as described.
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file

@@ -1,6 +1,6 @@
 # Building a town on a real-road scene
 
-How the towns of today's scene bricks were made, with the baker that worked map and heights
+How the towns of the scene bricks before format v12 were made, with the baker that worked map and heights
 together. That baker is no longer in the repository, so its files and commands named here are
 in the history alone, up to commit 45e21439.
 
@@ -181,8 +181,7 @@ changed.
   `format::STONE_WALLS`): whole, in its stone, with a row of narrow openings high up on
   each wall. On the whole route that is only Cefalù's cathedral and three other tall stone
   buildings of its old town; Castel di Tusa has none. (Only in scenes drawn with the town
-  work's look, `scene::town_look`, which the baker marks in the file: the coast road since
-  format v9, every scene since scene pack 6.) Still wrong: the porch's three arches,
+  work's look, which the baker marked in the file; it is every scene's look today.) Still wrong: the porch's three arches,
   the towers' tops (arched openings, battlements, small spires), the statues on the
   railing, the cloister and the bishop's palace.
 - Round 7: the towers' tops. A keep 25 m or taller is drawn as a bell tower

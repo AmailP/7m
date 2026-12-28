@@ -7,24 +7,24 @@ from that design and why, what it was checked with, and what the owner still has
 
 Status: the game side and the publishing script are built and tested locally. The bucket
 is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.rattonero.com`
-(`packaging/world.txt`), and the game reads the scene bricks in its `v11/`. The world store
+(`packaging/world.txt`), and the game reads the scene bricks in its `v12/`. The world store
 (`world_store::read_object`) calls `world_fetch::Fetcher::get`.
 
 ## 1. In the game: `world_fetch`
 
 One entry point, `world_fetch::Fetcher::get(rel) -> Result<Vec<u8>, String>`: a scene
-brick's object, a list, the places or the index, by its name in the
-bricks' folder (2.6; the sum in an object's name is 16 hexadecimal digits). A name that is
+brick's object, a list, an index or a file of `metadata/`, by its name in the
+bricks' folder (2.1; the sum in an object's name is 16 hexadecimal digits). A name that is
 not one of these is refused before anything is asked of a host: no other folder, no `..`.
 
 ### 1.0 One folder per format, every place in it
 
-The scene bricks are at `<base>/v11/` (`m7_scene::bricks::FOLDER`); a later format's would go
+The scene bricks are at `<base>/v12/` (`m7_scene::bricks::FOLDER`); a later format's would go
 beside it in a folder of its own number. A folder or an address naming another version
 (`.../v9`) is refused up front with the version this build reads. Every place is in that one
-folder, and the game and the globe show them together. `index.m7i` names the level-5 cells
+folder, and the game and the globe show them together. The index of `osm/` and that of `open/` (`index.m7i`) name the level-5 cells
 that hold bricks, and each cell's list names its bricks: a reader over HTTP, which cannot
-list the bucket, reads the index first and then the lists, so a new place shows on the globe
+list the bucket, reads the indexes first and then the lists, so a new place shows on the globe
 with no new build of the game.
 
 ### 1.1 Where objects come from
@@ -34,16 +34,16 @@ The first that is set:
 1. `--baked-url`, then `M7_WORLD`: a folder, a zip of scene bricks (`7m --zip-bricks`), or an
    `http(s)://` address;
 2. the scene bricks in `assets/world`, here or beside the program (the packages carry them):
-   their `v11/`.
+   their `v12/`.
 
 The `base = URL` line of `packaging/world.txt`, compiled into the game, is the bucket (in its
-`v11/`). It is read only once the player sets the globe's switch to online: no run asks it on
+`v12/`). It is read only once the player sets the globe's switch to online: no run asks it on
 its own.
 
 An address or a folder given (1.) names the version folder or what holds it
-(`world_fetch::version_url`, `version_root`): a bucket's base, or a folder holding `v11/`,
-is read in its `v11/`; an address ending in `/v11`, or a folder that holds the bricks'
-`index.m7i` itself, is read as given. Another version is refused with the version this
+(`world_fetch::version_url`, `version_root`): a bucket's base, or a folder holding `v12/`,
+is read in its `v12/`; an address ending in `/v12`, or a folder that holds `osm/` and
+`open/` itself, is read as given. Another version is refused with the version this
 build reads (`wrong_version`).
 
 **A folder or a zip** is read as it is: it is the bake's, and `7m --check-bricks` checks it.
@@ -54,7 +54,7 @@ Nothing is copied.
 | File | Checked |
 |---|---|
 | a brick's object (`.m7z`) | its payload's checksum is the one in its name, and its kind and cell are the ones its name says |
-| the index, a list, the places | whole and readable; their names carry no sum, and they are asked for once a run |
+| an index, a list, a file of `metadata/` | whole and readable; their names carry no sum, and they are asked for once a run |
 
 `world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
 index, a zip that opens, or an address given to the run. The scene key offers the world then,
@@ -82,7 +82,7 @@ been tried with it.*
 
 ### 1.3 The cache
 
-`<user data folder>/scenes/world/v11/<rel>`: one folder per format, so a game of
+`<user data folder>/scenes/world/v12/<rel>`: one folder per format, so a game of
 another format keeps its own (it is left as it is, not deleted); the user data folder of `paths.rs` (on macOS
 `~/Library/Application Support/7m/`; `M7_HOME` moves it).
 
@@ -91,7 +91,7 @@ another format keeps its own (it is left as it is, not deleted); the user data f
   the three tries, the cache's copy is used, a warning is logged and `world_fetch::out_of_date()` says so (the top right
   corner reads "offline: cached copy"), and the lists after it come from the cache at once.
   With no answer and no cached copy, `get` fails.
-- The limit below is the folder's own: another version's folder beside `v11/` is neither
+- The limit below is the folder's own: another version's folder beside `v12/` is neither
   counted nor trimmed.
 - The cache is kept under `CACHE_LIMIT` (4 GB, the owner's choice): after each
   object is stored, if the cache is over the limit, the files used longest ago are deleted
@@ -122,7 +122,7 @@ off):
 | Test | Passes when |
 |---|---|
 | scene bricks from a zip, from an address | every kind of file comes as it was written; a damaged object, another object's bytes, a name of no brick are refused; a copy damaged in the cache is fetched again |
-| source | `--baked-url` / `M7_WORLD` (folder, http, empty) before the list; a bucket's base and a folder holding `v11/` read in their `v11/`, an address ending in `/v11` and a folder holding the index as given; another version refused, its cache untouched; a list with no base gives none |
+| source | `--baked-url` / `M7_WORLD` (folder, http, empty) before the list; a bucket's base and a folder holding `v12/` read in their `v12/`, an address ending in `/v12` and a folder holding `osm/` and `open/` as given; another version refused, its cache untouched; a list with no base gives none |
 | clean start | downloaded, checked, cached, no `.part` left; asked again (this run and the next), the network is not asked |
 | server off | cached objects and the index come from the cache, the world is said to be out of date; an uncached object fails; with no cache nothing is written |
 | cut transfer | tried again and passes; always cut: three tries, nothing cached, tried again when asked again |
@@ -149,8 +149,8 @@ again with the server off.
 
 The script publishes format v12: `v12/osm/` and `v12/open/`, each whole in itself, with its
 objects under their level (`11/`, `9/`), named by their checksums, its lists (`5/<token>.list`),
-its index (`index.m7i`) and its licence under fixed names. What is online today is format v11 (2.6),
-in a folder of its own beside it. Cache-Control comes from `packaging/world/cache-control.txt` (first
+its index (`index.m7i`) and its licence under fixed names. The bricks of format v11, for
+the versions of the game that read them, stay in a folder of their own beside it. Cache-Control comes from `packaging/world/cache-control.txt` (first
 matching pattern; a shell pattern's `*` passes a `/`, so `v*/5/*` reaches `v12/osm/5/`, and
 `v*/index.m7i` reaches `v12/open/index.m7i`):
 
@@ -254,7 +254,7 @@ replacement took minutes (the stand-in's pages of five hid it).
 
 `rattonero-gt` on Cloudflare R2, endpoint
 `https://7ad8be97d9e8197aa41097f9dfe2f775.r2.cloudflarestorage.com`, public address
-`https://bricks.gt.rattonero.com`. The scene bricks are in its `v11/`; objects of an earlier
+`https://bricks.gt.rattonero.com`. The scene bricks are in its `v12/` once published (those of format v11 are in `v11/`); objects of an earlier
 bake stay (nothing is deleted). The public address answers 404 for keys not there.
 
 Read through the public address on 20 December 2026 (`curl -sI`, twice each): every answer
@@ -264,37 +264,23 @@ go by its Cache-Control; a browser (the web build) would. To check still:
 `Access-Control-Allow-Origin: *` on a request from another origin, and anonymous listing
 refused.
 
-### 2.6 Scene bricks, `v11/`
-
-The scene bricks (design note `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`) are in
-`v11/`, in two sets of files, one per
-licence, each with its `LICENCE.txt`:
+### 2.5 The files of a set, `v12/`
 
 | Path | What |
 |---|---|
-| `v11/osm/11/<token>.<sum>.brick.m7z` | a scene brick (about 4.5 km): its cut of the scene, 32 m beyond its cell (roads, structures, buildings, trees, props, parked vehicles, land cover; no heights), the carving of its 2 m ground, the parked vehicles as drawn, the look of its pictures |
-| `v11/open/11/<token>.<sum>.heights.m7z` | the brick's 2 m ground as measured |
-| `v11/osm/11/...coarse.m7z`, `v11/open/11/...coarseheights.m7z` | round a level-11 cell: the far field's carving, its land cover and the water cells; the far field as measured |
-| `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
-| `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
-| `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
-| `v11/index.m7i` | the level-5 cells that have a list |
-| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
+| `osm/11/<token>.<sum>.map.m7z` | what the map says in a brick (about 4.5 km) |
+| `osm/9/<token>.<sum>.mapfar.m7z` | the same for the view far off, of a level-9 cell |
+| `open/11/<token>.<sum>.ground.m7z`, `....platforms.m7z` | the brick's ground as measured and what stands on it; the level platforms of the rule file |
+| `open/11/...far.m7z`, `open/9/...far.m7z` | the ground at 16 m, and round about from the coarse model |
+| `osm/5/<token>.list`, `open/5/<token>.list` | the lists of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
+| `osm/index.m7i`, `open/index.m7i` | the level-5 cells that have a list |
+| `osm/LICENCE.txt`, `open/LICENCE.txt` | each folder's credits (`packaging/world/v12/`); a test holds them to `SCENE-LICENCE.md`'s list |
+| `metadata/starts/<token>.json`, `metadata/grounds/<token>.json`, `metadata/LICENCE.txt` | what we chose for the game: where a car starts in a place, where the lot stands |
 
-Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
-checksum, so an unchanged brick keeps its name.
-
-The script that published them is that of commit 45e21439; today's publishes format v12 (2.2). `7m --check-bricks DIR` reads the index,
-the lists, every object they name under its own checksum, the places and the
-licences, and refuses a file that format v11 does not have, by name: each format's files lie
-in a folder of their own. That does not look at what the bricks show:
-before a set goes up, `M7_WORLD=DIR cargo test --release -p m7-scene --test buildings` holds it to
-the recorded number of buildings of every brick.
-
-The game reads `v11/` from the bucket, or from what `M7_WORLD` or `--baked-url`
-gives (1.1); downloads go into the cache's `v11/` (each object checked against the checksum in
-its name and kept; the index and the lists asked once a run, the cache's copies used when
-the address does not answer).
+Every object (`m7_cells::object::Object`) is deflated and named by its payload's
+checksum, so an unchanged brick keeps its name. `7m --check-bricks DIR` reads the indexes,
+the lists, every object they name under its own checksum, `metadata/` and the
+licences, and refuses a file that the format does not have, by name.
 
 ## 3. What it costs
 
@@ -307,15 +293,15 @@ Cloudflare's R2 price list (Standard storage), read on 20 December 2026:
 | Reads (class B) | $0.36 per million | 10 million |
 | Egress | free | |
 
-For the coast, the Busa, Etna and the lot with their pictures (138 MB in 1,369 files, counted
-in the folder `assets/world/v11` of 25 December 2026):
+For the coast, the Busa and the lot (51 MB in 461 files, counted in a set of format v12 of 28 December 2026), with the
+138 MB in 1,369 files of format v11 beside them:
 
 - **Storage**: inside the free 10 GB.
-- **Publishing**: a full publication is about 1,400 writes and a few listings, and the
+- **Publishing**: a full publication is about 460 writes and a few listings, and the
   same number of reads back; well inside the free requests.
-- **Players**: no egress charge. A player who drives everywhere and looks at every picture
-  reads each file once (about 1,400 reads), after which the cache serves it; the free
-  10 million reads a month are about 7,000 such players.
+- **Players**: no egress charge. A player who drives everywhere
+  reads each file once (about 460 reads), after which the cache serves it; the free
+  10 million reads a month are about 21,000 such players.
 
 So: nothing a month while the world stays under 10 GB and the reads under 10 million.
 
@@ -335,7 +321,7 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   the folder's bricks by their index and lists (`world_bricks::of`).
 - `--baked-url` and `M7_WORLD` mean the same everywhere (1.1): a folder or an http(s)
   address, read in its version folder, or a zip of scene bricks. The user data folder's world is the cache,
-  `scenes/world/v11/`.
+  `scenes/world/v12/`.
 - A world in the game is one area of the folder, on that area's own frame
   (`world_store::World::open(folder, area)`): its bricks, the ground round its start.
   `--scene world` opens the index's first (Sicily before the Busa). A jump from the globe to
@@ -343,21 +329,14 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   level-11 cell, however far from its frame's origin) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.
-- Bricks of one level-5 cell share one frame: in the packs in use, bricks added to a folder that
-  held some in that cell took the frame the folder had there and joined its region. The lot's
-  platform stands that way. In the coast-and-Busa pack, whose Busa region holds bricks
-  in the lot's cell 477c in cell 4784's frame, it is one more brick of the Busa's region,
-  in that frame: the region keeps its name, the lot is one of its places (G stops there),
-  and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
-  frame (the earth's curve is not baked), so the deck is as level there and its ground the
-  same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`). Its sea is its own
-  header's: each level-9 header keeps the sea level its bake gave it. The "out at sea"
+- Bricks of one level-5 cell share one frame and are one region. The lot's platform is a region of its own, in cell 477c.
+  Heights are above the geoid in every
+  frame (the earth's curve is not baked), so the deck is level there. The sea is each level-9 header's
+  own. The "out at sea"
   refusal reads the sea of the far cell at the point; only the sea surface round the car
   uses a reach: it is drawn at the highest sea of the far cells within its 60 km
-  (`World::sea_within`). So the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
-  A region whose far cells lie in more than one level-5 cell has a directory for each
-  (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
-  in all of them: the deck's in 477c as the Busa's in 4784.
+  (`World::sea_within`). A region whose far cells lie in more than one level-5 cell has a directory for each
+  (`Bricks::directories`, the start's cell first).
 - The globe reads the world through the same source, in the background
   (`globe_world::list`): a folder's or a zip's tiles are on this disk; an address's are
   fetched, or read from the cache, when they are driven to.

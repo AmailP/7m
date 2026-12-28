@@ -1134,7 +1134,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 - **Records** are kept by driver and by car: for each course version, driver and car
   set-up, the best run with its split times (each with the resets' seconds so far) and
   its resets (counted in its time), the day, the game's version, the course
-  version and the scene file it was driven on. The set-up is what is fitted (engine, tyre
+  version and the scene it was driven on. The set-up is what is fitted (engine, tyre
   set, who changes gear on la Piera), whether the input aid was on at any time of the
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
   or wet).
@@ -1160,7 +1160,7 @@ The game starts at the scene's own start: the west end of the parking lot, or th
 world scene's first place. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
 and a heading in degrees; a place noted in the road scenes of an older game has other metres, and
-[developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a
+[developing.md](developing.md) says how to convert a place noted before), and in the world a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
@@ -1187,7 +1187,7 @@ at once with a message saying what it takes, rather than starting somewhere else
 world: the real roads, in baked bricks. With bricks on this computer G and the touch menu
 go to it, and `--scene world` starts there; the globe (Cmd-G, or Ctrl-G on Windows and
 Linux: below) opens it at any place. Bricks on this computer are the folder or zip named
-with `--baked-url`, or a baked world in `assets/world` (its `v11/`).
+with `--baked-url`, or a baked world in `assets/world` (its `v12/`).
 
 **The game contacts no other computer until you choose the online bricks**: with the switch
 on the globe (**this machine | online**, below), or by starting it with an address
@@ -1197,7 +1197,7 @@ bricks on this machine.
 
 The game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
-Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
+Every area baked so far is in it (the Busa, the coast road with Cefalù); `--scene
 world` starts in the first of them its index names (in
 Sicily), and a jump from the globe opens the area of the place you chose. Online bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most for each version of the bricks); `--baked-url` names another place to take
@@ -1221,10 +1221,7 @@ scene, with the same start box, splits, finish, best times and ghosts; its marks
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
 and the game with it, the clock of a run under way too; the reset key does nothing until the
-car is there (after a minute and a half without the ground it takes the car back). The road and kilometre readout and
-`--at` with a place's name or a station are there with bricks baked from now on (older
-ones do not list the roads' stations: there a name goes to the road nearest the place).
-Bricks that list their places also take the names of the challenges whose run is in the
+car is there (after a minute and a half without the ground it takes the car back). `--at` also takes the names of the challenges whose run is in the
 world, and a name whose own ground is not baked is not known.
 The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
 the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
@@ -1247,12 +1244,11 @@ the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the s
 a village, with G or by its name, that is the nearest road that leads through and has traffic both ways,
 not a street of its old town (`X,Z,through` asks for the same). On a one-way road the car faces the way
 its traffic goes. If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
-nearest road among those read, or onto the ground at the place; a station, or a place on
-a route, whose road is not read by then is refused. A place with no ground
+nearest road among those read, or onto the ground at the place. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this
-build reads (`v11`).
+build reads (`v12`).
 
 ### The globe
 

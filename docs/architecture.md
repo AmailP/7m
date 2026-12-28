@@ -24,13 +24,13 @@ flowchart LR
     ai(["AI assistant<br/><i>MCP client</i>"])
     sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: a coast road, a lake valley)<br/>and practice areas, with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
-    rel["GitHub releases<br/><i>scenes-N assets</i>"]
+    rel["GitHub releases<br/><i>the scene pack, listed in<br/>packaging/bricks.txt</i>"]
     data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), orthophotos</i>"]
 
     driver -- "drives, runs against the clock,<br/>tunes setups, leaves notes" --> sim
     ai -- "setup commands (through m7-mcp)" --> sim
     sim -- "force feedback" --> wheel
-    rel -- "scene files" --> sim
+    rel -- "scene bricks, in every package" --> sim
     data -. "baked offline, one baker per licence" .-> rel
 
     classDef ext stroke-dasharray: 5 4
@@ -75,8 +75,7 @@ of neither the map nor the heights, which can change without a bake. The map's c
 it: a start names its place by the plain name and a point near it. It holds `starts/` and `grounds/` (a file for each level-5 cell with any); another
 kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
 a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
-The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
-together and which nothing here can make any more.
+The game reads the three folders of format v12 and nothing else: a set of an older format is refused by name.
 
 `osm/` holds what the map says and no more: no width by class, no junction, no triangle. The game applies the rules in
 the join (`m7_scene::join`), in this order for one brick:
@@ -125,7 +124,7 @@ flowchart TB
         direction TB
         game["<b>7m</b> (m7-app)<br/>Bevy + egui game: window, input, views,<br/>HUD, audio, force feedback, Sim core,<br/>control channel"]
         mcp["<b>m7-mcp</b><br/>stdio MCP server, serde_json only"]
-        scene["<b>m7-scene</b> (lib)<br/>scene and brick formats (v11),<br/>the join of `osm/` and `open/`,<br/>SceneTerrain, the ground set, shapes"]
+        scene["<b>m7-scene</b> (lib)<br/>the scene in memory,<br/>the join of `osm/` and `open/`,<br/>SceneTerrain, the ground set, shapes"]
         osm["<b>m7-osm</b> (lib + bin)<br/>the ODbL Baker"]
         open["<b>m7-open</b> (lib + bin)<br/>the CC Baker"]
         inputs["<b>m7-inputs</b> (lib)<br/>the door to an input folder:<br/>lists, descriptions,<br/>checksums, content"]
@@ -133,8 +132,7 @@ flowchart TB
         fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
         cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
         phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
-        bricks[("assets/world/v11/<br/><i>scene bricks: the release's pack<br/>(packaging/bricks.txt), or online</i>")]
-        files[("assets/scenes/*.m7scene<br/><i>read by the tests; from a scenes-N release,<br/>checksums in packaging/scenes.txt<br/>(compiled into the game: the HUD<br/>names the pack by them)</i>")]
+        bricks[("assets/world/v12/<br/><i>scene bricks: the release's pack<br/>(packaging/bricks.txt), or online</i>")]
         user[("User folder<br/><i>controls, setups, car.json,<br/>best times and records,<br/>telemetry.csv, notes;<br/>web: localStorage</i>")]
     end
 
@@ -153,7 +151,6 @@ flowchart TB
     rawosm --> osm
     rawopen --> open
     game -- "reads" --> bricks
-    game -- "its tests read" --> files
     game -- "reads / writes" --> user
 
     style game fill:#ffe600,stroke:#111,color:#111
@@ -164,13 +161,13 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-cells` | library | `miniz_oxide` | about 1 700 |
-| `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 1 750 together |
-| `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 670 |
-| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 700 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 300 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 24 000, of which the join (`join/`) about 5 000 and the ground set (`ground.rs`) about 3 800 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
+| `m7-cells` | library | `miniz_oxide` | about 1 900 |
+| `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
+| `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
+| `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `image` (JPEG), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -452,8 +449,7 @@ Points that hold the design together:
   that ground's `course_view::Ground`: the box's outline, its line and word as a mesh of
   their own, then the flag, the board and the `StartSpot`. The places come from the
   challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
-  (`course_view::StartBox::placed`, drawn by `world::spawn_road_starts` on the road scene
-  and `course_view::world_starts` on bricks), the loop's and the yard's middle and turn
+  (`course_view::StartBox::placed`, drawn by `course_view::world_starts`), the loop's and the yard's middle and turn
   from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
   deck), their size still from `Course::start_box` until `circuit.json` and `yard.json`
   give it in the next stage. No chunk, brick or place mesh (`circuit_view`,
@@ -478,7 +474,7 @@ Points that hold the design together:
   settings in `assets/quality.json` (`levels.rs`): picture, sky, shadows and what casts
   them, how far each kind of thing is drawn, how far the near detail reaches. No drawing
   code asks which level it is. A chunk near a car is cut in 64 m bricks, each built in the
-  near and the mid detail (`place.rs`, `road_view::chunk_bricks`); the meshes are shared by all
+  near and the mid detail (`place.rs`); the meshes are shared by all
   views. For each view `choice.rs` then takes, from what Bevy found in its picture and in
   its shadow maps, the bricks in the other detail, those the ground hides from the eye
   (`sight.rs`) and those the rules let cast nothing there. The detail follows the distance
@@ -495,7 +491,7 @@ Points that hold the design together:
   pitch from its row spacing. The setts' triangles are a draw group of their own
   (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
   their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
-  (`Tiles::lay_setts`). A scene file's chunks and a brick's pictures carry the places alike
+  (`Tiles::lay_setts`). A brick's pictures carry the places
   (`picture::Part::uv`) and are drawn with one material (`setts_view::Look`).
 - **One list of what a drive changes.** The scene is as it was baked; what any car has changed
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
@@ -521,7 +517,7 @@ Points that hold the design together:
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, the rules' level platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
-  triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
+  triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene alone. The views draw a chunk's
   triangles, each filed where its wall, kerb or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'
   strip lies on the earth behind walls by the same rule that draws it, `drawn_earth`) and
   `SceneTerrain` answers the wheels from the same triangles, so the picture
@@ -564,60 +560,46 @@ Points that hold the design together:
   (`Ghost::view_placed`).
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
-  ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only
-  which parts those are, and where the places and the routes' stations are listed (the
-  scene; the bricks' level-9 headers, which keep each route's cross-sections about every
-  250 m, `world::route_outline`). `Sim::roads` hands out whichever the run is on. On it:
+  ground in memory; a scene held whole (one part, as the tests make it) and the scene bricks (a part per felt tile) say only
+  which parts those are, and where the places are listed. `Sim::roads` hands out whichever the run is on. On it:
   the reset to the road, the surface under a tyre, the globe's landing, the street and
   kilometre readout, `--at`, the drive log and `--where`, autodrive. The timed run is not
   yet. The game looks for a road 2 km round (`roads::AROUND`, the ground the
-  bricks keep in memory), so a pack and its bricks answer the same; farther from the
-  route its kilometres come from the outline. A road is known by its own number and stations, never by its place in a list.
-- **Scenes differ by data, not by code.** The coast road and the lake valley are two
-  baked files of one format (version 9, which added the drawing rules a scene was baked
-  for; version 8 added lakes, each at its own level, and ground above 605 m; files of
-  version 3 to 8 still load; version 10 is version 9 with the world scene's records). The
-  world scene is read from scene bricks (`v11/`, `m7_scene::bricks`, `world_bricks`), every
-  place in one folder, each object named by its checksum; the game opens one area at a time
+  bricks keep in memory). A road is known by its own number and stations, never by its place in a list.
+- **Scenes differ by data, not by code.** No place is named in the running code: a test reads
+  the names from the data files and looks for them there (`place_names_tests.rs`). The
+  world scene is read from scene bricks (`v12/`, `m7_scene::bricks`, `world_folders`), every
+  place in one set, each object named by its checksum; the game opens one area at a time
   on that area's own frame (`world_store`). The bricks hold
-  the scene's own data, from which the game builds its pictures, in two sets of files by licence
-  (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
+  what the sources say, in a folder per licence
+  (`osm/`, `open/`), with sorted brick lists per level-5 cell; the join makes a brick's scene of them in memory, and
+  the game builds its pictures from that. Nothing in them names a
   larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
-  origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
-  it (`world::GRID_ANCHOR`), and a folder holds one frame per region (`world_bricks::regions`: the
-  level-5 cells baked in it), each an area that G, `--at` and the globe open on the way to a
-  place of it. Bricks of format v11 added to a level-5 cell a region already held took that region's frame
-  (the lot's platform in the coast-and-Busa pack is one
-  more brick of the Busa's region, 311 km from its origin). `World`
+  origin at the cell's centre), every grid starting at whole multiples of 256 m of
+  it (`world::GRID_ANCHOR`). Each level-5 cell with bricks is a region (`world_bricks::regions`) in its
+  own frame, an area that G, `--at` and the globe open on the way to a
+  place of it. `World`
   reads all its ground through its own region, the far ground of the level-5 cells beside it
   too (within 32 km of its bricks: `world_folders::FAR_VIEW`), so hills do not end at a
   cell's side. It reads a region through one directory per level-5 cell its far cells lie in
   (`Bricks::directories`), and a globe dive goes to the region whose bricks hold the
-  place's level-11 cell (`AreaFrame::holds`), however far from its frame's origin. The sea
-  level is each level-9 header's own, as its bake gave it, collected as the directory is
+  place's level-11 cell (`AreaFrame::holds`). The sea
+  level is each level-9 header's own (`m7_scene::join::header`, made from the far objects), collected as the directory is
   put together (`Bricks::directory_seas`, again while a header could not be read): the sea
   surface round the car is drawn at the highest sea of the far cells within its reach,
   and the "out at sea" refusal reads the sea of the cells at the point
-  (`World::sea_within`), so the inland Busa has no sea though the lot's deck at sea lies in its frame. Each building, tree and road
+  (`World::sea_within`), so an inland place has no sea though the coast is in its frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds a road's look (a building's, a wall's and a tree's come from their places on
-  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
-  follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
-  holds), so a brick draws and parks by the same code as the whole scene, on the ground of
-  the same bake. The writer that joins bricks to a folder and reports their borders
-  (`world_bricks::bake_road_with`, `world_bricks_border.rs`) now writes the lot's platform and the
-  tests' made-up bricks. The level-9 headers hold the box of the bakes' 2 m ground (on
-  which the near ground is drawn) and list the places, those near a road as starts.
-  The same folder can be one file, a zip of it (`m7_scene::brick_zip`, `7m --zip-bricks`):
+  the earth, `scenery_view::look_key`, `point_key`); a road's arrows, its `low` sections and the vehicles parked along it
+  follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the brick
+  holds), so two bricks draw and park the same at their line.
+  The same set can be one file, a zip of it (`m7_scene::brick_zip`, `7m --zip-bricks`):
   a third source of `world_fetch` beside the folder and the address, its objects handed
   out by `world_store::read_object` like the others', read from the file one by one.
-  Beside each level-5 cell's brick list lies its list of places (`m7_scene::places`,
-  `osm/5/<token>.places`): what the map gives, brick by brick, and the changes of the
-  hand-edited `assets/places.json`, put on as the list is read. The game reads it with the
-  brick lists (`Bricks::places`; `scene::places`), leaves out a place whose starting brick is absent, adds the
+  The places come from the headers, as the map gives them (`scene::listed`); the game leaves out a place whose starting brick is absent, adds the
   challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
-  `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
-  for the others, and with no list, the headers' places are used. Where the set's `metadata/starts/<token>.json`
+  `--at NAME` (`Sim::goal`) take it from there. Where the set's `metadata/starts/<token>.json`
   (`m7_scene::metadata`, `Bricks::starts`) has a start for a place, the car is put exactly there (`scene::started`, and
   `World::layout` for the world's opening); a file that is not right is named in the log and left out.
   The globe shows one of two sources, this machine's bricks or the online ones
@@ -632,37 +614,25 @@ Points that hold the design together:
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
-  on this disk. `World` and `world_view` read such a folder
+  on this disk, as squares of one colour. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks. The game
-  picks one from its scene
-  list. The one road course is the coast road's; each record notes the scene it was set
-  on. A player's scenes are the lot and the world (`SceneId::PLAYED`); a scene file is entered by
-  the tests alone (`scene::FILE_SCENES`), which hold the bricks to it. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
-  (`course_view::course_marks`, on a scene file and on bricks alike: each line, sign, flag
-  and post once its own ground is in memory; in a world scene of bricks, the start boxes by
+  builder of `world_bake`) and the distant views from the bricks. The one road course is the coast road's; each record notes the scene it was set
+  on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks
+  (`course_view::course_marks`, each line, sign, flag
+  and post once its own ground is in memory; the start boxes by
   `course_view::world_starts` through
   `challenge_list::in_world`, the entries whose box lies on the open world's ground and
   whose course `course_run::Runs` has built there, drawn by `world::spawn_start` on a
-  `course_view::Ground` as a scene file's are, the bricks' tiles answering for the file's
-  terrain), the globe's rings
+  `course_view::Ground`, which the bricks' tiles answer as the lot's ground does), the globe's rings
   (`globe`, those of the courses built, whose jump lands in a challenge's box,
   `globe_jump`) and the records pane (`road_board`, whose Go is `course_run::go`: refused
-  where the course is not built, else the entry's scene loaded, then `Sim::put_in_box`,
+  where the course is not built, else its ground opened, then `Sim::put_in_box`,
   the globe's way into a box too).
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
   the coast run's file again when they change, moves `challenge_list`'s generation on (by
-  which `course_view::marks` and `road_course::here` build again) and hands the same
-  scene to `Sim::reload_scene`, once no timed run is under way. The lot's two starts
+  which `course_view::marks` and `road_course::here` build again), once no timed run is under way. The lot's two starts
   (`world::lot_start`) are drawn once, when the lot is spawned, and follow the files at the
   next launch.
-  One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
-  grid, wall feet, stone monuments) is held back from the scene files players already
-  have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
-  format v9) and the game draws a scene with the town's look when they say so
-  (`scene::town_look`): each scene's spec says which rules it is baked for, and every scene
-  has the town's look since scene pack 6; a file of version 8 or older (scene pack 3) is
-  drawn as before.
 
 ## 4. One frame
 
