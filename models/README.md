@@ -97,7 +97,7 @@ and compiles none in. It takes from a surface its colour, its normals (so a bend
 smooth) and whether its material is seen from both sides, but not its roughness. It refuses, each by
 its name: a part of more than 3,000 triangles, a model whose parts have more than 6,000 together, a
 lighter version with no fewer triangles than its part, a node without a name, and any property
-`m7_...` that it does not read. Survey lists stay with their source scripts.
+`m7_...` that it does not read, wherever in the file it is: on a node, on its mesh, on a material, on the scene. Survey lists stay with their source scripts.
 
 ## What a car says to the game
 

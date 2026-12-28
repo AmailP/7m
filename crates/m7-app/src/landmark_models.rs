@@ -13,7 +13,7 @@
 
 use crate::glb::axes;
 use crate::model_contract::{Contract, MaterialIs};
-use crate::models::{self, Material, ModelFile, Node};
+use crate::models::{self, Material, Node};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -65,8 +65,8 @@ pub(crate) struct Drawn {
     /// bend that is to look smooth the two differ.
     pub normals: Vec<[f32; 3]>,
     /// For each triangle, whether it is seen from behind too. The drawing draws such a one from both
-    /// sides, lit from behind by its normals turned round (Bevy's `double_sided` with no culling, or
-    /// the triangle a second time the other way round), and every other from its front alone.
+    /// sides, lit from behind by its normals turned round (Bevy's `double_sided` with no culling:
+    /// once, so it counts once against the limits), and every other from its front alone.
     pub double_sided: Vec<bool>,
 }
 
@@ -236,26 +236,40 @@ fn says_lighter(n: &Node) -> Option<&serde_json::Value> {
 }
 
 /// What would be lost without a word: a property `m7_...`, which is said to the game, where none such
-/// is read (`m7_lighter` is, on a node below the root; on the root and on a material none is). And a
-/// node without a name, which no place's file could mean.
-fn unread(model: &ModelFile, bad: &mut Vec<String>) {
-    let mut look = |whose: String, extras: &Option<serde_json::Value>, known: &[&str]| {
-        let all = extras.iter().filter_map(|e| e.as_object());
-        for key in all.flat_map(|o| o.keys()) {
-            if key.starts_with("m7_") && !known.contains(&key.as_str()) {
-                bad.push(format!("{whose}: its property \"{key}\" is not read"));
+/// is read. Read is `m7_lighter` on a node below the root (`key`), alone; the format lets a file say
+/// something on every object of its JSON, so all of them are looked at.
+fn unread(json: &serde_json::Value, key: &str, bad: &mut Vec<String>) {
+    use serde_json::Value;
+    fn look(v: &Value, whose: &str, known: &str, bad: &mut Vec<String>) {
+        let Some(all) = v.as_object() else { return };
+        for (name, v) in all {
+            if name == "extras" {
+                let said = v.as_object().into_iter().flat_map(|o| o.keys());
+                for p in said.filter(|p| p.starts_with("m7_") && *p != known) {
+                    bad.push(format!("{whose}: its property \"{p}\" is not read"));
+                }
+                continue;
+            }
+            let under = |i: &str| format!("{whose}, {name}{i}");
+            look(v, &under(""), "", bad);
+            for (i, v) in v.as_array().into_iter().flatten().enumerate() {
+                look(v, &under(&format!(" {i}")), "", bad);
             }
         }
-    };
-    look("the root".into(), &model.extras, &[]);
-    for m in &model.materials {
-        look(format!("material \"{}\"", m.name), &m.extras, &[]);
     }
-    for n in &model.nodes {
-        look(format!("node \"{}\"", n.name), &n.extras, &["m7_lighter"]);
-    }
-    for n in model.nodes.iter().filter(|n| n.name.trim().is_empty()) {
-        bad.push(format!("node \"{}\": it has no name", n.name));
+    for (kind, v) in json.as_object().into_iter().flatten() {
+        look(v, kind, "", bad);
+        for (i, v) in v.as_array().into_iter().flatten().enumerate() {
+            let name = v["name"].as_str().unwrap_or_default();
+            let (whose, known) = match kind.as_str() {
+                "nodes" if name == key => ("the root".to_string(), ""),
+                "nodes" => (format!("node \"{name}\""), "m7_lighter"),
+                "meshes" => (format!("mesh \"{name}\""), ""),
+                "materials" => (format!("material \"{name}\""), ""),
+                _ => (format!("{kind} {i}"), ""),
+            };
+            look(v, &whose, known, bad);
+        }
     }
 }
 
@@ -395,7 +409,15 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
             ));
         }
     }
-    unread(&model, &mut bad);
+    // (read above, so it is a file with JSON in it)
+    let json = gltf::Glb::from_slice(bytes).ok();
+    if let Some(json) = json.and_then(|g| serde_json::from_slice(&g.json).ok()) {
+        unread(&json, key, &mut bad);
+    }
+    for n in model.nodes.iter().filter(|n| n.name.trim().is_empty()) {
+        // (no place's file could mean it)
+        bad.push(format!("node \"{}\": it has no name", n.name));
+    }
     let of = lighter_of(&drawn, &solids, &mut bad);
     too_heavy(&drawn, &of, &mut bad);
     let mut parts = Vec::new();
@@ -464,7 +486,7 @@ impl Solid {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::models::tests::a_box;
+    use crate::models::{tests::a_box, ModelFile};
     use std::path::PathBuf;
 
     const PARTS: [&str; 5] = ["keep", "summit_tower", "ring_wall", "long_wall", "palace"];
@@ -992,6 +1014,15 @@ pub(crate) mod tests {
         assert!(e.contains("node \"b\" is turned"), "{e}");
     }
 
+    /// A file with `extras` on the thing of its JSON that `at` leads to.
+    fn with_extras(file: &[u8], at: &[&str], extras: serde_json::Value) -> Vec<u8> {
+        let glb = gltf::Glb::from_slice(file).unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&glb.json).unwrap();
+        json.pointer_mut(&format!("/{}", at.join("/"))).unwrap()["extras"] = extras;
+        let json = serde_json::to_vec(&json).unwrap().into();
+        gltf::Glb { json, ..glb }.to_vec().unwrap()
+    }
+
     /// `n` triangles of a sheet, one over the other.
     fn sheets(n: usize) -> Mesh {
         let sheet = [[0.0, 3.0, 0.0], [1.0, 3.0, 0.0], [0.0, 3.0, -1.0]];
@@ -1080,6 +1111,27 @@ pub(crate) mod tests {
             e.contains("material \"stone\"") && e.contains("\"m7_glass\""),
             "{e}"
         );
+        // On a mesh, where Blender puts what is said of an object's data, on its triangles, on the
+        // scene and on the file itself: wherever the format lets it be said.
+        let file = glb::write(&model(&nodes));
+        for (at, what) in [
+            (&["meshes", "0"][..], "mesh \"a\""),
+            (
+                &["meshes", "0", "primitives", "0"],
+                "mesh \"a\", primitives 0",
+            ),
+            (&["scenes", "0"], "scenes 0"),
+            (&["asset"], "asset"),
+        ] {
+            let said = with_extras(&file, at, serde_json::json!({ "m7_lighter": "far_off" }));
+            let e = landmark("hut", &said).err().unwrap();
+            assert!(
+                e.contains(&format!("{what}: its property \"m7_lighter\"")),
+                "{e}"
+            );
+            let note = with_extras(&file, at, serde_json::json!({ "note": "m7_lighter" }));
+            assert!(landmark("hut", &note).is_ok(), "{at:?}");
+        }
     }
 
     #[test]
