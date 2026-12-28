@@ -5290,7 +5290,10 @@ does in the bakes for scene pack 6, which a test counts.)
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle
   fails.
-- *Counts.* 265 on `tusa-cefalu`, 85 on `busa` (bakes of 2026-12-22).
+- *Counts.* 1,676 in 25 bricks of the coast and the Busa (28 December 2026): 963 on paved ground, 385 on
+  two-way streets, 314 on one-way ones, 14 on the open main road. 323 of them stand on streets of just
+  5 m, the width a two-way street has where the map gives neither width nor lanes: smoothing leaves an even width as it is, to the
+  last bit (`join/laid.rs`, `smooth_widths`), or `CLEAR_TWOWAY` would turn those streets down.
   `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
   roads, the layout's walls and buildings and each other, and the count.
 
