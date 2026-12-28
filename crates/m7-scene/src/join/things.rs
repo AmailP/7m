@@ -577,8 +577,8 @@ pub fn walls(map: &Brick, beside: &Lines, land: &mut Land, roads: &Roads, town: 
         let ends = beside.ends(n, run);
         let along = |i: usize, k: usize| run.pts[i.min(k)..=i.max(k)].windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
         for (at, p, b, hill) in run.pts.iter().zip(&run.by).zip(&run.hills).enumerate().flat_map(|(at, ((p, by), hill))| by.iter().map(move |b| (at, *p, b, *hill))) {
-            // (a node lies at most 3.2 m from its place, so one within a cell of an end has a place within three
-            // cells of it along the wall, which may bend back past its own beginning)
+            // (along the wall, which may bend back past its own beginning: a node lies at most 3.2 m from its place, so on
+            // a straight wall every place of one within a cell of the end is within three cells of it)
             let ends: Vec<_> = ends.iter().filter(|e| along(at, e.0) <= 3.0 * land.win.cell).collect();
             let ((r, i, k), over) = (b.of, hill.map_or_else(|| b.over(p, land), |h| h.1 > 0.0));
             let last = roads.roads[r].samples.len() - 1;
