@@ -1,5 +1,5 @@
 blender 5.3.1
-in   f4cbd75e2a6eea910179934454f0c643043446c5ed92bc5d841611f42bf9bd66  models/build.sh
+in   4cc0dafbf8062f06edefde390a4612e9deba04918a06b9ab5c08fa67ff7d5dd3  models/build.sh
 in   e72bafa7d00b28962f9833230dff4371ff96af313473d842e269a55cd5747ba9  models/cars/bus/build/001-build.py
 in   df6cf57a7d53305741ca133a7e970be9140b053728f76fc328d85111c888e157  models/cars/bus/build/002-people.py
 in   58d843e25ef4fd5031eec12b4d6c26a9942de0e64f9b9fb1d804705af789738f  models/cars/bus/start.glb
