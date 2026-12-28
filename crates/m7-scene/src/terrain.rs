@@ -2097,6 +2097,12 @@ impl SceneTerrain {
         let l = self.water_shore[self.water_cell(x, z)?];
         (!l.is_nan()).then_some(l as f64)
     }
+    /// The level of the lake or reservoir whose own water cell (x, z) is in, `None` on dry ground and on
+    /// water the cells do not have (a small pond).
+    pub fn lake_at(&self, x: f64, z: f64) -> Option<f64> {
+        let id = self.water.h[self.water_cell(x, z)?];
+        (id >= 1.0).then(|| self.waters[id as usize - 1].level)
+    }
     pub fn grid(&self) -> &Grid {
         &self.grid
     }

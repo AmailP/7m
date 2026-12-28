@@ -678,6 +678,8 @@
   so the view comes down on finished ground. While it waits, the globe says so, with the
   bricks still to fetch online. A place whose ground cannot be read leaves the globe open,
   with the reason, and the car where it was.
+- Dry land lower than a lake beside it is drawn: where it lay more than 3 m under the lake's level, the car stood on
+  ground nobody saw.
 
 ## 0.3.0
 
