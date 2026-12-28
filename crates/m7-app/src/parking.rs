@@ -171,6 +171,19 @@ pub fn rects_overlap(a: &[[f64; 2]; 4], b: &[[f64; 2]; 4]) -> bool {
     true
 }
 
+/// Kept clear of parked vehicles round a start box [m]: its START board stands beside it and the car drives out of
+/// it (a choice: a car's width and a door's swing), and round the start flag's pole.
+const START_CLEAR: f64 = 3.0;
+const FLAG_CLEAR: f64 = 1.5;
+
+/// Whether it stands clear of a challenge's start: its box and its flag.
+pub fn clear_of_start(p: &Parked, start: &crate::challenge_list::Marks) -> bool {
+    let (m, yaw) = (start.box_at, start.box_yaw);
+    let h = 0.5 * crate::road_course::BOX_SIDE + START_CLEAR;
+    let corner = |u: f64, v: f64| [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
+    !rects_overlap(&p.corners(0.0), &[corner(h, -h), corner(h, h), corner(-h, h), corner(-h, -h)]) && !in_rect(&p.corners(FLAG_CLEAR), start.flag_at)
+}
+
 /// Whether point `p` lies inside the rectangle `r` (corners in order).
 pub fn in_rect(r: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
     let mut sign = 0.0;
@@ -1364,6 +1377,59 @@ pub(crate) mod tests {
                     roll.to_degrees()
                 );
             }
+        }
+    }
+
+    /// A brick with a street through a challenge's start keeps its vehicles, but for those at the start.
+    #[test]
+    fn a_brick_parks_no_vehicle_at_a_start_in_it() {
+        use crate::world_folders::{bare, write_areas};
+        use m7_osm_format::{key, way, Brick, Kind, Stretch};
+        use m7_scene::s2cell::{xyz_of_latlon, Cell};
+        let list = crate::challenge_list::list();
+        let [lat, lon] = list.iter().find(|e| e.on_earth()).expect("a start on the earth").start.at;
+        let c = Cell::of_latlon(lat, lon, crate::world_bricks::BRICK_LEVEL);
+        let m = m7_open_format::frame_of(c).local_of(xyz_of_latlon(lat, lon));
+        let mut street = crate::made::through(1, &(-15..=15).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+        street.ways = vec![Stretch { from: 0, id: 1, kind: way::RESIDENTIAL, tags: crate::made::tags(&[(key::WIDTH, 950)]) }];
+        let mut own = bare(c, 40);
+        own.0[0] = Brick { roads: vec![street], ..Default::default() }.object(Kind::Map, c);
+        let root = std::env::temp_dir().join(format!("7m-parked-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        write_areas([own], &root);
+        let sim = crate::road_bricks_tests::in_world(&root, None);
+        let b = crate::world_bricks::of(&sim.world.as_ref().unwrap().root, c).unwrap();
+        let starts = crate::challenge_list::marks_in(b.cell, &b.frame);
+        let full = b.full(c).unwrap();
+        let mut scene = (*full.scene).clone();
+        let terrain = m7_scene::join::set_down(&mut scene);
+        let (stay, go): (Vec<_>, Vec<_>) = place(&scene, &terrain).into_iter().partition(|p| starts.iter().all(|s| clear_of_start(p, s)));
+        assert!(!go.is_empty() && stay.len() > 20, "{} at the start, {} elsewhere", go.len(), stay.len());
+        let at = |l: &[Parked]| l.iter().map(|p| (p.kind, p.c.map(f64::to_bits))).collect::<Vec<_>>();
+        assert!(at(&full.parked) == at(&stay), "{} parked, {} wanted", full.parked.len(), stay.len());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A challenge's start is kept clear: of a street's vehicles those over its box, beside it where its board
+    /// stands, or at its flag go, and no other.
+    #[test]
+    fn no_vehicle_is_parked_at_a_start() {
+        let (map, ground) = village();
+        let brick = crate::made::cell();
+        let sim = crate::road_bricks_tests::in_world(&crate::world_folders::set_of("starts", map, ground), None);
+        let parked = crate::world_bricks::of(&sim.world.as_ref().unwrap().root, brick).unwrap().full(brick).unwrap().parked.clone();
+        assert!(parked.len() > 3, "{} vehicles", parked.len());
+        let start = |box_at: [f64; 2], flag_at: [f64; 2]| crate::challenge_list::Marks { box_at, box_yaw: 0.7, flag_at, flag_yaw: 0.0 };
+        let far = [parked[0].c[0] + 5000.0, parked[0].c[1]];
+        let gone = |s| (0..parked.len()).filter(|n| !clear_of_start(&parked[*n], &s)).collect::<Vec<_>>();
+        assert!(gone(start(far, far)).is_empty());
+        for (n, p) in parked.iter().enumerate() {
+            let off = |q: &Parked| (q.c[0] - p.c[0]).hypot(q.c[1] - p.c[1]);
+            for g in [gone(start(p.c, far)), gone(start(far, p.c))] {
+                assert!(g.contains(&n) && g.iter().all(|k| off(&parked[*k]) < 16.0), "{n}: {g:?}");
+            }
+            // Its middle 5 m from the box's: over the box's edge or beside it.
+            assert!(gone(start([p.c[0] + 3.0, p.c[1] + 4.0], far)).contains(&n));
         }
     }
 
