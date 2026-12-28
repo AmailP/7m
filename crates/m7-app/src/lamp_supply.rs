@@ -11,7 +11,8 @@
 //! slows it down (`Crank`), and the generator's voltage goes with its speed: a sound battery takes
 //! that in, a bad one lets it through to the lamps. And before each firing the ignition coil
 //! draws its current through the battery and a wire it shares with the lamps (`Supply::shared`).
-//! The filaments let a part of both through (`FILAMENT_S`). An engine out of gear also wanders,
+//! The filaments let a part of both through (`FILAMENT_S`), and a car's file may have more of it
+//! shown than these figures give, by eye (`Crank::look`). An engine out of gear also wanders,
 //! since no two firings are equally strong (`Supply::uneven`).
 //!
 //! The figures are the car's own (`m7_supply` of its headlamps' place, `lamp_file.rs`); a car
@@ -74,6 +75,9 @@ pub struct Crank {
     pub piston: f32,
     /// What the engine turns by its belt, as felt at the crank [kg m2].
     pub belt: f32,
+    /// How many times the calculated size of each firing's beat the lamps show, this swing's and
+    /// the ignition coil's. 1 is the calculated size; more is set by eye and derived from nothing.
+    pub look: f32,
 }
 
 /// The voltage at which the beams of `assets/beams/` were measured (the files of the measured ones
@@ -99,10 +103,15 @@ const BULBS: [f32; 3] = [1.0, 0.65, 0.33];
 /// A cooler filament is slower, by this power of the voltage (derived: its temperature, its power,
 /// tungsten's heat).
 const SLOWER_POWER: f32 = -1.0;
-/// The steps in which the coil and the filaments are followed [s], and the longest time followed
-/// in one go (a frame that took longer).
-const STEP_S: f32 = 5e-4;
+/// The steps in which the coil and the filaments are followed [s]: the first as calculated, the
+/// second where the beat is shown larger (longer ones move the firings enough to pulse slowly
+/// then). And the longest time followed in one go (a frame that took longer).
+const STEP_S: [f32; 2] = [5e-4, 1e-4];
 const LONGEST_S: f32 = 0.25;
+/// `Crank::look` goes back to the calculated size between these numbers of firings a frame: with
+/// more than half a firing a frame the frames cannot show the beat, and what is left of it comes
+/// back as a slow pulse.
+const LOOK_ENDS: [f32; 2] = [0.55, 0.7];
 /// Under this speed an engine does not run by itself: the wander's figures are taken at it [rpm].
 const SLOWEST_RPM: f32 = 300.0;
 /// How soon the wander is gone once the car's mass holds the engine [s]. An estimate.
@@ -329,6 +338,12 @@ pub struct Filament {
     seed: u32,
     /// The voltage each `Bulb`'s filament is as hot as [V].
     volts: [f32; 3],
+    /// The part of it that is the firings' beat alone [V]: what the voltage is beyond an even crank's
+    /// and no coil's, less the mean of that over the last two whole turns (none yet: no beat). And
+    /// its sum over the two turns now going [V s], with their time so far [s].
+    beat: [f32; 3],
+    level: Option<f32>,
+    over: [f32; 2],
     /// Their light over the last frame's time: its mean, not the last instant's, so that a beat
     /// too fast for the frames does not show as a slow one.
     light: [f32; 3],
@@ -345,6 +360,9 @@ impl Filament {
             wander: 0.0,
             seed,
             volts: [s.rest; 3],
+            beat: [0.0; 3],
+            level: None,
+            over: [0.0; 2],
             light: [1.0; 3],
         };
         // (Five of the battery's times, the slowest here.)
@@ -362,7 +380,12 @@ impl Filament {
         if !(0.0..=LONGEST_S).contains(&dt) {
             return Filament::settled(s, e, self.seed);
         }
-        let steps = (dt / STEP_S).ceil();
+        // How much of the beat is shown beyond its calculated size.
+        let fires = e.rpm / 120.0 * e.firing.len() as f32 * dt;
+        let seen = ((LOOK_ENDS[1] - fires) / (LOOK_ENDS[1] - LOOK_ENDS[0])).clamp(0.0, 1.0);
+        let look = s.crank.filter(|_| e.rpm >= SLOWEST_RPM);
+        let more = look.map_or(0.0, |c| c.look - 1.0) * seen;
+        let steps = (dt / STEP_S[(more > 0.0) as usize]).ceil();
         let h = dt / steps;
         let ease = |time: f32| 1.0 - (-h / time).exp();
         // Free, the engine finds back to its speed: at a fixed throttle its strokes push less as
@@ -417,6 +440,17 @@ impl Filament {
             let stands = if runs { volts } else { made };
             self.field += (stands.max(LEFT_V) - self.field) * follows;
             let node = volts - s.shared * taken;
+            let even = s.makes((e.rpm + self.wander).max(0.0), self.field);
+            let even = s.meet(runs.then_some(even), lamps, self.drift).0 - s.shared * lamps;
+            let beyond = node - even;
+            self.over = [self.over[0] + beyond * h, self.over[1] + h];
+            if !runs {
+                (self.level, self.over) = (None, [0.0; 2]);
+            } else if self.at < was {
+                self.level = Some(self.over[0] / self.over[1]);
+                self.over = [0.0; 2];
+            }
+            let beat = self.level.map_or(0.0, |x| beyond - x);
             if rpm > 0.0 && next <= s.dwell * (since + next) {
                 self.coil += ((node + behind * self.coil) / loops - self.coil) * rises;
             }
@@ -424,7 +458,8 @@ impl Filament {
             for i in 0..3 {
                 let lost = s.wire * lamps / s.load.max(1e-3);
                 self.volts[i] += (node - lost - self.volts[i]) * warms[i];
-                sum[i] += light_of(self.volts[i]);
+                self.beat[i] += (beat - self.beat[i]) * warms[i];
+                sum[i] += light_of(self.volts[i] + more * self.beat[i]);
             }
         }
         self.light = sum.map(|x| x / steps);
@@ -492,9 +527,20 @@ mod tests {
     use crate::cars::CarKind;
 
     /// La Piera's, from her file.
-    fn piera() -> Supply {
+    fn hers() -> Supply {
         let lamps = crate::lamps::of_kind(CarKind::Piera);
         lamps.supply.expect("her file says it")
+    }
+
+    /// The same with the beat `look` times its calculated size.
+    fn shown(look: f32) -> Supply {
+        let crank = hers().crank.map(|c| Crank { look, ..c });
+        Supply { crank, ..hers() }
+    }
+
+    /// With the beat as calculated.
+    fn piera() -> Supply {
+        shown(1.0)
     }
 
     /// The same without a beat: no coil's current, every firing alike, the crank turning evenly.
@@ -687,7 +733,8 @@ mod tests {
         }
     }
 
-    /// The figures a file may say do not run away, at their ends either.
+    /// The figures a file may say do not run away, at their ends either, the beat shown at its
+    /// largest too (the lamps then go all but dark between two firings).
     #[test]
     fn no_figure_runs_away() {
         for (coil, henry, shared, ohms, field, inner) in [
@@ -706,9 +753,18 @@ mod tests {
                 inner,
                 ..piera()
             };
+            let largest = Supply {
+                crank: shown(20.0).crank,
+                ..s
+            };
             for e in [turning(850.0), pulling(1300.0), pulling(5000.0)] {
                 let x = frames(&s, &e, 60.0, 3.0, Bulb::Tail);
                 assert!(x.iter().all(|v| (1e-4..2.0).contains(v)), "{s:?} {x:?}");
+                let x = frames(&largest, &e, 60.0, 3.0, Bulb::Tail);
+                assert!(
+                    x.iter().all(|v| (1e-7..2.5).contains(v)),
+                    "{largest:?} {x:?}"
+                );
             }
         }
     }
@@ -787,6 +843,115 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The beat set by eye: ten times the calculated one in her file, at the same rhythm.
+    #[test]
+    fn the_beat_is_shown_larger() {
+        assert_eq!(hers().crank.unwrap().look, 10.0);
+        let still = |s| Supply { uneven: 0.0, ..s };
+        let (one, ten) = (still(piera()), still(hers()));
+        let e = turning(900.0);
+        for b in [Bulb::Head, Bulb::Tail] {
+            let of = |s| swing(&frames(s, &e, 60.0, 4.0, b));
+            let more = of(&ten) / of(&one);
+            assert!((8.0..11.0).contains(&more), "{b:?}: {more} times");
+        }
+        let x = frames(&ten, &e, 1000.0, 2.0, Bulb::Head);
+        let m = mean(&x);
+        let ups = x.windows(2).filter(|w| w[0] < m && w[1] >= m).count();
+        assert!((29..=31).contains(&ups), "{ups} beats in 2 s at 900 rpm");
+    }
+
+    /// Shown larger, it leaves the mean light where it is: at every speed, out of gear and pulling,
+    /// where the regulator begins to hold the voltage too.
+    #[test]
+    fn the_larger_beat_leaves_the_mean_light() {
+        let still = |s| Supply { uneven: 0.0, ..s };
+        let (one, ten) = (still(piera()), still(hers()));
+        let mut wrong = Vec::new();
+        for rpm in (600..2500).step_by(50) {
+            for e in [turning(rpm as f32), pulling(rpm as f32)] {
+                let of = |s| mean(&frames(s, &e, 60.0, 4.0, Bulb::Head));
+                let off = 100.0 * (of(&ten) / of(&one) - 1.0);
+                if off.abs() > 2.0 {
+                    wrong.push(format!("{rpm} rpm, free {}: {off:.1} %", e.free));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// The engine stops, starts, and changes its speed by 6,000 rpm a second (faster than hers
+    /// can): the larger beat makes no flash and no dip of its own, beyond the size it has at either
+    /// speed.
+    #[test]
+    fn the_larger_beat_starts_and_stops() {
+        let still = |s| Supply { uneven: 0.0, ..s };
+        let (one, ten) = (still(piera()), still(hers()));
+        let ends = |s: &Supply, rpm| {
+            let x = frames(s, &turning(rpm), 60.0, 2.0, Bulb::Head);
+            let most = x.iter().fold(0.0_f32, |a, b| a.max(*b));
+            (x.iter().fold(9.0_f32, |a, b| a.min(*b)), most)
+        };
+        for (from, to) in [(850.0, 0.0), (0.0, 850.0), (850.0, 1900.0), (1900.0, 850.0)] {
+            let mut two = [&one, &ten].map(|s| Filament::settled(s, &turning(from), 1));
+            let (a, b) = (ends(&ten, from), ends(&ten, to));
+            let beat = (a.1 - a.0).max(b.1 - b.0);
+            for i in 0..180 {
+                let by = 100.0 * i as f32;
+                let rpm = match from.min(to) {
+                    0.0 => to,
+                    _ => to.clamp(from - by, from + by),
+                };
+                for (f, s) in two.iter_mut().zip([&one, &ten]) {
+                    *f = f.after(s, &turning(rpm), 1.0 / 60.0);
+                }
+                let [x, y] = two.map(|f| f.light(&ten, Bulb::Head).light);
+                assert!((x - y).abs() < beat + 0.02, "{from} to {to}, {i}: {x} {y}");
+            }
+        }
+    }
+
+    /// The strongest slow pulse in frames at `fps`, from 0.5 to 9 Hz, from its least to its most as a
+    /// share of the mean [%]. (The frames fade in and out, or their ends would count as a pulse.)
+    fn slow_pulse(x: &[f32], fps: f32) -> f32 {
+        use std::f32::consts::TAU;
+        let (n, m) = (x.len() as f32, mean(x));
+        let at = |hz: f32| {
+            let part = |(i, v): (usize, &f32)| {
+                let i = i as f32;
+                let fade = 0.5 - 0.5 * (TAU * i / n).cos();
+                let (sin, cos) = (TAU * hz * i / fps).sin_cos();
+                let d = fade * (v / m - 1.0);
+                (d * cos, d * sin)
+            };
+            let sum = |a: (f32, f32), b: (f32, f32)| (a.0 + b.0, a.1 + b.1);
+            let (c, s) = x.iter().enumerate().map(part).fold((0.0, 0.0), sum);
+            800.0 * c.hypot(s) / n
+        };
+        (2..=36).map(|q| at(q as f32 * 0.25)).fold(0.0, f32::max)
+    }
+
+    /// Shown larger, the beat does not come back as a slow pulse, at any speed and at each of these
+    /// frame rates.
+    #[test]
+    fn the_larger_beat_does_not_pulse_slowly() {
+        let s = Supply {
+            uneven: 0.0,
+            ..hers()
+        };
+        let mut wrong = Vec::new();
+        for fps in [30.0, 60.0, 120.0] {
+            for rpm in (700..4600).step_by(100) {
+                let x = frames(&s, &pulling(rpm as f32), fps, 4.0, Bulb::Head);
+                let slow = slow_pulse(&x, fps);
+                if slow > 2.0 {
+                    wrong.push(format!("{rpm} rpm at {fps}: {slow:.1} %"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     /// Dimmer is yellower: more red to its blue, and as bright as the colour it is given.

@@ -906,6 +906,28 @@ mod tests {
         }
     }
 
+    /// How much larger the engine's beat is shown: left out, as calculated; a wrong figure is refused
+    /// with its name.
+    #[test]
+    fn a_wrong_look_is_refused() {
+        let f = file(crate::cars::CarKind::Piera);
+        let head = f.nodes.iter().find(|n| n.name == "light_head").unwrap();
+        let mut extras = head.extras.clone().unwrap();
+        let mut with = |look: Option<serde_json::Value>| {
+            let crank = extras["m7_supply"]["crank"].as_object_mut().unwrap();
+            crank.remove("look");
+            crank.extend(look.map(|v| ("look".to_string(), v)));
+            says("light_head", 0, Some(&extras))
+        };
+        let look = |s: Says| s.supply.unwrap().crank.unwrap().look;
+        assert_eq!(look(with(None).unwrap()), 1.0);
+        assert_eq!(look(with(Some(20.into())).unwrap()), 20.0);
+        for wrong in [0.5.into(), 21.into(), "ten".into()] {
+            let e = with(Some(wrong)).err().expect("refused").to_string();
+            assert!(e.contains("m7_supply.crank.look"), "{e}");
+        }
+    }
+
     /// What is lit on a car at a height of the sun: when its lit lights are on, each lamp's
     /// once, and its lit faces by kind.
     fn lit(sun_deg: f32, switches: Switches, brake: f64) -> (Vec<When>, Vec<usize>) {

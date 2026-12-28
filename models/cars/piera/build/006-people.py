@@ -29,8 +29,11 @@ say_lamps("tungsten-1960", strength=.59)
 #     section; worn contacts from .10)
 #   coil 3.2 ohm (2.6 to 4), 7 mH (hardly matters), points closed .43 of the time (.40 to .50)
 #   uneven .15 (.10 for a smooth engine, .30 for one that stumbles)
+#   look 10, SET BY EYE, derived from nothing (the owner's choice, of two tried side by side on 28 December 2026). The calculated
+#     size is 1: at 900 rpm out of gear, low beam, night, it moves the lit road by 1.0 of the screen's 255 steps, a lit wall by 1.5
+#     and the tail lamps' glass by 4.6; ten times as much by 7.7, 12 and 43.
 # A good battery would be rest=12.6, ohms=.015, sag=.25, lift=1.6.
 say_supply(starts=1100, reaches=12.6, dies=550, inner=.20, field=.07, amps=16, volts=14.2, load=9.3,
            rest=12.3, ohms=.04, sag=.5, lift=1.2, shared=.20, wire=.4, coil=3.2, henry=.007, dwell=.43, uneven=.15, kelvin=2856,
-           crank=dict(swept=.24975, squeeze=7.1, stroke=.070, rod=.12, piston=.35, belt=.013))
+           crank=dict(swept=.24975, squeeze=7.1, stroke=.070, rod=.12, piston=.35, belt=.013, look=10))
 write(sys.argv[sys.argv.index("--") + 1:])

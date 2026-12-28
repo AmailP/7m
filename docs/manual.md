@@ -2130,8 +2130,9 @@ Every car has its lamps: low and high beam, tail and stop lamps, turn signals.
   degrees into the bend and comes back to straight. The green arrows on the dash flash with
   the lamps.
 
-La Piera's lamps follow her engine: at idle they are dimmer and yellower and tremble a little, and
-they brighten as the engine turns faster.
+La Piera's lamps follow her engine: at idle they are dimmer and yellower and flicker with its beat,
+and they brighten and steady as the engine turns faster. The flicker is drawn larger than the
+calculated one, by eye, so that it can be seen.
 
 A replay shows the stop lamps as they were and the lights and signals as they are switched now.
 By day the lamps glow and light next to nothing. In the web build and on the iPad only the

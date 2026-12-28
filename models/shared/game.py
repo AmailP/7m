@@ -87,7 +87,9 @@ def say_supply(**figures):
     between two firings in which the points are closed; uneven: how much one firing's work differs from the next, as a share of it
     (one standard deviation); kelvin: the filaments' temperature at 12.8 V. And crank, a dict, without which the engine turns
     evenly within a turn: swept, squeeze: what one cylinder sweeps [l] and its compression ratio; stroke, rod [m]; piston: what
-    goes up and down in one cylinder [kg]; belt: what the engine turns by its belt, as felt at the crank [kg m2]."""
+    goes up and down in one cylinder [kg]; belt: what the engine turns by its belt, as felt at the crank [kg m2]; look, which may be
+    left out: how many times the calculated size of each firing's beat the lamps show, the ignition coil's part of it too, 1 to 20 (1: as
+    calculated; more is set by eye)."""
     say = lambda v: {k: say(x) for k, x in v.items()} if isinstance(v, dict) else float(v)
     bpy.data.objects["light_head"]["m7_supply"] = say(figures)
 

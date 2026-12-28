@@ -513,7 +513,7 @@ A lamp's custom properties:
 | `m7_tail`, `m7_stop` | `light_rear` | `cd`, the peak; `colour`; `cones`, each with its `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` and outward `splay` from where the lamp points, and whether it casts `shadows` |
 | `m7_turn` | `light_turn_front`, `light_turn_rear` | the same |
 | `m7_flash` | `light_turn_front` | flashes `per_minute` and the `lit` share, for all the car's turn signals |
-| `m7_supply` | `light_head` | what feeds all the car's lamps, so that their light follows the engine: the generator and its regulator, the battery, the wires, the ignition coil and, in `crank`, what makes the engine's speed swing within a turn. Every figure is to be there, `crank` alone may be left out (`say_supply` in `models/shared/game.py` names them with their units); a car without it has lamps that are always the same. La Piera has it |
+| `m7_supply` | `light_head` | what feeds all the car's lamps, so that their light follows the engine: the generator and its regulator, the battery, the wires, the ignition coil and, in `crank`, what makes the engine's speed swing within a turn. Every figure is to be there; only `crank` may be left out, and in it `look`, how many times its calculated size the beat is shown, set by eye (`say_supply` in `models/shared/game.py` names them with their units); a car without it has lamps that are always the same. La Piera has it |
 
 Where the figures come from: the red and amber lamps' candela and the flashes are inside the UN
 rules' limits (`say_lamps` names them). Estimates of ours, from no source: the red and amber

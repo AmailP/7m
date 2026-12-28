@@ -543,7 +543,9 @@ impl<'v> At<'_, 'v> {
     }
 
     fn crank(&self) -> Result<Crank, FileError> {
-        self.only(&["swept", "squeeze", "stroke", "rod", "piston", "belt"])?;
+        self.only(&[
+            "swept", "squeeze", "stroke", "rod", "piston", "belt", "look",
+        ])?;
         let stroke = self.num("stroke", 0.03, 0.3)?;
         Ok(Crank {
             // (In the file in litres.)
@@ -553,6 +555,10 @@ impl<'v> At<'_, 'v> {
             rod: self.num("rod", 0.8 * stroke, 6.0 * stroke)?,
             piston: self.num("piston", 0.0, 10.0)?,
             belt: self.num("belt", 0.0, 1.0)?,
+            look: match self.v.get("look") {
+                Some(_) => self.num("look", 1.0, 20.0)?,
+                None => 1.0,
+            },
         })
     }
 

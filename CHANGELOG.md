@@ -7,7 +7,7 @@
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
   cars of 2000, la Scheggia and la Paciosa one measured on lamps of the 1980s, il Camoscio, la Piera and il Bus
   the weaker one of tungsten lamps of their time. La Piera's dynamo and tired battery show in hers: dim and yellow at
-  idle, brighter as the engine turns faster, and beating a little with it.
+  idle, brighter as the engine turns faster, and flickering with its beat at low speed.
 - Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
   twilight.
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
