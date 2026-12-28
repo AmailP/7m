@@ -1,4 +1,4 @@
-//! The trees' model files (`assets/models/trees/<key>.glb`, built by `models/build.sh` from
+//! The trees' model files (`assets/overrides/ours/models/<key>.glb`, built by `models/build.sh` from
 //! `models/trees/<key>/`): what such a file must hold. The game does not draw them yet
 //! (the overrides design note, https://github.com/baol/7m/pull/174).
 
@@ -6,6 +6,12 @@ use crate::model_contract::{Contract, MaterialIs};
 
 /// The kinds of tree that have a model file.
 pub(crate) const TREES: [&str; 1] = ["cypress"];
+
+/// A tree's file in the repository: in the folder a set of scene bricks gets as its `overrides/`.
+#[cfg(test)]
+pub(crate) fn path(key: &str) -> String {
+    format!("assets/overrides/ours/models/{key}.glb")
+}
 
 /// What a tree's file must hold: its root by the kind's key, the shape drawn near and the lighter one.
 pub(crate) fn contract(key: &'static str) -> Contract {
@@ -26,11 +32,9 @@ mod tests {
     use bevy::prelude::Transform;
 
     fn file(key: &'static str) -> ModelFile {
-        let name = format!("trees/{key}.glb");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/models")
-            .join(&name);
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let name = path(key);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bytes = std::fs::read(root.join(&name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         models::read(&name, &bytes, &contract(key)).unwrap_or_else(|e| panic!("{e}"))
     }
 

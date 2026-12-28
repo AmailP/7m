@@ -391,6 +391,13 @@ mod tests {
     }
 
     #[test]
+    fn our_own_overrides_are_right() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/overrides");
+        assert!(dir.is_dir());
+        assert_eq!(faults(&dir), Vec::<String>::new(), "after a change: cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides");
+    }
+
+    #[test]
     fn the_folder_is_put_into_a_set_whole() {
         let (d, from, set) = scratch("put");
         let to = set.join(FOLDER);
