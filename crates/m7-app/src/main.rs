@@ -1529,7 +1529,11 @@ fn replay(path: &str, aids: bool) {
     let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
     sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
-    if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
+    let scene = incidents::scene_of(&text).unwrap_or_else(|e| {
+        eprintln!("7m: {path}: {e}");
+        std::process::exit(1);
+    });
+    if let Some(id) = scene.filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
             eprintln!("7m: {path} was driven in {}, which cannot be opened here: {e}", id.label());
             std::process::exit(1);
@@ -1658,7 +1662,7 @@ mod recorder_tests {
             "{old},1.0,0.5,{}",
             incidents::fields(
                 [1.0, 2.0, 3.0],
-                scene::SceneId::TusaCefalu,
+                scene::SceneId::World,
                 None,
                 0.0,
                 cars::CarKind::Scheggia
@@ -1672,20 +1676,15 @@ mod recorder_tests {
         assert!(replay_row("t,raw_steer").is_none());
     }
 
-    /// The whole path on the real road: drive off it into whatever is there, write the
-    /// recorder's CSV, find the excursion with `--where`'s code. Skipped without the scene.
+    /// The whole path on a road of a world: drive off it into whatever is there, write the
+    /// recorder's CSV, find the excursion with `--where`'s code.
     #[test]
     fn road_off_road_found_in_the_recording() {
-        let mut sim = Sim::new();
-        if let Err(e) = sim.set_scene(scene::SceneId::TusaCefalu) {
-            eprintln!("tusa-cefalu scene not baked, skipped: {e}");
-            return;
-        }
-        // On the open road east of Cefalù (the junction at s 23209), facing along the route.
-        let t = sim.road.as_ref().unwrap().terrain.clone();
-        let (p, yaw, _) = t.road_point(0, 23209.0, 0.0);
-        let (p, yaw, lvl) = sim.road_reset_point(p, yaw).unwrap();
-        sim.teleport_level(0, p, yaw, lvl);
+        let mut sim = road_bricks_tests::in_world(world_folders::country(), None);
+        // (where the ground beside the road is level, on the right of the way east)
+        let m = made::middle(made::cell());
+        sim.teleport(0, [m[0] - 450.0, m[1] + 1.75], 0.0);
+        lot_brick::settle(&mut sim);
         let mut text = csv_header() + "\n";
         for f in 0..60 * 12 {
             let t = f as f64 / 60.0;
@@ -1706,10 +1705,11 @@ mod recorder_tests {
         assert!(incidents::run(&path.display().to_string()));
         let rec = incidents::parse(&text).unwrap();
         let _ = std::fs::remove_file(&path);
-        assert_eq!(rec.scene, Some(scene::SceneId::TusaCefalu));
+        assert_eq!(rec.scene, Ok(Some(scene::SceneId::World)));
         assert!(rec.rows.iter().all(|r| r.road.is_some() && r.s.is_finite()));
-        // From the right-hand lane (about 4 m from the centre) over the edge.
-        let off = incidents::excursions(&rec.rows, |r| (r.d.abs() > 7.0).then_some(true));
+        // From the right-hand lane over the edge.
+        let roads = sim.roads().unwrap();
+        let off = incidents::excursions(&rec.rows, |r| incidents::off_road(roads, r, incidents::half_track(rec.car)));
         assert!(!off.is_empty() && off[0].t > 3.0, "{off:?}");
         assert!(incidents::impacts(&rec).iter().all(|e| e.force > 100.0));
     }
