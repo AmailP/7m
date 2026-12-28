@@ -597,7 +597,8 @@ pub fn walls(map: &Brick, beside: &Lines, land: &mut Land, roads: &Roads, town: 
                     let on = land.win.place(node);
                     // (behind it only where the wall and its earth hide the cut: the cells round a node reach
                     // one cell on, and past the wall's end the ground is as it was measured)
-                    if d > 0.0 && ends.iter().any(|(e, way)| (on[0] - e[0]) * way[0] + (on[1] - e[1]) * way[1] > -land.win.cell) {
+                    // (near that end alone: a wall may bend back past its own beginning)
+                    if d > 0.0 && ends.iter().any(|(e, way)| dist(p, *e) <= 3.0 * land.win.cell && (on[0] - e[0]) * way[0] + (on[1] - e[1]) * way[1] > -land.win.cell) {
                         continue;
                     }
                     let on = [0, 1].map(|c| on[c] - d * out[c]);
@@ -717,9 +718,12 @@ impl Lines {
         self.near.find(bounds([&a, &b])).into_iter().any(|k| cross(&self.pieces[k].2))
     }
 
-    /// The ends of wall `n` that touch no other wall, and the way out of each.
+    /// The ends of wall `n` that touch no other wall, nor each other, and the way out of each.
     fn ends(&self, n: usize, run: &Run) -> Vec<(P2, P2)> {
         let last = run.pts.len() - 1;
+        if dist(run.pts[0], run.pts[last]) <= run.thick {
+            return Vec::new();
+        }
         let on = |e: P2| self.near.find(bounds([&e])).into_iter().any(|k| self.pieces[k].0 != n && to_piece(e, self.pieces[k].2[0], self.pieces[k].2[1]) <= 0.5 * (self.pieces[k].1 + self.runs[n].thick));
         [(run.pts[0], run.way[0].map(|v| -v)), (run.pts[last], run.way[last])].into_iter().filter(|e| !on(e.0)).collect()
     }

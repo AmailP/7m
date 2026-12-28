@@ -41,8 +41,8 @@
   map's retaining walls stand at their road's edge, as high as the hill beside it asks.
 - On the new bricks the ground behind a wall of the map lies as it was measured, right up to the wall. There was a trench
   behind many of them, some metres deep behind a high one.
-  The earth behind such a wall also begins where a road's verge reaches just past the wall, and goes on up to a
-  house that stands close behind it: holes up to 5.3 m deep were left there.
+  The earth behind such a wall also lies where a road's verge reaches just past the wall or a house stands close
+  behind it: holes up to 5.3 m deep were left there.
 - On the new bricks a house behind a wall of the map stands on the ground the wall holds; it was sunk to the road below,
   by up to 4 m. A house's walls go down to the lowest ground beside it: some ended in the air.
 - On the new bricks the parked vehicles are solid: they were drawn, and a car drove through them. None stands at the start

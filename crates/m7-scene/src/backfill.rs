@@ -238,8 +238,8 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
         .collect();
     let rows = rows(w);
     let full = rows[rows.len() - 1];
-    // Behind a wall the terrain was cut for, the earth gives the ground back: it starts at the first free
-    // place up to 0.5 m behind the back face (a road's verge may reach past the wall) and runs on under a house.
+    // Behind a wall the terrain was cut for, the earth gives the ground back: it is laid over a road's verge that
+    // reaches past the wall, if a free place lies within 0.5 m of the back face, and runs on under a house.
     let (no_houses, starts) = (Paving { cells: Default::default(), shapes: Vec::new() }, if w.behind.is_some() { 5 } else { 0 });
     let pav = if w.behind.is_some() { &no_houses } else { pav };
     // (the room behind the back face at each 0.5 m sample: walked out in 0.1 m steps to

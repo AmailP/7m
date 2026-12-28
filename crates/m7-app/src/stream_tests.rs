@@ -1439,16 +1439,18 @@ fn minor_earth_top(e: &road_view::MinorEarth, x: f64, z: f64, eps: f64) -> Optio
         .reduce(f64::max)
 }
 
-/// Whether (x, z) at height `y` is inside the stone of one of `walls`: between its two faces and under its top.
+/// Whether (x, z) at height `y` is inside the stone of one of `walls` that hold ground: between its two faces,
+/// under its top and no lower than its faces reach into the ground (0.3 m under its foot).
 fn in_a_walls_stone(walls: &[m7_scene::format::Wall], x: f64, y: f64, z: f64) -> bool {
-    walls.iter().any(|w| {
+    walls.iter().filter(|w| w.kind == m7_scene::format::wall::RETAINING).any(|w| {
         (1..w.pts.len()).any(|i| {
             let (a, b) = (w.pts[i - 1], w.pts[i]);
             let (d, p) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
             let l = d[0].hypot(d[1]).max(1e-9);
             let f = (p[0] * d[0] + p[1] * d[1]) / (l * l);
             let off = (p[0] * d[1] - p[1] * d[0]).abs() / l;
-            (0.0..=1.0).contains(&f) && off < 0.5 * w.thick && y < w.top[i - 1] + f * (w.top[i] - w.top[i - 1])
+            let at = |h: &[f64]| h[i - 1] + f * (h[i] - h[i - 1]);
+            (0.0..=1.0).contains(&f) && off < 0.5 * w.thick && (at(&w.foot) - 0.3..at(&w.top)).contains(&y)
         })
     })
 }
@@ -1640,6 +1642,8 @@ fn minor_roads_lie_on_the_ground() {
             "{name}"
         );
         assert_eq!(hidden + stone + seen, verts, "{name}");
+        // (1.1 % in the made-up coast)
+        assert!(stone * 100 <= verts * 2, "{name}: {stone} of {verts} corners inside a wall's stone");
         let counted = off - outline;
         eprintln!(
             "{name}: {counted} of {seen} corners seen ({:.2} %) off the felt ground and not on the earth's outline, in {} ten-metre cells; the worst:",

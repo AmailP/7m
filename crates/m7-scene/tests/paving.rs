@@ -664,11 +664,9 @@ fn no_trench_behind_a_wall_of_the_map() {
                         };
                         level.map_or(0.0, |h| h - t.level_height_model(behind(o)[0], behind(o)[1], h + 1.0))
                     };
-                    let worst = (1..=8).map(|o| 0.5 * o as f64).map(|o| (dip(o), o)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
                     // (under a house nobody meets the ground)
-                    if worst.0 <= DIP || road(behind(worst.1)) || housed(behind(worst.1)) {
-                        continue;
-                    }
+                    let open = |v: &(f64, f64)| v.0 > DIP && !road(behind(v.1)) && !housed(behind(v.1));
+                    let Some(worst) = (1..=8).map(|o| 0.5 * o as f64).map(|o| (dip(o), o)).filter(open).max_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
                     let here = along + m as f64;
                     match runs.last_mut().filter(|r| here - r.0 <= 5.0) {
                         Some(r) => *r = if worst.0 > r.1 { (here, worst.0, a, worst.1) } else { (here, r.1, r.2, r.3) },
@@ -686,7 +684,7 @@ fn no_trench_behind_a_wall_of_the_map() {
     println!("{n} m of wall, {} trenches", found.len());
     println!("{}", found.join("\n"));
     // (known: where a road's bank reaches past the wall, and at a few houses between two roads, some are left;
-    // on 28 December 2026 the deepest of 57 in four bricks with 10 km of wall is 3.92 m, before 10.9 m of 205)
+    // on 28 December 2026 the deepest of 108 in all the bricks, with 17.4 km of wall, is 3.98 m)
     const MOST: f64 = 4.0;
     let deep: Vec<_> = found.iter().filter(|f| f.split(' ').next().and_then(|d| d.parse::<f64>().ok()).is_none_or(|d| d > MOST)).collect();
     assert!(n > 0 && deep.is_empty(), "deeper than {MOST} m: {deep:?}");

@@ -3802,15 +3802,16 @@ reach of the side roads).
   `join::things::walls`). The earth behind the wall was laid on that cut ground and lay in a trench with it. Now
   the wall keeps how much was cut at each node, and its earth follows the ground as measured: from the wall's
   top to a cell's diagonal (2.83 m) from its middle, and in two rows more to twice that, where no cut node is
-  joined with any more. It stops at paving like any other, but begins at the first free place up to 0.5 m behind
-  the wall's back face, over a road's verge that reaches past the wall, and runs on under a house, whose walls
+  joined with any more. It stops at paving like any other, but is laid over a road's verge that reaches past the
+  wall, if a free place lies within 0.5 m of the wall's back face, and runs on under a house, whose walls
   hide it. Known: where the bank of the road reaches past the wall a dip is left 2.5 to 3 m behind it (on 28 December 2026
-  the deepest of 109 over 0.6 m in 17.4 km of wall is 3.98 m). Where two walls stand one behind the
+  the deepest of 108 over 0.6 m in 17.4 km of wall is 3.98 m). Where two walls stand one behind the
   other, the ground before the second is cut to the terrace between them, not to the road, and the earth behind
   the first lies no higher than that terrace there. Within a cell of a wall's end, where no other wall touches
   it, nothing behind it is cut: past the end no earth of a wall would hide it. A wall for which nothing was cut has its earth as before. Tests:
   `the_ground_behind_a_wall_is_the_measured_ground`, `the_ground_between_two_walls_is_the_terrace`,
   `the_ground_at_a_walls_end_is_the_measured_ground`,
+  `the_ground_within_a_wall_that_bends_back_is_the_measured_ground`,
   `no_trench_behind_a_wall_of_the_map` (reads baked bricks).
 - **A house behind a wall of the map stands on the ground the wall holds (`join::seat`).** Which walls stand is said
   first, on the ground as measured (`join::things::standing`). A road past one of them does not seat a house, the ground
