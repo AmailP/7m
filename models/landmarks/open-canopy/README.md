@@ -24,5 +24,6 @@ the rock. It is taken as paving (assumed).
 ## The places, a draft
 
 `place/open-canopy-and-tables.ron`, for `assets/overrides/ours/`, puts the canopy in its place and the
-[table](../table/README.md) eight times under it, each standing on the game's ground. It has the form of the
+[table](../table/README.md) eight times under it, each standing on the game's ground, with the canopy's roof as
+the outline that is to be kept clear of trees. It has the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md) and is a draft: the game does not read it yet.

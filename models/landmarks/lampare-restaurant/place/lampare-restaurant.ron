@@ -2,7 +2,7 @@
 // ("Arco's castle, as the example"). It is to lie in assets/overrides/open/.
 // Credit: ../../../LICENCE.md. Where the figures come from: ../README.md.
 (
-    drawn_from: "The Ministry's lidar alone. The model's basis: its README.",
+    drawn_from: "The Ministry's lidar; in the plan, the front canopy's depth measured by us on the aerial photo of 2019, its length, the balconies and the margins our own. The model's basis: its README.",
     places: [
         (
             label: "the restaurant on the beach",
@@ -10,6 +10,11 @@
             // The model's north is the grid's (EPSG:25833), 0.46 degrees west of true north here.
             parts: [
                 (node: "restaurant", at: (38.010674, 14.250770), heading_deg: 359.54, seat: Ground, shown: Near),
+            ],
+            // Kept clear of trees: the walls, the balconies, the front canopy and 0.3 m round them.
+            plan: [
+                (38.0105754, 14.2509011), (38.0105362, 14.2507436), (38.0107751, 14.2506486), (38.0108102, 14.2507899),
+                (38.0108175, 14.2507870), (38.0108257, 14.2508198), (38.0107114, 14.2508652), (38.0107073, 14.2508487),
             ],
         ),
     ],

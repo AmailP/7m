@@ -11,6 +11,10 @@
             parts: [
                 (node: "canopy", at: (38.010868, 14.250732), heading_deg: 359.54, seat: Ground, shown: Near),
             ],
+            // Kept clear of trees: the model's roof.
+            plan: [
+                (38.0108716, 14.2506530), (38.0108119, 14.2507669), (38.0108644, 14.2508110), (38.0109241, 14.2506971),
+            ],
         ),
         // The tables under it: one model, eight times, two rows of four, turned with the canopy (34 degrees).
         (

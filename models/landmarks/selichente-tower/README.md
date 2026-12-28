@@ -20,6 +20,14 @@ under; the ground at its walls differs by 0.2 m (lidar).
 
 For comparison, the tower measures 9.7 by 10.0 m on the photo.
 
+## The place, a draft
+
+`place/selichente-tower.ron`, for `assets/overrides/open/`, places it from the lidar, in the form of the
+[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
+trees. The game does not read it yet.
+
+## Held against the lidar
+
 **Against the lidar** (`compare.py`): over the 24 cells wholly under the model the middle difference is -0.3 m,
 nine in ten between -2.9 and +1.8 m; the large ones are at the edge, where a cell holds the roof or the
 ground. Area 115 m2 against 129 m2, the lidar's counted in whole cells.

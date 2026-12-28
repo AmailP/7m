@@ -31,7 +31,8 @@ ground's and no part of the model. Each has its own depth:
 
 For comparison, `bastion` measures 9.3 by 7.0 m on the photo.
 
-A solid shape ends near its walls' top: the roofs of `low` and `high` rise up to 2.7 m over theirs.
+A solid shape ends near its walls' top, that of `main` 0.9 m over it: the roofs of `low` and `high` rise up to 2.7 m over
+their shapes.
 
 **What belongs to it**, from the lidar and photos of the place:
 
@@ -44,6 +45,14 @@ A solid shape ends near its walls' top: the roofs of `low` and `high` rise up to
 - `bastion`: a battlemented stone tower (photos) at the end of the same rampart.
 - Left out: a small low house east of `low`, with 4 to 5 m of open court between them (lidar) and a roof of
   its own; the town's houses; the rampart along the cliff.
+
+## The place, a draft
+
+`place/tusa-castle.ron`, for `assets/overrides/open/`, places it from the lidar, in the form of the
+[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
+trees, in one piece with a strip 1 m wide out to `bastion` (own). The game does not read it yet.
+
+## Held against the lidar
 
 **Against the lidar** (`compare.py`): over the 114 cells wholly under the model the middle difference is
 -0.1 m, nine in ten between -0.8 and +1.9 m. By block, the middle difference: `main` -0.1, `east` -0.3,

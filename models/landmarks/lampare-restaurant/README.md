@@ -31,7 +31,8 @@ For comparison, the restaurant measures 26.8 by 11.8 m on the photo, turned 107 
 ## The place, a draft
 
 `place/lampare-restaurant.ron`, for `assets/overrides/open/`, places the restaurant from the lidar, in the form of the
-[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md). The game does not read it yet.
+[design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md). It has the outline that is to be kept clear of
+trees, which takes in the balconies and the front canopy. The game does not read it yet.
 
 ## Left out, and held against the lidar
 

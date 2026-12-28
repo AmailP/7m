@@ -111,12 +111,17 @@ fn each_model_is_read_as_its_readme_says() {
     }
 }
 
-/// The parts a draft (`models/landmarks/<key>/place/`) places, each with its model's key.
-fn draft(file: &str) -> Vec<(String, m7_scene::placed::Part)> {
+/// The places of a draft (`models/landmarks/<key>/place/`).
+fn places(file: &str) -> Vec<m7_scene::placed::Place> {
     let path = root().join("models/landmarks").join(file);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
     let read = m7_scene::placed::of(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
-    let places = read.places.into_iter();
+    read.places
+}
+
+/// The parts a draft places, each with its model's key.
+fn draft(file: &str) -> Vec<(String, m7_scene::placed::Part)> {
+    let places = places(file).into_iter();
     let parts = places.flat_map(|p| p.parts.into_iter().map(move |q| (p.model.clone(), q)));
     parts.collect()
 }
@@ -169,5 +174,66 @@ fn the_drafts_place_the_models_parts() {
         let off = (e * cos - n * sin - u).hypot(e * sin + n * cos - v);
         assert!(off < 0.2, "the table at {u}, {v} is {off} m off");
         assert!((part.heading_deg - turn.to_degrees()).abs() < 0.01);
+    }
+}
+
+/// The castle and the tower stand where they were measured (E 434178.7, N 4207240.7 and
+/// E 430581.2, N 4207734.0), each turned with the grid's north at its place.
+#[test]
+fn the_castle_and_the_tower_stand_where_they_were_measured() {
+    let measured = [
+        ("tusa-castle", [38.0104595, 14.2502029], GRID),
+        ("selichente-tower", [38.0146358, 14.2091779], 359.51),
+    ];
+    for (key, at, north) in measured {
+        let parts = draft(&format!("{key}/place/{key}.ron"));
+        let m = MODELS.iter().find(|m| m.key == key).unwrap();
+        assert_eq!(parts.len(), 1, "{key}");
+        let (model, part) = &parts[0];
+        assert_eq!((model.as_str(), part.node.as_str()), (key, m.part));
+        let [e, n] = away(part.at, at);
+        assert!(e.hypot(n) < 0.1, "{key}: {e} m east, {n} m north");
+        assert_eq!(part.heading_deg, north, "{key}");
+        assert_eq!(part.seat, m7_scene::placed::Seat::Ground, "{key}");
+    }
+}
+
+/// The ground a draft keeps clear of trees holds every corner of its model's solid shapes, and its
+/// area is the one it was drawn with [m2].
+#[test]
+fn the_drafts_outlines_hold_their_models() {
+    let drafts = [
+        ("tusa-castle/place/tusa-castle.ron", 646.0),
+        ("selichente-tower/place/selichente-tower.ron", 135.0),
+        ("lampare-restaurant/place/lampare-restaurant.ron", 425.0),
+        ("open-canopy/place/open-canopy-and-tables.ron", 84.0),
+    ];
+    for (file, area) in drafts {
+        let place = &places(file)[0];
+        let at = &place.parts[0];
+        let (sin, cos) = at.heading_deg.to_radians().sin_cos();
+        // (in the model's own east and north)
+        let ring = place.plan.iter().map(|p| away(*p, at.at));
+        let ring: Vec<[f64; 2]> = ring
+            .map(|[e, n]| [e * cos - n * sin, e * sin + n * cos])
+            .collect();
+        let sides = || ring.iter().zip(ring.iter().cycle().skip(1));
+        let twice: f64 = sides().map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
+        let is = 0.5 * twice.abs();
+        assert!((is / area - 1.0).abs() < 0.02, "{file}: {is} m2");
+        let holds = |p: &[f64; 2]| {
+            let over = |a: &[f64; 2], b: &[f64; 2]| {
+                (a[1] > p[1]) != (b[1] > p[1])
+                    && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            };
+            sides().filter(|(a, b)| over(a, b)).count() % 2 == 1
+        };
+        let m = MODELS.iter().find(|m| m.key == place.model).unwrap();
+        let model = m.read();
+        for s in &model.parts[0].solids {
+            for corner in &s.outline {
+                assert!(holds(corner), "{file}: {corner:?} is outside its outline");
+            }
+        }
     }
 }
