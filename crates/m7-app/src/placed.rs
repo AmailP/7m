@@ -148,8 +148,10 @@ fn along(solids: &[Solid], i: usize) -> ([f64; 2], [f64; 2], f64) {
 /// building's sides are taken, so 0.1 m proud of what is drawn; a shape no thicker than 0.2 m as one
 /// line of its own thickness (`along`). Heights are from the shape's foot there to its top.
 ///
-/// What they cost a step of the physics in the world is not measured: it is owed by the change that
-/// puts them there (stage 2's second part).
+/// Owed by the change that puts them into the world (stage 2's second part): what they cost a step of
+/// the physics; a scripted car scraped along a long wall and round a ring, as nothing has shown yet
+/// that `contact` carries a car on from a side to its piece at another height, or from a thin shape's
+/// line to the thick shape after it; and the pieces of sides that lie under the ground there, to drop.
 pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle> {
     let solids = &part.solids;
     let mut out = Vec::new();

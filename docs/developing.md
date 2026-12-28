@@ -1519,8 +1519,9 @@ node a part names as `m7_lighter` what is drawn of it from far, every other node
 them by the key's own name. What else it refuses, and what it takes from a surface, is in
 [models/README.md](../models/README.md#landmarks). A shape's sides are a car's obstacles, but not
 where they lie inside another shape of the part, and a shape 20 cm thick or less is one line of its
-own thickness (`placed::obstacles`). **What the obstacles cost a step of the physics is not measured
-yet**: that is owed by the change that puts them into the world. Its tests read the castle from disk and hold
+own thickness (`placed::obstacles`). **Not measured or tried yet**, and owed by the change that puts
+the obstacles into the world: what they cost a step of the physics, a scripted car scraped along the
+long wall and along the ring, and the pieces of sides under the ground, to be dropped. Its tests read the castle from disk and hold
 the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 

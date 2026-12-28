@@ -207,8 +207,9 @@ properties `m7_*`):
   takes its outline seen from above, its foot and its top, as it takes a building's (my call). One less
   than 10 cm tall is refused. A part's solid shapes are placed with the part. A side that lies inside
   another shape of the part is no obstacle, over the heights that shape has; a shape 20 cm thick or
-  less is one line of its own thickness, so that a post is hit no wider than it is drawn. What the
-  obstacles cost a step of the physics is owed by stage 2's second part.
+  less is one line of its own thickness, so that a post is hit no wider than it is drawn. Owed
+  by stage 2's second part: what the obstacles cost a step of the physics; a scripted car scraped
+  along the long wall and along the ring; and the pieces of sides that lie under the ground, dropped.
 - **What it may weigh** (my call): 3,000 triangles a part, as a driven car's file, and 6,000 for its
   parts together. A lighter version has fewer triangles than its part.
 - **Nothing is lost without a word**: the normals and the two-sided surfaces are carried (a material's
