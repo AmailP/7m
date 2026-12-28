@@ -196,6 +196,8 @@ pub const CAR: Section = Section {
         row(&[Act(Function::BackToStart)], "back to the start"),
         row(&[Act(Function::RestartRun)], "restart the timed run"),
         row(&[Act(Function::NextScene)], "next place"),
+        // (The map's own keys are in its bottom line, `course_map::keys_line`.)
+        row(&[Act(Function::CourseMap)], "course map: open / close"),
     ],
 };
 
@@ -310,7 +312,7 @@ pub const GAMEPAD: Section = Section {
     title: "GAMEPAD",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),
@@ -334,7 +336,7 @@ pub const IOS_PAD: Section = Section {
     title: "CONTROLLER",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),

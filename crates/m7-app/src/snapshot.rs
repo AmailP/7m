@@ -72,11 +72,11 @@ fn sky_stamp(t: f64) -> (String, String) {
     )
 }
 
-fn f2(v: f64) -> String {
+pub(crate) fn f2(v: f64) -> String {
     format!("{v:.2}")
 }
 
-fn xyz(v: [f64; 3]) -> String {
+pub(crate) fn xyz(v: [f64; 3]) -> String {
     format!("{},{},{}", f2(v[0]), f2(v[1]), f2(v[2]))
 }
 

@@ -987,6 +987,25 @@ mod tests {
             (F::GlobeNextArea, &[K::Home]),
             (F::GlobeDrive, &[K::Enter, K::NumpadEnter]),
             (F::GlobeSource, &[K::Space]),
+            (F::MapForward, &[K::KeyW]),
+            (F::MapBack, &[K::KeyS]),
+            (F::MapLeft, &[K::KeyA]),
+            (F::MapRight, &[K::KeyD]),
+            (F::MapUp, &[K::KeyE]),
+            (F::MapDown, &[K::KeyQ]),
+            (F::MapTurnLeft, &[K::ArrowLeft]),
+            (F::MapTurnRight, &[K::ArrowRight]),
+            (F::MapPitchUp, &[K::ArrowUp]),
+            (F::MapPitchDown, &[K::ArrowDown]),
+            (F::MapRollLeft, &[K::KeyZ]),
+            (F::MapRollRight, &[K::KeyC]),
+            (F::MapLevel, &[K::KeyX]),
+            (F::MapFast, &[K::ShiftLeft, K::ShiftRight]),
+            (F::MapPrevLine, &[K::BracketLeft]),
+            (F::MapNextLine, &[K::BracketRight]),
+            (F::MapFirst, &[K::Home]),
+            (F::MapLast, &[K::End]),
+            (F::MapGoTo, &[K::KeyG]),
         ];
         const RAISE: &str = "a key became the game's: count the revision up";
         for text in [KEYBOARD.text, KEYBOARD_FIXTURE] {
@@ -996,7 +1015,7 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(3), &["F4-F11", "F13-F35"][..]),
+                (&json!(4), &["F4-F11", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
@@ -1037,6 +1056,7 @@ mod tests {
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
             (F::Minimap, one(K::KeyU), None),
+            (F::CourseMap, one(K::KeyF), None),
             (F::Pause, one(K::KeyP), None),
             (F::Screenshot, one(K::KeyI), None),
         ];

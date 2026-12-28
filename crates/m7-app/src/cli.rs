@@ -1351,6 +1351,21 @@ pub static OPTIONS: &[Opt] = &[
         example: "--globe 45.885,10.842,12",
     },
     Opt {
+        name: "--course-map",
+        short: None,
+        takes: Takes::Optional("KM[,HEIGHT]"),
+        group: Group::Tools,
+        about: "Open the course map once the scene is up: the scene from a camera that flies\n\
+                free, with the timed run's course drawn on the ground; a click pins a note.\n\
+                The camera stands HEIGHT metres over the course at KM, as far behind it, and\n\
+                looks at it. With --screenshot the picture is of the map.",
+        values: none,
+        default: "the car's place along the course (off it: the start), from 120 m",
+        needs: None,
+        check: |v| crate::course_map::parse_option(v).map(|_| ()),
+        example: "--course-map 24.1,120",
+    },
+    Opt {
         name: "--ffb-test",
         short: None,
         takes: Takes::Nothing,

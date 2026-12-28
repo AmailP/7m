@@ -1580,6 +1580,41 @@ fn hint_cones_only_while_the_clock_goes() {
     g.place(HAMLET);
     g.put(st(4_700.0), LANE, c.dir);
     assert!(g.sim.hint_cones.is_empty(), "taken in when the run ends");
+    // Looked at from the course map with no run: out, and in again at once on leaving. A run's
+    // own stay as they are.
+    crate::course_run::look_at(&mut g.runs, &mut g.sim, true);
+    assert_eq!(g.sim.hint_cones.len(), n);
+    crate::course_run::look_at(&mut g.runs, &mut g.sim, false);
+    assert!(g.sim.hint_cones.is_empty());
+    let mut g = Road::armed(&r);
+    g.climb(&c, -c.lead.at_line, 50.0, 20.0);
+    g.sim.hint_cones[0].x.y += 0.25;
+    let y = g.sim.hint_cones[0].x.y;
+    for on in [true, false] {
+        crate::course_run::look_at(&mut g.runs, &mut g.sim, on);
+        assert_eq!((g.sim.hint_cones.len(), g.sim.hint_cones[0].x.y), (n, y));
+    }
+}
+
+/// The road's start box, as the lot's (`course_run`'s test of the rule): a gamepad opens the
+/// course map there before the start, not once it is pressed, nor down the road.
+#[test]
+fn a_gamepad_opens_the_map_in_the_roads_box() {
+    use crate::course_run::before_the_start;
+    let r = road();
+    let mut g = Road::idle(&r);
+    for _ in 0..400 {
+        g.sim.tick(&Default::default());
+        step(&mut g.runs, &mut g.sim, false);
+    }
+    assert_eq!(g.phase(), Some(Phase::Ready));
+    assert!(before_the_start(&g.runs));
+    course_run::arm_here(&mut g.runs, &mut g.sim);
+    assert!(!before_the_start(&g.runs));
+    let c = resolved(&r);
+    let mut g = Road::idle(&r);
+    g.put(c.station(4_700.0), -1.8, c.dir);
+    assert!(!before_the_start(&g.runs));
 }
 
 /// A hint cone is a real cone on the road too: the car, rolling at 40 km/h out of the

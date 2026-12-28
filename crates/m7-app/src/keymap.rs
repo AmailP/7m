@@ -192,7 +192,7 @@ pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Loc
 }
 
 /// How many functions the keyboard offers for change.
-pub const NOFFERED: usize = 24;
+pub const NOFFERED: usize = 25;
 
 /// The functions the keyboard offers for change (`function::KEYBOARD_GROUPS` has them as the
 /// Keyboard tab shows them), in the order in which a key saved for two stays with the first.
@@ -221,6 +221,7 @@ pub const OFFERED: [Function; NOFFERED] = [
     Function::RestartRun,
     Function::Minimap,
     Function::Globe,
+    Function::CourseMap,
 ];
 
 /// A function's keys on the keyboard.
@@ -1094,6 +1095,7 @@ mod tests {
             (Function::Car, &[K::KeyO]),
             (Function::StartRun, &[K::KeyY]),
             (Function::Minimap, &[K::KeyU]),
+            (Function::CourseMap, &[K::KeyF]),
         ];
         for (a, ks) in want {
             assert_eq!(
@@ -1431,7 +1433,10 @@ mod tests {
         assert_eq!(m.binds(Function::Reset), Function::Reset.defaults());
         assert_eq!(m.binds(Function::Throttle), Function::Throttle.defaults());
         assert_eq!(m.count(Function::EngineSound), 0);
-        assert!(OFFERED.iter().all(|&f| m.keys(f).all(|k| k != K::KeyF)));
+        // (Its F is the course map's now, by default and not from this file.)
+        let on_f: Vec<_> = OFFERED.iter().filter(|&&f| m.keys(f).any(|k| k == K::KeyF)).collect();
+        assert_eq!(on_f, [&Function::CourseMap]);
+        assert_eq!(m.binds(Function::CourseMap), Function::CourseMap.defaults());
 
         // A key saved twice stays with the first action (in `OFFERED` order).
         let m = KeyMap::from_json(&json!({

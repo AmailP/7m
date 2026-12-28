@@ -175,6 +175,12 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the bricks on this disk as squares](docs/img/globe-challenges.png)
 
+F opens the course map: a camera that flies free over the scene with the run's course drawn
+on it, to look at any part of it and pin notes there (see
+[the course map](docs/manual.md#the-course-map)).
+
+![The course map over Cefalù: the coast run's course as a yellow line down the lane to the finish, the finish line with its kilometre, another way in in blue with its street's name, and the keys along the foot](docs/img/course-map.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
 Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
 

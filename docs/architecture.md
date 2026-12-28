@@ -208,10 +208,10 @@ flowchart TB
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
-        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
+        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
-        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
+        v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
     subgraph edge["Platform edges"]
@@ -340,6 +340,14 @@ Points that hold the design together:
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
   replay follow car 0, as shown: in a replay the origin, the scene's chunks and the world's
   bricks are kept round the replayed car (`telemetry::Rewind::place`).
+- **One view place.** Where the view is, is one resource, `view_place::ViewPlace`: the
+  render origin (`origin::rebase`) and the world's bricks (`world_view`) read it and nothing
+  else. It follows the car shown; a view that is not a car's holds it (`hold`, `release`)
+  and holds the simulation still, and the view place then asks the store
+  for the ground round the held place and round the live car, and stands the scene's cones
+  there as the simulation does while it runs. The course map
+  (`course_map`) is its first holder; a jump from the globe and a scene editor are to hold
+  it the same way.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
@@ -654,7 +662,7 @@ sequenceDiagram
     loop n ≈ dt / 1 ms (dt capped at 50 ms)
         P->>P: controllers (shaping) → contact forces → Car::step
     end
-    P->>O: rebase the render origin if the car shown is far from it
+    P->>O: the view place (the car shown, or its holder's camera), then rebase the render origin if it is far
     O->>V: pose meshes, camera, HUD, drawer
     W-->>V: finished chunk meshes, a few per frame
     Note over W: on the web: built on the main thread, time-boxed

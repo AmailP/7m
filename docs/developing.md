@@ -255,6 +255,50 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in.
 
+### The course map
+
+`course_map.rs` (the mode, the camera, the notes), `course_map/draw.rs` (what is drawn,
+flat on the picture from projected world points), `course_map/goto.rs` (the names G finds)
+and `course_map/text.rs` (the notes' text, written and read back). The manual's "The course
+map" says what a player sees.
+
+- `7m --course-map [KM[,HEIGHT]]` opens the map once the scene is up, the camera HEIGHT
+  metres (120) over the course at KM and as far behind it; without KM at the car's place
+  along the course, or the start. With `--screenshot` the picture is of the map, taken
+  once the ground round the camera is drawn:
+  `M7_SNAPSHOT_AT_FRAME=999999 7m --scene world --course-map 24.1,600 --size 1600x900 --screenshot map.png`.
+- `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops a note on the course at
+  each distance, as a click there would (the same ray, from a steeper view; the same
+  writing; the text `(pin)` drops a bare pin, as a gamepad does), waits for the ground under
+  each (20 s at most) and, with `--screenshot`, ends the run when the set and its pictures
+  are in `$M7_HOME/7m-notes`. Whatever went wrong (a distance beyond the course's end,
+  ground not read, a note more than 3 m from the point asked for, a file not written) is a
+  `problem:` line of the set and a warning in the log, and the run's exit code is 1. So it
+  is when the map cannot open within 60 s because something else holds the game (the globe).
+  A value that is not `KM,text;KM,text` stops 7m before anything opens, exit status 2. The
+  first note waits 15 s for the sky's light meter, which opens from the dark at the start.
+  `course_map::text::read_set` reads a set's text back (course, kilometres, metres off, way,
+  street, latitude and longitude, text, and what its `picture:` line says): a session acts
+  on a note from its `.txt` alone. The text and each picture are written beside the old file
+  and put in its place whole, so a run ended at any moment leaves a set that is true: a note
+  whose picture is missing or older than its pins has a `picture:` line
+  (`text::Taken::late`). One ended in the middle of a save can leave a
+  `shot-STAMP….part.png` or a `shot-STAMP.txt.part`: no text names them, the game neither
+  reads nor deletes those of earlier visits, and they can be thrown away.
+- The map is the first holder of the view place (`view_place::ViewPlace`,
+  `docs/architecture.md`): the ground, the picture and the render origin follow its
+  camera, and the car's ground is kept for leaving. The cones of the ground read stand round
+  the camera too (`Sim::stand_cones`), the route's hint cones as an accepted run has them
+  (`course_run::look_at`); they are taken in again on leaving.
+- Its keys are functions of the table that act in the map's own mode (`When::map`), bound
+  in `assets/controls/keyboard.json` under `fixed`; `course_map` itself is a key of the
+  layouts and can be changed in the drawer. The gamepad's are `input::MAP_PAD`, beside the
+  driving map `PAD_MAP`, and listed under it in the Controller tab. A hidden run takes no
+  keys or mouse while the map is open: the scripted notes and the option are how it is
+  driven there.
+- The course comes from `road_course::here` (`Resolved`): nothing in the map names a
+  course or a place.
+
 ### The world scene's globe
 
 The globe over the game
@@ -360,6 +404,11 @@ checks the command line, so it cannot fall behind: the game's own options are th
 flags are read from the cars' descriptors; a test fails for any `"--name"` the code reads
 that is not in the list. Options are written in full with the value after a space
 (`--car piera`).
+
+A run of the game ends with the exit status of what ended it: 0, or 1 for a picture that
+was not captured (`--screenshot`, `--shots`) or a scripted note of the course map not kept,
+or 2 for `--bench` over its budget. `--selftest` and the other tools that open no window
+end by themselves: 0 when they pass, 1 when they do not.
 
 A wrong command line stops 7m before anything opens, with one line on standard error
 naming the problem and the valid choices, and exit status 2: an unknown option (with the

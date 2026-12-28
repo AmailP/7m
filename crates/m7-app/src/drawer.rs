@@ -723,10 +723,11 @@ pub(crate) fn drawer_ui(
     mut gfx: ResMut<crate::quality::Graphics>,
     mut reverse: ResMut<crate::camera::ReverseSetting>,
     // Read-only inputs go in as one group: a system takes at most 16 inputs.
-    (flags, choice, touch): (
+    (flags, choice, touch, course_map): (
         Res<crate::UiFlags>,
         Res<crate::cars::CarChoice>,
         Res<crate::touch_view::TouchMode>,
+        Option<Res<crate::course_map::CourseMap>>,
     ),
     (sky_clock, place, mut pane, quit): (
         Option<Res<crate::sky_clock::SkyClock>>,
@@ -826,8 +827,8 @@ pub(crate) fn drawer_ui(
                         );
                     });
             });
-    } else if !touch.enabled {
-        // Edge handle.
+    } else if !touch.enabled && !course_map.is_some_and(|m| m.open) {
+        // Edge handle. (The course map has the view to itself.)
         egui::Area::new(egui::Id::new("setup_handle"))
             .anchor(egui::Align2::RIGHT_CENTER, [0.0, -60.0])
             .order(egui::Order::Foreground)
@@ -2706,7 +2707,7 @@ fn pad_shown(w: &WheelState) -> bool {
 /// The built-in map of a plain gamepad (`input::PAD_MAP`), a row for each function with its
 /// inputs and whether one of them is on; then the wheel's functions it has no input for.
 fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
-    use crate::input::{PAD_GLOBE, PAD_MAP};
+    use crate::input::{PadIn, MAP_PAD, PAD_GLOBE, PAD_MAP};
     let small = |t: String| egui::RichText::new(t).size(12.0);
     let row = |ui: &mut egui::Ui, title: &str, inputs: String, live: &str| {
         ui.horizontal(|ui| {
@@ -2716,23 +2717,32 @@ fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
         });
     };
     ui.label(small("built in: a gamepad's buttons can be changed once bindings are read from files".into()).color(DIM));
-    let mut seen: Vec<Function> = Vec::new();
-    let all = || PAD_MAP.into_iter().chain(PAD_GLOBE);
-    for (_, f) in all() {
-        if seen.contains(&f) {
-            continue;
+    // (A row for each function of `map`; those listed.)
+    let list = |ui: &mut egui::Ui, map: &'static [(PadIn, Function)]| {
+        let mut seen: Vec<Function> = Vec::new();
+        for &(_, f) in map {
+            if seen.contains(&f) {
+                continue;
+            }
+            seen.push(f);
+            let of_f = || map.iter().filter(move |(_, g)| *g == f).map(|(i, _)| *i);
+            let inputs = of_f().map(|i| i.label()).collect::<Vec<_>>().join(", ");
+            let on = of_f().any(|i| d.value(i.source()).is_some_and(|v| i.on(v)));
+            row(ui, f.def().title, inputs, if on { "ON" } else { "-" });
         }
-        seen.push(f);
-        let of_f = || all().filter(move |(_, g)| *g == f).map(|(i, _)| i);
-        let inputs = of_f().map(|i| i.label()).collect::<Vec<_>>().join(", ");
-        let on = of_f().any(|i| d.value(i.source()).is_some_and(|v| i.on(v)));
-        row(ui, f.def().title, inputs, if on { "ON" } else { "-" });
-    }
+        seen
+    };
+    let seen = list(ui, &PAD_MAP);
     for f in Func::ALL {
-        if !seen.contains(&Function::from(f)) {
+        let g = Function::from(f);
+        if !seen.contains(&g) && !PAD_GLOBE.iter().any(|(_, on)| *on == g) {
             row(ui, f.title(), "not on a gamepad".into(), "");
         }
     }
+    ui.label(small("on the globe:".into()).color(DIM));
+    list(ui, &PAD_GLOBE);
+    ui.label(small("on the course map:".into()).color(DIM));
+    list(ui, &MAP_PAD);
 }
 
 /// A function's title in the Controller tab, padded to the longest title so the rows'

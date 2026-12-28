@@ -1482,6 +1482,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
+| the course map ("The course map" below) | F |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next place (from the parking lot: the world's start; not during a timed run) | G |
 | open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
@@ -2012,6 +2013,106 @@ data folder when there is no Desktop); a toast says where. The web build copies 
 with the location line instead. Notes can be taken over the records pane too (I or F12,
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
+
+### The course map
+
+F opens the course map: the game holds still and the view becomes a camera that flies free
+over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
+click opens it while the car stands in a challenge's start box and its start has not been
+pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
+nothing. The map is for looking at a course and leaving notes on it without driving there:
+the coast run's 24 km are crossed in about ten seconds. F, Esc or a gamepad's B leaves;
+the car, its run and its clock are as they were. What you held before opening it and never
+let go acts at once, as if the map had not been there: a brake is still a brake. A key, a
+button (a wheel's too), a stick or a trigger pressed while the map was open, to fly or to
+leave, does nothing to the car until you let it go once: the stick back to its middle, the
+trigger up. A wheel's rim and pedals always count where they are. It is the same after
+notes on a screenshot and after the globe.
+
+What is drawn, always on top so the course is found behind hills and houses:
+
+- the main way, a thick yellow line, with a number each kilometre;
+- the other ways in to the finish, cyan, each with its name along it;
+- the route's cones, orange triangles; the cones themselves stand on the road under them, as
+  they do once a run is started, so one that is missing is seen missing;
+- the off-route limit, two thin pale lines beside the way outside the towns;
+- the start's box and line in green, the finish's line in white, and every split's line
+  with its name and its kilometres;
+- the notes' pins.
+
+The plate at the top left says, for the ground under the middle of the picture, how far
+along the course it is, how far off it, which way it is nearest to, the street, and its
+latitude and longitude; then the camera's height and speed. The keys are along the bottom.
+
+| Action | Keys and mouse | Gamepad |
+| --- | --- | --- |
+| fly forward / back / left / right | W / S / A / D | left stick |
+| up / down | E / Q | RT / LT |
+| turn and pitch | right mouse button and drag, or the arrow keys | right stick |
+| roll left / right, level the horizon | Z / C, X | LB / RB, right stick's click |
+| faster / slower | mouse wheel; Shift held is five times | how far the stick is pushed |
+| previous / next line of the course | [ / ] | d-pad left / right |
+| the start / the finish | Home / End | d-pad up / down |
+| go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
+| a note | left click | A, under the cross-hair |
+| leave | F or Esc | B |
+
+Flying goes over the ground along the camera's heading, whichever way it looks; E and Q
+change the height. The speed follows the height above the ground: two heights a second,
+never under 5 m/s nor over 3 km/s, so the camera is quick up high and slow by a kerb. A
+jump to a line puts the camera 120 m over the course and as far behind it.
+
+G opens a line to type in. A number is a kilometre of the course (`12.3`); words are looked
+for in the names of the start, the splits, the finish, the other ways in, the course's towns,
+its streets and the scene's places, whatever their capitals and accents. Up to six that match
+are listed, those that begin with the words first; the up and down arrows choose, Enter or a
+click goes, Esc closes the line. A street is found once its ground has been read: near the
+camera or the car when G is pressed, or where G was pressed before on this visit.
+
+A left click drops a numbered pin on the ground under the pointer and opens its text:
+Enter keeps it, a click on a pin edits it, an empty note removes the pin and the others
+renumber. A on a gamepad keeps a pin under the cross-hair at once, without words: it shows
+its number alone, and a click on it opens its text. Pressed twice on the same spot, one
+bare pin after another, it keeps one ("already pinned"). A bare pin stays when its text is
+left empty: to delete one, click it and give it any text, then click it again and empty
+the text.
+
+Each note kept is written at once to `7m-notes` (the folder of "Screenshots and notes"):
+one `shot-DATE-TIME.txt` for the visit, written again at every change, and the pictures,
+with the pins and the course on them. A note with words has a picture of its own,
+`shot-DATE-TIME-note-N.png`, N the number the note had then (the name stays when a deleted
+note renumbers the others). Bare pins, "(pin)" in the text, share pictures,
+`shot-DATE-TIME-pins-N.png`: a pin that the last of them shows (well inside its edges and
+within 300 m) is in that one, and one it does not show starts a new one from where the
+camera is. The note's `view` line names its picture.
+
+When a picture has gained pins, or its pins' words or numbers have changed, it is taken
+again from its own view when you leave the map: the map stays open for it, saying how many
+are left, and F, Esc or B once more leaves them unfinished. Each takes under a second
+where the ground was seen on this visit, and waits for its ground, up to 20 s, where it
+has to be read again. Closing the window does the same and then quits; closing it again
+quits at once. The old picture stays until the new one is saved, and until then the note
+says what is wrong with it in a line of its own, so the text is true at any moment, also
+when the game is ended from the system's menu: `note 5 picture: not taken yet`, or `out of
+date: taken before pins 4 to 9 came in`. A note without such a line has its picture as it
+is.
+
+What cannot be written is said on the screen, and as a `problem:` line in the text. For
+each note the text holds the ground point, the course and the kilometres along it, the
+metres off it, the way it is nearest to (`main`, a way in by its name, or `none` beyond
+the off-route limit), the street, the latitude and longitude, and a `--shots` line that
+draws the same view again. The ground point is where the ray through the pointer meets the
+terrain: a click on a roof gives the ground behind the house, and the note then carries a
+line saying the ray passed through a building. Where the fine ground is still being read
+(just after a long flight) a click says "ground still loading" and drops nothing: it comes
+within a second or so when flying slowly, later after a jump to ground that was not read
+before. Ground more than 2 km from the camera is not read at all: there a click says "too
+far: fly closer".
+
+The fine ground and the houses are drawn round the camera as far as when driving; beyond,
+the picture is the coarse far ground. In the browser, which has no folder to write to,
+each note kept sends the text of all of them to the clipboard, without pictures; the
+browser does not say whether it took it, so paste it somewhere before closing the page.
 
 ## Setup drawer
 
