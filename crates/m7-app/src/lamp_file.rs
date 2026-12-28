@@ -100,7 +100,11 @@ pub struct HeadBeam {
 }
 
 /// The beams built into the game, by name.
-const BEAMS: [(&str, &str); 2] = [
+const BEAMS: [(&str, &str); 4] = [
+    (
+        "halogen-1985",
+        include_str!("../../../assets/beams/halogen-1985.json"),
+    ),
     (
         "halogen-2000",
         include_str!("../../../assets/beams/halogen-2000.json"),
@@ -108,6 +112,10 @@ const BEAMS: [(&str, &str); 2] = [
     (
         "tungsten-1960",
         include_str!("../../../assets/beams/tungsten-1960.json"),
+    ),
+    (
+        "tungsten-1985",
+        include_str!("../../../assets/beams/tungsten-1985.json"),
     ),
 ];
 
@@ -634,7 +642,7 @@ mod tests {
             }
             for (from, to, field) in [
                 ("\"across\": [-42", "\"across\": [42", "across"),
-                ("\"up\": [-5, ", "\"up\": [", "low"),
+                ("\"up\": [-30, ", "\"up\": [", "low"),
                 ("\"colour\": [1", "\"colour\": [7", "colour"),
             ] {
                 assert!(text.contains(from), "{from}");
@@ -644,25 +652,46 @@ mod tests {
         }
     }
 
-    /// The derived tungsten beam gives what the rules ask of such a lamp [cd], but for the test
-    /// point on the soft edge of the cut-off (75 R), which the halogen beam misses too.
+    /// Under the last measured height, 5 degrees down, every beam goes on falling, all across.
     #[test]
-    fn the_tungsten_beam_meets_its_limits() {
-        let b = beam("tungsten-1960").unwrap();
-        for (h, v, least) in [
-            (1.72, -0.86, 5100.0),
-            (-9.0, -1.72, 1250.0),
-            (9.0, -1.72, 1250.0),
-        ] {
-            assert!(b.low.cd(h, v) >= least, "{h} {v}: {}", b.low.cd(h, v));
+    fn a_beam_falls_towards_the_car() {
+        for (name, _) in BEAMS {
+            let b = beam(name).unwrap();
+            for (t, h) in [&b.low, &b.high]
+                .iter()
+                .flat_map(|t| [-20.0, 0.0, 20.0].map(|h| (t, h)))
+            {
+                assert!(t.cd(h, -14.0) < 0.6 * t.cd(h, -5.0), "{name} {h}");
+            }
         }
-        assert!(b.low.cd(-3.43, 0.57) <= 350.0);
-        assert!(b.high.peak >= 27_000.0);
-        for (h, least) in [(2.5, 13_500.0), (5.0, 3400.0)] {
-            assert!(
-                b.high.cd(h, 0.0) >= least && b.high.cd(-h, 0.0) >= least,
-                "{h}"
-            );
+    }
+
+    /// The derived tungsten beams give what the rules ask of such a lamp [cd], but for what their
+    /// halogen beams miss too: the test point on the soft edge of the cut-off (75 R) and, for the
+    /// 1980s' lamp, the main beam's peak.
+    #[test]
+    fn the_tungsten_beams_meet_their_limits() {
+        for (name, peak) in [("tungsten-1960", 27_000.0), ("tungsten-1985", 25_000.0)] {
+            let b = beam(name).unwrap();
+            for (h, v, least) in [
+                (1.72, -0.86, 5100.0),
+                (-9.0, -1.72, 1250.0),
+                (9.0, -1.72, 1250.0),
+            ] {
+                assert!(
+                    b.low.cd(h, v) >= least,
+                    "{name} {h} {v}: {}",
+                    b.low.cd(h, v)
+                );
+            }
+            assert!(b.low.cd(-3.43, 0.57) <= 350.0);
+            assert!(b.high.peak >= peak);
+            for (h, least) in [(2.5, 13_500.0), (5.0, 3400.0)] {
+                assert!(
+                    b.high.cd(h, 0.0) >= least && b.high.cd(-h, 0.0) >= least,
+                    "{name} {h}"
+                );
+            }
         }
     }
 }

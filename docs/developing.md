@@ -485,8 +485,10 @@ candela by angle, for the low and the high beam, on angles of the file's own. Wi
 
 | Beam | What it is | Cars |
 | --- | --- | --- |
-| `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; and, as the game's own beam, la Scheggia, il Camoscio and la Paciosa, whose lamps are older than it |
-| `tungsten-1960` | derived from it by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, il Bus |
+| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa |
+| `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
+| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, il Bus |
+| `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio |
 
 Each file says in words where its figures come from and what is assumed.
 
@@ -1418,7 +1420,7 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 | a needle with a scale: two values, the first 0 (the HUD's dials start there) and the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there`; `... starts at 20: a dial is to start at 0, as the HUD's dial of the same car does` |
 | a shift lamp with its place under the limiter, 0 to 2800 rpm (an assumption, to find a lamp that says the engine speed itself) | `node "shift_lamp_2": `m7_lit_below_limiter` is to be the lamp's distance below the limiter in rpm; it is not there`; `... is to be from 0 to 2800 rpm; it is 6050` |
 | a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
-| a lamp's place at its glass, and a light the game can read: a beam there is, figures in their range, no unknown field | `node "light_head": no glass of the body in `lamp` within 0.1 m of it`; `node "light_head": `m7_low.beam` should be one of the beams halogen-2000, tungsten-1960, is "x"` |
+| a lamp's place at its glass, and a light the game can read: a beam there is, figures in their range, no unknown field | `node "light_head": no glass of the body in `lamp` within 0.1 m of it`; `node "light_head": `m7_low.beam` should be one of the beams halogen-1985, halogen-2000, tungsten-1960, tungsten-1985, is "x"` |
 | glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
 | the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
 | a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |

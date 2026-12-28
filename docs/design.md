@@ -2753,16 +2753,21 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the car's model file. A lit lamp is its own piece drawn again 2 mm out, glowing. What it lights
   are spot lights: one with shadows for a headlamp in either beam, one without for each red or amber lamp.
   A headlamp's light is a table of candela by angle (`assets/beams/`), looked up for each pixel
-  between its angles (`lamp_beam.wesl`). One table is measured: the median of the headlamps of
-  Europe's 20 best-selling cars of 2000 (report UMTRI-2001-19, University of Michigan), 18,900 cd
+  between its angles (`lamp_beam.wesl`). Two tables are measured. One is the median of the headlamps
+  of Europe's 20 best-selling cars of 2000 (report UMTRI-2001-19, University of Michigan), 18,900 cd
   dipped and 48,500 cd on main beam. Its cut-off is that median's: softer than one lamp's, as the
-  report itself says. The tungsten table is derived: the same light by the share that the approval
-  rules ask of a tungsten lamp against a halogen one, two thirds on main beam, half at the dipped
-  beam's bright spot and up to 0.74 beside it; la Piera and il Bus have it, and it is the same for
-  both, since the rules do not tell a small lamp from a large one. Under 5 degrees down, on the road
-  nearer than some 7 m, there is no measurement: the lowest figures go on (assumed). The dipped beam
-  does not lean with the car in a bend. One
-  factor is no lamp's, an assumption: at night the main beam is drawn
+  report itself says. The other is the dipped beam of 37 European halogen lamps measured in 1983 to
+  1987, their median too (Transportation Research Record 1456, 1994), 13,800 cd; its main beam is
+  derived, the other table's by the share of light the two dipped beams have (0.78). La Scheggia and
+  la Paciosa have it. The tungsten tables are derived, one from each: the same light by the share
+  that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
+  half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
+  built on the lamps of 2000, il Camoscio that of the 1980s; the rules do not tell a small lamp from
+  a large one. Under 5 degrees down, on the road nearer than some 7 m, there is no measurement: the
+  beam goes on falling, all of it at one rate, taken from the table's own last measured rows
+  (assumed); left at its lowest figures it painted a white patch before the car. The dipped beam
+  does not lean with the car in a bend. One factor is no lamp's, an assumption: at night the main
+  beam is drawn
   8.6 times stronger, since the picture has one exposure where the eye adapts to the dark far
   road. The tables go into
   the engine's own light shader when the game starts, since the engine's light pictures need
