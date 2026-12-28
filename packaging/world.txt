@@ -1,6 +1,6 @@
 # Where the game downloads the world scene's objects from (docs/world-publishing.md).
 #
-# One line `base = URL`: the scene bricks are at URL/v11/ (m7_scene::bricks::FOLDER; every
+# One line `base = URL`: the scene bricks are at URL/v12/ (m7_scene::bricks::FOLDER; every
 # area in that one folder). It is compiled into the game. --baked-url, or M7_WORLD, when set, wins: another address or a folder.
 # The bucket: rattonero-gt, Cloudflare R2, read through its public address.
 base = https://bricks.gt.rattonero.com

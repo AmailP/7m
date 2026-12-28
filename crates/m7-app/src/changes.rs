@@ -313,26 +313,13 @@ mod tests {
     /// No two rails of a scene have the same name.
     #[test]
     fn every_rail_has_a_name_of_its_own() {
-        for id in [
-            crate::scene::SceneId::TusaCefalu,
-            crate::scene::SceneId::Busa,
-        ] {
-            let Ok(road) = crate::scene::road(id) else {
-                eprintln!("{id:?} not baked: skipped");
-                continue;
-            };
-            let layout = crate::layout::Layout::road_scene(&road);
-            let mut names: Vec<RailId> = layout.obstacles.iter().filter_map(RailId::of).collect();
-            let n = names.len();
-            names.sort();
-            let twice: Vec<_> = names
-                .windows(2)
-                .filter(|w| w[0] == w[1])
-                .map(|w| w[0].ends())
-                .collect();
-            eprintln!("{id:?}: {n} rails, {} names shared", twice.len());
-            assert!(n > 1000 && twice.is_empty(), "{id:?}: {twice:?}");
-        }
+        let road = crate::scene::RoadScene::made(crate::made::country());
+        let layout = crate::layout::Layout::road_scene(&road);
+        let mut names: Vec<RailId> = layout.obstacles.iter().filter_map(RailId::of).collect();
+        let n = names.len();
+        names.sort();
+        let twice: Vec<_> = names.windows(2).filter(|w| w[0] == w[1]).map(|w| w[0].ends()).collect();
+        assert!(n > 300 && twice.is_empty(), "{n} rails, sharing a name: {twice:?}");
     }
 
     fn node(k: u32) -> Id {

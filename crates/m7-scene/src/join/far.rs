@@ -6,6 +6,7 @@ use super::near::Near;
 use super::round::{over, Maps};
 use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
+use crate::decks::Deck;
 use crate::lattice::{Dense, Lattice};
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
@@ -71,8 +72,21 @@ impl Lake {
 
 /// A brick from far, from its ground and that of the bricks beside it (which tell how steep it is at
 /// its edges). `maps`: the far view's cells that come near it. `level`: the level of a lake that all
-/// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is.
-pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+/// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is. `decks`:
+/// its level platforms, which stand over all of it.
+pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+    // (a brick may have nothing measured, a platform at sea)
+    let of = if own.nodes.ni == 0 { Coarse { far: Dense::default(), cover: Dense::default(), lakes: Vec::new(), water: Dense::default() } } else { measured(maps, own, beside, level) };
+    if decks.is_empty() {
+        return of;
+    }
+    let tops: Vec<Dense> = decks.iter().map(|d| d.grid(FAR_NODE, 1)).collect();
+    let on = |v: f32| tops.iter().map(move |t| Dense { h: t.h.iter().map(|h| if h.is_nan() { *h } else { v }).collect(), ..t.clone() }).collect::<Vec<_>>();
+    let under = |tops: &[Dense], of: &Dense| merged(tops.iter().chain([of]));
+    Coarse { far: under(&tops, &of.far), cover: under(&on(Cover::Paved as u8 as f32), &of.cover), water: under(&on(0.0), &of.water), lakes: of.lakes }
+}
+
+fn measured(maps: &Maps, own: &Far, beside: &[&Far], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
     let map = &super::round::far(maps);
     let n = &own.nodes;
     let w = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni: n.ni + 2, nk: n.nk + 2, cell: FAR_NODE, off: 0.0 };
@@ -195,9 +209,10 @@ pub fn panorama(f: &S2Frame, c: Cell, grounds: &[&Far]) -> Dense {
     Dense { x0: w.i0 as f64 * PANO, z0: w.k0 as f64 * PANO, cell: PANO, nx: w.ni, nz: w.nk, h: (0..w.len()).map(at).collect() }
 }
 
-/// Whether a panorama shows open water (a coarse model has it at 0).
+/// Whether a panorama shows open water: a coarse model has it at 0, or leaves out what holds nothing else
+/// (the ground round a platform far off shore).
 pub fn open_water(panorama: &Dense) -> bool {
-    panorama.h.contains(&BED)
+    panorama.h.contains(&BED) || panorama.h.iter().all(|h| h.is_nan())
 }
 
 /// The header of level-9 cell `c` seen in the frame of the cells round `home`: that frame, its sea, its places, and the box its bricks'
@@ -228,13 +243,13 @@ pub fn header(home: Cell, c: Cell, map: &Brick, water: bool) -> Scene {
 }
 
 /// The far ground with what the panorama has where no brick measured any; the sea's bed
-/// under it where that is at sea level.
+/// under it where that is at sea level, and the deepest bed there is, which is out of sight, where it has nothing.
 pub fn over_panorama(far: &mut Dense, cover: &mut Dense, panorama: &Dense, sea: bool) {
     for m in (0..far.h.len()).filter(|&m| far.h[m].is_nan()).collect::<Vec<_>>() {
         let p = [far.x0 + (m % far.nx) as f64 * far.cell, far.z0 + (m / far.nx) as f64 * far.cell];
         let h = if panorama.is_empty() { f64::NAN } else { panorama.sample(p[0], p[1]) };
         let wet = !h.is_finite() || sea && h <= 0.05;
-        far.h[m] = if wet { BED } else { h as f32 };
+        far.h[m] = if !h.is_finite() { -super::land::BED[2] as f32 } else if wet { BED } else { h as f32 };
         cover.h[m] = if wet { Cover::Sea } else { Cover::unmapped(h, 0.0, p[0], p[1]) } as u8 as f32;
     }
 }

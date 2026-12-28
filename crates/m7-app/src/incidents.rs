@@ -14,7 +14,7 @@ use m7_scene::roads::{Roads, Which, AROUND};
 use m7_scene::Surface;
 
 /// Columns appended to the drive recorder's row: CG position [m], scene id (`lot`,
-/// `tusa-cefalu`), on a road scene the road's number
+/// `world`), in the world the road's number
 /// (`m7_scene::format::RoadPiece::number`; its place in the scene's list in recordings of 0.7 and before), station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
 /// force since the previous row [N] and the car (`scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `bus`).
@@ -74,7 +74,8 @@ pub struct Row {
 }
 
 pub struct Recording {
-    pub scene: Option<SceneId>,
+    /// (`scene_of`)
+    pub scene: Result<Option<SceneId>, String>,
     /// The car driven (no car column, an older recording: the roadster, the only car then).
     pub car: CarKind,
     pub rows: Vec<Row>,
@@ -82,11 +83,16 @@ pub struct Recording {
     pub contact: bool,
 }
 
-/// The scene a recording was made in (`None`: no scene column, an older recording).
-pub fn scene_of(text: &str) -> Option<SceneId> {
-    let mut lines = text.lines();
-    let i = lines.next()?.split(',').position(|c| c.trim() == "scene")?;
-    SceneId::parse(lines.next()?.split(',').nth(i)?.trim())
+/// The scene a recording was made in (`None`: no scene column, an older recording). One this game has no
+/// more (a road of its own file, in recordings of before the world of bricks) is an error that names it.
+pub fn scene_of(text: &str) -> Result<Option<SceneId>, String> {
+    let name = || {
+        let mut lines = text.lines();
+        let i = lines.next()?.split(',').position(|c| c.trim() == "scene")?;
+        lines.next()?.split(',').nth(i).map(str::trim).filter(|n| !n.is_empty())
+    };
+    let Some(name) = name() else { return Ok(None) };
+    SceneId::parse(name).map(Some).ok_or_else(|| format!("driven in the scene \"{name}\", which this game does not have"))
 }
 
 pub fn parse(text: &str) -> Result<Recording, String> {
@@ -110,16 +116,15 @@ pub fn parse(text: &str) -> Result<Recording, String> {
         need("long_g")?,
         need("lat_g")?,
     );
-    let (icar, iscene, iroad, is, id, ic) = (
+    let (icar, iroad, is, id, ic) = (
         col("car"),
-        col("scene"),
         col("road"),
         col("station"),
         col("offset"),
         col("contact_n"),
     );
     let mut rec = Recording {
-        scene: None,
+        scene: scene_of(text),
         car: crate::cars::ORIGINAL,
         rows: Vec::new(),
         contact: ic.is_some(),
@@ -134,11 +139,6 @@ pub fn parse(text: &str) -> Result<Recording, String> {
             if let Some(k) = icar.and_then(|i| c.get(i)).and_then(|v| CarKind::parse(v)) {
                 rec.car = k;
             }
-        }
-        if rec.scene.is_none() {
-            rec.scene = iscene
-                .and_then(|i| c.get(i))
-                .and_then(|v| SceneId::parse(v));
         }
         rec.rows.push(Row {
             t,
@@ -340,11 +340,10 @@ pub fn run(path: &str) -> bool {
     };
     let rows = &rec.rows;
     let span = rows.last().map_or(0.0, |r| r.t) - rows.first().map_or(0.0, |r| r.t);
-    let scene = rec.scene.unwrap_or_default();
     println!(
         "{path}: {}, {}, {:.1} s, {} rows",
         rec.car.label(),
-        scene.label(),
+        rec.scene.as_ref().map_or("another scene", |s| s.unwrap_or_default().label()),
         span,
         rows.len()
     );
@@ -352,14 +351,18 @@ pub fn run(path: &str) -> bool {
     // The scene as the game has it; scene bricks are read as the recording comes to them.
     // (Nothing is driven: its controller's figures do not matter.)
     let mut sim = crate::sim::Sim::with_settings(crate::controls::settings::Settings::fixture());
-    let there = match scene {
-        SceneId::Lot => false,
+    let there = match rec.scene.clone().map(Option::unwrap_or_default) {
+        Err(e) => {
+            println!("(off-road check skipped: {e})");
+            false
+        }
+        Ok(SceneId::Lot) => false,
         // (the pictures' folder: several areas, and the recording does not say which)
-        SceneId::World if crate::world_store::world().is_ok_and(|w| w.areas.len() > 1) => {
+        Ok(SceneId::World) if crate::world_store::world().is_ok_and(|w| w.areas.len() > 1) => {
             println!("(off-road check skipped: these bricks hold several areas)");
             false
         }
-        _ => sim.set_scene(scene).map_err(|e| println!("(off-road check skipped: {e})")).is_ok(),
+        Ok(scene) => sim.set_scene(scene).map_err(|e| println!("(off-road check skipped: {e})")).is_ok(),
     };
     let layout = std::cell::RefCell::new(std::mem::take(&mut sim.layout));
     let roads = sim.roads().filter(|_| there);
@@ -408,7 +411,7 @@ pub fn run(path: &str) -> bool {
                 if e.centre { "car off" } else { "wheels off" }
             );
         }
-    } else if scene == SceneId::Lot {
+    } else if rec.scene.clone().is_ok_and(|s| s.unwrap_or_default() == SceneId::Lot) {
         println!("\nparking lot: no road, so no off-road check");
     }
 
@@ -473,7 +476,7 @@ mod tests {
             old_row(1.0, 80.0, 0.1),
             fields(
                 [10.0, 2.5, -4.0],
-                SceneId::TusaCefalu,
+                SceneId::World,
                 Some((1, 1234.5, -2.25)),
                 0.0,
                 CarKind::Camoscio
@@ -482,11 +485,11 @@ mod tests {
         text += &format!(
             "{},{}\n",
             old_row(1.02, 79.0, -3.0),
-            fields([10.5, 2.5, -4.0], SceneId::TusaCefalu, None, 51234.0, CarKind::Camoscio)
+            fields([10.5, 2.5, -4.0], SceneId::World, None, 51234.0, CarKind::Camoscio)
         );
-        assert_eq!(scene_of(&text), Some(SceneId::TusaCefalu));
+        assert_eq!(scene_of(&text), Ok(Some(SceneId::World)));
         let rec = parse(&text).unwrap();
-        assert_eq!(rec.scene, Some(SceneId::TusaCefalu));
+        assert_eq!(rec.scene, Ok(Some(SceneId::World)));
         assert_eq!(rec.car, CarKind::Camoscio);
         assert!(rec.contact);
         assert_eq!(rec.rows.len(), 2);
@@ -508,10 +511,17 @@ mod tests {
         assert!((half_track(CarKind::Scheggia) - 0.67).abs() < 0.03);
         assert!((half_track(CarKind::Camoscio) - 0.628).abs() < 0.01);
 
+        // Of a road that was a scene of its own: replay refuses it by its name, the lot is not taken for it, and
+        // its rows are still read.
+        let gone = text.replace(",world,", ",tusa-cefalu,");
+        assert!(scene_of(&gone).unwrap_err().contains("\"tusa-cefalu\""));
+        let rec = parse(&gone).unwrap();
+        assert!(rec.scene.is_err() && rec.rows.len() == 2 && rec.rows[1].contact_n == Some(51234.0));
+
         // An older recording: no position, no scene; a clear error, and replay still reads
         // its first columns.
         let old = format!("{OLD_HEADER}\n{}\n", old_row(0.5, 10.0, 0.0));
-        assert_eq!(scene_of(&old), None);
+        assert_eq!(scene_of(&old), Ok(None));
         assert!(parse(&old).err().unwrap().contains("older"));
     }
 
@@ -576,7 +586,7 @@ mod tests {
             "{e:?}"
         );
         assert!(impacts(&Recording {
-            scene: Some(SceneId::TusaCefalu),
+            scene: Ok(Some(SceneId::World)),
             car: CarKind::Scheggia,
             rows,
             contact: true
@@ -609,7 +619,7 @@ mod tests {
         }
         rows[244].lat_g = 3.5;
         let rec = Recording {
-            scene: Some(SceneId::TusaCefalu),
+            scene: Ok(Some(SceneId::World)),
             car: CarKind::Scheggia,
             rows: rows.clone(),
             contact: true,

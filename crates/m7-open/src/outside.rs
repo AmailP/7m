@@ -2,13 +2,13 @@
 //! input folder and the rules given for them, nothing else, and says what they say. A made-up slope by the coast at
 //! 38.03 N, 14.13 E.
 
-use crate::{geo, write, Region, Sources, TAKES};
+use crate::{geo, write, Region, Sources, FRAME_LEVEL, TAKES};
 use m7_cells::cut::Cutter;
 use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_inputs::{sha256, Form, Inputs, LIST};
-use m7_open_format::{frame_of, Area, Far, Ground, Kind, List, Nodes, Object, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use m7_open_format::{frame_of, Area, Far, Ground, Kind, List, Nodes, Object, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -919,7 +919,7 @@ fn an_area_of_the_rules_is_in_the_bricks_it_lies_in() {
     let all_there = |p: [f64; 2]| box_of(p).iter().all(|q| has(&f, *q));
     let inner = (0..g.v.len()).map(node).find(|p| all_there(*p) && box_of(*p).iter().all(|q| f.cell(q[0], q[1], LEVEL) == c)).expect("a place in one brick");
     let corners = |p: [f64; 2]| box_of(p).map(|q| latlon_of_xyz(f.xyz(q[0], q[1]))).map(|q| format!("({:.7}, {:.7})", q[0], q[1])).join(", ");
-    let text = |outlines: &[String]| format!("(drawn_from: \"a test\", areas: [{}])", outlines.iter().enumerate().map(|(n, o)| format!("(label: \"area {n}\", houses_from_lidar: true, outline: [{o}])")).collect::<Vec<_>>().join(", "));
+    let text = |outlines: &[String]| format!("(drawn_from: \"a test\", areas: [{}], platforms: [])", outlines.iter().enumerate().map(|(n, o)| format!("(label: \"area {n}\", houses_from_lidar: true, outline: [{o}])")).collect::<Vec<_>>().join(", "));
     let Sources(inputs, ..) = s;
     let told = Sources(inputs, Rules::of(&text(&[corners(inner), "(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)".into()])).unwrap(), String::new());
     let made = super::compile(&told, &[]).unwrap();
@@ -955,4 +955,47 @@ fn an_area_is_cut_at_the_line_between_two_bricks() {
     // On the other side of the earth there is none of it.
     let far = crate::rules::Area { outline: a.outline.iter().map(|p| [-p[0], p[1] - 1_800_000_000]).collect(), ..a };
     assert!(crate::cut_area(&far, &f, &Cutter::new(&f, c)).is_none());
+}
+
+/// A platform of the rules stands in each brick it lies in, cut at the line between them, where nothing was
+/// measured too; and no other object changes.
+#[test]
+fn a_platform_stands_where_the_rules_say() {
+    use crate::rules::Rules;
+    use m7_open_format::platform::{self, Surface};
+    let s = sources(&together(&[&scene(400, 0.0, 0.0)]));
+    let plain = super::compile(&s, &[]).unwrap();
+    // Over the middle of a side of a brick far from the made-up ground, and in one brick beside it.
+    let c = Cell::of_latlon(-33.0, 20.0, LEVEL);
+    assert!(plain.objects.iter().all(|o| o.cell.parent(FRAME_LEVEL) != c.parent(FRAME_LEVEL)));
+    let f = frame_of(c);
+    let k = f.corners(c);
+    let on = [0, 1].map(|d| 0.5 * (k[0][d] + k[1][d]));
+    let within = [0, 1].map(|d| 0.25 * (k[0][d] + k[1][d] + k[2][d] + k[3][d]));
+    let corners = |m: [f64; 2]| [[-80.0, -60.0], [70.0, -60.0], [70.0, 60.0], [-80.0, 60.0]].map(|d| latlon_of_xyz(f.xyz(m[0] + d[0], m[1] + d[1]))).map(|q| format!("({:.7}, {:.7})", q[0], q[1])).join(", ");
+    let deck = |n: usize, m| format!("(label: \"deck {n}\", top_m: {n}0.0, thick_m: 4.0, surface: \"concrete\", outline: [{}])", corners(m));
+    let Sources(inputs, ..) = s;
+    let told = Sources(inputs, Rules::of(&format!("(drawn_from: \"a test\", areas: [], platforms: [{}, {}])", deck(1, on), deck(2, within))).unwrap(), String::new());
+    let made = super::compile(&told, &[]).unwrap();
+    assert!(made.idle.is_empty(), "{:?}", made.idle);
+    let (with, rest): (Vec<_>, Vec<_>) = made.objects.into_iter().partition(|o| o.cell.parent(FRAME_LEVEL) == c.parent(FRAME_LEVEL));
+    assert_eq!(rest, plain.objects);
+    let of: BTreeMap<Cell, Vec<Platform>> = with.iter().filter(|o| o.kind == Kind::Platforms).map(|o| (o.cell, platform::of(o).unwrap())).collect();
+    assert_eq!((of.len(), of[&c].len()), (2, 2));
+    assert!(of.values().flatten().all(|p| p.thick == 400 && p.surface == Surface::Concrete));
+    assert_eq!(of[&c].iter().map(|p| p.top).collect::<Vec<_>>(), [1000, 2000]);
+    let size = |p: &Platform| 0.5 * (0..p.outline.len()).map(|n| (p.outline[n], p.outline[(n + 1) % p.outline.len()])).map(|(a, b)| [a, b].map(|q| [0, 1].map(|d| q[d] as f64 / 100.0 - within[d]))).map(|[a, b]| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs();
+    let first: f64 = of.values().map(|v| size(&v[0])).sum();
+    assert!((first - 18_000.0).abs() < 5.0 && (size(&of[&c][1]) - 18_000.0).abs() < 5.0, "{first}");
+    // Its bricks have a ground with nothing measured, and the far cell they lie in is there.
+    for c in of.keys() {
+        let there = |kind, c: Cell| with.iter().any(|o| o.kind == kind && o.cell == c);
+        assert!(there(Kind::Ground, *c) && there(Kind::Far, *c) && there(Kind::Far, c.parent(FAR_LEVEL)), "{}", c.token());
+    }
+    assert!(ground(&with).iter().all(|g| g.1 == Ground::default()));
+    // One brick alone is the same bytes; a run without any of them says so.
+    let alone = super::compile(&told, &[c]).unwrap();
+    assert!(alone.empty.is_empty() && alone.objects.iter().all(|o| with.contains(o)) && alone.objects.len() == 4, "{}", alone.objects.len());
+    let idle = super::compile(&told, &[plain.objects[0].cell]).unwrap().idle;
+    assert_eq!(idle, ["deck 1: in none of the bricks baked here", "deck 2: in none of the bricks baked here"]);
 }

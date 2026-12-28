@@ -1,6 +1,6 @@
 # Real roads
 
-Besides the parking lot there is one real-road scene, on the SS113 on the north coast
+Besides the parking lot there is the world, real roads read from bricks. Its first place is on the SS113 on the north coast
 of Sicily:
 
 - `tusa-cefalu`: the whole SS113 from Castel di Tusa to Cefalù, 29.0 km between the end
@@ -9,21 +9,20 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
-A second scene, still in the making, is in the world too: `busa`,
+A second one, still in the making, is `busa`,
 the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 
-Today's scene bricks (format v11) were made from map and elevation data together by a baker,
-`m7-bake`, that is no longer in the repository: this version reads them and cannot make them. "The
-baker" on this page is that one, and the files, functions and settings named with it (`bake/...`,
+Today's scene bricks (format v12) are written by two bakers, one per licence
+([developing.md](developing.md#workspace-and-tools)), and [joined by the game](#two-folders-two-bakers). The bricks before them (format v11)
+were made from map and elevation data together by a baker, `m7-bake`, that is no longer in the repository. "The
+baker" on this page is that one, "the scene file" is what it wrote, and the files, functions and settings named with it (`bake/...`,
 `spec.rs`, `ascgrid.rs`, `utmdem.rs`) are in the history up to commit 45e21439. The page says what each
-place was made from and holds. Two bakers, one per licence, take its place and write format v12
-([developing.md](developing.md#workspace-and-tools)). The places are driven as scene bricks, in the world scene:
+place was made from and how; features it says were drawn by hand are not in today's bricks. The places are driven as scene bricks, in the world scene:
 `7m --scene world --baked-url DIR`, or `7m --scene world` with the bricks in
-`assets/world/v11`. `--at STATION|TOWN` starts at a station (metres along the route) or at a
-place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
-shows the scene, the kilometre along the route, the distance to the town at the end of
-the route ahead and the next place.
+`assets/world/v12`. `--at TOWN` starts at a
+place name (prefix, e.g. `--at Finale`). The HUD's top right
+shows the street's name in a town and the kilometre along the nearest main road.
 
 **Getting the scene data.** A clone has the small inputs (`window.json`, `ortho.json`, the
 OpenStreetMap extracts); the elevation
@@ -222,7 +221,7 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
 - Colours of the ground, sea and hills were checked against Copernicus Sentinel-2
   imagery (2025), which is not copied into the scene: "Contains modified Copernicus
   Sentinel data 2025".
-- The baked scene files (`*.m7scene`) are databases derived from OpenStreetMap and are
+- What was baked into one file, and the `osm/` folder of today's bricks, are databases derived from OpenStreetMap and are
   offered under the Open Database License 1.0, with the credits above; see
   [SCENE-LICENCE.md](../SCENE-LICENCE.md). The game's code keeps its own licence (see the [README](../README.md#licence)).
 
@@ -257,13 +256,8 @@ lighter paving, joined to the street without a step; `setts: true` paves one in 
 setts (`paint::SETTS`), the same paving as a stone street's with its fans running north,
 drawn and felt as stone off the streets' asphalt, up to a street's last point: the station
 yard and the parking square by Via Littorio), the seafront parapet and the
-harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
-surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
-refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making)),
-v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
-`Spec::drawing`, `DRAWING_TOWN` for every scene since scene pack 6; the game draws a
-scene of `DRAWING_TOWN` with the Cefalù town work's look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
-keeps its look); the game still reads v3 files.
+harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. (None of these is in today's bricks, whose streets, squares and
+walls are the map's.)
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
@@ -275,14 +269,9 @@ facades where it ran into them. Houses are seated: the ground under a footprint,
 strip to the street and gaps under 6 m between two houses are cut to the street's level.
 The ground beside a street meets its edge (no bank over it, no shard where it passes the
 SS113 at another height); steps between roads and the village's cuts and fills of 1.5 m
-or more stand behind retaining walls. The headless street drives
-(`cargo test --release -p m7-app village_ -- --ignored`: 78 drives, 11.8 km, and a 4.4 km
-tour in six legs: SS113 - harbour - up the hill - lower town - SS113, then the old
-centre: Via Stazione, the service street under the old town, Via Littorio, Via Alesa,
-Via Messina, Via Castello to the castle and Via Turrisi; the car is turned round at each
-dead end) are clean: no contact, no wheel
-off the paving, no underbody contact, every metre of every village street driven (no
-exemptions). Where a hairpin is tighter than the car's turning circle (12.4 m kerb to
+or more stand behind retaining walls. The headless street drives (78 drives, 11.8 km, then; on today's bricks, `village_near_a_place_every_street_both_ways` drives the streets
+round any place) were clean: no contact, no wheel off the paving, no underbody contact,
+every metre of every village street driven (no exemptions). Where a hairpin is tighter than the car's turning circle (12.4 m kerb to
 kerb) the test driver turns the way a driver does: it stops, plans a sequence of
 reversing and forward arcs on the scene's paving and obstacles (a hybrid A* over the
 car's poses, 0.15 m and 5 degrees, at full and half lock and straight), drives each at
@@ -305,28 +294,22 @@ them under terracotta gables (on `low` one palette colour per block). Where lane
 and the tyres feel paint only where it is drawn; the grass gore between diverging ramps is
 edged by the asphalt.
 
-The baked scenes and the raw data are kept out of the repository (`/data/` and
-`/assets/scenes/` are git-ignored). The release packages carry the scene bricks
-(`packaging/bricks.txt`, `scripts/fetch-bricks.sh`). The scene files they are cut from
-(`tusa-cefalu` and `busa`, both baked from the same commit), which the tests read, are
-published on the project's GitHub releases page;
-`packaging/scenes.txt` names them and its SHA-256 sums, and `scripts/fetch-scenes.sh`
-downloads them into `assets/scenes/` (it never overwrites a scene you baked yourself).
-Each scene file also has an `fnv1a` line there, its own checksum (the file's last 8
-bytes). A new pack adds these lines with its
-SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one). The
+The scene bricks and the raw data are kept out of the repository (`/data/` and
+`/assets/world/` are git-ignored). The release packages carry the bricks
+(`packaging/bricks.txt`, `scripts/fetch-bricks.sh`). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
-game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
+game's help overlay (H), beside the bricks and in `SCENE-LICENCE.md`.
 
 A folder of scene bricks can also be one file, a zip
 that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
-(`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
-folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them. `metadata/`, where it is there, is our own work
+(`docs/developing.md`). The release pack is such a zip. Each baker writes its folder's credits into the
+folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them, with `metadata/` where the folder has it: our own work
 under the game's licence.
 
-**Two folders, two bakers (format v12, being built;
-`docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** Each baker has an input folder of its own and reads
-nothing else; `docs/developing.md` says how a file gets into one. The game reads v11 for now.
+### Two folders, two bakers
+
+(Format v12; `docs/superpowers/specs/2026-12-25-sources-apart-design.md`.) Each baker has an input folder of its own and reads
+nothing else; `docs/developing.md` says how a file gets into one.
 
 - The ODbL Baker, `m7-osm`, writes `osm/` from the map's extracts (Overpass JSON, a folder to a region): roads, paths, houses, barriers, land, water, lines and points, seen
   from above, each with its kind and with what the map says of it that changes the look or the driving
@@ -492,8 +475,7 @@ back along that road until it is clear of every paved surface. In a town that ca
 sign would go, and the sign used to be left standing on the asphalt (81 of the Busa's 885).
 Such a sign now stands on the first clear ground straight out to the right of its node, up
 to 20 m away (117 signs), and with none there either it is left out (5). No sign stands on
-a carriageway; `cargo run --release -p m7-scene --example prop_surfaces -- FILE` counts
-what the signs of a baked scene stand on.
+a carriageway.
 
 **What is missing** (looked at in two dozen pictures, not driven):
 
@@ -547,6 +529,8 @@ Frame rate in the old town's lanes, from the world's bricks: 98 to 106 fps in fo
 (quality high, 1600 x 900, an Apple M5 Max; the offscreen runs' own count).
 
 ## Etna (a world area)
+
+Etna was in the bricks of format v11; it is not in today's.
 
 `etna` is an area of the world scene on Etna's south-east flank: the SP92 from Zafferana
 Etnea up to Rifugio Sapienza, 18.2 km between the end barriers and 1,300 m of climb (607
@@ -606,8 +590,6 @@ and in Sarro).
 - Across the roundabout on the plaza at Rifugio Sapienza the route's centre line runs up
   to 10 m off the OSM line: the plan smoothing cuts across the small ring, as on any
   roundabout the route goes through.
-- In the pictures from above the lava fields and the bare ground at the top are as
-  green as the woods below them: the ground colours have not been worked on here.
 - The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
   30 km away, the land north of 38 N and east of 15 E) is missing and shows as sea,
   as does the lowest metre and a half of the plain of Catania.
@@ -620,74 +602,28 @@ and in Sarro).
 ## The lot at sea
 
 The parking lot, the training area, the Scrub Loop and the Test Yard also stand on a
-platform in the northern Adriatic, in brick `477d1ac` (44.6992 N, 13.2202 E), as one
-region of scene bricks. `7m --bake-lot --bake-out DIR` writes it under `DIR/v11/` in
-under a minute and with no source data, a pack of its own in its level-5 cell's frame; a
-folder that holds anything is refused. In the coast-and-Busa pack in use it is one more brick
-of the Busa's region, in that region's frame.
+platform in the northern Adriatic, near 44.6992 N, 13.2198 E. Two files put them there, and
+no code knows the place:
 
-- **The sea**: sea level 0 m and cover `Sea` all round, over a flat seabed at -40 m (an
-  estimate of the open water's depth there). No 2 m ground: the far field answers.
-- **The deck**: 810 m by 420 m, its top 90 m above the sea, its middle (the lot's point
-  122.5, 40) at the brick's middle to the whole metre; its sides and underside are drawn
-  as a plain box for now.
-- **The lot on it**, in two sections of the brick's object, each with its placement (the
-  offset into the frame, the lift of 90 m): `SHAP`, the exact ground (the lot's raised
-  features over its flat ground, and the places' pieces and height fields with their
-  soils, and what the ground shows between the places: the bare deck by default);
-  `OBST`, the fixed obstacles in their order, the parked cars' boxes among them. They are
-  today's builders turned into data, so the deck drives to the bit as the lot does.
-- **Its parked cars** are boxes in `OBST`, not records of the bricks' `PARK` section: a
-  `PARK` record becomes a capsule sized from its vehicle, not the lot's box (half 0.92 m
-  across, 2.12 m along): la Berta's (the van) 6 cm narrower and 2 cm longer, la
-  Paciosa's (the saloon) 7 cm narrower and 1.5 cm longer, la Lepre's (the sports saloon)
-  12.5 cm narrower and 19 cm shorter, the box's corners 0.39 to 0.55 m outside it, turned
-  by the car's yaw where the box is not, added with the tiles' obstacles ahead of the
-  lot's (so every index after them moves), and drawn a second time beside the lot's own
-  drawing. A `PARK` kind that holds an exact box comes with the picture step.
-- **Its cones** are loose props, not the brick's: the lot's 23 (out) and the challenges'
-  (the yard's 33, waiting for their run) come from the game's record of the lot, placed
-  on the deck by its placement, each kept in its place.
-- **Its places**: `lot` at the lot's spawn, where G stops, and the 50 start names of the
-  lot (`gravel`, `circuit`, `yard-slalom`, ...), which G passes by; `--at` takes them all.
-- **Its area** is `lot`: the region's name in its headers, so the areas already in a
-  folder keep theirs.
-
-The lot's picture on the deck is still drawn from the game's own record of the lot, by
-the piece's `between`: bare concrete between the places, with no grass or trees (the
-default), or today's garden; the brick holds what the physics reads.
-
-**Its timed runs are the lot's**, through the piece's one placement: the courses are built
-in the lot's own metres, their cones where the lot's props start in the world's list
-(`layout::LotProps`), and the car, its cones and its moves (the restart key's home, R's safe
-spots, judged on the piece's own ground) are taken through the placement; the start marks
-and the minimap's dots stand at the lot's points placed, and a ghost is kept in the lot's
-metres, so one recorded on the lot drives on the deck and back. Not there yet: the legs
-and the boom, and water (off the deck the car falls to the seabed).
+- **The platform** is an entry of `packaging/inputs/open-rules.ron`: its outline in latitude and
+  longitude (810 m by 420 m), its top 90 m above the sea, 4 m thick, of concrete. `m7-open` writes it into
+  `open/`, and the join makes it ground, drawn and driven on. Nothing is measured there: the sea lies
+  round it at 0 m over a flat bed 4.2 m down (an estimate, deep enough to be out of sight), where a car that
+  leaves the platform lands.
+- **The lot's point** is `assets/metadata/grounds/lot.json`: the name `lot` and where its middle (its
+  point 122.5, 40) stands, taken to the whole metre. It has no height, which is the platform's top there. The lot
+  always stands in the same direction, its x to the east of the area's frame. With no
+  platform under it, or one it reaches past, the lot is not shown, the log says why and `7m --check-bricks` names it.
+- **What stands on it** is the lot as the game builds it: its exact ground, its fixed obstacles in
+  their order (the parked cars' boxes among them), its cones, each kept in its place. So it drives to
+  the bit as the lot scene does, wherever its point is.
+- **Its places**: `lot` at the lot's spawn, where G stops, and the lot's start names
+  (`gravel`, `circuit`, `yard-slalom`, ...), which G passes by; `--at` takes them all.
 
 ## The places by hand
 
 Where G stops in the world scene, and the names `--at` takes there, come from the map: its
-towns, villages, suburbs and hamlets beside the route, the names on town signs and the
-landmarks. The car starts where `--at` puts it in the scene file. `assets/places.json`
-corrects them, for every scene in one file:
-
-```json
-{"edits": [
-{"do": "add", "name": "The pass", "kind": "village", "at": [45.87, 10.9], "heading_deg": 90},
-{"do": "move", "name": "Arco", "near": [45.917, 10.886], "at": [45.92, 10.88], "heading_deg": 180},
-{"do": "rename", "name": "Riva", "near": [45.885, 10.842], "to": "Riva del Garda"},
-{"do": "stop", "name": "Nago", "near": [45.876, 10.89], "stop": true},
-{"do": "hide", "name": "Varone", "near": [45.9, 10.84]}
-]}
-```
-
-Points are latitude and longitude. `near` says which place of that name: the nearest
-that starts within 1.5 km of it. `heading_deg` is a compass bearing; without one the car goes
-onto the road nearest `at`. The changes are made in order, each on the names as the one before
-left them. G stops at a `town`, a `village` or a `lot` (the platform's, above) unless a
-`stop` says otherwise. Today's bricks carry
-the changes made when they were baked, in the list of places of their level-5 cell. A place belongs to the brick it lies in on the map; its
-start, on the road beside it, may lie in the next one, and the bake of either brings it up
-to date. The globe's labels do not follow the changes by hand: they come from the bricks'
-headers.
+towns, villages, suburbs and hamlets. Where the car stands in one of them, and which way it faces, can be chosen by hand
+in `assets/metadata/starts/`, a file per area, put into a set of bricks by `m7-metadata` with no bake
+([developing.md](developing.md#workspace-and-tools), "Where a car starts in a place"). A town or village without a
+start there has the road nearest it.

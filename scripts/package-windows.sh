@@ -44,14 +44,14 @@ echo "== build (release, $TRIPLE)"
 cargo build --release --locked --target "$TRIPLE" -p m7-app -p m7-mcp
 BIN="$CARGO_TARGET_DIR/$TRIPLE/release"
 
-echo "== scenes"
+echo "== scene bricks"
 scripts/fetch-bricks.sh
 
 echo "== stage"
 rm -rf "$OUT" "$ZIP"
 mkdir -p "$STAGE/assets/world"
 cp "$BIN/7m.exe" "$BIN/m7-mcp.exe" "$STAGE/"
-cp -R assets/world/v11 "$STAGE/assets/world/"
+cp -R assets/world/v12 "$STAGE/assets/world/"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$STAGE/"
 # The launchers and the how-to for people who just want to play (packaging/windows/, kept
 # with LF in the repository; Windows line endings in the package).

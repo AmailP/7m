@@ -1,16 +1,13 @@
-//! The licence files of the scene bricks' two sets (`packaging/world/v11/`, written beside
-//! the bricks by the bake) credit every source `SCENE-LICENCE.md` names whose content is in
+//! The licence files of the scene bricks' two sets (`packaging/world/v12/`, written beside
+//! the bricks by the two bakers) credit every source `SCENE-LICENCE.md` names whose content is in
 //! that set. Which set holds content of a source is written by hand below, and a source that
 //! `SCENE-LICENCE.md` itself does not name is not seen here.
 
 /// (how the source's entry in `SCENE-LICENCE.md` begins, what its credit must say, whether
-/// the map set holds content of it, whether the heights set does)
-///
-/// The map set holds the heights of the roads, of buildings and trees, and the carving: all
-/// are made from the elevation data, so those sources are in it too.
+/// the map set holds content of it, whether the heights set does). No source is in both.
 const SOURCES: &[(&str, &[&str], bool, bool)] = &[
     (
-        "Roads, railway, coastline, lakes, buildings, land cover:",
+        "The map:",
         &[
             "OpenStreetMap contributors",
             "ODbL",
@@ -20,7 +17,7 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
         false,
     ),
     (
-        "Terrain, `tusa-cefalu`:",
+        "The ground of the coast road (lidar):",
         &[
             "Ministero dell'Ambiente e della Sicurezza Energetica",
             "Geoportale Nazionale",
@@ -30,48 +27,24 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
             "https://gn.mase.gov.it",
             "Modified:",
         ],
-        true,
+        false,
         true,
     ),
     (
-        "Terrain, `busa`:",
+        "The ground of the Busa (lidar):",
         &[
-            "Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018",
+            "Provincia Autonoma di Trento",
+            "LiDAR PAT 2014 / 2018",
             "Servizio Geologico",
             "CC BY 4.0",
             "https://siat.provincia.tn.it/geonetwork/",
             "Modified:",
         ],
-        true,
-        true,
-    ),
-    (
-        "Terrain, Etna (the world area `etna`):",
-        &[
-            "TINITALY 1.1",
-            "INGV",
-            "CC BY 4.0",
-            "Tarquini S., Isola I., Favalli M., Battistini A., Dotta G. (2023)",
-            "https://doi.org/10.13127/tinitaly/1.1",
-            "Modified:",
-        ],
-        true,
-        true,
-    ),
-    // (Credited for the scene as a whole; the map set's file names the map.)
-    (
-        "Road widths and ground types, `tusa-cefalu`:",
-        &[
-            "AGEA orthophotos of 2019",
-            "Regione Siciliana",
-            "https://map.sitr.regione.sicilia.it",
-            "No part of the pictures is in",
-        ],
         false,
-        false,
+        true,
     ),
     (
-        "Panorama and lidar hole filling:",
+        "The ground far round and in the holes of the lidar:",
         &[
             "produced using Copernicus WorldDEM-30",
             "DLR e.V. 2010-2014",
@@ -79,7 +52,7 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
             "do not incur any liability for any use of the Copernicus WorldDEM-30.",
             "Modified:",
         ],
-        true,
+        false,
         true,
     ),
 ];
@@ -94,7 +67,7 @@ fn plain(text: &str) -> String {
 }
 
 /// The entries of a list of sources: each from its mark (`-`, `*` or `+`, indented or not) to
-/// the next, or to a blank line.
+/// the next, or to a blank line. A text without a list, of one source, is one entry.
 fn entries(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut open = false;
@@ -110,6 +83,9 @@ fn entries(text: &str) -> Vec<String> {
             last.push(' ');
             last.push_str(line);
         }
+    }
+    if out.is_empty() {
+        out.push(text.into());
     }
     out.iter().map(|e| plain(e)).collect()
 }
@@ -145,7 +121,7 @@ fn each_set_credits_every_source_in_it() {
         .unwrap();
     let named = entries(named);
     let sets = [("LICENCE-osm.txt", 0), ("LICENCE-open.txt", 1)]
-        .map(|(f, k)| (f, k, entries(&read(&format!("packaging/world/v11/{f}")))));
+        .map(|(f, k)| (f, k, entries(&read(&format!("packaging/world/v12/{f}")))));
 
     let mut faults = Vec::new();
     for e in &named {

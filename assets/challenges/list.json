@@ -5,7 +5,7 @@
       "type": "race",
       "name": "LAMPARE - CEFALÙ",
       "description": "From the restaurant on the Lampare beach at Castel di Tusa up to the SS113, west along the coast to Cefalù and through the town to its finish line.",
-      "ground": "tusa-cefalu",
+      "ground": "SS113 coast road",
       "file": "coast.json",
       "start": {
         "at": [38.01065959, 14.25093666],

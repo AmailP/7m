@@ -6,17 +6,20 @@
 // - `border`: where things meet or end.
 // - `faults`: where something was wrong once. `open: true`: known and not put right yet; it is reported, and
 //   does not fail the test. A new fault adds a line.
+//   A new place that says "not driven yet" is open too, until a run has shown how it is there.
 //
 // id: the place's own number: a new place takes the next one, one taken out is not used again.
 // at: latitude, longitude. heading: compass, 0 north, 90 east. metres: how far to drive from there. Without a
 // heading: 30 m before the place to 30 m past it, along the road there.
+// stone: true: the map has stone all along the way that is driven (15 m before and past it with a heading), and on
+// every street that meets it: asphalt anywhere on it is a fault.
 (
     combinations: [
         (id: 1, at: (38.017910, 14.152922), heading: 328, metres: 200, road: "living_street, asphalt, ground, both ways"),
         (id: 2, at: (45.889577, 10.862726), heading: 293, metres: 45, road: "living_street, asphalt, ground, one way", name: "Via Tenente Miorelli"),
         (id: 3, at: (45.915423, 10.833964), heading: 313, metres: 171, road: "living_street, stone, ground, both ways", name: "Via Nicolò Piccinino", open: true, why: "1.40 m between the houses"),
-        (id: 4, at: (45.919705, 10.885636), heading: 290, metres: 117, road: "living_street, stone, ground, one way", name: "Via del Dosso", open: true, why: "a house's side along the middle of the street, 0 to 0.4 m of room for 20 m; a step of 11 mm"),
-        (id: 5, at: (45.921578, 10.884585), heading: 18, metres: 7, road: "living_street, stone, tunnel, both ways", name: "Vicolo Doppio", open: true, why: "a passage under a house: the car is stuck between its walls; a step of 191 mm at its mouth"),
+        (id: 4, at: (45.919705, 10.885636), heading: 290, metres: 117, road: "living_street, stone, ground, one way", name: "Via del Dosso", open: true, why: "a house's side along the middle of the street, 0 to 0.4 m of room for 20 m; a step of 11 mm", stone: true),
+        (id: 5, at: (45.921578, 10.884585), heading: 18, metres: 7, road: "living_street, stone, tunnel, both ways", name: "Vicolo Doppio", open: true, why: "a passage under a house: the car is stuck between its walls; a step of 191 mm at its mouth", stone: true),
         (id: 6, at: (38.008446, 14.175710), heading: 98, metres: 200, road: "motorway, asphalt, bridge, one way", name: "Viadotto Pollina"),
         (id: 7, at: (38.010298, 14.152183), heading: 273, metres: 200, road: "motorway, asphalt, ground, one way", name: "Autostrada Messina-Palermo"),
         (id: 8, at: (38.009516, 14.163583), heading: 93, metres: 200, road: "motorway, asphalt, tunnel, one way", name: "Galleria Torre Finale"),
@@ -29,10 +32,10 @@
         (id: 15, at: (45.905118, 10.842237), heading: 54, metres: 13, road: "pedestrian, asphalt, bridge, both ways"),
         (id: 16, at: (45.922423, 10.886477), heading: 153, metres: 200, road: "pedestrian, asphalt, ground, both ways"),
         (id: 17, at: (45.917193, 10.832092), heading: 285, metres: 15, road: "pedestrian, asphalt, tunnel, both ways", open: true, why: "a house stands over the street and is not opened for it"),
-        (id: 18, at: (45.930322, 10.825779), heading: 327, metres: 4, road: "pedestrian, stone, bridge, both ways", open: true, why: "touches the wall where the road ends; no bridge, a culvert is recorded near it"),
-        (id: 19, at: (45.918715, 10.886161), heading: 75, metres: 187, road: "pedestrian, stone, ground, both ways", name: "Via Sant'Anna", open: true, why: "1.20 m between the houses"),
+        (id: 18, at: (45.930322, 10.825779), heading: 327, metres: 4, road: "pedestrian, stone, bridge, both ways", open: true, why: "touches the wall where the road ends; no bridge, a culvert is recorded near it", stone: true),
+        (id: 19, at: (45.918715, 10.886161), heading: 75, metres: 187, road: "pedestrian, stone, ground, both ways", name: "Via Sant'Anna", open: true, why: "1.20 m between the houses", stone: true),
         (id: 20, at: (45.886470, 10.842059), heading: 14, metres: 128, road: "pedestrian, stone, ground, one way", name: "Viale Roma"),
-        (id: 21, at: (45.886002, 10.840294), heading: 10, metres: 26, road: "pedestrian, stone, tunnel, both ways", name: "Galleria Diaz", open: true, why: "a house stands over the street and is not opened for it; the junction's paving in its mouth is drawn 5.5 m too high, on the ground over the bore"),
+        (id: 21, at: (45.886002, 10.840294), heading: 10, metres: 26, road: "pedestrian, stone, tunnel, both ways", name: "Galleria Diaz", open: true, why: "a house stands over the street and is not opened for it; the junction's paving in its mouth is drawn 5.5 m too high, on the ground over the bore", stone: true),
         (id: 22, at: (38.021904, 14.156728), heading: 306, metres: 178, road: "primary, asphalt, bridge, both ways", name: "Ponte Arancio"),
         (id: 23, at: (38.022565, 14.154897), heading: 293, metres: 24, road: "primary, asphalt, bridge, one way", name: "Strada statale Settentrionale Sicula"),
         (id: 24, at: (38.018503, 14.185564), heading: 282, metres: 200, road: "primary, asphalt, ground, both ways", name: "Strada statale Settentrionale Sicula"),
@@ -49,10 +52,10 @@
         (id: 35, at: (38.019253, 14.164625), heading: 279, metres: 200, road: "residential, asphalt, ground, one way", name: "Via Camillo Benso Conte di Cavour"),
         (id: 36, at: (45.897373, 10.848576), heading: 317, metres: 200, road: "residential, asphalt, tunnel, both ways", name: "Via Grazia Deledda"),
         (id: 37, at: (45.924287, 10.858378), heading: 96, metres: 118, road: "residential, gravel, ground, both ways", name: "Località Olif de Botes"),
-        (id: 38, at: (45.873747, 10.887336), heading: 42, metres: 200, road: "residential, stone, ground, both ways", name: "Strada Vecchia"),
+        (id: 38, at: (45.873747, 10.887336), heading: 42, metres: 200, road: "residential, stone, ground, both ways", name: "Strada Vecchia", stone: true),
         (id: 39, at: (45.876036, 10.891048), heading: 37, metres: 47, road: "residential, stone, ground, both ways, roundabout"),
         (id: 40, at: (38.020554, 14.162935), heading: 290, metres: 200, road: "residential, stone, ground, one way", name: "Via Lungomare Marco Polo"),
-        (id: 41, at: (45.877160, 10.889602), heading: 292, metres: 17, road: "residential, stone, tunnel, both ways", name: "Via Piazzola", open: true, why: "a house stands over the street and is not opened for it"),
+        (id: 41, at: (45.877160, 10.889602), heading: 292, metres: 17, road: "residential, stone, tunnel, both ways", name: "Via Piazzola", open: true, why: "a house stands over the street and is not opened for it", stone: true),
         (id: 42, at: (45.907806, 10.902190), heading: 339, metres: 6, road: "secondary, asphalt, bridge, both ways"),
         (id: 43, at: (45.865314, 10.930748), heading: 294, metres: 200, road: "secondary, asphalt, ground, both ways", name: "Strada Provinciale della Val di Gresta"),
         (id: 44, at: (45.904388, 10.874171), heading: 316, metres: 127, road: "secondary, asphalt, ground, both ways, roundabout"),
@@ -68,7 +71,7 @@
         (id: 54, at: (45.858362, 10.920188), heading: 174, metres: 94, road: "service, gravel, ground, one way"),
         (id: 55, at: (45.870780, 10.872579), heading: 218, metres: 193, road: "service, stone, ground, both ways"),
         (id: 56, at: (45.892050, 10.847338), heading: 121, metres: 151, road: "service, stone, ground, one way"),
-        (id: 57, at: (45.882256, 10.848095), heading: 19, metres: 20, road: "service, stone, tunnel, both ways"),
+        (id: 57, at: (45.882256, 10.848095), heading: 19, metres: 20, road: "service, stone, tunnel, both ways", stone: true),
         (id: 58, at: (45.920632, 10.890406), heading: 281, metres: 55, road: "tertiary, asphalt, bridge, both ways"),
         (id: 59, at: (38.009844, 14.163827), heading: 306, metres: 200, road: "tertiary, asphalt, ground, both ways"),
         (id: 60, at: (45.893358, 10.853008), heading: 146, metres: 93, road: "tertiary, asphalt, ground, both ways, roundabout"),
@@ -99,9 +102,13 @@
         (id: 83, at: (45.894755, 10.851229), why: "the end of a street 1 m wide in the map"),
         (id: 84, at: (38.040691, 14.023790), why: "the end of a service road 2 m wide in the map"),
         (id: 85, at: (45.924050, 10.818669), open: true, why: "a street of setts through a house: a house stands over the street and is not opened for it"),
-        (id: 86, at: (45.877569, 10.892373), open: true, why: "a street of setts through a house: a house stands over the street and is not opened for it"),
+        (id: 86, at: (45.877569, 10.892373), open: true, why: "a street of setts through a house: a house stands over the street and is not opened for it", stone: true),
         (id: 87, at: (38.021603, 14.057887), why: "the coast road under a railway bridge with 2.6 m of room"),
         (id: 88, at: (38.008207, 14.258880), why: "a road under a railway bridge with 2.3 m of room"),
+        (id: 102, at: (38.010660, 14.250937), heading: 177, metres: 60, why: "the coast run's start box and the way up from it; not driven yet", open: true),
+        (id: 103, at: (38.038514, 14.020125), why: "the coast run's finish line in a narrow one-way street between houses; not driven yet", open: true),
+        (id: 104, at: (38.032850, 14.036992), why: "the fork where a way in to the coast run's finish leaves the main road; not driven yet", open: true),
+        (id: 105, at: (38.038102, 14.021883), heading: 6, metres: 20, why: "through the middle of a junction of two stone streets, 15 m on; not driven yet", open: true, stone: true),
     ],
     faults: [
         (id: 89, at: (45.929700, 10.826500), open: true, why: "a fork in a tunnel: a house stands over the street and is not opened for it; a step of 321 mm at the tunnel's end"),
