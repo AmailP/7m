@@ -1,7 +1,7 @@
 //! What the world holds, for the globe (`globe`): the tiles of its scene bricks, which of
 //! them are on this disk, the places, and where each area starts.
 //!
-//! The world is a folder of scene bricks (`v11/`, `world_bricks`), laid out the same in a
+//! The world is a folder of scene bricks (`v12/`, `world_bricks`), laid out the same in a
 //! baked folder, in a zip, in the bucket and in the cache: the index names the level-5
 //! cells, each cell's list names its bricks, and beside each list lie its places. Following the lists is how
 //! anything knows what exists; nothing here looks at a file's name to learn it.

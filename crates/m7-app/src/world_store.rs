@@ -1,8 +1,8 @@
 //! The world scene in the game: its scene bricks (`world_bricks`) read from a folder, a zip
-//! or the cache of a download (docs/superpowers/specs/2026-12-20-scene-bricks-v11.md).
+//! or the cache of a download.
 //!
-//! The folder is a version folder (`v11/`) as `world_bricks` writes it, holding one area
-//! (`world_bricks`: a region, the bricks that share a frame) or several. A World is one area
+//! The folder is a version folder (`v12/`), holding one area (`world_bricks`: a region, the
+//! bricks of a level-5 cell, which share a frame) or several. A World is one area
 //! of it, on that area's own frame: opening it puts the area's directory together (the
 //! frame, the start, the places, the credits) and builds the far objects it lists, then,
 //! blocking, the mid objects round the start and the felt tiles within `TILE_WANT` of it.
@@ -157,8 +157,6 @@ impl SeaCells {
 pub struct World {
     /// The version folder.
     pub root: PathBuf,
-    /// Whether its bricks are the two folders `osm/` and `open/` of format v12.
-    pub two: bool,
     /// The area this is (a region of the folder's bricks, on its frame).
     pub area: String,
     /// Every area of the folder, with its frame (a jump to a place of another area opens
@@ -381,7 +379,6 @@ impl World {
         }
         let w = World {
             root,
-            two: region.two.is_some(),
             area,
             areas,
             directory,

@@ -13,11 +13,9 @@
 //! - [`shapes`]: shapes the picture, the collisions and the terrain work out alike from a
 //!   scene's records (a bridge's deck, a roof's planes, a shelter's posts).
 //! - [`world`]: a world area cut into S2 tiles, and the objects they are stored in.
-//! - [`bricks`]: the world scene's bricks of format v11: their objects in two sets of files
-//!   (the map's and the measured heights'), the ground as heights plus carving.
+//! - [`bricks`]: the folder of a set of scene bricks and the levels of its cells.
 //! - [`brick_zip`]: a scene pack as one file, a zip of its bricks.
-//! - [`places`]: the world scene's places by level-5 cell (G, `--at NAME`): the lists'
-//!   format, and the merge with the hand-edited file.
+//! - [`places`]: a place of the world scene (G, `--at NAME`) and the order G goes in.
 //! - [`picture`]: the world scene's picture objects (finished triangles of an S2 cell).
 //! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
 //!   grid over a view of it.

@@ -1,16 +1,16 @@
 //! The scene bricks' objects, fetched and kept in a cache on disk (design:
 //! `docs/world-publishing.md`). One entry point, `Fetcher::get`: an object's bytes by its
-//! name under the folder of the scene bricks (`v11/`, `m7_scene::bricks::FOLDER`), checked.
+//! name under the folder of the scene bricks (`v12/`, `m7_scene::bricks::FOLDER`), checked.
 //!
 //! - The source is `--baked-url`, else `M7_WORLD` (a folder, or an `http(s)://` address),
 //!   else the scene bricks in `assets/world` (here, or beside the program: a package's). The
 //!   `base = URL` line of `packaging/world.txt`, compiled in, is the online side's: read once
 //!   the player chooses it on the globe, never on its own (`side`). A bucket's base or a folder
-//!   holding `v11/` is read in its `v11/`; an address ending in `/v11`, or a folder holding
-//!   the bricks' index itself, is read as given (`version_url`, `version_root`). Another
+//!   holding `v12/` is read in its `v12/`; an address ending in `/v12`, or a folder holding
+//!   the bricks' two folders itself, is read as given (`version_url`, `version_root`). Another
 //!   version is refused (`wrong_version`). Every area is in that one folder.
-//! - What a folder holds is named by its index (`index.m7i`, `m7_scene::bricks::INDEX`):
-//!   the level-5 cells with bricks, each with its lists.
+//! - What it holds is in two folders, `osm/` and `open/`, each with an index (`index.m7i`): the
+//!   level-5 cells with bricks, each with its list; and in `metadata/`, what we chose for the game.
 //! - From a folder: read as it is (the bake checked it), nothing copied.
 //! - From a zip of scene bricks (a scene pack as one file, `m7_scene::brick_zip`): each
 //!   object read from it when asked for, nothing unpacked (`zip`).
@@ -29,12 +29,11 @@
 //! - The browser build runs all of this too: no folder is found there, and its download
 //!   (`net`) is not written yet, so each source says so as on any machine without bricks.
 
-use m7_scene::s2cell::Cell;
 use std::path::PathBuf;
 
-use m7_scene::brick_zip::both_in;
-use m7_scene::bricks::{FOLDER, INDEX};
-use m7_scene::object::Named;
+use m7_scene::brick_zip::{both_in, OLDER};
+use m7_scene::bricks::FOLDER;
+use m7_scene::object::{Named, INDEX};
 use m7_scene::world::is_version_folder;
 
 /// `packaging/world.txt`: the bucket's base, when there is one.
@@ -47,7 +46,7 @@ pub const CACHE_LIMIT: u64 = 4_000_000_000;
 /// Downloads at once (the design's four download threads).
 pub const DOWNLOADS: usize = 4;
 
-/// A file of the two folders of format v12, by its name under the folder that holds them.
+/// A file of the two folders of scene bricks, by its name under the folder that holds them.
 #[derive(Clone, Copy)]
 enum OfTwo {
     Osm(Named<m7_osm_format::Kind>),
@@ -120,7 +119,7 @@ pub fn wrong_version(given: &str) -> Option<String> {
     // (the last part of the address, or of the folder's path by this system's rules: a
     // Windows path's `\`)
     let p = std::path::Path::new(g);
-    // (the two folders of format v12 are read whatever the folder that holds them is called)
+    // (the two folders are read whatever the folder that holds them is called)
     if !web && both_in(p) {
         return None;
     }
@@ -131,7 +130,7 @@ pub fn wrong_version(given: &str) -> Option<String> {
     if let Some(n) = last.filter(|n| is_version_folder(n) && n != FOLDER) {
         return Some(format!("{given} is the world's {n}/: this build reads {FOLDER}/"));
     }
-    if web || holds_bricks(&version_root(p)) {
+    if web || both_in(&version_root(p)) {
         return None;
     }
     let mut others: Vec<String> = std::fs::read_dir(p)
@@ -139,20 +138,25 @@ pub fn wrong_version(given: &str) -> Option<String> {
         .flatten()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| is_version_folder(n) && p.join(n).join("5").is_dir())
+        .filter(|n| is_version_folder(n) && older_in(&p.join(n)))
         .collect();
     others.sort();
     if others.is_empty() {
-        // (the directories of an older version, in a folder of another name)
-        return p.join("5").is_dir().then(|| format!("{given} holds a world of an older version: this build reads {FOLDER}/"));
+        // (an older version's, in a folder of another name)
+        return older_in(p).then(|| format!("{given}: {OLDER}: it reads {FOLDER}/"));
     }
     Some(format!("{given} holds the world's {}/ and no {FOLDER}/: this build reads {FOLDER}/", others.join("/, ")))
 }
 
-/// A baked world beside the game: `assets/world` here, or next to (or above) the program, or
-/// a package's (`Contents/Resources/world` of the app, `usr/share/7m/world`); the first holding
-/// `v11/index.m7i`; its `v11`.
-fn local_world() -> Option<PathBuf> {
+/// Whether a folder holds the bricks of an older version: one index over both folders, or, before
+/// that, its lists beside no index.
+fn older_in(p: &std::path::Path) -> bool {
+    p.join(INDEX).is_file() || p.join("5").is_dir()
+}
+
+/// Where a baked world lies beside the game: `assets/world` here, or next to (or above) the program, or
+/// a package's (`Contents/Resources/world` of the app, `usr/share/7m/world`).
+fn beside_the_game() -> Vec<PathBuf> {
     let mut c = vec![PathBuf::from("assets/world")];
     if let Ok(exe) = std::env::current_exe() {
         c.extend(
@@ -164,34 +168,39 @@ fn local_world() -> Option<PathBuf> {
         c.extend(exe.ancestors().nth(2).map(|d| d.join("Resources/world")));
         c.extend(exe.ancestors().nth(2).map(|d| d.join("share/7m/world")));
     }
-    baked_in(c)
+    c
 }
 
-/// The scene bricks of the first of `folders` that holds them (their index in its `v11`).
+/// The baked world beside the game: its version folder.
+fn local_world() -> Option<PathBuf> {
+    baked_in(beside_the_game())
+}
+
+/// The scene bricks of the first of `folders` that holds them (in its `v12`).
 fn baked_in(folders: Vec<PathBuf>) -> Option<PathBuf> {
-    folders.iter().map(|p| p.join(FOLDER)).find(|p| holds_bricks(p))
+    folders.iter().map(|p| p.join(FOLDER)).find(|p| both_in(p))
 }
 
-/// Whether a folder holds the scene bricks' index (an older version's has the same name), or
-/// the two folders of format v12 with theirs.
-pub fn holds_bricks(p: &std::path::Path) -> bool {
-    both_in(p) || std::fs::read(p.join(INDEX)).is_ok_and(|b| m7_scene::bricks::index_of(&b).is_ok())
+/// What is said where none of `folders` holds bricks of this version: that one holds an older
+/// version's, or `none`.
+fn no_bricks(folders: Vec<PathBuf>, none: &str) -> String {
+    folders.iter().find_map(|p| wrong_version(&p.to_string_lossy())).unwrap_or(none.into())
 }
 
-/// The folder of scene bricks a local folder names: itself when it holds their index or its
-/// name is a version's (`v11`), else the one in it (`DIR/v11`).
+/// The folder of scene bricks a local folder names: itself when it holds them or its
+/// name is a version's (`v12`), else the one in it (`DIR/v12`).
 pub fn version_root(p: &std::path::Path) -> PathBuf {
     let named = p
         .file_name()
         .is_some_and(|n| is_version_folder(&n.to_string_lossy()));
-    match named || holds_bricks(p) {
+    match named || both_in(p) {
         true => p.to_path_buf(),
         false => p.join(FOLDER),
     }
 }
 
 /// The version folder an address names: itself when its last part is a version's folder
-/// (`.../v11`), else its folder of scene bricks (a bucket's base: `BASE/v11`).
+/// (`.../v12`), else its folder of scene bricks (a bucket's base: `BASE/v12`).
 pub fn version_url(base: &str) -> String {
     let b = base.trim().trim_end_matches('/');
     match b.rsplit('/').next().is_some_and(is_version_folder) {
@@ -250,9 +259,9 @@ pub fn side(side: Side) -> Result<std::sync::Arc<Fetcher>, String> {
     if source().is_some_and(|s| side_of(Some(&s)) == side) {
         return fetcher();
     }
-    let source = source_of_side(side, source(), local_world(), LIST).ok_or(match side {
-        Side::Local => "no bricks on this machine",
-        Side::Online => "no address of online bricks",
+    let source = source_of_side(side, source(), local_world(), LIST).ok_or_else(|| match side {
+        Side::Local => no_bricks(beside_the_game(), "no bricks on this machine"),
+        Side::Online => "no address of online bricks".into(),
     })?;
     let mut beside = BESIDE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(f) = beside.iter().find(|f| *f.source() == source) {
@@ -307,7 +316,7 @@ pub fn ready() -> bool {
     fetcher().is_ok_and(|f| match f.source() {
         Source::Zip(file) => zip(file).is_some_and(|z| z.is_ok()),
         Source::Http(_) => true,
-        Source::Folder(root) => holds_bricks(root),
+        Source::Folder(root) => both_in(root),
     })
 }
 
@@ -322,7 +331,7 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
-        let source = source().ok_or("no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (Cmd-G or Ctrl-G, then Space)")?;
+        let source = source().ok_or_else(|| no_bricks(beside_the_game(), "no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (Cmd-G or Ctrl-G, then Space)"))?;
         Ok(std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT)))
     })
     .clone()
@@ -331,7 +340,7 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
 /// Where the objects come from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
-    /// A folder of scene bricks on this disk (holding `index.m7i`, `osm/`, ...).
+    /// A folder of scene bricks on this disk (holding `osm/`, `open/`, ...).
     Folder(PathBuf),
     /// A zip of scene bricks on this disk.
     Zip(PathBuf),
@@ -468,7 +477,7 @@ mod reading {
     /// Downloads and the cache. One per run (`get`); the tests make their own.
     pub struct Fetcher {
         source: Source,
-        /// The cache's version folder (`<user data>/scenes/world/v11`): one folder per
+        /// The cache's version folder (`<user data>/scenes/world/v12`): one folder per
         /// format, so a game of another format keeps its own.
         cache: PathBuf,
         /// Bytes the cache is kept under.
@@ -522,7 +531,7 @@ mod reading {
             }
         }
 
-        /// A scene brick's object, list or index (`v11/`, `world_bricks`) by its name: read
+        /// A scene brick's object, list or index, or a file of `metadata/`, by its name: read
         /// from the zip or the folder as it is, and from an address as follows. An object
         /// (its checksum in its name) from the cache when it is there,
         /// else downloaded and checked; the lists and the index (fixed names) asked once a
@@ -531,14 +540,10 @@ mod reading {
             if let Source::Zip(file) = &self.source {
                 return zip(file).ok_or_else(|| format!("{}: not there any more", file.display()))??.read(rel);
             }
-            use m7_scene::bricks;
-            let named = bricks::parse_path(rel);
-            let of_five = |end: &str| rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(end)).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
-            let places = of_five(".places");
-            let two = OfTwo::of(rel);
+            let of_two = OfTwo::of(rel);
             let chosen = m7_scene::metadata::cell_of(rel).is_some();
-            let fixed = rel == bricks::INDEX || places || chosen || two.is_some_and(|t| t.fixed());
-            if named.is_none() && !fixed && two.is_none() {
+            let fixed = chosen || of_two.is_some_and(|t| t.fixed());
+            if of_two.is_none() && !chosen {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
@@ -553,13 +558,7 @@ mod reading {
                 let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 s.dirs.contains(rel) || s.out_of_date
             };
-            let good = |b: &[u8]| two.is_some_and(|t| t.is_whole(b)) || match named {
-                Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
-                None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
-                None if places => m7_scene::places::List::from_bytes(b).is_ok(),
-                None if chosen => m7_scene::metadata::check(rel, b).is_ok(),
-                None => bricks::List::from_bytes(b).is_ok(),
-            };
+            let good = |b: &[u8]| of_two.map_or_else(|| m7_scene::metadata::check(rel, b).is_ok(), |t| t.is_whole(b));
             if !fixed || asked {
                 if let Ok(b) = std::fs::read(&file) {
                     // (an object kept damaged is deleted and fetched again)
@@ -572,10 +571,8 @@ mod reading {
             }
             let url = format!("{base}/{rel}");
             let mut last = String::new();
-            // (places are asked for once: without them the headers' are there; and so are the chosen starts:
-            // without them a car starts on the road nearest the place)
-            let spare = places || chosen;
-            let waits = if spare { &[][..] } else { &self.waits[..] };
+            // (what we chose is asked for once: without it a car starts on the road nearest the place)
+            let waits = if chosen { &[][..] } else { &self.waits[..] };
             for k in 0..=waits.len() {
                 if k > 0 {
                     std::thread::sleep(waits[k - 1]);
@@ -602,13 +599,13 @@ mod reading {
             }
             // (a list or the index the address does not give: the cache's, if any; an address
             // that says it has none has none, whatever another left in the cache)
-            if spare && last == "HTTP 404" {
+            if chosen && last == "HTTP 404" {
                 let _ = std::fs::remove_file(&file);
             } else if fixed {
                 if let Some(b) = std::fs::read(&file).ok().filter(|b| good(b)) {
                     bevy::log::warn!("world: {rel}: {last}; using the cached copy: the world may be out of date");
                     // (tried once: one miss does not say the address is gone)
-                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !spare;
+                    self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !chosen;
                     return Ok(b);
                 }
             }
@@ -750,7 +747,7 @@ mod reading {
                         }
                         continue;
                     }
-                    let by_sum = m7_scene::bricks::parse_path(&rel).is_some() || OfTwo::of(&rel).is_some_and(|t| !t.fixed());
+                    let by_sum = OfTwo::of(&rel).is_some_and(|t| !t.fixed());
                     if !by_sum {
                         continue;
                     }
@@ -798,10 +795,27 @@ mod reading {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use m7_scene::s2cell::Cell;
     use std::collections::{HashMap, VecDeque};
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+
+    /// The map's index, as an address and a folder name it.
+    const INDEX: &str = "osm/index.m7i";
+
+    /// An index of one level-5 cell.
+    fn index() -> Vec<u8> {
+        m7_scene::object::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)])
+    }
+
+    /// The two indexes a folder of bricks is known by, in `root`.
+    fn indexes_in(root: &std::path::Path) {
+        for set in ["osm", "open"] {
+            std::fs::create_dir_all(root.join(set)).unwrap();
+            std::fs::write(root.join(set).join("index.m7i"), index()).unwrap();
+        }
+    }
 
     /// What the test server answers for a path, in turn (the last one repeats).
     #[derive(Clone)]
@@ -955,7 +969,7 @@ mod tests {
     /// that comes damaged is refused, and the kept one read, said to be out of date.
     #[test]
     fn a_changed_index_is_taken_at_the_next_run_and_a_damaged_one_refused() {
-        use m7_scene::bricks::index_bytes;
+        use m7_scene::object::index_bytes;
         let of = |p: [f64; 2]| index_bytes(&[Cell::of_latlon(p[0], p[1], 5)]);
         let (first, second) = (of([45.885, 10.842]), of([37.98, 14.23]));
         assert_ne!(first, second);
@@ -988,20 +1002,11 @@ mod tests {
     /// short, refused by name.
     #[test]
     fn scene_bricks_come_from_a_zip() {
-        use m7_scene::bricks::{self, Kind, List, Row};
         let base = scratch("bricks-zip");
-        let v11 = base.join(bricks::FOLDER);
-        let c = Cell::from_token("1317274").unwrap();
-        let five = c.parent(bricks::LIST_LEVEL);
-        let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: 5 }]);
-        std::fs::create_dir_all(v11.join(bricks::OPEN)).unwrap();
-        let objects = [(bricks::path(Kind::Brick, c, 5), b"any bytes".to_vec()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five]))];
-        for (r, b) in &objects {
-            std::fs::create_dir_all(v11.join(r).parent().unwrap()).unwrap();
-            std::fs::write(v11.join(r), b).unwrap();
-        }
+        let root = base.join(FOLDER);
+        let objects = crate::world_folders::made_up(&root);
         let file = base.join("pack.zip");
-        m7_scene::brick_zip::pack(&v11, &file).unwrap();
+        m7_scene::brick_zip::pack(&root, &file).unwrap();
         let source = choose_source(file.to_str(), None, "").unwrap();
         assert_eq!(source, Source::Zip(file.clone()));
         let cache = base.join("cache");
@@ -1014,98 +1019,20 @@ mod tests {
         assert!(!f.has("osm/11/none.m7z") && f.get("osm/11/none.m7z").is_err());
         assert!(!cache.exists());
         let bytes = std::fs::read(&file).unwrap();
-        for (name, b, why) in [("short.zip", &bytes[..bytes.len() - 9], "cut short"), ("other.m7scene", &b"M7SCENE\0"[..], "not a zip")] {
+        for (name, b, why) in [("short.zip", &bytes[..bytes.len() - 9], "cut short"), ("other.bin", &b"another file"[..], "not a zip")] {
             std::fs::write(base.join(name), b).unwrap();
             let e = zip(&base.join(name)).unwrap().err().unwrap();
             assert!(e.contains(name) && e.contains(why), "{e}");
         }
-        assert!(zip(&v11).is_none() && zip(&base.join("gone.zip")).is_none());
+        assert!(zip(&root).is_none() && zip(&base.join("gone.zip")).is_none());
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Scene bricks (`v11/`) from an address: an object downloaded, checked and kept; the
-    /// index and a list asked once a run, the cache's copy used when the address is gone; a damaged object and a name of no brick refused.
-    #[test]
-    fn scene_bricks_come_from_an_address() {
-        use m7_scene::bricks::{self, Kind, List, Object, Row};
-        let base = scratch("bricks-base");
-        let v11 = base.join(bricks::FOLDER);
-        let c = Cell::from_token("1317274").unwrap();
-        let mut o = Object::new(Kind::Brick, c);
-        o.put(b"TEST", vec![1, 2, 3]);
-        let ob = o.to_bytes();
-        let rel = o.path(&ob);
-        let five = c.parent(bricks::LIST_LEVEL);
-        let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: Object::checksum(&ob) }]);
-        use m7_scene::places::{List as Places, Place};
-        let places = Places::default().rebaked(five, &[c], &[Place { brick: c, ..Place::new("Cefalù", "town", [38.03, 14.02], None) }], &[]);
-        for (r, b) in [(rel.clone(), ob.clone()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five])), (Places::path(five), places.to_bytes())] {
-            let f = v11.join(&r);
-            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            std::fs::write(f, b).unwrap();
-        }
-        let mut server = Server::serving(Some(base.clone()));
-        let cache = scratch("bricks-cache");
-        let mut f = Fetcher::new(Source::Http(format!("{}/{}", server.base, bricks::FOLDER)), cache.clone(), 1 << 30);
-        f.waits = vec![std::time::Duration::ZERO; f.waits.len()];
-        assert_eq!(f.home(), cache.join(bricks::FOLDER));
-        assert_eq!(f.get(&rel).unwrap(), ob);
-        assert!(cache.join(bricks::FOLDER).join(&rel).is_file(), "kept in the cache");
-        assert_eq!(bricks::index_of(&f.get(bricks::INDEX).unwrap()).unwrap(), vec![five]);
-        assert_eq!(List::from_bytes(&f.get(&List::path(five)).unwrap()).unwrap(), list);
-        assert_eq!(Places::from_bytes(&f.get(&Places::path(five)).unwrap()).unwrap(), places);
-        assert!(f.get("osm/11/1317274.places").is_err(), "places of no level-5 cell");
-        // (a cell the address has no places for: a copy another address left is not its)
-        let other = Places::path(Cell::from_token("4784").unwrap());
-        let left = cache.join(bricks::FOLDER).join(&other);
-        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
-        std::fs::write(&left, places.to_bytes()).unwrap();
-        assert!(f.get(&other).unwrap_err().ends_with("HTTP 404") && !left.is_file());
-        // (the chosen starts: asked as the places are; a cell that has none, or a file that is not
-        // right, is an error the reader goes on without)
-        let starts = m7_scene::metadata::starts_path(five);
-        assert!(f.get(&starts).unwrap_err().ends_with("HTTP 404"));
-        std::fs::create_dir_all(v11.join(&starts).parent().unwrap()).unwrap();
-        std::fs::write(v11.join(&starts), "{").unwrap();
-        assert!(f.get(&starts).unwrap_err().contains("damaged"));
-        std::fs::write(v11.join(&starts), "{\"starts\": []}").unwrap();
-        assert_eq!(f.get(&starts).unwrap(), b"{\"starts\": []}");
-        assert!(f.get("metadata/starts/1317274.json").is_err() && f.get("metadata/LICENCE.txt").is_err());
-        for no in ["osm/11/../../etc.m7z", "osm/11/1317274.7.top.m7p", "osm/5/1314.top.m7l"] {
-            assert!(f.get(no).is_err(), "{no}");
-        }
-        // (a damaged object is refused)
-        let mut bad = ob.clone();
-        let n = bad.len();
-        bad[n - 1] ^= 1;
-        let mut o2 = Object::new(Kind::Brick, c);
-        o2.put(b"TEST", vec![4]);
-        let b2 = o2.to_bytes();
-        let rel2 = o2.path(&b2);
-        std::fs::write(v11.join(&rel2), &bad).unwrap();
-        assert!(f.get(&rel2).is_err(), "a damaged object taken");
-        // (a copy damaged in the cache is fetched again)
-        let kept = cache.join(bricks::FOLDER).join(&rel);
-        std::fs::write(&kept, &bad).unwrap();
-        assert_eq!(f.get(&rel).unwrap(), ob);
-        assert_eq!(std::fs::read(&kept).unwrap(), ob, "the damaged copy is still there");
-        // (the address gone: the object and the index from the cache)
-        server.stop();
-        assert_eq!(f.get(&rel).unwrap(), ob);
-        assert!(f.get(bricks::INDEX).is_ok());
-        // (the cache's size counts the objects three deep; trimming deletes them, not the
-        // index or the lists)
-        assert_eq!(f.count(), ob.len() as u64);
-        assert_eq!(f.trim(&std::collections::HashSet::new(), 0), 0);
-        assert!(!kept.is_file(), "trimming left the object");
-        assert!(cache.join(bricks::FOLDER).join(bricks::INDEX).is_file() && cache.join(bricks::FOLDER).join(List::path(five)).is_file());
-        let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
-    }
-
-    /// The two folders of format v12 from an address: each folder's index and list, and an
+    /// The two folders from an address: each folder's index and list, and an
     /// object, taken and kept; a damaged one and another file's bytes refused; the cache
-    /// serves once the address is gone, and trimming deletes the objects alone. And the same
-    /// two folders on this disk are taken by any name.
+    /// serves once the address is gone, and trimming deletes the objects alone. What we chose
+    /// for the game comes with them, where there is any. And the same two folders on this disk
+    /// are taken by any name.
     #[test]
     fn the_two_folders_come_from_an_address() {
         let base = scratch("two-base");
@@ -1113,7 +1040,6 @@ mod tests {
         let objects = crate::world_folders::made_up(&root);
         assert_eq!(wrong_version(root.to_str().unwrap()), None);
         assert_eq!(version_root(&root), root);
-        assert!(holds_bricks(&root));
         std::fs::rename(&root, base.join(FOLDER)).unwrap();
         let root = base.join(FOLDER);
         assert_eq!(version_root(&base), root);
@@ -1121,9 +1047,17 @@ mod tests {
         let cache = scratch("two-cache");
         let mut f = Fetcher::new(Source::Http(format!("{}/{FOLDER}", server.base)), cache.clone(), 1 << 30);
         f.waits = vec![std::time::Duration::ZERO; f.waits.len()];
-        // (with what we chose for the game)
+        // (what we chose for the game: a cell that has none, whatever another address left in the
+        // cache, or a file that is not right, is an error the reader goes on without)
+        let starts = "metadata/starts/1314.json";
+        let left = cache.join(FOLDER).join(starts);
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(&left, "{\"starts\": []}").unwrap();
+        assert!(f.get(starts).unwrap_err().ends_with("HTTP 404") && !left.is_file());
         std::fs::create_dir_all(root.join("metadata/starts")).unwrap();
-        std::fs::write(root.join("metadata/starts/1314.json"), "{\"starts\": []}").unwrap();
+        std::fs::write(root.join(starts), "{").unwrap();
+        assert!(f.get(starts).unwrap_err().contains("damaged"));
+        std::fs::write(root.join(starts), "{\"starts\": []}").unwrap();
         let fixed = ["osm/index.m7i", "open/index.m7i", "osm/5/1314.list", "open/5/1314.list", "metadata/starts/1314.json"];
         let whole = |f: &Fetcher| {
             for rel in fixed.into_iter().chain(objects.iter().map(|o| o.0.as_str())) {
@@ -1132,7 +1066,7 @@ mod tests {
             }
         };
         whole(&f);
-        for no in ["osm/LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i", "metadata/LICENCE.txt", "metadata/starts/1317274.json"] {
+        for no in ["osm/LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i", "index.m7i", "osm/5/1314.places", "metadata/LICENCE.txt", "metadata/starts/1317274.json"] {
             assert!(f.get(no).unwrap_err().contains("not a scene brick's name"), "{no}");
         }
         // (the map's bytes under the ground's name)
@@ -1189,8 +1123,7 @@ mod tests {
 
     /// A scene brick's object (only its name and its checksum are read here) and its name.
     fn brick(tag: &str) -> (String, Vec<u8>) {
-        use m7_scene::bricks::{Kind, Object};
-        let mut o = Object::new(Kind::Brick, Cell::from_token("1317274").unwrap());
+        let mut o = m7_osm_format::Object::new(m7_osm_format::Kind::Map, Cell::from_token("1317274").unwrap());
         o.put(b"TEST", tag.as_bytes().to_vec());
         let b = o.to_bytes();
         (o.path(&b), b)
@@ -1201,6 +1134,7 @@ mod tests {
         let v = FOLDER.to_string();
         for g in [
             "https://b.example/v9",
+            "https://b.example/v11",
             "https://b.example/v9/",
             "/some/folder/v9",
             "/some/folder/v9/",
@@ -1209,7 +1143,7 @@ mod tests {
         ] {
             let e = wrong_version(g).unwrap_or_else(|| panic!("{g} taken"));
             assert!(
-                e.contains("v9/") && e.contains(&format!("this build reads {v}/")),
+                (e.contains("v9/") || e.contains("v11/")) && e.contains(&format!("this build reads {v}/")),
                 "{e}"
             );
         }
@@ -1224,8 +1158,13 @@ mod tests {
         std::fs::create_dir_all(old.join("v9").join("5")).unwrap();
         let e = wrong_version(old.to_str().unwrap()).expect("a folder of v9 only");
         assert!(e.contains("v9/") && e.contains(&format!("no {v}/")), "{e}");
-        std::fs::create_dir_all(old.join(&v)).unwrap();
-        std::fs::write(old.join(&v).join(INDEX), m7_scene::bricks::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)])).unwrap();
+        // (as beside the game: a pack from before the two folders had an index each)
+        std::fs::create_dir_all(old.join("v11")).unwrap();
+        std::fs::write(old.join("v11").join("index.m7i"), index()).unwrap();
+        let e = no_bricks(vec![old.join("none"), old.clone()], "no bricks");
+        assert!(e.contains("v11/, v9/") && e.contains(&format!("no {v}/")), "{e}");
+        assert_eq!(no_bricks(vec![old.join("none")], "no bricks"), "no bricks");
+        indexes_in(&old.join(&v));
         assert_eq!(
             wrong_version(old.to_str().unwrap()),
             None,
@@ -1234,11 +1173,11 @@ mod tests {
         let bricks = scratch("version-bricks");
         std::fs::create_dir_all(bricks.join("5")).unwrap();
         let e = wrong_version(bricks.to_str().unwrap()).expect("an older version's folder of another name");
-        assert!(e.contains("older version"), "{e}");
-        // (an older version's index has the same name)
-        std::fs::write(bricks.join(INDEX), b"M7INDEX\0 an older index").unwrap();
-        assert!(wrong_version(bricks.to_str().unwrap()).is_some());
-        std::fs::write(bricks.join(INDEX), m7_scene::bricks::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)])).unwrap();
+        assert!(e.contains("older format"), "{e}");
+        std::fs::remove_dir(bricks.join("5")).unwrap();
+        std::fs::write(bricks.join("index.m7i"), index()).unwrap();
+        assert!(wrong_version(bricks.to_str().unwrap()).is_some_and(|e| e.contains("older format")));
+        indexes_in(&bricks);
         assert_eq!(wrong_version(bricks.to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(old);
         let _ = std::fs::remove_dir_all(bricks);
@@ -1249,9 +1188,9 @@ mod tests {
     /// and the lists after the index do not wait; the index alone is not a world at hand.
     #[test]
     fn the_bricks_index_and_lists_offline() {
-        use m7_scene::bricks::{index_bytes, List};
+        type List = m7_scene::object::List<m7_osm_format::Kind>;
         let five = Cell::of_latlon(45.885, 10.842, 5);
-        let (index, list, rel) = (index_bytes(&[five]), List::default().to_bytes(), List::path(five));
+        let (index, list, rel) = (index(), List::default().to_bytes(), List::path(five));
         let mut server = Server::start();
         let route = |rel: &str, r: &[Reply]| server.routes.lock().unwrap().insert(format!("/{FOLDER}/{rel}"), r.iter().cloned().collect());
         route(INDEX, &[Reply::Cut(index.clone()), Reply::Body(index.clone())]);
@@ -1286,17 +1225,17 @@ mod tests {
     fn the_default_source_is_the_bucket_s_scene_bricks() {
         let source = choose_source(None, None, LIST).expect("the bucket of packaging/world.txt");
         let Source::Http(address) = &source else { panic!("{source:?}") };
-        assert!(address.starts_with("https://") && address.ends_with("/v11"), "{address}");
+        assert!(address.starts_with("https://") && address.ends_with("/v12"), "{address}");
         let cache = scratch("default-cache");
-        let old = cache.join("v9").join("5");
+        let old = cache.join("v11");
         std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("4784.m7t"), b"kept").unwrap();
+        std::fs::write(old.join("index.m7i"), b"kept").unwrap();
         let f = Fetcher::new(source.clone(), cache.clone(), 1);
-        assert_eq!(f.home(), cache.join("v11"));
-        assert_eq!(std::fs::read(old.join("4784.m7t")).unwrap(), b"kept");
-        let base = address.trim_end_matches("/v11");
-        for g in [format!("{base}/v9"), old.parent().unwrap().to_string_lossy().to_string(), cache.to_string_lossy().to_string()] {
-            assert!(wrong_version(&g).is_some_and(|e| e.contains("v9/") && e.contains("this build reads v11/")), "{g}");
+        assert_eq!(f.home(), cache.join("v12"));
+        assert_eq!(std::fs::read(old.join("index.m7i")).unwrap(), b"kept");
+        let base = address.trim_end_matches("/v12");
+        for g in [format!("{base}/v11"), old.to_string_lossy().to_string(), cache.to_string_lossy().to_string()] {
+            assert!(wrong_version(&g).is_some_and(|e| e.contains("v11/") && e.contains("this build reads v12/")), "{g}");
         }
         let _ = std::fs::remove_dir_all(cache);
     }
@@ -1329,7 +1268,7 @@ mod tests {
             choose_source(Some(&format!("https://b.example/{v}")), None, list),
             Some(Source::Http(format!("https://b.example/{v}")))
         );
-        // A folder: as given when it holds the bricks' index or is named as a version
+        // A folder: as given when it holds the bricks or is named as a version
         // folder, else its version folder.
         assert_eq!(
             choose_source(Some("/some/folder"), None, list),
@@ -1340,8 +1279,7 @@ mod tests {
             Some(Source::Folder(PathBuf::from("/some/folder/v9")))
         );
         let holds = scratch("source-holds-index");
-        std::fs::create_dir_all(&holds).unwrap();
-        std::fs::write(holds.join(INDEX), m7_scene::bricks::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)])).unwrap();
+        indexes_in(&holds);
         assert_eq!(
             choose_source(Some(holds.to_str().unwrap()), None, list),
             Some(Source::Folder(holds.clone()))
@@ -1357,21 +1295,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(holds);
     }
 
-    /// The scene bricks in `assets/world`: found by their index in `v11`; an older format's
-    /// folder beside them, or one without an index, is passed over.
+    /// The scene bricks in `assets/world`: found by their indexes in `v12`; an older format's
+    /// folder beside them, or one without the two, is passed over.
     #[test]
     fn the_bricks_beside_the_game_are_found() {
         let dir = std::env::temp_dir().join(format!("m7-beside-{}", std::process::id()));
         let (none, bricks, both) = (dir.join("none"), dir.join("bricks"), dir.join("both"));
-        for d in [none.join("v11"), bricks.join("v11"), bricks.join("v9"), both.join("v11"), both.join("v9").join("5")] {
+        for d in [none.join(FOLDER), bricks.join("v11"), both.join("v11"), both.join("v9").join("5")] {
             std::fs::create_dir_all(d).unwrap();
         }
+        std::fs::write(both.join("v11").join("index.m7i"), index()).unwrap();
         for d in [&bricks, &both] {
-            let index = m7_scene::bricks::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)]);
-            std::fs::write(d.join(FOLDER).join(INDEX), index).unwrap();
+            indexes_in(&d.join(FOLDER));
         }
         assert_eq!(baked_in(vec![none.clone()]), None, "a folder with no index");
-        assert_eq!(baked_in(vec![none, bricks.clone()]), Some(bricks.join("v11")));
+        assert_eq!(baked_in(vec![none, bricks.clone()]), Some(bricks.join(FOLDER)));
         assert_eq!(baked_in(vec![both.clone()]), Some(both.join(FOLDER)));
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1382,9 +1320,9 @@ mod tests {
     fn the_two_sides() {
         let list = "base = https://bucket.example/world/\n";
         let bucket = Source::Http(format!("https://bucket.example/world/{FOLDER}"));
-        let (mine, zip) = (Source::Folder("/mine/v11".into()), Source::Zip("/mine/bricks.zip".into()));
-        let address = Source::Http("https://b.example/v11".into());
-        let beside = Some(PathBuf::from("assets/world/v11"));
+        let (mine, zip) = (Source::Folder("/mine/v12".into()), Source::Zip("/mine/bricks.zip".into()));
+        let address = Source::Http("https://b.example/v12".into());
+        let beside = Some(PathBuf::from("assets/world/v12"));
         for own in [mine, zip] {
             assert_eq!(side_of(Some(&own)), Side::Local);
             assert_eq!(source_of_side(Side::Local, Some(own.clone()), beside.clone(), list), Some(own.clone()));
@@ -1402,8 +1340,8 @@ mod tests {
     fn a_run_s_own_source_is_this_machine() {
         assert_eq!(own_source(None, None), None);
         assert_eq!(side_of(None), Side::Local);
-        assert_eq!(own_source(None, Some("/x/v11".into())), Some(Source::Folder("/x/v11".into())));
-        assert_eq!(own_source(Some("http://b.example"), None), Some(Source::Http("http://b.example/v11".into())));
+        assert_eq!(own_source(None, Some("/x/v12".into())), Some(Source::Folder("/x/v12".into())));
+        assert_eq!(own_source(Some("http://b.example"), None), Some(Source::Http("http://b.example/v12".into())));
     }
 
     /// A download read beside the run's own source is known by its cache's folder: a world
@@ -1452,7 +1390,7 @@ mod tests {
         let cache = scratch("off");
         let (t, tb) = brick("a");
         let (m, mb) = brick("b");
-        let db = m7_scene::bricks::index_bytes(&[Cell::of_latlon(45.885, 10.842, 5)]);
+        let db = index();
         s.put(&t, &[Reply::Body(tb.clone())]);
         s.put(INDEX, &[Reply::Body(db.clone())]);
         s.put(&m, &[Reply::Body(mb)]);
@@ -1636,8 +1574,7 @@ mod tests {
             return;
         };
         // (the folder's objects, lists and index: its licence files are not asked for)
-        let fixed = |rel: &str| rel == INDEX || [".list", ".places", ".top.m7l"].iter().any(|e| rel.ends_with(e));
-        let objects: Vec<String> = files(&dir.join(FOLDER)).into_iter().filter(|rel| m7_scene::bricks::parse_path(rel).is_some() || fixed(rel)).collect();
+        let objects: Vec<String> = files(&dir.join(FOLDER)).into_iter().filter(|rel| OfTwo::of(rel).is_some() || m7_scene::metadata::cell_of(rel).is_some()).collect();
         assert!(!objects.is_empty());
         let mut s = Server::serving(Some(dir.clone()));
         let cache = scratch("baked");

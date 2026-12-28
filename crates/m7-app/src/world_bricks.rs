@@ -1,29 +1,16 @@
-//! The world scene's bricks, format v11 (docs/superpowers/specs/2026-12-20-scene-bricks-v11.md):
-//! read by the game, which builds the pictures from them with the chunk builder the real-road scenes use.
+//! The world as the game reads it from its scene bricks: the folders `osm/` and `open/`, joined
+//! cell by cell in memory (`world_folders`, `m7_scene::join`), and the pictures built from them
+//! with the drawing's chunk builder.
 //!
-//! - **Bricks (level 11, `BRICK_LEVEL`)**: per cell, in the map's set (`osm/11`, kind
-//!   `brick`) the cell's cut of the scene (`world::cut_in`, `BRICK_MARGIN` beyond it)
-//!   without its ground's heights and without the coarse grids, with the carving of
-//!   its 2 m ground (zero runs, `bricks::carve_runs`), its parked vehicles and the look of its
-//!   pictures (`scenery_view::Look`); in the heights' set (`open/11`, kind `heights`) its 2 m
-//!   ground as measured. The cut's frame is the bake's: the level-5 cell's, its origin at
-//!   the cell's centre (`geo::Tangent::cells`); a folder holds one frame (`bake_road`
-//!   refuses another).
-//! - **Coarse cells (level 11)**: the 16 m far field's carving, its land cover and the
-//!   water cells (`osm/11`, kind `coarse`), the far field as measured (`open/11`, kind
-//!   `coarseheights`), each round its cell by `COARSE_MARGIN`: apart from the bricks, so
-//!   the middle view, which reaches 6 km, never reads the 2 m ground.
-//! - **Coarse cells (level 9)**: the panorama's carving and the cell's header (frame,
-//!   credits, sea level, the places in the cell and the starts among them, the outline of
-//!   the routes there, `head_of`)
-//!   (`osm/9`), the panorama as measured (`open/9`), round the cell by `PANO_MARGIN`.
+//! - **Bricks (level 11, `BRICK_LEVEL`)**: a cell's roads, houses and things and its 2 m ground.
+//! - **Coarse cells (level 11)**: the 16 m far field, its land cover and the water round a cell,
+//!   apart from the bricks, so that the middle view, which reaches 6 km, never reads the 2 m
+//!   ground.
+//! - **Coarse cells (level 9)**: the panorama, and a header: the sea's level and the places there.
 //!
-//! Nothing in a folder names a larger whole than a brick: each building, tree and road
-//! keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`), a
-//! brick places its own parked vehicles, and a bake writes the coarse cells over what is
-//! published (`coarse_over`).
-//! - **Lists and index** (`m7_scene::bricks::List`): written after the objects, the index
-//!   last.
+//! Each level-5 cell with ground is a region with a frame of its own (`Bricks`). Nothing in a
+//! folder names a larger whole than a brick: each building, tree and road keeps its own number
+//! (`world::building_key`, `world::tree_key`), and a brick places its own parked vehicles.
 //!
 //! The game cuts its level-13 felt tiles out of a brick read whole (`Bricks::full`,
 //! `Bricks::tile_scene`: inside the brick the cut of the whole scene), builds their
@@ -37,8 +24,8 @@
 use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
 use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, FAR_LEVEL, MID_CELL, MID_LEVEL};
-use m7_scene::bricks::{self, Crop, IntLattice, Kind as BKind, List, Object};
-use m7_scene::lattice::{Dense, Lattice};
+use m7_scene::bricks;
+use m7_scene::lattice::Dense;
 use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
@@ -55,98 +42,10 @@ pub const BRICK_LEVEL: u8 = bricks::LEVEL;
 /// brick).
 pub const AREA: &str = "world";
 
-/// The sections of the objects.
-const SCEN: &[u8; 4] = b"SCEN";
-const CARV: &[u8; 4] = b"CARV";
-const COVR: &[u8; 4] = b"COVR";
-const HGTS: &[u8; 4] = b"HGTS";
-const FCRV: &[u8; 4] = b"FCRV";
-const FHGT: &[u8; 4] = b"FHGT";
-const CFAR: &[u8; 4] = b"CFAR";
-const WATR: &[u8; 4] = b"WATR";
-const PCRV: &[u8; 4] = b"PCRV";
-const PHGT: &[u8; 4] = b"PHGT";
-const HEAD: &[u8; 4] = b"HEAD";
-const PARK: &[u8; 4] = b"PARK";
-const LOOK: &[u8; 4] = b"LOOK";
-
 /// A brick's identity for the game's lists of children (its two objects' checksums; never
 /// 0, which means none).
 fn identity(a: u64, b: u64) -> u64 {
     (a ^ b.rotate_left(17)).max(1)
-}
-
-fn park_of(b: &[u8]) -> Result<Vec<crate::parking::Parked>, String> {
-    const N: usize = 1 + 4 + 6 * 8 + 4 * 4;
-    if b.len() % N != 0 {
-        return Err("brick: parked vehicles cut short".into());
-    }
-    let f64_at = |r: &[u8], k: usize| f64::from_le_bytes(r[5 + 8 * k..13 + 8 * k].try_into().unwrap());
-    b.chunks_exact(N)
-        .map(|r| {
-            let kind = *crate::vehicles::VehicleKind::ALL.get(r[0] as usize).ok_or("brick: a parked vehicle of unknown kind")?;
-            let q: [f32; 4] = std::array::from_fn(|k| f32::from_le_bytes(r[53 + 4 * k..57 + 4 * k].try_into().unwrap()));
-            Ok(crate::parking::Parked {
-                kind,
-                colour: u32::from_le_bytes(r[1..5].try_into().unwrap()) as usize,
-                c: [f64_at(r, 0), f64_at(r, 1)],
-                yaw: f64_at(r, 2),
-                pos: [f64_at(r, 3), f64_at(r, 4), f64_at(r, 5)],
-                rot: bevy::math::Quat::from_array(q),
-                road: usize::MAX,
-            })
-        })
-        .collect()
-}
-
-/// Cross-sections of a route added to those `s` has of it: the routes in the order of their
-/// numbers, the cross-sections in that of their stations, so that a header is the same
-/// whatever was written first. (What `s` holds of a route says nothing of its whole length:
-/// its ends are those of the cross-sections.)
-fn add_route(s: &mut Scene, r: m7_scene::Road, piece: m7_scene::format::RoadPiece) {
-    if r.samples.is_empty() {
-        return;
-    }
-    match s.world.roads.iter().position(|p| p.id == piece.id) {
-        Some(i) => {
-            let ss = &mut s.roads[i].samples;
-            ss.extend(r.samples);
-            ss.sort_by(|a, b| a.s.total_cmp(&b.s).then(a.p[0].total_cmp(&b.p[0])).then(a.p[1].total_cmp(&b.p[1])));
-            ss.dedup_by_key(|q| (q.s, q.p));
-        }
-        None => {
-            let i = s.world.roads.partition_point(|p| p.id < piece.id);
-            s.roads.insert(i, r);
-            s.world.roads.insert(i, piece);
-        }
-    }
-    for (r, p) in s.roads.iter().zip(&mut s.world.roads) {
-        let ss = &r.samples;
-        let half = ss.iter().map(|q| q.hw[0].max(q.hw[1])).fold(0.0, f64::max);
-        *p = m7_scene::format::RoadPiece { id: p.id, cut: 0, first: 0, s0: ss[0].s, s1: ss[ss.len() - 1].s, half, ds0: 0.0 };
-    }
-}
-
-/// The lake's level of a water cell kept by `lake_q` (none when dry or missing).
-fn lake_level(q: i32) -> Option<f32> {
-    (q != 0 && q != bricks::NONE_Q).then(|| f32::from_bits((q as u32).wrapping_sub(1)))
-}
-
-/// Water cells kept by `lake_q` put together and numbered as a scene numbers them: its
-/// list of waters, one per level, lowest first, and the cells 0 (dry, or held by no cell:
-/// between two bakes' windows) or 1 + a water's index.
-fn lakes_numbered(crops: &[Crop]) -> Result<Option<(Vec<m7_scene::format::Water>, Dense)>, String> {
-    let mut qs: Vec<i32> = crops.iter().flat_map(|c| c.v.iter().copied()).filter(|&q| lake_level(q).is_some()).collect();
-    qs.sort_by(|a, b| lake_level(*a).unwrap().total_cmp(&lake_level(*b).unwrap()));
-    qs.dedup();
-    let waters = qs.iter().map(|&q| lake_level(q).unwrap() as f64).map(|level| m7_scene::format::Water { name: format!("water at {level:.2} m"), level }).collect();
-    let id = |q: i32| qs.iter().position(|&w| w == q).map_or(0.0, |n| (n + 1) as f32);
-    Ok(bricks::put_together(crops, id)?.map(|mut d| {
-        for v in d.h.iter_mut().filter(|v| v.is_nan()) {
-            *v = 0.0;
-        }
-        (waters, d)
-    }))
 }
 
 /// The coarse grids round a box (`Bricks::coarse_grids`).
@@ -157,10 +56,6 @@ struct Coarse {
     water: Dense,
     waters: Vec<m7_scene::format::Water>,
 }
-
-/// How many coarse objects a run keeps (estimate: the level-11 cells the middle view
-/// reaches round the car and the level-9 cells of the far view, both sets, with room).
-const COARSE_HELD: usize = 96;
 
 /// How many felt tiles' pictures a run keeps, by geometry (estimate: the felt tiles whose
 /// pictures are drawn round the car, about 3 by 3, at both geometries while the setting
@@ -264,60 +159,37 @@ impl Drawn {
     }
 }
 
-/// A brick read: its cut (without coarse grids) and its 2 m ground.
-pub struct BrickParts {
-    pub scene: Scene,
-    pub ground: Lattice,
-}
-
-fn brick_parts(osm: &Object, open: &Object) -> Result<BrickParts, String> {
-    let need = |o: &Object, t: &[u8; 4]| o.get(t).ok_or(format!("brick {}: no {} section", o.cell.token(), String::from_utf8_lossy(t))).map(|b| b.to_vec());
-    let scene = Scene::from_bytes(&need(osm, SCEN)?)?;
-    let mes = IntLattice::from_bytes(&need(open, HGTS)?)?;
-    let carve = bricks::carve_of_runs(&need(osm, CARV)?, &mes)?;
-    let over = bricks::overrides_of(&need(osm, COVR)?)?;
-    Ok(BrickParts { scene, ground: bricks::join_ground(&mes, &carve, &over)? })
-}
-
 // ---- Reading -----------------------------------------------------------------------------
 
 /// Whether `root` is a folder of bricks (its index there), or this run's cache of an
-/// address of bricks (`.../v11`, `world_fetch`).
+/// address of bricks (`world_fetch`).
 pub fn is_bricks(root: &Path) -> bool {
     if crate::world_fetch::is_fetched(root) {
         return root.ends_with(bricks::FOLDER);
     }
-    crate::world_folders::are_at(root) || std::fs::read(root.join(bricks::INDEX)).is_ok_and(|b| bricks::index_of(&b).is_ok())
+    crate::world_folders::are_at(root)
 }
 
-/// The bricks of a folder that share one frame (a region: the level-5 cells baked in it),
-/// opened: their rows, their frame, and what has been built from them. A folder holds as
-/// many as were put in it ([`regions`]).
+/// The bricks of one level-5 cell (a region, with a frame of its own), opened: their frame, and
+/// what has been built from them. A folder holds as many as were put in it ([`regions`]).
 pub struct Bricks {
-    pub root: PathBuf,
     /// The region's name as an area of the world (`world_store::AreaFrame`): [`AREA`] for the
-    /// folder's first, the first level-5 cell's token for the others.
+    /// folder's first with a map, the cell's token for the others.
     pub area: String,
-    /// The level-5 cells whose lists it has.
-    pub cells: Vec<Cell>,
-    pub rows: HashMap<(u64, BKind), u64>,
+    pub cell: Cell,
     pub frame: S2Frame,
     pub face: u8,
     /// The first level-9 header listed (its frame is the region's).
     pub head: Scene,
-    /// The lists of places, with their level-5 cells: those there are, read with the brick
-    /// lists.
-    pub places: Vec<(Cell, m7_scene::places::List)>,
     /// Where the car is put for its places, those chosen for the game (`metadata/`).
     pub starts: Vec<m7_scene::metadata::Start>,
     /// The lot, where it stands in this region (`metadata/grounds/`).
     pub lot: Option<crate::lot_brick::Standing>,
-    coarse: Mutex<Vec<((u64, BKind), Arc<Object>)>>,
     full: crate::world_folders::Held<Full>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
-    /// The two folders it is joined from (`world_folders`), where that is its form.
-    pub(crate) two: Option<crate::world_folders::Folders>,
+    /// The two folders it is joined from.
+    pub(crate) two: crate::world_folders::Folders,
     /// Its directory and its seas put together from its headers (`directory_seas`), and
     /// whether every header could be read (else it is put together again when asked).
     dir: Mutex<Option<Made>>,
@@ -358,7 +230,7 @@ pub fn regions(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
 pub fn of(root: &Path, c: Cell) -> Result<Arc<Bricks>, String> {
     let home = c.parent(bricks::LIST_LEVEL);
     let r = regions(root)?;
-    r.iter().find(|b| b.cells.contains(&home)).cloned().ok_or(format!("{}: no bricks round cell {}", root.display(), c.token()))
+    r.iter().find(|b| b.cell == home).cloned().ok_or(format!("{}: no bricks round cell {}", root.display(), c.token()))
 }
 
 /// The region of the bricks at `root` that is area `name` of the world.
@@ -423,12 +295,6 @@ fn lot_of(root: &Path, c: Cell, two: &crate::world_folders::Folders) -> Option<c
     lot
 }
 
-/// Whether two frames are the same, bit for bit.
-fn same_frame(a: &S2Frame, b: &S2Frame) -> bool {
-    let bits = |g: &S2Frame| [g.p0, g.ex, g.ez].map(|v| v.map(f64::to_bits));
-    bits(a) == bits(b)
-}
-
 impl Bricks {
     /// The folder's first region.
     #[cfg(test)]
@@ -436,9 +302,8 @@ impl Bricks {
         Ok(Bricks::regions_uncached(root)?.remove(0))
     }
 
-    /// The folder's regions: its level-5 cells in the index's order, those in one frame
-    /// together. (One level-5 cell's list is of one bake's frame: `bake_road` adds to it in
-    /// no other. The frame is in every level-9 header: the first of each list is read.)
+    /// The folder's regions, in the index's order.
+    #[cfg(test)]
     pub fn regions_uncached(root: &Path) -> Result<Vec<Bricks>, String> {
         Bricks::read_regions(root, false)
     }
@@ -446,88 +311,17 @@ impl Bricks {
     /// The regions; with `some`, a level-5 cell that cannot be read is left out, said in the
     /// log, and the others are there without it.
     fn read_regions(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
-        let two = crate::world_folders::are_at(root);
-        let mut all = if two { Bricks::read_folders(root, some) } else { Bricks::read_lists(root, some) }?;
+        let mut all = Bricks::read_folders(root, some)?;
         for b in &mut all {
-            b.starts = b.cells.iter().flat_map(|c| chosen(root, &m7_scene::metadata::starts_path(*c), m7_scene::metadata::starts_of)).collect();
-            b.lot = b.two.as_ref().and_then(|two| lot_of(root, b.cells[0], two));
+            b.starts = chosen(root, &m7_scene::metadata::starts_path(b.cell), m7_scene::metadata::starts_of);
+            b.lot = lot_of(root, b.cell, &b.two);
         }
         // (its cones, its runs and its place for G are one each)
         for b in all.iter_mut().filter(|b| b.lot.is_some()).skip(1) {
-            bevy::log::warn!("{}: the lot stands in a second place, in cell {}: it is not shown there", root.display(), b.cells[0].token());
+            bevy::log::warn!("{}: the lot stands in a second place, in cell {}: it is not shown there", root.display(), b.cell.token());
             b.lot = None;
         }
         Ok(all)
-    }
-
-    /// The regions of the lists the index names.
-    fn read_lists(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
-        type Head = (HashMap<(u64, BKind), u64>, Cell, Scene, S2Frame);
-        let list = |c: Cell| -> Result<Head, String> {
-            let rel = List::path(c);
-            let l = List::from_bytes(&crate::world_store::read_object(root, &rel)?).map_err(|e| format!("{rel}: {e}"))?;
-            let rows: HashMap<(u64, BKind), u64> = l.rows.into_iter().map(|r| ((r.id, r.kind), r.sum)).collect();
-            let nines = rows.keys().filter(|k| k.1 == BKind::Coarse).filter_map(|k| Cell::from_id(k.0)).filter(|c| c.level == FAR_LEVEL);
-            let first = nines.min_by_key(|c| c.id()).ok_or(format!("{}: no level-9 cell listed in {rel}", root.display()))?;
-            let o = read_listed(root, &rows, BKind::Coarse, first)?.ok_or("no level-9 header")?;
-            let head = Scene::from_bytes(o.get(HEAD).ok_or("a level-9 cell without its header")?)?;
-            let frame = world::s2frame(&head).ok_or("the header has no frame")?;
-            Ok((rows, first, head, frame))
-        };
-        // (from the folder, or from the address this run's cache stands for)
-        let idx = crate::world_store::read_object(root, bricks::INDEX).map_err(|e| format!("{}: {e}", root.display()))?;
-        let mut out: Vec<Bricks> = Vec::new();
-        let mut unread = None;
-        for c in bricks::index_of(&idx)? {
-            let (rows, first, head, frame) = match list(c) {
-                Ok(l) => l,
-                Err(e) if some => {
-                    bevy::log::warn!("{}: the bricks of level-5 cell {} are left out: {e}", root.display(), c.token());
-                    unread = Some(e);
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let k = out.iter().position(|b| same_frame(&b.frame, &frame)).unwrap_or_else(|| {
-                // (a region its headers name is known by that name, `Extra::name`; of the
-                // others the first is [`AREA`], so a named one put beside them renames none)
-                let area = match head.name.as_str() {
-                    "" if !out.iter().any(|b| b.area == AREA) => AREA.to_string(),
-                    "" => c.token(),
-                    n => n.to_string(),
-                };
-                out.push(Bricks {
-                    root: root.to_path_buf(),
-                    area,
-                    cells: Vec::new(),
-                    rows: HashMap::new(),
-                    frame,
-                    face: first.face,
-                    head,
-                    places: Vec::new(),
-                    starts: Vec::new(),
-                    lot: None,
-                    coarse: Mutex::new(Vec::new()),
-                    full: Mutex::new(Vec::new()),
-                    drawn: Mutex::new(Vec::new()),
-                    chunks: Mutex::new(Vec::new()),
-                    dir: Mutex::new(None),
-                    two: None,
-                });
-                out.len() - 1
-            });
-            let b = &mut out[k];
-            b.cells.push(c);
-            b.rows.extend(rows);
-            let rel = m7_scene::places::List::path(c);
-            match crate::world_store::read_object(root, &rel).and_then(|b| m7_scene::places::List::from_bytes(&b)) {
-                Ok(l) => b.places.push((c, l)),
-                // (bricks from before the lists: the headers' places)
-                Err(e) if is_absent(&e) => {}
-                Err(e) => bevy::log::warn!("places of cell {}: {e}", c.token()),
-            }
-        }
-        if out.is_empty() { Err(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display()))) } else { Ok(out) }
     }
 
     /// The regions of the two folders at `root`, one per level-5 cell with bricks (each has its frame).
@@ -540,22 +334,18 @@ impl Bricks {
             }
             let first = *two.far_cells().first().ok_or(format!("{}: no level-9 cell listed in cell {}", root.display(), c.token()))?;
             Ok(Some(Bricks {
-                root: root.to_path_buf(),
                 area: c.token(),
-                cells: vec![c],
-                rows: HashMap::new(),
+                cell: c,
                 frame: m7_open_format::frame_of(c),
                 face: c.face,
                 head: two.header(first)?,
-                places: Vec::new(),
                 starts: Vec::new(),
                 lot: None,
-                coarse: Mutex::default(),
                 full: Mutex::default(),
                 drawn: Mutex::default(),
                 chunks: Mutex::default(),
                 dir: Mutex::default(),
-                two: Some(two),
+                two,
             }))
         };
         let mut out: Vec<Bricks> = Vec::new();
@@ -571,51 +361,19 @@ impl Bricks {
             }
         }
         // (a region the map says nothing of, a platform at sea, is a place to go to and no folder's start)
-        let first = out.iter().position(|b| b.two.as_ref().is_some_and(|t| t.has_map())).unwrap_or(0);
+        let first = out.iter().position(|b| b.two.has_map()).unwrap_or(0);
         out.get_mut(first).map(|b| b.area = AREA.into()).ok_or(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display())))?;
         Ok(out)
-    }
-
-    /// The object of `kind` of `c`, if listed (read and checked against its row).
-    pub fn object(&self, kind: BKind, c: Cell) -> Result<Option<Object>, String> {
-        read_listed(&self.root, &self.rows, kind, c)
-    }
-
-    fn coarse(&self, kind: BKind, c: Cell) -> Result<Option<Arc<Object>>, String> {
-        let key = (c.id(), kind);
-        if let Some((_, o)) = self.coarse.lock().unwrap().iter().find(|(k, _)| *k == key) {
-            return Ok(Some(o.clone()));
-        }
-        let Some(o) = self.object(kind, c)? else { return Ok(None) };
-        let o = Arc::new(o);
-        let mut held = self.coarse.lock().unwrap();
-        held.retain(|(k, _)| *k != key);
-        held.push((key, o.clone()));
-        if held.len() > COARSE_HELD {
-            held.remove(0);
-        }
-        Ok(Some(o))
     }
 
     /// The identity of cell `c`'s objects (both sets), for the lists of children; 0: none.
     /// A felt tile's is its brick's and its own cell's.
     pub fn identity(&self, c: Cell) -> u64 {
-        if let Some(two) = &self.two {
-            let of = |c: Cell| two.sums(c).map_or(0, |(a, b)| identity(a, b));
-            return if c.level != TILE_LEVEL { of(c) } else { Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id())) };
+        let of = |c: Cell| self.two.sums(c).map_or(0, |(a, b)| identity(a, b));
+        if c.level != TILE_LEVEL {
+            return of(c);
         }
-        let pair = |c: Cell, a: BKind, b: BKind| match (self.rows.get(&(c.id(), a)), self.rows.get(&(c.id(), b))) {
-            (Some(&a), Some(&b)) => identity(a, b),
-            _ => 0,
-        };
-        if c.level == TILE_LEVEL {
-            match pair(c.parent(BRICK_LEVEL), BKind::Brick, BKind::Heights) {
-                0 => 0,
-                b => identity(b, c.id()),
-            }
-        } else {
-            pair(c, BKind::Coarse, BKind::CoarseHeights)
-        }
+        Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id()))
     }
 
     /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
@@ -625,48 +383,33 @@ impl Bricks {
     }
 
     fn read_full(&self, b: Cell) -> Result<Full, String> {
-        if let Some(two) = &self.two {
-            let t0 = bevy::platform::time::Instant::now();
-            let mut scene = two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;
-            // (on the box the near ground is drawn in, `road_view::near_extent`)
-            let head = self.head_of_cell(b)?;
-            if let Some(g) = world::placed(&scene.grid.fine, &head.grid.fine) {
-                scene.grid.fine = g;
-            }
-            if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
-                scene.cover.cells = c;
-            }
-            self.lay_coarse(&mut scene, b)?;
-            // (every brick it lies on has it, so that none is driven without it)
-            let on = |l: &&crate::lot_brick::Standing| {
-                let (o, c) = (l.outline(), self.frame.bbox(b));
-                o[0] < c[1] && o[1] > c[0] && o[2] < c[3] && o[3] > c[2]
-            };
-            if let Some(l) = &self.lot {
-                l.cover(&mut scene.world.decks);
-            }
-            let placed = self.lot.as_ref().filter(on).map(|l| (l.home.id(), l.placed()));
-            let terrain = m7_scene::join::set_down(&mut scene);
-            // (no core, which is found by a place's name: the houses carry their marks, from their tags)
-            let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
-            let mut parked = crate::parking::place(&scene, &terrain);
-            parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
-            bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
-            return Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed });
-        }
-        let osm = self.object(BKind::Brick, b)?.ok_or(format!("no brick {}", b.token()))?;
-        let open = self.object(BKind::Heights, b)?.ok_or(format!("no heights of brick {}", b.token()))?;
-        // (stored on its present tiles: laid back in the box of fine ground its level-9
-        // cell's header gives, on which the near ground is drawn, `road_view::near_extent`)
-        let BrickParts { mut scene, ground } = brick_parts(&osm, &open)?;
+        let t0 = bevy::platform::time::Instant::now();
+        let mut scene = self.two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;
+        // (on the box the near ground is drawn in, `road_view::near_extent`)
         let head = self.head_of_cell(b)?;
-        scene.grid.fine = world::placed(&ground, &head.grid.fine).unwrap_or(ground);
+        if let Some(g) = world::placed(&scene.grid.fine, &head.grid.fine) {
+            scene.grid.fine = g;
+        }
         if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
             scene.cover.cells = c;
         }
-        let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
-        let parked = park_of(osm.get(PARK).unwrap_or_default())?;
-        Ok(Full { scene: scene.into(), terrain: Mutex::new(None), look, parked, placed: None })
+        self.lay_coarse(&mut scene, b)?;
+        // (every brick it lies on has it, so that none is driven without it)
+        let on = |l: &&crate::lot_brick::Standing| {
+            let (o, c) = (l.outline(), self.frame.bbox(b));
+            o[0] < c[1] && o[1] > c[0] && o[2] < c[3] && o[3] > c[2]
+        };
+        if let Some(l) = &self.lot {
+            l.cover(&mut scene.world.decks);
+        }
+        let placed = self.lot.as_ref().filter(on).map(|l| (l.home.id(), l.placed()));
+        let terrain = m7_scene::join::set_down(&mut scene);
+        // (no core, which is found by a place's name: the houses carry their marks, from their tags)
+        let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
+        let mut parked = crate::parking::place(&scene, &terrain);
+        parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
+        bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
+        Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed })
     }
 
     /// Lays the coarse grids round cell `c` in its scene.
@@ -681,50 +424,25 @@ impl Bricks {
     }
 
     /// The far field, its land cover and the water cells with their list of waters round box
-    /// `b` (the level-11 cells meeting it put together, `bricks::put_together`: on the
-    /// frame's grids, zero elsewhere; the waters numbered by `lakes_numbered`); none where
+    /// `b` (the level-11 cells meeting it put together, on the frame's grids); none where
     /// no level-11 cell meets it (a far view beyond every far field).
     fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<Coarse>, String> {
-        if let Some(two) = &self.two {
-            let all = self.frame.cells_in(b, MID_LEVEL, 1000.0).into_iter().filter_map(|c| two.coarse(c).transpose()).collect::<Result<Vec<_>, _>>()?;
-            if all.is_empty() {
-                return Ok(None);
-            }
-            let (mut far, mut cover) = (m7_scene::join::merged(all.iter().map(|c| &c.far)), m7_scene::join::merged(all.iter().map(|c| &c.cover)));
-            let sea = self.head_of_cell(self.frame.cell(0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3]), FAR_LEVEL))?.sea_level > m7_scene::format::NO_SEA;
-            let round = self.panorama([far.x0, far.x0 + far.nx as f64 * far.cell, far.z0, far.z0 + far.nz as f64 * far.cell])?;
-            m7_scene::join::over_panorama(&mut far, &mut cover, &round, sea);
-            let (waters, water) = m7_scene::join::waters(&all.iter().map(|c| &**c).collect::<Vec<_>>());
-            return Ok(Some(Coarse { far, cover, water, waters }));
+        let all = self.frame.cells_in(b, MID_LEVEL, 1000.0).into_iter().filter_map(|c| self.two.coarse(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+        if all.is_empty() {
+            return Ok(None);
         }
-        let (mut far, mut cover, mut water) = (Vec::new(), Vec::new(), Vec::new());
-        for c in self.frame.cells_in(b, MID_LEVEL, 1000.0) {
-            let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
-            let sec = |o: &Object, t: &[u8; 4]| o.get(t).ok_or(format!("coarse cell {}: no {}", c.token(), String::from_utf8_lossy(t))).and_then(Crop::from_bytes);
-            let (fc, fm) = (sec(&osm, FCRV)?, sec(&open, FHGT)?);
-            far.push(fc.zip(&fm, |c, m| if c == bricks::NONE_Q || m == bricks::NONE_Q { c } else { c.wrapping_add(m) })?);
-            cover.push(sec(&osm, CFAR)?);
-            water.push(sec(&osm, WATR)?);
-        }
-        Ok(match (bricks::put_together(&far, bricks::from_cm)?, bricks::put_together(&cover, bricks::from_whole)?, lakes_numbered(&water)?) {
-            (Some(far), Some(cover), Some((waters, water))) => Some(Coarse { far, cover, water, waters }),
-            _ => None,
-        })
+        let (mut far, mut cover) = (m7_scene::join::merged(all.iter().map(|c| &c.far)), m7_scene::join::merged(all.iter().map(|c| &c.cover)));
+        let sea = self.head_of_cell(self.frame.cell(0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3]), FAR_LEVEL))?.sea_level > m7_scene::format::NO_SEA;
+        let round = self.panorama([far.x0, far.x0 + far.nx as f64 * far.cell, far.z0, far.z0 + far.nz as f64 * far.cell])?;
+        m7_scene::join::over_panorama(&mut far, &mut cover, &round, sea);
+        let (waters, water) = m7_scene::join::waters(&all.iter().map(|c| &**c).collect::<Vec<_>>());
+        Ok(Some(Coarse { far, cover, water, waters }))
     }
 
     /// The panorama round box `b` (the level-9 cells meeting it).
     fn panorama(&self, b: [f64; 4]) -> Result<Dense, String> {
-        if let Some(two) = &self.two {
-            let all = self.frame.cells_in(b, FAR_LEVEL, 4000.0).into_iter().filter_map(|c| two.panorama(c).transpose()).collect::<Result<Vec<_>, _>>()?;
-            return Ok(m7_scene::join::merged(all.iter().map(|d| &**d)));
-        }
-        let mut all = Vec::new();
-        for c in self.frame.cells_in(b, FAR_LEVEL, 4000.0) {
-            let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
-            let sec = |o: &Object, t: &[u8; 4]| o.get(t).ok_or(format!("coarse cell {}: no {}", c.token(), String::from_utf8_lossy(t))).and_then(Crop::from_bytes);
-            all.push(sec(&osm, PCRV)?.zip(&sec(&open, PHGT)?, |c, m| if c == bricks::NONE_Q || m == bricks::NONE_Q { c } else { c.wrapping_add(m) })?);
-        }
-        Ok(bricks::put_together(&all, bricks::from_dm)?.unwrap_or_default())
+        let all = self.frame.cells_in(b, FAR_LEVEL, 4000.0).into_iter().filter_map(|c| self.two.panorama(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+        Ok(m7_scene::join::merged(all.iter().map(|d| &**d)))
     }
 
     /// The scene of felt tile `c`, from its brick and the coarse cells round
@@ -826,17 +544,10 @@ impl Bricks {
         };
         let out = slot.get_or_init(|| {
             let full = self.full(b)?;
-            // (one scene, whoever holds it: only the coarse grids of a brick without them are laid in a copy)
-            let mut scene = full.scene.clone();
+            let scene = full.scene.clone();
             // (taken, not shared: a brick read stays longer than its drawing)
             let ready = full.terrain.lock().unwrap().take();
-            let terrain = match ready {
-                Some(t) => t,
-                None => {
-                    self.lay_coarse(Arc::make_mut(&mut scene), b)?;
-                    Arc::new(SceneTerrain::new(&scene))
-                }
-            };
+            let terrain = ready.unwrap_or_else(|| Arc::new(SceneTerrain::new(&scene)));
             let road = RoadScene { scene, terrain, parked: full.parked.clone() };
             let look = Arc::new(full.look.clone());
             let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::shared(&road.terrain, &road.scene));
@@ -870,34 +581,24 @@ impl Bricks {
         Ok(crate::place::tree(|levels, i, j| self.frame.bbox(c.child(i, j, levels)), bricks(false)?, bricks(true)?))
     }
 
-    /// The header of the level-9 cell holding `c`, or the folder's first.
+    /// The header of the level-9 cell holding `c`.
     fn head_of_cell(&self, c: Cell) -> Result<Scene, String> {
         let nine = if c.level > FAR_LEVEL { c.parent(FAR_LEVEL) } else { c };
-        if let Some(two) = &self.two {
-            return two.header(nine);
-        }
-        match self.coarse(BKind::Coarse, nine)? {
-            Some(o) => Scene::from_bytes(o.get(HEAD).ok_or(format!("level-9 cell {} without its header", nine.token()))?),
-            None => Ok(self.head.clone()),
-        }
+        self.two.header(nine)
     }
 
     /// A coarse scene of distant cell `c` round box `b` for the distant views: its header,
     /// the far field, its cover, the water and the panorama there.
     fn coarse_road(&self, c: Cell, b: [f64; 4]) -> Result<RoadScene, String> {
         let mut scene = self.head_of_cell(c)?;
-        // (the routes' outline is for finding a place along them, not a road to draw)
-        (scene.roads, scene.world.roads) = Default::default();
         // (beyond the far field: the panorama alone)
         let k = self.coarse_grids(b)?.unwrap_or_default();
-        if self.two.is_some() {
-            // (measured is what the bricks give, not the whole cell its header is for: past their box,
-            // or everywhere where there is none, the ground is the panorama's)
-            use m7_scene::format::{COVER_TILE, GRID_TILE};
-            let ([x, z], [nx, nz]) = if k.far.is_empty() { ([-1.0e7; 2], [2; 2]) } else { ([k.far.x0, k.far.z0], [k.far.nx, k.far.nz].map(|n| (n - 1) * 8 + 1)) };
-            scene.grid.fine = m7_scene::lattice::Lattice::new(x, z, 2.0, nx, nz, GRID_TILE);
-            scene.cover.cells = m7_scene::lattice::Lattice::new(x, z, 4.0, nx / 2 + 1, nz / 2 + 1, COVER_TILE);
-        }
+        // (measured is what the bricks give, not the whole cell its header is for: past their box,
+        // or everywhere where there is none, the ground is the panorama's)
+        use m7_scene::format::{COVER_TILE, GRID_TILE};
+        let ([x, z], [nx, nz]) = if k.far.is_empty() { ([-1.0e7; 2], [2; 2]) } else { ([k.far.x0, k.far.z0], [k.far.nx, k.far.nz].map(|n| (n - 1) * 8 + 1)) };
+        scene.grid.fine = m7_scene::lattice::Lattice::new(x, z, 2.0, nx, nz, GRID_TILE);
+        scene.cover.cells = m7_scene::lattice::Lattice::new(x, z, 4.0, nx / 2 + 1, nz / 2 + 1, COVER_TILE);
         scene.grid.far = k.far;
         scene.cover.far = k.cover;
         scene.water = k.water;
@@ -921,25 +622,17 @@ impl Bricks {
 
     /// The level-11 cells of the folder's bricks (where its 2 m ground is).
     pub fn brick_cells(&self) -> std::collections::HashSet<u64> {
-        if let Some(two) = &self.two {
-            return two.bricks().iter().map(|c| c.id()).collect();
-        }
-        self.rows.keys().filter(|k| k.1 == BKind::Brick).map(|k| k.0).collect()
+        self.two.bricks().iter().map(|c| c.id()).collect()
     }
 
     /// The level-9 cells listed, with their identities (the directory's children).
     pub fn far_cells(&self) -> Vec<(Cell, u64)> {
-        if let Some(two) = &self.two {
-            return two.far_cells().into_iter().map(|c| (c, self.identity(c))).collect();
-        }
-        let mut v: Vec<(Cell, u64)> = self.rows.keys().filter(|(_, k)| *k == BKind::Coarse).filter_map(|(id, _)| Cell::from_id(*id)).filter(|c| c.level == FAR_LEVEL).map(|c| (c, self.identity(c))).collect();
-        v.sort();
-        v
+        self.two.far_cells().into_iter().map(|c| (c, self.identity(c))).collect()
     }
 
     /// A directory scene for `World`: the places of every level-9 header, each with a
     /// start also listed as a start (kind "start", named by the place: the globe's jump
-    /// points), the routes' outlines, the credits of all, the frame, the first start (by name) as the folder's,
+    /// points), the credits of all, the frame, the first start (by name) as the folder's,
     /// its far cells listed by identity.
     pub fn directory(&self) -> Arc<Scene> {
         self.directory_seas(true).0
@@ -961,9 +654,8 @@ impl Bricks {
 
     /// The region's directories for `World`, one per level-5 cell its far cells lie in:
     /// `directory` for the cell of its start first, then the same with its cell and its far
-    /// cells for each of the others. (A region that reaches past its start's level-5 cell,
-    /// such as the Busa's with the lot's platform in cell 477c, has its far objects
-    /// listed there too, so its ground there is read.)
+    /// cells for each of the others. (The far ground seen over the side of its level-5 cell is
+    /// listed there.)
     pub fn directories(&self) -> Vec<Scene> {
         let d = self.directory();
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
@@ -981,11 +673,9 @@ impl Bricks {
         out
     }
 
-    /// The start at the first place G stops at in the region's lists (x, z, yaw): where a
-    /// region whose headers name no start begins (one without roads: the platform's).
+    /// The start at the lot (x, z, yaw): where a region whose headers name no start begins.
     fn first_stop(&self) -> Option<[f64; 3]> {
-        let lot = self.lot.iter().flat_map(|l| l.places(&self.frame));
-        let p = self.places.iter().flat_map(|(_, l)| l.places(&[])).chain(lot).find(|p| p.stop)?;
+        let p = self.lot.iter().flat_map(|l| l.places(&self.frame)).find(|p| p.stop)?;
         let to_local = |la: f64, lo: f64| self.frame.local_of(m7_scene::s2cell::xyz_of_latlon(la, lo));
         let q = to_local(p.at[0], p.at[1]);
         let yaw = p.heading_deg.map_or(0.0, |deg| crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], deg));
@@ -1009,9 +699,6 @@ impl Bricks {
                 if !d.attribution.contains(&a) {
                     d.attribution.push(a);
                 }
-            }
-            for (r, p) in h.roads.into_iter().zip(h.world.roads) {
-                add_route(&mut d, r, p);
             }
             for p in h.places {
                 if d.places.iter().any(|q| q.name == p.name && q.p == p.p) {
@@ -1077,42 +764,7 @@ pub(crate) fn brick_pictures_at(road: &RoadScene, sh: &road_view::Shared, f: &S2
     }))
 }
 
-/// The object of `kind` of `c` in folder `root`, if `rows` list it (checked against its row).
-fn read_listed(root: &Path, rows: &HashMap<(u64, BKind), u64>, kind: BKind, c: Cell) -> Result<Option<Object>, String> {
-    let Some(&sum) = rows.get(&(c.id(), kind)) else { return Ok(None) };
-    let rel = bricks::path(kind, c, sum);
-    let b = crate::world_store::read_object(root, &rel)?;
-    let o = Object::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
-    if Object::checksum(&b) != sum || o.cell != c || o.kind != kind {
-        return Err(format!("{rel}: not the object listed"));
-    }
-    Ok(Some(o))
-}
-
 // ---- Checks ------------------------------------------------------------------------------
-
-/// The licence written beside each set of scene bricks.
-const LICENCES: [(&str, &[u8]); 2] = [
-    (bricks::OSM, include_bytes!("../../../packaging/world/v11/LICENCE-osm.txt")),
-    (bricks::OPEN, include_bytes!("../../../packaging/world/v11/LICENCE-open.txt")),
-];
-
-/// The kinds of object a folder of format v11 holds, named here one by one: a kind that
-/// `bricks::Kind` gains for another format is refused in it.
-const KINDS: [bricks::Kind; 4] = [bricks::Kind::Brick, bricks::Kind::Heights, bricks::Kind::Coarse, bricks::Kind::CoarseHeights];
-
-/// Whether format v11 has a file of the name `rel` (under the format's folder, with `/`).
-fn is_of_v11(rel: &str) -> bool {
-    let in_osm = rel.strip_prefix(bricks::OSM).and_then(|r| r.strip_prefix('/'));
-    let of_a_cell = |r: &str| {
-        let c = r.split_once('/').and_then(|(_, n)| n.split_once('.')).and_then(|(t, _)| Cell::from_token(t)).filter(|c| c.level == bricks::LIST_LEVEL);
-        c.is_some_and(|c| rel == List::path(c) || rel == m7_scene::places::List::path(c))
-    };
-    rel == bricks::INDEX
-        || LICENCES.iter().any(|(set, _)| rel.strip_prefix(set) == Some("/LICENCE.txt"))
-        || bricks::parse_path(rel).is_some_and(|(k, ..)| KINDS.contains(&k))
-        || in_osm.is_some_and(of_a_cell)
-}
 
 /// Every file under `root`, by its name under it (with `/`), sorted. The system's own files,
 /// whose names begin with a dot, are passed over.
@@ -1133,68 +785,12 @@ pub(crate) fn files_under(root: &Path) -> Vec<String> {
     v
 }
 
-/// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
-/// list names is there under its own checksum, kind and cell, each brick has its measured
-/// ground, the places read, both licences are there as this version writes them, no list lies there that the index does
-/// not name, and no file or object that format v11 does not have. Every fault is named.
+/// `--check-bricks DIR`: what the two folders' indexes name is whole (`world_folders::check_whole`).
 pub fn check_whole(dir: &str) -> Result<String, String> {
-    let root = crate::world_fetch::version_root(Path::new(dir));
-    if m7_scene::brick_zip::both_in(&root) {
-        return crate::world_folders::check_whole(&root);
+    if let Some(e) = crate::world_fetch::wrong_version(dir) {
+        return Err(e);
     }
-    let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
-    let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
-    let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());
-    for (set, text) in LICENCES {
-        let fault = || Err(format!("{set}/LICENCE.txt: not this version's text (packaging/world/v11/LICENCE-{set}.txt)"));
-        faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b == text { Ok(()) } else { fault() }).err());
-    }
-    for c in &cells {
-        let places = m7_scene::places::List::path(*c);
-        if root.join(&places).is_file() {
-            faults.extend(read(&places).and_then(|b| m7_scene::places::List::from_bytes(&b).map_err(|e| format!("{places}: {e}"))).err());
-        }
-        match read(&List::path(*c)).and_then(|b| List::from_bytes(&b)) {
-            Ok(l) if l.rows.iter().any(|r| !KINDS.contains(&r.kind)) => {
-                let r = l.rows.iter().find(|r| !KINDS.contains(&r.kind)).unwrap();
-                faults.push(format!("{}: names {}, which format {} does not have: another format's list", List::path(*c), r.path(), bricks::FOLDER));
-            }
-            Ok(l) if l.rows.iter().all(|r| r.cell().parent(bricks::LIST_LEVEL) == *c) => rows.extend(l.rows),
-            Ok(_) => faults.push(format!("{}: a row of another cell", List::path(*c))),
-            Err(e) => faults.push(format!("{}: {e}", c.token())),
-        }
-    }
-    // (a list the index does not name is never read, nor the places of its cell:
-    // its bricks would be lost unsaid)
-    let on_disk = std::fs::read_dir(root.join(bricks::OSM).join(bricks::LIST_LEVEL.to_string())).into_iter().flatten().flatten();
-    let named_of = |n: &str| [".list", ".places"].iter().find_map(|k| Cell::from_token(n.strip_suffix(k)?));
-    let lost = on_disk.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| named_of(n).is_some_and(|c| !cells.contains(&c)));
-    faults.extend(lost.map(|n| format!("{}/{}/{n}: not named by {}", bricks::OSM, bricks::LIST_LEVEL, bricks::INDEX)));
-    faults.extend(files_under(&root).into_iter().filter(|f| !is_of_v11(f)).map(|f| format!("{f}: not a file of format {}; another format's files go in a folder of their own", bricks::FOLDER)));
-    let mut bytes = 0;
-    for r in &rows {
-        let one = read(&r.path()).and_then(|b| {
-            bytes += b.len();
-            let o = bricks::Object::from_bytes(&b).map_err(|e| format!("{}: {e}", r.path()))?;
-            match bricks::Object::checksum(&b) == r.sum && o.kind == r.kind && o.cell == r.cell() {
-                true => Ok(()),
-                false => Err(format!("{}: another object's bytes", r.path())),
-            }
-        });
-        faults.extend(one.err());
-        named.insert((r.id, r.kind));
-    }
-    for (map, ground) in [(bricks::Kind::Brick, bricks::Kind::Heights), (bricks::Kind::Coarse, bricks::Kind::CoarseHeights)] {
-        faults.extend(rows.iter().filter(|r| r.kind == map && !named.contains(&(r.id, ground))).map(|r| format!("{}: no measured ground beside it", r.path())));
-    }
-    if rows.is_empty() {
-        faults.push("no brick listed".into());
-    }
-    let count = |k| rows.iter().filter(|r| r.kind == k).count();
-    match faults.is_empty() {
-        true => Ok(format!("{}: {} bricks and {} coarse cells in {} lists, {} objects whole, {:.1} MB", root.display(), count(bricks::Kind::Brick), count(bricks::Kind::Coarse), cells.len(), rows.len(), bytes as f64 / 1e6)),
-        false => Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  "))),
-    }
+    crate::world_folders::check_whole(&crate::world_fetch::version_root(Path::new(dir)))
 }
 
 #[cfg(test)]
@@ -1790,8 +1386,8 @@ pub(crate) mod tests {
         let (mut seen, mut solid, mut undriven) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
         let regions: Vec<Arc<Bricks>> = roots.split(',').flat_map(|r| regions(Path::new(r)).unwrap().to_vec()).collect();
         for b in regions {
-            // (the folder or zip, and the region in it)
-            let root = format!("{} {}", b.root.display(), b.area);
+            // (the region)
+            let root = b.cell.token();
             let mut bricks: Vec<Cell> = b.brick_cells().into_iter().filter_map(Cell::from_id).collect();
             bricks.sort();
             for c in bricks {
@@ -2457,7 +2053,7 @@ pub(crate) mod tests {
 
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
     /// starts; a jump onto a brick's tile is allowed and one beside the bricks is not; the
-    /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.
+    /// folder, or one holding it as `v12/`, is what `--baked-url` takes and reads.
     #[test]
     fn the_globe_lists_and_opens_a_folder_of_bricks() {
         let at = [37.98, 14.23];

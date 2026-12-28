@@ -86,63 +86,6 @@ impl Look {
             places: names.into_iter().enumerate().map(|(k, n)| (k as u32, n)).collect(),
         }
     }
-
-    pub(crate) fn from_bytes(b: &[u8]) -> Result<Look, String> {
-        let mut rd = Reader { b, at: 0 };
-        let buildings = rd.list()?;
-        let trees = rd.list()?;
-        let porches = rd.list()?;
-        let core = match rd.bytes(1)?[0] {
-            0 => None,
-            _ => {
-                let at = *rd.pts()?.first().ok_or("look: a core without its place")?;
-                let keep = rd.pts()?.first().copied();
-                let rail = rd.pts()?;
-                Some(Core { at, keep, rail })
-            }
-        };
-        let n = rd.u32()? as usize;
-        let mut places = Vec::with_capacity(n.min(1 << 16));
-        for _ in 0..n {
-            let k = rd.u32()?;
-            let l = rd.u32()? as usize;
-            places.push((k, String::from_utf8(rd.bytes(l)?.to_vec()).map_err(|_| "look: a place name not in UTF-8")?));
-        }
-        if rd.at != b.len() {
-            return Err("look: bytes after its end".into());
-        }
-        Ok(Look { buildings, trees, porches, core, places })
-    }
-}
-
-struct Reader<'a> {
-    b: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let r = self.b.get(self.at..self.at + n).ok_or("look: cut short")?;
-        self.at += n;
-        Ok(r)
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap()))
-    }
-    fn list(&mut self) -> Result<Vec<u32>, String> {
-        let n = self.u32()? as usize;
-        (0..n).map(|_| self.u32()).collect()
-    }
-    fn pts(&mut self) -> Result<Vec<P2>, String> {
-        let n = self.u32()? as usize;
-        (0..n)
-            .map(|_| {
-                let x = f64::from_le_bytes(self.bytes(8)?.try_into().unwrap());
-                let z = f64::from_le_bytes(self.bytes(8)?.try_into().unwrap());
-                Ok([x, z])
-            })
-            .collect()
-    }
 }
 
 thread_local! {

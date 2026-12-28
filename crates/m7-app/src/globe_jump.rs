@@ -767,7 +767,6 @@ pub(crate) mod tests {
     /// key keeps the car there; a jump by latitude and longitude too.
     #[test]
     fn one_folder_holds_places_of_several_frames() {
-        use m7_scene::bricks;
         let base = crate::world_bricks::tests::scratch("frames");
         let (root, at) = two_areas(&base);
 
@@ -837,7 +836,7 @@ pub(crate) mod tests {
         };
         let copy = |name: &str| {
             let to = base.join(name);
-            for f in files(&root, bricks::OSM).into_iter().chain(files(&root, bricks::OPEN)).chain([bricks::OSM, bricks::OPEN].map(|s| root.join(s).join(m7_scene::object::INDEX))) {
+            for f in files(&root, m7_osm_format::FOLDER).into_iter().chain(files(&root, m7_open_format::FOLDER)).chain([m7_osm_format::FOLDER, m7_open_format::FOLDER].map(|s| root.join(s).join(m7_scene::object::INDEX))) {
                 let t = to.join(f.strip_prefix(&root).unwrap());
                 std::fs::create_dir_all(t.parent().unwrap()).unwrap();
                 std::fs::copy(&f, t).unwrap();
@@ -845,7 +844,7 @@ pub(crate) mod tests {
             to
         };
         let broken = copy("broken");
-        for f in files(&broken, bricks::OPEN).iter().filter(|f| north(f) && f.parent().unwrap().ends_with("11")) {
+        for f in files(&broken, m7_open_format::FOLDER).iter().filter(|f| north(f) && f.parent().unwrap().ends_with("11")) {
             std::fs::remove_file(f).unwrap();
         }
         let mut sim = sim_in(&broken);
@@ -860,7 +859,7 @@ pub(crate) mod tests {
 
         // The north's lists gone: the south is there without it, and G stays in it.
         let part = copy("part");
-        for f in files(&part, bricks::OSM).iter().chain(&files(&part, bricks::OPEN)).filter(|f| north(f) && f.parent().unwrap().ends_with("5")) {
+        for f in files(&part, m7_osm_format::FOLDER).iter().chain(&files(&part, m7_open_format::FOLDER)).filter(|f| north(f) && f.parent().unwrap().ends_with("5")) {
             std::fs::remove_file(f).unwrap();
         }
         let mut sim = sim_in(&part);

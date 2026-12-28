@@ -383,7 +383,7 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("NAME"),
         group: Group::Start,
         about: "Start in this scene: the parking lot, or the world, the roads baked in bricks.\n\
-                The world is read from this machine (--baked-url, M7_WORLD, assets/world/v11);\n\
+                The world is read from this machine (--baked-url, M7_WORLD, assets/world/v12);\n\
                 without bricks there 7m stops with an error. The online bricks are chosen on\n\
                 the globe (Cmd-G or Ctrl-G, then Space), or by giving their address with --baked-url.",
         values: scene_values,
@@ -1251,9 +1251,9 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Check a folder of scene bricks: the index, every list and every object they\n\
-                name whole and under its own checksum, the places and the licences there; a file of\n\
-                another format among them is refused. DIR: the bricks' folder (or the one that\n\
-                holds osm/ and open/), or a folder holding it as v11/. No window.",
+                name whole and under its own checksum, and the licences there; a file of another\n\
+                format among them is refused. DIR: the bricks' folder (or the one that\n\
+                holds osm/ and open/), or a folder holding it as v12/. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1265,7 +1265,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Write the scene bricks in DIR (DIR/v11/ or that folder itself)\n\
+        about: "Write the scene bricks in DIR (DIR/v12/ or that folder itself)\n\
                 as one zip, --zip-out: a scene pack as one file, which --baked-url and M7_WORLD\n\
                 read as they read the folder. The same folder gives the same bytes. No window.",
         values: none,
@@ -1308,12 +1308,12 @@ pub static OPTIONS: &[Opt] = &[
                 or a zip of scene bricks (--zip-bricks). An address is asked from the\n\
                 start of the run; without one no host is, until online is chosen on the\n\
                 globe.\n\
-                The bricks of every area are in one folder, v11/: a bucket's address or a\n\
-                folder holding v11/ is read in its v11/, an address ending in /v11 or a folder\n\
-                holding the bricks' index.m7i itself as given. Older versions are refused. Wins\n\
+                The bricks of every area are in one folder, v12/: a bucket's address or a\n\
+                folder holding v12/ is read in its v12/, an address ending in /v12 or a folder\n\
+                holding osm/ and open/ itself as given. Older versions are refused. Wins\n\
                 over M7_WORLD (read the same way) and over the game's own bricks.",
         values: none,
-        default: "assets/world/v11, here or by the program",
+        default: "assets/world/v12, here or by the program",
         needs: None,
         check: |v| {
             if let Some(e) = crate::world_fetch::wrong_version(v) {
@@ -1323,7 +1323,7 @@ pub static OPTIONS: &[Opt] = &[
                 return z.map(|_| ());
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || crate::world_fetch::holds_bricks(&local) {
+            if v.starts_with("http://") || v.starts_with("https://") || m7_scene::brick_zip::both_in(&local) {
                 Ok(())
             } else {
                 Err(format!(

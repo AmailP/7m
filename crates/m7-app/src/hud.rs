@@ -1143,7 +1143,7 @@ impl SceneLine {
         if self.key != Some(key) || old {
             self.line = s.world.as_ref().map(|w| {
                 let (source, stale) = world_source(&w.root);
-                scene_label(&ascii(s.scene.key()), source, stale, if w.two { "v12" } else { m7_scene::bricks::FOLDER })
+                scene_label(&ascii(s.scene.key()), source, stale, m7_scene::bricks::FOLDER)
             });
             self.key = Some(key);
             self.asked = Some(bevy::platform::time::Instant::now());

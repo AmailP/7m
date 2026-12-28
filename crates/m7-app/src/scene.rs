@@ -2,7 +2,7 @@
 //! (`world_store`).
 
 use crate::world_store::World;
-use m7_scene::{places::{List, Place}, s2cell::Cell, Scene, SceneTerrain};
+use m7_scene::{places::Place, s2cell::Cell, Scene, SceneTerrain};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -63,25 +63,18 @@ pub fn places(w: &World) -> Option<Vec<Place>> {
 /// world of them need be open.
 pub fn listed(root: &std::path::Path) -> Option<Vec<Place>> {
     let regions = crate::world_bricks::regions(root).ok()?;
-    let headers = header_places(&regions);
-    let lists: Vec<&(Cell, List)> = regions.iter().flat_map(|b| &b.places).collect();
-    let of = |(c, l): &&(Cell, List)| l.places(&headers.iter().filter(|h| c.contains(h.home())).cloned().collect::<Vec<_>>());
-    let unlisted = headers.iter().filter(|h| !lists.iter().any(|(c, _)| c.contains(h.home()))).cloned();
-    // (the two folders list none: their headers name every place)
-    (!lists.is_empty() || regions.iter().any(|b| b.two.is_some())).then(|| {
-        let v: Vec<Place> = lists.iter().flat_map(of).chain(unlisted).collect();
-        // (said once a run for each)
-        static SAID: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
-        for s in idle(&regions, &v) {
-            let line = format!("{}: the start for {} near {:?} fits no place, or its ground is not here", root.display(), s.name, s.near);
-            if SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(line.clone()) {
-                bevy::log::warn!("{line}");
-            }
+    let v = header_places(&regions);
+    // (said once a run for each)
+    static SAID: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+    for s in idle(&regions, &v) {
+        let line = format!("{}: the start for {} near {:?} fits no place, or its ground is not here", root.display(), s.name, s.near);
+        if SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(line.clone()) {
+            bevy::log::warn!("{line}");
         }
-        // (the lot's own, where the set puts it: they have their starts)
-        let lot = regions.iter().flat_map(|b| b.lot.iter().flat_map(|l| l.places(&b.frame)));
-        started(&regions, v).into_iter().chain(lot).collect()
-    })
+    }
+    // (the lot's own, where the set puts it: they have their starts)
+    let lot = regions.iter().flat_map(|b| b.lot.iter().flat_map(|l| l.places(&b.frame)));
+    Some(started(&regions, v).into_iter().chain(lot).collect())
 }
 
 /// The places G stops at in the scene of bricks `w`: of `places`, or, where none are
@@ -95,10 +88,7 @@ pub fn stops(w: &World) -> Option<Vec<Place>> {
 
 /// The start chosen for a place (`metadata/`), where there is one and the bricks have the ground of it.
 fn chosen<'a>(regions: &'a [Arc<crate::world_bricks::Bricks>], p: &Place) -> Option<&'a m7_scene::metadata::Start> {
-    let there = |c: Cell| regions.iter().any(|b| match &b.two {
-        Some(t) => t.bricks().contains(&c),
-        None => b.rows.contains_key(&(c.id(), m7_scene::bricks::Kind::Brick)),
-    });
+    let there = |c: Cell| regions.iter().any(|b| b.two.bricks().contains(&c));
     regions.iter().find_map(|b| m7_scene::metadata::start_for(&b.starts, &p.name, p.point)).filter(|s| there(p.starting(s).brick))
 }
 

@@ -25,8 +25,7 @@ pub(crate) fn regions() -> Option<(std::path::PathBuf, Vec<Bricks>)> {
     };
     // (`M7_WORLD` holds the format's folder)
     let at = std::path::PathBuf::from(at);
-    let v11 = at.join("v11");
-    let root = if v11.is_dir() { v11 } else { at };
+    let root = crate::world_fetch::version_root(&at);
     let all = Bricks::regions_uncached(&root).unwrap();
     Some((root, all))
 }
@@ -197,12 +196,7 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
 /// tunnel keeps its own surface there, for the eye and the wheels, and a tunnel is as high in every brick.
 #[test]
 fn every_tunnels_floor_reaches_its_lining() {
-    let Some((root, regions)) = regions() else { return };
-    if !crate::world_folders::are_at(&root) {
-        // (bricks of format v11 hold their floors as they were made: 7 of their 18 tunnels have one that stops short)
-        eprintln!("*** SKIPPED: no bricks of two folders in M7_WORLD ***");
-        return;
-    }
+    let Some((_, regions)) = regions() else { return };
     // (a few bricks at a time: each draws its own chunks, once)
     let bricks: Vec<(&Bricks, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -400,7 +394,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
         }
     }
     // (the lot's deck, a region of its own, has no stone street. Felt as stone is all of it but
-    // where another road's asphalt crosses: 98.8 % of the first set of format v11)
+    // where another road's asphalt crosses)
     assert!(stone > 0.0 && stone_felt > 0.97 * stone, "{stone_felt:.0} of {stone:.0} m of stone street felt as stone");
     println!("{} points of stone drawn without setts:", wrong.len());
     for w in wrong.iter().take(60) {

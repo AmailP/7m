@@ -3426,7 +3426,7 @@ mod tests {
         assert_eq!(w.resource::<Globe>().side, Side::Online);
         wait(&mut w);
         let asked = hosts();
-        let index = format!("/{}/{}/{}", m7_scene::bricks::FOLDER, m7_osm_format::FOLDER, m7_scene::object::INDEX);
+        let index = format!("/{}/{}/{}", m7_scene::bricks::FOLDER, m7_open_format::FOLDER, m7_scene::object::INDEX);
         assert!(asked.first().is_some_and(|a| a.starts_with("https://") && a.ends_with(&index)), "{asked:?}");
         assert!(w.resource::<Globe>().said.is_some(), "the globe says they could not be read");
     }

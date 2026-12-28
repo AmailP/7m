@@ -63,7 +63,7 @@ fn places() -> Vec<Place> {
 /// The folder of the bricks, if it is one of two folders.
 fn folder() -> Option<PathBuf> {
     let at = PathBuf::from(std::env::var_os("M7_WORLD")?);
-    let at = if at.join("v11").is_dir() { at.join("v11") } else { at };
+    let at = crate::world_fetch::version_root(&at);
     crate::world_folders::are_at(&at).then_some(at)
 }
 
