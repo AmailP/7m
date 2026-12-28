@@ -35,7 +35,7 @@ Which houses are too tall for a row, how wide its fronts are and which colours t
 
 ## Over the heights: `open-rules.ron`
 
-`(drawn_from: "...", areas: [...])`. An area has a `label` for the reader, an `outline` (latitude and longitude of its corners in turn, the last joined to the first)
+`(drawn_from: "...", areas: [...], platforms: [...])`. An area has a `label` for the reader, an `outline` (latitude and longitude of its corners in turn, the last joined to the first)
 and what is switched on in it:
 
 | Switch | In the area |
@@ -44,13 +44,27 @@ and what is switched on in it:
 
 There is no field for a number of the map.
 
+`platforms: [...]` (`[]`: none) puts a level platform somewhere, at sea or over the ground. It is our own drawing and no survey has it. All its fields are asked for:
+
+| Field | |
+|---|---|
+| `label` | for the reader of the file |
+| `outline` | its corners in turn, latitude and longitude; a side is straight in the brick's frame |
+| `top_m` | its top over the sea, -450 to 9000 |
+| `thick_m` | from its top to its underside, 0.1 to 100 |
+| `surface` | `concrete` or `asphalt` |
+
+What stands on it is not said here.
+
 ## What the bakers write
 
 | Rule | In the brick | Size |
 |---|---|---|
 | houses' tag | on the house itself, as what the map says of it: one more key. The outline is not stored | 2 to 4 bytes a tag before packing (estimate) |
 | `houses_from_lidar` | a section of its own in the ground: the outline, cut at the cell's sides, and its switches | about 4 bytes a corner (estimate) |
+| a platform | an object of its own (`platforms`) in each brick it lies in: its outline, cut at the cell's sides, its top, thickness and surface | about 100 bytes (estimate) |
 
+A brick with a platform is there where nothing was measured too, with an empty ground.
 The section is there only where it says something, and so are the tags: a brick without a rule has the bytes it has without the file.
 
 ## What the join does with them
@@ -68,6 +82,7 @@ The section is there only where it says something, and so are the tags: a brick 
 | an area that gives nothing or switches nothing on | the same |
 | an area with no house in it | a printed line: another area's extract may be left out of the run |
 | an area over the heights with no measured ground, or nothing that stands on it, in the bricks baked in the run | a printed line |
+| a platform in none of the bricks baked in the run | a printed line |
 | a section or a switch that a reader of the bricks does not know | an error of the reader |
 
 ## The proof

@@ -2415,6 +2415,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     crate::structures_view::LAYER_SCENERY,
                     crate::structures_view::deck_colour(arch),
                 ),
+                Part::Level { asphalt } => (crate::structures_view::LAYER_SCENERY, crate::structures_view::level_colour(asphalt)),
                 Part::DeckEnd { .. } => (2, road_view::BALLAST_RGB),
                 _ => continue,
             };

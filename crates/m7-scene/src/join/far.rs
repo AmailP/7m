@@ -6,6 +6,7 @@ use super::near::Near;
 use super::round::{over, Maps};
 use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
+use crate::decks::Deck;
 use crate::lattice::{Dense, Lattice};
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
@@ -71,8 +72,21 @@ impl Lake {
 
 /// A brick from far, from its ground and that of the bricks beside it (which tell how steep it is at
 /// its edges). `maps`: the far view's cells that come near it. `level`: the level of a lake that all
-/// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is.
-pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+/// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is. `decks`:
+/// its level platforms, which stand over all of it.
+pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+    // (a brick may have nothing measured, a platform at sea)
+    let of = if own.nodes.ni == 0 { Coarse { far: Dense::default(), cover: Dense::default(), lakes: Vec::new(), water: Dense::default() } } else { measured(maps, own, beside, level) };
+    if decks.is_empty() {
+        return of;
+    }
+    let tops: Vec<Dense> = decks.iter().map(|d| d.grid(FAR_NODE, 1)).collect();
+    let on = |v: f32| tops.iter().map(move |t| Dense { h: t.h.iter().map(|h| if h.is_nan() { *h } else { v }).collect(), ..t.clone() }).collect::<Vec<_>>();
+    let under = |tops: &[Dense], of: &Dense| merged(tops.iter().chain([of]));
+    Coarse { far: under(&tops, &of.far), cover: under(&on(Cover::Paved as u8 as f32), &of.cover), water: under(&on(0.0), &of.water), lakes: of.lakes }
+}
+
+fn measured(maps: &Maps, own: &Far, beside: &[&Far], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
     let map = &super::round::far(maps);
     let n = &own.nodes;
     let w = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni: n.ni + 2, nk: n.nk + 2, cell: FAR_NODE, off: 0.0 };

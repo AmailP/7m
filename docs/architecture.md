@@ -68,11 +68,11 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | --- | --- | --- | --- |
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
-| `metadata/` | what we choose for the game: where a car starts in a place | `m7-metadata`, from `assets/metadata/` | the game's own code's |
+| `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
-it: a start names its place by the plain name and a point near it. It holds `starts/` (a file for each level-5 cell); another
+it: a start names its place by the plain name and a point near it. It holds `starts/` and `grounds/` (a file for each level-5 cell with any); another
 kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
 a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
 The game reads the two folders (format v12), and the bricks of format v11 too, whose map and heights were worked
@@ -93,6 +93,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
 | `signs` | the map, the roads | signs and what they say |
 | `far` | both folders | what is seen from far |
+| `platforms` | `open/` | the level platforms a rule puts there: outline, top, thickness, surface |
 
 `world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours
 own; those are made from the neighbours' files, without building them, and kept, or waited for where the
@@ -518,7 +519,7 @@ Points that hold the design together:
   scene's chunks have the same mesh (`rails_view::Ground`), its pieces read from the rail
   lines of the world tile in memory, the ones its obstacles are made of.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
-  the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
+  the terrain (the railway bed, kerbs, station platforms, the rules' level platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
   triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
   triangles, each filed where its wall, kerb or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'

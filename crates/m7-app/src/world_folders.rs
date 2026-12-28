@@ -4,6 +4,7 @@
 //! (`m7_scene::join`).
 
 use crate::world_store::read_object;
+use m7_scene::decks::Deck;
 use m7_scene::join::{self, Coarse, Rim};
 use m7_scene::lattice::Dense;
 use m7_scene::metadata;
@@ -167,6 +168,13 @@ impl Folders {
         read(&self.root, &self.open, Open::Ground, c)?.map(|o| Ground::of(&o)).transpose()
     }
 
+    /// The level platforms that come near brick `c`, its own and those of the bricks beside it.
+    fn decks(&self, c: Cell) -> Result<Vec<Deck>, String> {
+        let one = |n: Cell| Ok(read(&self.root, &self.open, Open::Platforms, n)?.map(|o| m7_open_format::platform::of(&o)).transpose()?.map(|p| (n, p)));
+        let all = round(c).chain([c]).filter_map(|n| one(n).transpose()).collect::<Result<Vec<_>, String>>()?;
+        Ok(join::decks(c, &all))
+    }
+
     fn map(&self, c: Cell) -> Result<Arc<Map>, String> {
         held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
@@ -233,7 +241,9 @@ impl Folders {
         #[cfg(target_arch = "wasm32")]
         let (inner, beside) = (base.inner(), owners.iter().map(|o| self.edge(*o, c)).collect::<Vec<_>>());
         let pieces = std::iter::once(Ok(mine)).chain(beside).collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(base.scene(inner, &pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>())))
+        let mut scene = base.scene(inner, &pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>());
+        scene.world.decks = self.decks(c)?;
+        Ok(Some(scene))
     }
 
     /// The map of level-9 cell `c` seen from far.
@@ -263,7 +273,7 @@ impl Folders {
             let grounds = self.far_grounds(c)?;
             let grounds: Vec<&Far> = grounds.iter().map(|g| &**g).collect();
             let mut failed = None;
-            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], |id| {
+            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], &self.decks(c)?, |id| {
                 let nines = maps.iter().filter(|(_, m)| m.waters.iter().any(|w| w.id == id)).map(|m| m.0).collect();
                 self.lake(id, nines).map_err(|e| failed = Some(e)).ok().flatten()
             });

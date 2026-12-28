@@ -9,6 +9,7 @@
 //! - [`set_down`]: its finished terrain, its trees set on it.
 //! - [`beside`], [`further`] and [`leans_on`]: the bricks round it whose records are read with its own
 //!   ([`Records`]), since each folder stores everything once ([`round`]).
+//! - [`decks`]: the level platforms of a brick and beside it.
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
 //!
 //! What is done otherwise than by default in some place stands in the bricks: a rule given to a
@@ -27,6 +28,7 @@ mod land;
 mod meets;
 mod near;
 mod plan;
+mod platforms;
 mod roads;
 mod round;
 mod seat;
@@ -37,6 +39,7 @@ mod things;
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use meets::Square;
 pub use near::MARGIN;
+pub use platforms::decks;
 pub use round::{Maps, Rim};
 pub use things::Unmapped;
 

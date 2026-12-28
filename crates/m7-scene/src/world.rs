@@ -550,6 +550,7 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
             roads: pieces,
             kids: Vec::new(),
             parked: Vec::new(),
+            decks: whole.world.decks.iter().filter(|d| o.meets(d.outline.iter().copied(), m)).cloned().collect(),
         },
     }
 }

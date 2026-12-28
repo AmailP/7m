@@ -1767,7 +1767,7 @@ fn a_gap_inland_of_a_coast_is_no_sea_from_far() {
     let map = Brick { lines: vec![coast([0.0, 0.0])], ..Default::default() };
     // (a rock far out: the window goes as far as what was measured)
     let nodes = Nodes::of([-40, -40, 40, 40], |i, k| (k < 0 && !(i.abs() < 9 && (-30..-12).contains(&k)) || (i, k) == (39, 39)).then_some(5000));
-    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], |_| None);
+    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], &[], |_| None);
     let at = |i: i64, k: i64| c.far.h[(k * 16 - c.far.z0 as i64) as usize / 16 * c.far.nx + (i * 16 - c.far.x0 as i64) as usize / 16];
     assert!(at(0, -20).is_nan(), "{}", at(0, -20));
     assert!(at(0, 20) < 0.0, "{}", at(0, 20));
@@ -1780,7 +1780,7 @@ fn a_lake_over_two_bricks_is_one_from_far() {
     let map = Brick { waters: vec![lake], ..Default::default() };
     let part = |i0: i64, surface: i32| Far { nodes: Nodes::of([i0, -40, i0 + 39, 39], |i, k| Some(if i.abs() < 26 && k.abs() < 26 { surface } else { 9000 })), ..Default::default() };
     let (a, b) = (part(-40, 6402), part(0, 6398));
-    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
+    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], &[], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
     let (a, b) = (of(&a, &b), of(&b, &a));
     let (list, water) = join::waters(&[&a, &b]);
     assert_eq!(list.iter().map(|w| w.level).collect::<Vec<_>>(), [64.0]);
@@ -2168,4 +2168,51 @@ fn a_square_in_setts_is_stone_past_a_streets_end() {
         }
     }
     assert_eq!(at(80.0, 1.0), Surface::Asphalt);
+}
+
+/// A level platform of the rules stands over the brick's ground and over nothing measured: a wheel is
+/// on it at its height, under it on what lies there, and beside it on the ground.
+#[test]
+fn a_platform_is_felt_on_top_and_not_from_below() {
+    use m7_open_format::platform::{Platform, Surface};
+    let c = cell();
+    let m = middle(c);
+    let of = |p: P2, surface| Platform { outline: ring([p[0] - 200.0, p[1] - 100.0], [p[0] + 200.0, p[1] + 100.0]), top: 4000, thick: 400, surface };
+    let mut s = joined(&Brick::default(), &ground(c, |_| Some(10.0), |_| 0.0, |_| None));
+    s.world.decks = join::decks(c, &[(c, vec![of(m, Surface::Concrete), of([m[0], m[1] + 300.0], Surface::Asphalt)])]);
+    assert_eq!(s.world.decks.iter().map(|d| (d.top, d.thick, d.asphalt)).collect::<Vec<_>>(), [(40.0, 4.0, false), (40.0, 4.0, true)]);
+    let t = SceneTerrain::new(&s);
+    // (all over it, across the squares it is cut into)
+    for k in -9..=9 {
+        for i in -19..=19 {
+            let p = [m[0] + 10.3 * i as f64, m[1] + 10.3 * k as f64];
+            assert_eq!(t.level_height(p[0], p[1], 40.0), 40.0, "{p:?}");
+            assert!((t.level_height(p[0], p[1], 11.0) - 10.0).abs() < 0.2, "under it at {p:?}");
+        }
+    }
+    assert!((t.level_height(m[0] + 210.0, m[1], 40.0) - 10.0).abs() < 0.2, "beside it");
+    assert_eq!(t.surface_near(m[0], m[1], 40.0).0, m7_scene::terrain::Surface::Ground(Cover::Paved));
+    assert_eq!(t.surface_near(m[0], m[1] + 300.0, 40.0).0, m7_scene::terrain::Surface::Asphalt);
+    // Where another ground lies on it, it is not there.
+    s.world.decks[0].covered = vec![vec![[m[0] - 50.0, m[1] - 50.0], [m[0] + 50.0, m[1] - 50.0], [m[0] + 50.0, m[1] + 50.0], [m[0] - 50.0, m[1] + 50.0]]];
+    let t = SceneTerrain::new(&s);
+    assert!((t.level_height(m[0], m[1], 40.0) - 10.0).abs() < 0.2);
+    assert_eq!(t.level_height(m[0] + 60.0, m[1], 40.0), 40.0);
+    // The brick beside holds what comes near it, a brick far off nothing.
+    let f = frame_of(c);
+    let b = f.bbox(c);
+    let away = f.cell(b[1] + 9000.0, m[1], c.level);
+    assert!(join::decks(away, &[(c, vec![of(m, Surface::Concrete)])]).is_empty());
+}
+
+/// From far a platform is level ground at its height, over open sea too, where nothing was measured.
+#[test]
+fn a_platform_is_seen_from_far() {
+    let deck = m7_scene::decks::Deck { outline: vec![[4000.0, 4000.0], [4400.0, 4000.0], [4400.0, 4200.0], [4000.0, 4200.0]], top: 90.0, thick: 4.0, ..Default::default() };
+    let c = join::coarse(&[(cell(), &Brick::default())], &Far::default(), &[], std::slice::from_ref(&deck), |_| None);
+    assert!(c.far.nx < 40 && c.far.nz < 40, "{} by {} nodes", c.far.nx, c.far.nz);
+    assert_eq!((c.far.sample(4208.0, 4096.0), c.cover.sample(4208.0, 4096.0)), (90.0, Cover::Paved as u8 as f64));
+    assert_eq!((c.far.nx, c.far.nz), (c.water.nx, c.water.nz));
+    // A brick with nothing measured and no platform has no grid at all.
+    assert!(join::coarse(&[], &Far::default(), &[], &[], |_| None).far.is_empty());
 }

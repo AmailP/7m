@@ -93,6 +93,42 @@ pub(crate) fn deck_colour(arch: bool) -> [f32; 4] {
     shade(if arch { STONE } else { CONCRETE_DARK }, 0.925)
 }
 
+/// A level platform's top (`m7_scene::ground::Part::Level`, drawn by `road_view::ground_set`).
+pub(crate) fn level_colour(asphalt: bool) -> [f32; 4] {
+    if asphalt { [0.36, 0.37, 0.39, 1.0] } else { CONCRETE }
+}
+
+/// A level platform's sides and underside, each piece in the chunk it lies in. (Where a brick's side cuts
+/// it, a side stands inside it, out of sight.)
+fn level_deck(tiles: &mut Tiles, d: &m7_scene::decks::Deck) {
+    /// The longest piece of a side [m] (chosen: a quarter of a chunk).
+    const STEP: f64 = 64.0;
+    let (y0, y1) = (d.top - d.thick, d.top);
+    let turn = m7_scene::shapes::area2(&d.outline).signum();
+    for (n, a) in d.outline.iter().enumerate() {
+        let b = d.outline[(n + 1) % d.outline.len()];
+        let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let steps = (long / STEP).ceil().max(1.0);
+        let at = |t: f64| [a[0] + t / steps * (b[0] - a[0]), a[1] + t / steps * (b[1] - a[1])];
+        for k in 0..steps as usize {
+            let (p, q) = (at(k as f64), at(k as f64 + 1.0));
+            let m = [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
+            // (a point on the platform's side of it)
+            let inside = v3(m[0] + turn * (b[1] - a[1]) / long, 0.5 * (y0 + y1), m[1] - turn * (b[0] - a[0]) / long);
+            let bld = tiles.at(m[0], m[1], LAYER_SCENERY);
+            bld.colour = CONCRETE;
+            bld.quad(v3(p[0], y1, p[1]), v3(q[0], y1, q[1]), v3(q[0], y0, q[1]), v3(p[0], y0, p[1]), Some(inside));
+        }
+    }
+    for p in d.whole() {
+        let m = m7_scene::decks::middle(&p);
+        let bld = tiles.at(m[0], m[1], LAYER_SCENERY);
+        bld.colour = CONCRETE_DARK;
+        let v = |k: usize| v3(p[k][0], y0, p[k][1]);
+        (2..p.len()).for_each(|k| bld.tri(v(0), v(k - 1), v(k), Some(v3(m[0], y1, m[1]))));
+    }
+}
+
 /// A station's gantries: portal gantries every 54 m within `STATION_REACH` spanning every
 /// track there, around the track nearest the building (its platform is the ground set's,
 /// `m7_scene::ground::Platform`, drawn by `road_view::ground_set`).
@@ -201,6 +237,11 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
                 StructKind::Tunnel => tunnel(tiles, scene, t, ri, g),
                 StructKind::Culvert => {}
             }
+        }
+    }
+    for d in &scene.world.decks {
+        if tiles.overlaps(d.bounds(), 40.0) {
+            level_deck(tiles, d);
         }
     }
     for g in &scene.bridge_groups {

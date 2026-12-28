@@ -6,7 +6,9 @@ how high the surface model stands over it, the highest points of what stands on 
 heights of the flat surfaces over it, the steps in it (terrace walls), and a coarser model of
 the ground round about and where the finer one has no data. They hold data
 from the elevation models below and nothing from any other source. Each object names the ones
-it was made from. Heights are rounded to whole centimetres, the highest points' to whole
+it was made from. Where an object has a level platform, or the outline of an area in which
+something is switched on, that part is our own: it comes from the rule file the authors of the
+game gave the baker, holds nothing of these models and is under the licence of the game's code. Heights are rounded to whole centimetres, the highest points' to whole
 decimetres.
 
 - Piano Straordinario di Telerilevamento (lidar): Ministero dell'Ambiente e della Sicurezza

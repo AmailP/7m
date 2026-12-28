@@ -4829,6 +4829,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
                 crate::structures_view::LAYER_SCENERY,
                 crate::structures_view::deck_colour(arch),
             ),
+            Part::Level { asphalt } => (crate::structures_view::LAYER_SCENERY, crate::structures_view::level_colour(asphalt)),
             // (the fill behind a deck's end as the bed's formation: its top in the
             // ballast's colour, its sides as the bank's, not on `low`)
             Part::DeckEnd { side: true } if low => continue,

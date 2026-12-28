@@ -13,6 +13,70 @@ pub fn dist(a: P2, b: P2) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
+/// Which side of a -> b the point `c` lies on: twice the triangle's area, signed as [`area2`].
+pub fn orient(a: P2, b: P2, c: P2) -> f64 {
+    (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1])
+}
+
+/// Twice a ring's area, signed by the way it runs.
+pub fn area2(pts: &[P2]) -> f64 {
+    let n = pts.len();
+    (0..n)
+        .map(|i| pts[i][1] * pts[(i + 1) % n][0] - pts[i][0] * pts[(i + 1) % n][1])
+        .sum()
+}
+
+/// Ear-clipping triangulation of a simple ring (either orientation); falls back to a fan.
+pub fn triangulate(pts: &[P2]) -> Vec<[usize; 3]> {
+    let n = pts.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let sign = if area2(pts) >= 0.0 { 1.0 } else { -1.0 };
+    let mut idx: Vec<usize> = (0..n).collect();
+    let mut out = Vec::new();
+    let mut guard = 0;
+    while idx.len() > 3 && guard < 4 * n * n {
+        guard += 1;
+        let m = idx.len();
+        let mut found = false;
+        for k in 0..m {
+            let (ia, ib, ic) = (idx[(k + m - 1) % m], idx[k], idx[(k + 1) % m]);
+            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
+            if sign * orient(a, b, c) <= 1e-12 {
+                continue;
+            }
+            let blocked = idx.iter().any(|&j| {
+                if j == ia || j == ib || j == ic {
+                    return false;
+                }
+                let p = pts[j];
+                sign * orient(a, b, p) >= 0.0
+                    && sign * orient(b, c, p) >= 0.0
+                    && sign * orient(c, a, p) >= 0.0
+            });
+            if blocked {
+                continue;
+            }
+            out.push([ia, ib, ic]);
+            idx.remove(k);
+            found = true;
+            break;
+        }
+        if !found {
+            break;
+        }
+    }
+    if idx.len() == 3 {
+        out.push([idx[0], idx[1], idx[2]]);
+    } else {
+        for k in 1..idx.len().saturating_sub(1) {
+            out.push([idx[0], idx[k], idx[k + 1]]);
+        }
+    }
+    out
+}
+
 /// Lane centre offset to the right of the centre line for a cross-section.
 pub fn lane_offset(s: &RoadSample) -> f64 {
     let edge = s.hw[1] - shoulder(s.hw[1]);

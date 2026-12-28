@@ -857,6 +857,8 @@ pub struct WorldExt {
     /// `PARK`: the parked vehicles a tile's contact needs (the game places them in the
     /// single-file scenes at load; a world tile carries them, their look is in the chunks).
     pub parked: Vec<ParkedRec>,
+    /// The level platforms (of a joined brick, `join::decks`; no file of this format has them).
+    pub decks: Vec<crate::decks::Deck>,
 }
 
 /// A parked vehicle: its kind (the game's `VehicleKind::ALL` index), its footprint's centre
@@ -1929,6 +1931,7 @@ mod tests {
             roads: vec![RoadPiece { id: 7, cut: cut::FIRST, first: 120, s0: -3.0, s1: 9876.5, half: 6.25, ds0: 2.0 }],
             kids: vec![1, 0, 3],
             parked: vec![ParkedRec { kind: 2, c: [10.5, -3.25], yaw: 1.5 }],
+            decks: Vec::new(),
         };
         let b = s.to_bytes();
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), 10);

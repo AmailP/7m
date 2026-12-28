@@ -3,6 +3,7 @@
 //! named.
 
 use m7_cells::outline;
+use m7_open_format::platform::Surface;
 use serde::Deserialize;
 
 /// A rule file as it is written. (A field left out, one that is not here and one given twice are
@@ -12,6 +13,7 @@ use serde::Deserialize;
 struct Written {
     drawn_from: String,
     areas: Vec<Place>,
+    platforms: Vec<Deck>,
 }
 
 #[derive(Deserialize)]
@@ -19,6 +21,18 @@ struct Written {
 struct Place {
     label: String,
     houses_from_lidar: bool,
+    /// Latitude and longitude [deg].
+    outline: Vec<(f64, f64)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Deck {
+    label: String,
+    /// Its top over the sea, and how thick it is [m].
+    top_m: f64,
+    thick_m: f64,
+    surface: String,
     /// Latitude and longitude [deg].
     outline: Vec<(f64, f64)>,
 }
@@ -35,12 +49,31 @@ pub struct Area {
     pub houses_from_lidar: bool,
 }
 
+/// A level platform that stands somewhere: no survey has it, it is said here alone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Platform {
+    /// For the reader of the file.
+    pub label: String,
+    /// Its corners in turn.
+    pub outline: Vec<outline::Corner>,
+    /// Its top over the sea, and from there to its underside [cm].
+    pub top: i32,
+    pub thick: u32,
+    pub surface: Surface,
+}
+
+/// The heights a top may have, from the lowest shore to the highest mountain, and how thick a platform
+/// may be [m]: past them it is a slip of the pen.
+const TOPS: std::ops::RangeInclusive<f64> = -450.0..=9000.0;
+const THICK: std::ops::RangeInclusive<f64> = 0.1..=100.0;
+
 /// A rule file over the heights.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rules {
     /// What its lines and values were drawn from.
     pub drawn_from: String,
     pub areas: Vec<Area>,
+    pub platforms: Vec<Platform>,
 }
 
 /// Degrees as whole steps of 1e-7 degree, a hundredth of a metre; far too large where it is none.
@@ -66,8 +99,26 @@ impl Rules {
             }
             areas.push(Area { label: a.label, outline, houses_from_lidar: a.houses_from_lidar });
         }
+        let mut platforms = Vec::new();
+        for (n, p) in w.platforms.into_iter().enumerate() {
+            let name = format!("platform {} ({})", n + 1, p.label);
+            let outline: Vec<outline::Corner> = p.outline.iter().map(|p| [steps(p.0), steps(p.1)]).collect();
+            faults.extend(outline::fault(&outline).map(|f| format!("{name}: {f}")));
+            if !TOPS.contains(&p.top_m) {
+                faults.push(format!("{name}: its top at {} m over the sea", p.top_m));
+            }
+            if !THICK.contains(&p.thick_m) {
+                faults.push(format!("{name}: {} m thick", p.thick_m));
+            }
+            let Some(surface) = Surface::ALL.into_iter().find(|s| s.name() == p.surface) else {
+                faults.push(format!("{name}: a surface that is not known: {}", p.surface));
+                continue;
+            };
+            let cm = |v: f64| (v * 100.0).round();
+            platforms.push(Platform { label: p.label, outline, top: cm(p.top_m) as i32, thick: cm(p.thick_m) as u32, surface });
+        }
         if faults.is_empty() {
-            Ok(Rules { drawn_from: w.drawn_from, areas })
+            Ok(Rules { drawn_from: w.drawn_from, areas, platforms })
         } else {
             Err(format!("{} fault(s), nothing baked\n  {}", faults.len(), faults.join("\n  ")))
         }
@@ -82,7 +133,7 @@ mod tests {
     const RULES: &str = include_str!("../../../tools/made-up-area/lists/open-rules.ron");
 
     fn file(areas: &str) -> String {
-        format!("(drawn_from: \"a test\", areas: [{areas}])")
+        format!("(drawn_from: \"a test\", areas: [{areas}], platforms: [])")
     }
 
     fn area(outline: &str) -> String {
@@ -113,11 +164,31 @@ mod tests {
     }
 
     #[test]
+    fn a_platform_is_read_and_its_faults_are_named() {
+        let of = |fields: &str| Rules::of(&format!("(drawn_from: \"a test\", areas: [], platforms: [({fields})])"));
+        let good = "label: \"a deck\", top_m: 90.0, thick_m: 4.0, surface: \"concrete\", outline: [(0.0, 0.0), (0.0, 0.01), (0.01, 0.01)]";
+        let deck = Platform { label: "a deck".into(), outline: vec![[0, 0], [0, 100_000], [100_000, 100_000]], top: 9000, thick: 400, surface: Surface::Concrete };
+        assert_eq!(of(good).unwrap().platforms, [deck]);
+        for (was, is, what) in [
+            ("90.0", "90000.0", "its top at 90000 m"),
+            ("90.0", "NaN", "its top at NaN m"),
+            ("4.0", "0.0", "0 m thick"),
+            ("concrete", "chocolate", "not known: chocolate"),
+            ("(0.0, 0.01), ", "", "an outline of 2 corners"),
+            ("thick_m: 4.0, ", "", "thick_m"),
+            ("label", "legs: 4, label", "legs"),
+        ] {
+            let e = of(&good.replace(was, is)).unwrap_err();
+            assert!(e.contains(what), "{what}: {e}");
+        }
+    }
+
+    #[test]
     fn every_fault_is_named() {
         let field = "(0.0, 0.0), (0.0, 2.0), (2.0, 2.0)";
         assert!(Rules::of(&area(field)).is_ok());
         for (text, what) in [
-            ("(areas: [])".to_string(), "drawn_from"),
+            ("(areas: [], platforms: [])".to_string(), "drawn_from"),
             ("(drawn_from: \"a test\")".to_string(), "areas"),
             (file("").replace("a test", ""), "drawn_from: what"),
             (area(field).replace("label", "way: 5, label"), "way"),

@@ -22,7 +22,8 @@
 //! the formation, its faces ramps down by the bank's rule like a kerb's, left out where it
 //! would lie over another track's bed (a line continuing its own track end to end is that
 //! track). No platform lies on a road or a level crossing (a test holds it), so none is cut
-//! there. And the railway bridge decks' tops (`deck_tris`): girder, arch and street decks
+//! there. The level platforms' tops (`crate::decks`). And the railway bridge decks' tops
+//! (`deck_tris`): girder, arch and street decks
 //! flat across at the formation from parapet to parapet (`PARAPET`), felt where they stand
 //! over the bed (past its shoulder's crossing of the formation, 2.16 m out); their sides
 //! are the parapets (drawn walls, not felt); behind each end a fill (`deck_end_tris`) falls
@@ -122,6 +123,10 @@ pub enum Part {
     DeckEnd {
         side: bool,
     },
+    /// A level platform's top (`crate::decks`), of asphalt or of concrete.
+    Level {
+        asphalt: bool,
+    },
     /// The earth behind a wall that holds ground (`backfill`, `Backfill::surface`): felt by
     /// its own rule (`GroundSets::fill_at`), never by `top`.
     Fill,
@@ -149,6 +154,9 @@ impl Part {
             Part::Platform(_) => Surface::Pavement,
             // (drawn as concrete or stone: the paved cover's grip, assumed; flagged)
             Part::Deck { .. } => Surface::Ground(Cover::Paved),
+            Part::Level { asphalt: true } => Surface::Asphalt,
+            // (concrete: the paved cover's grip, assumed; flagged)
+            Part::Level { asphalt: false } => Surface::Ground(Cover::Paved),
             // (the one caller, `SceneTerrain::surface_near`, asks for the part `top` gives,
             // and `top` never yields the earth behind walls (tested on every chunk of the
             // scene: `top_never_gives_the_earth`): there a wheel reports the model's own
@@ -185,6 +193,8 @@ enum Src {
     /// End `end` (0 at its first point, 1 at its last) of railway bridge deck `deck`: the
     /// fill behind it (`deck_end_tris`). After every deck segment among a chunk's sources.
     DeckEnd { deck: u32, end: u32 },
+    /// Part `part` of the level platforms' tops (`GroundSets::levels`).
+    Level { part: u32 },
     /// Segment `seg` of the wall holding ground `wall` (`GroundSets::fills`, by its number
     /// there): its earth and its top (`fill_tris`). Always the last of a chunk's sources.
     Fill { wall: u32, seg: u32 },
@@ -2269,6 +2279,9 @@ pub struct GroundSets {
     /// The railway's bridge decks' records (`deck_records`), and their plans (`rail_decks`).
     deck_records: Vec<Scenery>,
     decks: Vec<(Vec<[f64; 2]>, f64)>,
+    /// The level platforms' tops in parts of one chunk each (`Deck::parts`), with their height and
+    /// whether they are asphalt.
+    levels: Vec<(Vec<[f64; 2]>, f64, bool)>,
     /// The walls that hold ground with their earth (`backfill`), in the scene's order, made
     /// once with the set; per scene wall its number among them (`u32::MAX`: none); the old
     /// index's grid the earth is felt by (`FillGrid`); the walls' segments whose earth can
@@ -2410,6 +2423,7 @@ impl GroundSets {
             platforms: Vec::new(),
             deck_records: Vec::new(),
             decks: Vec::new(),
+            levels: Vec::new(),
             fills: Vec::new(),
             fill_wi: Vec::new(),
             fill_of: Vec::new(),
@@ -2474,9 +2488,15 @@ impl GroundSets {
                 fills.push((w.clone(), bf));
             }
         }
-        // (no line, no kerb and no earth: no set. A platform needs a railway line, and the
+        // (no line, no kerb, no level platform and no earth: no set. A platform needs a railway line, and the
         // baker lays a rail deck along a line's own points: none is dropped)
-        if lines.is_empty() && kerbs.is_empty() && fills.is_empty() {
+        let levels: Vec<(Vec<[f64; 2]>, f64, bool)> = scene
+            .world
+            .decks
+            .iter()
+            .flat_map(|d| d.parts().into_iter().map(|p| (p, d.top, d.asphalt)))
+            .collect();
+        if lines.is_empty() && kerbs.is_empty() && fills.is_empty() && levels.is_empty() {
             return GroundSets::empty();
         }
         let fill_grid = FillGrid::over(fills.iter().flat_map(|(w, bf)| {
@@ -2607,6 +2627,9 @@ impl GroundSets {
                     hulls.push((src, h));
                 }
             }
+        }
+        for (n, l) in levels.iter().enumerate() {
+            hulls.push((Src::Level { part: n as u32 }, l.0.clone()));
         }
         for (src, hull) in hulls {
             let v: Vec<[[f64; 3]; 3]> = (1..hull.len().saturating_sub(1))
@@ -2744,6 +2767,7 @@ impl GroundSets {
             platforms,
             deck_records,
             decks,
+            levels,
             fills,
             fill_wi,
             fill_of,
@@ -2773,6 +2797,7 @@ impl GroundSets {
         self.platforms = Vec::new();
         self.deck_records = Vec::new();
         self.decks = Vec::new();
+        self.levels = Vec::new();
         if self.slots.is_empty() {
             return self;
         }
@@ -3226,6 +3251,13 @@ impl GroundSets {
                         Some(q) => [q.0[0][0], q.0[0][2]],
                         None => continue,
                     }
+                }
+                Src::Level { part } => {
+                    let (p, y, asphalt) = &self.levels[part as usize];
+                    let v = |k: usize| [p[k][0], *y, p[k][1]];
+                    let of = Part::Level { asphalt: *asphalt };
+                    buf.extend((2..p.len()).map(|k| ([v(0), v(k - 1), v(k)], of)));
+                    crate::decks::middle(p)
                 }
                 Src::Fill { wall, seg } => {
                     let (w, bf) = &self.fills[wall as usize];

@@ -33,6 +33,7 @@ mod made;
 pub mod backfill;
 pub mod brick_zip;
 pub mod bricks;
+pub mod decks;
 pub mod format;
 pub mod globe;
 pub mod ground;
