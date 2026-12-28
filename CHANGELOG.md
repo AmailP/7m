@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
+  pavement leaves room. A rounding error had kept them empty.
 - The globe opens above your car, which has a blue dot, near enough to see where you are, with
   no place chosen (it opened on the whole earth, or where you had left it). Cmd-C (Ctrl-C on
   Windows and Linux) copies the place chosen there, or the car's, as `38.026285, 14.027063`.
