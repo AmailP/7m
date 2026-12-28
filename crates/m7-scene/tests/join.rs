@@ -10,7 +10,7 @@ mod solids;
 
 use made::*;
 use on_paving::{crossings, standing};
-use m7_open_format::{frame_of, paving, Area, Far, Ground, Nodes, Paving, Step, Top, NODE};
+use m7_open_format::{frame_of, Area, Far, Ground, Nodes, Step, Top, NODE};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Wall, NO_SEA};
@@ -1763,14 +1763,9 @@ fn east_side(a: Cell) -> (P2, Cell) {
 /// Two bricks side by side, each from the parts of a map and of a ground that both have, and the
 /// pieces of junctions each made for both.
 fn side_by_side(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy) -> ([Scene; 2], [Vec<join::Piece>; 2]) {
-    side_by_side_paved(c, map, h, [Vec::new(), Vec::new()])
-}
-
-/// The same, the ground of each with this paving.
-fn side_by_side_paved(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy, paved: [Vec<Paving>; 2]) -> ([Scene; 2], [Vec<join::Piece>; 2]) {
     let maps = shared(&c, map);
     let maps = [(c[0], &maps[0]), (c[1], &maps[1])];
-    let grounds = [0, 1].map(|i| Ground { paved: paved[i].clone(), ..ground(c[i], h, |_| 0.0, |_| None) });
+    let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
     let rims = [0, 1].map(|i| Rim::of(c[i], &grounds[i]));
     let held = [[&rims[1]], [&rims[0]]];
     let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into() });
@@ -2361,67 +2356,6 @@ fn a_square_in_setts_is_stone_past_a_streets_end() {
         }
     }
     assert_eq!(at(80.0, 1.0), Surface::Asphalt);
-}
-
-/// A sand beach with ground a rule says is paved, over the line between two bricks and with no road on it: it is
-/// that surface to its edge, on the ground as it was measured, the same from both bricks and as the outline
-/// uncut; beside it the sand is as it was.
-#[test]
-fn paved_ground_of_a_rule_is_paved_over_two_bricks() {
-    use m7_scene::terrain::Surface;
-    let a = cell();
-    let ([x, z], other) = east_side(a);
-    let h = |p: P2| Some(4.0 + 0.02 * (p[0] - x) - 0.01 * (p[1] - z));
-    let beach = Land { kind: land::SAND, tags: Tags::default(), rings: vec![ring([x - 200.0, z - 200.0], [x + 200.0, z + 200.0])] };
-    let map = Brick { land: vec![beach], ..Default::default() };
-    // (the same with a street into it beside the line: its corners with the paving are rounded there)
-    let mut street = through(1, &(0..=6).map(|i| [x + 4.0, z - 120.0 + 20.0 * i as f64]).collect::<Vec<_>>());
-    street.ways[0].tags = tags(&[(key::WIDTH, 500), (key::SURFACE, surface::ASPHALT)]);
-    let with_street = Brick { roads: vec![street], ..map.clone() };
-    // (no side of it square to the line; given clockwise and the other way round)
-    let mut outline: [P2; 4] = [[-31.0, -22.0], [27.0, -13.0], [35.0, 19.0], [-24.0, 26.0]].map(|p| [x + p[0], z + p[1]]);
-    let cm = |r: &[P2]| r.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect::<Vec<_>>();
-    for (of, felt) in [(paving::Surface::Asphalt, Surface::Asphalt), (paving::Surface::Setts, Surface::Stone)] {
-        outline.reverse();
-        let part = |c: Cell| vec![Paving { outline: cm(&Cutter::new(&frame_of(c), c).ring(&outline)), surface: of }];
-        // (against the outline uncut: what the two parts are to come to)
-        let both = |map: &Brick| {
-            let (two, _) = side_by_side_paved([a, other], map, h, [part(a), part(other)]);
-            let ([one, _], _) = side_by_side_paved([a, other], map, h, [vec![Paving { outline: cm(&outline), surface: of }], Vec::new()]);
-            assert!(!one.patches.is_empty() && two[0].patches.len() == one.patches.len());
-            for w in &one.patches {
-                let v = two[0].patches.iter().find(|v| (v.x0, v.z0) == (w.x0, w.z0)).expect("the same squares");
-                let off = v.sdf.iter().zip(&w.sdf).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
-                assert!(off < 0.06, "the paving's edge is {off} m off in a square, {} roads", map.roads.len());
-            }
-            two
-        };
-        both(&with_street);
-        let [mut p, mut q] = both(&map);
-        let (t, w) = (join::set_down(&mut p), join::set_down(&mut q));
-        let from_edge = |p: P2| (0..4).map(move |i| { let (a, b) = (outline[i], outline[(i + 1) % 4]); ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / (b[0] - a[0]).hypot(b[1] - a[1]) });
-        let turn = from_edge([x, z]).next().unwrap().signum();
-        let (mut on, mut beside) = (0, 0);
-        for (i, k) in (-60..=60).flat_map(|i| (-60..=60).map(move |k| (i, k))) {
-            let at = [x + 0.77 * i as f64, z + 0.77 * k as f64];
-            let inset = from_edge(at).map(|d| d * turn).fold(f64::MAX, f64::min);
-            for s in [&t, &w] {
-                let is = s.surface(at[0], at[1]).0;
-                if inset > 0.3 {
-                    assert_eq!(is, felt, "{inset:.1} m in, {:.1} m past the line", at[0] - x);
-                    on += 1;
-                } else if inset < -6.0 {
-                    assert_eq!(is, Surface::Ground(Cover::Sand), "{inset:.1} m out");
-                    beside += 1;
-                }
-                if inset.abs() > 0.3 {
-                    let y = s.height_at_bare(at[0], at[1]);
-                    assert!((y - h(at).unwrap()).abs() < 0.03, "{y:.3} not {:.3}, {inset:.1} m in", h(at).unwrap());
-                }
-            }
-        }
-        assert!(on > 2000 && beside > 2000, "{on} {beside}");
-    }
 }
 
 /// A level platform of the rules stands over the brick's ground and over nothing measured: a wheel is

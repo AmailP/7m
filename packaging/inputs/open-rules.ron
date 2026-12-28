@@ -1,6 +1,6 @@
 // Rules over the heights, for the CC Baker (docs/superpowers/specs/2026-12-27-rule-files-design.md).
 (
-    drawn_from: "The lidar alone (coast/ground, coast/surface): what stands more than 2.5 m over the ground, wall to wall, between the shore, the foot of the rock and the wider streets in the south. The paved ground: the level terrace at 2.5 to 3.3 m between the fronts that stand over it in the west and the step of 0.4 m and more down to the beach in the east, read off the two grids node by node. That it is paved the heights do not show: it is our own statement.",
+    drawn_from: "The lidar alone (coast/ground, coast/surface): what stands more than 2.5 m over the ground, wall to wall, between the shore, the foot of the rock and the wider streets in the south.",
     areas: [
         (
             label: "the old town of Cefalù",
@@ -43,24 +43,6 @@
             top_m: 90.0,
             thick_m: 4.0,
             surface: "concrete",
-        ),
-    ],
-    // A terrace over a beach: level and edged by a step in the heights, paved by our word.
-    paved: [
-        (
-            label: "the terrace over the beach where the coast run starts",
-            surface: "asphalt",
-            outline: [
-                (38.01084, 14.25086),
-                (38.01084, 14.25094),
-                (38.01078, 14.25098),
-                (38.01072, 14.25102),
-                (38.01068, 14.25107),
-                (38.01062, 14.25114),
-                (38.01060, 14.25114),
-                (38.01060, 14.25089),
-                (38.01072, 14.25087),
-            ],
         ),
     ],
 )

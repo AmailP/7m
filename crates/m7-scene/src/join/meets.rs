@@ -19,8 +19,6 @@ use crate::format::{paint, surf, Island, Paint};
 use crate::world::grow;
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
-use m7_open_format::paving::Surface;
-use m7_open_format::Paving;
 use m7_osm_format::{key, land, thing};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -68,14 +66,9 @@ pub fn box_of(q: Square) -> [f64; 4] {
     [q.0 as f64 * SIDE, (q.0 + 1) as f64 * SIDE, q.1 as f64 * SIDE, (q.1 + 1) as f64 * SIDE]
 }
 
-/// A paved square or a car park, or a brick's part of ground a rule says is paved.
+/// A paved square or a car park.
 pub struct Paved {
     pub ring: Vec<P2>,
-    /// The pieces of the line where the paving ends, round it: the ring's own. Of a part: those of the parts it
-    /// goes on in too, and none along the line between two of them.
-    edges: Vec<[P2; 2]>,
-    /// Of a part: which paving it is of, one number for all of them.
-    whole: Option<u32>,
     /// `surf::*`.
     pub surface: u8,
     /// A square for people on foot, no car park.
@@ -91,43 +84,6 @@ pub struct Piece {
     pub sdf: Vec<f32>,
     pub islands: Vec<Island>,
     pub paint: Vec<Paint>,
-}
-
-/// The pieces of a ring's line.
-fn sides(ring: &[P2]) -> Vec<[P2; 2]> {
-    (0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()]]).collect()
-}
-
-/// From a place to the nearest of these pieces of a line; [`MOST`] and more: that.
-fn to_edge(p: P2, edges: &[[P2; 2]]) -> f64 {
-    edges.iter().map(|e| to_piece(p, e[0], e[1])).fold(MOST, f64::min)
-}
-
-/// The parts of the ground the rules say is paved, each a little over its cell's sides: a side that lies in the
-/// part beside it is no edge of the paving.
-fn by_rule(all: &[Paving]) -> Vec<Paved> {
-    let mut rings: Vec<(Vec<P2>, Surface)> = all.iter().map(|p| (metres(&p.outline), p.surface)).collect();
-    // (one way round, as an edge's way out goes by it)
-    rings.iter_mut().filter(|r| area(&r.0) < 0.0).for_each(|r| r.0.reverse());
-    let mid = |e: &[P2; 2]| [0, 1].map(|d| 0.5 * (e[0][d] + e[1][d]));
-    let lies = |e: &[P2; 2], n: usize| inside(&rings[n].0, mid(e));
-    let own: Vec<Vec<[P2; 2]>> = rings.iter().map(|r| sides(&r.0)).collect();
-    let goes_on = |a: usize, b: usize| a != b && rings[a].1 == rings[b].1 && own[a].iter().any(|e| lies(e, b));
-    let mut whole: Vec<usize> = (0..rings.len()).collect();
-    for _ in 0..rings.len() {
-        let next = (0..rings.len()).map(|a| (0..rings.len()).filter(|&b| goes_on(a, b) || goes_on(b, a)).map(|b| whole[b]).fold(whole[a], usize::min)).collect();
-        if whole == next {
-            break;
-        }
-        whole = next;
-    }
-    let edges = |a: usize| {
-        let all: Vec<usize> = (0..rings.len()).filter(|&b| whole[b] == whole[a]).collect();
-        all.iter().flat_map(|&b| own[b].iter().filter(|e| !all.iter().any(|&c| c != b && lies(e, c))).copied().collect::<Vec<_>>()).collect()
-    };
-    (0..rings.len())
-        .map(|a| Paved { ring: rings[a].0.clone(), edges: edges(a), whole: Some(whole[a] as u32), surface: if rings[a].1 == Surface::Setts { surf::STONE } else { surf::ASPHALT }, on_foot: false })
-        .collect()
 }
 
 /// The roads and junctions round a brick in plan.
@@ -147,9 +103,8 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// From the brick's own map and those round it, and what the rules say is paved there. `bricks`: those there
-    /// are, in its frame.
-    pub fn new(c: Cell, maps: &Maps, by_rules: &[Paving], bricks: BTreeSet<Cell>) -> Plan {
+    /// From the brick's own map and those round it. `bricks`: those there are, in its frame.
+    pub fn new(c: Cell, maps: &Maps, bricks: BTreeSet<Cell>) -> Plan {
         let frame = m7_osm_format::frame_of(c);
         let b = grow(frame.bbox(c), REACH);
         let houses = Outlines::new(maps, grow(b, 20.0));
@@ -168,13 +123,8 @@ impl Plan {
             }
             if near.find(at).iter().any(|r| roads[*r].pts.iter().zip(&roads[*r].off_ground).any(|(p, off)| !off && meet(bounds([p]), at) && inside(&ring, *p))) {
                 rects.push(on_net(grow(at, ROUND)));
-                paved.push(Paved { edges: sides(&ring), whole: None, ring, surface: paving(l.tags.get(key::SURFACE), l.kind == land::SQUARE), on_foot: l.kind == land::SQUARE });
+                paved.push(Paved { ring, surface: paving(l.tags.get(key::SURFACE), l.kind == land::SQUARE), on_foot: l.kind == land::SQUARE });
             }
-        }
-        // (with no road on it too: the map leaves such a square to its cover, a rule says it is paved)
-        for q in by_rule(by_rules).into_iter().filter(|q| meet(bounds(&q.ring), b)) {
-            rects.push(on_net(grow(bounds(&q.ring), ROUND)));
-            paved.push(q);
         }
         // (whichever brick asks, the same one after the other)
         rects.sort_by(|a, b| a.iter().zip(b).fold(std::cmp::Ordering::Equal, |o, (x, y)| o.then(x.total_cmp(y))));
@@ -217,9 +167,9 @@ impl Plan {
     /// more: that).
     pub fn paving(&self, p: P2) -> f64 {
         let one = |n: &u32| {
-            let q = &self.paved[*n as usize];
-            let d = to_edge(p, &q.edges);
-            if inside(&q.ring, p) { -d } else { d }
+            let ring = &self.paved[*n as usize].ring;
+            let d = (0..ring.len()).map(|i| to_piece(p, ring[i], ring[(i + 1) % ring.len()])).fold(MOST, f64::min);
+            if inside(ring, p) { -d } else { d }
         };
         self.squares.get(&square_of(p)).into_iter().flatten().map(one).fold(MOST, f64::min)
     }
@@ -229,7 +179,7 @@ impl Plan {
     pub fn stands_on(&self, p: P2, r: f64) -> bool {
         self.squares.get(&square_of(p)).into_iter().flatten().any(|n| {
             let q = &self.paved[*n as usize];
-            let edge = q.edges.iter().any(|e| to_piece(p, e[0], e[1]) <= r);
+            let edge = (0..q.ring.len()).any(|i| to_piece(p, q.ring[i], q.ring[(i + 1) % q.ring.len()]) <= r);
             edge || q.on_foot && inside(&q.ring, p)
         })
     }
@@ -263,8 +213,8 @@ impl Plan {
         };
         self.metres.get(&q).is_some_and(|v| v.iter().any(road))
             || self.squares.get(&q).is_some_and(|v| v.iter().any(|n| {
-                let q = &self.paved[*n as usize];
-                inside(&q.ring, p) && q.edges.iter().all(|e| to_piece(p, e[0], e[1]) > IN)
+                let ring = &self.paved[*n as usize].ring;
+                inside(ring, p) && (0..ring.len()).all(|i| to_piece(p, ring[i], ring[(i + 1) % ring.len()]) > IN)
             }))
     }
 
@@ -443,9 +393,7 @@ impl Plan {
             net.road(r, &self.roads[r as usize], i as usize);
         }
         for &n in self.squares.get(&q).into_iter().flatten() {
-            // (the parts of one paving are one: no corner is rounded between them)
-            let q = &self.paved[n as usize];
-            net.square(self.roads.len() as u32 + q.whole.map_or(n, |w| self.paved.len() as u32 + w), q);
+            net.square(self.roads.len() as u32 + n, &self.paved[n as usize].ring);
         }
         net.rounded()
     }
@@ -776,14 +724,14 @@ impl Net {
         }
     }
 
-    fn square(&mut self, who: u32, q: &Paved) {
-        let sign = area(&q.ring).signum();
-        for (n, p) in self.each(grow(bounds(&q.ring), MOST)) {
-            let to = |e: &[P2; 2]| to_piece(p, e[0], e[1]);
-            let Some(e) = q.edges.iter().min_by(|a, b| to(a).total_cmp(&to(b))) else { continue };
-            let [a, b] = *e;
+    fn square(&mut self, who: u32, ring: &[P2]) {
+        let sign = area(ring).signum();
+        for (n, p) in self.each(grow(bounds(ring), MOST)) {
+            let to = |i: usize| to_piece(p, ring[i], ring[(i + 1) % ring.len()]);
+            let Some(i) = (0..ring.len()).min_by(|a, b| to(*a).total_cmp(&to(*b))) else { continue };
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
             let l = dist(a, b).max(1e-9);
-            let d = if inside(&q.ring, p) { -to(e) } else { to(e) };
+            let d = if inside(ring, p) { -to(i) } else { to(i) };
             if d < MOST {
                 self.put(n, who, d, [(b[1] - a[1]) / l * sign, (a[0] - b[0]) / l * sign]);
             }
@@ -944,7 +892,7 @@ mod tests {
 
     fn made(roads: Vec<Road>, houses: Vec<Line>) -> Made {
         let map = Brick { roads, houses, ..Default::default() };
-        let p = Plan::new(cell(), &[(cell(), &map)], &[], BTreeSet::from([cell()]));
+        let p = Plan::new(cell(), &[(cell(), &map)], BTreeSet::from([cell()]));
         let all = p.touched([-1e9, 1e9, -1e9, 1e9]);
         let v = p.pieces(&all);
         Made(p, v)

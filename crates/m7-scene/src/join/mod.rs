@@ -208,7 +208,7 @@ impl Base {
         let near = Near::of(c);
         let map = round::map(c, r.maps);
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
-        let plan = Plan::new(c, r.maps, &land.ground.paved, r.bricks);
+        let plan = Plan::new(c, r.maps, r.bricks);
         // (the main roads first: the terrain lets a road's bank lie on those after it)
         let mut laid: Vec<_> = held(&plan.roads, &near);
         laid.sort_by_key(|r| r.class);

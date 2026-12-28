@@ -83,7 +83,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | Module | From | Makes |
 | --- | --- | --- |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
-| `meets` | the roads in plan, the paved ground of the rules in `open/` | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
+| `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
 | `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |

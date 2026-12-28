@@ -47,7 +47,7 @@ use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_cells::{geo, geo::FRAME_LEVEL};
 use m7_inputs::{Form, Inputs, Takes};
-use m7_open_format::{frame_of, platform, Area, Far, Ground, Nodes, Object, Paving, Platform, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, LICENCE, NODE, NONE, POSTS};
+use m7_open_format::{frame_of, platform, Area, Far, Ground, Nodes, Object, Platform, Step, Top, FAR_LEVEL, FAR_NODE, FOLDER, LICENCE, NODE, NONE, POSTS};
 use rules::Rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -126,11 +126,6 @@ fn cut_step(s: &Step, c: &Cutter) -> Vec<Step> {
 /// The part of an area of the rules in a cell; None: none of it.
 fn cut_area(a: &rules::Area, f: &S2Frame, c: &Cutter) -> Option<Area> {
     cut_outline(&a.outline, f, c).map(|outline| Area { outline, houses_from_lidar: a.houses_from_lidar })
-}
-
-/// The same of an outline of paved ground.
-fn cut_paving(p: &rules::Paved, f: &S2Frame, c: &Cutter) -> Option<Paving> {
-    cut_outline(&p.outline, f, c).map(|outline| Paving { outline, surface: p.surface })
 }
 
 /// The part of a rule's outline in a cell [cm]; None: none of it.
@@ -401,8 +396,6 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     let mut without = BTreeSet::new();
     // (of each area of the rules, whether it has measured ground, and something that stands on it)
     let mut met = vec![[false; 2]; sources.1.areas.len()];
-    // (and of each paved outline whether it has measured ground)
-    let mut laid = vec![false; sources.1.paved.len()];
     for group in groups(&regions) {
         let mine: Vec<&Region> = group.iter().map(|&n| &regions[n]).collect();
         // (the group is read whole or not at all: what a brick holds cannot hang on which
@@ -460,14 +453,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                         areas.push(part);
                     }
                 }
-                let mut paved = Vec::new();
-                for (p, laid) in sources.1.paved.iter().zip(&mut laid) {
-                    if let Some(part) = cut_paving(p, &f, &cut) {
-                        *laid |= any_in(&nodes, &part.outline);
-                        paved.push(part);
-                    }
-                }
-                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps, areas, paved }.object(c), wide.object(c)]);
+                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps, areas }.object(c), wide.object(c)]);
                 let b = f.bbox(c);
                 round.extend(f.cells_meeting([b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
             }
@@ -506,7 +492,6 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     };
     let mut idle: Vec<String> = sources.1.areas.iter().zip(&met).filter_map(nothing).collect();
     idle.extend(sources.1.platforms.iter().zip(&stood).filter(|(_, stood)| !**stood).map(|(p, _)| format!("{}: in none of the bricks baked here", p.label)));
-    idle.extend(sources.1.paved.iter().zip(&laid).filter(|(_, laid)| !**laid).map(|(p, _)| format!("{}: no measured ground in it, in the bricks baked here", p.label)));
     Ok(Compiled { objects, without, empty, idle })
 }
 

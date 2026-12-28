@@ -20,7 +20,7 @@ bin=${CARGO_TARGET_DIR:-target}/release
 at=tools/made-up-area lists=tools/made-up-area/lists
 
 echo '{"drawn_from": "nothing: no rule", "elements": []}' > "$tmp/osm-edits.json"
-echo '(drawn_from: "nothing: no rule", areas: [], platforms: [], paved: [])' > "$tmp/open-rules.ron"
+echo '(drawn_from: "nothing: no rule", areas: [], platforms: [])' > "$tmp/open-rules.ron"
 for set in told plain; do
   rules=$lists; [ "$set" = told ] || rules=$tmp
   mkdir "$tmp/$set"

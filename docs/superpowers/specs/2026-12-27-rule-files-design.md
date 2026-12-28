@@ -35,7 +35,7 @@ Which houses are too tall for a row, how wide its fronts are and which colours t
 
 ## Over the heights: `open-rules.ron`
 
-`(drawn_from: "...", areas: [...], platforms: [...], paved: [...])`. An area has a `label` for the reader, an `outline` (latitude and longitude of its corners in turn, the last joined to the first)
+`(drawn_from: "...", areas: [...], platforms: [...])`. An area has a `label` for the reader, an `outline` (latitude and longitude of its corners in turn, the last joined to the first)
 and what is switched on in it:
 
 | Switch | In the area |
@@ -56,36 +56,22 @@ There is no field for a number of the map.
 
 What stands on it is not said here.
 
-`paved: [...]` (`[]`: none) says that a piece of ground is paved. The heights show where ground is level and where it ends in a step,
-not what it is made of: the outline is drawn from them, and that it is paved is our own statement. `drawn_from` says both. The ground keeps its measured heights. All its fields are asked for:
-
-| Field | |
-|---|---|
-| `label` | for the reader of the file |
-| `outline` | its corners in turn, latitude and longitude; 250 m at most north to south and east to west |
-| `surface` | `asphalt` or `setts` |
-
 ## What the bakers write
 
 | Rule | In the brick | Size |
 |---|---|---|
 | houses' tag | on the house itself, as what the map says of it: one more key. The outline is not stored | 2 to 4 bytes a tag before packing (estimate) |
 | `houses_from_lidar` | a section of its own in the ground: the outline, cut at the cell's sides, and its switches | about 4 bytes a corner (estimate) |
-| paved ground | a section of its own in the ground: the outline, cut at the cell's sides, and its surface | about 4 bytes a corner (estimate) |
 | a platform | an object of its own (`platforms`) in each brick it lies in: its outline, cut at the cell's sides, its top, thickness and surface | about 100 bytes (estimate) |
 
 A brick with a platform is there where nothing was measured too, with an empty ground.
-These sections are there only where they say something, and so are the tags: a brick without a rule has the bytes it has without the file.
+The section is there only where it says something, and so are the tags: a brick without a rule has the bytes it has without the file.
 
 ## What the join does with them
 
 - It takes a house's look from the house's tags.
 - The open baker cannot know which houses the map has, so it writes a plain mark on the ground. The join cuts the houses, as only it has the map's
   streets, houses and walls beside the heights. It reads the marks of the brick and of those beside it, so both bricks of a line come to the same.
-
-- It lays a rule's paving out with the junctions, as a car park of the map that a road enters. It is part of the ground's own object for this:
-  the paving is needed while the roads of the brick and of those beside it are laid out, when the join has their grounds at hand and no platforms yet. The parts of
-  one outline in two bricks are one paving, with no edge along the line between them.
 
 ## What is said aloud
 
