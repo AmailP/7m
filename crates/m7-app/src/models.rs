@@ -1126,6 +1126,8 @@ fn lot_said(files: &Registry) -> Option<String> {
 pub struct Registry {
     parked: Vec<(VehicleKind, Parked)>,
     cars: Vec<DrivenCar>,
+    /// The cars whose file is one of a folder's, on trial.
+    tried: Vec<CarKind>,
 }
 
 impl Registry {
@@ -1141,6 +1143,11 @@ impl Registry {
     pub fn vehicle(&self, kind: VehicleKind, colour: usize, wheels: bool) -> Option<VehicleMesh> {
         let (_, p) = self.parked.iter().find(|(k, _)| *k == kind)?;
         Some(p.vehicle(colour, wheels))
+    }
+
+    /// Whether the car's file is one on trial (`--models`), not the game's own.
+    pub fn tried(&self, kind: CarKind) -> bool {
+        self.tried.contains(&kind)
     }
 
     /// The driven car from its file, if there is one for it (`car_view`).
@@ -1554,12 +1561,13 @@ fn registry(
             let (p, said) = parked_from(kind, name, bytes)?;
             Ok(((kind, p), said))
         }),
-        cars: Vec::new(),
+        ..Default::default()
     };
     let own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
     let tried: Vec<usize> = (cars.iter().filter(|f| f.bytes.tried()))
         .map(|f| f.index)
         .collect();
+    out.tried = tried.iter().map(|i| CarKind::ALL[*i]).collect();
     let both = load_each(cars, &mut wrong, |i, name, bytes| {
         car_from(CarKind::ALL[i], name, bytes, &own, tried.contains(&i))
     });

@@ -6,6 +6,7 @@
   as you left it.
 - A note keeps the last minute you drove, a `.csv` beside its picture; `7m --replay` drives it again from where it began,
   in the car it was driven in.
+- A timed run in a car model on trial (`--models`) is shown and not saved; the card says why.
 - The screen stays on while you drive or watch a replay (macOS, Windows and Linux).
 - The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
   quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most

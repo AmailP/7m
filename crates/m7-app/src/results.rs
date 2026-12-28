@@ -176,7 +176,12 @@ pub enum Verdict {
     FirstTime { new_record: bool },
     /// Slower than the car's best by this much [s].
     Off { by: f64 },
+    /// Driven with a car model on trial: shown, not kept (`course_run::Runs::trial`).
+    OnTrial,
 }
+
+/// Why a run with a car model on trial is not kept.
+pub const ON_TRIAL: &str = "MODEL ON TRIAL";
 
 /// What a run's total comes to against the car's best and the place's record, both as they
 /// were before the run.
@@ -341,6 +346,9 @@ pub fn finish_card(
                 c.push(CardLine::new(Style::Verdict, record));
             }
         }
+        Verdict::OnTrial => {
+            c.push(CardLine::new(Style::Verdict, format!("NOT SAVED: {ON_TRIAL}")));
+        }
         Verdict::Off { by } => {
             c.push(CardLine::new(
                 Style::Note,
@@ -372,12 +380,14 @@ pub enum LapTag {
     VisitBest { gain: f64 },
     CarBest { gain: Option<f64> },
     Record { gain: Option<f64> },
+    OnTrial,
 }
 
 /// The tag a lap earns from the verdict its total got and the visit's best before it.
 pub fn lap_tag(v: &Verdict, visit_best_before: Option<f64>, total: f64) -> LapTag {
     match v {
         Verdict::NoTime { skipped } => LapTag::NoTime { skipped: *skipped },
+        Verdict::OnTrial => LapTag::OnTrial,
         Verdict::NewRecord { gain, .. } => LapTag::Record { gain: *gain },
         Verdict::FirstTime { new_record: true } => LapTag::Record { gain: None },
         Verdict::NewBest { gain, .. } => LapTag::CarBest { gain: Some(*gain) },
@@ -421,6 +431,9 @@ pub fn lap_card(place: Place, lap: &Lap, tag: LapTag) -> Vec<CardLine> {
         LapTag::None => {}
         LapTag::NoTime { skipped } => {
             c.push(CardLine::new(Style::Verdict, missed_word(place, skipped)))
+        }
+        LapTag::OnTrial => {
+            c.push(CardLine::new(Style::Verdict, format!("NOT SAVED: {ON_TRIAL}")))
         }
         LapTag::VisitBest { gain } => c.push(gained("BEST LAP", Some(gain))),
         LapTag::CarBest { gain } => c.push(gained("NEW BEST", gain)),

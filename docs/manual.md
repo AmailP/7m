@@ -974,6 +974,8 @@ to the lot's wall.
   and `record    1:39.0 · Anna · il Camoscio · 12 Dec`, the record being the best of
   all cars' bests in that place. A file from an earlier version loads; its bests show a
   dash for the name and the date until they are beaten.
+  A run in a car model on trial (`7m --models`) shows its time and is not kept, nor is its
+  ghost: the card says `NOT SAVED: MODEL ON TRIAL`.
 - **The ghost.** The best run is recorded, and drives along on your next one: the same car,
   see-through, from the moment your clock starts, on every lap again. It is a picture only:
   no contact, no sound, no shadow, and it fades out where it comes within 6 m of your car.

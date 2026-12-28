@@ -1167,7 +1167,8 @@ environment; the option wins) is for trying a file of one's own: a parked kind i
 from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car it is,
 `DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)), everywhere
 the kind is parked: the lot and the roadsides, the merged mesh of `low`, `--show-vehicle`.
-What the folder does not have is the game's own. A folder that is not there, or has no model
+What the folder does not have is the game's own. A timed run in a car whose file is the folder's is
+shown and not saved, its ghost neither, and the card says so (`course_run::Runs::trial`). A folder that is not there, or has no model
 in it, stops the run, as a file that breaks the rules does: no run builds a model in code in
 a file's place:
 
