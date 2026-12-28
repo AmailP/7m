@@ -283,8 +283,10 @@ fn ground_beside_a_lake_is_drawn() {
     use m7_scene::{format::Water, lattice::Dense, lattice::Lattice, Cover};
     let m = made::middle(made::cell());
     let (high, hollow, pond, lower) = ([-180.0, -20.0, -80.0, 80.0], [20.0, 90.0, -80.0, 80.0], [40.0, 70.0, -50.0, -10.0], [100.0, 230.0, -80.0, 80.0]);
+    // (the pond lies a metre lower than the hollow, whose floor stays dry)
+    let basin = [pond[0] - 6.0, pond[1] + 6.0, pond[2] - 6.0, pond[3] + 6.0];
     let within = |p: [f64; 2], b: [f64; 4]| (b[0]..=b[1]).contains(&(p[0] - m[0])) && (b[2]..=b[3]).contains(&(p[1] - m[1]));
-    let height = |p: [f64; 2]| Some(if within(p, high) { 20.0 } else if within(p, hollow) { 14.0 } else if within(p, lower) { 12.0 } else { 22.0 });
+    let height = |p: [f64; 2]| Some(if within(p, high) { 20.0 } else if within(p, basin) { 13.0 } else if within(p, hollow) { 14.0 } else if within(p, lower) { 12.0 } else { 22.0 });
     let water = |id: u64, b: [f64; 4]| m7_osm_format::Water { id, tags: Default::default(), rings: vec![made::ring([m[0] + b[0], m[1] + b[2]], [m[0] + b[1], m[1] + b[3]])] };
     let map = m7_osm_format::Brick { roads: vec![made::road([m[0] - 200.0, m[1] + 120.0], 400)], waters: vec![water(5, high), water(6, lower), water(7, pond)], ..Default::default() };
     let mut s = made::joined(&map, &made::ground(made::cell(), height, |_| 0.0, |_| None));
@@ -322,7 +324,7 @@ fn ground_beside_a_lake_is_drawn() {
                 tops(&m).iter().for_each(|tri| r.add(tri, [0.0, 0.0]));
             }
             for (p, n) in (0..r.nz).flat_map(|k| (0..r.nx).map(move |i| (i, k))).map(|(i, k)| (r.at(i, k), r.n[k * r.nx + i])).filter(|q| q.1 >= 0) {
-                dry += (within(p, hollow) && !within(p, pond) && t.height_at_bare(p[0], p[1]) < 15.0) as usize;
+                dry += (within(p, hollow) && road.scene.cover.at(p[0], p[1]) != Cover::Sea && t.height_at_bare(p[0], p[1]) < 15.0) as usize;
                 small += within(p, pond) as usize;
                 second += within(p, lower) as usize;
                 if n == 0 && within(p, high) && surface(p) == Some(20.0) {

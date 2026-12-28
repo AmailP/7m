@@ -1248,38 +1248,33 @@ pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
     t.water_near(x, z).unwrap_or(t.sea_level())
 }
 
-/// The level of the lake whose surface lies over all of these points' box, the lowest where there are more; `None`
-/// where any of it is dry. By the lakes' own water cells, the ones their surfaces are drawn from (`lake_quads`):
-/// ground beside a lake may lie under its level and be dry, or be another, lower lake's.
-fn lake_over(t: &SceneTerrain, pts: &[Vec3]) -> Option<f64> {
+/// Whether all of these points' box lies in a lake with its surface at the lake's own level. By the terrain's water
+/// cells, of one making with the far view's water the surfaces are drawn over (`lake_quads`): ground beside a lake
+/// may lie under its level and be dry, or be a small pond the cells do not have, or another, lower lake's, over
+/// which the higher one's surface hangs.
+fn in_lake(t: &SceneTerrain, pts: &[Vec3]) -> bool {
     let step = t.water_cells().cell;
     let span = |v: fn(&Vec3) -> f64| {
         let (a, b) = pts.iter().map(v).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
         let n = ((b - a) / step).ceil().max(1.0) as usize;
         (0..=n).map(move |i| a + (b - a) * i as f64 / n as f64)
     };
-    let mut low = f64::INFINITY;
-    for x in span(|p| crate::meshes::wx(p.x)) {
-        for z in span(|p| crate::meshes::wz(p.z)) {
-            low = low.min(t.lake_at(x, z)?);
-        }
-    }
-    Some(low)
+    let own = |x: f64, z: f64| t.lake_at(x, z).is_some_and(|l| t.water_near(x, z) == Some(l as f32 as f64));
+    span(|p| crate::meshes::wx(p.x)).all(|x| span(|p| crate::meshes::wz(p.z)).all(|z| own(x, z)))
 }
 
 /// Whether ground through these points, `y` at its highest or middle, is bed too deep to see: more than `DEEP`
-/// under the surface over it. `water` is the level there (`water_level`), of the sea or, with `lake`, of the highest
-/// lake near. The sea's surface runs on under the land; a lake's is over its own cells, at `water`, so over a lake
-/// that lies much lower it hangs in the air, and the bed stays drawn.
+/// under the surface over it. `water` is the level there (`water_level`), a lake's or the sea's, whose surface runs
+/// on under the land.
 fn deep_bed(t: &SceneTerrain, water: f64, lake: bool, pts: &[Vec3], y: f32) -> bool {
-    y < water as f32 - DEEP && (!lake || lake_over(t, pts).is_some_and(|l| y < l as f32 - DEEP && water - l < DEEP as f64))
+    y < water as f32 - DEEP && (!lake || in_lake(t, pts))
 }
 
 /// The surfaces of the scene's lakes and reservoirs, each flat at its own level, as
 /// quads: inside the scene's grid over the land cover's water cells (4 m squares; the game
 /// builds them from a far view's scene, whose cover and water have 16 m nodes) and the cells
 /// round them, at the level of the highest lake near (`SceneTerrain::water_near`), outside it
-/// over the coarse water cells (`Scene::water`, 60 m). The quads
+/// over the coarse water cells (`Scene::water`). The quads
 /// reach a cell past the water: the shore is where the ground rises through them. Inside
 /// the grid's box, where the ground has no data (between two areas of scene bricks: the
 /// grid of their joined header spans both) the coarse cells draw them, as outside it.
