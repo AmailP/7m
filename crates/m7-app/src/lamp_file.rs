@@ -16,6 +16,7 @@
 //! alone is no lamp's figure: how many times stronger the high beam is drawn at night.
 
 use crate::data_file::{self, join, key, FileError, Reader, Seg};
+use crate::lamp_supply::{Crank, Supply};
 use bevy::prelude::LinearRgba;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -215,6 +216,7 @@ pub struct Says {
     pub stop: Option<Beam>,
     pub turn: Option<Beam>,
     pub flash: Option<Flash>,
+    pub supply: Option<Supply>,
 }
 
 /// The lit faces' colours, as drawn.
@@ -272,7 +274,7 @@ pub fn says(name: &str, kind: usize, extras: Option<&Value>) -> Result<Says, Str
     let said: Vec<(&String, &Value)> = (extras.and_then(Value::as_object).into_iter().flatten())
         .filter(|(k, _)| k.starts_with("m7_"))
         .collect();
-    let beam = |k: &str| k != FLASH;
+    let beam = |k: &str| k != FLASH && k != SUPPLY;
     if said.iter().any(|(k, _)| beam(k)) {
         let of = all.as_object_mut().expect("read");
         of.retain(|k, _| !beam(k) || said.iter().any(|(s, _)| *s == k));
@@ -314,6 +316,8 @@ fn lay_over(to: &mut Value, v: &Value, path: &str) -> Result<(), (String, String
 }
 
 const FLASH: &str = "m7_flash";
+/// What feeds the car's lamps; `null` in the game's file, for lamps that are always the same.
+const SUPPLY: &str = "m7_supply";
 
 /// An object of the file and its path.
 struct At<'r, 'v> {
@@ -498,7 +502,67 @@ impl<'v> At<'_, 'v> {
                     lit: f.num("lit", 0.1, 0.9)?,
                 })
             })?,
+            supply: match self.v.get(SUPPLY) {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(self.part(SUPPLY)?.supply()?),
+            },
         })
+    }
+
+    /// Every figure is the car's to say.
+    fn supply(&self) -> Result<Supply, FileError> {
+        self.only(&[
+            "starts", "dies", "reaches", "inner", "field", "amps", "volts", "load", "rest", "ohms",
+            "sag", "lift", "shared", "wire", "coil", "henry", "dwell", "uneven", "kelvin", "crank",
+        ])?;
+        let starts = self.num("starts", 100.0, 10_000.0)?;
+        // (Cars of 12 V: the beams are for them.)
+        let volts = self.num("volts", 12.0, 16.0)?;
+        Ok(Supply {
+            starts,
+            dies: self.num("dies", 0.0, starts - 10.0)?,
+            reaches: self.num("reaches", 11.0, volts)?,
+            inner: self.num("inner", 0.01, 2.0)?,
+            field: self.num("field", 0.001, 1.0)?,
+            amps: self.num("amps", 0.0, 300.0)?,
+            volts,
+            load: self.num("load", 0.0, 100.0)?,
+            rest: self.num("rest", 10.0, volts.min(13.7) - 0.2)?,
+            ohms: self.num("ohms", 0.0, 1.0)?,
+            sag: self.num("sag", 0.0, 3.0)?,
+            lift: self.num("lift", 0.0, 3.0)?,
+            shared: self.num("shared", 0.0, 1.0)?,
+            wire: self.num("wire", 0.0, 3.0)?,
+            coil: self.num("coil", 0.5, 20.0)?,
+            henry: self.num("henry", 0.0001, 0.1)?,
+            dwell: self.num("dwell", 0.0, 0.95)?,
+            uneven: self.num("uneven", 0.0, 0.5)?,
+            kelvin: self.num("kelvin", 2000.0, 3600.0)?,
+            crank: self.may("crank", |c| c.crank())?,
+        })
+    }
+
+    fn crank(&self) -> Result<Crank, FileError> {
+        self.only(&["swept", "squeeze", "stroke", "rod", "piston", "belt"])?;
+        let stroke = self.num("stroke", 0.03, 0.3)?;
+        Ok(Crank {
+            // (In the file in litres.)
+            swept: self.num("swept", 0.03, 3.0)? * 1e-3,
+            squeeze: self.num("squeeze", 4.0, 25.0)?,
+            stroke,
+            rod: self.num("rod", 0.8 * stroke, 6.0 * stroke)?,
+            piston: self.num("piston", 0.0, 10.0)?,
+            belt: self.num("belt", 0.0, 1.0)?,
+        })
+    }
+
+    /// No other words than these.
+    fn only(&self, words: &[&str]) -> Result<(), FileError> {
+        let other = |k: &&String| !words.contains(&k.as_str());
+        match (self.v.as_object()).and_then(|o| o.keys().find(other)) {
+            Some(k) => self.wrong(k, &format!("one of {}", words.join(", "))),
+            None => Ok(()),
+        }
     }
 }
 

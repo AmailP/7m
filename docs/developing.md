@@ -513,6 +513,7 @@ A lamp's custom properties:
 | `m7_tail`, `m7_stop` | `light_rear` | `cd`, the peak; `colour`; `cones`, each with its `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` and outward `splay` from where the lamp points, and whether it casts `shadows` |
 | `m7_turn` | `light_turn_front`, `light_turn_rear` | the same |
 | `m7_flash` | `light_turn_front` | flashes `per_minute` and the `lit` share, for all the car's turn signals |
+| `m7_supply` | `light_head` | what feeds all the car's lamps, so that their light follows the engine: the generator and its regulator, the battery, the wires, the ignition coil and, in `crank`, what makes the engine's speed swing within a turn. Every figure is to be there, `crank` alone may be left out (`say_supply` in `models/shared/game.py` names them with their units); a car without it has lamps that are always the same. La Piera has it |
 
 Where the figures come from: the red and amber lamps' candela and the flashes are inside the UN
 rules' limits (`say_lamps` names them). Estimates of ours, from no source: the red and amber
@@ -1144,7 +1145,7 @@ file with the daylight in its colours would have it twice.
 | `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_rear` |
 | `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
 | `m7_radius` | a `rod_` node | the rod's radius [m] |
-| `m7_low`, `m7_high`, `m7_tail`, `m7_stop`, `m7_turn`, `m7_flash` | a `light_` node | the lamp's light ([the cars' lamps](#the-cars-lamps)) |
+| `m7_low`, `m7_high`, `m7_tail`, `m7_stop`, `m7_turn`, `m7_flash`, `m7_supply` | a `light_` node | the lamp's light ([the cars' lamps](#the-cars-lamps)) |
 | `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
 | `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
 | `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |

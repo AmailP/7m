@@ -93,6 +93,7 @@ driver's places):
 | `say_unshadowed("cabin", "cabin_trim")` | `m7_unshadowed`: the cabin is lit as if the roof cast no shadow into it. A shell whose faces look outwards only would leave it black | under a closed roof |
 | `say_see_through(.12)` | `m7_see_through` on the material `glass`: its opacity where the game draws the body see-through | where the game's own share (0.15 of 0.62) does not suit |
 | `say_lamps("halogen-2000")` | places without faces at the lamps' glass (`light_head`, `light_rear`, `light_turn_front`, `light_turn_rear`), found from the body's largest pieces in `lamp`, `red` and `amber` on the left, each pointing where the lamp lights, with its light: the headlamps' beam by the name of a file of `assets/beams/`, the others' strengths in candela, the flashes a minute | for a car whose lamps are not the game's |
+| `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
 
 - A shift lamp (`shift_lamp_1`, ...) has the custom property `m7_lit_below_limiter`: how far below

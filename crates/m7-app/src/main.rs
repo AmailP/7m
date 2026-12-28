@@ -132,6 +132,7 @@ mod ios_pad;
 mod junction_view;
 mod keymap;
 mod lamp_file;
+mod lamp_supply;
 mod lamps;
 mod laps;
 mod layout;

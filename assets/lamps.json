@@ -2,7 +2,8 @@
   "car": {
     "light_head": {
       "m7_low": { "beam": "halogen-2000", "strength": 1 },
-      "m7_high": { "beam": "halogen-2000", "strength": 1 }
+      "m7_high": { "beam": "halogen-2000", "strength": 1 },
+      "m7_supply": null
     },
     "light_rear": {
       "m7_tail": {

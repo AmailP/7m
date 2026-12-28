@@ -76,6 +76,21 @@ def say_lamps(beam=None, strength=1.0, tail=4.0, stop=60.0, front=175.0, rear=50
     say_light("light_turn_front", "amber", True, turn=dict(cd=front), flash=dict(per_minute=per_minute))
     say_light("light_turn_rear", "amber", False, turn=dict(cd=rear))
 
+def say_supply(**figures):
+    """What feeds the car's lamps, so that they follow the engine and beat with it; a car that does not say it has lamps that are
+    always the same. All of: starts, reaches: the generator, giving nothing, makes this voltage [V] at this speed of the engine [rpm];
+    dies: the engine's speed under which its field dies [rpm]; inner, field: the generator's own resistance [ohm] and how long its field takes
+    to follow [s]; amps, volts: the most it gives and what its regulator holds; load: what the lamps take at 12.8 V [A]; rest,
+    ohms: the battery at rest [V] and its resistance; sag, lift: how far its voltage goes down as it gives and up as it is charged,
+    beyond the resistance [V]; shared: the wires and contacts the lamps share with the ignition coil [ohm]; wire: what is lost in
+    those of the lamps alone [V]; coil, henry, dwell: the ignition coil's resistance and inductance, and the share of the time
+    between two firings in which the points are closed; uneven: how much one firing's work differs from the next, as a share of it
+    (one standard deviation); kelvin: the filaments' temperature at 12.8 V. And crank, a dict, without which the engine turns
+    evenly within a turn: swept, squeeze: what one cylinder sweeps [l] and its compression ratio; stroke, rod [m]; piston: what
+    goes up and down in one cylinder [kg]; belt: what the engine turns by its belt, as felt at the crank [kg m2]."""
+    say = lambda v: {k: say(x) for k, x in v.items()} if isinstance(v, dict) else float(v)
+    bpy.data.objects["light_head"]["m7_supply"] = say(figures)
+
 def say_springs_hidden(*wheels):
     """The wheels whose springs the car does not show: the game draws no rod for them."""
     _root()["m7_springs_hidden"] = " ".join(wheels)

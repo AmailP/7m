@@ -10,8 +10,10 @@
 //! and by day and at dusk taken back by the exposure (`set_lamps`).
 
 use crate::car_view::{BodyMode, SimCarOf, ViewSettings};
+use crate::cars::CarKind;
 use crate::dusk::Dusk;
 use crate::lamp_file::{lamps, light, says, Cone, Flash, Head, Says, Table, LIGHTS, WIDEST};
+use crate::lamp_supply::{Bulb, Fed, Filament, Supply, Turning};
 use crate::models::{Material, ModelFile, Node, Pieces};
 use crate::SimRes;
 use bevy::prelude::*;
@@ -149,6 +151,8 @@ pub struct CarLamps {
     lamps: Vec<Lamp>,
     /// The turn signals' rhythm.
     pub flash: Flash,
+    /// What feeds them; `None`: always the same.
+    pub supply: Option<Supply>,
     /// The lit faces: the headlamps with a dipped beam, those with a main beam alone, the red
     /// lamps, the amber ones on the left and on the right.
     faces: [Glow; 5],
@@ -257,6 +261,7 @@ impl CarLamps {
             game.flash.expect("the front turn signal has it")
         });
         Ok(CarLamps {
+            supply: lamps.iter().find_map(|l| l.says.supply),
             lamps,
             flash,
             faces,
@@ -515,6 +520,7 @@ struct LampLight {
     car: usize,
     when: When,
     cd: f32,
+    colour: LinearRgba,
     shadows: bool,
 }
 
@@ -567,6 +573,7 @@ fn fit_lamps(
                     car,
                     when,
                     cd: c.cd,
+                    colour,
                     shadows: c.shadows,
                 },
                 SpotLight {
@@ -635,6 +642,9 @@ fn show(on: bool) -> Visibility {
     }
 }
 
+/// The clutch slips when the engine is so far from the gearbox [rpm]: it wanders as out of gear.
+const SLIPS_RPM: f64 = 30.0;
+
 /// The lamps as switched and as the brake pedal is (in the replay the recorded pedal, the
 /// switches as they are), with shadows where the preset has them.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -643,6 +653,8 @@ fn set_lamps(
     dusk: Res<Dusk>,
     rewind: Res<crate::telemetry::Rewind>,
     view: Res<ViewSettings>,
+    mut fed: Local<Vec<Option<(CarKind, Filament)>>>,
+    mut last: Local<f64>,
     mut lights: Query<(&LampLight, &mut SpotLight, &mut Visibility)>,
     mut faces: Query<
         (&Face, &MeshMaterial3d<StandardMaterial>, &mut Visibility),
@@ -659,6 +671,42 @@ fn set_lamps(
         Some(v) => v.ch[crate::rewind::ch::BRK] >= figures.brake,
         None => sim.0.cars[i].controls.brake as f32 >= figures.brake,
     };
+    // Each car's lamps as its engine feeds them. (A car that is new here has them as its engine
+    // turns now.)
+    fed.resize(sim.0.cars.len(), None);
+    // They follow the time that is shown: they stand still in a pause and go as fast as a replay.
+    let shown = match rewind.shown_of(crate::telemetry::RECORDED_CAR) {
+        Some(_) => rewind.head.t,
+        None => sim.0.ticks as f64 * crate::sim::DT,
+    };
+    let dt = (shown - std::mem::replace(&mut *last, shown)) as f32;
+    let mut feed = Vec::new();
+    for (i, (car, was)) in sim.0.cars.iter().zip(fed.iter_mut()).enumerate() {
+        let Some(supply) = of_kind(car.kind).supply else {
+            *was = None;
+            feed.push([Fed::STEADY; 3]);
+            continue;
+        };
+        // (The record has no clutch: replayed, only neutral is out of gear.)
+        let (rpm, open, free) = match rewind.shown_of(i) {
+            Some(v) => {
+                use crate::rewind::ch::{GEAR, RPM, THR_ACTUAL};
+                (v.ch[RPM], v.ch[THR_ACTUAL], v.ch[GEAR] == 0.0)
+            }
+            None => {
+                let t = car.car.telemetry();
+                let free = t.gear == 0 || t.clutch_slip.abs() > SLIPS_RPM;
+                (t.rpm as f32, t.throttle_actual as f32, free)
+            }
+        };
+        let engine = Turning::of(&car.car.params().engine, rpm, open, free);
+        let now = match *was {
+            Some((kind, f)) if kind == car.kind => f.after(&supply, &engine, dt),
+            _ => Filament::settled(&supply, &engine, i as u32),
+        };
+        *was = Some((car.kind, now));
+        feed.push([Bulb::Head, Bulb::Flash, Bulb::Tail].map(|b| now.light(&supply, b)));
+    }
     for (l, mut light, mut seen) in &mut lights {
         let car = &sim.0.cars[l.car];
         let (s, stop) = (&car.lamps, braking(l.car));
@@ -679,9 +727,17 @@ fn set_lamps(
         } else {
             1.0
         };
-        let (strong, shaded) = (l.cd * LUMENS * eye.powf(night), shadows && l.shadows);
-        if (light.intensity, light.shadow_maps_enabled) != (strong, shaded) {
-            (light.intensity, light.shadow_maps_enabled) = (strong, shaded);
+        let bulb = match l.when {
+            When::Low | When::High => Bulb::Head,
+            When::Stop | When::Turn(_) => Bulb::Flash,
+            When::Tail => Bulb::Tail,
+        };
+        let feed = &feed[l.car][bulb as usize];
+        let strong = l.cd * LUMENS * eye.powf(night) * feed.light;
+        let shaded = shadows && l.shadows;
+        let colour = feed.tinted(l.colour).into();
+        if (light.intensity, light.shadow_maps_enabled, light.color) != (strong, shaded, colour) {
+            (light.intensity, light.shadow_maps_enabled, light.color) = (strong, shaded, colour);
         }
     }
     let body = view.body_mode != BodyMode::FrameOnly;
@@ -699,9 +755,15 @@ fn set_lamps(
         };
         seen.set_if_neq(show(body && glow.is_some()));
         let Some(glow) = glow else { continue };
+        let bulb = match f.kind {
+            HEAD | MAIN => Bulb::Head,
+            RED if !braking(f.car) => Bulb::Tail,
+            _ => Bulb::Flash,
+        };
+        let feed = &feed[f.car][bulb as usize];
         let c = Color::LinearRgba(LinearRgba {
             alpha: 1.0,
-            ..glow * share
+            ..feed.tinted(glow) * share * feed.light
         });
         if materials.get(&m.0).is_some_and(|m| m.base_color != c) {
             if let Some(mut m) = materials.get_mut(&m.0) {
@@ -832,6 +894,12 @@ mod tests {
             (y + 0.5, json!({}), "no glass"),
             (y, json!({ "m7_low": { "strength": 0 } }), "m7_low.strength"),
             (y, json!({ "m7_low": { "beam": "x" } }), "\"x\""),
+            (y, json!({ "m7_supply": { "starts": 1100 } }), "m7_supply"),
+            (
+                y,
+                json!({ "m7_supply": { "start": 1100 } }),
+                "m7_supply.start",
+            ),
         ] {
             let e = with(y, extras);
             assert!(e.contains("light_head") && e.contains(what), "{e}");
@@ -868,6 +936,53 @@ mod tests {
             .collect();
         faces.sort_unstable();
         (lights, faces)
+    }
+
+    /// Each of la Piera's lights burns as its own bulb is fed; la Scheggia, who says nothing of
+    /// it, has her lamps as they are.
+    #[test]
+    fn the_lights_burn_as_they_are_fed() {
+        use bevy::ecs::system::RunSystemOnce;
+        for kind in [CarKind::Piera, CarKind::Scheggia] {
+            let mut sim = crate::sim::Sim::new();
+            sim.set_car(0, kind);
+            sim.cars[0].lamps = Switches::parse("low").unwrap();
+            let car = &sim.cars[0].car;
+            let rpm = car.telemetry().rpm as f32;
+            let open = car.telemetry().throttle_actual as f32;
+            let engine = Turning::of(&car.params().engine, rpm, open, true);
+            let supply = of_kind(kind).supply;
+            assert_eq!(supply.is_some(), kind == CarKind::Piera);
+            let fed = |b| match supply {
+                Some(s) => Filament::settled(&s, &engine, 0).light(&s, b),
+                None => Fed::STEADY,
+            };
+            assert_eq!(fed(Bulb::Head) != fed(Bulb::Tail), supply.is_some());
+            let on_car = crate::models::own_car(kind).lamps_lit.clone();
+            let mut w = World::new();
+            w.insert_resource(SimRes(sim));
+            w.insert_resource(Dusk { sun_deg: -60.0 });
+            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<ViewSettings>();
+            w.init_resource::<Assets<Mesh>>();
+            w.init_resource::<Assets<StandardMaterial>>();
+            w.spawn((SimCarOf(0), on_car));
+            w.run_system_once(fit_lamps).unwrap();
+            w.run_system_once(set_lamps).unwrap();
+            let mut seen = 0;
+            for (l, light) in w.query::<(&LampLight, &SpotLight)>().iter(&w) {
+                let fed = match l.when {
+                    When::Low => fed(Bulb::Head),
+                    When::Tail => fed(Bulb::Tail),
+                    When::Stop | When::Turn(_) => fed(Bulb::Flash),
+                    When::High => continue,
+                };
+                assert_eq!(light.intensity, l.cd * LUMENS * fed.light, "{:?}", l.when);
+                assert_eq!(light.color, fed.tinted(l.colour).into(), "{:?}", l.when);
+                seen += 1;
+            }
+            assert!(seen >= 8, "{seen}");
+        }
     }
 
     /// At dusk and at night alike: nothing is lit unless it is switched on, and the stop lamps

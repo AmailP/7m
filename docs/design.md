@@ -2776,6 +2776,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
   rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
   estimates.
+- **What feeds the lamps (`lamp_supply.rs`).** La Piera's lamps follow her engine, by a model of her
+  dynamo and its regulator, a tired battery and the wires. The dynamo is joined to the battery at
+  every speed. At idle it makes less than the battery holds and takes current from it: the lamps are
+  a little under half as bright as at 3,000 rpm, and yellower. From some 1,100 rpm it gives. One
+  part is left out by choice: a real car of this kind has a cut-out relay, which joins the dynamo at
+  one voltage and parts it once enough current flows back. The light beats in two ways. The ignition
+  coil draws its current before each firing through contacts it shares with the lamps. And the crank
+  turns faster after each firing and slower in the next compression, by the energy of its strokes
+  (the gas by a power law, the inlet's pressure from the load); the dynamo's voltage goes with it. A
+  sound battery takes most of that second beat in, and out of gear, where the engine works little,
+  it is small. The filaments' heat (0.07 s for a headlamp) lets a part of both through, more in the
+  small tail lamps. Each picture has the light's mean over its time, so that no beat too fast for
+  the pictures shows as a slow one. The engine is read and nothing goes back to it. The dynamo's
+  voltage at 1,100 rpm, its current and its regulator's voltage are a workshop manual's of such
+  cars; the speed at which its field dies, the battery, the contacts, the resistances, the field's
+  delay, the belt's inertia and the filament's time are estimates
+  (`models/cars/piera/build/006-people.py` names each). The other cars say nothing of it: their
+  lamps are always the same.
 - **Limits.** The moon does not move, and there are no stars, clouds or street lamps. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
   detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep

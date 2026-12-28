@@ -5,12 +5,12 @@ in   743efc5548f661531218d9bf36035b9470f50c9f336bc0fb11fa831dd393ff0e  models/ca
 in   a50b8b4b9e49b1f169fda31e317353c910fe831647c93eddb124583a018bb83b  models/cars/piera/build/003-trim.py
 in   c5eade512f75780a29a49b386473997cc66b62f8d80a88b550287dbff1d189db  models/cars/piera/build/004-export.py
 in   e9f427544afc17c4f4ace49e55aa20c05dc76afaeacae80e93c1787fb63c164f  models/cars/piera/build/005-game-export.py
-in   6666a9a2bc2b1c38a177e73821182669ab5fc730391117a7b2fc8c881bb6b788  models/cars/piera/build/006-people.py
+in   fbf27248fe7c59ede22071fce23abb5f998a718893ec93f60e839b12e59176a4  models/cars/piera/build/006-people.py
 in   5e8883f0e533771f0650d0796621322afbd4440fb26153676172ef5ff9bbbecb  models/cars/piera/start.glb
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
-in   20fc4ca6c05cb5d7c9a74d0d6f3de1a386e8913b6c2d9d8fdb7d27b3dd35d98f  models/shared/game.py
+in   4159656aea59133438b45eafa3807b12bc87eda39f1603c0f7ad1a72717b3f4b  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  89d3961ba1397f7172650034b25e49b173ab84c134ddc74af4b89024eba9f7d3  assets/models/cars/piera.glb
+out  358030d353714af3dbbe948aec684b846a7ce2fe3ee97e4528d5b090c00bc969  assets/models/cars/piera.glb
