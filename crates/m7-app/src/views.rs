@@ -332,8 +332,8 @@ pub fn fit_image(images: &mut Assets<Image>, image: &Handle<Image>, want: UVec2)
 pub(crate) struct FlatSun;
 
 /// Keep the flat sun in the scene's sun's direction and colour (at night the moon's direction
-/// alone: a picture in flat light is a midday's), at the painted midday's strength and without shadows (`quality` gives every sun the preset's); spawned with the
-/// first sun seen.
+/// alone: a picture in flat light is a midday's), at the painted midday's strength and without
+/// shadows (`quality` gives every sun the preset's); spawned with the first sun seen.
 #[allow(clippy::type_complexity)]
 pub(crate) fn light_flat(
     mut commands: Commands,

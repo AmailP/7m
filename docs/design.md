@@ -2763,18 +2763,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
   half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
   built on the lamps of 2000, il Camoscio that of the 1980s; the rules do not tell a small lamp from
-  a large one. Under 5 degrees down, on the road nearer than some 7 m, there is no measurement: the
-  beam goes on falling, all of it at one rate, taken from the table's own last measured rows
-  (assumed); left at its lowest figures it painted a white patch before the car. The dipped beam
-  does not lean with the car in a bend. One factor is no lamp's, an assumption: at night the main
-  beam is drawn
-  8.6 times stronger, since the picture has one exposure where the eye adapts to the dark far
-  road. The tables go into
-  the engine's own light shader when the game starts, since the engine's light pictures need
-  a feature the Mac's graphics lack; if a newer engine has another shader the game says so
-  and the beam is a plain cone. Tail, stop and turn lamps have strengths inside the rules' limits.
-  Signals flash 90 times a minute (the rules allow 60 to
-  120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are estimates.
+  a large one. Which lamp a car has rests on little: la Scheggia's halogen on the parts sold for
+  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Paciosa's halogen
+  on nothing (assumed: both kinds are sold for such saloons). Under 5 degrees down, on the road
+  nearer than some 7 m, there is no measurement: the beam goes on falling, all of it at one rate,
+  taken from the table's own last measured rows (assumed); left at its lowest figures it painted a
+  white patch before the car. The dipped beam does not lean with the car in a bend. One factor is no
+  lamp's, an assumption: at night the main beam is drawn 8.6 times stronger, since the picture has
+  one exposure where the eye adapts to the dark far road. The tables go into the engine's own light
+  shader when the game starts, since the engine's light pictures need a feature the Mac's graphics
+  lack; if a newer engine has another shader the game says so and the beam is a plain cone. Tail,
+  stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
+  rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
+  estimates.
 - **Limits.** The moon does not move, and there are no stars, clouds or street lamps. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
   detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep

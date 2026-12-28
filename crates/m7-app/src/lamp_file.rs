@@ -2,10 +2,11 @@
 //! without faces on its lamps (`LIGHTS`), which point where the lamp points, and whose custom
 //! properties say its light: for a headlamp the name of a beam and its strength, for the others
 //! strength, colour and cone. A beam is a file of `assets/beams/`, candela by angle (`beam`);
-//! `--models DIR` brings its own in `DIR/beams`. `assets/lamps.json`, built into the game, has what is the game's, one for
-//! all cars (the eye, the lit glass as drawn, the stalk), and under `car` what a car is taken to
-//! say where its file says nothing: the same names, the same fields. `models/shared/game.py`
-//! writes a car's; `models/README.md` says what each field means and what it rests on.
+//! `--models DIR` brings its own in `DIR/beams`. `assets/lamps.json`, built into the game, has
+//! what is the game's, one for all cars (the eye, the lit glass as drawn, the stalk), and under
+//! `car` what a car is taken to say where its file says nothing: the same names, the same fields.
+//! `models/shared/game.py` writes a car's; `docs/developing.md` ("The cars' lamps") says what each
+//! field means and what it rests on.
 //!
 //! `M7_LAMPS=FILE` reads another file in place of `assets/lamps.json`, to try figures without a
 //! build. A file with a mistake is refused with its line and field and the built-in one is used;
@@ -422,13 +423,13 @@ impl<'v> At<'_, 'v> {
         })
     }
 
-    /// Two numbers from `lo` to `hi`, the first the smaller.
-    fn span(&self, k: &str, lo: f32, hi: f32) -> Result<[f32; 2], FileError> {
+    /// Two numbers from `lo` to `hi`, the first smaller by `apart` at least.
+    fn span(&self, k: &str, lo: f32, hi: f32, apart: f32) -> Result<[f32; 2], FileError> {
         match self.nums(k)? {
-            [a, b] if lo <= a && a < b && b <= hi => Ok([a, b]),
+            [a, b] if lo <= a && a + apart <= b && b <= hi => Ok([a, b]),
             _ => self.wrong(
                 k,
-                &format!("two numbers from {lo} to {hi}, the smaller first"),
+                &format!("two numbers from {lo} to {hi}, the first smaller by {apart} or more"),
             ),
         }
     }
@@ -470,7 +471,8 @@ impl<'v> At<'_, 'v> {
         let cone = |(i, v)| {
             let path = join(&all.path, Seg::Idx(i));
             let c = At { r: self.r, v, path };
-            let angles = c.span("angles", 0.0, 89.0)?;
+            // (Nearly equal angles are how the shader knows a headlamp's beam: `lamps.rs`.)
+            let angles = c.span("angles", 0.0, 89.0, 1.0)?;
             let shadows = c.r.bool_or(c.v, &c.path, "shadows", false)?;
             c.aimed(cd * c.num("share", 1e-6, 1.0)?, angles, shadows)
         };
@@ -670,7 +672,7 @@ mod tests {
     /// halogen beams miss too: the test point on the soft edge of the cut-off (75 R) and, for the
     /// 1980s' lamp, the main beam's peak.
     #[test]
-    fn the_tungsten_beams_meet_their_limits() {
+    fn the_tungsten_beams_meet_the_limits_their_halogen_beams_do() {
         for (name, peak) in [("tungsten-1960", 27_000.0), ("tungsten-1985", 25_000.0)] {
             let b = beam(name).unwrap();
             for (h, v, least) in [

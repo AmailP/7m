@@ -12,7 +12,8 @@ slide comes out of the physics.
 
 On the desktop the sun stands where it stands in Sicily at that moment: it rises, sets and
 lights the road as it does on the real day, and a time shift in the drawer (Setups tab)
-moves the hour.
+moves the hour. After dusk it gets dark, and the cars have their lamps: low and high beam,
+stop lamps and turn signals.
 
 ![The SS113 coast road at Finale](docs/img/road.png)
 

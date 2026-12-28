@@ -71,6 +71,19 @@ impl Switches {
         })
     }
 
+    /// As `--lights` takes them.
+    pub fn name(&self) -> &'static str {
+        Self::NAMES[if self.on { 1 + self.high as usize } else { 0 }]
+    }
+
+    /// The turn signal that is on, as `--signal` takes it.
+    pub fn signalling(&self) -> Option<&'static str> {
+        self.signal.map(|s| match s.side {
+            Side::Left => Side::NAMES[0],
+            Side::Right => Side::NAMES[1],
+        })
+    }
+
     /// The one key's way round: off, low, high.
     pub fn step(&mut self) {
         (self.on, self.high) = match (self.on, self.high) {
@@ -560,6 +573,7 @@ fn fit_lamps(
                     color: colour.into(),
                     intensity: c.cd * LUMENS,
                     range: c.reach,
+                    // (The glass's size, an estimate: it softens the glints, nothing else.)
                     radius: if l.at.x > 0.0 { 0.08 } else { 0.3 },
                     inner_angle: c.angles[0],
                     outer_angle: c.angles[1],
@@ -655,7 +669,11 @@ fn set_lamps(
             When::Stop => stop,
             When::Turn(side) => s.flash(side, of_kind(car.kind).flash),
         };
-        seen.set_if_neq(show(on && lit));
+        // (Lit where the car itself is not drawn too: a note's view, `--shots` look.)
+        seen.set_if_neq(match on && lit {
+            true => Visibility::Visible,
+            false => Visibility::Hidden,
+        });
         let eye = if l.when == When::High {
             figures.eye
         } else {
@@ -703,6 +721,7 @@ mod tests {
         for want in ["low", "high", "off"] {
             s.step();
             assert_eq!(s, Switches::parse(want).unwrap(), "{want}");
+            assert_eq!(s.name(), want);
         }
         assert_eq!(Switches::parse("on"), None);
     }
@@ -713,6 +732,7 @@ mod tests {
         let mut s = Switches::default();
         s.push(Side::Left);
         assert!(s.flash(Side::Left, f) && !s.flash(Side::Right, f));
+        assert_eq!(s.signalling(), Some("left"));
         // Half a flash later it is dark, a whole one later lit.
         s.tick(0.5 / f.hz + 0.01, 0.0);
         assert!(!s.flash(Side::Left, f));
@@ -921,6 +941,32 @@ mod tests {
                 let ahead = Vec3::X * l.at.x.signum();
                 assert!(l.to.distance(ahead) < 1e-3, "{kind:?}: {} {}", l.at, l.to);
             }
+        }
+    }
+
+    /// The engine's own light shader, of the version the game is built with, has the lines the
+    /// beams go into, once each. (Read from cargo's copy of the engine's source.)
+    #[test]
+    fn the_engine_s_light_shader_takes_the_beams() {
+        let lock = include_str!("../../../Cargo.lock");
+        let after = lock
+            .split_once("name = \"bevy_pbr\"\nversion = \"")
+            .unwrap()
+            .1;
+        let version = after.split_once('"').unwrap().0;
+        let home = std::env::var_os("CARGO_HOME").map(std::path::PathBuf::from);
+        let home = home.unwrap_or_else(|| {
+            let user = std::env::var_os("HOME").or(std::env::var_os("USERPROFILE"));
+            std::path::Path::new(&user.unwrap()).join(".cargo")
+        });
+        let file = format!("bevy_pbr-{version}/src/render/pbr_lighting.wesl");
+        let copies = std::fs::read_dir(home.join("registry/src")).unwrap();
+        let text = copies
+            .filter_map(|d| std::fs::read_to_string(d.unwrap().path().join(&file)).ok())
+            .next()
+            .unwrap_or_else(|| panic!("no {file} in {}", home.display()));
+        for line in [SPOT, CONE] {
+            assert_eq!(text.matches(line).count(), 1, "{line}");
         }
     }
 

@@ -2130,6 +2130,7 @@ Every car has its lamps: low and high beam, tail and stop lamps, turn signals.
   degrees into the bend and comes back to straight. The green arrows on the dash flash with
   the lamps.
 
+A replay shows the stop lamps as they were and the lights and signals as they are switched now.
 By day the lamps glow and light next to nothing. In the web build and on the iPad only the
 glow is drawn; the iPad has no dash, so there the lights need a keyboard.
 

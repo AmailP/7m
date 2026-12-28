@@ -392,7 +392,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The quality's pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
-| `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |
+| `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it, as it does the lamps, and puts both in its `command:` line |
 | `--lights off\|low\|high` | the car's lamps at the start (default: off; see [the guide](manual.md#lights)) |
 | `--signal left\|right` | the car's turn signal on at the start |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
@@ -513,6 +513,11 @@ A lamp's custom properties:
 | `m7_tail`, `m7_stop` | `light_rear` | `cd`, the peak; `colour`; `cones`, each with its `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` and outward `splay` from where the lamp points, and whether it casts `shadows` |
 | `m7_turn` | `light_turn_front`, `light_turn_rear` | the same |
 | `m7_flash` | `light_turn_front` | flashes `per_minute` and the `lit` share, for all the car's turn signals |
+
+Where the figures come from: the red and amber lamps' candela and the flashes are inside the UN
+rules' limits (`say_lamps` names them). Estimates of ours, from no source: the red and amber
+lamps' cones (share, angles, dip, reach), their colours, the lit faces' colours, the brake pedal's
+travel, the stalk's angles, and how far the game follows a headlamp's beam. `eye` says its own.
 
 `cargo test -p m7-app a_lamp_gives_what_its_table_says -- --ignored` runs the beams' shader lines
 on the graphics card and compares them with the tables.
