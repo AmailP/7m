@@ -413,8 +413,9 @@ Points that hold the design together:
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
   model through the shared `models::read` into parts, the lighter version of each for far away
   and the upright shapes a car hits, any landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
-  north read off a meridian there, and gives its triangles and its obstacles, the sides of its
-  shapes as `Layout::road` takes a building's. Nothing calls the three: the join and the world
+  north read off a meridian there, and gives its triangles, with their normals and which are seen from
+  both sides, and its obstacles: the sides of its shapes that are the part's outside, as
+  `Layout::road` takes a building's, and a thin shape as one line. Nothing calls the three: the join and the world
   will, with the reading of a set's `overrides/`
   ([the note](superpowers/specs/2026-12-28-overrides-design.md), stage 2).
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
