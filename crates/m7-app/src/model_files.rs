@@ -515,11 +515,11 @@ mod tests {
                     _ => panic!("{list}: {line:?}"),
                 }
             }
-            assert_eq!(out, [file], "{list}");
+            assert_eq!(out, [file.as_str()], "{list}");
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
-            if file == "landmarks/arco-castle.glb" {
+            if file == "assets/models/landmarks/arco-castle.glb" {
                 need.push(format!("{folder}/rock.json"));
             }
             for path in need.iter().filter(|p| !ins.contains(p)) {

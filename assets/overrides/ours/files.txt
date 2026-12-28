@@ -1,0 +1,2 @@
+# path, bytes, checksum (tabs between)
+models/cypress.glb	3876	8c04bf1a4ec2ad0d
