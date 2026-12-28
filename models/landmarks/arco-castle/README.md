@@ -1,9 +1,9 @@
 # Arco's castle
 
-The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, and beside them
-the plain shapes a car is to hit. This is a repository model, not part of the running game. It is
-not compiled in, and no placement, terrain or collision reader uses it yet. The trees and cliff
-traces beside the survey scripts are separate from the model.
+The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, a lighter version
+of each for far away, 312 in all, and the plain shapes a car is to hit. This is a repository model,
+not part of the running game. It is not compiled in, and no placement, terrain or collision reader
+uses it yet. The trees and cliff traces beside the survey scripts are separate from the model.
 
 ## Building and placing the parts
 
@@ -17,8 +17,8 @@ The tracked `built.txt` records the inputs and output. The app tests filtered by
 `landmark_models::` and `built_txt` read the GLB with the shared reader and check its form and
 provenance.
 
-The empty root is `arco-castle`; the five drawn parts and their solid shapes are its direct
-children. The drawn parts' five plain materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
+The empty root is `arco-castle`; the five drawn parts, their lighter versions and
+their solid shapes are its direct children. The drawn parts' five plain materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
 There are no images or textures. In the GLB, +X is east, +Y up, and −Z north, in metres aligned
 to the ETRS89 / UTM 32N grid. Grid north here is about 1.36° east of true north, from the grid
 convergence at the keep's longitude.
@@ -53,6 +53,43 @@ within 2 m on either axis, less 1 m, and lowers the corners until the triangulat
 that bound at each terrain cell centre. The trial's outer three rows are lowered 30, 12 and 4 m
 respectively, to tuck the sheet beneath the coarser ground it was made for. The asset exports no
 sheet, so any future near or far ground comes from the ground data, not from this GLB.
+
+## From far away
+
+Each part names a node `lighter_<part>` (its custom property `m7_lighter`), which stands where the
+part stands and is drawn in its place in the far view: from 350 m on `low`, 700 on `medium`, 900 on
+`high` (`loaded` in `assets/quality.json`). At a lens of 60 degrees (assumed) a pixel there is 0.56,
+0.75 and, on 1,440 lines, 0.72 m.
+
+| Part | Triangles | From far | Left out |
+|---|---:|---:|---|
+| `keep` | 500 | 100 | the merlons' forks and thickness, the smallest window, the walls' level tops |
+| `summit_tower` | 104 | 28 | the slit, a step of the broken corner, the level inside |
+| `ring_wall` | 332 | 55 | five of its twenty points; its inside, but for what looks north |
+| `long_wall` | 196 | 48 | two of its thirteen points, its top where it runs level |
+| `palace` | 344 | 81 | steps of 1 m or less in its tops, which become slopes |
+
+- **What is under 0.5 m is left out, and a line may move by as much**, in plan or at its top. An
+  arched opening is a plain pane of its area, a merlon two panes as high as the forked one is in the
+  mean.
+- **Level tops are left out**, but for the room's: by the lidar no ground from 350 m on looks down on
+  the keep by more than 8 degrees within 700 m, 11 within 1,500 m and 16 beyond, where a wall's top
+  of 1.5 m is 0.2 to 0.4 m.
+- **What no eye on that ground sees is left out**: looked at from 120 places of it, every 15 degrees
+  from 350 to 1,500 m away, 1.5 m over the lidar's ground, with the rock's sheet for ground and each
+  triangle in a colour of its own. That took away the inside of the ring but for the stretches that
+  look to the ridge in the north, the one ground higher than the castle; the inside of the keep's
+  uphill wall and of its north-west merlons; the skirts on a wall's uphill side and those less than
+  3.5 m deep. A camera that hangs in the air can see that they are gone.
+- **Compared** in Blender side by side, near and lighter, from eight directions at 350, 700 and 900 m
+  (720, 1080 and 1,440 lines) and from the photographs' places (510, 850 and 1,630 m). At most 83
+  pixels of a picture differ by more than a tenth of the scale, in the views from the west and the
+  north, single pixels along edges; from the photographs' places at most 30. Letting a line move by
+  0.75 m instead took 50 more triangles away when it was tried, and gave twice as many such pixels
+  from the north-west, with the long wall's top straightened against the sky. Not looked at in the
+  game.
+
+A lighter version has no solid shape: a car hits the part's own.
 
 ## What a car hits
 
@@ -200,8 +237,7 @@ No map data was used.
   through; it is drawn as a dark pane). Photographs were used as reference only; none is included or traced.
 - **Other estimates:** keep walls 1.5 m thick, summit tower 0.9 m, ring and long wall 0.8 m,
   palace 0.8 or 1.0 m; merlon thickness and forks; keep's unseen north-west face as on the
-  south-east but without openings. Terrace walls, outlying buildings and a farther-detail mesh
-  are left out.
+  south-east but without openings. Terrace walls and outlying buildings are left out.
 
 ## Checks and limits
 

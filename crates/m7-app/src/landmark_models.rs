@@ -2,7 +2,8 @@
 //! beside each the plain shapes a car hits of it
 //! (docs/superpowers/specs/2026-12-28-overrides-design.md, "Models"). Any landmark is taken, by
 //! what its file is: the root named by the key; `solid_<part>` and `solid_<part>_<n>` the shapes
-//! of a part; every other node a part. No part may have the key's own name, which is the root's: a
+//! of a part; the node a part names as its `m7_lighter` what is drawn of it from far; every other
+//! node a part. No part may have the key's own name, which is the root's: a
 //! landmark of one part still names the part for what it is (`tower`, and in it `walls`).
 //!
 //! The file's axes are +X east, +Y up and -Z north. Here a place is (east, up, north), or
@@ -36,11 +37,35 @@ pub(crate) struct Solid {
 /// A part of a landmark.
 pub(crate) struct LandmarkPart {
     pub name: String,
-    /// Three a triangle, about the part's foot: (east, up, north) [m].
+    pub near: Drawn,
+    /// What is drawn in its place from far, where the model has it.
+    pub lighter: Option<Drawn>,
+    pub solids: Vec<Solid>,
+}
+
+/// Triangles to draw, about a part's foot.
+pub(crate) struct Drawn {
+    /// Three a triangle: (east, up, north) [m].
     pub corners: Vec<[f32; 3]>,
     /// Each corner's colour, sRGB as `MeshBuilder::colour`.
     pub colours: Vec<[f32; 4]>,
-    pub solids: Vec<Solid>,
+}
+
+impl LandmarkPart {
+    /// What is drawn of it: from far its lighter version, where it has one.
+    pub fn drawn(&self, far: bool) -> &Drawn {
+        self.lighter.as_ref().filter(|_| far).unwrap_or(&self.near)
+    }
+}
+
+impl Drawn {
+    fn of(n: &Node) -> Drawn {
+        let corner = |p: &[f32; 3]| own(*p).map(|v| v as f32);
+        Drawn {
+            corners: n.mesh.pos.iter().map(corner).collect(),
+            colours: n.mesh.col.iter().map(|c| models::srgb(*c)).collect(),
+        }
+    }
 }
 
 pub(crate) struct Landmark {
@@ -152,6 +177,65 @@ fn part_of(solid: &str, parts: &[&str]) -> Result<usize, String> {
     }
 }
 
+/// What a node says is drawn in its place from far.
+fn says_lighter(n: &Node) -> Option<&serde_json::Value> {
+    n.extras.as_ref()?.get("m7_lighter")
+}
+
+/// For each of the nodes `drawn`, the part whose lighter version it is, where it is one: both by
+/// their number. What is wrong goes to `bad`.
+fn lighter_of(drawn: &[&Node], solids: &[&Node], bad: &mut Vec<String>) -> Vec<Option<usize>> {
+    let mut of: Vec<Option<usize>> = vec![None; drawn.len()];
+    for n in solids.iter().filter(|n| says_lighter(n).is_some()) {
+        let name = &n.name;
+        bad.push(format!(
+            "node \"{name}\": it is never drawn, and has a lighter version"
+        ));
+    }
+    for (i, n) in drawn.iter().enumerate() {
+        let Some(says) = says_lighter(n) else {
+            continue;
+        };
+        let found = match says.as_str() {
+            None => Err(format!("its m7_lighter, {says}, is no node's name")),
+            Some(l) if l == n.name => Err("it names itself as its lighter version".to_string()),
+            Some(l) if solids.iter().any(|s| s.name == l) => Err(format!(
+                "its lighter version is \"{l}\", a shape a car hits, which is never drawn"
+            )),
+            Some(l) => (drawn.iter().position(|d| d.name == l))
+                .ok_or_else(|| format!("its lighter version is \"{l}\", no node of this model")),
+        };
+        let found = found.and_then(|k| match of[k] {
+            Some(p) => Err(format!(
+                "its lighter version is \"{}\", which is \"{}\"'s already",
+                drawn[k].name, drawn[p].name
+            )),
+            None => Ok(k),
+        });
+        match found {
+            Ok(k) => of[k] = Some(i),
+            Err(e) => bad.push(format!("node \"{}\": {e}", n.name)),
+        }
+    }
+    for (k, i) in of.iter().enumerate() {
+        let Some(i) = i else { continue };
+        let (light, part) = (drawn[k], &drawn[*i].name);
+        if says_lighter(light).is_some() {
+            bad.push(format!(
+                "node \"{}\": it is the lighter version of \"{part}\", and has one itself",
+                light.name
+            ));
+        }
+        if light.at.translation.distance(drawn[*i].at.translation) > 0.001 {
+            bad.push(format!(
+                "node \"{}\": it stands apart from \"{part}\", whose lighter version it is, in the file",
+                light.name
+            ));
+        }
+    }
+    of
+}
+
 /// `key` for as long as the program runs, as a `Contract` has its root: one copy of each, however
 /// often its file is read again. (To go when `Contract` owns its root's name, which waits for the
 /// change that reads the trees' models from `overrides/`: it edits `tree_models` now.)
@@ -203,27 +287,35 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
             ));
         }
     }
+    let of = lighter_of(&drawn, &solids, &mut bad);
     let mut parts = Vec::new();
-    for n in &drawn {
+    // (each part's place among `parts`, by its number among the nodes)
+    let mut place = vec![0; drawn.len()];
+    for (i, n) in drawn.iter().enumerate() {
         if n.mesh.pos.is_empty() {
-            bad.push(format!("node \"{}\": a part with no triangles", n.name));
+            bad.push(format!("node \"{}\": it has no triangles", n.name));
         }
-        parts.push(LandmarkPart {
-            name: n.name.clone(),
-            corners: (n.mesh.pos.iter())
-                .map(|p| own(*p).map(|v| v as f32))
-                .collect(),
-            colours: n.mesh.col.iter().map(|c| models::srgb(*c)).collect(),
-            solids: Vec::new(),
-        });
+        if of[i].is_none() {
+            place[i] = parts.len();
+            let light = of.iter().position(|p| *p == Some(i));
+            parts.push(LandmarkPart {
+                name: n.name.clone(),
+                near: Drawn::of(n),
+                lighter: light.map(|k| Drawn::of(drawn[k])),
+                solids: Vec::new(),
+            });
+        }
     }
     let names: Vec<&str> = drawn.iter().map(|n| n.name.as_str()).collect();
     for n in solids {
         let shape = part_of(&n.name, &names).and_then(|i| {
+            if of[i].is_some() {
+                return Err("a shape of a lighter version: a car hits the part's own".into());
+            }
             if n.at.translation.distance(drawn[i].at.translation) > 0.001 {
                 return Err("it stands apart from its part in the file".into());
             }
-            Ok((i, Solid::of(n)?))
+            Ok((place[i], Solid::of(n)?))
         });
         match shape {
             Ok((i, s)) => parts[i].solids.push(s),
@@ -361,7 +453,8 @@ pub(crate) mod tests {
     #[test]
     fn the_castle_has_five_ground_seated_parts_and_no_rock_sheet() {
         let castle = file();
-        let drawn = castle.nodes.iter().filter(|n| !n.name.starts_with(SOLID));
+        let drawn = (castle.nodes.iter())
+            .filter(|n| !n.name.starts_with(SOLID) && !n.name.starts_with("lighter_"));
         assert_eq!(drawn.count(), 5);
         let mut materials: Vec<_> = castle.materials.iter().map(|m| m.name.as_str()).collect();
         materials.sort_unstable();
@@ -414,11 +507,11 @@ pub(crate) mod tests {
             ("summit_tower", 10),
         ];
         assert_eq!(parts, want);
-        let corners = |p: &LandmarkPart| p.corners.len();
+        let corners = |p: &LandmarkPart| p.near.corners.len();
         assert_eq!(castle.parts.iter().map(corners).sum::<usize>(), 3 * 1476);
         let file = file();
         for p in &castle.parts {
-            assert_eq!(p.colours.len(), p.corners.len(), "{}", p.name);
+            assert_eq!(p.near.colours.len(), p.near.corners.len(), "{}", p.name);
             for q in masonry(&p.name) {
                 let held = p.solids.iter().any(|s| {
                     s.outside([q[0], q[2]]) <= PROUD
@@ -438,6 +531,38 @@ pub(crate) mod tests {
                 n.name
             );
         }
+    }
+
+    /// What the far view draws of the castle: every part's lighter version, which stands where
+    /// the part stands and is as large.
+    #[test]
+    fn arcos_castle_has_a_lighter_version_of_every_part() {
+        let castle = castle();
+        let mut count = 0;
+        for p in &castle.parts {
+            let light = p.lighter.as_ref().unwrap_or_else(|| panic!("{}", p.name));
+            assert!(std::ptr::eq(p.drawn(true), light) && std::ptr::eq(p.drawn(false), &p.near));
+            assert_eq!(light.colours.len(), light.corners.len(), "{}", p.name);
+            count += light.corners.len() / 3;
+            // (a line may move by 0.5 m, by the model's README, and a mitred corner by half as
+            // much again; a skirt may reach deeper, under the ground)
+            for k in 0..3 {
+                let ends = |d: &Drawn| {
+                    let v = || d.corners.iter().map(|c| c[k]);
+                    let lo = v().fold(f32::INFINITY, f32::min);
+                    [lo, v().fold(f32::NEG_INFINITY, f32::max)]
+                };
+                let ([lo, hi], [low, high]) = (ends(&p.near), ends(light));
+                let deeper = k == 1 && low < lo;
+                assert!(
+                    (deeper || (lo - low).abs() <= 0.75) && (hi - high).abs() <= 0.75,
+                    "{}, axis {k}: {lo} to {hi}, from far {low} to {high}",
+                    p.name
+                );
+            }
+        }
+        println!("the lighter castle: {count} triangles");
+        assert!(4 * count < 1476, "{count} triangles");
     }
 
     /// The draft of the castle's place (`models/landmarks/arco-castle/place/`) names this model
@@ -517,10 +642,11 @@ pub(crate) mod tests {
         let hut = read(&[("a", at, walls.clone()), ("solid_a", at, walls)]).unwrap();
         assert_eq!((hut.key.as_str(), hut.parts.len()), ("hut", 1));
         let a = &hut.parts[0];
-        assert_eq!((a.name.as_str(), a.corners.len()), ("a", 36));
+        assert_eq!((a.name.as_str(), a.near.corners.len()), ("a", 36));
+        assert!(a.lighter.is_none() && std::ptr::eq(a.drawn(true), &a.near));
         for (k, (lo, hi)) in [(1.0, 3.0), (0.0, 2.0), (4.0, 7.0)].into_iter().enumerate() {
-            let on = |v: f32| a.corners.iter().any(|p| p[k] == v);
-            let within = a.corners.iter().all(|p| (lo..=hi).contains(&p[k]));
+            let on = |v: f32| a.near.corners.iter().any(|p| p[k] == v);
+            let within = a.near.corners.iter().all(|p| (lo..=hi).contains(&p[k]));
             assert!(on(lo) && on(hi) && within, "axis {k}");
         }
         // Counter-clockwise from above, from its south-west corner.
@@ -529,7 +655,8 @@ pub(crate) mod tests {
         assert_eq!(a.solids, [Solid { outline, foot, top }]);
         // The material's colour, as the mesh builder has colours.
         let want = models::srgb([0.5, 0.25, 0.125, 1.0]);
-        assert!(a.colours.iter().all(|c| *c == want), "{:?}", a.colours[0]);
+        let colours = &a.near.colours;
+        assert!(colours.iter().all(|c| *c == want), "{:?}", colours[0]);
     }
 
     #[test]
@@ -570,6 +697,122 @@ pub(crate) mod tests {
         assert!(said("solid_a", [0.0, 0.0, 0.5], cube()).contains("apart from its part"));
     }
 
+    type Nodes<'a> = [(&'a str, [f32; 3], Mesh)];
+
+    /// A model whose nodes say what their lighter versions are, each by its number.
+    fn with_lighter(
+        nodes: &Nodes,
+        says: &[(usize, serde_json::Value)],
+    ) -> Result<Landmark, String> {
+        let mut s = model(nodes);
+        for (k, v) in says {
+            s.nodes[*k + 1].extras = Some(serde_json::json!({ "m7_lighter": v }));
+        }
+        landmark("hut", &glb::write(&s))
+    }
+
+    /// A box half as high as `cube`.
+    fn low() -> Mesh {
+        a_box([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0])
+    }
+
+    #[test]
+    fn a_part_has_the_lighter_version_it_names() {
+        let at = [3.0, 0.0, 1.0];
+        let nodes = [
+            ("far_off", at, low()),
+            ("a", at, cube()),
+            ("solid_a", at, cube()),
+            ("b", O, cube()),
+        ];
+        let hut = with_lighter(&nodes, &[(1, "far_off".into())]).unwrap();
+        // (the lighter node is no part, whatever its name and wherever it is in the file)
+        let names: Vec<_> = hut.parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        let top = |d: &Drawn| d.corners.iter().map(|c| c[1]).fold(f32::NAN, f32::max);
+        let [a, b] = [&hut.parts[0], &hut.parts[1]];
+        assert_eq!((top(a.drawn(false)), top(a.drawn(true))), (2.0, 1.0));
+        assert_eq!((top(b.drawn(false)), top(b.drawn(true))), (2.0, 2.0));
+        assert_eq!(a.solids.len(), 1);
+    }
+
+    #[test]
+    fn a_lighter_version_that_is_none_is_refused() {
+        let two = [("a", O, cube()), ("b", O, low())];
+        let shape = [("a", O, cube()), ("solid_a", O, cube())];
+        let named = [("a", O, cube()), ("b", O, low()), ("solid_b", O, cube())];
+        let four = [
+            ("a", O, cube()),
+            ("b", O, low()),
+            ("c", O, cube()),
+            ("d", O, low()),
+        ];
+        let apart = [("a", O, cube()), ("b", [0.0, 0.0, 0.5], low())];
+        let empty = [("a", O, cube()), ("b", O, Mesh::default())];
+        type Case<'a> = (
+            &'a Nodes<'a>,
+            &'a [(usize, serde_json::Value)],
+            &'a str,
+            &'a str,
+        );
+        let cases: [Case; 11] = [
+            (&two, &[(0, 5.into())], "a", "no node's name"),
+            (
+                &two,
+                &[(0, "z".into())],
+                "a",
+                "\"z\", no node of this model",
+            ),
+            (
+                &two,
+                &[(0, "hut".into())],
+                "a",
+                "\"hut\", no node of this model",
+            ),
+            (&two, &[(0, "a".into())], "a", "itself"),
+            (
+                &shape,
+                &[(0, "solid_a".into())],
+                "a",
+                "\"solid_a\", a shape a car hits",
+            ),
+            (&shape, &[(1, "a".into())], "solid_a", "never drawn"),
+            (
+                &four,
+                &[(0, "b".into()), (2, "b".into())],
+                "c",
+                "\"a\"'s already",
+            ),
+            (
+                &four,
+                &[(0, "b".into()), (1, "d".into())],
+                "b",
+                "has one itself",
+            ),
+            (&apart, &[(0, "b".into())], "b", "apart from \"a\""),
+            (&empty, &[(0, "b".into())], "b", "no triangles"),
+            (
+                &named,
+                &[(0, "b".into())],
+                "solid_b",
+                "of a lighter version",
+            ),
+        ];
+        for (nodes, says, node, what) in cases {
+            let e = with_lighter(nodes, says)
+                .err()
+                .unwrap_or_else(|| panic!("{what}"));
+            assert!(e.contains(&format!("node \"{node}\"")), "{node}: {e}");
+            assert!(e.contains(what), "{what}: {e}");
+        }
+        // Turned, as any node.
+        let mut s = model(&two);
+        s.nodes[1].extras = Some(serde_json::json!({ "m7_lighter": "b" }));
+        s.nodes[2].rotation = [0.0, 0.6, 0.0, 0.8];
+        let e = landmark("hut", &glb::write(&s)).err().unwrap();
+        assert!(e.contains("node \"b\" is turned"), "{e}");
+    }
+
     #[test]
     fn a_part_by_the_models_own_key_is_refused_and_told_why() {
         let e = read(&[("hut", O, cube()), ("solid_hut", O, cube())]);
@@ -592,14 +835,14 @@ pub(crate) mod tests {
         assert_eq!(tower.parts.len(), 1);
         let walls = &tower.parts[0];
         assert_eq!(
-            (walls.name.as_str(), walls.corners.len()),
+            (walls.name.as_str(), walls.near.corners.len()),
             ("walls", 3 * 12)
         );
         let outline = vec![[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]];
         let (foot, top) = (0.0, 9.0);
         assert_eq!(walls.solids, [Solid { outline, foot, top }]);
         // Every triangle looks out of the box: (east, up, north) is the left-handed way round.
-        for t in walls.corners.chunks_exact(3) {
+        for t in walls.near.corners.chunks_exact(3) {
             let [a, b, c] = [t[0], t[1], t[2]].map(bevy::math::Vec3::from);
             let out = (a + b + c) / 3.0 - bevy::math::Vec3::new(0.0, 4.5, 0.0);
             assert!((c - a).cross(b - a).dot(out) > 0.0, "{t:?}");

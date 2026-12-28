@@ -54,10 +54,16 @@ pub(crate) fn stand(frame: &S2Frame, part: &Part, ground: &dyn Fn([f64; 2]) -> f
     }
 }
 
-/// The part's corners in the frame, three a triangle, with their colours (sRGB).
-pub(crate) fn triangles(part: &LandmarkPart, at: &Stand) -> (Vec<[f64; 3]>, Vec<[f32; 4]>) {
-    let corners = part.corners.iter().map(|p| at.put(p.map(f64::from)));
-    (corners.collect(), part.colours.clone())
+/// The part's corners in the frame, three a triangle, with their colours (sRGB). `far`: those of
+/// its lighter version, where it has one.
+pub(crate) fn triangles(
+    part: &LandmarkPart,
+    at: &Stand,
+    far: bool,
+) -> (Vec<[f64; 3]>, Vec<[f32; 4]>) {
+    let drawn = part.drawn(far);
+    let corners = drawn.corners.iter().map(|p| at.put(p.map(f64::from)));
+    (corners.collect(), drawn.colours.clone())
 }
 
 /// What a car hits of it: each side of each of its shapes, as a building's sides are taken, from
@@ -89,7 +95,7 @@ mod tests {
     use super::*;
     use crate::landmark_models::{
         tests::{castle, masonry},
-        Solid,
+        Drawn, Solid,
     };
     use m7_scene::placed::Shown;
     use m7_scene::s2cell::Cell;
@@ -147,7 +153,7 @@ mod tests {
     fn the_long_walls_far_end_lands_where_it_was_surveyed() {
         let f = frame();
         let s = stand(&f, &part(WALL, 1.36, Seat::Ground), &|_| 0.0);
-        let (corners, _) = triangles(&of_castle("long_wall"), &s);
+        let (corners, _) = triangles(&of_castle("long_wall"), &s, false);
         let away = |p: &[f64; 3]| (p[0] - s.foot[0]).hypot(p[2] - s.foot[2]);
         // The wall is straight, 76.4 m from its foot to the middle of its far end.
         let end: Vec<_> = corners.iter().filter(|p| away(p) > 76.39).collect();
@@ -177,7 +183,7 @@ mod tests {
         assert_eq!(s.foot, [at[0], 242.0, at[1]]);
         let s = stand(&f, &part(WALL, 90.0, Seat::Height(431.5)), &ground);
         assert_eq!(s.foot, [at[0], 431.5, at[1]]);
-        let (corners, _) = triangles(&hut(), &s);
+        let (corners, _) = triangles(&hut(), &s, false);
         let low = corners.iter().map(|p| p[1]).fold(f64::NAN, f64::min);
         assert_eq!(low, 431.5);
     }
@@ -187,8 +193,11 @@ mod tests {
     fn hut() -> LandmarkPart {
         LandmarkPart {
             name: "a".into(),
-            corners: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 0.0, 4.0]],
-            colours: vec![[0.5, 0.25, 0.125, 1.0]; 3],
+            near: Drawn {
+                corners: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 0.0, 4.0]],
+                colours: vec![[0.5, 0.25, 0.125, 1.0]; 3],
+            },
+            lighter: None,
             solids: vec![Solid {
                 outline: vec![[0.0, 0.0], [2.0, 0.0], [2.0, 4.0], [0.0, 4.0]],
                 foot: -0.5,
@@ -218,13 +227,33 @@ mod tests {
             assert_eq!((r, y), (0.1, [249.5, 253.0]));
         }
         // The triangle goes the same way, keeps its colours and still looks up.
-        let (p, colours) = triangles(&hut(), &at);
-        assert_eq!(colours, hut().colours);
+        let (p, colours) = triangles(&hut(), &at, false);
+        assert_eq!(colours, hut().near.colours);
         for (p, q) in p.iter().zip([want[0], want[1], want[2]]) {
             assert!(same([p[0], p[2]], q) && p[1] == 250.0, "{p:?}");
         }
         let [u, v] = [1, 2].map(|i| [p[i][0] - p[0][0], p[i][2] - p[0][2]]);
         assert!(u[1] * v[0] - u[0] * v[1] > 0.0, "it looks down");
+    }
+
+    #[test]
+    fn from_far_the_lighter_version_stands_in_the_same_place() {
+        let at = Stand {
+            foot: [10.0, 250.0, 20.0],
+            turn: 0.3,
+        };
+        // A part without one is drawn as from near.
+        let near = triangles(&hut(), &at, false);
+        assert_eq!(triangles(&hut(), &at, true), near);
+        let mut two = hut();
+        two.lighter = Some(Drawn {
+            corners: vec![[0.0, 1.0, 0.0]; 3],
+            colours: vec![[0.1, 0.2, 0.3, 1.0]; 3],
+        });
+        let want = (vec![[10.0, 251.0, 20.0]; 3], vec![[0.1, 0.2, 0.3, 1.0]; 3]);
+        assert_eq!(triangles(&two, &at, true), want);
+        assert_eq!(triangles(&two, &at, false), near);
+        assert_eq!(obstacles(&two, &at).len(), 4);
     }
 
     #[test]
