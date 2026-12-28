@@ -54,7 +54,7 @@ Nothing is copied.
 | File | Checked |
 |---|---|
 | a brick's object (`.m7z`) | its payload's checksum is the one in its name, and its kind and cell are the ones its name says |
-| an index, a list, a file of `metadata/`, a folder's `LICENCE.txt` | whole and readable (of a licence text: it credits somebody); their names carry no sum, and they are asked for once a run |
+| an index, a list, a file of `metadata/`, a folder's `LICENCE.txt` | whole and readable (of a licence text: it credits somebody); their names carry no sum, and once one is here it is not asked for again in the run (a licence text that did not come is, while the help is open) |
 
 `world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
 index, a zip that opens, or an address given to the run. The scene key offers the world then,

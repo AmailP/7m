@@ -1135,6 +1135,8 @@ fn setup(
                 }
                 p.spawn((
                     CarMark,
+                    // (over the places' names, which are spawned after it)
+                    ZIndex(1),
                     Node {
                         position_type: PositionType::Absolute,
                         display: Display::None,

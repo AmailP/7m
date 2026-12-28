@@ -1455,11 +1455,11 @@ edge on every side, from 1280x720 up:
 - In a low window the whole card is set in smaller type, in steps: descriptions of 13.5,
   12.5, 11.5, 10.5 or 9.5 points, the largest at which the card fits, and every key cap
   and gap with them. 1600x900 and larger get the full 13.5 points, 1280x720 gets
-  11.5 points. A window smaller than 1280x720 may still cut the card at the
+  11.5 points (with bricks of many sources, whose credits take more lines, less). A window smaller than 1280x720 may still cut the card at the
   smallest step.
 - The scene credits at the bottom are whole, wrapped to the card's width. They are read from the scene
-  bricks the game has loaded, the map's and the ground's apart, so bricks of a new area bring their own; with no bricks
-  there are none.
+  bricks the game has loaded, the map's and the ground's apart, so bricks of a new area bring their own. The last line,
+  the only one when there are no bricks, names the file about the game's own colours and what they were checked against.
 
 What its rows leave out, for room:
 

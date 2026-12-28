@@ -5,14 +5,17 @@
 //! text, read apart and shown apart). A set with another area has that area's sources in those
 //! texts, so its credits need no other game.
 //!
-//! This machine's set is read when first asked about. One behind an address is asked about when
+//! This machine's set is read when first asked about. One behind an address is known when
 //! its regions are opened (`world_bricks::regions`), never for this alone: a frame waits for no
 //! host. A run with no set has none of this, and what asks says so.
 
 use crate::lot_brick::LOT;
 use m7_scene::metadata;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use bevy::platform::time::Instant;
 
 /// What one set says of itself.
 #[derive(Debug, Default, PartialEq)]
@@ -27,7 +30,12 @@ pub struct About {
 pub const LICENCES: [&str; 2] = ["osm/LICENCE.txt", "open/LICENCE.txt"];
 /// What stands before each folder's credits: what it is and its licence, by the format, and the
 /// file that has them in full, with what was changed.
-const HEADS: [&str; 2] = ["The map, a database under the ODbL 1.0 (osm/LICENCE.txt):", "The ground, under the licences named (open/LICENCE.txt):"];
+const HEADS: [&str; 2] = [
+    "The map, a database under the ODbL 1.0 (osm/LICENCE.txt):",
+    "The ground, under the licences named (open/LICENCE.txt):",
+];
+/// The last line: what is the game's own and in no set of bricks.
+const OWN: &str = "The game's own colours, and what else was checked or measured: SCENE-LICENCE.md";
 /// The texts every set of this format begins with (a baker only adds to them).
 const FORMAT: [&str; 2] = [m7_osm_format::LICENCE, m7_open_format::LICENCE];
 
@@ -46,58 +54,120 @@ pub fn credits_of(text: &str) -> Vec<String> {
     blocks.iter().filter_map(one).collect()
 }
 
-/// The sets asked about in this run, each by its root.
-static READ: Mutex<Vec<(PathBuf, Arc<About>)>> = Mutex::new(Vec::new());
+/// A set asked about in this run.
+#[derive(Clone)]
+struct Known {
+    root: PathBuf,
+    about: Arc<About>,
+    /// A licence text of it is not read yet: when to ask again, at the earliest.
+    again: Option<Instant>,
+}
 
-fn known() -> Vec<(PathBuf, Arc<About>)> {
-    READ.lock().unwrap_or_else(|e| e.into_inner()).clone()
+static READ: Mutex<Vec<Known>> = Mutex::new(Vec::new());
+
+/// How long after a licence text could not be read it is asked for again (a choice).
+const AGAIN: Duration = Duration::from_secs(30);
+
+fn known() -> MutexGuard<'static, Vec<Known>> {
+    READ.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// What the set at `root` says of itself: its files are read the first time this is asked in a
-/// run, and never again (the lot's sun asks every frame).
-fn once(root: &Path) -> Arc<About> {
-    known().into_iter().find(|k| k.0 == root).map_or_else(|| of(root), |k| k.1)
-}
-
-/// The same for a set just opened: a folder that had no set in it when first asked is read again.
+/// run, and not again (the lot's sun asks every frame).
 pub fn of(root: &Path) -> Arc<About> {
-    let there = |all: &[(PathBuf, Arc<About>)]| all.iter().find(|k| k.0 == root && *k.1 != About::default()).map(|k| k.1.clone());
+    let there = |all: &[Known]| all.iter().find(|k| k.root == root).map(|k| k.about.clone());
     if let Some(a) = there(&known()) {
         return a;
     }
-    // (read with nothing locked: a download takes its time)
-    let a = Arc::new(read(root).unwrap_or_default());
-    let mut all = READ.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(first) = there(&all) {
-        return first;
-    }
-    all.retain(|k| k.0 != root);
-    all.push((root.to_path_buf(), a.clone()));
-    a
+    // (read with nothing locked)
+    let (about, whole) = read(root);
+    let mut all = known();
+    there(&all).unwrap_or_else(|| {
+        let about = Arc::new(about);
+        all.push(Known {
+            root: root.to_path_buf(),
+            about: about.clone(),
+            again: (!whole).then(|| Instant::now() + AGAIN),
+        });
+        about
+    })
 }
 
-/// None: no set is there.
-fn read(root: &Path) -> Option<About> {
-    let cells = crate::world_folders::cells(root).ok()?;
+/// The set at `root` has been opened, and has the lot at `lot`. One behind an address shows the
+/// credits the format begins with until its own texts are here: they are asked for beside the
+/// game, and the set waits for neither. A folder that had no set when first asked about is read.
+pub fn opened(root: &Path, lot: Option<[f64; 2]>) {
+    if !crate::world_fetch::is_fetched(root) {
+        known().retain(|k| k.root != root || *k.about != About::default());
+        of(root);
+        return;
+    }
+    let about = Arc::new(About {
+        lot,
+        credits: FORMAT.map(credits_of),
+    });
+    {
+        let mut all = known();
+        if all.iter().any(|k| k.root == root) {
+            return;
+        }
+        all.push(Known {
+            root: root.to_path_buf(),
+            about,
+            again: Some(Instant::now() + AGAIN),
+        });
+    }
+    ask(root.to_path_buf());
+}
+
+/// Reads the licence texts of the known set at `root` beside the game.
+fn ask(root: PathBuf) {
+    crate::aside::spawn(move || {
+        let (credits, whole) = texts(&root);
+        if let Some(k) = known().iter_mut().find(|k| k.root == root) {
+            k.about = Arc::new(About { lot: k.about.lot, credits });
+            k.again = (!whole).then(|| Instant::now() + AGAIN);
+        }
+    });
+}
+
+/// What the files say, and whether each licence text could be read.
+fn read(root: &Path) -> (About, bool) {
+    let Ok(cells) = crate::world_folders::cells(root) else {
+        return (About::default(), true);
+    };
     let grounds = |c| crate::world_bricks::chosen(root, &metadata::grounds_path(c), metadata::grounds_of);
     let lot = cells.into_iter().flat_map(grounds).find(|g| g.name == LOT).map(|g| g.at);
+    let (credits, whole) = texts(root);
+    (About { lot, credits }, whole)
+}
+
+/// The credits of the two folders. Where a text cannot be read, those the format begins with (the
+/// set's bricks are shown all the same, never without them), and false.
+fn texts(root: &Path) -> ([Vec<String>; 2], bool) {
+    let mut whole = true;
     let credits = [0, 1].map(|k| {
         let text = crate::world_store::read_object(root, LICENCES[k]).map(|b| String::from_utf8_lossy(&b).into_owned());
         let credits = text.and_then(|t| Some(credits_of(&t)).filter(|c| !c.is_empty()).ok_or("it credits nobody".into()));
-        // (its bricks are shown all the same: never without the credits the format begins with)
         credits.unwrap_or_else(|e| {
             bevy::log::warn!("{}: {}: {e}; the credits shown are those of the format's own text", root.display(), LICENCES[k]);
+            whole = false;
             credits_of(FORMAT[k])
         })
     });
-    Some(About { lot, credits })
+    (credits, whole)
 }
 
 /// The sets of this run: its own, when that is on this machine, then the others opened.
 fn sets() -> Vec<Arc<About>> {
-    let own = crate::world_fetch::home().filter(|r| !crate::world_fetch::is_fetched(r)).map(|r| once(&r));
-    let others = known().into_iter().map(|k| k.1).filter(|a| own.as_ref().is_none_or(|o| !Arc::ptr_eq(o, a)));
-    own.iter().cloned().chain(others).collect()
+    let own = crate::world_fetch::home().filter(|r| !crate::world_fetch::is_fetched(r)).map(|r| of(&r));
+    let mut all: Vec<_> = own.into_iter().collect();
+    for k in known().iter() {
+        if !all.iter().any(|a| Arc::ptr_eq(a, &k.about)) {
+            all.push(k.about.clone());
+        }
+    }
+    all
 }
 
 /// Where the lot stands on the earth, by the first of this run's sets that says it: latitude,
@@ -107,8 +177,19 @@ pub fn lot() -> Option<[f64; 2]> {
 }
 
 /// The credits of the data this run can show, for the help card: the maps' on one line, the
-/// grounds' on the next, each source once. Empty with no set.
+/// grounds' on the next, each source once; last, set or no set, where the game's own are ([`OWN`]).
+/// (While they are on screen a text that could not be read is asked for again, now and then.)
 pub fn credits() -> String {
+    let now = Instant::now();
+    let due: Vec<PathBuf> = known()
+        .iter_mut()
+        .filter(|k| k.again.is_some_and(|t| t <= now))
+        .map(|k| {
+            k.again = Some(now + AGAIN);
+            k.root.clone()
+        })
+        .collect();
+    due.into_iter().for_each(ask);
     text_of(&sets())
 }
 
@@ -122,13 +203,16 @@ fn text_of(sets: &[Arc<About>]) -> String {
         }
         (!all.is_empty()).then(|| format!("{} {}", HEADS[k], all.join(" ")))
     };
-    [0, 1].into_iter().filter_map(line).collect::<Vec<_>>().join("\n")
+    [0, 1].into_iter().filter_map(line).chain([OWN.to_string()]).collect::<Vec<_>>().join("\n")
 }
 
 /// What a set as today's bakers write it says on the help card.
 #[cfg(test)]
 pub fn todays_credits() -> String {
-    text_of(&[Arc::new(About { lot: None, credits: FORMAT.map(credits_of) })])
+    text_of(&[Arc::new(About {
+        lot: None,
+        credits: FORMAT.map(credits_of),
+    })])
 }
 
 #[cfg(test)]
@@ -169,28 +253,51 @@ mod tests {
         let root = std::env::temp_dir().join(format!("7m-about-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         // (no set there yet: nothing, looked at once, and again when one is opened)
-        assert_eq!(*once(&root), About::default());
+        assert_eq!(*of(&root), About::default());
         let (osm, bricks) = crate::world_folders::area([-33.4, 19.9], "Valfinta", "village", "Via Lunga");
         m7_osm_format::write(osm, &root).unwrap();
         m7_open_format::write(bricks, &root).unwrap();
         let more = "\nThey also hold data from:\n\n- Survey of Valfinta (c) Some People\n  Licence: CC BY 4.0.\n  Modified: brought into these objects.\n";
         std::fs::write(root.join(LICENCES[1]), format!("{open}{more}")).unwrap();
-        assert_eq!(*once(&root), About::default());
+        assert_eq!(*of(&root), About::default());
+        opened(&root, None);
         let b = of(&root);
         let new = "Survey of Valfinta © Some People Licence: CC BY 4.0. (Modified.)";
         assert_eq!(b.credits, [map.clone(), [&ground[..], &[new.to_string()]].concat()]);
-        // On the card: the two folders apart, each source once; nothing with no set.
+        // On the card: the two folders apart, each source once, then the game's own; with no set that alone.
         let text = text_of(&[a.clone(), b.clone()]);
-        let [m, g] = text.lines().collect::<Vec<_>>()[..] else { panic!("{text}") };
+        let [m, g, own] = text.lines().collect::<Vec<_>>()[..] else {
+            panic!("{text}")
+        };
         assert_eq!(m, format!("{} {}", HEADS[0], map[0]));
         assert_eq!(g, format!("{} {} {new}", HEADS[1], ground.join(" ")));
-        assert_eq!(text_of(&[]), "");
-        // (a text that is missing or says nobody: the format's own)
+        assert_eq!((own, text_of(&[])), (OWN, OWN.to_string()));
+        // (what was read is not read again)
+        assert!(Arc::ptr_eq(&of(&root), &b));
+        // A text that is missing or credits nobody: the format's own, until it is read.
+        let text = std::fs::read(root.join(LICENCES[1])).unwrap();
         std::fs::remove_file(root.join(LICENCES[0])).unwrap();
         std::fs::write(root.join(LICENCES[1]), "nothing").unwrap();
-        assert_eq!(read(&root).unwrap().credits, a.credits);
-        // (and what was read is not read again)
-        assert!(Arc::ptr_eq(&once(&root), &b) && Arc::ptr_eq(&of(&root), &b));
+        assert_eq!(texts(&root), (a.credits.clone(), false));
+        let soon = |credits: &[Vec<String>; 2], again: bool| {
+            ask(root.clone());
+            let is = || {
+                known()
+                    .iter()
+                    .any(|k| k.root == root && k.about.credits == *credits && k.again.is_some() == again)
+            };
+            (0..500).any(|_| {
+                is() || {
+                    std::thread::sleep(Duration::from_millis(10));
+                    false
+                }
+            })
+        };
+        assert!(soon(&a.credits, true));
+        std::fs::write(root.join(LICENCES[0]), m7_osm_format::LICENCE).unwrap();
+        std::fs::write(root.join(LICENCES[1]), text).unwrap();
+        assert!(soon(&b.credits, false));
+        known().retain(|k| k.root != root);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -611,11 +611,11 @@ mod reading {
             }
             // (a list or the index the address does not give: the cache's, if any; an address
             // that says it has none has none, whatever another left in the cache)
-            if chosen && last == "HTTP 404" {
+            if (chosen || licence) && last == "HTTP 404" {
                 let _ = std::fs::remove_file(&file);
             } else if fixed {
                 if let Some(b) = std::fs::read(&file).ok().filter(|b| good(b)) {
-                    bevy::log::warn!("world: {rel}: {last}; using the cached copy: the world may be out of date");
+                    bevy::log::warn!("world: {rel}: {last}; using the cached copy: it may be out of date");
                     // (tried once: one miss does not say the address is gone; and no text dates the bricks)
                     self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date |= !chosen && !licence;
                     return Ok(b);
@@ -1085,6 +1085,12 @@ mod tests {
         assert!(fetcher(&server, &cache, u64::MAX).get("osm/LICENCE.txt").unwrap_err().contains("damaged"));
         std::fs::write(root.join("osm/LICENCE.txt"), text).unwrap();
         whole(&f);
+        // (and an address that has none does not credit whom another did)
+        std::fs::rename(root.join("osm/LICENCE.txt"), root.join("kept")).unwrap();
+        assert!(fetcher(&server, &cache, u64::MAX).get("osm/LICENCE.txt").unwrap_err().ends_with("HTTP 404"));
+        assert!(!cache.join(FOLDER).join("osm/LICENCE.txt").is_file());
+        std::fs::rename(root.join("kept"), root.join("osm/LICENCE.txt")).unwrap();
+        std::fs::copy(root.join("osm/LICENCE.txt"), cache.join(FOLDER).join("osm/LICENCE.txt")).unwrap();
         for no in ["LICENCE.txt", "osm/../open/index.m7i", "other/index.m7i", "index.m7i", "osm/5/1314.places", "metadata/LICENCE.txt", "metadata/starts/1317274.json"] {
             assert!(f.get(no).unwrap_err().contains("not a scene brick's name"), "{no}");
         }

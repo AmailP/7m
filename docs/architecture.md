@@ -553,7 +553,8 @@ Points that hold the design together:
   address when its regions are opened, so that no frame waits for a host.
   The help card's credits come the same way, from `osm/LICENCE.txt` and `open/LICENCE.txt`, each folder's
   text read and shown apart: what a baker adds there for a new source is on the card. Where a text cannot be read the card has the credits
-  of the format's own text, which every set's begins with.
+  of the format's own text, which every set's begins with. Its last line, with a set or none, names `SCENE-LICENCE.md` for what is
+  the game's own.
   `Sim::lot_here` takes a point on it back into its own metres for the
   reset lift and the feel and sound (`training::place_at`). A set without exact pieces
   asks no lock for them (`WorldTerrain`'s flag). `world::sync_lot_on_bricks` draws the lot there

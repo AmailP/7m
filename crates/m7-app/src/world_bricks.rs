@@ -255,8 +255,7 @@ fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
         return Ok(r.clone());
     }
     let r: Arc<[Arc<Bricks>]> = Bricks::read_regions(root, true)?.into_iter().map(Arc::new).collect();
-    // (what the set says of itself is read with it: `about`)
-    crate::about::of(root);
+    crate::about::opened(root, r.iter().find_map(|b| b.lot.as_ref()).map(|l| l.given));
     *slot = Some(r.clone());
     Ok(r)
 }

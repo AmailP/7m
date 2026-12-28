@@ -427,7 +427,7 @@ fn help_ui(
 /// card and the "Try this" card, by the same means (`qr::click_area`): the click is the
 /// card's and does not reach the game. A click beside the card, on the dimmed view, is
 /// the game's as before (the camera's drag). `credits`: whom the scene's data is from
-/// (required attribution; `about::credits`: the loaded set's own words), empty for no data.
+/// (required attribution; `about::credits`: the loaded set's own words).
 pub fn show(ctx: &egui::Context, map: &KeyMap, credits: &str) -> (egui::Rect, bool) {
     let screen = ctx.content_rect();
     // Dim the view behind the card (drawn only: the scene keeps running underneath).
@@ -839,15 +839,12 @@ fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, credits: &st
         egui::Rect::from_min_max(egui::pos2(x0, top), egui::pos2(x0 + col_w, bottom))
     });
 
-    // Footer: the scene credits, whole, wrapped inside the card (none: no footer).
-    let mut foot = egui::Rect::from_min_size(egui::pos2(0.0, bottom), egui::Vec2::ZERO);
-    if !credits.is_empty() {
-        let rule = bottom + 14.0 * s;
-        draw.push(Draw::Line(rule, 1.0, EDGE));
-        let g = pen.text(credits, 10.5, DIM, w);
-        foot = egui::Rect::from_min_size(egui::pos2(0.0, rule + 10.0 * s), g.size());
-        draw.push(Draw::Text(foot.min, g));
-    }
+    // Footer: the scene credits, whole, wrapped inside the card.
+    let rule = bottom + 10.0 * s;
+    draw.push(Draw::Line(rule, 1.0, EDGE));
+    let g = pen.text(credits, 10.5, DIM, w);
+    let foot = egui::Rect::from_min_size(egui::pos2(0.0, rule + 7.0 * s), g.size());
+    draw.push(Draw::Text(foot.min, g));
 
     // Centred in the window, on whole points.
     let size = egui::vec2(w, foot.max.y);
@@ -1468,16 +1465,6 @@ mod tests {
             assert!(l.credits.max.y <= l.content.max.y + 0.5);
             assert!(l.credits.height() > 2.0 * 10.5 * l.step / TYPE_STEPS[0]);
         }
-        // No set of bricks, no data shown and no credits: a lower card without the footer.
-        let ctx = egui::Context::default();
-        crate::drawer::setup_style(&ctx);
-        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
-        ctx.begin_pass(egui::RawInput { screen_rect: Some(window), ..Default::default() });
-        let with = layout(&ctx, window, &KeyMap::default(), &crate::about::todays_credits());
-        let without = layout(&ctx, window, &KeyMap::default(), "");
-        let _ = ctx.end_pass();
-        assert!(without.fits() && without.credits.height() == 0.0);
-        assert!(without.card.height() < with.card.height() - 20.0);
     }
 
     /// One short phrase a row: none longer than the 42 characters a column holds at the

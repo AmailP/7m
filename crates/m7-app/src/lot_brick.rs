@@ -187,6 +187,8 @@ pub fn on_earth(at: [f64; 2], p: [f64; 2]) -> [f64; 3] {
 /// The lot at the point its set gives, on the level platform there, in its region's frame.
 pub struct Standing {
     pub at: Placement,
+    /// The point as the set gives it: latitude, longitude [deg].
+    pub given: [f64; 2],
     /// The brick of that point: what the lot puts there once is known by it.
     pub home: m7_scene::s2cell::Cell,
     /// Its ground and obstacles, made when the first brick under it is read.
@@ -194,13 +196,13 @@ pub struct Standing {
 }
 
 impl Standing {
-    /// The lot with its middle at `p` of the frame, to the whole metre (its own metres and the
+    /// The lot at `given`, its middle at `p` of the frame, to the whole metre (its own metres and the
     /// frame's then differ by a number that keeps every bit of a height), if one of `decks`
     /// carries it.
-    pub fn on(decks: &[m7_scene::decks::Deck], home: m7_scene::s2cell::Cell, p: [f64; 2]) -> Result<Standing, String> {
+    pub fn on(decks: &[m7_scene::decks::Deck], home: m7_scene::s2cell::Cell, given: [f64; 2], p: [f64; 2]) -> Result<Standing, String> {
         let deck = decks.iter().filter(|d| d.holds(p)).max_by(|a, b| a.top.total_cmp(&b.top)).ok_or(NO_PLATFORM)?;
         let at = Placement { offset: offset_of(p), lift: deck.top };
-        let out = Standing { at, home, placed: Default::default() };
+        let out = Standing { at, given, home, placed: Default::default() };
         // (a platform drawn to the lot's own size ends where it does, to the centimetre: asked for a metre inside)
         let b = m7_scene::world::grow(out.outline(), -1.0);
         let level = |q: [f64; 2]| decks.iter().any(|d| d.top == deck.top && d.holds(q));

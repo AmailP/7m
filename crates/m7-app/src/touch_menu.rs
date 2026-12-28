@@ -1155,12 +1155,8 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
     // The scene credits (required attribution), bottom left, clear of the pedal column.
     let left_x = mode.insets.left + HELP_EDGE;
     let width = (l.brake.min.x - HELP_EDGE - left_x).max(crate::touch::MIN_TARGET);
-    let credits = crate::about::credits();
-    if credits.is_empty() {
-        return;
-    }
     let g = p.layout(
-        credits,
+        crate::about::credits(),
         egui::FontId::proportional(CREDITS_PT),
         DIM,
         width - 2.0 * HELP_PAD.x,
@@ -1207,11 +1203,8 @@ fn pad_card_ui(ctx: &egui::Context, map: &crate::keymap::KeyMap) {
                     });
                     ui.add_space(10.0);
                     crate::help::section(ui, &crate::help::IOS_PAD, map);
-                    let credits = crate::about::credits();
-                    if !credits.is_empty() {
-                        ui.add_space(14.0);
-                        ui.label(egui::RichText::new(credits).size(CREDITS_PT).color(DIM));
-                    }
+                    ui.add_space(14.0);
+                    ui.label(egui::RichText::new(crate::about::credits()).size(CREDITS_PT).color(DIM));
                 });
         });
 }
