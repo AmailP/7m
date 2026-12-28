@@ -20,6 +20,27 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
     wayland-devel libxkbcommon-devel libX11-devel mesa-vulkan-drivers
 ```
 
+[mise](https://mise.jdx.dev) is another way to the tools; nothing needs it to build the game. `mise install` in the
+checkout installs what `mise.toml` names: Rust, GitHub's `gh`, GDAL with its Python bindings and numpy, in a Python of
+its own (some 350 MB, from conda-forge), and Blender (a download of 360 to 425 MB, 950 MB on the disk of a Mac).
+`mise.lock` pins the downloads of `gh`, GDAL and Blender by their checksums, for macOS, Linux and Windows; reading it
+takes mise 2026.9.16 or later. After a version is changed in `mise.toml`, `mise lock` writes the file again (Homebrew's
+mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh` comes from, and stops).
+
+GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
+`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). The
+task looks for Python where macOS and Linux have it; on Windows it is elsewhere, and the task has not been tried there.
+Without mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another
+GDAL may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
+height does.
+
+Blender is for `models/build.sh` ([The model files in the game](#the-model-files-in-the-game)): `mise run models` runs
+it with the pinned Blender, or with the one `BLENDER` names, and what follows goes to the script, so
+`mise run models --check` compares every model. Tried on macOS arm64 only, where every model came out the same, byte for byte.
+`mise install` leaves Blender out on Macs with Intel processors and on Linux on arm64, which it has no build for, and on
+Windows on arm64, whose build is not in `mise.lock`; there the task takes the `blender` on the path. Its Linux build
+wants glibc 2.28 or later, so it is not for Alpine.
+
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
@@ -202,10 +223,11 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   folders and packs list.
   `M7_BRICKS=FOLDER cargo test --release -p m7-scene --test paving -- --ignored`, with the
   folder that holds `osm/` and `open/`, joins every brick there and names each
-  place that is wrong: walls, rails and earth on paving a car drives on, level crossings, railway
+  place that is wrong: walls, rails and earth on paving a car drives on, ground left deep behind a wall of the
+  map (`no_trench_behind_a_wall_of_the_map`), level crossings, railway
   bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
-  minute). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
+  minute; `M7_ONLY=TOKEN,...` for some bricks, but for the last one). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
   lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
   where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
@@ -306,12 +328,13 @@ The globe over the game
 grid of the cells (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk.
 
-- Its key (`globe`, `Mod+KeyG`) and the touch menu open it, not during a timed run
+- Its key (`globe`, `Mod+KeyG`) and the touch menu open it over the car, not during a timed run
   (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
   place at once. Drag turns the earth, the wheel zooms, the arrow keys and
-  Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. A click
+  Page Up / Page Down do the same, Home goes to an area's start, Cmd-C / Ctrl-C copies the
+  place chosen or the car's (`globe::copy_place`), Esc closes it. A click
   chooses a place and Enter drives there: the world scene becomes the scene and the car
   goes onto the nearest road within 1.5 km, in its right-hand lane (`globe_jump`). Only
   where the tile is on this disk; elsewhere the line at the bottom says why not. A
@@ -478,8 +501,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 The help card's picture (`docs/img/help.png`) is `7m --size 1600x900 --help-overlay
---screenshot help.png`. The card's layout is a function, `help::layout` (the context's
-fonts, the window's size, the key map), so its fit is tested without a window at
+--screenshot help.png`, with scene bricks on the machine or given (`--baked-url DIR`): its credits are theirs. The card's layout is a function, `help::layout` (the context's
+fonts, the window's size, the key map, the credits), so its fit is tested without a window at
 1280x720, 1600x900 and 1920x1080: `cargo test --release -p m7-app -- help::` (with
 `--nocapture` it prints the card's size, type step and wrapped rows at each). On a Linux
 machine with no display the pictures render under `xvfb-run` with the software Vulkan
@@ -616,7 +639,8 @@ and the Windows / Super key elsewhere are no modifier), which also names the key
 the game shows (`Platform::copy_key`); its test covers the three platforms by argument.
 Bevy's clipboard is the system one on all three (`arboard`); on Linux it uses Wayland's
 data-control protocol when the compositor offers it, else X11, and with no display it is
-refused and the toast says so. Desktop builds only; the web build is unchanged. With the
+refused and the toast says so. Desktop builds only. While the globe is open the key is the
+globe's (`globe::copy_place`, in the web build too), not the panels'. With the
 command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
 action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
 sound or Cmd-X work the car's own control. No new dependency.
@@ -991,7 +1015,12 @@ Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
 - **Driven cars** (`cars/NAME.glb`) are the cars of the car table, each the game's own file as it
   is (`model_files`), the driver's markers with it; its line says so.
 
-Conventions:
+Separately, `models/build.sh` builds the tracked `assets/models/trees/<key>.glb` files from
+`models/trees/<key>/` and writes each tree's `built.txt`. Tests read the cypress file with the same
+model reader, but the game does not load it yet (see the
+[overrides design note](https://github.com/baol/7m/pull/174)).
+
+Car conventions:
 
 - Metres, in glTF's axes: Y up, the nose towards +Z, the car's left towards +X. The game's
   (x forward, y up, z right) becomes (-z, y, x), a quarter turn about Y, exact in both
@@ -1474,10 +1503,11 @@ file has the variant the file was written with, in every paint (above): every pa
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.
 
-`models/build.sh` builds them with Blender 5.3.1:
+`models/build.sh` builds them with Blender 5.3.1, the `blender` on the path or the one `BLENDER` names (`mise run models`
+runs it with the one [mise](#building-from-source) installs):
 
 ```sh
-models/build.sh                 # every car; the game's files into assets/models/, each with its built.txt
+models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
 models/build.sh --open paciosa  # build one and open its .blend
@@ -1504,6 +1534,48 @@ not been measured with these files; with the thirteen written from the builders 
 them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 to 82.15 MB
 (after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
 2026 without `wasm-opt`.
+
+### What stands in a place
+
+A place's file says what of ours stands there (`m7_scene::placed`;
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). **The game does not read one yet.**
+The example is Arco's draft,
+[`models/landmarks/arco-castle/place/arco-castle.ron`](../models/landmarks/arco-castle/place/arco-castle.ron):
+
+| Section | An entry | |
+|---|---|---|
+| `drawn_from` | a sentence | what the file was drawn from; always there |
+| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees (an outline, may be left out) |
+| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
+| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
+| `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
+| `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
+
+A section may be left out. A file with a fault is not taken at all: each fault is named with its
+entry, and what the RON parser refuses (an unknown field, say) with its line, alone.
+
+The far sheet (`<place>.far.json`) has `columns` by `rows` heights from the south-west node, row by
+row from the south, between four `corners` in latitude and longitude. A node's place is its share
+of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place-a-draft)).
+Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
+refused.
+
+### Landmark model sources
+
+`models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
+from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
+`assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
+by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit (one less
+than 10 cm tall is refused), the
+node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
+them by the key's own name. What else it refuses, and what it takes from a surface, is in
+[models/README.md](../models/README.md#landmarks). A shape's sides are a car's obstacles, but not
+where they lie inside another shape of the part, and a shape 20 cm thick or less is one line of its
+own thickness (`placed::obstacles`). **Not measured or tried yet**, and owed by the change that puts
+the obstacles into the world: what they cost a step of the physics, a scripted car scraped along the
+long wall and along the ring, and the pieces of sides under the ground, to be dropped. Its tests read the castle from disk and hold
+the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
+are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 
 ### Figures
 

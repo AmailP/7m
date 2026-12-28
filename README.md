@@ -173,7 +173,7 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
-![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the bricks on this disk as squares](docs/img/globe-challenges.png)
+![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, the car as a blue dot, and the bricks on this disk as squares](docs/img/globe-challenges.png)
 
 F opens the course map: a camera that flies free over the scene with the run's course drawn
 on it, to look at any part of it and pin notes there (see

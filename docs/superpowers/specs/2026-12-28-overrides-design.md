@@ -3,8 +3,13 @@
 Design note, 28 December 2026, from the discussion of that day and the page "7m: rules and models
 from data files" (train 17). Brought in line with the owner's answers on pull request #174 (28
 December): what he changed is marked "the owner's answer". Read on main 22d184c6, after pull request
-#173 was merged. Of this note the cypress's model file is built (pull request #175); nothing else
-is. What was not looked at is listed under "Not checked".
+#173 was merged.
+
+**Built so far:** the models of the cypress (pull request #175) and of Arco's castle with its solid
+shapes (#176); its lighter versions, and the code that reads a place's file and a landmark's model and
+turns a part at its place into triangles and obstacles (#180). Nothing is drawn or hit from any of
+them yet: no set has an `overrides/`, and the game reads none. What was not looked at is listed under
+"Not checked".
 
 ## The aim
 
@@ -187,16 +192,28 @@ for the baker that may come later, with the measures in hand.
 **What a model says to the game** is in the file, as a car's is (`models/shared/game.py`, custom
 properties `m7_*`):
 
-- **Its parts**: one node per part, by name. For a landmark, whose parts are each placed alone.
+- **Its parts**: one node per part, by name. For a landmark, whose parts are each placed alone. None
+  has the key's own name, which is the root's and may stand in the file once: a landmark of one part
+  still names the part for what it is (`tower`, and in it `walls`).
 - **Its axes**: +X east, +Y up, -Z north, as Blender writes a file built with north to +Y.
 - **Where a part meets the ground**: a part's zero is the ground at its place. The place a part's
   node has in the file is for looking at the whole in Blender; the game uses the placement's alone.
 - **Its lighter version**: `m7_lighter` on a node, the name of the node drawn in its place from far.
-  For every model that has one.
+  For every model that has one: a landmark's part names its lighter node as a tree's `near` does.
+  That node stands where the part stands, is no part of its own and has no solid shape.
 - **Its size**: a tree is built 1 m tall and is scaled to the tree's height.
-- **What a car hits**: nodes named `solid_<part>`, never drawn. Each is an upright prism: the game
-  takes its outline seen from above, its foot and its top, as it takes a building's (my call). A
-  part's solid shapes are placed with the part.
+- **What a car hits**: nodes named `solid_<part>`, or `solid_<part>_<n>` where a part has several,
+  never drawn. Each is an upright convex prism: the game
+  takes its outline seen from above, its foot and its top, as it takes a building's (my call). One less
+  than 10 cm tall is refused. A part's solid shapes are placed with the part. A side that lies inside
+  another shape of the part is no obstacle, over the heights that shape has; a shape 20 cm thick or
+  less is one line of its own thickness, so that a post is hit no wider than it is drawn. Owed
+  by stage 2's second part: what the obstacles cost a step of the physics; a scripted car scraped
+  along the long wall and along the ring; and the pieces of sides that lie under the ground, dropped.
+- **What it may weigh** (my call): 3,000 triangles a part, as a driven car's file, and 6,000 for its
+  parts together. A lighter version has fewer triangles than its part.
+- **Nothing is lost without a word**: the normals and the two-sided surfaces are carried (a material's
+  roughness is not), and a property `m7_...` the reader does not know is refused by its name.
 
 How the game draws them:
 
@@ -310,12 +327,18 @@ castle on it hangs in the air. Three records put it right, all in the part `open
   one face is not enough: a cliff in tiers is a face for each. The bricks hold terrace walls as
   lines with a foot and a top today, which the game does not draw; whether a face and a terrace wall
   are one kind of record is settled when this stage starts (the owner's answer).
-- **Ground kept from far** (`kept_from_far`): an outline with a grid of heights at a spacing of its
+- **Ground kept from far** (`kept_from_far`): a grid of heights at a spacing of its
   own (5 or 8 m, say), which the far view draws in the place of its own coarse cells. The heights
   are read in the lidar by a survey script, as the castle's sheet of rock is (`rock.json`, 5 m). The
   grid is held under the true ground, as that sheet is, so that from near the bricks' own ground
   covers it. The stage that brings it holds the parts' bases against it, so that no wall hangs from
-  far.
+  far. The grid's four corners are its outline; the place's file has none beside them.
+
+  **Its file** (`<place>.far.json`): `drawn_from`; `cell_m`, about how far its nodes stand apart;
+  `columns` and `rows`; `corners`, the four in latitude and longitude; `rows_from_the_south`, the
+  heights above the sea, each row from the west. A node is found by its share of the way between
+  the corners, so a grid that lies turned on the map needs no projection to read. `cut` says how a
+  cell is made two triangles, from its south-west to its north-east corner: the one way there is.
 
 What holds for them:
 
@@ -376,10 +399,6 @@ What holds for them:
         (
             label: "the castle rock",
             kept_from_far: "arco-castle.far.json",
-            outline: [
-                (45.921301, 10.887116), (45.921268, 10.889114),
-                (45.923832, 10.889201), (45.923865, 10.887203),
-            ],
         ),
     ],
     faces: [
@@ -396,11 +415,11 @@ What holds for them:
   again by the castle's agent). A check for the builder: the frame's own -z is not true north
   either. At Arco grid north lies 0.415° east of it (a test of the trial holds that figure), and a
   reader that takes -z for north turns the 76 m wall by 1.2 m at its end.
+- `seat: Height(h)` is held to −500 to 9,000 m, what the earth has (my call).
 - `seat: Ground` sets a part's zero on the game's ground at its place; the parts reach 2 m and more
   under it. The model on the branch `feat/landmark-model-arco` has every part's zero on the lidar's
   ground at its foot.
-- **Solid**: each part gets its solid shapes in the model, which that branch's file does not have
-  yet.
+- **Solid**: each part has its solid shapes in the model.
 - The trees' outline is the survey's box (320 by 310 m on the grid, so turned 1.36° on the map),
   less the two boxes over the first houses of the town, where the survey lists nothing on purpose.
   It lists nothing within 4 m of the cliff and on two roofs either: those tops go with nothing in
@@ -408,7 +427,8 @@ What holds for them:
   fell, most beside the terrace walls the cypress rows stand by.
 - `shown`: `Near` with the brick (the default), `Always` from far too.
 - `ground` keeps the rock's shape from far, in the place of the sheet of rock the trial draws under
-  the castle. Its outline is that sheet's box (155 by 285 m), and its heights are the sheet's
+  the castle. It names the sheet and no outline: the sheet's corners are that (a box of 155 by
+  285 m), so that one fact stands in one file. Its heights are the sheet's
   (`rock.json`, turned into latitude and longitude).
 - `faces` names a list: for each station its trace, and the crest's and the toe's latitude,
   longitude and height. A survey script writes it from the lidar, as the trees' list is written. A
@@ -454,7 +474,7 @@ by way of `feat/landmark-model-arco`, which has its model and surveys as files o
 - **`models/landmarks/arco-castle/`** (build script, README, `rock.json`, `survey/`): the same
   folder, built by `models/build.sh`, with a `built.txt`. `rock.json` stays: the build reads the
   rock's sheet for the walls' bases and the skirts under them. The sheet itself is drawn no more.
-- **The model** (five parts, 1,504 triangles; the trial's sixth part, the rock, 3,534 triangles, is
+- **The model** (five parts, 1,476 triangles, from far 312; the trial's sixth part, the rock, 3,534 triangles, is
   gone): `assets/overrides/open/models/arco-castle.glb`, with its solid shapes. Compiled into no
   program.
 - **`arco-castle.place.json`**, the parts' feet: `assets/overrides/open/arco-castle.ron`, as above.
@@ -596,7 +616,8 @@ like along a stretch, a baker that packs the files, and the browser, which downl
    brick, and not how a kind is drawn in one place.
 2. **Where do placed models live?** In `overrides/`, once per set: `ours/models/` for work of our
    own, `open/models/` for a model measured on a survey.
-3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`,
+3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`, or
+   `solid_<part>_<n>` from 1 where a part has several,
    from the first landmark on.
 4. **How does a model say its lighter version?** `m7_lighter` on the node, naming another node of
    the file.

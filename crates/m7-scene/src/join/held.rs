@@ -79,6 +79,7 @@ impl Side<'_> {
 
 /// A place beside a road: the road, its point, the side, how far past its edge [m], the road's height
 /// there and the way out from the road.
+#[derive(Clone, Copy)]
 pub struct Beside {
     pub of: (usize, usize, usize),
     past: f64,
@@ -100,24 +101,31 @@ impl Beside {
     }
 
     /// How far across the road a node of the ground is joined with those beside it [m].
-    fn joined(&self, w: &Win) -> f64 {
+    pub fn joined(&self, w: &Win) -> f64 {
         let [x, z] = self.out;
         w.cell * x.abs().max(z.abs()).max((x + z).abs())
     }
 
-    /// The nodes of the ground that lie before a wall at `p`, from the road's edge on, and those under
-    /// the road and behind the wall whose ground would rise between the two: a node is joined with those
-    /// beside it, a cell away.
-    pub fn before(&self, p: P2, w: &Win) -> Vec<usize> {
+    /// So far before a wall the ground is the road's: to its edge, and the nodes under it that are joined
+    /// with those past the edge [m].
+    pub fn to_road(&self, w: &Win) -> f64 {
+        self.past.max(0.0) + self.joined(w)
+    }
+
+    /// The nodes of the ground that lie up to `far` before a wall at `p`, and those behind it whose ground
+    /// would rise before it: a node is joined with those beside it, a cell away. Each with how far out from
+    /// the wall it lies (negative: before it) [m].
+    pub fn before(&self, p: P2, w: &Win, far: f64) -> Vec<(usize, f64)> {
         let ([x, z], joined) = (self.out, self.joined(w));
-        let reach = ((self.past.max(0.0) + joined + w.cell) / w.cell).ceil() as i64;
+        let reach = ((far.max(joined) + w.cell) / w.cell).ceil() as i64;
         let (i, k) = ((p[0] / w.cell).round() as i64, (p[1] / w.cell).round() as i64);
-        let on = |n: &usize| {
-            let v = [w.place(*n)[0] - p[0], w.place(*n)[1] - p[1]];
+        let on = |n: usize| {
+            let v = [w.place(n)[0] - p[0], w.place(n)[1] - p[1]];
+            let d = v[0] * x + v[1] * z;
             // (a wall's places are 2 m apart)
-            (-self.past.max(0.0) - joined..=joined).contains(&(v[0] * x + v[1] * z)) && (v[0] * z - v[1] * x).abs() <= 1.5
+            ((-far..=joined).contains(&d) && (v[0] * z - v[1] * x).abs() <= 1.5).then_some((n, d))
         };
-        (-reach..=reach).flat_map(|a| (-reach..=reach).map(move |b| (i + a, k + b))).filter_map(|(i, k)| w.index(i, k)).filter(on).collect()
+        (-reach..=reach).flat_map(|a| (-reach..=reach).map(move |b| (i + a, k + b))).filter_map(|(i, k)| on(w.index(i, k)?)).collect()
     }
 
     /// The nodes of the ground behind a wall at `p` as far as the coarse model does not say how it lies,
@@ -138,6 +146,11 @@ impl Beside {
 
     pub fn past(&self) -> f64 {
         self.past
+    }
+
+    /// The way out from the road.
+    pub fn out(&self) -> P2 {
+        self.out
     }
 
     /// Whether a wall that runs along `way` runs along the road, not away from it: under 45 degrees to it.
@@ -365,7 +378,7 @@ pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, map
             let some: Vec<Option<(f64, f64)>> = (0..on.len()).map(stands).collect();
             for (a, b) in runs(&some.iter().map(|s| s.is_some()).collect::<Vec<_>>()) {
                 // (at the end that meets a house the wall turns in to it)
-                let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: THICK, kind: wall::RETAINING };
+                let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: THICK, kind: wall::RETAINING, behind: None };
                 let mut add = |p: P2, i: usize| {
                     let (foot, top) = some[i].expect("a wall there");
                     w.pts.push(p);

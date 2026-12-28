@@ -5,6 +5,7 @@
 //!
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
+mod about;
 mod aside;
 mod audio;
 mod bench;
@@ -131,6 +132,8 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
+#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
+mod landmark_models;
 mod laps;
 mod layout;
 mod levels;
@@ -146,6 +149,8 @@ mod model_export;
 mod model_extras;
 mod model_files;
 mod models;
+#[cfg(test)]
+mod tree_models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
@@ -154,6 +159,8 @@ mod origin;
 mod par;
 mod parking;
 mod paths;
+#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
+mod placed;
 mod qr;
 mod quality;
 mod results;

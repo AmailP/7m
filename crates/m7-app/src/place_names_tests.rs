@@ -175,9 +175,9 @@ fn named<'a>(text: &str, names: &'a BTreeSet<String>) -> Option<&'a String> {
     names.iter().find(|n| t.contains(&format!(" {n} ")))
 }
 
-/// What the code still holds of one place: the coast run's title; the key its players' runs are saved
-/// under, which is never renamed; and the help card's credits, until they are read from the set that is loaded.
-const KNOWN: [&str; 3] = ["LAMPARE - CEFALÙ", "tusa-cefalu", crate::help::CREDITS];
+/// What the code still holds of one place: the coast run's title, and the key its players' runs are saved
+/// under, which is never renamed.
+const KNOWN: [&str; 2] = ["LAMPARE - CEFALÙ", "tusa-cefalu"];
 
 #[test]
 fn no_place_is_named_in_the_running_code() {
