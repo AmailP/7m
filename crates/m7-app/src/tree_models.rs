@@ -1,6 +1,6 @@
 //! The trees' model files (`assets/models/trees/<key>.glb`, built by `models/build.sh` from
 //! `models/trees/<key>/`): what such a file must hold. The game does not draw them yet
-//! (docs/superpowers/specs/2026-12-28-overrides-design.md).
+//! (the overrides design note, https://github.com/baol/7m/pull/174).
 
 use crate::model_contract::{Contract, MaterialIs};
 

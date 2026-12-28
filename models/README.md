@@ -1,4 +1,4 @@
-# The cars' sources
+# The model sources
 
 Every car is made in [Blender](https://www.blender.org) by the scripts in its `build/` folder,
 to the rules in [STYLE.md](STYLE.md). The scripts are the source. A `.blend` is what they make:
@@ -23,14 +23,21 @@ wheels, the materials and, for five cars, some parts that no script makes yet; e
 says which. The plan is in
 [the design note](../docs/superpowers/specs/2026-12-24-models-in-the-repository-design.md).
 
+## The trees
+
+| Tree | Folder |
+|---|---|
+| the slender cypress | [`trees/cypress`](trees/cypress/README.md) |
+
 ## Building a car
 
 With Blender 5.3.1:
 
 ```sh
-models/build.sh                 # every model
+models/build.sh                 # every car, tree and landmark
 models/build.sh piera lepre     # these cars only
-models/build.sh --check         # build all, and say which tracked exports differ
+models/build.sh cypress         # just the cypress
+models/build.sh --check         # build all, and say which tracked export differs
 models/build.sh --open paciosa  # build one and open its .blend, the driver's markers in it
 ```
 
@@ -50,6 +57,11 @@ the cars from `assets/models/` ("Car models as GLB files" in
 Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
+
+The same script builds the trees from `trees/<key>/build/`, without a starting file, and
+keeps `assets/models/trees/<key>.glb` and the tree's `built.txt`. The GLB has an empty root
+named by the key, with the mesh nodes `near` and `lighter` at the root's origin. The
+`m7_lighter` property on `near` names the lighter node. Tests read this file; the game does not yet.
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the

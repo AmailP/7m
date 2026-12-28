@@ -377,7 +377,9 @@ Points that hold the design together:
   game does not read the folder: `models/build.sh` puts what it reads into `assets/models/`,
   the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
-  of the car's writes for the reader.
+  of the car's writes for the reader. The same script builds tree sources in `models/trees/`
+  into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
+  passes them to the shared model reader; they do not enter `model_files`' embedded assets.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
   `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. The test-only
   `landmark_models` reads the file from disk with `models::read` and checks its parts. It is
