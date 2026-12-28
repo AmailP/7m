@@ -913,7 +913,7 @@ mod tests {
             roads.iter_mut().for_each(|r| r.name.clear());
             structures.iter_mut().for_each(|g| g.name.clear());
             let things = (s.buildings.clone(), s.walls.clone(), s.trees.clone(), s.props.clone());
-            let look_of = (look.buildings.clone(), look.trees.clone(), look.porches.clone(), look.core.clone());
+            let look_of = (look.buildings.clone(), look.trees.clone(), look.porches.clone());
             ((roads, structures), things, look_of, format!("{:?}", full.parked), look.places.clone())
         };
         let (mut bricks, mut signs, mut wrong) = (0, 0, Vec::new());

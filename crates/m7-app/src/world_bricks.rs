@@ -404,8 +404,7 @@ impl Bricks {
         }
         let placed = self.lot.as_ref().filter(on).map(|l| (l.home.id(), l.placed()));
         let terrain = m7_scene::join::set_down(&mut scene);
-        // (no core, which is found by a place's name: the houses carry their marks, from their tags)
-        let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
+        let look = crate::scenery_view::Look::of(&mut scene);
         let mut parked = crate::parking::place(&scene, &terrain);
         parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
         bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
