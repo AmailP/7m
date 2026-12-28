@@ -101,8 +101,9 @@ What the list does not hold:
 
 - **The foot below a ledge.** Where a ledge wider than 3 m cuts the cliff, the toe is the upper
   tier's, and the rock falls on below it: stations 2 to 7 of trace 1 (E 646406 to 646416), 10 to 12
-  (E 646422 to 646426) and 24 (E 646450). There the toe line steps in and its height jumps, by up
-  to 43 m from one station to the next.
+  (E 646422 to 646426) and 24 (E 646450). At stations 1, 8 and 9 the ledge is narrower and bridged,
+  so the toe is the foot of both tiers. That is why the toe's height jumps, by up to 43 m from one
+  station to the next: trace 1's toes are not one line of the hill and are not to be joined as one.
 - **The lower tier, and so the cliff below the keep.** Trace 1 starts at E 646404, just east of the
   keep. The same rule finds a face farther west too, on the profiles from E 646394 to 646402: 32 to
   48 m high, its crest near N 5087040, some 37 m south of the keep's south corner. It is the lower
