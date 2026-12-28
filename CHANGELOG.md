@@ -21,6 +21,8 @@
   car is to hit and a lighter version of each part for far away; the game does not draw it yet.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
   triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
+- For developers: a landmark's model keeps its normals and its two-sided surfaces when it is read, and is refused when it
+  is too heavy or says something the game does not read; the sides its shapes share are no obstacles.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.
