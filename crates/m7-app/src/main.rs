@@ -145,6 +145,8 @@ mod model_export;
 mod model_extras;
 mod model_files;
 mod models;
+#[cfg(test)]
+mod tree_models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
