@@ -207,7 +207,7 @@ flowchart TB
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
@@ -686,6 +686,10 @@ sequenceDiagram
 
 The driver's input is held for the whole frame while its ticks run; the shaping layer ramps
 it, so this shows as up to one frame of latency, not as steps.
+
+After the views are drawn, `engine_fixes` empties the engine's own lists of drawing jobs
+(render world, `RenderSystems::Cleanup`), so that a view that stops drawing leaves none
+behind; it goes when the engine does this itself (`design.md`, "Two faults of the engine").
 
 Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
 a view in flat light (the minimap) sees the world on its layer (`views::FLAT_LAYER`, which
