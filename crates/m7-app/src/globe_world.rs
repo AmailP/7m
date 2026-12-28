@@ -184,13 +184,10 @@ mod tests {
     /// tiles of every brick, all on this disk; a folder holding no bricks says so.
     #[test]
     fn a_folder_of_bricks_is_listed_from_its_lists() {
-        use crate::world_bricks::tests::{made_up_area, scratch};
+        use crate::world_folders::{town_at, write_areas};
         let at = [37.98, 14.23];
-        let root = scratch("listed").join(m7_scene::bricks::FOLDER);
-        let t = m7_scene::geo::Tangent::cells(at[0], at[1]);
-        let q = t.latlon_to_local(at[0], at[1]);
-        let (road, h, f) = made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-        crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
+        let root = crate::world_bricks::tests::scratch("listed");
+        write_areas([town_at(at, "South Town", 100)], &root);
         let l = list(&Folder(root.clone()));
         assert_eq!(l.unread, Vec::<String>::new());
         assert_eq!(l.dirs, vec![Cell::of_latlon(at[0], at[1], m7_scene::bricks::LIST_LEVEL)]);
@@ -204,7 +201,7 @@ mod tests {
         assert!(none.unread.len() == 1 && none.unread[0].contains("no scene bricks"), "{:?}", none.unread);
     }
 
-    /// Two made-up scenes far apart in one folder, each in its own frame: both level-5
+    /// Two made-up towns far apart in one folder, each in its own frame: both level-5
     /// cells, the tiles of both, each town once, under its own region and where it lies, and
     /// a start at each.
     #[test]

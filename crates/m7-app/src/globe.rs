@@ -2981,20 +2981,17 @@ mod tests {
     }
 
     /// Two folders of bricks (the second stands in for the online ones) hold an area of the
-    /// same name, the second's ground some 20 m higher: the car stands on the ground of the
+    /// same name, the second's ground 20 m higher: the car stands on the ground of the
     /// side it was driven to from, and the world left open goes on reading its own folder.
     #[test]
     fn a_jump_lands_on_the_ground_of_the_side_shown() {
         use crate::globe_jump::{start, tests::{apart, standing}, ROAD_REACH};
-        use crate::world_bricks::tests::{made_up_area_moved, scratch};
-        let base = scratch("sides");
+        use crate::world_folders::{town_at, write_areas};
+        let base = crate::world_bricks::tests::scratch("sides");
         let at = [37.98, 14.23];
-        let roots = [("local", 0.0), ("online", -5000.0)].map(|(name, by)| {
-            let root = base.join(name).join(m7_scene::bricks::FOLDER);
-            let t = m7_scene::geo::Tangent::cells(at[0], at[1]);
-            let q = t.latlon_to_local(at[0], at[1]);
-            let (road, h, f) = made_up_area_moved(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0), [by, 0.0]);
-            crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
+        let roots = [("local", 100), ("online", 120)].map(|(name, up)| {
+            let root = base.join(name);
+            write_areas([town_at(at, "South Town", up)], &root);
             root
         });
         let mut w = globe_world_of(Side::Local);
@@ -3016,7 +3013,7 @@ mod tests {
         }
         assert_eq!(opened[0].area, opened[1].area, "the same name in both");
         let higher = heights[1] - heights[0];
-        assert!((12.0..28.0).contains(&higher), "{heights:?}: 20 m and the waves' 3 m either way");
+        assert!((higher - 20.0).abs() < 0.05, "{heights:?}");
         assert!((heights[2] - heights[0]).abs() < 0.05, "{heights:?}: the first side's again");
         // The world of the second side, still held, reads on from its own folder.
         let p = opened[1].frame.local_of(s2cell::xyz_of_latlon(at[0], at[1]));
@@ -3031,7 +3028,7 @@ mod tests {
             m7_physics::terrain::Terrain::height(&*w.terrain, far[0], far[1])
         };
         let (a, b) = (ground(&opened[2]), ground(&opened[1]));
-        assert!((12.0..28.0).contains(&(b - a)), "{a} and {b}");
+        assert!((b - a - 20.0).abs() < 0.05, "{a} and {b}");
 
         // Esc in the dive, the ground still being read: the car lands all the same; driven
         // off meanwhile, it is left where it is.
@@ -3300,11 +3297,8 @@ mod tests {
         }
         let gate = Arc::new(Mutex::new(()));
         let held = gate.lock().unwrap();
-        let base = crate::world_bricks::tests::scratch("switch").join(m7_scene::bricks::FOLDER);
-        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
-        let q = t.latlon_to_local(37.98, 14.23);
-        let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-        crate::world_bricks::bake_road(&road, &h, &f, &base, None).unwrap();
+        let base = crate::world_bricks::tests::scratch("switch");
+        crate::world_folders::write_areas([crate::world_folders::town_at([37.98, 14.23], "South Town", 100)], &base);
         let mut w = globe_world_of(Side::Local);
         w.init_resource::<ButtonInput<KeyCode>>();
         w.init_resource::<crate::globe_jump::Jump>();

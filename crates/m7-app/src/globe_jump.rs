@@ -753,29 +753,20 @@ pub(crate) mod tests {
         (faults, places.len(), words.len())
     }
 
-    /// Two made-up scenes far apart, "South Town" and "North Town", each baked in its own
-    /// level-5 cell's frame, in one folder under `base`: the folder and the two places.
+    /// Two made-up towns far apart, "South Town" and "North Town", each in its own level-5
+    /// cell's frame, in one folder under `base`: the folder and the two places.
     pub(crate) fn two_areas(base: &std::path::Path) -> (std::path::PathBuf, [[f64; 2]; 2]) {
-        let root = base.join("both").join(m7_scene::bricks::FOLDER);
+        use crate::world_folders::{town_at, write_areas};
+        let root = base.join("both");
         let at = [[37.98, 14.23], [45.9, 10.85]];
-        for (name, [lat, lon]) in ["South Town", "North Town"].into_iter().zip(at) {
-            let t = m7_scene::geo::Tangent::cells(lat, lon);
-            let q = t.latlon_to_local(lat, lon);
-            let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-            let mut scene = (*road.scene).clone();
-            scene.places.truncate(1);
-            scene.places[0] = m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) };
-            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene: scene.into(), parked: Vec::new() };
-            crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
-        }
+        write_areas([town_at(at[0], "South Town", 100), town_at(at[1], "North Town", 100)], &root);
         (root, at)
     }
 
-    /// Two made-up scenes far apart, each baked in its own level-5 cell's frame, put in one
-    /// folder: G and `--at` go to the places of both, each on its own ground, and the restart
+    /// Two made-up towns far apart, each in its own level-5 cell's frame, in one folder: G and `--at` go to the places of both, each on its own ground, and the restart
     /// key keeps the car there; a jump by latitude and longitude too.
     #[test]
-    fn one_folder_holds_scenes_of_several_frames() {
+    fn one_folder_holds_places_of_several_frames() {
         use m7_scene::bricks;
         let base = crate::world_bricks::tests::scratch("frames");
         let (root, at) = two_areas(&base);
@@ -837,7 +828,7 @@ pub(crate) mod tests {
         assert!(sim.set_start(0, "East Town").is_err() && start(&mut sim, &root, [41.9, 12.5]).is_err());
         assert_eq!(sim.cars[0].start_at, kept);
 
-        // The north's far heights gone: it cannot be opened, and the car, its start and the
+        // The north's bricks without their ground: it cannot be opened, and the car, its start and the
         // area stay as they were, by name and with G.
         let files = |root: &std::path::Path, set: &str| -> Vec<std::path::PathBuf> { ["5", "9", "11"].iter().filter_map(|l| std::fs::read_dir(root.join(set).join(l)).ok()).flatten().flatten().map(|e| e.path()).collect() };
         let north = |p: &std::path::Path| {
@@ -845,8 +836,8 @@ pub(crate) mod tests {
             s2cell::latlon_of_xyz(s2cell::Cell::from_token(n.split('.').next().unwrap()).unwrap().corners_xyz()[0])[0] > 42.0
         };
         let copy = |name: &str| {
-            let to = base.join(name).join(bricks::FOLDER);
-            for f in files(&root, bricks::OSM).into_iter().chain(files(&root, bricks::OPEN)).chain([root.join(bricks::INDEX)]) {
+            let to = base.join(name);
+            for f in files(&root, bricks::OSM).into_iter().chain(files(&root, bricks::OPEN)).chain([bricks::OSM, bricks::OPEN].map(|s| root.join(s).join(m7_scene::object::INDEX))) {
                 let t = to.join(f.strip_prefix(&root).unwrap());
                 std::fs::create_dir_all(t.parent().unwrap()).unwrap();
                 std::fs::copy(&f, t).unwrap();
@@ -854,7 +845,7 @@ pub(crate) mod tests {
             to
         };
         let broken = copy("broken");
-        for f in files(&broken, bricks::OPEN).iter().filter(|f| north(f)) {
+        for f in files(&broken, bricks::OPEN).iter().filter(|f| north(f) && f.parent().unwrap().ends_with("11")) {
             std::fs::remove_file(f).unwrap();
         }
         let mut sim = sim_in(&broken);
@@ -864,11 +855,12 @@ pub(crate) mod tests {
         let before = state(&sim);
         assert!(before.0.is_some());
         assert!(sim.set_start(0, "North Town").is_err() && state(&sim) == before);
-        assert!(next_place(&mut sim).unwrap().is_err() && state(&sim) == before);
+        let g = next_place(&mut sim).unwrap();
+        assert!(g.is_err() && state(&sim) == before, "{g:?}: {:?}, {before:?}", state(&sim));
 
-        // The north's list gone: the south is there without it, and G stays in it.
+        // The north's lists gone: the south is there without it, and G stays in it.
         let part = copy("part");
-        for f in files(&part, bricks::OSM).iter().filter(|f| north(f) && f.parent().unwrap().ends_with("5")) {
+        for f in files(&part, bricks::OSM).iter().chain(&files(&part, bricks::OPEN)).filter(|f| north(f) && f.parent().unwrap().ends_with("5")) {
             std::fs::remove_file(f).unwrap();
         }
         let mut sim = sim_in(&part);

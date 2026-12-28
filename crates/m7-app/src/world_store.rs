@@ -1041,13 +1041,13 @@ pub(crate) mod tests {
         AreaFrame { name: name.into(), frame, bricks: Arc::new(bricks) }
     }
 
-    /// Two made-up scenes 19 km apart in one frame, a road through the middle of each, baked
-    /// into one folder of bricks (once a run; the tests only read it).
+    /// Two made-up towns 19 km apart in one frame, a road through each, in one folder of bricks
+    /// (once a run; the tests only read it).
     struct Far {
         root: PathBuf,
-        /// The start, the first scene's middle.
+        /// The start, the first town.
         home: [f64; 2],
-        /// The second's middle, 300 m inside its brick, beside the edge to `beside`.
+        /// The second town, 300 m inside its brick, beside the edge to `beside`.
         there: [f64; 2],
         /// The felt tiles at `home` and `there`.
         tiles: [Cell; 2],
@@ -1059,11 +1059,12 @@ pub(crate) mod tests {
         static FAR: std::sync::OnceLock<Far> = std::sync::OnceLock::new();
         FAR.get_or_init(|| {
             use crate::world_bake::FAR_LEVEL;
-            use crate::world_bricks::{tests::made_up_area, BRICK_LEVEL};
-            let root = crate::world_bricks::tests::scratch("far-world").join(m7_scene::bricks::FOLDER);
-            let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
-            let f = S2Frame::of(&t);
-            let home = t.latlon_to_local(37.98, 14.23);
+            use crate::world_bricks::BRICK_LEVEL;
+            use crate::world_folders::{bare, town_at, write_areas};
+            let root = crate::world_bricks::tests::scratch("far-world");
+            let start = [37.98, 14.23];
+            let f = m7_open_format::frame_of(Cell::of_latlon(start[0], start[1], BRICK_LEVEL));
+            let home = f.local_of(m7_scene::s2cell::xyz_of_latlon(start[0], start[1]));
             // (the middle of an edge of the brick there, then 300 m towards its middle)
             let brick = f.cell(home[0] - 19_000.0, home[1] - 2_000.0, BRICK_LEVEL);
             let k = f.corners(brick);
@@ -1072,18 +1073,12 @@ pub(crate) mod tests {
             let l = (middle[0] - edge[0]).hypot(middle[1] - edge[1]);
             let along = |d: f64| [edge[0] + (middle[0] - edge[0]) * d / l, edge[1] + (middle[1] - edge[1]) * d / l];
             let (there, over) = (along(300.0), along(-50.0));
-            for (name, q) in [("A home", home), ("B far end", there)] {
-                let (road, h, f) = made_up_area(t, q, 1024.0, false, (q, [1.0, 0.0], 400.0));
-                let mut scene = (*road.scene).clone();
-                scene.places = vec![m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) }];
-                let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-                let road = crate::scene::RoadScene { terrain, scene: scene.into(), parked: Vec::new() };
-                crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
-            }
             let tiles = [home, there].map(|p| f.cell(p[0], p[1], TILE_LEVEL));
             assert_ne!(tiles[0].parent(FAR_LEVEL), tiles[1].parent(FAR_LEVEL));
             let beside = f.cell(over[0], over[1], BRICK_LEVEL);
             assert_ne!(beside, brick);
+            let far = m7_scene::s2cell::latlon_of_xyz(f.xyz(there[0], there[1]));
+            write_areas([town_at(start, "A home", 100), town_at(far, "B far end", 100), bare(beside, 100)], &root);
             Far { root, home, there, tiles, beside }
         })
     }
@@ -1110,9 +1105,8 @@ pub(crate) mod tests {
     /// Whether the car's centre of mass at `y` is that of a car standing on `w`'s ground at `p`.
     fn stands(w: &World, p: [f64; 2], y: f64) -> bool {
         let h = m7_physics::Terrain::height(&*w.terrain, p[0], p[1]);
-        // (the ground is the made-up scenes': to 0.3 m, on and beside their roads)
-        let made_up = crate::world_bricks::tests::made_up_height(p[0], p[1]);
-        assert!((h - made_up).abs() < 0.3, "ground at {h} m, the scene's at {made_up} m");
+        // (the made-up ground is 100 m up: to 0.3 m, on and beside the roads)
+        assert!((h - 100.0).abs() < 0.3, "ground at {h} m");
         y > h && y < h + 2.0
     }
 
@@ -1401,7 +1395,7 @@ pub(crate) mod tests {
         let mut sim = world_sim(&w);
         let before = sim.cars[0].car.cg_position();
         let mut said = Vec::new();
-        // (between the two scenes, no brick)
+        // (between the two towns, no brick)
         let sea = format!("{:.0},{:.0}", home[0] - 9000.0, home[1] - 1000.0);
         for at in [format!("{sea},0,free"), sea] {
             let e = match sim.place(0, &at) {
@@ -1496,8 +1490,8 @@ pub(crate) mod tests {
         assert_eq!(areas.len(), 2);
         assert_eq!(World::open(&root, None).unwrap().area, areas[0].name);
         for latlon in at {
-            let t = m7_scene::geo::Tangent::cells(latlon[0], latlon[1]);
-            let (f, q) = (S2Frame::of(&t), t.latlon_to_local(latlon[0], latlon[1]));
+            let f = m7_open_format::frame_of(Cell::of_latlon(latlon[0], latlon[1], crate::world_bricks::BRICK_LEVEL));
+            let q = f.local_of(m7_scene::s2cell::xyz_of_latlon(latlon[0], latlon[1]));
             let (area, p) = crate::globe_jump::area_of_place(&areas, latlon).unwrap();
             assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01, "{p:?}, {q:?}");
             let w = World::open(&root, Some(&area)).unwrap();
@@ -1505,7 +1499,8 @@ pub(crate) mod tests {
             // Its own frame: its start is in its own tile.
             assert_eq!((w.frame.p0, w.frame.ex, w.frame.ez), (f.p0, f.ex, f.ez));
             let s = w.directory.start;
-            assert!((s[0] - q[0]).hypot(s[1] - q[1]) < 1.0, "{s:?}, {q:?}");
+            // (in a lane of the road through the town)
+            assert!((s[0] - q[0]).hypot(s[1] - q[1]) < 5.0, "{s:?}, {q:?}");
             let tile = f.cell(s[0], s[1], TILE_LEVEL);
             let own = crate::world_bricks::area(&root, &area).unwrap();
             let sorted = |mut v: Vec<Cell>| {
@@ -1531,26 +1526,22 @@ pub(crate) mod tests {
     }
 
     /// Driven through by the store as the game does (`pump` every 20 m, the tiles read on
-    /// its threads), the bricks' ground is that of the scene they were cut from: at every
-    /// point along a 4 km line where the store says the ground is there, the height and the
-    /// ground felt equal the whole scene's, to the bit. Before the ground is there, it says
+    /// its threads), the bricks' ground is that of the country they hold, joined whole: at every
+    /// point along a 3 km line where the store says the ground is there, the height and the
+    /// ground felt equal the whole country's, to the bit. Before the ground is there, it says
     /// so.
     #[test]
     fn the_store_gives_the_area_s_ground() {
         use m7_physics::Terrain;
-        let base = crate::world_bricks::tests::scratch("store-ground");
-        let root = base.join(m7_scene::bricks::FOLDER);
-        let t = m7_scene::geo::Tangent::cells(37.98, 14.23);
-        let q = t.latlon_to_local(37.98, 14.23);
-        let d = [0.8, -0.6];
-        let (road, h, f) = crate::world_bricks::tests::made_up_area(t, q, 4096.0, false, (q, d, 1e6));
-        crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
-        let (w, area) = (World::open(&root, None).unwrap(), &road.terrain);
+        let road = crate::scene::RoadScene::made(crate::made::country());
+        let q = crate::made::middle(crate::made::cell());
+        let d = [0.995, -0.1];
+        let (w, area) = (World::open(crate::world_folders::country(), None).unwrap(), &road.terrain);
         let mut layout = w.layout();
-        let from = [q[0] - 2000.0 * d[0], q[1] - 2000.0 * d[1]];
+        let from = [q[0] - 1500.0 * d[0], q[1] - 1500.0 * d[1]];
         let (mut checked, mut waited) = (0, 0);
         let mut obstacles = layout.obstacles.len();
-        for k in 0..=200 {
+        for k in 0..=150 {
             let p = [from[0] + 20.0 * k as f64 * d[0], from[1] + 20.0 * k as f64 * d[1]];
             w.pump(p, &mut layout);
             // (time for the threads, as frames give it; at most `WAIT_S` a step)
@@ -1575,7 +1566,7 @@ pub(crate) mod tests {
         }
         println!("{checked} points the same; {waited} waits of 5 ms; {} tiles in memory at the end", w.terrain.loaded().len());
         // Far from where it was, the first tiles are let go.
+        w.pump([from[0] + TILE_DROP + 2000.0, from[1]], &mut layout);
         assert!(!w.terrain.has(w.frame.cell(from[0], from[1], TILE_LEVEL)));
-        std::fs::remove_dir_all(&base).ok();
     }
 }

@@ -822,12 +822,8 @@ mod tests {
     /// 450 m away houses beside the car were drawn half gone.
     #[test]
     fn a_cut_chunk_stands_at_its_middle() {
-        use crate::world_bricks::tests::{made_up_area, scratch, two_places};
-        let (ta, qa, _) = two_places();
-        let (road, heights, f) = made_up_area(ta, qa, 1024.0, true, (qa, [1.0, 0.0], 1e6));
-        let root = scratch("cut-middle");
-        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
-        let b = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+        let b = crate::world_bricks::Bricks::open_uncached(crate::world_folders::country()).unwrap();
+        let (f, qa) = (m7_open_format::frame_of(crate::made::cell()), crate::made::middle(crate::made::cell()));
         for (dx, dz) in [(0.0, 0.0), (150.0, 0.0), (0.0, 150.0), (-150.0, -150.0)] {
             let c = f.cell(qa[0] + dx, qa[1] + dz, crate::world_bake::CHUNK_LEVEL);
             let bb = f.bbox(c);
@@ -845,7 +841,6 @@ mod tests {
                 assert!(x > bb[0] - 20.0 && x < bb[1] + 20.0 && z > bb[2] - 20.0 && z < bb[3] + 20.0, "{x} {z} in {bb:?}");
             }
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A chunk that failed every try again is settled, as for the world's settled check

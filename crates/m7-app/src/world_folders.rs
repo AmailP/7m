@@ -459,7 +459,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::{area, country, made_up, set_of, VILLAGES};
+pub(crate) use tests::{area, bare, country, made_up, set_of, town_at, write_areas, VILLAGES};
 
 #[cfg(test)]
 mod tests {
@@ -672,18 +672,36 @@ mod tests {
         Far { nodes: m7_open_format::Nodes::of(all, |_, _| Some(h)), ..Default::default() }.object(c)
     }
 
+    /// The objects of an area, of the two folders.
+    pub(crate) type Made = (Vec<object::Object<Osm>>, Vec<object::Object<Open>>);
+
     /// A made-up area in the brick at `latlon`: flat ground 100 m up, a main road 2.4 km long from
     /// west to east through its middle, and a place of the map beside it.
-    pub(crate) fn area(latlon: [f64; 2], name: &str, kind: &str, called: &str) -> (Vec<object::Object<Osm>>, Vec<object::Object<Open>>) {
+    pub(crate) fn area(latlon: [f64; 2], name: &str, kind: &str, called: &str) -> Made {
+        let c = Cell::of_latlon(latlon[0], latlon[1], object::LEVEL);
+        let b = m7_open_format::frame_of(c).bbox(c);
+        area_with(c, [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])], 60, 100, ([-800.0, 40.0], name, kind), called)
+    }
+
+    /// The same with a town in the middle of its road, both at `latlon` itself: the road reaches
+    /// 200 m to each side, and the ground is `up` metres up.
+    pub(crate) fn town_at(latlon: [f64; 2], name: &str, up: i32) -> Made {
+        let c = Cell::of_latlon(latlon[0], latlon[1], object::LEVEL);
+        let p = m7_open_format::frame_of(c).local_of(m7_scene::s2cell::xyz_of_latlon(latlon[0], latlon[1]));
+        area_with(c, p, 10, up, ([0.0, 0.0], name, "town"), "Via Lunga")
+    }
+
+    /// Brick `c` with flat ground `up` metres up, a road from west to east through `mid`, `half`
+    /// lengths of 20 m to each side of it, called `called`, and a place (where from `mid`, its name
+    /// and its kind).
+    fn area_with(c: Cell, mid: [f64; 2], half: i32, up: i32, (off, name, kind): ([f64; 2], &str, &str), called: &str) -> Made {
         use m7_open_format::{Nodes, NODE};
         use m7_osm_format::{key, step, way, Place, Road, Stretch};
-        let c = Cell::of_latlon(latlon[0], latlon[1], object::LEVEL);
         let nine = c.parent(m7_osm_format::FAR_LEVEL);
         let f = m7_open_format::frame_of(c);
         let b = f.bbox(c);
-        let mid = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
         let cm = |x: f64, z: f64| [mid[0] + x, mid[1] + z].map(|v| (v * 100.0).round() as i32);
-        let pts: Vec<[i32; 2]> = (-60..=60).map(|i| cm(20.0 * i as f64, 0.0)).collect();
+        let pts: Vec<[i32; 2]> = (-half..=half).map(|i| cm(20.0 * i as f64, 0.0)).collect();
         let mut tags = m7_osm_format::Tags::default();
         tags.set(key::NAME, 0);
         tags.set(key::WIDTH, 700);
@@ -695,13 +713,35 @@ mod tests {
             pts,
             ..Default::default()
         };
-        let places = vec![Place { name: name.into(), kind: kind.into(), at: cm(-800.0, 40.0) }];
+        let places = vec![Place { name: name.into(), kind: kind.into(), at: cm(off[0], off[1]) }];
         let near = Map { texts: vec![called.into()], roads: vec![road], places: places.clone(), ..Default::default() };
         let far = Map { places, ..Default::default() };
         let all = [b[0], b[2], b[1], b[3]].map(|v| (v / NODE) as i64);
-        let nodes = Nodes::of([all[0] - 1, all[1] - 1, all[2] + 1, all[3] + 1], |i, k| (f.cell(i as f64 * NODE, k as f64 * NODE, c.level) == c).then_some(10_000));
+        let nodes = Nodes::of([all[0] - 1, all[1] - 1, all[2] + 1, all[3] + 1], |i, k| (f.cell(i as f64 * NODE, k as f64 * NODE, c.level) == c).then_some(100 * up));
         let ground = Ground { nodes, ..Default::default() };
-        (vec![near.object(Osm::Map, c), far.object(Osm::Far, nine)], vec![ground.object(c), far_of(c, 100), far_of(nine, 100)])
+        (vec![near.object(Osm::Map, c), far.object(Osm::Far, nine)], vec![ground.object(c), far_of(c, up), far_of(nine, up)])
+    }
+
+    /// Brick `c` with flat ground `up` metres up and nothing on it.
+    pub(crate) fn bare(c: Cell, up: i32) -> Made {
+        use m7_open_format::{Nodes, NODE};
+        let f = m7_open_format::frame_of(c);
+        let all = f.bbox(c).map(|v| (v / NODE) as i64);
+        let nodes = Nodes::of([all[0] - 1, all[2] - 1, all[1] + 1, all[3] + 1], |i, k| (f.cell(i as f64 * NODE, k as f64 * NODE, c.level) == c).then_some(100 * up));
+        let nine = c.parent(m7_osm_format::FAR_LEVEL);
+        (vec![Map::default().object(Osm::Map, c), Map::default().object(Osm::Far, nine)], vec![Ground { nodes, ..Default::default() }.object(c), far_of(c, up), far_of(nine, up)])
+    }
+
+    /// Those areas written as one set of two folders at `root`; of a cell two of them have, the
+    /// first one's.
+    pub(crate) fn write_areas(areas: impl IntoIterator<Item = Made>, root: &Path) {
+        let (osm, open): (Vec<_>, Vec<_>) = areas.into_iter().unzip();
+        fn once<K: object::Kind>(all: Vec<Vec<object::Object<K>>>) -> Vec<object::Object<K>> {
+            let mut seen = BTreeSet::new();
+            all.into_iter().flatten().filter(|o| seen.insert(object::path(o.kind, o.cell, 0))).collect()
+        }
+        m7_osm_format::write(once(osm), root).unwrap();
+        m7_open_format::write(once(open), root).unwrap();
     }
 
     /// The two villages of [`country`].
