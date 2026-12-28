@@ -3,8 +3,8 @@ rust = "1.100.1"
 github-cli = "2.98.0"
 # GDAL with its Python bindings and numpy, in a Python of its own: for tools/made-up-area/make.py.
 "conda:gdal" = "3.13.4"
-# Blender for models/build.sh, the version it wants, on the platforms it has a build for.
-blender = { version = "5.3.1", os = ["macos/arm64", "linux/x64", "windows"] }
+# Blender for models/build.sh, the version it wants, on the platforms mise.lock has a build for.
+blender = { version = "5.3.1", os = ["macos/arm64", "linux/x64", "windows/x64"] }
 
 [tasks.made-up-area]
 description = "Write the made-up area's files again (tools/made-up-area/make.py)"
@@ -13,4 +13,4 @@ run = '"$(mise where conda:gdal)/bin/python" -I make.py'
 
 [tasks.models]
 description = "Build the cars, trees and landmarks with the pinned Blender (models/build.sh; --check compares only)"
-run = "models/build.sh"
+run = 'BLENDER="${BLENDER:-$(mise which blender)}" models/build.sh'

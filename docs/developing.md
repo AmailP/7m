@@ -34,9 +34,11 @@ may compress the three GeoTIFFs otherwise, and then they and the two lists with 
 height does.
 
 Blender is for `models/build.sh` ([The model files in the game](#the-model-files-in-the-game)): `mise run models` runs
-it, and what follows goes to the script, so `mise run models --check` compares every model. Tried on macOS arm64 only,
-where every model came out the same, byte for byte. Blender has no build for Macs with Intel processors nor for Linux on
-arm64, and `mise install` leaves it out there; its Linux build wants glibc 2.28 or later, so it is not for Alpine.
+it with the pinned Blender, or with the one `BLENDER` names, and what follows goes to the script, so
+`mise run models --check` compares every model. Tried on macOS arm64 only, where every model came out the same, byte for byte.
+`mise install` leaves Blender out on Macs with Intel processors and on Linux on arm64, which it has no build for, and on
+Windows on arm64, whose build is not in `mise.lock`; there the task takes the `blender` on the path. Its Linux build
+wants glibc 2.28 or later, so it is not for Alpine.
 
 Packages:
 
@@ -1448,8 +1450,8 @@ file has the variant the file was written with, in every paint (above): every pa
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.
 
-`models/build.sh` builds them with Blender 5.3.1, the `blender` on the path or the one `BLENDER` names ([mise](#building-from-source)
-installs that version, and `mise run models` runs the script):
+`models/build.sh` builds them with Blender 5.3.1, the `blender` on the path or the one `BLENDER` names (`mise run models`
+runs it with the one [mise](#building-from-source) installs):
 
 ```sh
 models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
