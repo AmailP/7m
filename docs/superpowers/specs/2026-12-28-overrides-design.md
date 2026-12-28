@@ -3,8 +3,13 @@
 Design note, 28 December 2026, from the discussion of that day and the page "7m: rules and models
 from data files" (train 17). Brought in line with the owner's answers on pull request #174 (28
 December): what he changed is marked "the owner's answer". Read on main 22d184c6, after pull request
-#173 was merged. Of this note the cypress's model file is built (pull request #175); nothing else
-is. What was not looked at is listed under "Not checked".
+#173 was merged.
+
+**Built so far:** the models of the cypress (pull request #175) and of Arco's castle with its solid
+shapes (#176); its lighter versions, and the code that reads a place's file and a landmark's model and
+turns a part at its place into triangles and obstacles (#180). Nothing is drawn or hit from any of
+them yet: no set has an `overrides/`, and the game reads none. What was not looked at is listed under
+"Not checked".
 
 ## The aim
 
@@ -199,8 +204,15 @@ properties `m7_*`):
 - **Its size**: a tree is built 1 m tall and is scaled to the tree's height.
 - **What a car hits**: nodes named `solid_<part>`, or `solid_<part>_<n>` where a part has several,
   never drawn. Each is an upright convex prism: the game
-  takes its outline seen from above, its foot and its top, as it takes a building's (my call). A
-  part's solid shapes are placed with the part.
+  takes its outline seen from above, its foot and its top, as it takes a building's (my call). One less
+  than 10 cm tall is refused. A part's solid shapes are placed with the part. A side that lies inside
+  another shape of the part is no obstacle, over the heights that shape has; a shape 20 cm thick or
+  less is one line of its own thickness, so that a post is hit no wider than it is drawn. What the
+  obstacles cost a step of the physics is owed by stage 2's second part.
+- **What it may weigh** (my call): 3,000 triangles a part, as a driven car's file, and 6,000 for its
+  parts together. A lighter version has fewer triangles than its part.
+- **Nothing is lost without a word**: the normals and the two-sided surfaces are carried (a material's
+  roughness is not), and a property `m7_...` the reader does not know is refused by its name.
 
 How the game draws them:
 
@@ -402,11 +414,11 @@ What holds for them:
   again by the castle's agent). A check for the builder: the frame's own -z is not true north
   either. At Arco grid north lies 0.415° east of it (a test of the trial holds that figure), and a
   reader that takes -z for north turns the 76 m wall by 1.2 m at its end.
+- `seat: Height(h)` is held to −500 to 9,000 m, what the earth has (my call).
 - `seat: Ground` sets a part's zero on the game's ground at its place; the parts reach 2 m and more
   under it. The model on the branch `feat/landmark-model-arco` has every part's zero on the lidar's
   ground at its foot.
-- **Solid**: each part gets its solid shapes in the model, which that branch's file does not have
-  yet.
+- **Solid**: each part has its solid shapes in the model.
 - The trees' outline is the survey's box (320 by 310 m on the grid, so turned 1.36° on the map),
   less the two boxes over the first houses of the town, where the survey lists nothing on purpose.
   It lists nothing within 4 m of the cliff and on two roofs either: those tops go with nothing in
