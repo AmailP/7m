@@ -25,6 +25,7 @@ One form carries every case:
 - **One model at many places**: tables, parasols, boats, rocks.
 - **A landmark of several parts, each on a place of its own, with single trees round it**: Arco's
   castle on its rock.
+- **The ground's own shape, where a grid of heights loses it**: the cliff under Arco's castle.
 
 Two of them are worked through here, because their material exists: **the slender cypress** (pull
 request #172) and **Arco's castle** (the branch `feat/arco-castle`). The landmarks of the coast road
@@ -34,8 +35,8 @@ this form" below; their models are not made yet.
 ## The words
 
 - **Override**: a record, beside the bricks, of something that is otherwise in one place than the
-  bricks and the defaults make it. It adds a thing, takes a thing away, or changes the odds of a
-  default.
+  bricks and the defaults make it. It adds a thing, takes a thing away, changes the odds of a
+  default, or reshapes the ground.
 - **Model**: a `.glb` built by a Blender script, as the cars are. **Library**: one `.glb` that holds
   many small models, each a node.
 - **Key**: the name a record calls a model by (`cypress`, `arco-castle`). **Catalogue**: the one
@@ -49,9 +50,11 @@ this form" below; their models are not made yet.
 - **Take a thing away**: the map's building at a point; the free-standing walls along a line; the
   lidar's tree tops in an outline.
 - **Change the odds of a default**: 30 % cypresses in an outline.
+- **Reshape the ground**: heights in an outline; a face along a line, where the ground breaks as a
+  cliff; an outline whose ground the far view keeps sharp.
 
-It may not change a road, a junction or a height of the ground, take away what it cannot name by
-position and type, or change how a kind is drawn in one place: a kind has one model everywhere.
+It may not change a road or a junction, reshape the ground at a road, take away what it cannot name
+by position and type, or change how a kind is drawn in one place: a kind has one model everywhere.
 
 What changes what a baker writes stays a rule file of that baker (`osm-edits.json`,
 `open-rules.ron`: rows of houses, houses from the lidar, platforms). An override changes no brick.
@@ -78,8 +81,8 @@ v12/
 │     ├─ NOTICE.txt                         our own work, and what was measured where
 │     ├─ 5/4784.list
 │     ├─ 5/4784.<sum>.wide.m7z              the wide areas of the cell, whole: tree odds
-│     ├─ 11/478213c.<sum>.placed.m7z        placements, tree points, small areas, tops taken away
-│     ├─ 9/478214.<sum>.placedfar.m7z       what is shown from far
+│     ├─ 11/478213c.<sum>.placed.m7z        placements, trees, small areas, heights, faces
+│     ├─ 9/478214.<sum>.placedfar.m7z       from far: placements, ground kept sharp
 │     └─ models/
 │        ├─ catalogue.json                  fixed name: key → file, node
 │        ├─ library.<sum>.glb               the small models of no place: cypress, ...
@@ -116,6 +119,7 @@ models/landmarks/arco-castle/build/, survey/, built.txt
 assets/overrides/open/trees.ron                      tree odds by area
 assets/overrides/open/arco-castle.ron                the parts' places, the rock's trees
 assets/overrides/open/arco-castle.trees.tsv          the points
+assets/overrides/open/arco-castle.cliff.tsv          the cliff's line, foot and top
 assets/overrides/osm/arco-castle.json                what of the map the castle replaces
 ```
 
@@ -143,15 +147,16 @@ For one brick, in this order:
 2. **The map's side first**: the buildings and walls that `replaced` names leave the map's records,
    before roads are laid out, houses seated and trees cleared. So the ground is not cut for a house
    that is not drawn.
-3. **The open side**: the tree tops in an outline that takes them away leave the ground's records;
-   the listed tree points join them, marked as given.
+3. **The open side**: heights in an outline and faces reshape the ground's records first. Then the
+   tree tops in an outline that takes them away leave them, and the listed tree points join them,
+   marked as given.
 4. **The join, as today.** A given tree passes the same clearance as any other (houses, walls,
    roads, tracks, water), stands on the game's ground and keeps its kind and height. A top without a
    given kind gets one by the area's odds where an area has some, by the default elsewhere. A
    placement may give a plan (`plan`, an outline), which is kept clear of trees as a house's is (my
    call; Arco's needs none, as its list leaves the castle out).
 5. **The placements** are set on the finished ground and drawn with the brick; those of the level-9
-   record with the far view.
+   record with the far view, on the ground that record keeps sharp.
 
 - **Nothing joined is written**, as today.
 - **A brick's identity takes in its override objects' checksums and the catalogue's**, so a changed
@@ -254,6 +259,44 @@ against the Province's lidar).
 - **Named mixes** ("mediterranean", picked and adjusted by an area) are left for later; the form has
   room for them.
 
+## The ground
+
+The bricks hold the ground on nodes 2 m apart, and the far view draws it in cells of 64 m and of 256
+m. A cliff is lost twice. Near, an upright face becomes a ramp some nodes wide. From far, a crag 130
+m wide is a smooth hill some 40 m lower (the branch's measure at Arco), and a castle on it hangs in
+the air. Three records put it right, all on the open side:
+
+- **Heights in an outline** (`heights`): new heights for the brick's own nodes inside it, in whole
+  centimetres. For ground the survey has wrong or the averaging onto 2 m has blurred.
+- **A face** (`faces`): a line with a foot and a top at each of its points. Along it the ground
+  breaks: the nodes on its upper side are held to the top, those on its lower side to the foot, and
+  an upright face of rock is drawn between the two. The bricks hold terrace walls as such lines
+  today (line, foot, top), which the game does not draw.
+- **Ground kept from far** (`kept_from_far_m`): an outline whose ground the far view draws at the
+  spacing it gives (8 m, say) in the place of its own coarse cells. The open side's command reads
+  those heights from the set's own `open/`, with the two records above laid on. So it needs no
+  survey of its own, and near and far cannot differ.
+
+What holds for them:
+
+- **The default stays the baker's.** Steep rock found by its slope, everywhere, is planned for
+  `m7-open` (the note on the two bakers: "to be built"). A face in an override is for the place
+  where that is not enough, and has the same form, so the join reads one kind of record.
+- **Ground first.** Heights and faces are laid before the roads, so roads, the seats of houses,
+  trees and placements follow the new ground.
+- **Off the roads.** Within 8 m of a road's paving, as far as a road shapes the ground beside it, a
+  record is not applied, and the log says so. How a road and a reshaped ground share a piece of it
+  is left for later.
+- **Bricks agree.** A record is cut at the cell's sides, and each brick reads the edge of the one
+  beside it with its records, as it reads its ground.
+- **Drawn from.** Heights and faces read in a lidar are the survey's, and credited. Those drawn by
+  us say on what; one drawn on the map or on a photograph stays out, as the rule of the two folders
+  has it.
+- **Near ground is driven.** This is the one override that changes what a car stands on, so it has a
+  stage and driving tests of its own. What a car feels at a face (the grid's one steep cell, or a
+  wall of its own) is that stage's to settle. Ground kept from far is drawn only: the car drives on
+  the bricks round it (read in `world_store.rs`, not tried).
+
 ## Arco's castle, as the example
 
 `assets/overrides/open/arco-castle.ron`:
@@ -276,8 +319,6 @@ against the Province's lidar).
                  heading_deg: 1.36, seat: Ground, shown: Always),
                 (node: "palace", at: (45.921677, 10.888486),
                  heading_deg: 1.36, seat: Ground, shown: Always),
-                (node: "rock", at: (45.921301, 10.887116),
-                 heading_deg: 1.36, seat: Height(0.0), shown: FromFar),
             ],
         ),
     ],
@@ -291,6 +332,19 @@ against the Province's lidar).
             ],
         ),
     ],
+    ground: [
+        (
+            label: "the castle rock",
+            kept_from_far_m: 8,
+            outline: [
+                (45.921301, 10.887116), (45.921301, 10.889118),
+                (45.923866, 10.889118), (45.923866, 10.887116),
+            ],
+        ),
+    ],
+    faces: [
+        (label: "the cliff under the keep and the palace", list: "arco-castle.cliff.tsv"),
+    ],
 )
 ```
 
@@ -301,9 +355,12 @@ against the Province's lidar).
   UTM 32N, whose north stands 1.36° east of true north there (worked out from the longitude, not
   checked in the game).
 - `seat: Ground` sets a part on the game's ground at its place; the parts reach 2 m and more under
-  it. `Height(h)` sets the model's zero h metres above sea level, for the rock's sheet, whose
-  heights are the lidar's.
-- `shown`: `Near` with the brick (the default), `Always` from far too, `FromFar` from far alone.
+  it.
+- `shown`: `Near` with the brick (the default), `Always` from far too.
+- `ground` keeps the rock's shape from far, in the place of the sheet of rock the branch draws under
+  the castle. Its outline is that sheet's box (155 by 285 m), turned roughly.
+- `faces` names a list (latitude, longitude, foot, top) that a survey script writes from the lidar,
+  as the trees' list is written. Neither the script nor the list exists yet.
 - **Seen only, at first.** A car passes through the parts. What they take the place of is held to
   the rule of the roads above.
 
@@ -338,9 +395,11 @@ against the Province's lidar).
 From `feat/arco-castle` (3287e81d), what each thing becomes:
 
 - **`models/landmarks/arco-castle/`** (build script, README, `rock.json`, `survey/`): the same
-  folder, built by `models/build.sh`, with a `built.txt`.
-- **`assets/models/landmarks/arco-castle.glb`** (six parts, 5,038 triangles by its second review):
-  the tracked export; compiled in no more, copied into `open/overrides/models/`.
+  folder, built by `models/build.sh`, with a `built.txt`. `rock.json` and `survey/rock.py` go with
+  the part `rock`.
+- **`assets/models/landmarks/arco-castle.glb`** (six parts, 5,038 triangles by its second review,
+  3,534 of them the rock's): the tracked export, without the rock; compiled in no more, copied into
+  `open/overrides/models/`.
 - **`arco-castle.place.json`**, the parts' feet: `assets/overrides/open/arco-castle.ron`, as above.
 - **`arco-castle.trees.tsv`** (1,600 trees by its second review: 92 cypresses, 930 olives, 578
   round): `assets/overrides/open/arco-castle.trees.tsv`, in latitude and longitude, an input of the
@@ -354,7 +413,7 @@ From `feat/arco-castle` (3287e81d), what each thing becomes:
 - **`crates/m7-app/src/landmarks.rs`** (930 lines): goes. Reading: the format crates. Taking away
   and trees: the join. Drawing: one view for every placement.
 - **`model_files.rs`, `LANDMARKS`**: goes.
-- **The part `rock`**: a placement shown from far. A stopgap: see "Open".
+- **The part `rock`**: goes. Its work is the ground's: the outline kept from far.
 
 From `feat/slender-cypress` (pull request #172):
 
@@ -387,10 +446,10 @@ building stays until its model has solid shapes.
 ## Licence groups
 
 - **Which of the map's buildings and walls go**: the map's group (ODbL), in `osm/overrides/`.
-- **Tree points and outlines read in a lidar**: the survey's (CC BY), credited, in
+- **Tree points, outlines, heights and faces read in a lidar**: the survey's (CC BY), credited, in
   `open/overrides/`.
-- **A model whose sizes were read in a lidar** (the castle, its rock): to settle; the credit stands
-  either way. In `open/overrides/models/`.
+- **A model whose sizes were read in a lidar** (the castle): to settle; the credit stands either
+  way. In `open/overrides/models/`.
 - **A model of our own (the cypress), tree odds, the catalogue**: the code's, in `open/overrides/`,
   marked `ours`.
 - **Starts, grounds, challenges**: the code's, in `metadata/`, as today.
@@ -408,6 +467,7 @@ models and choices of our own, which the notice lists.
   printed line when the set has the brick; nothing when it has not.
 - **A thing to take away within 30 m of a road's paving, for a model without solid shapes**: the
   brick by its defaults; a line in the log.
+- **Heights or a face within 8 m of a road's paving**: not applied there; a line in the log.
 - **A model that cannot be read when the brick loads**: the brick by its defaults; a line in the
   log.
 - **An override object of a kind the reader does not know**: an error of the reader.
@@ -420,6 +480,9 @@ sides' overrides into the baked set and holds the join to `expected.json`: the h
 placed, the listed trees standing, the share kept within its band, a thing on the line between its
 two bricks the same in both. The same set without `overrides/` gives what it gives today. The
 programs are the same files before and after.
+
+With the stage that brings the ground it gets a face across its hillside, which a scripted car does
+not climb, and an outline kept from far.
 
 ## The ways considered
 
@@ -445,8 +508,11 @@ review. Each reports the triangles and the frame rate at Arco on `low`.
 2. **Trees by rule.** Odds by area; listed trees through the join's clearance; the rock's list. The
    made-up area has both.
 3. **Placed models, seen only.** The castle's parts on their places; the map's side, `replaced`; the
-   record shown from far, with the rock.
+   level-9 record, with the parts shown from far and the rock's ground kept sharp there (drawn
+   only).
 4. **What a car hits.** Solid shapes in a model, on something that stands by a road.
+5. **The ground reshaped.** Heights in an outline and faces, laid before the roads, drawn and
+   driven; the cliff under Arco's castle; driving tests on the made-up hillside.
 
 Left for later, in this form: the other kinds of trees, mixes and libraries by kind of country,
 building looks, Castel di Tusa's castle, Torre Selichente and the canopy on the Lampare (the page's
@@ -455,8 +521,8 @@ brick yet.
 
 ## The page's four questions, as proposed here
 
-1. **What may a rule change?** Add, take away, change a default's odds. No value of a brick, and not
-   how a kind is drawn in one place.
+1. **What may a rule change?** Add, take away, change a default's odds, reshape the ground off the
+   roads. No other value of a brick, and not how a kind is drawn in one place.
 2. **Where do placed models live?** In `open/overrides/models/`, once per set.
 3. **Which shape does the car hit?** A plain one in the same `.glb`, in nodes named `solid_<part>`;
    stage 4.
@@ -471,9 +537,9 @@ brick yet.
   cannot hold the castle.
 - **The licence of a model measured on a lidar.** Whether figures read in CC BY data make the model
   CC BY.
-- **The rock from far.** The far ground's 64 m cells lose a crag 130 m wide, so the branch draws a
-  sheet of the lidar under the castle. Here that is a placement shown from far. The lasting answer
-  may be the far ground itself.
+- **The ground.** It meets the work on the ground behind walls and the baker's planned steep rock.
+  Whether a face is the same record as a terrace wall, how the far view draws one outline finer than
+  its cells, and what a car feels at a face are best settled together.
 - **How far trees are drawn.** 650 m on `high`: from the roads the rock's slopes are bare round the
   castle.
 - **The override objects in the bricks' container, with their own lists.** Read on pull request
@@ -493,6 +559,8 @@ brick yet.
 - How much of the castle rock is wood on the map beyond the parts' feet, and which of the map's ways
   the join lays as roads (a service road among them or not).
 - The frame rate of anything here.
+- How the ground's mesh takes a break along a line, and how the far view could draw one outline
+  finer than its cells: neither was read.
 
 ## Non-goals
 
