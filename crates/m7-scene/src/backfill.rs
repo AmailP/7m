@@ -238,6 +238,10 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
         .collect();
     let rows = rows(w);
     let full = rows[rows.len() - 1];
+    // Behind a wall the terrain was cut for, the earth gives the ground back: it starts at the first free
+    // place up to 0.5 m behind the back face (a road's verge may reach past the wall) and runs on under a house.
+    let (no_houses, starts) = (Paving { cells: Default::default(), shapes: Vec::new() }, if w.behind.is_some() { 5 } else { 0 });
+    let pav = if w.behind.is_some() { &no_houses } else { pav };
     // (the room behind the back face at each 0.5 m sample: walked out in 0.1 m steps to
     // the last point off paving)
     let room = (0..n - 1)
@@ -265,8 +269,9 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
                             rk,
                         )
                     };
-                    let mut d = 0.0;
-                    if free(0.0) && free(0.02) {
+                    let start = (0..=starts).map(|k| 0.1 * k as f64).find(|&e| free(e) && free(e + 0.02));
+                    let mut d = start.unwrap_or(0.0);
+                    if start.is_some() {
                         while d < full - 1e-9 {
                             let e = (d + 0.1).min(full);
                             if !free(e) {
