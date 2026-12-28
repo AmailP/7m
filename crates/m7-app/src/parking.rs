@@ -19,8 +19,9 @@
 //! vehicles already placed, on ground no steeper than `MAX_GRADE`, with enough carriageway
 //! left beside it.
 //!
-//! The result is kept with the brick (`RoadScene::parked`). The chunk builder draws the
-//! vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
+//! The result is kept with the brick: for the pictures (`RoadScene::parked`) and, from the same list,
+//! for the contact (`Parked::record`, in the scene's `world.parked`), so a car meets each vehicle where
+//! it is drawn. The chunk builder draws the vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
 //! glass meshes, or on `low` both in the buildings' mesh with the glass opaque).
 
 use crate::road_view::{hash, Tiles};
@@ -115,6 +116,12 @@ impl Parked {
     pub fn corners(&self, m: f64) -> [[f64; 2]; 4] {
         footprint(self.kind, self.c, self.yaw, m)
     }
+
+    /// What the contact needs of it (`world_store::tile_obstacles`).
+    pub fn record(&self) -> m7_scene::format::ParkedRec {
+        let kind = VehicleKind::ALL.iter().position(|k| *k == self.kind).unwrap_or(0) as u8;
+        m7_scene::format::ParkedRec { kind, c: self.c, yaw: self.yaw }
+    }
 }
 
 fn footprint(kind: VehicleKind, c: [f64; 2], yaw: f64, m: f64) -> [[f64; 2]; 4] {
@@ -162,6 +169,19 @@ pub fn rects_overlap(a: &[[f64; 2]; 4], b: &[[f64; 2]; 4]) -> bool {
         }
     }
     true
+}
+
+/// Kept clear of parked vehicles round a start box [m]: its START board stands beside it and the car drives out of
+/// it (a choice: a car's width and a door's swing), and round the start flag's pole.
+const START_CLEAR: f64 = 3.0;
+const FLAG_CLEAR: f64 = 1.5;
+
+/// Whether it stands clear of a challenge's start: its box and its flag.
+pub fn clear_of_start(p: &Parked, start: &crate::challenge_list::Marks) -> bool {
+    let (m, yaw) = (start.box_at, start.box_yaw);
+    let h = 0.5 * crate::road_course::BOX_SIDE + START_CLEAR;
+    let corner = |u: f64, v: f64| [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
+    !rects_overlap(&p.corners(0.0), &[corner(h, -h), corner(h, h), corner(-h, h), corner(-h, -h)]) && !in_rect(&p.corners(FLAG_CLEAR), start.flag_at)
 }
 
 /// Whether point `p` lies inside the rectangle `r` (corners in order).
@@ -1360,10 +1380,62 @@ pub(crate) mod tests {
         }
     }
 
+    /// A brick with a street through a challenge's start keeps its vehicles, but for those at the start.
+    #[test]
+    fn a_brick_parks_no_vehicle_at_a_start_in_it() {
+        use crate::world_folders::{bare, write_areas};
+        use m7_osm_format::{key, way, Brick, Kind, Stretch};
+        use m7_scene::s2cell::{xyz_of_latlon, Cell};
+        let list = crate::challenge_list::list();
+        let [lat, lon] = list.iter().find(|e| e.on_earth()).expect("a start on the earth").start.at;
+        let c = Cell::of_latlon(lat, lon, crate::world_bricks::BRICK_LEVEL);
+        let m = m7_open_format::frame_of(c).local_of(xyz_of_latlon(lat, lon));
+        let mut street = crate::made::through(1, &(-15..=15).map(|i| [m[0] + 20.0 * i as f64, m[1]]).collect::<Vec<_>>());
+        street.ways = vec![Stretch { from: 0, id: 1, kind: way::RESIDENTIAL, tags: crate::made::tags(&[(key::WIDTH, 950)]) }];
+        let mut own = bare(c, 40);
+        own.0[0] = Brick { roads: vec![street], ..Default::default() }.object(Kind::Map, c);
+        let root = std::env::temp_dir().join(format!("7m-parked-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        write_areas([own], &root);
+        let sim = crate::road_bricks_tests::in_world(&root, None);
+        let b = crate::world_bricks::of(&sim.world.as_ref().unwrap().root, c).unwrap();
+        let starts = crate::challenge_list::marks_in(b.cell, &b.frame);
+        let full = b.full(c).unwrap();
+        let mut scene = (*full.scene).clone();
+        let terrain = m7_scene::join::set_down(&mut scene);
+        let (stay, go): (Vec<_>, Vec<_>) = place(&scene, &terrain).into_iter().partition(|p| starts.iter().all(|s| clear_of_start(p, s)));
+        assert!(!go.is_empty() && stay.len() > 20, "{} at the start, {} elsewhere", go.len(), stay.len());
+        let at = |l: &[Parked]| l.iter().map(|p| (p.kind, p.c.map(f64::to_bits))).collect::<Vec<_>>();
+        assert!(at(&full.parked) == at(&stay), "{} parked, {} wanted", full.parked.len(), stay.len());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A challenge's start is kept clear: of a street's vehicles those over its box, beside it where its board
+    /// stands, or at its flag go, and no other.
+    #[test]
+    fn no_vehicle_is_parked_at_a_start() {
+        let (map, ground) = village();
+        let brick = crate::made::cell();
+        let sim = crate::road_bricks_tests::in_world(&crate::world_folders::set_of("starts", map, ground), None);
+        let parked = crate::world_bricks::of(&sim.world.as_ref().unwrap().root, brick).unwrap().full(brick).unwrap().parked.clone();
+        assert!(parked.len() > 3, "{} vehicles", parked.len());
+        let start = |box_at: [f64; 2], flag_at: [f64; 2]| crate::challenge_list::Marks { box_at, box_yaw: 0.7, flag_at, flag_yaw: 0.0 };
+        let far = [parked[0].c[0] + 5000.0, parked[0].c[1]];
+        let gone = |s| (0..parked.len()).filter(|n| !clear_of_start(&parked[*n], &s)).collect::<Vec<_>>();
+        assert!(gone(start(far, far)).is_empty());
+        for (n, p) in parked.iter().enumerate() {
+            let off = |q: &Parked| (q.c[0] - p.c[0]).hypot(q.c[1] - p.c[1]);
+            for g in [gone(start(p.c, far)), gone(start(far, p.c))] {
+                assert!(g.contains(&n) && g.iter().all(|k| off(&parked[*k]) < 16.0), "{n}: {g:?}");
+            }
+            // Its middle 5 m from the box's: over the box's edge or beside it.
+            assert!(gone(start([p.c[0] + 3.0, p.c[1] + 4.0], far)).contains(&n));
+        }
+    }
+
     /// A vehicle parked at the roadside is solid in a world: each one a brick draws has its obstacle in the
     /// layout once its ground is read.
     #[test]
-    #[ignore = "known issue: not solid on the new bricks"]
     fn a_parked_vehicle_is_solid_in_a_world() {
         use crate::world_store::bits;
         let (map, ground) = village();
@@ -1377,6 +1449,91 @@ pub(crate) mod tests {
             let want = bits(&crate::vehicles::obstacle(p.kind, p.c, p.yaw));
             assert!(sim.layout.obstacles.iter().any(|o| bits(o) == want), "{:?} at {:?} is not solid", p.kind, p.c);
         }
+    }
+
+    /// A street 12 m inside a brick, along its side. From the brick beside it, once the ground round the car is
+    /// there (`ready_near`), each vehicle parked within the car's reach is solid, once, where it is drawn; it is
+    /// so again after its ground was let go of and read once more; and a car driven at one touches it and does
+    /// not get through.
+    #[test]
+    fn a_vehicle_over_a_bricks_border_is_solid_as_bricks_come_and_go() {
+        use crate::controls::shaping::RawInput;
+        use crate::world_bricks::BRICK_LEVEL;
+        use crate::world_folders::{bare, write_areas};
+        use crate::world_store::{bits, HOLD_REACH, TILE_DROP};
+        use m7_osm_format::{key, way, Brick, Kind, Stretch};
+        use m7_scene::world::TILE_LEVEL;
+        let c = crate::made::cell();
+        let f = m7_open_format::frame_of(c);
+        // (the middle of one of its sides, the way along it and the way in)
+        let k = f.corners(c);
+        let side = [0, 1].map(|i| 0.5 * (k[0][i] + k[1][i]));
+        let l = (k[1][0] - k[0][0]).hypot(k[1][1] - k[0][1]);
+        let along = [(k[1][0] - k[0][0]) / l, (k[1][1] - k[0][1]) / l];
+        let m = crate::made::middle(c);
+        let turn = if (m[0] - side[0]) * -along[1] + (m[1] - side[1]) * along[0] > 0.0 { 1.0 } else { -1.0 };
+        let inward = [-along[1] * turn, along[0] * turn];
+        let at = |a: f64, b: f64| [0, 1].map(|i| side[i] + a * along[i] + b * inward[i]);
+        let mut street = crate::made::through(1, &(-15..=15).map(|i| at(20.0 * i as f64, 12.0)).collect::<Vec<_>>());
+        street.ways = vec![Stretch { from: 0, id: 1, kind: way::RESIDENTIAL, tags: crate::made::tags(&[(key::WIDTH, 950)]) }];
+        let over = at(0.0, -20.0);
+        let beside = f.cell(over[0], over[1], BRICK_LEVEL);
+        assert_ne!(beside, c);
+        let mut own = bare(c, 40);
+        own.0[0] = Brick { roads: vec![street], ..Default::default() }.object(Kind::Map, c);
+        let root = std::env::temp_dir().join(format!("7m-parked-border-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        write_areas([own, bare(beside, 40)], &root);
+        let mut sim = crate::road_bricks_tests::in_world(&root, None);
+        let w = sim.world.clone().unwrap();
+        let wait = |sim: &mut crate::sim::Sim, p: [f64; 2], done: &dyn Fn() -> bool| {
+            let t0 = std::time::Instant::now();
+            while !done() {
+                assert!(t0.elapsed().as_secs() < 60, "the ground round {p:?} did not come or go");
+                w.pump(p, &mut sim.layout);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        let near: Vec<Parked> = crate::world_bricks::of(&w.root, c).unwrap().full(c).unwrap().parked.iter().filter(|p| (p.c[0] - over[0]).hypot(p.c[1] - over[1]) < HOLD_REACH).cloned().collect();
+        assert!(!near.is_empty(), "nothing parked near the side");
+        let solid = |sim: &crate::sim::Sim, when: &str| {
+            for p in &near {
+                let want = bits(&crate::vehicles::obstacle(p.kind, p.c, p.yaw));
+                let n = sim.layout.obstacles.iter().filter(|o| bits(o) == want).count();
+                assert_eq!(n, 1, "{:?} at {:?}, {when}", p.kind, p.c);
+            }
+        };
+        wait(&mut sim, over, &|| w.ready_near(over));
+        solid(&sim, "read from the brick beside it");
+        let tile = f.cell(near[0].c[0], near[0].c[1], TILE_LEVEL);
+        let away = at(0.0, -2.0 * TILE_DROP);
+        wait(&mut sim, away, &|| !w.terrain.has(tile));
+        wait(&mut sim, over, &|| w.ready_near(over) && w.terrain.has(tile));
+        solid(&sim, "read again");
+
+        // From the middle of the street, 4 m from the vehicle's middle, its nose at the vehicle's side, in first
+        // gear. (Half the car's length and half the vehicle's width leave it 1.5 m or so.)
+        let p = near[0];
+        let from_side = |q: [f64; 2]| (q[0] - side[0]) * inward[0] + (q[1] - side[1]) * inward[1];
+        let way = if from_side(p.c) > 12.0 { 1.0 } else { -1.0 };
+        let start = [0, 1].map(|i| p.c[i] - 4.0 * way * inward[i]);
+        let yaw = (-way * inward[1]).atan2(way * inward[0]);
+        sim.teleport_level(0, start, yaw, m7_physics::Terrain::height(&*w.terrain, start[0], start[1]));
+        let still = RawInput { direct_pedals: true, direct_steer: true, ..Default::default() };
+        let raw = RawInput { throttle: 0.4, direct_pedals: true, direct_steer: true, ..Default::default() };
+        let mut force = 0.0f64;
+        for tick in 0..4000 {
+            if tick == 500 {
+                sim.cars[0].queue_shift(true);
+            }
+            sim.tick(if tick < 500 { &still } else { &raw });
+            force = force.max(sim.cars[0].contacts_debug().iter().map(|c| c.force.norm()).sum());
+        }
+        let q = sim.cars[0].car.cg_position();
+        let gone = way * (from_side([q.x, q.z]) - from_side(start));
+        assert!(gone > 0.5, "the car did not set off: {gone:.2} m");
+        assert!(force > 0.0 && gone < 3.0, "{:?} at {:?}: {force:.0} N, the car went {gone:.2} m of 4", p.kind, p.c);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The tilt limit: a car leaning off a carriageway's crown onto a grass verge (2.5 %

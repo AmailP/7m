@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The globe opens above your car, which has a blue dot, near enough to see where you are, with
+  no place chosen (it opened on the whole earth, or where you had left it). Cmd-C (Ctrl-C on
+  Windows and Linux) copies the place chosen there, or the car's, as `38.026285, 14.027063`.
+- The sun over the parking lot is that of the place where the lot stands in the scene bricks, in the northern
+  Adriatic, and not of a point in Sicily: on 21 June it rises about 20
+  minutes earlier and sets about 27 later. Without scene bricks
+  nothing says where the lot is: the sun stands as over latitude 0, longitude 0.
+- The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
+  bricks of a new area bring their own. They stood in the game before. The last line points
+  to `SCENE-LICENCE.md` for the game's own colours.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
@@ -14,6 +24,8 @@
   is to hit; the game does not draw them yet.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
   triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
+- For developers: a landmark's model keeps its normals and its two-sided surfaces when it is read, and is refused when it
+  is too heavy or says something the game does not read; the sides its shapes share are no obstacles.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.
@@ -40,6 +52,14 @@
   ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
   The map's own walls stand where they hold up a road or the ground over it. Where there is no lidar the
   map's retaining walls stand at their road's edge, as high as the hill beside it asks.
+- On the new bricks the ground behind a wall of the map lies as it was measured, right up to the wall. There was a trench
+  behind many of them, some metres deep behind a high one.
+  The earth behind such a wall also lies where a road's verge reaches just past the wall or a house stands close
+  behind it: holes up to 5.3 m deep were left there.
+- On the new bricks a house behind a wall of the map stands on the ground the wall holds; it was sunk to the road below,
+  by up to 4 m. A house's walls go down to the lowest ground beside it: some ended in the air.
+- On the new bricks the parked vehicles are solid: they were drawn, and a car drove through them. None stands at the start
+  of a challenge.
 - On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
   behind a viaduct east of Cefalù climbed 8 m into its bore.
   A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di
@@ -672,6 +692,8 @@
   so the view comes down on finished ground. While it waits, the globe says so, with the
   bricks still to fetch online. A place whose ground cannot be read leaves the globe open,
   with the reason, and the car where it was.
+- Dry land lower than a lake beside it is drawn: where it lay more than 3 m under the lake's level, the car stood on
+  ground nobody saw.
 
 ## 0.3.0
 

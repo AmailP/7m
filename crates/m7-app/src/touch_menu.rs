@@ -1156,7 +1156,7 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
     let left_x = mode.insets.left + HELP_EDGE;
     let width = (l.brake.min.x - HELP_EDGE - left_x).max(crate::touch::MIN_TARGET);
     let g = p.layout(
-        crate::help::CREDITS.to_string(),
+        crate::about::credits(),
         egui::FontId::proportional(CREDITS_PT),
         DIM,
         width - 2.0 * HELP_PAD.x,
@@ -1204,11 +1204,7 @@ fn pad_card_ui(ctx: &egui::Context, map: &crate::keymap::KeyMap) {
                     ui.add_space(10.0);
                     crate::help::section(ui, &crate::help::IOS_PAD, map);
                     ui.add_space(14.0);
-                    ui.label(
-                        egui::RichText::new(crate::help::CREDITS)
-                            .size(CREDITS_PT)
-                            .color(DIM),
-                    );
+                    ui.label(egui::RichText::new(crate::about::credits()).size(CREDITS_PT).color(DIM));
                 });
         });
 }

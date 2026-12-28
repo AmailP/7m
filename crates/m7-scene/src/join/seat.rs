@@ -1,11 +1,13 @@
 //! Houses beside a road stand at the road's level. The lidar's ground has the houses taken out
 //! and runs on under them from the road's edge up to the hill behind: it is cut down to the road
 //! under each house, in front of it, and in the narrow gaps between two of them; the house hides
-//! the cut behind it.
+//! the cut behind it. A wall of the map that stands between a road and a house holds the ground on
+//! the house's side: that road does not seat the house, and nothing is dug behind the wall.
 
 use super::land::{Land, DRY};
 use super::plan::{bounds, inside, split, to_piece, P2};
 use super::roads::Roads;
+use super::things::Lines;
 use crate::format::Building;
 use std::collections::BTreeMap;
 
@@ -23,30 +25,36 @@ const UNDER: f64 = 0.1;
 /// has it higher at its upper end (chosen: a common house has one level).
 const ALONG: f64 = 25.0;
 
-/// The roads' edges before a house: where on its outline, and their height.
-fn front(ring: &[P2], roads: &Roads) -> Vec<(P2, f64)> {
+/// The roads' edges before a house, with no wall between: where on its outline, their height, and the road's
+/// point there.
+fn front(ring: &[P2], roads: &Roads, walls: &Lines) -> Vec<(P2, f64, P2)> {
     let edges = split(ring, 2.0).into_iter().filter_map(|p| {
         let edges = roads.around(p).filter(|(r, i, _)| !roads.off_ground[*r][*i]).filter_map(|(r, i, d)| {
             let s = &roads.roads[r].samples[i];
             let right = (p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0;
             let e = s.hw[right as usize] + s.verge.max(s.kerb[right as usize]);
-            (-0.5..=STRIP).contains(&(d - e)).then(|| s.y - s.crown * e + if right { s.slope * e } else { -s.slope * e })
+            ((-0.5..=STRIP).contains(&(d - e)) && !walls.between(p, s.p)).then(|| (s.y - s.crown * e + if right { s.slope * e } else { -s.slope * e }, s.p))
         });
-        edges.min_by(f64::total_cmp).map(|y| (p, y - UNDER))
+        edges.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(y, at)| (p, y - UNDER, at))
     });
     edges.collect()
 }
 
 /// Cuts the ground of the houses beside the roads, and stands them on it. Their roofs stay where
 /// they were measured.
-pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads) {
+pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads, walls: &Lines) {
     let w = land.win;
+    // Whether a wall holds the ground at a place over the road nearest to it.
+    let held = |p: P2| {
+        let near = roads.around(p).filter(|(r, i, _)| !roads.off_ground[*r][*i]).min_by(|a, b| a.2.total_cmp(&b.2));
+        near.is_some_and(|(r, i, _)| walls.between(p, roads.roads[r].samples[i].p))
+    };
     let mut cut: BTreeMap<usize, f64> = BTreeMap::new();
     let mut between: BTreeMap<usize, Vec<(f64, f64)>> = BTreeMap::new();
     let mut seated = Vec::new();
     for (h, b) in houses.iter().enumerate() {
         let ring = [&b.pts[..], &b.pts[..1]].concat();
-        let front = front(&ring, roads);
+        let front = front(&ring, roads, walls);
         if front.is_empty() {
             continue;
         }
@@ -56,8 +64,13 @@ pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads) {
         for n in (k0..=k1).flat_map(|k| (i0..=i1).map(move |i| (i, k))).filter_map(|(i, k)| w.index(i, k)) {
             let p = w.place(n);
             let d = if inside(&b.pts, p) { 0.0 } else { ring.windows(2).map(|s| to_piece(p, s[0], s[1])).fold(f64::INFINITY, f64::min) };
-            let Some(y) = front.iter().filter(|(q, _)| (q[0] - p[0]).hypot(q[1] - p[1]) <= ALONG).map(|(_, y)| *y).min_by(f64::total_cmp) else { continue };
-            let gap = if d <= STRIP { roads.gap(p, |r, i| roads.off_ground[r][i]) } else { f64::INFINITY };
+            if d > STRIP || held(p) {
+                continue;
+            }
+            // (nor is it dug to the level of a road past a wall that the house meets on another side)
+            let seen = front.iter().filter(|(q, _, at)| (q[0] - p[0]).hypot(q[1] - p[1]) <= ALONG && !walls.between(p, *at));
+            let Some(y) = seen.map(|f| f.1).min_by(f64::total_cmp) else { continue };
+            let gap = roads.gap(p, |r, i| roads.off_ground[r][i]);
             if d <= 1.0 || (0.0..=STRIP - d + 1.0).contains(&gap) {
                 cut.entry(n).and_modify(|v| *v = v.min(y)).or_insert(y);
             } else if d < GAP && (0.0..=DEEP).contains(&gap) {
@@ -81,12 +94,23 @@ pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads) {
     }
     for h in seated {
         let b = &mut houses[h];
-        let ring = [&b.pts[..], &b.pts[..1]].concat();
-        let feet = || split(&ring, 4.0).into_iter().map(|p| land.at(p)).filter(|y| y.is_finite());
-        let floor = feet().fold(f64::MIN, f64::max);
+        let floor = feet(b, land).fold(f64::MIN, f64::max);
         if floor < b.floor {
             b.height += b.floor - floor;
-            (b.foot, b.floor) = (feet().fold(b.foot, f64::min), floor);
+            b.floor = floor;
         }
+    }
+}
+
+/// The ground along a house's outline.
+fn feet<'a>(b: &Building, land: &'a Land) -> impl Iterator<Item = f64> + use<'a> {
+    split(&[&b.pts[..], &b.pts[..1]].concat(), 4.0).into_iter().map(|p| land.at(p)).filter(|y| y.is_finite())
+}
+
+/// The walls of every house go down to the lowest ground along them, whatever cut it: to be called when all of
+/// it is cut.
+pub fn found(houses: &mut [Building], land: &Land) {
+    for b in houses {
+        b.foot = feet(b, land).fold(b.foot, f64::min);
     }
 }

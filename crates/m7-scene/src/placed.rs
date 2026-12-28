@@ -15,7 +15,7 @@ pub enum Seat {
     /// The game's ground at its place.
     #[default]
     Ground,
-    /// This height above the sea [m].
+    /// This height above the sea [m], one the earth has ([`HEIGHTS`]).
     Height(f64),
 }
 
@@ -106,6 +106,11 @@ pub struct File {
     pub faces: Vec<Faces>,
 }
 
+/// The heights above the sea a part may be seated at [m]. (Our choice: the lowest dry land is a lake's shore some 440 m
+/// under the sea, which sinks by about a metre a year, the highest top is 8,849 m over it; both rounded outward. A height
+/// outside is a digit too many, or feet.)
+const HEIGHTS: std::ops::RangeInclusive<f64> = -500.0..=9000.0;
+
 const DRAWN_FROM: &str = "drawn_from: what was it drawn from?";
 
 /// A place in steps of 1e-7 degree, as `m7_cells::outline` has them; none on the earth where it is none.
@@ -158,6 +163,9 @@ pub fn of(text: &str) -> Result<File, String> {
         }
         for (k, part) in p.parts.iter().enumerate() {
             let name = format!("{name}, part {} ({})", k + 1, part.node);
+            if part.node.trim().is_empty() {
+                faults.push(format!("{name}: no node's name"));
+            }
             if p.parts[..k].iter().any(|q| q.node == part.node) {
                 faults.push(format!("{name}: a node that is placed already"));
             }
@@ -168,8 +176,8 @@ pub fn of(text: &str) -> Result<File, String> {
                 faults.push(format!("{name}: a heading of {} degrees", part.heading_deg));
             }
             if let Seat::Height(h) = part.seat {
-                if !h.is_finite() {
-                    faults.push(format!("{name}: a height of {h} m"));
+                if !HEIGHTS.contains(&h) {
+                    faults.push(format!("{name}: a height of {h} m, not between {} and {}", HEIGHTS.start(), HEIGHTS.end()));
                 }
             }
         }
@@ -333,6 +341,9 @@ mod tests {
         let p = &said.places[0];
         assert_eq!((p.parts[0].seat, p.parts[0].shown), (Seat::Height(431.5), Shown::Always));
         assert_eq!(p.plan, [[47.0, 9.0], [47.0, 9.1], [47.1, 9.1]]);
+        for h in ["-500", "9000"] {
+            of(&GOOD.replace("30.0", &format!("30.0, seat: Height({h})"))).unwrap();
+        }
     }
 
     #[test]
@@ -358,6 +369,11 @@ mod tests {
             ("30.0", "-1.0", "a heading of -1 degrees"),
             ("30.0", "NaN", "a heading of NaN degrees"),
             ("30.0", "30.0, seat: Height(inf)", "part 1 (wheel): a height of inf m"),
+            ("30.0", "30.0, seat: Height(NaN)", "a height of NaN m"),
+            ("30.0", "30.0, seat: Height(43150)", "part 1 (wheel): a height of 43150 m, not between -500 and 9000"),
+            ("30.0", "30.0, seat: Height(-501)", "a height of -501 m"),
+            ("\"wheel\"", "\"\"", "place 1 (a mill), part 1 (): no node's name"),
+            ("\"wheel\"", "\" \"", "no node's name"),
             ("model:", "plan: [(47.0, 9.0), (47.0, 9.1)], model:", "place 1 (a mill): its plan: an outline of 2 corners"),
             ("(0.0, 2.0), ", "", "trees 1 (a grove): an outline of 2 corners"),
             ("[(0.0, 0.0), (0.0, 2.0), (2.0, 2.0)]", "[]", "trees 1 (a grove): an outline of 0 corners"),
