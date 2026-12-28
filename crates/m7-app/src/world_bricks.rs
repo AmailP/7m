@@ -255,6 +255,7 @@ fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
         return Ok(r.clone());
     }
     let r: Arc<[Arc<Bricks>]> = Bricks::read_regions(root, true)?.into_iter().map(Arc::new).collect();
+    crate::about::opened(root, r.iter().find_map(|b| b.lot.as_ref()).map(|l| l.given));
     *slot = Some(r.clone());
     Ok(r)
 }
@@ -264,9 +265,10 @@ fn is_absent(e: &str) -> bool {
     ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a))
 }
 
-/// The starts chosen for the places of level-5 cell `c`. None where the set has no file of them; a file
-/// that is not right is named in the log and left out: its places have the road nearest them.
-fn chosen<T>(root: &Path, rel: &str, of: fn(&[u8]) -> Result<Vec<T>, String>) -> Vec<T> {
+/// What the file `rel` of `metadata/` holds: the starts chosen for the places of a level-5 cell, or the
+/// grounds of the game's own there. None where the set has no such file; one that is not right is named in the
+/// log and left out: its places have the road nearest them.
+pub fn chosen<T>(root: &Path, rel: &str, of: fn(&[u8]) -> Result<Vec<T>, String>) -> Vec<T> {
     match crate::world_store::read_object(root, rel) {
         Ok(b) => of(&b).unwrap_or_else(|e| {
             bevy::log::warn!("{}: {rel} is left out: {e}", root.display());
