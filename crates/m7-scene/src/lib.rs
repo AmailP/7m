@@ -16,6 +16,7 @@
 //! - [`bricks`]: the folder of a set of scene bricks and the levels of its cells.
 //! - [`brick_zip`]: a scene pack as one file, a zip of its bricks.
 //! - [`places`]: a place of the world scene (G, `--at NAME`) and the order G goes in.
+//! - [`overrides`]: the source files put over a set's bricks, its folder `overrides/`.
 //! - [`picture`]: the world scene's picture objects (finished triangles of an S2 cell).
 //! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
 //!   grid over a view of it.
@@ -38,6 +39,7 @@ pub mod join;
 pub mod lattice;
 pub mod picture;
 pub mod metadata;
+pub mod overrides;
 pub mod places;
 pub mod roads;
 pub mod rough;
