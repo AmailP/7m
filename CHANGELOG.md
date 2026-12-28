@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+- For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
+  builds them.
+- For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
+  the made-up area's files again. Its three height files are written once with that GDAL: the same heights, compressed otherwise.
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
+- For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
+  car is to hit and a lighter version of each part for far away; the game does not draw it yet.
+- For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
+  triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.

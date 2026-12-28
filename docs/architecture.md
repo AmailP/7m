@@ -166,7 +166,7 @@ flowchart TB
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
@@ -210,7 +210,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -363,7 +363,7 @@ Points that hold the design together:
   came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
   the parked one, whose wheels are then checked against the car's physics.
-- **The model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
+- **The cars' model files are assets of the game.** `assets/models/` has one for every car and for every kind that is no car,
   in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
   Every run hands their bytes to the same reader as a folder's (`models::registry`),
   in the browser too, where there are no folders and no threads and they are read one after
@@ -380,6 +380,20 @@ Points that hold the design together:
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
   into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
   passes them to the shared model reader; they do not enter `model_files`' embedded assets.
+- **Landmark sources do not feed the running game.** `models/build.sh` builds
+  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
+  file is in no program: the tests read it from disk. It is
+  not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
+  stay with the landmark's sources.
+- **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
+  file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
+  sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
+  model through the shared `models::read` into parts, the lighter version of each for far away
+  and the upright shapes a car hits, any landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
+  north read off a meridian there, and gives its triangles and its obstacles, the sides of its
+  shapes as `Layout::road` takes a building's. Nothing calls the three: the join and the world
+  will, with the reading of a set's `overrides/`
+  ([the note](superpowers/specs/2026-12-28-overrides-design.md), stage 2).
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
   it and knows none by name, nor any car; a test reads the two sources for such names, and

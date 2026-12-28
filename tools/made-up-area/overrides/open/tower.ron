@@ -1,0 +1,13 @@
+// What stands in the made-up village (docs/superpowers/specs/2026-12-28-overrides-design.md).
+(
+    drawn_from: "Made up for a test, as if read in the made-up heights.",
+    places: [
+        (
+            label: "the tower at the street's east end",
+            model: "tower",
+            parts: [
+                (node: "walls", at: (47.1998471, -27.3526231), heading_deg: 30.0, seat: Ground),
+            ],
+        ),
+    ],
+)

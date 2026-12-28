@@ -1,9 +1,9 @@
 #!/bin/sh
-# Build the cars and trees from their sources with Blender.
+# Build the cars, trees and landmarks from their sources with Blender.
 #
 #   models/build.sh [MODEL...]  build the named models (all of them without a name), and keep
-#                               the exported files with their built.txt lists: a car's in
-#                               assets/models/, a tree's in assets/overrides/ours/models/
+#                               the exported files with their built.txt lists: a tree's in
+#                               assets/overrides/ours/models/, any other in assets/models/
 #   models/build.sh --check     build every model into target/models/ only, and say which kept
 #                               file is not what its sources give now
 #   models/build.sh --open CAR  build CAR and open its finished .blend in Blender (the one with
@@ -20,6 +20,8 @@ cd "$(dirname "$0")/.."
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
 TREES="cypress"
+LANDMARKS="arco-castle"
+MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
 BUILT=""    # the models built in this run
 LISTS=""    # whether a file of assets/overrides/ was kept
@@ -39,16 +41,16 @@ b() {
 
 # The source folder of a known model, grouped by family.
 dir_of() {
-    case " $TREES " in
-        *" $1 "*) echo "models/trees/$1" ;;
-        *) echo "models/cars/$1" ;;
-    esac
+    case " $TREES " in *" $1 "*) echo "models/trees/$1"; return ;; esac
+    case " $LANDMARKS " in *" $1 "*) echo "models/landmarks/$1"; return ;; esac
+    echo "models/cars/$1"
 }
 
 # The model's export, from the repository's root, or nothing for a build-only car.
 out_of() {
     case $(dir_of "$1") in
         models/trees/*) echo "assets/overrides/ours/models/$1.glb"; return ;;
+        models/landmarks/*) echo "assets/models/landmarks/$1.glb"; return ;;
     esac
     case $1 in
         scheggia | camoscio | piera | peperina | paciosa | bus) echo "assets/models/cars/$1.glb" ;;
@@ -60,6 +62,9 @@ out_of() {
 reads() {
     case $(dir_of "$1") in
         models/trees/*) return 0 ;;    # a tree has no starting file
+        models/landmarks/*)
+            case $1 in arco-castle) echo "models/landmarks/$1/rock.json" ;; esac
+            return 0 ;;
     esac
     case $1 in
         lepre | zeppa) echo "models/cars/paciosa/start.glb" ;;
@@ -76,8 +81,8 @@ sources() {
 }
 
 known() {
-    for k in $ALL $TREES; do [ "$k" = "$1" ] && return 0; done
-    echo "build.sh: no model '$1' (the cars: $ALL; the trees: $TREES)" >&2; exit 2
+    for k in $MODELS; do [ "$k" = "$1" ] && return 0; done
+    echo "build.sh: no model '$1' (the cars: $ALL; the trees: $TREES; the landmarks: $LANDMARKS)" >&2; exit 2
 }
 
 # Il Camoscio's finished file, for the cars that read it: built in this run, never an older one.
@@ -94,7 +99,7 @@ build() {
     # (The sources as they are when the build begins: a script changed while it runs shows.)
     for f in $(sources "$KEY"); do h=$(sum "$f"); echo "in   $h  $f" >>"$T/sources.txt"; done
     case "$K" in
-        models/trees/*)
+        models/trees/* | models/landmarks/*)
             b --python "$K/build/001-build.py" -- - "$T" -
             cp "$T/$KEY.glb" "$T/game.glb" ;;
     esac
@@ -163,7 +168,7 @@ HAVE=$("$BLENDER" --version 2>/dev/null | sed -n '1s/^Blender //p' | cut -d' ' -
 case ${1:-} in
     --check)
         bad=0
-        for c in $ALL $TREES; do
+        for c in $MODELS; do
             build "$c"; OUT=$(out_of "$c"); [ -n "$OUT" ] || continue
             if cmp -s "target/models/$c/game.glb" "$OUT"; then echo "same  $OUT"
             else echo "DIFFERS  $OUT from target/models/$c/game.glb"; bad=1; fi
@@ -180,7 +185,7 @@ case ${1:-} in
         exec "$BLENDER" "$OPEN" ;;
     -*) echo "build.sh: no option '$1' (--check, --open CAR)" >&2; exit 2 ;;
     *)
-        [ $# -gt 0 ] || set -- $ALL $TREES
+        [ $# -gt 0 ] || set -- $MODELS
         for c in "$@"; do known "$c"; done
         for c in "$@"; do build "$c"; done
         for c in "$@"; do keep "$c"; done

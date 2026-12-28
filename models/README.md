@@ -31,10 +31,13 @@ says which. The plan is in
 
 ## Building a car
 
-With Blender 5.3.1:
+With Blender 5.3.1, from [blender.org](https://download.blender.org/release/Blender5.3/) or from
+[mise](https://mise.jdx.dev): `mise install` installs the version pinned in `mise.toml`, and `mise run models` runs the
+script below with it (`mise run models --check`, `mise run models piera lepre`). Run by itself, the script takes the
+`blender` on the path, or the one `BLENDER` names:
 
 ```sh
-models/build.sh                 # every car and tree
+models/build.sh                 # every car, tree and landmark
 models/build.sh piera lepre     # these cars only
 models/build.sh cypress         # just the cypress
 models/build.sh --check         # build all, and say which tracked export differs
@@ -77,6 +80,20 @@ blender -b target/models/zeppa/zeppa.blend --python models/shared/check.py -- ch
 No file here names a folder of the machine it was made on, and no `.blend` is kept, as Blender
 writes such names into it; a test holds both
 (`crates/m7-app/tests/model_sources.rs`).
+
+## Landmarks
+
+[Arco's castle](landmarks/arco-castle/README.md) is built by `models/build.sh arco-castle` from
+`models/landmarks/arco-castle/`, with no starting GLB. The build records its inputs in `built.txt`
+and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
+The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
+−Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
+`solid_<part>_<n>` are what a car is to hit: upright convex prisms, never drawn, whose material
+is not read. A part's property `m7_lighter` names the node drawn in its place from far, which
+stands where the part stands and has no solid shape of its own. No part may have the key's own
+name, which is the root's: a landmark of one part still names the part for what it is (`tower`,
+and in it `walls`). `landmark_models` reads such a file; the running game does not call it yet,
+and compiles none in. Survey lists stay with their source scripts.
 
 ## What a car says to the game
 
