@@ -647,7 +647,11 @@ slot back by itself, and stopping the script stops all that its command started.
 For a targeted test of the game add
 `--config profile.release.package.m7-app.codegen-units=16`: the compiler then works on
 `m7-app` on several cores instead of one, and no other crate is built differently. With
-`--bin 7m` the unit tests are built without the game's own binary.
+`--bin 7m` the unit tests are built without the game's own binary. After a small edit to
+`m7-app` the compile took 236 s without the two, 207 s with `--bin 7m` alone and 75 s with
+both (Apple M5 Max, 18 cores, 28 December 2026, each timed once with no other build
+running). 256 units were no faster than 16. The full round's build is kept beside it:
+going back to it built nothing again.
 
 The tests do not depend on the machine's speed or load: the throughput checks (physics
 steps per second, nearest-section lookups) only print their figures unless
