@@ -621,6 +621,7 @@ fn no_trench_behind_a_wall_of_the_map() {
             let g = |a, b| nodes.get(i + a, k + b).map(|h| h as f64 * 0.01);
             Some((g(0, 0)? * (1.0 - fu) + g(1, 0)? * fu) * (1.0 - fv) + (g(0, 1)? * (1.0 - fu) + g(1, 1)? * fu) * fv)
         };
+        let housed = |p: P2| s.buildings.iter().any(|h| m7_scene::backfill::inside_ring(&h.pts, p));
         let road = |p: P2| s.roads.iter().flat_map(|r| &r.samples).any(|q| (q.p[0] - p[0]).hypot(q.p[1] - p[1]) < q.hw[0].max(q.hw[1]) + 1.5);
         let (mut out, mut n) = (Vec::new(), 0);
         // (the map's walls are 0.35 m thick, a town's 0.8: the game's own are others)
@@ -664,7 +665,8 @@ fn no_trench_behind_a_wall_of_the_map() {
                         level.map_or(0.0, |h| h - t.level_height_model(behind(o)[0], behind(o)[1], h + 1.0))
                     };
                     let worst = (1..=8).map(|o| 0.5 * o as f64).map(|o| (dip(o), o)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-                    if worst.0 <= DIP || road(behind(worst.1)) {
+                    // (under a house nobody meets the ground)
+                    if worst.0 <= DIP || road(behind(worst.1)) || housed(behind(worst.1)) {
                         continue;
                     }
                     let here = along + m as f64;
@@ -683,9 +685,9 @@ fn no_trench_behind_a_wall_of_the_map() {
     let n = *looked.lock().unwrap();
     println!("{n} m of wall, {} trenches", found.len());
     println!("{}", found.join("\n"));
-    // (known: where a road's bank reaches past the wall, or a house beside the road is seated behind it, some are
-    // left; on 28 December 2026 the deepest of 53 in four bricks with 10 km of wall is 4.22 m, before 10.9 m of 205)
-    const MOST: f64 = 4.5;
+    // (known: where a road's bank reaches past the wall, and at a few houses between two roads, some are left;
+    // on 28 December 2026 the deepest of 57 in four bricks with 10 km of wall is 3.92 m, before 10.9 m of 205)
+    const MOST: f64 = 4.0;
     let deep: Vec<_> = found.iter().filter(|f| f.split(' ').next().and_then(|d| d.parse::<f64>().ok()).is_none_or(|d| d > MOST)).collect();
     assert!(n > 0 && deep.is_empty(), "deeper than {MOST} m: {deep:?}");
 }

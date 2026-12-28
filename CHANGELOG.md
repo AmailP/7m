@@ -30,6 +30,8 @@
   map's retaining walls stand at their road's edge, as high as the hill beside it asks.
 - On the new bricks the ground behind a wall of the map lies as it was measured, right up to the wall. There was a trench
   behind many of them, some metres deep behind a high one.
+- On the new bricks a house behind a wall of the map stands on the ground the wall holds; it was sunk to the road below,
+  by up to 4 m. A house's walls go down to the lowest ground beside it: some ended in the air.
 - On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
   behind a viaduct east of Cefalù climbed 8 m into its bore.
   A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di

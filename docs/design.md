@@ -3808,6 +3808,12 @@ reach of the side roads).
   `the_ground_behind_a_wall_is_the_measured_ground`, `the_ground_between_two_walls_is_the_terrace`,
   `the_ground_at_a_walls_end_is_the_measured_ground`,
   `no_trench_behind_a_wall_of_the_map` (reads baked bricks).
+- **A house behind a wall of the map stands on the ground the wall holds (`join::seat`).** Which walls stand is said
+  first, on the ground as measured (`join::things::standing`). A road past one of them does not seat a house, the ground
+  behind the wall is not dug to it, and a house between two roads is dug to each road's level only where no wall
+  stands before that road. When all is cut, every house's walls go down to the lowest ground along them
+  (`seat::found`). Known: a house between two roads one high over the other, whose wall ends beside it, is still
+  dug to the lower one on both sides. Test: `a_house_behind_a_wall_stands_on_the_ground_it_holds`.
 - **The earth behind walls is felt (`m7_scene::backfill`, `SceneTerrain::level_height`).**
   The strip above is one definition in the scene crate: made once when the scene loads,
   against the ground without it (`level_height_bare`), drawn from it

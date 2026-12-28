@@ -1136,6 +1136,50 @@ fn a_house_beside_a_road_stands_at_the_roads_level() {
     assert!(up(100.0, 8.0) > 21.0, "the bank further on: {}", up(100.0, 8.0));
 }
 
+/// A house behind a wall of the map that holds the ground over the road stands on that ground: the road past the
+/// wall does not seat it, and nothing is dug behind the wall. One on its other side, with no wall, does.
+#[test]
+fn a_house_behind_a_wall_stands_on_the_ground_it_holds() {
+    let m = middle(cell());
+    // (the verge ends 4 m from the road's line, the wall stands at 5, the house from 8 to 16, its flat roof at 32 m)
+    let rises = |p: P2| if p[1] - m[1] > 5.0 { 23.0 } else { 20.0 };
+    let on = |p: P2| (200.0..=212.0).contains(&(p[0] - m[0])) && (8.0..=16.0).contains(&(p[1] - m[1]));
+    let cm = |p: [f64; 2]| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32);
+    let of = |wall: bool, second: bool, h: &dyn Fn(P2) -> f64| {
+        let house = Line { id: 5, pts: [[200.0, 8.0], [212.0, 8.0], [212.0, 16.0], [200.0, 16.0]].map(cm).to_vec(), ..Default::default() };
+        let w = Line { id: 3, kind: barrier::RETAINING, pts: [[150.0, 5.0], [260.0, 5.0]].map(cm).to_vec(), ..Default::default() };
+        let mut roads = vec![road(m, 400)];
+        if second {
+            roads.push(through(8, &(0..=20).map(|i| [m[0] + 20.0 * i as f64, m[1] + 24.0]).collect::<Vec<_>>()));
+        }
+        let g = ground(cell(), |p| Some(h(p)), |p| if on(p) { 32.0 - h(p) } else { 0.0 }, |_| None);
+        let s = joined(&Brick { roads, houses: vec![house], barriers: if wall { vec![w] } else { vec![] }, ..Default::default() }, &g);
+        let t = SceneTerrain::new(&s);
+        (s.buildings[0].clone(), move |x: f64, z: f64| t.level_height_model(m[0] + x, m[1] + z, 33.0))
+    };
+    let (h, up) = of(false, false, &rises);
+    assert!(h.foot < 20.3 && up(206.0, 7.0) < 20.4, "without a wall the road seats it: {h:?}, {} before it", up(206.0, 7.0));
+
+    let (h, up) = of(true, false, &rises);
+    assert!((h.floor - 23.0).abs() < 0.1 && (h.foot - 23.0).abs() < 0.3, "{h:?}");
+    assert!((h.floor + h.height + h.roof_h - 32.0).abs() < 1.0, "its roof stays where the lidar has it: {h:?}");
+    for x in (196..=216).map(|x| x as f64) {
+        for z in [5.8, 6.5, 7.0, 7.9, 12.0, 16.5, 18.0] {
+            assert!((up(x, z) - 23.0).abs() < 0.2, "{x} along, {z} out: {}", up(x, z));
+        }
+        assert!(up(x, 4.0) < 20.3, "the road's side of the wall: {}", up(x, 4.0));
+    }
+
+    // (a second road 24 m out, at 20 m, and a hill of 23 m between the two)
+    let back = |p: P2| if (5.0..19.0).contains(&(p[1] - m[1])) { 23.0 } else { 20.0 };
+    let (h, up) = of(true, true, &back);
+    assert!(h.foot < 20.4, "the second road seats it: {h:?}");
+    assert!(up(206.0, 17.0) < 20.4, "before it on that side: {}", up(206.0, 17.0));
+    for x in [202.0, 206.0, 210.0] {
+        assert!((up(x, 6.5) - 23.0).abs() < 0.2, "behind the wall, {x} along: {}", up(x, 6.5));
+    }
+}
+
 /// A long house on a climbing street: the ground follows the street along it.
 #[test]
 fn the_ground_under_a_long_house_climbs_with_its_street() {

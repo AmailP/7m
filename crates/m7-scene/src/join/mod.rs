@@ -215,10 +215,13 @@ impl Base {
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
         let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
-        seat::seat(&mut houses, &mut land, &roads);
+        // (which walls stand is said on the ground as measured: a house behind one is not seated past it)
+        let standing = things::standing(&map, &land, &roads);
+        seat::seat(&mut houses, &mut land, &roads, &standing);
         let mouths = things::mouths(&map, &mut land, &roads);
         let town = things::town(&map, plan.houses(), &land);
-        let kept = things::walls(&map, &mut land, &roads, town);
+        let kept = things::walls(&map, &standing, &mut land, &roads, town);
+        seat::found(&mut houses, &land);
         Base { c, map, plan, land, roads, houses, mouths, kept }
     }
 
