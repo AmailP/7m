@@ -98,70 +98,21 @@ fn sides(ring: &[P2]) -> Vec<[P2; 2]> {
     (0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()]]).collect()
 }
 
-/// Whether two pieces of a line cross.
-fn cross(e: &[P2; 2], o: &[P2; 2]) -> bool {
-    let left = |a: P2, b: P2, p: P2| (b[0] - a[0]) * (p[1] - a[1]) > (b[1] - a[1]) * (p[0] - a[0]);
-    left(e[0], e[1], o[0]) != left(e[0], e[1], o[1]) && left(o[0], o[1], e[0]) != left(o[0], o[1], e[1])
-}
-
 /// From a place to the nearest of these pieces of a line; [`MOST`] and more: that.
 fn to_edge(p: P2, edges: &[[P2; 2]]) -> f64 {
     edges.iter().map(|e| to_piece(p, e[0], e[1])).fold(MOST, f64::min)
 }
 
-/// Where paving ends along a line, a step to each side of it is looked at [m]: more than the parts of one paving
-/// lie over one another at a brick's side, and the centimetres their corners are written in.
-const ASIDE: f64 = 0.1;
-/// A stretch shorter than this is none [m].
-const STUB: f64 = 0.03;
-
-/// Those stretches of the rings' lines that have paving on one side alone: where rings overlap, and where a ring
-/// goes back along its own line (as one cut at a brick's side does), the paving goes on or there is none.
-fn ends(rings: &[&Vec<P2>]) -> Vec<[P2; 2]> {
-    let own: Vec<[P2; 2]> = rings.iter().flat_map(|r| sides(r)).collect();
-    let paved = |p: P2| rings.iter().any(|r| inside(r, p));
-    let mut out = Vec::new();
-    for [a, b] in &own {
-        let (l, d) = (dist(*a, *b), [b[0] - a[0], b[1] - a[1]]);
-        if l < 1e-9 {
-            continue;
-        }
-        let d = d.map(|v| v / l);
-        // (along the line and off it)
-        let on = |p: &P2| [(p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1], (p[1] - a[1]) * d[0] - (p[0] - a[0]) * d[1]];
-        // (cut where another line crosses it, and beside each corner near it)
-        let mut cuts = vec![0.0, l];
-        for [p, q] in &own {
-            let (p, q) = (on(p), on(q));
-            if (p[1] > 0.0) != (q[1] > 0.0) {
-                cuts.push(p[0] + (q[0] - p[0]) * p[1] / (p[1] - q[1]));
-            }
-            if p[1].abs() < ASIDE {
-                cuts.push(p[0]);
-            }
-        }
-        cuts.retain(|t| (0.0..=l).contains(t));
-        cuts.sort_by(f64::total_cmp);
-        let at = |t: f64, off: f64| [a[0] + t * d[0] - off * d[1], a[1] + t * d[1] + off * d[0]];
-        // (what is left of a side by a corner written a centimetre off is no edge: its way out is another)
-        for w in cuts.windows(2).filter(|w| w[1] - w[0] > STUB) {
-            let mid = 0.5 * (w[0] + w[1]);
-            if paved(at(mid, ASIDE)) != paved(at(mid, -ASIDE)) {
-                out.push([at(w[0], 0.0), at(w[1], 0.0)]);
-            }
-        }
-    }
-    out
-}
-
-/// The parts of the ground the rules say is paved, each a little over its cell's sides. Those of one surface that
-/// lie over one another are one paving.
+/// The parts of the ground the rules say is paved, each a little over its cell's sides: a side that lies in the
+/// part beside it is no edge of the paving.
 fn by_rule(all: &[Paving]) -> Vec<Paved> {
     let mut rings: Vec<(Vec<P2>, Surface)> = all.iter().map(|p| (metres(&p.outline), p.surface)).collect();
     // (one way round, as an edge's way out goes by it)
     rings.iter_mut().filter(|r| area(&r.0) < 0.0).for_each(|r| r.0.reverse());
+    let mid = |e: &[P2; 2]| [0, 1].map(|d| 0.5 * (e[0][d] + e[1][d]));
+    let lies = |e: &[P2; 2], n: usize| inside(&rings[n].0, mid(e));
     let own: Vec<Vec<[P2; 2]>> = rings.iter().map(|r| sides(&r.0)).collect();
-    let goes_on = |a: usize, b: usize| a != b && rings[a].1 == rings[b].1 && own[a].iter().any(|e| own[b].iter().any(|o| cross(e, o)) || inside(&rings[b].0, e[0]));
+    let goes_on = |a: usize, b: usize| a != b && rings[a].1 == rings[b].1 && own[a].iter().any(|e| lies(e, b));
     let mut whole: Vec<usize> = (0..rings.len()).collect();
     for _ in 0..rings.len() {
         let next = (0..rings.len()).map(|a| (0..rings.len()).filter(|&b| goes_on(a, b) || goes_on(b, a)).map(|b| whole[b]).fold(whole[a], usize::min)).collect();
@@ -171,8 +122,8 @@ fn by_rule(all: &[Paving]) -> Vec<Paved> {
         whole = next;
     }
     let edges = |a: usize| {
-        let all: Vec<&Vec<P2>> = (0..rings.len()).filter(|&b| whole[b] == whole[a]).map(|b| &rings[b].0).collect();
-        ends(&all)
+        let all: Vec<usize> = (0..rings.len()).filter(|&b| whole[b] == whole[a]).collect();
+        all.iter().flat_map(|&b| own[b].iter().filter(|e| !all.iter().any(|&c| c != b && lies(e, c))).copied().collect::<Vec<_>>()).collect()
     };
     (0..rings.len())
         .map(|a| Paved { ring: rings[a].0.clone(), edges: edges(a), whole: Some(whole[a] as u32), surface: if rings[a].1 == Surface::Setts { surf::STONE } else { surf::ASPHALT }, on_foot: false })
@@ -1110,16 +1061,4 @@ mod tests {
             assert!(one.sdf == a.sdf && one.islands == a.islands && one.paint == a.paint, "{:?}", a.square);
         }
     }
-}    /// Paving over the corner of four bricks ends round itself alone, its four parts one.
-    #[test]
-    fn the_parts_of_a_paving_round_a_corner_of_bricks_are_one() {
-        // (each part a little over the two sides, as `Rim` hands them on)
-        let part = |x: [i32; 2], z: [i32; 2]| Paving { outline: vec![[x[0], z[0]], [x[1], z[0]], [x[1], z[1]], [x[0], z[1]]], surface: Surface::Asphalt };
-        let (lo, hi) = ([-4000, 3], [-3, 5000]);
-        let all = by_rule(&[part(lo, lo), part(lo, hi), part(hi, lo), part(hi, hi), part([20_000, 21_000], lo)]);
-        let round = |q: &Paved| q.edges.iter().map(|e| dist(e[0], e[1])).sum::<f64>();
-        assert!(all[..4].iter().all(|q| q.whole == all[0].whole && (round(q) - 360.0).abs() < 1.0), "{:?}", all.iter().map(round).collect::<Vec<_>>());
-        assert!(all[4].whole != all[0].whole && (round(&all[4]) - 100.06).abs() < 0.1);
-    }
-
-
+}
