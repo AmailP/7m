@@ -171,7 +171,7 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
         let round: Vec<Cell> = std::iter::once(c).chain(c.neighbours().into_iter().flatten()).filter(|c| b.brick_cells().contains(&c.parent(BRICK_LEVEL).id())).collect();
         for c in &round {
             drawn.entry(*c).or_insert_with(|| {
-                let (_, _, at, cut) = crate::world_view::cut_read(b, *c, crate::world_bake::build_origin(f, *c), true, (Preset::High, 0));
+                let (_, _, at, cut) = crate::world_view::cut_read(b, *c, crate::world_bake::build_origin(f, *c), (Preset::High, 0));
                 let mut seen = Drawn::default();
                 cut.unwrap().iter().filter(|m| m.0.detail == Detail::Near).for_each(|m| seen.add_plain(&m.2, at));
                 seen
@@ -313,7 +313,7 @@ fn every_stone_street_is_drawn_with_the_pattern() {
                         continue;
                     }
                     let origin = crate::world_bake::build_origin(f, c);
-                    let (_, _, at, cut) = crate::world_view::cut_read(b, c, origin, true, (Preset::Low, 0));
+                    let (_, _, at, cut) = crate::world_view::cut_read(b, c, origin, (Preset::Low, 0));
                     for (place, g, m, _) in cut.unwrap() {
                         if g == LAYER_SETTS {
                             let kind = match place.detail {

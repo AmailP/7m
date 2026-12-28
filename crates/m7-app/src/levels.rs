@@ -58,10 +58,10 @@ pub struct Reach {
     pub parked: f32,
     pub verges: f32,
     pub masonry: f32,
-    /// Buildings and walls, and [1] with the town work's look (`scene::town_look`).
-    pub buildings: [f32; 2],
-    /// The minor roads' strips, and [1] with the town work's look.
-    pub minor_roads: [Option<f32>; 2],
+    /// Buildings and walls.
+    pub buildings: f32,
+    /// The minor roads' strips.
+    pub minor_roads: Option<f32>,
 }
 
 /// One quality level's settings.
@@ -190,7 +190,6 @@ fn read_level(r: &Reader, v: &Value, path: &[Seg]) -> Result<Level, FileError> {
     let (light, lp) = part(r, v, path, "light")?;
     let (shadows, shp) = part(r, light, &lp, "shadows")?;
     let (reach, rp) = part(r, v, path, "reach")?;
-    let (town, tp) = part(r, reach, &rp, "town")?;
     let (px, pxp) = part(r, pic, &pp, "pixels")?;
     let pixels = match px {
         Value::Null => None,
@@ -229,8 +228,8 @@ fn read_level(r: &Reader, v: &Value, path: &[Seg]) -> Result<Level, FileError> {
             parked: far(reach, &rp, "parked")?,
             verges: far(reach, &rp, "verges")?,
             masonry: far(reach, &rp, "masonry")?,
-            buildings: [far(reach, &rp, "buildings")?, far(town, &tp, "buildings")?],
-            minor_roads: [limit(r, reach, &rp, "minor_roads")?, limit(r, town, &tp, "minor_roads")?],
+            buildings: far(reach, &rp, "buildings")?,
+            minor_roads: limit(r, reach, &rp, "minor_roads")?,
         },
     })
 }

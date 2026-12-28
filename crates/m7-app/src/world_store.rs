@@ -1018,8 +1018,8 @@ pub(crate) mod tests {
         assert!(obstacles(&a) == obstacles(&b));
         let height = |w: &World| m7_physics::Terrain::height(&*w.terrain, crate::made::middle(home)[0], crate::made::middle(home)[1]).to_bits();
         assert_eq!(height(&a), height(&b));
-        let scene = |root: &Path| crate::world_bricks::of(root, home).unwrap().full(home).unwrap().scene.to_bytes();
-        assert!(scene(root) == scene(&file));
+        let scene = |root: &Path| crate::world_bricks::of(root, home).unwrap().full(home).unwrap().scene.clone();
+        assert!(format!("{:?}", scene(root)) == format!("{:?}", scene(&file)));
         // (cut short: refused in words, not taken for a folder)
         let short = dir.join("short.zip");
         std::fs::write(&short, &std::fs::read(&file).unwrap()[..1000]).unwrap();

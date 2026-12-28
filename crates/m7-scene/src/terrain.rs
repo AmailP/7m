@@ -2137,12 +2137,6 @@ impl SceneTerrain {
         let (fi, fk) = (((x - w.x0) / w.cell).round(), ((z - w.z0) / w.cell).round());
         (fi >= 0.0 && fk >= 0.0 && (fi as usize) < w.nx && (fk as usize) < w.nz).then(|| fk as usize * w.nx + fi as usize)
     }
-    /// The level of the lake or reservoir over (x, z), if its cell is under one (the
-    /// cells are coarse: at a shore ask the land cover whether a point is in the water).
-    pub fn water_at(&self, x: f64, z: f64) -> Option<f64> {
-        let id = self.water.h[self.water_cell(x, z)?] as usize;
-        (id != 0).then(|| self.waters[id - 1].level)
-    }
     /// The level of the highest lake or reservoir within [`WATER_SHORE`] of (x, z): the
     /// water whose shore a point is on, or that it is in.
     pub fn water_near(&self, x: f64, z: f64) -> Option<f64> {
@@ -2173,7 +2167,6 @@ impl SceneTerrain {
         let s = &self.roads[road].samples;
         s[s.len() - 1].s - s[0].s
     }
-    /// Bridges and tunnels of a road.
     /// The retaining walls holding roads at their formation edge beside tunnel portals'
     /// approaches (`Lateral::hold`): masonry from the ground at the foot up to the verge.
     pub fn portal_walls(&self) -> Vec<crate::format::Wall> {

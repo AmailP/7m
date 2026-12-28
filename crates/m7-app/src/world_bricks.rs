@@ -809,7 +809,7 @@ pub(crate) mod tests {
     }
 
     /// A made-up world area of `size` metres square round `at` in the frame of `t` (a
-    /// level-5 cell's), laid out as a scene file is (grids from whole
+    /// level-5 cell's), laid out (grids from whole
     /// multiples of `world::GRID_ANCHOR`): ground, far field, cover, panorama, with `trees`
     /// one every 500 m of the frame, and a road along the line through `road.0` in
     /// direction `road.1`, `road.2` metres either side of it at most (a sample every 2 m
@@ -867,7 +867,6 @@ pub(crate) mod tests {
             title: "made-up".into(),
             attribution: Vec::new(),
             notes: Vec::new(),
-            drawing: m7_scene::format::DRAWING_TOWN,
             zone: 33,
             origin_utm: [0.0, 0.0],
             origin_latlon: [t.lat0, t.lon0],
@@ -898,7 +897,6 @@ pub(crate) mod tests {
             rough: RoughSpec::default(),
             world: WorldExt { frame: Some(FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez }), ..Default::default() },
         };
-        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
         (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, f)
     }
@@ -2047,7 +2045,7 @@ pub(crate) mod tests {
         assert_eq!(cells.len(), 1, "the made-up area's far cells in one level-5 cell");
         let dirs = b.directories();
         assert_eq!(dirs.len(), 1);
-        assert!(dirs[0].to_bytes() == b.directory().to_bytes(), "the region's directory");
+        assert!(format!("{:?}", dirs[0]) == format!("{:?}", b.directory()), "the region's directory");
     }
 
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its

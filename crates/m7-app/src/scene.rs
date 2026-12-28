@@ -166,32 +166,6 @@ impl m7_scene::roads::Part for RoadScene {
     }
 }
 
-/// Whether `scene` is drawn with the Cefalù town work's look. Four changes of the drawing
-/// came with the town and are held back from the scenes players have (scene pack 3:
-/// `tusa-cefalu`, `busa`); there everything is drawn as before them:
-/// - `low`: buildings and walls drawn to 200 m, not 350 m (`quality::Preset::range`);
-/// - `low`: junction and square paving on a 3 m grid away from retaining walls, not 1.5 m
-///   everywhere (`junction_view::patch_surface`);
-/// - a bare-stone building 10 m or taller drawn as a monument, not as a house or a row of
-///   houses (`scenery_view::is_monument`);
-/// - a wall's foot lowered by the deepest ground along both its faces, not along its line
-///   alone (`scenery_view::wall_mesh`);
-///
-/// and two fixes of drawing faults that showed only with the town (on pack 3 they would
-/// move cuts and ground vertices where nothing was wrong):
-/// - a long block's cuts kept 1.05 m clear of its footprint's corners
-///   (`scenery_view::long_block`);
-/// - the ground inside a formation held under a rising strip's line
-///   (`road_view::edge_pull`).
-///
-/// Read from the scene file: the drawing rules the baker wrote (`Scene::drawing`, format
-/// v9, from the scene's spec), so every scene baked today is drawn with this look, and a file of
-/// format v8 or older (scene pack 3) as before it, whatever the game's version. (Before format v9 this was keyed on
-/// the scene's name, `cefalu-town`: nothing else told pack 3 from a bake with the town.)
-pub(crate) fn town_look(scene: &Scene) -> bool {
-    scene.drawing >= m7_scene::format::DRAWING_TOWN
-}
-
 /// Right-hand lane centre offset of a cross-section (`m7_scene::shapes`).
 pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
     m7_scene::shapes::lane_offset(s)

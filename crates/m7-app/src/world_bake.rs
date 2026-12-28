@@ -411,9 +411,8 @@ pub const LAKE_GROUP: u8 = 40;
 pub(crate) struct Land<'a> {
     pub(crate) road: &'a RoadScene,
     pub(crate) cell: f64,
-    /// Whether the ground may have gaps: the coarse cells of scene bricks, baked over one
-    /// another by several bakes (`world_bricks::coarse_over`), have no far field where no
-    /// bake had one, and the panorama is drawn there. A whole area's has none.
+    /// Whether the ground may have gaps: scene bricks have no far field where the set
+    /// ends, and the panorama is drawn there. A whole area's has none.
     pub(crate) gaps: bool,
 }
 

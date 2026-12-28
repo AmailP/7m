@@ -43,7 +43,7 @@ pub use platforms::decks;
 pub use round::{Maps, Rim};
 pub use things::Unmapped;
 
-use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, DRAWING_TOWN, GRID_TILE, NO_SEA};
+use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
 use land::Land;
 use m7_cells::geo::{Tangent, FRAME_LEVEL};
@@ -90,7 +90,6 @@ fn empty(c: Cell) -> Scene {
         origin_latlon: [0.0; 2],
         start: [0.0; 3],
         sea_level: NO_SEA,
-        drawing: DRAWING_TOWN,
         waters: Vec::new(),
         water: Dense::default(),
         grid: Grid { fine: bare.clone(), far: Dense::default() },

@@ -4,8 +4,7 @@
     "light": { "sky": "painted", "shadows": { "real": null, "painted": null } },
     "reach": {
       "loaded": 350, "dropped": 550, "near": 50,
-      "trees": 200, "props": 80, "parked": 350, "verges": 350, "masonry": 350, "buildings": 350, "minor_roads": null,
-      "town": { "buildings": 200, "minor_roads": 200 }
+      "trees": 200, "props": 80, "parked": 350, "verges": 350, "masonry": 350, "buildings": 200, "minor_roads": 200
     },
     "lot": "mid"
   },
@@ -22,8 +21,7 @@
     },
     "reach": {
       "loaded": 700, "dropped": 900, "near": null,
-      "trees": 455, "props": 245, "parked": 245, "verges": 112, "masonry": 154, "buildings": 770, "minor_roads": null,
-      "town": { "buildings": 770, "minor_roads": null }
+      "trees": 455, "props": 245, "parked": 245, "verges": 112, "masonry": 154, "buildings": 770, "minor_roads": null
     },
     "lot": "near"
   },
@@ -40,8 +38,7 @@
     },
     "reach": {
       "loaded": 900, "dropped": 1150, "near": null,
-      "trees": 650, "props": 350, "parked": 350, "verges": 160, "masonry": 220, "buildings": 1100, "minor_roads": null,
-      "town": { "buildings": 1100, "minor_roads": null }
+      "trees": 650, "props": 350, "parked": 350, "verges": 160, "masonry": 220, "buildings": 1100, "minor_roads": null
     },
     "lot": "near"
   }

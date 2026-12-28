@@ -6,7 +6,7 @@ use crate::meshes::{cylinder, MeshBuilder};
 use crate::road_view::{hash, shade, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::shapes::{dir_of, roof_planes, roof_rise, shelter_posts};
-use m7_scene::format::{prop, roof, wall, Building, Marks, Prop, Wall, STONE_WALLS};
+use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};
 use m7_scene::geo::Georef;
 use m7_scene::{Scene, SceneTerrain};
 
@@ -60,11 +60,7 @@ impl Look {
     /// and the places its signs name, numbered in order (its signs renumbered to match).
     pub(crate) fn of(part: &mut Scene) -> Look {
         let buildings: Vec<u32> = part.buildings.iter().map(m7_scene::world::building_key).collect();
-        let mut porches: Vec<u32> = if crate::scene::town_look(part) {
-            church_porches(&part.buildings).into_iter().map(|k| buildings[k]).collect()
-        } else {
-            Vec::new()
-        };
+        let mut porches: Vec<u32> = church_porches(&part.buildings).into_iter().map(|k| buildings[k]).collect();
         porches.sort_unstable();
         let sign = |p: &m7_scene::format::Prop| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
         let mut names: Vec<String> = part.props.iter().filter(|p| sign(p)).filter_map(|p| part.places.get(p.value as usize).map(|pl| pl.name.clone())).collect();
@@ -123,12 +119,9 @@ pub(crate) fn spawn_scenery(
 ) {
     let look = look();
     let geo = m7_scene::world::georef(scene);
-    // (the town work's look: `scene::town_look`)
-    let town = crate::scene::town_look(scene);
     let porches: Vec<usize> = match &look {
         Some(l) => l.porches.iter().map(|&k| k as usize).collect(),
-        None if town => church_porches(&scene.buildings),
-        None => Vec::new(),
+        None => church_porches(&scene.buildings),
     };
     for (k, b) in scene.buildings.iter().enumerate() {
         // (a part's porches are listed by the buildings' own numbers)
@@ -159,11 +152,7 @@ pub(crate) fn spawn_scenery(
             &geo,
             t,
             sink,
-            match () {
-                _ if !town => Monuments::Off,
-                _ if porches.contains(&k) => Monuments::Porch,
-                _ => Monuments::On,
-            },
+            porches.contains(&k),
         );
         if !crate::road_view::low_geometry() {
             building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, t, sink);
@@ -181,7 +170,7 @@ pub(crate) fn spawn_scenery(
         } else if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
-            wall_mesh(tiles, t, w, &geo, sink, town);
+            wall_mesh(tiles, t, w, &geo, sink);
             // (every wall that holds ground, terraces too: the earth up to its top, on every
             // geometry setting: it is the ground the physics feels there)
             wall_backfill(tiles, t, wi, w);
@@ -250,31 +239,9 @@ fn along(pts: &[[f64; 2]], closed: bool) -> impl Iterator<Item = [f64; 2]> + '_ 
     })
 }
 
-/// How `building_mesh` draws a tall bare-stone building (`is_monument`); `Off` only in a
-/// scene without the town work's look (`Monuments::town_look`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Monuments {
-    /// As any other building (a house or a row of houses): the scenes without the town
-    /// work's look (`scene::town_look`).
-    Off,
-    /// As a monument (`monument`).
-    On,
-    /// As a monument that is a church porch (`church_porches`).
-    Porch,
-}
-
-impl Monuments {
-    /// Whether the scene is drawn with the town work's look (`scene::town_look`): with it a
-    /// monument is drawn as one, and a long block's cuts keep clear of its corners
-    /// (`long_block`).
-    pub(crate) fn town_look(self) -> bool {
-        self != Monuments::Off
-    }
-}
-
 /// Building `b` as drawn, by its marks.
 ///
-/// `sink`: as `spawn_scenery`'s (a shelter's posts). `monuments`: see `Monuments`. Its
+/// `sink`: as `spawn_scenery`'s (a shelter's posts). `porch`: a monument that is a church porch (`church_porches`). Its
 /// drawn variety (a raised house's extra storeys, facade colours, window spacing, shading,
 /// a ruin's or a rock's shape) is drawn from `look_key`, the building's own place on the
 /// earth (`geo`: where the scene's metres lie, `m7_scene::world::georef`), so a house
@@ -286,7 +253,7 @@ pub(crate) fn building_mesh(
     geo: &Georef,
     t: &SceneTerrain,
     sink: &dyn Fn(f64, f64) -> f64,
-    monuments: Monuments,
+    porch: bool,
 ) {
     // (the skirt's foot under the lowest ground along the walls, sampled every metre: the
     // baked foot, from the footprint's cells, lay up to 0.4 m above it on steep slopes)
@@ -343,10 +310,8 @@ pub(crate) fn building_mesh(
             };
             match long_axis(b) {
                 // (a monument is one building, not a row of houses)
-                _ if monuments.town_look() && is_monument(&hb) => {
-                    monument(bld, &hb, k, pal, monuments == Monuments::Porch)
-                }
-                Some(axis) => long_block(bld, &hb, k, axis, pal, monuments.town_look()),
+                _ if is_monument(&hb) => monument(bld, &hb, k, pal, porch),
+                Some(axis) => long_block(bld, &hb, k, axis, pal),
                 None => house(bld, &hb, k, marks.in_rows, None, pal, false),
             }
         }
@@ -508,7 +473,7 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, t: &SceneTerrain, sink:
 // ---------------------------------------------------------------------------------------
 
 /// Twice the signed area (positive: counter-clockwise from above, i.e. +X towards -Z).
-pub(crate) use m7_scene::shapes::{area2, orient, triangulate};
+pub(crate) use m7_scene::shapes::{area2, triangulate};
 
 pub(crate) fn centroid(pts: &[P2]) -> P2 {
     let n = pts.len() as f64;
@@ -882,7 +847,7 @@ fn long_axis(b: &Building) -> Option<P2> {
 }
 
 /// How far a cut across a long block stays from every corner of its footprint, along the
-/// block [m], with the town work's look (`scene::town_look`): the farthest a corner of a
+/// block [m]: the farthest a corner of a
 /// front's offset rings moves from the corner (the eaves' `OVERHANG` out and the coping's
 /// 0.25 m in, each mitre capped at 3 times its distance, `offset_edges`), so no ring of a
 /// front reaches across its cut. A cut 1-15 cm from a corner left a front a sliver or a
@@ -900,10 +865,9 @@ const MIN_FRONT: f64 = 3.0;
 /// A long block drawn as a row of fronts: cut across `axis` every 6-10 m, each front its
 /// own facade colour from the town palette, its eaves 0-0.8 m above the block's, and part
 /// of the fronts of a flat-roofed block under a terracotta gable (the rest a tinted flat
-/// roof). Drawn only: footprint, floor and colliders stay as baked. With the town work's
-/// look (`town`, `scene::town_look`) each cut keeps `CUT_CLEAR` from every corner; without
-/// it the cuts stand where they fall, as before it.
-fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palette, town: bool) {
+/// roof). Drawn only: footprint, floor and colliders stay as baked. Each cut
+/// keeps `CUT_CLEAR` from every corner.
+fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palette) {
     let e = extent(&b.pts, d);
     let len = e[1] - e[0];
     let m = (len / (6.0 + 4.0 * hash(k as i64, 707) as f64))
@@ -917,33 +881,28 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palett
         );
     }
     nominal.push(e[1]);
-    // (with the town's look, each cut `CUT_CLEAR` or more from every corner along the block:
+    // (each cut `CUT_CLEAR` or more from every corner along the block:
     // moved to the nearest place that is, leaving fronts of `MIN_FRONT` or more, else left
-    // out - the two fronts one; without it, the nominal cuts)
+    // out - the two fronts one)
     let mut cuts = vec![e[0]];
     // (the nominal cut each slice starts at)
     let mut from = vec![0];
-    if town {
-        let us: Vec<f64> = b.pts.iter().map(|p| p[0] * d[0] + p[1] * d[1]).collect();
-        let clear = |u: f64| us.iter().all(|&c| (c - u).abs() >= CUT_CLEAR - 1e-9);
-        for j in 1..m {
-            let (c, lo, hi) = (
-                nominal[j],
-                cuts[cuts.len() - 1] + MIN_FRONT,
-                nominal[j + 1] - MIN_FRONT,
-            );
-            let at = std::iter::once(c)
-                .chain(us.iter().flat_map(|&u| [u - CUT_CLEAR, u + CUT_CLEAR]))
-                .filter(|&u| u >= lo && u <= hi && clear(u))
-                .min_by(|a, b| (a - c).abs().total_cmp(&(b - c).abs()));
-            if let Some(u) = at {
-                cuts.push(u);
-                from.push(j);
-            }
+    let us: Vec<f64> = b.pts.iter().map(|p| p[0] * d[0] + p[1] * d[1]).collect();
+    let clear = |u: f64| us.iter().all(|&c| (c - u).abs() >= CUT_CLEAR - 1e-9);
+    for j in 1..m {
+        let (c, lo, hi) = (
+            nominal[j],
+            cuts[cuts.len() - 1] + MIN_FRONT,
+            nominal[j + 1] - MIN_FRONT,
+        );
+        let at = std::iter::once(c)
+            .chain(us.iter().flat_map(|&u| [u - CUT_CLEAR, u + CUT_CLEAR]))
+            .filter(|&u| u >= lo && u <= hi && clear(u))
+            .min_by(|a, b| (a - c).abs().total_cmp(&(b - c).abs()));
+        if let Some(u) = at {
+            cuts.push(u);
+            from.push(j);
         }
-    } else {
-        cuts.extend_from_slice(&nominal[1..m]);
-        from.extend(1..m);
     }
     cuts.push(e[1]);
     let inner: Vec<f64> = cuts[1..cuts.len() - 1].to_vec();
@@ -1975,8 +1934,7 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
 /// The drawn top of wall `w` at its point `i`.
 
 /// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment: on its
-/// line and both faces, the end faces with it, with the town work's look, `town`; on its
-/// line alone without it, `scene::town_look`). Its faces' shades and its masonry are
+/// line and both faces, the end faces with it). Its faces' shades and its masonry are
 /// seeded by its first point's place on the earth (`point_key`, `geo`: as `building_mesh`'s).
 pub(crate) fn wall_mesh(
     tiles: &mut Tiles,
@@ -1984,7 +1942,6 @@ pub(crate) fn wall_mesh(
     w: &Wall,
     geo: &Georef,
     sink: &dyn Fn(f64, f64) -> f64,
-    town: bool,
 ) {
     let (face, cap) = match w.kind {
         wall::FREE => ([0.70, 0.64, 0.55, 1.0], [0.80, 0.78, 0.73, 1.0]),
@@ -2024,13 +1981,8 @@ pub(crate) fn wall_mesh(
     // (on the line alone, a terrace wall's face in Cefalù on `low`, x -9024.0 z -979.3,
     // stood 0.38 m over the drawn terrain, which fell 1.02 m within its 0.25 m
     // half-thickness: `drawn_ground_is_never_over_the_physics_ground` on the full bake of
-    // 2026-12-17). Without the town work's look (`town`), along its line alone.
+    // 2026-12-17).
     let deepest_at = |i: usize| {
-        if !town {
-            return along(&w.pts[i..i + 2], false)
-                .map(|p| sink(p[0], p[1]))
-                .fold(0.0, f64::max);
-        }
         [-1.0, 0.0, 1.0]
             .iter()
             .flat_map(|&s| {
@@ -2189,14 +2141,10 @@ pub(crate) fn wall_mesh(
         };
         // (and 0.3 m under the ground just past the end on either side: a wall ending at a
         // drop, e.g. under a guard rail's start, left a slot of sky under its end face)
-        // (with the town work's look, lowered as the faces it closes: `deepest_at` of its
+        // (lowered as the faces it closes: `deepest_at` of its
         // segment)
         let y0 = y0.min(end_ground(t, w, i) - 0.3).max(w.foot[i] - WALL_SINK);
-        let y0 = if town {
-            y0 - deepest_at(if i == 0 { 0 } else { n - 2 })
-        } else {
-            y0
-        };
+        let y0 = y0 - deepest_at(if i == 0 { 0 } else { n - 2 });
         bld.quad(
             v3(a[0], y0, a[1]),
             v3(b[0], y0, b[1]),
@@ -3320,6 +3268,8 @@ fn boat(b: &mut MeshBuilder, base: Vec3, f: Vec3, value: f32) {
 mod tests {
     use super::*;
     use crate::scene::RoadScene;
+    use m7_scene::format::Marks;
+    use m7_scene::shapes::orient;
 
     /// A flat stone block between two tall towers is a church porch; the same block with
     /// one tower, or the towers too low (a castle's keep), is not.
@@ -3399,7 +3349,7 @@ mod tests {
         let x = (0..50).map(|i| 20.0 * i as f64).find(|&x| raised_by(look_key(&at(x, Marks::default()).pts, &geo)) > 0.0).unwrap();
         let body = |m: Marks| {
             let mut b = MeshBuilder::new();
-            building_mesh(&mut b, &at(x, m), &geo, &t, &|_, _| 0.0, Monuments::Off);
+            building_mesh(&mut b, &at(x, m), &geo, &t, &|_, _| 0.0, false);
             b
         };
         let top = |b: &MeshBuilder| b.pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
@@ -3436,7 +3386,7 @@ mod tests {
             list.iter()
                 .map(|b| {
                     let mut bld = MeshBuilder::new();
-                    building_mesh(&mut bld, b, &geo, t, &|_, _| 0.0, Monuments::On);
+                    building_mesh(&mut bld, b, &geo, t, &|_, _| 0.0, false);
                     (bld.pos, bld.col)
                 })
                 .collect()
@@ -3606,7 +3556,6 @@ mod tests {
             origin_latlon: [0.0, 0.0],
             start: [0.0, 0.0, 0.0],
             sea_level: -100.0,
-            drawing: 0,
             waters: Vec::new(),
             water: Default::default(),
             grid: Grid::dense(x0, z0, cell, nx, nz, (0..nx * nz).map(|n| h([x0 + (n % nx) as f64 * cell, z0 + (n / nx) as f64 * cell]) as f32).collect()),
@@ -3661,7 +3610,7 @@ mod tests {
     fn wall_colours(t: &SceneTerrain, w: &Wall, geo: &Georef) -> (Vec<[u32; 4]>, Vec<Course>) {
         crate::road_view::LOW_HERE.with(|c| c.set(false));
         let mut tiles = crate::road_view::Tiles::chunk([-1e9, 1e9, -1e9, 1e9]);
-        wall_mesh(&mut tiles, t, w, geo, &|_, _| 0.0, true);
+        wall_mesh(&mut tiles, t, w, geo, &|_, _| 0.0);
         let (mut faces, mut courses) = (Vec::new(), Vec::<Course>::new());
         for ((_, _, layer), b) in tiles.into_layers() {
             match layer {
@@ -4005,14 +3954,13 @@ mod tests {
         let (scene, t) = crate::made::quarter();
         let geo = m7_scene::world::georef(scene);
         // (as the game draws them, `spawn_scenery`, a church porch as a plain monument)
-        let monuments = Monuments::On;
         let (mut n, mut area, mut worst) = (0, 0.0, (0.0, 0usize));
         for (k, b) in scene.buildings.iter().enumerate() {
             if b.pts.len() < 3 {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, &geo, t, &|_, _| 0.0, monuments);
+            building_mesh(&mut bld, b, &geo, t, &|_, _| 0.0, false);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -4072,7 +4020,7 @@ mod tests {
         let drawn = |b: &Building, low: bool| {
             crate::road_view::with_low(low, || {
                 let mut m = MeshBuilder::new();
-                building_mesh(&mut m, b, &geo, &road.terrain, &|_, _| 0.0, Monuments::On);
+                building_mesh(&mut m, b, &geo, &road.terrain, &|_, _| 0.0, false);
                 let mut t: Vec<[[u32; 7]; 3]> = m
                     .pos
                     .chunks_exact(3)
@@ -4111,7 +4059,6 @@ mod tests {
         let (scene, t) = (&road.scene, &road.terrain);
         let geo = m7_scene::world::georef(scene);
         // (as the game draws them, `spawn_scenery`, a church porch as a plain monument)
-        let monuments = Monuments::On;
         let mut dirs: Vec<[f64; 3]> = Vec::new();
         for (el, n) in [(0.0f64, 16), (30.0, 16), (60.0, 8)] {
             for k in 0..n {
@@ -4141,7 +4088,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, &geo, t, &|_, _| 0.0, monuments);
+                building_mesh(&mut bld, b, &geo, t, &|_, _| 0.0, false);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;

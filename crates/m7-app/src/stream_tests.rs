@@ -816,7 +816,6 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                         w,
                         &m7_scene::world::georef(&road.scene),
                         sink,
-                        crate::scene::town_look(&road.scene),
                     );
                     let mut lowest: HashMap<(i64, i64), (f64, f64)> = HashMap::new();
                     for (_, m) in wt.into_layers() {
@@ -933,7 +932,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     &m7_scene::world::georef(&road.scene),
                     t,
                     &below,
-                    crate::scenery_view::Monuments::Off,
+                    false,
                 );
                 for p in m7_scene::shapes::shelter_posts(b) {
                     if !in_chunk(p[0], p[1]) {
@@ -1963,9 +1962,7 @@ fn setts_draw_group() {
         for sky in [false, true] {
             assert_eq!(chunk_casts(road_view::LAYER_SETTS, p, sky), crate::levels::Cast::Never, "{p:?}");
         }
-        for town in [false, true] {
-            assert_eq!(p.range(road_view::LAYER_SETTS, town), p.range(1, town), "{p:?}");
-        }
+        assert_eq!(p.range(road_view::LAYER_SETTS), p.range(1), "{p:?}");
     }
 }
 

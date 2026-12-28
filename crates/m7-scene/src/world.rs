@@ -139,18 +139,6 @@ const COVER_BLOCK: usize = 8;
 /// 60 m nodes lie at whole multiples of 60 m in every area already.)
 pub const GRID_ANCHOR: f64 = 256.0;
 
-/// Whether (x, z) is within `m` of cell `c` (inside it, or nearer its outline than `m`),
-/// as a tile's cut takes what lies round its cell.
-pub fn near_cell(f: &S2Frame, c: Cell, x: f64, z: f64, m: f64) -> bool {
-    Outline { k: f.corners(c) }.near(x, z, m)
-}
-
-/// Whether the points `pts` come within `m` of cell `c` as a cut takes them (`cut_in`: by
-/// their bounding box).
-pub fn meets_cell(f: &S2Frame, c: Cell, pts: impl Iterator<Item = [f64; 2]>, m: f64) -> bool {
-    Outline { k: f.corners(c) }.meets(pts, m)
-}
-
 /// How far inside cell `c` the point (x, z) lies: its distance from the nearest edge of
 /// the cell's outline, 0 outside.
 pub fn depth_in(f: &S2Frame, c: Cell, x: f64, z: f64) -> f64 {
@@ -201,28 +189,7 @@ pub fn mask_dense(d: &Dense, b: [f64; 4]) -> Dense {
     Dense { h, ..d.clone() }
 }
 
-/// A sparse lattice on its present tiles alone: its origin moved by whole tiles to the
-/// first present one, its last nodes those of the last present one. The same nodes,
-/// values and tiles, so the same bytes whichever area's grid held them (every area's grids
-/// lie on whole multiples of `GRID_ANCHOR`); sampled where it has data, as the lattice
-/// was (its cells are powers of two: moving the origin by whole cells leaves bilinear
-/// interpolation's numbers as they were, away from the frame's centre, `bricks::Crop`).
-pub fn rebased(l: &Lattice) -> Lattice {
-    let t: Vec<(usize, usize)> = l.tiles().collect();
-    let (Some(ti0), Some(tk0)) = (t.iter().map(|p| p.0).min(), t.iter().map(|p| p.1).min()) else {
-        return Lattice::new(0.0, 0.0, l.cell, 2, 2, l.tile);
-    };
-    let (ti1, tk1) = (t.iter().map(|p| p.0).max().unwrap(), t.iter().map(|p| p.1).max().unwrap());
-    let (nx, nz) = (l.nx.min((ti1 + 1) * l.tile) - ti0 * l.tile, l.nz.min((tk1 + 1) * l.tile) - tk0 * l.tile);
-    let mut out = Lattice::new(l.x0 + (ti0 * l.tile) as f64 * l.cell, l.z0 + (tk0 * l.tile) as f64 * l.cell, l.cell, nx.max(2), nz.max(2), l.tile);
-    for (ti, tk) in t {
-        out.add_tile(ti - ti0, tk - tk0);
-        out.tile_values_mut(ti - ti0, tk - tk0).unwrap().copy_from_slice(l.tile_values(ti, tk).unwrap());
-    }
-    out
-}
-
-/// A lattice stored on its present tiles (`rebased`) laid back in the origin and extent of
+/// A lattice laid in the origin and extent of
 /// `g` (the box of fine ground in a level-9 cell's header, on which the near ground is
 /// drawn), the same nodes, values and tiles (its own tiles' size); None when its tiles
 /// do not lie on `g`'s nodes.
@@ -274,13 +241,6 @@ fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {
         }
     }
     out
-}
-
-/// A tile's 2 m ground: the blocks of `l` (in its own geometry) that its cut keeps
-/// ([`cut`]), for a lattice of the same geometry as the whole area's (its ground as
-/// measured, `bricks`), with the nodes kept `gm` beyond the cell [m].
-pub fn cut_ground_in(l: &Lattice, f: &S2Frame, cell: Cell, gm: f64) -> Lattice {
-    cut_lattice(l, &Outline { k: f.corners(cell) }, gm, GROUND_BLOCK)
 }
 
 /// The sample range [lo, hi] of road `ri` covering stations [s0, s1], one sample more at
@@ -343,7 +303,7 @@ pub fn tree_key(t: &crate::format::Tree) -> u32 {
     key_of([cm(t.p[0] as f64), cm(t.p[2] as f64), 1])
 }
 
-/// The step of a route's outline in the headers of scene bricks (`route_outline`) [m] (a
+/// The step of a route's outline (`outline`) [m] (a
 /// choice: the ground is read a felt tile, about 1 km, at a time, so a place found to within
 /// this is found).
 pub const OUTLINE_STEP: f64 = 250.0;
@@ -353,21 +313,6 @@ pub const OUTLINE_STEP: f64 = 250.0;
 pub fn outline(ss: &[crate::format::RoadSample]) -> impl Iterator<Item = &crate::format::RoadSample> {
     let step = |q: &crate::format::RoadSample| (q.s / OUTLINE_STEP).floor();
     (0..ss.len()).filter(move |&i| i == 0 || i + 1 == ss.len() || step(&ss[i]) > step(&ss[i - 1])).map(|i| &ss[i])
-}
-
-/// The routes (`RoadKind::Main`) of a whole scene as the header of a brick cell keeps
-/// them: of each, the cross-sections of its `outline` whose centre `here` holds, with the
-/// whole road's figures.
-pub fn route_outline(whole: &Scene, here: impl Fn([f64; 2]) -> bool) -> (Vec<crate::format::Road>, Vec<RoadPiece>) {
-    let mut out = (Vec::new(), Vec::new());
-    for (r, piece) in whole.roads.iter().zip(whole_pieces(whole)).filter(|(r, _)| r.kind == crate::RoadKind::Main) {
-        let samples: Vec<_> = outline(&r.samples).filter(|q| here(q.p)).copied().collect();
-        if !samples.is_empty() {
-            out.0.push(crate::format::Road { samples, ..r.clone() });
-            out.1.push(piece);
-        }
-    }
-    out
 }
 
 /// Each road's own number (scene bricks), in the scene's order: from the map's ways it was
@@ -426,7 +371,7 @@ pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
 }
 
 /// [`cut`] with the content reaching `m` beyond the cell and the ground and the cover `gm`
-/// [m] (a scene brick's, `BRICK_MARGIN`).
+/// [m].
 pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64) -> Scene {
     let f = s2frame(whole).expect("a world area");
     let o = Outline { k: f.corners(cell) };
@@ -515,7 +460,6 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
         title: whole.title.clone(),
         attribution: whole.attribution.clone(),
         notes: Vec::new(),
-        drawing: whole.drawing,
         zone: whole.zone,
         origin_utm: whole.origin_utm,
         origin_latlon: whole.origin_latlon,
@@ -552,48 +496,6 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
             parked: Vec::new(),
             decks: whole.world.decks.iter().filter(|d| o.meets(d.outline.iter().copied(), m)).cloned().collect(),
         },
-    }
-}
-
-/// A scene with `like`'s header (frame, credits, origin, start, sea level, waters, drawing
-/// rules) and nothing else: no ground, no roads, no things.
-pub fn bare_scene(like: &Scene, name: &str) -> Scene {
-    use crate::format::*;
-    let empty = Lattice::new(0.0, 0.0, 1.0, 2, 2, 2);
-    Scene {
-        name: name.to_string(),
-        title: like.title.clone(),
-        attribution: like.attribution.clone(),
-        notes: Vec::new(),
-        drawing: like.drawing,
-        zone: like.zone,
-        origin_utm: like.origin_utm,
-        origin_latlon: like.origin_latlon,
-        start: like.start,
-        sea_level: like.sea_level,
-        waters: like.waters.clone(),
-        water: Default::default(),
-        grid: Grid { fine: empty.clone(), far: Default::default() },
-        cover: CoverGrid { cells: empty, far: Default::default() },
-        roads: Vec::new(),
-        rails: Vec::new(),
-        barriers: Vec::new(),
-        railway: Vec::new(),
-        minor: Vec::new(),
-        trees: Vec::new(),
-        structures: Vec::new(),
-        patches: Vec::new(),
-        islands: Vec::new(),
-        paint: Vec::new(),
-        buildings: Vec::new(),
-        walls: Vec::new(),
-        props: Vec::new(),
-        scenery: Vec::new(),
-        bridge_groups: Vec::new(),
-        places: Vec::new(),
-        panorama: Default::default(),
-        rough: like.rough,
-        world: WorldExt { frame: like.world.frame, ..Default::default() },
     }
 }
 
@@ -692,11 +594,6 @@ impl WorldTerrain {
         grow(2, e.frame_box[2], f64::min);
         grow(3, e.frame_box[3], f64::max);
         v.push(std::sync::Arc::new(e));
-    }
-
-    /// The exact pieces in, in the order they came.
-    pub fn exacts(&self) -> Vec<std::sync::Arc<Exact>> {
-        self.exact.read().unwrap().clone()
     }
 
     /// The exact piece holding (x, z), if any.
@@ -826,32 +723,18 @@ mod tests {
     }
 
     #[test]
-    fn a_rebased_lattice_is_placed_back_as_it_was() {
-        // (a brick's ground: 16-node blocks of an area's 128-node tiles, two of them partial
-        // at the area's edge)
+    fn a_lattice_is_placed_on_the_nodes_of_a_larger_one() {
         let g = Lattice::new(-70_016.0, -33_024.0, 2.0, 300, 200, 128);
-        let mut l = Lattice::new(g.x0, g.z0, g.cell, g.nx, g.nz, GROUND_BLOCK);
-        for (ti, tk) in [(3, 2), (4, 2), (18, 12)] {
-            l.add_tile(ti, tk);
-            let (is, ks) = l.tile_nodes(ti, tk);
-            for k in ks {
-                for i in is.clone() {
-                    l.set(i, k, (i * 7 + k) as f32 * 0.25);
-                }
-            }
-        }
-        let r = rebased(&l);
-        assert_eq!((r.x0, r.z0), (g.x0 + 96.0, g.z0 + 64.0));
-        let back = placed(&r, &g).expect("placed back");
-        let shape = |l: &Lattice| (l.x0, l.z0, l.cell, l.nx, l.nz, l.tile, l.tiles().collect::<Vec<_>>());
-        assert_eq!(shape(&back), shape(&l));
-        for (ti, tk) in l.tiles() {
-            let bits = |l: &Lattice| l.tile_values(ti, tk).map(|v| v.iter().map(|h| h.to_bits()).collect::<Vec<_>>());
-            assert_eq!(bits(&back), bits(&l));
-        }
+        let mut l = Lattice::new(g.x0 + 96.0, g.z0 + 64.0, 2.0, 48, 32, GROUND_BLOCK);
+        l.add_tile(1, 0);
+        l.set(17, 3, 4.5);
+        let p = placed(&l, &g).expect("placed");
+        assert_eq!((p.x0, p.z0, p.nx, p.nz, p.tile), (g.x0, g.z0, g.nx, g.nz, l.tile));
+        assert_eq!(p.tiles().collect::<Vec<_>>(), [(4, 2)]);
+        assert_eq!(p.get(48 + 17, 32 + 3), 4.5);
         // (off the geometry's nodes, or before its origin: not placed)
-        assert!(placed(&r, &Lattice::new(g.x0 + 2.0, g.z0, 2.0, 300, 200, 128)).is_none());
-        assert!(placed(&r, &Lattice::new(g.x0 + 128.0, g.z0, 2.0, 300, 200, 128)).is_none());
+        assert!(placed(&l, &Lattice::new(g.x0 + 2.0, g.z0, 2.0, 300, 200, 128)).is_none());
+        assert!(placed(&l, &Lattice::new(g.x0 + 128.0, g.z0, 2.0, 300, 200, 128)).is_none());
     }
 
     #[test]

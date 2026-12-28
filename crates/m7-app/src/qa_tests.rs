@@ -320,7 +320,7 @@ fn wrong(p: &Place, w: &Way, b: &Bricks, road: &crate::scene::RoadScene, layout:
         other += usize::from(p.road.as_ref().is_some_and(|r| r.split(", ").nth(1) != Some(own)) || own != "gravel" && felt != own);
         let mut seen = |c: Cell, m: f64| {
             let near = drawn.entry(c).or_insert_with(|| {
-                let (_, _, at, cut) = crate::world_view::cut_read(b, c, crate::world_bake::build_origin(&b.frame, c), true, (Preset::Low, 0));
+                let (_, _, at, cut) = crate::world_view::cut_read(b, c, crate::world_bake::build_origin(&b.frame, c), (Preset::Low, 0));
                 let mut seen = Drawn::default();
                 cut.unwrap().iter().filter(|m| m.0.detail == Detail::Near).for_each(|m| seen.add_plain(&m.2, at));
                 seen

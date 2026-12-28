@@ -10,8 +10,7 @@ use m7_scene::s2cell::Cell;
 use m7_scene::world::{self, s2frame};
 use m7_scene::{Scene, SceneTerrain};
 
-/// How far beyond its cell a brick's content, and its ground, reach [m] (`BRICK_MARGIN` and
-/// `BRICK_GROUND_MARGIN` of the game's `world_bricks`).
+/// How far beyond its cell a brick's content, and its ground, reach [m] (made up here).
 const MARGINS: [f64; 2] = [32.0, 128.0];
 
 #[test]

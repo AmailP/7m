@@ -160,13 +160,13 @@ pub(crate) fn surface(group: u8) -> Surface {
 /// is never seen from its groups' ranges) are one mesh, named after its first group.
 /// The guard rails are left out: a chunk has them once, beside its bricks (`rails_view`), so a
 /// bend is made once whatever details the views draw the place in.
-pub(crate) fn merge_place(p: &Place, list: Vec<(u8, Mesh, usize)>, preset: crate::quality::Preset, town: bool) -> Vec<(u8, Mesh, usize)> {
+pub(crate) fn merge_place(p: &Place, list: Vec<(u8, Mesh, usize)>, preset: crate::quality::Preset) -> Vec<(u8, Mesh, usize)> {
     let mid = p.detail == crate::place::Detail::Mid;
     // (as far from a camera as a near brick can be drawn: across it, and behind the car)
     let across = (p.area[1] - p.area[0]).hypot(p.area[3] - p.area[2]);
     let most = preset.level().near.map_or(0.0, |r| r as f64) + crate::choice::HYSTERESIS + across + 20.0;
     let kind = |g: u8| {
-        let range = preset.range(g, town).filter(|r| mid || (*r as f64) < most).map(f32::to_bits);
+        let range = preset.range(g).filter(|r| mid || (*r as f64) < most).map(f32::to_bits);
         (surface(g), range, [false, true].map(|sky| chunk_casts(g, preset, sky)))
     };
     let mut out: Vec<(u8, Mesh, usize)> = Vec::new();
@@ -177,7 +177,7 @@ pub(crate) fn merge_place(p: &Place, list: Vec<(u8, Mesh, usize)>, preset: crate
         if let Some(o) = out.iter_mut().find(|o| kind(o.0) == kind(g)) {
             if o.1.merge(&m).is_ok() {
                 // (named after one drawn to any distance, if there is one)
-                if preset.range(o.0, town).is_some() && preset.range(g, town).is_none() {
+                if preset.range(o.0).is_some() && preset.range(g).is_none() {
                     o.0 = g;
                 }
                 o.2 += n;
@@ -190,15 +190,13 @@ pub(crate) fn merge_place(p: &Place, list: Vec<(u8, Mesh, usize)>, preset: crate
 }
 
 /// Visibility range and shadow casting of a chunk entity of draw group `group` under
-/// `preset`, in a scene drawn with the town work's look (`town`, `scene::town_look`) or
-/// without it.
+/// `preset`.
 pub fn style_chunk_entity(
     e: &mut EntityCommands,
     group: u8,
     preset: crate::quality::Preset,
-    town: bool,
 ) {
-    match preset.range(group, town) {
+    match preset.range(group) {
         Some(r) => {
             // Measured from the centre of the entity's own box (`use_aabb`), not from the
             // chunk's corner; the 180 m added is about half a chunk's diagonal (181 m).

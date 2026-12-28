@@ -184,10 +184,10 @@ type ChunkKey = (u32, u32);
 /// and meshes by group.
 type Read = (Cell, u32, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>);
 /// What is asked of a reader: a chunk's picture (root, chunk, kind, the origin its
-/// picture is drawn from, the round), or a chunk cut in bricks (with the scene's town look).
+/// picture is drawn from, the round), or a chunk cut in bricks.
 enum Ask {
     Whole(Arc<std::path::PathBuf>, Cell, Kind, [f64; 2], u32),
-    Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], bool, CutFor),
+    Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], CutFor),
 }
 /// The level bricks are cut for, and how often that changed.
 pub(crate) type CutFor = (crate::quality::Preset, u32);
@@ -195,7 +195,7 @@ pub(crate) type CutFor = (crate::quality::Preset, u32);
 pub(crate) type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usize)>, String>);
 
 /// The bricks of chunk `c` (`world_bricks::Bricks::cut`) as meshes round one reference point.
-pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], town: bool, (preset, gen): CutFor) -> CutRead {
+pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2], (preset, gen): CutFor) -> CutRead {
     let mut at = [0.0; 3];
     let parts = b.cut(c).map(|places| {
         if let Some(o) = places.iter().flat_map(|p| &p.1).next() {
@@ -220,7 +220,7 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
             }
             let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::picture::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
             let list = (0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, _)| (o.parts[k].group, m, n))).collect();
-            out.extend(crate::stream::merge_place(&place, list, preset, town).into_iter().map(|(g, m, n)| (place.clone(), g, m, n)));
+            out.extend(crate::stream::merge_place(&place, list, preset).into_iter().map(|(g, m, n)| (place.clone(), g, m, n)));
         }
         out
     });
@@ -385,8 +385,8 @@ impl Readers {
                 let ask = jrx.lock().unwrap().recv();
                 let (root, c, kind, origin, round) = match ask {
                     Ok(Ask::Whole(root, c, kind, origin, round)) => (root, c, kind, origin, round),
-                    Ok(Ask::Cut(b, c, origin, town, of)) => {
-                        if ctx.send(cut_read(&b, c, origin, town, of)).is_err() {
+                    Ok(Ask::Cut(b, c, origin, of)) => {
+                        if ctx.send(cut_read(&b, c, origin, of)).is_err() {
                             return;
                         }
                         continue;
@@ -571,7 +571,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         let mut es = Vec::new();
         for (group, m, _, bb) in list.unwrap_or_default() {
             let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), bb, crate::stream::ChunkGroup(group)));
-            crate::stream::style_chunk_entity(&mut e, group, preset, crate::scene::town_look(&w.directory));
+            crate::stream::style_chunk_entity(&mut e, group, preset);
             if group == crate::road_view::LAYER_RAILS {
                 // (beside the bricks)
                 e.insert(crate::rails_view::ChunkRails::new(crate::rails_view::Ground::cell(&w.frame, c, r)));
@@ -622,7 +622,6 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     }
     let mut all_cut = true;
     if let Some((near, bricks)) = near.and_then(|n| Some((n, crate::world_bricks::area(&w.root, &w.area)?))) {
-        let town = crate::scene::town_look(&w.directory);
         let cars: Vec<[f64; 2]> = views.iter().filter_map(|f| crate::choice::followed(&sim.0, &rewind, f.car)).chain([p]).collect();
         let mut budget = SPAWN_TRIS / 4;
         let mut asked = wv.cuts.values().filter(|c| c.is_none()).count();
@@ -640,13 +639,13 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
                 }
                 Some(Some((cut, r))) => cut.advance(&mut commands, &mut budget, |commands, group, m, _| {
                     let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(*r), crate::stream::ChunkGroup(group), Visibility::Hidden));
-                    crate::stream::style_chunk_entity(&mut e, group, preset, town);
+                    crate::stream::style_chunk_entity(&mut e, group, preset);
                     vec![e.id()]
                 }),
                 None if asked < WORKERS && d <= crate::stream::CUT_AHEAD && wv.uncut.get(key).is_none_or(|f| clock >= f.1) => {
                     asked += 1;
                     wv.cuts.insert(*key, None);
-                    let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), town, cut_for));
+                    let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), cut_for));
                 }
                 _ => {}
             }
@@ -827,7 +826,7 @@ mod tests {
         for (dx, dz) in [(0.0, 0.0), (150.0, 0.0), (0.0, 150.0), (-150.0, -150.0)] {
             let c = f.cell(qa[0] + dx, qa[1] + dz, crate::world_bake::CHUNK_LEVEL);
             let bb = f.bbox(c);
-            let (_, _, at, parts) = cut_read(&b, c, crate::world_bake::build_origin(&f, c), false, (crate::quality::Preset::Low, 0));
+            let (_, _, at, parts) = cut_read(&b, c, crate::world_bake::build_origin(&f, c), (crate::quality::Preset::Low, 0));
             let parts = parts.unwrap();
             assert!(!parts.is_empty());
             for (a, lo, hi) in [(at[0], bb[0], bb[1]), (at[2], bb[2], bb[3])] {

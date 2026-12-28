@@ -5,7 +5,7 @@
 //!
 //! Placement is a pure function of the map round each vehicle (`place`): every choice is
 //! seeded by its spot's place on the scene's frame and looks no further than a scene
-//! brick's margin (`world_bricks::BRICK_MARGIN`), so a brick placed from its own cut of the
+//! brick's margin (`join`'s `MARGIN`), so a brick placed from its own cut of the
 //! map and the whole scene put the same vehicles in the same places. (A vehicle also keeps
 //! clear of those placed before it, so a row of close spots, each deciding the next, could
 //! carry a difference in from beyond the margin; in the bakes for scene pack 6 none does,

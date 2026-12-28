@@ -102,7 +102,7 @@ pub(crate) const LAYER_RAILS: u8 = 21;
 /// chunk already (indexed, `stream::merge_groups`), so the group adds no draw; lying 12 mm
 /// on the drawn terrain, its shadow fell under the terrain's own, and casting it drew one
 /// more mesh into every shadow cascade of every chunk with a track. Its own group also gives
-/// it its own draw range: 200 m on `low` with the town work's look (`quality::Preset::range`),
+/// it its own draw range: 200 m on `low` (`quality::Preset::range`),
 /// which the old town's `low` triangle budget counts on.
 pub(crate) const LAYER_MINOR: u8 = 18;
 /// The minor roads' strip where it lies on the earth behind a wall (`minor_strip`): drawn
@@ -805,8 +805,6 @@ pub(crate) struct Shared {
     lod_memo: LodMemo,
     /// The arrows' stations on each road (`arrow_stations`), found for the first chunk that asks.
     arrows: Vec<std::sync::OnceLock<Vec<f64>>>,
-    /// The scene is drawn with the town work's look (`scene::town_look`; `edge_pull`).
-    town: bool,
 }
 
 /// Memos behind `piece_lod`, each bounded (`Memo`): what they hold is a function of the
@@ -1011,7 +1009,6 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
         walls,
         lod_memo: Default::default(),
         arrows: vec![Default::default(); t.road_count()],
-        town: crate::scene::town_look(scene),
     }
 }
 
@@ -2161,8 +2158,7 @@ fn piece_res_roads(sh: &Shared, ax: f64, az: f64) -> f64 {
 /// 160 m of them, 16 m within 420 m and 32 m beyond (each piece as coarse as
 /// `LOW_ROAD_BOUND` or `LOW_BOUND` lets it, `piece_lod`); terrain triangles 1 m or more
 /// inside a road's formation or a paved street (hidden under them) left out; junction and
-/// street paving on a 1.5 m grid instead of 0.5 m (with the town work's look,
-/// `scene::town_look`, on a 3 m grid, 1.5 m beside a retaining wall); the far field's 64 m
+/// street paving on a 1.5 or 3 m grid instead of 0.5 m; the far field's 64 m
 /// cells only within 3 km, 1 km cells beyond. Else the near one.
 #[inline]
 pub(crate) fn low_geometry() -> bool {
@@ -2242,7 +2238,7 @@ const EDGE_PULL_MAX: f64 = 1.2;
 /// secant over the next 3 m, `m`): `Y - m e - 0.15` at `e` inside the edge whose ground is
 /// `Y` (so every triangle from it to a vertex on the slope is under the edge where it
 /// crosses it), at most `EDGE_PULL_MAX` down; inside the strip also 0.15 m under the
-/// strip, and with the town work's look (`scene::town_look`) inside a formation with a
+/// strip, and inside a formation with a
 /// strip beside it also under the strip's line extended inwards, at most `EDGE_PULL_MAX`
 /// down. None away from every formation.
 pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option<f64> {
@@ -2275,9 +2271,9 @@ pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option
             .fold(0.0, f64::max)
             .min(2.0);
         let mut y = yo - (m * e).min(EDGE_PULL_MAX) - 0.15;
-        if strip > 0.0 && (h.d.abs() > fe || sh.town) {
-            // (under the strip: linear from the formation edge to its outer edge; with the
-            // town's look, inside the formation that line extended inwards, at most
+        if strip > 0.0 {
+            // (under the strip: linear from the formation edge to its outer edge;
+            // inside the formation that line extended inwards, at most
             // `EDGE_PULL_MAX` down: held under the slope beyond the outer edge only, a
             // vertex inside stood over the extension of a strip rising up a bank, and its
             // triangles to the vertices past the strip rose over the verge and to within
