@@ -1,7 +1,7 @@
-"""Cliff crest traces from the Province of Trento's DTM alone (LiDAR PAT, CC BY 4.0).
+"""The cliff's crest and toe from the Province of Trento's DTM alone (LiDAR PAT, CC BY 4.0).
 
 Run: python3 -IB cliff.py LIDAR_DIR OUT.tsv
-One line per trace, as consecutive rows; a blank row separates two traces.
+One row per station: its trace, then the crest's place and height and the toe's. A first survey: no reader takes it yet.
 """
 
 import argparse
@@ -25,8 +25,8 @@ MAX_GAP = 3.0            # keep the short ledges at the palace inside the same f
 TRANSECT_STEP = 2         # metres: one profile per four cells along the ridge
 
 
-def steep_band(profile):
-    """The two sample indices bracketing the strongest steep rise, low to high."""
+def steep_band(profile, crest_from=0):
+    """The two sample indices bracketing the strongest steep rise, low to high, its crest at crest_from or after."""
     if not np.isfinite(profile).all():
         return None
     rises = np.flatnonzero(np.diff(profile) >= CELL * MIN_SLOPE)
@@ -34,37 +34,52 @@ def steep_band(profile):
         return None
     groups = np.split(rises, np.flatnonzero(np.diff(rises) > 1 + MAX_GAP / CELL) + 1)
     candidates = [(int(run[0]), int(run[-1]) + 1) for run in groups]
-    return max(((i, j) for i, j in candidates if (j - i) * CELL >= MIN_WIDTH
+    return max(((i, j) for i, j in candidates if j >= crest_from and (j - i) * CELL >= MIN_WIDTH
                 and profile[j] - profile[i] >= MIN_RISE),
                key=lambda span: profile[span[1]] - profile[span[0]], default=None)
 
 
 def faces(dtm):
-    """Crest traces as runs of (east, north, foot height, top height) in metres."""
+    """Traces as runs of stations (crest, toe), each a cell's (east, north, height) in metres."""
     # Windows from the DTM: south below the keep's east flank to the turn below the palace;
-    # east up the palace's cliff from the turn. The west slope below the keep is not a face.
+    # east up the palace's cliff from the turn. The southern profiles start at N 20, on the ground
+    # below every toe found, but take a crest from N 40 on alone: a lower tier of the cliff ends at
+    # N 38.75, under a ledge, and is higher than the upper one on some profiles.
     def idx(metres):
         return int(metres / CELL)
 
-    south = ([(idx(e), j) for j in range(idx(36), idx(84) + 1)]
+    south = ([(idx(e), j) for j in range(idx(20), idx(84) + 1)]
              for e in range(404, 453, TRANSECT_STEP))
     east = ([(i, idx(n)) for i in range(idx(478), idx(440) - 1, -1)]
             for n in range(80, 97, TRANSECT_STEP))
-    for transects in (south, east):
+    for transects, crest_from in ((south, idx(40 - 20)), (east, 0)):
         run = []
         for pairs in transects:
             profile = [float(dtm[j, i]) for i, j in pairs]
-            band = steep_band(profile)
+            band = steep_band(profile, crest_from)
             if band is None:
                 if len(run) >= 2:
                     yield run
                 run = []
                 continue
-            first, last = band
-            i, j = pairs[last]
-            run.append((E0 + (i + .5) * CELL, N0 + (j + .5) * CELL, profile[first], profile[last]))
+            toe, crest = ((E0 + (pairs[k][0] + .5) * CELL, N0 + (pairs[k][1] + .5) * CELL, profile[k]) for k in band)
+            run.append((crest, toe))
         if len(run) >= 2:
             yield run
+
+
+def write_faces(out, traces):
+    out.write("# Arco's castle rock: traces derived from Provincia Autonoma di Trento, LiDAR PAT (CC BY 4.0).\n")
+    out.write("# survey/cliff.py: a first survey, which no reader takes yet; README.md says what is an estimate.\n")
+    out.write("# ETRS89 degrees, heights in metres above sea level; top is the crest's height, foot the toe's.\n")
+    out.write("trace\tcrest_lat\tcrest_lon\ttop\ttoe_lat\ttoe_lon\tfoot\n")
+    for number, trace in enumerate(traces, 1):
+        for station in trace:
+            places = []
+            for e, n, height in station:
+                lat, lon = latlon_of_utm32(e, n)
+                places += [f"{lat:.6f}", f"{lon:.6f}", f"{height:.1f}"]
+            out.write("\t".join([str(number), *places]) + "\n")
 
 
 def main():
@@ -76,16 +91,8 @@ def main():
     if not traces:
         raise SystemExit("no cliff traces found")
     with args.out.open("w", encoding="utf-8", newline="\n") as out:
-        out.write("# Arco's castle rock: traces derived from Provincia Autonoma di Trento, LiDAR PAT (CC BY 4.0).\n")
-        out.write("# survey/cliff.py: ETRS89 degrees, heights in metres above sea level; blank row starts a new trace.\n")
-        out.write("lat\tlon\tfoot\ttop\n")
-        for i, trace in enumerate(traces):
-            if i:
-                out.write("\n")
-            for e, n, foot, top in trace:
-                lat, lon = latlon_of_utm32(e, n)
-                out.write(f"{lat:.6f}\t{lon:.6f}\t{foot:.1f}\t{top:.1f}\n")
-    print(f"{len(traces)} traces, {sum(map(len, traces))} points")
+        write_faces(out, traces)
+    print(f"{len(traces)} traces, {sum(map(len, traces))} stations")
 
 
 if __name__ == "__main__":

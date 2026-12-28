@@ -41,6 +41,65 @@ class SurveyTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 self.assertIsNone(steep_band(profile))
 
+    def test_cliff_station_has_its_crest_and_its_toe_in_their_own_places(self):
+        import numpy as np
+        from cliff import faces
+
+        # Low ground in the south; from the cell at N 50.25 to the one at N 52.25 it climbs 20 m.
+        ground = np.full((1000, 1000), 120.0)
+        ground[:101] = 100.0
+        ground[101:104] = [[105.0], [110.0], [115.0]]
+        traces = list(faces(ground))
+        self.assertEqual([len(t) for t in traces], [25])
+        self.assertEqual(traces[0][0], ((646404.25, 5087052.25, 120.0), (646404.25, 5087050.25, 100.0)))
+
+    def test_cliff_line_breaks_where_a_profile_has_no_face(self):
+        import numpy as np
+        from cliff import faces
+
+        ground = np.full((1000, 1000), 120.0)
+        ground[:101] = 100.0
+        ground[101:104] = [[105.0], [110.0], [115.0]]
+        ground[:, 840] = 120.0  # the ninth profile, E 646420.25
+        self.assertEqual([len(t) for t in faces(ground)], [8, 16])
+
+    def test_cliff_toe_is_followed_down_past_where_a_crest_may_be(self):
+        import numpy as np
+        from cliff import faces
+
+        # 40 m of climb at 2 in 1, from the cell at N 30.25 to the one at N 50.25.
+        ground = np.full((1000, 1000), 140.0)
+        ground[:61] = 100.0
+        ground[61:101] = np.arange(101.0, 141.0)[:, None]
+        crest, toe = next(iter(faces(ground)))[0]
+        self.assertEqual((crest[1], toe[1], toe[2]), (5087050.25, 5087030.25, 100.0))
+
+    def test_cliff_keeps_to_the_upper_tier_over_a_ledge(self):
+        import numpy as np
+        from cliff import faces
+
+        # A lower tier of 40 m that ends at N 38.25, a ledge of 6 m, an upper one of 20 m.
+        ground = np.full((1000, 1000), 160.0)
+        ground[:67] = 100.0
+        ground[67:77] = np.arange(104.0, 144.0, 4.0)[:, None]
+        ground[77:89] = 140.0
+        ground[89:93] = [[145.0], [150.0], [155.0], [160.0]]
+        crest, toe = next(iter(faces(ground)))[0]
+        self.assertEqual((crest[1:], toe[1:]), ((5087046.25, 160.0), (5087044.25, 140.0)))
+
+    def test_cliff_rows_say_their_trace_and_both_places(self):
+        from cliff import write_faces
+
+        keep, palace = (646394.1, 5087086.1), (646435.2, 5087079.3)
+        out = io.StringIO()
+        write_faces(out, [[((*keep, 231.32), (*palace, 100.04))], [((*palace, 242.48), (*keep, 90.0))]])
+        rows = [line for line in out.getvalue().splitlines() if not line.startswith("#")]
+        self.assertEqual(rows, [
+            "trace\tcrest_lat\tcrest_lon\ttop\ttoe_lat\ttoe_lon\tfoot",
+            "1\t45.921747\t10.887958\t231.3\t45.921677\t10.888486\t100.0",
+            "2\t45.921677\t10.888486\t242.5\t45.921747\t10.887958\t90.0",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

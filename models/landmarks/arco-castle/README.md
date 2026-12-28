@@ -80,23 +80,34 @@ the rest are round. A broad crown can give several tops and a tree under
 another none. The list preserves the trial's corrected selection and exports only location,
 height above ground and kind, not the terrain height.
 
-**Cliff.** Two crest traces, 25 points on the south-east face below the keep's east flank and
-the palace, and 9 continuing along the east face. The ground directly below the keep is stepped;
-the trace starts farther downslope to the east. The script uses the terrain model only: the
-first-return surface disagrees there and is not a source of wall or cliff heights. It looks north
-from N 5087036.25 to 5087084.25 every 2 m from E 646404.25 to 646452.25, then west from E 646478.25
-to 646440.25 every 2 m from N 5087080.25 to 5087096.25. It picks the band with the largest rise,
-using adjacent DTM cells at 60° or steeper, bridging gentle ledges up to 3 m, with at least 2 m
-of run and 10 m of rise. A missing band breaks the trace. The crest cell gives the position and
-top, and the low end of the band gives the foot height. Each trace runs with high ground on its
-left. Blank rows separate traces.
+**Cliff.** A first survey, which no reader takes yet: two traces along the rock's south-east and
+east faces, 25 and 9 stations, 2 m apart on the grid. Each row holds its `trace` (1 or 2), the
+crest's latitude, longitude and height (`top`), and the toe's (`foot`). The ground is a crag, not
+an upright wall: along the profiles the toe lies 3 to 34 m out from the crest and 19 to 125 m under
+it on trace 1 (69 to 83 degrees), 3 to 11 m out and 130 to 155 m under it on trace 2 (86 to 89
+degrees). A profile runs along the grid and may cross the face at a slant, so the rock can be
+steeper than that.
 
-The windows and thresholds were chosen by reading the gradients and profiles here, not fitted
-to a photograph or inferred from the map. Projecting each toe height onto its crest makes an
-approximate face line, not a measurement that the whole face is vertical. The two traces are
-separate at the turn. The southern crest is stepped: about 11 m between samples at its sharpest
-turn, despite 2 m spacing along the grid. The trace is an input to check when reshaping the
-ground, not a replacement for the underlying terrain survey.
+The script uses the terrain model only: the first-return surface disagrees on the cliff. It looks
+north from N 5087020.25 to 5087084.25 every 2 m from E 646404.25 to 646452.25, then west from
+E 646478.25 to 646440.25 every 2 m from N 5087080.25 to 5087096.25. On each profile it takes the
+steep band that climbs most: adjacent cells at 60 degrees or steeper, gentle ledges up to 3 m
+bridged, at least 2 m of run and 10 m of rise. Its high end is the crest, its low end the toe. On
+trace 1 a crest counts only from N 5087040 on, which keeps to the cliff's upper tier. A missing
+band breaks the trace. Each trace runs with high ground on its left.
+
+Estimates: the windows, that limit and the thresholds, chosen by reading the profiles of this hill.
+What the list does not hold:
+
+- **The foot below a ledge.** Where a ledge wider than 3 m cuts the cliff, the toe is the upper
+  tier's, and the rock falls on below it: stations 2 to 7 of trace 1 (E 646406 to 646416), 10 to 12
+  (E 646422 to 646426) and 24 (E 646450). There the toe line steps in and its height jumps, by up
+  to 43 m from one station to the next.
+- **The lower tier, and so the cliff below the keep.** Trace 1 starts at E 646404, just east of the
+  keep. The same rule finds a face farther west too, on the profiles from E 646394 to 646402: 32 to
+  48 m high, its crest near N 5087040, some 37 m south of the keep's south corner. It is the lower
+  tier, which goes on under the ledge to E 646412. It is not in the list.
+- **The turn between the traces**, which do not join.
 
 ## Where the dimensions and colours come from
 
