@@ -417,6 +417,8 @@ struct Script {
 pub struct CourseMap {
     pub open: bool,
     applied: bool,
+    /// Asked for by the drawer's entry: opened like by its key.
+    pub asked: bool,
     /// What the game was like under it: held still, the help card open, the drawer open.
     was: [bool; 3],
     /// The option's view, opened once the scene is up; how long it has waited [s].
@@ -480,6 +482,7 @@ impl Default for CourseMap {
         CourseMap {
             open: false,
             applied: false,
+            asked: false,
             was: [false; 3],
             ask: None,
             waited: 0.0,
@@ -882,7 +885,7 @@ fn hold_close(
     }
 }
 
-/// The key, and the option once the scene is up: the car stands on its ground and the game
+/// The key, the drawer's entry, and the option once the scene is up: the car stands on its ground and the game
 /// has run a moment.
 fn toggle(
     mut map: ResMut<CourseMap>,
@@ -914,7 +917,8 @@ fn toggle(
     }
     if !map.open {
         // (The input reads no key while another mode holds the game.)
-        map.open = seat.frame().pressed.contains(Function::CourseMap) && !flags.frozen;
+        let asked = std::mem::take(&mut map.asked) || seat.frame().pressed.contains(Function::CourseMap);
+        map.open = asked && !flags.frozen;
     } else if !map.typing() {
         let players = crate::controls::players::players();
         let given = crate::controls::driver::read_keyboard(&wheel.keys, players, &keys, false);
@@ -2506,6 +2510,24 @@ pub(crate) mod tests {
         }
     }
 
+    /// The drawer's entry opens it once, and not while another mode holds the game.
+    #[test]
+    fn the_drawer_opens_it() {
+        use bevy::ecs::system::RunSystemOnce;
+        for frozen in [false, true] {
+            let mut w = world(CourseMap {
+                asked: true,
+                ..CourseMap::default()
+            });
+            w.init_resource::<crate::controls::Seat>();
+            w.init_resource::<crate::wheel::WheelState>();
+            w.init_resource::<ButtonInput<KeyCode>>();
+            w.resource_mut::<crate::UiFlags>().frozen = frozen;
+            w.run_system_once(toggle).unwrap();
+            assert_eq!((the(&w).open, the(&w).asked), (!frozen, false));
+        }
+    }
+
     /// The key closes it, but not while something is typed.
     #[test]
     fn its_key_closes_it() {
@@ -2517,8 +2539,11 @@ pub(crate) mod tests {
         w.init_resource::<crate::controls::Seat>();
         w.init_resource::<crate::wheel::WheelState>();
         let mut keys = ButtonInput::<KeyCode>::default();
-        let mut own = Function::CourseMap.defaults().into_iter().flatten();
-        keys.press(own.next().unwrap().key);
+        let own = Function::CourseMap.defaults().into_iter().flatten().next().unwrap();
+        keys.press(own.key);
+        if own.cmd {
+            keys.press(crate::keymap::cmd_keys()[0]);
+        }
         w.insert_resource(keys);
         w.resource_mut::<CourseMap>().go = Some(GoTo {
             buf: String::new(),

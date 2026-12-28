@@ -1491,7 +1491,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
-| the course map ("The course map" below) | F |
+| the course map ("The course map" below; in a browser the drawer's **Course map** entry, or a key of your choice) | Cmd-F (Ctrl-F on Windows and Linux) |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next place (from the parking lot: the world's start; not during a timed run) | G |
 | open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
@@ -2025,18 +2025,20 @@ letter of the name); the card stays in the picture and takes no click until note
 
 ### The course map
 
-F opens the course map: the game holds still and the view becomes a camera that flies free
+Cmd-F (Ctrl-F on Windows and Linux), or the **Course map** entry of the [setup drawer](#setup-drawer), opens the course map: the game holds still and the view becomes a camera that flies free
 over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
 click opens it while the car stands in a challenge's start box and its start has not been
 pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
 nothing. The map is for looking at a course and leaving notes on it without driving there:
-the coast run's 24 km are crossed in about ten seconds. F, Esc or a gamepad's B leaves;
+the coast run's 24 km are crossed in about ten seconds. The same key, Esc or a gamepad's B leaves;
 the car, its run and its clock are as they were. What you held before opening it and never
 let go acts at once, as if the map had not been there: a brake is still a brake. A key, a
 button (a wheel's too), a stick or a trigger pressed while the map was open, to fly or to
 leave, does nothing to the car until you let it go once: the stick back to its middle, the
 trigger up. A wheel's rim and pedals always count where they are. It is the same after
-notes on a screenshot and after the globe.
+notes on a screenshot and after the globe. A browser keeps Cmd-F for its own search: there the drawer's entry
+opens the map, or a key of your own (the drawer's Keyboard tab). On a touch screen the drawer
+stays shut, and nothing on the screen opens the map.
 
 What is drawn, always on top so the course is found behind hills and houses:
 
@@ -2064,7 +2066,7 @@ latitude and longitude; then the camera's height and speed. The keys are along t
 | the start / the finish | Home / End | d-pad up / down |
 | go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
 | a note | left click | A, under the cross-hair |
-| leave | F or Esc | B |
+| leave | Cmd-F (Ctrl-F) or Esc | B |
 
 Flying goes over the ground along the camera's heading, whichever way it looks; E and Q
 change the height. The speed follows the height above the ground: two heights a second,
@@ -2097,7 +2099,7 @@ camera is. The note's `view` line names its picture.
 
 When a picture has gained pins, or its pins' words or numbers have changed, it is taken
 again from its own view when you leave the map: the map stays open for it, saying how many
-are left, and F, Esc or B once more leaves them unfinished. Each takes under a second
+are left, and the same key, Esc or B once more leaves them unfinished. Each takes under a second
 where the ground was seen on this visit, and waits for its ground, up to 20 s, where it
 has to be read again. Closing the window does the same and then quits; closing it again
 quits at once. The old picture stays until the new one is saved, and until then the note
@@ -2127,7 +2129,7 @@ browser does not say whether it took it, so paste it somewhere before closing th
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (every challenge, and the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)), **Records** (every challenge, and the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)) and **Course map**, which opens [the course map](#the-course-map). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -2609,9 +2611,9 @@ passes: their cost on a real graphics card has not been measured yet.
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

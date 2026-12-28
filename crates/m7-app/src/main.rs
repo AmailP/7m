@@ -797,7 +797,7 @@ fn run(args: Vec<String>) {
     .add_plugins(records_pane::RecordsPanePlugin)
     // Esc: what is open on top closes; with nothing open, the quit card.
     .add_plugins(esc::EscPlugin)
-    // The course map (F): the scene and the course from a camera that flies free, and notes.
+    // The course map (Cmd-F, the drawer): the scene and the course from a camera that flies free, and notes.
     .add_plugins(course_map::CourseMapPlugin {
         open: args
             .iter()

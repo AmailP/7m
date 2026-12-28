@@ -175,7 +175,7 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, the car as a blue dot, and the bricks on this disk as squares](docs/img/globe-challenges.png)
 
-F opens the course map: a camera that flies free over the scene with the run's course drawn
+Cmd-F (Ctrl-F on Windows and Linux) or the setup drawer opens the course map: a camera that flies free over the scene with the run's course drawn
 on it, to look at any part of it and pin notes there (see
 [the course map](docs/manual.md#the-course-map)).
 

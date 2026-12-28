@@ -25,8 +25,8 @@ the car's ground alone.
 
 ## Entering and leaving
 
-- The function `course_map` in the function table, key F in the keyboard's data file, its
-  words on the help card. F or Esc leaves; the car, its run and its clock are as they were.
+- The function `course_map` in the function table, key Cmd-F (Ctrl-F; F until 29 December 2026) in the keyboard's data file, none in a browser, its
+  words on the help card; the setup drawer's **Course map** entry opens it too. The key or Esc leaves; the car, its run and its clock are as they were.
 - From a gamepad the left stick's click opens it only while the car stands still in a start
   box and its run is ready and not started (decided on 25 December 2026: only
   inside the box, before the race is accepted); B leaves. A stick, trigger or key held on
@@ -51,8 +51,8 @@ Position in world metres (f64) and a free orientation.
 | previous, next line | [ ] | d-pad left, right |
 | start, finish | Home, End | d-pad up, down |
 | go to | G: a km, a place, a line, a street | |
-| open | F | left stick click, in a start box before the start |
-| leave | F, Esc | B |
+| open | Cmd-F, the drawer | left stick click, in a start box before the start |
+| leave | Cmd-F, Esc | B |
 
 The speed follows the height above the ground: two heights a second, 5 m/s at least,
 3 km/s at most. 24 km take about ten seconds from 1200 m up; by a kerb it is walking pace.

@@ -437,11 +437,11 @@ mod tests {
     }
 
     /// A file of the second revision, from before the course map: its keys stay the player's, the
-    /// map has F, unless the player gave F to something else, and the file is of today's revision.
+    /// map has Cmd-F, unless the player gave that to something else, and the file is of today's revision.
     #[test]
     fn a_file_from_before_the_course_map_gets_its_key() {
         let game = game(KEYBOARD.text, None);
-        for (minimap, on_f) in [("KeyU", 1), ("KeyF", 0)] {
+        for (minimap, has) in [("KeyU", 1), ("KeyF", 1), ("Mod+KeyF", 0)] {
             let mut v = game.file.clone();
             v["revision"] = json!(2);
             v["layouts"]["arrows"].as_object_mut().unwrap().remove("course_map").unwrap();
@@ -453,7 +453,7 @@ mod tests {
             assert_eq!((changes.added.len(), changes.left_out.len()), (1, 0), "{changes:?}");
             assert!(changes.added[0].starts_with("layouts.arrows.course_map"));
             let keys = read(&v, &game);
-            assert_eq!(keys.count(Function::CourseMap), on_f);
+            assert_eq!(keys.count(Function::CourseMap), has);
             assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
             assert_eq!((&v["revision"], &v["fixed"]), (&json!(4), &game.file["fixed"]));
         }

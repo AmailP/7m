@@ -88,7 +88,7 @@ and look at the `-pins.png` of every set newer than the last one handled. A note
 anchored to its pin: work out which part is under the pixel before answering, and say what
 you took it to mean. The `.txt` carries a `--shots` line that re-renders the same view, to
 check a fix from the same spot. A set whose `.txt` begins `kind: course map` was taken on
-the course map (F): a note with words has a picture of its own
+the course map (Cmd-F): a note with words has a picture of its own
 (`shot-DATE-TIME-note-N.png`), bare pins (`(pin)`) share pictures
 (`shot-DATE-TIME-pins-N.png`), and the note's `view` line names its picture. A `picture:`
 line says that the picture is not taken yet or out of date (`taken before pins 4 to 9 came

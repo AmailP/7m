@@ -27,7 +27,7 @@
       "body": ["KeyB"],
       "engine_sound": ["KeyV"],
       "minimap": ["KeyU"],
-      "course_map": ["KeyF"],
+      "course_map": ["Mod+KeyF"],
       "pause": ["KeyP"],
       "screenshot": ["KeyI"]
     },
@@ -125,7 +125,8 @@
     "web": {
       "layouts": {
         "arrows": {
-          "globe": []
+          "globe": [],
+          "course_map": []
         },
         "letters": {
           "back_to_start": ["Backspace"],

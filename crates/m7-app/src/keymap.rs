@@ -1072,7 +1072,7 @@ mod tests {
     fn defaults_are_the_approved_layout() {
         let m = KeyMap::default();
         // (Back to the start, the run's restart and the globe, with their modifier, below.)
-        let want: [(Function, &[KeyCode]); NOFFERED - 3] = [
+        let want: [(Function, &[KeyCode]); NOFFERED - 4] = [
             (Function::Throttle, &[K::ArrowUp, K::KeyW]),
             (Function::Brake, &[K::ArrowDown, K::KeyS]),
             (Function::SteerLeft, &[K::ArrowLeft, K::KeyA]),
@@ -1094,7 +1094,6 @@ mod tests {
             (Function::Car, &[K::KeyO]),
             (Function::StartRun, &[K::KeyY]),
             (Function::Minimap, &[K::KeyU]),
-            (Function::CourseMap, &[K::KeyF]),
         ];
         for (a, ks) in want {
             assert_eq!(
@@ -1119,13 +1118,12 @@ mod tests {
             m.bound(Function::RestartRun).collect::<Vec<_>>(),
             restart_run
         );
-        // The globe: Cmd-G (Ctrl-G), G being the next place's; no key in a browser.
-        let globe = if cfg!(target_arch = "wasm32") {
-            vec![]
-        } else {
-            vec![Bind::cmd(K::KeyG)]
-        };
-        assert_eq!(m.bound(Function::Globe).collect::<Vec<_>>(), globe);
+        // The globe: Cmd-G (Ctrl-G), G being the next place's; the course map: Cmd-F (Ctrl-F). No key in a
+        // browser, which keeps both.
+        for (f, key) in [(Function::Globe, K::KeyG), (Function::CourseMap, K::KeyF)] {
+            let want = if cfg!(target_arch = "wasm32") { vec![] } else { vec![Bind::cmd(key)] };
+            assert_eq!(m.bound(f).collect::<Vec<_>>(), want, "{f:?}");
+        }
         // Every action once, no binding twice, no fixed key.
         let mut all: Vec<Bind> = OFFERED.iter().flat_map(|&a| m.bound(a)).collect();
         assert!(all.iter().all(|k| !is_fixed(k.key)));
@@ -1432,9 +1430,8 @@ mod tests {
         assert_eq!(m.binds(Function::Reset), Function::Reset.defaults());
         assert_eq!(m.binds(Function::Throttle), Function::Throttle.defaults());
         assert_eq!(m.count(Function::EngineSound), 0);
-        // (Its F is the course map's now, by default and not from this file.)
-        let on_f: Vec<_> = OFFERED.iter().filter(|&&f| m.keys(f).any(|k| k == K::KeyF)).collect();
-        assert_eq!(on_f, [&Function::CourseMap]);
+        // (Its F alone is nobody's; with Cmd it is the course map's, by default and not from this file.)
+        assert!(!OFFERED.iter().any(|&f| m.bound(f).any(|b| b == Bind::key(K::KeyF))));
         assert_eq!(m.binds(Function::CourseMap), Function::CourseMap.defaults());
 
         // A key saved twice stays with the first action (in `OFFERED` order).

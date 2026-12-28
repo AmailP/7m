@@ -1056,7 +1056,7 @@ mod tests {
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
             (F::Minimap, one(K::KeyU), None),
-            (F::CourseMap, one(K::KeyF), None),
+            (F::CourseMap, Some(Bind::cmd(K::KeyF)), None),
             (F::Pause, one(K::KeyP), None),
             (F::Screenshot, one(K::KeyI), None),
         ];
@@ -1073,8 +1073,8 @@ mod tests {
                         (Some(_), F::RestartRun) => one(K::Enter),
                         _ => second,
                     };
-                    // (The browser keeps Cmd-G: there is no globe there.)
-                    let first = first.filter(|_| variant.is_none() || f != F::Globe);
+                    // (A browser keeps Cmd-G and Cmd-F: there the drawer opens the course map, the touch menu the globe.)
+                    let first = first.filter(|_| variant.is_none() || !matches!(f, F::Globe | F::CourseMap));
                     assert_eq!((arrows.key(f), letters.key(f)), (first, second), "{f:?}");
                 }
             }

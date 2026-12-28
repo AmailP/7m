@@ -857,7 +857,7 @@ and checked by `controls/bindings.rs`:
 | `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `controls/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
 | `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
 | `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F11"`) |
-| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function |
+| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `globe` and `course_map` have no key: a browser keeps Cmd-G and Cmd-F |
 
 A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
 or Ctrl-R), and is another key than the one without. A file is refused, with its line and field,

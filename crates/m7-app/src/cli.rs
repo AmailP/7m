@@ -205,7 +205,8 @@ fn window_names() -> Vec<String> {
 /// The drawer's tabs, then the groups of figures in them (`controls::figures::GROUPS`).
 fn drawer_names() -> Vec<String> {
     let groups = crate::controls::figures::GROUPS.iter().map(|g| g.key());
-    let tabs = crate::drawer::Tab::all().into_iter().map(|t| t.key());
+    // (The course map has an option of its own.)
+    let tabs = crate::drawer::Tab::all().into_iter().filter(|&t| t != crate::drawer::Tab::CourseMap).map(|t| t.key());
     tabs.chain(groups).map(str::to_string).collect()
 }
 fn view_counts() -> Vec<String> {

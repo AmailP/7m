@@ -164,6 +164,8 @@ pub enum Tab {
     Keyboard,
     /// Opens the records pane (`records_pane`): no body of its own.
     Records,
+    /// Opens the course map (`course_map`): no body of its own.
+    CourseMap,
 }
 
 impl Tab {
@@ -173,6 +175,7 @@ impl Tab {
         v.push(Tab::Controller);
         v.push(Tab::Keyboard);
         v.push(Tab::Records);
+        v.push(Tab::CourseMap);
         v
     }
 
@@ -183,6 +186,7 @@ impl Tab {
             Tab::Controller => "controller",
             Tab::Keyboard => "keyboard",
             Tab::Records => "records",
+            Tab::CourseMap => "course_map",
         }
     }
 
@@ -193,6 +197,7 @@ impl Tab {
             Tab::Controller => "Controller",
             Tab::Keyboard => "Keyboard",
             Tab::Records => "Records",
+            Tab::CourseMap => "Course map",
         }
     }
 
@@ -267,6 +272,8 @@ pub struct DrawerModel {
     /// The Records entry was chosen: the records pane opens (`records_pane`) and the
     /// drawer closes.
     pub records_asked: bool,
+    /// The Course map entry was chosen: the map opens and the drawer closes.
+    map_asked: bool,
 }
 
 /// The Keyboard tab: a slot waiting for a key, a takeover waiting for its click, the
@@ -473,6 +480,7 @@ impl Default for DrawerModel {
             car_gen: 0,
             kind: CarKind::default(),
             records_asked: false,
+            map_asked: false,
         }
     }
 }
@@ -723,11 +731,12 @@ pub(crate) fn drawer_ui(
     mut gfx: ResMut<crate::quality::Graphics>,
     mut reverse: ResMut<crate::camera::ReverseSetting>,
     // Read-only inputs go in as one group: a system takes at most 16 inputs.
-    (flags, choice, touch, course_map): (
+    // (The course map is asked for by the drawer's entry.)
+    (flags, choice, touch, mut course_map): (
         Res<crate::UiFlags>,
         Res<crate::cars::CarChoice>,
         Res<crate::touch_view::TouchMode>,
-        Option<Res<crate::course_map::CourseMap>>,
+        Option<ResMut<crate::course_map::CourseMap>>,
     ),
     (sky_clock, place, mut pane, quit): (
         Option<Res<crate::sky_clock::SkyClock>>,
@@ -827,7 +836,7 @@ pub(crate) fn drawer_ui(
                         );
                     });
             });
-    } else if !touch.enabled && !course_map.is_some_and(|m| m.open) {
+    } else if !touch.enabled && !course_map.as_ref().is_some_and(|m| m.open) {
         // Edge handle. (The course map has the view to itself.)
         egui::Area::new(egui::Id::new("setup_handle"))
             .anchor(egui::Align2::RIGHT_CENTER, [0.0, -60.0])
@@ -868,6 +877,12 @@ pub(crate) fn drawer_ui(
     if std::mem::take(&mut model.records_asked) {
         model.open = false;
         pane.asked = true;
+    }
+    if std::mem::take(&mut model.map_asked) {
+        model.open = false;
+        if let Some(map) = &mut course_map {
+            map.asked = true;
+        }
     }
     // Buttons and sliders keep keyboard focus after a click; drop it so Space (handbrake)
     // and Enter do not press them again. Text fields keep focus while typing.
@@ -946,7 +961,7 @@ fn drawer_contents(
                         t.group == g && control::differs(t, sim.cars[0].car.params(), def.of(t))
                     })
                 }
-                Tab::Setups | Tab::Records => false,
+                Tab::Setups | Tab::Records | Tab::CourseMap => false,
                 Tab::Controller | Tab::Keyboard => {
                     let set = sim.cars[0].controller.hands().settings();
                     let keys = tab == Tab::Keyboard && !wheel.keys.is_default();
@@ -961,6 +976,10 @@ fn drawer_contents(
                 // (Records open in their own pane, over the game.)
                 if tab == Tab::Records {
                     model.records_asked = true;
+                    continue;
+                }
+                if tab == Tab::CourseMap {
+                    model.map_asked = true;
                     continue;
                 }
                 model.tab = tab;
@@ -1046,8 +1065,8 @@ fn drawer_contents(
                     keyboard_tab(ui, &mut model.kb, &mut wheel.keys, persist_car);
                 });
         }
-        // (Opened as the records pane: the drawer does not show it.)
-        Tab::Records => {}
+        // (Opened over the game: the drawer does not show them.)
+        Tab::Records | Tab::CourseMap => {}
     }
     ui.separator();
     // Description of the hovered / selected row, or the latest message.
@@ -2820,7 +2839,7 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 4);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 5);
         assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
         assert_eq!(Tab::from_key("records"), Some(Tab::Records));
     }
