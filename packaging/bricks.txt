@@ -2,11 +2,11 @@
 # (7m --zip-bricks DIR --zip-out FILE).
 #
 # It is an asset of a GitHub release (not in the repository). scripts/fetch-bricks.sh
-# downloads it, checks its sum and unpacks it into assets/world/v11/, where the package
+# downloads it, checks its sum and unpacks it into assets/world/v12/, where the package
 # scripts and a build from source read it. For a new pack: upload the zip to a release and
 # write here
 #   base = https://github.com/baol/7m/releases/download/RELEASE
 #   SHA256  FILE.zip
 # Licence and credits: osm/LICENCE.txt and open/LICENCE.txt in the pack.
 #
-# No pack is published yet: assets/world/v11/ is filled by hand.
+# No pack is published yet: assets/world/v12/ is filled by hand.
