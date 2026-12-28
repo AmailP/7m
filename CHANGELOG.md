@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
+  out through the face, and the top of the wall is not ground under it.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes

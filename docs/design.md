@@ -1307,6 +1307,30 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   bends the suspension, a permanent set kept until the car is reset. Before, a car rolled
   onto one wheel at 185 km/h put 260 kN through it (69 degrees of frame twist in the
   linear frame model) and drove the linkage to its kinematic limit.
+- *Wheel behind a face.* A wheel whose hub is under the ground straight above it, beside a
+  steep face (a wall whose top is felt as ground, a cut bank), has gone in through the
+  face, not down through the top: the top is not ground under it, and it is pushed back out
+  across the face, by the same plane as the body's points below (`Model::behind_face`,
+  `Model::face`). Its depth is what it would be on flat ground with that plane as the
+  ground: the wheel's reach towards the face and the hub's depth behind it. The stiffness,
+  damping, greatest force and friction are the tyre's and the rim's own, as each body point
+  has the body's. What bent the suspension on the way in is taken off the tyre's depth too,
+  so it does not push all the way out again, and in a second hit there is only damping until
+  the wheel is deeper than after the first (a body point has not even that). The push acts at the hub, with
+  sliding friction against the hub's motion that does not drive the wheel's spin, and without
+  the soil's sinkage. A wheel only partly behind the face has the deeper of two contacts, the
+  face's or the road's under the rest of its tread: one contact per wheel, a
+  simplification, so a wheel all behind a face has no road under it. A hub over the ground
+  (any kerb, step, ramp, bank or wall top a wheel stands or rolls on) is untouched. Before,
+  every radial element of such a wheel read its full length and the tyre and rim pushed it
+  straight up the wall. Into the made-up town's 3.7 m wall at 14-46 m/s, head-on and at 45
+  degrees (204 runs, the six cars): from about 20 m/s on cars were thrown up to 6.3 m, 66 ended
+  on their side or roof, and la Piera's physics failed in all 11 head-on runs from 26 m/s;
+  now none fails or goes over and the largest rise of the centre of mass is 0.75 m (il Bus).
+  Left as it was: before the hub reaches the face the radial elements that meet it (70
+  degrees either side of straight down, so from 0.94 of a radius off) push partly upward,
+  and just under an edge (the face more than 3 times as far off as the hub is under the
+  top) the top is still the ground.
 - *Body on the ground.* Each underbody / upper-frame contact point passes at most 20 kN
   normal force into the frame (the crush strength of a tube node or the sump); a harder
   hit crushes that point, a permanent set kept until the car is reset (as the rim's).

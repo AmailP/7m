@@ -348,6 +348,74 @@ fn a_car_driven_into_a_wall_stops_against_it() {
     }
 }
 
+/// What a run into the wall did: how high the centre of mass rose above its start and how far
+/// it fell under it [m], how upright the body ends, and whether the physics failed.
+struct IntoWall {
+    rise: f64,
+    dip: f64,
+    up: f64,
+    fault: bool,
+}
+
+/// `kind` coasting in neutral from 8 m out into the town's 3.7 m wall at `v` m/s, head-on or at
+/// 45 degrees (`oblique`), for 4 s.
+fn into_the_wall(sim: &mut Sim, kind: CarKind, v: f64, oblique: bool) -> IntoWall {
+    let m = crate::made::middle(crate::made::cell());
+    let at = [m[0] + 294.0 - 8.0, m[1] - 310.0];
+    car_of(sim, kind);
+    let ground = sim.terrain.height_near(at[0], at[1], 1e9);
+    let yaw = if oblique { -std::f64::consts::FRAC_PI_4 } else { 0.0 };
+    sim.teleport_level(0, at, yaw, ground);
+    for _ in 0..1500 {
+        sim.tick(&none());
+    }
+    sim.cars[0].contact_state = Default::default();
+    sim.changes.clear();
+    sim.cars[0].car.set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+    let y0 = sim.cars[0].car.cg_position().y;
+    let mut run = IntoWall { rise: 0.0, dip: 0.0, up: 1.0, fault: false };
+    for _ in 0..(4.0 / DT) as usize {
+        sim.tick(&none());
+        let y = sim.cars[0].car.cg_position().y - y0;
+        run.rise = run.rise.max(y);
+        run.dip = run.dip.max(-y);
+        run.fault |= sim.cars[0].fault.is_some() || sim.cars[0].car.fault().is_some();
+    }
+    run.up = (sim.cars[0].car.chassis_pose().rotation * Vector3::y()).y;
+    run
+}
+
+/// Every car head-on and at 45 degrees into the same wall at 24, 26 and 30 m/s, fast enough
+/// that the front wheels' hubs get behind its face. The wall's top is not ground under such a
+/// wheel: it is pushed back out through the face (`Model::contact`), so the car is not thrown up
+/// the wall and its physics holds. (Pushed straight up by the wall's top, la Scheggia rose
+/// 1.07 m at 24 m/s and ended on her roof, other cars rose up to 2.2 m at 30 m/s, and la Piera's
+/// physics failed from 26 m/s.) Band: the one of `a_car_driven_into_a_wall_stops_against_it`,
+/// and no centre of mass falls by the smallest wheel's radius (25 cm: the front axle keeps no
+/// road to stand on once both its wheels are behind the face).
+#[test]
+fn a_wheel_behind_a_walls_face_does_not_throw_the_car_up() {
+    let mut sim = Sim::on(&RoadScene::made(crate::made::town()));
+    let mut bad = Vec::new();
+    for kind in KINDS {
+        for oblique in [false, true] {
+            for v in [24.0, 26.0, 30.0] {
+                let r = into_the_wall(&mut sim, kind, v, oblique);
+                let how = if oblique { "at 45 deg" } else { "head-on" };
+                let line = format!(
+                    "{kind:?} {how} at {v} m/s: rose {:.2} m, fell {:.2} m, ends with body up.y {:.2}, fault {}",
+                    r.rise, r.dip, r.up, r.fault
+                );
+                println!("{line}");
+                if r.fault || r.rise >= 1.2 || r.up <= 0.9 || r.dip >= 0.25 {
+                    bad.push(line);
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
 /// A car put down off the road beside a bridge deck (`Sim::teleport_level` with no road
 /// level, as `--at` does off the road), its nose under the deck: its wheels and body points
 /// ask for the ground at their own height, so it is set on the ground under the deck, not
