@@ -9,6 +9,7 @@ use crate::scene::SceneId;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_scene::roads::{Roads, Which};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The timer on one ground, the car put along a path.
@@ -219,6 +220,145 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// No car gets from the start box round the start line's ends: over the ground near the line, a car's middle kept
+/// off every house and wall reaches no point of the line's street just past the line without crossing it. (Farther
+/// off there may be another way past the line: a run started that way never crosses it, so it is never timed.)
+#[test]
+fn the_start_line_cannot_be_driven_round() {
+    use std::collections::HashSet;
+    // (Estimate: half the narrowest car's width, the city car's 1.5 m, less a little.)
+    const HALF: f64 = 0.7;
+    // (Choices: the ground round the line's middle and beside the way there from the box, and how finely it is looked at.)
+    const NEAR: f64 = 10.0;
+    const CELL: f64 = 0.25;
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let [la, lb] = c.start_line;
+    let mid = [0, 1].map(|k| 0.5 * (la[k] + lb[k]));
+    let m = c.box_at.0;
+    g.read(mid);
+    let to = |q: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let f = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+        (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1])
+    };
+    let tiles = w.terrain.tiles_near(mid[0], mid[1], 60.0);
+    let stands = |q: [f64; 2]| {
+        tiles.iter().any(|t| {
+            t.scene.buildings.iter().any(|b| road_course::near_line(&b.pts, true, q, HALF)) || t.scene.walls.iter().any(|w| road_course::near_line(&w.pts, false, q, HALF))
+        })
+    };
+    let at = |k: (i64, i64)| [m[0] + CELL * k.0 as f64, m[1] + CELL * k.1 as f64];
+    let free = |q: [f64; 2]| ((q[0] - mid[0]).hypot(q[1] - mid[1]) < NEAR || to(q, m, mid) < 4.0) && to(q, la, lb) > 0.5 * CELL && !stands(q);
+    assert!(free(m), "the box's middle is clear");
+    // (the street the line lies across, where on it that is, and which way the run goes along it; the same
+    // street comes back behind the house, and that stretch is not the one past the line)
+    let line = w.street_at(mid[0], mid[1], 10.0, Which::Any).expect("the line's street");
+    let ahead = [mid[0] - m[0], mid[1] - m[1]];
+    let way = (line.at.n[1] * ahead[0] - line.at.n[0] * ahead[1]).signum();
+    let (mut seen, mut todo, mut past) = (HashSet::from([(0, 0)]), vec![(0, 0)], Vec::new());
+    while let Some((i, j)) = todo.pop() {
+        let q = at((i, j));
+        let on = w.street_at(q[0], q[1], 0.0, Which::Any).filter(|s| s.whole().id == line.whole().id);
+        if on.is_some_and(|s| (1.0..8.0).contains(&(way * (s.at.s - line.at.s)))) {
+            past.push(q);
+        }
+        for k in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] {
+            if !seen.contains(&k) && free(at(k)) {
+                seen.insert(k);
+                todo.push(k);
+            }
+        }
+    }
+    println!("from the box: {} places reached near the line, {} on its street past it", seen.len(), past.len());
+    // (the box is some metres long: a search that stops at once shows nothing)
+    assert!(seen.len() > 200, "{} places reached", seen.len());
+    assert!(past.is_empty(), "round the line at {:.1?} and {} more", past[0], past.len() - 1);
+}
+
+/// The way from the start line up to the route: every one-way street the way it runs, no slope of a quarter or more
+/// on the ground driven on, and its end on the route.
+#[test]
+fn the_way_out_of_the_box_can_be_driven() {
+    use m7_physics::Terrain;
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let (mut wrong, mut steep, mut one_way) = (Vec::new(), 0.0f64, 0);
+    let mut pts = along(&c.climb.pts, 0.5, 0.0);
+    pts.drain(..(c.at_line / 0.5) as usize);
+    let mut last = None;
+    for (k, &(p, f)) in pts.iter().enumerate() {
+        if k % 40 == 0 {
+            g.read(p);
+        }
+        let y = w.terrain.height(p[0], p[1]);
+        if let Some((q, before)) = last.replace((p, y)) {
+            let q: [f64; 2] = q;
+            // (points at a corner lie nearer to each other)
+            let l = (p[0] - q[0]).hypot(p[1] - q[1]);
+            let up = (y - before) / l.max(0.05);
+            steep = steep.max(up.abs());
+            if up.abs() >= 0.25 {
+                wrong.push(format!("a slope of {:.0} % at {p:.1?}", 100.0 * up));
+            }
+        }
+        if let Some(s) = w.street_at(p[0], p[1], 1.0, Which::Any).filter(|s| s.road().oneway) {
+            // (the stations of a one-way street grow the way its traffic goes; across it, at a corner, is neither)
+            let with = s.at.n[1] * f[0] - s.at.n[0] * f[1];
+            one_way += 1;
+            if with < -0.5 {
+                wrong.push(format!("against the one-way {} at {p:.1?}", s.road().name));
+            }
+        }
+    }
+    let end = *c.climb.pts.last().unwrap();
+    let off = c.route.nearest(end).map_or(f64::INFINITY, |n| n.1);
+    if off > 0.1 {
+        wrong.push(format!("its end lies {off:.2} m off the route"));
+    }
+    println!("the way out: {:.0} m, steepest {:.0} %, {one_way} of {} points on one-way streets", c.climb_len, 100.0 * steep, pts.len());
+    assert!(one_way > 0, "no one-way street on the way");
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// No parked vehicle stands in the start box (its footprint grown by 0.5 m, a car door's swing, a choice), nor
+/// within 1.5 m (a choice: half the board's 2.5 m width and a little) of the START board or the flag.
+#[test]
+fn no_parked_vehicle_stands_at_the_start() {
+    use crate::parking::{in_rect, rects_overlap};
+    let Some(mut g) = bricks() else { return };
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let (m, yaw) = c.box_at;
+    g.read(m);
+    let h = 0.5 * road_course::BOX_SIDE;
+    let corner = |u: f64, v: f64| [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
+    let start = [corner(h, -h), corner(h, h), corner(-h, h), corner(-h, -h)];
+    let list = crate::challenge_list::list();
+    let entry = list.iter().find(|e| e.id == Place::Coast.key()).unwrap();
+    let flag = course_run::marks_here(&g.sim, entry).expect("the run's marks here").flag_at;
+    let (mut near, mut wrong) = (BTreeMap::new(), Vec::new());
+    let bricks = crate::world_bricks::area(&w.root, &w.area).expect("its bricks");
+    for b in bricks.frame.cells_in([m[0] - 100.0, m[0] + 100.0, m[1] - 100.0, m[1] + 100.0], crate::world_bricks::BRICK_LEVEL, 50.0) {
+        let full = bricks.full(b).unwrap();
+        for v in full.parked.iter().filter(|v| (v.c[0] - m[0]).hypot(v.c[1] - m[1]) < 100.0) {
+            near.insert(v.c.map(|q| (q * 100.0).round() as i64), v.kind);
+            if rects_overlap(&v.corners(0.5), &start) {
+                wrong.push(format!("{:?} at {:.2?} in the start box", v.kind, v.c));
+            }
+            for (p, what) in [(c.board, "START board"), (Some(flag), "flag")] {
+                if p.is_some_and(|p| in_rect(&v.corners(1.5), p)) {
+                    wrong.push(format!("{:?} at {:.2?} at the {what}", v.kind, v.c));
+                }
+            }
+        }
+    }
+    println!("{} parked vehicles within 100 m of the start box at {m:.1?}: {near:?}", near.len());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Every line of the run lies across its street on the bricks, where the road is divided too: each is drawn.
