@@ -39,12 +39,8 @@
     ground: [
         (
             label: "the castle rock",
+            // Its outline is that sheet's four corners.
             kept_from_far: "arco-castle.far.json",
-            // The far sheet's four corners.
-            outline: [
-                (45.921301, 10.887116), (45.921268, 10.889114),
-                (45.923832, 10.889201), (45.923865, 10.887203),
-            ],
         ),
     ],
     // A first survey, of the cliff's upper tier alone: for the stage that reshapes the ground.
