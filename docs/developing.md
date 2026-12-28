@@ -20,6 +20,27 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
     wayland-devel libxkbcommon-devel libX11-devel mesa-vulkan-drivers
 ```
 
+[mise](https://mise.jdx.dev) is another way to the tools; nothing needs it to build the game. `mise install` in the
+checkout installs what `mise.toml` names: Rust, GitHub's `gh`, GDAL with its Python bindings and numpy, in a Python of
+its own (some 350 MB, from conda-forge), and Blender (a download of 360 to 425 MB, 950 MB on the disk of a Mac).
+`mise.lock` pins the downloads of `gh`, GDAL and Blender by their checksums, for macOS, Linux and Windows; reading it
+takes mise 2026.9.16 or later. After a version is changed in `mise.toml`, `mise lock` writes the file again (Homebrew's
+mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh` comes from, and stops).
+
+GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
+`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). The
+task looks for Python where macOS and Linux have it; on Windows it is elsewhere, and the task has not been tried there.
+Without mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another
+GDAL may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
+height does.
+
+Blender is for `models/build.sh` ([The model files in the game](#the-model-files-in-the-game)): `mise run models` runs
+it with the pinned Blender, or with the one `BLENDER` names, and what follows goes to the script, so
+`mise run models --check` compares every model. Tried on macOS arm64 only, where every model came out the same, byte for byte.
+`mise install` leaves Blender out on Macs with Intel processors and on Linux on arm64, which it has no build for, and on
+Windows on arm64, whose build is not in `mise.lock`; there the task takes the `blender` on the path. Its Linux build
+wants glibc 2.28 or later, so it is not for Alpine.
+
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
@@ -1433,7 +1454,8 @@ file has the variant the file was written with, in every paint (above): every pa
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.
 
-`models/build.sh` builds them with Blender 5.3.1:
+`models/build.sh` builds them with Blender 5.3.1, the `blender` on the path or the one `BLENDER` names (`mise run models`
+runs it with the one [mise](#building-from-source) installs):
 
 ```sh
 models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
@@ -1464,13 +1486,40 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 (after `wasm-bindgen`, 73.52 to 76.50 MB; gzipped, 17.09 to 17.77 MB), measured in December
 2026 without `wasm-opt`.
 
+### What stands in a place
+
+A place's file says what of ours stands there (`m7_scene::placed`;
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). **The game does not read one yet.**
+The example is Arco's draft,
+[`models/landmarks/arco-castle/place/arco-castle.ron`](../models/landmarks/arco-castle/place/arco-castle.ron):
+
+| Section | An entry | |
+|---|---|---|
+| `drawn_from` | a sentence | what the file was drawn from; always there |
+| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees (an outline, may be left out) |
+| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`; `Near` (the default) or `Always` |
+| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
+| `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
+| `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
+
+A section may be left out. A file with a fault is not taken at all: each fault is named with its
+entry, and what the RON parser refuses (an unknown field, say) with its line, alone.
+
+The far sheet (`<place>.far.json`) has `columns` by `rows` heights from the south-west node, row by
+row from the south, between four `corners` in latitude and longitude. A node's place is its share
+of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place-a-draft)).
+Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
+refused.
+
 ### Landmark model sources
 
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
-`assets/models/landmarks/`. The `landmark_models` test uses the same GLB reader as the cars but
-reads the file from disk; the landmark is neither compiled in nor drawn. It also holds the shapes a
-car is to hit (`solid_<part>`, upright prisms) to the drawn walls. Its tree and cliff TSVs
+`assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
+by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit, the
+node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
+them by the key's own name. Its tests read the castle from disk and hold
+the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
 are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
 
 ### Figures
