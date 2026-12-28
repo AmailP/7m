@@ -1,0 +1,137 @@
+# Arco's castle
+
+The castle on the rock over Arco, in the Busa: five parts, 1,504 triangles. This is a repository
+model, not part of the running game. It is not compiled in, and no placement, terrain or collision
+reader uses it yet. The trees and cliff traces beside the survey scripts are separate from the model.
+
+## Building and placing the parts
+
+```sh
+models/build.sh arco-castle
+```
+
+Blender 5.3.1 builds `assets/models/landmarks/arco-castle.glb` from `build/001-build.py`,
+`rock.json` and the shared helpers. The intermediate `.blend` stays in `target/models/arco-castle/`.
+The tracked `built.txt` records the inputs and output. The app tests filtered by
+`landmark_models::` and `built_txt` read the GLB with the shared reader and check its form and
+provenance.
+
+The empty root is `arco-castle`; all five mesh nodes are its direct children. The five plain
+materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
+There are no images or textures. In the GLB, +X is east, +Y up, and −Z north, in metres aligned
+to the ETRS89 / UTM 32N grid. Grid north here is about 1.36° east of true north, from the grid
+convergence at the keep's longitude.
+
+Each mesh is relative to its own foot. Its vertical zero is the height, rounded to the nearest
+decimetre, of the 0.5 m lidar terrain cell that holds that foot. The translations on the nodes
+arrange the castle around the keep for inspection. A future placement uses the part's local
+geometry and the placement's own position and heading, **not** these translations as well.
+
+| Node | Triangles | UTM east, north | Ground (m a.s.l.) | Latitude, longitude |
+|---|---:|---|---:|---|
+| `keep` | 500 | 646394.1, 5087086.1 | 231.3 | 45.921747, 10.887958 |
+| `summit_tower` | 104 | 646451.0, 5087186.2 | 284.2 | 45.922635, 10.888722 |
+| `ring_wall` | 332 | 646447.5, 5087189.0 | 283.8 | 45.922661, 10.888678 |
+| `long_wall` | 196 | 646393.9, 5087126.25 | 242.4 | 45.922108, 10.887968 |
+| `palace` | 372 | 646435.2, 5087079.3 | 242.5 | 45.921677, 10.888486 |
+
+The trial used 283.0 m for the ring and 247.0 m (the room's top) for the palace. The geometry is
+rebuilt about the two terrain heights above, without shifting the surveyed walls or roofline.
+
+## The walls' bases
+
+The masonry has its own bases, specified in the builder below the measured terrain beside the
+walls (generally by 2–2.5 m, an allowance for coarser ground). Where needed it has a separate,
+closed, rock-coloured skirt below that base. `rock.json` is the lower bound used for those skirts,
+not a shape drawn by the model. The builder samples the sheet every 0.5 m along a wall, along the
+centre and outside both faces, and extends the skirt to 0.5 m below the lowest sample on the
+adjacent stretches. These margins are estimates, not measurements of foundations.
+
+`survey/rock.py` makes the 155 × 285 m sheet on a 5 m grid. It starts at the lowest terrain cell
+within 2 m on either axis, less 1 m, and lowers the corners until the triangulated sheet is under
+that bound at each terrain cell centre. The trial's outer three rows are lowered 30, 12 and 4 m
+respectively, to tuck the sheet beneath the coarser ground it was made for. The asset exports no
+sheet, so any future near or far ground comes from the ground data, not from this GLB.
+
+## Surveys
+
+With the original Province tiles in `LIDAR_DIR` (`dtm/*.asc`, `dsm_first/*.asc`), use Python with
+NumPy. Pillow is only for the optional tree diagnostic picture, which stays outside the source
+folders. The TSVs store geographic ETRS89 degrees (latitude first, six decimal places), with
+metre heights to a decimetre. That is output precision, not an accuracy claim.
+
+```sh
+cd models/landmarks/arco-castle
+python3 -IB survey/rock.py  "$LIDAR_DIR" rock.json
+python3 -IB survey/trees.py "$LIDAR_DIR" survey/arco-castle.trees.tsv
+python3 -IB survey/cliff.py "$LIDAR_DIR" survey/arco-castle.cliff.tsv
+python3 -IB survey/test_survey.py
+```
+
+**Trees.** 1,602 tops (92 cypress, 931 olive, 579 round) in the 320 × 310 m survey box. The
+first-return surface minus the terrain gives height above ground. A top is a local maximum of
+2.5–30 m in a square extending 2 m in each direction; ties between eligible cells go south
+first, then west. Masks keep out the castle plans, two roofs north-west of the keep, and two
+boxes over the first houses of the town, all located from the lidar. The cliff mask excludes
+tops within about 4 m of broad steep bands, where the two surfaces disagree. At 60% of the top's height, the script estimates a crown radius from the area above that level.
+A cypress is at least 7 m tall with a radius at most the greater of 1.3 m and 14% of its height.
+An olive is at most 6.5 m tall with a radius at least 1 m. These are estimates for this hill;
+the rest are round. A broad crown can give several tops and a tree under
+another none. The list preserves the trial's corrected selection and exports only location,
+height above ground and kind, not the terrain height.
+
+**Cliff.** Two crest traces, 25 points on the south-east face below the keep's east flank and
+the palace, and 9 continuing along the east face. The ground directly below the keep is stepped;
+the trace starts farther downslope to the east. The script uses the terrain model only: the
+first-return surface disagrees there and is not a source of wall or cliff heights. It looks north
+from N 5087036.25 to 5087084.25 every 2 m from E 646404.25 to 646452.25, then west from E 646478.25
+to 646440.25 every 2 m from N 5087080.25 to 5087096.25. It picks the band with the largest rise,
+using adjacent DTM cells at 60° or steeper, bridging gentle ledges up to 3 m, with at least 2 m
+of run and 10 m of rise. A missing band breaks the trace. The crest cell gives the position and
+top, and the low end of the band gives the foot height. Each trace runs with high ground on its
+left. Blank rows separate traces.
+
+The windows and thresholds were chosen by reading the gradients and profiles here, not fitted
+to a photograph or inferred from the map. Projecting each toe height onto its crest makes an
+approximate face line, not a measurement that the whole face is vertical. The two traces are
+separate at the turn. The southern crest is stepped: about 11 m between samples at its sharpest
+turn, despite 2 m spacing along the grid. The trace is an input to check when reshaping the
+ground, not a replacement for the underlying terrain survey.
+
+## Where the dimensions and colours come from
+
+The source of the measurements is **Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018**
+(Servizio Geologico; 0.5 m terrain and first-return surface models),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original tiles are not included.
+Changes: measured dimensions interpreted as simplified meshes; the terrain reduced to a lower
+sheet for the skirts; surveyed heights and coordinates selected and converted to the lists above.
+No map data was used.
+
+- **Keep:** rectangle 11.7 × 14.1 m, turned 45°. Three walls at 252–255 m (sills about 252.5 m),
+  the north-east wall at 233–235 m with returns at 240–241 m. Outside ground from 224.6 m on the
+  south-west to 234.6 m on the north-east. The roofless inside is at 231.3 m.
+- **Summit tower:** 6.5 × 7.0 m, top 298–300 m, level inside at 292.6 m; the south wall falls to
+  293.5 m for 1.8 m at the broken south-east corner.
+- **Ring wall:** twenty lidar points, tops 285.6–287.7 m, outside ground about 277–283 m.
+- **Long wall:** straight, about 76 m, measured along its length (see the stations in the script).
+  Its height over ground is assumed to be 3 m along the stretch obscured by trees (50–70 m).
+- **Palace:** a 247.0 m level on a four-cornered plan (assumed a roofed room); walls at 250–252 m
+  beside it and on the cliff's edge. The ruin's corner is an 8.9 m wall at 246–248 m over
+  ground at about 229–238 m and a 3.5 m return falling from 246 to 241 m.
+- **By eye from the contributor's photographs of 24 and 26 December 2026:** merlons, openings,
+  broken edges and limestone colours. The south-west view at about 850 m informs the keep's six
+  forked merlons and three rows of openings, the tower's slit and the ring's doorway. The south
+  view at about 510 m informs the keep's south-east openings and the palace openings. Photographs
+  were used as reference only; none is included or traced.
+- **Other estimates:** keep walls 1.5 m thick, summit tower 0.9 m, ring and long wall 0.8 m,
+  palace 0.8 or 1.0 m; merlon thickness and forks; keep's unseen north-west face as on the
+  south-east but without openings. Terrace walls, outlying buildings and a farther-detail mesh
+  are left out.
+
+## Checks and limits
+
+The five feet were rechecked against their terrain cells. The Blender build reports zero open
+edges for each part. In the south and south-west Blender previews on the lidar terrain the keep,
+ring and palace meet the hillside; the long wall is visible on the slope from the south-west.
+That is a check of the assembled file on the survey terrain, not of future ground placement,
+distant ground, collision or frame rate in the game.
