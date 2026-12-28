@@ -2054,6 +2054,27 @@ checksum = "sha256:588e31559e6af9f50522208980ebccbea8df08ce526a6f1130f6dc3cf50f0
 url = "https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda"
 checksum = "sha256:695ba7625e42c1daf7d8bc1182ffa323c3792c56bda054bf29a2a4536b40b039"
 
+[[tools.blender]]
+version = "5.3.1"
+backend = "aqua:blender/blender"
+specifiers = ["5.3.1"]
+
+[tools.blender."platforms.linux-x64"]
+checksum = "sha256:32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe"
+url = "https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+
+[tools.blender."platforms.linux-x64-musl"]
+checksum = "sha256:32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe"
+url = "https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz"
+
+[tools.blender."platforms.macos-arm64"]
+checksum = "sha256:06033f8b57a87dc29cd93ad0046cb9b8aabfdcc7f03414bf31d652670da7288f"
+url = "https://download.blender.org/release/Blender5.3/blender-5.3.1-macos-arm64.dmg"
+
+[tools.blender."platforms.windows-x64"]
+checksum = "sha256:7545c1e6e505297e8ba63d2cd6939daeba6c90c91946a8f6b7ef741e334b8005"
+url = "https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.zip"
+
 [[tools."conda:gdal"]]
 version = "3.13.4"
 backend = "conda:gdal"

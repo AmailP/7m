@@ -31,7 +31,10 @@ says which. The plan is in
 
 ## Building a car
 
-With Blender 5.3.1:
+With Blender 5.3.1, from [blender.org](https://download.blender.org/release/Blender5.3/) or from
+[mise](https://mise.jdx.dev): `mise install` installs the version pinned in `mise.toml`, and `mise run models` runs the
+script below with it (`mise run models --check`, `mise run models piera lepre`). Run by itself, the script takes the
+`blender` on the path, or the one `BLENDER` names:
 
 ```sh
 models/build.sh                 # every car, tree and landmark
