@@ -12,6 +12,7 @@
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.
