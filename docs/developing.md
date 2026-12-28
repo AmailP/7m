@@ -519,6 +519,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
 | `show_toast` | one short line (`text`; longer text is cut at 120 characters) on the driver's screen for `seconds` (1 to 30, default 4), as the game's own messages show; up to six lines at once |
+| `wait_for_note` | the driver's next note, as soon as it is written: its files, its lines and the car's state then; those taken since the last call at once (20 at most), none after `seconds` (25; at most 50). It asks the game's `notes` twice a second, and the other tools wait meanwhile |
 | `show_try_card` | the "Try this" card (`subtitle`, up to 8 `lines`) over the game until the driver closes it |
 
 La Peperina's tyres and engine are one state in the game (parts it keeps,

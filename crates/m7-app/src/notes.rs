@@ -56,6 +56,34 @@ pub fn busy() -> bool {
     BUSY.load(Ordering::SeqCst)
 }
 
+/// How many sets this run has written, and the last few: their files, notes and the car's state
+/// then (`control`'s `notes`).
+static WRITTEN: std::sync::Mutex<(u64, Vec<serde_json::Value>)> = std::sync::Mutex::new((0, Vec::new()));
+/// How many are kept to be told.
+const TOLD: usize = 20;
+
+/// The sets written in this run after the `since`th, oldest first; `run` tells one start of the
+/// game from another.
+pub fn since(since: u64) -> serde_json::Value {
+    let w = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let new = (w.0.saturating_sub(since) as usize).min(w.1.len());
+    serde_json::json!({
+        "run": std::process::id(),
+        "count": w.0,
+        "notes": w.1[w.1.len() - new..],
+    })
+}
+
+/// A set is on disk.
+fn told(note: serde_json::Value) {
+    let mut w = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    w.0 += 1;
+    w.1.push(note);
+    if w.1.len() > TOLD {
+        w.1.remove(0);
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // Pure parts (unit-tested)
 
@@ -358,6 +386,8 @@ struct Out {
     base: String,
     problems: Vec<String>,
     clean_done: bool,
+    /// What is told of the set once it is written (`since`).
+    note: serde_json::Value,
 }
 
 #[derive(Resource, Default)]
@@ -524,7 +554,15 @@ fn notes_update(
                 return;
             }
             let drive = recorder.last_minute();
-            nm.out = Some(write_text(shot, &lines, drive, sim.0.aids.traction));
+            let recorded = drive.is_some();
+            let mut out = write_text(shot, &lines, drive, sim.0.aids.traction);
+            out.note = serde_json::json!({
+                "folder": out.dir.display().to_string(),
+                "files": set_files(&out.base, recorded),
+                "notes": lines,
+                "car": crate::control::status(&sim.0),
+            });
+            nm.out = Some(out);
             nm.phase = Phase::Capture;
             nm.frames = 0;
         }
@@ -593,6 +631,8 @@ fn notes_update(
                 warn!("{msg}");
             }
             ui.toasts.push((msg, now + TOAST_S));
+            out.note["problems"] = serde_json::json!(out.problems);
+            told(std::mem::take(&mut out.note));
             nm.shot = None;
             nm.out = None;
             nm.phase = Phase::Idle;
@@ -607,6 +647,13 @@ fn unfreeze(froze: &mut bool, flags: &mut crate::UiFlags, vt: &mut Time<Virtual>
         vt.unpause();
         freeze_log("resumed", sim);
     }
+}
+
+/// The files of the set `base` (`recorded`: the drive's too).
+fn set_files(base: &str, recorded: bool) -> Vec<String> {
+    let all = [".txt", ".png", "-pins.png", ".csv"];
+    let n = if recorded { 4 } else { 3 };
+    all[..n].iter().map(|end| format!("{base}{end}")).collect()
 }
 
 /// The sidecar's line on the drive's file `csv`, `seconds` long: what replays it.
@@ -632,6 +679,7 @@ fn write_text(shot: &Shot, lines: &[String], drive: Option<(String, f64)>, aids:
         base: stem.clone(),
         problems: Vec::new(),
         clean_done: false,
+        note: serde_json::Value::Null,
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
         out.problems.push(format!("cannot create the folder: {e}"));
@@ -677,6 +725,7 @@ fn write_text(_: &Shot, _: &[String], _: Option<(String, f64)>, _: bool) -> Out 
         base: String::new(),
         problems: vec!["no files in the web build".into()],
         clean_done: true,
+        note: serde_json::Value::Null,
     }
 }
 
@@ -1121,6 +1170,19 @@ mod tests {
             "drive: the 60 s before, replayed by 7m --replay shot-1.csv --raw\n"
         );
         assert!(drive_line("shot-1.csv", 12.0, true).ends_with("--replay shot-1.csv\n"));
+    }
+
+    #[test]
+    fn a_set_written_is_told_once_counted() {
+        let before = since(0)["count"].as_u64().unwrap();
+        for i in 0..TOLD as u64 + 2 {
+            told(serde_json::json!({ "n": i }));
+        }
+        let now = before + TOLD as u64 + 2;
+        assert_eq!(since(now)["count"], now);
+        assert_eq!(since(now)["notes"], serde_json::json!([]));
+        assert_eq!(since(now - 2)["notes"], serde_json::json!([{ "n": TOLD }, { "n": TOLD + 1 }]));
+        assert_eq!(since(0)["notes"].as_array().unwrap().len(), TOLD);
     }
 
     #[test]
