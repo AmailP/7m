@@ -556,7 +556,7 @@ mod tests {
         for (rel, named, put) in [
             ("overrides/ours/models/tree.glb", "overrides/ours/files.txt", "a tref"),
             ("overrides/ours/files.txt", "overrides/ours/files.txt", "a list"),
-            ("overrides/ours/other.ron", "overrides/ours/files.txt", "()"),
+            ("overrides/ours/other.tsv", "overrides/ours/files.txt", "1"),
             ("overrides/ours/notes.txt", "overrides/ours/notes.txt", "of another kind"),
             ("overrides/notes.txt", "overrides/notes.txt", "of no part"),
             ("overrides/LICENCE.txt", "overrides/LICENCE.txt", "an older text"),

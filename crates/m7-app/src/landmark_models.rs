@@ -31,6 +31,11 @@ const PART_TRIANGLES: usize = 3000;
 /// measured for it. A lighter version has fewer than its part, so from far it holds too.)
 const MODEL_TRIANGLES: usize = 6000;
 
+/// How far a part may reach from its foot, seen from above, in its triangles and in its shapes [m]. (Our
+/// choice: what a place can reach is known by it before the model is read. The castle's long wall
+/// reaches 76.4 m, its other parts 4.8 to 22.6.)
+pub(crate) const REACH: f64 = 100.0;
+
 /// How the name of a shape begins.
 const SOLID: &str = "solid_";
 
@@ -402,6 +407,14 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
     }
     // (The turn of a node is not the game's: it would be lost without a word.)
     for n in &model.nodes {
+        let far = n.mesh.pos.iter().map(|p| own(*p));
+        let far = far.map(|p| p[0].hypot(p[2])).fold(0.0, f64::max);
+        if far > REACH {
+            bad.push(format!(
+                "node \"{}\": it reaches {far:.0} m from its foot, a part at most {REACH}",
+                n.name
+            ));
+        }
         if n.at.rotation.xyz().length() > 1e-4 {
             bad.push(format!(
                 "node \"{}\" is turned (apply the turn to its mesh)",
@@ -1051,6 +1064,37 @@ pub(crate) mod tests {
             ("solid_a", O, cube()),
         ];
         assert!(with_lighter(&nodes, &[(0, "far_off".into())]).is_ok());
+    }
+
+    /// The bricks a landmark can reach are known before its model is read.
+    #[test]
+    fn a_part_that_reaches_too_far_is_refused() {
+        let slab = |far: f32| a_box([-1.0, 0.0, -1.0], [1.0, 2.0, far]);
+        let near = REACH as f32 - 0.1;
+        assert!(read(&[("a", O, slab(near)), ("solid_a", O, slab(near))]).is_ok());
+        for nodes in [
+            vec![("a", O, slab(101.0))],
+            vec![("a", O, cube()), ("solid_a", O, slab(101.0))],
+        ] {
+            let e = read(&nodes).err().unwrap();
+            let last = nodes.last().unwrap().0;
+            assert!(
+                e.contains(&format!("node \"{last}\": it reaches 101 m")),
+                "{e}"
+            );
+        }
+        let furthest = |p: &LandmarkPart| {
+            let drawn = [Some(&p.near), p.lighter.as_ref()].into_iter().flatten();
+            let drawn = drawn
+                .flat_map(|d| &d.corners)
+                .map(|c| c[0].hypot(c[2]) as f64);
+            let solid = p.solids.iter().flat_map(|s| &s.outline);
+            let solid = solid.map(|c| c[0].hypot(c[1]));
+            drawn.chain(solid).fold(0.0, f64::max)
+        };
+        for p in &castle().parts {
+            println!("{} reaches {:.1} m from its foot", p.name, furthest(p));
+        }
     }
 
     #[test]

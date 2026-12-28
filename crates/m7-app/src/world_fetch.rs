@@ -38,6 +38,9 @@ use m7_scene::object::{Named, INDEX};
 use m7_scene::overrides;
 use m7_scene::world::is_version_folder;
 
+/// What is said of an object whose bytes are not its own.
+pub const DAMAGED: &str = "damaged or not the object named";
+
 /// `packaging/world.txt`: the bucket's base, when there is one.
 const LIST: &str = include_str!("../../../packaging/world.txt");
 
@@ -612,7 +615,7 @@ mod reading {
                         }
                         return Ok(b);
                     }
-                    Ok(_) => last = "damaged or not the object named".into(),
+                    Ok(_) => last = DAMAGED.into(),
                     Err(Fail::Final(e)) => {
                         last = e;
                         break;
@@ -640,6 +643,12 @@ mod reading {
             let rel = overrides::list_rel(part);
             let all = overrides::list_of(&self.get(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
             all.into_iter().find(|l| l.path == path).ok_or_else(|| format!("{}: not in {rel}", overrides::rel(part, path)))
+        }
+
+        /// Whether the address has given its lists in this run: else the cache's are read, and what is not in it
+        /// is not to be had.
+        pub fn answers(&self) -> bool {
+            !self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date
         }
 
         pub fn source(&self) -> &Source {
