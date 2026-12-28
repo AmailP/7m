@@ -608,138 +608,60 @@ pub(crate) mod tests {
         assert!(start(&mut sim, &w.root, far_away).is_err());
     }
 
-    /// Bricks round Riva and Arco cut from the Busa's scene file (its ground as measured
-    /// taken as finished: nothing here looks at the ground's shape), without and with their
-    /// places listed: G goes round the towns and villages whose brick is there, always the
-    /// same way, the car on a road at each; `--at` takes the listed names, and only those.
+    /// Three made-up places 33 km apart in one region of bricks: G goes round them, always the same way, the car on
+    /// a road at each; `--at` takes the names there are, however they are written, and only those.
     #[test]
     fn g_goes_from_place_to_place_in_a_scene_of_bricks() {
-        use crate::world_bricks as wb;
-        use crate::world_store::World;
-        use m7_scene::{bricks::List as Rows, places::{self, List}};
-        use std::sync::Arc;
-        assert_eq!(places::BRICK_LEVEL, wb::BRICK_LEVEL);
-        assert_eq!(places::REACH, ROAD_REACH);
-        let road = crate::scene::road(SceneId::Busa).unwrap();
-        let f = m7_scene::world::s2frame(&road.scene).unwrap();
-        // What the whole scene lists, and the two bricks of it that are baked.
-        let all = std::env::temp_dir().join(format!("m7-places-{}", std::process::id()));
-        std::fs::remove_dir_all(&all).ok();
-        let every = wb::brick_cells(&road, &f);
-        let put = |root: &std::path::Path, bricks: &[m7_scene::s2cell::Cell]| {
-            let (files, said) = places::lists(root, &f, &road.scene, &road.terrain, bricks).unwrap();
-            println!("{said}");
-            for (rel, b) in files {
-                std::fs::create_dir_all(root.join(&rel).parent().unwrap()).unwrap();
-                std::fs::write(root.join(&rel), b).unwrap();
-            }
-        };
-        put(&all, &every);
-        let list = List::path(every[0].parent(m7_scene::bricks::LIST_LEVEL));
-        let whole = List::from_bytes(&std::fs::read(all.join(&list)).unwrap()).unwrap().places(&[]);
-        let of = |n: &str| whole.iter().find(|p| p.name == n).unwrap();
-        let bricks = [of("Riva del Garda").brick, of("Arco").brick];
-        assert_ne!(bricks[0], bricks[1]);
-        let here: Vec<&Place> = whole.iter().filter(|p| bricks.contains(&p.brick)).collect();
-        let towns: Vec<&str> = here.iter().filter(|p| p.stop).map(|p| p.name.as_str()).collect();
-        let absent = whole.iter().find(|p| p.stop && !bricks.contains(&p.brick)).expect("a place in another brick");
-        assert!(towns.len() >= 2, "{towns:?}");
-
-        let sim_of = |root: &std::path::Path| {
-            let w = Arc::new(World::open(root, None).unwrap());
-            let mut sim = crate::sim::Sim::new();
-            (sim.layout, sim.terrain, sim.scene, sim.world) = (w.layout(), w.terrain.clone(), SceneId::World, Some(w));
-            sim.cars[0].car.set_terrain(sim.terrain.clone());
-            sim.reset_to_start(0);
-            sim
-        };
+        use crate::world_folders::area;
+        assert_eq!(m7_scene::places::BRICK_LEVEL, crate::world_bricks::BRICK_LEVEL);
+        assert_eq!(m7_scene::places::REACH, ROAD_REACH);
+        let root = std::env::temp_dir().join(format!("m7-places-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let names = ["Valfinta", "Montefinto", "Borgofinto"];
+        let made = [(37.2, "town"), (37.5, "village"), (37.8, "village")];
+        let (osm, open): (Vec<_>, Vec<_>) = names.iter().zip(made).map(|(n, (lat, kind))| area([lat, 14.1], n, kind, "Via Lunga")).unzip();
+        m7_osm_format::write(osm.concat(), &root).unwrap();
+        m7_open_format::write(open.concat(), &root).unwrap();
+        let mut sim = sim_in(&root);
+        assert_eq!(sim.world.as_ref().unwrap().areas.len(), 1, "one region");
         let settle = |sim: &mut crate::sim::Sim| {
-            let t0 = std::time::Instant::now();
-            while sim.world_place.is_some() || sim.world_hold {
-                assert!(t0.elapsed().as_secs() < 120, "the ground was not read");
-                sim.advance(0.0, &Default::default());
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            assert!(sim.world_said.is_none(), "{:?}", sim.world_said);
+            standing(sim).unwrap();
             let p = sim.cars[0].car.cg_position();
-            (sim.world.as_ref().unwrap().street_at(p.x, p.z, 50.0, Which::Any).expect("a road by the car"), [p.x, p.z])
+            let on = sim.world.as_ref().unwrap().street_at(p.x, p.z, 50.0, Which::Any).expect("a road by the car");
+            assert!(on.d.abs() < on.at.hw[0].max(on.at.hw[1]), "{} m off the road's middle", on.d);
+            [p.x, p.z]
         };
-        let round = |sim: &mut crate::sim::Sim| -> Vec<String> {
-            (0..crate::scene::stops(sim.world.as_ref().unwrap()).unwrap().len())
-                .map(|_| {
-                    let name = next_place(sim).expect("a place to go to").unwrap();
-                    let (on, _) = settle(sim);
-                    assert!(on.d.abs() < on.at.hw[0].max(on.at.hw[1]), "{name}: {} m off the road's middle", on.d);
-                    name
-                })
-                .collect()
+        let round = |sim: &mut crate::sim::Sim| -> Vec<(String, [f64; 2])> {
+            (0..names.len()).map(|_| (next_place(sim).expect("a place to go to").unwrap(), settle(sim))).collect()
         };
-
-        // Not listed (baked before the lists): the headers' places.
-        let root = all.join("before");
-        wb::bake_road(&road, &road.scene, &f, &root, Some(&bricks)).unwrap();
-        let baked = all.join("baked.places");
-        std::fs::rename(root.join(&list), &baked).unwrap();
-        let mut sim = sim_of(&root);
-        assert!(crate::scene::places(sim.world.as_ref().unwrap()).is_none());
-        // (those near a road: fewer than the list has)
-        let first = round(&mut sim);
-        assert!(first.iter().any(|n| n == "Riva del Garda") && first.iter().any(|n| n == "Arco"), "{first:?}");
-        assert_eq!(round(&mut sim), first);
-        drop(sim);
-
-        // Listed, as the bake of the bricks lists them.
-        let listed = all.join("listed");
-        std::fs::rename(&root, &listed).unwrap();
-        assert!(listed.join(Rows::path(every[0].parent(5))).is_file());
-        std::fs::rename(&baked, listed.join(&list)).unwrap();
-        let mut sim = sim_of(&listed);
-        let names = sim.start_names();
-        assert_eq!(names, here.iter().map(|p| p.name.clone()).collect::<Vec<_>>());
         let a = round(&mut sim);
-        // (every one once, in the list's order from where it began; the same again)
-        let k = towns.iter().position(|t| *t == a[0]).unwrap();
-        assert_eq!(a, towns.iter().cycle().skip(k).take(towns.len()).map(|t| t.to_string()).collect::<Vec<_>>());
-        assert_eq!(round(&mut sim), a);
-        // By name: where the scene file puts the car, facing the same way.
-        let mut pack = crate::sim::Sim::new();
-        pack.set_scene(SceneId::Busa).unwrap();
-        for p in &here {
-            sim.set_start(0, &p.name.to_uppercase()).unwrap();
-            pack.set_start(0, &p.name).unwrap();
-            let (_, q) = settle(&mut sim);
-            let (a, b) = (sim.cars[0].car.chassis_pose(), pack.cars[0].car.chassis_pose());
-            assert!((a.translation.vector - b.translation.vector).norm() < 0.01, "{}: {q:?} against {:?}", p.name, b.translation);
-            assert!(a.rotation.angle_to(&b.rotation) < 1e-3, "{}", p.name);
+        let mut all: Vec<&str> = a.iter().map(|p| p.0.as_str()).collect();
+        all.sort();
+        assert_eq!(all, ["Borgofinto", "Montefinto", "Valfinta"], "every one once");
+        let same = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1.0;
+        let b = round(&mut sim);
+        assert!(a.iter().zip(&b).all(|(p, q)| p.0 == q.0 && same(p.1, q.1)), "{a:?} {b:?}");
+        for (n, p) in &a {
+            sim.set_start(0, &n.to_uppercase()).unwrap();
+            let q = settle(&mut sim);
+            assert!(same(*p, q), "{n}: by its name at {q:?}, by G at {p:?}");
         }
-        // A place the car could not be put at (its start dropped, the car where it was), or
-        // one refused at once: G goes on from it, not to it again.
+        // A place the car could not be put at (its start dropped, the car where it was): G goes on
+        // from it, not to it again.
+        let k = |n: &str| a.iter().position(|p| p.0 == n).unwrap();
         let gone = next_place(&mut sim).unwrap().unwrap();
         settle(&mut sim);
-        let k = towns.iter().position(|t| *t == gone).unwrap();
         sim.cars[0].start_at = None;
-        let q = m7_scene::s2cell::xyz_of_latlon(of(&a[0]).at[0], of(&a[0]).at[1]);
-        let q = f.local_of(q);
-        sim.teleport(0, q, 0.0);
-        assert_eq!(next_place(&mut sim).unwrap().unwrap(), towns[(k + 1) % towns.len()]);
+        sim.teleport(0, a[0].1, 0.0);
+        assert_eq!(next_place(&mut sim).unwrap().unwrap(), a[(k(&gone) + 1) % 3].0);
         settle(&mut sim);
-        let e = sim.set_start(0, &absent.name).unwrap_err();
-        assert!(e.contains("Arco") && !e.contains(&format!("{},", absent.name)), "{e}");
-        assert!(sim.set_start(0, "1000").is_ok(), "a station still");
+        let e = sim.set_start(0, "Cittafinta").unwrap_err();
+        assert!(e.contains("Montefinto") && e.contains("Valfinta"), "{e}");
+        // (a station is counted along a route, which these bricks do not list: said in words)
+        let e = sim.set_start(0, "1000").unwrap_err();
+        assert!(e.contains("no route"), "{e}");
         drop(sim);
-
-        // Listed for one brick only (the other baked before the lists): both are offered.
-        let part = all.join("part");
-        std::fs::rename(&listed, &part).unwrap();
-        std::fs::remove_file(part.join(&list)).unwrap();
-        put(&part, &bricks[..1]);
-        let mut sim = sim_of(&part);
-        let mut got = round(&mut sim);
-        let mut want = first.clone();
-        (got.sort(), want.sort());
-        assert_eq!(got, want);
-        drop(sim);
-        std::fs::remove_dir_all(&all).ok();
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// A simulation in the first area of the bricks at `root`.

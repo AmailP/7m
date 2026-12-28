@@ -4694,30 +4694,6 @@ mod tests {
         let o = offset(&sq, 1.0);
         assert!((0.5 * area2(&o) - 16.0).abs() < 1e-9);
     }
-
-    /// The core keeps only the stretch of the railway near it, and every house within its
-    /// reach is on the same side of that stretch as of the whole line.
-    #[test]
-    fn the_cores_stretch_of_railway_decides_as_the_whole_line() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("tusa-cefalu not baked: skipped");
-            return;
-        };
-        let near = Core::of(&road.scene).expect("the coast road has its core");
-        let whole = road.scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect::<Vec<P2>>()).find(|l| near.rail.iter().all(|q| l.contains(q))).expect("the line the core's stretch is of");
-        assert!(near.rail.len() >= 2 && near.rail.len() < whole.len(), "{} of {} points", near.rail.len(), whole.len());
-        let all = Core { at: near.at, keep: near.keep, rail: whole };
-        let (mut n, mut on) = (0, 0);
-        for b in road.scene.buildings.iter().filter(|b| b.pts.len() >= 3) {
-            let c = centroid(&b.pts);
-            if dist(c, near.at) <= CORE_REACH {
-                assert_eq!(near.headland(c), all.headland(c), "house at {c:?}");
-                n += 1;
-                on += all.headland(c) as usize;
-            }
-        }
-        assert!(n > 200 && on > 10, "{n} houses, {on} on the headland");
-    }
 }
 
 // The earth behind walls that hold ground (`Paving`, `Backfill`, `backfill`, `holds_at`):

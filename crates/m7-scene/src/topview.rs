@@ -1,6 +1,6 @@
 //! Pictures of the world scene from straight above, one for an S2 cell: the globe's map
 //! (docs/superpowers/specs/2026-12-19-world-globe-design.md, 11). Made at bake time from
-//! the world's own picture objects (`meshfile`), so the map shows what the game draws:
+//! the world's own picture objects (`picture`), so the map shows what the game draws:
 //! the ground's colours, roads, roofs, trees, the lakes.
 //!
 //! A picture is `size` by `size` pixels over the cell's own (s, t) square: column `i` is
@@ -27,7 +27,7 @@
 //! pictures were made ([`Made`]) and from which bricks.
 
 use crate::format::fnv1a;
-use crate::meshfile::{MeshObject, Part};
+use crate::picture::{MeshObject, Part};
 use crate::s2cell::{face_uv, uv_to_st, Cell};
 use crate::s2frame::S2Frame;
 
@@ -513,7 +513,7 @@ impl Canvas {
 mod tests {
     use super::*;
     use crate::geo::Tangent;
-    use crate::meshfile::{quantise_normal, Kind};
+    use crate::picture::{quantise_normal, Kind};
 
     fn busa() -> (S2Frame, Cell) {
         let f = S2Frame::of(&Tangent::new(45.885, 10.842));

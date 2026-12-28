@@ -8,7 +8,7 @@
 //! by), and the ground's own triangles (the terrain mesh and the shallow-water band) are
 //! clipped to the cells they cross (`chunk_pieces`). A skirt hangs `SKIRT_DEPTH` under every
 //! edge of a cell's ground, for the seam with a coarser object shown beside it. A cell is a
-//! picture object (`m7_scene::meshfile`, `cell_object`); the distant view's cells are
+//! picture object (`m7_scene::picture`, `cell_object`); the distant view's cells are
 //! patches of ground on a coarser lattice (`distant_object`).
 //!
 //! What the picture holds is what the game draws of the scene, partitioned: no triangle is
@@ -18,14 +18,14 @@
 use crate::meshes::MeshBuilder;
 use crate::road_view::{self, Call, GridPiece, Split, Tiles, CHUNK};
 use crate::scene::RoadScene;
-use m7_scene::meshfile::{self, Kind, MeshObject, Part};
+use m7_scene::picture::{self, Kind, MeshObject, Part};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::sync::Arc;
 
-/// The chunks' S2 level (267 x 230 m at the Busa).
+/// The chunks' S2 level (about 270 x 230 m in Sicily).
 pub const CHUNK_LEVEL: u8 = 15;
 /// Depth of the skirt under a cell's ground edge [m].
 pub const SKIRT_DEPTH: f64 = 20.0;
@@ -279,14 +279,14 @@ fn object(f: &S2Frame, cell: Cell, kind: Kind, c: CellOut) -> MeshObject {
     let grids = c
         .grids
         .iter()
-        .map(|g| meshfile::GridRec { ax: g.ax, az: g.az, res: g.res, n: g.n as u8, hs: g.hs.clone(), tris: g.tris.iter().map(|&(i, col)| (i as u16, meshfile::quantise_colour(col))).collect(), skirts: g.skirts.iter().map(|&(e, d)| (e as u16, d)).collect() })
+        .map(|g| picture::GridRec { ax: g.ax, az: g.az, res: g.res, n: g.n as u8, hs: g.hs.clone(), tris: g.tris.iter().map(|&(i, col)| (i as u16, picture::quantise_colour(col))).collect(), skirts: g.skirts.iter().map(|&(e, d)| (e as u16, d)).collect() })
         .collect();
     let calls = c
         .calls
         .iter()
         .map(|(layer, call)| {
             let (kind, words) = call.to_words();
-            meshfile::CallRec { group: crate::stream::layer_group(*layer), kind, words }
+            picture::CallRec { group: crate::stream::layer_group(*layer), kind, words }
         })
         .collect();
     MeshObject { cell, kind, reference, parts, grids, calls, kids: Vec::new() }
@@ -308,9 +308,9 @@ fn add_part(parts: &mut Vec<Part>, group: u8, b: &MeshBuilder, reference: [f64; 
         for k in 0..3 {
             let p = b.pos[3 * t + k];
             part.pos.push([p[0] - off[0], p[1], p[2] - off[1]]);
-            part.col.push(meshfile::quantise_colour(b.col[3 * t + k]));
+            part.col.push(picture::quantise_colour(b.col[3 * t + k]));
         }
-        part.nor.push(meshfile::quantise_normal(b.nor[3 * t]));
+        part.nor.push(picture::quantise_normal(b.nor[3 * t]));
     }
 }
 
@@ -387,23 +387,6 @@ pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t
     let o = object(f, cell, kind, c);
     let stored = o.triangles() + o.grids.iter().map(|g| g.tris.len() + 2 * g.skirts.len()).sum::<usize>();
     (stored > 0 || !o.calls.is_empty()).then_some((o, stored))
-}
-
-#[cfg(test)]
-/// A whole baked scene read as the game reads a road scene, with
-/// its frame.
-pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), String> {
-    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let scene = m7_scene::Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-    let id = crate::scene::FileId::of_bytes(&bytes);
-    drop(bytes);
-    if scene.world.tile.is_some() {
-        return Err(format!("{}: a tile, not a whole scene", file.display()));
-    }
-    let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: no frame in it", file.display()))?;
-    let face = f.cell(0.0, 0.0, CHUNK_LEVEL).face;
-    let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-    Ok((RoadScene { scene: scene.into(), terrain, path: file.to_path_buf(), file: id }, f, face))
 }
 
 /// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond
@@ -559,9 +542,9 @@ fn part_of(b: &MeshBuilder, r: [f64; 3], part: &mut Part) {
         for k in 0..3 {
             let p = b.pos[3 * t + k];
             part.pos.push([p[0] - off[0], p[1], p[2] - off[1]]);
-            part.col.push(meshfile::quantise_colour(b.col[3 * t + k]));
+            part.col.push(picture::quantise_colour(b.col[3 * t + k]));
         }
-        part.nor.push(meshfile::quantise_normal(b.nor[3 * t]));
+        part.nor.push(picture::quantise_normal(b.nor[3 * t]));
     }
 }
 
@@ -670,22 +653,23 @@ mod tests {
     use super::*;
     use crate::meshes::{wx, wz};
 
-    /// The baked Busa, if at hand (`$M7_SCENES/busa.m7scene`).
-    fn busa_area() -> Option<&'static (RoadScene, S2Frame, u8)> {
-        static A: std::sync::OnceLock<Option<(RoadScene, S2Frame, u8)>> = std::sync::OnceLock::new();
-        A.get_or_init(|| {
-            let dir = std::env::var("M7_SCENES").ok()?;
-            load_area(&std::path::Path::new(&dir).join("busa.m7scene")).ok()
-        })
-        .as_ref()
+    /// The made-up town (`made::town`: streets in setts and in asphalt, a square, crossings, a wall), its frame
+    /// and face.
+    fn town() -> (RoadScene, S2Frame, u8) {
+        let of = crate::made::town();
+        (RoadScene::made(of), m7_scene::world::s2frame(&of.0).unwrap(), crate::made::cell().face)
     }
 
-    /// The middle of the scene's 2 m ground [m] and the square chunk holding it: the tests
-    /// below look round it (the scene lies far from its frame's origin).
-    fn middle(road: &RoadScene) -> ([f64; 2], (i32, i32)) {
-        let g = road.terrain.grid();
-        let m = [0.5 * (g.x0 + g.x_max()), 0.5 * (g.z0 + g.z_max())];
-        (m, ((m[0] / CHUNK).floor() as i32, (m[1] / CHUNK).floor() as i32))
+    /// The middle of the town [m]: the tests below look round it (it lies far from its frame's origin).
+    fn middle() -> [f64; 2] {
+        crate::made::middle(crate::made::cell())
+    }
+
+    /// The square chunks over the town's streets.
+    fn chunks() -> impl Iterator<Item = (i32, i32)> {
+        let k = |v: f64| (v / CHUNK).floor() as i32;
+        let m = middle();
+        (k(m[1] - 200.0)..=k(m[1] + 360.0)).flat_map(move |j| (k(m[0] - 100.0)..=k(m[0] + 300.0)).map(move |i| (i, j)))
     }
 
     #[test]
@@ -726,19 +710,17 @@ mod tests {
 
     #[test]
     fn the_picture_is_the_game_s_partitioned() {
-        // For square chunks of the Busa area, at both geometries: every triangle the game
+        // For the square chunks of a made-up town, at both geometries: every triangle the game
         // builds for the chunk is in the split build, once (the ground's before clipping,
         // the records drawn). At the low one a road's and a square's pieces across a border are
         // drawn in their finest (`Tiles::apart`), and the two builds have different borders,
         // the square's and the cells': here both are given both (`Tiles::with_borders`). And
         // the clipped ground covers what the game's did (plan area) with every piece inside
         // its cell.
-        let Some((road, f, face)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
+        let (road, f, face) = town();
+        let (road, f) = (&road, &f);
         let key = |p: [f32; 3], c: [f32; 4]| (p.map(f32::to_bits), c.map(f32::to_bits));
-        let (m, mid) = middle(road);
+        let m = middle();
         // (measured from a brick's corner, as the game's pictures are: `build_origin`)
         let _back = crate::meshes::origin_from(build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL)));
         for low in [true, false] {
@@ -746,12 +728,11 @@ mod tests {
             road_view::LOW_HERE.with(|c| c.set(low));
             let sh = road_view::shared(&road.terrain, &road.scene);
             let (mut tris, mut ground_area, mut records) = (0usize, 0.0f64, (0usize, 0usize));
-            for n in 0..24i32 {
-                let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
+            for k in chunks() {
                 let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
                 let game = road_view::chunk_tiles(road, &sh, k, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]).with_borders(f, CHUNK_LEVEL));
                 let want: Vec<_> = game.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
-                let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: *face, level: CHUNK_LEVEL }).with_borders(f, CHUNK_LEVEL));
+                let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: face, level: CHUNK_LEVEL }).with_borders(f, CHUNK_LEVEL));
                 let mut ground = split.take_ground();
                 let grids = split.take_grids();
                 let calls = split.take_calls();
@@ -787,10 +768,10 @@ mod tests {
                 // The ground clipped: same plan area, every piece inside its cell.
                 let a0: f64 = ground.values().map(plan).sum();
                 assert!(gb_area <= a0);
-                let pieces = chunk_pieces(road, &sh, k, f, *face, CHUNK_LEVEL);
+                let pieces = chunk_pieces(road, &sh, k, f, face, CHUNK_LEVEL);
                 let mut a1 = 0.0;
                 for ((i, j), co) in &pieces {
-                    let c = Cell { face: *face, level: CHUNK_LEVEL, i: *i, j: *j };
+                    let c = Cell { face: face, level: CHUNK_LEVEL, i: *i, j: *j };
                     let mut check = |b: &MeshBuilder| {
                         for t in 0..b.pos.len() / 3 {
                             let tri: [V; 3] = std::array::from_fn(|q| { let p = b.pos[3 * t + q]; [wx(p[0]), 0.0, wz(p[2]), 0.0, 0.0, 0.0, 0.0] });
@@ -819,7 +800,7 @@ mod tests {
                 ground_area += a0;
             }
             eprintln!(
-                "{} geometry: {tris} triangles of 24 chunks the same ({} as grid records, {} drawing calls); {:.2} km2 of ground clipped to cells",
+                "{} geometry: {tris} triangles the same ({} as grid records, {} drawing calls); {:.2} km2 of ground clipped to cells",
                 if low { "low" } else { "full" },
                 records.0,
                 records.1,
@@ -830,7 +811,7 @@ mod tests {
     }
 
     /// The pieces drawn finer because they lie across a border (`Tiles::apart`) leave no hole
-    /// and lie on nothing drawn already. For the same chunks at the low geometry, with the
+    /// and lie on nothing drawn already. For the same town at the low geometry, with the
     /// cells' borders and without: only roads' and squares' surfaces change, none of the new
     /// pieces is there twice, and over every point of what changed lie as many surfaces as
     /// with the coarse pieces or with the full geometry's (the two outlines differ by a
@@ -841,10 +822,8 @@ mod tests {
         const STEP: f64 = 0.25; // between the points looked at [m]: half a square's lattice cell
         const EDGE: f64 = 0.005; // a point so near a triangle's edge is left out [m]
         const BIN: f64 = 4.0;
-        let Some((road, f, _)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
+        let (road, f, _) = town();
+        let (road, f) = (&road, &f);
         let surfaces = [1, crate::junction_view::LAYER_JUNCTION, road_view::LAYER_SETTS];
         type Tri = (u8, [[u32; 3]; 3], [[u32; 4]; 3]);
         let tris = |t: Tiles| {
@@ -904,7 +883,7 @@ mod tests {
             }
             Some(n)
         };
-        let (m, mid) = middle(road);
+        let m = middle();
         let _back = crate::meshes::origin_from(build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL)));
         let shared = [true, false].map(|low| {
             road_view::LOW_HERE.with(|c| c.set(low));
@@ -912,8 +891,7 @@ mod tests {
         });
         let (mut changed, mut looked, mut open) = (BTreeMap::<u8, usize>::new(), 0, 0);
         let (mut twice, mut wrong) = (Vec::new(), Vec::new());
-        for n in 0..24i32 {
-            let k = (mid.0 - 8 + (n % 6) * 3, mid.1 - 9 + (n / 6) * 5);
+        for k in chunks() {
             let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
             let build = |low: bool, borders: bool| {
                 road_view::LOW_HERE.with(|c| c.set(low));
@@ -959,14 +937,12 @@ mod tests {
     }
 
     #[test]
-    fn objects_draw_what_the_bake_had() {
-        // Cells of square chunks of the Busa, at both geometries: the object written with
-        // its records, read back and drawn (`expand`, as the game reads it) holds the same
-        // triangles as the object with every record drawn at bake time, to the bit.
-        let Some((road, f, face)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
+    fn an_objects_records_draw_its_triangles() {
+        // Cells of a made-up town's square chunks, at both geometries: an object's records
+        // drawn (`expand`, as the game does) are the same triangles as the object with every record drawn
+        // as it was built, to the bit.
+        let (road, f, face) = town();
+        let (road, f) = (&road, &f);
         let tri_keys = |o: &MeshObject| {
             let mut v: Vec<(u8, [u32; 9], [i16; 3], [[u8; 4]; 3])> = o
                 .parts
@@ -976,19 +952,18 @@ mod tests {
             v.sort();
             v
         };
-        let (m, mid) = middle(road);
+        let m = middle();
         let origin = build_origin(f, f.cell(m[0], m[1], CHUNK_LEVEL));
         let _back = crate::meshes::origin_from(origin);
         for low in [true, false] {
             road_view::LOW_HERE.with(|c| c.set(low));
             let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
             let sh = road_view::shared(&road.terrain, &road.scene);
-            let (mut cells, mut tris, mut bytes) = (0, 0, (0usize, 0usize));
-            for n in 0..6i32 {
-                let k = (mid.0 - 5 + n * 2, mid.1 - 3 + n);
-                for ((i, j), co) in chunk_pieces(road, &sh, k, f, *face, CHUNK_LEVEL) {
-                    let cell = Cell { face: *face, level: CHUNK_LEVEL, i, j };
-                    // (every record drawn now, as the bake stored them before)
+            let (mut cells, mut tris) = (0, 0);
+            for k in chunks() {
+                for ((i, j), co) in chunk_pieces(road, &sh, k, f, face, CHUNK_LEVEL) {
+                    let cell = Cell { face: face, level: CHUNK_LEVEL, i, j };
+                    // (every record drawn as it is built)
                     let mut raw = CellOut { layers: co.layers.iter().map(|(l, b)| (*l, copy(b))).collect(), ..Default::default() };
                     for g in &co.grids {
                         g.draw(raw.layers.entry(0).or_insert_with(MeshBuilder::new));
@@ -997,35 +972,28 @@ mod tests {
                         c.draw(raw.layers.entry(*l).or_insert_with(MeshBuilder::new));
                     }
                     let want = object(f, cell, kind, raw);
-                    let o = object(f, cell, kind, co);
-                    let b = o.to_bytes();
-                    let mut back = MeshObject::from_bytes(&b).unwrap();
-                    assert_eq!(back, o);
-                    assert_eq!(expand(&mut back, origin), 0);
-                    let (a, c) = (tri_keys(&want), tri_keys(&back));
+                    let mut o = object(f, cell, kind, co);
+                    assert_eq!(expand(&mut o, origin), 0);
+                    let (a, c) = (tri_keys(&want), tri_keys(&o));
                     assert_eq!(a.len(), c.len(), "cell {cell}");
-                    assert!(a == c, "cell {cell}: drawn from its records, not the triangles the bake had");
+                    assert!(a == c, "cell {cell}: drawn from its records, not its triangles");
                     cells += 1;
                     tris += a.len();
-                    bytes.0 += want.to_bytes().len();
-                    bytes.1 += b.len();
                 }
             }
-            eprintln!("{} geometry: {cells} cells, {tris} triangles the same; objects {:.2} MB with records, {:.2} MB as triangles", kind.name(), bytes.1 as f64 / 1e6, bytes.0 as f64 / 1e6);
+            eprintln!("{} geometry: {cells} cells, {tris} triangles the same", kind.name());
         }
         road_view::LOW_HERE.with(|c| c.set(false));
     }
 
     #[test]
     fn distant_patches_cover_their_cells_and_meet() {
-        // Mid patches (64 m lattice) of chunk cells and far patches (256 m) of mid cells on
-        // the Busa (no sea: every cell is covered): the ground's plan area is the cell's,
+        // Mid patches (64 m lattice) of chunk cells and far patches (256 m) of mid cells of
+        // a made-up place (no sea: every cell is covered): the ground's plan area is the cell's,
         // and two neighbours have the same points on their shared edge, to the bit.
-        let Some((road, f, _)) = busa_area() else {
-            eprintln!("busa.m7scene not in $M7_SCENES: skipped");
-            return;
-        };
-        let (m, _) = middle(road);
+        let (road, f, _) = town();
+        let (road, f) = (&road, &f);
+        let m = middle();
         for (cell, level) in [(MID_CELL, CHUNK_LEVEL), (FAR_CELL, MID_LEVEL)] {
             let land = Land { road, cell, gaps: false };
             let a = f.cell(m[0] + 150.0, m[1] - 80.0, level);

@@ -2877,8 +2877,7 @@ mod tests {
         assert!(run.arming.is_none());
     }
 
-    /// Go across scenes, one rule for every row: from the lot to the coast road's box
-    /// (the scene loaded), back to the yard's box on the lot. An entry with a box and no
+    /// Go to the yard's box on the lot, from the start and from beside it. An entry with a box and no
     /// course has no run anywhere: refused in plain words, as a ground that is no scene of
     /// the game is, and nothing moves.
     #[test]
@@ -2904,17 +2903,6 @@ mod tests {
         assert!(go(&mut r, &mut sim, &lost).is_err());
         assert!(sim.in_lot());
         assert_eq!(observe(&sim).pos, before);
-        // (the coast's box is on the baked road: `M7_SCENES`)
-        if !crate::scene::SceneId::TusaCefalu.available() {
-            eprintln!("no baked coast road (M7_SCENES): Go's test to the coast is skipped");
-            return;
-        }
-        // To the coast road.
-        go(&mut r, &mut sim, &entry("coast")).unwrap();
-        assert_eq!(sim.scene, crate::scene::SceneId::TusaCefalu);
-        assert!(near(&sim, &entry("coast")) < 0.05);
-        run_for(&mut r, &mut sim, 1.0 + courses::CONE_FADE_S);
-        assert_eq!(accepted(&r, Place::Coast), 0.0, "nothing started");
         // A box and no course yet: refused, nothing moves.
         let mut only = entry("coast");
         only.id = "box-only".into();
@@ -2923,7 +2911,7 @@ mod tests {
         assert_eq!(go(&mut r, &mut sim, &only), Err(no_run_text(&only)));
         assert_eq!(go_refused(&r, &sim, &only), Some(no_run_text(&only)));
         assert_eq!(observe(&sim).pos, before);
-        // Back to the lot, to the yard.
+        // Again to the yard.
         go(&mut r, &mut sim, &entry("yard")).unwrap();
         assert!(sim.in_lot());
         assert!(near(&sim, &entry("yard")) < 0.05);
@@ -3208,9 +3196,8 @@ mod tests {
         assert_eq!(cones_out(&r, Place::Yard), None);
         assert!(lot_out(&sim), "back in the lot");
         // On a road and back: as at the start.
-        if sim.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
-            sim.set_scene(crate::scene::SceneId::Lot).unwrap();
-        }
+        to_a_road(&mut sim);
+        sim.set_scene(crate::scene::SceneId::Lot).unwrap();
         assert!(lot_out(&sim), "after a scene change");
         let n = sim.layout.lot_cones;
         assert!(sim.cones_out[n..].iter().all(|o| !*o));
@@ -3628,17 +3615,21 @@ mod tests {
         let mut fresh = runs();
         build_courses(&mut fresh, &sim);
         assert!(fresh.hud.is_empty());
-        // Through `step` on a baked road (skipped without the scene).
+        // Through `step` on a road.
         let mut r = runs();
         let mut sim = crate::sim::Sim::new();
         run_for(&mut r, &mut sim, 0.05);
-        if sim.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
-            sim.tick(&Default::default());
-            step(&mut r, &mut sim, false);
-            assert_eq!(r.hud, [HudEvent::Clear]);
-        } else {
-            eprintln!("road not baked: the step half skipped");
-        }
+        to_a_road(&mut sim);
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.hud, [HudEvent::Clear]);
+    }
+
+    /// Into a made-up world of bricks, with no run on its ground.
+    fn to_a_road(sim: &mut crate::sim::Sim) {
+        let root = crate::world_folders::country();
+        let region = crate::sim::area_named(root, crate::world_folders::VILLAGES[0]).unwrap();
+        sim.set_world_at(root, &region).unwrap();
     }
 
     /// The restart mid-visit: the cards showing cleared, then the visit's summary, once.

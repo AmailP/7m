@@ -169,6 +169,8 @@ mod place;
 #[cfg(test)]
 #[path = "../../m7-scene/tests/made/mod.rs"]
 mod made;
+#[cfg(test)]
+mod made_run;
 mod road_board;
 mod road_course;
 #[cfg(test)]

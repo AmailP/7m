@@ -459,7 +459,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::{area, made_up};
+pub(crate) use tests::{area, country, made_up, set_of, VILLAGES};
 
 #[cfg(test)]
 mod tests {
@@ -702,6 +702,36 @@ mod tests {
         let nodes = Nodes::of([all[0] - 1, all[1] - 1, all[2] + 1, all[3] + 1], |i, k| (f.cell(i as f64 * NODE, k as f64 * NODE, c.level) == c).then_some(10_000));
         let ground = Ground { nodes, ..Default::default() };
         (vec![near.object(Osm::Map, c), far.object(Osm::Far, nine)], vec![ground.object(c), far_of(c, 100), far_of(nine, 100)])
+    }
+
+    /// The two villages of [`country`].
+    pub(crate) const VILLAGES: [&str; 2] = ["Montefinto", "Pianfinta"];
+
+    /// The made-up open country (`made::country`) as a set of two folders, written once a run, with a
+    /// village at each end of its main road: a world to be driven in.
+    pub(crate) fn country() -> &'static Path {
+        use m7_osm_format::{key, Place};
+        static SET: OnceLock<PathBuf> = OnceLock::new();
+        SET.get_or_init(|| {
+            let (mut map, ground) = crate::made::country_records();
+            let m = crate::made::middle(crate::made::cell());
+            map.texts = vec!["Via Lunga".into()];
+            map.roads[0].ways.iter_mut().for_each(|w| w.tags.set(key::NAME, 0));
+            map.places = VILLAGES.iter().zip([-800.0, 700.0]).map(|(n, x)| Place { name: n.to_string(), kind: "village".into(), at: [m[0] + x, m[1] + 40.0].map(|v| (v * 100.0).round() as i32) }).collect();
+            set_of("country", map, ground)
+        })
+    }
+
+    /// A made-up brick (`made::cell`, its ground from far 30 m up) as a set of two folders.
+    pub(crate) fn set_of(name: &str, map: m7_osm_format::Brick, ground: m7_open_format::Ground) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("7m-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let c = crate::made::cell();
+        let nine = c.parent(m7_osm_format::FAR_LEVEL);
+        let far = Map { places: map.places.clone(), ..Default::default() };
+        m7_osm_format::write(vec![map.object(Osm::Map, c), far.object(Osm::Far, nine)], &root).unwrap();
+        m7_open_format::write(vec![ground.object(c), far_of(c, 30), far_of(nine, 30)], &root).unwrap();
+        root
     }
 
     /// Areas the game has never heard of, in two parts of the earth: the folder alone says what they are

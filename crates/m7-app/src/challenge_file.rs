@@ -636,6 +636,10 @@ pub fn built_in(id: &str) -> Option<&'static str> {
 /// A challenge's file: the user's copy if there is one, else the game's own; its name (as
 /// errors give it) and its text.
 pub fn load(id: &str) -> Option<(String, String)> {
+    #[cfg(test)]
+    if let Some(made) = crate::made_run::file().filter(|_| id == crate::road_course::PLACE.key) {
+        return Some(made);
+    }
     let user = user_file(id);
     if let Ok(text) = crate::store::read_to_string(&user) {
         return Some((user.display().to_string(), text));

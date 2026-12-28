@@ -32,7 +32,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::mesh::PrimitiveTopology;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use m7_scene::meshfile::{Kind, MeshObject};
+use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -206,7 +206,7 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
         }
         let mut out = Vec::new();
         for (place, pictures) in places {
-            let mut one: BTreeMap<u8, m7_scene::meshfile::Part> = BTreeMap::new();
+            let mut one: BTreeMap<u8, m7_scene::picture::Part> = BTreeMap::new();
             for mut o in pictures {
                 crate::world_bake::expand(&mut o, origin);
                 let off = [0, 2].map(|a| (o.reference[a] - at[a]) as f32);
@@ -218,7 +218,7 @@ pub(crate) fn cut_read(b: &crate::world_bricks::Bricks, c: Cell, origin: [f64; 2
                     to.uv.extend(p.uv);
                 }
             }
-            let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::meshfile::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
+            let o = MeshObject { cell: c, kind: Kind::ChunkFull, reference: at, parts: one.into_iter().map(|(group, p)| m7_scene::picture::Part { group, ..p }).collect(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() };
             let list = (0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, _)| (o.parts[k].group, m, n))).collect();
             out.extend(crate::stream::merge_place(&place, list, preset, town).into_iter().map(|(g, m, n)| (place.clone(), g, m, n)));
         }

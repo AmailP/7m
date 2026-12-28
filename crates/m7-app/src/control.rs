@@ -1474,9 +1474,10 @@ mod tests {
         assert_eq!(v["builtin"], json!(["drift"]));
         let _ = std::fs::remove_dir_all(&dir);
 
-        // The hint: road scene + default setup only (needs a baked road scene).
-        let mut s = sim();
-        if s.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
+        // The hint: on a road with the default setup only.
+        assert!(road_setup_hint(&sim()).is_none(), "on the lot");
+        let mut s = crate::road_bricks_tests::in_world(crate::world_folders::country(), None);
+        {
             assert!(road_setup_hint(&s).unwrap().contains("'road'"));
             let mut toasts = Vec::new();
             let mut ctx = Ctx {

@@ -496,7 +496,7 @@ Points that hold the design together:
   (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
   their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
   (`Tiles::lay_setts`). A scene file's chunks and a brick's pictures carry the places alike
-  (`meshfile::Part::uv`) and are drawn with one material (`setts_view::Look`).
+  (`picture::Part::uv`) and are drawn with one material (`setts_view::Look`).
 - **One list of what a drive changes.** The scene is as it was baked; what any car has changed
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
   contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as

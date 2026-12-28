@@ -208,70 +208,76 @@ fn beside(road: &[(f64, P2)], p: P2) -> Option<(f64, f64)> {
 pub fn country() -> &'static (Scene, Arc<SceneTerrain>) {
     static COUNTRY: OnceLock<(Scene, Arc<SceneTerrain>)> = OnceLock::new();
     COUNTRY.get_or_init(|| {
-        let m = middle(cell());
-        let twice = bends();
-        let height = |p: P2| {
-            let (x, z) = (p[0] - m[0], p[1] - m[1]);
-            let step = |d: f64| (d - 4.6).clamp(0.0, 1.0);
-            if let Some((u, d)) = beside(&twice, [x, z]) {
-                return Some(if BRIDGE.contains(&u) {
-                    24.0
-                } else if d < 0.0 && u < BRIDGE.start - 2.0 {
-                    30.0 + 5.0 * step(-d)
-                } else if d > 0.0 {
-                    30.0 - 4.0 * step(d)
-                } else {
-                    30.0
-                });
-            }
-            Some(if (-900.0..-500.0).contains(&x) || (910.0..980.0).contains(&x) {
-                30.0 - 4.0 * step(z)
-            } else if (-312.0..-168.0).contains(&x) {
-                15.0
-            } else if (208.0..472.0).contains(&x) {
-                70.0
-            } else if (600.0..900.0).contains(&x) {
-                30.0 + 4.0 * step(-z)
-            } else {
-                30.0
-            })
-        };
-        let straight = |id: u32, a: P2, long: i32, ways: Vec<Stretch>| {
-            let mut r = through(id, &(0..=long / 20).map(|i| [m[0] + a[0] + 20.0 * i as f64, m[1] + a[1]]).collect::<Vec<_>>());
-            r.ways = ways;
-            r
-        };
-        let of = |from: u32, id: u64, kind: u8, t: &[(u8, i32)]| Stretch { from, id, kind, tags: tags(t) };
-        let main = |from: u32, t: &[(u8, i32)]| of(from, 100 + from as u64, way::PRIMARY, &[&[(key::WIDTH, 700)], t].concat());
-        let lane = vec![of(0, 2, way::RESIDENTIAL, &[(key::WIDTH, 500), (key::SURFACE, surface::SETT)])];
-        // (a point every 20 m from x = -1000: the bridge from the 34th to the 42nd, the tunnel from the 60th to the 74th)
-        let ways = vec![main(0, &[]), main(34, &[(key::OVER, over::BRIDGE)]), main(42, &[]), main(60, &[(key::OVER, over::TUNNEL)]), main(74, &[])];
-        let roads = vec![
-            straight(1, [-1000.0, 0.0], 2000, ways),
-            straight(2, [-200.0, 300.0], 320, lane),
-            {
-                // (a point where the bridge begins and one where it ends)
-                let mut at: Vec<f64> = twice.iter().map(|q| q.0).filter(|u| *u % 4.0 == 0.0).collect();
-                at.extend([BRIDGE.start, BRIDGE.end]);
-                at.sort_by(f64::total_cmp);
-                let on = |u: f64| twice.iter().find(|q| q.0 == u).unwrap().1;
-                let from = |u: f64| at.iter().position(|q| *q == u).unwrap() as u32;
-                let mut r = through(3, &at.iter().map(|u| [m[0] + on(*u)[0], m[1] + on(*u)[1]]).collect::<Vec<_>>());
-                let kind = |from: u32, id: u64, t: &[(u8, i32)]| of(from, id, way::SECONDARY, &[&[(key::WIDTH, 750)], t].concat());
-                r.ways = vec![kind(0, 301, &[]), kind(from(BRIDGE.start), 302, &[(key::OVER, over::BRIDGE)]), kind(from(BRIDGE.end), 303, &[])];
-                r
-            },
-        ];
-        let rail = |id: u64, x: P2, t: Tags| Line { id, kind: line::RAILWAY, tags: t, pts: x.map(|x| [m[0] + x, m[1] - 200.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
-        let lines = vec![
-            rail(1, [100.0, 200.0], Tags::default()),
-            rail(2, [200.0, 480.0], tags(&[(key::OVER, over::TUNNEL)])),
-            rail(3, [480.0, 580.0], Tags::default()),
-        ];
-        let mut s = joined(&Brick { roads, lines, ..Default::default() }, &ground(cell(), height, |_| 0.0, |_| None));
+        let (map, ground) = country_records();
+        let mut s = joined(&map, &ground);
         let t = join::set_down(&mut s);
         (s, Arc::new(t))
     })
+}
+
+/// The map and the ground [`country`] is joined from, as the two bakers write them.
+pub fn country_records() -> (Brick, Ground) {
+    let m = middle(cell());
+    let twice = bends();
+    let height = |p: P2| {
+        let (x, z) = (p[0] - m[0], p[1] - m[1]);
+        let step = |d: f64| (d - 4.6).clamp(0.0, 1.0);
+        if let Some((u, d)) = beside(&twice, [x, z]) {
+            return Some(if BRIDGE.contains(&u) {
+                24.0
+            } else if d < 0.0 && u < BRIDGE.start - 2.0 {
+                30.0 + 5.0 * step(-d)
+            } else if d > 0.0 {
+                30.0 - 4.0 * step(d)
+            } else {
+                30.0
+            });
+        }
+        Some(if (-900.0..-500.0).contains(&x) || (910.0..980.0).contains(&x) {
+            30.0 - 4.0 * step(z)
+        } else if (-312.0..-168.0).contains(&x) {
+            15.0
+        } else if (208.0..472.0).contains(&x) {
+            70.0
+        } else if (600.0..900.0).contains(&x) {
+            30.0 + 4.0 * step(-z)
+        } else {
+            30.0
+        })
+    };
+    let straight = |id: u32, a: P2, long: i32, ways: Vec<Stretch>| {
+        let mut r = through(id, &(0..=long / 20).map(|i| [m[0] + a[0] + 20.0 * i as f64, m[1] + a[1]]).collect::<Vec<_>>());
+        r.ways = ways;
+        r
+    };
+    let of = |from: u32, id: u64, kind: u8, t: &[(u8, i32)]| Stretch { from, id, kind, tags: tags(t) };
+    let main = |from: u32, t: &[(u8, i32)]| of(from, 100 + from as u64, way::PRIMARY, &[&[(key::WIDTH, 700)], t].concat());
+    let lane = vec![of(0, 2, way::RESIDENTIAL, &[(key::WIDTH, 500), (key::SURFACE, surface::SETT)])];
+    // (a point every 20 m from x = -1000: the bridge from the 34th to the 42nd, the tunnel from the 60th to the 74th)
+    let ways = vec![main(0, &[]), main(34, &[(key::OVER, over::BRIDGE)]), main(42, &[]), main(60, &[(key::OVER, over::TUNNEL)]), main(74, &[])];
+    let roads = vec![
+        straight(1, [-1000.0, 0.0], 2000, ways),
+        straight(2, [-200.0, 300.0], 320, lane),
+        {
+            // (a point where the bridge begins and one where it ends)
+            let mut at: Vec<f64> = twice.iter().map(|q| q.0).filter(|u| *u % 4.0 == 0.0).collect();
+            at.extend([BRIDGE.start, BRIDGE.end]);
+            at.sort_by(f64::total_cmp);
+            let on = |u: f64| twice.iter().find(|q| q.0 == u).unwrap().1;
+            let from = |u: f64| at.iter().position(|q| *q == u).unwrap() as u32;
+            let mut r = through(3, &at.iter().map(|u| [m[0] + on(*u)[0], m[1] + on(*u)[1]]).collect::<Vec<_>>());
+            let kind = |from: u32, id: u64, t: &[(u8, i32)]| of(from, id, way::SECONDARY, &[&[(key::WIDTH, 750)], t].concat());
+            r.ways = vec![kind(0, 301, &[]), kind(from(BRIDGE.start), 302, &[(key::OVER, over::BRIDGE)]), kind(from(BRIDGE.end), 303, &[])];
+            r
+        },
+    ];
+    let rail = |id: u64, x: P2, t: Tags| Line { id, kind: line::RAILWAY, tags: t, pts: x.map(|x| [m[0] + x, m[1] - 200.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+    let lines = vec![
+        rail(1, [100.0, 200.0], Tags::default()),
+        rail(2, [200.0, 480.0], tags(&[(key::OVER, over::TUNNEL)])),
+        rail(3, [480.0, 580.0], Tags::default()),
+    ];
+    (Brick { roads, lines, ..Default::default() }, ground(cell(), height, |_| 0.0, |_| None))
 }
 
 /// A hilly coast, in metres east and south of the brick's middle: hills of 20 to 90 m with knolls and rough

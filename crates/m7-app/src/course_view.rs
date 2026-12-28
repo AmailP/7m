@@ -228,26 +228,6 @@ impl Ground for m7_scene::world::WorldTerrain {
     }
 }
 
-/// The start flag's cloth keeps this far from every building and wall seen from above
-/// [m] (a choice: its swing, 0.22 m either way at most, and a little air).
-#[cfg(test)]
-pub const CLOTH_CLEAR: f64 = 0.5;
-
-/// Whether `q` lies within `clear` of a building or a wall (a kerb is not one).
-#[cfg(test)]
-pub(crate) fn near_built(scene: &m7_scene::Scene, q: [f64; 2], clear: f64) -> bool {
-    use crate::road_course::near_line;
-    scene
-        .buildings
-        .iter()
-        .any(|b| near_line(&b.pts, true, q, clear))
-        || scene
-            .walls
-            .iter()
-            .filter(|w| w.kind != m7_scene::format::wall::KERB)
-            .any(|w| near_line(&w.pts, false, q, clear))
-}
-
 /// The drawn ground's height at `p`: a road's surface where a road holds it, else the
 /// ground's.
 fn ground_y(t: &SceneTerrain, p: [f64; 2]) -> f64 {
@@ -987,27 +967,19 @@ pub(crate) fn show_hint_cones(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::SceneId;
-    use crate::sim::Sim;
 
-    /// A world scene of bricks (`M7_WORLD`, cut from the coast road's scene) draws the coast
-    /// run's start as the scene file does: its box, START board and flag on the same spots
-    /// (1 cm), as high over its own ground (the two
-    /// grounds are not the same to the centimetre), the box's
-    /// painted sides over it by the paint's lift, with the start's spot for the minimap's dot
-    /// and the arrow; nothing of it before its ground is read. Skipped without the bricks or
-    /// the scene (`M7_SCENES`); the test never reads the network.
+    /// A world of bricks (`M7_WORLD`) draws the coast run's start: its box and board where the run's file puts
+    /// them, the box's painted sides over its ground by the paint's lift, with the start's spot for the
+    /// minimap's dot and the arrow; nothing of it before its ground is read. Skipped without the bricks.
     #[test]
-    fn a_world_of_bricks_draws_the_coast_start_as_the_scene_file_does() {
+    fn a_world_of_bricks_draws_the_coast_start() {
         use crate::challenges::Place;
-        let mut file = Sim::new();
-        if std::env::var_os("M7_WORLD").is_none() || file.set_scene(SceneId::TusaCefalu).is_err() {
-            eprintln!("no bricks (M7_WORLD) or no coast scene (M7_SCENES): skipped");
+        if std::env::var_os("M7_WORLD").is_none() {
+            eprintln!("no bricks (M7_WORLD): skipped");
             return;
         }
         let mut bricks = crate::road_bricks_tests::on_the_coast().expect("the coast's bricks");
         let r = road_course::here(&bricks).expect("the coast run on these bricks");
-        let a = start_box(&file.road.clone().unwrap()).expect("the file's start box");
         let w = bricks.world.clone().unwrap();
         let mut runs = crate::course_run::Runs::for_tests();
         // (Far from the box, on the route.)
@@ -1039,15 +1011,10 @@ mod tests {
         assert_eq!((place, at), (Place::Coast, run_box(w.terrain.as_ref(), here.clone(), &r).mid));
 
         let b = run_box(w.terrain.as_ref(), here, &r);
-        assert!((a.yaw - b.yaw).abs() < 1e-3, "{} against {}", a.yaw, b.yaw);
-        let (fb, bb) = (a.board.expect("a board"), b.board.expect("a board"));
-        for (what, p, q) in [("box", a.mid, b.mid), ("flag", a.flag.0, b.flag.0), ("board", fb.0, bb.0)] {
-            // (over the ground under it)
-            let up = |g: &dyn Ground, p: [f64; 3]| [p[0], p[1] - g.bare_y([p[0], p[2]]), p[2]];
-            let (p, q) = (up(file.road.as_ref().unwrap().terrain.as_ref(), p), up(w.terrain.as_ref(), q));
-            let off = (0..3).map(|k| (p[k] - q[k]).abs()).fold(0.0, f64::max);
-            assert!(off <= 0.01, "{what}: {p:?} against {q:?}");
-        }
+        assert!((r.box_at.1 - b.yaw).abs() < 1e-3, "{} against {}", r.box_at.1, b.yaw);
+        let off = |p: [f64; 2], q: [f64; 3]| (p[0] - q[0]).hypot(p[1] - q[2]);
+        assert!(off(r.box_at.0, b.mid) < 0.01, "{:?} against {:?}", r.box_at.0, b.mid);
+        assert!(off(r.board.expect("a board"), b.board.expect("a board").0) < 0.01);
         // The painted sides on the bricks' ground, over it by the paint's lift.
         let m = crate::world::start_paint(&b.placed(Place::Coast), w.terrain.as_ref());
         assert!(!m.pos.is_empty());

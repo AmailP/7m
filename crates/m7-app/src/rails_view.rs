@@ -795,7 +795,7 @@ pub(crate) mod tests {
         n
     }
 
-    /// No slit either (as after the crash above) on a sharp corner of the rail with a piece of 12 cm in it (Busa has one, in
+    /// No slit either (as after the crash above) on a sharp corner of the rail with a piece of 12 cm in it (in
     /// a corner of 52 and 23 degrees): a piece with one node, pushed as a whole, whichever
     /// way each piece was built.
     #[test]

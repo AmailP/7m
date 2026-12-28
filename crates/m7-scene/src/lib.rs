@@ -18,7 +18,7 @@
 //! - [`brick_zip`]: a scene pack as one file, a zip of its bricks.
 //! - [`places`]: the world scene's places by level-5 cell (G, `--at NAME`): the lists'
 //!   format, and the merge with the hand-edited file.
-//! - [`meshfile`]: the world scene's picture objects (finished triangles of an S2 cell).
+//! - [`picture`]: the world scene's picture objects (finished triangles of an S2 cell).
 //! - [`topview`]: pictures of the world's cells from straight above, the globe's map.
 //! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
 //!   grid over a view of it.
@@ -39,7 +39,7 @@ pub mod globe;
 pub mod ground;
 pub mod join;
 pub mod lattice;
-pub mod meshfile;
+pub mod picture;
 pub mod metadata;
 pub mod places;
 pub mod roads;

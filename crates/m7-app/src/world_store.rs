@@ -25,7 +25,7 @@
 
 use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
 use crate::world_bricks::Bricks;
-use m7_scene::meshfile::{Kind, MeshObject};
+use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use m7_scene::world::{Tile, WorldTerrain, TILE_LEVEL};
@@ -987,45 +987,45 @@ pub(crate) mod tests {
         }
     }
 
-    /// A brick of the coast road (the start's, cut from the scene file, whose ground stands
-    /// for the measured one) read from its folder and from a zip of it: every object the
+    /// A made-up brick (`world_folders::country`) read from its folder and from a zip of it: every object the
     /// same bytes, and the same world opened, ground, obstacles and pictures.
     #[test]
     fn a_zip_of_bricks_opens_as_its_folder() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
-            eprintln!("the coast road is not baked: skipped");
-            return;
-        };
         let dir = std::env::temp_dir().join(format!("m7-store-zip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (root, file) = (dir.join(m7_scene::bricks::FOLDER), dir.join("pack.zip"));
-        let f = m7_scene::world::s2frame(&road.scene).unwrap();
-        let s = road.scene.start;
-        let home = f.cell(s[0], s[1], crate::world_bricks::BRICK_LEVEL);
-        crate::world_bricks::bake_road(&road, &road.scene, &f, &root, Some(&[home])).unwrap();
-        m7_scene::brick_zip::pack(&root, &file).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let (root, file) = (crate::world_folders::country(), dir.join("pack.zip"));
+        let home = crate::made::cell();
+        m7_scene::brick_zip::pack(root, &file).unwrap();
 
-        let of_folder = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
-        let of_zip = crate::world_bricks::Bricks::open_uncached(&file).unwrap();
-        assert!(of_folder.rows == of_zip.rows && !of_zip.rows.is_empty());
-        for (&(id, kind), &sum) in &of_zip.rows {
-            let rel = m7_scene::bricks::path(kind, Cell::from_id(id).unwrap(), sum);
-            assert!(read_object(&file, &rel).unwrap() == std::fs::read(root.join(&rel)).unwrap(), "{rel}");
+        let mut folders = vec![root.to_path_buf()];
+        let mut n = 0;
+        while let Some(d) = folders.pop() {
+            for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
+                if e.is_dir() {
+                    folders.push(e);
+                } else {
+                    let rel = e.strip_prefix(root).unwrap().to_str().unwrap();
+                    assert!(read_object(&file, rel).unwrap() == std::fs::read(&e).unwrap(), "{rel}");
+                    n += 1;
+                }
+            }
         }
-        let (a, b) = (World::open(&root, None).unwrap(), World::open(&file, None).unwrap());
+        assert!(n >= 7, "{n} files");
+        let (a, b) = (World::open(root, None).unwrap(), World::open(&file, None).unwrap());
         assert!(!a.areas[0].bricks.is_empty() && a.areas[0].bricks == b.areas[0].bricks);
         let tiles = |w: &World| w.terrain.loaded().into_iter().map(|c| (c.i, c.j)).collect::<std::collections::BTreeSet<_>>();
         assert!(!tiles(&a).is_empty());
         assert_eq!(tiles(&a), tiles(&b));
         let obstacles = |w: &World| w.layout().obstacles.iter().map(bits).collect::<HashSet<_>>();
         assert!(obstacles(&a) == obstacles(&b));
-        let height = |w: &World| m7_physics::Terrain::height(&*w.terrain, s[0], s[1]).to_bits();
+        let height = |w: &World| m7_physics::Terrain::height(&*w.terrain, crate::made::middle(home)[0], crate::made::middle(home)[1]).to_bits();
         assert_eq!(height(&a), height(&b));
-        let picture = |root: &Path| crate::world_bricks::of(root, home).unwrap().distant(home).unwrap().to_bytes();
-        assert!(picture(&root) == picture(&file));
+        let scene = |root: &Path| crate::world_bricks::of(root, home).unwrap().full(home).unwrap().scene.to_bytes();
+        assert!(scene(root) == scene(&file));
         // (cut short: refused in words, not taken for a folder)
         let short = dir.join("short.zip");
-        std::fs::write(&short, &std::fs::read(&file).unwrap()[..100_000]).unwrap();
+        std::fs::write(&short, &std::fs::read(&file).unwrap()[..1000]).unwrap();
         let e = World::open(&short, None).err().unwrap();
         assert!(e.matches("short.zip").count() == 1 && e.contains("cut short"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);

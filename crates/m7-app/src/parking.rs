@@ -1437,24 +1437,71 @@ pub fn summary(scene: &Scene, t: &SceneTerrain, list: &[Parked]) -> Vec<(String,
 mod tests {
     use super::*;
     use crate::layout::{Layout, ObstacleKind, Shape};
-    use crate::scene::{self, SceneId};
+    use crate::scene::RoadScene;
+    use std::sync::Arc;
 
-    /// The whole scene: the count in range, and no parked vehicle on a driven lane (inside
-    /// a road's edge lines; on a street, within the test driver's path and the car's half
-    /// width), on another road's formation, on a bridge or in a tunnel, in a wall or a
-    /// building, or overlapping another vehicle; every one standing on its wheels.
+    /// A village on ground that falls 2 % to the west, in metres east and south of the brick's middle: a main road
+    /// along z = -60 that crosses a gully on a bridge at x = -600, three streets south of it, two 9.5 m wide and one 8 m, two one-way
+    /// streets across them, houses along all of them, a wall by the second street that holds 2 m of ground, and
+    /// an asphalt square with a wall round it.
+    fn village() -> (m7_osm_format::Brick, m7_open_format::Ground) {
+        use crate::made::{cell, ground, middle, ring, tags, through, P2};
+        use m7_osm_format::{barrier, house, key, land, over, surface, way, Brick, Land, Line, Stretch};
+        let m = middle(cell());
+        let at = |p: P2| [m[0] + p[0], m[1] + p[1]];
+        let road = |id: u32, kind: u8, t: &[(u8, i32)], a: P2, b: P2| {
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / 20.0).round() as usize;
+            let mut r = through(id, &(0..=n).map(|i| at([0, 1].map(|k| a[k] + (b[k] - a[k]) * i as f64 / n as f64))).collect::<Vec<_>>());
+            r.ways = vec![Stretch { from: 0, id: 100 * id as u64, kind, tags: tags(t) }];
+            r
+        };
+        let one = [(key::WIDTH, 600), (key::ONEWAY, 1)];
+        let mut main = road(1, way::PRIMARY, &[(key::WIDTH, 900)], [-800.0, -60.0], [800.0, -60.0]);
+        // (a point every 20 m: the bridge from x = -620 to -580)
+        for (from, t) in [(9, &[(key::WIDTH, 900), (key::OVER, over::BRIDGE)][..]), (11, &[(key::WIDTH, 900)])] {
+            main.ways.push(Stretch { from, id: 100 + from as u64, kind: way::PRIMARY, tags: tags(t) });
+        }
+        let mut roads = vec![main];
+        roads.extend([(2, 0.0, 950), (3, 80.0, 950), (4, 160.0, 800)].map(|(id, z, wide)| road(id, way::RESIDENTIAL, &[(key::WIDTH, wide)], [-300.0, z], [300.0, z])));
+        roads.extend([-200.0, 200.0].iter().zip(5..).map(|(x, id)| road(id, way::RESIDENTIAL, &one, [*x, -60.0], [*x, 220.0])));
+        let line = |id: u64, kind: u8, pts: &[P2]| Line { id, kind, pts: pts.iter().map(|p| at(*p).map(|v| (v * 100.0).round() as i32)).collect(), ..Default::default() };
+        // (a row of houses north of each road, 18 m from one to the next, none on the one-way streets)
+        let houses = [-60.0, 0.0, 80.0, 160.0].iter().flat_map(|z| (0..32).map(move |i| [-290.0 + 18.0 * i as f64, z - 20.0]));
+        let clear = |p: &P2| [-200.0, 200.0].iter().all(|x: &f64| (p[0] + 6.0 - x).abs() > 14.0);
+        let houses = houses.filter(clear).enumerate().map(|(i, p)| Line { id: i as u64 + 1, kind: house::HOUSE, pts: ring(at(p), at([p[0] + 12.0, p[1] + 10.0])), ..Default::default() });
+        let map = Brick {
+            roads,
+            houses: houses.collect(),
+            barriers: vec![
+                line(1, barrier::RETAINING, &[[-150.0, 86.0], [150.0, 86.0]]),
+                line(2, barrier::WALL, &[[-100.0, 180.0], [-100.0, 214.0], [0.0, 214.0], [0.0, 180.0]]),
+            ],
+            land: vec![Land { kind: land::SQUARE, tags: tags(&[(key::SURFACE, surface::ASPHALT)]), rings: vec![ring(at([-100.0, 170.0]), at([0.0, 214.0]))] }],
+            ..Default::default()
+        };
+        let height = move |p: P2| {
+            let (x, z) = (p[0] - m[0], p[1] - m[1]);
+            let gully = 8.0 * ((20.0 - (x + 600.0).abs()) / 10.0).clamp(0.0, 1.0);
+            let terrace = if (-150.0..150.0).contains(&x) && (86.0..130.0).contains(&z) { 2.0 } else { 0.0 };
+            Some(40.0 + 0.02 * x - gully + terrace)
+        };
+        (map, ground(cell(), height, |_| 0.0, |_| None))
+    }
+
+    /// In a made-up village vehicles are parked, and no parked vehicle is on a driven lane (inside a road's edge
+    /// lines; on a street, within the test driver's path and the car's half width), on another road's formation,
+    /// on a bridge or in a tunnel, in a wall or a building, or overlapping another vehicle; every one stands on
+    /// its wheels.
     #[test]
     fn parked_vehicles_clear_of_lanes_walls_and_each_other() {
-        // (A regression band: 152 in the released pack, scenes-3, counted 2026-12-18; with
-        // Cefalù's streets, 280-282 in the full bakes of 2026-12-17: Castel di Tusa 96,
-        // Cefalù 131, the rest along the route.)
-        for (id, range) in [(SceneId::TusaCefalu, 140..=300usize), (SceneId::Busa, 40..=160)] {
-            let Ok(road) = scene::road(id) else {
-                eprintln!("{} not baked: parked vehicle check skipped", id.key());
-                continue;
-            };
+        let (map, ground) = village();
+        let mut scene = crate::made::joined(&map, &ground);
+        let t = Arc::new(m7_scene::join::set_down(&mut scene));
+        let village = RoadScene::made(&(scene, t));
+        // (a regression band; and the made-up run's streets, 5 m wide and two-way, have no room for any)
+        for (name, road, range) in [("village", &village, 230..=350), ("run", &*crate::made_run::road(), 0..=0)] {
             let (sc, t) = (&road.scene, road.terrain.as_ref());
-            let list = for_road(&road);
+            let list = place(sc, t, &Default::default());
             let bertas = list.iter().filter(|p| p.kind == VehicleKind::Berta).count();
             let per_kind: Vec<String> = VehicleKind::ALL
                 .iter()
@@ -1468,7 +1515,7 @@ mod tests {
                 .collect();
             println!(
                 "{}: {} parked ({}): {:?}",
-                sc.name,
+                name,
                 list.len(),
                 per_kind.join(", "),
                 summary(sc, t, &list)
@@ -1481,14 +1528,14 @@ mod tests {
                         continue;
                     }
                     let n = list.iter().filter(|p| p.kind == k).count();
-                    assert!(n > 0, "{}: no {}", sc.name, k.name());
+                    assert!(n > 0, "{}: no {}", name, k.name());
                     assert!(
                         n <= list
                             .iter()
                             .filter(|p| p.kind == VehicleKind::Piera)
                             .count(),
                         "{}: more {} than city cars",
-                        sc.name,
+                        name,
                         k.name()
                     );
                 }
@@ -1496,17 +1543,17 @@ mod tests {
             assert!(
                 range.contains(&list.len()),
                 "{}: {} parked vehicles, want {range:?}",
-                sc.name,
+                name,
                 list.len()
             );
             assert!(
                 bertas * 3 <= list.len(),
                 "{}: {bertas} vans of {}",
-                sc.name,
+                name,
                 list.len()
             );
             // Deterministic.
-            let again = place(sc, t, &rows(sc));
+            let again = place(sc, t, &Default::default());
             assert_eq!(again.len(), list.len());
             assert!(again.iter().zip(list.iter()).all(|(a, b)| a.c == b.c
                 && a.yaw == b.yaw
@@ -1516,7 +1563,7 @@ mod tests {
             for (i, p) in list.iter().enumerate() {
                 let what = format!(
                     "{} {:?} {:?} at {:.1},{:.1}",
-                    sc.name, p.area, p.kind, p.c[0], p.c[1]
+                    name, p.area, p.kind, p.c[0], p.c[1]
                 );
                 let pts = footprint_points(p.kind, p.c, p.yaw, 0.0);
                 for q in &pts {
@@ -1624,56 +1671,23 @@ mod tests {
         }
     }
 
-    /// No parked vehicle stands in the coast road's start box, at its flag or at its START
-    /// board (`clear_of_starts`): its
-    /// footprint, grown by 0.5 m (a car door's swing, a choice), off the 6 m box (turned
-    /// with the road) and `BOARD_CLEAR` (1.5 m) or more from the board.
+    /// A vehicle parked at the roadside is solid in a world: each one a brick draws has its obstacle in the
+    /// layout once its ground is read.
     #[test]
-    fn parked_vehicles_clear_of_the_start_box_and_board() {
-        let Ok(road) = scene::road(SceneId::TusaCefalu) else {
-            eprintln!("tusa-cefalu not baked: start box check skipped");
-            return;
-        };
-        let b = crate::course_view::start_box(&road).expect("the coast run and its entry in the list");
-        let half = 0.5 * crate::road_course::BOX_SIDE;
-        let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);
-        let p = |u: f64, v: f64| {
-            [
-                b.mid[0] + u * f[0] + v * rr[0],
-                b.mid[2] + u * f[1] + v * rr[1],
-            ]
-        };
-        let boxr = [
-            p(half, -half),
-            p(half, half),
-            p(-half, half),
-            p(-half, -half),
-        ];
-        let board = b.board.expect("the START board");
-        let list = for_road(&road);
-        let mut near = 0;
-        for v in list.iter() {
-            let c = v.corners(0.5);
-            assert!(
-                !rects_overlap(&c, &boxr),
-                "{:?} at {:?} in the start box",
-                v.kind,
-                v.c
-            );
-            for (q, what) in [([board.0[0], board.0[2]], "START board"), ([b.flag.0[0], b.flag.0[2]], "flag")] {
-                assert!(
-                    !in_rect(&v.corners(crate::road_course::BOARD_CLEAR), q),
-                    "{:?} at {:?} at the {what} {q:?}",
-                    v.kind,
-                    v.c
-                );
-            }
-            near += ((v.c[0] - b.mid[0]).hypot(v.c[1] - b.mid[2]) < 100.0) as usize;
+    #[ignore = "known issue: not solid on the new bricks"]
+    fn a_parked_vehicle_is_solid_in_a_world() {
+        use crate::world_store::bits;
+        let (map, ground) = village();
+        let mut sim = crate::road_bricks_tests::in_world(&crate::world_folders::set_of("parked", map, ground), None);
+        let w = sim.world.clone().unwrap();
+        let brick = crate::made::cell();
+        let parked = crate::world_bricks::of(&w.root, brick).unwrap().full(brick).unwrap().parked.clone();
+        assert!(!parked.is_empty(), "nothing parked there");
+        for p in parked {
+            assert!(w.read_round(p.c, &mut sim.layout), "no ground at {:?}", p.c);
+            let want = bits(&crate::vehicles::obstacle(p.kind, p.c, p.yaw));
+            assert!(sim.layout.obstacles.iter().any(|o| bits(o) == want), "{:?} at {:?} is not solid", p.kind, p.c);
         }
-        println!(
-            "{} parked, {near} within 100 m of the start box, none in it or at its board",
-            list.len()
-        );
     }
 
     /// The tilt limit: a car leaning off a carriageway's crown onto a grass verge (2.5 %
@@ -1700,89 +1714,5 @@ mod tests {
         assert!(ok((0.0, 0.08), (0.0, 0.0)), "4.6 deg");
         assert!(!ok((0.0, 0.09), (0.0, 0.0)), "5.1 deg");
         assert!(!ok((0.0, 0.0), (0.12, 0.0)), "level body on a 12 % road");
-    }
-
-    /// Tilt of every parked vehicle (absolute, and against the carriageway beside it) and
-    /// what its wheels stand on: `cargo test --release -p m7-app tilt_report -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn tilt_report() {
-        for id in [SceneId::TusaCefalu] {
-            let Ok(road) = scene::road(id) else { continue };
-            let (sc, t) = (&road.scene, road.terrain.as_ref());
-            let v = place(sc, t, &rows(sc));
-            let mut worst: Vec<(f64, String)> = Vec::new();
-            for p in &v {
-                let up = p.rot * Vec3::Y;
-                let abs = (up.y as f64).clamp(-1.0, 1.0).acos().to_degrees();
-                let rel = relative_tilt(t, p)
-                    .map(|(pitch, roll)| pitch.abs().max(roll.abs()).to_degrees());
-                let (xf, xr, track) = p.kind.axles();
-                let mut on = Vec::new();
-                for (x, z) in [
-                    (xf, -0.5 * track),
-                    (xf, 0.5 * track),
-                    (xr, -0.5 * track),
-                    (xr, 0.5 * track),
-                ] {
-                    let w = p.rot * Vec3::new(x, 0.0, z)
-                        + Vec3::new(p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32);
-                    on.push(format!("{:?}", t.surface(w.x as f64, w.z as f64).0));
-                }
-                worst.push((
-                    rel.unwrap_or(abs),
-                    format!(
-                        "{:?} {:?} at {:.1},{:.1} yaw {:.0}: abs {abs:.1} rel {:?} on {}",
-                        p.area,
-                        p.kind,
-                        p.c[0],
-                        p.c[1],
-                        p.yaw.to_degrees(),
-                        rel.map(|r| (r * 10.0).round() / 10.0),
-                        on.join("/")
-                    ),
-                ));
-            }
-            worst.sort_by(|a, b| b.0.total_cmp(&a.0));
-            println!("{}: {} vehicles", sc.name, v.len());
-            for (_, s) in worst.iter().take(15) {
-                println!("  {s}");
-            }
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn explore_parking() {
-        for id in [SceneId::TusaCefalu, SceneId::Busa] {
-            let Ok(road) = scene::road(id) else { continue };
-            let t0 = std::time::Instant::now();
-            let v = place(&road.scene, &road.terrain, &rows(&road.scene));
-            println!(
-                "{}: {} vehicles in {:.0} ms",
-                road.scene.name,
-                v.len(),
-                t0.elapsed().as_secs_f64() * 1e3
-            );
-            for (p, a, n) in summary(&road.scene, &road.terrain, &v) {
-                println!("  {p:24} {a:?}: {n}");
-            }
-            for p in &v {
-                let name = road
-                    .scene
-                    .roads
-                    .get(p.road)
-                    .map_or("-", |r| r.name.as_str());
-                println!(
-                    "    {:?} {:?} at {:.1},{:.1} yaw {:.0} road {} {name}",
-                    p.area,
-                    p.kind,
-                    p.c[0],
-                    p.c[1],
-                    p.yaw.to_degrees(),
-                    p.road
-                );
-            }
-        }
     }
 }

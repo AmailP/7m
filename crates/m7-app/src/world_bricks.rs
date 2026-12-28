@@ -40,7 +40,7 @@ use crate::scene::RoadScene;
 use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, FAR_LEVEL, MID_CELL, MID_LEVEL, MID_REACH};
 use m7_scene::bricks::{self, Crop, IntLattice, Kind as BKind, List, Object, Row};
 use m7_scene::lattice::{Dense, Lattice};
-use m7_scene::meshfile::{Kind, MeshObject};
+use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use m7_scene::topview::{TopList, TopPicture};
@@ -1867,46 +1867,6 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
 pub(crate) mod tests {
     use super::*;
 
-    /// The parked vehicles every brick of a scene places from its own cut are the ones the
-    /// scene places in one pass, kind, colour and place (each choice looks less than the 32 m
-    /// a brick sees past its cell, `BRICK_MARGIN`). Prints both counts and every
-    /// vehicle only one of them has, with its distance from the nearest brick's edge.
-    #[test]
-    fn vehicles_brick_by_brick_are_the_scenes() {
-        for id in [crate::scene::SceneId::TusaCefalu, crate::scene::SceneId::Busa] {
-            let Ok(road) = crate::scene::road(id) else {
-                eprintln!("{} not baked: skipped", id.key());
-                continue;
-            };
-            let f = world::s2frame(&road.scene).expect("a scene in its bricks' frame");
-            let keys = world::road_keys(&road.scene);
-            let whole = crate::parking::for_road(&road);
-            let cells = brick_cells(&road, &f);
-            let apart: Vec<crate::parking::Parked> = cells.iter().flat_map(|&c| brick_cut(&road, &keys, &f, c).2).collect();
-            let same = |a: &crate::parking::Parked, b: &crate::parking::Parked| {
-                a.kind == b.kind && a.colour == b.colour && (a.c[0] - b.c[0]).hypot(a.c[1] - b.c[1]) < 0.01 && (a.yaw - b.yaw).abs() < 1e-3
-            };
-            // How far a place lies from the next brick (to 1 m, up to 100 m).
-            let edge = |p: [f64; 2]| {
-                let c = f.cell(p[0], p[1], BRICK_LEVEL);
-                (1..100).find(|&r| (0..16).any(|k| {
-                    let (s, q) = (k as f64 * std::f64::consts::TAU / 16.0).sin_cos();
-                    f.cell(p[0] + r as f64 * q, p[1] + r as f64 * s, BRICK_LEVEL) != c
-                }))
-            };
-            let near = whole.iter().filter(|p| edge(p.c).is_some_and(|r| r <= 32)).count();
-            let mut odd = 0;
-            for (what, a, b) in [("only in the scene", &whole[..], &apart[..]), ("only in its brick", &apart[..], &whole[..])] {
-                for p in a.iter().filter(|p| !b.iter().any(|q| same(p, q))) {
-                    odd += 1;
-                    println!("{}: {what}: {} colour {} at {:.2},{:.2} heading {:.4}, {:?} m from an edge", id.key(), p.kind.name(), p.colour, p.c[0], p.c[1], p.yaw, edge(p.c));
-                }
-            }
-            println!("{}: {} vehicles in one pass, {} by {} bricks; {near} within 32 m of an edge; {odd} differ", id.key(), whole.len(), apart.len(), cells.len());
-            assert!(odd == 0, "{}: {odd} of {} vehicles differ", id.key(), whole.len());
-        }
-    }
-
     pub(crate) fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("m7-bricks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -2881,7 +2841,7 @@ pub(crate) mod tests {
                             for part in &o.parts {
                                 for (n, q) in part.pos.chunks_exact(3).enumerate() {
                                     let q: [[f64; 3]; 3] = std::array::from_fn(|k| std::array::from_fn(|a| o.reference[a] + q[k][a] as f64));
-                                    let strip = part.col[3 * n] == m7_scene::meshfile::quantise_colour(road_view::SKIRT);
+                                    let strip = part.col[3 * n] == m7_scene::picture::quantise_colour(road_view::SKIRT);
                                     let span = |a: usize| (q.iter().map(|v| v[a]).fold(f64::MAX, f64::min), q.iter().map(|v| v[a]).fold(f64::MIN, f64::max));
                                     let (x, z) = (span(0), span(2));
                                     for bi in bucket(x.0)..=bucket(x.1) {
@@ -3408,65 +3368,6 @@ pub(crate) mod tests {
         }
         assert!(far.get(&wall::KERB).is_some_and(|n| *n > 20) && far.get(&wall::TERRACE).is_some_and(|n| *n > 20), "triangles of the case meant, by kind of wall: {far:?}");
         assert!(faults.is_empty(), "{}", faults.join("\n"));
-    }
-
-    /// Over every scene in the world's frame in `$M7_SCENES`, each cut into its bricks: every
-    /// triangle of the ground set (the earth behind walls, kerbs, the railway's bed, platforms,
-    /// decks) a brick files in its own cells is in the brick's own ground, the same.
-    #[test]
-    #[ignore = "needs the baked scenes in $M7_SCENES; about a minute a scene"]
-    fn every_brick_holds_the_ground_set_it_draws() {
-        use m7_scene::ground::Part;
-        let dir = std::env::var("M7_SCENES").expect("$M7_SCENES");
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "m7scene")).collect();
-        files.sort();
-        let (mut faults, mut looked) = (Vec::new(), 0);
-        for file in &files {
-            let Ok((road, f, _)) = world_bake::load_area(file) else { continue };
-            let keys = world::road_keys(&road.scene);
-            let mut counts: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
-            for b in brick_cells(&road, &f) {
-                let mut cut = world::cut_in(&road.scene, b, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
-                world::keyed_pieces(&mut cut, &keys);
-                let part = SceneTerrain::new(&cut);
-                let bb = f.bbox(b);
-                for k in (bb[2] / CHUNK).floor() as i32..=(bb[3] / CHUNK).floor() as i32 {
-                    for i in (bb[0] / CHUNK).floor() as i32..=(bb[1] / CHUNK).floor() as i32 {
-                        // (this brick's own triangles of the square, and whether the square's
-                        // corner lies in another brick)
-                        let own = |t: &SceneTerrain| -> Vec<(Part, [[u64; 3]; 3])> {
-                            let Some(g) = t.ground_chunk((i, k)) else { return Vec::new() };
-                            let mine = |j: usize| g.anchor(j).map(|a| f.cell(a[0], a[1], BRICK_LEVEL)).expect("its source's place") == b;
-                            g.tris().iter().enumerate().filter(|(j, t)| t.own && t.part != Part::WallTop && mine(*j)).map(|(_, t)| (t.part, t.p.map(|p| p.map(f64::to_bits)))).collect()
-                        };
-                        let (want, have) = (own(&road.terrain), own(&part));
-                        if want.is_empty() && have.is_empty() {
-                            continue;
-                        }
-                        let crossed = f.cell(i as f64 * CHUNK, k as f64 * CHUNK, BRICK_LEVEL) != b;
-                        for (p, _) in &want {
-                            let name = match p {
-                                Part::Fill => "earth behind walls",
-                                Part::Kerb(_) => "kerbs",
-                                Part::Platform(_) => "platforms",
-                                Part::Deck { .. } | Part::DeckEnd { .. } => "decks",
-                                _ => "railway bed",
-                            };
-                            let c = counts.entry(name).or_default();
-                            c[0] += 1;
-                            c[1] += crossed as usize;
-                        }
-                        looked += want.len();
-                        if want != have {
-                            faults.push(format!("{} brick {} square ({i}, {k}): {} triangles in the scene, {} in the brick, {} alike", file.display(), b.token(), want.len(), have.len(), want.iter().zip(&have).filter(|(a, b)| a == b).count()));
-                        }
-                    }
-                }
-            }
-            println!("{}: triangles, and of them in a square whose corner is another brick's: {:?}", file.display(), counts.iter().map(|(n, c)| (*n, c[0], c[1])).collect::<Vec<_>>());
-        }
-        assert!(looked > 1000, "no scene in the world's frame in {dir}");
-        assert!(faults.is_empty(), "{} squares differ:\n{}", faults.len(), faults.join("\n"));
     }
 
     /// A region whose far cells lie in one level-5 cell has one directory, its own.
@@ -4035,17 +3936,4 @@ pub(crate) mod tests {
         assert_eq!(rows(&root), before);
         let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&edge));
     }
-
-    pub(crate) fn copy_dir(from: &Path, to: &Path) {
-        for e in std::fs::read_dir(from).unwrap().flatten() {
-            let t = to.join(e.file_name());
-            if e.file_type().unwrap().is_dir() {
-                std::fs::create_dir_all(&t).unwrap();
-                copy_dir(&e.path(), &t);
-            } else {
-                std::fs::copy(e.path(), &t).unwrap();
-            }
-        }
-    }
-
 }

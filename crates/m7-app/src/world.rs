@@ -649,8 +649,8 @@ fn spawn_lot_on(
 /// The lot of exact piece `p` for a picture from above (`m7_scene::topview`), on cell `c`:
 /// what the game draws there (`spawn_lot_on`), its meshes read back into one part in the
 /// piece's own metres. Without what is blended over the ground (stains, tyre marks).
-pub(crate) fn lot_from_above(p: &crate::lot_brick::Piece, c: m7_scene::s2cell::Cell) -> m7_scene::meshfile::MeshObject {
-    use m7_scene::meshfile::{quantise_colour, quantise_normal, Kind, MeshObject, Part};
+pub(crate) fn lot_from_above(p: &crate::lot_brick::Piece, c: m7_scene::s2cell::Cell) -> m7_scene::picture::MeshObject {
+    use m7_scene::picture::{quantise_colour, quantise_normal, Kind, MeshObject, Part};
     let (mut meshes, mut materials) = (Assets::<Mesh>::default(), Assets::<StandardMaterial>::default());
     let mut world = World::new();
     let mut queue = bevy::ecs::world::CommandQueue::default();
@@ -3480,17 +3480,15 @@ mod tests {
     /// arrow, which follow the `StartSpot`s) are those of the courses built there, from
     /// the same list the run reads, each painted box where its challenge's files put it
     /// and of their size (`boxes_off`): the lot scene's two, the deck's two at sea in a world,
-    /// the coast run's on tusa-cefalu (skipped without `M7_SCENES`) and on the world from
-    /// bricks on the coast (skipped without `M7_WORLD`; the lot's, if its deck is in the
+    /// the coast run's on the world from bricks on the coast (skipped without `M7_WORLD`; the lot's, if its deck is in the
     /// pack and read, are its own). One row per ground: what must be built and drawn there, and what must
     /// not; every ground that is wrong is named in one message.
     #[test]
     fn every_ground_draws_the_starts_of_its_built_courses() {
-        use crate::scene::SceneId;
         type Open = fn() -> Option<crate::sim::Sim>;
         let lot: &[&str] = &["circuit", "yard"];
         let coast: &[&str] = &["coast"];
-        let rows: [(&str, Open, &[&str], &[&str]); 4] = [
+        let rows: [(&str, Open, &[&str], &[&str]); 3] = [
             ("the lot scene", || Some(crate::sim::Sim::new()), lot, coast),
             (
                 "the deck at sea in a world",
@@ -3504,16 +3502,6 @@ mod tests {
                 },
                 lot,
                 coast,
-            ),
-            (
-                "tusa-cefalu",
-                || {
-                    let mut s = crate::sim::Sim::new();
-                    s.set_scene(SceneId::TusaCefalu).ok()?;
-                    Some(s)
-                },
-                coast,
-                lot,
             ),
             (
                 "the world from bricks on the coast",
@@ -3531,7 +3519,7 @@ mod tests {
         let mut wrong = Vec::new();
         for (ground, open, must, never) in rows {
             let Some(sim) = open() else {
-                eprintln!("{ground}: not to be had here (M7_SCENES, M7_WORLD): skipped");
+                eprintln!("{ground}: not to be had here (M7_WORLD): skipped");
                 continue;
             };
             let (drawn, built, off) = starts_and_courses(sim);

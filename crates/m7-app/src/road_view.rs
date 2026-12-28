@@ -190,7 +190,7 @@ impl Call {
     pub(crate) fn to_words(&self) -> (u8, Vec<u32>) {
         let f = |v: f32| v.to_bits();
         let d = |v: f64| [v.to_bits() as u32, (v.to_bits() >> 32) as u32];
-        let col = |c: &[f32; 4]| u32::from_le_bytes(m7_scene::meshfile::quantise_colour(*c));
+        let col = |c: &[f32; 4]| u32::from_le_bytes(m7_scene::picture::quantise_colour(*c));
         match self {
             Call::Tree { tr, k } => (0, vec![f(tr.p[0]), f(tr.p[1]), f(tr.p[2]), f(tr.height), tr.kind as u32, *k]),
             Call::Olive { base, r, twist, colour } => (1, vec![f(base.x), f(base.y), f(base.z), f(*r), f(*twist), col(colour)]),
