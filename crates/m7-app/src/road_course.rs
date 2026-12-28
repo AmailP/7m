@@ -6,9 +6,10 @@
 //! The course is its file's (`assets/challenges/coast.json`, `challenge_file`), where every
 //! point is on the earth: its lines, its start box and the centre lines it is driven along,
 //! put into the metres of the ground open now (`place`). It is timed and measured along the
-//! file's own lines, so it is the same whatever ground is in memory. The roads (`m7_scene::roads::Roads`) are asked for what only they know: the
-//! street the car is on (`Resolved::on_course`) and whether the file fits them
-//! (`Resolved::fits`), both where there is ground. Nothing is searched by name here.
+//! file's own lines, so it is the same whatever ground is in memory. The roads
+//! (`m7_scene::roads::Roads`) are asked for what only they know: the street the car is on
+//! (`Resolved::on_course`) and whether the file fits them (`Resolved::fits`), both where there
+//! is ground. Nothing is searched by name here.
 //! A line that lies off its street is refused with the file, the line and the field,
 //! and drawn without its band (`course_view`).
 //!
@@ -28,7 +29,8 @@ use m7_scene::SceneTerrain;
 use std::any::Any;
 use std::sync::{Arc, Mutex, Weak};
 
-/// What the runs of this course are saved under (never renamed).
+/// What the runs of this course are saved under (never renamed). It is this one race's, and goes
+/// to the race's own file once a race is data whole.
 pub const RUNS_KEY: &str = "tusa-cefalu";
 
 /// The coast road's run in the table of timed places (`challenges`): one way, on its
