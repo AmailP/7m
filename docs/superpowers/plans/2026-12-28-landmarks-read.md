@@ -276,3 +276,74 @@ join; seating the parts on the joined ground and drawing them with the bricks; t
 the world's layout; the parts and the kept ground in the far view; the watch for a changed file;
 the measures and the pictures. They wait for stage 1 (`feat/overrides-read`) and for the owner's
 fixes to the join on main.
+
+---
+
+# Third part: the owner's two points on the castle (28 December 2026)
+
+baol merged the castle's model (#176) with two points for its next change. The user's word: both in
+this pull request.
+
+### Task 6: The ruined wall between keep and palace
+
+**What the lidar has**, read again for this (first-return surface and terrain model, 0.5 m):
+
+- The tall wall's top lies on a line from E 646419.2 N 5087065.5 to E 646423.3 N 5087071.5 (a line
+  fitted through the highest cells of each row: E 419.16 at N 65.5, E 423.47 at N 71.5). 7.3 m, not
+  8.9. Tops: 247.0 at the corner, down to 245.5 at 1.2 m, 247.5 from 1.8 to 6.1 m, falling to its end.
+- The short wall climbs from E 646416.7 N 5087067.2 to that corner, 3.0 m: 239, 242 at 1 m, 244 at
+  1.5, 247. The one built stood on bare ground (nothing over 1 m there).
+- So the owner's reading holds. Checked apart from it in the contributor's photograph from the
+  south (IMG_5856): from there the tall wall would show 4.46 m wide on his figures, and 6.9 m on
+  the old ones; the picture has 4.45 m.
+- The same photograph shows two openings, one over the other, in the tall wall 1.4 m from the
+  corner, at about 241.9 and 237.9 m; the model had three in the short wall.
+
+- [ ] `CORNER` becomes one line round the corner, mitred there (`CORNER_WEST` goes); tops as above,
+  thickness 1.0 m as before, base 2 m under the lowest ground beside it (227.0 m); the two openings
+  in the tall wall. `models/build.sh arco-castle`: its `.glb` and `built.txt` alone change.
+- [ ] `survey/trees.py` keeps trees off the new line; the list written again if a row moves.
+- [ ] The map's part, outside the repository: its line at the ruin held against the new wall.
+
+### Task 7: A lighter version of each part
+
+**From where:** the far view, beyond the chunks round the car: from 350 m on `low` (1280 x 720), 700
+on `medium` (1920 x 1080), 900 on `high` (`loaded`, `assets/quality.json`). At the game's lens (60
+degrees upright, assumed) a pixel there is 0.56, 0.75 and, on 1440 lines, 0.72 m. What is smaller
+than 0.5 m is left out, and a line may move by as much.
+
+- A thin wall (under 1 m) is one sheet along its middle, seen from both sides; traced points are
+  dropped where the line through the rest keeps within 0.5 m; a step of 1 m or less becomes a slope;
+  no face looks down; an opening is one pane; a merlon is two panes without its fork, as high as
+  the forked one is in the mean. The rock-coloured skirts stay where they are over 0.5 m tall.
+- Nodes `lighter_<part>` at the part's place, named by `m7_lighter` on the part. No solid shape.
+- Aim: under a fifth of the 1,504 triangles (300).
+
+**Interfaces** (`landmark_models`, `placed`):
+
+```rust
+/// Triangles about a part's foot, three corners each, with their colours.
+pub(crate) struct Drawn { pub corners: Vec<[f32; 3]>, pub colours: Vec<[f32; 4]> }
+pub(crate) struct LandmarkPart { pub name: String, pub near: Drawn, pub lighter: Option<Drawn>, pub solids: Vec<Solid> }
+impl LandmarkPart { /// What is drawn of it: from far its lighter version, where it has one.
+    pub fn drawn(&self, far: bool) -> &Drawn; }
+pub(crate) fn triangles(part: &LandmarkPart, at: &Stand, far: bool) -> (Vec<[f64; 3]>, Vec<[f32; 4]>);
+```
+
+- [ ] Tests first. The castle: five parts, each with a lighter one, under 300 triangles in all,
+  within the near one's bounds and reaching them to 1 m; the lighter node is no part. Refused with
+  the node's name: `m7_lighter` that is no name, names no node, a solid, itself, another part's
+  lighter one, or one that has a lighter one itself; a lighter node turned, apart from its part,
+  without triangles, or with a shape named for it. `triangles` far and near, and near where a part
+  has no lighter one.
+- [ ] The build; then near and lighter side by side in Blender from 350, 700 and 900 m all round and
+  from the photographs' distances (510, 850, 1,630 m), looked at and measured before it is done.
+
+### Task 8: The note and the documents
+
+- [ ] The note: `solid_<part>_<n>` in the answer to the page's third question; in "Models", that a
+  landmark's part names its lighter node as a tree's `near` does. The castle's README, the models'
+  README, `docs/developing.md`, `docs/architecture.md`, `CHANGELOG.md`.
+
+Then the targeted runs, a review of these commits, the full round on the final code with main merged,
+and the pull request's text.
