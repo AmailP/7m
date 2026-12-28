@@ -9,6 +9,7 @@ use m7_scene::decks::Deck;
 use m7_scene::join::{self, Coarse, Rim};
 use m7_scene::lattice::Dense;
 use m7_scene::metadata;
+use m7_scene::overrides;
 use m7_scene::s2cell::Cell;
 use m7_scene::Scene;
 use m7_scene::object::{self, Kind, Named};
@@ -352,7 +353,8 @@ impl Folders {
 /// there, whole, under its own name; each folder has its licence, this version's text and what
 /// the baker added for a source that text does not name; no list lies there that its index does
 /// not name, and no file of another format. What we chose for the game, `metadata/`, may be beside
-/// them, and is right where it is (`metadata::faults`); any other folder or file is a fault. Every fault is named (of a folder whose index or list
+/// them, and so may the overrides, `overrides/`; each is right where it is (`metadata::faults`,
+/// `overrides::faults`). Any other folder or file is a fault. Every fault is named (of a folder whose index or list
 /// does not read, that one). The cells one folder has and the other has not are named too, as no
 /// fault: the two are baked apart, the map as far as its extract goes, the ground from far as far
 /// as it is seen, and a map with nothing in a cell has no object there.
@@ -363,11 +365,13 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     let cells = index(root, Open::HOME).unwrap_or_default();
     faults.extend(metadata::faults(root, &cells));
     faults.extend(cells.iter().flat_map(|c| in_the_air(root, *c)));
+    faults.extend(overrides::faults(&root.join(overrides::FOLDER)));
     let ours = |f: &str| {
-        let baked = [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
-        baked || f == metadata::LICENCE_FILE || metadata::cell_of(f).is_some()
+        // (what is wrong in these three is said above)
+        let known = [Osm::HOME, Open::HOME, overrides::FOLDER].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
+        known || f == metadata::LICENCE_FILE || metadata::cell_of(f).is_some()
     };
-    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/, open/ or metadata/")));
+    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/, open/, metadata/ or overrides/")));
     if !faults.is_empty() {
         return Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  ")));
     }
@@ -534,6 +538,31 @@ mod tests {
                 None => std::fs::remove_file(root.join(rel)).unwrap(),
             }
             check().unwrap();
+        }
+        // (the overrides: whole as they are put there; a file changed, a list that is not theirs, a file
+        // the list does not name, one of another kind and one of no part are a fault each)
+        let ours = root.join("overrides/ours");
+        std::fs::create_dir_all(ours.join("models")).unwrap();
+        std::fs::write(root.join("overrides/LICENCE.txt"), m7_scene::overrides::LICENCE).unwrap();
+        std::fs::write(ours.join("models/tree.glb"), "a tree").unwrap();
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
+        check().unwrap();
+        for (rel, named, put) in [
+            ("overrides/ours/models/tree.glb", "overrides/ours/files.txt", "a tref"),
+            ("overrides/ours/files.txt", "overrides/ours/files.txt", "a list"),
+            ("overrides/ours/other.ron", "overrides/ours/files.txt", "()"),
+            ("overrides/ours/notes.txt", "overrides/ours/notes.txt", "of another kind"),
+            ("overrides/notes.txt", "overrides/notes.txt", "of no part"),
+            ("overrides/LICENCE.txt", "overrides/LICENCE.txt", "an older text"),
+        ] {
+            let was = std::fs::read(root.join(rel)).ok();
+            std::fs::write(root.join(rel), put).unwrap();
+            let e = check().unwrap_err();
+            assert!(e.contains("1 faults") && e.contains(named), "{rel}: {e}");
+            match was {
+                Some(b) => std::fs::write(root.join(rel), b).unwrap(),
+                None => std::fs::remove_file(root.join(rel)).unwrap(),
+            }
         }
         assert_eq!(std::fs::read(root.join(&map)).unwrap(), bytes);
         assert_eq!(check().unwrap().lines().count(), 1);

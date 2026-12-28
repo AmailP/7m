@@ -10,7 +10,8 @@
 //!   the bricks' two folders itself, is read as given (`version_url`, `version_root`). Another
 //!   version is refused (`wrong_version`). Every area is in that one folder.
 //! - What it holds is in two folders, `osm/` and `open/`, each with an index (`index.m7i`): the
-//!   level-5 cells with bricks, each with its list; and in `metadata/`, what we chose for the game.
+//!   level-5 cells with bricks, each with its list; in `metadata/`, what we chose for the game; and in
+//!   `overrides/`, what is put over the bricks (`m7_scene::overrides`), each part with its `files.txt`.
 //! - From a folder: read as it is (the bake checked it), nothing copied.
 //! - From a zip of scene bricks (a scene pack as one file, `m7_scene::brick_zip`): each
 //!   object read from it when asked for, nothing unpacked (`zip`).
@@ -34,6 +35,7 @@ use std::path::PathBuf;
 use m7_scene::brick_zip::{both_in, OLDER};
 use m7_scene::bricks::FOLDER;
 use m7_scene::object::{Named, INDEX};
+use m7_scene::overrides;
 use m7_scene::world::is_version_folder;
 
 /// `packaging/world.txt`: the bucket's base, when there is one.
@@ -535,15 +537,20 @@ mod reading {
         /// from the zip or the folder as it is, and from an address as follows. An object
         /// (its checksum in its name) from the cache when it is there,
         /// else downloaded and checked; the lists and the index (fixed names) asked once a
-        /// run, the cache's copy used when the address does not answer.
+        /// run, the cache's copy used when the address does not answer. A file of `overrides/`,
+        /// which has a fixed name too, is held to the size and the checksum its part's list
+        /// gives it: from the cache when that has these bytes, else downloaded; a name the list
+        /// does not have is asked of no one.
         pub fn get(&self, rel: &str) -> Result<Vec<u8>, String> {
             if let Source::Zip(file) = &self.source {
                 return zip(file).ok_or_else(|| format!("{}: not there any more", file.display()))??.read(rel);
             }
             let of_two = OfTwo::of(rel);
-            let chosen = m7_scene::metadata::cell_of(rel).is_some();
+            let list = overrides::Part::ALL.into_iter().any(|p| overrides::list_rel(p) == rel);
+            let chosen = list || m7_scene::metadata::cell_of(rel).is_some();
             let fixed = chosen || of_two.is_some_and(|t| t.fixed());
-            if of_two.is_none() && !chosen {
+            let over = overrides::known(rel);
+            if of_two.is_none() && !chosen && over.is_none() {
                 return Err(format!("{rel:?} is not a scene brick's name"));
             }
             let base = match &self.source {
@@ -551,6 +558,7 @@ mod reading {
                 Source::Zip(_) => unreachable!("read above"),
                 Source::Http(base) => base,
             };
+            let over = over.map(|(part, path)| self.listed(part, &path)).transpose()?;
             let file = self.cache.join(rel);
             // (asked once a run; and once the address has not answered, the cache's lists are
             // taken at once: each would wait out its tries)
@@ -558,7 +566,12 @@ mod reading {
                 let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 s.dirs.contains(rel) || s.out_of_date
             };
-            let good = |b: &[u8]| of_two.map_or_else(|| m7_scene::metadata::check(rel, b).is_ok(), |t| t.is_whole(b));
+            let good = |b: &[u8]| match (&of_two, &over) {
+                (Some(t), _) => t.is_whole(b),
+                (_, Some(l)) => b.len() as u64 == l.bytes && overrides::checksum(b) == l.sum,
+                _ if list => overrides::list_of(b).is_ok(),
+                _ => m7_scene::metadata::check(rel, b).is_ok(),
+            };
             if !fixed || asked {
                 if let Ok(b) = std::fs::read(&file) {
                     // (an object kept damaged is deleted and fetched again)
@@ -571,7 +584,8 @@ mod reading {
             }
             let url = format!("{base}/{rel}");
             let mut last = String::new();
-            // (what we chose is asked for once: without it a car starts on the road nearest the place)
+            // (what we chose is asked for once: without it a car starts on the road nearest the place;
+            // and so is a list of overrides, which most sets need not have)
             let waits = if chosen { &[][..] } else { &self.waits[..] };
             for k in 0..=waits.len() {
                 if k > 0 {
@@ -610,6 +624,13 @@ mod reading {
                 }
             }
             Err(format!("{rel}: {last}"))
+        }
+
+        /// What the list of `part` says of its file `path`.
+        fn listed(&self, part: overrides::Part, path: &str) -> Result<overrides::Listed, String> {
+            let rel = overrides::list_rel(part);
+            let all = overrides::list_of(&self.get(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
+            all.into_iter().find(|l| l.path == path).ok_or_else(|| format!("{}: not in {rel}", overrides::rel(part, path)))
         }
 
         pub fn source(&self) -> &Source {
@@ -1085,6 +1106,88 @@ mod tests {
         assert_eq!(f.trim(&std::collections::HashSet::new(), 0), 0);
         assert!(fixed.iter().all(|rel| cache.join(FOLDER).join(rel).is_file()));
         let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
+    }
+
+    /// The overrides from an address: a part's list is asked for once a run, and without it the part has
+    /// nothing; a file it names is taken when its bytes are the list's, kept, and taken from the cache
+    /// from then on; no other name is asked for.
+    #[test]
+    fn the_overrides_come_from_an_address() {
+        use crate::world_store::{overrides_files, read_override};
+        use m7_scene::overrides::{self, Part};
+        let base = scratch("over-base");
+        let root = base.join(FOLDER);
+        crate::world_folders::made_up(&root);
+        let mut server = Server::serving(Some(base.clone()));
+        let hits = |rel: &str| server.hits(rel);
+        let lists = Part::ALL.map(overrides::list_rel);
+        // (a set without them: a part each asked for once, and nothing else)
+        let bare = scratch("over-bare");
+        let f = fetcher(&server, &bare, BIG);
+        let home = f.home();
+        beside(f);
+        assert_eq!(overrides_files(&home).unwrap(), []);
+        assert_eq!(lists.each_ref().map(|l| hits(l)), [1, 1, 1]);
+        // A part of two files.
+        let (tree, rule) = ("overrides/ours/models/tree.glb", "overrides/ours/trees.ron");
+        let ours = root.join("overrides/ours");
+        std::fs::create_dir_all(ours.join("models")).unwrap();
+        std::fs::write(root.join(tree), "a tree").unwrap();
+        std::fs::write(root.join(rule), "()").unwrap();
+        overrides::write_lists(&root.join("overrides")).unwrap();
+        let cache = scratch("over-cache");
+        let f = fetcher(&server, &cache, BIG);
+        let home = f.home();
+        beside(f);
+        let files = overrides_files(&home).unwrap();
+        assert_eq!(files.iter().map(|f| (f.0, f.1.path.as_str())).collect::<Vec<_>>(), [(Part::Ours, "models/tree.glb"), (Part::Ours, "trees.ron")]);
+        for _ in 0..2 {
+            assert_eq!(read_override(&home, Part::Ours, &files[0].1).unwrap(), b"a tree");
+        }
+        assert_eq!((hits(tree), hits(rule), hits(&lists[2])), (1, 0, 2), "asked again");
+        assert_eq!(std::fs::read(home.join(tree)).unwrap(), b"a tree", "kept");
+        // Names that no list has are asked of no one.
+        let f = fetcher(&server, &cache, BIG);
+        for no in ["overrides/ours/../x.ron", "overrides/ours/other.ron", "overrides/LICENCE.txt", "overrides/x.ron", "overrides/theirs/files.txt"] {
+            assert!(f.get(no).is_err(), "{no}");
+            assert_eq!(hits(no), 0, "{no}");
+        }
+        assert_eq!(hits("overrides/x.ron") + hits("x.ron"), 0);
+        // Published again: the new list's file takes the older one's place in the cache.
+        std::fs::write(root.join(tree), "a larger tree").unwrap();
+        overrides::write_lists(&root.join("overrides")).unwrap();
+        let f = fetcher(&server, &cache, BIG);
+        assert_eq!(f.get(tree).unwrap(), b"a larger tree");
+        assert_eq!(std::fs::read(home.join(tree)).unwrap(), b"a larger tree");
+        // Bytes that are not the list's, as long as they and not: refused, and not kept.
+        for wrong in ["a larger tref", "a tree"] {
+            std::fs::write(root.join(tree), wrong).unwrap();
+            let other = scratch("over-wrong");
+            let f = fetcher(&server, &other, BIG);
+            assert!(f.get(tree).unwrap_err().contains("damaged"), "{wrong}");
+            assert!(!f.home().join(tree).exists() && f.get(rule).is_ok(), "{wrong}");
+        }
+        // The address gone: the cache serves.
+        server.stop();
+        let f = fetcher(&server, &cache, BIG);
+        assert_eq!(f.get(tree).unwrap(), b"a larger tree");
+        // A list that names a file outside its part is refused whole.
+        let server = Server::start();
+        let sum = overrides::checksum(b"()");
+        let bad = format!("{}../x.ron\t2\t{sum:016x}\n", overrides::list_text(&[]));
+        server.put(&lists[2], &[Reply::Body(bad.into_bytes())]);
+        let (f, home) = {
+            let f = fetcher(&server, &scratch("over-out"), BIG);
+            let home = f.home();
+            (f, home)
+        };
+        beside(f);
+        assert!(overrides_files(&home).unwrap_err().contains("overrides/ours/files.txt"));
+        assert!(!home.join(&lists[2]).exists());
+        assert_eq!(server.log.lock().unwrap().hits.values().sum::<usize>(), 3, "the three lists and nothing else");
+        for d in [base, bare, cache] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     fn fetcher(server: &Server, cache: &std::path::Path, limit: u64) -> Fetcher {

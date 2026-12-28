@@ -1,6 +1,7 @@
 //! A scene pack as one file: a zip of what a folder of scene bricks holds ([`crate::bricks`]):
-//! `osm/` and `open/`, each with its own index ([`both_in`]), and `metadata/`, what we chose for
-//! the game ([`metadata`]), where the set has it; each file under its name in that folder
+//! `osm/` and `open/`, each with its own index ([`both_in`]), and, where the set has them,
+//! `metadata/`, what we chose for the game ([`metadata`]), and `overrides/`, what is put over the
+//! bricks ([`overrides`]); each file under its name in that folder
 //! (`osm/index.m7i`, `open/11/<token>.<sum>.ground.m7z`, ...), and nothing beside them.
 //!
 //! - **Stored, not deflated**: the bricks are deflated already. Any zip program opens the
@@ -14,7 +15,7 @@
 //!
 //! The bricks are bytes here: what is in one is its reader's business.
 
-use crate::{bricks, metadata};
+use crate::{bricks, metadata, overrides};
 use crate::object::{self, Kind as _};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -114,8 +115,10 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
     }
     let mut names = BTreeSet::new();
     let left = names_of_set::<m7_osm_format::Kind>(root, &mut names)? + names_of_set::<m7_open_format::Kind>(root, &mut names)?;
-    if root.join(metadata::FOLDER).is_dir() {
-        walk(root, metadata::FOLDER, &mut names)?;
+    for beside in [metadata::FOLDER, overrides::FOLDER] {
+        if root.join(beside).is_dir() {
+            walk(root, beside, &mut names)?;
+        }
     }
     Ok((names, left))
 }
@@ -334,6 +337,28 @@ mod tests {
         for d in [a, b] {
             std::fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    /// The overrides go with the set that has them, under their names.
+    #[test]
+    fn a_pack_holds_the_overrides() {
+        let (root, mut names) = folder("overrides");
+        let bare = zip_of(&root);
+        let files = ["overrides/LICENCE.txt", "overrides/ours/files.txt", "overrides/ours/models/tree.glb"];
+        std::fs::create_dir_all(root.join("overrides/ours/models")).unwrap();
+        for f in files {
+            std::fs::write(root.join(f), f).unwrap();
+        }
+        let z = BrickZip::open(Cursor::new(zip_of(&root))).unwrap();
+        names.extend(files.map(String::from));
+        names.sort();
+        let mut got: Vec<&str> = z.names().collect();
+        got.sort();
+        assert_eq!(got, names);
+        assert_eq!(z.read(files[2]).unwrap(), files[2].as_bytes());
+        std::fs::remove_dir_all(root.join("overrides")).unwrap();
+        assert_eq!(zip_of(&root), bare);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

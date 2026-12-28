@@ -260,7 +260,7 @@ fn open(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
 }
 
 /// Whether an object could not be read because the set does not have it.
-fn is_absent(e: &str) -> bool {
+pub(crate) fn is_absent(e: &str) -> bool {
     ["HTTP 404", "(os error 2)", "(os error 3)", "not in the zip"].iter().any(|a| e.contains(a))
 }
 
