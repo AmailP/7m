@@ -1702,8 +1702,9 @@ written for), so times saved under it stay current while the file is as written.
 
 `M7_COURSE=draft.json` has the brick tests read a draft of the course in place of the game's file. Two more, run by name,
 help to make one: `a_script_drives_the_whole_run_and_touches_no_cone` drives the course with the car's physics and the
-cones out (seven minutes; `M7_FROM=24000` starts there, in metres), and `write_the_ground_round_places` writes the ground
-round places as JSON (`M7_ROUND`, `M7_OUT`; map data, so it stays out of the repository) for `tools/cone-rows.py`. That
+cones out (seven minutes; `M7_FROM=24000` starts there and `M7_TO=24300` ends there, in metres; `M7_CAR=camoscio` takes
+that car, its 4x4 lever in, which gets out of the box by itself: `M7_FROM=0`), and `write_the_ground_round_places` writes
+the ground round places as JSON (`M7_ROUND`, `M7_OUT`; map data, so it stays out of the repository) for `tools/cone-rows.py`. That
 script reads a notes file of the course map and proposes a row of cones for each side street with a "pins" note: straight,
 from edge to edge, 1.8 m apart at most. A note whose street it cannot tell is named, with the reason; `--street` and
 `--also` say which street is meant. The steps are at the head of the script.

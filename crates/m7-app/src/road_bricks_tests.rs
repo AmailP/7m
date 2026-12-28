@@ -2,6 +2,7 @@
 //! its file fits their roads, the reset key knows the course all along, and Go, the restart and the reset key
 //! reach it whatever ground is in memory. The run's rules are `road_course_tests`', on a made-up place.
 
+use crate::cars::CarKind;
 use crate::course_run::{self, step, Runs};
 use crate::courses::{Phase, Place, ROAD_RESET_S};
 use crate::road_course::{self, Resolved};
@@ -149,11 +150,22 @@ fn along(pts: &[[f64; 2]], by: f64, right: f64) -> Vec<([f64; 2], [f64; 2])> {
 /// The whole run: out of the box, up the climb, the route, the course's own way in and 20 m
 /// past the finish line.
 fn whole(r: &Resolved) -> Vec<[f64; 2]> {
-    let way = &r.ins[0].path.pts;
+    whole_by(r, 0)
+}
+
+/// `whole` by the way in `k`, which leaves the route where it starts.
+fn whole_by(r: &Resolved, k: usize) -> Vec<[f64; 2]> {
+    let way = &r.ins[k].path.pts;
+    let mut left = r.ins[k].from - r.climb_len;
+    let on = |w: &&[[f64; 2]]| {
+        left -= (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        left > 0.0
+    };
+    let fork = 1 + r.route.pts.windows(2).take_while(on).count();
     let (a, b) = (way[way.len() - 2], way[way.len() - 1]);
     let l = (b[0] - a[0]).hypot(b[1] - a[1]);
     let past = [b[0] + (b[0] - a[0]) / l * 20.0, b[1] + (b[1] - a[1]) / l * 20.0];
-    let lines = [&r.climb.pts, &r.route.pts, way];
+    let lines = [&r.climb.pts[..], &r.route.pts[..fork], &way[..]];
     lines.into_iter().flatten().copied().chain([past]).collect()
 }
 
@@ -708,6 +720,99 @@ fn write_the_ground_round_places() {
     std::fs::write(out, all.to_string()).expect("M7_OUT");
 }
 
+/// Whether the ground at `p` is a road's surface.
+fn paved(g: &Ground, p: [f64; 2]) -> bool {
+    use m7_scene::Surface;
+    let t = g.sim.world.as_ref().and_then(|w| w.terrain.tile_at(p[0], p[1]));
+    t.is_some_and(|t| matches!(t.terrain.surface(p[0], p[1]).0, Surface::Asphalt | Surface::Paint | Surface::Stone))
+}
+
+/// Where the course's line at `at` (a place, the way it runs) lies on a divided road: the run's own place on it,
+/// in the lane of the carriageway that goes its way.
+fn own_carriageway(g: &Ground, c: &Resolved, at: ([f64; 2], [f64; 2])) -> Option<[f64; 2]> {
+    let w = g.sim.world.as_ref()?;
+    let (p, f) = at;
+    let on = road_course::street_beside(w.as_ref(), p, None)?;
+    let other = road_course::other_carriageway(w.as_ref(), &on, p)?;
+    let goes = on.at.n[1] * f[0] - on.at.n[0] * f[1];
+    let own = if goes > 0.0 { on.at.p } else { other.at.p };
+    let lane = c.on_course(w.as_ref(), own).map_or(own, |o| o.lane.0);
+    // (beside the point, not further on or back: past a street's end its nearest point is the end)
+    let along = (lane[0] - p[0]) * f[0] + (lane[1] - p[1]) * f[1];
+    (along.abs() < 3.0).then_some(lane)
+}
+
+/// From behind every row of cones, by the course's own way into the town and by the other, the reset key brings the
+/// car back onto the course, on a road's surface, and the run goes on.
+#[test]
+fn the_reset_key_brings_the_car_back_from_behind_every_row() {
+    let Some(g) = bricks() else { return };
+    for k in 0..g.course().ins.len() {
+        back_from_behind_the_rows(bricks().unwrap(), k);
+    }
+}
+
+fn back_from_behind_the_rows(mut g: Ground, way: usize) {
+    let c = g.course();
+    let w = g.sim.world.clone().unwrap();
+    let line = along(&whole_by(&c, way), 5.0, 0.0);
+    // (the rows on the way driven: past the fork, those of the course's own way are looked at with that way)
+    let first = if way == 0 { 0 } else { (c.ins[way].from / 5.0) as usize - 10 };
+    let far = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    // (a row: cones that follow each other within 2.5 m, a choice above their spacing; its middle one stands for it)
+    let mut rows: Vec<Vec<[f64; 2]>> = Vec::new();
+    for &q in &c.hints {
+        match rows.last_mut() {
+            Some(r) if far(*r.last().unwrap(), q) < 2.5 => r.push(q),
+            _ => rows.push(vec![q]),
+        }
+    }
+    let mut by = BTreeMap::<usize, Vec<[f64; 2]>>::new();
+    for q in rows.iter().map(|r| r[r.len() / 2]) {
+        // (from the line while the run is on: just past the start line for a row before it, just before the finish for
+        // a row past it)
+        let on = ((c.at_line + 10.0) / 5.0) as usize..((c.at_line + c.length() - 10.0) / 5.0) as usize;
+        let i = on.min_by(|&a, &b| far(line[a].0, q).total_cmp(&far(line[b].0, q))).unwrap();
+        if i >= first && far(line[i].0, q) < 40.0 {
+            by.entry(i).or_default().push(q);
+        }
+    }
+    course_run::arm_here(&mut g.runs, &mut g.sim);
+    let (mut read, mut looked, mut wrong) = ([f64::MAX; 2], 0, Vec::new());
+    for (i, &(p, f)) in line.iter().enumerate() {
+        if far(read, p) > 50.0 {
+            g.read(p);
+            read = p;
+        }
+        g.put(own_carriageway(&g, &c, (p, f)).unwrap_or(p), f, 0.4);
+        for q in by.remove(&i).unwrap_or_default() {
+            let l = far(p, q).max(0.1);
+            let behind = [q[0] + (q[0] - p[0]) / l * 10.0, q[1] + (q[1] - p[1]) / l * 10.0];
+            g.put(behind, f, 1.0);
+            // (behind the last row the finish is crossed: the run is over)
+            if g.phase() == Some(Phase::Done) {
+                continue;
+            }
+            g.sim.reset_in_place(0);
+            step(&mut g.runs, &mut g.sim, false);
+            g.settle();
+            looked += 1;
+            let at = g.at();
+            let (on, paved) = (c.on_course(w.as_ref(), at).is_some(), paved(&g, at));
+            // (in the middle of a junction the course's street is not known for a few metres: there, within 6 m of the
+            // line, a choice, and nearer to it than the row)
+            let off = |a: [f64; 2]| line.iter().map(|l| far(l.0, a)).fold(f64::MAX, f64::min);
+            let back = on || off(at) < off(q).min(6.0);
+            if !back || !paved || far(at, behind) > 40.0 || g.phase() != Some(Phase::Running) {
+                let what = format!("on the course {on}, paved {paved}, {:?}", g.phase());
+                wrong.push(format!("km {:.3}, from {behind:.1?}: at {at:.1?}, {:.1} m from {p:.1?}, {what}", i as f64 * 0.005, far(at, p)));
+            }
+        }
+    }
+    println!("way in {way}: {looked} of {} rows looked at", rows.len());
+    assert!(looked > 0 && wrong.is_empty(), "way in {way}: {} wrong of {looked}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The whole run driven by a script, with the car's physics and the cones out: from the first asphalt, along the course's
 /// line at 50 km/h at most, backing up where a corner is too sharp, over the finish. No cone is touched and the run counts as finished. Slow (24 km).
 #[test]
@@ -722,10 +827,36 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
     const LOOK: f64 = 4.5;
     const WIDE: f64 = 10.0;
     const SHARP: f64 = -0.4;
-        let Some(mut g) = bricks() else { return };
+    let Some(mut g) = bricks() else { return };
     let c = g.course();
-    // (its corners rounded, as a car takes them: each point the middle of the line `ROUND` either way)
-    let sharp = along(&whole(&c), 0.5, 0.0);
+    // (on a divided road, whose two carriageways the course has one line for, in the lane of the run's own; the
+    // corners rounded, as a car takes them: each point the middle of the line `ROUND` either way)
+    let mut sharp = along(&whole(&c), 0.5, 0.0);
+    let mut read = [f64::MAX; 2];
+    let mut own = Vec::new();
+    for q in &sharp {
+        if (q.0[0] - read[0]).hypot(q.0[1] - read[1]) > 50.0 {
+            read = q.0;
+            g.read(read);
+        }
+        own.push(own_carriageway(&g, &c, *q).map(|o| [o[0] - q.0[0], o[1] - q.0[1]]));
+    }
+    // (where one of the two is not found for a few metres, on as before and after: 60 m at most, a choice)
+    let found: Vec<usize> = (0..own.len()).filter(|&k| own[k].is_some()).collect();
+    for w in found.windows(2).filter(|w| w[1] - w[0] <= 120) {
+        let (a, b) = (own[w[0]].unwrap(), own[w[1]].unwrap());
+        for k in w[0] + 1..w[1] {
+            let u = (k - w[0]) as f64 / (w[1] - w[0]) as f64;
+            own[k] = Some([a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]);
+        }
+    }
+    let mut divided = Vec::new();
+    for (q, o) in sharp.iter_mut().zip(&own) {
+        if let Some(o) = o {
+            q.0 = [q.0[0] + o[0], q.0[1] + o[1]];
+            divided.push(q.0);
+        }
+    }
     let soft: Vec<_> = (0..sharp.len())
         .map(|i| {
             let n = ((2.0 * ROUND) as usize).min(i).min(sharp.len() - 1 - i);
@@ -734,21 +865,33 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
         })
         .collect();
     let line = along(&soft, 0.5, 0.0);
+    // (`M7_CAR`: the car, la Scheggia without it; one with a 4x4 lever has it in)
+    if let Ok(car) = std::env::var("M7_CAR") {
+        // (its ground read first: a car put where there is none waits for it, and the run's clock with it)
+        g.read(g.at());
+        g.sim.change_car_in_place(0, CarKind::parse(&car).expect("M7_CAR"));
+        g.sim.cars[0].toggle_transfer();
+        // (and the change seen before the run is armed: a new car ends the run it finds)
+        g.settle();
+    }
     g.sim.reset_cones();
     course_run::arm_here(&mut g.runs, &mut g.sim);
     // (`M7_FROM`: where on the line the car sets off under its own power [m], carried there from the box. 25: past
     // the beach, whose loose sand under the box holds la Scheggia: known issue, `the_start_box_is_on_asphalt`)
     let from = std::env::var("M7_FROM").map_or(25.0, |m| m.parse::<f64>().expect("M7_FROM"));
+    // (`M7_TO`: where the drive ends without a finish [m])
+    let to = std::env::var("M7_TO").map_or(f64::MAX, |m| m.parse::<f64>().expect("M7_TO"));
     let mut i = (2.0 * from) as usize;
     g.go(&line[..i], 0.05);
-    if i > 0 {
-        g.read(line[i].0);
-        g.put(line[i].0, line[i].1, 0.05);
-    }
+    g.read(line[i].0);
+    g.put(line[i].0, line[i].1, 0.05);
     let (mut read, mut still, mut far, mut shift, mut tick) = (g.at(), 0, 0.0f64, 0, 0u64);
+    let mut since = (0, 0);
     let (mut back, mut backed, mut until) = (None::<([f64; 2], u64)>, 0, 0);
     let mut hit = std::collections::BTreeSet::new();
-    while g.phase() != Some(Phase::Done) && i + 4 < line.len() {
+    let (mut split, mut strip) = (0, Vec::new());
+    let mut foot = 0.2;
+    while g.phase() != Some(Phase::Done) && i + 4 < line.len() && (i as f64) < 2.0 * to {
         let car = &g.sim.cars[0].car;
         let (tl, pose, wb) = (*car.telemetry(), car.chassis_pose(), car.params().wheelbase);
         let lock = car.info().full_lock_deg.abs().to_radians();
@@ -759,10 +902,30 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
             i += 1;
         }
         far = far.max(off(i));
+        // (a minute at one place: what is there)
+        since = if i > since.0 { (i, tick) } else { since };
+        if tick > since.1 + 60_000 {
+            let next: Vec<_> = line[i.saturating_sub(20)..].iter().step_by(10).take(9).map(|q| q.0).collect();
+            let gone = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+            let near = |o: &&crate::layout::Obstacle| match o.shape {
+                crate::layout::Shape::Circle { c, r } => gone(c) < r + 6.0,
+                crate::layout::Shape::Aabb { c, half } => gone(c) < half[0].hypot(half[1]) + 6.0,
+                crate::layout::Shape::Segment { a, b, .. } => gone(a) + gone(b) < (a[0] - b[0]).hypot(a[1] - b[1]) + 6.0,
+            };
+            let solid: Vec<_> = g.sim.layout.obstacles.iter().filter(near).collect();
+            panic!("a minute at km {:.3}: {p:.1?} facing {:.2?}, the line {next:.1?}, solid near: {solid:.1?}", i as f64 * 0.0005, [f.x, f.z]);
+        }
         assert!(off(i) < WIDE, "{:.1} m off the line at km {:.3}: {p:.1?}", off(i), i as f64 * 0.0005);
         let v = tl.speed;
-        let at = line[(i + (2.0 * (0.6 * v).max(LOOK)) as usize).min(line.len() - 1)].0;
-        let rel = [at[0] - p[0], at[1] - p[1]];
+        let at = line[(i + (2.0 * (0.6 * v).max(LOOK)) as usize).min(line.len() - 1)];
+        // (on a divided road the car is on the run's own carriageway, never on the strip between the two)
+        if divided.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 2.0) {
+            split += 1;
+            if !paved(&g, p) {
+                strip.push((i as f64 * 0.0005, p));
+            }
+        }
+        let rel = [at.0[0] - p[0], at.0[1] - p[1]];
         let (l, h) = (rel[0].hypot(rel[1]).max(0.1), f.x.hypot(f.z));
         let sin = (rel[1] * f.x - rel[0] * f.z) / (l * h);
         let ahead = rel[0] * f.x + rel[1] * f.z;
@@ -778,6 +941,10 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
         let e = want - v;
         // (a corner too sharp for one sweep: stop, back up on the other lock, go on)
         let gear = tl.gear;
+        // (the fastest wheel's rim no more than 25 % and 0.1 m/s ahead of the car, as the drivers on soil in `training`)
+        let r = [car.params().tyre_front.radius, car.params().tyre_rear.radius];
+        let rim = (0..4).map(|k| tl.wheels[k].spin_speed * r[k / 2]).fold(f64::MIN, f64::max);
+        foot = (foot + (1.25 * v.max(0.0) + 0.1 - rim) * 0.01).clamp(0.0, 1.0);
         let askew = sin.atan2(ahead / (l * h));
         let behind = &line[i.saturating_sub(16)].1;
         let turns = (0..32).step_by(4).filter_map(|k| line.get(i + k)).any(|q| q.1[0] * behind[0] + q.1[1] * behind[1] < SHARP);
@@ -798,12 +965,8 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
             direct_steer: true,
             direct_pedals: true,
             steer: (turn / lock).clamp(-1.0, 1.0),
-            // (gently off the line: on the beach's loose sand a wheel that spins digs itself in)
-            throttle: match v < 3.0 && i < 100 {
-                true if tl.rpm > 2_200.0 => 0.0,
-                true => 0.2,
-                false => (0.2 + 0.3 * e).clamp(0.0, 0.8),
-            },
+            // (a light foot off the line: on the beach's loose sand a wheel that spins digs itself in)
+            throttle: if i < 100 { foot.min((0.2 + 0.3 * e).clamp(0.0, 0.8)) } else { (0.2 + 0.3 * e).clamp(0.0, 0.8) },
             brake: (-0.25 * e - 0.1).clamp(0.0, 1.0),
             ..Default::default()
         };
@@ -851,6 +1014,9 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
     }
     let run = g.runs.run.as_ref().map(|r| (r.1.phase, r.1.result, r.1.penalties()));
     eprintln!("{} cones out, {} hit, {far:.2} m off the line at most, backed up {backed} times, {run:?}", c.hints.len(), hit.len());
-    assert_eq!(g.phase(), Some(Phase::Done), "the run is finished");
+    let end = if to < f64::MAX { Phase::Running } else { Phase::Done };
+    assert_eq!(g.phase(), Some(end), "the clock started, and the whole run is finished");
     assert!(hit.is_empty(), "cones touched: {hit:?}");
+    eprintln!("{split} looks on the divided road, {} off its asphalt: {:.3?}", strip.len(), &strip[..strip.len().min(9)]);
+    assert!(strip.is_empty(), "off the asphalt of the divided road");
 }
