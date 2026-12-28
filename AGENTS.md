@@ -102,6 +102,9 @@ export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
 scripts/slot.py small cargo test --release -p m7-physics --test paciosa
 scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 \
     -p m7-app --bin 7m course_tests::
+# The game itself, before a self-test or a render: the tests above do not build it.
+scripts/slot.py small cargo build --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app
+scripts/slot.py small ./target/release/7m --selftest      # ends with SELFTEST PASSED
 
 # The full round, once and last: the workspace's build and its tests, the self-test (ends with
 # SELFTEST PASSED) and the web build, no warnings allowed. Its last line is CHECK PASSED.
@@ -122,8 +125,9 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
     the machine to itself, so it is for timings only, one command at a time.
   - `scripts/slot.py status` says what runs and what waits.
 - **Targeted tests of `m7-app` take the `codegen-units=16` above**: it lets the compiler work
-  on that one crate on several cores, and touches no other. `--bin 7m` leaves out the game
-  itself, which only `--test selftest_lines` needs. The full round keeps the plain release
+  on that one crate on several cores, and touches no other. With `--bin 7m` a test run
+  leaves the game itself as it was last built, which `--test selftest_lines` and every render
+  use. The full round keeps the plain release
   profile, the one that ships.
 - **One full round per change, last.** It took 19 minutes on 28 December 2026 with nothing
   else building; it heats the machine for everyone, and the same checks on GitHub are paid,

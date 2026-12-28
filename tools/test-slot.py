@@ -198,7 +198,7 @@ class Slots(Scratch):
         self.starts("a")
 
     def test_a_stop_reaches_the_command(self):
-        p = subprocess.Popen([sys.executable, SLOT, "small", "sh", "-c", 'trap "echo told >> log; exit 3" TERM; echo +t >> log; while :; do sleep 0.05; done'],
+        p = subprocess.Popen([sys.executable, SLOT, "small", "sh", "-c", 'trap "echo told >> log; exit 3" TERM; echo +t >> log; while [ -e lives ]; do sleep 0.05; done'],
                              cwd=self.dir, env=self.env)
         self.starts("t")
         p.send_signal(signal.SIGTERM)

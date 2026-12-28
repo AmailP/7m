@@ -32,7 +32,7 @@ import sys
 import time
 
 # Two: compiling the game's crate keeps mostly to one core, half of a round; its unit tests use
-# every core. More than two has not been measured.
+# every core. The number is a choice: two rounds side by side have not been timed yet.
 FULL_ROUNDS = 2
 KINDS = ("small", "full", "alone")
 DIR = os.environ.get("M7_SLOTS") or os.path.expanduser("~/.cache/7m-slots")
