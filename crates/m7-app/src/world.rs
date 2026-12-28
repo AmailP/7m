@@ -470,58 +470,21 @@ fn sync_world(
     for e in &old {
         commands.entity(e).despawn();
     }
-    let base = match &sim.0.road {
-        // (the world scene: its baked objects are drawn by `world_view`)
-        None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
-        Some(road) => {
-            crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            spawn_road_starts(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                road,
-                crate::quality::current().light_lot(),
-            );
-            // Aerial perspective: next to nothing within a few hundred metres, a clear tint
-            // by 3-5 km, the mountains 15-30 km inland pale silhouettes.
-            FogBase::Exponential(ROAD_FOG_DENSITY)
-        }
-        None => {
-            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, key.1);
-            // (The lot's grass ends 300 m out: it fades into the horizon before that.)
-            FogBase::Linear(160.0, 520.0)
-        }
+    let base = if sim.0.in_lot() {
+        spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, key.1);
+        // (The lot's grass ends 300 m out: it fades into the horizon before that.)
+        FogBase::Linear(160.0, 520.0)
+    } else {
+        // (the world's baked objects are drawn by `world_view`) Aerial perspective: next to
+        // nothing within a few hundred metres, a clear tint by 3-5 km, the mountains 15-30 km
+        // inland pale silhouettes.
+        FogBase::Exponential(ROAD_FOG_DENSITY)
     };
     for mut f in &mut fog {
         f.color = srgb(HORIZON);
         f.falloff = base.falloff(0.0);
     }
     commands.insert_resource(base);
-}
-
-/// A road scene's starts (`spawn_start`): the coast run's box, flag and dot, and its
-/// board, which comes with the course when the run is accepted (`course_view`), drawn
-/// only when its course is built there (`course_view::start_box`, from `road_course::for_scene` as the run's courses
-/// are). The list's entries with no run on the scene have no start. Returns what was
-/// spawned.
-pub(crate) fn spawn_road_starts(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    road: &crate::scene::RoadScene,
-    coarse: bool,
-) -> Vec<Entity> {
-    match crate::course_view::start_box(road) {
-        Some(b) => spawn_start(
-            commands,
-            meshes,
-            materials,
-            &b.placed(crate::courses::Place::Coast),
-            road.terrain.as_ref(),
-            coarse,
-        ),
-        None => Vec::new(),
-    }
 }
 
 /// What is drawn of a brick's exact piece in the world scene (the platform's lot at sea).
@@ -3339,7 +3302,7 @@ mod tests {
     }
 
     /// The starts drawn on `sim`'s ground by the paths the game draws them by (the lot
-    /// scene's, `spawn_lot`; a road scene's, `spawn_road_starts`; the deck's at sea,
+    /// scene's, `spawn_lot`; the deck's at sea,
     /// `sync_lot_on_bricks`; a world's, `course_view::world_starts`), as the places of
     /// their `StartSpot`s, world boxes and painted boxes (`StartPaint`), and the places of
     /// the courses the run builds there (`course_run::Runs::courses`), each sorted; and
@@ -3372,12 +3335,8 @@ mod tests {
         {
             let (mut c, mut m, mut mt) = st.get_mut(&mut world).unwrap();
             let coarse = crate::quality::current().light_lot();
-            match &sim.road {
-                Some(road) => {
-                    spawn_road_starts(&mut c, &mut m, &mut mt, road, coarse);
-                }
-                None if sim.in_lot() => spawn_lot(&mut c, &sim, &mut m, &mut mt, coarse),
-                None => {}
+            if sim.in_lot() {
+                spawn_lot(&mut c, &sim, &mut m, &mut mt, coarse);
             }
         }
         st.apply(&mut world);

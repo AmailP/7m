@@ -177,15 +177,9 @@ impl Ground {
     /// The pieces it draws with their obstacles (`chunk_rails`, `link`), from the rail lines
     /// the scene holds there; `None` while the world tile is not in memory.
     fn linked(&self, sim: &Sim) -> Option<Vec<Piece>> {
-        let tile;
-        let lines = match (&sim.road, &sim.world, self.cell) {
-            (Some(r), _, None) => &r.scene.rails,
-            (_, Some(w), Some((_, c))) => {
-                tile = w.tile_of(c)?;
-                &tile.scene.rails
-            }
-            _ => return None,
-        };
+        let (_, c) = self.cell?;
+        let tile = sim.world.as_ref()?.tile_of(c)?;
+        let lines = &tile.scene.rails;
         Some(self.linked_from(lines, &sim.layout))
     }
 
@@ -582,11 +576,11 @@ pub(crate) mod tests {
         std::sync::Arc::new(RoadScene::made(crate::made::country()))
     }
 
-    /// The cars in `road`, its rails drawn from its scene.
-    fn in_it(road: &std::sync::Arc<RoadScene>) -> Sim {
-        let mut sim = Sim::on(road);
-        sim.road = Some(road.clone());
-        sim
+    /// Chunk `key` of `road` as it is spawned, its pieces looked up in `layout` already (in the
+    /// game they are those of the tile in memory, `Ground::linked`).
+    fn spawned(road: &RoadScene, layout: &Layout, key: (i32, i32)) -> ChunkRails {
+        let pieces = Some((linked(road, layout, key), layout.obstacles.len()));
+        ChunkRails { pieces, ..ChunkRails::new(Ground::chunk(road, key)) }
     }
 
     /// The chunk builder's rail layer is the mesh `rail_mesh` makes of the chunk's pieces with
@@ -957,7 +951,7 @@ pub(crate) mod tests {
     #[test]
     fn a_bend_makes_its_chunks_rails_again() {
         let road = country();
-        let sim = in_it(&road);
+        let sim = Sim::on(&road);
         let chunks = rail_chunks(&road.scene.rails);
         let (&key, _) = chunks.iter().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
         let far = *chunks
@@ -972,8 +966,9 @@ pub(crate) mod tests {
             .init_resource::<Assets<Mesh>>()
             .add_systems(Update, bend_rails);
         let spawn = |app: &mut App, key| {
+            let rails = spawned(&road, &app.world().resource::<crate::SimRes>().0.layout, key);
             app.world_mut()
-                .spawn((ChunkRails::new(Ground::chunk(&road, key)), Mesh3d::default()))
+                .spawn((rails, Mesh3d::default()))
                 .id()
         };
         let (e, e_far) = (spawn(&mut app, key), spawn(&mut app, far));
@@ -1115,7 +1110,7 @@ pub(crate) mod tests {
     #[test]
     fn a_straight_chunk_does_not_hold_back_the_bent_one() {
         let road = country();
-        let sim = in_it(&road);
+        let sim = Sim::on(&road);
         let chunks = rail_chunks(&road.scene.rails);
         // A rail piece 4 to 14 m inside its chunk's border, with rails over the border.
         let (key, beside, o) = chunks
@@ -1137,8 +1132,9 @@ pub(crate) mod tests {
             .init_resource::<Assets<Mesh>>()
             .add_systems(Update, bend_rails);
         let ids = [beside, key, beside].map(|k| {
+            let rails = spawned(&road, &app.world().resource::<crate::SimRes>().0.layout, k);
             app.world_mut()
-                .spawn((ChunkRails::new(Ground::chunk(&road, k)), Mesh3d::default()))
+                .spawn((rails, Mesh3d::default()))
                 .id()
         });
         // (the car over the border, so the straight chunk is the nearer one)

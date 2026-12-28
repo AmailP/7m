@@ -1584,8 +1584,7 @@ fn village_near_a_place_every_street_both_ways() {
     let road = Arc::new(RoadScene {
         scene: full.scene.clone(),
         terrain: Arc::new(m7_scene::SceneTerrain::new(&full.scene)),
-        path: Default::default(),
-        file: Default::default(),
+        parked: full.parked.clone(),
     });
     let c = b.frame.local_of(m7_scene::s2cell::xyz_of_latlon(place.at[0], place.at[1]));
     let near = |p: &Path| p.pts.iter().any(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < radius);

@@ -39,7 +39,7 @@
 //! the clock shows). Pausing, and rewind (which only replays), do not touch the run.
 //!
 //! The records pane (`records_pane`) lists every challenge of the list (`challenge_list`); Go
-//! on any one (`go`) loads its scene if the car is on another (`ground_here`) and puts the
+//! on any one (`go`) opens the world if its ground is not the one open and puts the
 //! car in its start box, stopped and facing out, starting nothing.
 
 use crate::courses::{self, Course, Entrant, Event, Obs, Penalty, Phase, Place, Run};
@@ -998,11 +998,8 @@ fn add_lot_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
 
 /// The lot's courses on the ground open now: the lot scene's, or the lot's on its deck at
 /// sea in a world scene once its brick is read (with the deck's placement, `OnDeck`, its
-/// cones where its props start); none on a road scene or in a world with no lot.
+/// cones where its props start); none in a world with no lot.
 fn lot_courses(sim: &crate::sim::Sim) -> Option<(Vec<Course>, Option<OnDeck>)> {
-    if sim.road.is_some() {
-        return None;
-    }
     if sim.in_lot() {
         return Some((courses::courses(sim.layout.lot_cones), None));
     }
@@ -1057,12 +1054,10 @@ pub fn no_run_text(e: &crate::challenge_list::Entry) -> String {
 }
 
 /// Why the drawer's Go to `e` is not offered (None: it is). In a world of bricks Go stays
-/// in the world, a scene file is never opened from it: the challenge's course must be
-/// built there (the lot's on its deck, from anywhere in a world with the lot; the coast
-/// run's in the region that holds it, which Go opens: `region_of`). On a scene
-/// file the entry's own ground open asks the same; another scene's is opened by Go when
-/// opening it builds the course (`scene_of`), the lot scene's places and the coast run's
-/// road as today. A timed run holding the scene is `go`'s to say (`scene_held`).
+/// in the world: the challenge's course must be built there (the lot's on its deck, from
+/// anywhere in a world with the lot; the coast run's in the region that holds it, which Go
+/// opens: `region_of`). On the lot scene its own challenges ask the same; for one on the
+/// earth Go opens the world. A timed run holding the scene is `go`'s to say (`scene_held`).
 pub fn go_refused(
     runs: &Runs,
     sim: &crate::sim::Sim,
@@ -1071,15 +1066,12 @@ pub fn go_refused(
     let Some(place) = place_of(e) else {
         return Some(no_run_text(e));
     };
-    if sim.world.is_some() || ground_here(sim).as_deref() == Some(e.ground.as_str()) {
+    if sim.world.is_some() || !e.on_earth() {
         let there = built(runs, place)
             || sim.world.as_ref().is_some_and(|w| region_of(w, place).is_some());
         return (!there).then(|| no_run_text(e));
     }
-    if crate::scene::SceneId::parse(&e.ground).is_none() {
-        return Some(no_scene_text(e));
-    }
-    (scene_of(place) != e.ground).then(|| no_run_text(e))
+    place.def().lot.is_some().then(|| no_run_text(e))
 }
 
 /// The region of a world of bricks that holds `place`'s run, the open one before the others,
@@ -1090,44 +1082,6 @@ fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
         Some(_) => crate::lot_brick::region(w),
         None => road_course::region(w),
     }
-}
-
-/// The scene Go opens for a ground: a road's own file where such files are driven (`files`,
-/// the tests), else the world, whose bricks hold every road.
-fn ground_scene(id: crate::scene::SceneId, files: bool) -> crate::scene::SceneId {
-    if id.played() || files {
-        id
-    } else {
-        crate::scene::SceneId::World
-    }
-}
-
-/// The words of a Go to an entry whose ground is no scene of the game.
-fn no_scene_text(e: &crate::challenge_list::Entry) -> String {
-    format!(
-        "{}: its ground \"{}\" is no scene of this game",
-        e.name, e.ground
-    )
-}
-
-/// The scene file whose opening builds `place`'s course (`lot_courses`, `earth_courses`):
-/// the lot's places on the lot, the coast run on its road.
-fn scene_of(place: Place) -> &'static str {
-    if place.def().lot.is_some() {
-        "lot"
-    } else {
-        road_course::SCENE_KEY
-    }
-}
-
-/// Whether the ground open now builds `place`'s course (what `build_courses` will make of
-/// it, before the runs are stepped): a lot place where the lot's courses are, the coast run
-/// where it is placed on the ground open (`road_course::here`, as `earth_courses` asks).
-fn builds(sim: &crate::sim::Sim, place: Place) -> bool {
-    if place.def().lot.is_some() {
-        return lot_courses(sim).is_some();
-    }
-    place == Place::Coast && road_course::here(sim).is_some()
 }
 
 /// The places on the earth whose course a world of bricks builds (`earth_courses` there).
@@ -1152,8 +1106,8 @@ pub fn built_in(areas: &[crate::world_store::AreaFrame]) -> Vec<Place> {
 
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
 /// (`Sim::put_in_box`, as the globe puts it in a box), its ground made the scene first
-/// when it is another scene file (as the next-scene key makes it: nothing changes if that
-/// scene cannot be had, or while a timed run holds the scene, `scene_held`). Refused,
+/// when it is another (as the next-scene key makes it: nothing changes if the world
+/// cannot be had, or while a timed run holds the scene, `scene_held`). Refused,
 /// with nothing changed, where the challenge has no run (`go_refused`). In a world of bricks
 /// the region that holds the run is opened the same way (`region_of`). Nothing is
 /// started: the start key in the box does that, as everywhere. A run under way ends (its
@@ -1164,42 +1118,23 @@ pub fn go(
     sim: &mut crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Result<(), String> {
-    go_with(runs, sim, e, crate::scene::FILE_SCENES)
-}
-
-/// `go`, a road's own scene file opened for its ground where `files` (`ground_scene`).
-pub(crate) fn go_with(
-    runs: &mut Runs,
-    sim: &mut crate::sim::Sim,
-    e: &crate::challenge_list::Entry,
-    files: bool,
-) -> Result<(), String> {
     if let Some(why) = go_refused(runs, sim, e) {
         return Err(why);
     }
-    // (The marks of a road scene are found once it is open: a failure after the switch
-    // says the scene was loaded, and the car stands at its start, as after G. A world
-    // of bricks is not left: what Go reaches there is built in it, `go_refused`.)
-    let mut switched = None;
-    if sim.world.is_none() && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
-        let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| no_scene_text(e))?;
-        let id = ground_scene(id, files);
-        if id == crate::scene::SceneId::World {
-            // (whether its folder holds the run's region, before the scene is changed)
-            let w = crate::world_store::world()?;
-            if place_of(e).and_then(|p| region_of(&w, p)).is_none() {
-                return Err(no_run_text(e));
-            }
+    // (The marks are found once the world is open: a failure after the switch says the
+    // world was loaded, and the car stands at its start, as after G. A world of bricks is
+    // not left: what Go reaches there is built in it, `go_refused`.)
+    let switched = sim.world.is_none() && e.on_earth();
+    if switched {
+        if let Some(why) = scene_held(runs) {
+            return Err(held_text(runs, why));
         }
-        crate::input::choose_scene(sim, runs, id)?;
-        switched = Some(id);
-        if sim.world.is_none() && !place_of(e).is_some_and(|p| builds(sim, p)) {
-            return Err(format!(
-                "{}: {} loaded, but no run on its ground yet: the car is at its start",
-                e.name,
-                id.short()
-            ));
+        // (whether its folder holds the run's region, before the scene is changed)
+        let w = crate::world_store::world()?;
+        if place_of(e).and_then(|p| region_of(&w, p)).is_none() {
+            return Err(no_run_text(e));
         }
+        crate::input::choose_scene(sim, runs, crate::scene::SceneId::World)?;
     }
     let other = place_of(e).zip(sim.world.as_ref()).and_then(|(p, w)| {
         region_of(w, p).filter(|a| *a != w.area)
@@ -1211,12 +1146,8 @@ pub(crate) fn go_with(
         sim.set_world_area(&region)?;
     }
     let m = marks_here(sim, e).ok_or_else(|| match switched {
-        Some(id) => format!(
-            "{}: {} loaded, but the box is not on its ground: the car is at its start",
-            e.name,
-            id.short()
-        ),
-        None => format!("{}: its box is not on this scene's ground", e.name),
+        true => format!("{}: the world loaded, but the box is not on its ground: the car is at its start", e.name),
+        false => format!("{}: its box is not on this scene's ground", e.name),
     })?;
     if runs.live.is_some() {
         info!("timed run: ended, Go to {} from the drawer", e.id);
@@ -1233,9 +1164,9 @@ pub(crate) fn go_with(
     Ok(())
 }
 
-/// A list entry's marks in the metres of the scene open now: the lot's as they are, a road
-/// scene's through its georeference, a world scene's through its frame where it has ground
-/// under the box (`challenge_list::world_marks`); none on another ground.
+/// A list entry's marks in the metres of the scene open now: on the lot scene the lot's as
+/// they are, in the world through its frame where it has ground under the box
+/// (`challenge_list::world_marks`); none on another ground.
 pub fn marks_here(
     sim: &crate::sim::Sim,
     e: &crate::challenge_list::Entry,
@@ -1258,34 +1189,13 @@ pub fn marks_here(
         }
         return crate::challenge_list::world_marks(w, e);
     }
-    if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
-        return None;
-    }
-    match &sim.road {
-        Some(r) => {
-            let g = m7_scene::world::georef(&r.scene);
-            let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
-            e.marks(Some(&f))
-        }
-        None => e.marks(None),
-    }
+    e.marks(None)
 }
 
 /// The timed place of a list entry (`challenge_list`: its id is the place's key), if the
 /// game runs it: none for an entry with a box and no course yet.
 pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
     Place::ALL.into_iter().find(|p| p.key() == e.id)
-}
-
-/// The ground the car is on as the list names grounds: `lot` (the lot scene, or the
-/// lot's deck in a world scene), or the road scene's key (`scene.name`); none elsewhere in
-/// a world scene.
-pub fn ground_here(sim: &crate::sim::Sim) -> Option<String> {
-    let c = sim.cars[0].car.chassis_pose().translation;
-    if sim.lot_point(c.x, c.z).is_some() {
-        return Some("lot".into());
-    }
-    sim.road.as_ref().map(|r| r.scene.name.clone())
 }
 
 /// What the courses are built for (`Runs::built`).
@@ -1740,7 +1650,7 @@ fn coast_events(
                         let date = road_records::today();
                         save |= runs.records.note_course(&c, &date);
                         let n = runs.records.note_run(road_records::Record {
-                            course: road_course::SCENE_KEY.to_string(),
+                            course: road_course::RUNS_KEY.to_string(),
                             start: c.start.name.clone(),
                             version: c.version.clone(),
                             scene: c.scene.clone(),
@@ -2878,8 +2788,7 @@ mod tests {
     }
 
     /// Go to the yard's box on the lot, from the start and from beside it. An entry with a box and no
-    /// course has no run anywhere: refused in plain words, as a ground that is no scene of
-    /// the game is, and nothing moves.
+    /// course has no run anywhere: refused in plain words, and nothing moves.
     #[test]
     fn go_takes_the_car_to_any_challenge_s_box() {
         let mut sim = crate::sim::Sim::new();
@@ -2896,13 +2805,6 @@ mod tests {
         go(&mut r, &mut sim, &entry("yard")).unwrap();
         assert!(sim.in_lot());
         assert!(near(&sim, &entry("yard")) < 0.05);
-        // A ground the game has not: refused, nothing changes.
-        let before = observe(&sim).pos;
-        let mut lost = entry("coast");
-        lost.ground = "atlantis".into();
-        assert!(go(&mut r, &mut sim, &lost).is_err());
-        assert!(sim.in_lot());
-        assert_eq!(observe(&sim).pos, before);
         // A box and no course yet: refused, nothing moves.
         let mut only = entry("coast");
         only.id = "box-only".into();

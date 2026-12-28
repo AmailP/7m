@@ -383,7 +383,7 @@ fn the_places_to_check_are_driven() {
         let t0 = std::time::Instant::now();
         let b = regions.iter().find(|b| b.brick_cells().contains(&brick.id())).unwrap_or_else(|| panic!("no brick {}", brick.token()));
         let full = b.full(*brick).unwrap();
-        let road = crate::scene::RoadScene { scene: full.scene.clone(), terrain: Arc::new(SceneTerrain::new(&full.scene)), path: Default::default(), file: Default::default() };
+        let road = crate::scene::RoadScene { scene: full.scene.clone(), terrain: Arc::new(SceneTerrain::new(&full.scene)), parked: Vec::new() };
         let layout = crate::layout::Layout::road_scene(&road);
         let read = t0.elapsed().as_secs_f64();
         let next = std::sync::atomic::AtomicUsize::new(0);

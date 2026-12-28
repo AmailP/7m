@@ -444,7 +444,7 @@ fn r_on(at: Placement) {
 }
 
 /// On the deck the courses are the lot's, their cones where the lot's props start, the
-/// list's lot entries placed and the ground named `lot`; the road setup's hint is not
+/// list's lot entries placed and the ground the lot's; the road setup's hint is not
 /// raised there (the lot has none), and is off the deck; off it the ground is not the lot's,
 /// and the drawer's Go to the yard puts the car in its box on the deck, the run ready.
 #[test]
@@ -459,6 +459,10 @@ fn deck_elsewhere_courses_cones_and_ground() {
 }
 
 fn courses_on(at: Placement) {
+    let on_the_lot = |sim: &crate::sim::Sim| {
+        let c = sim.cars[0].car.chassis_pose().translation;
+        sim.lot_point(c.x, c.z).is_some()
+    };
     let mut sim = sim_at(
         Some(at),
         CarKind::Scheggia,
@@ -478,7 +482,7 @@ fn courses_on(at: Placement) {
             assert!((c[0] - want[0]).abs() < 1e-9 && (c[1] - want[1]).abs() < 1e-9);
         }
     }
-    assert_eq!(course_run::ground_here(&sim).as_deref(), Some("lot"));
+    assert!(on_the_lot(&sim));
     assert!(
         crate::control::road_setup_hint(&sim).is_none(),
         "no road hint on the deck"
@@ -493,11 +497,7 @@ fn courses_on(at: Placement) {
         crate::control::road_setup_hint(&sim).is_some(),
         "the hint off the deck"
     );
-    assert_eq!(
-        course_run::ground_here(&sim),
-        None,
-        "off the deck: not the lot"
-    );
+    assert!(!on_the_lot(&sim), "off the deck: not the lot");
     // The drawer's Go to the yard, from the sea: to its box on the deck, the run ready.
     let list = crate::challenge_list::read(
         "list.json",

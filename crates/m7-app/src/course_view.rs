@@ -33,7 +33,6 @@
 use crate::meshes::MeshBuilder;
 use crate::road_course::{self, Resolved, POST_HALF};
 use crate::road_view::PAINT_LIFT;
-use crate::scene::RoadScene;
 use bevy::prelude::*;
 use m7_scene::roads::{Roads, Stretch};
 use m7_scene::SceneTerrain;
@@ -144,17 +143,6 @@ impl StartBox {
 
 /// The start box's painted sides' width [m] (as the Scrub Loop's box).
 pub const BOX_LINE: f64 = 0.3;
-
-/// The coast run's start box, flag and START board on a scene file (none without its run:
-/// `road_course::for_scene`): the box and the board from the run's file, the flag from its
-/// entry in the list.
-pub fn start_box(road: &RoadScene) -> Option<StartBox> {
-    let r = road_course::for_scene(road)?;
-    let (_, m) = crate::challenge_list::on_scene(&road.scene)
-        .into_iter()
-        .find(|(e, _)| e.id == road_course::PLACE.key)?;
-    Some(run_box(road.terrain.as_ref(), m, &r))
-}
 
 /// The coast run's start as drawn on either ground: its flag from the list (`m`), its box
 /// and its START board from the run's file, the box the run is judged by: a list whose box

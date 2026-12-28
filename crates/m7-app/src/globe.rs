@@ -3507,7 +3507,7 @@ mod tests {
         use crate::world_fetch::asked::hosts;
         assert_eq!(crate::world_fetch::own_side(), Side::Local, "M7_WORLD is a folder or a zip, or not set");
         let mut sim = crate::sim::Sim::new();
-        for id in SceneId::PLAYED {
+        for id in SceneId::ALL {
             if id.available() {
                 sim.set_scene(id).unwrap();
             }
@@ -3525,8 +3525,7 @@ mod tests {
             let said = if key {
                 crate::input::next_scene(&mut sim, &runs, &mut Default::default()).map(|_| ())
             } else {
-                // (as the shipped game: a road's ground is the world's bricks)
-                crate::course_run::go_with(&mut runs, &mut sim, coast, false)
+                crate::course_run::go(&mut runs, &mut sim, coast)
             };
             let want = if said.is_ok() { SceneId::World } else { SceneId::Lot };
             assert_eq!(sim.scene, want, "refused with nothing changed, or there: {said:?}");
@@ -3555,7 +3554,7 @@ mod tests {
         assert_eq!(w.resource::<Globe>().side, Side::Online);
         wait(&mut w);
         let asked = hosts();
-        let index = format!("/{}/{}", m7_scene::bricks::FOLDER, m7_scene::bricks::INDEX);
+        let index = format!("/{}/{}/{}", m7_scene::bricks::FOLDER, m7_osm_format::FOLDER, m7_scene::object::INDEX);
         assert!(asked.first().is_some_and(|a| a.starts_with("https://") && a.ends_with(&index)), "{asked:?}");
         assert!(w.resource::<Globe>().said.is_some(), "the globe says they could not be read");
     }

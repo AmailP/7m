@@ -10,7 +10,9 @@ use crate::contact::{resolve, CarKin, ContactState};
 use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
-use crate::scene::{RoadScene, SceneId};
+#[cfg(test)]
+use crate::scene::RoadScene;
+use crate::scene::SceneId;
 use crate::world_store::AreaFrame;
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
@@ -54,13 +56,10 @@ pub struct Sim {
     pub cars: Vec<SimCar>,
     pub layout: Layout,
     /// Ground under the cars (also handed to each car): the lot's `layout.terrain()`, or
-    /// the road scene's terrain.
+    /// the world's.
     pub terrain: Arc<dyn Terrain>,
-    /// Which world this is, and the road scene's data when it is one.
     pub scene: SceneId,
-    pub road: Option<Arc<RoadScene>>,
-    /// The world scene's baked objects when it is the scene (`world_store`; `road` is then
-    /// None).
+    /// The world scene's baked objects when it is the scene (`world_store`).
     pub world: Option<Arc<crate::world_store::World>>,
     /// The world scene: the simulation is holding, the ground round player 1's car not
     /// read yet.
@@ -86,11 +85,8 @@ pub struct Sim {
     /// A place asked for in the world scene that has no ground (out at sea, beyond the
     /// bricks): why, and since when, for the screen (`hud`) for a few seconds.
     pub world_said: Option<(String, bevy::platform::time::Instant)>,
-    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow),
-    /// and when the scene is read again (`reload_scene`).
+    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
-    /// How many of `scene_gen`'s steps were the scene read again, not a scene entered.
-    pub scene_reloads: u32,
     pub cones: Vec<Cone>,
     /// Per cone: whether it is out. The lot's training cones always are; a challenge's
     /// (the loop's, the yard's) only from the start of its run until the run is left
@@ -150,7 +146,7 @@ pub fn area_named(root: &std::path::Path, at: &str) -> Option<String> {
 }
 
 /// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
-/// start points, a road scene's places (read from its baked file, `scene::place_names`).
+/// start points, the world's places.
 pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
     match id {
         SceneId::Lot => Ok(Layout::parking_lot()
@@ -166,11 +162,6 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             let w = crate::world_store::world()?;
             Ok(crate::scene::places(&w).unwrap_or_default().into_iter().map(|p| p.name).collect())
         }
-        _ => crate::scene::place_names(id).map(|names| {
-            let mut v = crate::road_course::start_names(id.key());
-            v.extend(names);
-            v
-        }),
     }
 }
 
@@ -207,7 +198,6 @@ impl Sim {
             layout,
             terrain,
             scene: SceneId::Lot,
-            road: None,
             world: None,
             world_hold: false,
             world_note: None,
@@ -218,7 +208,6 @@ impl Sim {
             world_said: None,
             scene_gen: 0,
             cones_out,
-            scene_reloads: 0,
             cones,
             hint_cones: Vec::new(),
             hint_spots: Vec::new(),
@@ -242,7 +231,7 @@ impl Sim {
     }
 
     /// Switch worlds. Every car goes to the new scene's start; cones exist on the lot only.
-    /// On error (road scene not baked) nothing changes.
+    /// On error (no bricks) nothing changes.
     pub fn set_scene(&mut self, id: SceneId) -> Result<(), String> {
         self.enter_scene(id, None)
     }
@@ -295,17 +284,6 @@ impl Sim {
             SceneId::Lot => {
                 self.layout = Layout::parking_lot();
                 self.terrain = Arc::new(self.layout.terrain());
-                self.road = None;
-                self.world = None;
-            }
-            SceneId::TusaCefalu | SceneId::Busa => {
-                if !crate::scene::FILE_SCENES {
-                    return Err(crate::scene::no_file_scene(id));
-                }
-                let road = crate::scene::road(id)?;
-                self.layout = Layout::road_scene(&road);
-                self.terrain = road.terrain.clone();
-                self.road = Some(road);
                 self.world = None;
             }
             SceneId::World => {
@@ -315,7 +293,6 @@ impl Sim {
                 };
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();
-                self.road = None;
                 self.world = Some(w);
             }
         }
@@ -350,44 +327,6 @@ impl Sim {
             c.car.set_terrain(s.terrain.clone());
         }
         s
-    }
-
-    /// The current road scene read again (`--watch-challenges`: its marks moved). The
-    /// world is rebuilt as on a scene switch (a new `scene_gen`), each car stays where it
-    /// is, stopped, on the new ground at the level nearest its own (a street under a
-    /// bridge stays under it), even if the edit put something there. Nothing happens on the
-    /// lot.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub fn reload_scene(&mut self, road: Arc<RoadScene>) {
-        if self.road.is_none() {
-            return;
-        }
-        let poses: Vec<_> = self
-            .cars
-            .iter()
-            .map(|c| {
-                let pose = c.car.chassis_pose();
-                let f = pose.rotation * Vector3::x();
-                (
-                    [pose.translation.x, pose.translation.z],
-                    (-f.z).atan2(f.x),
-                    pose.translation.y,
-                )
-            })
-            .collect();
-        self.layout = Layout::road_scene(&road);
-        self.terrain = road.terrain.clone();
-        self.road = Some(road);
-        self.changes.clear();
-        for c in &mut self.cars {
-            c.contact_state = ContactState::default();
-        }
-        self.scene_gen = self.scene_gen.wrapping_add(1);
-        self.scene_reloads = self.scene_reloads.wrapping_add(1);
-        for (i, (p, yaw, y)) in poses.into_iter().enumerate() {
-            self.cars[i].car.set_terrain(self.terrain.clone());
-            self.teleport_level(i, p, yaw, y);
-        }
     }
 
     /// Switch car `i`: a new car model of that kind on its default setup, at the current
@@ -563,11 +502,7 @@ impl Sim {
         if let Some(r) = crate::road_course::here(self).filter(|r| norm(&r.start.name) == low) {
             let label = format!("the timed run's start, {}", r.start.name);
             let (p, yaw) = r.box_at;
-            let goal = match &self.road {
-                Some(road) => Goal::Spot(crate::road_course::home(&road.terrain, &r)),
-                None => Goal::At { p, yaw: Some(yaw), put: Where::Free },
-            };
-            return Ok((label, goal));
+            return Ok((label, Goal::At { p, yaw: Some(yaw), put: Where::Free }));
         }
         // A station of the route (of several, the one it is nearest to the car on), or a
         // place: its own start, else the route at its station.
@@ -672,10 +607,9 @@ impl Sim {
         c.resets_in_place = c.resets_in_place.wrapping_add(1);
     }
 
-    /// The roads of the scene, a pack's or the scene bricks' in memory (None on the lot).
+    /// The roads of the scene bricks in memory (None on the lot).
     pub fn roads(&self) -> Option<&dyn Roads> {
-        let pack = self.road.as_ref().map(|r| r as &dyn Roads);
-        pack.or_else(|| self.world.as_deref().map(|w| w as &dyn Roads))
+        self.world.as_deref().map(|w| w as &dyn Roads)
     }
 
     /// Nearest right-hand lane point, heading and the height of that road's own level there
@@ -845,7 +779,7 @@ impl Sim {
         // own metres.)
         let here = self.lot_here(p[0], p[1]);
         let q = here.unwrap_or(p);
-        let lift = if self.road.is_some() || (self.world.is_some() && here.is_none()) {
+        let lift = if self.world.is_some() && here.is_none() {
             0.12
         } else if let Some(area) = crate::training::place_at(q[0], q[1]) {
             let h0 = area.height(q[0], q[1]);

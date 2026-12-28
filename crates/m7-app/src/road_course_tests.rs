@@ -1724,7 +1724,7 @@ fn a_line_across_a_divided_road_is_held_to_one_carriageway() {
     other.samples.iter_mut().for_each(|q| q.p[1] -= 7.6);
     s.roads.push(other);
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&s));
-    let road = RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() };
+    let road = RoadScene { scene: s.into(), terrain, parked: Vec::new() };
     let roads = Arc::new(road);
     let on = |a: [f64; 2], b: [f64; 2]| road_course::lies_on(&road_course::street_of(&roads), None, &[a, b]).1;
     assert!(on([10.0, -14.5], [10.0, 14.5]));
@@ -1754,7 +1754,7 @@ fn two_roads(kind: m7_scene::format::RoadKind, against: bool, apart: f64, name: 
     }
     s.roads.push(other);
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&s));
-    Arc::new(RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() })
+    Arc::new(RoadScene { scene: s.into(), terrain, parked: Vec::new() })
 }
 
 /// A checkpoint of a divided road is painted across both its carriageways, about its line's middle; beside
@@ -1793,7 +1793,7 @@ fn a_carriageway_that_ended_behind_the_car_is_not_the_road_it_is_on() {
     s.roads.insert(0, side);
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&s));
     assert_eq!(terrain.owner_road(0.0, -0.9), Some(0), "the side street's ground");
-    let roads = Arc::new(RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() });
+    let roads = Arc::new(RoadScene { scene: s.into(), terrain, parked: Vec::new() });
     let on = |x: f64| road_course::street_beside(&roads, [x, -0.9], None).expect("a road").road().osm[0];
     assert_eq!(on(0.0), 1);
 }
@@ -1835,7 +1835,7 @@ fn a_line_between_two_carriageways_is_on_the_divided_road_alone() {
 fn own() -> Resolved {
     let c = m7_scene::s2cell::Cell::of_latlon(38.02, 14.13, m7_scene::object::LIST_LEVEL);
     let g = m7_scene::geo::Georef::World(m7_osm_format::frame_of(c));
-    let text = crate::challenge_file::built_in(road_course::PLACE.key).unwrap();
+    let text = include_str!("../../../assets/challenges/coast.json");
     road_course::place(&g, "coast.json", text, "made up".into()).unwrap()
 }
 

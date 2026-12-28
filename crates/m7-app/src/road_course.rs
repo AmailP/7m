@@ -6,13 +6,11 @@
 //! The course is its file's (`assets/challenges/coast.json`, `challenge_file`), where every
 //! point is on the earth: its lines, its start box and the centre lines it is driven along,
 //! put into the metres of the ground open now (`place`). It is timed and measured along the
-//! file's own lines, so it is the same on a scene file and on scene bricks, whatever ground
-//! is in memory. The roads (`m7_scene::roads::Roads`) are asked for what only they know: the
+//! file's own lines, so it is the same whatever ground is in memory. The roads (`m7_scene::roads::Roads`) are asked for what only they know: the
 //! street the car is on (`Resolved::on_course`) and whether the file fits them
 //! (`Resolved::fits`), both where there is ground. Nothing is searched by name here.
-//! A line that lies off its street is refused with the file, the line and the field:
-//! a scene file goes on without its run, scene bricks (whose ground comes later) without
-//! that line's band (`course_view`).
+//! A line that lies off its street is refused with the file, the line and the field,
+//! and drawn without its band (`course_view`).
 //!
 //! The start stands off the route: its box, its line and the streets climbed from there to
 //! the route (`Resolved::climb`). The finish stands off the route in the same way, with the
@@ -24,14 +22,14 @@
 //! under it stay current (`road_records`).
 
 use crate::data_file::FileError;
-use m7_scene::format::{RoadKind, RoadSample, Scene};
+use m7_scene::format::{RoadKind, RoadSample};
 use m7_scene::roads::{Roads, Spot, Stretch, Which};
 use m7_scene::SceneTerrain;
 use std::any::Any;
 use std::sync::{Arc, Mutex, Weak};
 
-/// The scene file the course is on.
-pub const SCENE_KEY: &str = "tusa-cefalu";
+/// What the runs of this course are saved under (never renamed).
+pub const RUNS_KEY: &str = "tusa-cefalu";
 
 /// The coast road's run in the table of timed places (`challenges`): one way, on its
 /// ground, its course built when the ground is opened (`course`); no challenge of the lot.
@@ -52,9 +50,6 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
 pub const POST_HALF: f64 = 0.06;
 /// The start box's side [m] (as the lot's challenges': 6 m by 6 m).
 pub const BOX_SIDE: f64 = 6.0;
-/// How far the START board's foot keeps from a building's or a wall's line [m] (a choice:
-/// half the board's 2.5 m width and a little).
-pub const BOARD_CLEAR: f64 = 1.5;
 /// The car is on the route while within this distance of the course's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);
 /// farther, the readout says it is off the route (the run goes on).
@@ -536,25 +531,6 @@ pub fn street_of(roads: &dyn Roads) -> impl Fn([f64; 2], Option<u64>, &[[f64; 2]
     }
 }
 
-/// `Street` on a scene file's roads, its first the route.
-fn street_in(road: &crate::scene::RoadScene) -> impl Fn([f64; 2], Option<u64>, &[[f64; 2]]) -> Option<Vec<(RoadSample, f64)>> + '_ {
-    |at, way, points| {
-        let t = &road.terrain;
-        let is = |k: usize, r: &m7_scene::Road| match way {
-            None => k == 0,
-            Some(w) => k > 0 && r.osm.contains(&w),
-        };
-        let near = |k: usize, p: [f64; 2]| {
-            let (s, d, _) = t.nearest_on(k, p[0], p[1])?;
-            Some((*sample_on(t, k, s), d))
-        };
-        let far = |k: usize| near(k, at).map(|(q, _)| (q.p[0] - at[0]).hypot(q.p[1] - at[1]));
-        let roads = road.scene.roads.iter().enumerate().filter(|(k, r)| is(*k, r));
-        let (k, _) = roads.filter_map(|(k, _)| Some((k, far(k)?))).min_by(|a, b| a.1.total_cmp(&b.1))?;
-        points.iter().map(|p| near(k, *p)).collect()
-    }
-}
-
 /// The sample of road `road` nearest station `s`.
 pub fn sample_on(t: &SceneTerrain, road: usize, s: f64) -> &RoadSample {
     let ss = t.samples(road);
@@ -609,43 +585,9 @@ impl Fnv {
         self.bytes(s.as_bytes());
         self.bytes(&[0]);
     }
-    /// A length rounded to `q` metres.
-    pub fn metres(&mut self, v: f64, q: f64) {
-        self.bytes(&((v / q).round() as i64).to_le_bytes());
-    }
     pub fn hex(self) -> String {
         format!("{:08x}", (self.0 ^ (self.0 >> 32)) as u32)
     }
-}
-
-/// The scene's identity: its name and a fingerprint of what it holds (every road's
-/// samples to the centimetre, the places, and how many buildings, walls, trees and
-/// props). The same bake gives the same identity on every platform (the web build has
-/// no file to hash: this is read from the scene itself).
-pub fn scene_id(scene: &Scene) -> String {
-    let mut h = Fnv::default();
-    h.str(&scene.name);
-    for r in &scene.roads {
-        h.str(&r.name);
-        for smp in &r.samples {
-            h.metres(smp.p[0], 0.01);
-            h.metres(smp.p[1], 0.01);
-            h.metres(smp.y, 0.01);
-        }
-    }
-    for p in &scene.places {
-        h.str(&p.name);
-        h.metres(p.s, 0.01);
-    }
-    for n in [
-        scene.buildings.len(),
-        scene.walls.len(),
-        scene.trees.len(),
-        scene.props.len(),
-    ] {
-        h.bytes(&(n as u64).to_le_bytes());
-    }
-    format!("{} {}", scene.name, h.hex())
 }
 
 /// The run's course for the timer (`courses::Course`): the start line, a line per split
@@ -702,14 +644,6 @@ pub fn course(r: &Resolved) -> crate::courses::Course {
     }
 }
 
-/// The scene file's own start and `--at lampare` there: the car in the start box's middle,
-/// facing the start line's middle: (x, z), yaw, the ground's level there
-/// (`Sim::teleport_level`).
-pub fn home(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64, f64) {
-    let (p, yaw) = r.box_at;
-    (p, yaw, t.height_at_bare(p[0], p[1]))
-}
-
 /// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
 /// inside it too).
 #[cfg(test)]
@@ -744,14 +678,6 @@ pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> boo
     inside
 }
 
-/// The start names `--at` knows on this scene (the course's start, as its file names it).
-pub fn start_names(scene_key: &str) -> Vec<String> {
-    if scene_key != SCENE_KEY {
-        return Vec::new();
-    }
-    start_name().into_iter().collect()
-}
-
 /// The course's start as its file names it.
 pub fn start_name() -> Option<String> {
     let (_, text) = crate::challenge_file::load(PLACE.key)?;
@@ -759,18 +685,12 @@ pub fn start_name() -> Option<String> {
     v["start"]["name"].as_str().map(str::to_string)
 }
 
-/// The coast run on the ground open now: a scene file's (`for_scene`), or that of a world
-/// of bricks (`for_world`); none elsewhere.
+/// The coast run on the ground open now (`for_world`); none on the lot.
 pub fn here(sim: &crate::sim::Sim) -> Option<Arc<Resolved>> {
-    match (&sim.road, &sim.world) {
-        (Some(road), _) => for_scene(road),
-        (None, Some(w)) => for_world(w),
-        (None, None) => None,
-    }
+    for_world(sim.world.as_ref()?)
 }
 
-/// The run as placed on a ground, and the region of the world of bricks that holds it whole
-/// (scene files have none).
+/// The run as placed on a ground, and the region of the world of bricks that holds it whole.
 #[derive(Clone, Default)]
 struct Placed {
     run: Option<Arc<Resolved>>,
@@ -806,16 +726,6 @@ fn once(
     }
     done.push((Arc::downgrade(&terrain), generation, placed.clone()));
     placed
-}
-
-/// The coast run on a scene file (`once`; the coast road's: other scene files have none).
-pub fn for_scene(road: &crate::scene::RoadScene) -> Option<Arc<Resolved>> {
-    if road.scene.name != SCENE_KEY {
-        return None;
-    }
-    let run = || Ok(Some(Arc::new(from_file(road)?)));
-    let placed = || run().map(|run| Placed { run, region: None });
-    once(road.terrain.clone(), placed).run
 }
 
 /// The coast run in the region of a world of bricks open now, when that is the one that
@@ -891,32 +801,6 @@ fn placed_in(areas: &[crate::world_store::AreaFrame], open: &str) -> Result<(Res
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
     placed_in(&w.areas, &w.area).map(|r| r.0)
-}
-
-/// The coast run's course on a scene file's ground, from its file (`challenge_file::load`:
-/// the user's copy if there is one, else the game's own). `Err` names the file, the line
-/// and the field of what does not fit the scene (`FileError`), or says the scene is another.
-pub fn from_file(road: &crate::scene::RoadScene) -> Result<Resolved, String> {
-    if road.scene.name != SCENE_KEY {
-        return Err(format!(
-            "the timed run is on {SCENE_KEY}, not {}",
-            road.scene.name
-        ));
-    }
-    let (file, text) = crate::challenge_file::load(PLACE.key).ok_or("no coast.json")?;
-    on_scene(road, &file, &text).map_err(|e| e.to_string())
-}
-
-/// A file's course on a scene file's ground, all of it checked against its roads.
-pub fn on_scene(
-    road: &crate::scene::RoadScene,
-    file: &str,
-    text: &str,
-) -> Result<Resolved, FileError> {
-    let g = m7_scene::world::georef(&road.scene);
-    let r = place(&g, file, text, scene_id(&road.scene))?;
-    r.fits(&street_in(road), None)?;
-    Ok(r)
 }
 
 /// A file's point on a street's centre line is this near it [m] (a choice: the file's

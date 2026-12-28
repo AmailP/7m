@@ -7,7 +7,6 @@
 
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scene::RoadScene;
-use crate::world::WorldEntity;
 use bevy::prelude::*;
 use m7_scene::format::flags;
 use m7_scene::terrain::{shoulder, DASH, DASH_PERIOD, LINE_W};
@@ -1091,6 +1090,7 @@ pub(crate) fn build_chunk(
 /// 200 km from the centre of its frame, a level-5 cell's, where an f32 number steps by
 /// 16 mm; from here every one is within about 15 km (1 mm). One origin for the whole
 /// scene, so a point two meshes share comes out the same in both.
+#[cfg(test)]
 pub(crate) fn scene_origin(road: &RoadScene) -> [f64; 2] {
     let g = road.terrain.grid();
     [(0.5 * (g.x0 + g.x_max()) / CHUNK).round() * CHUNK, (0.5 * (g.z0 + g.z_max()) / CHUNK).round() * CHUNK]
@@ -1326,121 +1326,6 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
         }
     });
     (sea.pos.len() - before) / 6
-}
-
-/// The scene's static, always-present meshes: the sea plane and the lakes' surfaces
-/// (render-space, rebased).
-pub fn spawn_road(
-    commands: &mut Commands,
-    road: &RoadScene,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    // (measured from the scene's middle: the frame's centre may lie 200 km off)
-    let from = scene_origin(road);
-    let (mesh, lakes) = crate::meshes::with_origin(from, || sea_mesh(road));
-    if lakes > 0 {
-        info!("{} lakes and reservoirs: {} surface quads", road.terrain.waters().len(), lakes);
-    }
-    let o = crate::origin::get();
-    commands.spawn((
-        WorldEntity,
-        crate::origin::Rebased,
-        Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 0.25,
-            reflectance: 0.3,
-            ..default()
-        })),
-        Transform::from_translation(Vec3::new((from[0] - o[0]) as f32, 0.0, (from[1] - o[1]) as f32)),
-        bevy::light::NotShadowCaster,
-    ));
-    info!(
-        "road scene '{}' from {}: streamed in {} m chunks",
-        road.scene.name,
-        road.path.display(),
-        CHUNK
-    );
-}
-
-/// Where the sea's sheet lies in plan [x0, x1, z0, z1]: 60 km each way from the scene's
-/// middle, past the horizon of a camera 200 m up (50 km).
-fn sea_reach(road: &RoadScene) -> [f64; 4] {
-    const REACH: f64 = 60_000.0;
-    let o = scene_origin(road);
-    [o[0] - REACH, o[0] + REACH, o[1] - REACH, o[1] + REACH]
-}
-
-/// The sea's sheet and the lakes' surfaces, and how many quads are lakes.
-pub(crate) fn sea_mesh(road: &RoadScene) -> (Mesh, usize) {
-    let t = road.terrain.as_ref();
-    let mut sea = MeshBuilder::new();
-    sea.colour = SEA;
-    let sl = t.sea_level();
-    let [ax, bx, az, bz] = sea_reach(road);
-    let lakes = lake_quads(road, &mut sea);
-    if !t.has_sea() {
-        // (a scene with no sea: the lakes' surfaces only)
-    } else if crate::world::hole_check() > 0 {
-        // (the hole detector: no sea under land - the plane showed through every hole in the
-        // ground as water; over the scene's grid 32 m cells where any of their corners or
-        // their centre lies less than 0.5 m above the sea, the plane outside the grid)
-        let g = t.grid();
-        let (x0, x1, z0, z1) = (g.x0, g.x_max(), g.z0, g.z_max());
-        let up = Some(v3(0.5 * (ax + bx), sl - 1.0, 0.5 * (az + bz)));
-        for (qa, qb, qc, qd) in [
-            (ax, x0, az, bz),
-            (x1, bx, az, bz),
-            (x0, x1, az, z0),
-            (x0, x1, z1, bz),
-        ] {
-            sea.quad(
-                v3(qa, sl, qc),
-                v3(qb, sl, qc),
-                v3(qb, sl, qd),
-                v3(qa, sl, qd),
-                up,
-            );
-        }
-        const C: f64 = 32.0;
-        let mut z = z0;
-        while z < z1 {
-            let mut x = x0;
-            while x < x1 {
-                let (xb, zb) = ((x + C).min(x1), (z + C).min(z1));
-                let wet = [
-                    (x, z),
-                    (xb, z),
-                    (x, zb),
-                    (xb, zb),
-                    (0.5 * (x + xb), 0.5 * (z + zb)),
-                ]
-                .iter()
-                .any(|&(px, pz)| t.ground_at(px, pz) < sl + 0.5);
-                if wet {
-                    sea.quad(
-                        v3(x, sl, z),
-                        v3(xb, sl, z),
-                        v3(xb, sl, zb),
-                        v3(x, sl, zb),
-                        up,
-                    );
-                }
-                x += C;
-            }
-            z += C;
-        }
-    } else {
-        sea.quad(
-            v3(ax, sl, az),
-            v3(bx, sl, az),
-            v3(bx, sl, bz),
-            v3(ax, sl, bz),
-            Some(v3(0.5 * (ax + bx), sl - 1.0, 0.5 * (az + bz))),
-        );
-    }
-    (sea.build(), lakes)
 }
 
 /// Tunnel portals as the terrain mesh sees them: per tunnel (road, station range, half

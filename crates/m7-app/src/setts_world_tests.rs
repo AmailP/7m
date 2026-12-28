@@ -240,7 +240,7 @@ fn a_verge_on_a_stone_street_is_drawn_in_its_setts() {
     street.samples.iter_mut().for_each(|q| (q.p[1], q.hw, q.surf, q.flags) = (q.p[1] + 4.1, [1.6; 2], surf::STONE, m7_scene::format::flags::NO_CENTRE | m7_scene::format::flags::NO_EDGE));
     s.roads.push(street);
     let terrain = std::sync::Arc::new(SceneTerrain::new(&s));
-    let road = crate::scene::RoadScene { scene: s.into(), terrain, path: Default::default(), file: Default::default() };
+    let road = crate::scene::RoadScene { scene: s.into(), terrain, parked: Vec::new() };
     let sh = road_view::shared(&road.terrain, &road.scene);
     let mut drawn = Drawn::default();
     for (_, m) in road_view::chunk_tiles(&road, &sh, (0, 0), Tiles::chunk([0.0, 100.0, 0.0, 100.0])).into_layers().filter(|((_, _, l), _)| *l == LAYER_SETTS) {

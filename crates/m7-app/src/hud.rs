@@ -1112,83 +1112,39 @@ pub enum WorldSource {
     Zip,
 }
 
-/// Where the scene being driven comes from, for the readout under the frame rate.
-#[derive(Clone, Debug, PartialEq)]
-pub enum SceneFrom {
-    /// A baked scene file: its format version and the release's scene pack it is (None:
-    /// not the pack's file, a bake of one's own).
-    File { format: u32, pack: Option<u32> },
-    /// The world scene's bricks: where they come from and whether a list of them was taken from the cache because the network did not answer.
-    World {
-        source: WorldSource,
-        stale: bool,
-        /// Whether they are the two folders of format v12 (`world_store::World::two`).
-        two: bool,
-    },
+/// The scene readout's line: "world | from a folder | format v12 (scene bricks)". `stale`:
+/// a list of the bricks was taken from the cache because the network did not answer.
+pub fn scene_label(key: &str, source: WorldSource, stale: bool, format: &str) -> String {
+    let from = match (source, stale) {
+        (WorldSource::Online, false) => "online",
+        (WorldSource::Online, true) => "offline: cached copy",
+        (WorldSource::Folder, _) => "from a folder",
+        (WorldSource::Zip, _) => "from a zip",
+    };
+    format!("{key} | {from} | format {format} (scene bricks)")
 }
 
-/// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | from a folder | format v12 (scene bricks)".
-pub fn scene_label(key: &str, from: &SceneFrom) -> String {
-    match from {
-        SceneFrom::File { format, pack } => format!(
-            "{key} | {} | format v{format}",
-            match pack {
-                Some(n) => format!("pack {n}"),
-                None => "own bake".to_string(),
-            }
-        ),
-        SceneFrom::World { source, stale, two } => format!(
-            "{key} | {} | format {} (scene bricks)",
-            match (source, stale) {
-                (WorldSource::Online, false) => "online",
-                (WorldSource::Online, true) => "offline: cached copy",
-                (WorldSource::Folder, _) => "from a folder",
-                (WorldSource::Zip, _) => "from a zip",
-            },
-            if *two { "v12" } else { m7_scene::bricks::FOLDER },
-        ),
-    }
-}
-
-/// The scene readout's line, worked out again only when the scene or its file changes or,
-/// on the world scene, once a second (whether the network answered: `download_at` takes the
-/// fetcher's lock, which a download holds while it trims the cache).
+/// The scene readout's line (none on the lot), worked out again only when the scene changes
+/// or, on the world scene, once a second (whether the network answered: `download_at` takes
+/// the fetcher's lock, which a download holds while it trims the cache).
 #[derive(Default)]
 pub struct SceneLine {
-    /// (the scene, its count, as the globe opens another source's world in the same scene, and
-    /// its file's id; when it was asked)
-    key: Option<(crate::scene::SceneId, u32, crate::scene::FileId)>,
+    /// (the scene and its count, as the globe opens another source's world in the same scene;
+    /// when it was asked)
+    key: Option<(crate::scene::SceneId, u32)>,
     asked: Option<bevy::platform::time::Instant>,
     line: Option<String>,
 }
 
 impl SceneLine {
     fn get(&mut self, s: &crate::sim::Sim) -> Option<&str> {
-        use crate::scene::SceneId;
-        let key = (s.scene, s.scene_gen, s.road.as_ref().map(|r| r.file).unwrap_or_default());
-        let world = s.scene == SceneId::World;
-        let stale = self.asked.is_none_or(|t| world && t.elapsed().as_secs_f32() >= 1.0);
-        if self.key != Some(key) || stale {
-            let from = match (s.scene, &s.road) {
-                (SceneId::World, _) => s.world.as_ref().map(|w| {
-                    let (source, stale) = world_source(&w.root);
-                    SceneFrom::World {
-                        source,
-                        stale,
-                        two: w.two,
-                    }
-                }),
-                (_, Some(r)) => {
-                    let name = r.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    Some(SceneFrom::File {
-                        format: r.file.format,
-                        pack: crate::scene::release_pack(name, r.file.sum),
-                    })
-                }
-                (_, None) => None,
-            };
-            self.line = from.map(|f| scene_label(&ascii(s.scene.key()), &f));
+        let key = (s.scene, s.scene_gen);
+        let old = self.asked.is_none_or(|t| s.world.is_some() && t.elapsed().as_secs_f32() >= 1.0);
+        if self.key != Some(key) || old {
+            self.line = s.world.as_ref().map(|w| {
+                let (source, stale) = world_source(&w.root);
+                scene_label(&ascii(s.scene.key()), source, stale, if w.two { "v12" } else { m7_scene::bricks::FOLDER })
+            });
             self.key = Some(key);
             self.asked = Some(bevy::platform::time::Instant::now());
         }
@@ -1908,17 +1864,11 @@ mod tests {
 
     #[test]
     fn scene_labels() {
-        let pack = SceneFrom::File { format: 9, pack: Some(5) };
-        assert_eq!(scene_label("tusa-cefalu", &pack), "tusa-cefalu | pack 5 | format v9");
-        let own = SceneFrom::File { format: 10, pack: None };
-        assert_eq!(scene_label("busa", &own), "busa | own bake | format v10");
-        let w = |source, stale| scene_label("world", &SceneFrom::World { source, stale, two: false });
-        assert_eq!(w(WorldSource::Online, false), "world | online | format v11 (scene bricks)");
-        assert_eq!(w(WorldSource::Online, true), "world | offline: cached copy | format v11 (scene bricks)");
-        assert_eq!(w(WorldSource::Folder, false), "world | from a folder | format v11 (scene bricks)");
-        assert_eq!(w(WorldSource::Zip, false), "world | from a zip | format v11 (scene bricks)");
-        let two = SceneFrom::World { source: WorldSource::Folder, stale: false, two: true };
-        assert_eq!(scene_label("world", &two), "world | from a folder | format v12 (scene bricks)");
+        let w = |source, stale| scene_label("world", source, stale, "v12");
+        assert_eq!(w(WorldSource::Online, false), "world | online | format v12 (scene bricks)");
+        assert_eq!(w(WorldSource::Online, true), "world | offline: cached copy | format v12 (scene bricks)");
+        assert_eq!(w(WorldSource::Folder, false), "world | from a folder | format v12 (scene bricks)");
+        assert_eq!(w(WorldSource::Zip, false), "world | from a zip | format v12 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps
@@ -1972,43 +1922,6 @@ mod tests {
             assert!(wrapped_lines(&line, across(1280.0)) <= 2, "{line}");
             assert!(wrapped_lines(&line, across(800.0)) <= 3, "{line}");
         }
-    }
-
-    #[test]
-    fn scene_pack_found_by_the_files_checksum() {
-        let list = "base = https://example.org/releases/download/scenes-6\n\
-                    fnv1a 5 c52ea8c701ad0ee9  busa.m7scene\n\
-                    fnv1a 6 00000000000000aa  busa.m7scene\n";
-        assert_eq!(crate::scene::pack_of(list, "busa.m7scene", 0xc52e_a8c7_01ad_0ee9), Some(5), "an older pack's file");
-        assert_eq!(crate::scene::pack_of(list, "busa.m7scene", 0xaa), Some(6));
-        assert_eq!(crate::scene::pack_of(list, "busa.m7scene", 1), None, "own bake");
-        assert_eq!(crate::scene::pack_of(list, "tusa-cefalu.m7scene", 0xc52e_a8c7_01ad_0ee9), None);
-        // The list compiled in names every scene file it pins, with the pack it pins: a
-        // rebake that forgets the new lines fails here.
-        let now = crate::scene::pinned_pack(crate::scene::PACK_LIST).expect("a scenes-N base");
-        let pinned: Vec<&str> = crate::scene::PACK_LIST
-            .lines()
-            .filter(|l| l.len() > 66 && l.as_bytes()[64] == b' ' && l.ends_with(".m7scene"))
-            .map(|l| l[66..].trim())
-            .collect();
-        assert!(!pinned.is_empty());
-        for f in pinned {
-            assert!(
-                crate::scene::fnv_lines(crate::scene::PACK_LIST).any(|(n, _, g)| n == now && g == f),
-                "packaging/scenes.txt pins {f} of pack {now} but has no fnv1a {now} line for it"
-            );
-        }
-    }
-
-    #[test]
-    fn scene_file_id_from_bytes() {
-        let mut b = b"M7SCENE\0".to_vec();
-        b.extend_from_slice(&9u32.to_le_bytes());
-        b.extend_from_slice(&[0; 20]);
-        b.extend_from_slice(&0x0102_0304_0506_0708u64.to_le_bytes());
-        let id = crate::scene::FileId::of_bytes(&b);
-        assert_eq!((id.format, id.sum), (9, 0x0102_0304_0506_0708));
-        assert_eq!(crate::scene::FileId::of_bytes(b"short"), Default::default());
     }
 
     #[test]

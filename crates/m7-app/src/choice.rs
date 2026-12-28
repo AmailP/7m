@@ -83,8 +83,8 @@ impl Answers {
     }
 }
 
-/// The openings of the grounds in memory (`sight::Openings`): the scene's, or a world tile's
-/// by its cell. The ground they were made for is known by its weak reference.
+/// The openings of the grounds in memory (`sight::Openings`): a world tile's by
+/// its cell. The ground they were made for is known by its weak reference.
 #[derive(Default)]
 pub struct Grounds(HashMap<(u32, u32), (std::sync::Weak<dyn std::any::Any + Send + Sync>, Openings)>);
 
@@ -94,10 +94,7 @@ impl Grounds {
     fn follow(&mut self, sim: &crate::sim::Sim) {
         type Ground = std::sync::Arc<dyn std::any::Any + Send + Sync>;
         let tiles: Vec<_> = sim.world.iter().flat_map(|w| w.terrain.loaded().into_iter().filter_map(|c| w.tile(c))).collect();
-        let there: Vec<((u32, u32), Ground, &m7_scene::SceneTerrain)> = match &sim.road {
-            Some(r) => vec![((0, 0), r.terrain.clone() as Ground, &*r.terrain)],
-            None => tiles.iter().map(|t| ((t.cell.i, t.cell.j), t.clone() as Ground, &t.terrain)).collect(),
-        };
+        let there: Vec<((u32, u32), Ground, &m7_scene::SceneTerrain)> = tiles.iter().map(|t| ((t.cell.i, t.cell.j), t.clone() as Ground, &t.terrain)).collect();
         let same = |o: &std::sync::Weak<dyn std::any::Any + Send + Sync>, g: &Ground| std::sync::Weak::ptr_eq(o, &std::sync::Arc::downgrade(g));
         self.0.retain(|k, o| there.iter().any(|(t, g, _)| t == k && same(&o.0, g)));
         if let Some((k, g, t)) = there.iter().find(|t| !self.0.contains_key(&t.0)) {
@@ -194,14 +191,8 @@ pub fn choose(
     let grid = |x: f64, z: f64| {
         reads.set(reads.get() + 1);
         let none = m7_scene::world::NO_GROUND;
-        match (&sim.road, &sim.world) {
-            (Some(r), _) => grounds.get(&(0, 0)).map_or((none, none), |o| {
-                let y = r.terrain.grid().sample(x, z);
-                (y, o.1.ground(x, z, y))
-            }),
-            (_, Some(w)) => w.terrain.tile_at(x, z).and_then(|t| Some((t.terrain.grid().sample(x, z), grounds.get(&(t.cell.i, t.cell.j))?))).map_or((none, none), |(y, o)| (y, o.1.ground(x, z, y))),
-            _ => (none, none),
-        }
+        let tile = sim.world.as_ref().and_then(|w| w.terrain.tile_at(x, z));
+        tile.and_then(|t| Some((t.terrain.grid().sample(x, z), grounds.get(&(t.cell.i, t.cell.j))?))).map_or((none, none), |(y, o)| (y, o.1.ground(x, z, y)))
     };
     let ground = |x: f64, z: f64| grid(x, z).1;
     let sun = suns.iter().find(|s| s.0.shadow_maps_enabled).map(|s| s.1.forward().as_dvec3().to_array());
@@ -318,12 +309,11 @@ mod tests {
     fn each_view_has_its_own_detail_of_the_same_bricks() {
         // (the level whose near detail has a reach)
         let _low = crate::quality::here(crate::quality::Preset::Low);
-        let mut sim = crate::sim::Sim::new();
+        let sim = crate::sim::Sim::new();
         let a = sim.cars[0].car.chassis_pose().translation.vector;
         // (the second view follows no car there is, so its own eye counts)
         let far = [a.x + 5000.0, a.z];
         let mut app = App::new();
-        sim.road = None;
         app.insert_resource(crate::SimRes(sim)).init_resource::<crate::telemetry::Rewind>();
         let mut all: Vec<(Entity, Place)> = Vec::new();
         for p in [[a.x, a.z], far] {
@@ -408,15 +398,17 @@ mod tests {
                 .collect();
             (eye, places)
         };
+        // (the same country as bricks: one frame, the same metres)
+        let mut sim = crate::road_bricks_tests::in_world(crate::world_folders::country(), None);
+        let world = sim.world.clone().unwrap();
+        let spots: Vec<_> = (0..20).map(|k| round(100.0 * k as f64)).collect();
+        assert!(spots.iter().flat_map(|s| &s.1).all(|(c, _)| world.read_round([c[0], c[2]], &mut sim.layout)), "ground under every place");
         let open = Openings::of(t);
-        let (eye, places) = (0..20)
-            .map(|k| round(100.0 * k as f64))
+        let (eye, places) = spots
+            .into_iter()
             .filter(|r| !open.at(r.0[0], r.0[2]))
             .max_by_key(|r| r.1.iter().filter(|p| p.1).count())
             .unwrap();
-        let road = std::sync::Arc::new(crate::scene::RoadScene::made(crate::made::country()));
-        let mut sim = crate::sim::Sim::on(&road);
-        sim.road = Some(road);
         let mut w = World::new();
         w.insert_resource(crate::SimRes(sim));
         w.init_resource::<crate::telemetry::Rewind>();
@@ -427,6 +419,10 @@ mod tests {
                 w.spawn((Brick { casts: Cast::Always }, at, Aabb { center: Vec3::ZERO.into(), half_extents: Vec3::new(32.0, 12.0, 32.0).into() })).id()
             })
             .collect();
+        // (a frame takes in one tile's openings, and what a view saw before them it keeps while
+        // its eye stands still: all of them first)
+        let choose = w.register_system(choose);
+        (0..world.terrain.loaded().len()).for_each(|_| w.run_system(choose).unwrap());
         let at = |x: f64, y: f64, z: f64| GlobalTransform::from_translation(crate::origin::to_render(x, y, z));
         let mut view = |p: Projection, t: GlobalTransform| {
             let mut seen = VisibleEntities::default();
@@ -436,7 +432,7 @@ mod tests {
         let driver = view(Projection::default(), at(eye[0], eye[1], eye[2]));
         let map = view(Projection::Orthographic(OrthographicProjection::default_3d()), at(eye[0], eye[1] + 300.0, eye[2]));
         // (a frame answers so many lines of sight; the rest are asked in the next ones)
-        (0..30).for_each(|_| w.run_system_once(choose).unwrap());
+        (0..30).for_each(|_| w.run_system(choose).unwrap());
         let left = |v: Entity| w.get::<VisibleEntities>(v).unwrap().get(TypeId::of::<Mesh3d>()).len();
         let hidden = places.iter().filter(|p| p.1).count();
         eprintln!("{hidden} of {} places hidden, {} left to the driver", places.len(), left(driver));

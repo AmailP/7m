@@ -1,97 +1,47 @@
 //! Which world the car is in: the parking lot (built in), or the world of scene bricks
-//! (`world_store`). The tests also drive the roads of the scene pack
-//! (`assets/scenes/<name>.m7scene`, `packaging/scenes.txt`), which the bricks are held to (`FILE_SCENES`).
+//! (`world_store`).
 
 use crate::world_store::World;
 use m7_scene::{places::{List, Place}, s2cell::Cell, Scene, SceneTerrain};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SceneId {
     #[default]
     Lot,
-    TusaCefalu,
-    /// The Busa between Riva del Garda and Arco (the SS45bis).
-    Busa,
-    /// The world scene: the bricks of every world area (the coast road, the Busa, Etna)
-    /// in one folder or bucket (`world_store`), not a single file; opened in one area at a
-    /// time (the folder's first, or the one a jump goes to).
+    /// The world scene: the bricks of every area in one folder or bucket (`world_store`);
+    /// opened in one area at a time (the folder's first, or the one a jump goes to).
     World,
 }
 
-/// Whether a road baked into a file of its own (`SceneId::file`) can be entered: in the
-/// tests, which hold the bricks to them. The game's roads are the world's bricks.
-pub const FILE_SCENES: bool = cfg!(test);
-
-/// Why such a road is not entered.
-pub fn no_file_scene(id: SceneId) -> String {
-    format!("{} is driven in the world scene: --scene world, or a place chosen on the globe", id.short())
-}
-
 impl SceneId {
-    /// The scenes a player drives in, in the order of the next-scene key: the lot, and the
-    /// world of scene bricks.
-    pub const PLAYED: [SceneId; 2] = [SceneId::Lot, SceneId::World];
-    /// Every scene the code knows, the roads baked into a file of their own among them
-    /// (`FILE_SCENES`).
-    pub const ALL: [SceneId; 4] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::Busa, SceneId::World];
+    /// The scenes, in the order of the next-scene key: the lot, and the world of scene bricks.
+    pub const ALL: [SceneId; 2] = [SceneId::Lot, SceneId::World];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
     }
-    /// Whether it is one of `PLAYED`.
-    pub fn played(self) -> bool {
-        SceneId::PLAYED.contains(&self)
-    }
-    /// The scene a player names (`--scene`, the page's address): one of `PLAYED`.
-    pub fn parse_played(s: &str) -> Option<SceneId> {
-        SceneId::parse(s).filter(|id| id.played())
-    }
     pub fn key(self) -> &'static str {
         match self {
             SceneId::Lot => "lot",
-            SceneId::TusaCefalu => "tusa-cefalu",
-            SceneId::Busa => "busa",
             SceneId::World => "world",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             SceneId::Lot => "parking lot",
-            SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
-            SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
             SceneId::World => "World: baked bricks (beta)",
         }
     }
-    /// Its name in a table's column (the drawer's list of challenges): a few words.
-    pub fn short(self) -> &'static str {
-        match self {
-            SceneId::Lot => "parking lot",
-            SceneId::TusaCefalu => "SS113 coast road",
-            SceneId::Busa => "Busa",
-            SceneId::World => "world",
-        }
-    }
-    /// The baked file of a road scene.
-    pub fn file(self) -> Option<String> {
-        (self != SceneId::Lot && self != SceneId::World).then(|| format!("{}.m7scene", self.key()))
-    }
-    /// Whether this scene can be loaded (the lot always; a road scene when its file exists).
+    /// Whether this scene can be loaded (the lot always).
     pub fn available(self) -> bool {
-        if self == SceneId::World {
-            // (this machine's bricks, an address given to the run, or the world open last: the
-            // online bricks are not looked for before they are chosen)
-            return crate::world_store::is_open() || crate::world_fetch::ready();
-        }
-        match self.file() {
-            None => true,
-            Some(f) => candidates(&f).iter().any(|p| p.is_file()),
-        }
+        // (this machine's bricks, an address given to the run, or the world open last: the
+        // online bricks are not looked for before they are chosen)
+        self == SceneId::Lot || crate::world_store::is_open() || crate::world_fetch::ready()
     }
     /// The next available scene after this one (next-scene key, G by default).
     pub fn next(self) -> SceneId {
-        let all = SceneId::PLAYED;
+        let all = SceneId::ALL;
         let i = all.iter().position(|&s| s == self).unwrap_or(0);
         (1..=all.len())
             .map(|k| all[(i + k) % all.len()])
@@ -201,24 +151,22 @@ fn offered(mut v: Vec<Place>, w: &World) -> Vec<Place> {
     v
 }
 
-/// A loaded road scene: the baked data (for drawing) and the physics surface over it.
+/// Ground to be drawn: the baked data, the physics surface over it, and the vehicles parked there.
 pub struct RoadScene {
     pub scene: Arc<Scene>,
     pub terrain: Arc<SceneTerrain>,
-    pub path: PathBuf,
-    /// The file's format version and checksum (`FileId`), for the HUD's scene readout.
-    pub file: FileId,
+    pub parked: Vec<crate::parking::Parked>,
 }
 
 #[cfg(test)]
 impl RoadScene {
-    /// A made-up place of the tests (`made`) as a road scene.
+    /// A made-up place of the tests (`made`), its vehicles parked.
     pub(crate) fn made(of: &(Scene, Arc<SceneTerrain>)) -> RoadScene {
-        RoadScene { scene: Arc::new(of.0.clone()), terrain: of.1.clone(), path: Default::default(), file: Default::default() }
+        RoadScene { scene: Arc::new(of.0.clone()), terrain: of.1.clone(), parked: crate::parking::place(&of.0, &of.1) }
     }
 }
 
-/// (A scene pack: one part, the whole scene.)
+/// (One part, the whole scene.)
 impl m7_scene::roads::Part for RoadScene {
     fn scene(&self) -> &Scene {
         &self.scene
@@ -226,111 +174,6 @@ impl m7_scene::roads::Part for RoadScene {
     fn terrain(&self) -> &SceneTerrain {
         &self.terrain
     }
-}
-
-/// A scene file's format version (its header's) and checksum (its last 8 bytes, the
-/// FNV-1a 64 of the rest, `m7_scene::format`): what the HUD's scene readout names it by.
-/// Zero for a scene not read from a file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FileId {
-    pub format: u32,
-    pub sum: u64,
-}
-
-impl FileId {
-    /// From a scene file's bytes (zero if too short to be one).
-    pub fn of_bytes(b: &[u8]) -> FileId {
-        if b.len() < 20 {
-            return FileId::default();
-        }
-        FileId {
-            format: u32::from_le_bytes(b[8..12].try_into().unwrap_or_default()),
-            sum: u64::from_le_bytes(b[b.len() - 8..].try_into().unwrap_or_default()),
-        }
-    }
-}
-
-/// `packaging/scenes.txt`, the list of the published scene files, compiled in.
-pub(crate) const PACK_LIST: &str = include_str!("../../../packaging/scenes.txt");
-
-/// The number of the scene pack whose file `name` is, by its checksum `sum`: the list's
-/// "fnv1a N SUM  FILE" lines (a pack's lines are kept when the next pack's are added, so
-/// an older pack's file is named too). None: no pack's file (a bake of one's own).
-pub fn pack_of(list: &str, name: &str, sum: u64) -> Option<u32> {
-    fnv_lines(list).find(|&(_, s, f)| s == sum && f == name).map(|(n, _, _)| n)
-}
-
-/// The list's "fnv1a N SUM  FILE" lines: (pack, checksum, file).
-pub fn fnv_lines(list: &str) -> impl Iterator<Item = (u32, u64, &str)> {
-    list.lines().filter_map(|l| {
-        let mut w = l.split_whitespace();
-        (w.next()? == "fnv1a").then_some(())?;
-        Some((w.next()?.parse().ok()?, u64::from_str_radix(w.next()?, 16).ok()?, w.next()?))
-    })
-}
-
-/// The pack the list pins: the number in its `base` address (".../scenes-N").
-#[cfg(test)]
-pub fn pinned_pack(list: &str) -> Option<u32> {
-    let base = list.lines().find_map(|l| l.trim().strip_prefix("base")?.trim().strip_prefix('=').map(str::trim))?;
-    base.rsplit("scenes-").next()?.trim_end_matches('/').parse().ok()
-}
-
-/// This release's scene pack's number for file `name` with checksum `sum` (`pack_of` on
-/// `packaging/scenes.txt`).
-pub fn release_pack(name: &str, sum: u64) -> Option<u32> {
-    pack_of(PACK_LIST, name, sum)
-}
-
-/// Where a baked scene file may be: `$M7_SCENES/`, `./assets/scenes/`, `assets/scenes/`
-/// next to (or above) the executable (also the iOS bundle, `7m.app/assets/scenes/`), the
-/// packaged places (`Resources/scenes/` of the macOS bundle, `share/7m/scenes/` of the
-/// Linux AppDir), and `scenes/` in the user data folder.
-pub fn candidates(file: &str) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Some(d) = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()) {
-        out.push(PathBuf::from(d).join(file));
-        // (The tests read the scenes from `M7_SCENES` alone when it is set: an older copy
-        // elsewhere is never taken for the pack being tested.)
-        if cfg!(test) {
-            return out;
-        }
-    }
-    out.push(PathBuf::from("assets/scenes").join(file));
-    if let Ok(exe) = std::env::current_exe() {
-        for dir in exe.ancestors().skip(1).take(5) {
-            out.push(dir.join("assets/scenes").join(file));
-        }
-        for dir in exe.ancestors().skip(2).take(1) {
-            out.push(dir.join("Resources/scenes").join(file));
-            out.push(dir.join("share/7m/scenes").join(file));
-        }
-    }
-    out.push(crate::paths::dirs().data.join("scenes").join(file));
-    out
-}
-
-/// Whether `file` is one of the scene pack's (`packaging/scenes.txt`).
-#[cfg(test)]
-fn in_pack(file: &str) -> bool {
-    include_str!("../../../packaging/scenes.txt")
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .any(|l| l.split_whitespace().nth(1) == Some(file))
-}
-
-/// The names of a road scene's places (`--at NAME`, `--help`), read from its baked file
-/// (no physics surface built).
-pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
-    let Some(file) = id.file() else {
-        return Err("the parking lot is not a road scene".into());
-    };
-    let path = candidates(&file)
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| format!("{file} not found"))?;
-    let scene = Scene::load(&path)?;
-    Ok(scene.places.into_iter().map(|p| p.name).collect())
 }
 
 /// Whether `scene` is drawn with the Cefalù town work's look. Four changes of the drawing
@@ -359,78 +202,15 @@ pub(crate) fn town_look(scene: &Scene) -> bool {
     scene.drawing >= m7_scene::format::DRAWING_TOWN
 }
 
-/// The loaded road scenes, one slot per scene, filled on first use.
-fn cache(id: SceneId) -> &'static Mutex<Option<Result<Arc<RoadScene>, String>>> {
-    static CACHE: OnceLock<[Mutex<Option<Result<Arc<RoadScene>, String>>>; SceneId::ALL.len()]> = OnceLock::new();
-    let caches = CACHE.get_or_init(Default::default);
-    &caches[SceneId::ALL.iter().position(|&s| s == id).unwrap_or(0)]
-}
-
-/// A road scene, loaded once (later calls return the same result).
-pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
-    // (held while loading: two callers never read the file twice)
-    let mut slot = cache(id).lock().unwrap_or_else(|e| e.into_inner());
-    slot.get_or_insert_with(|| read(id)).clone()
-}
-
-/// Read a road scene from its file and build its physics surface.
-fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
-    let Some(file) = id.file() else { return Err("the parking lot is not a road scene".into()) };
-    let cands = candidates(&file);
-    let Some(path) = cands.iter().find(|p| p.is_file()) else {
-        // A file of the scene pack missing in a test fails it, naming where it was
-        // looked for: a test that skipped would pass having tested nothing.
-        #[cfg(test)]
-        if in_pack(&file) {
-            panic!(
-                "{file} not found in {}: the tests need the scene pack (`M7_SCENES`, scripts/fetch-scenes.sh)",
-                cands.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
-            );
-        }
-        return Err(format!(
-            "{} scene not there ({file} not found): scripts/fetch-scenes.sh fetches the scene pack",
-            id.key()
-        ));
-    };
-    let t0 = bevy::platform::time::Instant::now();
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let scene = Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file = FileId::of_bytes(&bytes);
-    drop(bytes);
-    let t1 = t0.elapsed().as_secs_f64();
-    let terrain = Arc::new(SceneTerrain::new(&scene));
-    terrain.warm();
-    eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
-    Ok(Arc::new(RoadScene { scene: scene.into(), terrain, path: path.clone(), file }))
-}
-
 /// Right-hand lane centre offset of a cross-section (`m7_scene::shapes`).
 pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
     m7_scene::shapes::lane_offset(s)
 }
 
 #[cfg(test)]
-mod played_tests {
-    use super::*;
-
-    /// The scenes a player reaches are the lot and the world scene: by name, by the next-scene
-    /// key, and by a list of what is here. A road's own baked file is read by the tests alone.
-    #[test]
-    fn a_player_s_scenes_are_the_lot_and_the_world() {
-        for s in SceneId::ALL {
-            assert_eq!(s.played(), s.file().is_none(), "{}", s.key());
-            assert_eq!(SceneId::parse_played(s.key()), s.played().then_some(s));
-            assert!(s.next().played());
-        }
-        assert!(FILE_SCENES, "the tests read them");
-        let e = no_file_scene(SceneId::Busa);
-        assert!(e.contains("--scene world"), "{e}");
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     /// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): its village's start is the one of
     /// the set's file, for G, `--at` and the world's opening; without the file, and with one that is not

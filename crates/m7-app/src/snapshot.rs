@@ -41,8 +41,6 @@ pub struct Record {
     /// The picture's file name.
     pub png: String,
     pub scene: String,
-    /// (path, size [bytes], modified) of the baked scene file; `None` in the parking lot.
-    pub scene_file: Option<(String, u64, String)>,
     pub version: String,
     /// Station along the route [m] and the HUD's road line (road scenes).
     pub station: Option<f64>,
@@ -150,14 +148,6 @@ impl Record {
             ("version", self.version.clone()),
             ("scene", self.scene.clone()),
         ];
-        match &self.scene_file {
-            Some((path, size, modified)) => {
-                l.push(("scene file", path.clone()));
-                l.push(("scene file bytes", size.to_string()));
-                l.push(("scene file modified", modified.clone()));
-            }
-            None => l.push(("scene file", "none (built in)".into())),
-        }
         if let Some(s) = self.station {
             l.push(("road km", format!("{:.3}", s / 1000.0)));
         }
@@ -337,7 +327,6 @@ pub(crate) fn snapshot_system(
         Projection::Perspective(p) => p.fov.to_degrees() as f64,
         _ => 0.0,
     };
-    let road = s.road.as_ref();
     let station = s
         .roads()
         .and_then(|r| r.along_route(pos[0], pos[2]))
@@ -352,7 +341,6 @@ pub(crate) fn snapshot_system(
         stamp,
         taken,
         scene: s.scene.key().to_string(),
-        scene_file: road.map(|r| scene_file_info(&r.path)),
         version: env!("CARGO_PKG_VERSION").to_string(),
         station,
         road: if rewind.active {
@@ -499,27 +487,6 @@ fn shots_dir() -> std::path::PathBuf {
     crate::paths::dirs().data.join("screenshots")
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn scene_file_info(path: &std::path::Path) -> (String, u64, String) {
-    let meta = std::fs::metadata(path).ok();
-    let modified = meta
-        .as_ref()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| local_time(d.as_secs() as i64).1)
-        .unwrap_or_else(|| "unknown".into());
-    (
-        path.display().to_string(),
-        meta.map(|m| m.len()).unwrap_or(0),
-        modified,
-    )
-}
-
-#[cfg(target_arch = "wasm32")]
-fn scene_file_info(path: &std::path::Path) -> (String, u64, String) {
-    (path.display().to_string(), 0, "unknown".into())
-}
-
 /// The local time now, as `local_time` writes it: for a file's name, and to be read.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn now_stamp() -> (String, String) {
@@ -626,7 +593,6 @@ mod tests {
             taken: "2026-12-14 15:30:12 +01:00".into(),
             png: "shot-20261214-153012.png".into(),
             scene: "world".into(),
-            scene_file: Some(("assets/scenes/tusa-cefalu.m7scene".into(), 1234, "x".into())),
             version: "0.1.0".into(),
             station: Some(12_345.6),
             road: Some("km 12.3".into()),
@@ -704,7 +670,6 @@ mod tests {
         let s = r.sidecar();
         for want in [
             "scene: world\n",
-            "scene file bytes: 1234\n",
             "road km: 12.346\n",
             "car x y z: -1234.57 12.30 456.79\n",
             "car yaw deg: 101.25\n",

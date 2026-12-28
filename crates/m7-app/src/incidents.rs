@@ -92,7 +92,7 @@ pub fn scene_of(text: &str) -> Result<Option<SceneId>, String> {
         lines.next()?.split(',').nth(i).map(str::trim).filter(|n| !n.is_empty())
     };
     let Some(name) = name() else { return Ok(None) };
-    SceneId::parse_played(name).map(Some).ok_or_else(|| format!("driven in the scene \"{name}\", which this game does not have"))
+    SceneId::parse(name).map(Some).ok_or_else(|| format!("driven in the scene \"{name}\", which this game does not have"))
 }
 
 pub fn parse(text: &str) -> Result<Recording, String> {

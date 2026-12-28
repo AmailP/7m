@@ -1072,7 +1072,7 @@ pub fn setup_hint_system(
     time: Res<Time>,
     mut seen: Local<Option<u32>>,
 ) {
-    let gen = sim.0.scene_gen.wrapping_sub(sim.0.scene_reloads);
+    let gen = sim.0.scene_gen;
     // (In the world: once the car is put down where it goes, so the ground under it says.)
     if *seen == Some(gen) || sim.0.world_place.is_some() {
         return;

@@ -227,7 +227,6 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         free(c.parent(bricks::LIST_LEVEL))?;
     }
     // (the parking rows of the file beside the scene: the marked rows the bricks fill)
-    crate::parking::load_rows(road);
     let keys = world::road_keys(whole);
     // Bricks, side by side: the cut, the ground, the look and the brick's own parked
     // vehicles first; the vehicles round each brick, its neighbours' too, go into its cut
@@ -443,7 +442,7 @@ pub(crate) fn brick_cut(road: &RoadScene, keys: &[u32], f: &S2Frame, c: Cell) ->
     cut.cover.cells = world::rebased(&cut.cover.cells);
     // (a no-exit sign names its street by its place in the whole scene's list)
     cut.props.iter_mut().filter(|p| p.kind == m7_scene::format::prop::NO_EXIT).for_each(|p| p.value = 0.0);
-    let mut own = crate::parking::place(&cut, &SceneTerrain::new(&cut), &crate::parking::rows(whole));
+    let mut own = crate::parking::place(&cut, &SceneTerrain::new(&cut));
     own.retain(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == c);
     (cut, look, own)
 }
@@ -501,7 +500,6 @@ fn park_of(b: &[u8]) -> Result<Vec<crate::parking::Parked>, String> {
                 yaw: f64_at(r, 2),
                 pos: [f64_at(r, 3), f64_at(r, 4), f64_at(r, 5)],
                 rot: bevy::math::Quat::from_array(q),
-                area: crate::parking::Area::Street,
                 road: usize::MAX,
             })
         })
@@ -1259,7 +1257,7 @@ impl Bricks {
             let terrain = m7_scene::join::set_down(&mut scene);
             // (no core, which is found by a place's name: the houses carry their marks, from their tags)
             let look = crate::scenery_view::Look { core: None, ..crate::scenery_view::Look::of(&scene.clone(), &mut scene) };
-            let mut parked = crate::parking::place(&scene, &terrain, &crate::parking::rows(&scene));
+            let mut parked = crate::parking::place(&scene, &terrain);
             parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b);
             bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
             return Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed });
@@ -1447,9 +1445,7 @@ impl Bricks {
                     Arc::new(SceneTerrain::new(&scene))
                 }
             };
-            let road = RoadScene { scene, terrain, path: PathBuf::new(), file: Default::default() };
-            // (the parked vehicles as the brick's bake placed them, not placed again)
-            crate::parking::preset(&road, full.parked.clone());
+            let road = RoadScene { scene, terrain, parked: full.parked.clone() };
             let look = Arc::new(full.look.clone());
             let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::shared(&road.terrain, &road.scene));
             Ok(Arc::new(Drawn { brick: b, road, sh, look, squares: Mutex::new(HashMap::new()) }))
@@ -1545,7 +1541,7 @@ impl Bricks {
         scene.waters = k.waters;
         scene.panorama = self.panorama(b)?;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        Ok(RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() })
+        Ok(RoadScene { scene: scene.into(), terrain, parked: Vec::new() })
     }
 
     /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells
@@ -1980,7 +1976,7 @@ pub(crate) mod tests {
         heights.panorama = scene.panorama.clone();
         let heights = Scene::from_bytes(&heights.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() }, heights, f)
+        (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, heights, f)
     }
 
     /// A road with its kerbed pavements drawn about 136 km from the frame's centre (the
@@ -2050,7 +2046,7 @@ pub(crate) mod tests {
         scene.sea_level = sea;
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() }
+        RoadScene { scene: scene.into(), terrain, parked: Vec::new() }
     }
 
     /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
@@ -2062,7 +2058,7 @@ pub(crate) mod tests {
         h.grid.fine.map_values(|v| v + dy as f32);
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene: scene.into(), terrain, path: area.path.clone(), file: Default::default() }, h)
+        (RoadScene { scene: scene.into(), terrain, parked: Vec::new() }, h)
     }
 
     /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
@@ -2168,7 +2164,7 @@ pub(crate) mod tests {
         let mut hm = ha.clone();
         hm.panorama = moved.panorama.clone();
         let terrain = Arc::new(SceneTerrain::new(&moved));
-        let a2 = RoadScene { scene: moved.into(), terrain, path: PathBuf::new(), file: Default::default() };
+        let a2 = RoadScene { scene: moved.into(), terrain, parked: Vec::new() };
         let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0] + 31.0, q[1] - 17.0);
         let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
         bake_road(&a2, &hm, &f, &r1, None).unwrap();
@@ -2917,7 +2913,7 @@ pub(crate) mod tests {
         let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
         scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n], within: vec![] }.into());
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         assert_ne!(world_bake::build_origin(&f, tile), [0.0, 0.0], "drawn from the brick's corner");
         let sh = road_view::shared(&road.terrain, &road.scene);
@@ -3096,7 +3092,7 @@ pub(crate) mod tests {
         let pts = (0..48).map(|k| (k as f64 * std::f64::consts::TAU / 48.0).sin_cos()).map(|(a, b)| [c[0] + r * b, c[1] + r * a]).collect();
         scene.islands.push(m7_scene::format::Island { pts, kerb: 0.15 });
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         let sh = road_view::shared(&road.terrain, &road.scene);
         // The height of a triangle over (x, z), if it lies there.
@@ -3156,7 +3152,7 @@ pub(crate) mod tests {
             let sdf = nodes().map(|(x, z)| (across(x, z).abs() - 3.5) as f32).collect();
             scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n], within: vec![] }.into());
             let terrain = Arc::new(SceneTerrain::new(&scene));
-            let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
+            let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
             let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
             let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
             let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
@@ -3249,7 +3245,7 @@ pub(crate) mod tests {
         let (x1, z1) = (x0 + 24.0, z0 + 24.0);
         scene.paint.push(m7_scene::format::Paint { pts: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]], width: 0.0, dash: [0.0, 0.0], kind: m7_scene::format::paint::SETTS });
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
         let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
         let sh = road_view::shared(&road.terrain, &road.scene);
         let pics = brick_pictures(&road, &sh, &f, tile.face, tile, false);
@@ -3337,7 +3333,7 @@ pub(crate) mod tests {
         for b in [west, east] {
             let cut = brick_cut(&road, &keys, &f, b).0;
             let terrain = Arc::new(SceneTerrain::new(&cut));
-            let part = RoadScene { scene: cut.into(), terrain, path: PathBuf::new(), file: Default::default() };
+            let part = RoadScene { scene: cut.into(), terrain, parked: Vec::new() };
             let tiles: BTreeSet<Cell> = (-32..=32).map(|j| f.cell(q[0] + 8.0 * j as f64, step, TILE_LEVEL)).filter(|c| c.parent(BRICK_LEVEL) == b).collect();
             let tris = |r: &RoadScene, c: Cell| {
                 let sh = road_view::shared(&r.terrain, &r.scene);
@@ -3397,7 +3393,7 @@ pub(crate) mod tests {
         let mut scene = (*road0.scene).clone();
         scene.places[0].start = Some([qa[0], qa[1], 0.0]);
         scene.places[0].name = "Start Town".into();
-        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene: scene.into(), path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene: scene.into(), parked: Vec::new() };
         let base = scratch("globe");
         let root = base.join(m7_scene::bricks::FOLDER);
         bake_road(&road, &h, &f, &root, None).unwrap();
@@ -3562,7 +3558,7 @@ pub(crate) mod tests {
         let mut scene = (*road0.scene).clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene: scene.into(), terrain, path: PathBuf::new(), file: Default::default() };
+        let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
         let root = scratch("parked");
         bake_road(&road, &h, &f, &root, None).unwrap();
         let bricks = Bricks::open_uncached(&root).unwrap();
@@ -3570,7 +3566,7 @@ pub(crate) mod tests {
         let parked = bricks.full(b).unwrap().parked.clone();
         assert!(!parked.is_empty(), "no vehicle at the street's kerbs");
         assert!(parked.iter().all(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b), "a vehicle of another brick");
-        assert_eq!(crate::parking::for_road(&road).iter().filter(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b).map(|p| (p.c, p.kind)).collect::<Vec<_>>(), parked.iter().map(|p| (p.c, p.kind)).collect::<Vec<_>>(), "placed again: other vehicles");
+        assert_eq!(crate::parking::place(&road.scene, &road.terrain).iter().filter(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b).map(|p| (p.c, p.kind)).collect::<Vec<_>>(), parked.iter().map(|p| (p.c, p.kind)).collect::<Vec<_>>(), "placed again: other vehicles");
         let car = parked.iter().find(|p| (p.c[0] - qa[0]).abs() < 300.0).unwrap_or(&parked[0]).clone();
         let (kind, c, rot) = (car.kind, car.c, car.rot);
         let tile = f.cell(c[0], c[1], TILE_LEVEL);
@@ -3811,7 +3807,7 @@ pub(crate) mod tests {
                 [q[0] + 4.0 * (m[0] - q[0]) / l, q[1] + 4.0 * (m[1] - q[1]) / l]
             };
             let mut o = sy.clone();
-            let mut v = o.park.first().copied().unwrap_or(crate::parking::Parked { kind: crate::vehicles::VehicleKind::ALL[0], colour: 0, c: into_y, yaw: 0.0, pos: [0.0; 3], rot: bevy::prelude::Quat::IDENTITY, area: crate::parking::Area::Street, road: 0 });
+            let mut v = o.park.first().copied().unwrap_or(crate::parking::Parked { kind: crate::vehicles::VehicleKind::ALL[0], colour: 0, c: into_y, yaw: 0.0, pos: [0.0; 3], rot: bevy::prelude::Quat::IDENTITY, road: 0 });
             v.c = into_y;
             o.park.push(v);
             let b = measure(&o);

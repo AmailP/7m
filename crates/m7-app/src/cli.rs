@@ -175,7 +175,7 @@ pub fn car_names() -> Vec<String> {
     CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
 }
 pub fn scene_names() -> Vec<String> {
-    SceneId::PLAYED.iter().map(|s| s.key().to_string()).collect()
+    SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
 }
 fn reverse_view_names() -> Vec<String> {
     crate::camera::ReverseView::ALL
@@ -310,7 +310,7 @@ fn at_values() -> String {
          NAME: one of the scene's names below (case, - and _ as spaces do not matter; on a\n\
          road scene the start of a name will do: castel, finale)",
     );
-    for id in SceneId::PLAYED {
+    for id in SceneId::ALL {
         let line = match crate::sim::start_names(id) {
             Ok(names) if names.is_empty() => "(no named start points)".to_string(),
             Ok(names) => names.join(", "),
@@ -342,7 +342,7 @@ fn setup_values() -> String {
 }
 
 fn scene_values() -> String {
-    SceneId::PLAYED
+    SceneId::ALL
         .iter()
         .map(|s| {
             format!(
@@ -389,10 +389,7 @@ pub static OPTIONS: &[Opt] = &[
         values: scene_values,
         default: "lot",
         needs: None,
-        check: |v| match SceneId::parse(v).filter(|id| !id.played()) {
-            Some(id) => Err(crate::scene::no_file_scene(id)),
-            None => one_of(v, &scene_names(), SceneId::parse_played(v).is_some()),
-        },
+        check: |v| one_of(v, &scene_names(), SceneId::parse(v).is_some()),
         example: "--scene world",
     },
     Opt {

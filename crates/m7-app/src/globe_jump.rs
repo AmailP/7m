@@ -765,7 +765,7 @@ pub(crate) mod tests {
             let mut scene = (*road.scene).clone();
             scene.places.truncate(1);
             scene.places[0] = m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 40_000.0, p: q, start: Some([q[0], q[1], 0.0]) };
-            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene: scene.into(), path: Default::default(), file: Default::default() };
+            let road = crate::scene::RoadScene { terrain: std::sync::Arc::new(m7_scene::SceneTerrain::new(&scene)), scene: scene.into(), parked: Vec::new() };
             crate::world_bricks::bake_road(&road, &h, &f, &root, None).unwrap();
         }
         (root, at)
