@@ -524,6 +524,150 @@ fn a_wall_is_not_beside_a_road_past_another_one() {
     assert!((height(true) - height(false)).abs() < 0.1, "{} {}", height(true), height(false));
 }
 
+/// The walls of the map: 0.35 m thick, the game's own are thicker.
+fn of_the_map(s: &Scene) -> Vec<&Wall> {
+    s.walls.iter().filter(|w| w.thick == 0.35).collect()
+}
+
+/// Behind a wall of the map that holds the ground over a road, the ground lies as it was measured, right up to
+/// the wall, however high it is and however the road runs over the nodes, on a line of nodes too; and nothing
+/// stands out before it.
+#[test]
+fn the_ground_behind_a_wall_is_the_measured_ground() {
+    let m = middle(cell());
+    for (ux, uz) in [(1.0, 0.0), (0.0, 1.0), (0.8, 0.6), (0.6, 0.8), (0.7071, -0.7071)] {
+        for (high, at) in [(3.0, 6.0), (10.0, 6.0), (10.0, 7.3), (6.0, 8.0)] {
+            let place = move |along: f64, right: f64| [m[0] + along * ux - right * uz, m[1] + along * uz + right * ux];
+            let right = move |p: P2| (p[1] - m[1]) * ux - (p[0] - m[0]) * uz;
+            let hill = move |p: P2| 20.0 + if right(p) > at { high } else { 0.0 };
+            let g = ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None);
+            let r = through(7, &(0..=15).map(|i| place(20.0 * i as f64, 0.0)).collect::<Vec<_>>());
+            let w = Line { id: 3, kind: barrier::RETAINING, pts: [50.0, 250.0].map(|a| place(a, at).map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+            let s = joined(&Brick { roads: vec![r], barriers: vec![w], ..Default::default() }, &g);
+            // (past its ends the game adds its own)
+            let wall = of_the_map(&s);
+            assert_eq!(wall.len(), 1);
+            let t = SceneTerrain::new(&s);
+            let y = |a: f64, off: f64| {
+                let p = place(a, at + off);
+                t.level_height_model(p[0], p[1], 20.0 + high + 1.0) - 20.0
+            };
+            for a in 70..230 {
+                // (a node 2 m apart from the next makes a slope of the face up to a cell's diagonal, 2.83 m,
+                // behind it: the wall's top is read there, and the earth goes straight from it to the ground)
+                let top = wall[0].top.iter().fold(f64::MAX, |t, y| t.min(*y)) - 20.0;
+                assert!(top > 0.8 * high, "way {ux} {uz}, {high} m at {at}: the wall's top {top}");
+                for off in [0.5, 1.0, 1.5, 2.0, 2.5] {
+                    let h = y(a as f64, off);
+                    assert!((top.min(high) - 0.15..high + 0.15).contains(&h), "way {ux} {uz}, {high} m at {at}, along {a}, {off} m behind: {h}, the top {top}");
+                }
+                // (the earth's far edge lies 5 cm under the ground)
+                for off in [3.0, 3.5, 4.0, 5.0, 6.0, 8.0] {
+                    let h = y(a as f64, off);
+                    assert!((h - high).abs() < 0.15, "way {ux} {uz}, {high} m at {at}, along {a}, {off} m behind: {h}");
+                }
+                for off in [0.3, 0.8, 1.5] {
+                    let h = y(a as f64, -off);
+                    assert!(h.abs() < 0.3, "way {ux} {uz}, {high} m at {at}, along {a}, {off} m before: {h}");
+                }
+            }
+        }
+    }
+}
+
+/// Of two walls of the map one behind the other the ground between is the terrace that was measured, not the
+/// road's level, and the ground behind the second is the hill.
+#[test]
+fn the_ground_between_two_walls_is_the_terrace() {
+    let m = middle(cell());
+    for (ux, uz) in [(1.0, 0.0), (0.8, 0.6)] {
+        for (first, second) in [(5.0, 9.4), (4.8, 7.6)] {
+            let place = move |along: f64, right: f64| [m[0] + along * ux - right * uz, m[1] + along * uz + right * ux];
+            let right = move |p: P2| (p[1] - m[1]) * ux - (p[0] - m[0]) * uz;
+            let g = ground(cell(), |p| Some(20.0 + if right(p) > second { 7.0 } else if right(p) > first { 3.0 } else { 0.0 }), |_| 0.0, |_| None);
+            let r = through(7, &(0..=15).map(|i| place(20.0 * i as f64, 0.0)).collect::<Vec<_>>());
+            let w = |id: u64, at: f64| Line { id, kind: barrier::RETAINING, pts: [50.0, 250.0].map(|a| place(a, at).map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+            let s = joined(&Brick { roads: vec![r], barriers: vec![w(3, first), w(4, second)], ..Default::default() }, &g);
+            assert_eq!(of_the_map(&s).len(), 2);
+            let t = SceneTerrain::new(&s);
+            let y = |a: f64, z: f64| {
+                let p = place(a, z);
+                t.level_height_model(p[0], p[1], 30.0) - 20.0
+            };
+            for a in 70..230 {
+                let a = a as f64;
+                for z in [first + 0.5, 0.5 * (first + second), second - 0.5] {
+                    // (between walls 2.8 m apart that run askew the nodes make up to 0.72 m of the second one's slope)
+                    assert!((y(a, z) - 3.0).abs() < 0.8, "way {ux} {uz}, walls at {first} and {second}, along {a}, {z} m out: {}", y(a, z));
+                }
+                for z in [second + 3.0, second + 4.0, second + 6.0] {
+                    assert!((y(a, z) - 7.0).abs() < 0.15, "way {ux} {uz}, walls at {first} and {second}, along {a}, {z} m out: {}", y(a, z));
+                }
+                assert!(y(a, first - 0.5).abs() < 0.3, "way {ux} {uz}, along {a}: {} before the first", y(a, first - 0.5));
+            }
+        }
+    }
+}
+
+/// Where a wall of the map ends the ground behind it is the measured ground still, past its end too, and the
+/// terrace it holds reaches the end though the wall behind it goes on.
+#[test]
+fn the_ground_at_a_walls_end_is_the_measured_ground() {
+    let m = middle(cell());
+    for (ux, uz) in [(1.0, 0.0), (0.8, 0.6)] {
+        // (ends all over a cell: along the road, and out from it)
+        for step in 0..8 {
+            let (first, second, end) = (5.0 + 0.15 * step as f64, 9.4 + 0.15 * step as f64, 150.0 + 0.37 * step as f64);
+            let place = move |along: f64, right: f64| [m[0] + along * ux - right * uz, m[1] + along * uz + right * ux];
+            let right = move |p: P2| (p[1] - m[1]) * ux - (p[0] - m[0]) * uz;
+            let r = through(7, &(0..=15).map(|i| place(20.0 * i as f64, 0.0)).collect::<Vec<_>>());
+            let w = |id: u64, at: f64, to: f64| Line { id, kind: barrier::RETAINING, pts: [50.0, to].map(|a| place(a, at).map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+            let feet = |walls: Vec<Line>, h: &dyn Fn(P2) -> f64| {
+                let g = ground(cell(), |p| Some(20.0 + h(p)), |_| 0.0, |_| None);
+                let t = SceneTerrain::new(&joined(&Brick { roads: vec![r.clone()], barriers: walls, ..Default::default() }, &g));
+                move |a: f64, z: f64| {
+                    let p = place(a, z);
+                    t.level_height_model(p[0], p[1], 30.0) - 20.0
+                }
+            };
+            let y = feet(vec![w(3, first, end)], &|p| if right(p) > first { 6.0 } else { 0.0 });
+            for a in (0..24).map(|a| end - 6.0 + 0.5 * a as f64) {
+                for z in [3.0, 3.5, 4.0, 5.0].map(|z| first + z) {
+                    assert!((y(a, z) - 6.0).abs() < 0.15, "way {ux} {uz}, step {step}, {:.1} m past the end, {z} m out: {}", a - end, y(a, z));
+                }
+            }
+            // (past the end, right up to the wall's line: wherever the four nodes round a place all lie on the hill)
+            for (a, z) in (1..14).flat_map(|a| (1..12).map(move |z| (end + 0.25 * a as f64, first + 0.25 * z as f64))) {
+                let p = place(a, z).map(|v| 2.0 * (v / 2.0).floor());
+                if [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0], [2.0, 2.0]].iter().all(|d| right([p[0] + d[0], p[1] + d[1]]) > first) {
+                    assert!((y(a, z) - 6.0).abs() < 0.15, "way {ux} {uz}, step {step}, {:.2} m past the end, {:.2} m behind its line: {}", a - end, z - first, y(a, z));
+                }
+            }
+            let y = feet(vec![w(3, first, end), w(4, second, 250.0)], &|p| if right(p) > second { 7.0 } else if right(p) > first { 3.0 } else { 0.0 });
+            for a in (0..13).map(|a| end - 6.0 + 0.5 * a as f64) {
+                let z = 0.5 * (first + second);
+                assert!((y(a, z) - 3.0).abs() < 0.8, "way {ux} {uz}, step {step}, {:.1} m past the end, on the terrace: {}", a - end, y(a, z));
+            }
+        }
+    }
+}
+
+/// A tree behind a wall stands on the ground there.
+#[test]
+fn a_tree_behind_a_wall_stands_on_the_earth() {
+    let m = middle(cell());
+    let mut g = ground(cell(), |p| Some(if p[1] - m[1] > 6.0 { 26.0 } else { 20.0 }), |_| 0.0, |_| None);
+    // (a row of them 4 m behind it, each up to 0.6 m off its node)
+    g.tops = (35..115).step_by(5).map(|i| Top { k: (m[1] / NODE) as i64 + 5, i: (m[0] / NODE) as i64 + i, dm: 60, low: false }).collect();
+    let w = Line { id: 3, kind: barrier::RETAINING, pts: [50.0, 250.0].map(|x| [m[0] + x, m[1] + 6.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
+    let mut s = joined(&Brick { roads: vec![road(m, 300)], barriers: vec![w], ..Default::default() }, &g);
+    join::set_down(&mut s);
+    assert_eq!(s.trees.len(), 16);
+    for t in &s.trees {
+        assert!((t.p[1] - 26.0).abs() < 0.15, "{:?}", t.p);
+    }
+}
+
 /// Beside a junction the ground before a wall is level with the road as it is elsewhere.
 #[test]
 fn the_ground_before_a_wall_is_cut_beside_a_junction_too() {

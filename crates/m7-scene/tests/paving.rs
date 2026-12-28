@@ -70,9 +70,11 @@ impl Bricks {
     }
 }
 
-/// Runs over all bricks, a few at a time.
+/// Runs over the bricks, a few at a time.
 fn each(b: &Bricks, one: impl Fn(Cell, Scene) -> Vec<String> + Sync) -> Vec<String> {
-    let cells: Vec<Cell> = b.grounds.keys().copied().collect();
+    // (`M7_ONLY`: the tokens of some of them, with commas between)
+    let only = std::env::var("M7_ONLY").ok().map(|v| v.split(',').map(|t| Cell::from_token(t).expect("a brick's token")).collect::<BTreeSet<_>>());
+    let cells: Vec<Cell> = b.grounds.keys().copied().filter(|c| only.as_ref().is_none_or(|o| o.contains(c))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
         let run = || std::iter::from_fn(|| cells.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).flat_map(|c| one(*c, b.scene(*c))).collect::<Vec<_>>();
@@ -598,4 +600,92 @@ fn an_area_of_files_alone_is_joined_with_its_rules() {
             assert_eq!(of[n] > 1, told && *houses, "{folder}: {} houses of the block at {at:?}", of[n]);
         }
     }
+}
+
+/// Behind a wall of the map the ground a car feels is the measured ground. Listed is where it lies more than
+/// 0.6 m under it (the difference the nodes, 2 m apart, make in a steep bank), but beside a road that runs
+/// behind the wall, whose own bank the ground is there; none of these is deeper than the ones known.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn no_trench_behind_a_wall_of_the_map() {
+    const DIP: f64 = 0.6;
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let looked = std::sync::Mutex::new(0usize);
+    let found = each(&b, |c, mut s| {
+        let t = join::set_down(&mut s);
+        let nodes = &b.grounds[&c].nodes;
+        let raw = |p: P2| -> Option<f64> {
+            let (u, v) = (p[0] / 2.0, p[1] / 2.0);
+            let (i, k) = (u.floor() as i64, v.floor() as i64);
+            let (fu, fv) = (u - u.floor(), v - v.floor());
+            let g = |a, b| nodes.get(i + a, k + b).map(|h| h as f64 * 0.01);
+            Some((g(0, 0)? * (1.0 - fu) + g(1, 0)? * fu) * (1.0 - fv) + (g(0, 1)? * (1.0 - fu) + g(1, 1)? * fu) * fv)
+        };
+        let road = |p: P2| s.roads.iter().flat_map(|r| &r.samples).any(|q| (q.p[0] - p[0]).hypot(q.p[1] - p[1]) < q.hw[0].max(q.hw[1]) + 1.5);
+        let (mut out, mut n) = (Vec::new(), 0);
+        // (the map's walls are 0.35 m thick, a town's 0.8: the game's own are others)
+        // How far behind wall `n` the next one of the map stands.
+        let met = |n: usize, a: P2, b: P2| -> Option<f64> {
+            let v = [b[0] - a[0], b[1] - a[1]];
+            let on = |p: P2, q: P2| {
+                let (w, u) = ([q[0] - p[0], q[1] - p[1]], [p[0] - a[0], p[1] - a[1]]);
+                let across = v[0] * w[1] - v[1] * w[0];
+                let (f, g) = ((u[0] * w[1] - u[1] * w[0]) / across, (u[0] * v[1] - u[1] * v[0]) / across);
+                ((0.0..=1.0).contains(&f) && (0.0..=1.0).contains(&g)).then_some(f * v[0].hypot(v[1]))
+            };
+            let others = s.walls.iter().enumerate().filter(|(i, w)| *i != n && w.kind == wall::RETAINING && (w.thick == 0.35 || w.thick == 0.8));
+            others.flat_map(|(_, w)| w.pts.windows(2)).filter_map(|q| on(q[0], q[1])).filter(|d| *d > 0.4).min_by(f64::total_cmp)
+        };
+        for (wi, w) in s.walls.iter().enumerate().filter(|(_, w)| w.kind == wall::RETAINING && (w.thick == 0.35 || w.thick == 0.8)) {
+            // One place a run: places up to 5 m apart are one.
+            let mut runs: Vec<(f64, f64, P2, f64)> = Vec::new();
+            let mut along = 0.0;
+            for q in w.pts.windows(2) {
+                let l = (q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1]);
+                let d = [(q[1][0] - q[0][0]) / l.max(1e-9), (q[1][1] - q[0][1]) / l.max(1e-9)];
+                for m in 0..l.ceil() as usize {
+                    let a = [q[0][0] + d[0] * m as f64, q[0][1] + d[1] * m as f64];
+                    let at = |o: f64| [a[0] - d[1] * o, a[1] + d[0] * o];
+                    let (Some(left), Some(right)) = (raw(at(-4.0)), raw(at(4.0))) else { continue };
+                    if (left - right).abs() < 1.0 {
+                        continue;
+                    }
+                    n += 1;
+                    let behind = |o: f64| at((o + 0.5 * w.thick).copysign(right - left));
+                    // (before a second wall the ground is that of the terrace between the two: the lidar's 2 m
+                    // smear that wall's face over it. What lies behind the second one is looked at from there)
+                    let next = met(wi, a, behind(6.0));
+                    let dip = |o: f64| {
+                        let level = match next {
+                            Some(d) if o >= d => return 0.0,
+                            Some(d) => raw(behind(o.min(0.5 * d))).zip(raw(behind(o))).map(|(a, b)| a.min(b)),
+                            None => raw(behind(o)),
+                        };
+                        level.map_or(0.0, |h| h - t.level_height_model(behind(o)[0], behind(o)[1], h + 1.0))
+                    };
+                    let worst = (1..=8).map(|o| 0.5 * o as f64).map(|o| (dip(o), o)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+                    if worst.0 <= DIP || road(behind(worst.1)) {
+                        continue;
+                    }
+                    let here = along + m as f64;
+                    match runs.last_mut().filter(|r| here - r.0 <= 5.0) {
+                        Some(r) => *r = if worst.0 > r.1 { (here, worst.0, a, worst.1) } else { (here, r.1, r.2, r.3) },
+                        None => runs.push((here, worst.0, a, worst.1)),
+                    }
+                }
+                along += l;
+            }
+            out.extend(runs.iter().map(|r| format!("{:.2} m, {:.1} m behind the wall at {}", r.1, r.3, place(c, r.2))));
+        }
+        *looked.lock().unwrap() += n;
+        out
+    });
+    let n = *looked.lock().unwrap();
+    println!("{n} m of wall, {} trenches", found.len());
+    println!("{}", found.join("\n"));
+    // (known: where a road's bank reaches past the wall, or a house beside the road is seated behind it, some are
+    // left; on 28 December 2026 the deepest of 53 in four bricks with 10 km of wall is 4.22 m, before 10.9 m of 205)
+    const MOST: f64 = 4.5;
+    let deep: Vec<_> = found.iter().filter(|f| f.split(' ').next().and_then(|d| d.parse::<f64>().ok()).is_none_or(|d| d > MOST)).collect();
+    assert!(n > 0 && deep.is_empty(), "deeper than {MOST} m: {deep:?}");
 }

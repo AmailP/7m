@@ -28,6 +28,8 @@
   ground, or would run onto another road, the railway or a house; steps in the fields draw no wall.
   The map's own walls stand where they hold up a road or the ground over it. Where there is no lidar the
   map's retaining walls stand at their road's edge, as high as the hill beside it asks.
+- On the new bricks the ground behind a wall of the map lies as it was measured, right up to the wall. There was a trench
+  behind many of them, some metres deep behind a high one.
 - On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
   behind a viaduct east of Cefalù climbed 8 m into its bore.
   A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di
