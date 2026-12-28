@@ -459,7 +459,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::{area, bare, country, made_up, set_of, town_at, write_areas, VILLAGES};
+pub(crate) use tests::{area, bare, country, made_up, set_of, town, town_at, write_areas, VILLAGES};
 
 #[cfg(test)]
 mod tests {
@@ -759,6 +759,15 @@ mod tests {
             map.roads[0].ways.iter_mut().for_each(|w| w.tags.set(key::NAME, 0));
             map.places = VILLAGES.iter().zip([-800.0, 700.0]).map(|(n, x)| Place { name: n.to_string(), kind: "village".into(), at: [m[0] + x, m[1] + 40.0].map(|v| (v * 100.0).round() as i32) }).collect();
             set_of("country", map, ground)
+        })
+    }
+
+    /// The made-up small town (`made::town`) as a set of two folders, written once a run.
+    pub(crate) fn town() -> &'static Path {
+        static SET: OnceLock<PathBuf> = OnceLock::new();
+        SET.get_or_init(|| {
+            let (map, ground) = crate::made::town_records();
+            set_of("town", map, ground)
         })
     }
 

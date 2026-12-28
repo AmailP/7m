@@ -795,6 +795,10 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
 }
 
 #[cfg(test)]
+#[path = "world_low_tests.rs"]
+mod low_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
