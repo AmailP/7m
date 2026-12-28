@@ -300,15 +300,15 @@ pub fn at_coords(v: &str) -> Option<Result<(f64, f64, Option<f64>, Where), Strin
 }
 
 /// `--at` names: the start points of each scene, from the scene itself (the lot's own list;
-/// a road scene's places, read from its baked file when it is there).
+/// the world's places, read from its bricks when they are there).
 fn at_values() -> String {
     let mut out = String::from(
         "X,Z[,YAW_DEG][,free]: a position in metres; on a road scene on the nearest right-hand\n\
          lane, facing the way closest to YAW_DEG (exactly there with ,free; on the nearest road\n\
          that leads through, not a street, with ,through)\n\
          STATION: on a road scene, metres along the route (facing west)\n\
-         NAME: one of the scene's names below (case, - and _ as spaces do not matter; on a\n\
-         road scene the start of a name will do: castel, finale)",
+         NAME: one of the scene's names below (case, - and _ as spaces do not matter; in the\n\
+         world the start of a name will do)",
     );
     for id in SceneId::ALL {
         let line = match crate::sim::start_names(id) {
@@ -422,7 +422,7 @@ pub static OPTIONS: &[Opt] = &[
             Some(r) => r.map(|_| ()),
             None => not_empty(v),
         },
-        example: "--scene world --at finale",
+        example: "--at gravel",
     },
     Opt {
         name: "--setup",
@@ -448,7 +448,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "the name last set in the records pane, else Player",
         needs: None,
         check: not_empty,
-        example: "--scene world --at lampare --driver Mia",
+        example: "--scene world --driver Mia",
     },
     Opt {
         name: "--road-roughness",
@@ -1829,8 +1829,7 @@ pub fn help_text() -> String {
         }
     }
     out += &format!(
-        "\nFILES\n\n  {}\n  Set M7_HOME to keep everything in one folder of your choice, M7_SCENES to\n  \
-         point at a folder of baked road scenes.\n\
+        "\nFILES\n\n  {}\n  Set M7_HOME to keep everything in one folder of your choice.\n\
          \nMORE\n\n  docs/manual.md (playing), docs/developing.md (tools and options in depth)\n",
         crate::paths::describe().replace('\n', "\n  ")
     );

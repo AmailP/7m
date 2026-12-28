@@ -173,6 +173,8 @@ mod made_run;
 mod road_board;
 mod road_course;
 #[cfg(test)]
+mod place_names_tests;
+#[cfg(test)]
 mod qa_tests;
 #[cfg(test)]
 mod road_bricks_tests;
