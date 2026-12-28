@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 73;
+pub const NFUNCTION: usize = 94;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -62,6 +62,7 @@ pub enum Function {
     Drawer,
     ControllerTab,
     Telemetry,
+    CourseMap,
     Quit,
     Menu,
     Accept,
@@ -95,6 +96,26 @@ pub enum Function {
     GlobeDrive,
     /// The bricks on this machine, or the online ones.
     GlobeSource,
+    MapForward,
+    MapBack,
+    MapLeft,
+    MapRight,
+    MapUp,
+    MapDown,
+    MapTurnLeft,
+    MapTurnRight,
+    MapPitchUp,
+    MapPitchDown,
+    MapRollLeft,
+    MapRollRight,
+    MapLevel,
+    MapFast,
+    MapPrevLine,
+    MapNextLine,
+    MapFirst,
+    MapLast,
+    MapGoTo,
+    MapNote,
 }
 
 /// What a function takes from the control that gives it.
@@ -124,13 +145,15 @@ pub enum Scope {
 }
 
 /// When a function acts. The game is in one mode at a time (driving, the replay, the
-/// globe); a card lies over the mode.
+/// globe, the course map); a card lies over the mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct When {
     pub driving: bool,
     /// The game is paused.
     pub replay: bool,
     pub globe: bool,
+    /// The course map is open.
+    pub map: bool,
     pub card: bool,
 }
 
@@ -139,6 +162,7 @@ impl When {
         driving: false,
         replay: false,
         globe: false,
+        map: false,
         card: false,
     };
     const DRIVING: When = When {
@@ -151,6 +175,10 @@ impl When {
     };
     const GLOBE: When = When {
         globe: true,
+        ..When::NEVER
+    };
+    const MAP: When = When {
+        map: true,
         ..When::NEVER
     };
     const CARD: When = When {
@@ -173,8 +201,13 @@ impl When {
         globe: true,
         ..When::DRIVING
     };
-    const CARD_AND_GLOBE: When = When {
+    const ALWAYS_AND_MAP: When = When {
+        map: true,
+        ..When::ALWAYS
+    };
+    const CARD_GLOBE_AND_MAP: When = When {
         card: true,
+        map: true,
         ..When::GLOBE
     };
 
@@ -183,16 +216,17 @@ impl When {
         (self.driving && other.driving)
             || (self.replay && other.replay)
             || (self.globe && other.globe)
+            || (self.map && other.map)
     }
 
     /// Acts in the replay and in no other mode.
     fn replay_only(self) -> bool {
-        self.replay && !self.driving && !self.globe
+        self.replay && !self.driving && !self.globe && !self.map
     }
 
     /// Acts while driving and in no other mode.
     pub fn driving_only(self) -> bool {
-        self.driving && !self.replay && !self.globe
+        self.driving && !self.replay && !self.globe && !self.map
     }
 
     /// Acts both driving and in the replay.
@@ -255,6 +289,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
     const ALWAYS: When = When::ALWAYS;
     const REPLAY: When = When::REPLAY;
     const GLOBE: When = When::GLOBE;
+    const MAP: When = When::MAP;
     const CARD: When = When::CARD;
     [
         // The player's.
@@ -312,10 +347,10 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "back to the start", "back to the start"),
         row(F::StartRun, "start_run", Press, Player, DRIVING,
             "start the run",
-            "start a timed run"),
+            "timed run: start / restart"),
         row(F::RestartRun, "restart_run", Press, Player, DRIVING,
             "restart the run (circuit, yard, coast road)",
-            "restart the timed run"),
+            "timed run: start / restart"),
         row(F::Car, "car", Press, Player, DRIVING,
             "next car",
             "next car"),
@@ -349,6 +384,8 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "controller tab", "controller: wheel, pedals, curves"),
         row(F::Telemetry, "telemetry", Press, Shared, When::ALWAYS_AND_GLOBE,
             "telemetry plots", "telemetry plots"),
+        row(F::CourseMap, "course_map", Press, Shared, When::ALWAYS_AND_MAP,
+            "course map", "course map: open / close"),
         row(F::Quit, "quit", Press, Shared, ALWAYS,
             "quit", "quit"),
         row(F::Menu, "menu", Press, Shared, ALWAYS,
@@ -356,8 +393,8 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         // What a card takes.
         row(F::Accept, "accept", Press, Card, CARD,
             "accept", "confirm"),
-        row(F::Back, "back", Press, Card, When::CARD_AND_GLOBE,
-            "back", "close the card or the globe"),
+        row(F::Back, "back", Press, Card, When::CARD_GLOBE_AND_MAP,
+            "back", "close the card, the globe or the map"),
         row(F::Resume, "resume", Press, Card, CARD,
             "resume", "close the menu and drive on"),
         row(F::Replay, "replay", Press, Card, CARD,
@@ -414,6 +451,48 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "drive there", "drive there"),
         row(F::GlobeSource, "globe_source", Press, Shared, GLOBE,
             "this machine / online", "bricks: this machine / online"),
+        // The course map's.
+        row(F::MapForward, "map_forward", Held, Shared, MAP,
+            "map: forward", "fly forward"),
+        row(F::MapBack, "map_back", Held, Shared, MAP,
+            "map: back", "fly back"),
+        row(F::MapLeft, "map_left", Held, Shared, MAP,
+            "map: left", "fly left"),
+        row(F::MapRight, "map_right", Held, Shared, MAP,
+            "map: right", "fly right"),
+        row(F::MapUp, "map_up", Held, Shared, MAP,
+            "map: up", "up"),
+        row(F::MapDown, "map_down", Held, Shared, MAP,
+            "map: down", "down"),
+        row(F::MapTurnLeft, "map_turn_left", Held, Shared, MAP,
+            "map: turn left", "turn left"),
+        row(F::MapTurnRight, "map_turn_right", Held, Shared, MAP,
+            "map: turn right", "turn right"),
+        row(F::MapPitchUp, "map_pitch_up", Held, Shared, MAP,
+            "map: look up", "look up"),
+        row(F::MapPitchDown, "map_pitch_down", Held, Shared, MAP,
+            "map: look down", "look down"),
+        row(F::MapRollLeft, "map_roll_left", Held, Shared, MAP,
+            "map: roll left", "roll left"),
+        row(F::MapRollRight, "map_roll_right", Held, Shared, MAP,
+            "map: roll right", "roll right"),
+        row(F::MapLevel, "map_level", Press, Shared, MAP,
+            "map: level", "level the view"),
+        row(F::MapFast, "map_fast", Held, Shared, MAP,
+            "map: faster", "five times faster"),
+        row(F::MapPrevLine, "map_prev_line", Press, Shared, MAP,
+            "map: previous line", "over the line before"),
+        row(F::MapNextLine, "map_next_line", Press, Shared, MAP,
+            "map: next line", "over the next line"),
+        row(F::MapFirst, "map_first", Press, Shared, MAP,
+            "map: start line", "over the start line"),
+        row(F::MapLast, "map_last", Press, Shared, MAP,
+            "map: finish line", "over the finish line"),
+        row(F::MapGoTo, "map_go_to", Press, Shared, MAP,
+            "map: go to", "go to a kilometre, a line, a place or a street"),
+        // (The mouse's is a click on the ground.)
+        row(F::MapNote, "map_note", Press, Shared, MAP,
+            "map: note", "a pin under the cross-hair"),
     ]
 };
 
@@ -550,6 +629,7 @@ pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
             Function::Body,
             Function::EngineSound,
             Function::Minimap,
+            Function::CourseMap,
         ],
     ),
     ("Pause & tools", &[Function::Pause, Function::Screenshot]),
@@ -627,8 +707,8 @@ mod tests {
     }
 
     #[test]
-    fn seventy_three_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 73);
+    fn ninety_four_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 94);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -683,13 +763,15 @@ mod tests {
     fn groups_counts() {
         let replay = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("replay_");
         let globe = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("globe_");
+        let map = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("map_");
         assert_eq!(count(|d| d.scope == Scope::Player), 32);
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 9);
-        assert_eq!(count(|d| d.scope == Scope::Shared), 32);
-        let rest = |d: &FunctionDef| d.scope == Scope::Shared && !replay(d) && !globe(d);
-        assert_eq!(count(rest), 12);
+        assert_eq!(count(map), 20);
+        assert_eq!(count(|d| d.scope == Scope::Shared), 53);
+        let rest = |d: &FunctionDef| d.scope == Scope::Shared && !replay(d) && !globe(d) && !map(d);
+        assert_eq!(count(rest), 13);
     }
 
     #[test]

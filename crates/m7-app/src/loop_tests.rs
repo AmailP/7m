@@ -183,8 +183,8 @@ pub fn drive_lap(sim: Sim, plan: &[([f64; 2], f64)]) -> Lap {
 
 /// As `drive_lap`, with the times [s] the car passed the plan's points `marks` at.
 pub fn drive_plan(mut sim: Sim, plan: &[([f64; 2], f64)], marks: &[usize]) -> Lap {
-    let s0 = &Circuit::shared().stations[0];
-    sim.teleport(0, s0.start, s0.yaw);
+    let (p0, yaw0) = crate::challenges::lot_start("circuit").unwrap();
+    sim.teleport(0, p0, yaw0);
     settle(&mut sim);
     drive_on(&mut sim, &mut Runs::for_tests(), plan, 0, None, marks)
 }

@@ -2112,9 +2112,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   are saved under: `circuit`, `yard`; the coast road's `coast` is the table's third
   entry, with no ground of the lot) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
-  its `Challenge` on the lot's ground: its area, its course (`Course::circuit`,
-  `Course::yard`, which carries its cones), its `--at` points and where its START board
-  stands. One challenge per ground: the run goes to the first course whose bounds hold
+  its `Challenge` on the lot's ground: its area, its course (which carries its cones), its `--at` points and where its START board
+  stands, read from its file (`challenges::lot_course`, `challenges::lot_board`). One challenge per ground: the run goes to the first course whose bounds hold
   the car.
   `Place::lot()` walks the two in the table's order, which is the order of the lot's
   courses, of their cones in the lot's list and of their areas in `LotTerrain`. The run,
@@ -2458,8 +2457,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the box's exit, a loop run at the line, so a lap is never timed without a start. The
   coast road's run is started the same way, from a box of the same size off the route:
   on the plain asphalt forecourt in front of the restaurant on the Lampare beach, a point
-  measured on the bake (`road_course::RESTAURANT_START`, one block of plain data: the
-  box, a point of the line, the streets of the climb), turned to face the start line's
+  measured on the bake (the `start` of `coast.json`: the box, the line, the gate's posts and the
+  board), turned to face the start line's
   middle 15.1 m away (so its far side is about 12 m before the line, as the loop's;
   `Course::box_yaw`: the box is tested in its own axes). The line crosses Via Cesare
   Battisti's one-way loop where, turned inland off the forecourt, it runs between two
@@ -2470,60 +2469,51 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   crossing it, and that run is never timed.) The car's home, `--at lampare` and the scene's own start are the box's
   middle. Its START board stands level with the box's far side, 1 m or more beyond its
   side, on the right for the run's way, or on the left where a road, a house or a wall is
-  within 1.5 m of it (`road_course::board_spot`). From the line the run climbs a fixed
-  list of streets, each named by its OpenStreetMap way and joined when the scene loads
-  (`road_course::Lead`: each street from where the last left off to where it comes
-  nearest the next, a one-way street only the way it runs, the last to where it comes
-  nearest the route): the loop, Via Cesare Battisti, the service street above the beach,
-  Via Turrisi's upper piece and Via Turrisi, 537 m on the bake of 21 December 2026, at
-  most 18 % steep, to the SS113 at Castel di Tusa. Distances along the course count from
+  within 1.5 m of it. From the line the run climbs the
+  streets of the file's first leg, each named by its OpenStreetMap way with the points where it is
+  entered and left: the loop, Via Cesare Battisti and Via Stazione, 459 m, at
+  most 11 % steep on the bricks baked on 28 December 2026, to the SS113 at Castel di Tusa. Distances along the course count from
   the start line along the climb's path and then along the route; where the car is is
   read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
-  the climb and does not call it off the route. The climb has no splits and no hint
-  cones, and its streets get no row of cones where they meet the route. The finish is
-  off the route too, one block of plain data (`road_course::CEFALU_FINISH`): a point of
-  the line, the owner's pin measured on the same bake, taken to Via Vittorio Emanuele's
+  the climb and does not call it off the route. The climb has no splits. The finish is
+  off the route too (the file's `finish`): a line across Via Vittorio Emanuele's
   centre line (OpenStreetMap way 1419142552, 45 m from its south end), and the ways in
-  from the route, each a list of streets joined as the climb's (`road_course::way_in`,
-  from where its first street comes nearest the route, its last street to where it comes
-  nearest the line's middle, then straight to it): the main road (Via Gibilmanna, Viale
-  Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 940 m
-  from station 3663) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
-  Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2342 m from station
-  4770, the last 17 m against the street's mapped one-way: no street reaches the line
+  from the route (the file's `ways_in`), each a list of streets as the first leg's: the main road (Via Gibilmanna, Viale
+  Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 925 m
+  from km 23.51) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
+  Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2344 m from
+  km 22.40, the last 17 m against the street's mapped one-way: no street reaches the line
   from the north the way it runs). The finish line counts crossed either way: its
   `Step::alt` is the same line the other way round, so a one-way course's rule (a line
   counts from the side before it) passes both. The course is measured along the main
-  road: 24.13 km. The game measures along the centre lines the run's file carries,
+  road: 24.44 km. The game measures along the centre lines the run's file carries,
   placed by latitude and longitude, so a scene file and scene bricks give the same metres;
   the ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
   climb, the route between the climb's join and the main road's way in (past it, the
   distance to that point), and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
   the way's own. No split lies past the fork, where the first way in leaves the route
-  (km 22.07; Contrada San Cosimo, the last, is at km 21.68), and the side roads of the
-  ways in get no row of cones, nor does a cone of another row stand on their asphalt or
-  verge (Via Giovanni Meli's other pieces at the fork stop at its edge). The towns
-  (`road_course::TOWNS`) are stretches of the course, each from and to a bound read
-  from the scene (the start, the fork, the finish, or a distance past the route's point
-  nearest a named place): Castel di Tusa from the start to 800 m past the village's
-  place (station 26543), where the houses along the route end (buildings within 200 m of
+  (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 902 cones stand where the notes of a test drive on the course
+  map asked for a side street closed (28 December 2026), in rows made by `tools/cone-rows.py`: along the coast road, in
+  the towns and along both ways in, with a gap of 3.3 m where Via Giovanni Meli leaves. On the climb and the coast road
+  at least 2.5 m stay free on either side of the run's line, and on the ways in half the widest car's width (a test
+  holds both). The towns
+  (the file's `towns`) are stretches of the course, each from and to the start, the finish or a
+  point: Castel di Tusa from the start to 800 m past the village's
+  place, where the houses along the route end (buildings within 200 m of
   the route, per 100 m of it, fall from 10 to 20 to 2 or fewer, measured on the bake of
-  21 December 2026), 1.10 km from the start; Cefalù from the fork to the finish. Within
-  400 m of the course's centre line in a town (`TOWN_REACH`, a choice: the streets of
+  21 December 2026), 1.42 km from the start; Cefalù from the fork to the finish. Within
+  400 m of the course's centre line in a town (the town's `reach_m`, a choice: the streets of
   both lie within it) the car is never off the route and may take any street; no split
-  stands in a town (one there is dropped with the reason), and no row of cones closes a
-  side road with both ends in the same town (every side road meeting the route in either
-  town, on this scene: 13 rows fewer). Along a way other than the course's own, the town
+  stands in a town; the cones there show the way and close nothing by rule. Along a way other than the course's own, the town
   reads the course's distance in proportion to the way, so it has no jump where the way
   leaves. The towns' stretches and reaches and the ways' paths are part of the course's
   version. The start's
   and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
   estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
-  asphalt and its verge (`POST_OUT`, a choice: on the pavement just behind the kerb, or
+  asphalt and its verge (a choice: on the pavement just behind the kerb, or
   just past the verge where there is none); where a house stands nearer, the post stands
-  against it on the verge, its face 5 cm off the asphalt and off the wall (`POST_GAP`,
-  the start's left post). Before a start
+  against it on the verge, its face 5 cm off the asphalt and off the wall (the start's left post). Before a start
   its readout shows only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones

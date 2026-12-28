@@ -205,7 +205,8 @@ fn window_names() -> Vec<String> {
 /// The drawer's tabs, then the groups of figures in them (`controls::figures::GROUPS`).
 fn drawer_names() -> Vec<String> {
     let groups = crate::controls::figures::GROUPS.iter().map(|g| g.key());
-    let tabs = crate::drawer::Tab::all().into_iter().map(|t| t.key());
+    // (The course map has an option of its own.)
+    let tabs = crate::drawer::Tab::all().into_iter().filter(|&t| t != crate::drawer::Tab::CourseMap).map(|t| t.key());
     tabs.chain(groups).map(str::to_string).collect()
 }
 fn view_counts() -> Vec<String> {
@@ -1377,6 +1378,21 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| crate::globe::View::parse_option(v).map(|_| ()),
         example: "--globe 45.885,10.842,12",
+    },
+    Opt {
+        name: "--course-map",
+        short: None,
+        takes: Takes::Optional("KM[,HEIGHT]"),
+        group: Group::Tools,
+        about: "Open the course map once the scene is up: the scene from a camera that flies\n\
+                free, with the timed run's course drawn on the ground; a click pins a note.\n\
+                The camera stands HEIGHT metres over the course at KM, as far behind it, and\n\
+                looks at it. With --screenshot the picture is of the map.",
+        values: none,
+        default: "the car's place along the course (off it: the start), from 120 m",
+        needs: None,
+        check: |v| crate::course_map::parse_option(v).map(|_| ()),
+        example: "--course-map 24.1,120",
     },
     Opt {
         name: "--ffb-test",

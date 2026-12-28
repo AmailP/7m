@@ -436,6 +436,29 @@ mod tests {
         assert_eq!(added, all);
     }
 
+    /// A file of the second revision, from before the course map: its keys stay the player's, the
+    /// map has Cmd-F, unless the player gave that to something else, and the file is of today's revision.
+    #[test]
+    fn a_file_from_before_the_course_map_gets_its_key() {
+        let game = game(KEYBOARD.text, None);
+        for (minimap, has) in [("KeyU", 1), ("KeyF", 1), ("Mod+KeyF", 0)] {
+            let mut v = game.file.clone();
+            v["revision"] = json!(2);
+            v["layouts"]["arrows"].as_object_mut().unwrap().remove("course_map").unwrap();
+            v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]);
+            v["layouts"]["arrows"]["minimap"] = json!([minimap]);
+            let maps = |k: &String| k.starts_with("map_");
+            v["fixed"].as_object_mut().unwrap().retain(|k, _| !maps(k));
+            let changes = game.bring_up(&mut v);
+            assert_eq!((changes.added.len(), changes.left_out.len()), (1, 0), "{changes:?}");
+            assert!(changes.added[0].starts_with("layouts.arrows.course_map"));
+            let keys = read(&v, &game);
+            assert_eq!(keys.count(Function::CourseMap), has);
+            assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
+            assert_eq!((&v["revision"], &v["fixed"]), (&json!(4), &game.file["fixed"]));
+        }
+    }
+
     /// A file saved while the game had the frame flex view: its entry is left out, wherever it
     /// is and with or without a key, and every other key stays the player's.
     #[test]
@@ -487,7 +510,7 @@ mod tests {
         today.write(&mut mine, &keys);
 
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(4);
+            v["revision"] = json!(5);
             v["fixed"]["help"] = json!(["KeyH", "F1", "KeyZ"]);
         });
         let later = game(&later, None);
@@ -502,7 +525,7 @@ mod tests {
         let mut want = keys.clone();
         want.take_over(Function::Camera, 0, K::KeyC).unwrap();
         assert_eq!(read(&v, &later), want);
-        assert_eq!(v["revision"], json!(4));
+        assert_eq!(v["revision"], json!(5));
         let figures = |v: &Value| KeySettings::from_text("mine.json", &v.to_string()).unwrap();
         assert_eq!(figures(&v), figures(&mine));
         assert_eq!(figures(&v).steer.return_speed, 2.0);
@@ -517,7 +540,7 @@ mod tests {
 
         // Written by that later game's day, it is the player's mistake.
         let mut v = mine.clone();
-        v["revision"] = json!(4);
+        v["revision"] = json!(5);
         assert_eq!(later.bring_up(&mut v), Changes::default());
         let text = v.to_string();
         let file = DeviceFile::open("mine.json", &text, "keyboard").unwrap();
@@ -529,20 +552,20 @@ mod tests {
     #[test]
     fn a_key_left_out_is_out_of_the_variants_too() {
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(4);
-            v["reserved"] = json!(["F4-F11", "F13-F35", "KeyZ"]);
+            v["revision"] = json!(5);
+            v["reserved"] = json!(["F4-F11", "F13-F35", "Semicolon"]);
         });
         for variant in [None, Some("web")] {
             let today = game(KEYBOARD.text, variant);
             let mut keys = KeyMap::of(&today.bindings);
-            keys.take_over(Function::BackToStart, 1, K::KeyZ).unwrap();
+            keys.take_over(Function::BackToStart, 1, K::Semicolon).unwrap();
             let mut v = today.file.clone();
             today.write(&mut v, &keys);
             let later = game(&later, variant);
             let changes = later.bring_up(&mut v);
             assert!(!changes.left_out.is_empty());
             let own = read(&v, &later).binds(Function::BackToStart)[1];
-            assert_ne!(own, Some(K::KeyZ.into()));
+            assert_ne!(own, Some(K::Semicolon.into()));
         }
     }
 

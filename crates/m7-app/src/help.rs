@@ -198,11 +198,15 @@ pub const CAR: Section = Section {
     note: None,
     rows: &[
         row(&[Act(Function::Car)], "next car"),
-        row(&[Act(Function::StartRun)], "start a timed run"),
+        row(
+            &[Pair(Function::StartRun, Function::RestartRun)],
+            "timed run: start / restart",
+        ),
         row(&[Act(Function::Reset)], "reset"),
         row(&[Act(Function::BackToStart)], "back to the start"),
-        row(&[Act(Function::RestartRun)], "restart the timed run"),
         row(&[Act(Function::NextScene)], "next place"),
+        // (The map's own keys are in its bottom line, `course_map::keys_line`. In a browser the drawer opens it.)
+        desktop(&[Act(Function::CourseMap)], "course map: open / close"),
     ],
 };
 
@@ -317,7 +321,7 @@ pub const GAMEPAD: Section = Section {
     title: "GAMEPAD",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),
@@ -341,7 +345,7 @@ pub const IOS_PAD: Section = Section {
     title: "CONTROLLER",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),
@@ -1562,11 +1566,10 @@ mod tests {
             expand(find("car's own control"), &m),
             [cap("X"), Item::Or, cap("J")]
         );
-        assert_eq!(expand(find("start a timed run"), &m), [cap("Y")]);
         let c = crate::keymap::cmd_name();
         assert_eq!(
-            expand(find("restart the timed run"), &m),
-            [cap(&format!("{c}+Y"))]
+            expand(find("timed run: start / restart"), &m),
+            [cap("Y"), cap(&format!("{c}+Y"))]
         );
     }
 }

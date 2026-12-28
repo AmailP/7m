@@ -62,12 +62,6 @@ pub const BOUNDS: [f64; 4] = [WALL_X + 0.6, 520.0, -165.0, 150.0];
 pub const START: [f64; 2] = [128.0, 10.0];
 /// Half width of the home straight [m].
 pub const WIDE: f64 = 4.5;
-/// The loop's start box (x0, x1, z0, z1) [m]: 6 m x 6 m like the yard's, on the home
-/// straight's track (9 m wide) where the gate's way meets it, level with the gate,
-/// centred on the "circuit" start point (128, −5), 12 m before the line (z 10): within
-/// the place's bounds, on the way's own ground (no windrow, verge or land under it).
-/// DESIGN CHOICE.
-pub const START_BOX: [f64; 4] = [START[0] - 3.0, START[0] + 3.0, -8.0, -2.0];
 /// Radius of a start/finish post [m] (a steel post, as drawn).
 pub const POST_R: f64 = 0.15;
 
@@ -82,23 +76,15 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
     armed: "cross the line to start",
     lot: Some(crate::challenges::Challenge {
         area: || &Circuit::shared().area,
-        course: |at| crate::courses::Course::circuit(Circuit::shared(), at),
+        // (The course, the starts and the board from the loop's file, `circuit.json`; the
+        // ways the spots lie on are the ground's, `place_ground`.)
+        course: |at| crate::challenges::lot_course(crate::challenges::Place::Circuit, at),
         starts: || {
-            let c = Circuit::shared();
-            let named = c.start_names().into_iter();
-            named
-                .filter_map(|n| c.start(&n).map(|(p, yaw)| (n, p, yaw)))
-                .collect()
+            crate::challenge_file::lot(crate::challenges::Place::Circuit)
+                .starts
+                .clone()
         },
-        // (On the land beyond the home straight's east windrow (its verge and base, and
-        // a metre more), turned half way towards the gate the cars come in by, on the
-        // box's other side.)
-        board: |_| {
-            (
-                START[0] + WIDE + ROW_VERGE + ROW_W + 1.0,
-                std::f32::consts::FRAC_PI_4,
-            )
-        },
+        board: || crate::challenges::lot_board(crate::challenges::Place::Circuit),
     }),
 };
 
@@ -280,24 +266,24 @@ fn surfaces() -> Vec<Surface> {
 /// the way round to `b` on the right) and the lap distance there.
 #[derive(Clone, Debug)]
 pub struct Station {
+    /// Its key (the tests find a station by it; its name is the loop's file's).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub key: &'static str,
-    pub label: &'static str,
     /// Along the lap from the start line [m] (for the tests).
     #[cfg_attr(not(test), allow(dead_code))]
     pub s: f64,
     pub a: [f64; 2],
     pub b: [f64; 2],
-    /// Heading of the way round at its start point (yaw, radians about Y; 0 = +X).
-    pub yaw: f64,
-    /// The start point before it: on the centre line, facing along.
-    pub start: [f64; 2],
     /// Its line across the Trial (left to right of the way along it), where the Trial
     /// passes the station by: crossing it counts as crossing the station's line.
+    #[cfg_attr(not(test), allow(dead_code))] // (the tests; the course's is the file's)
     pub alt: Option<[[f64; 2]; 2]>,
     /// How far past `a` and past `b` crossing counts as coming to the station [m]
     /// (`courses::NEAR`, a wide line).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub reach: [f64; 2],
     /// The same for `alt`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub alt_reach: [f64; 2],
 }
 
@@ -1215,6 +1201,34 @@ fn solid_r(p: &Prop) -> Option<f64> {
     }
 }
 
+/// The loop's ways (`courses::PlaceGround`), each with the line it is: the lap's is "A",
+/// the way in from the gate's too, the Trial's its own key; and the centre lines of the
+/// lap ("A") and the Trial, a point a metre, which the R key's ways in `circuit.json`
+/// name; and all that is solid on the land, which R keeps clear of (a box as the circle
+/// round it). They are the ground's: a course read from its file takes them from here.
+pub fn place_ground(c: &Circuit) -> crate::courses::PlaceGround {
+    let line = |w: usize| match c.routes.get(w) {
+        Some(r) if w > 0 => r.key,
+        _ => "A",
+    };
+    crate::courses::PlaceGround {
+        ways: (c.geo.ways.iter().enumerate())
+            .map(|(w, way)| (line(w), way.clone()))
+            .collect(),
+        lines: (c.routes.iter().enumerate())
+            .map(|(w, r)| (line(w), r.pts.clone()))
+            .collect(),
+        solids: (c.solids.iter())
+            .filter_map(|sh| match *sh {
+                crate::layout::Shape::Circle { c, r } => Some((c, r)),
+                crate::layout::Shape::Aabb { c, half } => Some((c, half[0].hypot(half[1]))),
+                crate::layout::Shape::Segment { .. } => None,
+            })
+            .collect(),
+        posts: Some(c.posts),
+    }
+}
+
 impl Circuit {
     /// The circuit, built once (it never changes while the game runs).
     pub fn shared() -> &'static Circuit {
@@ -1244,38 +1258,32 @@ impl Circuit {
         );
         let lap = &geo.ways[0];
         let trial = &geo.ways[1];
-        // Stations: (key, label, a point of the lap by it, the start point this far
-        // before its line).
-        let list: [(&str, &str, [f64; 2], f64); 11] = [
-            ("start", "START", START, 15.0),
-            ("ford", "FORD", [210.0, 103.0], 14.0),
-            ("esses", "ESSES", [277.0, 103.0], 12.0),
-            ("bowl", "BOWL", [440.0, 76.0], 40.0),
-            ("whoops", "WHOOPS", [381.0, 47.0], 12.0),
-            ("hairpin", "HAIRPIN", [284.0, 31.0], 22.0),
-            ("climb", "CLIMB", [385.0, 11.0], 15.0),
-            ("hilltop", "HILLTOP", [440.0, -106.0], 30.0),
-            ("ruts", "RUTS", [343.0, -62.0], 12.0),
-            ("knoll", "KNOLL", [228.0, -1.0], 40.0),
-            ("last", "LAST TURN", [150.0, -138.0], 26.0),
+        // Stations: (key, a point of the lap by it); their names and start points are
+        // the loop's file's.
+        let list: [(&str, [f64; 2]); 11] = [
+            ("start", START),
+            ("ford", [210.0, 103.0]),
+            ("esses", [277.0, 103.0]),
+            ("bowl", [440.0, 76.0]),
+            ("whoops", [381.0, 47.0]),
+            ("hairpin", [284.0, 31.0]),
+            ("climb", [385.0, 11.0]),
+            ("hilltop", [440.0, -106.0]),
+            ("ruts", [343.0, -62.0]),
+            ("knoll", [228.0, -1.0]),
+            ("last", [150.0, -138.0]),
         ];
         let near = [crate::courses::NEAR; 2];
         let stations: Vec<Station> = list
             .iter()
-            .map(|&(key, label, q, back)| {
+            .map(|&(key, q)| {
                 let s = if key == "start" { 0.0 } else { lap.along(q) };
                 let [a, b] = lap.across(s, 1.0);
-                // (The start point's own heading: on a bend it is not the line's.)
-                let p = lap.at(s - back);
                 Station {
                     key,
-                    label,
                     s,
                     a,
                     b,
-                    // (Yaw turns +X towards −Z.)
-                    yaw: -p.t[1].atan2(p.t[0]),
-                    start: p.p,
                     // The knoll's line runs on across the Trial at the knoll's top.
                     alt: (key == "knoll").then(|| trial.across(trial.along([230.0, -62.0]), 1.0)),
                     reach: near,
@@ -1334,33 +1342,6 @@ impl Circuit {
             solids,
             geo,
         }
-    }
-
-    /// Named start points: "circuit" (on the home straight before the line, facing
-    /// south) and "circuit-KEY" before each station after the start line (one name for
-    /// each place: the line's own is "circuit").
-    pub fn start(&self, name: &str) -> Option<([f64; 2], f64)> {
-        let name = name.trim().to_ascii_lowercase();
-        let key = if name == "circuit" {
-            self.stations[0].key
-        } else {
-            name.strip_prefix("circuit-")
-                .filter(|k| *k != self.stations[0].key)?
-        };
-        self.stations
-            .iter()
-            .find(|s| s.key == key)
-            .map(|s| (s.start, s.yaw))
-    }
-
-    pub fn start_names(&self) -> Vec<String> {
-        std::iter::once("circuit".to_string())
-            .chain(
-                self.stations[1..]
-                    .iter()
-                    .map(|s| format!("circuit-{}", s.key)),
-            )
-            .collect()
     }
 }
 
@@ -1633,18 +1614,13 @@ mod tests {
         }
     }
 
-    /// Every station's start point is on the track, and the routes' points too.
+    /// Every start point of the loop's file is on the track, and the routes' points too.
     #[test]
     fn start_points_on_the_track() {
         let c = Circuit::new();
         let f = c.area.field.as_ref().unwrap();
-        for s in &c.stations {
-            assert_eq!(
-                f.surface(s.start[0], s.start[1]).line,
-                Some("A"),
-                "{}",
-                s.key
-            );
+        for (name, p, _) in &crate::challenge_file::lot(crate::challenges::Place::Circuit).starts {
+            assert_eq!(f.surface(p[0], p[1]).line, Some("A"), "{name}");
         }
         for r in &c.routes {
             let off = r
@@ -1667,11 +1643,12 @@ mod tests {
     #[test]
     fn the_start_box_is_on_the_home_straight() {
         let c = Circuit::new();
-        let [x0, x1, z0, z1] = START_BOX;
+        // The box from the loop's file (`circuit.json`): 6 m by 6 m.
+        let course = crate::courses::Course::lot(crate::challenges::Place::Circuit, 0);
+        let [x0, x1, z0, z1] = course.start_box;
         assert_eq!((x1 - x0, z1 - z0), (6.0, 6.0));
         // On the way's own ground every half metre over it, edges included: the plain
         // track (no windrow, verge, land or ford), the lap's line (A), in the place.
-        let course = crate::courses::Course::circuit(&c, 0);
         for i in 0..=12 {
             for k in 0..=12 {
                 let (x, z) = (x0 + 0.5 * i as f64, z0 + 0.5 * k as f64);
@@ -1688,7 +1665,7 @@ mod tests {
         // The "circuit" start point (where the restart key puts the car) at its middle,
         // facing down the straight: within 0.2 m (it lies 15 m back along the lap's
         // curve from the line, which runs straight here only to within that).
-        let (p, yaw) = c.start("circuit").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
         let centre = [0.5 * (x0 + x1), 0.5 * (z0 + z1)];
         assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 0.2, "{p:?}");
         assert!((yaw + std::f64::consts::FRAC_PI_2).abs() < 0.01, "{yaw}");

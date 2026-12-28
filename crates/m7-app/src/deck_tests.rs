@@ -274,7 +274,7 @@ fn deck_elsewhere_the_yard_runs_as_on_the_lot() {
 fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
     let c = Circuit::shared();
     let way = &c.geo.ways[0];
-    let (p, yaw) = c.start("circuit").unwrap();
+    let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
     let mut sim = sim_at(on, CarKind::Camoscio, p, yaw);
     sim.cars[0].toggle_transfer();
     let mut r = Runs::for_tests();

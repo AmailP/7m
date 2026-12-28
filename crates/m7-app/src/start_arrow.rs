@@ -420,8 +420,13 @@ pub fn start_arrow_ui(
     huds: HudCams,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     mut shown: Local<PerView<Shown>>,
+    course_map: Option<Res<crate::course_map::CourseMap>>,
 ) -> Result {
     use crate::courses::Phase;
+    // (The map has the view to itself.)
+    if course_map.is_some_and(|m| m.open) {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
     let spots: Vec<StartSpot> = spots.iter().copied().collect();
