@@ -126,12 +126,11 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   - `scripts/slot.py status` says what runs and what waits.
 - **Targeted tests of `m7-app` take the `codegen-units=16` above**: it lets the compiler work
   on that one crate on several cores, and touches no other. With `--bin 7m` a test run
-  leaves the game itself as it was last built, which `--test selftest_lines` and every render
-  use. The full round keeps the plain release
+  leaves `target/release/7m` as it was last built. The full round keeps the plain release
   profile, the one that ships.
-- **One full round per change, last.** It took 19 minutes on 28 December 2026 with nothing
-  else building; it heats the machine for everyone, and the same checks on GitHub are paid,
-  so neither is a way to find out whether a change works. The order is:
+- **One full round per change, last.** It took 19 minutes on 28 December 2026; it heats the
+  machine for everyone, and the same checks on GitHub are paid, so neither is a way to find
+  out whether a change works. The order is:
   1. While working, build and run only what the change touches: the test files or
      modules it affects, as above, and the self-test or a render when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
