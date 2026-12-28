@@ -33,9 +33,12 @@
 //! scene and the car goes onto the nearest road (`globe_jump`). A tile that is not on this
 //! disk is fetched first, when the source is a download.
 //!
-//! Its key (Cmd-G or Ctrl-G) and the touch menu open it, `--globe` at the start; not during
-//! a timed run, as G ([`Ask::open`]). Nothing of it is made, and nothing read, before it
-//! is first opened. The browser's build has none.
+//! Its key (Cmd-G or Ctrl-G) and the touch menu open it, over the car, which has a mark of
+//! its own ([`car_place`]); `--globe` opens it at the start, over the place it names. Not
+//! during a timed run, as G ([`Ask::open`]). Nothing of it is made, and nothing read, before
+//! it is first opened. The copy key (Cmd-C or Ctrl-C) copies the latitude and longitude of
+//! the place chosen, or with none chosen the car's ([`copy_place`]). The browser's build
+//! opens it from the touch menu, and finds no bricks to show.
 
 use crate::camera::HudCamera;
 use crate::controls::driver::read_keyboard;
@@ -409,21 +412,49 @@ impl Ask {
     }
 }
 
-/// The globe's key and Close: opened when asked for, closed by the same key.
+/// Where the car is on the earth (a direction, S2's axes): the car the player sees (while
+/// replaying, the recorded one). The lot built in has the place the set of bricks gives the
+/// lot, its middle at `lot` (`about::lot`). None on the lot with no such place.
+fn car_place(sim: &crate::sim::Sim, rewind: Option<&crate::telemetry::Rewind>, lot: impl FnOnce() -> Option<[f64; 2]>) -> Option<[f64; 3]> {
+    let p = match rewind.and_then(|r| r.shown()) {
+        Some(v) => [v.world[0], v.world[2]],
+        None => sim.ground_place(),
+    };
+    match &sim.world {
+        Some(w) => Some(w.frame.xyz(p[0], p[1])),
+        None => lot().map(|at| crate::lot_brick::on_earth(at, p)),
+    }
+}
+
+/// The globe's key and Close: opened over the car when asked for, nothing chosen yet; closed
+/// by the same key. While it is open it knows where the car is.
 fn toggle(
     mut ask: ResMut<Ask>,
     mut globe: ResMut<Globe>,
     keys: Res<ButtonInput<KeyCode>>,
     wheel: Res<crate::wheel::WheelState>,
     notes: Res<crate::notes::NoteMode>,
+    sim: Res<crate::SimRes>,
+    rewind: Option<Res<crate::telemetry::Rewind>>,
 ) {
+    let car = || car_place(&sim.0, rewind.as_deref(), crate::about::lot);
     if std::mem::take(&mut ask.0) {
         globe.open = true;
+        if let Some(p) = car() {
+            let [lat, lon] = s2cell::latlon_of_xyz(p);
+            globe.view = View { lat, lon, height: CAR_HEIGHT }.clamped();
+            (globe.pin, globe.challenge) = (None, None);
+        }
+        // (`--globe ...,jump` closed before it set off: the view is of another place now)
+        globe.jump_at_start = false;
     } else if globe.open && !notes.holds() {
         let given = read_keyboard(&wheel.keys, players(), &keys, false);
         if given.shared.pressed.contains(Function::Globe) || globe.tap == Some(Tap::On(Plate::Close)) {
             globe.close();
         }
+    }
+    if globe.open {
+        globe.car = car();
     }
 }
 
@@ -588,6 +619,10 @@ pub struct Globe {
     /// The challenge whose ring was clicked (its id in the list): the pin is its start
     /// box, and Enter lands the car exactly there.
     pub challenge: Option<String>,
+    /// Where the car is (a direction, S2's axes), while the globe is open.
+    car: Option<[f64; 3]>,
+    /// What the copy key last did, in words, and until when they are shown [s, real time].
+    copied: Option<(String, f64)>,
     /// `--globe ...,jump`: the place under the camera is to be driven to at once.
     jump_at_start: bool,
     /// The camera move of the jump under way.
@@ -616,6 +651,8 @@ impl Globe {
             pin: None,
             said: None,
             challenge: None,
+            car: None,
+            copied: None,
             jump_at_start,
             shot: None,
             loaded: false,
@@ -637,6 +674,7 @@ impl Globe {
     pub fn close(&mut self) {
         self.open = false;
         self.shot = None;
+        self.copied = None;
         // (what was said of the place chosen; of the bricks it stays while there are none)
         if self.pin.is_some() {
             self.said = None;
@@ -723,7 +761,8 @@ impl Plugin for GlobePlugin {
                         overlay,
                         labels,
                         challenge_labels,
-                        (readout, switch_look, crosshair),
+                        copy_place,
+                        (readout, switch_look, crosshair, car_mark),
                     )
                         .chain()
                         .run_if(resource_exists::<GlobeImage>),
@@ -832,6 +871,12 @@ const FINGER: f32 = 44.0;
 #[derive(Component)]
 struct PinMark;
 const PIN: f32 = 14.0;
+/// The mark on the car: a blue dot with a white edge and a dark line round it, small enough
+/// to leave a challenge's ring round it in sight (a choice: a colour nothing else here has).
+#[derive(Component)]
+struct CarMark;
+const CAR_MARK: f32 = 12.0;
+const CAR_INK: [f32; 3] = [0.10, 0.36, 0.95];
 /// The crosshair's strokes [points]: from this far off the middle (clear of the pin and of a
 /// ring's inside), this long and this wide. A choice, by eye.
 const AIM_GAP: f32 = 12.0;
@@ -857,6 +902,11 @@ const MARK: f32 = 16.0;
 /// The height the camera goes to over an area's start (Home) [km]: the Busa's tiles
 /// fill most of the view.
 const AREA_HEIGHT: f64 = 14.0;
+/// The height it opens at over the car [km]: about four kilometres of ground from the top
+/// of the view to the bottom (a choice).
+const CAR_HEIGHT: f64 = 6.0;
+/// How long what was copied stays on screen [s] (a choice: as the panels' toast for it).
+const COPIED_S: f64 = 3.0;
 const INK: [f32; 3] = [0.12, 0.15, 0.22];
 
 /// What is made again when the view changes: the grid's lines and the lit cells.
@@ -1083,6 +1133,23 @@ fn setup(
                         ));
                     });
                 }
+                p.spawn((
+                    CarMark,
+                    // (over the places' names, which are spawned after it)
+                    ZIndex(1),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        width: Val::Px(CAR_MARK),
+                        height: Val::Px(CAR_MARK),
+                        border: UiRect::all(Val::Px(2.0)),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BorderColor::all(Color::WHITE),
+                    BackgroundColor(Color::srgb(CAR_INK[0], CAR_INK[1], CAR_INK[2])),
+                    Outline::new(Val::Px(1.0), Val::ZERO, ink),
+                ));
                 p.spawn((
                     PinMark,
                     Node {
@@ -2140,7 +2207,7 @@ fn labels(
     mut texts: Query<(&PlaceName, &mut Text)>,
     mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
     mut pin: Query<&mut Node, (With<PinMark>, Without<PlaceLabel>, Without<AreaMark>)>,
-    mut done: Local<Option<(View, [u32; 2], u64)>>,
+    mut done: Local<Option<(View, [u32; 2], u64, Option<[f64; 3]>)>>,
 ) {
     if !globe.open {
         return;
@@ -2164,6 +2231,7 @@ fn labels(
         globe.view,
         [size.x as u32, size.y as u32],
         crate::challenge_list::generation(),
+        globe.car,
     );
     if *done == Some(key) && !world.is_changed() {
         return;
@@ -2179,7 +2247,7 @@ fn labels(
             globe.view.project(at, w, h)
         })
         .collect();
-    // (The names keep clear of the challenges' rings as of the areas'.)
+    // (The names keep clear of the challenges' rings and the car's mark as of the areas'.)
     let list = crate::challenge_list::list();
     let seen: Vec<(f64, f64)> = rings
         .iter()
@@ -2190,6 +2258,7 @@ fn labels(
                 .iter()
                 .map(|r| (r.1, r.2)),
         )
+        .chain(globe.car.and_then(|p| globe.view.project(p, w, h)))
         .collect();
     let shown = labels_for(globe.view, w, h, &world.places, &seen, LABELS);
     for (label, mut node) in &mut names {
@@ -2409,8 +2478,72 @@ fn readout(
         }
         (None, None) => {}
     }
+    if let Some((words, _)) = &globe.copied {
+        line = format!("{line}\n{words}");
+    }
     if text.0 != line {
         text.0 = line;
+    }
+}
+
+/// The mark on the car, put where the car is in the view.
+fn car_mark(globe: Res<Globe>, hud: HudCams, mut mark: Query<&mut Node, With<CarMark>>) {
+    let (true, Some(size)) = (globe.open, view_points(&hud)) else {
+        return;
+    };
+    let at = globe.car.and_then(|p| globe.view.project(p, size.x as f64, size.y as f64));
+    for mut node in &mut mark {
+        match at {
+            Some((x, y)) => {
+                node.display = Display::Flex;
+                node.left = Val::Px(x as f32 - CAR_MARK / 2.0);
+                node.top = Val::Px(y as f32 - CAR_MARK / 2.0);
+            }
+            None => node.display = Display::None,
+        }
+    }
+}
+
+/// A place as it is copied: latitude and longitude [deg], six decimals (a tenth of a metre).
+fn copy_text(p: [f64; 3]) -> String {
+    let [lat, lon] = s2cell::latlon_of_xyz(p);
+    format!("{lat:.6}, {lon:.6}")
+}
+
+/// What the copy key copies: the place chosen, else the car's; and which of them it is.
+fn to_copy(globe: &Globe) -> Option<(String, &'static str)> {
+    let chosen = globe.pin.map(|p| (p, "the place chosen"));
+    let (p, which) = chosen.or(globe.car.map(|p| (p, "the car's place")))?;
+    Some((copy_text(p), which))
+}
+
+/// The copy key: the place chosen, or with none chosen the car's, to the clipboard, and a
+/// line that says so for a while. (The key is not the panels' while the globe is open,
+/// `egui_copy`, and their toasts are not seen.) Not while notes are typed on the globe.
+fn copy_place(
+    mut globe: ResMut<Globe>,
+    keys: Res<ButtonInput<KeyCode>>,
+    notes: Res<crate::notes::NoteMode>,
+    time: Res<Time<Real>>,
+    clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+) {
+    let now = time.elapsed_secs_f64();
+    globe.copied.take_if(|c| now >= c.1);
+    if !globe.open || notes.holds() || !crate::keymap::Platform::here().copy_pressed(&keys) {
+        return;
+    }
+    let Some((text, which)) = to_copy(&globe) else {
+        return;
+    };
+    // (On iOS Bevy's clipboard stays inside the app: not reported as copied.)
+    let took = clipboard.is_some_and(|mut c| c.set_text(text.clone()).is_ok()) && !cfg!(target_os = "ios");
+    globe.copied = Some((copy_words(took, &text, which), now + COPIED_S));
+}
+
+fn copy_words(took: bool, text: &str, which: &str) -> String {
+    match took {
+        true => format!("copied: {text} ({which})"),
+        false => format!("could not copy {text} ({which}): the clipboard refused it"),
     }
 }
 
@@ -3172,6 +3305,7 @@ mod tests {
         w.init_resource::<ButtonInput<KeyCode>>();
         w.insert_resource(crate::wheel::WheelState::default());
         w.init_resource::<crate::notes::NoteMode>();
+        w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
         w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyG);
         w.run_system_once(toggle).unwrap();
         assert!(w.resource::<Globe>().open, "G alone");
@@ -3184,6 +3318,99 @@ mod tests {
         w.insert_resource(Ask(true));
         w.run_system_once(toggle).unwrap();
         assert!(w.resource::<Globe>().open && *w.resource::<Ask>() == Ask(false));
+    }
+
+    /// Asked for, the globe opens over the car, near, with nothing chosen: in the world at the
+    /// car's own place, wherever it was left; on the lot at the platform's place, as far from
+    /// its middle as the car is. The copy key takes the car's place, and the chosen one once
+    /// there is one, and says which.
+    #[test]
+    fn it_opens_over_the_car_and_copies_its_place() {
+        use crate::globe_jump::tests::{apart, sim_in, standing, two_areas};
+        use bevy::ecs::system::RunSystemOnce;
+        let base = crate::world_bricks::tests::scratch("over-the-car");
+        let (root, [south, _]) = two_areas(&base);
+        let mut w = globe_world_of(Side::Local);
+        w.init_resource::<Ask>();
+        w.init_resource::<ButtonInput<KeyCode>>();
+        w.init_resource::<Time<Real>>();
+        w.insert_resource(crate::wheel::WheelState::default());
+        w.init_resource::<crate::notes::NoteMode>();
+        let mut sim = sim_in(&root);
+        sim.set_start(0, "South Town").unwrap();
+        let car = standing(&mut sim).unwrap();
+        assert!(apart(car, south) < 1000.0);
+        w.insert_resource(crate::SimRes(sim));
+        let open = |w: &mut World| {
+            w.resource_mut::<Globe>().close();
+            w.insert_resource(Ask(true));
+            w.run_system_once(toggle).unwrap();
+            let g = w.resource::<Globe>();
+            assert!(g.open && g.pin.is_none() && g.challenge.is_none());
+            assert_eq!(g.view.height, CAR_HEIGHT);
+            let (x, y) = g.view.project(g.car.unwrap(), 1600.0, 900.0).unwrap();
+            assert!((x - 800.0).hypot(y - 450.0) < 0.01, "the car is not in the middle: {x}, {y}");
+            [g.view.lat, g.view.lon]
+        };
+        // (as it was left: elsewhere, a place chosen)
+        w.resource_mut::<Globe>().pin = Some(View::START.middle());
+        w.resource_mut::<Globe>().challenge = Some("coast".into());
+        w.resource_mut::<Globe>().jump_at_start = true;
+        assert!(apart(open(&mut w), car) < 1.0);
+        assert!(!w.resource::<Globe>().jump_at_start, "a jump to the car itself");
+
+        // The copy key; C alone does nothing. (No clipboard here: a test leaves the player's
+        // alone, and the line says it was not copied.)
+        let copied = |w: &mut World, keys: &[KeyCode]| {
+            w.resource_mut::<Globe>().copied = None;
+            w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            for &k in keys {
+                w.resource_mut::<ButtonInput<KeyCode>>().press(k);
+            }
+            w.run_system_once(copy_place).unwrap();
+            w.resource::<Globe>().copied.clone().map(|c| c.0)
+        };
+        let chord = [crate::keymap::cmd_keys()[0], KeyCode::KeyC];
+        assert_eq!(copied(&mut w, &chord[1..]), None);
+        let said = copied(&mut w, &chord).unwrap();
+        let (text, which) = to_copy(w.resource::<Globe>()).unwrap();
+        assert!(said.starts_with("could not copy") && said.contains(&text), "{said}");
+        assert_eq!(which, "the car's place");
+        let back: Vec<f64> = text.split(", ").map(|x| x.parse().unwrap()).collect();
+        assert!(apart([back[0], back[1]], car) < 1.0, "{text}");
+        w.resource_mut::<Globe>().pin = Some(s2cell::xyz_of_latlon(-38.026285, 14.0270634));
+        let of = |w: &World| to_copy(w.resource::<Globe>());
+        assert_eq!(of(&w), Some(("-38.026285, 14.027063".into(), "the place chosen")));
+        assert!(copied(&mut w, &chord).unwrap().contains("-38.026285, 14.027063 (the place chosen)"));
+        assert_eq!(copy_words(true, "1.000000, 2.000000", "the car's place"), "copied: 1.000000, 2.000000 (the car's place)");
+        // The line goes after its time.
+        w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        w.run_system_once(copy_place).unwrap();
+        assert!(w.resource::<Globe>().copied.is_some());
+        w.resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_secs_f64(COPIED_S + 0.1));
+        w.run_system_once(copy_place).unwrap();
+        assert!(w.resource::<Globe>().copied.is_none());
+
+        // The lot built in, where a set has the lot: the car as far from its middle as it is
+        // in the set's own world. (In the run it is the first set that says it: the other
+        // tests open sets too.)
+        let mut sim = crate::sim::Sim::new();
+        let p = sim.ground_place();
+        for root in [crate::lot_brick::here(), crate::lot_brick::elsewhere()] {
+            let (frame, q) = (crate::lot_brick::open(root).frame, crate::lot_brick::placement(root).to_frame(p));
+            let at = car_place(&sim, None, || crate::about::of(root).lot).unwrap();
+            assert!(apart(s2cell::latlon_of_xyz(at), s2cell::latlon_of_xyz(frame.xyz(q[0], q[1]))) < 0.01);
+        }
+        w.resource_mut::<crate::SimRes>().0 = crate::sim::Sim::new();
+        let at = open(&mut w);
+        assert!(apart(at, crate::about::lot().unwrap()) < 0.5 * crate::lot_brick::DECK_SIZE[0]);
+        sim.teleport_level(0, [p[0] + 100.0, p[1]], 0.0, 0.0);
+        w.resource_mut::<crate::SimRes>().0 = sim;
+        let moved = apart(open(&mut w), at);
+        assert!((moved - 100.0).abs() < 1.0, "{moved} m");
+        // (no set, no place: it opens where it was left, with no mark)
+        assert_eq!(car_place(&w.resource::<crate::SimRes>().0, None, || None), None);
+        std::fs::remove_dir_all(&base).ok();
     }
 
     /// A click belongs to the globe or to a card, never to both: the globe open, the cards and

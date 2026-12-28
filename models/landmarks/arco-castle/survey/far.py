@@ -1,8 +1,8 @@
 """The rock's sheet (rock.json, by rock.py) as the ground kept from far, placed in latitude and longitude.
 
 Run: python3 -IB far.py ROCK.json OUT.json
-A draft: the form is a proposal and no reader takes it yet. The sheet is a grid on UTM 32N, so on the map it is turned
-by 1.36 degrees. Its corners are given, and a node's place is read between them: `place` below is all a reader needs.
+A draft: the game does not read it yet (`m7_scene::placed::Far` can). The sheet is a grid on UTM 32N, so on the map it is turned
+by 1.36 degrees. Its corners are given, and a node's place is read between them: `place` below is how a reader finds one.
 """
 
 import json
@@ -24,7 +24,7 @@ def sheet(rock):
     n = (rock["n0"], rock["n0"] + (count - 1) * cell)
     at = [latlon_of_utm32(*p) for p in ((e[0], n[0]), (e[1], n[0]), (e[1], n[1]), (e[0], n[1]))]
     return {
-        "about": "DRAFT, no reader takes it yet: ground kept from far, one grid of heights in metres above sea level",
+        "about": "DRAFT, the game does not read it yet: ground kept from far, one grid of heights in metres above sea level",
         "drawn_from": "Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0: a sheet held under its terrain model",
         "cell_m": cell,
         "columns": columns,

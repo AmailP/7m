@@ -1,0 +1,8 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "Made up for a test, on the made-up map beside.",
+ "elements": [
+  {"type": "node", "id": -1, "lat": 47.1998381, "lon": -27.3526099, "tags": {"note": "the easternmost house of the main street, where the tower stands", "7m:replaced": "building"}}
+ ]
+}

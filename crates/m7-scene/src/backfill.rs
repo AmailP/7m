@@ -18,9 +18,12 @@
 //! not made at 0, because its heights were made at the default before it joined the set
 //! and are kept bit for bit (flagged: at another roughness setting the earth is not
 //! remade, as it was not before).
+//!
+//! Where the terrain was cut down for a wall of the map (`format::Behind`), the strip follows the
+//! measured ground instead of the cut one, in as many rows as it takes to where the two meet.
 
 use crate::format::{wall, Scene, Wall};
-use crate::terrain::SceneTerrain;
+use crate::terrain::{SceneTerrain, MESH_CELL};
 
 type P2 = [f64; 2];
 
@@ -129,8 +132,10 @@ pub struct Backfill {
     /// Per segment: (side, holds ground).
     pub segs: Vec<(f64, bool)>,
     /// Per segment: the room behind the back face at its 0.5 m samples (empty: the full
-    /// `BACKFILL` all along).
+    /// width, the last of `rows`, all along).
     pub room: Vec<Vec<f64>>,
+    /// How far behind the back face each of the strip's rows ends [m] (`rows`), the last the farthest.
+    pub rows: Vec<f64>,
     /// Per segment: the strip's quads (`build_quads`), made once, drawn and felt.
     strips: Vec<Vec<[(P2, f64); 4]>>,
 }
@@ -141,8 +146,30 @@ impl Backfill {
         use std::mem::size_of;
         let room = self.room.iter().map(|r| r.capacity() * size_of::<f64>()).sum::<usize>();
         let strips = self.strips.iter().map(|r| r.capacity() * size_of::<[(P2, f64); 4]>()).sum::<usize>();
-        self.pts.capacity() * size_of::<(P2, f64)>() + self.segs.capacity() * size_of::<(f64, bool)>() + self.room.capacity() * size_of::<Vec<f64>>() + room + self.strips.capacity() * size_of::<Vec<[(P2, f64); 4]>>() + strips
+        self.pts.capacity() * size_of::<(P2, f64)>() + self.rows.capacity() * size_of::<f64>() + self.segs.capacity() * size_of::<(f64, bool)>() + self.room.capacity() * size_of::<Vec<f64>>() + room + self.strips.capacity() * size_of::<Vec<[(P2, f64); 4]>>() + strips
     }
+}
+
+/// The ground behind wall `w`: the terrain, and over it what was cut there for the wall (with the road
+/// roughness at scale `rk`).
+fn earth_at(t: &SceneTerrain, w: &Wall, x: f64, z: f64, rk: f64) -> f64 {
+    let y = t.ground_at_with(x, z, rk);
+    match w.behind.as_ref().map_or(0.0, |b| b.at(x, z)) {
+        up if up > 0.0 => (y + up).min(y.max(t.natural(x, z) + up)),
+        _ => y,
+    }
+}
+
+/// How far behind the back face of wall `w` the strip's rows end: `BACKFILL`; where the terrain was cut
+/// for it, first where no node before the wall is joined with those beside it any more, a cell's diagonal
+/// from the wall's middle, and then on to where the last node cut (as far behind as that) is not joined
+/// with any more.
+fn rows(w: &Wall) -> Vec<f64> {
+    if w.behind.is_none() {
+        return vec![BACKFILL];
+    }
+    let far = std::f64::consts::SQRT_2 * MESH_CELL;
+    [1.0, 1.5, 2.0].map(|k| k * far - 0.5 * w.thick).to_vec()
 }
 
 /// Whether wall `w` holds ground at fraction `f` of segment `i` on side `sd` (the earth 2 m
@@ -159,7 +186,7 @@ pub fn holds_at(t: &SceneTerrain, w: &Wall, i: usize, f: f64, sd: f64, rk: f64) 
         p[0] + sd * (h + 2.0) * nrm[0],
         p[1] + sd * (h + 2.0) * nrm[1],
     );
-    let behind = t.ground_at_with(bx, bz, rk);
+    let behind = earth_at(t, w, bx, bz, rk);
     let front = t.level_height_bare_with(
         p[0] - sd * (h + 0.15) * nrm[0],
         p[1] - sd * (h + 0.15) * nrm[1],
@@ -194,7 +221,9 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
             for j in 0..=m {
                 let p = lerp2(a, b, j as f64 / m as f64);
                 let g = |sd: f64| {
-                    t.ground_at_with(
+                    earth_at(
+                        t,
+                        w,
                         p[0] + sd * (h + 2.0) * sn[0],
                         p[1] + sd * (h + 2.0) * sn[1],
                         rk,
@@ -207,6 +236,12 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
             (sd, held)
         })
         .collect();
+    let rows = rows(w);
+    let full = rows[rows.len() - 1];
+    // Behind a wall the terrain was cut for, the earth gives the ground back: it is laid over a road's verge that
+    // reaches past the wall, if a free place lies within 0.5 m of the back face, and runs on under a house.
+    let (no_houses, starts) = (Paving { cells: Default::default(), shapes: Vec::new() }, if w.behind.is_some() { 5 } else { 0 });
+    let pav = if w.behind.is_some() { &no_houses } else { pav };
     // (the room behind the back face at each 0.5 m sample: walked out in 0.1 m steps to
     // the last point off paving)
     let room = (0..n - 1)
@@ -234,25 +269,26 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
                             rk,
                         )
                     };
-                    let mut d = 0.0;
-                    if free(0.0) && free(0.02) {
-                        while d < BACKFILL - 1e-9 {
-                            let e = (d + 0.1).min(BACKFILL);
+                    let start = (0..=starts).map(|k| 0.1 * k as f64).find(|&e| free(e) && free(e + 0.02));
+                    let mut d = start.unwrap_or(0.0);
+                    if start.is_some() {
+                        while d < full - 1e-9 {
+                            let e = (d + 0.1).min(full);
                             if !free(e) {
                                 break;
                             }
                             d = e;
                         }
                     }
-                    if d < BACKFILL - 1e-9 {
+                    if d < full - 1e-9 {
                         // (a step back off the paving's edge, never over it)
                         (d - 0.05).max(0.0)
                     } else {
-                        BACKFILL
+                        full
                     }
                 })
                 .collect();
-            if r.iter().all(|&d| d >= BACKFILL) {
+            if r.iter().all(|&d| d >= full) {
                 Vec::new()
             } else {
                 // (each sample no more than its neighbours': paving whose edge runs across
@@ -267,7 +303,7 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Bac
             }
         })
         .collect();
-    let mut bf = Backfill { pts: (0..n).map(|i| (nrm[i], w.top[i])).collect(), segs, room, strips: Vec::new() };
+    let mut bf = Backfill { pts: (0..n).map(|i| (nrm[i], w.top[i])).collect(), segs, room, rows, strips: Vec::new() };
     bf.strips = (0..n - 1).map(|i| bf.build_quads(t, w, i, rk)).collect();
     Some(bf)
 }
@@ -278,7 +314,7 @@ impl Backfill {
     pub fn room_at(&self, i: usize, f: f64) -> f64 {
         let r = &self.room[i];
         if r.is_empty() {
-            return BACKFILL;
+            return self.rows[self.rows.len() - 1];
         }
         let m = r.len() - 1;
         let x = f.clamp(0.0, 1.0) * m as f64;
@@ -292,7 +328,7 @@ impl Backfill {
         }
     }
 
-    /// The strip's outer edge point and height on segment `i` at fraction `f`, straight
+    /// The outer edge's point and height of the strip's row `row` on segment `i` at fraction `f`, straight
     /// between its nodes (`pieces`); `None` where less than `MIN_ROOM` lies between the
     /// back face and paving (the node sits on the wall's top at the back face). The ground
     /// with the road roughness at scale `rk`.
@@ -301,6 +337,7 @@ impl Backfill {
         t: &SceneTerrain,
         w: &Wall,
         i: usize,
+        row: usize,
         f: f64,
         rk: f64,
     ) -> Option<(P2, f64)> {
@@ -313,6 +350,7 @@ impl Backfill {
         if room < MIN_ROOM {
             return None;
         }
+        let room = room.min(self.rows[row]);
         let q = [
             p[0] + sd * (h + room) * nm[0],
             p[1] + sd * (h + room) * nm[1],
@@ -321,22 +359,22 @@ impl Backfill {
         // edge stays on its low side, covered, not over it; the segment's ends: their own
         // point, so neighbouring segments meet)
         let y = if f <= 0.0 || f >= 1.0 {
-            t.ground_at_with(q[0], q[1], rk)
+            earth_at(t, w, q[0], q[1], rk)
         } else {
             let (a, b) = (w.pts[i], w.pts[i + 1]);
             let l = dist(a, b).max(1e-9);
             let u = [(b[0] - a[0]) / l * 0.3, (b[1] - a[1]) / l * 0.3];
             [-1.0, 0.0, 1.0]
                 .iter()
-                .map(|&k| t.ground_at_with(q[0] + k * u[0], q[1] + k * u[1], rk))
+                .map(|&k| earth_at(t, w, q[0] + k * u[0], q[1] + k * u[1], rk))
                 .fold(f64::INFINITY, f64::min)
         } - 0.05;
         Some((q, y))
     }
 
     /// The node as drawn: the outer edge, or the wall's top at the back face.
-    fn node(&self, t: &SceneTerrain, w: &Wall, i: usize, f: f64, rk: f64) -> (P2, f64) {
-        self.outer_node(t, w, i, f, rk).unwrap_or_else(|| {
+    fn node(&self, t: &SceneTerrain, w: &Wall, i: usize, row: usize, f: f64, rk: f64) -> (P2, f64) {
+        self.outer_node(t, w, i, row, f, rk).unwrap_or_else(|| {
             let h = 0.5 * w.thick;
             let (na, nb) = (self.pts[i].0, self.pts[i + 1].0);
             let nm = [na[0] + f * (nb[0] - na[0]), na[1] + f * (nb[1] - na[1])];
@@ -357,23 +395,25 @@ impl Backfill {
         if !self.room[i].is_empty() {
             return self.room[i].len() - 1;
         }
-        let y = |f: f64| self.node(t, w, i, f, rk).1;
-        let (ya, yb) = (y(0.0), y(1.0));
-        let bends = [0.25, 0.5, 0.75]
-            .iter()
-            .any(|&f| ya + f * (yb - ya) > y(f) + 0.1);
+        let y = |row: usize, f: f64| self.node(t, w, i, row, f, rk).1;
+        let bends = (0..self.rows.len()).any(|row| {
+            let (ya, yb) = (y(row, 0.0), y(row, 1.0));
+            [0.25, 0.5, 0.75]
+                .iter()
+                .any(|&f| ya + f * (yb - ya) > y(row, f) + 0.1)
+        });
         if !bends {
             return 1;
         }
         // (1.5 m pieces, or 0.5 m where the ground still bends away within one)
         let len = dist(w.pts[i], w.pts[i + 1]);
         let k = (len / 1.5).ceil().max(1.0) as usize;
-        let ok = (0..k).all(|j| {
+        let ok = (0..self.rows.len()).flat_map(|row| (0..k).map(move |j| (row, j))).all(|(row, j)| {
             let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-            let (y0, y1) = (y(f0), y(f1));
+            let (y0, y1) = (y(row, f0), y(row, f1));
             [0.25, 0.5, 0.75]
                 .iter()
-                .all(|&u| y(f0 + u * (f1 - f0)) + 0.1 >= y0 + u * (y1 - y0))
+                .all(|&u| y(row, f0 + u * (f1 - f0)) + 0.1 >= y0 + u * (y1 - y0))
         });
         if ok {
             k
@@ -385,7 +425,8 @@ impl Backfill {
     /// The strip's quads as drawn on segment `i` (none if it holds no ground): per piece
     /// the inner edge (wall's top at the back face) at its start and end, then the outer
     /// edge at its end and start; a piece with both outer nodes on the wall's top (no
-    /// room) is left out.
+    /// room) is left out. The rows farther out go on from the one before (its outer edge is
+    /// their inner one), piece by piece, where there is room and the terrain was cut.
     fn build_quads(&self, t: &SceneTerrain, w: &Wall, i: usize, rk: f64) -> Vec<[(P2, f64); 4]> {
         let (s, held) = self.segs[i];
         if !held {
@@ -404,8 +445,8 @@ impl Backfill {
         for j in 0..k {
             let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
             let (o0, o1) = (
-                self.outer_node(t, w, i, f0, rk),
-                self.outer_node(t, w, i, f1, rk),
+                self.outer_node(t, w, i, 0, f0, rk),
+                self.outer_node(t, w, i, 0, f1, rk),
             );
             if o0.is_none() && o1.is_none() {
                 continue;
@@ -421,6 +462,18 @@ impl Backfill {
                 o1.unwrap_or((p1, y1)),
                 o0.unwrap_or((p0, y0)),
             ]);
+        }
+        let cut = |q: P2| w.behind.as_ref().is_some_and(|b| b.at(q[0], q[1]) > 0.0);
+        for (row, j) in (1..self.rows.len()).flat_map(|row| (0..k).map(move |j| (row, j))) {
+            let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
+            let of = |row: usize, f: f64| self.node(t, w, i, row, f, rk);
+            let q = [of(row - 1, f0), of(row - 1, f1), of(row, f1), of(row, f0)];
+            let grown = dist(q[0].0, q[3].0) > 1e-6 || dist(q[1].0, q[2].0) > 1e-6;
+            // (its corners, and halfway along and across it: the pieces are no longer than a cell)
+            let on = |u: f64, v: f64| cut(lerp2(lerp2(q[0].0, q[1].0, u), lerp2(q[3].0, q[2].0, u), v));
+            if grown && [0.0, 0.5, 1.0].iter().any(|&u| [0.0, 0.5, 1.0].iter().any(|&v| on(u, v))) {
+                out.push(q);
+            }
         }
         out
     }
@@ -439,14 +492,15 @@ impl Backfill {
         let k = self.pieces(t, w, i, rk);
         let j = ((f * k as f64).floor() as usize).min(k - 1);
         let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
+        let row = self.rows.len() - 1;
         let (o0, o1) = (
-            self.outer_node(t, w, i, f0, rk),
-            self.outer_node(t, w, i, f1, rk),
+            self.outer_node(t, w, i, row, f0, rk),
+            self.outer_node(t, w, i, row, f1, rk),
         );
         if o0.is_none() && o1.is_none() {
             return None;
         }
-        let ((q0, y0), (q1, y1)) = (self.node(t, w, i, f0, rk), self.node(t, w, i, f1, rk));
+        let ((q0, y0), (q1, y1)) = (self.node(t, w, i, row, f0, rk), self.node(t, w, i, row, f1, rk));
         let u = (f - f0) / (f1 - f0);
         Some((lerp2(q0, q1, u), y0 + u * (y1 - y0)))
     }

@@ -86,7 +86,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
+| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
@@ -166,7 +166,7 @@ flowchart TB
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
@@ -210,7 +210,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -381,10 +381,19 @@ Points that hold the design together:
   into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
   passes them to the shared model reader; they do not enter `model_files`' embedded assets.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
-  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. The test-only
-  `landmark_models` reads the file from disk with `models::read` and checks its parts. It is
+  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
+  file is in no program: the tests read it from disk. It is
   not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
   stay with the landmark's sources.
+- **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
+  file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
+  sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
+  model through the shared `models::read` into parts, the lighter version of each for far away
+  and the upright shapes a car hits, any landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
+  north read off a meridian there, and gives its triangles and its obstacles, the sides of its
+  shapes as `Layout::road` takes a building's. Nothing calls the three: the join and the world
+  will, with the reading of a set's `overrides/`
+  ([the note](superpowers/specs/2026-12-28-overrides-design.md), stage 2).
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
   it and knows none by name, nor any car; a test reads the two sources for such names, and
@@ -555,6 +564,13 @@ Points that hold the design together:
   and the props' cones (`lot_brick::props`), which the simulation picks up after a pump (`Sim::sync_cones`).
   It is moved, never turned, so its ground equals the lot scene's to the bit at the same point in its own metres.
   A name the game does not know is a line in the log, and a set without the lot's has none.
+  The lot built in is in no set's world; where on the earth it is, for its sun (`sky::follow_place`) and the
+  globe over it, is read from the same file by `about.rs`: this machine's set when first asked about, one behind an
+  address when its regions are opened, so that no frame waits for a host.
+  The help card's credits come the same way, from `osm/LICENCE.txt` and `open/LICENCE.txt`, each folder's
+  text read and shown apart: what a baker adds there for a new source is on the card. Where a text cannot be read the card has the credits
+  of the format's own text, which every set's begins with. Its last line, with a set or none, names `SCENE-LICENCE.md` for what is
+  the game's own.
   `Sim::lot_here` takes a point on it back into its own metres for the
   reset lift and the feel and sound (`training::place_at`). A set without exact pieces
   asks no lock for them (`WorldTerrain`'s flag). `world::sync_lot_on_bricks` draws the lot there

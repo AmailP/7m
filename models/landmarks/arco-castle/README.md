@@ -1,9 +1,10 @@
 # Arco's castle
 
-The castle on the rock over Arco, in the Busa: five drawn parts, 1,504 triangles, and beside them
-the plain shapes a car is to hit. This is a repository model, not part of the running game. It is
-not compiled in, and no placement, terrain or collision reader uses it yet. The trees and cliff
-traces beside the survey scripts are separate from the model.
+The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, a lighter version
+of each for far away, 312 in all, and the plain shapes a car is to hit. This is a repository model,
+not part of the running game. It is not compiled in, and what can read it (`landmark_models`,
+`placed`) is not called by the game yet. The trees and cliff traces beside the survey scripts are
+separate from the model.
 
 ## Building and placing the parts
 
@@ -17,8 +18,8 @@ The tracked `built.txt` records the inputs and output. The app tests filtered by
 `landmark_models::` and `built_txt` read the GLB with the shared reader and check its form and
 provenance.
 
-The empty root is `arco-castle`; the five drawn parts and their solid shapes are its direct
-children. The drawn parts' five plain materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
+The empty root is `arco-castle`; the five drawn parts, their lighter versions and
+their solid shapes are its direct children. The drawn parts' five plain materials are `stone`, `stone_worn`, `stone_pale`, `opening` and `rock` (the skirts, not terrain).
 There are no images or textures. In the GLB, +X is east, +Y up, and −Z north, in metres aligned
 to the ETRS89 / UTM 32N grid. Grid north here is about 1.36° east of true north, from the grid
 convergence at the keep's longitude.
@@ -34,7 +35,7 @@ geometry and the placement's own position and heading, **not** these translation
 | `summit_tower` | 104 | 646451.0, 5087186.2 | 284.2 | 45.922635, 10.888722 |
 | `ring_wall` | 332 | 646447.5, 5087189.0 | 283.8 | 45.922661, 10.888678 |
 | `long_wall` | 196 | 646393.9, 5087126.25 | 242.4 | 45.922108, 10.887968 |
-| `palace` | 372 | 646435.2, 5087079.3 | 242.5 | 45.921677, 10.888486 |
+| `palace` | 344 | 646435.2, 5087079.3 | 242.5 | 45.921677, 10.888486 |
 
 The trial used 283.0 m for the ring and 247.0 m (the room's top) for the palace. The geometry is
 rebuilt about the two terrain heights above, without shifting the surveyed walls or roofline.
@@ -53,6 +54,43 @@ within 2 m on either axis, less 1 m, and lowers the corners until the triangulat
 that bound at each terrain cell centre. The trial's outer three rows are lowered 30, 12 and 4 m
 respectively, to tuck the sheet beneath the coarser ground it was made for. The asset exports no
 sheet, so any future near or far ground comes from the ground data, not from this GLB.
+
+## From far away
+
+Each part names a node `lighter_<part>` (its custom property `m7_lighter`), which stands where the
+part stands and is to be drawn in its place in the far view, once the game reads landmarks: from
+350 m on `low`, 700 on `medium`, 900 on `high` (`loaded` in `assets/quality.json`). At a lens of 60 degrees (assumed) a pixel there is 0.56,
+0.75 and, on 1,440 lines, 0.72 m.
+
+| Part | Triangles | From far | Left out |
+|---|---:|---:|---|
+| `keep` | 500 | 100 | the merlons' forks and thickness, the smallest window, the walls' level tops |
+| `summit_tower` | 104 | 28 | the slit, a step of the broken corner, the level inside |
+| `ring_wall` | 332 | 55 | five of its twenty points; its inside, but for what looks north |
+| `long_wall` | 196 | 48 | two of its thirteen points, its top where it runs level |
+| `palace` | 344 | 81 | steps of 1 m or less in its tops, which become slopes |
+
+- **What is under 0.5 m is left out, and a line may move by as much**, in plan or at its top. An
+  arched opening is a plain pane of its area, a merlon two panes as high as the forked one is in the
+  mean.
+- **Level tops are left out**, but for the room's: by the lidar no ground from 350 m on looks down on
+  the keep by more than 8 degrees within 700 m, 11 within 1,500 m and 16 beyond, where a wall's top
+  of 1.5 m is 0.2 to 0.4 m.
+- **What no eye on that ground sees is left out**: looked at from 120 places of it, every 15 degrees
+  from 350 to 1,500 m away, 1.5 m over the lidar's ground, with the rock's sheet for ground and each
+  triangle in a colour of its own. That took away the inside of the ring but for the stretches that
+  look to the ridge in the north, the one ground higher than the castle; the inside of the keep's
+  uphill wall and of its north-west merlons; the skirts on a wall's uphill side and those less than
+  3.5 m deep. A camera that hangs in the air can see that they are gone.
+- **Compared** in Blender side by side, near and lighter, from eight directions at 350, 700 and 900 m
+  (720, 1080 and 1,440 lines) and from the photographs' places (510, 850 and 1,630 m). At most 83
+  pixels of a picture differ by more than a tenth of the scale, in the views from the west and the
+  north, single pixels along edges; from the photographs' places at most 30. Letting a line move by
+  0.75 m instead took 50 more triangles away when it was tried, and gave twice as many such pixels
+  from the north-west, with the long wall's top straightened against the sky. Not looked at in the
+  game.
+
+A lighter version has no solid shape: a car hits the part's own.
 
 ## What a car hits
 
@@ -89,14 +127,15 @@ and panes stand up to 6 cm proud) and between its foot and its top.
 
 ## The place, a draft
 
-`place/` holds stage 2's data as **drafts: no reader takes them yet**, and their form may change.
-They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
+`place/` holds stage 2's data as **drafts**: `m7_scene::placed` can read them, the game does not
+yet, and their form may change. They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
-  the trees' list with its outline; the ground kept from far; the cliff's list.
+  the trees' list with its outline; the ground kept from far, by its sheet alone, whose corners are
+  its outline; the cliff's list.
 - `arco-castle.far.json`: the rock's sheet (`rock.json`) for the view from far, written by
-  `survey/far.py`. **Its form is a proposal.** The sheet is a grid on UTM 32N, so on the map it is
+  `survey/far.py`. The sheet is a grid on UTM 32N, so on the map it is
   turned by 1.36 degrees and its rows run along no parallel. The file gives its four corners in
   latitude and longitude, and a node's place is read between them: for column `c` of `columns` and
   row `r` of `rows`, both from 0 at the south-west, take `u = c / (columns - 1)` and
@@ -185,17 +224,21 @@ No map data was used.
 - **Long wall:** straight, about 76 m, measured along its length (see the stations in the script).
   Its height over ground is assumed to be 3 m along the stretch obscured by trees (50–70 m).
 - **Palace:** a 247.0 m level on a four-cornered plan (assumed a roofed room); walls at 250–252 m
-  beside it and on the cliff's edge. The ruin's corner is an 8.9 m wall at 246–248 m over
-  ground at about 229–238 m and a 3.5 m return falling from 246 to 241 m.
+  beside it and on the cliff's edge. The ruin's corner is a 7.3 m wall at 245.5–247.5 m
+  over ground at about 229–238 m, from E 646419.2 N 5087065.5 to E 646423.3 N 5087071.5, and a 3.0 m
+  one that climbs to its south end from E 646416.7 N 5087067.2, from 239 to 247 m. (The first model
+  had the corner 2.2 m too far west and the short wall on bare ground; the owner found it in the
+  first-return surface. From where the south photograph was taken the tall wall should be 4.46 m
+  wide on these figures; the picture has 4.45 m.)
 - **By eye from the contributor's photographs of 24 and 26 December 2026:** merlons, openings,
   broken edges and limestone colours. The south-west view at about 850 m informs the keep's six
   forked merlons and three rows of openings, the tower's slit and the ring's doorway. The south
-  view at about 510 m informs the keep's south-east openings and the palace openings. Photographs
-  were used as reference only; none is included or traced.
+  view at about 510 m informs the keep's south-east openings and the palace openings, among them
+  two in the ruin's tall wall, 1.4 m from its corner (the upper is a hole one sees the sky
+  through; it is drawn as a dark pane). Photographs were used as reference only; none is included or traced.
 - **Other estimates:** keep walls 1.5 m thick, summit tower 0.9 m, ring and long wall 0.8 m,
   palace 0.8 or 1.0 m; merlon thickness and forks; keep's unseen north-west face as on the
-  south-east but without openings. Terrace walls, outlying buildings and a farther-detail mesh
-  are left out.
+  south-east but without openings. Terrace walls and outlying buildings are left out.
 
 ## Checks and limits
 

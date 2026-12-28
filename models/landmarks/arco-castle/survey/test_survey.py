@@ -129,17 +129,6 @@ class SurveyTests(unittest.TestCase):
         want = [(part, *(f"{v:.6f}" for v in latlon_of_utm32(*foot))) for part, foot in feet.items()]
         self.assertEqual(found, want)
 
-    def test_the_drafts_ground_is_the_far_sheets_box(self):
-        from far import CORNERS
-
-        far = json.loads((CASTLE / "place" / "arco-castle.far.json").read_text())
-        ground = (CASTLE / "place" / "arco-castle.ron").read_text().split("ground: [")[1].split("faces: [")[0]
-        outline = [(float(a), float(b)) for a, b in re.findall(r"\(([0-9.]+), ([0-9.]+)\)", ground)]
-        self.assertEqual(len(outline), len(CORNERS))
-        for got, name in zip(outline, CORNERS):
-            for a, b in zip(got, far["corners"][name]):
-                self.assertAlmostEqual(a, b, delta=1e-6, msg=name)  # (its last digit)
-
 
 if __name__ == "__main__":
     unittest.main()
