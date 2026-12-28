@@ -265,7 +265,7 @@ fn a_wheel_behind_a_wall_is_pushed_back_out_of_its_face() {
 
 /// Standing on the wall's top, the nearest hubs 20 cm from its edge, the top is ground: the
 /// normals are upright and the car stays where it is. And standing beside the wall with the
-/// outer third of a tyre inside its face, the car keeps the road under the rest of the tyre:
+/// outermost of a tyre's three stations inside its face, the car keeps the road under the rest of the tyre:
 /// two thirds of the tread carry it, so the hub sinks by about half the tyre's deflection
 /// more. Band: half a static deflection and 1 cm.
 #[test]

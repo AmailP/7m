@@ -301,7 +301,7 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
 /// street, coasting in neutral from 8 m out at 6, 10, 15 and 22 m/s. The wall's top and the
 /// earth behind it are felt as ground: a body point pressed past the wall's face is pushed back
 /// out across it, and the car stops against the wall instead of being thrown up it. Regression
-/// band: the centre of mass rises under 1.2 m (0.27-0.81 m at a wall 3.7 m high; pushed straight
+/// band: the centre of mass rises under 1.2 m (0.04-0.27 m at a wall 3.7 m high; pushed straight
 /// up by the wall's height, cars rose 2-48 m) and the car ends upright.
 #[test]
 fn a_car_driven_into_a_wall_stops_against_it() {

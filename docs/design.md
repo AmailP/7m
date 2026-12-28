@@ -1316,17 +1316,18 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   damping, greatest force and friction are the tyre's and the rim's own, as each body point
   has the body's. What bent the suspension on the way in is taken off the tyre's depth too,
   so it does not push all the way out again, and in a second hit there is only damping until
-  the wheel is deeper than after the first (a body point has not even that). The push acts at the hub, with
-  sliding friction against the hub's motion that does not drive the wheel's spin, and without
-  the soil's sinkage. A wheel only partly behind the face has the deeper of two contacts, the
+  the wheel is deeper than after the first (a body point has not even that). The push acts
+  at the hub, with sliding friction against the hub's motion that does not drive the wheel's
+  spin, and without the soil's sinkage. A wheel only partly behind the face has the deeper of two contacts, the
   face's or the road's under the rest of its tread: one contact per wheel, a
   simplification, so a wheel all behind a face has no road under it. A hub over the ground
   (any kerb, step, ramp, bank or wall top a wheel stands or rolls on) is untouched. Before,
   every radial element of such a wheel read its full length and the tyre and rim pushed it
   straight up the wall. Into the made-up town's 3.7 m wall at 14-46 m/s, head-on and at 45
   degrees (204 runs, the six cars): from about 20 m/s on cars were thrown up to 6.3 m, 66 ended
-  on their side or roof, and la Piera's physics failed in all 11 head-on runs from 26 m/s;
-  now none fails or goes over and the largest rise of the centre of mass is 0.75 m (il Bus).
+  tilted by more than 26 degrees (50 of them on their side or roof, over 70) and la Piera's
+  physics failed in all 11 head-on runs from 26 m/s; now none fails, none ends tilted by 26
+  degrees and the largest rise of the centre of mass is 0.75 m (il Bus).
   Left as it was: before the hub reaches the face the radial elements that meet it (70
   degrees either side of straight down, so from 0.94 of a radius off) push partly upward,
   and just under an edge (the face more than 3 times as far off as the hub is under the
@@ -1375,7 +1376,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
   the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
   6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
-  the centre of mass 0.81 m, against 1.8 m before the earth behind walls was felt).
+  the centre of mass 0.27 m; 0.81 m before the wheels were pushed back out too).
   Straight up within the crush load, on any slope, is not physics: it is kept for la
   Scheggia's regression trace, whose sill grazes a chamfered block's corner by 0.2-2 mm
   (pushed along the face's normal there too, its trace changed). So that the push does
