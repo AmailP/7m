@@ -9,6 +9,7 @@
   the weaker one of tungsten lamps of their time.
 - Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
   twilight.
+- For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
 - Il Bus has amber turn signal lamps at the back, one above each red lamp.

@@ -996,7 +996,12 @@ Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
 - **Driven cars** (`cars/NAME.glb`) are the cars of the car table, each the game's own file as it
   is (`model_files`), the driver's markers with it; its line says so.
 
-Conventions:
+Separately, `models/build.sh` builds the tracked `assets/models/trees/<key>.glb` files from
+`models/trees/<key>/` and writes each tree's `built.txt`. Tests read the cypress file with the same
+model reader, but the game does not load it yet (see the
+[overrides design note](https://github.com/baol/7m/pull/174)).
+
+Car conventions:
 
 - Metres, in glTF's axes: Y up, the nose towards +Z, the car's left towards +X. The game's
   (x forward, y up, z right) becomes (-z, y, x), a quarter turn about Y, exact in both
@@ -1485,7 +1490,7 @@ gave and where a parked car is not the size of its kind's figures or over its bu
 `models/build.sh` builds them with Blender 5.3.1:
 
 ```sh
-models/build.sh                 # every car; the game's files into assets/models/, each with its built.txt
+models/build.sh                 # every car and tree; exports in assets/models/, each with its built.txt
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
 models/build.sh --open paciosa  # build one and open its .blend

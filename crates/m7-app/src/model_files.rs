@@ -457,12 +457,10 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// `models/cars/<car>/built.txt`, written by `models/build.sh`, is what the car's file
-    /// here was built from: every `in` and `out` line's checksum is its file's now, so a
-    /// source changed without a new build, or a file here changed by hand, fails; every file
-    /// here but those of `FROM_CODE` is the `out` of its car; and the list names the build
-    /// script, the car's own scripts and the shared ones. (The starting files and another
-    /// car's sources a build reads are `build.sh`'s to list: its `reads`.)
+    /// A model's `built.txt`, written by `models/build.sh`, lists what its GLB was built from.
+    /// A source changed without a new build, or a GLB changed by hand, fails the checksum check.
+    /// Each list names the GLB, the build script, the model's own scripts and the shared ones.
+    /// (Starting files and another car's sources are `build.sh`'s to list: its `reads`.)
     #[test]
     fn built_txt_holds_the_files() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -476,15 +474,23 @@ mod tests {
                 .map(|n| format!("{dir}/{n}"))
                 .collect()
         };
-        let cars = CarKind::ALL.map(|k| (k.key().to_string(), format!("cars/{}.glb", k.key())));
+        let cars = CarKind::ALL.map(|k| {
+            let key = k.key();
+            (format!("models/cars/{key}"), format!("cars/{key}.glb"))
+        });
         let kinds = VehicleKind::ALL
             .into_iter()
             .filter(|k| !FROM_CODE.contains(k));
         let kinds = kinds.filter(|k| parked(*k).is_some());
-        let kinds = kinds.map(|k| (k.name().to_string(), format!("parked/{}.glb", k.name())));
+        let kinds = kinds.map(|k| {
+            let name = k.name();
+            (format!("models/cars/{name}"), format!("parked/{name}.glb"))
+        });
+        let trees = crate::tree_models::TREES
+            .map(|k| (format!("models/trees/{k}"), format!("trees/{k}.glb")));
         let mut wrong = Vec::new();
-        for (car, file) in cars.into_iter().chain(kinds) {
-            let list = format!("models/cars/{car}/built.txt");
+        for (folder, file) in cars.into_iter().chain(kinds).chain(trees) {
+            let list = format!("{folder}/built.txt");
             let text = String::from_utf8(read(&list)).unwrap();
             let mut lines = text.lines();
             let first = lines.next().unwrap_or_default();
@@ -507,7 +513,7 @@ mod tests {
                 }
             }
             assert_eq!(out, [format!("assets/models/{file}")], "{list}");
-            let mut need = scripts(&format!("models/cars/{car}/build"));
+            let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
             for path in need.iter().filter(|p| !ins.contains(p)) {
@@ -516,7 +522,7 @@ mod tests {
         }
         assert!(
             wrong.is_empty(),
-            "build the cars again (models/build.sh CAR):\n{}",
+            "build the affected models again (models/build.sh MODEL):\n{}",
             wrong.join("\n")
         );
     }
