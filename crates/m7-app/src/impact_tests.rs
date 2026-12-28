@@ -288,6 +288,54 @@ fn impact_a_roads_guard_rail() {
     eprintln!("worst peak contact force {:.0} kN: {}", worst.0 / 1e3, worst.1);
 }
 
+// ---- Out of a bend, past a wall's end, into a bridge's parapet ----------------------------
+
+/// The steering and brake of a recorded hit, by the tick: brake 0.7 for the first 0.1 s, the steering to 0.18
+/// left by 0.15 s, held to 0.81 s, straight again by 0.94 s; the steering `k` times that.
+fn recorded(i: usize, k: f64) -> RawInput {
+    let t = i as f64 * DT;
+    let steer = match t {
+        t if t < 0.146 => -0.048 - t / 0.146 * (0.18 - 0.048),
+        t if t < 0.806 => -0.18,
+        t if t < 0.936 => -0.18 * (0.936 - t) / 0.13,
+        _ => 0.0,
+    };
+    RawInput { steer: steer * k, brake: if t < 0.096 { 0.7 } else { 0.0 }, direct_steer: true, direct_pedals: true, ..Default::default() }
+}
+
+/// The roadster in 4th gear on the middle line, 12 m before the first of the made-up road's two bends.
+fn before_the_bends(road: &RoadScene, kmh: f64) -> Sim {
+    let mut sim = Sim::on(road);
+    let mut p = CarParams::scheggia();
+    p.start_gear = 4;
+    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
+    let (r, s) = crate::made::bends_at(&road.scene, 0.0);
+    let (q, yaw, level) = road.terrain.road_point(r, s, 0.0);
+    sim.teleport_level(0, q, yaw, level);
+    sim.cars[0].car.set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+    sim
+}
+
+/// Too fast through the bends, 135 to 160 km/h with the recorded steering and a fifth more and less: past a wall
+/// that ends and into the parapet that begins 6 m on, 0.8 m nearer to the road, and over to the other side. The
+/// car stays whole and does not roll over in the second after the hit.
+#[test]
+fn impact_out_of_a_bend_past_a_walls_end() {
+    let road = RoadScene::made(crate::made::country());
+    for (kmh, k) in std::iter::once((145.0, 1.0)).chain([135.0, 140.0, 150.0, 155.0, 160.0].into_iter().flat_map(|v| [0.8, 0.9, 1.0, 1.1, 1.2].map(|k| (v, k)))) {
+        let mut sim = before_the_bends(&road, kmh);
+        let r = run(&mut sim, 3.0, 3.0, |i| recorded(i, k));
+        let name = format!("out of a bend at {kmh} km/h, steering x{k}");
+        check(&name, &r);
+        // (the wall or the parapet: the rail stands farther on)
+        assert!(r.first_contact_kmh > 0.85 * kmh, "{name}: met at {:.1} km/h", r.first_contact_kmh);
+        assert!(r.tilt_after_hit < 30.0, "{name}: rolled {:.0} deg in the second after the hit", r.tilt_after_hit);
+        // (at the structures' plateaus)
+        assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
+    }
+}
+
 // ---- The same kind of hit on flat ground ---------------------------------------------
 
 /// A guard rail hit at 20-30 deg and 100-160 km/h on flat ground (one once

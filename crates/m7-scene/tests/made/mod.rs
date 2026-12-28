@@ -165,20 +165,65 @@ pub fn town() -> &'static (Scene, Arc<SceneTerrain>) {
     })
 }
 
+/// Where the road with the two bends lies on its bridge, in metres along it.
+pub const BRIDGE: std::ops::Range<f64> = 45.0..57.0;
+
+/// The middle line of the road with the two bends, each metre of it with its place east and south of the brick's
+/// middle: east from -120 m, from 12 m a left bend of 45 m radius to 36 m, from 51 m a right one of 22 m to 63 m,
+/// and on to 180 m. On its left 5 m of ground stand over it as far as 2 m before the bridge (a wall that ends 4 m
+/// earlier, and the bridge's parapet after it, 0.8 m nearer to the road); on its right the ground falls 4 m (rails).
+pub fn bends() -> Vec<(f64, P2)> {
+    let (mut p, mut h) = ([-120.0, 700.0], 0.0f64);
+    (-120..=180)
+        .map(|u| {
+            let u = u as f64;
+            let here = (u, p);
+            let turn = if (12.0..36.0).contains(&u) { -1.0 / 45.0 } else if (51.0..63.0).contains(&u) { 1.0 / 22.0 } else { 0.0 };
+            let way = h + 0.5 * turn;
+            p = [p[0] + way.cos(), p[1] + way.sin()];
+            h += turn;
+            here
+        })
+        .collect()
+}
+
+/// How far along that road a place is and how far to its right [m], within 30 m of it.
+fn beside(road: &[(f64, P2)], p: P2) -> Option<(f64, f64)> {
+    if !(-160.0..220.0).contains(&p[0]) || !(560.0..780.0).contains(&p[1]) {
+        return None;
+    }
+    let off = |a: P2| (p[0] - a[0]).hypot(p[1] - a[1]);
+    let n = (0..road.len() - 1).min_by(|a, b| off(road[*a].1).total_cmp(&off(road[*b].1)))?;
+    let (a, b) = (road[n].1, road[n + 1].1);
+    (off(a) < 30.0).then(|| (road[n].0 + (p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1]), (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])))
+}
+
 /// Open country, in metres east and south of the brick's middle: a main road along z = 0, 2 km long
 /// and straight. The ground falls 4 m beside it to the south from x = -900 to -500 and from 910 to
 /// 980 (a guard rail at each),
 /// it crosses a valley 15 m deep on a bridge from x = -320 to -160, goes through a ridge in a tunnel
 /// from x = 200 to 480, and has 4 m of ground over it to the north from x = 600 to 900 (a wall).
 /// A railway goes through the ridge in a tunnel of its own at z = -200. A straight lane in setts,
-/// 320 m long, lies apart at z = 300.
+/// 320 m long, lies apart at z = 300, and the road with the two bends ([`bends`]) at z = 700.
 pub fn country() -> &'static (Scene, Arc<SceneTerrain>) {
     static COUNTRY: OnceLock<(Scene, Arc<SceneTerrain>)> = OnceLock::new();
     COUNTRY.get_or_init(|| {
         let m = middle(cell());
+        let twice = bends();
         let height = |p: P2| {
             let (x, z) = (p[0] - m[0], p[1] - m[1]);
             let step = |d: f64| (d - 4.6).clamp(0.0, 1.0);
+            if let Some((u, d)) = beside(&twice, [x, z]) {
+                return Some(if BRIDGE.contains(&u) {
+                    24.0
+                } else if d < 0.0 && u < BRIDGE.start - 2.0 {
+                    30.0 + 5.0 * step(-d)
+                } else if d > 0.0 {
+                    30.0 - 4.0 * step(d)
+                } else {
+                    30.0
+                });
+            }
             Some(if (-900.0..-500.0).contains(&x) || (910.0..980.0).contains(&x) {
                 30.0 - 4.0 * step(z)
             } else if (-312.0..-168.0).contains(&x) {
@@ -204,6 +249,18 @@ pub fn country() -> &'static (Scene, Arc<SceneTerrain>) {
         let roads = vec![
             straight(1, [-1000.0, 0.0], 2000, ways),
             straight(2, [-200.0, 300.0], 320, lane),
+            {
+                // (a point where the bridge begins and one where it ends)
+                let mut at: Vec<f64> = twice.iter().map(|q| q.0).filter(|u| *u % 4.0 == 0.0).collect();
+                at.extend([BRIDGE.start, BRIDGE.end]);
+                at.sort_by(f64::total_cmp);
+                let on = |u: f64| twice.iter().find(|q| q.0 == u).unwrap().1;
+                let from = |u: f64| at.iter().position(|q| *q == u).unwrap() as u32;
+                let mut r = through(3, &at.iter().map(|u| [m[0] + on(*u)[0], m[1] + on(*u)[1]]).collect::<Vec<_>>());
+                let kind = |from: u32, id: u64, t: &[(u8, i32)]| of(from, id, way::SECONDARY, &[&[(key::WIDTH, 750)], t].concat());
+                r.ways = vec![kind(0, 301, &[]), kind(from(BRIDGE.start), 302, &[(key::OVER, over::BRIDGE)]), kind(from(BRIDGE.end), 303, &[])];
+                r
+            },
         ];
         let rail = |id: u64, x: P2, t: Tags| Line { id, kind: line::RAILWAY, tags: t, pts: x.map(|x| [m[0] + x, m[1] - 200.0].map(|v| (v * 100.0).round() as i32)).to_vec(), ..Default::default() };
         let lines = vec![
@@ -268,4 +325,14 @@ pub fn road_at(s: &Scene, z: f64) -> usize {
     let best = (0..s.roads.len()).max_by_key(|&i| along(&s.roads[i])).expect("a road");
     assert!(along(&s.roads[best]) > 100, "no road along z = {z}");
     best
+}
+
+/// The number of the road with the two bends and the station of its metre `u` ([`bends`]).
+pub fn bends_at(s: &Scene, u: f64) -> (usize, f64) {
+    let (m, at) = (middle(cell()), bends().into_iter().find(|q| q.0 >= u).expect("on the road").1);
+    let near = |q: &m7_scene::format::RoadSample| (q.p[0] - m[0] - at[0]).hypot(q.p[1] - m[1] - at[1]);
+    let all = s.roads.iter().enumerate().flat_map(|(i, r)| r.samples.iter().map(move |q| (i, q)));
+    let (i, q) = all.min_by(|a, b| near(a.1).total_cmp(&near(b.1))).expect("a road");
+    assert!(near(q) < 1.0, "no road at {u} m");
+    (i, q.s)
 }
