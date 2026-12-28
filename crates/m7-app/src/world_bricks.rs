@@ -1722,7 +1722,7 @@ pub(crate) mod tests {
         for k in 0..12 {
             let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
             s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() });
-            s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
+            s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0, behind: None });
             s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
         }
         let looks = |s: &Scene| {
@@ -1999,7 +1999,7 @@ pub(crate) mod tests {
         for j in -30..30 {
             let (x, z) = (q[0] + 8.0 * j as f64 + 1.0, step - 1.0);
             let y = made_up_height(x, z);
-            s.walls.push(Wall { pts: vec![[x, z], [x + 3.0, z], [x + 6.0, z]], foot: vec![y - 0.3; 3], top: vec![y + 1.5; 3], thick: 0.5, kind: wall::TERRACE });
+            s.walls.push(Wall { pts: vec![[x, z], [x + 3.0, z], [x + 6.0, z]], foot: vec![y - 0.3; 3], top: vec![y + 1.5; 3], thick: 0.5, kind: wall::TERRACE, behind: None });
         }
         road.terrain = Arc::new(SceneTerrain::new(&road.scene));
         let group = crate::stream::layer_group(crate::scenery_view::LAYER_WALLS);

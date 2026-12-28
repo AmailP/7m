@@ -86,7 +86,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `meets` | the roads in plan, the paved ground of the rules in `open/` | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `seat` | the houses, the roads and the ground | the ground before and under a house beside a road, cut down to the road's level |
+| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |

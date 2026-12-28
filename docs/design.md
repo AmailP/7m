@@ -3796,6 +3796,25 @@ reach of the side roads).
   them; wherever a wall holds ground, the earth 2 m behind 0.5 m or more over its open
   side, the drawn earth meets the back of its top within 5 cm and does not stand more
   than 0.15 m over the ground at the strip's outer edge).
+- **Behind a wall of the map the ground is the measured ground (`format::Behind`).** The terrain's nodes are
+  2 m apart, so it cannot stand upright at a wall: where the map's wall holds the ground over a road, the join
+  cuts the nodes before it, and those up to one cell behind it, down to the road (`join::held::Beside::before`,
+  `join::things::walls`). The earth behind the wall was laid on that cut ground and lay in a trench with it. Now
+  the wall keeps how much was cut at each node, and its earth follows the ground as measured: from the wall's
+  top to a cell's diagonal (2.83 m) from its middle, and in two rows more to twice that, where no cut node is
+  joined with any more. It stops at paving like any other. Where two walls stand one behind the
+  other, the ground before the second is cut to the terrace between them, not to the road, and the earth behind
+  the first lies no higher than that terrace there. Within a cell of a wall's end, where no other wall touches
+  it, nothing behind it is cut: past the end no earth of a wall would hide it. A wall for which nothing was cut has its earth as before. Tests:
+  `the_ground_behind_a_wall_is_the_measured_ground`, `the_ground_between_two_walls_is_the_terrace`,
+  `the_ground_at_a_walls_end_is_the_measured_ground`,
+  `no_trench_behind_a_wall_of_the_map` (reads baked bricks).
+- **A house behind a wall of the map stands on the ground the wall holds (`join::seat`).** Which walls stand is said
+  first, on the ground as measured (`join::things::standing`). A road past one of them does not seat a house, the ground
+  behind the wall is not dug to it, and a house between two roads is dug to each road's level only where no wall
+  stands before that road. When all is cut, every house's walls go down to the lowest ground along them
+  (`seat::found`). Known: a house between two roads one high over the other, whose wall ends beside it, is still
+  dug to the lower one on both sides. Test: `a_house_behind_a_wall_stands_on_the_ground_it_holds`.
 - **The earth behind walls is felt (`m7_scene::backfill`, `SceneTerrain::level_height`).**
   The strip above is one definition in the scene crate: made once when the scene loads,
   against the ground without it (`level_height_bare`), drawn from it

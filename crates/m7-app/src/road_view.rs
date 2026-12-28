@@ -952,13 +952,15 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
             let nr = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
             let m = l.ceil().max(1.0) as usize;
-            let vote: f64 = (0..=m)
+            // (where the terrain was cut down for the wall: the side its earth lies on)
+            let earth = w.behind.as_ref().and_then(|_| t.backfill(wi)).map(|b| b.segs[i]).filter(|s| s.1);
+            let vote: f64 = earth.map_or_else(|| (0..=m)
                 .map(|j| {
                     let f = j as f64 / m as f64;
                     let p = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
                     t.ground_at(p[0] + 2.2 * nr[0], p[1] + 2.2 * nr[1]) - t.ground_at(p[0] - 2.2 * nr[0], p[1] - 2.2 * nr[1])
                 })
-                .sum();
+                .sum(), |s| s.0);
             let seg = WallSeg {
                 a,
                 b,

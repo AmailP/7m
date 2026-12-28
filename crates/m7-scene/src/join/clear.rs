@@ -85,7 +85,7 @@ impl<'a> Clear<'a> {
                 None => vec![w],
                 Some(parts) => parts
                     .into_iter()
-                    .map(|p| Wall { pts: p.iter().map(|q| place(*q)).collect(), foot: p.iter().map(|q| mix(&w.foot, *q)).collect(), top: p.iter().map(|q| mix(&w.top, *q)).collect(), ..w })
+                    .map(|p| Wall { pts: p.iter().map(|q| place(*q)).collect(), foot: p.iter().map(|q| mix(&w.foot, *q)).collect(), top: p.iter().map(|q| mix(&w.top, *q)).collect(), behind: w.behind.clone(), ..w })
                     .filter(|w| long(&w.pts))
                     .collect(),
             }

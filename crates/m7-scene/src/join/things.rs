@@ -9,7 +9,7 @@ use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_pi
 use super::roads::Roads;
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
-use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
+use crate::format::{prop, Behind, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
@@ -492,21 +492,14 @@ pub fn town<'a>(map: &Brick, houses: &'a Outlines, land: &Land) -> impl Fn(P2) -
     move |p| town(p) || among(p)
 }
 
-/// The walls of the map that stand, off the roads, and where they hold them. The ground before one that
-/// holds the ground over a road is cut down to the road. On the coarse model's ground a wall is fitted to
-/// its road ([`held::fitted`]): the ground is level with the road up to it, and goes from what the
-/// wall holds to the model's hill behind it.
-pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: impl Fn(P2) -> bool) -> (Vec<Wall>, held::Mapped) {
+/// The walls of the map that stand, off the roads: said on the ground as measured, before anything is cut in it.
+/// On the coarse model's ground a wall is fitted to its road ([`held::fitted`]).
+pub fn standing(map: &Brick, land: &Land, roads: &Roads) -> Lines {
     /// Points of a wall, 2 m apart: gaps up to so many are closed.
     const GAP: usize = 2;
     /// Part of a wall shorter than this is left out [m]; a whole one stands however short.
     const LEAST: f64 = 8.0;
-    /// So many road points each way of the one beside a wall's place are beside the wall (a road's points
-    /// are 1 m apart, a wall's 2 m, and inside a bend the road has more of them).
-    const EACH: usize = 2;
-    let track = on_track(map);
-    let (mut out, mut holds, mut cut) = (Vec::new(), held::Mapped::new(), std::collections::BTreeMap::new());
-    let mut laid: std::collections::BTreeMap<usize, (f64, f64)> = std::collections::BTreeMap::new();
+    let mut runs = Vec::new();
     for w in mapped(map) {
         let (high, thick) = match w.kind {
             barrier::RETAINING => (1.0, 0.35),
@@ -557,54 +550,103 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
             }
         }
         let long = |r: &(usize, usize)| *r == (0, pts.len() - 1) || pts[r.0..=r.1].windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() >= LEAST;
-        for run in held::runs(&on).into_iter().filter(|r| r.1 > r.0).filter(long).map(|r| (r.0..=r.1).collect::<Vec<_>>()) {
-            for (p, b, hill) in run.iter().flat_map(|i| by[*i].iter().map(|b| (pts[*i], b, hills[*i]))) {
-                let ((r, i, k), over) = (b.of, hill.map_or_else(|| b.over(p, land), |h| h.1 > 0.0));
-                let last = roads.roads[r].samples.len() - 1;
-                // (on a junction's paving it is cut away: the ground there is left to its bank. A street's
-                // side below is held as one of ours holds it)
-                let paved = plan.inset(p) > 0.0;
-                let face = !paved && (over || roads.roads[r].kind == RoadKind::Street);
-                (i.saturating_sub(EACH)..=(i + EACH).min(last)).filter(|i| !roads.off_ground[r][*i]).for_each(|i| *holds.entry((r, i, k)).or_default() |= face);
-                if paved {
-                    continue;
+        for (a, b) in held::runs(&on).into_iter().filter(|r| r.1 > r.0).filter(long) {
+            runs.push(Run { pts: pts[a..=b].to_vec(), way: (a..=b).map(way).collect(), by: by[a..=b].to_vec(), hills: hills[a..=b].to_vec(), high, thick });
+        }
+    }
+    Lines::new(runs)
+}
+
+/// What the walls that stand are, and where they hold the roads. The ground before one that
+/// holds the ground over a road is cut down to the road, or to the terrace behind the next wall towards the
+/// road; what is cut behind it for that the wall keeps ([`Behind`]). On the coarse model's ground it
+/// is level with the road up to the wall, and goes from what the wall holds to the model's hill behind it.
+pub fn walls(map: &Brick, beside: &Lines, land: &mut Land, roads: &Roads, town: impl Fn(P2) -> bool) -> (Vec<Wall>, held::Mapped) {
+    /// So many road points each way of the one beside a wall's place are beside the wall (a road's points
+    /// are 1 m apart, a wall's 2 m, and inside a bend the road has more of them).
+    const EACH: usize = 2;
+    let track = on_track(map);
+    let runs = &beside.runs;
+    let (mut out, mut holds) = (Vec::new(), held::Mapped::new());
+    let mut laid: std::collections::BTreeMap<usize, (f64, f64)> = std::collections::BTreeMap::new();
+    // By node of the ground: the walls it is cut for.
+    let mut cut: std::collections::BTreeMap<usize, Vec<Cut>> = std::collections::BTreeMap::new();
+    // By wall: those between it and the road.
+    let mut before: Vec<std::collections::BTreeSet<usize>> = vec![Default::default(); runs.len()];
+    for (n, run) in runs.iter().enumerate() {
+        let ends = beside.ends(n, run);
+        for (p, b, hill) in run.pts.iter().zip(&run.by).zip(&run.hills).flat_map(|((p, by), hill)| by.iter().map(move |b| (*p, b, *hill))) {
+            let ((r, i, k), over) = (b.of, hill.map_or_else(|| b.over(p, land), |h| h.1 > 0.0));
+            let last = roads.roads[r].samples.len() - 1;
+            // (a street's side below is held as one of ours holds it)
+            let face = over || roads.roads[r].kind == RoadKind::Street;
+            (i.saturating_sub(EACH)..=(i + EACH).min(last)).filter(|i| !roads.off_ground[r][*i]).for_each(|i| *holds.entry((r, i, k)).or_default() |= face);
+            if let Some((hill, holds)) = hill {
+                // (a node belongs to the nearest of the wall's places; those on its low side go first)
+                let low = b.before(p, &land.win, b.to_road(&land.win)).into_iter().filter(|_| holds > 0.0).map(|(n, _)| (n, 0.0, b.level));
+                let behind = b.behind(p, &land.win, holds < 0.0).into_iter().map(|(n, t, d)| (n, d, b.level + holds + t * (hill - holds)));
+                for (n, d, y) in low.chain(behind).filter(|v| !land.measured(land.win.place(v.0))) {
+                    let at = laid.entry(n).or_insert((d, y));
+                    *at = if (d, y) < *at { (d, y) } else { *at };
                 }
-                if let Some((hill, holds)) = hill {
-                    // (a node belongs to the nearest of the wall's places; those on its low side go first)
-                    let before = b.before(p, &land.win).into_iter().filter(|_| holds > 0.0).map(|n| (n, 0.0, b.level));
-                    let behind = b.behind(p, &land.win, holds < 0.0).into_iter().map(|(n, t, d)| (n, d, b.level + holds + t * (hill - holds)));
-                    for (n, d, y) in before.chain(behind).filter(|v| !land.measured(land.win.place(v.0))) {
-                        let at = laid.entry(n).or_insert((d, y));
-                        *at = if (d, y) < *at { (d, y) } else { *at };
+            } else if over {
+                // The ground before it is the road's, or that of the terrace behind the next wall towards the road.
+                let (out, joined) = (b.out(), b.joined(&land.win));
+                for (node, d) in b.before(p, &land.win, b.to_road(&land.win)) {
+                    // (seen from the place of the wall the node lies before or behind: another may end beside `p`)
+                    let on = land.win.place(node);
+                    // (behind it only where the wall and its earth hide the cut: the cells round a node reach
+                    // one cell on, and past the wall's end the ground is as it was measured)
+                    if d > 0.0 && ends.iter().any(|(e, way)| (on[0] - e[0]) * way[0] + (on[1] - e[1]) * way[1] > -land.win.cell) {
+                        continue;
                     }
-                } else if over {
-                    b.before(p, &land.win).into_iter().for_each(|n| {
-                        cut.entry(n).and_modify(|v: &mut f64| *v = v.min(b.level)).or_insert(b.level);
-                    });
+                    let on = [0, 1].map(|c| on[c] - d * out[c]);
+                    let between = beside.next(n, on, out.map(|v| -v), b.past());
+                    before[n].extend(between.iter().map(|w| w.1));
+                    let level = match between.first() {
+                        None => b.level,
+                        // (the ground on the far side of that one is its own)
+                        Some((to, _)) if d < -to => continue,
+                        Some((to, _)) => {
+                            // (as far off as the nodes reach, and no nearer to the one wall than to the other)
+                            let back = joined.min(0.5 * to);
+                            land.at([0, 1].map(|c| on[c] - back * out[c])).max(b.level)
+                        }
+                    };
+                    let all = cut.entry(node).or_default();
+                    match all.iter_mut().find(|c| c.wall == n) {
+                        Some(c) => *c = Cut { level: c.level.min(level), off: if d.abs() < c.off.abs() { d } else { c.off }, ..*c },
+                        None => all.push(Cut { wall: n, level, off: d }),
+                    }
                 }
             }
-            // A wall that holds ground reaches from its low side to its high one.
-            let sides = |i: usize| {
-                let n = way(i).map(|v| 2.5 * v);
-                let (g, h) = (land.at([pts[i][0] - n[1], pts[i][1] + n[0]]), land.at([pts[i][0] + n[1], pts[i][1] - n[0]]));
-                if g.is_finite() && h.is_finite() { (g.min(h), g.max(h)) } else { (land.at(pts[i]), land.at(pts[i])) }
-            };
-            let of = |i: usize| {
-                if let (Some((_, holds)), Some(b)) = (hills[i], by[i].first()) {
-                    return match holds > 0.0 {
-                        true => [b.level - 0.2, b.level + holds],
-                        false => [b.level + holds - 0.2, if town(pts[i]) { b.parapet() } else { b.level }],
-                    };
-                }
-                let (lo, hi) = sides(i);
-                let street = by[i].iter().filter(|_| town(pts[i])).map(|b| b.parapet()).filter(|y| *y < hi + 2.0).fold(hi, f64::max);
-                // (the ground before it is cut to the road)
-                let foot = by[i].iter().filter(|b| b.over(pts[i], land)).map(|b| b.level).fold(lo, f64::min);
-                [foot - 0.2, street.max(lo + high)]
-            };
-            let y: Vec<[f64; 2]> = run.iter().map(|&i| of(i)).collect();
-            out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick, kind: wall::RETAINING });
         }
+        // A wall that holds ground reaches from its low side to its high one.
+        let sides = |i: usize| {
+            let at = |to: P2| {
+                // (no nearer to the next wall than to this one)
+                let d = beside.next(n, run.pts[i], to, 2.0 * SIDE).first().map_or(SIDE, |w| 0.5 * w.0);
+                land.at([0, 1].map(|c| run.pts[i][c] + d * to[c]))
+            };
+            let (g, h) = (at([-run.way[i][1], run.way[i][0]]), at([run.way[i][1], -run.way[i][0]]));
+            if g.is_finite() && h.is_finite() { (g.min(h), g.max(h)) } else { (land.at(run.pts[i]), land.at(run.pts[i])) }
+        };
+        let of = |i: usize| {
+            let (p, by) = (run.pts[i], &run.by[i]);
+            if let (Some((_, holds)), Some(b)) = (run.hills[i], by.first()) {
+                return match holds > 0.0 {
+                    true => [b.level - 0.2, b.level + holds],
+                    false => [b.level + holds - 0.2, if town(p) { b.parapet() } else { b.level }],
+                };
+            }
+            let (lo, hi) = sides(i);
+            let street = by.iter().filter(|_| town(p)).map(|b| b.parapet()).filter(|y| *y < hi + 2.0).fold(hi, f64::max);
+            // (the ground before it is cut to the road, with no other wall between the two)
+            let foot = by.iter().filter(|b| b.over(p, land) && beside.next(n, p, b.out().map(|v| -v), b.past()).is_empty()).map(|b| b.level).fold(lo, f64::min);
+            [foot - 0.2, street.max(lo + run.high)]
+        };
+        let y: Vec<[f64; 2]> = (0..run.pts.len()).map(of).collect();
+        out.push(Wall { pts: run.pts.clone(), foot: y.iter().map(|y| y[0]).collect(), top: y.iter().map(|y| y[1]).collect(), thick: run.thick, kind: wall::RETAINING, behind: None });
     }
     for (n, y) in run_out(&laid.into_iter().map(|(n, (_, y))| (n, y)).collect(), land, roads) {
         if land.wet[n] == DRY && land.h[n].is_finite() && !track(land.win.place(n)) {
@@ -612,12 +654,128 @@ pub fn walls(map: &Brick, land: &mut Land, roads: &Roads, plan: &Plan, town: imp
         }
     }
     // (a railway behind a wall keeps its bed)
-    for (n, y) in cut {
-        if land.wet[n] == DRY && land.h[n].is_finite() && !track(land.win.place(n)) {
-            land.h[n] = land.h[n].min(y as f32);
-        }
+    cut.retain(|n, _| land.wet[*n] == DRY && land.h[*n].is_finite() && !track(land.win.place(*n)));
+    let own: std::collections::BTreeSet<usize> = cut.values().flatten().map(|c| c.wall).collect();
+    for n in own {
+        out[n].behind = behind(n, runs, &before, &cut, land).map(std::sync::Arc::new);
+    }
+    for (n, by) in cut {
+        land.h[n] = by.iter().fold(land.h[n], |h, c| h.min(c.level as f32));
     }
     (out, holds)
+}
+
+/// On either side of a wall the ground is read this far from it [m]: nearer, the nodes still show the slope
+/// they make of the face.
+const SIDE: f64 = 2.5;
+
+/// Past its end a wall's place still speaks for the ground this far [m] (its places are 2 m apart).
+const PAST: f64 = 1.5;
+
+/// A run of a wall of the map that stands, a place every 2 m or so.
+struct Run {
+    pts: Vec<P2>,
+    /// At each place the way it runs, the roads it is beside, and on the coarse model's ground the hill
+    /// over the road and what the wall holds of it.
+    way: Vec<P2>,
+    by: Vec<Vec<held::Beside>>,
+    hills: Vec<Option<(f64, f64)>>,
+    high: f64,
+    thick: f64,
+}
+
+/// The walls of the map that stand, and their pieces, found by place.
+pub struct Lines {
+    runs: Vec<Run>,
+    near: Boxes,
+    pieces: Vec<(usize, f64, [P2; 2])>,
+}
+
+impl Lines {
+    fn new(runs: Vec<Run>) -> Lines {
+        let mut out = Lines { runs: Vec::new(), near: Boxes::new(16.0), pieces: Vec::new() };
+        for (n, r) in runs.iter().enumerate() {
+            for p in r.pts.windows(2) {
+                out.near.add(out.pieces.len(), bounds(p));
+                out.pieces.push((n, r.thick, [p[0], p[1]]));
+            }
+            // (a wall's terrace goes on as far past its end as the ground is cut for one of its places)
+            for (e, way) in [(r.pts[0], r.way[0].map(|v| -v)), (r.pts[r.pts.len() - 1], r.way[r.way.len() - 1])] {
+                let past = [e, [0, 1].map(|c| e[c] + PAST * way[c])];
+                out.near.add(out.pieces.len(), bounds(&past));
+                out.pieces.push((n, r.thick, past));
+            }
+        }
+        out.runs = runs;
+        out
+    }
+
+    /// Whether one of them stands between two places.
+    pub fn between(&self, a: P2, b: P2) -> bool {
+        let side = |p: P2, q: P2, r: P2| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        let cross = |&[p, q]: &[P2; 2]| (side(p, q, a) > 0.0) != (side(p, q, b) > 0.0) && (side(a, b, p) > 0.0) != (side(a, b, q) > 0.0);
+        self.near.find(bounds([&a, &b])).into_iter().any(|k| cross(&self.pieces[k].2))
+    }
+
+    /// The ends of wall `n` that touch no other wall, and the way out of each.
+    fn ends(&self, n: usize, run: &Run) -> Vec<(P2, P2)> {
+        let last = run.pts.len() - 1;
+        let on = |e: P2| self.near.find(bounds([&e])).into_iter().any(|k| self.pieces[k].0 != n && to_piece(e, self.pieces[k].2[0], self.pieces[k].2[1]) <= 0.5 * (self.pieces[k].1 + self.runs[n].thick));
+        [(run.pts[0], run.way[0].map(|v| -v)), (run.pts[last], run.way[last])].into_iter().filter(|e| !on(e.0)).collect()
+    }
+
+    /// The other walls that stand along wall `n` from its place `p` the way `to`, up to `far` off: how far
+    /// each is, the nearest first. (Two whose faces touch are one wall.)
+    fn next(&self, n: usize, p: P2, to: P2, far: f64) -> Vec<(f64, usize)> {
+        let end = [0, 1].map(|c| p[c] + far * to[c]);
+        let met = |&(o, thick, [a, b]): &(usize, f64, [P2; 2])| {
+            let (v, s) = ([b[0] - a[0], b[1] - a[1]], [a[0] - p[0], a[1] - p[1]]);
+            let l = v[0].hypot(v[1]);
+            let across = to[0] * v[1] - to[1] * v[0];
+            // (under 45 degrees to it: one that runs away from it is not behind it)
+            if o == n || l < 1e-9 || across.abs() < 0.7 * l {
+                return None;
+            }
+            let (d, f) = ((s[0] * v[1] - s[1] * v[0]) / across, (s[0] * to[1] - s[1] * to[0]) / across);
+            ((0.5 * (thick + self.runs[n].thick)..=far).contains(&d) && (0.0..=1.0).contains(&f)).then_some((d, o))
+        };
+        let mut out: Vec<(f64, usize)> = self.near.find(bounds([&p, &end])).into_iter().filter_map(|k| met(&self.pieces[k])).collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+}
+
+/// What a node of the ground is cut to for a wall [m], and how far out from the wall it lies (negative:
+/// before it).
+#[derive(Clone, Copy)]
+struct Cut {
+    wall: usize,
+    level: f64,
+    off: f64,
+}
+
+/// The ground behind wall `n`, over what the cuts leave of it: the measured ground, and before a wall that
+/// stands farther back or to the side what that one is cut to.
+fn behind(n: usize, runs: &[Run], before: &[std::collections::BTreeSet<usize>], cut: &std::collections::BTreeMap<usize, Vec<Cut>>, land: &Land) -> Option<Behind> {
+    /// A cut node is at most 1.4 cells behind its wall, and the ground between it and the next ones as many
+    /// more: so many nodes each way.
+    const ROUND: i64 = 3;
+    let w = &land.win;
+    let mut out = Behind::default();
+    for p in &runs[n].pts {
+        let (i, k) = ((p[0] / w.cell).round() as i64, (p[1] / w.cell).round() as i64);
+        for (i, k) in (-ROUND..=ROUND).flat_map(|a| (-ROUND..=ROUND).map(move |b| (i + a, k + b))) {
+            let Some((node, cuts)) = w.index(i, k).and_then(|q| Some((q, cut.get(&q)?))) else { continue };
+            // (what lies before a wall, this one too, stays as it is cut; so does the terrace before one farther back)
+            let bounds = |c: &&Cut| c.off < 0.0 || before[c.wall].contains(&n);
+            let to = |h: f32, c: &Cut| h.min(c.level as f32);
+            let up = cuts.iter().filter(bounds).fold(land.h[node], to) - cuts.iter().fold(land.h[node], to);
+            if up > 0.0 {
+                out.up.insert((i, k), up);
+            }
+        }
+    }
+    (!out.up.is_empty()).then_some(out)
 }
 
 /// A row of bollards where a way on foot leaves a street of a town, so that no car follows it.
@@ -657,7 +815,7 @@ pub fn bollards(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec<Wal
                 let y = street.map_or(land.at(q), |b| b.on_bank(land.at(q)));
                 if gap(q) >= 0.1 && y.is_finite() {
                     let end = |s: f64| [q[0] + 0.5 * s * THICK * u[0], q[1] + 0.5 * s * THICK * u[1]];
-                    out.push(Wall { pts: vec![end(-1.0), end(1.0)], foot: vec![y - 0.1; 2], top: vec![y + HIGH; 2], thick: THICK, kind: wall::FREE });
+                    out.push(Wall { pts: vec![end(-1.0), end(1.0)], foot: vec![y - 0.1; 2], top: vec![y + HIGH; 2], thick: THICK, kind: wall::FREE, behind: None });
                 }
             }
         }
@@ -1027,7 +1185,7 @@ pub fn wings(built: &[Scenery], land: &Land, roads: &Roads) -> Vec<Wall> {
             };
             let (pts, top): (Vec<P2>, Vec<f64>) = [0.5, 2.0, 3.5, 5.0, 6.5].iter().map_while(stands).unzip();
             if pts.len() >= 2 {
-                out.push(Wall { foot: vec![mouth[1] - 0.5; pts.len()], pts, top, thick: 0.6, kind: wall::RETAINING });
+                out.push(Wall { foot: vec![mouth[1] - 0.5; pts.len()], pts, top, thick: 0.6, kind: wall::RETAINING, behind: None });
             }
         }
     }
