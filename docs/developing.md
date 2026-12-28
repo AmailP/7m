@@ -28,9 +28,10 @@ macOS, Linux and Windows; reading it takes mise 2026.9.16 or later. After a vers
 comes from, and stops).
 
 GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
-`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). Without
-mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another GDAL
-may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
+`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). The
+task looks for Python where macOS and Linux have it; on Windows it is elsewhere, and the task has not been tried there.
+Without mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another
+GDAL may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
 height does.
 
 Packages:
