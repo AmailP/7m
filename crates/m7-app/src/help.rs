@@ -255,7 +255,7 @@ pub const PANELS: Section = Section {
 /// browser keeps Cmd-G for itself: no key there until one is chosen in the Keyboard tab.)
 pub const GLOBE: Section = Section {
     title: "GLOBE (BETA)",
-    note: Some("choose where to drive; Esc closes it too"),
+    note: Some("Cmd/Ctrl-C copies the coordinates; Esc closes it too"),
     rows: &[
         desktop(&[Act(Function::Globe)], "open / close the globe"),
         row(&[Word("drag")], "turn the earth; arrow keys too"),

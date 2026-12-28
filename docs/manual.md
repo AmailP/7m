@@ -1249,8 +1249,10 @@ build reads (`v12`).
 ### The globe
 
 The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
-the touch menu opens it over the game, which waits under it, and the same key closes it;
-`7m --globe` starts with it open. During a timed run it stays shut, as the scene stays, and
+the touch menu opens it over the game, which waits under it, and the same key closes it.
+It opens above your car, marked with a blue dot, near enough to see the ground round it; on the
+parking lot that is the open sea, where the lot's platform stands. `7m --globe` starts with it
+open over the whole earth. During a timed run it stays shut, as the scene stays, and
 the screen says why. Drag (or the
 arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes closer or
 farther about the pointer: the place under it stays under it. PgUp and PgDn do the same about
@@ -1269,6 +1271,12 @@ the ground there...", or "fetching the ground there: 2 bricks left" online) and 
 when it is; choosing another place or Esc calls it off. If the ground cannot be read, the globe
 says why and stays open, your car where it was; Enter tries again. The help
 card (H) lists these keys under GLOBE (BETA).
+
+Cmd-C (Ctrl-C on Windows and Linux) copies the place you chose as latitude and longitude, for
+instance `38.026285, 14.027063`, ready to paste into a map; with none chosen it copies your
+car's place. A line at the bottom says for three seconds what was copied, and which of the two
+it is. It needs a keyboard. (In a browser the copying is not tried yet: the line is shown
+before the browser has answered, which may still refuse.)
 
 The plate at the top left, **this machine | online**, says which bricks the globe shows;
 a click on it or Space shows the other ones. **This machine** is the folder or zip the game was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
@@ -1498,7 +1506,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (see below). While replaying,
+(telemetry), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 

@@ -262,12 +262,13 @@ The globe over the game
 grid of the cells (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
 colour where they are in the cloud and in another where they are on this machine's disk.
 
-- Its key (`globe`, `Mod+KeyG`) and the touch menu open it, not during a timed run
+- Its key (`globe`, `Mod+KeyG`) and the touch menu open it over the car, not during a timed run
   (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
   place at once. Drag turns the earth, the wheel zooms, the arrow keys and
-  Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. A click
+  Page Up / Page Down do the same, Home goes to an area's start, Cmd-C / Ctrl-C copies the
+  place chosen or the car's (`globe::copy_place`), Esc closes it. A click
   chooses a place and Enter drives there: the world scene becomes the scene and the car
   goes onto the nearest road within 1.5 km, in its right-hand lane (`globe_jump`). Only
   where the tile is on this disk; elsewhere the line at the bottom says why not. A
@@ -567,7 +568,8 @@ and the Windows / Super key elsewhere are no modifier), which also names the key
 the game shows (`Platform::copy_key`); its test covers the three platforms by argument.
 Bevy's clipboard is the system one on all three (`arboard`); on Linux it uses Wayland's
 data-control protocol when the compositor offers it, else X11, and with no display it is
-refused and the toast says so. Desktop builds only; the web build is unchanged. With the
+refused and the toast says so. Desktop builds only. While the globe is open the key is the
+globe's (`globe::copy_place`, in the web build too), not the panels'. With the
 command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
 action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
 sound or Cmd-X work the car's own control. No new dependency.
