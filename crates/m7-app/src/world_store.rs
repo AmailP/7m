@@ -232,9 +232,8 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
 /// tells them (a folder, a zip). A file of another kind in a folder is passed over (`--check-bricks`
 /// names it).
 pub fn overrides_files(root: &Path) -> Result<Vec<(Part, Listed)>, String> {
-    let of = |names: Vec<String>| names.iter().filter_map(|n| overrides::known(n)).map(|(p, path)| (p, Listed { path, bytes: 0, sum: 0 })).collect::<Vec<_>>();
     let mut out = if let Some(z) = crate::world_fetch::zip(root) {
-        of(z?.names().map(String::from).collect())
+        known_of(z?.names())
     } else if let Some(f) = crate::world_fetch::fetched_at(root) {
         let mut all = Vec::new();
         for part in Part::ALL {
@@ -247,10 +246,23 @@ pub fn overrides_files(root: &Path) -> Result<Vec<(Part, Listed)>, String> {
         }
         all
     } else {
-        of(crate::world_bricks::files_under(&root.join(overrides::FOLDER)).into_iter().map(|f| format!("{}/{f}", overrides::FOLDER)).collect())
+        overrides_in(&root.join(overrides::FOLDER))
     };
     out.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
     Ok(out)
+}
+
+/// Those of a folder `overrides/` on this disk, `dir`, whatever it is called, in the order of their names.
+pub fn overrides_in(dir: &Path) -> Vec<(Part, Listed)> {
+    let names: Vec<String> = crate::world_bricks::files_under(dir).into_iter().map(|f| format!("{}/{f}", overrides::FOLDER)).collect();
+    let mut out = known_of(names.iter().map(String::as_str));
+    out.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
+    out
+}
+
+/// The files of overrides among these names of a set's.
+fn known_of<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(Part, Listed)> {
+    names.filter_map(overrides::known).map(|(part, path)| (part, Listed { path, bytes: 0, sum: 0 })).collect()
 }
 
 /// One of them, whole: from an address, held to its list's size and checksum (`Fetcher::get`).

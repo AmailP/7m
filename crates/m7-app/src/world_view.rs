@@ -347,7 +347,9 @@ struct Readers {
 
 #[derive(Resource, Default)]
 pub struct WorldView {
-    gen: Option<(u32, bool)>,
+    /// The scene, whether its chunks are of the mid geometry, and what is put over its bricks
+    /// (`overrides::generation`).
+    gen: Option<(u32, bool, u32)>,
     mats: Option<Mats>,
     readers: Option<Readers>,
     /// Chunks shown: their entities and triangles.
@@ -360,7 +362,8 @@ pub struct WorldView {
     /// Those that could not be cut, as `failed`.
     uncut: HashMap<ChunkKey, (u32, f64)>,
     pending: HashSet<ChunkKey>,
-    /// Counts the times everything asked for was dropped (another scene, another geometry):
+    /// Counts the times everything asked for was dropped (another scene, another geometry, other
+    /// overrides):
     /// an answer from an earlier round is not used.
     round: u32,
     ready: Vec<Read>,
@@ -438,7 +441,7 @@ impl WorldView {
     /// given up (as the world's settled check has it), or the brick lists none there.
     pub fn there(&self, w: &crate::world_store::World, p: [f64; 2]) -> bool {
         let kind = match self.gen {
-            Some((_, true)) => Kind::ChunkLow,
+            Some((_, true, _)) => Kind::ChunkLow,
             Some(_) => Kind::ChunkFull,
             None => return false,
         };
@@ -492,10 +495,11 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     let preset = crate::quality::current();
     let near = preset.level().near;
     let kind = kind_of(preset);
-    let gen = (sim.0.scene_gen, kind == Kind::ChunkLow);
+    let gen = (sim.0.scene_gen, kind == Kind::ChunkLow, crate::overrides::generation());
     if wv.gen != Some(gen) {
         if wv.gen.is_some_and(|g| g.0 == gen.0) {
-            // (the same scene at another geometry: the chunks go, the rest stays)
+            // (the same scene at another geometry or with other overrides: the chunks go, the
+            // rest stays)
             for (_, (es, _)) in wv.chunks.drain() {
                 for e in es {
                     commands.entity(e).despawn();

@@ -469,7 +469,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::{area, bare, country, made_up, set_of, town, town_at, write_areas, VILLAGES};
+pub(crate) use tests::{area, bare, country, made_up, set_of, town, town_at, with_villages, write_areas, VILLAGES};
 
 #[cfg(test)]
 mod tests {
@@ -792,16 +792,21 @@ mod tests {
     /// The made-up open country (`made::country`) as a set of two folders, written once a run, with a
     /// village at each end of its main road: a world to be driven in.
     pub(crate) fn country() -> &'static Path {
-        use m7_osm_format::{key, Place};
         static SET: OnceLock<PathBuf> = OnceLock::new();
         SET.get_or_init(|| {
-            let (mut map, ground) = crate::made::country_records();
-            let m = crate::made::middle(crate::made::cell());
-            map.texts = vec!["Via Lunga".into()];
-            map.roads[0].ways.iter_mut().for_each(|w| w.tags.set(key::NAME, 0));
-            map.places = VILLAGES.iter().zip([-800.0, 700.0]).map(|(n, x)| Place { name: n.to_string(), kind: "village".into(), at: [m[0] + x, m[1] + 40.0].map(|v| (v * 100.0).round() as i32) }).collect();
-            set_of("country", map, ground)
+            let (map, ground) = crate::made::country_records();
+            set_of("country", with_villages(map), ground)
         })
+    }
+
+    /// The map of the made-up open country with a name for its main road and a village at each end of it.
+    pub(crate) fn with_villages(mut map: Map) -> Map {
+        use m7_osm_format::{key, Place};
+        let m = crate::made::middle(crate::made::cell());
+        map.texts = vec!["Via Lunga".into()];
+        map.roads[0].ways.iter_mut().for_each(|w| w.tags.set(key::NAME, 0));
+        map.places = VILLAGES.iter().zip([-800.0, 700.0]).map(|(n, x)| Place { name: n.to_string(), kind: "village".into(), at: [m[0] + x, m[1] + 40.0].map(|v| (v * 100.0).round() as i32) }).collect();
+        map
     }
 
     /// The made-up small town (`made::town`) as a set of two folders, written once a run.

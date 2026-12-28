@@ -155,6 +155,8 @@ mod origin;
 #[cfg(test)]
 mod par;
 mod overrides;
+#[cfg(not(target_arch = "wasm32"))]
+mod overrides_watch;
 mod parking;
 mod paths;
 #[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
@@ -603,6 +605,13 @@ fn run(args: Vec<String>) {
         }
     }
 
+    // What is put over the bricks: a folder in the place of every set's own (`overrides`).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(e) = overrides::install(overrides::given(&args)) {
+        eprintln!("7m: {e}");
+        std::process::exit(1);
+    }
+
     // (`--shots`, many screenshots in one run, counts as a screenshot run: no help overlay,
     // no force feedback, a fixed quality)
     let screenshot = arg_value(&args, "--screenshot").or_else(|| arg_value(&args, "--shots"));
@@ -960,6 +969,10 @@ fn run(args: Vec<String>) {
     if args.iter().any(|a| a == "--watch-challenges") {
         challenge_watch::install(&mut app);
     }
+
+    // The files put over the bricks: read again when they change.
+    #[cfg(not(target_arch = "wasm32"))]
+    overrides_watch::install(&mut app);
 
     // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
     // the car back to it. A name the scene does not know stops the run.
