@@ -470,11 +470,10 @@ impl Runs {
     /// The key for a car, on the coast road in its record's class.
     fn key_of(&self, car: &str, class: Option<&road_records::Class>) -> Option<crate::ghost::Key> {
         let course = &self.courses[self.run.as_ref()?.0];
-        let words = |c: &road_records::Class| format!("{} | aid {} | {}", c.fit, c.aids, c.road);
         Some(crate::ghost::Key {
             place: course.place.key().into(),
             car: car.into(),
-            class: class.map(words).unwrap_or_default(),
+            class: class.map(class_words).unwrap_or_default(),
             course: match self.coast.as_ref().filter(|_| course.place == Place::Coast) {
                 Some(c) => c.version.clone(),
                 None => course.version(),
@@ -535,6 +534,11 @@ pub fn prompt_name(driver: &str) -> Option<String> {
     } else {
         crate::name_prompt::clean_name(driver)
     }
+}
+
+/// A class as a ghost's key says it: part of the name its file is kept under, never changed.
+pub(crate) fn class_words(c: &Class) -> String {
+    format!("{} | aid {} | {}", c.fit, c.aids, c.road)
 }
 
 /// The car's class for the records: its key and name, what is fitted (its options but

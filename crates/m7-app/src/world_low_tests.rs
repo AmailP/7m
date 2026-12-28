@@ -5,8 +5,9 @@
 //! The camera is the chase camera (the longest of the cars) of a car on a road, each way, every `STEP` metres
 //! of every road within reach of a place. A mesh counts when its box meets the camera's view from side to side
 //! (62 degrees high at 16:9, `camera.rs`) and its middle is within its group's visibility range
-//! (`stream::style_chunk_entity`), both on the ground. Counted too much rather than too little: no top or
-//! bottom of the view, no hill in the way, a sea all round.
+//! (`stream::style_chunk_entity`), both on the ground. Counted too much: no top or
+//! bottom of the view, no hill in the way, a sea all round. Counted too little: what stays shown behind a car
+//! that has just turned round, a ghost car, and a run's flag, board and cones.
 
 use super::*;
 use crate::place::{Area, Chosen};
@@ -314,10 +315,7 @@ fn low_keeps_its_budget_in_the_made_up_places() {
 #[test]
 #[ignore]
 fn low_keeps_its_budget_round_real_places() {
-    let (Some(_), Ok(near)) = (std::env::var_os("M7_WORLD"), std::env::var("LOW_NEAR")) else {
-        eprintln!("no bricks (M7_WORLD) or no places (LOW_NEAR): skipped");
-        return;
-    };
+    let near = std::env::var("LOW_NEAR").expect("LOW_NEAR: names of places in the bricks of M7_WORLD");
     let regions =
         Bricks::regions_uncached(&crate::world_fetch::home().expect("a set of bricks")).unwrap();
     let mut over = Vec::new();

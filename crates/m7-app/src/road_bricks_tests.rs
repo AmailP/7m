@@ -252,35 +252,41 @@ fn the_start_line_cannot_be_driven_round() {
         })
     };
     let at = |k: (i64, i64)| [m[0] + CELL * k.0 as f64, m[1] + CELL * k.1 as f64];
-    let free = |q: [f64; 2]| ((q[0] - mid[0]).hypot(q[1] - mid[1]) < NEAR || to(q, m, mid) < 4.0) && to(q, la, lb) > 0.5 * CELL && !stands(q);
-    assert!(free(m), "the box's middle is clear");
+    let ground = |q: [f64; 2]| ((q[0] - mid[0]).hypot(q[1] - mid[1]) < NEAR || to(q, m, mid) < 4.0) && !stands(q);
+    assert!(ground(m), "the box's middle is clear");
     // (the street the line lies across, where on it that is, and which way the run goes along it; the same
     // street comes back behind the house, and that stretch is not the one past the line)
     let line = w.street_at(mid[0], mid[1], 10.0, Which::Any).expect("the line's street");
     let ahead = [mid[0] - m[0], mid[1] - m[1]];
     let way = (line.at.n[1] * ahead[0] - line.at.n[0] * ahead[1]).signum();
-    let (mut seen, mut todo, mut past) = (HashSet::from([(0, 0)]), vec![(0, 0)], Vec::new());
-    while let Some((i, j)) = todo.pop() {
-        let q = at((i, j));
-        let on = w.street_at(q[0], q[1], 0.0, Which::Any).filter(|s| s.whole().id == line.whole().id);
-        if on.is_some_and(|s| (1.0..8.0).contains(&(way * (s.at.s - line.at.s)))) {
-            past.push(q);
-        }
-        for k in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] {
-            if !seen.contains(&k) && free(at(k)) {
-                seen.insert(k);
-                todo.push(k);
+    // (the places reached, and those of them on the street past the line, with the line shut or open)
+    let search = |shut: bool| {
+        let (mut seen, mut todo, mut past) = (HashSet::from([(0, 0)]), vec![(0, 0)], Vec::new());
+        while let Some((i, j)) = todo.pop() {
+            let q = at((i, j));
+            let on = w.street_at(q[0], q[1], 0.0, Which::Any).filter(|s| s.whole().id == line.whole().id);
+            if on.is_some_and(|s| (1.0..8.0).contains(&(way * (s.at.s - line.at.s)))) {
+                past.push(q);
+            }
+            for k in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] {
+                if !seen.contains(&k) && ground(at(k)) && !(shut && to(at(k), la, lb) <= 0.5 * CELL) {
+                    seen.insert(k);
+                    todo.push(k);
+                }
             }
         }
-    }
-    println!("from the box: {} places reached near the line, {} on its street past it", seen.len(), past.len());
-    // (the box is some metres long: a search that stops at once shows nothing)
-    assert!(seen.len() > 200, "{} places reached", seen.len());
+        (seen.len(), past)
+    };
+    let ((seen, past), (all, over)) = (search(true), search(false));
+    println!("from the box: {seen} places reached near the line, {} on its street past it; over the line {all} and {}", past.len(), over.len());
+    // (over the line the street past it is reached: it is the line that shuts the way)
+    assert!(over.len() > 100, "{} places past the line, over it", over.len());
     assert!(past.is_empty(), "round the line at {:.1?} and {} more", past[0], past.len() - 1);
 }
 
 /// The way from the start line up to the route: every one-way street the way it runs, no slope of a quarter or more
-/// on the ground driven on, and its end on the route.
+/// on the ground driven on, and its end on the route. (Fails on the set baked on 28 December 2026: 87 % at the
+/// hairpin at (-68711, -36480), where the heights of two streets side by side are 1.7 m apart. A known fault.)
 #[test]
 fn the_way_out_of_the_box_can_be_driven() {
     use m7_physics::Terrain;
@@ -358,6 +364,7 @@ fn no_parked_vehicle_stands_at_the_start() {
         }
     }
     println!("{} parked vehicles within 100 m of the start box at {m:.1?}: {near:?}", near.len());
+    assert!(c.board.is_some() && !near.is_empty(), "a board {:?} and vehicles to look at", c.board);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

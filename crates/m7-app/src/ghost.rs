@@ -1213,26 +1213,39 @@ mod tests {
         }
         shown.extend(runs.records.courses.iter().map(|c| c.summary()));
 
-        // Ghosts: each under the file name the game gives its key, and found by that key alone.
+        // Ghosts: each under the file name the game gives its key, and found by that key alone. The file is a fixed
+        // text: two moments of a run, packed by another program after `to_json`'s description.
+        const FRAMES: &str = "eJw7wbh88k7HD3rvF79TYmBg+Pef+QJ/P/MPLiD7EpRxgvEKlDWB+RqUdYNlu/gJxgkcDOjgBCOYmsAMpm6wMAAATq8ZNQ";
+        let file = |k: &Key| {
+            let mut v = result(k, 100.0);
+            v["recording"] = json!({"format": 1, "paint": 2, "tyre": [0.25, 0.125], "frames": FRAMES});
+            v.to_string()
+        };
+        // (the coast road's class, in the words of its record)
+        let class = crate::course_run::class_words(&runs.records.runs[0].class);
         let key = |place: &str, car: &str, course: &str| Key {
             place: place.into(),
             car: car.into(),
-            class: if place == "coast" { "tyres road | aid false | ".into() } else { String::new() },
+            class: if place == "coast" { class.clone() } else { String::new() },
             course: course.into(),
         };
         let mut names = Vec::new();
         for (place, car, course) in [("coast", "piera", &coast), ("coast", "city-car", &coast), ("coast", "piera", &"0ld0ld00".to_string()),
             ("circuit", "camoscio", &circuit), ("circuit", "hatchback-4x4", &circuit)] {
             let k = key(place, car, course);
-            let g = Ghost { entry: result(&k, 100.0), ..default() };
-            g.save(&k.file());
+            crate::store::create_dir_all(k.file().parent().unwrap()).unwrap();
+            crate::store::write(&k.file(), &file(&k)).unwrap();
             let found = |k: Key| {
                 let mut s = Slot::default();
                 s.fetch(Some(k), None);
-                s.ghost.is_some()
+                s.ghost
             };
-            assert!(found(k.clone()), "{k:?}");
-            assert!(!found(key(place, car, "another")));
+            let g = found(k.clone()).unwrap_or_else(|| panic!("{k:?}"));
+            assert_eq!((g.look.paint, g.look.tyre, g.frames.len()), (2, Some((0.25, 0.125)), 2));
+            let (a, b) = (g.frames[0], g.frames[1]);
+            assert_eq!((&a[..8], a[N - 1]), (&[100, -68_625_620, 3000, -36_555_000, 0, 0, 0, 32_767][..], -1500));
+            assert_eq!((b[0], b[1], b[8 + 3 * WHEEL], b[8 + 3 * WHEEL + 5]), (200, -68_625_100, 1003, 600));
+            assert!(found(key(place, car, "another")).is_none());
             names.push(k.file().file_name().unwrap().to_string_lossy().into_owned());
             let _ = std::fs::remove_file(k.file());
         }
