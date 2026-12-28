@@ -10,11 +10,16 @@
 # Settings go to a scratch folder unless M7_HOME is set, and no window opens. The web build has a
 # target folder of its own, target/web: in a shared one the two cargos would wait for each other.
 # Each step's output is in target/check/STEP.log. The last line is CHECK PASSED, or CHECK FAILED
-# with the steps that failed. Needs: rustup target add wasm32-unknown-unknown.
+# with the steps that failed. One round at a time in a checkout. Needs cargo 1.97 or later and
+# rustup target add wasm32-unknown-unknown.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 case "${M7_SLOT:-}" in full | alone) ;; *) exec scripts/slot.py full scripts/check.sh ;; esac
+
+# (An older cargo knows no CARGO_BUILD_WARNINGS, and says nothing of it.)
+minor=$(cargo --version | sed -n 's/^cargo 1\.\([0-9]*\)\..*/\1/p')
+[ "${minor:-0}" -ge 97 ] || { echo "scripts/check.sh needs cargo 1.97 or later (here: $(cargo --version))" >&2; exit 2; }
 
 target=${CARGO_TARGET_DIR:-$PWD/target}
 # (Warnings stop a step without building anything again, as RUSTFLAGS would.)
@@ -27,25 +32,33 @@ if [ -z "${M7_HOME:-}" ]; then
   scratch=$(mktemp -d)
   export M7_HOME=$scratch
 fi
-trap 'kill $(jobs -p) 2>/dev/null; [ -z "$scratch" ] || rm -rf "$scratch"' EXIT
+# (Stopped: slot.py tells every process of the round, and the scratch folder goes after them.)
+trap 'wait; [ -z "$scratch" ] || rm -rf "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 failed=
 # begin STEP COMMAND ...: starts it; its process is $!.
 begin() {
-  local log=$logs/$1.log
+  local step=$1
   shift
-  "$@" > "$log" 2>&1 &
+  {
+    SECONDS=0
+    "$@" > "$logs/$step.log" 2>&1
+    code=$?
+    echo $SECONDS > "$logs/$step.seconds"
+    exit $code
+  } &
 }
 # finish STEP PROCESS: waits for it and says how it went.
 finish() {
-  local code=0
+  local code=0 took
   wait "$2" || code=$?
+  took=$(cat "$logs/$1.seconds")
   if [ $code = 0 ]; then
-    echo "$1: passed, $((SECONDS - began)) s"
+    echo "$1: passed, $took s"
   else
-    echo "$1: FAILED (exit $code), $((SECONDS - began)) s; the end of $logs/$1.log:"
+    echo "$1: FAILED (exit $code), $took s; the end of $logs/$1.log:"
     tail -n 40 "$logs/$1.log"
     failed="$failed $1"
   fi
@@ -61,12 +74,10 @@ result() {
 
 echo "checking $(git log -1 --format='%h %s')$([ -z "$(git status --porcelain)" ] || echo ", with uncommitted changes")"
 
-began=$SECONDS
 begin build cargo build --release --workspace
 finish build $!
 [ -z "$failed" ] || result
 
-began=$SECONDS
 CARGO_TARGET_DIR=$target/web begin web \
   cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m
 web=$!
@@ -74,12 +85,10 @@ begin test cargo test --release --workspace --no-fail-fast
 finish test $!
 finish web $web
 
-began=$SECONDS
 begin selftest selftest
 finish selftest $!
 
 if [ -n "${VILLAGE_NEAR:-}" ]; then
-  began=$SECONDS
   begin village cargo test --release -p m7-app -- --ignored village
   finish village $!
 else

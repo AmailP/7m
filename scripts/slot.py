@@ -67,15 +67,18 @@ def waits_for(me, all_runs):
     """The runs `me` cannot start before; none: it starts now."""
     others = [r for r in all_runs if r["ticket"] != me["ticket"]]
     running = lambda kind: [r for r in others if r["kind"] == kind and r["state"] == "running"]
-    # (An `alone` whose turn has come lets no small run start before it.)
-    alone = [r for r in others if r["kind"] == "alone" and r["state"] != "waiting"]
+    # (An `alone` whose turn has come lets nothing asked for after it start before it.)
+    alone = [r for r in others if r["kind"] == "alone"
+             and (r["state"] == "running" or r["state"] == "next" and r["ticket"] < me["ticket"])]
     if me["kind"] == "small":
         return alone
     ahead = [r for r in others if r["kind"] != "small" and r["state"] == "waiting" and r["ticket"] < me["ticket"]]
     full = running("full")
     if me["kind"] == "full":
         return alone + (full if len(full) >= FULL_ROUNDS else []) + ahead
-    return alone + full + ahead or running("small")
+    # (Small runs that wait asked while another timing ran: they go before this one.)
+    small = [r for r in others if r["kind"] == "small" and r["state"] == "waiting" and r["ticket"] < me["ticket"]]
+    return alone + full + ahead + small or running("small")
 
 
 class Run:
@@ -105,7 +108,8 @@ class Run:
                 if not before:
                     self.set("running")
                     break
-                if self.me["kind"] == "alone" and self.me["state"] == "waiting" and all(r["kind"] == "small" for r in before):
+                if self.me["kind"] == "alone" and self.me["state"] == "waiting" \
+                        and all(r["kind"] == "small" and r["state"] == "running" for r in before):
                     self.set("next")
             who = [r["ticket"] for r in before]
             if who != said:
@@ -116,10 +120,26 @@ class Run:
             say("starts after", length(time.time() - t0))
 
     def end(self):
-        with queue():
+        # (The file goes, not the lock alone: what the command left behind may hold that still.)
+        with queue(), contextlib.suppress(FileNotFoundError):
             os.unlink(self.path)
-            # (By name: what the command left behind may hold the file open still.)
-            fcntl.flock(self.file, fcntl.LOCK_UN)
+
+
+def tree(pid):
+    """`pid` and every process under it, parents first."""
+    out = subprocess.run(["ps", "-axo", "pid=,ppid="], stdout=subprocess.PIPE, text=True).stdout
+    pairs, found = [tuple(map(int, l.split())) for l in out.splitlines()], [pid]
+    for parent in found:
+        found += [p for p, of in pairs if of == parent]
+    return found
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def say(*words):
@@ -151,19 +171,25 @@ def main(args):
         if KINDS.index(kind) > KINDS.index(held):
             say("a run in a `%s` slot cannot ask for a `%s` one: start it outside" % (held, kind))
             return 2
-        return os.execvp(command[0], command) if shutil.which(command[0]) else missing(command)
+        if not shutil.which(command[0]):
+            return missing(command)
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # (Python ignores it, and the command would too)
+        os.execvp(command[0], command)
 
-    child, stopped = None, False
+    child, starting, told = None, False, []
 
     def stop(number, _):
-        nonlocal stopped
-        stopped = True
-        if child is None:
+        """Stops the command with all it started: cargo alone would leave its test program running."""
+        if child is None and not starting:
             sys.exit(128 + number)
-        child.send_signal(number)
+        told.extend(tree(child.pid) if child else [None])
+        for pid in filter(None, told):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGTERM)
 
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, stop)
+        if signal.getsignal(s) != signal.SIG_IGN:  # (nohup)
+            signal.signal(s, stop)
     if shutil.which("caffeinate"):
         subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     run = Run(kind, command)
@@ -171,13 +197,23 @@ def main(args):
         run.wait()
         if not shutil.which(command[0]):
             return missing(command)
+        starting = True
         child = subprocess.Popen(command, env=dict(os.environ, M7_SLOT=kind), pass_fds=[run.file.fileno()])
+        if told:  # (while it was being started)
+            stop(signal.SIGTERM, None)
         code = child.wait()
+        left = [p for p in told if p]
+        t0 = time.time()
+        while left and time.time() - t0 < 2:
+            left = [p for p in left if alive(p)]
+            time.sleep(0.05)
+        if left:
+            say("still runs, and keeps the slot until it ends: process", *left)
         return code if code >= 0 else 128 - code
     finally:
-        # (Stopped: parts of the command may go on, a test program without its cargo. They hold the
-        # lock, and the slot is free when the last of them ends.)
-        if not stopped:
+        # (Stopped: what still runs of the command holds the lock, and the slot is free when the last
+        # of it ends.)
+        if not told:
             run.end()
 
 

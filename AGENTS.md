@@ -109,10 +109,12 @@ scripts/check.sh
 M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives too: slow; after scene or road-view changes
 ```
 
-- **Every build, test and model build goes through `scripts/slot.py`**, also those of the
-  agents you started; no wait loops of your own (`pgrep` for cargo or Blender keeps no
-  order among those who wait).
-  - `small`: a targeted run (one crate, one test filter, a model build). It starts at once.
+- **Every build, test, render and bake goes through `scripts/slot.py`**, also those of the
+  agents you started and the ones the docs show without it. No wait loops of your own:
+  `pgrep` for cargo or Blender keeps no order among those who wait.
+  - `small`: whatever is neither of the two below: a targeted test, one build, the self-test,
+    a render, a model build, a bake, a package. It starts at once, so start no more side by
+    side than the work needs.
   - `full`: a full round (`scripts/check.sh` asks for it by itself) or all of `m7-app`'s
     tests, which use every core. Two run at a time on a machine, the rest in the order they
     asked.
@@ -124,12 +126,10 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   itself, which only `--test selftest_lines` needs. The full round keeps the plain release
   profile, the one that ships.
 - **One full round per change, last.** It took 17 to 22 minutes on 28 December 2026, with its
-  steps one after the other; it heats the machine for everyone, and
-  the same checks on GitHub are paid, so neither is a way to find out whether a change
-  works. The order is:
+  steps one after the other; it heats the machine for everyone, and the same checks on
+  GitHub are paid, so neither is a way to find out whether a change works. The order is:
   1. While working, build and run only what the change touches: the test files or
-     modules it affects, as above, and the self-test or a render
-     when the change shows there.
+     modules it affects, as above, and the self-test or a render when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
      little margin (budgets, bands, speed floors), anything that failed before. Fix until
      they are green.

@@ -189,7 +189,8 @@ class Slots(Scratch):
 
     def test_what_a_run_leaves_behind_holds_no_slot(self):
         for _ in range(2):
-            subprocess.run([sys.executable, SLOT, "full", "sh", "-c", "sleep 8 >/dev/null 2>&1 &"], env=self.env, check=True)
+            subprocess.run([sys.executable, SLOT, "full", "sh", "-c", "(while [ ! -e all ]; do sleep 0.05; done) >/dev/null 2>&1 &"],
+                           cwd=self.dir, env=self.env, check=True)
         self.job("full", "a")
         self.starts("a")
 
@@ -202,16 +203,75 @@ class Slots(Scratch):
         self.assertIn("told", self.log())
 
     def test_a_stopped_run_keeps_its_slot_while_a_part_of_it_goes_on(self):
-        sh = "(while [ ! -e all ] && [ ! -e end-part ]; do sleep 0.05; done) & echo +t >> log; wait"
-        p = subprocess.Popen([sys.executable, SLOT, "full", "sh", "-c", sh], cwd=self.dir, env=self.env)
+        sh = "(trap '' TERM; while [ ! -e all ] && [ ! -e end-part ]; do sleep 0.05; done) & echo +t >> log; wait"
+        p = subprocess.Popen([sys.executable, SLOT, "full", "sh", "-c", sh], cwd=self.dir, env=self.env,
+                             stderr=subprocess.PIPE, text=True)
+        self.addCleanup(p.stderr.close)
         self.starts("t")
+        time.sleep(0.2)
         self.job("full", "a"), self.starts("a")
         self.job("full", "b"), self.queued("b")
         p.send_signal(signal.SIGTERM)
         self.assertEqual(p.wait(timeout=10), 128 + signal.SIGTERM)
+        self.assertIn("still runs", p.stderr.readline())
         self.held("b")
         open(self.dir + "/end-part", "w").close()
         self.starts("b")
+
+    def test_a_stop_reaches_what_the_command_started(self):
+        # (As cargo and its test program: a stop of the first alone leaves the second running.)
+        sh = "sh -c 'echo $$ > part; echo +t >> log; while [ ! -e all ]; do sleep 0.05; done' & wait"
+        for number in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(number):
+                p = subprocess.Popen([sys.executable, SLOT, "full", "sh", "-c", sh], cwd=self.dir, env=self.env)
+                self.starts("t")
+                p.send_signal(number)
+                p.wait(timeout=10)
+                with open(self.dir + "/part") as f:
+                    part = int(f.read())
+                self.assertRaises(ProcessLookupError, os.kill, part, 0)
+                os.unlink(self.dir + "/log")
+
+    def test_a_stop_while_the_command_is_being_started_stops_it(self):
+        # (A `Popen` that is told to stop in the middle, as a signal at that moment does.)
+        code = """if 1:
+            import os, runpy, signal, subprocess, sys
+            real = subprocess.Popen
+            def popen(command, **k):
+                p = real(command, **k)
+                if command[0] == "sleep":
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return p
+            subprocess.Popen = popen
+            sys.argv = ["slot.py", "small", "sleep", "20"]
+            runpy.run_path(%r, run_name="__main__")""" % SLOT
+        t = time.time()
+        r = subprocess.run([sys.executable, "-c", code], env=self.env)
+        self.assertEqual(r.returncode, 128 + signal.SIGTERM)
+        self.assertLess(time.time() - t, 10)
+        self.assertIn("nothing", self.status())
+
+    def test_nohup_goes_on_working(self):
+        p = subprocess.Popen(["nohup", sys.executable, SLOT, "small", "sh", "-c", "echo +t >> log; sleep 1; echo -t >> log"],
+                             cwd=self.dir, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.starts("t")
+        p.send_signal(signal.SIGHUP)
+        self.assertEqual(p.wait(timeout=10), 0)
+        self.assertIn("-t", self.log())
+
+    def test_a_small_run_held_by_a_timing_goes_before_the_next_timing(self):
+        self.job("alone", "a"), self.starts("a")
+        self.job("small", "s"), self.queued("s")
+        self.job("alone", "b"), self.queued("b")
+        self.end("a")
+        self.starts("s")
+        self.held("b")
+        self.end("s")
+        self.starts("b")
+
+    def test_a_slots_folder_that_went_away_does_not_fail_a_run(self):
+        r = subprocess.run([sys.executable, SLOT, "small", "sh", "-c", 'rm -r "$M7_SLOTS"'], env=self.env)
+        self.assertEqual(r.returncode, 0)
 
     def test_a_run_inside_a_slot_uses_that_slot(self):
         me = '"%s" "%s" ' % (sys.executable, SLOT)
@@ -238,6 +298,7 @@ class Slots(Scratch):
 
 # Writes what it was asked and when, and what the real one leaves behind: the game.
 CARGO = r"""#!/bin/sh
+[ "$1" != --version ] || { echo "cargo ${CARGO_IS:-1.100.1} (0 2026-01-01)"; exit; }
 case "$*" in *wasm32*) n=web ;; *--ignored*) n=village ;; *test*) n=test ;; *) n=build ;; esac
 echo "+$n" >> "$LOG/log"
 echo "$n: $* | target ${CARGO_TARGET_DIR:-none} | home ${M7_HOME:-none} | snapshot ${M7_SNAPSHOT_AT_FRAME:-none} | slot ${M7_SLOT:-none} | warnings ${CARGO_BUILD_WARNINGS:-none}" >> "$LOG/asked"
@@ -267,6 +328,8 @@ class FullRound(Scratch):
                    CARGO_TARGET_DIR=self.dir + "/target", **env)
         env.pop("M7_HOME", None)
         r = subprocess.run([CHECK], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        if not os.path.exists(self.dir + "/asked"):
+            return r.returncode, r.stdout, {}
         with open(self.dir + "/asked") as f:
             return r.returncode, r.stdout, dict(l.split(": ", 1) for l in f.read().splitlines())
 
@@ -287,6 +350,11 @@ class FullRound(Scratch):
             self.assertIn("snapshot 999999", a)
             self.assertIn("slot full | warnings deny", a)
         self.assertIn("village", said)
+
+    def test_a_cargo_that_lets_warnings_pass_is_refused(self):
+        code, said, asked = self.check(CARGO_IS="1.96.1")
+        self.assertEqual((code, asked), (2, {}))
+        self.assertIn("1.97", said)
 
     def test_a_build_that_fails_ends_the_round(self):
         code, said, asked = self.check(FAIL="build")
