@@ -58,8 +58,8 @@ sheet, so any future near or far ground comes from the ground data, not from thi
 ## From far away
 
 Each part names a node `lighter_<part>` (its custom property `m7_lighter`), which stands where the
-part stands and is drawn in its place in the far view: from 350 m on `low`, 700 on `medium`, 900 on
-`high` (`loaded` in `assets/quality.json`). At a lens of 60 degrees (assumed) a pixel there is 0.56,
+part stands and is to be drawn in its place in the far view, once the game reads landmarks: from
+350 m on `low`, 700 on `medium`, 900 on `high` (`loaded` in `assets/quality.json`). At a lens of 60 degrees (assumed) a pixel there is 0.56,
 0.75 and, on 1,440 lines, 0.72 m.
 
 | Part | Triangles | From far | Left out |
