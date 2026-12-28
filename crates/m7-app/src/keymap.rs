@@ -162,6 +162,11 @@ pub fn fixed_typed(i: &bevy_egui::egui::InputState, f: Function) -> bool {
     bindings::keyboard().fixed(f).iter().any(pressed)
 }
 
+/// Whether an Alt key is held (Ctrl and Alt together are AltGr on Windows and Linux, which types).
+pub fn alt_held(input: &ButtonInput<KeyCode>) -> bool {
+    input.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
+}
+
 /// Whether the command modifier is held.
 pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
     input.any_pressed(cmd_keys())
@@ -670,6 +675,10 @@ impl Refusal {
                 Some(f) => format!("{} is fixed ({})", text_label(k), f.def().title),
                 None => format!("{} is kept free", text_label(k)),
             },
+            // (kept with the command modifier alone: Cmd-F)
+            Refusal::Held { key, by, .. } if by.acts_always() => {
+                format!("{} is fixed ({})", bind_text(Bind::cmd(key)), by.def().title)
+            }
             Refusal::Held { key, by, to } => {
                 let whose = if by.def().when.globe {
                     "the globe's".to_string()
@@ -791,7 +800,7 @@ impl KeyMap {
     /// Whether the command modifier is held as a modifier: a Ctrl or Cmd key that is bound
     /// on its own to a function (a Ctrl handbrake) does not count, so holding it does not
     /// turn R into Ctrl-R.
-    fn cmd_down(&self, input: &ButtonInput<KeyCode>) -> bool {
+    pub fn cmd_down(&self, input: &ButtonInput<KeyCode>) -> bool {
         cmd_keys()
             .into_iter()
             .any(|k| input.pressed(k) && self.owner(k).is_none())
@@ -812,11 +821,14 @@ impl KeyMap {
     /// Binding `b` pressed this frame, with its modifier. A plain binding of an editing key
     /// (`EDIT_KEYS`) does not fire with the command modifier held: Cmd-C (Ctrl-C) copies
     /// selected text in the game's panels (`egui_copy`) and must not also switch the camera.
+    /// Nor does one of a key the game keeps with the modifier (F: Cmd-F is the full screen).
     /// (Held functions, `holds`, are left alone: A still steers with Cmd held.)
     fn fires(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
         input.just_pressed(b.key)
             && self.modifier_fits(input, b)
-            && !(!b.cmd && EDIT_KEYS.contains(&b.key) && self.cmd_down(input))
+            && !(!b.cmd
+                && (EDIT_KEYS.contains(&b.key) || bindings::keyboard().fixed_with_cmd(b.key))
+                && self.cmd_down(input))
     }
 
     /// Any of the function's keys pressed this frame (`fires`; `skip`: keys that do not
@@ -1324,7 +1336,15 @@ mod tests {
         // The car's own control's second key is not an editing key: Cmd-J still works.
         input.press(K::KeyJ);
         assert!(m.just_pressed(&input, Function::CarControl, |_| false));
+        // F is the player's to give, and Cmd-F (Ctrl-F) the full screen's alone.
+        let mut own = KeyMap::default();
+        own.take_over(Function::Camera, 0, K::KeyF).unwrap();
+        assert!(own.take_over(Function::Car, 0, Bind::cmd(K::KeyF)).is_err());
+        input.press(K::KeyF);
+        assert!(!own.just_pressed(&input, Function::Camera, |_| false));
         let mut plain = ButtonInput::<KeyCode>::default();
+        plain.press(K::KeyF);
+        assert!(own.just_pressed(&plain, Function::Camera, |_| false));
         plain.press(K::KeyC);
         assert!(
             m.just_pressed(&plain, Function::Camera, |_| false),

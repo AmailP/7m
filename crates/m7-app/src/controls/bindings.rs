@@ -312,13 +312,19 @@ impl Bindings {
         self.reserved.iter().any(|r| r.1.contains(&k))
     }
 
-    /// The function `k` is fixed for, alone or with the command modifier, if that one acts
-    /// always: no layout has the key.
+    /// The function `k` alone is fixed for, if that one acts always: no layout has the key. (One
+    /// fixed with the command modifier leaves the key alone to the layouts, `fixed_with_cmd`.)
     pub fn always_fixed(&self, k: KeyCode) -> Option<Function> {
         let mut always = self.fixed.iter().filter(|(f, _)| f.acts_always());
         always
-            .find(|(_, keys)| keys.iter().any(|b| b.key == k))
+            .find(|(_, keys)| keys.contains(&k.into()))
             .map(|(f, _)| *f)
+    }
+
+    /// Whether `k` with the command modifier is fixed for a function that acts always.
+    pub fn fixed_with_cmd(&self, k: KeyCode) -> bool {
+        let mut always = self.fixed.iter().filter(|(f, _)| f.acts_always());
+        always.any(|(_, keys)| keys.contains(&Bind::cmd(k)))
     }
 
     /// Whether `k` is kept from the layouts: reserved, or fixed for a function that acts
@@ -961,6 +967,7 @@ mod tests {
             (F::Drawer, &[K::Tab]),
             (F::ControllerTab, &[K::F2]),
             (F::Telemetry, &[K::F3]),
+            (F::FullScreen, &[K::F11, K::KeyF]),
             (F::Quit, &[K::Escape]),
             (F::Accept, &[K::Enter, K::NumpadEnter]),
             (F::Back, &[K::Escape]),
@@ -996,14 +1003,17 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(3), &["F4-F11", "F13-F35"][..]),
+                (&json!(4), &["F4-F10", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
                 let want = approved.iter().find(|a| a.0 == f).map_or(&[][..], |a| a.1);
                 let keys: Vec<K> = b.fixed(f).iter().map(|b| b.key).collect();
                 assert_eq!(keys, want, "{f:?}: {RAISE}");
-                assert!(b.fixed(f).iter().all(|b| !b.cmd), "{f:?}");
+                // (the full screen's F alone, beside F11, which macOS takes for its desktop)
+                let cmd: Vec<K> = b.fixed(f).iter().filter(|b| b.cmd).map(|b| b.key).collect();
+                let of_f = if f == F::FullScreen { &[K::KeyF][..] } else { &[] };
+                assert_eq!(cmd, of_f, "{f:?}");
             }
         }
     }

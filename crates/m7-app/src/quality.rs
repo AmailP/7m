@@ -131,8 +131,8 @@ impl Preset {
         self.level().reach.loaded
     }
 
-    /// The most pixels the 3D views are drawn at together, each its share by area
-    /// (`views::share`); scaled up under the full-resolution HUD.
+    /// The most pixels the 3D views are drawn at together where the player chose no size
+    /// (`screen::SceneSize`), each its share by area (`views::share`); scaled up under the full-resolution HUD.
     pub fn pixel_cap(self) -> Option<u64> {
         self.level().pixels
     }
@@ -402,11 +402,9 @@ impl Graphics {
                 self.gov = Governor::default();
             }
         }
-        // (a choice in the drawer, auto included, starts afresh: the learned ceiling goes)
-        self.gov.ceiling = None;
-        self.saved_ceiling = None;
+        // (a choice in the drawer, auto included, starts afresh)
+        self.forget_learned();
         if self.persist {
-            forget_ceiling(&file());
             save(if self.auto {
                 "auto"
             } else {
@@ -414,9 +412,26 @@ impl Graphics {
             });
         }
     }
+
+    /// The ceiling learned goes: another choice of the level or of the scene's size.
+    pub fn forget_learned(&mut self) {
+        self.gov.ceiling = None;
+        self.saved_ceiling = None;
+        if self.persist {
+            forget_ceiling(&file());
+        }
+    }
 }
 
-/// The view settings chosen in the drawer: the graphics quality (`quality`) and the reverse
+/// What a ceiling was learned on, as it is saved: the adapter and the size chosen for the scene
+/// (`screen::SceneSize`). One of before `high` had a size of its own names the adapter alone,
+/// and is learned again.
+fn learned_on(adapter: &str, scene: crate::screen::SceneSize) -> String {
+    format!("{adapter}, scene {}", scene.name())
+}
+
+/// The view settings chosen in the drawer: the graphics quality (`quality`), the size the scene
+/// is drawn at and the full screen (`scene_size`, `full_screen`: `screen`) and the reverse
 /// view (`reverse_view`, `camera::ReverseView`).
 pub fn file() -> std::path::PathBuf {
     crate::paths::dirs().config.join("graphics.json")
@@ -591,6 +606,7 @@ fn govern(
     mut g: ResMut<Graphics>,
     adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
     mut ui: ResMut<crate::control::ControlUi>,
+    screen: Res<crate::screen::Screen>,
     windows: Query<&Window>,
     mut resized: MessageReader<bevy::window::WindowResized>,
     mut seen: Local<(u64, u64, u32)>,
@@ -610,7 +626,7 @@ fn govern(
                 .ok()
                 .and_then(|v| Preset::parse(&v))
                 .unwrap_or(p);
-            let (start, ceiling) = start_under(p, &a.name, g.saved_ceiling.as_ref());
+            let (start, ceiling) = start_under(p, &learned_on(&a.name, screen.scene), g.saved_ceiling.as_ref());
             info!(
                 "graphics: {} ({:?}, {:?}) -> quality {}{}",
                 a.name,
@@ -677,7 +693,7 @@ fn govern(
     if g.gov.ceiling != ceiling {
         if let (Some(c), Some(name), true) = (g.gov.ceiling, g.adapter.clone(), g.persist) {
             info!("graphics quality {} is not held here: auto stays under it", c.name());
-            save_ceiling(&file(), c, &name);
+            save_ceiling(&file(), c, &learned_on(&name, screen.scene));
         }
     }
 }

@@ -411,8 +411,10 @@ macOS may add when Finder opens the app, is ignored.
 | `--pad-debug` | log controller connections, raw axis changes and buttons |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
-| `--size WxH` | window size (default 1600x900) |
-| `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The quality's pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
+| `--size WxH` | window size (default 1600x900); a window, also where full screen was the last choice |
+| `--full-screen on\|off` | the game over the whole screen or in a window, this run (with `--bench` too; not for pictures) |
+| `--resolution auto\|720\|1080\|1440\|1800\|2160\|full` | how large the scene is drawn at most, this run, in lines of a 16:9 picture (`auto`: the quality level's `picture.pixels`); `full` for a picture above 3200x1800 drawn pixel for pixel |
+| `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |
@@ -594,7 +596,8 @@ refused and the toast says so. Desktop builds only. While the globe is open the 
 globe's (`globe::copy_place`, in the web build too), not the panels'. With the
 command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
 action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
-sound or Cmd-X work the car's own control. No new dependency.
+sound or Cmd-X work the car's own control; nor does a key the game keeps with the modifier
+(Cmd-F, the full screen: `Bindings::fixed_with_cmd`). No new dependency.
 
 The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
 dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
@@ -815,7 +818,8 @@ or Ctrl-R), and is another key than the one without. A file is refused, with its
 when it names a function or a key the game does not know; when one key gives two functions
 that can act at the same time (`Function::shares_a_control_with`: Space is the handbrake and
 the replay's play); when a layout has a key that is reserved, or fixed for a function that
-acts always (F1, Tab, Esc), with `Mod+` or without; when a function has two keys in one layout,
+acts always (F1, Tab, Esc), with `Mod+` or without (one fixed with `Mod+`, the full screen's
+`Mod+KeyF`, leaves the key alone to the layouts); when a function has two keys in one layout,
 or is there twice (the line is the second one's); when a function that acts only while driving, or
 one that takes a position, is under `fixed`; when a variant, of this build or another, holds
 anything but `layouts` of the file's names; or when the throttle, the brake or a steering direction
@@ -827,7 +831,7 @@ game's own fixed and reserved keys, whatever its own lists say, since the game a
 The game's default keys (`Function::defaults`), the keys it keeps (`keymap::is_fixed`) and the
 replay's (`keymap::is_replay_key`) come from this file. So do the keys of the places that act on a
 fixed key: `input.rs` (help, quit), `esc.rs`, `drawer.rs`, `telemetry.rs`, `globe.rs`,
-`snapshot.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
+`snapshot.rs`, `screen.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
 the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and `try_card.rs`, with
 `keymap::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
 help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a

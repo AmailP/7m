@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 3,
+  "revision": 4,
   "kind": "keyboard",
   "name": "Keyboard",
   "layouts": {
@@ -46,6 +46,7 @@
     "drawer": ["Tab"],
     "controller_tab": ["F2"],
     "telemetry": ["F3"],
+    "full_screen": ["F11", "Mod+KeyF"],
     "quit": ["Escape"],
     "accept": ["Enter", "NumpadEnter"],
     "back": ["Escape"],
@@ -73,7 +74,7 @@
     "globe_drive": ["Enter", "NumpadEnter"],
     "globe_source": ["Space"]
   },
-  "reserved": ["F4-F11", "F13-F35"],
+  "reserved": ["F4-F10", "F13-F35"],
   "settings": {
     "steer": {
       "turn_in_speed": 2.2,

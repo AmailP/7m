@@ -237,6 +237,11 @@ pub const PANELS: Section = Section {
             &[Act(Function::Screenshot)],
             "copy where you are, then pin notes",
         ),
+        Row {
+            keys: &[Fixed(Function::FullScreen)],
+            what: "full screen / window",
+            on: On::Quit,
+        },
         row(&[Fixed(Function::Help)], "this help"),
         Row {
             keys: &[Fixed(Function::Quit)],
@@ -1366,10 +1371,10 @@ mod tests {
                     .collect::<Vec<_>>()
             );
         }
-        // The README's size and above: the full type. 1280x720 is a step or more down.
+        // The README's size and above: the full type. 1280x720 is three steps down.
         assert_eq!(laid_out(1600.0, 900.0, &m).step, TYPE_STEPS[0]);
         assert_eq!(laid_out(1920.0, 1080.0, &m).step, TYPE_STEPS[0]);
-        assert_eq!(laid_out(1280.0, 720.0, &m).step, 11.5);
+        assert_eq!(laid_out(1280.0, 720.0, &m).step, 10.5);
         // With the default keys no row wraps at any of the three.
         for (w, h) in [(1280.0, 720.0), (1600.0, 900.0), (1920.0, 1080.0)] {
             let l = laid_out(w, h, &m);

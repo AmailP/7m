@@ -1509,7 +1509,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
+(telemetry), F11 and Cmd-F or Ctrl-F (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -2382,7 +2382,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | sky and light | painted sky and haze, flat colours (web, iPhone and iPad: painted sky, lit) | the real day's sky (web, iPhone and iPad: painted) | the real day's sky (web, iPhone and iPad: painted) |
 | sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
-| 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
+| 3D view drawn at most at, where you choose no size (scaled up under the HUD) | 1280x720 | 1920x1080 | 3200x1800 |
 | road scene loaded around the car | 350 m | 700 m | 900 m |
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
@@ -2391,8 +2391,21 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
 window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.
-When the window is within the cap (and always on `high`) the view is drawn straight into
-the window as before.
+When the window is within the cap the view is drawn straight into the window.
+
+**The size the scene is drawn at** is the row under it, "Scene drawn at most at (lines)":
+`auto` (the default) is the preset's own size in the table; 720, 1080, 1440, 1800 and 2160
+are as many pixels as a 16:9 picture of so many lines has (1800: 3200x1800), whatever the
+window's shape; `full` is every pixel of the window. A size you choose holds on every
+preset, also when `auto` quality steps down. On a large screen it is the setting that weighs
+most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
+`--resolution 1440` sets it for one run.
+
+**Full screen**: F11, or Cmd-F on a Mac and Ctrl-F elsewhere (a Mac usually keeps F11 for
+showing its desktop), or the drawer's "Window" row, or the window's own button. The game
+opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
+and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
+while notes are being taken: their pins are places on the picture.
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited
 by the work done for every pixel (on such a computer of about 2017 the game as released drew 18
@@ -2501,7 +2514,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the gamepad's figures as you set them (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the driving aids' figures as you set them (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the wheel's figures as you set them (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
-| graphics quality, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| graphics quality, the size the scene is drawn at, full screen, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |

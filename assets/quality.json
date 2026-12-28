@@ -26,7 +26,7 @@
     "lot": "near"
   },
   "high": {
-    "picture": { "pixels": null, "samples": 4, "setts": { "size": 1024, "samples": 16 }, "smoke": 160, "skid_marks": 3000 },
+    "picture": { "pixels": [3200, 1800], "samples": 4, "setts": { "size": 1024, "samples": 16 }, "smoke": 160, "skid_marks": 3000 },
     "light": {
       "sky": "real",
       "shadows": {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Full screen: F11 (Cmd-F on a Mac, Ctrl-F elsewhere), the drawer's "Window" row or `--full-screen on`. The game opens
+  as you left it.
+- The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
+  quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most
+  3200x1800, enlarged on a larger window or screen.
 - The globe opens above your car, which has a blue dot, near enough to see where you are, with
   no place chosen (it opened on the whole earth, or where you had left it). Cmd-C (Ctrl-C on
   Windows and Linux) copies the place chosen there, or the car's, as `38.026285, 14.027063`.

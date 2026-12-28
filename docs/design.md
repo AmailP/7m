@@ -2727,10 +2727,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   base exposure above. The
   glow is the 3D camera's, drawn before the HUD: text and panels never glow.
 - **The HUD over it.** Cameras drawing into one target share their picture only when
-  they agree on high dynamic range. At full quality the 3D camera draws straight into the
+  they agree on high dynamic range. Within the pixel cap the 3D camera draws straight into the
   window, so the HUD's and egui's cameras are made HDR with it (`camera::match_overlay_hdr`;
   otherwise each kept a picture of its own, never cleared, over a black scene); with the
-  3D view scaled into its own image (a lower quality's pixel cap) or no sky they stay as
+  3D view scaled into its own image (a window over the pixel cap) or no sky they stay as
   they were. Blending is
   unchanged: an sRGB target blends in linear light as the HDR one does, and the panels'
   colours over a given scene measure the same as before (a panel over a sky that the real
@@ -3017,11 +3017,14 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   look (full bake of 2026-12-19, over the limit of then); the open road 150-250 k. Scene
   pack 6's figures and today's limit are further down ("Budgets").
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
-  the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
-  (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
-  filtering). The HUD has its own 2D camera (`HudCamera`, the default UI camera, whose
+  the HUD camera's viewport, scaled down to the pixel cap at the same aspect
+  (`camera::view_size`): the preset's, or the size the player chose (`screen::SceneSize`).
+  `high` has a cap too since 28 December 2026, 3200x1800: over a screen of 6016x3384 a night
+  drive ran at 30 to 40 frames a second, in a window of 3200x1800 at 60 (one Mac, that
+  day's drives; 60 over the whole screen with the cap: not measured yet).
+  A full-size `ImageNode` under the Bevy UI shows the image (linear filtering). The HUD has its own 2D camera (`HudCamera`, the default UI camera, whose
   viewport ends above the telemetry panel), so it and egui stay at the window's
-  resolution. Without a cap, or with the view within it, `fit_view` points the 3D camera
+  resolution. With the view within the cap, `fit_view` points the 3D camera
   straight at the window (or the screenshot image) in the HUD's viewport, as before,
   saving the extra pass. The cameras on one target share one MSAA setting (a mismatch
   left the 3D view blank in screenshots); target and size changes mark the camera changed
@@ -3163,7 +3166,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   under half the floor (27.5 fps) steps down at once (two windows otherwise); a step down
   within two judged windows of a step up ends the tries from below and makes the preset
   that failed a ceiling (`Governor::ceiling`), saved in `graphics.json` with the
-  adapter's name (`ceiling`, `ceiling_adapter`) and applied on the next start
+  adapter's name and the size chosen for the scene (`ceiling`, `ceiling_adapter`) and applied on the next start
   (`start_under`); a choice in the drawer or another adapter forgets it. A machine like
   this one now spends about 17 s at the higher preset once (5 s hold, about 2 s of
   pipeline building, one 10 s window), and none on later starts.

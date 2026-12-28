@@ -194,6 +194,7 @@ mod road_view;
 mod run_hud;
 mod scene;
 mod scenery_view;
+mod screen;
 mod selftest;
 mod solar;
 mod sim;
@@ -671,6 +672,7 @@ fn run(args: Vec<String>) {
         screenshot.is_some() || bench.is_some(),
         screenshot.is_some(),
     );
+    let screen = screen::Screen::from_args(&args, tool_run, screenshot.is_some());
     // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
     // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
     // open|closed`; la Peperina's `--livery`, `--tyres`, `--engine`). Those of the
@@ -713,7 +715,7 @@ fn run(args: Vec<String>) {
             // window's inner size, and winit 0.30.13 on iOS then makes the UIWindow that size
             // instead of the screen's (`platform_impl/ios/window.rs` 505-520); borderless
             // fullscreen passes no size, and winit takes the screen's bounds. (Elsewhere a
-            // window of `--size`, 1600x900 by default.)
+            // window of `--size`, 1600x900 by default, which `screen` puts over the whole screen.)
             mode: if cfg!(target_os = "ios") {
                 WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
             } else {
@@ -754,6 +756,7 @@ fn run(args: Vec<String>) {
     .add_plugins(quality::QualityPlugin(std::sync::Mutex::new(Some(
         graphics,
     ))))
+    .add_plugins(screen::ScreenPlugin(screen))
     .configure_sets(
         Update,
         (
