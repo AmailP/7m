@@ -22,16 +22,22 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
 
 [mise](https://mise.jdx.dev) is another way to the tools; nothing needs it to build the game. `mise install` in the
 checkout installs what `mise.toml` names: Rust, GitHub's `gh`, and GDAL with its Python bindings and numpy, in a Python
-of its own (some 350 MB, from conda-forge). `mise.lock` pins the downloads of `gh` and GDAL by their checksums, for
-macOS, Linux and Windows; reading it takes mise 2026.9.16 or later. After a version is changed in `mise.toml`,
-`mise lock` writes the file again (Homebrew's mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh`
-comes from, and stops).
+of its own (some 350 MB, from conda-forge). Blender is named there too, but left out until it is asked for (below).
+`mise.lock` pins the downloads of `gh`, GDAL and Blender by their checksums, for macOS, Linux and Windows; reading it
+takes mise 2026.9.16 or later. After a version is changed in `mise.toml`, `mise lock` writes the file again (Homebrew's
+mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh` comes from, and stops).
 
 GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
 `mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). Without
 mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another GDAL
 may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
 height does.
+
+Blender is for `models/build.sh` ([The model files in the game](#the-model-files-in-the-game)).
+`mise run models` fetches the pinned Blender the first time (a download of 360 to 425 MB, 950 MB on the disk of a Mac)
+and runs the script with it; what follows goes to the script, so `mise run models --check` compares every model.
+`mise install blender` fetches it alone. Tried on macOS arm64 only, where every model came out the same, byte for byte;
+Blender has no build for Macs with Intel processors nor for Linux on arm64.
 
 Packages:
 
@@ -1443,7 +1449,8 @@ file has the variant the file was written with, in every paint (above): every pa
 has the same roof, every Peperina the same livery. The run's first lines say what each file
 gave and where a parked car is not the size of its kind's figures or over its budget.
 
-`models/build.sh` builds them with Blender 5.3.1:
+`models/build.sh` builds them with Blender 5.3.1, the `blender` on the path or the one `BLENDER` names (`mise run models`
+runs it with the pinned one, [above](#building-from-source)):
 
 ```sh
 models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt

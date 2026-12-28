@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- For developers: `mise run models` builds the models with the Blender they were made with, pinned in `mise.toml` and
+  `mise.lock`; `mise install` leaves it out.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
   the made-up area's files again. Its three height files are written once with that GDAL: the same heights, compressed otherwise.
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
