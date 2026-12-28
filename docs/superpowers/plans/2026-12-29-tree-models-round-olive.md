@@ -9,7 +9,7 @@ as kind 2 is from `cypress.glb`, and look as they do now.
 
 **Architecture:** A tree's file may have two materials, `foliage_<key>` (shaded from tree to tree) and `trunk`
 (not shaded); `TreeModel` holds triangles with their colour and whether they are shaded. Two Blender scripts,
-over one shared step for crown and trunk, write the code's own shapes 1 m tall. The code's shapes stay for a
+over one step for crown and trunk that only trees read (`models/trees/tree.py`), write the code's own shapes 1 m tall. The code's shapes stay for a
 set without the folder.
 
 **Tech stack:** Blender 5.3.1 (Python), POSIX sh, Rust (`m7-app`).
@@ -80,8 +80,9 @@ CHANGELOG and the design text, and Task 4 says how it is pictured all the same.
 - Runs go through `scripts/slot.py` (`small` targeted and model builds, `full` for `scripts/check.sh`, `alone` for timings);
   `M7_HOME` is a scratch folder; picture runs set `M7_SNAPSHOT_AT_FRAME=999999`.
 - `~/data/7m/bricks/busa-v12/v11` and `~/data/7m/busa` are read only.
-- No `.glb` that is there today changes by a byte. The cars' and the castle's `built.txt` do change, in their `in` lines alone:
-  `models/build.sh` and `models/shared/*.py` are inputs of every model.
+- No `.glb` that is there today changes by a byte. The cars' and the castle's `built.txt` do change once more, in their line for
+  `models/build.sh` alone. It is the last time for a new tree: from here on the script finds the trees by their folders and
+  names none, so a tree still to come changes no other model's list (the review's point; Task 2 holds it).
 - Nothing copied or traced, no image in a model. Every figure says its basis, and what is by eye says so.
 - Not touched: the join, `placed.rs`, `landmark_models.rs`, the code's shapes in `road_view::tree`.
 - No new dependency; LF line endings; `cargo fmt` only on code changed.
@@ -94,6 +95,7 @@ CHANGELOG and the design text, and Task 4 says how it is pictured all the same.
 3. A trunk without caps must not show its open top at either detail (Task 2, `the_trunk_ends_inside_the_crown`).
 4. A round tree of 2 m stands on the ground (Task 3's test at 2 m, and Task 4's picture).
 5. A folder with one of the three files, or none, draws the others from code (Task 3).
+6. A new folder under `models/trees/` changes no other model's `built.txt` (Task 2, `a_tree_is_in_no_other_models_list`).
 
 ---
 
@@ -139,13 +141,15 @@ pub(crate) const TRUNK: &str = "trunk";
 ### Task 2: The two models
 
 **Files:**
-- Create: `models/shared/tree.py`, `models/trees/{round,olive}/build/001-build.py`, `models/trees/{round,olive}/README.md`
+- Create: `models/trees/tree.py`, `models/trees/{round,olive}/build/001-build.py`, `models/trees/{round,olive}/README.md`
 - Written by the build: `models/trees/{round,olive}/built.txt`, `assets/overrides/ours/models/{round,olive}.glb`, every other `built.txt`
 - Written by `m7-overrides list`: `assets/overrides/ours/files.txt`
-- Modify: `models/build.sh` (`TREES="cypress round olive"`), `crates/m7-app/src/tree_models.rs` (`TREES`, tests),
+- Modify: `models/build.sh`: `TREES` is every folder `models/trees/<key>/` with a `build/001-build.py`, in the order of the names
+  (`known`, the build of all and `--check` follow it); `reads` gives `models/trees/tree.py` for a tree whose script names it.
+  Modify `crates/m7-app/src/model_files.rs` (`built_txt_holds_the_files`: that line for those trees), `crates/m7-app/src/tree_models.rs` (`TREES`, tests),
   `crates/m7-app/src/overrides.rs` (`our_own_cypress_is_read` and the counts in `the_given_folder_stands_for_every_set`)
 
-**Interfaces, produced** (`models/shared/tree.py`, read after `helpers.py`; the cypress's script does not use it and does not change):
+**Interfaces, produced** (`models/trees/tree.py`, read after `helpers.py`; the cypress's script does not use it and does not change):
 
 ```python
 def crown(part, at, r, flat, sides, rings, material): ...   # the code's `blob`: rings by angle from pole to pole, every other one turned half a side
@@ -166,14 +170,20 @@ chooses none. Corners are worked out in the game's axes and put into Blender's a
 - [ ] **Step 1: Failing tests** in `tree_models.rs`, for both files: 32 and 16 triangles; the materials' names and linear
   colours; nodes at the root's origin; flat faces that look outward (crown: from its middle; trunk: from the axis);
   `the_trunk_ends_inside_the_crown`: the trunk's top corners are inside every face of the crown, at both details.
+  And in `model_files.rs`, `a_tree_is_in_no_other_models_list`: `TREES` is the folders of `models/trees/`; `models/build.sh` holds
+  no tree's key; no list of a car or a landmark has a line under `models/trees/`, and a tree's has none there but its own
+  folder's and `tree.py`.
 - [ ] **Step 2: See them fail** (no file). Same command, filter `tree_model`.
 - [ ] **Step 3: Write the scripts and `build.sh`'s line; build twice** (`scripts/slot.py small mise run models round olive`):
   the two `.glb` are the same bytes both times.
 - [ ] **Step 4: Build everything** (`scripts/slot.py small mise run models`), then
   `scripts/slot.py small cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`.
-  `git status` shows no `.glb` modified, only the two new ones.
-- [ ] **Step 5: READMEs**: nodes, rings, counts, the basis of each figure and the table above with its limits.
-- [ ] **Step 6: Tests pass** (`tree_model overrides built_txt no_model_file`), and `cargo test -p m7-app --test model_sources`. **Commit.**
+  `git status` shows no `.glb` modified, only the two new ones, and each older `built.txt` differs in one line.
+  Then the check itself: a scratch copy of the olive's folder under another key, built by name, changes no other list; it is removed.
+- [ ] **Step 5: READMEs**: nodes, rings, counts, the basis of each figure, the table above with its limits, the trunk's radius at 3 m and 15 m
+  against the code's, and that the drawn olive ends at 0.902 of its recorded height.
+- [ ] **Step 6: Tests pass** (`tree_model overrides built_txt no_model_file`), and `cargo test -p m7-app --test model_sources`. **Commit**, and tell the
+  stream feat/landmarks-points-stage-2-landmarks-in-the-world what changed in `build.sh` (it edits it too; no wake).
 
 ### Task 3: Drawn as the code draws them
 
@@ -203,15 +213,15 @@ says which trees have a model, `CHANGELOG.md`; `README.md`'s picture only if it 
   kind 0 as 6 (and, for the second, sets the height to 2 m) at the head of `road_view::tree`; both pictures of a pair come
   from that same build. They are labelled as such.
 - [ ] **Step 3: Look at every picture**, put them in `~/.cache/7m-tree-kinds/`, and send them to the user through
-  feat/overrides-coordination. The look is not called done before the user's answer.
+  feat/overrides-coordination, with one line that says the olive ends a tenth under its recorded height, as in code. The look is not called done before the user's answer.
 - [ ] **Step 4: Measures**: `low_keeps_its_budget_round_real_places` at Arco with and without (it fails either way, over the limit
-  before this work: the two counts are reported); a brick's joining time and memory as in `docs/design.md`'s table, one
+  before this work: the two counts are reported, and that round trees up to 2.5 m go from 24 to 32 and from 10 to 16); a brick's joining time and memory as in `docs/design.md`'s table, one
   run each, `scripts/slot.py alone`.
 - [ ] **Step 5: Documents**, with those figures. **Commit.**
 - [ ] **Step 6: The coordinator reviews the code.** Findings are fixed with targeted runs.
 - [ ] **Step 7:** Merge stage 1's branch and main as they are then, `scripts/check.sh` once, last line `CHECK PASSED`. Report; no push.
 
-## Questions for the review
+## Review (feat/overrides-coordination, 29 December 2026)
 
-1. Low round trees: one shape with its trunk (choice 2). Agreed?
-2. The olive keeps the code's height, 0.902 of its record. Agreed, or is it to be asked of the user with the pictures?
+Nothing that must be fixed. Low round trees have one shape with its trunk: agreed. The olive keeps the code's height: agreed, named in
+the README and with the pictures. The one point asked for, that a new tree changes no other model's list, is in Task 2.
