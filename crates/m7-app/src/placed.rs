@@ -3,7 +3,7 @@
 //! (docs/superpowers/specs/2026-12-28-overrides-design.md, "What the game does with it"). What
 //! stands where is a place's file (`m7_scene::placed`), the part a model's (`landmark_models`).
 
-use crate::landmark_models::LandmarkPart;
+use crate::landmark_models::{LandmarkPart, Solid};
 use crate::layout::{Obstacle, ObstacleKind, Shape};
 use m7_scene::placed::{Part, Seat};
 use m7_scene::s2cell::xyz_of_latlon;
@@ -26,12 +26,17 @@ const STEP: f64 = 1e-4;
 const SIDE: f64 = 0.1;
 
 impl Stand {
-    /// A place about the part's foot, (east, up, north) of the model, in the frame.
-    fn put(&self, [east, up, north]: [f64; 3]) -> [f64; 3] {
+    /// A direction of the model, (east, up, north), in the frame.
+    fn way(&self, [east, up, north]: [f64; 3]) -> [f64; 3] {
         let (sin, cos) = self.turn.sin_cos();
         let (x, z) = (east, -north);
-        let [fx, fy, fz] = self.foot;
-        [fx + x * cos + z * sin, fy + up, fz - x * sin + z * cos]
+        [x * cos + z * sin, up, -x * sin + z * cos]
+    }
+
+    /// A place about the part's foot, (east, up, north) of the model, in the frame.
+    fn put(&self, p: [f64; 3]) -> [f64; 3] {
+        let ([x, y, z], [fx, fy, fz]) = (self.way(p), self.foot);
+        [fx + x, fy + y, fz + z]
     }
 }
 
@@ -54,37 +59,121 @@ pub(crate) fn stand(frame: &S2Frame, part: &Part, ground: &dyn Fn([f64; 2]) -> f
     }
 }
 
-/// The part's corners in the frame, three a triangle, with their colours (sRGB). `far`: those of
-/// its lighter version, where it has one.
-pub(crate) fn triangles(
-    part: &LandmarkPart,
-    at: &Stand,
-    far: bool,
-) -> (Vec<[f64; 3]>, Vec<[f32; 4]>) {
-    let drawn = part.drawn(far);
-    let corners = drawn.corners.iter().map(|p| at.put(p.map(f64::from)));
-    (corners.collect(), drawn.colours.clone())
+/// What is drawn of a part, in the frame: as `landmark_models::Drawn`, which says what the drawing
+/// owes to each.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Surface {
+    /// Three a triangle: x and z in the frame, y above the sea [m].
+    pub corners: Vec<[f64; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub colours: Vec<[f32; 4]>,
+    pub double_sided: Vec<bool>,
 }
 
-/// What a car hits of it: each side of each of its shapes, as a building's sides are taken, from
-/// the shape's foot there to its top.
+/// The part's triangles in the frame. `far`: those of its lighter version, where it has one.
+pub(crate) fn triangles(part: &LandmarkPart, at: &Stand, far: bool) -> Surface {
+    let drawn = part.drawn(far);
+    let corners = drawn.corners.iter().map(|p| at.put(p.map(f64::from)));
+    let way = |n: &[f32; 3]| at.way(n.map(f64::from)).map(|v| v as f32);
+    Surface {
+        corners: corners.collect(),
+        normals: drawn.normals.iter().map(way).collect(),
+        colours: drawn.colours.clone(),
+        double_sided: drawn.double_sided.clone(),
+    }
+}
+
+/// Two corners less than this apart are one [m]: a model's file has them as `f32`.
+const SAME: f64 = 0.001;
+
+/// How far past a side is looked for what stands behind it [m].
+const PAST: f64 = 0.01;
+
+/// The heights at which the side `a` to `b` of the shape `i` is the outside of the part [m over its
+/// zero]. A side inside another shape is no place a car can be: two stretches of a wall share the
+/// one between them. But it is inside only as far up and down as that shape goes; under its foot and
+/// over its top the side is still the wall's outside. (A thin shape is one line, and hides nothing.)
+fn outside(solids: &[Solid], i: usize, a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let k = PAST / d[0].hypot(d[1]);
+    let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+    let past = [mid[0] + k * d[1], mid[1] - k * d[0]];
+    let mut left = vec![[solids[i].foot, solids[i].top]];
+    for (j, o) in solids.iter().enumerate() {
+        if j != i && o.holds(a, SAME) && o.holds(b, SAME) && o.holds(past, 0.0) && !thin(o) {
+            let parts = |[lo, hi]: [f64; 2]| [[lo, hi.min(o.foot)], [lo.max(o.top), hi]];
+            left = left.into_iter().flat_map(parts).collect();
+            left.retain(|[lo, hi]| hi - lo > SAME);
+        }
+    }
+    left
+}
+
+/// Whether a shape is no thicker than the line of one side: four such lines round it would be hit
+/// up to three times as wide as it is drawn.
+fn thin(s: &Solid) -> bool {
+    s.middle().0 <= 2.0 * SIDE + SAME
+}
+
+/// The line along the middle of the thin shape `i`, with how far it reaches: half its thickness, as
+/// the game takes a wall, and a shelter's post as a point (`Layout::road`). An end is drawn in by as
+/// much, so that the shape is no longer than drawn either; but where another shape goes on from it
+/// at the same height the line runs to the joint, or a car that scrapes along the wall would catch
+/// on the ends.
+fn along(solids: &[Solid], i: usize) -> ([f64; 2], [f64; 2], f64) {
+    let s = &solids[i];
+    let (thick, [a, b]) = s.middle();
+    let r = 0.5 * thick;
+    let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let u = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    let end = |p: [f64; 2], way: f64| {
+        let at = |s: f64| [p[0] + s * way * u[0], p[1] + s * way * u[1]];
+        let on = |(j, o): (usize, &Solid)| {
+            j != i && o.holds(at(PAST), 0.0) && o.foot < s.top - SAME && s.foot < o.top - SAME
+        };
+        match solids.iter().enumerate().any(on) {
+            true => p,
+            false => at(-r),
+        }
+    };
+    let (a, b) = (end(a, -1.0), end(b, 1.0));
+    if (b[0] - a[0]).hypot(b[1] - a[1]) < SAME {
+        let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+        return (mid, mid, r);
+    }
+    (a, b, r)
+}
+
+/// What a car hits of it: the sides of its shapes that are the part's outside (`outside`), as a
+/// building's sides are taken, so 0.1 m proud of what is drawn; a shape no thicker than 0.2 m as one
+/// line of its own thickness (`along`). Heights are from the shape's foot there to its top.
+///
+/// What they cost a step of the physics in the world is not measured: it is owed by the change that
+/// puts them there (stage 2's second part).
 pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle> {
+    let solids = &part.solids;
     let mut out = Vec::new();
-    for s in &part.solids {
-        let seen = |p: &[f64; 2]| {
+    let mut line = |a: [f64; 2], b: [f64; 2], r: f64, y: [f64; 2]| {
+        let seen = |p: [f64; 2]| {
             let [x, _, z] = at.put([p[0], 0.0, p[1]]);
             [x, z]
         };
-        for (i, a) in s.outline.iter().enumerate() {
-            out.push(Obstacle {
-                shape: Shape::Segment {
-                    a: seen(a),
-                    b: seen(&s.outline[(i + 1) % s.outline.len()]),
-                    r: SIDE,
-                    y: [s.foot, s.top].map(|h| at.foot[1] + h),
-                },
-                kind: ObstacleKind::Wall,
-            });
+        let y = y.map(|h| at.foot[1] + h);
+        let (a, b) = (seen(a), seen(b));
+        let (shape, kind) = (Shape::Segment { a, b, r, y }, ObstacleKind::Wall);
+        out.push(Obstacle { shape, kind });
+    };
+    for (i, s) in solids.iter().enumerate() {
+        if thin(s) {
+            let (a, b, r) = along(solids, i);
+            line(a, b, r, [s.foot, s.top]);
+            continue;
+        }
+        for (k, &a) in s.outline.iter().enumerate() {
+            let b = s.outline[(k + 1) % s.outline.len()];
+            for y in outside(solids, i, a, b) {
+                line(a, b, SIDE, y);
+            }
         }
     }
     out
@@ -95,7 +184,7 @@ mod tests {
     use super::*;
     use crate::landmark_models::{
         tests::{castle, masonry},
-        Drawn, Solid,
+        Drawn,
     };
     use m7_scene::placed::Shown;
     use m7_scene::s2cell::Cell;
@@ -153,7 +242,7 @@ mod tests {
     fn the_long_walls_far_end_lands_where_it_was_surveyed() {
         let f = frame();
         let s = stand(&f, &part(WALL, 1.36, Seat::Ground), &|_| 0.0);
-        let (corners, _) = triangles(&of_castle("long_wall"), &s, false);
+        let Surface { corners, .. } = triangles(&of_castle("long_wall"), &s, false);
         let away = |p: &[f64; 3]| (p[0] - s.foot[0]).hypot(p[2] - s.foot[2]);
         // The wall is straight, 76.4 m from its foot to the middle of its far end.
         let end: Vec<_> = corners.iter().filter(|p| away(p) > 76.39).collect();
@@ -170,7 +259,8 @@ mod tests {
         // E 646438.869, N 5087188.012 by the lidar, through `survey/lidar.py`.
         let want = f.local_of(xyz_of_latlon(45.9226540, 10.8885663));
         let off = (got[0] - want[0]).hypot(got[1] - want[1]);
-        assert!(off <= 0.05, "{off} m off");
+        println!("the long wall's far end: {off} m off");
+        assert!(off <= 0.02, "{off} m off");
     }
 
     #[test]
@@ -183,7 +273,7 @@ mod tests {
         assert_eq!(s.foot, [at[0], 242.0, at[1]]);
         let s = stand(&f, &part(WALL, 90.0, Seat::Height(431.5)), &ground);
         assert_eq!(s.foot, [at[0], 431.5, at[1]]);
-        let (corners, _) = triangles(&hut(), &s, false);
+        let Surface { corners, .. } = triangles(&hut(), &s, false);
         let low = corners.iter().map(|p| p[1]).fold(f64::NAN, f64::min);
         assert_eq!(low, 431.5);
     }
@@ -196,6 +286,9 @@ mod tests {
             near: Drawn {
                 corners: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 0.0, 4.0]],
                 colours: vec![[0.5, 0.25, 0.125, 1.0]; 3],
+                // (up, east, and half way between south and up)
+                normals: vec![[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.6, -0.8]],
+                double_sided: vec![true],
             },
             lighter: None,
             solids: vec![Solid {
@@ -227,13 +320,219 @@ mod tests {
             assert_eq!((r, y), (0.1, [249.5, 253.0]));
         }
         // The triangle goes the same way, keeps its colours and still looks up.
-        let (p, colours) = triangles(&hut(), &at, false);
-        assert_eq!(colours, hut().near.colours);
+        let drawn = triangles(&hut(), &at, false);
+        assert_eq!(drawn.colours, hut().near.colours);
+        assert_eq!(drawn.double_sided, [true]);
+        // Its normals turn with it: up stays up, east is +Z now and south -X.
+        let ways = [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [-0.8, 0.6, 0.0]];
+        assert_eq!(drawn.normals.len(), 3);
+        for (n, w) in drawn.normals.iter().zip(ways) {
+            assert!((0..3).all(|k| (n[k] - w[k]).abs() < 1e-6), "{n:?}, {w:?}");
+        }
+        let p = drawn.corners;
         for (p, q) in p.iter().zip([want[0], want[1], want[2]]) {
             assert!(same([p[0], p[2]], q) && p[1] == 250.0, "{p:?}");
         }
         let [u, v] = [1, 2].map(|i| [p[i][0] - p[0][0], p[i][2] - p[0][2]]);
         assert!(u[1] * v[0] - u[0] * v[1] > 0.0, "it looks down");
+    }
+
+    /// A part of shapes alone: each its outline, its foot and its top.
+    fn of_shapes(shapes: &[(&[[f64; 2]], f64, f64)]) -> LandmarkPart {
+        let solid = |&(outline, foot, top): &(&[[f64; 2]], f64, f64)| Solid {
+            outline: outline.to_vec(),
+            foot,
+            top,
+        };
+        LandmarkPart {
+            solids: shapes.iter().map(solid).collect(),
+            ..hut()
+        }
+    }
+
+    /// A rectangle's outline.
+    fn block([e0, e1]: [f64; 2], [n0, n1]: [f64; 2]) -> [[f64; 2]; 4] {
+        [[e0, n0], [e1, n0], [e1, n1], [e0, n1]]
+    }
+
+    /// Where the frame's x is east and its -z north, and the foot at zero.
+    const HERE: Stand = Stand {
+        foot: [0.0; 3],
+        turn: 0.0,
+    };
+
+    /// The part's lines about its foot: their ends (east, north), their reach and their heights.
+    type Line = ([f64; 2], [f64; 2], f64, [f64; 2]);
+    fn lines(part: &LandmarkPart) -> Vec<Line> {
+        let line = |o: Obstacle| match o.shape {
+            Shape::Segment { a, b, r, y } => ([a[0], -a[1]], [b[0], -b[1]], r, y),
+            _ => panic!("{o:?}"),
+        };
+        obstacles(part, &HERE).into_iter().map(line).collect()
+    }
+
+    /// Whether two places are one, to the tenth of a millimetre.
+    fn one(p: [f64; 2], q: [f64; 2]) -> bool {
+        (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-4
+    }
+
+    /// The heights at which there is a line from `a` to `b`, or from `b` to `a`.
+    fn heights(of: &[Line], a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
+        let is = |l: &&Line| one(l.0, a) && one(l.1, b) || one(l.0, b) && one(l.1, a);
+        let mut y: Vec<_> = of.iter().filter(is).map(|l| l.3).collect();
+        y.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        y
+    }
+
+    #[test]
+    fn a_side_two_shapes_share_is_no_obstacle() {
+        // Two stretches of a wall 1 m thick, end to end.
+        let (west, east) = (block([0.0, 3.0], [0.0, 1.0]), block([3.0, 7.0], [0.0, 1.0]));
+        let hit = lines(&of_shapes(&[(&west, 0.0, 4.0), (&east, 0.0, 4.0)]));
+        let joint = ([3.0, 0.0], [3.0, 1.0]);
+        assert_eq!(heights(&hit, joint.0, joint.1), [[0.0; 2]; 0]);
+        assert_eq!(hit.len(), 6);
+        assert!(hit.iter().all(|l| l.2 == 0.1 && l.3 == [0.0, 4.0]));
+    }
+
+    #[test]
+    fn where_one_stretch_stands_higher_or_deeper_its_side_stays() {
+        let (west, east) = (block([0.0, 3.0], [0.0, 1.0]), block([3.0, 7.0], [0.0, 1.0]));
+        let joint = ([3.0, 0.0], [3.0, 1.0]);
+        for (w, e, left) in [
+            // (each reaches past the other at one end; the one past the other at both; neither)
+            ([-1.0, 3.0], [0.0, 5.0], vec![[-1.0, 0.0], [3.0, 5.0]]),
+            ([-1.0, 5.0], [0.0, 3.0], vec![[-1.0, 0.0], [3.0, 5.0]]),
+            ([0.0, 2.0], [3.0, 5.0], vec![[0.0, 2.0], [3.0, 5.0]]),
+        ] {
+            let hit = lines(&of_shapes(&[(&west, w[0], w[1]), (&east, e[0], e[1])]));
+            assert_eq!(heights(&hit, joint.0, joint.1), left, "{w:?}, {e:?}");
+            assert_eq!(hit.len(), 6 + left.len());
+        }
+    }
+
+    #[test]
+    fn a_side_inside_another_shape_is_no_obstacle_and_one_in_its_face_is() {
+        // A buttress built 0.5 m into a wall that runs west to east: its north side is in it.
+        let wall = block([0.0, 9.0], [0.0, 1.0]);
+        let buttress = block([4.0, 5.0], [-2.0, 0.5]);
+        let hit = lines(&of_shapes(&[(&wall, 0.0, 4.0), (&buttress, 0.0, 6.0)]));
+        assert_eq!(heights(&hit, [4.0, 0.5], [5.0, 0.5]), [[4.0, 6.0]]);
+        assert_eq!(hit.len(), 8);
+        // A shape laid over the wall's west end: its sides in the wall's own faces are still outside.
+        let end = block([0.0, 2.0], [0.0, 1.0]);
+        let hit = lines(&of_shapes(&[(&wall, 0.0, 4.0), (&end, 0.0, 4.0)]));
+        assert_eq!(heights(&hit, [0.0, 0.0], [2.0, 0.0]), [[0.0, 4.0]]);
+        assert_eq!(heights(&hit, [2.0, 0.0], [2.0, 1.0]), [[0.0; 2]; 0]);
+        // Two shapes that are one and the same hide nothing of each other.
+        let hit = lines(&of_shapes(&[(&wall, 0.0, 4.0), (&wall, 0.0, 4.0)]));
+        assert_eq!(hit.len(), 8);
+    }
+
+    #[test]
+    fn a_thin_shape_is_hit_as_wide_as_it_is_drawn() {
+        let post = block([1.0, 1.1], [2.0, 2.1]);
+        let [(a, b, r, y)] = lines(&of_shapes(&[(&post, 0.0, 3.0)]))[..] else {
+            panic!("not one line")
+        };
+        // (one place, as the contact takes a post)
+        assert!(a == b && one(a, [1.05, 2.05]) && (r - 0.05).abs() < 1e-9);
+        assert_eq!(y, [0.0, 3.0]);
+        // A plate, whichever way it stands, is no longer than drawn either.
+        for (plate, ends) in [
+            (block([0.0, 2.0], [0.0, 0.1]), [[0.05, 0.05], [1.95, 0.05]]),
+            (block([0.0, 0.2], [0.0, 2.0]), [[0.1, 0.1], [0.1, 1.9]]),
+        ] {
+            let hit = lines(&of_shapes(&[(&plate, 0.0, 3.0)]));
+            assert_eq!(heights(&hit, ends[0], ends[1]), [[0.0, 3.0]], "{hit:?}");
+            assert!(hit.len() == 1 && (hit[0].2 - ends[0][0]).abs() < 1e-9);
+        }
+        let pier = block([0.0, 0.25], [0.0, 0.25]);
+        assert_eq!(lines(&of_shapes(&[(&pier, 0.0, 3.0)])).len(), 4);
+    }
+
+    /// A thin wall of three stretches, with a bend of 20 degrees: the lines meet, as a car that scrapes
+    /// along them must not catch on an end. (`contact` takes ends less than 5 cm apart for one.)
+    #[test]
+    fn a_thin_walls_stretches_meet() {
+        let (sin, cos) = 20f64.to_radians().sin_cos();
+        // Half its thickness, and how far the corners of the bend lie along either stretch.
+        let (h, t) = (0.05, 0.05 * 10f64.to_radians().tan());
+        let (left, right) = ([4.0 - t, h], [4.0 + t, -h]);
+        let end = |side: f64| [4.0 + 2.0 * cos - side * h * sin, 2.0 * sin + side * h * cos];
+        let first = block([0.0, 2.0], [-h, h]);
+        let second = [[2.0, -h], right, left, [2.0, h]];
+        let third = [right, end(-1.0), end(1.0), left];
+        let part = of_shapes(&[(&first, 0.0, 1.0), (&second, 0.5, 2.0), (&third, 0.0, 1.0)]);
+        let hit = lines(&part);
+        assert_eq!(hit.len(), 3);
+        let near = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.025;
+        // (a line may run either way)
+        let ends = |l: &Line, p: [f64; 2]| near(l.0, p) || near(l.1, p);
+        for (l, joint) in [
+            (0, [2.0, 0.0]),
+            (1, [2.0, 0.0]),
+            (1, [4.0, 0.0]),
+            (2, [4.0, 0.0]),
+        ] {
+            assert!(ends(&hit[l], joint), "{joint:?}: {:?}", hit[l]);
+        }
+        let own = |l: &Line, p: [f64; 2]| one(l.0, p) || one(l.1, p);
+        assert!(own(&hit[0], [h, 0.0]), "its own end is as drawn");
+        // One over the other is no wall that goes on.
+        let over = of_shapes(&[(&first, 0.0, 1.0), (&second, 1.0, 2.0)]);
+        assert!(own(&lines(&over)[0], [2.0 - h, 0.0]));
+    }
+
+    /// Just outside each side of each of the castle's shapes, at every height it has, a car is in
+    /// the reach of an obstacle, or it would have to be inside another shape already.
+    #[test]
+    fn the_castles_obstacles_leave_no_way_in() {
+        let mut count = Vec::new();
+        for name in ["keep", "summit_tower", "ring_wall", "long_wall", "palace"] {
+            let part = of_castle(name);
+            let hit = lines(&part);
+            let sides: usize = part.solids.iter().map(|s| s.outline.len()).sum();
+            println!("{name}: {} obstacles, {sides} sides", hit.len());
+            assert!(hit.iter().all(|l| l.2 == SIDE), "{name}: a thin shape");
+            count.push((name, hit.len()));
+            let mut levels: Vec<f64> = part.solids.iter().flat_map(|s| [s.foot, s.top]).collect();
+            levels.sort_by(f64::total_cmp);
+            let levels = levels.windows(2).filter(|w| w[1] - w[0] > 0.002);
+            let levels: Vec<f64> = levels.map(|w| 0.5 * (w[0] + w[1])).collect();
+            for s in &part.solids {
+                for (i, a) in s.outline.iter().enumerate() {
+                    let b = s.outline[(i + 1) % s.outline.len()];
+                    let d = [b[0] - a[0], b[1] - a[1]];
+                    let long = d[0].hypot(d[1]);
+                    let steps = (long / 0.25).ceil();
+                    for k in 0..=steps as usize {
+                        let k = k as f64 / steps;
+                        let out = [d[1] * 0.05 / long, -d[0] * 0.05 / long];
+                        let p = [a[0] + k * d[0] + out[0], a[1] + k * d[1] + out[1]];
+                        for &h in levels.iter().filter(|h| (s.foot..=s.top).contains(*h)) {
+                            let at = |y: [f64; 2]| (y[0]..=y[1]).contains(&h);
+                            let inside = |o: &Solid| at([o.foot, o.top]) && o.outside(p) == 0.0;
+                            let hit = hit.iter().any(|l| at(l.3) && off(p, l.0, l.1) <= l.2);
+                            assert!(
+                                hit || part.solids.iter().any(inside),
+                                "{name}: a way in at {p:?}, {h} m up"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // (209 of the shapes' 244 sides: most stretches of a wall differ from the next in foot and in
+        // top, and what stands past the other is left, a piece of the one side and one of the other.)
+        let want = [
+            ("keep", 20),
+            ("summit_tower", 29),
+            ("ring_wall", 72),
+            ("long_wall", 47),
+            ("palace", 41),
+        ];
+        assert_eq!(count, want);
     }
 
     #[test]
@@ -249,8 +548,15 @@ mod tests {
         two.lighter = Some(Drawn {
             corners: vec![[0.0, 1.0, 0.0]; 3],
             colours: vec![[0.1, 0.2, 0.3, 1.0]; 3],
+            normals: vec![[0.0, 1.0, 0.0]; 3],
+            double_sided: vec![false],
         });
-        let want = (vec![[10.0, 251.0, 20.0]; 3], vec![[0.1, 0.2, 0.3, 1.0]; 3]);
+        let want = Surface {
+            corners: vec![[10.0, 251.0, 20.0]; 3],
+            normals: vec![[0.0, 1.0, 0.0]; 3],
+            colours: vec![[0.1, 0.2, 0.3, 1.0]; 3],
+            double_sided: vec![false],
+        };
         assert_eq!(triangles(&two, &at, true), want);
         assert_eq!(triangles(&two, &at, false), near);
         assert_eq!(obstacles(&two, &at).len(), 4);
@@ -262,7 +568,6 @@ mod tests {
         for name in ["ring_wall", "keep", "summit_tower", "long_wall", "palace"] {
             let part = of_castle(name);
             let hit = obstacles(&part, &s);
-            assert_eq!(hit.len(), 4 * part.solids.len(), "{name}");
             for p in masonry(name) {
                 let [x, y, z] = s.put(p);
                 let near = hit.iter().any(|o| match o.shape {
