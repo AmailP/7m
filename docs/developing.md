@@ -20,6 +20,19 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
     wayland-devel libxkbcommon-devel libX11-devel mesa-vulkan-drivers
 ```
 
+[mise](https://mise.jdx.dev) is another way to the tools; nothing needs it to build the game. `mise install` in the
+checkout installs what `mise.toml` names: Rust, GitHub's `gh`, and GDAL with its Python bindings and numpy, in a Python
+of its own (some 350 MB, from conda-forge). `mise.lock` pins the downloads of `gh` and GDAL by their checksums, for
+macOS, Linux and Windows; reading it takes mise 2026.9.16 or later. After a version is changed in `mise.toml`,
+`mise lock` writes the file again (Homebrew's mise on macOS from 2026.12.2 on: an earlier one cannot check where `gh`
+comes from, and stops).
+
+GDAL is for one script, which writes the [made-up area](../tools/made-up-area/README.md) again:
+`mise run made-up-area`. With the pinned GDAL the files come out the same, byte for byte (tried on macOS arm64). Without
+mise, run `python3 make.py` in `tools/made-up-area/` with any Python that has GDAL's bindings and numpy: another GDAL
+may compress the three GeoTIFFs otherwise, and then they and the two lists with their checksums change although no
+height does.
+
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`

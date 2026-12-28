@@ -10,7 +10,7 @@ make of it comes from these files alone: a new area needs no new build.
 | `lists/` | what is given beside them: the reviewed lists, the sources' descriptions, the rule files `osm-edits.json` and `open-rules.ron` |
 | `metadata/` | where the car starts in the village and in the hamlet: chosen for the game, given to no baker |
 | `expected.json` | what has to come of it: each house's tags, which blocks become houses, the start |
-| `make.py` | writes all of these but this text (GDAL's Python bindings, numpy); twice the same bytes |
+| `make.py` | writes all of these but this text: `mise run made-up-area`, with the GDAL that `mise.toml` pins; twice the same bytes ([without mise](../../docs/developing.md#building-from-source)) |
 
 What is in it, on purpose:
 

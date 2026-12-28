@@ -1,3 +1,10 @@
 [tools]
 rust = "1.100.1"
 github-cli = "2.98.0"
+# GDAL with its Python bindings and numpy, in a Python of its own: for tools/made-up-area/make.py.
+"conda:gdal" = "3.13.4"
+
+[tasks.made-up-area]
+description = "Write the made-up area's files again (tools/made-up-area/make.py)"
+dir = "tools/made-up-area"
+run = '"$(mise where conda:gdal)/bin/python" -I make.py'
