@@ -147,6 +147,17 @@ Each source file says in `drawn_from` what its figures were drawn from, as the r
 for the map's side is drawn on the map alone; one for the open side on the heights alone, or is our
 own.
 
+**What the wall asks of such a command** (read on main 22d184c6, after pull request #173 was merged
+and after this note was first sent). A baker's crate opens no file but through its door
+(`m7-inputs`): every file it reads is on a reviewed list with its checksum, its source and its
+licence, and has a form the door knows by its bytes. Every line of such a crate that reaches out of
+the program is recorded (`crates/m7-cells/tests/data/reaches_out.txt`), and so is every line of its
+manifest. `m7-open` has no reader of JSON. So the open side's command is more than a small one: the
+models and the override sources are inputs on a reviewed list of their own, the door learns the form
+of a `.glb`, and the catalogue is RON, not JSON. A folder that passes the bakers by has none of this
+to do: `metadata/` is already known to `m7-metadata`, the set's check, the fetcher, the packer and
+the publisher. That is the weight of the first point under "Open, for the owner".
+
 ## What the game does with it
 
 For one brick, in this order:
@@ -569,10 +580,11 @@ the browser, which downloads no brick yet.
 
 ## Open, for the owner
 
-- **The models' folder.** `open/overrides/models/` keeps one reader and one catalogue, and `open/`'s
-  licence must then say it holds work of our own. A folder `models/` beside the three fits a library
-  that overrides nothing, and is a fourth folder for every tool. `metadata/` fits our own models and
-  cannot hold the castle.
+- **The models' folder.** `open/overrides/models/` keeps one reader and one catalogue; `open/`'s
+  licence must then say it holds work of our own, and the models come in through the CC baker's
+  door, on a reviewed list ("What the wall asks of such a command"). A folder `models/` beside the
+  three fits a library that overrides nothing, and is a fourth folder for every tool. `metadata/`
+  fits our own models and has every tool already; it cannot hold the castle, which was measured.
 - **The licence of a model measured on a lidar.** Whether figures read in CC BY data make the model
   CC BY.
 - **Shapes judged from our own photographs.** The castle's merlons, openings and colours and the
