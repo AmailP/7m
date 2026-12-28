@@ -4,7 +4,7 @@ This covers the baked real-road scenes, not the game's code. The code is under t
 Apache 2.0 licence (see the README).
 
 The scenes come as scene bricks: in the scene pack (in every release package) and online. A
-set of them has three folders, each with its own licence file, which says what was changed:
+set of them has three folders, and may have a fourth, each with its own licence file, which says what was changed:
 
 - **`osm/`**, the map: roads, railway, coastline, water, buildings, walls, land cover, bridges,
   tunnels and places, with their tags. It holds data from OpenStreetMap and from nothing else,
@@ -15,8 +15,11 @@ set of them has three folders, each with its own licence file, which says what w
   with nothing from the map in it.
 - **`metadata/`**, what we chose for the game ourselves (where a car starts, where a ground of
   the game's own stands), under the licence of the game's code.
+- **`overrides/`**, what the game puts over the bricks when it draws them, in three parts with terms of their own:
+  `osm/` for what is drawn on the map (ODbL 1.0), `open/` for what is read in open data (its sources' licences) and
+  `ours/` for our own work (the licence of the game's code). So far it holds one model of ours, a cypress.
 
-The game puts the three together when it draws a place. Nothing it makes that way is stored
+The game puts them together when it draws a place. Nothing it makes that way is stored
 or passed on.
 
 ## Sources and credits

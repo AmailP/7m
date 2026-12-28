@@ -3687,6 +3687,41 @@ reach of the side roads).
     spot (`each_view_has_its_own_detail_of_the_same_bricks`). Skid marks off the road are laid on
     the near ground, so far behind the car they can stand up to 1.5 m over the mid one. The
     detail follows the car, not the camera: a camera set down elsewhere sees the mid detail.
+  - *Cypresses (`models/trees/cypress/`, `road_view::tree`, kind 2).* Where the set of bricks has the model
+    `overrides/ours/models/cypress.glb`, the near crown is its six-sided spindle: rings
+    at 0.03, 0.30 and 0.70 of tree height with radii of 0.045, 0.075 and 0.050 of height,
+    then a point at full height (30 triangles). Without it, it is the cone built in code, 0.26 of tree height
+    across at the foot (6 triangles). The model's width comes from seven cypresses on Arco's castle rock,
+    measured by eye in a contributor's photograph (24 December 2026, 120 mm
+    equivalent, about 850 m away): 16-19 m tall, 0.12-0.21 of their height across, about 0.15 in
+    the middle. The foot and shoulder, and the level of the widest ring, are visual
+    estimates from the same photograph. The Province of Trento's LiDAR PAT 2014 / 2018
+    (0.5 m, CC BY 4.0) is a cross-check on width: for 52 likely cypress tops on the rock,
+    the median equivalent crown radius (from the area above 0.60 of each tree's height)
+    is 0.076 of its height (median radius 1.18 m; coarse cells tend to overstate it).
+    Mid detail keeps the cone's base level (0.08 of height) but takes the new width
+    and five sides: five triangles instead of six. Bricks hold a tree's place, kind and height,
+    not a finished crown, so the shape needs no bake.
+  - *What the overrides cost (28 December 2026).* The cypress's model is the one file there is, 4 kB, so these
+    are a floor to measure later stages against. Arco, bricks of format v12, `--at Arco`, 1600x900 offscreen, 600 frames, one run each
+    on an Apple M5 Max (128 GB, macOS 27.2.1) with no build beside it, though other programs kept the
+    load average at 8-10:
+
+    | | `low` without | `low` with | `high` without | `high` with |
+    |---|---:|---:|---:|---:|
+    | a brick joined, mean of four at once [ms] | 2824 | 2882 | 2899 | 2956 |
+    | the slowest of the four [ms] | 3802 | 3870 | 3892 | 3970 |
+    | the world opened [s] | 4.05 | 4.11 | 4.15 | 4.22 |
+    | start to picture [s] | 14.17 | 13.89 | 15.57 | 16.12 |
+    | peak memory footprint [MB] | 4847 | 4801 | 8998 | 8954 |
+    | largest resident size [MB] | 3638 | 3739 | 4498 | 4444 |
+
+    The joins took 2 % longer with the file in both pairs, and the memory went either way. One run each does not tell
+    2 % from chance, and joining does not read the overrides but for one checksum. The frame rate of these runs
+    (259-371 a second on `low`, 136-186 on `high`) swings more within a run than between two, so it says only that both are far over 60.
+    Triangles: from the heaviest view within 500 m of Arco `low` draws 1,164,160 with the model and 1,163,762 without,
+    398 more; that is over `low`'s limit of 450,000 either way in this set (`low_keeps_its_budget_round_real_places`). On `high` they were not counted;
+    247 cypresses stand within its 900 m of the start, 24 triangles more each, so at most 5,928 more (worked out).
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules

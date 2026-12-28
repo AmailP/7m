@@ -34,7 +34,10 @@ fn watch(mut w: ResMut<Watch>, sim: Res<SimRes>, time: Res<Time<Real>>) {
     match overrides::look_again(&world.root) {
         Ok(true) => info!("overrides: {} changed: read again", folder.display()),
         Ok(false) => {}
-        Err(e) => warn!("overrides: {}: {e}: what was read of it before stays", folder.display()),
+        Err(e) => warn!(
+            "overrides: {}: {e}: what was read of it before stays",
+            folder.display()
+        ),
     }
 }
 
@@ -57,10 +60,14 @@ mod tests {
         let mut w = World::new();
         // (at the village by the road, among the trees)
         let mut sim = crate::road_bricks_tests::in_world(&root, None);
-        sim.place(0, &crate::world_folders::VILLAGES[0].to_lowercase()).unwrap();
+        sim.place(0, &crate::world_folders::VILLAGES[0].to_lowercase())
+            .unwrap();
         let t0 = std::time::Instant::now();
         while sim.world_place.is_some() || sim.world_hold {
-            assert!(t0.elapsed().as_secs() < WAIT_S, "the ground there was not read");
+            assert!(
+                t0.elapsed().as_secs() < WAIT_S,
+                "the ground there was not read"
+            );
             sim.advance(0.0, &Default::default());
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -78,27 +85,42 @@ mod tests {
         let red = |c: &[f32; 4]| c[0] > 0.3 && c[1] == 0.0 && c[0] == c[2];
         let blue = |c: &[f32; 4]| c[2] > 0.3 && c[0] == 0.0 && c[1] == 0.0;
         let count = |w: &mut World, of: &dyn Fn(&[f32; 4]) -> bool| -> usize {
-            let shown: Vec<Handle<Mesh>> = w.query_filtered::<&Mesh3d, With<ViewEntity>>().iter(w).map(|m| m.0.clone()).collect();
+            let shown: Vec<Handle<Mesh>> = w
+                .query_filtered::<&Mesh3d, With<ViewEntity>>()
+                .iter(w)
+                .map(|m| m.0.clone())
+                .collect();
             let meshes = w.resource::<Assets<Mesh>>();
-            let colours = shown.iter().filter_map(|h| match meshes.get(h)?.attribute(Mesh::ATTRIBUTE_COLOR) {
-                Some(VertexAttributeValues::Float32x4(c)) => Some(c.iter().filter(|c| of(c)).count()),
-                _ => None,
+            let colours = shown.iter().filter_map(|h| {
+                match meshes.get(h)?.attribute(Mesh::ATTRIBUTE_COLOR) {
+                    Some(VertexAttributeValues::Float32x4(c)) => {
+                        Some(c.iter().filter(|c| of(c)).count())
+                    }
+                    _ => None,
+                }
             });
             colours.sum()
         };
         let until = |w: &mut World, what: &str, done: &dyn Fn(&mut World) -> bool| {
             let t0 = std::time::Instant::now();
             while !done(w) {
-                assert!(t0.elapsed().as_secs() < WAIT_S, "{what}: {} chunks shown", w.resource::<WorldView>().shown());
+                assert!(
+                    t0.elapsed().as_secs() < WAIT_S,
+                    "{what}: {} chunks shown",
+                    w.resource::<WorldView>().shown()
+                );
                 w.run_system_cached(crate::world_view::show).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         };
-        until(&mut w, "the first model is not drawn", &|w| count(w, &red) > 0);
+        until(&mut w, "the first model is not drawn", &|w| {
+            count(w, &red) > 0
+        });
         assert_eq!(count(&mut w, &blue), 0);
         // (a second goes by between two looks)
         let look = |w: &mut World| {
-            w.resource_mut::<Time<Real>>().update_with_duration(std::time::Duration::from_millis(1100));
+            w.resource_mut::<Time<Real>>()
+                .update_with_duration(std::time::Duration::from_millis(1100));
             w.run_system_cached(watch).unwrap();
         };
         let drawn = |w: &World| w.resource::<WorldView>().shown();
@@ -106,14 +128,21 @@ mod tests {
         let before = overrides::generation();
         look(&mut w);
         w.run_system_cached(crate::world_view::show).unwrap();
-        assert!(drawn(&w) > 0 || overrides::generation() != before, "nothing changed, and the chunks went");
+        assert!(
+            drawn(&w) > 0 || overrides::generation() != before,
+            "nothing changed, and the chunks went"
+        );
         round_model(&root, [0.0, 0.0, 0.8, 1.0]);
         look(&mut w);
-        until(&mut w, "the second model is not drawn", &|w| count(w, &blue) > 0 && count(w, &red) == 0);
+        until(&mut w, "the second model is not drawn", &|w| {
+            count(w, &blue) > 0 && count(w, &red) == 0
+        });
         std::fs::write(root.join("overrides/ours/models/round.glb"), "no model").unwrap();
         look(&mut w);
         w.run_system_cached(crate::world_view::show).unwrap();
-        until(&mut w, "a broken file took the model away", &|w| count(w, &blue) > 0);
+        until(&mut w, "a broken file took the model away", &|w| {
+            count(w, &blue) > 0
+        });
         assert_eq!(count(&mut w, &red), 0);
         std::fs::remove_dir_all(root).unwrap();
     }

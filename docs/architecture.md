@@ -58,7 +58,7 @@ The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) 
 ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
-A set of bricks has a third folder, `metadata/`, which passes both bakers by:
+A set of bricks has a third folder, `metadata/`, which passes both bakers by (and a fourth, below):
 
 ```
 assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
@@ -69,13 +69,28 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
+| `overrides/` | source files the game puts over the bricks when it draws them: today the cypress's model | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` the sources', `ours/` the game's own code's |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
 it: a start names its place by the plain name and a point near it. It holds `starts/` and `grounds/` (a file for each level-5 cell with any); another
 kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
 a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
-The game reads the three folders of format v12 and nothing else: a set of an older format is refused by name.
+
+The fourth folder, `overrides/`, passes the bakers by too ([design note](superpowers/specs/2026-12-28-overrides-design.md)):
+
+```
+assets/overrides/ --> m7-overrides put --> overrides/ --> the game (world_fetch, world_store, overrides)
+```
+
+It has three parts, `osm/`, `open/` and `ours/`, one for each group of licences, so that no file mixes two. Nothing
+is baked: the game reads the source files themselves, and reads them again when they change in a folder on this disk.
+Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
+listed; the names, the lists and the checks are `m7_scene::overrides`. So far the folder holds one file,
+`ours/models/cypress.glb`. A set without the folder is whole and is drawn from code. No baker names the folder and no
+program has a file of it compiled in (a test of `walls.rs` holds both).
+
+The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
 
 `osm/` holds what the map says and no more: no width by class, no junction, no triangle. The game applies the rules in
 the join (`m7_scene::join`), in this order for one brick:
@@ -191,7 +206,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -210,7 +225,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -378,8 +393,16 @@ Points that hold the design together:
   the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
-  into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
-  passes them to the shared model reader; they do not enter `model_files`' embedded assets.
+  into tracked GLBs under `assets/overrides/ours/models/`, which is no part of `model_files`' library: they
+  reach the game with a set of bricks.
+- **A kind of tree is drawn from the model its set has.** `overrides` reads `models/<kind>.glb` of a set's
+  `overrides/` through `tree_models` and the shared `models::read`, once for each set, and names what does not
+  read in the log. A brick's picture holds a tree as a record; where the records are drawn
+  (`world_view::whole_read`, `cut_read`) the set's models are in force for that thread
+  (`road_view::with_overrides`), and `road_view::tree` takes the model of the tree's kind or, without one, builds the
+  shape in code. The lot and every picture that is not of a set's bricks never enter that scope. `overrides_watch` looks at
+  the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
+  its chunks anew. The bricks stay joined.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
   `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
   file is in no program: the tests read it from disk. It is
