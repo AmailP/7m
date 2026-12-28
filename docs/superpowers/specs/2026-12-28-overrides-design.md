@@ -511,18 +511,18 @@ review. Each reports the triangles and the frame rate at Arco on `low`.
    models alone; the library and the catalogue in a set; `overrides/` known to the set's check, the
    fetcher, the packer and the publisher; the game draws the cypress from the library where the set
    has one. Takes the place of pull request #172.
-2. **Trees by rule.** Odds by area; listed trees through the join's clearance; the rock's list. The
-   made-up area has both.
-3. **Placed models, seen only.** The castle's parts on their places; the map's side, `replaced`; the
+2. **Placed models, seen only.** The castle's parts on their places; the map's side, `replaced`; the
    level-9 record, with the parts shown from far and the rock's ground kept sharp there (drawn
    only).
+3. **Trees by rule.** Odds by area; listed trees through the join's clearance; the rock's list. The
+   made-up area has both.
 4. **What a car hits.** Solid shapes in a model, on something that stands by a road.
 5. **The ground reshaped.** Heights in an outline and faces, laid before the roads, drawn and
    driven; the cliff under Arco's castle; driving tests on the made-up hillside.
 
 Left for later, in this form: the other kinds of trees, mixes and libraries by kind of country,
 building looks, Castel di Tusa's castle, Torre Selichente and the canopy on the Lampare (the page's
-steps 1 to 3, which are stage 3's format with other files), what a road is like along a stretch, and
+steps 1 to 3, which are stage 2's format with other files), what a road is like along a stretch, and
 the browser, which downloads no brick yet.
 
 ## The page's four questions, as proposed here
