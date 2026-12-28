@@ -33,7 +33,6 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/world_store.rs", "pump_round", WORLD),
     ("m7-app/world_store.rs", "read_round", WORLD),
     ("m7-app/world_view.rs", "start", WORLD),
-    ("m7-app/world_bricks.rs", "bake_road_with", TOOL),
 ];
 
 const WORLD: &str =
@@ -44,8 +43,6 @@ const DOWNLOAD: &str = "only after a download, which a browser has not yet (`wor
 const TOP: &str = "only with pictures from above in a folder of bricks, or the tool that makes them";
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
-const TOOL: &str =
-    "a tool's option (--zip-bricks and the like), which the page does not pass on (`web::OPTIONS`)";
 
 /// The lines of `text` that the browser build has: without the items under `#[cfg(test)]`
 /// and `#[cfg(not(... "wasm32" ...))]`. An item ends where the source's layout ends it: a

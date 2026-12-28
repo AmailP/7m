@@ -3113,7 +3113,7 @@ mod tests {
     /// its asphalt and concrete are drawn at the deck's middle, the sea off its edge.
     #[test]
     fn lot_brick_is_in_the_picture_from_above() {
-        let b = crate::world_bricks::regions(crate::lot_brick::tests::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap().clone();
+        let b = crate::world_bricks::regions(crate::lot_brick::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap().clone();
         let piece = b.full(b.lot.as_ref().unwrap().home).unwrap().placed.clone().expect("the platform's sections").1.pieces[0].0.clone();
         let o = piece.outline;
         // (the colour at a point of the lot's own metres, in the picture of its tile)
@@ -3143,7 +3143,7 @@ mod tests {
     /// same target as the lot scene.
     #[test]
     fn lot_brick_triangles() {
-        let b = crate::world_bricks::regions(crate::lot_brick::tests::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap().clone();
+        let b = crate::world_bricks::regions(crate::lot_brick::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap().clone();
         let brick = b.lot.as_ref().unwrap().home;
         let placed = b.full(brick).unwrap().placed.clone().expect("the platform's sections").1;
         let baked = placed.pieces[0].0.clone();
@@ -3231,7 +3231,7 @@ mod tests {
             ResMut<'w, Assets<Mesh>>,
             ResMut<'w, Assets<StandardMaterial>>,
         );
-        let at = crate::lot_brick::tests::placement(crate::lot_brick::tests::here());
+        let at = crate::lot_brick::placement(crate::lot_brick::here());
         let lot = Layout::parking_lot();
         let terrain = lot.terrain();
         let courses = crate::courses::courses(lot.lot_cones);
@@ -3527,7 +3527,7 @@ mod tests {
                 "the deck at sea in a world",
                 || {
                     Some(crate::deck_tests::sim_at(
-                        Some(crate::lot_brick::tests::placement(crate::lot_brick::tests::here())),
+                        Some(crate::lot_brick::placement(crate::lot_brick::here())),
                         crate::cars::CarKind::Scheggia,
                         Layout::parking_lot().spawn.0,
                         0.0,

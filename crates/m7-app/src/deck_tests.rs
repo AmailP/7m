@@ -10,7 +10,7 @@ use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
 use crate::course_run::{self, step, Frame, Runs};
 use crate::courses::{Phase, Place};
-use crate::lot_brick::tests::{elsewhere, here, open, placement};
+use crate::lot_brick::{elsewhere, here, open, placement};
 use crate::lot_brick::{Placement, DECK_CENTRE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::TestYard;

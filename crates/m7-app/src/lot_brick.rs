@@ -260,7 +260,10 @@ pub fn region(w: &crate::world_store::World) -> Option<String> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub(crate) use tests::{elsewhere, here, open, placement};
+
+#[cfg(test)]
+mod tests {
     use super::*;
     use crate::layout::Layout;
     use crate::world_folders::area;
@@ -336,8 +339,8 @@ pub(crate) mod tests {
 
     /// Where the game's own file puts the lot.
     fn todays() -> [f64; 2] {
-        let text = include_bytes!("../../../assets/metadata/grounds/lot.json");
-        m7_scene::metadata::grounds_of(text).unwrap().into_iter().find(|g| g.name == LOT).unwrap().at
+        let text = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/metadata/grounds/lot.json")).unwrap();
+        m7_scene::metadata::grounds_of(&text).unwrap().into_iter().find(|g| g.name == LOT).unwrap().at
     }
 
     /// A point in another part of the earth, near a corner of its brick, so that the lot lies on four, its
