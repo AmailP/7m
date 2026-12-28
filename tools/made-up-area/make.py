@@ -3,7 +3,8 @@
 
 Nothing here is a real place, and no program holds a word or a number of it: what the bakers and the
 game make of it they make from these files (README.md). Written with GDAL's Python bindings and numpy.
-`python3 make.py`, in this folder, writes everything but README.md again.
+`mise run made-up-area` writes everything but README.md again, with the GDAL that mise.toml pins. So does
+`python3 make.py`, in this folder, with a GDAL of your own; it may compress the heights otherwise.
 """
 import hashlib
 import json

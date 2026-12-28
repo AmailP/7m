@@ -11,7 +11,7 @@ make of it comes from these files alone: a new area needs no new build.
 | `metadata/` | where the car starts in the village and in the hamlet: chosen for the game, given to no baker |
 | `overrides/` | what the game puts over the bricks here: a landmark's model and its place (`open/`), and the house of the map it takes the place of (`osm/`). Given to no baker, and in no baked set yet |
 | `expected.json` | what has to come of it: each house's tags, which blocks become houses, the start |
-| `make.py` | writes all of these but this text (GDAL's Python bindings, numpy); twice the same bytes |
+| `make.py` | writes all of these but this text: `mise run made-up-area`, with the GDAL that `mise.toml` pins; twice the same bytes ([without mise](../../docs/developing.md#building-from-source)) |
 
 What is in it, on purpose:
 

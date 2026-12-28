@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
+  the made-up area's files again. Its three height files are written once with that GDAL: the same heights, compressed otherwise.
 - For developers: `models/build.sh` builds the slender cypress as a tracked GLB; the game does not draw it yet.
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
   car is to hit and a lighter version of each part for far away; the game does not draw it yet.

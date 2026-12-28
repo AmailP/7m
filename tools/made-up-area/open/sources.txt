@@ -1,4 +1,4 @@
 # The files of this folder: path, SHA-256, bytes, source, licence, origin (tabs between).
-area/ground/heights.tif	8e94192813e5209e4e4ff40193f4ec20c95f7ea4c0efee1f9396a267962c50cb	45663	Made-up heights	CC BY 4.0	tools/made-up-area/make.py
-area/surface/heights.tif	48aa4d3bc850684732a6a990a426406def6c04c4b55ea8174ff9ed5925cc381c	46927	Made-up heights	CC BY 4.0	tools/made-up-area/make.py
-coarse/posts.tif	aa4b9fa06a954e901491cef6028b6fda26b9ccb10e2c440d785d7217b732a1af	21662	Made-up heights	CC BY 4.0	tools/made-up-area/make.py
+area/ground/heights.tif	5090ad8aa899360a2d7b7afcc105627aa8c4b6adcc0cf482149eae60c0d2863c	41248	Made-up heights	CC BY 4.0	tools/made-up-area/make.py
+area/surface/heights.tif	0e16d1b50cfdb5c262acafff346359afcc09b060fe881220a9923ff5c8851a11	42510	Made-up heights	CC BY 4.0	tools/made-up-area/make.py
+coarse/posts.tif	9093f382e4b124c3149571d62da58eb7f9ad597d8e844d0d105708ee71f4d677	20765	Made-up heights	CC BY 4.0	tools/made-up-area/make.py
