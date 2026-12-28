@@ -631,7 +631,7 @@ Points that hold the design together:
   (`world_store::take_in`) and the dive starts once `world_view` has drawn it. Every read of an open world goes by its own folder
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
-  (`globe_world::list` → `world_bricks::regions` → `list_bricks`, its map's pictures from the lists beside them): every brick's tiles,
+  (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
   on this disk. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks. The game

@@ -571,34 +571,6 @@ pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patc
     crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
 }
 
-#[cfg(test)]
-/// The water of brick `road` over cell `c` seen from above, as an object: its lakes'
-/// surfaces (`lakes_from`) and, where the scene has a sea, the sea's level under the whole
-/// cell (the land above it covers it, as in the game). From the brick alone.
-pub(crate) fn waters_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
-    let (origin, r) = (build_origin(f, c), reference_of(f, c));
-    let mut b = lakes_from(road, origin);
-    crate::meshes::with_origin(origin, || {
-        if road.scene.has_sea() {
-            let (bb, y) = (f.bbox(c), road.scene.sea_level);
-            let v = |x: f64, z: f64| road_view::v3(x, y, z);
-            b.colour = road_view::SEA;
-            b.quad(v(bb[0], bb[2]), v(bb[1], bb[2]), v(bb[1], bb[3]), v(bb[0], bb[3]), Some(road_view::v3(bb[0], y - 1.0e4, bb[2])));
-        }
-        let mut p = Part { group: LAKE_GROUP, ..Default::default() };
-        part_of(&b, r, &mut p);
-        MeshObject { cell: c, kind: Kind::Far, reference: r, parts: vec![p], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
-    })
-}
-
-#[cfg(test)]
-/// The coarse ground of `road` over cell `c`, as the middle view draws it (`Land`): what is
-/// seen where a brick has no fine ground.
-pub(crate) fn coarse_ground_of(road: &RoadScene, f: &S2Frame, c: Cell) -> MeshObject {
-    let land = Land { road, cell: MID_CELL, gaps: true };
-    distant_object(&land, f, c, Kind::Mid, c.level, None, Vec::new())
-}
-
 fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
     let r = reference_of(f, c);
     let mut ground = Part { group: 0, ..Default::default() };

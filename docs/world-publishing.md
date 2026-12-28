@@ -13,7 +13,7 @@ is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.ratton
 ## 1. In the game: `world_fetch`
 
 One entry point, `world_fetch::Fetcher::get(rel) -> Result<Vec<u8>, String>`: a scene
-brick's object, a list, the places, a picture from above or the index, by its name in the
+brick's object, a list, the places or the index, by its name in the
 bricks' folder (2.6; the sum in an object's name is 16 hexadecimal digits). A name that is
 not one of these is refused before anything is asked of a host: no other folder, no `..`.
 
@@ -54,8 +54,7 @@ Nothing is copied.
 | File | Checked |
 |---|---|
 | a brick's object (`.m7z`) | its payload's checksum is the one in its name, and its kind and cell are the ones its name says |
-| picture from above (`.top.m7p`) | its last 8 bytes, the FNV-1a 64 of the rest, equal the sum in its name; its cell is its name's |
-| the index, a list, the places, a list of pictures | whole and readable; their names carry no sum, and they are asked for once a run |
+| the index, a list, the places | whole and readable; their names carry no sum, and they are asked for once a run |
 
 `world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
 index, a zip that opens, or an address given to the run. The scene key offers the world then,
@@ -279,8 +278,6 @@ licence, each with its `LICENCE.txt`:
 | `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
 | `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
 | `v11/osm/5/<token>.places` | the places of a level-5 cell (JSON, `m7_scene::places`), written with the bricks; asked for once as the bricks are opened, and an address that answers 404 has none: the places of the headers |
-| `v11/osm/<9\|11\|13>/<token>.<sum>.top.m7p` | the globe's pictures from above: of each felt tile, each brick and each level-9 cell; a JPEG, or without loss (2.7) |
-| `v11/osm/5/<token>.top.m7l` | which pictures there are in a level-5 cell, and how they were made; asked for once, and an address that answers 404 has none: its bricks are shown plain on the globe |
 | `v11/index.m7i` | the level-5 cells that have a list |
 | `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`): every source whose content is in the set, so the elevation data in both; a test holds them to `SCENE-LICENCE.md`'s list |
 
@@ -288,7 +285,7 @@ Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name.
 
 The script that published them is that of commit 45e21439; today's publishes format v12 (2.2). `7m --check-bricks DIR` reads the index,
-the lists, every object they name under its own checksum, the places, the pictures and the
+the lists, every object they name under its own checksum, the places and the
 licences, and refuses a file that format v11 does not have, by name: each format's files lie
 in a folder of their own. That does not look at what the bricks show:
 before a set goes up, `M7_WORLD=DIR cargo test --release -p m7-scene --test buildings` holds it to
@@ -298,32 +295,6 @@ The game reads `v11/` from the bucket, or from what `M7_WORLD` or `--baked-url`
 gives (1.1); downloads go into the cache's `v11/` (each object checked against the checksum in
 its name and kept; the index and the lists asked once a run, the cache's copies used when
 the address does not answer).
-
-### 2.7 The globe's pictures of scene bricks
-
-A tile's picture comes from its brick and the coarse cells round it (`Bricks::draw_from_above`):
-the brick's own pieces, the middle view's coarse ground where the brick has no 2 m ground,
-the lakes and the sea, and the lot's deck, which the game draws and no brick stores. A
-brick's picture is its sixteen tiles' made smaller; a level-9 cell's is put together from up
-to sixteen bricks. The list keeps the checksum of the
-brick list it was made for: `--check-bricks` names pictures of other bricks. The bricks do not
-need them: a folder without pictures passes the check, and
-they can be uploaded later when the bucket has none of its cells yet.
-
-The list keeps how they were written (`topview::Made`), and each
-picture's file says how to read it, so the game needs no setting.
-
-| How | Pictures of the coast, the Busa, Etna and the lot (124 MB of bricks) |
-|---|---|
-| `lossless` | 169.9 MB |
-| `lossless,256` | 48.5 MB |
-| `jpeg:75,512` (default) | 17.4 MB |
-| `jpeg:75,256` | 5.0 MB |
-
-Measured on 25 December 2026, drawn in 50 s on an M5 Max; with the lot's deck and the far
-ground's colours of the same day the default makes 17.9 MB. From 6 km up a 256-pixel side is
-plainly softer; JPEG 75 is not told apart from `lossless` from 6 and from 40 km. So the
-default, JPEG 75 at full resolution, is the setting the scene's pictures are made with.
 
 ## 3. What it costs
 
@@ -390,8 +361,6 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 - The globe reads the world through the same source, in the background
   (`globe_world::list`): a folder's or a zip's tiles are on this disk; an address's are
   fetched, or read from the cache, when they are driven to.
-
-**The pictures from above** (2.7) went up with their levels.
 
 Open:
 - An offline start with nothing cached waits out the tries of the index

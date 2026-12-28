@@ -286,12 +286,6 @@ colour where they are in the cloud and in another where they are on this machine
   globe then dives onto the place and the game's camera comes down behind the car, in one
   move (`globe_shot`); `M7_GLOBE_HOLD=S` stops that S seconds into the descent, for a
   picture of the moment. The line at the bottom says what is under the pointer. With `--screenshot` it is rendered offscreen like any other view.
-- The globe's map is pictures from straight above of every tile, drawn from the bricks, and
-  of the level-11 and level-9 cells above them: files like the bricks' own
-  (`osm/<level>/<token>.<sum>.top.m7p`, listed for each level-5 cell in
-  `osm/5/<token>.top.m7l`).
-  `--check-bricks` checks them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
-  top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
 - What exists is read in the background from one of two sources, every area of it. The
   globe starts on the one the game drives the world scene
   from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
@@ -426,7 +420,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v11/` is read in its `v11/`, an address ending in `/v11` or a folder holding the bricks' `index.m7i` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
-| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, pictures from above, the licences as this version writes them (with what a baker adds for a source of its own), and no file of another format among them; of the two folders `osm/` and `open/` also the cells that one has and the other has not, which is no fault, and `metadata/` where the folder has it: its licence, each file right and of a cell with bricks. Any other folder is a fault |
+| `--check-bricks DIR` | a folder of scene bricks is whole: its index, lists, objects, places, the licences as this version writes them (with what a baker adds for a source of its own), and no file of another format among them; of the two folders `osm/` and `open/` also the cells that one has and the other has not, which is no fault, and `metadata/` where the folder has it: its licence, each file right and of a cell with bricks. Any other folder is a fault |
 | `--globe [LAT,LON,KM[,jump]]` | start with the world scene's globe open over the game (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car's own file as the game has it, byte for byte, cabin and driver's view included (a car's option flag, such as `--paint`, is refused); no window |

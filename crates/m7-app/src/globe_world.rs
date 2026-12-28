@@ -1,10 +1,9 @@
 //! What the world holds, for the globe (`globe`): the tiles of its scene bricks, which of
-//! them are on this disk, the places, where each area starts, and the pictures from above.
+//! them are on this disk, the places, and where each area starts.
 //!
 //! The world is a folder of scene bricks (`v11/`, `world_bricks`), laid out the same in a
 //! baked folder, in a zip, in the bucket and in the cache: the index names the level-5
-//! cells, each cell's list names its bricks, and beside each list lie its places and the
-//! list of its pictures from above (`topview::TopList`). Following the lists is how
+//! cells, each cell's list names its bricks, and beside each list lie its places. Following the lists is how
 //! anything knows what exists; nothing here looks at a file's name to learn it.
 //!
 //! It is read through a [`Reader`]: a folder ([`Folder`]), or a source of `world_fetch`
@@ -15,14 +14,11 @@
 //! name. A list that cannot be read is noted (`Listing::unread`).
 
 use m7_scene::s2cell::{self, Cell};
-use m7_scene::topview::TopList;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-/// Where the world's objects are read from. Names are under the folder of the bricks.
+/// Where the world's bricks are read from.
 pub trait Reader: Send + Sync {
-    /// An object whole.
-    fn whole(&self, rel: &str) -> Result<Vec<u8>, String>;
     /// Whether an object that is not on this disk can be fetched.
     fn fetches(&self) -> bool;
     /// The folder of the bricks on this disk (or their zip), if any.
@@ -40,17 +36,7 @@ pub trait Reader: Send + Sync {
 pub struct Folder(pub PathBuf);
 
 #[cfg(test)]
-impl Folder {
-    fn file(&self, rel: &str) -> PathBuf {
-        self.0.join(rel)
-    }
-}
-
-#[cfg(test)]
 impl Reader for Folder {
-    fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-        std::fs::read(self.file(rel)).map_err(|e| format!("{rel}: {e}"))
-    }
     fn fetches(&self) -> bool {
         false
     }
@@ -66,9 +52,6 @@ impl Reader for Folder {
 pub struct Fetched(pub std::sync::Arc<crate::world_fetch::Fetcher>);
 
 impl Reader for Fetched {
-    fn whole(&self, rel: &str) -> Result<Vec<u8>, String> {
-        self.0.get(rel)
-    }
     fn fetches(&self) -> bool {
         matches!(self.0.source(), crate::world_fetch::Source::Http(_))
     }
@@ -121,9 +104,6 @@ pub struct Listing {
     pub tiles: BTreeSet<Cell>,
     /// The tiles whose bricks are on this disk.
     pub on_disk: BTreeSet<Cell>,
-    /// The pictures from above that the cells' lists name (`topview::TopList`), with
-    /// their checksums: of tiles, bricks and level-9 cells.
-    pub pictures: BTreeMap<Cell, u64>,
     pub places: Vec<Place>,
     pub areas: Vec<Area>,
     /// Whether a tile that is not on this disk can be fetched.
@@ -184,21 +164,6 @@ fn list_bricks(reader: &dyn Reader, regions: &[std::sync::Arc<crate::world_brick
             l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
         }
         add_places(&mut l, &b.area, &dir);
-        // (a folder without pictures from above is whole: its bricks are shown plain)
-        for &c in &b.cells {
-            let list = reader.whole(&format!("{}/{}", m7_scene::bricks::OSM, TopList::path(c)));
-            let Ok(b) = list else { continue };
-            match TopList::from_bytes(&b) {
-                Ok(list) if list.cell == c => {
-                    if reader.whole(&m7_scene::bricks::List::path(c)).is_ok_and(|b| !list.is_of(&b)) {
-                        bevy::log::warn!("{}: pictures of other bricks than these (they are left out)", TopList::path(c));
-                    }
-                    l.pictures.extend(list.pictures);
-                }
-                Ok(_) => bevy::log::warn!("{}: another cell's list of pictures, not shown", TopList::path(c)),
-                Err(e) => bevy::log::warn!("{}: {e}: no pictures", TopList::path(c)),
-            }
-        }
     }
     for c in regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id) {
         for t in c.children(m7_scene::world::TILE_LEVEL - c.level) {

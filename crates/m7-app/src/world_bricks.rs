@@ -43,7 +43,6 @@ use m7_scene::lattice::{Dense, Lattice};
 use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
-use m7_scene::topview::{TopList, TopPicture};
 use m7_scene::world::{self, TILE_LEVEL};
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1457,35 +1456,6 @@ impl Bricks {
         out
     }
 
-    #[cfg(test)]
-    /// Tile `c` seen from straight above, drawn on `canvas` (the draw groups `keep` says):
-    /// its brick's pieces at full geometry, the coarse ground where they leave a gap, the
-    /// water over both, and the lot where the brick carries it. From the brick and its margin
-    /// alone, so the same whatever else the folder holds.
-    pub fn draw_from_above(&self, c: Cell, canvas: &mut m7_scene::topview::Canvas, keep: impl Fn(u8) -> bool) -> Result<(), String> {
-        for mut o in self.build_chunks(c, false)?.into_values() {
-            let origin = world_bake::build_origin(&self.frame, o.cell);
-            let unknown = world_bake::expand(&mut o, origin);
-            if unknown > 0 {
-                return Err(format!("tile {}: {unknown} records this build cannot draw", c.token()));
-            }
-            canvas.draw(&o, &keep);
-        }
-        let d = self.drawn(c.parent(BRICK_LEVEL))?;
-        let coarse = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * MID_CELL))?;
-        canvas.fill(&world_bake::coarse_ground_of(&coarse, &self.frame, c));
-        canvas.draw(&world_bake::waters_of(&d.road, &self.frame, c), |_| true);
-        // (the lot is drawn by the game on the exact piece that carries it, not stored)
-        let bb = self.frame.bbox(c);
-        for p in self.full(c.parent(BRICK_LEVEL))?.placed.iter().flat_map(|p| &p.1.pieces).map(|(p, _)| p).filter(|p| p.name == crate::lot_brick::LOT) {
-            let b = p.at.box_to_frame(p.outline);
-            if b[0] < bb[1] && b[1] > bb[0] && b[2] < bb[3] && b[3] > bb[2] {
-                canvas.draw(&crate::world::lot_from_above(p, c), |_| true);
-            }
-        }
-        Ok(())
-    }
-
     /// The picture of level-15 cell `c` (an empty object where nothing is drawn).
     pub fn chunk(&self, c: Cell, kind: Kind) -> Result<MeshObject, String> {
         let all = self.chunks(c.parent(TILE_LEVEL), kind == Kind::ChunkLow)?;
@@ -1743,12 +1713,12 @@ fn is_of_v11(rel: &str) -> bool {
     let in_osm = rel.strip_prefix(bricks::OSM).and_then(|r| r.strip_prefix('/'));
     let of_a_cell = |r: &str| {
         let c = r.split_once('/').and_then(|(_, n)| n.split_once('.')).and_then(|(t, _)| Cell::from_token(t)).filter(|c| c.level == bricks::LIST_LEVEL);
-        c.is_some_and(|c| rel == List::path(c) || rel == m7_scene::places::List::path(c) || r == TopList::path(c))
+        c.is_some_and(|c| rel == List::path(c) || rel == m7_scene::places::List::path(c))
     };
     rel == bricks::INDEX
         || LICENCES.iter().any(|(set, _)| rel.strip_prefix(set) == Some("/LICENCE.txt"))
         || bricks::parse_path(rel).is_some_and(|(k, ..)| KINDS.contains(&k))
-        || in_osm.is_some_and(|r| TopPicture::parse_path(r).is_some() || of_a_cell(r))
+        || in_osm.is_some_and(of_a_cell)
 }
 
 /// Every file under `root`, by its name under it (with `/`), sorted. The system's own files,
@@ -1773,8 +1743,7 @@ pub(crate) fn files_under(root: &Path) -> Vec<String> {
 /// `--check-bricks DIR`: what `DIR`'s index names is whole. Every list reads, every object a
 /// list names is there under its own checksum, kind and cell, each brick has its measured
 /// ground, the places read, both licences are there as this version writes them, no list lies there that the index does
-/// not name, and no file or object that format v11 does not have. Where the globe's pictures are baked (`5/<token>.top.m7l`), they are of these
-/// bricks, and every picture listed is there, whole. Every fault is named.
+/// not name, and no file or object that format v11 does not have. Every fault is named.
 pub fn check_whole(dir: &str) -> Result<String, String> {
     let root = crate::world_fetch::version_root(Path::new(dir));
     if m7_scene::brick_zip::both_in(&root) {
@@ -1783,7 +1752,6 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
     let read = |rel: &str| std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"));
     let cells = read(bricks::INDEX).and_then(|b| bricks::index_of(&b)).map_err(|e| format!("{}: {e}", root.display()))?;
     let (mut faults, mut rows, mut named) = (Vec::new(), Vec::new(), BTreeSet::new());
-    let (mut pictures, mut picture_bytes) = (0, 0);
     for (set, text) in LICENCES {
         let fault = || Err(format!("{set}/LICENCE.txt: not this version's text (packaging/world/v11/LICENCE-{set}.txt)"));
         faults.extend(read(&format!("{set}/LICENCE.txt")).and_then(|b| if b == text { Ok(()) } else { fault() }).err());
@@ -1792,29 +1760,6 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
         let places = m7_scene::places::List::path(*c);
         if root.join(&places).is_file() {
             faults.extend(read(&places).and_then(|b| m7_scene::places::List::from_bytes(&b).map_err(|e| format!("{places}: {e}"))).err());
-        }
-        let tops = format!("{}/{}", bricks::OSM, TopList::path(*c));
-        if root.join(&tops).is_file() {
-            match read(&tops).and_then(|b| TopList::from_bytes(&b).map_err(|e| format!("{tops}: {e}"))) {
-                Ok(l) if l.cell == *c => {
-                    if read(&List::path(*c)).is_ok_and(|b| !l.is_of(&b)) {
-                        faults.push(format!("{tops}: pictures of other bricks than the list's: draw them again"));
-                    }
-                    for (cell, sum) in l.pictures {
-                        let rel = format!("{}/{}", bricks::OSM, TopPicture::path(cell, sum));
-                        let one = read(&rel).and_then(|b| {
-                            picture_bytes += b.len();
-                            let p = TopPicture::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
-                            let same = TopPicture::checksum(&b) == sum && p.cell == cell && l.made.is_none_or(|(m, _)| m.size == p.size);
-                            same.then_some(()).ok_or(format!("{rel}: another picture's bytes"))
-                        });
-                        faults.extend(one.err());
-                        pictures += 1;
-                    }
-                }
-                Ok(_) => faults.push(format!("{tops}: another cell's list")),
-                Err(e) => faults.push(e),
-            }
         }
         match read(&List::path(*c)).and_then(|b| List::from_bytes(&b)) {
             Ok(l) if l.rows.iter().any(|r| !KINDS.contains(&r.kind)) => {
@@ -1826,10 +1771,10 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
             Err(e) => faults.push(format!("{}: {e}", c.token())),
         }
     }
-    // (a list the index does not name is never read, nor the places and pictures of its cell:
+    // (a list the index does not name is never read, nor the places of its cell:
     // its bricks would be lost unsaid)
     let on_disk = std::fs::read_dir(root.join(bricks::OSM).join(bricks::LIST_LEVEL.to_string())).into_iter().flatten().flatten();
-    let named_of = |n: &str| [".list", ".places", ".top.m7l"].iter().find_map(|k| Cell::from_token(n.strip_suffix(k)?));
+    let named_of = |n: &str| [".list", ".places"].iter().find_map(|k| Cell::from_token(n.strip_suffix(k)?));
     let lost = on_disk.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| named_of(n).is_some_and(|c| !cells.contains(&c)));
     faults.extend(lost.map(|n| format!("{}/{}/{n}: not named by {}", bricks::OSM, bricks::LIST_LEVEL, bricks::INDEX)));
     faults.extend(files_under(&root).into_iter().filter(|f| !is_of_v11(f)).map(|f| format!("{f}: not a file of format {}; another format's files go in a folder of their own", bricks::FOLDER)));
@@ -1854,7 +1799,7 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
     }
     let count = |k| rows.iter().filter(|r| r.kind == k).count();
     match faults.is_empty() {
-        true => Ok(format!("{}: {} bricks and {} coarse cells in {} lists, {} objects whole, {:.1} MB; {pictures} pictures from above, {:.1} MB", root.display(), count(bricks::Kind::Brick), count(bricks::Kind::Coarse), cells.len(), rows.len(), bytes as f64 / 1e6, picture_bytes as f64 / 1e6)),
+        true => Ok(format!("{}: {} bricks and {} coarse cells in {} lists, {} objects whole, {:.1} MB", root.display(), count(bricks::Kind::Brick), count(bricks::Kind::Coarse), cells.len(), rows.len(), bytes as f64 / 1e6)),
         false => Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  "))),
     }
 }
@@ -3475,56 +3420,6 @@ pub(crate) mod tests {
         std::fs::rename(&root, &named).unwrap();
         check_whole(&named.to_string_lossy()).unwrap();
         std::fs::rename(&named, &root).unwrap();
-        // (a picture of every tile, listed with how it was made, and read back
-        // by the globe; the same again; a picture changed or gone is named by the check)
-        use m7_scene::topview::{Form, Made};
-        let made = Made { form: Form::Jpeg(60), size: 64 };
-        let baked = crate::globe_top::bake(&root, Some(made)).unwrap();
-        assert_eq!((baked.pictures[0] + baked.empty, baked.removed), (tiles.len(), 0), "{baked:?}");
-        let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
-        assert_eq!(l.pictures.len(), baked.pictures.iter().sum::<usize>());
-        let tops = root.join(bricks::OSM).join(TopList::path(five));
-        let list = std::fs::read(&tops).unwrap();
-        assert_eq!(TopList::from_bytes(&list).unwrap().made, Some((made, m7_scene::format::fnv1a(&std::fs::read(root.join(List::path(five))).unwrap()))));
-        check_whole(&folder).unwrap();
-        assert_eq!(crate::globe_top::bake(&root, Some(made)).unwrap(), baked);
-        assert_eq!(std::fs::read(&tops).unwrap(), list, "the same pictures from the same bricks");
-        let (cell, sum) = TopList::from_bytes(&list).unwrap().pictures[0];
-        let one = root.join(bricks::OSM).join(TopPicture::path(cell, sum));
-        let whole = std::fs::read(&one).unwrap();
-        assert_eq!(TopPicture::from_bytes(&whole).unwrap().size, 64);
-        std::fs::write(&one, &whole[..whole.len() - 1]).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains(&TopPicture::path(cell, sum)));
-        std::fs::remove_file(&one).unwrap();
-        assert!(check_whole(&folder).unwrap_err().contains(&TopPicture::path(cell, sum)));
-        // (other settings, and the folder above given: all of them again, the older ones gone)
-        let other = crate::globe_top::bake(&base, None).unwrap();
-        assert_eq!(other.removed, baked.pictures.iter().sum::<usize>() - 1, "{other:?}");
-        check_whole(&folder).unwrap();
-        // (the bricks baked anew: the pictures are of others)
-        let lists = root.join(List::path(five));
-        let whole = std::fs::read(&lists).unwrap();
-        let mut rows = List::from_bytes(&whole).unwrap().rows;
-        // (its picture made from it and its margin: the same with no other brick there)
-        let picture = |t: Cell| {
-            let b = Bricks::open_uncached(&root).unwrap();
-            let mut canvas = m7_scene::topview::Canvas::new(t, b.frame, 64);
-            b.draw_from_above(t, &mut canvas, |_| true).unwrap();
-            canvas.finish()
-        };
-        let tile = Cell::from_id(brick).unwrap().children(world::TILE_LEVEL - BRICK_LEVEL).next().unwrap();
-        let among = picture(tile);
-        let all = rows.len();
-        rows.retain(|r| r.id == brick || Cell::from_id(r.id).unwrap().level < BRICK_LEVEL);
-        assert!(rows.len() < all && !among.is_empty(), "no other brick to take away");
-        std::fs::write(&lists, List::of(rows).to_bytes()).unwrap();
-        assert!(picture(tile) == among, "another picture without the bricks round it");
-        assert!(check_whole(&folder).unwrap_err().contains("pictures of other bricks"));
-        // (a list that cannot be read: nothing drawn, no picture removed)
-        std::fs::write(&lists, &whole[..whole.len() - 1]).unwrap();
-        assert!(crate::globe_top::bake(&root, None).is_err() && tops.is_file());
-        std::fs::write(&lists, &whole).unwrap();
-        check_whole(&folder).unwrap();
         // (a folder holding an older version beside them is read in its bricks)
         std::fs::create_dir_all(base.join("v9").join("5")).unwrap();
         assert_eq!(crate::world_fetch::version_root(&base), root);

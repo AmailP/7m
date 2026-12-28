@@ -115,7 +115,6 @@ mod globe;
 mod globe_ahead;
 mod globe_jump;
 mod globe_shot;
-mod globe_top;
 mod globe_world;
 mod ground_look;
 mod help;

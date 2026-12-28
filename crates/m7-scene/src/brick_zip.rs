@@ -5,8 +5,7 @@
 //! - **Stored, not deflated**: the bricks are deflated already. Any zip program opens the
 //!   file; a zip made by one is read too, if its files are stored.
 //! - **The same bytes for the same folder** ([`pack`]): the names in order, one fixed time,
-//!   no attributes. The objects no list names (an earlier bake's) are left out, the globe's
-//!   pictures (`topview`) among them.
+//!   no attributes. The objects no list names (an earlier bake's) are left out.
 //! - **Read on demand** ([`BrickZip`]): opening reads the directory at the file's end, then
 //!   each file is read when asked for and checked against its CRC-32.
 //! - **Limits**: the plain zip format, so under 4 GB and 65,535 files (the coast road's
@@ -20,7 +19,6 @@
 
 use crate::{bricks, metadata};
 use crate::object::{self, Kind as _};
-use crate::topview::{TopList, TopPicture};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -125,15 +123,6 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
         let bytes = read(&rel)?;
         let list = bricks::List::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
         listed.extend(list.rows.iter().map(|r| r.path()));
-        // (the globe's pictures, where they are baked)
-        let tops = format!("{}/{}", bricks::OSM, TopList::path(c));
-        if root.join(&tops).is_file() {
-            let l = TopList::from_bytes(&read(&tops)?).map_err(|e| format!("{tops}: {e}"))?;
-            if !l.is_of(&bytes) {
-                return Err(format!("{tops}: pictures of other bricks than the list's: draw them again"));
-            }
-            listed.extend(l.pictures.iter().map(|(c, sum)| format!("{}/{}", bricks::OSM, TopPicture::path(*c, *sum))));
-        }
     }
     let mut names = BTreeSet::from([bricks::INDEX.to_string()]);
     for set in [bricks::OSM, bricks::OPEN] {
@@ -143,8 +132,7 @@ fn names_of(root: &Path) -> Result<(BTreeSet<String>, usize), String> {
         return Err(format!("{}: {gone} is listed and missing from the folder", root.display()));
     }
     let all = names.len();
-    let object = |n: &str| bricks::parse_path(n).is_some() || n.split_once('/').is_some_and(|(_, p)| TopPicture::parse_path(p).is_some());
-    names.retain(|n| !object(n) || listed.contains(n));
+    names.retain(|n| bricks::parse_path(n).is_none() || listed.contains(n));
     let left = all - names.len();
     Ok((names, left))
 }
@@ -313,8 +301,6 @@ mod tests {
         let c = Cell::from_token("1317274").unwrap();
         let five = c.parent(LIST_LEVEL);
         let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: 7 }, Row { id: c.id(), kind: Kind::Heights, sum: 8 }]);
-        let picture = |sum: u64| format!("osm/{}", TopPicture::path(c, sum));
-        let tops = TopList { cell: five, pictures: vec![(c, 9)], made: Some((Default::default(), crate::format::fnv1a(&list.to_bytes()))) };
         let packed = [
             (INDEX.to_string(), index_bytes(&[five])),
             (path(Kind::Heights, c, 8), (0..3000u32).map(|v| (v * 7 % 251) as u8).collect()),
@@ -322,10 +308,8 @@ mod tests {
             (List::path(five), list.to_bytes()),
             ("osm/LICENCE.txt".to_string(), Vec::new()),
             (crate::places::List::path(five), crate::places::List::default().to_bytes()),
-            (picture(9), b"a picture from above".to_vec()),
-            (format!("osm/{}", TopList::path(five)), tops.to_bytes()),
         ];
-        let left = [(path(Kind::Brick, c, 6), b"an earlier bake's".to_vec()), (picture(10), b"an earlier picture".to_vec()), ("osm/11/half.part".to_string(), vec![1])];
+        let left = [(path(Kind::Brick, c, 6), b"an earlier bake's".to_vec()), ("osm/11/half.part".to_string(), vec![1])];
         for (rel, b) in packed.iter().chain(&left) {
             let f = root.join(rel);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
@@ -416,21 +400,13 @@ mod tests {
 
     #[test]
     fn a_folder_missing_a_listed_brick_is_not_packed() {
-        // (pictures of other bricks)
-        let (root, names) = folder("others");
-        std::fs::write(root.join(&names[3]), List::of(vec![Row { id: Cell::from_token("1317274").unwrap().id(), kind: Kind::Brick, sum: 7 }]).to_bytes()).unwrap();
-        assert!(pack(&root, &root.with_extension("zip")).unwrap_err().contains("pictures of other bricks"));
+        let (root, names) = folder("missing");
+        std::fs::remove_file(root.join(&names[1])).unwrap();
+        let out = root.with_extension("zip");
+        let e = pack(&root, &out).unwrap_err();
+        assert!(e.contains(&names[1]) && e.contains("missing"), "{e}");
+        assert!(!out.exists());
         std::fs::remove_dir_all(root).unwrap();
-        // (an object, and a picture from above)
-        for gone in [1, 6] {
-            let (root, names) = folder("missing");
-            std::fs::remove_file(root.join(&names[gone])).unwrap();
-            let out = root.with_extension("zip");
-            let e = pack(&root, &out).unwrap_err();
-            assert!(e.contains(&names[gone]) && e.contains("missing"), "{e}");
-            assert!(!out.exists());
-            std::fs::remove_dir_all(root).unwrap();
-        }
     }
 
     /// A folder holding two versions (another's beside `v11/`): its bricks are packed.

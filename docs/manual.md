@@ -1264,9 +1264,8 @@ arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes
 farther about the pointer: the place under it stays under it. PgUp and PgDn do the same about
 the middle of the picture, and so does the wheel with the pointer off the earth.
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
-it shows a map of the bricks, pictures of the ground from straight above (where the pack or
-the download has them; its bricks are plain squares otherwise); click a place on it and press Enter, and the view dives onto
-the place and comes down behind the car on the nearest road. Every challenge on the earth
+it shows the bricks as coloured squares, those on this machine and those online apart; click a
+place on one and press Enter, and the view dives onto the place and comes down behind the car on the nearest road. Every challenge on the earth
 whose run is in the world has a gold ring at its start box, named beside it close in;
 click inside the ring and press Enter, and the car lands in the box itself, facing the
 way the run goes.

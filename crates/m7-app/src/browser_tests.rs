@@ -27,7 +27,6 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
         "only with the force feedback on, which `main` leaves off there (`FfbPlugin::enabled`)",
     ),
     ("m7-app/globe_ahead.rs", "begin", AHEAD),
-    ("m7-app/globe_top.rs", "*", TOP),
     ("m7-app/world_fetch.rs", "*", DOWNLOAD),
     ("m7-app/world_store.rs", "open_round", WORLD),
     ("m7-app/world_store.rs", "pump_round", WORLD),
@@ -40,7 +39,6 @@ const WORLD: &str =
 const AHEAD: &str =
     "only for a place chosen on the globe that can be driven to: with no bricks listed `globe::can_drive_to` refuses the click first";
 const DOWNLOAD: &str = "only after a download, which a browser has not yet (`world_fetch::net`), or a file of its cache";
-const TOP: &str = "only with pictures from above in a folder of bricks, or the tool that makes them";
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
 

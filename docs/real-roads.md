@@ -601,8 +601,6 @@ and in Sarro).
 - Across the roundabout on the plaza at Rifugio Sapienza the route's centre line runs up
   to 10 m off the OSM line: the plan smoothing cuts across the small ring, as on any
   roundabout the route goes through.
-- In the pictures from above the lava fields and the bare ground at the top are as
-  green as the woods below them: the ground colours have not been worked on here.
 - The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
   30 km away, the land north of 38 N and east of 15 E) is missing and shows as sea,
   as does the lowest metre and a half of the plain of Catania.

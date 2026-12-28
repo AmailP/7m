@@ -19,7 +19,6 @@
 //! - [`places`]: the world scene's places by level-5 cell (G, `--at NAME`): the lists'
 //!   format, and the merge with the hand-edited file.
 //! - [`picture`]: the world scene's picture objects (finished triangles of an S2 cell).
-//! - [`topview`]: pictures of the world's cells from straight above, the globe's map.
 //! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
 //!   grid over a view of it.
 
@@ -47,7 +46,6 @@ pub mod rough;
 pub mod setts;
 pub mod shapes;
 pub mod terrain;
-pub mod topview;
 pub mod world;
 
 pub use m7_cells::{geo, object, s2cell, s2frame};
