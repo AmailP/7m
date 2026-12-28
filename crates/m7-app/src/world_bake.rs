@@ -27,8 +27,7 @@ use std::sync::Arc;
 
 /// The chunks' S2 level (267 x 230 m at the Busa).
 pub const CHUNK_LEVEL: u8 = 15;
-/// Depth of the skirt under a cell's ground edge [m] (as the far field's today,
-/// `stream::SEAM_SKIRT`).
+/// Depth of the skirt under a cell's ground edge [m].
 pub const SKIRT_DEPTH: f64 = 20.0;
 
 /// A vertex while clipping: x, y, z and the sRGB colour.
@@ -424,9 +423,8 @@ pub const DIR_LEVEL: u8 = 5;
 pub const LAKE_GROUP: u8 = 40;
 
 /// The ground of the distant view on a lattice of `cell` m anchored on whole multiples of
-/// it in the frame: heights and colours by the far field's rules today
-/// (`stream::far_builder`, before its lowering for the earth's curvature, which the game
-/// does as it shows an object): the area's ground where it has some, its panorama
+/// it in the frame: heights and colours, before the lowering for the
+/// earth's curvature, which the game does as it shows an object: the area's ground where it has some, its panorama
 /// elsewhere; the land cover's colours averaged over a third of a cell, the far palette
 /// beyond the cover. A node is the same bits whichever object asks for it.
 pub(crate) struct Land<'a> {

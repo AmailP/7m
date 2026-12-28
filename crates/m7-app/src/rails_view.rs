@@ -29,8 +29,9 @@ use crate::contact::{rail_joined, rail_left, RAIL_NODE};
 use crate::layout::{Layout, ObstacleKind, Shape};
 use crate::meshes::MeshBuilder;
 use crate::place::Area;
-use crate::road_view::{self, v3, CHUNK, POST};
-use crate::scene::RoadScene;
+use crate::road_view::{self, v3, POST};
+#[cfg(test)]
+use crate::{road_view::CHUNK, scene::RoadScene};
 use crate::sim::Sim;
 use bevy::prelude::*;
 use m7_scene::format::Line3;
@@ -162,6 +163,7 @@ pub(crate) struct Ground {
 
 impl Ground {
     /// Chunk `key` of a road scene.
+    #[cfg(test)]
     pub(crate) fn chunk(road: &RoadScene, key: (i32, i32)) -> Ground {
         let (x, z) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         Ground { area: [x, x + CHUNK, z, z + CHUNK], cell: None, origin: road_view::scene_origin(road), corner: [x, z] }

@@ -260,7 +260,7 @@ pub fn region(w: &crate::world_store::World) -> Option<String> {
 }
 
 #[cfg(test)]
-pub(crate) use tests::{elsewhere, here, open, placement};
+pub(crate) use tests::{elsewhere, here, open, placement, settle, world_sim};
 
 #[cfg(test)]
 mod tests {
@@ -378,7 +378,7 @@ mod tests {
     }
 
     /// A simulation in the world `w`, the car at its start.
-    fn world_sim(w: &Arc<crate::world_store::World>) -> crate::sim::Sim {
+    pub(crate) fn world_sim(w: &Arc<crate::world_store::World>) -> crate::sim::Sim {
         let mut sim = crate::sim::Sim::new();
         sim.layout = w.layout();
         sim.terrain = w.terrain.clone();
@@ -389,7 +389,7 @@ mod tests {
     }
 
     /// Steps until the car is put where it was sent (the ground there read).
-    fn settle(sim: &mut crate::sim::Sim) {
+    pub(crate) fn settle(sim: &mut crate::sim::Sim) {
         let t0 = std::time::Instant::now();
         while sim.world_place.is_some() || sim.world_hold {
             assert!(t0.elapsed().as_secs() < 60, "not put down");

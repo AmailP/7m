@@ -254,9 +254,8 @@ pub(crate) fn snapshot_system(
     q_cam: Query<(&ViewId, &Transform, &Projection, &CamState), With<MainCamera>>,
     views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    (offscreen, streamer, sky_clock, quit): (
+    (offscreen, sky_clock, quit): (
         Option<Res<crate::camera::OffscreenTarget>>,
-        Option<Res<crate::stream::Streamer>>,
         Option<Res<crate::sky_clock::SkyClock>>,
         // (No notes under "Quit 7m?": the card is answered first, also in the frame it
         // opens, before it has the keyboard, `esc`.)
@@ -299,7 +298,7 @@ pub(crate) fn snapshot_system(
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok())
             .is_some_and(|n| *frame >= n)
-        && (streamer.as_ref().is_none_or(|s| s.settled()) || *frame > 2000);
+        && (crate::world_view::settled() || *frame > 2000);
     if !pressed && !test {
         return;
     }

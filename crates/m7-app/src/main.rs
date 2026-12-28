@@ -347,7 +347,6 @@ fn shot_list_driver(
     mut cams: Query<(&views::ViewId, &mut camera::CamState)>,
     offscreen: Res<camera::OffscreenTarget>,
     mut hud: Query<&mut Camera, With<camera::HudCamera>>,
-    streamer: Res<stream::Streamer>,
     mut car: Query<&mut Visibility, With<car_view::CarVisual>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -417,7 +416,7 @@ fn shot_list_driver(
                 };
                 cam.set_orbit(yaw, orbit[1].to_radians(), orbit[2]);
             }
-            if !streamer.settled() && list.wait < 1500 {
+            if !world_view::settled() && list.wait < 1500 {
                 list.wait += 1;
                 return;
             }
@@ -1276,11 +1275,10 @@ fn screenshot_driver(
     rate: Res<PhysRate>,
     sim: Res<SimRes>,
     offscreen: Res<camera::OffscreenTarget>,
-    streamer: Res<stream::Streamer>,
     mut exit: MessageWriter<AppExit>,
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
-    if !plan.taken && !streamer.settled() && plan.wait < 2000 {
+    if !plan.taken && !world_view::settled() && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }

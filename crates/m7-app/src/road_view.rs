@@ -5,7 +5,6 @@
 //! Every height comes from the same `SceneTerrain` the physics uses, so the drawn road is
 //! the driven road. Meshes are cut into 128 m tiles so Bevy can cull what is off screen.
 
-use crate::place::Place;
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scene::RoadScene;
 use crate::world::WorldEntity;
@@ -91,8 +90,7 @@ fn water_tri(b: &mut MeshBuilder, p: [Vec3; 3], c: [[f32; 4]; 3]) {
 pub(crate) const LAYER_VERGE: u8 = 13;
 /// Thin things drawn as open panels on purpose (the contact wire, level crossing signs
 /// and booms): drawn with layer 2
-/// (`stream::layer_group`); a group of its own only for the hole detector, which does not
-/// flag their back faces.
+/// (`stream::layer_group`).
 pub(crate) const LAYER_THIN: u8 = 17;
 /// A chunk's guard rails (`rails_view`): open panels as the thin things, and a group of
 /// their own (`stream::layer_group`), drawn and casting as layer 2, so that the chunk's
@@ -109,18 +107,14 @@ pub(crate) const LAYER_RAILS: u8 = 21;
 /// which the old town's `low` triangle budget counts on.
 pub(crate) const LAYER_MINOR: u8 = 18;
 /// The minor roads' strip where it lies on the earth behind a wall (`minor_strip`): drawn
-/// with the walls' range (`quality::Preset::range`), measured from the centre of its chunk's
-/// walls' box (`stream::walls_centred`), so it is dropped with the earth of its own chunk
-/// and no strip hangs there where the earth is not drawn (the strip on the terrain under
-/// it, `LAYER_MINOR`, shows instead). Not exact where a segment's strip reaches onto the
-/// earth of the next chunk (it is built with the chunk the segment starts in): that part
-/// goes with the first chunk's walls, at a distance up to a chunk's width apart from its
-/// own earth's. A group of its own (`stream::layer_group`): the walls' group casts
+/// with the walls' range (`quality::Preset::range`), so it goes about where the earth under it
+/// goes (the strip on the terrain under it, `LAYER_MINOR`, shows instead). A group of its own (`stream::layer_group`): the walls' group casts
 /// shadows, this one does not (`stream::chunk_casts`), as the rest of the strip. One more
 /// mesh, indexed, in a chunk whose tracks cross such earth.
 pub(crate) const LAYER_MINOR_EARTH: u8 = 19;
 
 /// Whether a layer is one of the minor roads' strips (indexed, `build_chunk`).
+#[cfg(test)]
 pub(crate) fn is_minor_layer(layer: u8) -> bool {
     layer == LAYER_MINOR || layer == LAYER_MINOR_EARTH
 }
@@ -140,8 +134,6 @@ pub(crate) fn is_minor_layer(layer: u8) -> bool {
 pub(crate) struct Tiles {
     map: BTreeMap<(i32, i32, u8), MeshBuilder>,
     keep: Option<[f64; 4]>,
-    /// The kept square is cut in so many bricks a side (`cut`; 0 and 1: whole).
-    cut: i32,
     sink: MeshBuilder,
     split: Option<Split>,
     /// More borders for `apart` (`with_borders`).
@@ -318,12 +310,6 @@ impl Tiles {
         }
     }
 
-    /// With the chunk's square cut in `n` by `n` bricks (`place`), a builder per (brick, layer).
-    pub(crate) fn cut(mut self, n: usize) -> Tiles {
-        self.cut = n as i32;
-        self
-    }
-
     /// With the borders of the frame's cells of `level` and of the square chunks beside its
     /// own, for `apart`: two builds cut in different ways draw the same pieces.
     #[cfg(test)]
@@ -332,18 +318,14 @@ impl Tiles {
         self
     }
 
-    /// The brick the point (x, z) lies in: of the chunk's cut (numbered over the scene), in
-    /// split mode the S2 cell.
+    /// The brick the point (x, z) lies in: the square chunk, in split mode the S2 cell.
     fn brick(&self, x: f64, z: f64) -> (i32, i32) {
         match &self.split {
             Some(sp) => {
                 let c = sp.frame.cell(x, z, sp.level);
                 (c.i as i32, c.j as i32)
             }
-            None => {
-                let side = CHUNK / self.cut.max(1) as f64;
-                ((x / side).floor() as i32, (z / side).floor() as i32)
-            }
+            None => ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32),
         }
     }
 
@@ -373,7 +355,7 @@ impl Tiles {
                 };
                 up > 0 && chunk(from) == chunk(p)
             }
-            None => self.cut > 1,
+            None => false,
         };
         if cut && self.near(p[0], p[1], 0.0) {
             p
@@ -463,10 +445,6 @@ impl Tiles {
                     return &mut self.sink;
                 }
                 match &self.split {
-                    None if self.cut > 1 => {
-                        let (i, k) = self.brick(x, z);
-                        (i.rem_euclid(self.cut), k.rem_euclid(self.cut), layer)
-                    }
                     None => (0, 0, layer),
                     Some(sp) => {
                         let c = sp.frame.cell(x, z, sp.level);
@@ -845,7 +823,7 @@ struct LodMemo {
 }
 
 /// Pieces a memo keeps in each of its two generations: about 128 chunks' worth, more than
-/// the near field holds while streaming (`stream`). A choice: the memo only saves work.
+/// the near field holds while driving. A choice: the memo only saves work.
 const MEMO_GEN: usize = 8192;
 
 /// A memo by piece in two generations: when the newer one is full it becomes the older and
@@ -880,36 +858,6 @@ impl<V: Clone> Memo<V> {
         }
         self.new.insert(k, v);
     }
-    #[cfg(test)]
-    fn values(&self) -> impl Iterator<Item = &V> {
-        self.new.values().chain(self.old.values())
-    }
-}
-
-/// Entries and an estimate of the heap bytes the LOD memos hold (tests: memory after a run).
-#[cfg(test)]
-pub(crate) fn memo_size(sh: &Shared) -> (usize, usize) {
-    let m = &sh.lod_memo;
-    let key = std::mem::size_of::<PieceKey>() + 8;
-    let rule = m.rule.lock().unwrap();
-    let own = m.own.lock().unwrap();
-    let lod = m.lod.lock().unwrap();
-    let mut n = 0;
-    let mut bytes = 0;
-    for _ in rule.values() {
-        n += 1;
-        bytes += key + 16;
-    }
-    for o in own.values() {
-        n += 1;
-        bytes += key + 64 + o.h.as_ref().map_or(0, |h| h.len() * 8);
-        bytes += o.cands.iter().map(|c| 40 + c.drop.len() * 8).sum::<usize>();
-    }
-    for l in lod.values() {
-        n += 1;
-        bytes += key + 56 + l.drop.len() * 8;
-    }
-    (n, bytes)
 }
 
 /// A terrain piece's index on the 32 m grid and `low_geometry`.
@@ -1122,13 +1070,14 @@ fn wall_cell(x: f64, z: f64) -> (i32, i32) {
     ((x / 8.0).floor() as i32, (z / 8.0).floor() as i32)
 }
 
-/// Size of a streamed chunk [m] (the ground set's chunk, `m7_scene::ground`).
+/// Size of a square chunk [m] (the ground set's chunk, `m7_scene::ground`).
 pub const CHUNK: f64 = m7_scene::ground::CHUNK;
 
 /// All meshes of chunk `key` (world [key.0 * CHUNK, +CHUNK) x [key.1 * CHUNK, +CHUNK)):
 /// (layer, mesh with vertices relative to the chunk's corner, triangles).
 ///
 /// Measured from the middle of the scene (`scene_origin`) while it is built.
+#[cfg(test)]
 pub(crate) fn build_chunk(
     road: &RoadScene,
     sh: &Shared,
@@ -1147,6 +1096,7 @@ pub(crate) fn scene_origin(road: &RoadScene) -> [f64; 2] {
     [(0.5 * (g.x0 + g.x_max()) / CHUNK).round() * CHUNK, (0.5 * (g.z0 + g.z_max()) / CHUNK).round() * CHUNK]
 }
 
+#[cfg(test)]
 fn build_chunk_here(road: &RoadScene, sh: &Shared, key: (i32, i32)) -> Vec<(u8, Mesh, usize)> {
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let tiles = chunk_tiles(road, sh, key, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]));
@@ -1156,15 +1106,10 @@ fn build_chunk_here(road: &RoadScene, sh: &Shared, key: (i32, i32)) -> Vec<(u8, 
 }
 
 /// A layer of chunk `key` as its mesh, the vertices measured from the chunk's corner.
+#[cfg(test)]
 fn layer_mesh(key: (i32, i32), layer: u8, mut b: MeshBuilder, indexed: bool) -> Option<(u8, Mesh, usize)> {
     if b.pos.is_empty() {
         return None;
-    }
-    // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'
-    // brightness kept: which mesh a face belongs to)
-    static TINT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *TINT.get_or_init(|| std::env::var("M7_LAYER_TINT").is_ok_and(|v| v.trim() == "1")) {
-        tint_layer(&mut b, layer);
     }
     let off = crate::meshes::to_f32(key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     for p in &mut b.pos {
@@ -1173,73 +1118,6 @@ fn layer_mesh(key: (i32, i32), layer: u8, mut b: MeshBuilder, indexed: bool) -> 
     }
     let n = b.pos.len() / 3;
     Some((layer, if indexed { crate::meshes::indexed(&b, 0..n, None).0 } else { b.build() }, n))
-}
-
-/// A chunk's bricks in one detail, by their number in it: the builders of their layers.
-pub(crate) type Bricks = BTreeMap<(u32, u32), Vec<(u8, MeshBuilder)>>;
-
-/// Chunk `key` cut in bricks (`place`), all in the mid detail or the near one.
-pub(crate) fn chunk_bricks(road: &RoadScene, sh: &Shared, key: (i32, i32), mid: bool) -> Bricks {
-    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-    let mut out = Bricks::new();
-    crate::meshes::with_origin(scene_origin(road), || {
-        let tiles = with_low(mid, || chunk_tiles(road, sh, key, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]).cut(crate::place::SIDE)));
-        for ((i, k, layer), b) in tiles.into_layers() {
-            out.entry((i as u32, k as u32)).or_default().push((layer, b));
-        }
-    });
-    out
-}
-
-/// Every place of a cut chunk's tree but the whole chunk, with its layers' meshes as
-/// `build_chunk` makes them.
-pub(crate) fn cut_places(road: &RoadScene, key: (i32, i32), near: Bricks, mid: Bricks) -> Vec<(Place, Vec<(u8, Mesh, usize)>)> {
-    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-    let area = |levels: u8, i: u32, k: u32| {
-        let side = CHUNK / (1 << levels) as f64;
-        let (x, z) = (x0 + i as f64 * side, z0 + k as f64 * side);
-        [x, x + side, z, z + side]
-    };
-    crate::meshes::with_origin(scene_origin(road), || {
-        crate::place::tree(area, near, mid)
-            .into_iter()
-            .map(|(p, layers)| {
-                let mut one: BTreeMap<u8, MeshBuilder> = BTreeMap::new();
-                for (layer, b) in layers {
-                    one.entry(layer).or_default().append(b);
-                }
-                (p, one.into_iter().filter_map(|(layer, b)| layer_mesh(key, layer, b, false)).collect())
-            })
-            .collect()
-    })
-}
-
-/// `M7_LAYER_TINT=1`: each layer in a colour of its own, its own colours' brightness kept.
-fn tint_layer(b: &mut MeshBuilder, layer: u8) {
-    const TINTS: [[f32; 3]; 8] = [
-        [0.9, 0.2, 0.2],
-        [0.2, 0.4, 0.95],
-        [0.95, 0.9, 0.2],
-        [0.2, 0.9, 0.3],
-        [0.9, 0.3, 0.9],
-        [0.2, 0.9, 0.9],
-        [1.0, 0.6, 0.1],
-        [0.6, 0.3, 0.1],
-    ];
-    let k = match layer {
-        0 => 0,
-        1 => 1,
-        crate::junction_view::LAYER_JUNCTION => 2,
-        crate::structures_view::LAYER_STRUCTURES => 3,
-        crate::scenery_view::LAYER_WALLS => 4,
-        crate::scenery_view::LAYER_MASONRY => 5,
-        crate::scenery_view::LAYER_BUILDINGS => 6,
-        _ => 7,
-    };
-    for c in &mut b.col {
-        let l = 0.4 + 0.6 * (0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]);
-        *c = [TINTS[k][0] * l, TINTS[k][1] * l, TINTS[k][2] * l, 1.0];
-    }
 }
 
 /// Everything of chunk `key` drawn into `tiles` (world coordinates; `tiles` keeps what is
@@ -1731,7 +1609,7 @@ pub(crate) fn strip_foot(t: &SceneTerrain, sh: &Shared, a: Vec3, c: Vec3) -> f32
 }
 
 /// Edge of a terrain piece [m]. Pieces sit on the absolute 32 m grid (multiples of
-/// `PIECE` in world x and z), so a streamed chunk's terrain covers its square exactly.
+/// `PIECE` in world x and z), so a chunk's terrain covers its square exactly.
 pub(crate) const PIECE: f64 = 32.0;
 /// The near terrain exists on `near_extent`, snapped inwards to this step (the far
 /// field's fine cell, so a far cell is either wholly covered by a chunk's terrain or not
@@ -1765,7 +1643,7 @@ pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// the car mostly is, and the most a vertex there is lowered by a coarse neighbour (no
 /// ledge deeper beside a road). The tighter bound asked for, 0.15 m within 64 m of a road,
 /// cost far more triangles. With 1.5 m elsewhere it draws 345 k at worst on the route
-/// (Castel di Tusa), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
+/// (Castel di Tusa), counted as `--bench` counts; looser bounds (1.5 m and
 /// 3 m: 325 k) let the car float over the drawn ground, and the owner chose to raise
 /// `low`'s triangle limit to 360 k instead (450 k now), the target then 300 k (400 k now)
 /// (`bench::BUDGET_TRIS_LIMIT`, `BUDGET_TRIS_TARGET`; docs/design.md, "Terrain
@@ -2331,13 +2209,6 @@ fn on_cell(x: f64, z: f64, res: f64, y: impl Fn(f64, f64) -> f64) -> (f64, f64) 
     };
     let g = ((h10 - h00 + h11 - h01) * 0.5 / res).hypot((h01 - h00 + h11 - h10) * 0.5 / res);
     (h, g)
-}
-
-/// Height of the drawn terrain surface at (x, z) (`ChunkGround::surface`, from the memo:
-/// the skid marks off the road).
-pub(crate) fn drawn_surface(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
-    let (ax, az) = ((x / PIECE).floor() * PIECE, (z / PIECE).floor() * PIECE);
-    on_cell(x, z, piece_res(t, sh, ax, az), |a, b| drawn_y(t, sh, a, b)).0
 }
 
 /// The resolution the roads and the railway ask of the piece at (ax, az) [m]: 2 m where a
@@ -3019,10 +2890,7 @@ fn terrain_mesh_on(
                 let mut v = [true; 4];
                 for (k, (dx, dz)) in nb.into_iter().enumerate() {
                     let (qx, qz): (i64, i64) = (px + dx, pz + dz);
-                    // (on a brick's border always: the brick beside may be in the near detail,
-                    // each at most `LOW_BOUND` under the lattice, less than a skirt)
-                    v[k] = tiles.cut > 1 && tiles.apart(&[c, [c[0] + dx as f64 * PIECE, c[1] + dz as f64 * PIECE]])
-                        || qx < 0
+                    v[k] = qx < 0
                         || qz < 0
                         || qx >= per
                         || qz >= per

@@ -7,7 +7,7 @@
 //!   ground, trees, shrubs, masonry) are drawn on the reading thread by the game's own
 //!   functions (`world_bake::expand`). Their triangles are
 //!   positioned relative to a reference point on the 256 m grid, placed by the floating
-//!   origin as the streamed chunks are.
+//!   origin.
 //! - **Mid objects** (level 11) within `MID_SHOW` of the car: their ground patches (one per
 //!   chunk cell) except those under a chunk shown.
 //! - **Far objects** (level 9): their patches (one per mid cell) except those under a mid
@@ -20,7 +20,7 @@
 //!
 //! Mid and far meshes are rebuilt from the objects in memory when what covers them changes
 //! or the car has moved `REBUILD_MOVED`, their vertices lowered for the earth's curvature
-//! seen from the car (as the far field's are today, `stream::far_builder`). A chunk is
+//! seen from the car. A chunk is
 //! shown in the same frame as the mid mesh without its patch, so near and distant ground
 //! never overlap nor leave a gap; the skirts under every edge close the steps between
 //! resolutions.
@@ -44,10 +44,9 @@ pub const MID_SHOW: f64 = 5120.0;
 /// Mid and far meshes are lowered again for the curvature when the car has moved this far
 /// [m].
 const REBUILD_MOVED: f64 = 400.0;
-/// Earth's radius with refraction, as the far field's (`stream::EARTH_R`).
+/// Earth's radius with refraction.
 const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
-/// Chunk triangles handed to the graphics card in a frame at most (beyond the first chunk),
-/// as the streamed chunks' (`stream::SPAWN_TRIS`).
+/// Chunk triangles handed to the graphics card in a frame at most (beyond the first chunk).
 const SPAWN_TRIS: usize = 100_000;
 const WORKERS: usize = 3;
 /// The sea surface reaches this far round the car [m] (as a road scene's sea plane, 60 km),
@@ -149,7 +148,6 @@ struct Mats {
 }
 
 impl Mats {
-    /// As the streamed chunks' (`stream::stream`) and the lakes' (`road_view::spawn_road`).
     fn new(m: &mut Assets<StandardMaterial>, setts: Handle<StandardMaterial>) -> Mats {
         Mats {
             ground: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() }),
@@ -191,7 +189,7 @@ enum Ask {
     Whole(Arc<std::path::PathBuf>, Cell, Kind, [f64; 2], u32),
     Cut(Arc<crate::world_bricks::Bricks>, Cell, [f64; 2], bool, CutFor),
 }
-/// The level bricks are cut for, and how often that changed (`stream::Streamer::cut_for`).
+/// The level bricks are cut for, and how often that changed.
 pub(crate) type CutFor = (crate::quality::Preset, u32);
 /// A chunk cut in bricks: its cell, the question it answers, reference point and parts.
 pub(crate) type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usize)>, String>);
@@ -235,8 +233,7 @@ fn chunk(root: &std::path::Path, c: Cell, kind: Kind) -> Result<MeshObject, Stri
     crate::world_bricks::of(root, c)?.chunk(c, kind)
 }
 
-/// The geometry a level's chunks are shown at: the mid one where its near detail has a reach
-/// (as in `stream`).
+/// The geometry a level's chunks are shown at: the mid one where its near detail has a reach.
 fn kind_of(preset: crate::quality::Preset) -> Kind {
     if preset.level().near.is_some() { Kind::ChunkLow } else { Kind::ChunkFull }
 }
@@ -418,6 +415,11 @@ fn tried_out(f: &(u32, f64)) -> bool {
 }
 
 impl WorldView {
+    /// How many chunks are shown.
+    pub fn shown(&self) -> usize {
+        self.chunks.len()
+    }
+
     /// A chunk that could not be read and has had all its tries again (`RETRY_WAITS`): it
     /// is still asked for now and then, but nothing waits for it any more.
     fn given_up(&self, k: &ChunkKey) -> bool {
@@ -462,6 +464,7 @@ fn at(reference: [f64; 3]) -> Transform {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>, views: Query<&crate::views::Follows>) {
+    let _t = crate::bench::timer(crate::bench::Slot::Stream);
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
         // Another scene (or the world again, anew): everything of ours goes.
@@ -510,7 +513,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         wv.mats = Some(Mats::new(&mut materials, setts));
     }
     let mats = wv.mats.as_ref().unwrap();
-    // (Loaded round one place, the first car's as shown, as in `stream`.)
+    // (Loaded round one place, the first car's as shown.)
     let ([x, _, z], _) = rewind.place(&sim.0);
     let p = [x, z];
     let (load, unload) = preset.radii();
@@ -540,7 +543,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     }
     // The chunks wanted: in reach, listed by their tile (in memory).
     let wanted = wanted(&w, kind, p, load);
-    // (A few at a time, as in `stream`: a car that jumps is not kept waiting for the ground
+    // (A few at a time: a car that jumps is not kept waiting for the ground
     // it has left.)
     for &c in &wanted {
         if wv.pending.len() >= crate::stream::MAX_JOBS {
@@ -570,7 +573,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), bb, crate::stream::ChunkGroup(group)));
             crate::stream::style_chunk_entity(&mut e, group, preset, crate::scene::town_look(&w.directory));
             if group == crate::road_view::LAYER_RAILS {
-                // (as in `stream`: beside the bricks)
+                // (beside the bricks)
                 e.insert(crate::rails_view::ChunkRails::new(crate::rails_view::Ground::cell(&w.frame, c, r)));
             } else if near.is_some() {
                 e.insert(Place::whole(w.frame.bbox(c)));
@@ -587,7 +590,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             commands.entity(e).despawn();
         }
     }
-    // The bricks of the chunks near a car a view follows, as `stream`'s.
+    // The bricks of the chunks near a car a view follows.
     let cut_for = match wv.cut_for {
         Some(f) if f.0 == preset => f,
         _ => {

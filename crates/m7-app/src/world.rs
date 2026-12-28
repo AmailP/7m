@@ -84,12 +84,10 @@ const HAZE: [f32; 3] = [0.86, 0.87, 0.85];
 /// at 400 m, 20 % at 4 km, 80 % at the panorama's 30 km).
 pub const ROAD_FOG_DENSITY: f32 = 5.5e-5;
 
-/// The hole detector (`M7_HOLE_CHECK`): 1 shows every pixel where no geometry is drawn
+/// The hole detector (`M7_HOLE_CHECK=1`): shows every pixel where no geometry is drawn
 /// below the horizon in `HOLE` magenta (the clear colour and the sky dome's skirt under the
 /// horizon), so a look through a house wall, behind a wall or under a deck into nothing is
-/// unmistakable; 2 also draws the scene's back faces in `BACK_FACE` yellow (a one-sided
-/// mesh seen from the wrong side); 3 (diagnosis) keeps every chunk layer its own mesh and
-/// draws its back faces in the layer's colour (`layer_flag`). 0 (default): off.
+/// unmistakable. 0 (default): off.
 pub fn hole_check() -> u8 {
     static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
@@ -100,37 +98,8 @@ pub fn hole_check() -> u8 {
     })
 }
 
-/// The hole detector's colours (sRGB): nothing drawn below the horizon, a back face.
+/// The hole detector's colour (sRGB): nothing drawn below the horizon.
 pub const HOLE: [f32; 3] = [1.0, 0.0, 1.0];
-pub const BACK_FACE: [f32; 3] = [1.0, 1.0, 0.0];
-
-/// `M7_HOLE_CHECK=3`: a chunk layer's back-face colour (linear; 0.5 comes out as sRGB 188).
-pub fn layer_flag(layer: u8) -> [f32; 3] {
-    const P: [[f32; 3]; 20] = [
-        [1.0, 0.0, 0.0], // 0 terrain
-        [0.0, 1.0, 0.0], // 1 road surfaces
-        [0.0, 0.0, 1.0], // 2 barriers, railway
-        [0.5, 0.5, 1.0], // 3
-        [1.0, 1.0, 0.0], // 4 buildings
-        [0.0, 1.0, 1.0], // 5 walls
-        [0.5, 1.0, 0.5], // 6
-        [1.0, 0.5, 0.0], // 7 junction surfaces
-        [0.5, 1.0, 0.0], // 8 junction paint
-        [1.0, 0.0, 0.5], // 9 structures
-        [0.0, 0.5, 1.0], // 10 scenery
-        [1.0, 0.5, 1.0], // 11
-        [0.5, 0.0, 1.0], // 12 water
-        [1.0, 1.0, 0.5], // 13
-        [0.0, 1.0, 0.5], // 14 masonry
-        [0.5, 0.0, 0.0], // 15
-        [0.0, 0.5, 0.0], // 16
-        [0.0, 0.0, 0.5], // 17
-        [0.5, 0.5, 0.0], // 18 minor roads
-        [0.5, 0.0, 0.5], // 19 minor roads on the earth behind walls
-    ];
-    // (20 the setts, 21 the guard rails: the colours of 0 and 1 again)
-    P[layer as usize % 20]
-}
 
 fn srgb(c: [f32; 3]) -> Color {
     Color::srgb(c[0], c[1], c[2])

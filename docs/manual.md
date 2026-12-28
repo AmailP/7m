@@ -2454,7 +2454,7 @@ exits with code 2 when a budget is exceeded. Options: `--bench-speed KMH` (autod
 speed on a road scene, default 50), `--bench-road NAME` (autodrive follows the road of
 that name, or the one road whose name holds it, `Ruggero` for Corso Ruggero, instead of
 the main road: start on it with `--at`; for a town's streets, which
-are short, with a low `--bench-speed`), `--bench-off msaa,shadows,hud,detail` (switch a
+are short, with a low `--bench-speed`), `--bench-off msaa,shadows,hud` (switch a
 feature off to see what it costs), `--bench-stress` (burns twice the main thread's time
 again every frame: a CPU three times slower), `--bench-load MS` with `--bench-load-for S`
 and `--bench-gov-up S` (an artificial load to watch the governor step down and back up),
@@ -2474,16 +2474,11 @@ budgets measured on a fast machine, not measured on old hardware**: per frame at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
 main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
-limit fails. Counted headlessly along the main road of each road scene, both ways (a count that agrees
-with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` keeps to the
-limit on the scenes of pack 6: at worst 441 k on the coast road and 440 k on the Busa's. One view
-in 250 is over the target. The towns' side streets are not held to the limit. The limit is an
+limit fails. The limit is an
 assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
 graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
 card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
-count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
-triangles and draws headlessly along the coast road, `low_quality_budget_busa` the triangles
-along the Busa's. If you have such a machine,
+count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game

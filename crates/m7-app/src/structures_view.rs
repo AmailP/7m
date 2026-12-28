@@ -278,8 +278,7 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
             continue;
         }
         match sc.kind {
-            // (a viaduct wholly beyond the terrain grid is drawn by the far field alone,
-            // `stream::far_viaducts`)
+            // (a viaduct wholly beyond the terrain grid is not drawn)
             scenery::VIADUCT if beyond_grid(t, &sc.pts) => {}
             scenery::VIADUCT => viaduct(tiles, t, &sc.pts, sc.half, sc.height),
             scenery::PORTAL if sc.pts.len() >= 2 => {

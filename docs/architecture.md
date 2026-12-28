@@ -221,7 +221,7 @@ flowchart TB
         direction LR
         ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
-        web["web · stream_web<br/>(wasm32 only)"]
+        web["web<br/>(wasm32 only)"]
         qual["quality governor<br/>levels (assets/quality.json)"]
     end
 

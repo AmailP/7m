@@ -409,7 +409,7 @@ pub(crate) fn building_mesh(
         roof::KEEP => keep(bld, b),
         roof::BASTION => bastion(bld, b),
         roof::OCTAGON => octagon_tower(bld, b),
-        // (drawn in the far field, from every distance: `stream::far_builder`)
+        // (their shapes are kept in `stream`: nothing draws them now)
         roof::PYRAMID | roof::SCULPTURE => {}
         roof::RESTAURANT => {
             let mut hb = b.clone();

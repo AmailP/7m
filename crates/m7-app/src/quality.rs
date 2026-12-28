@@ -143,8 +143,7 @@ impl Preset {
     /// On `low` with that look, buildings and walls to 200 m (Cefalù's 1 450 town houses: in
     /// the full bake of 2026-12-17 their group took 77 k triangles of the worst view at 350 m,
     /// 46 k at 200 m) and the minor roads' strips to 200 m (56 k of the worst view in the town
-    /// bake of 2026-12-19, drawn to any distance), counted by
-    /// `stream::tests::low_quality_budget`.
+    /// bake of 2026-12-19, drawn to any distance), counted as `--bench` counts.
     pub fn range(self, group: u8, town: bool) -> Option<f32> {
         use crate::{parking as p, road_view as r, scenery_view as s};
         let reach = &self.level().reach;
@@ -692,8 +691,7 @@ fn apply(
     cams: Query<Entity, With<crate::camera::MainCamera>>,
     mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
-    chunks: Query<(Entity, &crate::stream::ChunkGroup, Has<crate::world_view::ViewEntity>)>,
-    streamer: Option<Res<crate::stream::Streamer>>,
+    chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
     sim: Option<Res<crate::SimRes>>,
 ) {
     let p = g.preset;
@@ -729,25 +727,13 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
-    // (the road scene's chunks with its look, the world view's with the world directory's,
-    // as each was styled when it was spawned)
-    let town = streamer.as_ref().is_some_and(|s| s.town_look());
-    let world_town = sim
+    // (with the look of the world's directory, as they were styled when they were spawned)
+    let town = sim
         .as_ref()
         .and_then(|s| s.0.world.as_ref())
         .is_some_and(|w| crate::scene::town_look(&w.directory));
-    for (e, grp, of_world) in &chunks {
-        let town = if of_world { world_town } else { town };
+    for (e, grp) in &chunks {
         crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
-    }
-    if let Some(far) = streamer.as_ref().and_then(|s| s.far_entity()) {
-        if crate::stream::far_casts(crate::sky::enabled()) {
-            commands
-                .entity(far)
-                .remove::<bevy::light::NotShadowCaster>();
-        } else {
-            commands.entity(far).insert(bevy::light::NotShadowCaster);
-        }
     }
     g.applied = Some(p);
 }

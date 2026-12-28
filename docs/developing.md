@@ -641,14 +641,6 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
-Every stretch of road where `low` draws more than its triangle limit, in both road scenes,
-with the worst view of each (about 15 s; what `low_quality_budget` and
-`low_quality_budget_busa` hold on the main roads, and the side streets they do not):
-
-```sh
-M7_LOW_REPORT=FILE cargo test --release -p m7-app -- --ignored low_over_limit_report
-```
-
 The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
 section quotes) are part of the normal run; with `--nocapture` they print their figures.
 The loop is built once per test process (`Circuit::shared()`).

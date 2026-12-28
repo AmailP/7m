@@ -274,6 +274,77 @@ pub fn country() -> &'static (Scene, Arc<SceneTerrain>) {
     })
 }
 
+/// A hilly coast, in metres east and south of the brick's middle: hills of 20 to 90 m with knolls and rough
+/// ground on them, falling to the sea along z = 850. A road winds from west to east near z = 0, one goes
+/// south from it at x = 0. Tracks wind over the hills and across the road, one of them along the terraces
+/// of three walls that hold 3 m of ground each over a lane; trees stand every 24 m, shelters and lamps by the road.
+pub fn coast() -> &'static (Scene, Arc<SceneTerrain>) {
+    static COAST: OnceLock<(Scene, Arc<SceneTerrain>)> = OnceLock::new();
+    COAST.get_or_init(|| {
+        use m7_open_format::Top;
+        use m7_osm_format::{thing, Thing};
+        let m = middle(cell());
+        let cm = |p: P2| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32);
+        let way_z = |x: f64| 90.0 * (x / 210.0).sin();
+        // (the terraces step up northward at these lines, from x = -300 to 300)
+        const WALLS: [f64; 3] = [-300.0, -330.0, -360.0];
+        let height = |p: P2| {
+            let (x, z) = (p[0] - m[0], p[1] - m[1]);
+            let hills = 55.0 + 24.0 * (x / 170.0).sin() * (z / 210.0).cos() + 5.0 * (x / 47.0 + z / 61.0).sin();
+            let rough = if x > 400.0 { 1.2 * (x / 7.0).sin() * (z / 9.0).sin() } else { 0.0 };
+            let steps = WALLS.iter().filter(|w| (-300.0..300.0).contains(&x) && z < **w).count() as f64 * 3.0;
+            let shore = ((850.0 - z) / 400.0).clamp(-0.02, 1.0);
+            Some((hills + rough + steps) * shore)
+        };
+        let paths = |id: u64, f: &dyn Fn(f64) -> P2, long: usize| Line {
+            id,
+            kind: way::TRACK,
+            pts: (0..=long / 10).map(|i| cm(f(10.0 * i as f64))).collect(),
+            ..Default::default()
+        };
+        let main = through(1, &(0..=100).map(|i| -1000.0 + 20.0 * i as f64).map(|x| [m[0] + x, m[1] + way_z(x)]).collect::<Vec<_>>());
+        let south = through(2, &(0..=30).map(|i| [m[0], m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
+        // (a lane under each wall)
+        let lanes = WALLS.iter().enumerate().map(|(i, z)| {
+            let mut r = through(3 + i as u32, &(0..=30).map(|k| [m[0] - 300.0 + 20.0 * k as f64, m[1] + z + 4.2]).collect::<Vec<_>>());
+            r.ways[0].kind = way::RESIDENTIAL;
+            r.ways[0].tags = tags(&[(key::WIDTH, 500)]);
+            r
+        });
+        let row = |x: i32| cm([40.0 * x as f64, way_z(40.0 * x as f64) + 9.0]);
+        let map = Brick {
+            roads: [main, south].into_iter().chain(lanes).collect(),
+            paths: vec![
+                paths(1, &|u| [-900.0 + u, 300.0 + 60.0 * (u / 90.0).sin()], 1800),
+                paths(2, &|u| [-500.0 + 70.0 * (u / 80.0).sin(), -700.0 + u], 1400),
+                paths(3, &|u| [620.0 + 50.0 * (u / 60.0).sin(), -700.0 + u], 1400),
+                paths(4, &|u| [-280.0 + u, -301.7 - 0.002 * u], 560),
+            ],
+            barriers: WALLS
+                .iter()
+                .enumerate()
+                .map(|(i, z)| Line { id: i as u64 + 1, kind: barrier::RETAINING, pts: vec![cm([-300.0, *z]), cm([300.0, *z])], ..Default::default() })
+                .collect(),
+            lines: vec![Line { id: 1, kind: line::COAST, pts: vec![cm([1600.0, 850.0]), cm([-1600.0, 850.0])], ..Default::default() }],
+            houses: (0..10)
+                .map(|i| {
+                    let x = -900.0 + 190.0 * i as f64;
+                    let z = way_z(x) - 14.0;
+                    Line { id: i as u64 + 1, kind: house::SHELTER, pts: ring([m[0] + x, m[1] + z], [m[0] + x + 4.0, m[1] + z + 2.5]), ..Default::default() }
+                })
+                .collect(),
+            things: (-24..=24).map(|x| Thing { kind: thing::LAMP, at: row(x), ..Default::default() }).collect(),
+            ..Default::default()
+        };
+        let mut g = ground(cell(), height, |_| 0.0, |_| None);
+        let node = m.map(|v| (v / NODE) as i64);
+        g.tops = (-50..=35).flat_map(|k| (-45..=45).map(move |i| Top { k: node[1] + 12 * k, i: node[0] + 12 * i, dm: 60, low: false })).collect();
+        let mut s = joined(&map, &g);
+        let t = join::set_down(&mut s);
+        (s, Arc::new(t))
+    })
+}
+
 /// 144 houses on a hillside that falls 12 % to the west and 5 % to the north, in rows 60 m apart: twelve outlines
 /// (small and large oblongs, corners, a T, a U, a long block, a skewed one, a church, a fort), each at twelve
 /// headings, one to six storeys high, their roofs as the map says or as the game chooses.

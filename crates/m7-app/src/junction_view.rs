@@ -408,8 +408,8 @@ fn patch_surface(
     // retaining wall's cut reaches (`wall_cut` is asked at a cell's centre and reaches 1 m
     // from the wall's line: at 3 m a cell the line crosses could be missed, its face drawn
     // across the step). Cefalù's paving at 1.5 m everywhere: 106 k of the 429 k triangles of
-    // the worst `low` view, at 3 m everywhere 47 k (`stream::tests::low_quality_budget`,
-    // full bake of 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
+    // the worst `low` view, at 3 m everywhere 47 k (full bake of
+    // 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
     // edge, under which the skirts reach. Only with the town work's look, `town`
     // (`scene::town_look`); without it 1.5 m everywhere.)
     // (whether the patch has any but asphalt: a street, asked every 2 m, or a square in

@@ -4700,9 +4700,7 @@ reach of the side roads).
   under a formation edge within 1.5 m of another ribbon's formation (at the island's north
   corner, where the give-way sign stands, it showed as a thin dark line along the grass's
   edge). Drawn only: the tyres still feel the paved gore as asphalt. Debug: `M7_HIDE_LAYERS=1,7` leaves out those mesh layers
-  (0 terrain, 1 ribbons, 7 junction patches, 9 structures, ...); `M7_LAYER_TINT=1` tints
-  each layer instead (terrain red, ribbons blue, junctions yellow, structures green, walls
-  magenta, masonry cyan, buildings orange), keeping the shading.
+  (0 terrain, 1 ribbons, 7 junction patches, 9 structures, ...).
 - **No grass on paving (December 2026).** In the village the island rule above took any
   unpaved spot with asphalt within 40 m all round for an island: two grass patches in
   the piazza's asphalt (x 10489 z 1457), a grass strip over half a street, a grass tongue
@@ -5272,14 +5270,9 @@ does in the bakes for scene pack 6, which a test counts.)
   `M7_HOLE_CHECK=1` draws nothing-below-the-horizon in magenta: the clear colour and the
   sky dome's skirt under the horizon, and the sea plane only over cells within 0.5 m of
   the sea (32 m cells over the scene's grid; under land the plane showed through every
-  hole as water); `=2` also draws every chunk mesh's back faces in yellow (a copy with
-  front faces culled, emissive on black, same visibility range), except the draw groups
-  made of open panels on purpose (`stream::two_sided_by_design`: trees, palms and
-  hillside crowns, props and sleepers, lamps, verge tufts, parked vehicles and glass, and
-  `road_view::LAYER_THIN`: the contact wire, level crossing signs, drawn with group 2
-  otherwise; and the guard rails, `road_view::LAYER_RAILS`), and the main camera has no tone mapping so the flags come out
-  pure. Two faces on one plane facing opposite ways (the plate girders' webs were drawn
-  so) flag too: the back one wins the depth test. `7m --shots FILE` takes many
+  hole as water). The main camera has no tone mapping then, so the flags come out pure. (Until
+  December 2026 `=2` also drew every chunk mesh's back faces in yellow; the figures below
+  are from it.) `7m --shots FILE` takes many
   screenshots in one run (lines `OUT AT CAMERA [YAW,PITCH,DIST]`, CAMERA `chase`, `top`,
   `high`, `orbit` or `left` / `right` of the car's heading, or `look EX,EY,EZ,TX,TY,TZ`: a
   fixed camera at a world eye looking at a world target, no easing, the car (placed at AT
@@ -5302,12 +5295,7 @@ does in the bakes for scene pack 6, which a test counts.)
   the ground under it) and from a road passing beneath: 1763 shots. `hole_count DIR`
   counts the flagged pixels per image, worst first, marking images more than half yellow
   as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
-  `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
-  its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
-  red, road green, railway / rails blue, minor roads olive, minor roads on the earth
-  behind walls purple, buildings yellow, walls cyan,
-  junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
-  names the layer it came from.
+  `--yellow` 1000 pixels).
   Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow
   799,041 -> 188,573): the eaves fascia of a sloped gable end rose to the ridge's
   height on its high side (`house`), a triangle seen from behind over 1,755 roofs (test

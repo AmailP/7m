@@ -377,7 +377,6 @@ fn setup_effects(
 
 fn skid_marks(
     mut sim: ResMut<SimRes>,
-    streamer: Option<Res<crate::stream::Streamer>>,
     flags: Res<crate::UiFlags>,
     rewind: Res<crate::telemetry::Rewind>,
     mut skids: ResMut<Skids>,
@@ -391,12 +390,8 @@ fn skid_marks(
     }
     // Paused / replaying: the live car does not move, nothing new to lay down.
     if !flags.paused && !flags.frozen {
-        let ground = |x: f64, z: f64, y: f64| match &streamer {
-            Some(st) => st.mark_ground(x, z, y),
-            None => y,
-        };
         let max = crate::quality::current().skid_quads().min(MAX_SKID_QUADS);
-        lay_skids(&mut sim.0, &mut skids.wheels, &ground, max);
+        lay_skids(&mut sim.0, &mut skids.wheels, max);
     }
     // Rebuilt when marks were added, a replay shows others or the render origin moved.
     let (o, at) = (crate::origin::get(), At::shown(&rewind));
@@ -416,17 +411,15 @@ fn skid_marks(
 /// The longest a straight print is drawn as one strip [m].
 const PRINT_RUN: f64 = 3.0;
 
-/// `ground(x, z, y)`: the height a mark on the ground under a tyre (at height `y`) is
-/// drawn at (`stream::Streamer::mark_ground`). `max`: the quads kept.
+/// The marks of every car. `max`: the quads kept.
 fn lay_skids(
     sim: &mut crate::sim::Sim,
     wheels: &mut Vec<Wheels>,
-    ground: &dyn Fn(f64, f64, f64) -> f64,
     max: usize,
 ) {
     wheels.resize(sim.cars.len(), Wheels::default());
     for (i, w) in wheels.iter_mut().enumerate() {
-        lay_car_skids(sim, i, w, ground, max);
+        lay_car_skids(sim, i, w, max);
     }
 }
 
@@ -435,7 +428,6 @@ fn lay_car_skids(
     sim: &mut crate::sim::Sim,
     car: usize,
     skids: &mut Wheels,
-    ground: &dyn Fn(f64, f64, f64) -> f64,
     max: usize,
 ) {
     let t = sim.cars[car].car.telemetry();
@@ -461,14 +453,13 @@ fn lay_car_skids(
         // under the centre; in a rut the contact is below the ground's surface).
         // World coordinates; drawn relative to the render origin.
         let pt = if style.is_some() && w.contact.x.is_finite() && w.contact.z.is_finite() {
-            let under = match style {
+            let y = match style {
                 Some(s) if s.print => {
                     sim.terrain
                         .height_near(w.contact.x, w.contact.z, w.contact.y)
                 }
                 _ => w.terrain_height,
             };
-            let y = ground(w.contact.x, w.contact.z, under);
             DVec3::new(w.contact.x, y + SKID_Y, w.contact.z)
         } else {
             DVec3::new(w.contact.x, w.terrain_height + SKID_Y, w.contact.z)
@@ -502,7 +493,7 @@ fn lay_car_skids(
                 [0.25, 0.5, 0.75].iter().all(|&f| {
                     let m = a + (pt - a) * f;
                     let h = sim.terrain.height_near(m.x, m.z, m.y);
-                    (ground(m.x, m.z, h) + SKID_Y - m.y).abs() < 0.004
+                    (h + SKID_Y - m.y).abs() < 0.004
                 })
             };
             if let Some(m) = run.and_then(|(id, _)| sim.changes.mark(id)) {
@@ -771,7 +762,7 @@ mod tests {
                         }
                         sim.tick(&raw);
                     }
-                    lay_skids(&mut sim, &mut wheels, &|_, _, y| y, 400);
+                    lay_skids(&mut sim, &mut wheels, 400);
                     let mut kept = 0;
                     for m in sim.changes.marks(At::Now) {
                         kept += 1;
@@ -907,7 +898,7 @@ mod tests {
                 for _ in 0..16 {
                     sim.tick(&raw);
                 }
-                lay_skids(&mut sim, &mut wheels, &|_, _, y| y, MAX_SKID_QUADS);
+                lay_skids(&mut sim, &mut wheels, MAX_SKID_QUADS);
             }
             sim.changes
         };
@@ -973,7 +964,7 @@ mod tests {
                     .iter()
                     .filter(|w| w.sliding > 0.3)
                     .count();
-                lay_skids(&mut sim, &mut wheels, &|_, _, y| y, max);
+                lay_skids(&mut sim, &mut wheels, max);
                 assert!(sim.changes.quads() <= max);
                 assert_eq!(
                     sim.changes.quads(),
@@ -1108,7 +1099,7 @@ mod costs {
                 sim.tick(&raw);
             }
             let t0 = Instant::now();
-            lay_skids(&mut sim, &mut wheels, &|_, _, y| y, MAX_SKID_QUADS);
+            lay_skids(&mut sim, &mut wheels, MAX_SKID_QUADS);
             lay += t0.elapsed().as_secs_f64();
             let t0 = Instant::now();
             std::hint::black_box(crate::audio::live_inputs(&sim, &mut st, 1.0 / 60.0));

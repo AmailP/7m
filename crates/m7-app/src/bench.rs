@@ -16,7 +16,7 @@
 //!
 //! Options: `--bench [SECONDS]` (default 30), `--bench-speed KMH` (autodrive target on a
 //! road scene, default 50), `--bench-road NAME` (autodrive follows that road instead of
-//! the main road), `--bench-off msaa,shadows,hud,detail` (switch features off to
+//! the main road), `--bench-off msaa,shadows,hud` (switch features off to
 //! rank their cost), `--bench-stress` (the low-end proxy: every frame burns twice the main
 //! thread's measured CPU time again, as on a CPU three times slower), `--bench-load MS`
 //! (MS of busy main thread every frame: an artificial load for the quality governor),
@@ -57,7 +57,7 @@ pub fn timer(slot: Slot) -> CpuTimer {
 }
 
 /// The features `--bench-off` can switch off (`apply_off`).
-pub const OFF: [&str; 4] = ["msaa", "shadows", "hud", "detail"];
+pub const OFF: [&str; 3] = ["msaa", "shadows", "hud"];
 
 /// What `--bench` was asked for.
 #[derive(Clone, Debug, Default)]
@@ -356,9 +356,6 @@ fn apply_off(
             *v = Visibility::Hidden;
         }
     }
-    if b.cfg.off("detail") {
-        crate::stream::SKIP_DETAIL.store(true, Ordering::Relaxed);
-    }
     b.applied = true;
 }
 
@@ -400,7 +397,7 @@ fn percentile(sorted: &[f32], p: f64) -> f32 {
 fn frame_end(
     mut b: ResMut<Bench>,
     sim: Res<crate::SimRes>,
-    streamer: Res<crate::stream::Streamer>,
+    bricks: Res<crate::world_view::WorldView>,
     cams: Query<(&VisibleEntities, Option<&Msaa>), With<crate::camera::MainCamera>>,
     suns: Query<&CascadesVisibleEntities, With<DirectionalLight>>,
     mesh_q: Query<&Mesh3d>,
@@ -452,7 +449,7 @@ fn frame_end(
     match b.phase {
         Phase::Settling => {
             let t0 = *b.phase_t.get_or_insert(now);
-            if (streamer.settled() && b.frame_no > 30) || (now - t0).as_secs_f64() > 30.0 {
+            if (crate::world_view::settled() && b.frame_no > 30) || (now - t0).as_secs_f64() > 30.0 {
                 b.phase = Phase::Warm;
                 b.phase_t = Some(now);
             }
@@ -543,7 +540,7 @@ fn frame_end(
                     (w, h, sf),
                     (shade_w, shade_h),
                     &qname,
-                    streamer.loaded().0,
+                    bricks.shown(),
                 );
                 println!("{r}");
                 println!("{}", hitches(&b.trace));

@@ -148,7 +148,8 @@ fn write(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
 /// cell its square chunks reach.
 pub fn brick_cells(road: &RoadScene, f: &S2Frame) -> Vec<Cell> {
     let mut v = world::tile_cells(&road.scene);
-    v.extend(f.cells_in(crate::stream::grid_box(road), TILE_LEVEL, 200.0));
+    let g = road.terrain.grid();
+    v.extend(f.cells_in([g.x0, g.x_max(), g.z0, g.z_max()], TILE_LEVEL, 200.0));
     let mut v: Vec<Cell> = v.into_iter().map(|c| c.parent(BRICK_LEVEL)).collect();
     v.sort();
     v.dedup();
@@ -1685,6 +1686,12 @@ impl Bricks {
 /// brick's own cells merged row by row, skirts added.
 #[cfg(test)]
 pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool) -> BTreeMap<(u32, u32), MeshObject> {
+    brick_pictures_at(road, sh, f, face, c, low, CHUNK_LEVEL)
+}
+
+/// The same, cut in cells of `level`.
+#[cfg(test)]
+pub(crate) fn brick_pictures_at(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8) -> BTreeMap<(u32, u32), MeshObject> {
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
     // (from the brick's corner, as the bricks build them: `world_bake::build_origin`)
     crate::meshes::with_origin(world_bake::build_origin(f, c), || road_view::with_low(low, || {
@@ -1694,8 +1701,8 @@ pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Fra
         let mut pending: world_bake::Pieces = BTreeMap::new();
         for k in k0..=k1 {
             for i in i0..=i1 {
-                for (cell, co) in world_bake::chunk_pieces(road, sh, (i, k), f, face, CHUNK_LEVEL) {
-                    if (Cell { face, level: CHUNK_LEVEL, i: cell.0, j: cell.1 }).parent(TILE_LEVEL) == c {
+                for (cell, co) in world_bake::chunk_pieces(road, sh, (i, k), f, face, level) {
+                    if (Cell { face, level, i: cell.0, j: cell.1 }).parent(TILE_LEVEL) == c {
                         pending.entry(cell).or_default().merge(co);
                     }
                 }
@@ -1703,7 +1710,7 @@ pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Fra
         }
         let mut out = BTreeMap::new();
         for ((i, j), co) in pending {
-            if let Some((o, _)) = world_bake::cell_object(f, Cell { face, level: CHUNK_LEVEL, i, j }, kind, co, &road.terrain, sh) {
+            if let Some((o, _)) = world_bake::cell_object(f, Cell { face, level, i, j }, kind, co, &road.terrain, sh) {
                 out.insert((i, j), o);
             }
         }
