@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 95;
+pub const NFUNCTION: usize = 104;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -116,6 +116,16 @@ pub enum Function {
     MapFirst,
     MapLast,
     MapGoTo,
+    /// The race editor's (`course_map::editor`), and what is in its hand.
+    MapRace,
+    MapStart,
+    MapSplit,
+    MapFinish,
+    MapCones,
+    MapRemove,
+    MapUndo,
+    MapTry,
+    MapSave,
     MapNote,
 }
 
@@ -494,6 +504,24 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "map: finish line", "over the finish line"),
         row(F::MapGoTo, "map_go_to", Press, Shared, MAP,
             "map: go to", "go to a kilometre, a line, a place or a street"),
+        row(F::MapRace, "map_race", Press, Shared, MAP,
+            "map: race editor", "make a race: open / close"),
+        row(F::MapStart, "map_start", Press, Shared, MAP,
+            "map: the start", "race editor: the start"),
+        row(F::MapSplit, "map_split", Press, Shared, MAP,
+            "map: a split", "race editor: a split"),
+        row(F::MapFinish, "map_finish", Press, Shared, MAP,
+            "map: the finish", "race editor: the finish"),
+        row(F::MapCones, "map_cones", Press, Shared, MAP,
+            "map: cones", "race editor: cones"),
+        row(F::MapRemove, "map_remove", Press, Shared, MAP,
+            "map: take away", "race editor: take away what is chosen"),
+        row(F::MapUndo, "map_undo", Press, Shared, MAP,
+            "map: undo", "race editor: undo the last step"),
+        row(F::MapTry, "map_try", Press, Shared, MAP,
+            "map: try it", "race editor: try the race"),
+        row(F::MapSave, "map_save", Press, Shared, MAP,
+            "map: save", "race editor: save the race"),
         // (The mouse's is a click on the ground.)
         row(F::MapNote, "map_note", Press, Shared, MAP,
             "map: note", "a pin under the cross-hair"),
@@ -539,6 +567,12 @@ impl Function {
             self,
             Function::Throttle | Function::Brake | Function::SteerLeft | Function::SteerRight
         )
+    }
+
+    /// Whether both act on the course map alone, whose keys held with the command modifier are other keys
+    /// than without it.
+    pub fn both_the_maps(self, other: Function) -> bool {
+        self.def().when == When::MAP && other.def().when == When::MAP
     }
 
     /// The function a file names `k`.
@@ -711,8 +745,8 @@ mod tests {
     }
 
     #[test]
-    fn ninety_five_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 95);
+    fn a_hundred_and_four_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 104);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -772,8 +806,8 @@ mod tests {
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 9);
-        assert_eq!(count(map), 20);
-        assert_eq!(count(|d| d.scope == Scope::Shared), 54);
+        assert_eq!(count(map), 29);
+        assert_eq!(count(|d| d.scope == Scope::Shared), 63);
         let rest = |d: &FunctionDef| d.scope == Scope::Shared && !replay(d) && !globe(d) && !map(d);
         assert_eq!(count(rest), 14);
     }

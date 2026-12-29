@@ -27,6 +27,8 @@ const WRONG_SIDE: f64 = 15.0;
 /// A corner of the map sharper than this is a corner of the route: the smoothing stops there (a
 /// choice: 45 degrees, a junction's turn, not a bend's).
 const CORNER: f64 = std::f64::consts::FRAC_PI_4;
+/// A car is on a street whose middle is this near [m] (a choice: the outer lane of a wide road).
+const DRIVEN: f64 = 15.0;
 /// The line laid keeps the points that hold it to this [m].
 const THIN: f64 = 0.02;
 
@@ -59,12 +61,21 @@ pub struct Streets(Vec<Piece>);
 impl Streets {
     /// Adds the streets of `ways` in a brick.
     pub fn add(&mut self, map: &Map, ways: &HashSet<u64>) {
+        self.add_if(map, |s| ways.contains(&s.id));
+    }
+
+    /// Adds every street and road of a brick that is wide enough for a car: no footpath, no steps.
+    pub fn add_all(&mut self, map: &Map) {
+        self.add_if(map, |s| s.kind <= way::TRACK);
+    }
+
+    fn add_if(&mut self, map: &Map, takes: impl Fn(&m7_osm_format::Stretch) -> bool) {
         for r in &map.roads {
             // (a stretch begins at a point's number in the whole road; a cut end is not one of them)
             let number = |i: usize| (r.first as usize + i).saturating_sub(usize::from(r.cut[0]));
             for (i, w) in r.pts.windows(2).enumerate() {
                 let k = r.ways.partition_point(|s| s.from as usize <= number(i)).max(1) - 1;
-                let Some(s) = r.ways.get(k).filter(|s| ways.contains(&s.id) && w[0] != w[1]) else { continue };
+                let Some(s) = r.ways.get(k).filter(|s| takes(s) && w[0] != w[1]) else { continue };
                 let tag = |k| s.tags.get(k).unwrap_or(0);
                 self.0.push(Piece {
                     ends: [w[0], w[1]],
@@ -84,6 +95,43 @@ impl Streets {
     pub(crate) fn made(all: &[(u64, &[P2], bool)]) -> Streets {
         let piece = |way: u64, w: &[P2], one: bool| Piece { ends: [w[0], w[1]].map(|p| p.map(|v| (v * 100.0).round() as i32)), way, oneway: one.into(), street: false };
         Streets(all.iter().flat_map(|(n, p, one)| p.windows(2).map(|w| piece(*n, w, *one)).collect::<Vec<_>>()).collect())
+    }
+
+    /// The streets a car went along that left the trace `t`, in no order: for each point of it the nearest
+    /// street that runs its way, `DRIVEN` at most from it.
+    pub fn driven(&self, t: &[P2]) -> Vec<u64> {
+        // (the streets by the squares they come near: a drive has thousands of points, a town more streets)
+        const SQUARE: f64 = 50.0;
+        let square = |v: f64| (v / SQUARE).floor() as i32;
+        let mut by: HashMap<[i32; 2], Vec<&Piece>> = HashMap::new();
+        for s in &self.0 {
+            let [a, b] = s.ends_m();
+            let span = |d: usize| square(a[d].min(b[d]) - DRIVEN)..=square(a[d].max(b[d]) + DRIVEN);
+            for x in span(0) {
+                for z in span(1) {
+                    by.entry([x, z]).or_default().push(s);
+                }
+            }
+        }
+        let mut out: Vec<u64> = Vec::new();
+        for w in t.windows(2) {
+            let (p, l) = (w[1], dist(w[0], w[1]).max(1e-9));
+            let go = [(w[1][0] - w[0][0]) / l, (w[1][1] - w[0][1]) / l];
+            let near = by.get(&p.map(square)).into_iter().flatten().filter_map(|s| {
+                let [a, b] = s.ends_m();
+                let (d, l) = ([b[0] - a[0], b[1] - a[1]], dist(a, b));
+                let f = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (l * l)).clamp(0.0, 1.0);
+                let off = dist(p, [a[0] + f * d[0], a[1] + f * d[1]]);
+                let along = ((d[0] * go[0] + d[1] * go[1]) / l).abs() > CORNER.cos();
+                (along && off <= DRIVEN).then_some((off, s.way))
+            });
+            if let Some((_, way)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
+                if !out.contains(&way) {
+                    out.push(way);
+                }
+            }
+        }
+        out
     }
 
     /// Those of `ways` alone.
@@ -234,6 +282,15 @@ pub struct Laid {
 }
 
 impl Found {
+    /// The way the route goes over stop `k` (a unit vector).
+    pub fn way_over(&self, k: usize) -> P2 {
+        // (the piece that begins at the stop; at the finish the one that ends there)
+        let i = self.at.partition_point(|a| *a < self.stops[k] - 1e-9).min(self.pts.len().saturating_sub(2));
+        // (lines on one point: no way at all)
+        let (Some(&a), Some(&b)) = (self.pts.get(i), self.pts.get(i + 1)) else { return [0.0, 0.0] };
+        [0, 1].map(|d| (b[d] - a[d]) / dist(a, b))
+    }
+
     /// The street of each stretch and where it ends along the route [m], in order.
     pub fn stretches(&self) -> Vec<(u64, [f64; 2])> {
         let mut out: Vec<(u64, [f64; 2])> = Vec::new();

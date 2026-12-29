@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 4,
+  "revision": 5,
   "kind": "keyboard",
   "name": "Keyboard",
   "layouts": {
@@ -95,7 +95,16 @@
     "map_next_line": ["BracketRight"],
     "map_first": ["Home"],
     "map_last": ["End"],
-    "map_go_to": ["KeyG"]
+    "map_go_to": ["KeyG"],
+    "map_race": ["KeyN"],
+    "map_start": ["Digit1"],
+    "map_split": ["Digit2"],
+    "map_finish": ["Digit3"],
+    "map_cones": ["Digit4"],
+    "map_remove": ["Delete", "Backspace"],
+    "map_undo": ["Mod+KeyZ"],
+    "map_try": ["KeyT"],
+    "map_save": ["Mod+KeyS"]
   },
   "reserved": ["F4-F10", "F13-F35"],
   "settings": {

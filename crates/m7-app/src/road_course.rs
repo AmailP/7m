@@ -754,20 +754,30 @@ pub fn times_found() -> u64 {
 
 /// The races whose region is the one open in `w`, on its ground: found once, from the files and the
 /// bricks' map. One that cannot be found is said in the log, once, and no part of the game has it.
-/// Of bricks that come over the network the races are found beside the game: none here until then,
-/// and then `times_found` moves.
+/// Of bricks that come over the network the races are found beside the game: until then only those found
+/// before are here, and then `times_found` moves. A race whose file is as it was is not looked for again when
+/// another's changes.
 pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
     let races = crate::races::races();
     let same = |f: &Found| f.root == w.root && f.area == w.area && Arc::ptr_eq(&f.races, &races);
     if let Some(f) = FOUND.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| same(f)) {
         return f.runs.clone();
     }
+    let before = found_before(w, &races);
+    #[cfg(not(target_arch = "wasm32"))]
+    let known: Vec<Arc<Resolved>> = before.iter().filter_map(|b| b.1.clone()).collect();
     let (root, areas, area) = (w.root.clone(), w.areas.to_vec(), w.area.clone());
     // (bricks on this machine that cannot be read are not read again at every frame: a race that needs them is not there)
     let fetched = crate::world_fetch::is_fetched(&w.root);
+    #[cfg(not(target_arch = "wasm32"))]
+    let all_known = races.iter().all(|l| before.iter().any(|b| Arc::ptr_eq(&b.0, l)));
     let find = move || {
-        let runs = find_all(&root, &areas, &area, &races, fetched)?;
+        let runs = find_all(&root, &areas, &area, &races, &before, fetched)?;
         let mut all = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+        // (found meanwhile by another who asked: those are the ones there are)
+        if let Some(f) = all.iter().find(|f| f.root == root && f.area == area && Arc::ptr_eq(&f.races, &races)) {
+            return Ok(f.runs.clone());
+        }
         all.push(Found { root, area, races, runs: runs.clone() });
         if all.len() > KEPT {
             all.remove(0);
@@ -775,14 +785,26 @@ pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
         Ok::<_, String>(runs)
     };
     #[cfg(not(target_arch = "wasm32"))]
-    if fetched {
+    if fetched && !all_known {
         find_beside(w, find);
-        return Vec::new();
+        return known;
     }
     find().unwrap_or_else(|e| {
         bevy::log::warn!("no race on this ground: {e}");
         Vec::new()
     })
+}
+
+/// Those of `races` that were looked for in the region open in `w` before, with what was found (None: not
+/// offered there).
+fn found_before(w: &World, races: &Races) -> Vec<(Arc<Loaded>, Option<Arc<Resolved>>)> {
+    let all = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let here = || all.iter().rev().filter(|f| f.root == w.root && f.area == w.area);
+    let look = |l: &Arc<Loaded>| {
+        let f = here().find(|f| f.races.iter().any(|r| Arc::ptr_eq(r, l)))?;
+        Some((l.clone(), f.runs.iter().find(|r| r.place == l.place).cloned()))
+    };
+    races.iter().filter_map(look).collect()
 }
 
 /// Runs `find` for the region open in `w` on a thread of its own, one at a time for a region; after a
@@ -808,9 +830,13 @@ fn find_beside(w: &World, find: impl FnOnce() -> Result<Vec<Arc<Resolved>>, Stri
 
 /// The races of the region `open`, found. Bricks that cannot be read: `fetched`, all are asked for again later; on this machine, the race that
 /// needs them is not there, and the others are.
-fn find_all(root: &File, areas: &[AreaFrame], open: &str, races: &Races, fetched: bool) -> Result<Vec<Arc<Resolved>>, String> {
+fn find_all(root: &File, areas: &[AreaFrame], open: &str, races: &Races, before: &[(Arc<Loaded>, Option<Arc<Resolved>>)], fetched: bool) -> Result<Vec<Arc<Resolved>>, String> {
     let mut out = Vec::new();
     for l in races.iter() {
+        if let Some((_, r)) = before.iter().find(|b| Arc::ptr_eq(&b.0, l)) {
+            out.extend(r.clone());
+            continue;
+        }
         if region_of(areas, open, l).as_deref() != Some(open) {
             continue;
         }
@@ -874,7 +900,7 @@ const ON_LINE: f64 = 1.0;
 const ACROSS: f64 = 0.5;
 
 /// A point and a bearing in the metres of `f`: (x, z), and the yaw (`[cos, -sin]` forward).
-fn local(f: &m7_scene::s2frame::S2Frame, s: &crate::race_file::Spot) -> ([f64; 2], f64) {
+pub fn local(f: &m7_scene::s2frame::S2Frame, s: &crate::race_file::Spot) -> ([f64; 2], f64) {
     let g = m7_scene::geo::Georef::World(*f);
     let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
     (to(s.at[0], s.at[1]), crate::challenge_file::bearing_yaw(&to, s.at[0], s.at[1], s.deg))
@@ -1012,7 +1038,7 @@ fn laid_at(p: &Path, found_at: &[f64], u: f64) -> f64 {
     p.at[i - 1] + ((u - a) / (b - a).max(1e-9)).clamp(0.0, 1.0) * (p.at[i] - p.at[i - 1])
 }
 
-fn bounds(pts: &[[f64; 2]]) -> [f64; 4] {
+pub fn bounds(pts: &[[f64; 2]]) -> [f64; 4] {
     let none = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
     pts.iter().fold(none, |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
 }

@@ -33,7 +33,17 @@ const SPLITS: [(&str, P2, f64); 6] = [
     ("Vigna", [-300.0, 200.0], -1.0),
 ];
 
-thread_local!(static OPEN: Cell<bool> = const { Cell::new(false) });
+thread_local! {
+    static OPEN: Cell<bool> = const { Cell::new(false) };
+    static PUT: std::cell::RefCell<Option<Races>> = const { std::cell::RefCell::new(None) };
+    /// How many times this thread's races changed (`challenge_list::file_moved`).
+    pub(crate) static MOVES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// `all` are the races there are, for this test's thread from now on.
+pub(crate) fn put(all: Races) {
+    PUT.set(Some(all));
+}
 
 /// The run's place in the table of timed places: a race of its own id, which no code names.
 pub(crate) fn place() -> Place {
@@ -44,6 +54,9 @@ pub(crate) fn place() -> Place {
 /// (`road`).
 pub(crate) fn races() -> Option<Races> {
     static ALL: OnceLock<Races> = OnceLock::new();
+    if let Some(all) = PUT.with_borrow(Clone::clone) {
+        return Some(all);
+    }
     OPEN.get().then(|| ALL.get_or_init(|| Arc::new(vec![Arc::new(Loaded::read("made up.json", text()).unwrap())])).clone())
 }
 
@@ -63,6 +76,13 @@ const PAST_THE_FORK: u64 = 11;
 pub(crate) fn streets() -> Streets {
     let mut s = Streets::default();
     s.add(&map(), &(1..=PAST_THE_FORK).collect());
+    s
+}
+
+/// All of them, as the race editor reads them.
+pub(crate) fn every_street() -> Streets {
+    let mut s = Streets::default();
+    s.add_all(&map());
     s
 }
 

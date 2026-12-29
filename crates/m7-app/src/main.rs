@@ -189,6 +189,7 @@ mod made;
 #[cfg(test)]
 mod made_run;
 mod road_board;
+mod race_draft;
 mod race_file;
 mod race_route;
 mod races;

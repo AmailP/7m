@@ -18,11 +18,14 @@
 //!   (`text::shows`). A picture whose pins, words or numbers change is taken again from its own
 //!   view when the map is left. (A browser has no files: the set's text goes to the clipboard.)
 //!
+//! - **The race editor** (`editor`): a race made there by hand, in place of the notes while it is on.
+//!
 //! `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops those notes as clicks
 //! would, one after the other, each once the ground under it is read; an offscreen run ends
 //! when they are written (`notes::busy`), with an error if one had a problem (`failed`).
 
 pub mod draw;
+pub mod editor;
 pub mod goto;
 pub mod text;
 
@@ -289,6 +292,13 @@ impl Chart {
         }
     }
 
+    /// The course of a race being made: its way alone.
+    fn making(course: Resolved) -> Chart {
+        let mut c = Chart::of(Arc::new(course));
+        c.drawn = c.drawn.way_alone();
+        c
+    }
+
     /// Takes the names of the course's streets round `at` (x, z) whose ground is in memory.
     fn meet_streets(&mut self, sim: &crate::sim::Sim, at: [f64; 2]) {
         let Some(roads) = sim.roads() else {
@@ -474,6 +484,7 @@ pub struct CourseMap {
     /// A line for the player, and how long it stays [s].
     say: Option<(String, f64)>,
     script: Option<Script>,
+    race: editor::Editor,
 }
 
 impl Default for CourseMap {
@@ -524,6 +535,7 @@ impl Default for CourseMap {
             problems: Vec::new(),
             say: None,
             script: None,
+            race: default(),
         }
     }
 }
@@ -598,7 +610,7 @@ impl CourseMap {
 
     /// A text box has the keys.
     fn typing(&self) -> bool {
-        self.edit.is_some() || self.go.is_some()
+        self.edit.is_some() || self.go.is_some() || self.race.typing
     }
 
     fn goto(&mut self, aim: Aim) {
@@ -823,6 +835,12 @@ impl Plugin for CourseMapPlugin {
         };
         if self.open.is_some() {
             COMING.store(true, Ordering::SeqCst);
+            if let Ok(v) = std::env::var("M7_COURSE_MAP_RACE") {
+                if let Err(e) = map.read_race_script(&v) {
+                    eprintln!("7m: M7_COURSE_MAP_RACE: {e}");
+                    std::process::exit(2);
+                }
+            }
             if let Ok(v) = std::env::var("M7_COURSE_MAP_NOTES") {
                 match text::parse_script(&v) {
                     Ok(left) if !left.is_empty() => {
@@ -858,6 +876,7 @@ impl Plugin for CourseMapPlugin {
                     .after(crate::Stage::Camera)
                     .before(crate::snapshot::snapshot_system),
             )
+            .add_systems(Update, editor::note_try.after(crate::Stage::Physics))
             .add_systems(
                 EguiPrimaryContextPass,
                 // (After the "Try this" card: the keys are not the map's yet when it looks
@@ -973,6 +992,7 @@ fn apply_open(
         map.fps = 0.0;
         crate::course_run::step_build(&mut runs, &sim.0);
         map.chart = runs.race().cloned().map(Chart::of);
+        map.reopen_race(&sim.0, &runs);
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
@@ -1007,6 +1027,7 @@ fn apply_open(
         flags.frozen = frozen;
         flags.help = help;
         drawer.open = open;
+        map.drop_race();
         map.edit = None;
         map.go = None;
         map.drag = false;
@@ -1037,6 +1058,11 @@ fn apply_open(
         }
     }
     crate::course_run::look_at(&mut runs, &mut sim.0, map.open);
+    if !map.open {
+        if let Err(why) = map.race.closed(&mut runs, &mut sim.0, time.elapsed_secs_f64()) {
+            ui.toast(why, time.elapsed_secs_f64() + PROBLEM_S);
+        }
+    }
     // (The engine takes the ranges of what casts from one camera of its choice for all of them,
     // and that may be one by the car, the minimap's: far from it no house had a shadow.)
     for (e, _) in cams.iter().filter(|c| *c.1 == ViewId::FIRST) {
@@ -1092,7 +1118,7 @@ fn fly(
     // The course again now and then: its file may be read again (`--watch-challenges`), and a
     // world's may be found once more of it is in memory.
     map.look += 1;
-    if map.look >= 60 {
+    if map.look >= 60 && !map.race.on {
         map.look = 0;
         let here = runs.and_then(|r| r.race().cloned());
         let same = match (&here, &map.chart) {
@@ -1123,6 +1149,12 @@ fn fly(
     // no gamepad while something is typed; none while pictures are taken.)
     let hands = offscreen.is_none() && !holding;
     let typing = map.typing();
+    map.step_race(sim, &keys, hands && !typing);
+    // (With the command modifier a key is not the flying's: G alone is the same with it.)
+    if hands && !typing && bindings::keyboard().fixed_pressed(&keys, Function::MapGoTo) {
+        map.open_go(sim);
+    }
+    let typing = map.typing() || crate::keymap::cmd_held(&keys);
     let mut ask = Ask {
         factor: 1.0,
         ..Ask::default()
@@ -1140,11 +1172,8 @@ fn fly(
         };
         ask = asked(held, dt);
         ask.level = pressed(Function::MapLevel);
-        if pressed(Function::MapNote) {
+        if pressed(Function::MapNote) && !map.race.on {
             map.pin(sim);
-        }
-        if pressed(Function::MapGoTo) {
-            map.open_go(sim);
         }
         let jump = [
             (Function::MapPrevLine, Some(false)),
@@ -1803,7 +1832,7 @@ fn script(
         let (t, frames) = &mut *first;
         *t += time.delta_secs_f64();
         *frames += 1;
-        if map.settled(sim, *frames) || *t > GIVE_UP {
+        if (map.settled(sim, *frames) || *t > GIVE_UP) && !map.script_race(sim) {
             info!("course map: the first view after {t:.1} s, {frames} frames");
             COMING.store(false, Ordering::SeqCst);
         }
@@ -2032,6 +2061,13 @@ pub(crate) fn map_ui(
                     notes::paint_pin(&painter, *p, i + 1);
                 }
             }
+            if map.race.on {
+                editor::ui(ui, map, sim, &view, &lens, ppp, &painter, &catcher);
+                if map.go.is_some() {
+                    go_ui(ui, map, lens.rect, esc, clicked);
+                }
+                return;
+            }
             if let Some(kept) = closed {
                 if let Some(e) = map.edit.take().filter(|_| kept) {
                     map.keep(e.note, &e.buf);
@@ -2077,13 +2113,17 @@ pub(crate) fn map_ui(
     }
     let light = egui::Color32::from_rgb(242, 242, 247);
     let dim = egui::Color32::from_rgb(178, 182, 198);
-    let mut lines = vec![(
-        match &map.chart {
-            Some(c) => format!("{}  {:.2} km", c.name, c.course.length() / 1000.0),
-            None => "no course on this ground".into(),
-        },
-        crate::run_hud::GOLD,
-    )];
+    let mut lines = if map.race.on {
+        editor::head(map).to_vec()
+    } else {
+        vec![(
+            match &map.chart {
+                Some(c) => format!("{}  {:.2} km", c.name, c.course.length() / 1000.0),
+                None => "no course on this ground".into(),
+            },
+            crate::run_hud::GOLD,
+        )]
+    };
     lines.push((map.under.words.clone(), light));
     if let Some([lat, lon]) = map.under.place.as_ref().and_then(|p| p.latlon) {
         lines.push((format!("lat {lat:.6}  lon {lon:.6}"), dim));
@@ -2099,8 +2139,12 @@ pub(crate) fn map_ui(
     let corner = lens.rect.min + egui::vec2(12.0, 12.0);
     draw::plate(&painter, corner, egui::Align2::LEFT_TOP, &lines);
     let foot = lens.rect.center_bottom() - egui::vec2(0.0, 10.0);
-    let keys = [(keys_line(&wheel.keys), dim)];
-    draw::plate(&painter, foot, egui::Align2::CENTER_BOTTOM, &keys);
+    let keys = if map.race.on {
+        editor::foot(&painter, foot, lens.rect.width() - 24.0, map)
+    } else {
+        let keys: Vec<_> = keys_line(&wheel.keys).into_iter().map(|k| (k, dim)).collect();
+        draw::row(&painter, foot, egui::Align2::CENTER_BOTTOM, lens.rect.width() - 24.0, &keys).0
+    };
     let mut say = map.say.as_ref().filter(|_| !shooting).map(|s| s.0.clone());
     let asked = map.picture.as_ref().and_then(|p| p.asked);
     if map.finishing && asked.is_none() {
@@ -2115,7 +2159,7 @@ pub(crate) fn map_ui(
         say = Some(format!("{n} picture{s} being finished ({key} {does})"));
     }
     if let Some(s) = say {
-        let at = foot - egui::vec2(0.0, 40.0);
+        let at = keys.center_top() - egui::vec2(0.0, 8.0);
         draw::plate(&painter, at, egui::Align2::CENTER_BOTTOM, &[(s, light)]);
     }
     Ok(())
@@ -2213,8 +2257,8 @@ fn under_words(w: &text::Whereabouts) -> String {
     out.join("  |  ")
 }
 
-/// The keys, in one line.
-fn keys_line(map: &crate::keymap::KeyMap) -> String {
+/// The keys, each with its words.
+fn keys_line(map: &crate::keymap::KeyMap) -> Vec<String> {
     use crate::keymap::fixed_first as k;
     use Function as F;
     // (Four keys of one kind, the arrows, by the word they share.)
@@ -2228,7 +2272,7 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
     };
     let mut leave = map.caps(F::CourseMap);
     leave.push(k(F::Back));
-    [
+    vec![
         format!(
             "{} fly",
             all(&[F::MapForward, F::MapLeft, F::MapBack, F::MapRight])
@@ -2248,11 +2292,11 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
         format!("wheel, {} speed", k(F::MapFast)),
         "click note".into(),
         format!("{} go to", k(F::MapGoTo)),
+        format!("{} make a race", k(F::MapRace)),
         format!("{} lines", all(&[F::MapPrevLine, F::MapNextLine])),
         format!("{} start / finish", all(&[F::MapFirst, F::MapLast])),
         format!("{} leave", leave.join(" ")),
     ]
-    .join("   ")
 }
 
 #[cfg(test)]
