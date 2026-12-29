@@ -1,18 +1,18 @@
 //! Prints the model's validation numbers and performance.
-//! Run: `cargo run -p m7-physics --release --example report`
+//! Run: `CAR=<name> cargo run -p m7-physics --release --example report`
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use common::*;
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarFile, Composite, Controls, Edge, Feature};
+use m7_physics::{Car, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
 use std::time::Instant;
 
 fn main() {
     let t0 = Instant::now();
-    let car = car();
+    let car = Car::new(the_car());
     let build = t0.elapsed();
     let i = car.info().clone();
 
@@ -118,7 +118,7 @@ fn main() {
 
     println!("\n== Handling (closed-loop human-like driver, tests/common/handling.rs) ==");
     let t = Instant::now();
-    common::handling::print_metrics(&common::handling::metrics(&CarFile::of_the_repository("scheggia").params()));
+    common::handling::print_metrics(&common::handling::metrics(&common::the_car()));
     println!("({:.1} s)", t.elapsed().as_secs_f64());
 }
 
@@ -176,5 +176,5 @@ fn kerb_strike() {
 }
 
 fn car_clone() -> Car {
-    Car::new(CarFile::of_the_repository("scheggia").params())
+    Car::new(common::the_car())
 }

@@ -2,17 +2,24 @@
 
 ## Unreleased
 
-- Each car's physics is a file the game reads at its start, `cars/<key>/car.ron`, with what every figure is based on
-  beside it. A copy of it in your own folder of cars, with your figures, is driven instead of the game's at the next
-  launch. The six cars drive as before.
-- What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
-  little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
-  do not count.
-- For developers: the code that built the cars' physics is gone; `m7-physics` reads the files (`car_file`), and the packages
-  and the browser version carry them. The game's program no longer starts without its `cars` folder.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.
+- A car is a folder the game reads at its start, `cars/<key>/`: `car.ron`, what it is and how it drives, with what every
+  figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
+  with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others
+  drive. The six cars drive as before.
+- What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
+  little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
+  do not count.
+- The vehicles that are only parked (la Berta, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
+  how often it is parked, where and in which colours. The look of the suspension's links and the figures of la Piera's
+  cloth roof moved into the model files. No car is named in the game's code any more, and a test holds that. The tuning
+  server's `car_status` lists the engines and tyre sets of the car driven, `list_setups` says what a built-in setup
+  is for. `--export-car` writes the parked vehicles too; `--export-vehicle` is gone.
+- For developers: the code that described the cars is gone; `m7-physics` reads the physics (`car_file`), the game the rest
+  (`cars::game`), and the packages and the browser version carry the folders. The cars' models are no longer compiled in,
+  and the game's program does not start without its `cars` folder.
 - A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
   houses of Milianni, with two splits. It has its own start box and its own best times.
 - A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the

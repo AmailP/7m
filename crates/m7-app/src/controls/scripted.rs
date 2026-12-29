@@ -61,7 +61,7 @@ impl Controller for Scripted {
 
 #[cfg(test)]
 mod tests {
-    use super::super::shaping::TEST_BASE_LOCK_DEG;
+    use super::super::shaping::BASE_LOCK_DEG;
     use super::*;
 
     const CAR: CarSide = CarSide {
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn new_figures_mid_press_carry_on() {
         let settings = Settings::fixture();
-        let mut hands = Scripted::new(TEST_BASE_LOCK_DEG, settings);
+        let mut hands = Scripted::new(BASE_LOCK_DEG, settings);
         let raw = RawInput {
             steer: 1.0,
             throttle: 1.0,
@@ -136,7 +136,7 @@ mod tests {
         for raw in [keys, stick] {
             for (traction, flick) in [(true, true), (true, false), (false, true), (false, false)] {
                 let aids = Aids { traction, flick };
-                let mut used = Scripted::new(TEST_BASE_LOCK_DEG, settings);
+                let mut used = Scripted::new(BASE_LOCK_DEG, settings);
                 used.set(&raw, aids);
                 for _ in 0..80 {
                     used.step(&CAR, 0.001);
@@ -147,10 +147,10 @@ mod tests {
                 // (`Debug` shows every field: the flick's state and the aid's ceiling too.)
                 assert_eq!(
                     format!("{:?}", used.hands()),
-                    format!("{:?}", Hands::new(TEST_BASE_LOCK_DEG, settings))
+                    format!("{:?}", Hands::new(BASE_LOCK_DEG, settings))
                 );
                 // Not set again: what was asked for is kept.
-                let mut new = Scripted::new(TEST_BASE_LOCK_DEG, settings);
+                let mut new = Scripted::new(BASE_LOCK_DEG, settings);
                 new.set(&raw, aids);
                 for k in 0..500 {
                     let (a, b) = (used.step(&CAR, 0.001), new.step(&CAR, 0.001));

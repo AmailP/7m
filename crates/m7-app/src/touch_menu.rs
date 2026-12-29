@@ -57,7 +57,7 @@ pub fn menu_items(
     available: impl Fn(SceneId) -> bool,
     can_start: bool,
 ) -> Vec<MenuItem> {
-    let mut v: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
+    let mut v: Vec<MenuItem> = CarKind::all().map(MenuItem::Car).collect();
     v.extend(
         SceneId::ALL
             .into_iter()

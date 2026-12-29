@@ -836,11 +836,12 @@ pub struct WorldExt {
     pub decks: Vec<crate::decks::Deck>,
 }
 
-/// A parked vehicle: its kind (the game's `VehicleKind::ALL` index), its footprint's centre
+/// A parked vehicle: its kind (its place among the parked kinds of the run that placed it, which follows the
+/// cars' folders: never kept in a file), its footprint's centre
 /// and its heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ParkedRec {
-    pub kind: u8,
+    pub kind: u16,
     pub c: [f64; 2],
     pub yaw: f64,
 }

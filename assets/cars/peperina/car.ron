@@ -513,6 +513,7 @@
                 // and width): sqrt(203 x 508 / (200 x 570)) = 0.951, the size factor below.
                 key: "slick",
                 name: "slick 20.0x8.0-13",
+                section: 0.203,
                 front: (
                     radius: 0.254,
                     // 230 kN/m at 1.9 bar for the 200/570 R14 slick (assumed: makers' data for small racing slicks
@@ -645,6 +646,7 @@
                 // that tyre's figure.
                 key: "road",
                 name: "175/65 R14 road",
+                section: 0.175,
                 front: (
                     radius: 0.29155, // unloaded: 14 x 25.4 / 2 + 0.65 x 175 mm
                     // In proportion to the pressure and to sqrt(width x outside diameter), from il Camoscio's 145/80
@@ -953,5 +955,122 @@
         // (assumed), 2 x 0.0615 / (3.0 x 2 pi). The arms are behind the axle: the rack moves left for a right turn
         // (negative).
         steering: (rack_travel: 0.0615, rack_per_rad: -0.006525352666767709, tau: 0.03),
+    ),
+
+    // What the game is told of it: its name, how it is seen and heard, its rows in the drawer, its options (its tyres and
+    // engine, which it keeps from one choice of it to the next, and its livery) and its drives in the self-test.
+    game: (
+        label: "la Peperina",
+        order: 4,
+        engine_labels: {
+            "1.6c": "1.6 cup / 130 bhp",
+            "1.6f": "1.6 free intake / 168 bhp",
+        },
+        // A low car: the chase camera a little lower than the hatchback's. The driver sits on the left in a race seat, low and back:
+        // the eyes about 1.05 m off the ground under the 1.34 m roof (helmet clear of the cage's roof bars), about 0.5 m behind the
+        // steering wheel's centre: the model's `camera_forward`, (-0.21, 1.08, -0.36) in the model's frame, on the car at rest on its
+        // slicks (the model's `m7_chassis_origin`). (Looking back it has the seated driver's figures, more than a harnessed driver in
+        // a bucket seat could turn: a liberty, so that the view back is of use; an assumption.)
+        camera: (chase_back: 6.3, chase_up: 2.1, chase_look: 0.8, chase_ahead: 2.0, eye: (-0.131043, 1.073646, -0.36)),
+        // Top speed about 213 km/h on the cup engine (power-limited; fifth reaches about 226 at the limiter).
+        speedometer: (to: 240, step: 40),
+        // The race four on a free tubular exhaust: the roadster's open-pipe hardness and more (a rasp on load), louder, more
+        // induction noise through the single throttle; firing evenly (no half order).
+        voice: (orders: (0.55, 0.36, 0.24, 0.0), edge: 3.6, hiss: 0.30, volume: 0.21, pulse: 0.0),
+        // It can be shown standing (`--show-vehicle`); a racing car is parked at no roadside. Published width and wheelbase (1.634,
+        // 2.446 m, the road car's database figures); the length, height and tracks are the body's own as drawn, fitted by measurement
+        // (the database's are 3.823 m, 1.397 m and 1.434 / 1.378 m: the height is the lowered race stance, 40 mm of lowering and about
+        // 30 mm of smaller wheel). 13-inch racing slicks, close under the arches.
+        parked: (
+            order: 6,
+            size: (3.828, 1.634, 1.320),
+            wheelbase: 2.446,
+            track: (1.429, 1.384),
+            tyre: (0.50, 0.185),
+            front_overhang: 0.77,
+            ground_clearance: 0.17,
+            // (1,500 for the body and its bare cabin, and four spoked wheels of 95.)
+            triangles: 1880,
+            mirrors_from: 0.84,
+        ),
+        model: (needs: ["steering_wheel", "needle_revs", "gear_lever", "shift_lamp_1", "shift_lamp_2", "shift_lamp_3", "shift_lamp_4", "shift_lamp_5"]),
+        // (The race car's rear-line valve puts over 90 % of the braking in front: `rear_valve`.)
+        ranges: [("brakes.bias", 0.70, 0.98)],
+        // (Its radial rates are its pressures'.)
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 0.8,
+                max: 2.4,
+                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 0.8,
+                max: 2.4,
+                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.",
+            ),
+            (
+                sets: BeamBar,
+                label: "Rear bar in the beam",
+                min: 0,
+                max: 32,
+                text: "Diameter of the solid anti-roll bar welded inside the rear twist beam (0: the plain beam). The beam's own torsion is already a rear anti-roll bar; the bar adds to it as the fourth power of its diameter (the default bar about quadruples it). More: less rear grip, more turn-in and lift-off rotation, the inside rear wheel goes light sooner. Geometry change: brief hitch.",
+            ),
+        ],
+        options: [
+            (
+                does: Tyres,
+                label: "Tyres",
+                hover: "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)",
+                kept: true,
+                saved: "peperina_tyres",
+                flag: (
+                    name: "--tyres",
+                    value: "SET",
+                    about: "La Peperina's tyres this run.",
+                    default: "as last fitted (slick)",
+                    example: "--car peperina --tyres road",
+                ),
+            ),
+            (
+                does: Engine,
+                label: "Engine",
+                hover: "swap the engine (the engine key does the same; saved for the next run)",
+                kept: true,
+                saved: "peperina_engine",
+                flag: (
+                    name: "--engine",
+                    value: "CODE",
+                    about: "La Peperina's engine this run: the cup engine or the free intake.",
+                    default: "as last fitted (1.6c)",
+                    example: "--car peperina --engine 1.6f",
+                ),
+            ),
+            (
+                does: Paint,
+                label: "Livery",
+                colour: "red",
+                saved: "peperina_livery",
+                flag: (
+                    name: "--livery",
+                    value: "COLOUR",
+                    by_number: true,
+                    about: "La Peperina's livery this run: a palette colour by name or number\n(0 to 15; a larger number goes round again), the colour of the body.",
+                    default: "the livery last chosen in the drawer (red)",
+                    example: "--car peperina --livery sea-blue",
+                ),
+            ),
+        ],
+        self_test: (
+            launch: (twice: TractionAid, least: 8.0),
+            slalom: (offset: 1.5, speed: 8.0, run_up: 30, within: 60, most_g: 1.15),
+            brake: (from_x: -85, kmh: 80, within: 25, stop: (10, 50), locking: Which),
+            circle: (speed: (8.0, 0.25, 18.0), top_gear: 3, watch: InsideRearLift, least_g: 0.9),
+            bump: (-60, 16),
+            underbody: true,
+        ),
     ),
 )

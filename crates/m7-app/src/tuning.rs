@@ -587,45 +587,6 @@ pub fn is_pressure(t: &Tunable) -> bool {
     t.unit == "bar"
 }
 
-/// The pressure of a tyre whose file has an inflation law [bar] (0: it has none).
-pub fn pressure_of(t: &m7_physics::tyre::TyreParams) -> f64 {
-    t.pressure().unwrap_or(0.0)
-}
-
-/// The front and rear tyre pressures of a car whose tyres have an inflation law in its file
-/// (`m7_physics::tyre::Inflation`; a car's own tunables, `cars::CarDef::tunables`: the city
-/// car's, the cup hatchback's). A car with them has no radial rate of its own to set
-/// (`for_car`).
-pub fn pressure_tunables() -> Vec<Tunable> {
-    let pressure_desc = "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.";
-    vec![
-        Tunable {
-            name: "tyre.front.pressure",
-            label: "Pressure",
-            group: Group::TyresFront,
-            rebuild: false,
-            unit: "bar",
-            min: 0.8,
-            max: 2.4,
-            desc: pressure_desc,
-            get: |p| pressure_of(&p.tyre_front),
-            set: |p, v| p.tyre_front.inflate(v),
-        },
-        Tunable {
-            name: "tyre.rear.pressure",
-            label: "Pressure",
-            group: Group::TyresRear,
-            rebuild: false,
-            unit: "bar",
-            min: 0.8,
-            max: 2.4,
-            desc: pressure_desc,
-            get: |p| pressure_of(&p.tyre_rear),
-            set: |p, v| p.tyre_rear.inflate(v),
-        },
-    ]
-}
-
 /// A tyre set of a car that has a choice of them (`cars::options::Role::Tyres`): a fitted
 /// part like the engine, chosen in the drawer and kept in a setup as `"tyres"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -676,7 +637,7 @@ pub fn fit_tyres(p: &mut CarParams, set: TyreChoice) {
 }
 
 /// Every tunable: the common ones (`registry`), then each car's own
-/// (`cars::CarDef::tunables`, in the table's order; two cars may have one of the same
+/// (`cars::game::Game::rows`, in the cars' order; two cars may have one of the same
 /// name, each its own).
 pub fn all() -> &'static [Tunable] {
     &tables().all
@@ -696,13 +657,20 @@ fn tables() -> &'static Tables {
         let mut all = build();
         let common = all.len();
         let mut owner = vec![None; common];
-        for kind in crate::cars::CarKind::ALL {
-            let own = (kind.def().tunables)();
+        for kind in crate::cars::CarKind::all() {
+            let own: Vec<Tunable> = kind.game().rows.iter().map(|r| r.tunable()).collect();
             owner.extend(own.iter().map(|_| Some(kind)));
             all.extend(own);
         }
         Tables { all, owner, common }
     })
+}
+
+/// The common tunables' names, for a car's file (`cars::game`), which is read before the cars
+/// are there.
+pub fn common_names() -> &'static [&'static str] {
+    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    NAMES.get_or_init(|| build().iter().map(|t| t.name).collect())
 }
 
 /// The tunables every car is described with (the roadster has them all); `all` adds those
@@ -748,7 +716,7 @@ pub fn find_on(kind: crate::cars::CarKind, p: &CarParams, name: &str) -> Option<
 /// rate is in the leaf), a gear only if the gearbox has it, the timings of a synchromesh
 /// change only with synchromesh, a radial rate only on a car without tyre pressures of
 /// its own (theirs is the pressure's), and none the car leaves out
-/// (`cars::CarDef::hidden_tunables`). The others are on every car. (`i`: its index in
+/// (`cars::game::Game::hidden_rows`). The others are on every car. (`i`: its index in
 /// `all`.)
 fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
     use m7_physics::driveline::DiffKind;
@@ -758,7 +726,7 @@ fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
         return owner == kind;
     }
     let t = &tables.all[i];
-    if kind.def().hidden_tunables.contains(&t.name) {
+    if kind.game().hidden_rows.iter().any(|n| n == t.name) {
         return false;
     }
     let lsd = |p: &CarParams| {
@@ -805,12 +773,12 @@ pub fn for_car(
 }
 
 /// A tunable's allowed range on a car: the registry's, except where a car's own default
-/// lies outside it (`cars::CarDef::tunable_ranges`: the small hatchback's clutch).
+/// lies outside it (`cars::game::Game::ranges`).
 pub fn range(t: &Tunable, kind: crate::cars::CarKind) -> (f64, f64) {
-    kind.def()
-        .tunable_ranges
+    kind.game()
+        .ranges
         .iter()
-        .find(|(name, _, _)| *name == t.name)
+        .find(|(name, _, _)| name == t.name)
         .map_or((t.min, t.max), |&(_, min, max)| (min, max))
 }
 
@@ -991,7 +959,7 @@ mod tests {
         // (Every car's own come after the common ones: the city car's are its pressures,
         // the cup hatchback's its pressures and its rear beam's bar.)
         let own =
-            |k: CarKind| -> Vec<&str> { (k.def().tunables)().iter().map(|t| t.name).collect() };
+            |k: CarKind| -> Vec<&str> { k.game().rows.iter().map(|r| r.tunable().name).collect() };
         assert_eq!(own(CarKind::Piera), extra);
         assert_eq!(
             own(CarKind::Peperina),
@@ -1251,7 +1219,7 @@ mod tests {
         assert!((units.0 / 1e3 - 18.0).abs() < 0.5 && (units.1 / 1e3 - 14.7).abs() < 0.2);
         // Its own, in their order after the common ones, and how many it lists in all (the
         // drawer's rows), as `piera_tyre_pressures_and_set` pins the first four cars'.
-        let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
+        let own: Vec<&str> = k.game().rows.iter().map(|r| r.tunable().name).collect();
         assert_eq!(own, ["tyre.front.pressure", "tyre.rear.pressure", "front.coil_spring_rate", "rear.coil_spring_rate"]);
         let names: Vec<&str> = for_car(k, &p0).map(|(_, t)| t.name).collect();
         assert_eq!(names[names.len() - 4..], own[..], "its own come last");
@@ -1347,7 +1315,7 @@ mod tests {
         );
         validate(&p).unwrap();
         m7_physics::Car::new(p.clone());
-        let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
+        let own: Vec<&str> = k.game().rows.iter().map(|r| r.tunable().name).collect();
         assert_eq!(
             own,
             [

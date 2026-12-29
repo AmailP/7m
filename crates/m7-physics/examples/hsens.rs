@@ -1,8 +1,8 @@
-//! Quick handling metrics for setup variants: `cargo run -p m7-physics --release --example hsens -- "knob=v,knob=v" ...` (knobs: tests/common/knobs.rs; BASE env = common spec).
+//! Quick handling metrics for setup variants: `CAR=<name> cargo run -p m7-physics --release --example hsens -- "knob=v,knob=v" ...` (knobs: tests/common/knobs.rs; BASE env = common spec).
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::handling::*;
-use m7_physics::{CarFile, CarParams};
+use m7_physics::CarParams;
 
 
 pub struct Quick {
@@ -53,7 +53,7 @@ pub fn quick(p: &CarParams) -> Quick {
 fn main() {
     // Each argument is a variant "knob=v,knob=v" applied to the base (current defaults
     // plus BASE env spec).
-    let base = common::knobs::apply(&CarFile::of_the_repository("scheggia").params(), &std::env::var("BASE").unwrap_or_default());
+    let base = common::knobs::apply(&common::the_car(), &std::env::var("BASE").unwrap_or_default());
     let mut specs: Vec<String> = std::env::args().skip(1).collect();
     if specs.is_empty() {
         specs.push(String::new());

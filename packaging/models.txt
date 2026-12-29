@@ -1,19 +1,20 @@
-# The car models in the game, of assets/models/ (in the repository, compiled into the game).
+# The car models in the game, of assets/: each car's in its folder (read by the game at its start), the
+# vehicles' that are only parked too, and the figures' in models/ (compiled into the game).
 #
 # The cars' files are built from their sources by `models/build.sh` (each car's built.txt says
-# from what); parked/berta.glb is the model built in code, as `7m --export-models` writes it.
+# from what); cars/berta/berta.glb is the model once built in code (`vehicles/in_code.rs`).
 # people/ holds the figures in the cars' seats, made in Blender, whose files are their source.
 # A test holds this list to the files. After a build or a new export:
 #
-#   (cd assets/models && shasum -a 256 cars/*.glb parked/*.glb people/*.glb)
+#   (cd assets && shasum -a 256 cars/*/*.glb models/people/*.glb)
 #
-86a756ac806c9249d056d19ad32562c1bda30d2926a578f843bc9f009bdfa12f  cars/bus.glb
-a5814c82a75c0c7929d36a8356681619d564f0eb638b08decb2faa35c44a1917  cars/camoscio.glb
-530487475d1ac7085de0662cc2567ce35dd63e9b00eef54f262628c6e4e3e61c  cars/paciosa.glb
-a4b9d29fa208128115978316f08e419423debe1cac704203e80284d01f55936d  cars/peperina.glb
-9424be320fad8bf4bf6b832eb8ac76c88b76dee2ffc8853dffad5e82118fdf3c  cars/piera.glb
-19a70dadd8ed268ceec0f9d3eeda6e7a19a309093155da8e6dc0e23bc8c027d2  cars/scheggia.glb
-89fbcb2c974f1146fb9c1f7b372132c8e61413f7730e357aa83b510c51b8e484  parked/berta.glb
-a9e61fcd91ded80479b9bcbf42e08d729abb9c3c8c48944a6d66e1fcb7a700f2  parked/codamozza.glb
-0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  parked/lepre.glb
-289695c706953ff561e7408057aab53c570b5543908274f83264f6b44c4bcfd7  people/figure.glb
+89fbcb2c974f1146fb9c1f7b372132c8e61413f7730e357aa83b510c51b8e484  cars/berta/berta.glb
+86a756ac806c9249d056d19ad32562c1bda30d2926a578f843bc9f009bdfa12f  cars/bus/bus.glb
+a5814c82a75c0c7929d36a8356681619d564f0eb638b08decb2faa35c44a1917  cars/camoscio/camoscio.glb
+a9e61fcd91ded80479b9bcbf42e08d729abb9c3c8c48944a6d66e1fcb7a700f2  cars/codamozza/codamozza.glb
+0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  cars/lepre/lepre.glb
+530487475d1ac7085de0662cc2567ce35dd63e9b00eef54f262628c6e4e3e61c  cars/paciosa/paciosa.glb
+a4b9d29fa208128115978316f08e419423debe1cac704203e80284d01f55936d  cars/peperina/peperina.glb
+7a9eab185feb72bce50773ea1027ecc7a9a5b10467ac0a04064ddd197906564a  cars/piera/piera.glb
+d35da2eb5886d2ac3aa25ac8d51ecf8bf143824a00f718b965cea58fbfd6ef28  cars/scheggia/scheggia.glb
+289695c706953ff561e7408057aab53c570b5543908274f83264f6b44c4bcfd7  models/people/figure.glb

@@ -568,6 +568,7 @@
             (
                 key: "cross-ply",
                 name: "7.00-14 cross-ply",
+                section: 0.17779999999999999,
                 front: (
                     radius: 0.33782, // (14 in rim + 2 section heights) / 2; height 0.90 of the 7.00 in width (period cross-plies 0.88-0.95; assumed)
                     k_radial: 156565.3679655549, // at 1.962 bar (2.0 at), by the law under inflation
@@ -800,5 +801,95 @@
         // turning circle, kerb to kerb, 2 (wheelbase / sin(outer) + half the tyre width). rack_per_rad: -2 x 0.06 /
         // (2.8 x 2 pi).
         steering: (rack_travel: 0.06, rack_per_rad: -0.0068209261325098, tau: 0.03),
+    ),
+
+    // What the game is told of it: its name, how it is seen and heard, its rows in the drawer, its paint and its drives in the
+    // self-test. The drawn body is 4.28 m long, 1.75 m wide over the bumpers and 1.925 m high, as the physics.
+    game: (
+        label: "il Bus",
+        order: 6,
+        // A tall box, 1.94 m to the roof: the chase camera further back and higher than the other cars', looking at the waist, so the
+        // road ahead shows over the roof. The driver sits on the left over the front axle, the eyes 1.62 m over the model's ground,
+        // 0.8 m behind the screen: the model's `camera_forward`, (1.02, 1.62, -0.40) in the model's frame, on the bus at rest (the
+        // model's `m7_chassis_origin`).
+        camera: (chase_back: 8.4, chase_up: 3.5, chase_look: 1.3, chase_ahead: 2.0, eye: (1.079961, 1.606147, -0.40)),
+        // Top speed about 113 km/h in the physics (the maker's figure 105).
+        speedometer: (to: 120, step: 20),
+        // An air-cooled flat four firing evenly every 180 degrees: a four's firing frequency (two firings a revolution). The pipes
+        // from the two banks to the one silencer are of unequal length, which gives the note a share at half the firing frequency and a
+        // soft beat; the cooling fan and the valve gear behind thin sheet metal are heard over it (more hiss than the water-cooled
+        // fours). The weights are chosen by analogy with the other cars' (between the hatchback's four and the city car's air-cooled
+        // twin); assumed: no recording was used and nobody has listened to it yet.
+        voice: (orders: (0.54, 0.30, 0.16, 0.16), edge: 1.9, hiss: 0.26, volume: 0.16, pulse: 0.22),
+        model: (needs: ["steering_wheel", "needle_speed", "gear_lever"]),
+        // Its springs are torsion bars inside the axles (its own rows below): the common coil spring rates are zero on it. The common
+        // perch offset's text speaks of a spring perch; on a torsion bar the same figure would be an arc at the arm's end set by
+        // turning the bar in its splines, which no test has tried on these two axles: left out.
+        hidden_rows: ["front.spring_rate", "rear.spring_rate", "front.perch_offset", "rear.perch_offset"],
+        // (Its final drive is the ring and pinion times the reduction gears in the hubs, 5.51 together: past the common range's 5.5.)
+        ranges: [("driveline.final_drive", 3.5, 7.0)],
+        // Its tyre pressures (which set the tyres' radial rates and, in this car's tyres, nothing else) and its torsion springs by
+        // their rates at the bars.
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 1.4,
+                max: 3.0,
+                text: "Inflation pressure (the maker's 2.0 front / 2.3 rear in the old gauge unit, 1.96 / 2.26 bar, up to three quarters of the payload; 2.75 bar at the rear fully laden). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the bus sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the maker's pressures and do not follow it.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 1.4,
+                max: 3.0,
+                text: "Inflation pressure (the maker's 2.0 front / 2.3 rear in the old gauge unit, 1.96 / 2.26 bar, up to three quarters of the payload; 2.75 bar at the rear fully laden). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the bus sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the maker's pressures and do not follow it.",
+            ),
+            // The ends as front ride frequencies unladen (the frequency goes with the square root of the rate; 1539 Nm/rad is 1.49 Hz):
+            // 500 Nm/rad is 0.85 Hz, just under the first estimate of these leaves (an assumed leaf section, 538 Nm/rad, 0.88 Hz), so
+            // that setup can still be tried; 3000 Nm/rad is 2.08 Hz, the front riding 1.2 times the rear's 1.71 Hz, the flat-ride
+            // guideline's far end turned round.
+            (
+                sets: TorsionRate(Front),
+                label: "Front torsion leaves",
+                min: 500,
+                max: 3000,
+                text: "Torsion rate of the two packs of leaves working one front wheel (1539 Nm/rad as fitted: no figure for the leaves was found, so it is set from a ride guideline, the front riding at the rear's frequency over 1.15). The arms are 0.28 m long, so at the wheel this is its rate over 0.078: 19.6 kN/m as fitted. Stiffer: less roll and dive, more load transfer at the front (more understeer). Geometry change: brief hitch.",
+            ),
+            (
+                sets: TorsionRate(Rear),
+                label: "Rear torsion bar",
+                min: 5000,
+                max: 20000,
+                text: "Torsion rate of one rear bar (about 10.2 kNm/rad as fitted: 29 mm, 0.54 m working length). The spring plate is 0.45 m long and the wheel moves 1.28 times as far as the plate's end, so at the wheel this comes to 30 kN/m as fitted. Stiffer: less squat, more load transfer at the rear (the tail lets go sooner), and the swing axles jack the tail up less far. Geometry change: brief hitch.",
+            ),
+        ],
+        options: [
+            // The period colours the parked vans wear, under the white upper half.
+            (
+                does: Paint,
+                label: "Paint",
+                hover: "the lower body's colour; the upper half, the roof and the V on the front are white",
+                colours: 6,
+                colour: "sea_blue",
+                saved: "bus_paint",
+                flag: (
+                    name: "--paint",
+                    value: "NAME",
+                    about: "The bus's paint this run, when the bus is the car driven (--car bus, or the car\nlast chosen): the lower body's colour under the white upper half.",
+                    default: "the paint last chosen in the drawer",
+                    example: "--car bus --paint mint",
+                ),
+            ),
+        ],
+        self_test: (
+            launch: (twice: TractionAid, least: 4.0),
+            gears: (up_at: 3000, throttle: 1.0, top_kmh: 60),
+            slalom: (offset: 1.55, speed: 4.4, run_up: 30, within: 60, most_g: 0.5),
+            brake: (from_x: -85, kmh: 60, within: 25, stop: (10, 40), locking: InOrder),
+            circle: (speed: (5.0, 0.15, 12.0), top_gear: 2, watch: Tail, least_g: 0.35),
+            bump: (-50, 14),
+            kerb_note: "front wheels",
+        ),
     ),
 )

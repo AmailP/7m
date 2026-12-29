@@ -617,7 +617,7 @@ fn impact_every_car_into_rail_wall_and_pole() {
         ("wall square on", wall([8.0, -6.0], [8.0, 6.0])),
     ];
     let mut wrong = Vec::new();
-    for kind in crate::cars::CarKind::ALL {
+    for kind in crate::cars::CarKind::all() {
         for (what, ob) in hits {
             for kmh in [50.0, 90.0] {
                 let mut sim = flat_sim(vec![ob]);

@@ -694,7 +694,7 @@ fn draw(
     let Some(ghost) = want.filter(|_| !there) else {
         return;
     };
-    let Some(kind) = CarKind::ALL.into_iter().find(|k| k.key() == ghost.car()) else {
+    let Some(kind) = CarKind::all().find(|k| k.key() == ghost.car()) else {
         return;
     };
     // (The driver's own car is the pattern where it is the same one. Another kind's takes

@@ -1,147 +1,84 @@
 //! The cars a player can drive, and what the app needs to know about each beyond its
-//! physics (its file, `car_files`): its name, contact outline, camera positions, dials, engine
-//! note, steering-wheel turns, the engines it can take, its setups, its options and how it
-//! is drawn.
+//! physics: its name, camera positions, dials, engine note, steering-wheel turns, the engines
+//! it can take, its setups, its options and how it is drawn.
 //!
-//! Each car is one descriptor (`CarDef`), built in the car's own file (`scheggia`,
-//! `camoscio`, `piera`, `peperina`, `paciosa`, `bus`, with its part of the self-test in
-//! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
-//! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
+//! The cars are those of the folders read at the start (`car_files`), each told by its
+//! `car.ron`: `physics:` (`m7_physics::car_file`) and `game:` (`game`). The code asks what a car
+//! has, never which car it is.
 //!
 //! The choice is saved in `car.json` next to `graphics.json` (see `paths`) when made in the
 //! game (drawer row or the car key); `--car` (and the web page's `?car=`) applies to one
 //! run only, as `--quality` does. Tool runs (`--screenshot`, `--bench`, `--selftest`)
 //! never read or write it. The cars' options (`options`) are kept in the same file.
 
-pub(crate) mod bus;
-mod piera;
-mod peperina;
-mod camoscio;
+pub mod game;
 pub mod options;
-mod scheggia;
-pub(crate) mod paciosa;
+pub(crate) mod selftest;
 #[cfg(test)]
 mod test_views;
 
+use crate::car_files::CarFolder;
 use crate::car_view::DialSource;
 use crate::contact::CarShape;
-use crate::vehicles::VehicleKind;
+use game::Game;
 use m7_physics::engine::EngineParams;
 use m7_physics::{CarFile, CarParams};
+use std::sync::OnceLock;
 
 #[cfg(test)]
-pub use piera::{paint_by_name, sunroof_by_name};
-#[cfg(test)]
-pub use peperina::livery_by_name;
-// The full lock the input shaping is calibrated on, for every car.
-pub use scheggia::keys_base_lock_deg;
-#[cfg(test)]
 pub use test_views::{
-    PeperinaTyres,
+    PeperinaTyres, livery_by_name, paint_by_name, sunroof_by_name,
     piera_colour, piera_options_now, piera_sunroof_open, peperina_options_from_args, peperina_options_now,
     load_peperina_options_from, load_options_from, options_from_args, save_peperina_options_to,
     save_options_to, set_piera_paint, set_piera_sunroof, PieraOptions, PeperinaOptions,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum CarKind {
-    /// The open-wheel roadster (spaceframe, de Dion rear, rear drive).
-    #[default]
-    Scheggia,
-    /// The small 1980s hatchback with part-time four-wheel drive (unibody, struts in
-    /// front, a leaf-sprung rigid axle behind, front drive with a lever for the rear).
-    Camoscio,
-    /// The small rear-engined city car of the 1960s (unibody, a transverse leaf in front,
-    /// semi-trailing arms behind, an air-cooled twin and a four-speed gearbox without
-    /// synchromesh).
-    Piera,
-    /// The five-door front-drive supermini of about 2000 prepared for club circuit racing
-    /// (unibody with a roll cage, struts in front, a twist-beam rear axle, an open
-    /// differential, slicks).
-    Peperina,
-    /// The mid-size three-box family saloon of the mid 1970s (unibody, a V6 in front, four
-    /// speeds, rear drive, double wishbones in front, a rigid rear axle on four links with
-    /// an open differential).
-    Paciosa,
-    /// The forward-control bus of the early 1960s with a row of side windows (unibody, an
-    /// air-cooled flat four behind the rear axle, four speeds, twin trailing arms on
-    /// torsion leaves in front, swing half-axles with reduction gears in the hubs on
-    /// torsion bars behind, an open differential).
-    Bus,
+/// One of the cars read: its place among them (`car_files::read`), the same for the whole run.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CarKind(u16);
+
+/// The game's own cars, for the tests that are about one of them.
+#[cfg(test)]
+#[allow(non_upper_case_globals)]
+impl CarKind {
+    pub const Scheggia: CarKind = CarKind(0);
+    pub const Camoscio: CarKind = CarKind(1);
+    pub const Piera: CarKind = CarKind(2);
+    pub const Peperina: CarKind = CarKind(3);
+    pub const Paciosa: CarKind = CarKind(4);
+    pub const Bus: CarKind = CarKind(5);
+    pub const ALL: [CarKind; 6] = [
+        CarKind::Scheggia,
+        CarKind::Camoscio,
+        CarKind::Piera,
+        CarKind::Peperina,
+        CarKind::Paciosa,
+        CarKind::Bus,
+    ];
+}
+
+impl std::fmt::Debug for CarKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.key())
+    }
+}
+
+/// The car of a first start: the `original`, or the first where that is not there.
+impl Default for CarKind {
+    fn default() -> CarKind {
+        original().or_else(|| CarKind::all().next()).expect("a run has a car (`car_files::keep`, `models::install`)")
+    }
 }
 
 /// The car of files written before there was a choice of car (a setup or a recording
-/// without a `car`; the setups folder itself): the first, the roadster.
-pub const ORIGINAL: CarKind = CarKind::Scheggia;
-
-/// The descriptors, in `CarKind::ALL`'s order (the car key and the drawer's Car row go
-/// round them in this order; the self-test runs them in it).
-static TABLE: [&CarDef; CarKind::ALL.len()] = [
-    &scheggia::DEF,
-    &camoscio::DEF,
-    &piera::DEF,
-    &peperina::DEF,
-    &paciosa::DEF,
-    &bus::DEF,
-];
-
-/// Everything the game knows about one car beyond its physics.
-pub struct CarDef {
-    pub kind: CarKind,
-    /// The name in `car.json`, `--car`, setups, recordings and the control channel.
-    pub key: &'static str,
-    /// The name shown to the player.
-    pub label: &'static str,
-    /// Its file's engines (`car_files`) as the player sees them: (code, label). The first is
-    /// its default; a car with one engine has no engine swap.
-    pub engines: &'static [(&'static str, &'static str)],
-    /// The keys of its file's tyre sets, in the file's order.
-    pub tyres: &'static [&'static str],
-    /// Its engines as named in the message for an unknown code (`CarKind::engine`).
-    pub engine_hint: &'static str,
-    /// Where the cameras sit.
-    pub camera: fn() -> CarCamera,
-    /// The speedometer's full scale and its numbered step [km/h] (the rev counter's come
-    /// from the engine, `CarKind::dials`).
-    pub speedo: (f32, f32),
-    /// The synthesised engine note.
-    pub voice: EngineVoice,
-    /// Steering-wheel rotation lock to lock [deg] for the parameters fitted.
-    pub wheel_turn: fn(&CarParams) -> f64,
-    /// The road-wheel angle at full lock the autodrive steers by [rad] (None: the physics'
-    /// own, `Car::info().full_lock_deg`).
-    pub autodrive_full_lock: Option<fn(&CarParams) -> f64>,
-    /// Its own folder in the setups folder (None: the folder itself).
-    pub setups_subdir: Option<&'static str>,
-    /// Its built-in setups: (name, JSON text).
-    pub builtin_setups: &'static [(&'static str, &'static str)],
-    /// How it is drawn (`car_view`).
-    pub body: crate::car_view::Body,
-    /// Its palette colour (`vehicles::PALETTE`) without a paint option of its own (None: its
-    /// paint option's, or the `paint` of its file).
-    pub paint: Option<usize>,
-    /// The tyre its wheels are drawn as, (radius, section width) [m] (None: the vehicle
-    /// model's wheels, which are the physics' size).
-    pub drawn_tyre: Option<fn(&CarParams) -> (f64, f64)>,
-    /// The axle whose wheel spin the traction aid watches.
-    pub traction_axle: Axle,
-    /// The tunables only it has (`tuning::all` adds them after the common ones, in the
-    /// table's order; shared ones such as `tuning::pressure_tunables` are built by the
-    /// same function for every car that has them).
-    pub tunables: fn() -> Vec<crate::tuning::Tunable>,
-    /// Common tunables it does not have beyond those `tuning::for_car` leaves out by its
-    /// parameters (its suspension, gearbox and differentials).
-    pub hidden_tunables: &'static [&'static str],
-    /// Tunables whose allowed range differs on it: (name, min, max).
-    pub tunable_ranges: &'static [(&'static str, f64, f64)],
-    /// Its options (`options`): the drawer's rows under the Car row, in this order.
-    pub options: &'static [options::CarOption],
-    /// Its part of the self-test (None: the run's own lines, the roadster's).
-    pub selftest: Option<fn(&mut crate::sim::Sim, &mut crate::selftest::Checker, CarKind)>,
+/// without a `car`; the setups folder itself): the one of the game's that says it is
+/// (`Game::files_without_a_car`). None: it is left out of this run, and no other stands in for it.
+pub fn original() -> Option<CarKind> {
+    CarKind::all().find(|k| k.game().files_without_a_car && !k.folder().extra)
 }
 
 /// An axle: the front wheels are 0 and 1, the rear 2 and 3.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum Axle {
     Front,
     Rear,
@@ -157,7 +94,8 @@ impl Axle {
 }
 
 /// Where the cameras sit, in the chassis frame (X forward, Y up, Z right) [m].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CarCamera {
     /// Chase: this far behind the car and this high above its origin ...
     pub chase_back: f32,
@@ -168,6 +106,7 @@ pub struct CarCamera {
     /// Cockpit: the driver's eyes.
     pub eye: [f32; 3],
     /// Cockpit, reversing: how the driver turns to look back.
+    #[serde(default)]
     pub look_back: LookBack,
 }
 
@@ -178,7 +117,8 @@ pub struct CarCamera {
 /// head. `camera::cockpit_seat` carries the eye point through that chain, so where the
 /// eyes go and how the head ends up tilted follow from the body, in all six degrees of
 /// freedom, not from figures of their own.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LookBack {
     /// The trunk's twist about the spine, the neck's turn and the eyes' turn in the head
     /// [deg]; the view turns by about their sum.
@@ -201,7 +141,7 @@ pub struct LookBack {
 }
 
 impl LookBack {
-    /// A belted driver in an ordinary seat, every car's unless its descriptor has a reason
+    /// A belted driver in an ordinary seat, every car's unless its file has a reason
     /// for another. All estimates, none measured on a driver: the angles from the human
     /// range of motion (the seated trunk with the shoulder off the backrest twists about
     /// 45 deg, the neck turns about 70, the eyes about 35 more: 150 in all), the bend and
@@ -219,6 +159,12 @@ impl LookBack {
         eyes: [0.10, 0.15],
         tilt_kept: 0.25,
     };
+}
+
+impl Default for LookBack {
+    fn default() -> LookBack {
+        LookBack::SEATED
+    }
 }
 
 impl CarCamera {
@@ -252,7 +198,8 @@ pub struct Dials {
 /// load, the intake hiss, the overall volume, and the weight of the separate exhaust
 /// pulses (each firing rings the exhaust and dies away before the next: what makes a
 /// slow-firing engine a thrum of beats and not a hum).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EngineVoice {
     pub orders: [f32; 4],
     pub edge: f32,
@@ -268,53 +215,67 @@ pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
 }
 
 impl CarKind {
-    pub const ALL: [CarKind; 6] = [
-        CarKind::Scheggia,
-        CarKind::Camoscio,
-        CarKind::Piera,
-        CarKind::Peperina,
-        CarKind::Paciosa,
-        CarKind::Bus,
-    ];
-
-    /// The car's descriptor.
-    pub fn def(self) -> &'static CarDef {
-        TABLE[self as usize]
+    /// Every car read at the start, those left out since among them: for what is kept by the
+    /// cars' places (`index`).
+    pub fn read() -> impl Iterator<Item = CarKind> + Clone {
+        (0..crate::car_files::read().len()).map(|i| CarKind(i as u16))
     }
 
-    /// The name in `car.json`, `--car` and the control channel.
+    /// The cars of this run, in their order (the car key and the drawer's Car row go round them
+    /// in it; the self-test runs them in it).
+    pub fn all() -> impl Iterator<Item = CarKind> + Clone {
+        CarKind::read().filter(|k| !k.folder().is_out())
+    }
+
+    /// Its place among the cars read.
+    pub fn index(self) -> usize {
+        self.0.into()
+    }
+
+    /// The car as read (`car_files`).
+    pub fn folder(self) -> &'static CarFolder {
+        &crate::car_files::read()[self.index()]
+    }
+
+    /// What its file tells the game beside its physics.
+    pub fn game(self) -> &'static Game {
+        &self.folder().game
+    }
+
+    /// The name of its folder, and its name in `car.json`, `--car`, setups, recordings and the
+    /// control channel.
     pub fn key(self) -> &'static str {
-        self.def().key
+        &self.folder().key
     }
 
     /// The name shown to the player.
     pub fn label(self) -> &'static str {
-        self.def().label
+        &self.game().label
     }
 
-    /// `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `bus`, in any case; also
-    /// the name as it is shown, with its article ("la Piera", "la-piera").
+    /// A car by its key, in any case, or by its name as it is shown, with its article ("la
+    /// Piera", "la-piera").
     pub fn parse(s: &str) -> Option<CarKind> {
         let norm = |s: &str| s.trim().to_lowercase().replace(['_', ' '], "-");
         let s = norm(s);
         // (The key, or the name as it is shown, with its article: "la Piera".)
-        CarKind::ALL.into_iter().find(|k| k.key() == s || norm(k.label()) == s)
+        CarKind::all().find(|k| k.key() == s || norm(k.label()) == s)
     }
 
     /// The next car (the car key cycles through them).
     pub fn next(self) -> CarKind {
-        let i = CarKind::ALL.iter().position(|k| *k == self).unwrap_or(0);
-        CarKind::ALL[(i + 1) % CarKind::ALL.len()]
+        let after = CarKind::all().find(|k| k.index() > self.index());
+        after.or_else(|| CarKind::all().next()).unwrap_or(self)
     }
 
-    /// Whether this is the car of files written before there was a choice (`ORIGINAL`).
+    /// Whether this is the car of files written before there was a choice (`original`).
     pub fn is_original(self) -> bool {
-        self == ORIGINAL
+        original() == Some(self)
     }
 
     /// Its file as read (`car_files`): its physics, with the engines and tyres it can have.
     pub fn file(self) -> &'static CarFile {
-        crate::car_files::of(self)
+        &self.folder().file
     }
 
     /// The car's default setup.
@@ -325,7 +286,14 @@ impl CarKind {
     /// The engines the car can take: (code, label). The first is its default; a car with
     /// one engine has no engine swap.
     pub fn engines(self) -> &'static [(&'static str, &'static str)] {
-        self.def().engines
+        static ENGINES: OnceLock<Vec<Vec<(&str, &str)>>> = OnceLock::new();
+        let all = ENGINES.get_or_init(|| {
+            let label = |k: CarKind, e: &'static EngineParams| k.game().engine_labels.get(&e.id).unwrap_or(&e.name).as_str();
+            CarKind::read()
+                .map(|k| k.file().physics.engines.iter().map(|e| (e.id.as_str(), label(k, e))).collect())
+                .collect()
+        });
+        &all[self.index()]
     }
 
     /// Whether the engine key and the drawer's engine row do anything.
@@ -335,15 +303,11 @@ impl CarKind {
 
     /// One of the car's engines by code.
     pub fn engine(self, code: &str) -> Result<EngineParams, String> {
-        let d = self.def();
-        self.file().engine(code).cloned().ok_or_else(|| {
-            if self.engine_swap() {
-                format!("unknown engine '{code}': use {}", d.engine_hint)
-            } else {
-                format!(
-                    "{} has one engine ({}), not '{code}'",
-                    d.label, d.engine_hint
-                )
+        self.file().engine(code).cloned().ok_or_else(|| match self.engines() {
+            [(id, label)] => format!("{} has one engine (\"{id}\", {label}), not '{code}'", self.label()),
+            all => {
+                let names: Vec<String> = all.iter().map(|(id, label)| format!("\"{id}\" ({label})")).collect();
+                format!("unknown engine '{code}': use {}", names.join(" or "))
             }
         })
     }
@@ -361,14 +325,37 @@ impl CarKind {
         self.shape_on(&self.params())
     }
 
-    /// The tyre its wheels are drawn as with the parameters `p` fitted (`CarDef::drawn_tyre`).
-    pub fn tyre_drawn(self, p: &CarParams) -> Option<(f32, f32)> {
-        let (radius, width) = (self.def().drawn_tyre?)(p);
-        Some((radius as f32, width as f32))
+    /// The tyre its wheels are drawn as with the parameters `p` fitted, radius and section width
+    /// [m]: that of the set on its front axle (None: its model's wheels, for a set whose file
+    /// gives no section).
+    pub fn tyre_drawn(self, p: &CarParams) -> Option<(f64, f64)> {
+        let set = &self.file().physics.tyres[self.file().fitted_tyres(p)];
+        Some((p.tyre_front.radius, set.section?))
+    }
+
+    /// Its options (`options`): the drawer's rows under the Car row, in this order.
+    pub fn options(self) -> &'static [options::CarOption] {
+        &self.game().options
+    }
+
+    /// The axle whose wheel spin the traction aid watches.
+    pub fn traction_axle(self) -> Axle {
+        self.game().traction_aid.unwrap_or_else(|| match self.file().physics.drive.driven_axle {
+            0 => Axle::Front,
+            _ => Axle::Rear,
+        })
+    }
+
+    /// The road wheels' angle at full lock that the autodrive steers by [rad].
+    pub fn autodrive_full_lock(self, car: &m7_physics::Car) -> f64 {
+        match self.game().autodrive_lock {
+            Some(lock) => lock.on(car.params()),
+            None => car.info().full_lock_deg.abs().to_radians(),
+        }
     }
 
     pub fn camera(self) -> CarCamera {
-        (self.def().camera)()
+        self.game().camera
     }
 
     /// The dials, from the car's default engine and gearbox: the rev counter's full scale
@@ -378,45 +365,38 @@ impl CarKind {
     pub fn dials(self) -> Dials {
         let p = self.params();
         let lim = p.engine.limiter_rpm as f32;
-        let (speedo_max, speedo_major) = self.def().speedo;
+        let speedo = self.game().speedometer;
         let drawn = crate::models::in_use().and_then(|m| m.car(self));
         let full = |of: DialSource| Some(drawn?.dial(of)?.values[1]);
         Dials {
             tacho_max: full(DialSource::Revs).unwrap_or(((lim + 400.0) / 1000.0).ceil() * 1000.0),
             redline: lim - 300.0,
-            speedo_max: full(DialSource::Speed).unwrap_or(speedo_max),
-            speedo_major,
+            speedo_max: full(DialSource::Speed).unwrap_or(speedo.to),
+            speedo_major: speedo.step,
             gears: p.driveline.ratios.len() as i32,
         }
     }
 
     pub fn voice(self) -> EngineVoice {
-        self.def().voice
+        self.game().voice
     }
 
     /// Steering-wheel rotation lock to lock [deg].
     pub fn wheel_turn_deg(self, p: &CarParams) -> f64 {
-        (self.def().wheel_turn)(p)
+        self.game().steering_wheel_deg.unwrap_or_else(|| wheel_turn_from_rack(p))
     }
 
-    /// The car's own folder in the setups folder (the roadster's setups are the folder
-    /// itself, as before there was a second car).
+    /// The car's own folder in the setups folder (None: the folder itself, as before there was a
+    /// second car, for the car of the files that name none).
     pub fn setups_subdir(self) -> Option<&'static str> {
-        self.def().setups_subdir
-    }
-
-    /// The kind of parked vehicle it is (`vehicles`), and in which palette colour; None: it is
-    /// parked nowhere.
-    pub fn prop(self) -> Option<(VehicleKind, usize)> {
-        let kind = self.def().body.vehicle()?;
-        Some((kind, self.paint()))
+        (!self.is_original()).then(|| self.key())
     }
 
     /// Its paint for this run, a colour of the palette: its paint option's
     /// (`options::Role::Paint`), else its own. None: the colour is its file's
     /// (`model_car::DrivenCar`).
     pub fn palette_paint(self) -> Option<usize> {
-        options::paint(self).or(self.def().paint)
+        options::paint(self).or(self.game().paint)
     }
 
     /// `palette_paint`, the first colour for a car whose paint is its file's.
@@ -517,7 +497,7 @@ pub fn own_control_label(kind: CarKind) -> Option<&'static str> {
 }
 
 /// The car for this run: `--car` (this run only), else the saved choice (not in tool
-/// runs), else the roadster. Unknown `--car` names are reported and ignored.
+/// runs), else that of a first start. Unknown `--car` names are reported and ignored.
 pub fn from_args(args: &[String], tool_run: bool) -> CarKind {
     let arg = args
         .iter()
@@ -527,7 +507,7 @@ pub fn from_args(args: &[String], tool_run: bool) -> CarKind {
         match CarKind::parse(&a) {
             Some(k) => return k,
             None => {
-                let keys: Vec<&str> = CarKind::ALL.iter().map(|k| k.key()).collect();
+                let keys: Vec<&str> = CarKind::all().map(|k| k.key()).collect();
                 let (last, rest) = keys.split_last().expect("at least one car");
                 eprintln!("7m: --car must be {} or {last}, not '{a}'", rest.join(", "));
             }
@@ -545,29 +525,28 @@ pub fn from_args(args: &[String], tool_run: bool) -> CarKind {
 }
 
 /// What a `car.json` holds that the game does not know, one line each: a car that is not
-/// one of the table's, an entry that is no car's option. Such a value is passed over (the
-/// first car, the option's default); this says so, once, at the start. A file from before
+/// one of the game's, an entry that is no car's option. Such a value is passed over (the
+/// car of a first start, the option's default); this says so, once, at the start. A file from before
 /// the cars had their names is the usual case.
 pub fn not_known(text: &str) -> Vec<String> {
     let Ok(serde_json::Value::Object(doc)) = serde_json::from_str(text) else {
         return vec![];
     };
-    let keys: Vec<&str> = CarKind::ALL.iter().map(|k| k.key()).collect();
+    let keys: Vec<&str> = CarKind::all().map(|k| k.key()).collect();
     let mut said = vec![];
     for (key, value) in &doc {
         if key == "car" {
             if let Some(v) = value.as_str().filter(|v| CarKind::parse(v).is_none()) {
                 said.push(format!(
-                    "'{v}' is not a car ({}); the changelog has the names of older files",
+                    "'{v}' is not a car of this run ({}); the changelog has the names of older files",
                     keys.join(", ")
                 ));
             }
-        } else if !CarKind::ALL
-            .iter()
-            .flat_map(|k| k.def().options.iter())
-            .any(|o| o.saved.is_some_and(|s| s.key == key))
+        } else if !CarKind::all()
+            .flat_map(|k| k.options())
+            .any(|o| o.saved.as_ref() == Some(key))
         {
-            said.push(format!("'{key}' is no car's option, passed over"));
+            said.push(format!("'{key}' is no option of a car of this run, passed over"));
         }
     }
     said
@@ -582,6 +561,19 @@ pub struct CarChoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The controls are calibrated on la Scheggia's full lock, written down in
+    /// `controls::shaping`: it is what the physics gives, to the bit where it was computed (as the
+    /// controls' parity record), elsewhere within what another maths library changes.
+    #[test]
+    fn the_controls_are_calibrated_on_la_scheggias_lock() {
+        use crate::controls::shaping::BASE_LOCK_DEG;
+        let car = m7_physics::Car::new(CarKind::Scheggia.params());
+        let lock = car.info().full_lock_deg.abs();
+        let near = (lock - BASE_LOCK_DEG).abs() < 1e-9;
+        let here = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+        assert!(near && (!here || lock == BASE_LOCK_DEG), "{lock:?}, not {BASE_LOCK_DEG:?}");
+    }
 
     #[test]
     fn names_parse_and_cycle() {
@@ -615,10 +607,10 @@ mod tests {
         assert_eq!(said.len(), 2, "{said:?}");
         assert!(said
             .iter()
-            .any(|l| l.starts_with("'hatchback-4x4' is not a car (scheggia, ")));
+            .any(|l| l.starts_with("'hatchback-4x4' is not a car of this run (scheggia, ")));
         assert!(said
             .iter()
-            .any(|l| l.starts_with("'city_car_paint' is no car's option")));
+            .any(|l| l.starts_with("'city_car_paint' is no option of a car of this run")));
         let now = r#"{"car": "camoscio", "piera_paint": "ivory", "sunroof": "open"}"#;
         assert!(not_known(now).is_empty(), "{:?}", not_known(now));
         for k in CarKind::ALL {
@@ -824,9 +816,9 @@ mod tests {
         assert!((k.wheel_turn_deg(&p) / 360.0 - 4.0).abs() < 0.05);
         assert_eq!((p.engine.cylinders, p.engine.firing_deg.len()), (6, 6));
         assert!(p.engine.firing_deg.windows(2).all(|w| (w[1] - w[0] - 120.0).abs() < 1e-9), "{:?}", p.engine.firing_deg);
-        assert!(matches!(k.def().traction_axle, Axle::Rear));
+        assert!(k.traction_axle() == Axle::Rear);
         assert!(k.camera().eye[2] < 0.0, "left-hand drive");
-        assert!(k.def().builtin_setups.is_empty());
+        assert!(k.folder().setups.is_empty());
         assert_eq!(k.setups_subdir(), Some("paciosa"));
     }
 
@@ -870,7 +862,7 @@ mod tests {
             "{:?}",
             p.engine.firing_deg
         );
-        assert!(matches!(k.def().traction_axle, Axle::Rear));
+        assert!(k.traction_axle() == Axle::Rear);
         let cam = k.camera();
         assert!(cam.eye[2] < 0.0, "left-hand drive");
         assert!(
@@ -886,11 +878,11 @@ mod tests {
                 "{other:?}"
             );
         }
-        assert!(k.def().builtin_setups.is_empty());
+        assert!(k.folder().setups.is_empty());
         assert_eq!(k.setups_subdir(), Some("bus"));
         // Its paint.
         let i = options::find(k, options::Role::Paint).unwrap();
-        assert_eq!(k.def().options.len(), 1);
+        assert_eq!(k.options().len(), 1);
         let def = options::defaults(k)[i];
         assert_eq!(PALETTE[def].0, "sea_blue");
         let dir = std::env::temp_dir().join(format!("m7-bus-options-{}", std::process::id()));
@@ -938,7 +930,7 @@ mod tests {
         use crate::vehicles::{vinyl_roof, VehicleKind, PALETTE};
         let k = CarKind::Paciosa;
         let i = options::find(k, options::Role::Paint).unwrap();
-        assert_eq!(k.def().options.len(), 1);
+        assert_eq!(k.options().len(), 1);
         let def = options::defaults(k)[i];
         assert_eq!(PALETTE[def].0, "mustard");
         assert!(!vinyl_roof(VehicleKind::Paciosa, def) && vinyl_roof(VehicleKind::Paciosa, def + 1));

@@ -1078,7 +1078,7 @@ mod tests {
                 // Each corner's box holds its tyre: as fitted where the car is drawn so by sets,
                 // else as drawn.
                 let sets = k.file().physics.tyres.len();
-                let fitted = k.def().drawn_tyre.filter(|_| sets > 1).map(|t| t(&p));
+                let fitted = k.tyre_drawn(&p).filter(|_| sets > 1);
                 again.is(s, fitted.is_none(), &on);
                 if fitted.is_none() {
                     assert_eq!(*s, outline(&f, None).unwrap(), "{on}");

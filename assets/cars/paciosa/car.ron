@@ -507,6 +507,7 @@
             (
                 key: "radial",
                 name: "185/70 R13 radial",
+                section: 0.185,
                 front: (
                     radius: 0.2947, // 13 x 25.4 / 2 + 0.70 x 185 = 294.6 mm, taken as 294.7
                     k_radial: 136847.40931327417, // at 1.8 bar, by the law under inflation
@@ -712,5 +713,98 @@
         // width). rack_per_rad: 2 x 0.0685 / (4.0 turns x 2 pi), four turns lock to lock (estimate: unassisted racks of the class).
         // Arms ahead of the axle: the rack moves right for a right turn (positive).
         steering: (rack_travel: 0.0685, rack_per_rad: 0.005451056800897416, tau: 0.03),
+    ),
+
+    // What the game is told of it: its name, how it is seen and heard, its rows in the drawer, its paint and its drives in the
+    // self-test. The drawn body is 4.28 m long, where the physics uses the published 4.34 m: the 60 mm are in the overhangs
+    // (the model's wheelbase and tracks are the physics').
+    game: (
+        label: "la Paciosa",
+        order: 5,
+        // A long, low three-box car: the chase camera a little further back than the hatchback's. The driver sits on the left, the
+        // eyes 1.11 m over the model's ground: the model's `camera_forward`, (-0.08, 1.11, -0.37) in the model's frame, on the car at
+        // rest (the model's `m7_chassis_origin`).
+        camera: (chase_back: 7.0, chase_up: 2.3, chase_look: 0.85, chase_ahead: 2.0, eye: (-0.164874, 1.089188, -0.37)),
+        // Top speed about 176 km/h in the physics (the maker's figure 173).
+        speedometer: (to: 200, step: 20),
+        // A pushrod V6 firing evenly every 120 degrees on a silenced exhaust: three firings a revolution, so the note sits half as
+        // high again as a four's at the same speed; smooth (no half order, no separate pulses), soft on load, quiet. The weights are
+        // chosen by analogy with the other cars' (a smooth six: no half order, no pulse, less edge than the fours); assumed: no
+        // recording was used and nobody has listened to it yet.
+        voice: (orders: (0.58, 0.30, 0.16, 0.0), edge: 1.5, hiss: 0.12, volume: 0.15, pulse: 0.0),
+        // Parked too, its period figures. Its share in the lot is with the van and the sports saloon alone (`lot`).
+        parked: (
+            order: 2,
+            size: (4.27, 1.70, 1.36),
+            wheelbase: 2.58,
+            track: (1.42, 1.42),
+            tyre: (0.59, 0.165),
+            front_overhang: 0.76,
+            ground_clearance: 0.14,
+            roadside: (share: 0.26, instead: ["codamozza", "piera"]),
+            lot: 0.45,
+        ),
+        model: (needs: ["steering_wheel", "needle_speed", "needle_revs", "gear_lever"]),
+        // Its springs sit on the lower arms, so the common "spring rate (at the unit)" would name a figure that is neither the
+        // spring's nor the wheel's: its own two give the rate at the spring. A rigid axle has no camber or toe to set.
+        hidden_rows: ["front.spring_rate", "rear.spring_rate", "rear.camber_deg", "rear.toe_in_deg"],
+        // Its tyre pressures (which set the tyres' radial rates and, in this car's tyres, nothing else) and its two pairs of coil
+        // springs by their rates at the spring.
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 1.2,
+                max: 2.6,
+                text: "Inflation pressure (1.8 front / 2.0 rear assumed as the usual figures for the size). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the usual pressures and do not follow it.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 1.2,
+                max: 2.6,
+                text: "Inflation pressure (1.8 front / 2.0 rear assumed as the usual figures for the size). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the usual pressures and do not follow it.",
+            ),
+            (
+                sets: CoilRate(Front),
+                label: "Front spring (at the spring)",
+                min: 30000,
+                max: 80000,
+                text: "Rate of the front coil spring itself (48.2 kN/m as fitted). It sits on the lower arm at 0.61 of the arm's length, so at the ball joint it acts as 0.38 of this (about 18 kN/m). Stiffer: less roll and dive, more load transfer at the front (more understeer). Geometry change: brief hitch.",
+            ),
+            (
+                sets: CoilRate(Rear),
+                label: "Rear spring (at the spring)",
+                min: 15000,
+                max: 45000,
+                text: "Rate of the rear coil spring itself (25 kN/m: an assumed figure, no rate was found for this car). It sits on the lower trailing arm at 0.77 of the arm's length, so at the arm's axle end it acts as 0.59 of this (about 14.7 kN/m). Stiffer: less squat, more load transfer at the rear (the tail lets go sooner). Geometry change: brief hitch.",
+            ),
+        ],
+        options: [
+            // Any colour of the palette, as the parked saloons wear them; the roof is in the body's colour.
+            (
+                does: Paint,
+                label: "Paint",
+                hover: "the body's colour, any of the parked saloons'",
+                colour: "mustard",
+                saved: "paciosa_paint",
+                flag: (
+                    name: "--paint",
+                    value: "NAME",
+                    about: "La Paciosa's paint this run, when la Paciosa is the car driven (--car paciosa, or\nthe car last chosen).",
+                    default: "the paint last chosen in the drawer",
+                    example: "--car paciosa --paint bronze",
+                ),
+            ),
+        ],
+        self_test: (
+            launch: (twice: TractionAid, least: 6.0),
+            gears: (up_at: 3200, throttle: 0.7, top_kmh: 70),
+            slalom: (offset: 1.55, speed: 6.5, run_up: 30, within: 60, most_g: 0.95),
+            brake: (from_x: -85, kmh: 80, within: 25, stop: (15, 60), locking: InOrder),
+            circle: (speed: (6.0, 0.25, 15.0), top_gear: 2, watch: InsideRearSpin, least_g: 0.6),
+            bump: (-50, 14),
+            kerb_note: "front wheels",
+        ),
     ),
 )

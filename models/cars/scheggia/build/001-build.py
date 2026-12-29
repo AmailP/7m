@@ -439,6 +439,15 @@ def main():
     # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.08 opaque, by eye, where the body
     # is seen through.
     say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.08)
+    # Her suspension stands in the open: each of its links has its own colour and thickness (by eye). The links by the physics'
+    # places: four of a wishbone pair and a tie rod for each front wheel, the De Dion axle's arms, the coils.
+    dedion = (.25, .25, .28)
+    say_links(
+        wishbones=look(.012, (.08, .08, .09), .5, links=(0, 1, 2, 3, 5, 6, 7, 8)),
+        tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)),
+        de_dion_arms=look(.012, dedion, .5, links=(10, 11, 12, 13)),
+        de_dion_tube=look(.035, dedion, .5, between="wheel_rl wheel_rr"),
+        coils=look(.032, (1, .45, .05), .4, links=(14, 15, 16, 17)))
     # Halogen headlamps, as the parts sold for such cars show (which years is assumed): the 1980s' measured beam.
     say_lamps("halogen-1985")
     bpy.data.materials["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = GLASS

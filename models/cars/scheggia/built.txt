@@ -1,11 +1,11 @@
 blender 5.3.1
-in   3184c2151b4239f56c17ed4928f3fe420a23fc5c28b9d728ba02af6a0555ae68  models/build.sh
-in   8f9531e62422def9c939ef6b4fa92c5c26e71a0b9c852de3120a298a4af341de  models/cars/scheggia/build/001-build.py
+in   c958baa8c97b58b40aa35472f966b551ad884171166c27965d7e231b1df30b6f  models/build.sh
+in   dda8b3e1c07d54e7bdec326687268d4cc776f15d6d3f199a2fd3017d02490e64  models/cars/scheggia/build/001-build.py
 in   26a3e4371b113bc4d2b8bbbb590dc738a78c86c4a338fb21f90388ef28e6c8da  models/cars/scheggia/start.glb
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
-in   40e49d587632960609880e27869c285627bbc2062ad70669157d3376b6db4958  models/shared/game.py
+in   c9c789566f3bbe239ef52bab3c8cde351e6380802f1b265c93ef728b13023ef2  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  19a70dadd8ed268ceec0f9d3eeda6e7a19a309093155da8e6dc0e23bc8c027d2  assets/models/cars/scheggia.glb
+out  d35da2eb5886d2ac3aa25ac8d51ecf8bf143824a00f718b965cea58fbfd6ef28  assets/cars/scheggia/scheggia.glb

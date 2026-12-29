@@ -1,6 +1,6 @@
 //! Oversteer / wheelspin diagnosis: tyre curves, pedal→torque→thrust vs grip, and
 //! whole-car manoeuvres with numbers.
-//! Run: `cargo run -p m7-physics --release --example oversteer`
+//! Run: `CAR=<name> cargo run -p m7-physics --release --example oversteer`
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -8,7 +8,7 @@ mod common;
 use common::*;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarFile, CarParams, Controls};
+use m7_physics::{Car, CarParams, Controls};
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("align") {
@@ -19,7 +19,7 @@ fn main() {
         pad_suite();
         return;
     }
-    let base = car();
+    let base = Car::new(the_car());
     let tl = *base.telemetry();
     let fz: Vec<f64> = tl.wheels.iter().map(|w| w.fz).collect();
     let p = base.params().clone();
@@ -173,7 +173,7 @@ fn inertia(car: &Car) {
 
 // ---------------------------------------------------------------------------------------
 fn get_into(gear: i32, speed: f64) -> Car {
-    let mut car = car();
+    let mut car = Car::new(the_car());
     let mut t = 0.0;
     let mut thr: f64 = 1.0;
     let mut last = -1.0;
@@ -360,7 +360,7 @@ fn straight() {
     for old in [true, false] {
         println!("{}", if old { "-- auto clutch WITHOUT sync latch (previous model: drive engagement dumps at high slip)" } else { "-- auto clutch with sync latch (current)" });
         for (gear, speed) in [(1, 0.0), (2, 0.0), (3, 0.0), (2, 3.0), (3, 3.0), (2, 10.0), (3, 7.0)] {
-            let mut p = CarFile::of_the_repository("scheggia").params();
+            let mut p = common::the_car();
             if old {
                 p.driveline.sync_rpm = 1e9;
             }
@@ -436,7 +436,7 @@ fn pad_table(name: &str, p: &CarParams) {
 /// springs, little rear camber, symmetric LSD), for before/after comparison.
 fn previous_setup() -> CarParams {
     use m7_physics::tyre::TyreParams;
-    let mut p = CarFile::of_the_repository("scheggia").params();
+    let mut p = common::the_car();
     let f = TyreParams {
         cx: 1.50, mux: 1.22, mux_load: -0.08, ex: 0.10, kx: 28.0, cy: 1.35, muy: 1.20, muy_load: -0.10, ey: -0.50,
         ky1: 22.0, ky2: 1.5, rbx1: 18.0, rbx2: 12.0, rby1: 14.0, rby2: 9.0, ..p.tyre_front.clone()
@@ -457,7 +457,7 @@ fn previous_setup() -> CarParams {
 
 fn pad_suite() {
     println!("=== Pad driver, 2nd gear, 2.0 l engine ===");
-    let base = CarFile::of_the_repository("scheggia").params();
+    let base = common::the_car();
     if std::env::args().any(|a| a == "before") {
         pad_table("previous setup", &previous_setup());
     }
@@ -481,7 +481,7 @@ fn pad_suite() {
 
 /// Static alignment at ride height as the model produces it.
 fn alignment() {
-    let car = car();
+    let car = Car::new(the_car());
     let p = car.params();
     println!("=== Static alignment at ride height (settled) ===");
     let names = ["FL", "FR", "RL", "RR"];

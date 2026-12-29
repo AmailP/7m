@@ -11,11 +11,7 @@ use std::path::{Path, PathBuf};
 /// the whole file) and why. A function the browser does run is not named here, whatever
 /// branch the line is on: it takes the time from `bevy::platform::time::Instant`.
 const NEVER_REACHED: &[(&str, &str, &str)] = &[
-    ("m7-app/cars/bus/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/piera/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/peperina/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/camoscio/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/paciosa/selftest.rs", "cases", SELFTEST),
+    ("m7-app/cars/selftest.rs", "drives", SELFTEST),
     ("m7-app/selftest.rs", "run", SELFTEST),
     ("m7-app/selftest.rs", "scratch_home", SELFTEST),
     ("m7-app/awake.rs", "build", "only on macOS, Windows and Linux: `main` has the module for those alone"),

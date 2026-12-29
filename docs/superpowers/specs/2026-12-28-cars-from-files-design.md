@@ -1,7 +1,7 @@
 # Cars from files: a car is a folder
 
-Design note, 28 December 2026, read on main d0d5a8c2. Stage 1 is built; the excerpt shows the form
-as built, and "Stage 1 as built" what turned out otherwise. What was not looked at is marked
+Design note, 28 December 2026, read on main d0d5a8c2. Stages 1 and 2 are built; the excerpt shows the form
+as built, and "Stage 1 as built" and "Stage 2 as built" what turned out otherwise. What was not looked at is marked
 "not checked".
 
 ## The aim
@@ -45,7 +45,6 @@ beside it. An excerpt of la Piera, with her figures of today:
 ```ron
 (
     format: 1,
-    // (name and order: stage 2)
     physics: (
         wheelbase: 1.840,               // database
         track_front: 1.121,
@@ -153,6 +152,39 @@ About 1 figure in 8 (466) is long, as `0.6668850000000001` is: the last digit is
 - **The start reads the files first**, before `--help`, whose text lists each car's tyres.
 - **A tyre set says how it is fitted**: at its own usual pressures, or keeping the present ones.
 
+## Stage 2 as built
+
+- **The order is a figure in the file** (`order`), with the key as the tie-break: folders have no order of their own.
+- **A faulty folder of the player's does not fall back on the game's car** of that key: the car is left out, so
+  nobody drives other figures than they think. What the folder lacks comes from the game's car.
+- **The model still needs its vehicle kind in the code** where the car is also parked (`parked_as`), and one switch stands in
+  the file rather than in the model (`model: (links_drawn: ...)`). Both are stage 3's.
+- **A copy keeps its root's name.** The model's root node may have another car's name in a car's own folder.
+- **The keyboard's steering keeps la Scheggia's full lock as a constant in the code** (`BASE_LOCK_DEG`), not in the
+  keyboard's file as planned; a test holds it to her file.
+- **A copied car shares its saved choices** with the car it was copied from until its `saved` keys are changed.
+
+## Stage 3 as built
+
+- **A parked car's place is a share in its file**: how often it is tried first at the roadside and in the lot, and which vehicle
+  stands there instead where it does not fit. The order of the vehicles (`parked: (order: ...)`) is a figure too, for the draw
+  at the roadside depends on it. A player's own folder with a `parked` block is parked as well, which shifts the mix.
+- **The van is a folder of its own** (`berta`) that names the bus as the car it is when driven, so its name and its place in the
+  recordings stay.
+- **The links' look and the cloth's figures are in the model files** (`m7_links`, `m7_cloth`). The cloth is a set of curves along
+  the car and a list of folds, not its shape in every position.
+- **A model of the game's that is refused leaves that vehicle out** of the run, said on the terminal, as a car's does. Before, the
+  run stopped. A file of one's own given with `--models` still stops it.
+- **The lot's bill of triangles is printed only with `--models`**, where a model can change it.
+- **A name in `instead` or `car` that no folder has is said** on the terminal, and the vehicle is parked all the same.
+- **`--export-vehicle` is gone.** It wrote the bodies built in code in other colours, and those are now the tests' alone.
+- **The tuning server's texts are general**: the car's engines and tyre sets come with `car_status`, the built-in setups and what
+  each is for with `list_setups`.
+- **The names' test knows words.** It splits `CarKind::BigTruck` and `big_truck` into words and compares each with the folders' names
+  and labels, outside comments and tests.
+- **The bodies once built in code stay as code of the tests** (`vehicles/in_code.rs`), for the hash tests hold the van's file and
+  the outlines to them.
+
 ## The stages
 
 Each stage merges and can ship alone.
@@ -174,8 +206,8 @@ drive the cars, so they read the files there.
 
 - One file per car for physics and the rest, rather than two: one place to look.
 - The game's program needs its `cars` folder beside it. Today the program alone starts.
-- The keyboard's steering is scaled to la Scheggia's full lock today; that figure moves to
-  the keyboard's own file, the same to the bit.
+- The keyboard's steering is scaled to la Scheggia's full lock; the figure is a constant of the shaping, the
+  same to the bit.
 
 ## Not checked
 

@@ -424,7 +424,7 @@ const CONE_AND_BEAM: &str = "var spot_attenuation = attenuation * attenuation;
 /// The headlamps' beams of all the cars, each once.
 fn tables() -> Vec<&'static Table> {
     let mut out: Vec<&Table> = Vec::new();
-    for kind in crate::cars::CarKind::ALL {
+    for kind in crate::cars::CarKind::all() {
         let says = of_kind(kind).lamps.iter().map(|l| &l.says);
         for h in says.flat_map(|s| [s.low, s.high]).flatten() {
             if !out.contains(&h.table) {

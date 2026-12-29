@@ -40,6 +40,20 @@ fn a_wrong_file_is_told_where_and_why() {
     assert!(e.starts_with(&line_of("TransverseLeaf(")) && e.contains("AirSprings"), "{e}");
 }
 
+/// The game's part of a file is not the physics': whatever it holds, it is passed over.
+#[test]
+fn the_games_part_is_passed_over() {
+    let good = text("piera");
+    let (physics, game) = good.split_at(good.find("\n    game: (").unwrap());
+    let car = CarFile::read("piera/car.ron", &good).unwrap();
+    for game in ["\n)\n", "\n    game: (a: Some(B(1, [C(d: \"e\"), F])), g: {\"h\": (1.0, -2)}),\n)\n", game] {
+        let other = CarFile::read("piera/car.ron", &format!("{physics}{game}")).unwrap();
+        assert_eq!(format!("{:?}", other.params()), format!("{:?}", car.params()));
+    }
+    let e = said("key: \"radial\",", "key: \"radial\", section: 0.0,");
+    assert!(e.contains("section is above 0"), "{e}");
+}
+
 /// A node is named as its place wants it, one that would fail only when the car is built is told
 /// before; so are the mounts, the masses, and a figure that is none.
 #[test]
@@ -59,16 +73,44 @@ fn what_would_fail_in_the_building_is_told_before() {
         assert!(e.contains(why), "{to}: {e}");
         assert!(line.is_empty() || e.starts_with(&line_of(line)), "{to}: {e}");
     }
-    for numerics in ["max_step: 0.0", "max_step: 1e-12", "settle_time: 1e9", "gravity: 0.0"] {
+    for numerics in ["max_step: 0.0", "max_step: 1e-12", "max_step: 1e-12, settle_time: 0.0", "max_step: 1.0", "settle_time: 1e9", "gravity: 0.0"] {
         let e = said("wheelbase: 1.84,", &format!("wheelbase: 1.84, numerics: ({numerics}),"));
         assert!(e.contains("numerics: max_step"), "{numerics}: {e}");
+    }
+    // (A figure too large to be one, as RON writes them, after a name with two strokes too; and a wrong sign, which stands still.)
+    for wrong in ["1e999", "inff64", "-NaNf32", "1.5e+400"] {
+        let e = said("wheelbase: 1.84,", &format!("wheelbase: {wrong},"));
+        assert!(e.contains("finite"), "{wrong}: {e}");
+    }
+    let good = text("piera");
+    let e = CarFile::read("piera/car.ron", &good.replacen("label: \"la Piera\",", "label: \"la // Piera\", order: 1e999, //", 1)).unwrap_err();
+    assert!(e.to_string().contains("finite"), "{e}");
+    let mut car = CarFile::of_the_repository("peperina");
+    car.physics.engines[1].inertia = 0.0;
+    car.physics.gearbox.ratios[1] = -2.0;
+    car.physics.brakes.front_max = -1.0;
+    car.physics.aero.cda = -0.6;
+    car.physics.tyres[0].rear.muy = 0.0;
+    let of = |car: &CarFile| CarFile::read("x", &notation().to_string_pretty(car, ron::ser::PrettyConfig::new()).unwrap()).unwrap_err().to_string();
+    let e = of(&car);
+    for why in ["inertia is 0", "gearbox: ratios is -2", "brakes: front_max is -1", "aero: cda is -0.6", "rear: muy is 0"] {
+        assert!(e.contains(why), "{why}: {e}");
     }
     for give in [0.0, -0.1, 0.5] {
         let mut car = CarFile::of_the_repository("peperina");
         car.physics.tyres[1].rim.bottoming = give;
-        let e = CarFile::read("x", &notation().to_string_pretty(&car, ron::ser::PrettyConfig::new()).unwrap()).unwrap_err().to_string();
+        let e = of(&car);
         assert!(e.contains("rim: bottoming is above 0"), "{give}: {e}");
     }
+    // (Too many of what takes long is told alone, before anything goes through them.)
+    let mut car = CarFile::of_the_repository("peperina");
+    let set = car.physics.tyres[0].clone();
+    car.physics.tyres.extend((0..20).map(|_| set.clone()));
+    let e = of(&car);
+    assert!(e.contains("20 at most") && !e.contains("twice"), "{e}");
+    car.physics.chassis.nodes.extend((0..100).map(|_| ("X".to_string(), (0.0, 0.5, 0.1))));
+    let e = of(&car);
+    assert!(e.contains("it takes 100 at most") && !e.contains("twice"), "{e}");
     let e = said("format: 1,", "format: 2, colour: \"red\",");
     assert!(e.contains("reads format 1"), "{e}");
 }

@@ -65,8 +65,12 @@ jobs:
           M7_NATIVE: "1"
           APPIMAGETOOL_ARGS: --appimage-extract-and-run
         run: APPIMAGETOOL="$RUNNER_TEMP/appimagetool" scripts/package-linux.sh ${{ matrix.arch }}
+      # (On a copy outside the checkout, whose own cars it would find first.)
       - name: Self-test
-        run: target/release/7m --selftest
+        run: |
+          cp -R dist/linux-${{ matrix.arch }}/7m.AppDir "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          7m.AppDir/AppRun --selftest
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
@@ -139,7 +143,11 @@ jobs:
       - name: Build and package
         run: scripts/package-macos.sh
       - name: Self-test
-        run: dist/7m.app/Contents/MacOS/7m --selftest
+        # (On a copy outside the checkout, whose own cars it would find first.)
+        run: |
+          cp -R dist/7m.app "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          7m.app/Contents/MacOS/7m --selftest
       - name: Delete signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/m7-signing.keychain-db" 2>/dev/null || true

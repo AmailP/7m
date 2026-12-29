@@ -97,6 +97,26 @@ def say_springs_hidden(*wheels):
     """The wheels whose springs the car does not show: the game draws no rod for them."""
     _root()["m7_springs_hidden"] = " ".join(wheels)
 
+def say_links(**looks):
+    """How the links of the suspension look where they are not all alike: groups by any name, each `look(...)`. The game
+    draws a link that no group has as every other car's."""
+    _root()["m7_links"] = looks
+
+def look(radius, colour, roughness, metallic=0, links=None, between=None):
+    """One group's look: `links` by their places among the physics', or `between` two wheels by name, a tube from the one's
+    middle to the other's. Radius in metres, colour in sRGB."""
+    d = {"radius": float(radius), "colour": [float(c) for c in colour], "roughness": float(roughness), "metallic": float(metallic)}
+    if links: d["links"] = [int(k) for k in links]
+    if between: d["between"] = between
+    return d
+
+def say_cloth(**figures):
+    """What the cloth of a roof that opens is like, on `roof_fabric`: the figures of the game's `ClothRoof`
+    (crates/m7-app/src/cloth_roof.rs), in the game's axes (X to the nose, Y up, Z right), metres. A curve is a list of
+    (x, value) from the tail forwards."""
+    flat = lambda v: [float(x) for k in v for x in (k if isinstance(k, (tuple, list)) else (k,))]
+    bpy.data.objects["roof_fabric"]["m7_cloth"] = {k: flat(v) for k, v in figures.items()}
+
 def say_rod(name, body, end, radius, to="axle_rear"):
     """A round rod from `body`, a place on the car, to `end`, a place in the frame of the node `to`, which moves."""
     root = _root(); e = bpy.data.objects.get("rod_" + name)

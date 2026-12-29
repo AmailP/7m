@@ -770,4 +770,121 @@
         // right turn (negative).
         steering: (rack_travel: 0.043, rack_per_rad: -0.005474930042361199, tau: 0.03),
     ),
+
+    // What the game is told of it: its name, how it is seen and heard, its rows in the drawer, its options (who changes gear on
+    // its gearbox without synchromesh, its tyres, its paint, its roof) and its drives in the self-test.
+    game: (
+        label: "la Piera",
+        order: 3,
+        // A very small car: the chase camera closer and lower. The driver sits on the left, low and close to the screen: the eyes
+        // about 1.11 m off the ground under the 1.32 m roof, 0.44 m behind the screen's top edge and 0.67 m behind its base (the
+        // model's `camera_forward` on the car at rest; the model's frame is 0.065 m behind the chassis frame and 0.015 m under it).
+        camera: (chase_back: 5.2, chase_up: 1.9, chase_look: 0.7, chase_ahead: 2.0, eye: (-0.235, 1.106, -0.29)),
+        // Top speed about 95 km/h; the car's own speedometer reads to 120.
+        speedometer: (to: 120, step: 20),
+        // The air-cooled twin, both pistons rising together: one firing each crank revolution, so the note sits an octave under a
+        // four's at the same speed, each beat heard on its own at low speed (the pulses), with the fan's and the valve gear's
+        // clatter over it (more hiss), soft on load. Firing evenly: nothing at half the firing frequency.
+        voice: (orders: (0.62, 0.34, 0.20, 0.0), edge: 2.2, hiss: 0.30, volume: 0.17, pulse: 0.55),
+        // Parked too, its period figures. Every longer vehicle gives way to it where there is no room.
+        parked: (
+            order: 5,
+            size: (2.97, 1.32, 1.32),
+            wheelbase: 1.84,
+            track: (1.12, 1.13),
+            tyre: (0.50, 0.125),
+            front_overhang: 0.50,
+            ground_clearance: 0.13,
+            roadside: (share: 0.12),
+            // (The palette's first six are the 1950s and 60s pastels.)
+            colours: 6,
+            triangles: 3000,
+        ),
+        model: (needs: ["steering_wheel", "needle_speed", "gear_lever"]),
+        // (Its rear springs sit on its swinging arms: the physics does not settle the car on a moved perch there.)
+        hidden_rows: ["rear.perch_offset"],
+        // (Its clutch and brakes are a small car's: their defaults lie under the common ranges.)
+        ranges: [
+            ("driveline.clutch_capacity", 30, 200),
+            ("brakes.max_torque", 500, 4000),
+        ],
+        // (Its radial rates are its pressures'.)
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 0.8,
+                max: 2.4,
+                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 0.8,
+                max: 2.4,
+                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.",
+            ),
+        ],
+        options: [
+            (
+                does: ShiftAssist,
+                label: "Gear changes",
+                choices: [
+                    ("assisted", "no synchromesh: the car double-declutches and matches the revs for you (a change takes 1 to 2 s)"),
+                    ("by hand", "the lever does only what you do: shift once for neutral, bring the engine to the next gear's speed, shift again (see the manual)"),
+                ],
+                saved: "shift_assist",
+                flag: (
+                    name: "--no-shift-assist",
+                    about: "La Piera's gearbox by hand this run: the lever does only what you do, you\nmatch the revs (docs/manual.md).",
+                    default: "the shift assist as last left in the drawer",
+                    example: "--car piera --no-shift-assist",
+                ),
+            ),
+            // (A setup keeps the set, `car.json` does not.)
+            (
+                does: Tyres,
+                label: "Tyres",
+                hover: "fit this set to all four wheels at the present pressures (kept in a saved setup)",
+            ),
+            // The period colours. (The cabin's dashboard is the body's colour.)
+            (
+                does: Paint,
+                label: "Paint",
+                colours: 6,
+                colour: "red",
+                saved: "piera_paint",
+                flag: (
+                    name: "--paint",
+                    value: "NAME",
+                    about: "La Piera's paint this run.",
+                    default: "the paint last chosen in the drawer",
+                    example: "--car piera --paint ivory",
+                ),
+            ),
+            (
+                does: Roof,
+                label: "Sunroof",
+                choices: [
+                    ("closed", "the fabric roof drawn forward and clipped to the screen's top"),
+                    ("open", "the fabric roof folded back over the rear seats (the sunroof key does the same)"),
+                ],
+                saved: "sunroof",
+                flag: (
+                    name: "--sunroof",
+                    value: "STATE",
+                    about: "La Piera's fabric roof this run.",
+                    default: "as it was last left",
+                    example: "--car piera --sunroof open",
+                ),
+            ),
+        ],
+        self_test: (
+            launch: (least: 3.0),
+            crash_gearbox: (up_at: 4000, down_at: 3700),
+            slalom: (offset: 1.25, speed: 6.0, run_up: 30, within: 60, most_g: 0.66, camber: true),
+            brake: (from_x: -80, kmh: 40, within: 30, stop: (4, 30)),
+            bump: (-60, 16),
+        ),
+    ),
 )

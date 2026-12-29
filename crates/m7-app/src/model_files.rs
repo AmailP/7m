@@ -1,16 +1,18 @@
-//! The car models that are in the game: the files of `assets/models`, compiled in, on every
-//! platform and in the web build. They are what every run draws (`models::install`), read by
-//! the code that reads a folder's.
+//! The game's own car models: where each lies, and the commands that write them to a folder
+//! (`--export-car`, `--export-models`). A car's file lies in its folder with its `car.ron`
+//! (`assets/cars/<key>/<key>.glb`, read by `car_files`), a vehicle's that is only parked too; a car is
+//! parked from its one file. The figures in the cars' seats (`PEOPLE`), of `assets/models`, are
+//! compiled in, on every platform and in the web build. All are what every run draws
+//! (`models::install`), read by the code that reads a folder's.
 //!
-//! They are the cars as modelled, built from their sources in `models/` (`models/README.md`):
-//! one file for each car, from which its kind is parked too, and a parked file for each kind
-//! that is no car of the game's. The van's is still the model built in code, written by
-//! `7m --export-models`, and a test holds it to that. `packaging/models.txt` lists the
-//! checksums. A car or a kind added to the game needs its file here. The figures in the cars'
-//! seats (`PEOPLE`) are here too, as made in Blender.
+//! They are the cars as modelled, built from their sources in `models/` (`models/README.md`).
+//! The van's is still the model once built in code, and a test holds it to that.
+//! `packaging/models.txt` lists the checksums.
 
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
 
 macro_rules! file {
     ($name:literal) => {
@@ -18,34 +20,66 @@ macro_rules! file {
     };
 }
 
-/// A driven car's file, `cars/<key>.glb`.
+/// A driven car's file, `<key>.glb` in its own folder (`car_files`).
 pub fn car(kind: CarKind) -> &'static [u8] {
-    match kind {
-        CarKind::Scheggia => file!("cars/scheggia.glb"),
-        CarKind::Camoscio => file!("cars/camoscio.glb"),
-        CarKind::Piera => file!("cars/piera.glb"),
-        CarKind::Peperina => file!("cars/peperina.glb"),
-        CarKind::Paciosa => file!("cars/paciosa.glb"),
-        CarKind::Bus => file!("cars/bus.glb"),
-    }
-}
-
-/// A parked kind's own file, `parked/<name>.glb`: the kinds that are no car of the game's.
-/// A kind that is one (`VehicleKind::car`) is parked from its car's file.
-pub fn parked(kind: VehicleKind) -> Option<&'static [u8]> {
-    match kind {
-        VehicleKind::Berta => Some(file!("parked/berta.glb")),
-        VehicleKind::Codamozza => Some(file!("parked/codamozza.glb")),
-        VehicleKind::Lepre => Some(file!("parked/lepre.glb")),
-        VehicleKind::Piera
-        | VehicleKind::Paciosa
-        | VehicleKind::Camoscio
-        | VehicleKind::Peperina => None,
-    }
+    &kind.folder().model
 }
 
 /// The figures' files, `people/<name>`, in name order: each file's name and its bytes.
 pub const PEOPLE: [(&str, &[u8]); 1] = [("figure.glb", file!("people/figure.glb"))];
+
+/// Write a file of the game's to `path`, byte for byte, its folder made if needed.
+#[cfg(not(target_arch = "wasm32"))]
+fn save(bytes: &[u8], path: &Path) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(fail)?;
+    }
+    std::fs::write(path, bytes).map_err(fail)?;
+    println!("{}: {} bytes, the game's own file", path.display(), bytes.len());
+    Ok(())
+}
+
+/// The vehicles that are only parked, with their files.
+fn only_parked() -> impl Iterator<Item = (VehicleKind, &'static [u8])> {
+    VehicleKind::all().filter_map(|k| Some((k, k.folder().model.as_ref()?.1.as_slice())))
+}
+
+/// The names that `--export-car` takes: every car, then every vehicle that is only parked.
+pub fn names() -> Vec<String> {
+    let cars = CarKind::all().map(|k| k.key().to_string());
+    cars.chain(only_parked().map(|(k, _)| k.name().to_string())).collect()
+}
+
+/// The export options of a checked command line, carried out (None: none given). `--export-models`
+/// writes the folder that `--models` reads (`models::load_over`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
+    let one = crate::cli::value_and_file(args, "--export-car");
+    let all = crate::cli::value(args, "--export-models");
+    if one.is_none() && all.is_none() {
+        return None;
+    }
+    let run = || {
+        if let Some((what, out)) = one {
+            let driven = CarKind::parse(&what).map(car);
+            let parked = || only_parked().find(|(k, _)| Some(*k) == VehicleKind::parse(&what)).map(|(_, bytes)| bytes);
+            let bytes = driven.or_else(parked).ok_or_else(|| format!("unknown car '{what}'"))?;
+            save(bytes, Path::new(&out))?;
+        }
+        if let Some(dir) = all {
+            let to = |folder: &str, name: &str| Path::new(&dir).join(folder).join(format!("{name}.glb"));
+            for k in CarKind::all() {
+                save(car(k), &to("cars", k.key()))?;
+            }
+            for (k, bytes) in only_parked() {
+                save(bytes, &to("parked", k.name()))?;
+            }
+        }
+        Ok(())
+    };
+    Some(run())
+}
 
 #[cfg(test)]
 mod tests {
@@ -57,6 +91,11 @@ mod tests {
     use crate::vehicles::{self, PALETTE};
     use serde_json::Value;
     use std::collections::HashSet;
+
+    /// The file of a kind that is only parked.
+    fn parked(kind: VehicleKind) -> Option<&'static [u8]> {
+        Some(&kind.folder().model.as_ref()?.1)
+    }
 
     /// Every model as the export writes it: its name under a models folder
     /// and its scene.
@@ -91,8 +130,8 @@ mod tests {
         }
         assert!(
             old.is_empty(),
-            "not what the export writes now: {old:?} (7m --export-models into a scratch folder, \
-             that file copied to assets/models, then the checksums: docs/developing.md)"
+            "not what the export writes now: {old:?} (the van's body in \
+             vehicles/in_code.rs is held by its hash: it is not edited)"
         );
     }
 
@@ -359,11 +398,11 @@ mod tests {
             sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), car(k)));
+        let cars = CarKind::ALL.map(|k| (format!("cars/{0}/{0}.glb", k.key()), car(k)));
         let kinds = VehicleKind::ALL
             .into_iter()
-            .filter_map(|k| Some((format!("parked/{}.glb", k.name()), parked(k)?)));
-        let people = PEOPLE.map(|(name, bytes)| (format!("people/{name}"), bytes));
+            .filter_map(|k| Some((format!("cars/{0}/{0}.glb", k.name()), parked(k)?)));
+        let people = PEOPLE.map(|(name, bytes)| (format!("models/people/{name}"), bytes));
         let mut want: Vec<String> = (cars.into_iter().chain(kinds).chain(people))
             .map(|(name, bytes)| format!("{}  {name}", sha256(bytes)))
             .collect();
@@ -375,15 +414,19 @@ mod tests {
         let listed: Vec<&str> = lines.collect();
         assert_eq!(listed, want, "the lines should be:\n{}", want.join("\n"));
         // The built-in families hold these files and no other (`.DS_Store` apart).
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let names_in = |folder: &str| -> Vec<String> {
+            let all = std::fs::read_dir(root.join(folder)).unwrap();
+            let names = all.map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+            names.filter(|n| n != ".DS_Store").collect()
+        };
         let mut there = Vec::new();
-        for folder in ["cars", "parked", "people"] {
-            for entry in std::fs::read_dir(root.join(folder)).unwrap() {
-                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-                if name != ".DS_Store" {
-                    there.push(format!("{folder}/{name}"));
-                }
-            }
+        for folder in ["models/people"] {
+            there.extend(names_in(folder).iter().map(|n| format!("{folder}/{n}")));
+        }
+        for key in names_in("cars") {
+            let models = names_in(&format!("cars/{key}")).into_iter().filter(|n| n.ends_with(".glb"));
+            there.extend(models.map(|n| format!("cars/{key}/{n}")));
         }
         there.sort();
         let names: Vec<&str> = want.iter().map(|l| &l[66..]).collect();
@@ -421,12 +464,14 @@ mod tests {
         let kinds: Vec<VehicleKind> = over.iter().map(|o| o.0).collect();
         assert_eq!(kinds, [VehicleKind::Piera], "over their budget: {over:?}");
         // The lot on `low` draws its parked cars with these models: what they cost over the
-        // ones built in code fits the room the lot had (the tests of the lot's budget count
-        // the cars built in code).
-        let (_, now, code) = crate::models::lot_triangles(&files);
-        let more = now.saturating_sub(code);
+        // ones built in code fits the room the lot had with those, on 19 December 2026 (the tests of
+        // the lot's budget count the cars built in code).
+        let (_, now) = crate::models::lot_triangles(&files);
+        let lot = crate::layout::Layout::parking_lot().parked;
+        let in_code = lot.iter().map(|p| vehicles::assemble_with(None, p.kind, p.colour, true).triangles());
+        let more = now.saturating_sub(in_code.sum());
         assert!(
-            more <= crate::models::LOT_ROOM,
+            more <= 23_175,
             "the lot's parked cars: {more} more"
         );
         for (_, tris) in over {
@@ -476,10 +521,7 @@ mod tests {
         };
         let cars = CarKind::ALL.map(|k| {
             let key = k.key();
-            (
-                format!("models/cars/{key}"),
-                format!("assets/models/cars/{key}.glb"),
-            )
+            (format!("models/cars/{key}"), format!("assets/cars/{key}/{key}.glb"))
         });
         let kinds = VehicleKind::ALL
             .into_iter()
@@ -487,10 +529,7 @@ mod tests {
         let kinds = kinds.filter(|k| parked(*k).is_some());
         let kinds = kinds.map(|k| {
             let name = k.name();
-            (
-                format!("models/cars/{name}"),
-                format!("assets/models/parked/{name}.glb"),
-            )
+            (format!("models/cars/{name}"), format!("assets/cars/{name}/{name}.glb"))
         });
         let trees = crate::tree_models::TREES.map(|k| {
             (

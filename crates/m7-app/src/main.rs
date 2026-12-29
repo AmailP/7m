@@ -68,7 +68,6 @@ mod feel;
 mod field;
 mod figure;
 mod figure_contract;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the web build writes no models)
 mod glb;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
@@ -153,7 +152,7 @@ mod minimap;
 mod model_car;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
 mod model_contract;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(test)]
 mod model_export;
 mod model_extras;
 mod model_files;
@@ -619,7 +618,7 @@ fn run(args: Vec<String>) {
         std::process::exit(if ok { 0 } else { 1 });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(done) = model_export::from_args(&args) {
+    if let Some(done) = model_files::from_args(&args) {
         // Car models written as GLB files; no window.
         if let Err(e) = done {
             eprintln!("7m: {e}");
@@ -628,12 +627,17 @@ fn run(args: Vec<String>) {
         return;
     }
     if args.iter().any(|a| a == "--selftest") {
+        if let Err(e) = models::check_own() {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
         let ok = selftest::run();
         std::process::exit(if ok { 0 } else { 1 });
     }
 
     // The car models, before anything draws one (`models`): the game's files, and a folder's
-    // over them. A wrong file stops the run; nothing is built in code in its place.
+    // over them. A wrong file of that folder or of a figure stops the run; a car or a parked
+    // kind whose own file is wrong is left out.
     if let Err(e) = models::install(models::source(&args).as_deref()) {
         #[cfg(target_arch = "wasm32")]
         return web::failed(&e);
@@ -719,12 +723,10 @@ fn run(args: Vec<String>) {
         screenshot.is_some(),
     );
     let screen = screen::Screen::from_args(&args, tool_run, screenshot.is_some());
-    // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
-    // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
-    // open|closed`; la Peperina's `--livery`, `--tyres`, `--engine`). Those of the
-    // run's store (paint, roof) now; the sim's below.
+    // Every car's options (`cars::options`): saved with the car chosen, or for this run by
+    // their flags. Those of the run's store (paint, roof) now; the sim's below.
     let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
-    for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
+    for (kind, values) in cars::CarKind::all().zip(&car_options) {
         cars::options::put_stored(kind, values);
     }
 

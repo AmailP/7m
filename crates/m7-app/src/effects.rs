@@ -670,7 +670,7 @@ mod tests {
     /// a portable maths library was measured to move a mark (assumed margin).
     #[test]
     fn one_cars_marks_are_the_same_to_the_bit() {
-        use crate::cars::CarKind::{self, Camoscio, Scheggia};
+        use crate::cars::CarKind;
         use crate::near::{differs, Kept, Near, EXACT_HERE};
         const NEAR: f64 = 3e-12;
         const VALUES: [[Kept; 5]; 2] = [
@@ -721,7 +721,7 @@ mod tests {
         type Want = [(u64, u64, usize); 5];
         const WANT: [(CarKind, Want); 2] = [
             (
-                Camoscio,
+                CarKind::Camoscio,
                 [
                     (0xa5b908b3f299e6c0, 78426, 214),
                     (0xd6cb4163c23ba458, 60633, 137),
@@ -731,7 +731,7 @@ mod tests {
                 ],
             ),
             (
-                Scheggia,
+                CarKind::Scheggia,
                 [
                     (0x592d2288d604c1c1, 111939, 261),
                     (0xe47dc13df8a4cea7, 76531, 162),

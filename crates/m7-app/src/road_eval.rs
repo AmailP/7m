@@ -3638,7 +3638,7 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
 /// Time for the keyboard's turn rate at `kmh` to turn the road wheels to 90 % of `deg` [s].
 fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
     let lock = Car::new(p.clone()).info().full_lock_deg.abs();
-    let base = crate::cars::keys_base_lock_deg();
+    let base = crate::controls::shaping::BASE_LOCK_DEG;
     let (_, turn, _) = key_rates(kmh * KMH, lock, base, &Settings::fixture().keys);
     0.9 * deg / lock / turn
 }

@@ -16,6 +16,13 @@ pub fn car() -> Car {
     Car::new(CarFile::of_the_repository("scheggia").params())
 }
 
+/// The car an example runs, by the environment variable `CAR` (the name of its folder in
+/// `assets/cars`): `CAR=<name> cargo run ... --example ...`.
+pub fn the_car() -> CarParams {
+    let key = std::env::var("CAR").expect("CAR=<name>: the car to run, a folder of assets/cars");
+    CarFile::of_the_repository(&key).params()
+}
+
 /// Full-throttle acceleration with slip-limited throttle and red-line shifts.
 /// Calls `stop(car, t)` every step; returns elapsed time when it returns true.
 pub fn accelerate(car: &mut Car, max_t: f64, mut stop: impl FnMut(&Car, f64) -> bool) -> Option<f64> {

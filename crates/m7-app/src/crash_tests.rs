@@ -2,6 +2,7 @@
 //! peak decelerations, contact forces, rebound and exit speed / angle. Run with
 //! `cargo test --release -p m7-app crash_ -- --nocapture` to see the numbers.
 
+use crate::contact::friction;
 use crate::controls::shaping::RawInput;
 use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use crate::sim::{Sim, DT};
@@ -76,7 +77,7 @@ pub struct CrashResult {
     pub final_kmh: f64,
     /// When the car first runs along the barrier, by the way it travels and by the way it
     /// points (`PARALLEL_DEG`): ms after the first contact, and its speed then [km/h].
-    /// None: never. Printed only.
+    /// None: never.
     pub travels_along: Option<(f64, f64)>,
     pub points_along: Option<(f64, f64)>,
     /// Which way it points when the run ends [deg from the barrier's line, positive: towards
@@ -349,12 +350,16 @@ fn crash_b_head_on_concrete_50kmh() {
 fn crash_c_guard_rail_25deg_87kmh() {
     let r = crash(Barrier::GuardRail, 87.0, 25.0);
     show("(c) guard rail 25 deg 87 km/h", &r);
+    let angle = 25f64.to_radians();
     assert!(r.g_cfc60 < 40.0, "rail hit {:.1} g", r.g_cfc60);
-    assert!(
-        r.exit_kmh > 0.5 * r.impact_kmh,
-        "exit {:.1} km/h",
-        r.exit_kmh
-    );
+    // The speed the hit itself leaves: when the rail has turned her along it. What the rail's
+    // friction can take at the most while it stops the speed towards it, by hand: 87 km/h x
+    // (cos 25 - 0.4 sin 25) = 64 km/h. (The tyres' scrub in those 0.2 s is left out: it comes on
+    // top. After that she slides along the rail with nobody at the wheel, and how much speed
+    // that takes hangs on the small angle she lies at: printed above, not held.)
+    let (ms, along) = r.travels_along.expect("the rail turns her");
+    let left = r.impact_kmh * angle.cos() - friction(ObstacleKind::Rail) * lateral(r.impact_kmh, 25.0);
+    assert!(ms < 300.0 && along > left, "along the rail after {ms:.0} ms at {along:.1} km/h, {left:.1} left by friction");
     assert!(
         r.exit_angle_deg > -2.0 && r.exit_angle_deg < 12.0,
         "exit angle {:.1} deg",

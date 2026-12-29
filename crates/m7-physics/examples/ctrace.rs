@@ -1,13 +1,13 @@
-//! Trace one clumsy corner: `ctrace gear kmh g hold fixed(0/1) [spec]` (TRACE=1 implied).
+//! Trace one clumsy corner: `ctrace gear kmh g hold fixed(0/1) [spec]` (TRACE=1 implied; CAR=<name>: the car;
+//! E16=1: on its engine "1.6", for a car that has one).
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::clumsy::*;
 use common::handling::Eng;
-use m7_physics::CarFile;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let f = |i: usize, d: f64| a.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
-    let p = common::knobs::apply(&CarFile::of_the_repository("scheggia").params(), a.get(6).map(|s| s.as_str()).unwrap_or(""));
+    let p = common::knobs::apply(&common::the_car(), a.get(6).map(|s| s.as_str()).unwrap_or(""));
     std::env::set_var("TRACE", "1");
     let eng = if std::env::var("E16").is_ok() { Eng::L16 } else { Eng::L20 };
     if let Ok(w) = std::env::var("CASE") {

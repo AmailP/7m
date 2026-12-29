@@ -556,4 +556,34 @@
         aero: (rho: 1.225, cda: 0.92, cla_front: 0.1, cla_rear: 0.05, centre_of_pressure: (0.0, 0.45, 0.0)),
         steering: (rack_travel: 0.05, rack_per_rad: 0.0088, tau: 0.02),
     ),
+
+    // What the game is told of it: its name, how it is seen and heard. Its setups are the setups folder itself, and files
+    // that name no car are its own.
+    game: (
+        label: "la Scheggia",
+        order: 1,
+        files_without_a_car: true,
+        // Driver's eyes in the right-hand seat, inside the helmet.
+        camera: (chase_back: 6.0, chase_up: 2.1, chase_look: 0.7, chase_ahead: 2.0, eye: (-0.27, 0.97, 0.24)),
+        speedometer: (to: 240, step: 40),
+        // The 2.0 l twin-cam on open exhausts: deep, burbling, hard-edged on load.
+        voice: (orders: (0.55, 0.30, 0.18, 0.15), edge: 3.0, hiss: 0.25, volume: 0.18, pulse: 0.0),
+        // About 1.7 turns lock to lock, the same as the wheel settings' default. An assumed figure: no measured basis is
+        // recorded for it.
+        steering_wheel_deg: 612,
+        // Rack travel scales the 24.7 deg of the base car.
+        autodrive_lock: (deg: 24.7, rack_travel: 0.050),
+        model: (
+            needs: ["wing_fl", "wing_fr"],
+        ),
+        setups: [
+            // For the real roads: rough asphalt, crests and verges at up to about 165 km/h, keyboard friendly (docs/manual.md,
+            // "Setups"; road_eval.rs has how it was found).
+            (name: "road", about: "for the real roads and keyboard driving"),
+            // For the parking lot: more steering lock and castor, to hold opposite lock in a 30 to 35 deg drift
+            // (drift_eval.rs has how it was found).
+            (name: "drift", about: "more lock and caster for slides"),
+        ],
+        // (The self-test's own lines are this car's.)
+    ),
 )

@@ -182,6 +182,22 @@ pub(crate) fn drive_path(
     speed: f64,
     secs: f64,
 ) -> DriveStats {
+    drive_path_watched(sim, ck, phase, start, yaw, wps, speed, secs, |_| ())
+}
+
+/// `drive_path`, `each` looking on after every tick of the way.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn drive_path_watched(
+    sim: &mut Sim,
+    ck: &mut Checker,
+    phase: &str,
+    start: [f64; 2],
+    yaw: f64,
+    wps: &[[f64; 2]],
+    speed: f64,
+    secs: f64,
+    mut each: impl FnMut(&Sim),
+) -> DriveStats {
     sim.teleport(0, start, yaw);
     sim.cars[0].stats = Default::default();
     run_for(sim, ck, phase, 0.3, |_| RawInput::default());
@@ -205,6 +221,7 @@ pub(crate) fn drive_path(
         sim.tick(&raw);
         ck.check(sim, phase);
         trace(sim, phase);
+        each(sim);
         st.time += DT;
         let t = sim.cars[0].car.telemetry();
         st.max_speed = st.max_speed.max(t.speed.abs());
@@ -559,34 +576,24 @@ pub(crate) fn crash(
 /// before the first cone and out over the one after the last, then straight
 /// on along the cones' line. Driven by pure pursuit of a point a speed-dependent distance
 /// ahead on it, with the line's own curvature fed forward (the slow steering lags).
-pub(crate) struct CamoscioSlalom {
+pub(crate) struct Weave {
     /// First and last cone [m along x], half the spacing, the end of the run.
     pub(crate) x0: f64,
     pub(crate) x1: f64,
     pub(crate) half: f64,
     pub(crate) x_end: f64,
     pub(crate) z_line: f64,
-    /// Offset of the line at the cones [m] and the speed held [m/s] (the hatchback's:
-    /// `AMP`, `SPEED`).
+    /// Offset of the line at the cones [m] (the car's half width and a cone's, and room) and the
+    /// speed held [m/s].
     pub(crate) amp: f64,
     pub(crate) speed: f64,
 }
 
-impl CamoscioSlalom {
-    /// Offset of the line at the cones [m]: the car's half width and a cone's, and room.
-    pub(crate) const AMP: f64 = 1.45;
-    /// Speed held through it [m/s] (about 0.55 g on the weave; the tyres give about 0.74).
-    pub(crate) const SPEED: f64 = 6.0;
-
-    pub(crate) fn new(cones: &[[f64; 2]]) -> CamoscioSlalom {
-        Self::with(cones, Self::AMP, Self::SPEED)
-    }
-
-    /// The same weave for another car: its own offset at the cones and speed.
-    pub(crate) fn with(cones: &[[f64; 2]], amp: f64, speed: f64) -> CamoscioSlalom {
+impl Weave {
+    pub(crate) fn new(cones: &[[f64; 2]], amp: f64, speed: f64) -> Weave {
         let (x0, x1) = (cones[0][0], cones[cones.len() - 1][0]);
         let half = (x1 - x0) / (cones.len() - 1).max(1) as f64;
-        CamoscioSlalom {
+        Weave {
             x0,
             x1,
             half,
@@ -645,8 +652,8 @@ pub fn scratch_home() -> std::path::PathBuf {
 pub fn run() -> bool {
     println!("7m self-test: physics + input shaping + contacts + cones, no rendering");
     // The car models, first: the cars' contact outlines are measured from them. Every run draws
-    // them from the game's files, and a refused file stops a start, so a package's self-test
-    // reads them as a start does. (Its line comes last.)
+    // them from the game's files, so a package's self-test reads them as a start does. (Its
+    // line comes last.)
     let (cars, parked) = match crate::models::check_game_files() {
         Ok(read) => read,
         Err(e) => {
@@ -655,6 +662,13 @@ pub fn run() -> bool {
             return false;
         }
     };
+    // A start leaves out a car that is wrong; here one of the game's that is not there is a failure.
+    let missing = crate::car_files::missing();
+    if !missing.is_empty() {
+        println!("  FAIL: missing or left out: {}", missing.join(", "));
+        println!("SELFTEST FAILED (1 failures)");
+        return false;
+    }
     let wall = Instant::now();
     // (The frozen figures: these lines stay the same when the game's are tuned.)
     let mut sim = Sim::with_settings(Settings::fixture());
@@ -886,11 +900,10 @@ pub fn run() -> bool {
         sim.cars[0].nan_resets,
         sim.cars[0].faults
     );
-    // Each car's own part after the roadster's lines, which stay as they were
-    // (`cars::CarDef::selftest`, in the car's own folder), in the table's order.
-    for kind in crate::cars::CarKind::ALL {
-        if let Some(cases) = kind.def().selftest {
-            cases(&mut sim, &mut ck, kind);
+    // Each car's own drives after the run's own lines, in the cars' order.
+    for kind in crate::cars::CarKind::all() {
+        if let Some(drives) = &kind.game().self_test {
+            crate::cars::selftest::drives(&mut sim, &mut ck, kind, drives);
         }
     }
 

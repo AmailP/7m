@@ -61,7 +61,8 @@ pub struct SimCar {
     pub start_at: Option<(SceneId, String)>,
     /// A gearbox without synchromesh is shifted for the driver (double declutching and
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
-    /// only what the driver does with it. Kept across car and setup changes.
+    /// only what the driver does with it. Kept across setup changes, and for each car that asks
+    /// (`cars::options::assist_of`).
     pub shift_assist: bool,
     /// The parts each car keeps from one choice of it to the next (`cars::options::Holder::Kept`:
     /// the cup hatchback's tyres and engine). While a car that keeps parts is driven they
@@ -76,13 +77,16 @@ impl SimCar {
     /// A car of `kind` on its default setup on `terrain`, at its rest pose (not yet put
     /// anywhere: `Sim::reset_to_start`). `settings`: the figures its controller keeps.
     pub fn new(kind: CarKind, terrain: Arc<dyn Terrain>, settings: Settings) -> SimCar {
-        let mut car = Car::new(kind.params());
+        let p = kind.params();
+        // (As its file has it, until it is chosen.)
+        let shift_assist = p.driveline.crash_box.as_ref().is_none_or(|c| c.assist);
+        let mut car = Car::new(p);
         car.set_terrain(terrain);
         SimCar {
             car,
             kind,
             car_gen: 0,
-            controller: Scripted::new(crate::cars::keys_base_lock_deg(), settings),
+            controller: Scripted::new(crate::controls::shaping::BASE_LOCK_DEG, settings),
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,
@@ -100,7 +104,7 @@ impl SimCar {
             resets: 0,
             resets_in_place: 0,
             start_at: None,
-            shift_assist: true,
+            shift_assist,
             kept: Default::default(),
             lamps: Default::default(),
         }
@@ -175,11 +179,12 @@ impl SimCar {
         Ok(true)
     }
 
-    /// Turn the shift assist of a gearbox without synchromesh on or off (a car with
-    /// synchromesh keeps the choice for the next one). A change in progress is finished
+    /// Turn the shift assist of a gearbox without synchromesh on or off (each car that asks who
+    /// changes gear holds its own; one with synchromesh keeps the choice for the others). A change in progress is finished
     /// as it began.
     pub fn set_shift_assist(&mut self, on: bool) {
         self.shift_assist = on;
+        crate::cars::options::hold_assist(self);
         if self.car.params().driveline.crash_box.is_some() {
             let p = self.car.params().clone();
             let _ = self.apply_params(p);
@@ -219,8 +224,8 @@ impl SimCar {
     fn car_side(&self) -> CarSide {
         let t = self.car.telemetry();
         // The traction aid watches the spin of the wheels of the car's own axle
-        // (`cars::CarDef::traction_axle`).
-        let driven = self.kind.def().traction_axle.wheels();
+        // (`CarKind::traction_axle`).
+        let driven = self.kind.traction_axle().wheels();
         let rear_slip = driven
             .map(|i| t.wheels[i].kappa)
             .fold(f64::NEG_INFINITY, f64::max);

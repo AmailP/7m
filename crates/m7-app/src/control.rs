@@ -124,6 +124,11 @@ fn defaults_on(kind: CarKind, current: &CarParams, set: Option<tuning::TyreChoic
     Defaults { factory, now }
 }
 
+/// The engines that car `kind` can have, its default one first.
+fn engine_list(kind: CarKind) -> Value {
+    kind.engines().iter().map(|(key, name)| json!({"key": key, "name": name})).collect()
+}
+
 fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::TyreChoice, String> {
     let sets = tuning::tyre_choices(kind);
     if sets.is_empty() {
@@ -242,6 +247,7 @@ pub(crate) fn status(sim: &Sim) -> Value {
     let mut v = json!({
         "car": sim.cars[0].kind.key(),
         "engine": sim.cars[0].car.params().engine.name,
+        "engines": engine_list(sim.cars[0].kind),
         "gear": t.gear,
         "speed_kmh": r(t.speed * 3.6, 1),
         "rpm": r(t.rpm, 0),
@@ -265,6 +271,8 @@ pub(crate) fn status(sim: &Sim) -> Value {
     }
     if let Some(set) = tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()) {
         v["tyres"] = json!(set.key());
+        let sets = tuning::tyre_choices(sim.cars[0].kind);
+        v["tyre_sets"] = sets.iter().map(|s| json!({"key": s.key(), "name": s.name()})).collect();
     }
     if sim.cars[0].kind.crash_box() {
         // A gearbox without synchromesh: who matches the revs, and what it is doing.
@@ -345,7 +353,7 @@ fn position(sim: &Sim) -> Value {
     v
 }
 
-fn valid_setup_name(name: &str) -> Result<(), String> {
+pub(crate) fn valid_setup_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.len() > 64
         || !name
@@ -359,33 +367,22 @@ fn valid_setup_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Setups that ship with the game (name, JSON in the `save_setup` format). Listed with the
-/// user's own; a user file of the same name wins.
-pub const BUILTIN_SETUPS: &[(&str, &str)] = &[
-    // For the real roads: rough asphalt, crests and verges at up to ~165 km/h, keyboard
-    // friendly (see docs/manual.md, "Setups", and road_eval.rs for how it was found).
-    ("road", include_str!("setups/road.json")),
-    // For the parking lot: more steering lock and castor, to hold opposite lock in a
-    // 30-35 deg drift (see docs/manual.md, "Setups", and drift_eval.rs for how it was found).
-    ("drift", include_str!("setups/drift.json")),
-];
-
 #[cfg(test)]
 pub fn builtin_setup(name: &str) -> Option<&'static str> {
     builtin_setup_for(CarKind::Scheggia, name)
 }
 
-/// The built-in setups of a car (`cars::CarDef::builtin_setups`: the roadster's
-/// `BUILTIN_SETUPS`; none for the others).
-pub fn builtins(kind: CarKind) -> &'static [(&'static str, &'static str)] {
-    kind.def().builtin_setups
+/// The built-in setups of a car, those its file names (`cars::game::Game::setups`): name, JSON in the
+/// `save_setup` format. Listed with the user's own; a user file of the same name wins.
+pub fn builtins(kind: CarKind) -> &'static [(String, String)] {
+    &kind.folder().setups
 }
 
 pub fn builtin_setup_for(kind: CarKind, name: &str) -> Option<&'static str> {
     builtins(kind)
         .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, t)| *t)
+        .find(|(n, _)| n == name)
+        .map(|(_, t)| t.as_str())
 }
 
 /// A car's setups folder in the setups folder `base`: the roadster's is `base` itself,
@@ -431,7 +428,8 @@ pub fn setup_from_json_for(
     let doc: Value =
         serde_json::from_str(text).map_err(|e| format!("setup '{name}' is not valid JSON: {e}"))?;
     let for_car = match doc.get("car").and_then(Value::as_str) {
-        None => crate::cars::ORIGINAL,
+        None => crate::cars::original()
+            .ok_or_else(|| format!("setup '{name}' names no car: it is for a car that is not in this run"))?,
         Some(c) => CarKind::parse(c)
             .ok_or_else(|| format!("setup '{name}': unknown car '{c}'"))?,
     };
@@ -709,7 +707,11 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "list_setups" => {
             let names = setup_names_in(&dir, kind);
             let builtin: Vec<&String> = names.iter().filter(|n| is_builtin_only_in(&dir, kind, n)).collect();
-            Ok(json!({"dir": dir.display().to_string(), "setups": names, "builtin": builtin}))
+            let is_one = |s: &&crate::cars::game::Setup| builtin.contains(&&s.name);
+            let about: Map<String, Value> = (kind.game().setups.iter().filter(is_one))
+                .map(|s| (s.name.clone(), json!(s.about)))
+                .collect();
+            Ok(json!({"dir": dir.display().to_string(), "setups": names, "builtin": builtin, "about": about}))
         }
 
         "reset_car" => {
@@ -1501,9 +1503,11 @@ mod tests {
     /// `drift`.
     #[test]
     fn builtin_setups_parse_and_validate() {
-        assert!(BUILTIN_SETUPS.iter().any(|(n, _)| *n == "drift"));
+        let named: Vec<&str> = builtins(CarKind::Scheggia).iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(named, ["road", "drift"]);
+        assert!(CarKind::ALL[1..].iter().all(|k| builtins(*k).is_empty()));
         let dir = tmpdir("builtins");
-        for (name, text) in BUILTIN_SETUPS {
+        for (name, text) in builtins(CarKind::Scheggia) {
             valid_setup_name(name).unwrap();
             let (p, doc) = setup_from_json(name, text).unwrap_or_else(|e| panic!("{e}"));
             tuning::validate(&p).unwrap();

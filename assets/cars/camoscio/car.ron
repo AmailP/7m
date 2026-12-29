@@ -751,4 +751,47 @@
         // (negative).
         steering: (rack_travel: 0.0585, rack_per_rad: -0.005320322383357645, tau: 0.03),
     ),
+
+    // What the game is told of it: its name, how it is seen and heard, its drives in the self-test. Its 4x4 lever comes from
+    // its physics.
+    game: (
+        label: "il Camoscio",
+        order: 2,
+        // A taller car: the chase camera a little further back and higher. The driver sits on the left (left-hand drive), eyes
+        // about 1.17 m off the ground under the 1.46 m roof, 0.5 m behind the windscreen's top and 0.6 m behind the steering
+        // wheel.
+        camera: (chase_back: 6.6, chase_up: 2.4, chase_look: 0.9, chase_ahead: 2.0, eye: (-0.28, 1.17, -0.33)),
+        // Top speed about 135 km/h.
+        speedometer: (to: 160, step: 20),
+        // A small pushrod four on a silenced exhaust: thinner and buzzier (more of the higher orders), hardly any burble, softer
+        // on load, quieter.
+        voice: (orders: (0.50, 0.40, 0.24, 0.05), edge: 1.6, hiss: 0.14, volume: 0.15, pulse: 0.0),
+        // (In front drive it is still watched at the rear: its tuning and its self-test lines rest on that.)
+        traction_aid: Rear,
+        paint: "red",
+        // Parked too, in its own colours. Wheelbase and tracks from the dimensioned sheet; the ends, the height and the tyres as the
+        // later series' four-view drawing gives them at that wheelbase.
+        parked: (
+            order: 0,
+            size: (3.43, 1.50, 1.47),
+            wheelbase: 2.17,
+            track: (1.254, 1.258),
+            tyre: (0.56, 0.145),
+            front_overhang: 0.64,
+            ground_clearance: 0.18,
+            // (A few: about the 6 of 236 the coast road had when they were placed apart.)
+            roadside: (share: 0.05, instead: ["piera"]),
+            mirrors_from: 0.9,
+        ),
+        model: (needs: ["steering_wheel"]),
+        // (Its clutch's default lies under the common range.)
+        ranges: [("driveline.clutch_capacity", 60, 400)],
+        self_test: (
+            launch: (twice: Transfer, least: 6.0),
+            // (The line's offset, here and in the other cars: the car's half width and a cone's, and room.)
+            slalom: (offset: 1.45, speed: 6.0, run_up: 25, within: 40),
+            brake: (from_x: -80, kmh: 60, within: 25, stop: (10, 60)),
+            bump: (-45, 12),
+        ),
+    ),
 )

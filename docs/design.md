@@ -26,8 +26,8 @@ low-fi and fun.
 
 Cargo workspace:
 
-- `crates/m7-physics`: pure library. Depends on `nalgebra` only. `f64` throughout. No
-  Bevy, no I/O, deterministic.
+- `crates/m7-physics`: a library of its own. Depends on `nalgebra`, and on `serde` and `ron`
+  to read a car's file. `f64` throughout. No Bevy, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
 - `crates/m7-scene`: real-road scenes. The join of the scene bricks' folders, the scene it makes, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
@@ -332,7 +332,7 @@ a four-speed box, a two-piece propeller shaft (sprung) to a live rear axle on fo
 with the open differential in it (unsprung). The file is the car with a 75 kg
 driver, every figure with the kind of source (specification
 database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
-assumed). The game side (`crates/m7-app/src/cars/paciosa.rs`) draws it in the parked
+assumed). The game side (`game:` in `assets/cars/paciosa/car.ron`) draws it in the parked
 saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
 
 - Published (database or reference unless said): length 4.340 m, width 1.700 m, height
@@ -1698,7 +1698,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
   the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
-  them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
+  them do not change. Only the kinds that fit that box are parked here (`lot` in their `car.ron`):
   la Berta (1.72 × 4.28 m) and la Paciosa (1.70 × 4.27 m) and la Lepre
   (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
   can reach, so a hit from the aisle lands where the body is. At the far end, against
@@ -1830,7 +1830,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   and counts those that reach the outside through painted metal (`car_view::tests::
   looking_back_no_cabin_is_see_through`: 2 of 14,400 at most).
 - **La Piera's cloth roof** (`cloth_roof`) is the one part of a car's body whose shape code
-  makes, for it changes as it moves: 0.6 s from closed to folded
+  makes, for it changes as it moves, from the figures in her model file (`m7_cloth`): 0.6 s from closed to folded
   (`car_view::SUNROOF_SECONDS`), eased at both ends. The cloth lies on the roof's surface as
   the city car built in code has it, between 0.34 m ahead of the middle of her footprint and
   0.42 m behind, and folds up in three at the rear. Under the open roof each point of the
@@ -1855,8 +1855,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for
   `m7-mcp` and the tuning page in a browser (`control_web.rs`).
-- Setups: user files in the setups folder, plus built-in ones embedded in the binary
-  (`src/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
+- Setups: user files in the setups folder, plus built-in ones in the cars' folders
+  (`assets/cars/<key>/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
   front spring, less rebound damping, more front brake bias) was chosen with a headless
   evaluation on the Tusa - Cefalu road (`road_eval.rs`: ride CV and bump-stop time, downhill braking
   and lock order, bend limit speeds, step steer, lift-off, apex throttle, brake-and-turn,
@@ -2107,7 +2107,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 [the Scrub Loop](manual.md#the-scrub-loop), [the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
 
 - **Where each is described** (`challenges.rs`). Each is one entry of the table of timed
-  places, as each car is one entry of the car table: its `Place` (the key the best times
+  places, as each car is one folder: its `Place` (the key the best times
   are saved under: `circuit`, `yard`; the races on the roads have no entry here, each is
   its file, `races.rs`) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
@@ -2612,9 +2612,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ### La Paciosa as drawn
 
-`cars/paciosa.rs` is la Paciosa's game side; its limits:
+`game:` in `assets/cars/paciosa/car.ron` is la Paciosa's game side; its limits:
 
-- She is drawn from her file (`assets/models/cars/paciosa.glb`): a four-door, 4.28 m long,
+- She is drawn from her file (`assets/cars/paciosa/paciosa.glb`): a four-door, 4.28 m long,
   1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, where the physics uses
   the published 4.34 m. The 60 mm are in the overhangs: the model's wheelbase and tracks
   (2.58 m, 1.42 m) are within 2 mm of the physics' (2.579 m, 1.422 m).
@@ -2964,9 +2964,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     "Performance"). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
-`cars/bus.rs` is the bus's game side; its limits:
+`game:` in `assets/cars/bus/car.ron` is the bus's game side; its limits:
 
-- It is drawn from its file alone (`assets/models/cars/bus.glb`, `car_view::Body::File`):
+- It is drawn from its file alone (`assets/cars/bus/bus.glb`):
   4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
   width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
   made from published outside dimensions and by eye; no drawing was measured. Its sills
@@ -5054,7 +5054,7 @@ reach of the side roads).
     measured on the car, and they were set with la Scheggia's nose at 1.72 m ahead of the
     wheelbase's middle; her file has it at 1.563 m. Counted from there the physics frame's
     engine front is at 0.59 m of crush, its engine mounts at 0.86 m and the footwell's bulkhead
-    at 1.26 m (`cars/scheggia.rs`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
+    at 1.26 m (`assets/cars/scheggia/car.ron`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
     begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
     the bulkhead. No figure was changed for it.
     A wheel corner is used up when it is crushed by its own length, height or width (the box's, from
@@ -5481,15 +5481,13 @@ does in the bakes for scene pack 6, which a test counts.)
   3.0 m one-way / 5.0 m two-way; not within a structure (bridge, tunnel) or 15 m of one, no
   tight bend (0.2 rad over the length plus 12 m on a street, 0.3 on a road). Noses with the
   traffic on their side (right-hand traffic; a one-way street's direction), 15 % (10 %)
-  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn from `KIND_TRY` (la Berta 0.24, la Paciosa 0.26, la Lepre
+  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn by the shares in the cars' files (`parked: (roadside: (share: ...))`; la Berta 0.24, la Paciosa 0.26, la Lepre
   0.17, la Codamozza 0.16, il Camoscio 0.05,
   la Piera 0.12) and gives way to shorter kinds where it does not
-  fit (`fallbacks`); a longer vehicle keeps la Piera's rear end and reaches forward; all
-  four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
-  `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
-  parts merged for the props), collider, `axles`, and slot length are derived.
-  `vehicles::build_body` gives a kind's body without its wheels (their centres from
-  `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
+  fit (`instead`); a longer vehicle keeps la Piera's rear end and reaches forward; all
+  four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are the `parked` block of its
+  `car.ron` (`vehicles::spec`), from which the collider, `axles` and slot length are derived, and to which
+  its model is held; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. Il Camoscio
   (`camoscio`) shares il Camoscio's loft (`hatch_loft`, `hatch_face_lamps`) and was
   fitted by measurement to a four-view drawing of the later series (wheelbase and tracks
@@ -5505,8 +5503,8 @@ does in the bakes for scene pack 6, which a test counts.)
   under the arches, the lamps round the nose's corners as bands of the loft. Its
   windscreen and door windows are left open on a bare cabin with a roll cage and one
   seat, and each paint is a two-tone livery (`peperina_livery`) with plain white panels. It is
-  a racing car: `--show-vehicle` shows it, but it is not among the parked kinds
-  (`KIND_TRY`).
+  a racing car: `--show-vehicle` shows it, but its file gives it no share of
+  the roadside.
 - *Never.* Within 12 m of a junction node (a road's end on another road's formation);
   within 6 m beyond the half width of a railway bridge, viaduct or portal (scenery), 7 m of
   the railway, 15 m of a level crossing's box, 4 m of a minor road or 10 m of its ends

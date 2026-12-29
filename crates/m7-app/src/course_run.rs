@@ -575,11 +575,10 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
     use crate::cars::options::{self, Role};
     let kind = sim.cars[0].kind;
     let fit: Vec<String> = kind
-        .def()
-        .options
+        .options()
         .iter()
         .enumerate()
-        .filter(|(_, o)| !matches!(o.role, Role::Paint | Role::Roof))
+        .filter(|(_, o)| !matches!(o.does, Role::Paint | Role::Roof))
         .filter_map(|(i, o)| {
             let c = options::current(&sim.cars[0], i)?;
             let name = options::choices(&sim.cars[0], i).get(c)?.0.clone();

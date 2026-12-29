@@ -361,7 +361,8 @@ impl Sim {
         if kind == sc.kind {
             return false;
         }
-        // (A car that keeps parts from one choice to the next comes with them.)
+        // (A car comes with who changes its gears, and with the parts it keeps.)
+        sc.shift_assist = crate::cars::options::assist_of(kind, sc);
         let mut p = crate::cars::options::kept_params(kind, sc);
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = sc.shift_assist;

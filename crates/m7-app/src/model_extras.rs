@@ -53,6 +53,14 @@ const FAINTER: f32 = 0.15 / 0.62;
 /// drawn as rods (the car shows no such part: a strut inside the wing).
 pub const SPRINGS_HIDDEN: &str = "m7_springs_hidden";
 
+/// On the root: how the suspension's links look, where they are not all alike. Groups by any name,
+/// each a `LinkLook`; a link that no group names is drawn as every other car's.
+pub const LINKS: &str = "m7_links";
+
+/// On `roof_fabric` of a car whose roof opens: what the cloth is like (`cloth_roof::ClothRoof`, whose
+/// fields it has).
+pub const CLOTH: &str = "m7_cloth";
+
 /// The start of the name of a rod's node: a place without faces where a rod meets the body,
 /// `rod_` and a word. The rod goes from there to a part that moves.
 pub const ROD: &str = "rod_";
@@ -237,6 +245,76 @@ pub fn springs_hidden(f: &ModelFile) -> Result<Vec<usize>, String> {
             WHEELS.join(", ")
         )
     })
+}
+
+/// Links of the suspension that look alike, or a tube between two wheels: round rods.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkLook {
+    /// The links, by their places among the physics' (`m7_physics::Car::links`).
+    #[serde(default)]
+    pub links: Vec<usize>,
+    /// Two wheels by their nodes' names, a space between: a tube from the one's middle to the
+    /// other's (a De Dion axle's).
+    #[serde(default)]
+    pub between: Option<String>,
+    /// [m]
+    pub radius: f32,
+    /// sRGB.
+    pub colour: [f32; 3],
+    #[serde(default)]
+    pub metallic: f32,
+    pub roughness: f32,
+}
+
+impl LinkLook {
+    /// The two wheels of a tube, in the physics' order.
+    pub fn wheels(&self) -> Option<[usize; 2]> {
+        let mut at = self.between.as_ref()?.split_whitespace().map(|name| WHEELS.iter().position(|w| *w == name));
+        let two = [at.next()??, at.next()??];
+        (at.next().is_none() && two[0] != two[1]).then_some(two)
+    }
+}
+
+/// The looks of the links; none: they are all alike.
+pub fn links(f: &ModelFile) -> Result<Vec<LinkLook>, String> {
+    let Some(v) = of(&f.extras, LINKS) else {
+        return Ok(Vec::new());
+    };
+    let wrong = |why: String| format!("the root's `{LINKS}`: {why}");
+    let groups: std::collections::BTreeMap<String, LinkLook> =
+        serde_json::from_value(v.clone()).map_err(|e| wrong(e.to_string()))?;
+    let mut seen = Vec::new();
+    for (name, g) in &groups {
+        let wrong = |why: &str| Err(wrong(format!("\"{name}\": {why}")));
+        if g.links.is_empty() != g.between.is_some() {
+            return wrong("it has `links` or `between`");
+        }
+        if g.between.is_some() && g.wheels().is_none() {
+            return wrong(&format!("`between` is two wheels, a space between them ({})", WHEELS.join(", ")));
+        }
+        if !(g.radius > 0.0 && g.radius <= RADIUS_MOST) {
+            return wrong(&format!("a radius of {} m", g.radius));
+        }
+        let shares = g.colour.iter().chain([&g.metallic, &g.roughness]);
+        if !shares.into_iter().all(|v| (0.0..=1.0).contains(v)) {
+            return wrong("its colour, `metallic` and `roughness` go from 0 to 1");
+        }
+        if g.links.iter().any(|l| seen.contains(l)) {
+            return wrong("a link that another group has");
+        }
+        seen.extend(&g.links);
+    }
+    Ok(groups.into_values().collect())
+}
+
+/// What the cloth of the node `n` is like.
+pub fn cloth(n: &Node) -> Result<crate::cloth_roof::ClothRoof, String> {
+    let wrong = |why: String| format!("node \"{}\": `{CLOTH}`: {why}", n.name);
+    let v = of(&n.extras, CLOTH).ok_or_else(|| wrong("it is not there: a roof that opens says what its cloth is like".into()))?;
+    let cloth: crate::cloth_roof::ClothRoof = serde_json::from_value(v.clone()).map_err(|e| wrong(e.to_string()))?;
+    cloth.check().map_err(wrong)?;
+    Ok(cloth)
 }
 
 /// The glass as the file's materials have it.

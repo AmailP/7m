@@ -84,7 +84,10 @@ pub fn power_cases() -> Vec<Case> {
 pub fn params_for(base: &CarParams, c: &Case) -> CarParams {
     let mut p = base.clone();
     if c.eng == Eng::L16 {
-        p.engine = CarFile::of_the_repository("scheggia").engine("1.6").unwrap().clone();
+        // (An example's car, or la Scheggia, whom the tests drive.)
+        let key = std::env::var("CAR").unwrap_or("scheggia".into());
+        let of = CarFile::of_the_repository(&key);
+        p.engine = of.engine("1.6").unwrap_or_else(|| panic!("{key} has no engine \"1.6\"")).clone();
     }
     p.start_gear = c.gear;
     p

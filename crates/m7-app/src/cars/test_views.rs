@@ -107,6 +107,25 @@ pub fn piera_options_now(sim: &Sim) -> PieraOptions {
     PieraOptions::from_values(&options::now(CarKind::Piera, &sim.cars[0]))
 }
 
+/// One of the city car's period paints by name, as its flag takes it.
+pub fn paint_by_name(name: &str) -> Option<usize> {
+    named(CarKind::Piera, Role::Paint, name)
+}
+
+/// The fabric roof's state by name: `open` or `closed`.
+pub fn sunroof_by_name(name: &str) -> Option<bool> {
+    named(CarKind::Piera, Role::Roof, name).map(|c| c == 1)
+}
+
+/// A livery by palette index or name (`-` reads as `_`).
+pub fn livery_by_name(name: &str) -> Option<usize> {
+    named(CarKind::Peperina, Role::Paint, name)
+}
+
+fn named(kind: CarKind, role: Role, name: &str) -> Option<usize> {
+    kind.options()[options::find(kind, role).unwrap()].parse(kind, name)
+}
+
 pub fn piera_colour() -> usize {
     options::paint(CarKind::Piera).unwrap()
 }

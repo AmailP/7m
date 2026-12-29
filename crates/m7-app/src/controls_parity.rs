@@ -108,7 +108,7 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), Settings::fixture());
+    let mut s = Scripted::new(crate::controls::shaping::BASE_LOCK_DEG, Settings::fixture());
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();
@@ -1153,7 +1153,7 @@ fn the_sim_fills_the_cars_side_as_the_cases_do() {
             wheel_turn_deg: kind.wheel_turn_deg(sc.car.params()),
             wheelbase: sc.car.params().wheelbase,
         });
-        let driven = kind.def().traction_axle.wheels();
+        let driven = kind.traction_axle().wheels();
         for i in 0..2000 {
             let (hands, feet) = match i / 500 {
                 0 | 2 => (Hands::Stick, Feet::Keys),

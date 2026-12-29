@@ -1079,13 +1079,8 @@ fn autodrive_road(sim: &mut crate::sim::Sim) -> RawInput {
     let alpha = (rel[0] * right[0] + rel[1] * right[1]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
     let wb = sim.cars[0].car.params().wheelbase;
     let delta = (2.0 * wb * alpha.sin() / look).atan();
-    // Road-wheel angle at full lock (`cars::CarDef::autodrive_full_lock`: on the roadster
-    // rack travel scales the 24.7 deg of the base car; another car's from its steering
-    // geometry).
-    let full = match sim.cars[0].kind.def().autodrive_full_lock {
-        Some(f) => f(sim.cars[0].car.params()),
-        None => sim.cars[0].car.info().full_lock_deg.abs().to_radians(),
-    };
+    // Road-wheel angle at full lock.
+    let full = sim.cars[0].kind.autodrive_full_lock(&sim.cars[0].car);
     r.steer = (delta / full).clamp(-1.0, 1.0);
     // Target speed: 50 km/h, less where the road ahead bends tightly (lateral 0.6 g).
     let mut kmax: f64 = 0.0;

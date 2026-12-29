@@ -1420,7 +1420,7 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
 fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: bool, now: f64) {
     ui.label(egui::RichText::new("Car").color(DIM));
     ui.horizontal(|ui| {
-        for k in CarKind::ALL {
+        for k in CarKind::all() {
             if ui
                 .selectable_label(sim.cars[0].kind == k, k.label())
                 .on_hover_text("drive this car (where this one stands; saved for the next run)")
@@ -1442,13 +1442,12 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
             }
         });
     }
-    // The car's own options (`cars::CarDef::options`: the city car's gear changes, tyres,
-    // paint and sunroof; the cup hatchback's tyres, engine and livery), one row each.
+    // The car's own options (`cars::options`), one row each.
     // Saved with the car chosen.
     let mut changed = false;
-    for (i, o) in sim.cars[0].kind.def().options.iter().enumerate() {
+    for (i, o) in sim.cars[0].kind.options().iter().enumerate() {
         let row = |ui: &mut egui::Ui| {
-            ui.label(egui::RichText::new(o.label).size(12.0));
+            ui.label(egui::RichText::new(&o.label).size(12.0));
             let cur = crate::cars::options::current(&sim.cars[0], i);
             for (j, (label, hover)) in crate::cars::options::choices(&sim.cars[0], i)
                 .into_iter()
@@ -1467,7 +1466,8 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
                 }
             }
         };
-        if o.wrap {
+        // (Many colours: over as many lines as they take.)
+        if o.does == crate::cars::options::Role::Paint {
             ui.horizontal_wrapped(row);
         } else {
             ui.horizontal(row);

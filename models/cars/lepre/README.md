@@ -14,4 +14,4 @@ The shape was trimmed for the parked budget (1,450 triangles of body, glass, whe
 blender -b --python-exit-code 1 target/models/lepre/lepre.blend --python models/cars/lepre/build/003-parked-export.py -- OUT.glb
 ```
 
-La Lepre is a parked car in the game, which reads its outside only: `003` writes that file, and `models/build.sh lepre` puts it in `assets/models/parked/lepre.glb`. The step goes when the game finds this car's whole file.
+La Lepre is a parked car in the game, which reads its outside only: `003` writes that file, and `models/build.sh lepre` puts it in `assets/cars/lepre/lepre.glb`. The step goes when the game finds this car's whole file.

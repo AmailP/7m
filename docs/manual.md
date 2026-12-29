@@ -49,9 +49,8 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car scheggia`, `7m --car camoscio`, `7m --car piera`,
-`7m --car peperina`, `7m --car paciosa` or `7m --car bus` (the web build:
-`?car=camoscio`, `?car=piera`, `?car=peperina`, `?car=paciosa`, `?car=bus`).
+`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa` or `bus` (the web build:
+`?car=NAME`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
@@ -285,8 +284,8 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
 **The Car row** has one thing for this car: **Paint**, any of the palette's sixteen
 colours (mustard unless you choose another), as on the parked saloons along the road.
 The choice is remembered in `car.json`; `--paint bronze` sets it for one run
-when la Paciosa is the car driven (with the bus driven it is the bus's, with any other
-car la Piera's).
+when la Paciosa is the car driven (with another car that has a paint it is that car's,
+and with one that has none la Piera's).
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
 this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
@@ -2531,7 +2530,7 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N) and `car` (`scheggia` or `camoscio`). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (the name of its folder: `scheggia`, `camoscio`, ...). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
 a slow spot can be found by position afterwards. After them come the car's attitude (`qw` to `qz`), its
 speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`) and the `area` of the world: with them
@@ -2730,7 +2729,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | graphics quality, the size the scene is drawn at, full screen, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| your copy of a car's file, read instead of the game's at the next launch (`cars/<key>/car.ron`, a copy of the game's `assets/cars/<key>/car.ron` with your figures; it keeps the car's engines and tyre sets by their keys; if it is wrong the game does not start and says what and where, in the terminal it was started from; times you drive in it are kept with the others) | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
+| cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `bus`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |

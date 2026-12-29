@@ -1,5 +1,5 @@
 //! Random/local search over physical setup knobs against the closed-loop metrics.
-//! Run: `cargo run -p m7-physics --release --example hsearch [iterations] [seed]`
+//! Run: `CAR=<name> cargo run -p m7-physics --release --example hsearch [iterations] [seed]`
 #[path = "../tests/common/mod.rs"]
 mod common;
 #[path = "hsens.rs"]
@@ -8,7 +8,7 @@ mod hsens;
 
 use common::knobs;
 use hsens::{quick, Quick};
-use m7_physics::{CarFile, CarParams};
+use m7_physics::CarParams;
 
 /// (knob, lo, hi): realistic ranges for a light roadster on road-legal semi-slicks.
 const KNOBS: &[(&str, f64, f64)] = &[
@@ -126,7 +126,7 @@ pub fn main() {
     let iters: usize = std::env::args().nth(1).map(|s| s.parse().unwrap()).unwrap_or(20);
     let seed: u64 = std::env::args().nth(2).map(|s| s.parse().unwrap()).unwrap_or(1);
     let start = std::env::var("START").unwrap_or_default();
-    let base = knobs::apply(&CarFile::of_the_repository("scheggia").params(), &start);
+    let base = knobs::apply(&common::the_car(), &start);
     let get = |p: &CarParams, n: &str| -> f64 {
         // Read back by setting a probe: compare via knobs on a clone (cheap).
         let mut lo = 0.0;
@@ -172,7 +172,7 @@ pub fn main() {
             let hs: Vec<_> = xs
                 .iter()
                 .map(|x| {
-                    let p = knobs::apply(&CarFile::of_the_repository("scheggia").params(), &spec(x));
+                    let p = knobs::apply(&common::the_car(), &spec(x));
                     s.spawn(move || {
                         let q = quick(&p);
                         let (c, w) = cost(&q, &p);

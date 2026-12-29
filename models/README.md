@@ -48,7 +48,7 @@ models/build.sh --open paciosa  # build one and open its .blend, the driver's ma
 ```
 
 What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
-build also puts the file the game reads into `assets/models/` and writes the car's `built.txt`:
+build also puts the file the game reads into its folder, `assets/cars/<car>/`, and writes the car's `built.txt`:
 the Blender that ran, every file the build read and the game's file, each with its SHA-256. A
 test holds those lines to the files (`cargo test --profile quick -p m7-app built_txt`), so the game's file and
 the scripts cannot drift apart. Each car's README lists its steps one by one. La Codamozza
@@ -56,9 +56,10 @@ and la Scatoletta read il Camoscio's finished file, which the script builds firs
 run.
 
 A folder's name is the car's key, and so are the name of the finished file and of its root node:
-the game looks for a car it drives as `cars/<key>.glb` and for a parked kind that is no car of
-its own as `parked/<key>.glb`, and asks for the key on the root. The game draws
-the cars from `assets/models/` ("Car models as GLB files" in
+the game looks for `<key>.glb` in the folder of the car or of the vehicle that is only parked (in a `--models` folder: `cars/<key>.glb`
+and `parked/<key>.glb`), and asks a `--models` file for the key on its root (in a vehicle's own folder another name will do: a
+copied one keeps its model's). The game draws
+the cars from these files ("Car models as GLB files" in
 [docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
 Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
@@ -151,6 +152,8 @@ driver's places):
 | `say_lamps("halogen-2000")` | places without faces at the lamps' glass (`light_head`, `light_rear`, `light_turn_front`, `light_turn_rear`), found from the body's largest pieces in `lamp`, `red` and `amber` on the left, each pointing where the lamp lights, with its light: the headlamps' beam by the name of a file of `assets/beams/`, the others' strengths in candela, the flashes a minute | for a car whose lamps are not the game's |
 | `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
+| `say_links(tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)))` | `m7_links` on the root: how the links of the suspension look, group by group, and a tube between two wheels (`between="wheel_rl wheel_rr"`) | where they stand in the open and are not all alike |
+| `say_cloth(crown=[...], opening=(.34, -.42), ...)` | `m7_cloth` on `roof_fabric`: the roof's surface round the opening, the folds and the colours, from which the game draws the cloth as it slides | for a roof that opens |
 | `apart("mirror_l", "none", (.80, -.66, .93))` | a loose piece of `body`, told by the middle of the box round it, as a node of its own (several places: several pieces), with its `m7_contact`. The faces and normals stay as they are, and a piece that is not there stops the build | for mirrors, number plates, mudflaps, wings |
 | `say_contact("corner", "wing_fl")` | `m7_contact` on nodes that are there already | for what is not `body` and counts |
 
@@ -167,7 +170,7 @@ driver's places):
   file is refused. The model and the origin move together or not at all: the wheels must stand
   where the physics has them.
 - What the car touches walls, poles and cones with is measured from the file: the box round
-  `body`, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
+  `body`, cut in two where a cabin or a roll hoop stands on it, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
   on a node says what the name does not: `"body"` (counts as the body), `"corner"` (belongs to the
   wheel beside it: a wing that stands off the body) or `"none"` (does not count: a mirror, a number
   plate, a mudflap). What hangs lowest in `body` is the underside of the whole box, so what gives way
@@ -223,7 +226,7 @@ A test holds the game's own files to this (`cargo test --profile quick -p m7-app
 and to a seat behind the wheel, limbs that reach, soles on the floor and legs clear of the
 wheel; "Figures" in [docs/developing.md](../docs/developing.md) has the rest.
 
-`check-seating.py` measures what that test does not see, on the files in `assets/models/`: the
+`check-seating.py` measures what that test does not see, on the game's files: the
 arms against the trunk and the legs over the wheel angles the hands go with, the head against
 the roof, and the legs in their full thickness against the wheel and the car.
 

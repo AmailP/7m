@@ -2,8 +2,8 @@
 
     blender -b --python tools/blender-roundtrip.py -- IN.glb OUT.glb
 
-Runs in the background (-b: no window). Imports IN.glb (written by 7m --export-vehicle,
---export-car or --export-models) into an empty scene, exports it as OUT.glb with its
+Runs in the background (-b: no window). Imports IN.glb (written by 7m --export-car
+or --export-models) into an empty scene, exports it as OUT.glb with its
 cameras and custom properties, and compares the two files:
 
 - nodes: names, parents, extras; places, scales and turns within PLACE;
