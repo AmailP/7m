@@ -661,6 +661,20 @@ pub(crate) mod tests {
         })
     }
 
+    /// `trunked`, whose foliage has these tones beside its own (linear).
+    pub(crate) fn toned(key: &str, more: &[[f32; 3]]) -> Vec<u8> {
+        let mut s = glb::read(&trunked(key));
+        let own = &s.materials[0].colour[..3];
+        let all: Vec<f32> = own.iter().chain(more.iter().flatten()).copied().collect();
+        say_tones(&mut s, serde_json::json!(all));
+        glb::write(&s)
+    }
+
+    fn say_tones(s: &mut glb::Scene, tones: serde_json::Value) {
+        let near = s.nodes.iter_mut().find(|n| n.name == "near").unwrap();
+        near.extras = Some(serde_json::json!({ "m7_lighter": "lighter", "m7_tones": tones }));
+    }
+
     /// A set's overrides that have one model, of this kind.
     pub(crate) fn one_of(kind: u8, model: Vec<u8>) -> Overrides {
         let key = KINDS.iter().find(|k| k.1 == kind).unwrap().0;
@@ -747,7 +761,12 @@ pub(crate) mod tests {
     #[test]
     fn our_own_cypress_is_read() {
         let o = of(&assets());
-        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&0, &1, &2, &6]);
+        let ours = KINDS
+            .iter()
+            .filter(|k| crate::tree_models::TREES.contains(&k.0));
+        let mut ours: Vec<u8> = ours.map(|k| k.1).collect();
+        ours.sort_unstable();
+        assert_eq!(o.trees.keys().copied().collect::<Vec<_>>(), ours);
         let t = &o.trees[&2];
         assert_eq!((t.near.len(), t.lighter.len()), (30, 5));
         // (the code's own dark green, before a tree's shade)
@@ -815,6 +834,55 @@ pub(crate) mod tests {
                     && faults[0].starts_with("overrides/ours/models/cypress.glb: ")
                     && faults[0].contains(what),
                 "{what}: {faults:?}"
+            );
+        }
+        // (a word to the game that it does not read, there or anywhere; another program's is let be)
+        let word = |key: &str| Some(serde_json::json!({ key: "lighter", "m7_lighter": "lighter" }));
+        let says = |name: &'static str, key: &str| {
+            let extras = word(key);
+            cypress(|s| s.nodes.iter_mut().find(|n| n.name == name).unwrap().extras = extras)
+        };
+        for (bytes, whose, key) in [
+            (says("near", "m7_tone"), "node \"near\"", "m7_tone"),
+            (says("lighter", "note"), "node \"lighter\"", "m7_lighter"),
+            (says("cypress", "note"), "the root", "m7_lighter"),
+            (
+                cypress(|s| s.materials[0].extras = Some(serde_json::json!({ "m7_tones": [] }))),
+                "material \"foliage_cypress\"",
+                "m7_tones",
+            ),
+        ] {
+            let (o, faults) = read_of(&[(Part::Ours, CYPRESS, bytes)]);
+            assert!(o.trees.is_empty(), "{whose}, {key}");
+            assert!(
+                faults.len() == 1
+                    && faults[0].starts_with("overrides/ours/models/cypress.glb: ")
+                    && faults[0].contains(&format!("{whose}: its property \"{key}\"")),
+                "{whose}, {key}: {faults:?}"
+            );
+        }
+        let (o, faults) = read_of(&[(Part::Ours, CYPRESS, says("near", "note"))]);
+        assert!(o.trees.len() == 1 && faults.is_empty(), "{faults:?}");
+        // (tones that are no colours, or that do not begin with the foliage's own)
+        let own = glb::read(&good).materials[0].colour;
+        let json = |v: &[f32]| serde_json::json!(v);
+        for tones in [
+            serde_json::json!("green"),
+            serde_json::json!([own[0], own[1], "blue"]),
+            json(&[]),
+            json(&own[..2]),
+            json(&[own[0], own[1], own[2], 0.5]),
+            json(&[own[0], own[1], own[2], 0.5, 1.5, 0.5]),
+            json(&[0.5, 0.5, 0.5, own[0], own[1], own[2]]),
+        ] {
+            let bytes = cypress(|s| say_tones(s, tones.clone()));
+            let (o, faults) = read_of(&[(Part::Ours, CYPRESS, bytes)]);
+            assert!(o.trees.is_empty(), "{tones}");
+            assert!(
+                faults.len() == 1
+                    && faults[0].starts_with("overrides/ours/models/cypress.glb: ")
+                    && faults[0].contains("m7_tones"),
+                "{tones}: {faults:?}"
             );
         }
         // (one that cannot be fetched, and a second model of one kind: the first by name stays)
