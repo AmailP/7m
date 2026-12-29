@@ -32,7 +32,8 @@ import sys
 import time
 
 # Two: compiling the game's crate keeps mostly to one core, half of a round; its unit tests use
-# every core. The number is a choice: two rounds side by side have not been timed yet.
+# every core. Two side by side took 21 minutes, one alone 16.5 (29 December 2026, an 18-core Mac,
+# built before but for one edit); more have not been tried.
 FULL_ROUNDS = 2
 KINDS = ("small", "full", "alone")
 DIR = os.environ.get("M7_SLOTS") or os.path.expanduser("~/.cache/7m-slots")

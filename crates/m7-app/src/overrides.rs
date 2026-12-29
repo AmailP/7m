@@ -737,7 +737,7 @@ pub(crate) mod tests {
     #[test]
     fn our_own_cypress_is_read() {
         let o = of(&assets());
-        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&0, &2, &6]);
+        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&0, &1, &2, &6]);
         let t = &o.trees[&2];
         assert_eq!((t.near.len(), t.lighter.len()), (30, 5));
         // (the code's own dark green, before a tree's shade)
@@ -1241,7 +1241,8 @@ pub(crate) mod tests {
         let mine = assets().join("overrides");
         for set in [&root, &pack] {
             assert_eq!(folder_for(Some(&mine), set), Some(mine.clone()));
-            assert_eq!(read_for(Some(&mine), set).0.trees.len(), 3);
+            let trees = read_for(Some(&mine), set).0.trees.len();
+            assert_eq!(trees, crate::tree_models::TREES.len());
             assert!(read_for(None, set).0.trees.is_empty());
         }
         assert!(usable(&mine).is_ok());
