@@ -495,8 +495,8 @@ pub fn words(painter: &egui::Painter, lens: &Lens, line: &[[f64; 3]], text: &str
 }
 
 /// Words in a row on one dark plate, in more rows where `most` is not wide enough for one; where the
-/// plate is.
-pub fn row(painter: &egui::Painter, at: Pos2, anchor: Align2, most: f32, words: &[(String, Color32)]) -> Rect {
+/// plate is, and each of the words on it.
+pub fn row(painter: &egui::Painter, at: Pos2, anchor: Align2, most: f32, words: &[(String, Color32)]) -> (Rect, Vec<Rect>) {
     const GAP: f32 = 22.0;
     let mut rows: Vec<(f32, Vec<_>)> = vec![(0.0, Vec::new())];
     let mut h = 0.0f32;
@@ -514,15 +514,18 @@ pub fn row(painter: &egui::Painter, at: Pos2, anchor: Align2, most: f32, words: 
     let w = rows.iter().map(|r| r.0).fold(0.0, f32::max);
     let r = anchor.anchor_size(at, vec2(w, h * rows.len() as f32 + 14.0));
     painter.rect_filled(r, 6.0, PLATE);
+    let mut each = Vec::new();
     for (i, (wide, all)) in rows.into_iter().enumerate() {
         let mut x = r.center().x - 0.5 * (wide - GAP);
         for (g, c) in all {
             let step = g.size().x + GAP;
-            painter.galley(pos2(x, r.min.y + 7.0 + h * i as f32), g, c);
+            let at = pos2(x, r.min.y + 7.0 + h * i as f32);
+            each.push(Rect::from_min_size(at, g.size()).expand2(vec2(0.5 * GAP, 0.0)));
+            painter.galley(at, g, c);
             x += step;
         }
     }
-    r
+    (r, each)
 }
 
 /// Lines of text on a dark plate whose corner `anchor` is at `at`.

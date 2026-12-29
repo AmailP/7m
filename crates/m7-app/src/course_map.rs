@@ -992,7 +992,7 @@ fn apply_open(
         map.fps = 0.0;
         crate::course_run::step_build(&mut runs, &sim.0);
         map.chart = runs.race().cloned().map(Chart::of);
-        map.reopen_race(crate::course_run::race_at_box(&runs));
+        map.reopen_race(&sim.0, crate::course_run::race_at_box(&runs));
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
@@ -1058,8 +1058,8 @@ fn apply_open(
         }
     }
     crate::course_run::look_at(&mut runs, &mut sim.0, map.open);
-    if let Some(l) = map.race.trying.take().filter(|_| !map.open) {
-        if let Err(why) = editor::put_in_box(l, &mut runs, &mut sim.0) {
+    if !map.open {
+        if let Err(why) = map.race.closed(&mut runs, &mut sim.0, time.elapsed_secs_f64()) {
             ui.toast(why, time.elapsed_secs_f64() + PROBLEM_S);
         }
     }
@@ -1150,8 +1150,11 @@ fn fly(
     let hands = offscreen.is_none() && !holding;
     let typing = map.typing();
     map.step_race(sim, &keys, hands && !typing);
-    // (With the command modifier a key is not the flying's.)
-    let typing = typing || crate::keymap::cmd_held(&keys);
+    // (With the command modifier a key is not the flying's: G alone is the same with it.)
+    if hands && !typing && bindings::keyboard().fixed_pressed(&keys, Function::MapGoTo) {
+        map.open_go(sim);
+    }
+    let typing = map.typing() || crate::keymap::cmd_held(&keys);
     let mut ask = Ask {
         factor: 1.0,
         ..Ask::default()
@@ -1169,11 +1172,8 @@ fn fly(
         };
         ask = asked(held, dt);
         ask.level = pressed(Function::MapLevel);
-        if pressed(Function::MapNote) {
+        if pressed(Function::MapNote) && !map.race.on {
             map.pin(sim);
-        }
-        if pressed(Function::MapGoTo) {
-            map.open_go(sim);
         }
         let jump = [
             (Function::MapPrevLine, Some(false)),
@@ -2063,6 +2063,9 @@ pub(crate) fn map_ui(
             }
             if map.race.on {
                 editor::ui(ui, map, sim, &view, &lens, ppp, &painter, &catcher);
+                if map.go.is_some() {
+                    go_ui(ui, map, lens.rect, esc, clicked);
+                }
                 return;
             }
             if let Some(kept) = closed {
@@ -2140,7 +2143,7 @@ pub(crate) fn map_ui(
         editor::foot(&painter, foot, lens.rect.width() - 24.0, map)
     } else {
         let keys: Vec<_> = keys_line(&wheel.keys).into_iter().map(|k| (k, dim)).collect();
-        draw::row(&painter, foot, egui::Align2::CENTER_BOTTOM, lens.rect.width() - 24.0, &keys)
+        draw::row(&painter, foot, egui::Align2::CENTER_BOTTOM, lens.rect.width() - 24.0, &keys).0
     };
     let mut say = map.say.as_ref().filter(|_| !shooting).map(|s| s.0.clone());
     let asked = map.picture.as_ref().and_then(|p| p.asked);

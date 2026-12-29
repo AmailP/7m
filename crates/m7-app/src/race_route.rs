@@ -285,8 +285,9 @@ impl Found {
     /// The way the route goes over stop `k` (a unit vector).
     pub fn way_over(&self, k: usize) -> P2 {
         // (the piece that begins at the stop; at the finish the one that ends there)
-        let i = self.at.partition_point(|a| *a < self.stops[k] - 1e-9).min(self.pts.len() - 2);
-        let (a, b) = (self.pts[i], self.pts[i + 1]);
+        let i = self.at.partition_point(|a| *a < self.stops[k] - 1e-9).min(self.pts.len().saturating_sub(2));
+        // (lines on one point: no way at all)
+        let (Some(&a), Some(&b)) = (self.pts.get(i), self.pts.get(i + 1)) else { return [0.0, 0.0] };
         [0, 1].map(|d| (b[d] - a[d]) / dist(a, b))
     }
 

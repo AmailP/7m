@@ -143,16 +143,15 @@ pub fn new_id(name: &str) -> String {
     std::iter::once(word.clone()).chain((2..).map(|n| format!("{word}-{n}"))).find(free).expect("one is free")
 }
 
-/// Writes the player's race `l` to its file and takes it in: a race like the others from now on.
-pub fn save(l: Loaded) -> Result<(), String> {
+/// Writes the player's race `l` to its file and takes it in: a race like the others from now on. `was`: the
+/// print of the file it is a change of (`race_draft::print`); a file that is another by now is kept beside it.
+pub fn save(l: Loaded, was: Option<&String>) -> Result<(), String> {
     let id = l.race.id.clone();
     if is_games(&id) {
         return Err(format!("\"{id}\" is a race of the game's"));
     }
     let path = crate::challenge_file::user_file(&id);
-    let known = races().iter().find(|r| r.race.id == id).map(|r| r.text.clone());
-    if let Some(now) = crate::store::read_to_string(&path).ok().filter(|t| known.as_ref() != Some(t)) {
-        // (edited by hand since the game read it)
+    if let Some(now) = crate::store::read_to_string(&path).ok().filter(|t| was != Some(&crate::race_draft::print(t))) {
         crate::store::keep_copy(&path.with_extension("old"), &now)?;
     }
     let folder = path.parent().map_or(Ok(()), crate::store::create_dir_all);

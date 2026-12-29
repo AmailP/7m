@@ -75,11 +75,21 @@ pub struct Draft {
     pub finish: bool,
     /// Which lines a hand turned: the start's, then each step's. The others turn with the route.
     turned: Vec<bool>,
-    /// The version of it whose streets were driven, or come from a race's file: that one can be saved.
-    pub driven: Option<String>,
+    /// Its fingerprint and its streets when they were driven, or as a race's file had them: as that it can be
+    /// saved.
+    pub driven: Option<(String, Vec<u64>)>,
     /// The race it was opened from or saved as, and whether it is saved as that one (else as a new one).
     pub from: Option<String>,
     pub own: bool,
+    /// What the file of that race was when it was opened or saved (`print`): one edited since is not lost.
+    pub file: Option<String>,
+}
+
+/// A text's fingerprint.
+pub fn print(text: &str) -> String {
+    let mut h = road_course::Fnv::default();
+    h.str(text);
+    h.hex()
 }
 
 fn cross(spot: Spot) -> Cross {
@@ -107,6 +117,7 @@ impl Default for Draft {
                 towns: Vec::new(),
                 cones: Vec::new(),
                 saved_as: None,
+                same_as: Vec::new(),
                 version: String::new(),
             },
             start: false,
@@ -115,6 +126,7 @@ impl Default for Draft {
             driven: None,
             from: None,
             own: false,
+            file: None,
         }
     }
 }
@@ -131,17 +143,19 @@ impl Draft {
 
     /// A race there is, to be changed: `own`, saved as itself again; else a copy of it, another race with
     /// times of its own.
-    pub fn of(race: &Race, own: bool) -> Draft {
-        let mut race = race.clone();
+    pub fn of(l: &Loaded, own: bool) -> Draft {
+        let mut race = l.race.clone();
         let from = Some(std::mem::replace(&mut race.id, ID.into()));
         if !own {
             race.name += " COPY";
             race.saved_as = None;
+            race.same_as.clear();
         }
         let turned = vec![true; race.steps.len() + 1];
-        let driven = Some(race.fingerprint());
         race.version.clear();
-        Draft { race, start: true, finish: true, turned, driven, from, own }
+        let mut d = Draft { race, start: true, finish: true, turned, from, own, driven: None, file: Some(print(&l.text)) };
+        d.now_driven();
+        d
     }
 
     /// Whether it is the player's race it was opened from or saved as, with nothing changed.
@@ -153,7 +167,21 @@ impl Draft {
 
     /// Whether the streets of the race as it is were driven.
     pub fn is_driven(&self) -> bool {
-        self.start && self.finish && self.driven.as_ref() == Some(&self.race.fingerprint())
+        let as_is = |d: &(String, Vec<u64>)| d.0 == self.race.fingerprint() && d.1 == self.race.ways;
+        self.start && self.finish && self.driven.as_ref().is_some_and(as_is)
+    }
+
+    /// The streets it has are the ones driven.
+    pub fn now_driven(&mut self) {
+        self.driven = Some((self.race.fingerprint(), self.race.ways.clone()));
+    }
+
+    /// Whether `m` is there.
+    pub fn has(&self, m: Mark) -> bool {
+        match m {
+            Mark::Cone(i) => i < self.race.cones.len(),
+            m => self.lines().contains(&m),
+        }
     }
 
     /// The race as one of those there are, to be tried or saved as `id`: its file `length` metres long, read
@@ -292,6 +320,7 @@ impl Draft {
 
     pub fn remove(&mut self, m: Mark) {
         match m {
+            m if !self.has(m) => {}
             Mark::Start => self.start = false,
             Mark::Finish => self.finish = false,
             Mark::Split(k) => {
@@ -317,7 +346,7 @@ impl Draft {
             race.towns.clear();
             race.ways_in.clear();
         }
-        Some(Making { race, turned: self.turned[..=steps].to_vec() })
+        Some(Making { race, turned: self.turned[..=steps].to_vec(), driven: self.is_driven() })
     }
 
     /// Takes the headings and the streets of a route found for this draft (`lay`).
@@ -340,9 +369,10 @@ impl Draft {
         crate::challenge_file::pretty(&json!({
             "placed": {"start": self.start, "finish": self.finish},
             "turned": self.turned,
-            "driven": self.driven,
+            "driven": self.driven.as_ref().map(|d| json!({"race": d.0, "ways": d.1})),
             "from": self.from,
             "own": self.own,
+            "file": self.file,
             "race": race_file::written(&race),
         }))
     }
@@ -359,7 +389,9 @@ impl Draft {
         turned.resize(race.steps.len() + 1, false);
         let word = |k: &str| root[k].as_str().map(str::to_string);
         let own = root["own"].as_bool().unwrap_or(false);
-        Ok(Draft { start: is("start"), finish: is("finish"), turned, race, driven: word("driven"), from: word("from"), own })
+        let ways = |v: &serde_json::Value| v.as_array().map(|a| a.iter().filter_map(serde_json::Value::as_u64).collect());
+        let driven = root["driven"]["race"].as_str().map(str::to_string).zip(ways(&root["driven"]["ways"]));
+        Ok(Draft { start: is("start"), finish: is("finish"), turned, race, driven, from: word("from"), own, file: word("file") })
     }
 }
 
@@ -390,6 +422,8 @@ fn once(ways: &[u64]) -> Vec<u64> {
 pub struct Making {
     pub race: Race,
     turned: Vec<bool>,
+    /// Its streets were driven: they are not to give way to a shorter way while they lead there.
+    pub driven: bool,
 }
 
 /// Why a race has no route yet: the line it does not come to (0: the start's), and why.

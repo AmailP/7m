@@ -928,6 +928,18 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
         .then(|| runs.courses[*k].place)
 }
 
+/// Whether a run of the race `id` is under way or its start was pressed.
+pub fn driving(runs: &Runs, id: &str) -> bool {
+    let of = |k: usize| runs.courses[k].place.key() == id;
+    let on = |r: &Run| r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running);
+    runs.run.as_ref().is_some_and(|(k, r)| of(*k) && on(r))
+}
+
+/// Whether a race other than `id` is in hand.
+pub fn other_in_hand(runs: &Runs, id: &str) -> bool {
+    runs.chosen.is_some_and(|p| p.key() != id)
+}
+
 /// The race in whose start box the car stands.
 pub fn race_at_box(runs: &Runs) -> Option<std::sync::Arc<crate::races::Loaded>> {
     crate::races::race(start_pressed(runs).filter(|p| p.is_race())?)

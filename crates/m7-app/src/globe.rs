@@ -312,9 +312,17 @@ pub struct GlobeWorld {
     /// The challenges whose course these bricks build (`course_run::built_in`): only their
     /// rings are shown, so none leads to a box with no run.
     pub runs: Vec<crate::challenges::Place>,
+    /// The regions they are judged by, and the reading of the race files they were (`challenge_list::file_generation`).
+    regions: Vec<crate::world_store::AreaFrame>,
+    races_of: u64,
 }
 
 impl GlobeWorld {
+    /// The races are others by now (one made in the game, `--watch-challenges`): those built here.
+    fn see_races(&mut self) {
+        (self.runs, self.races_of) = (crate::course_run::built_in(&self.regions), crate::challenge_list::file_generation());
+    }
+
     fn builds(&self, e: &crate::challenge_list::Entry) -> bool {
         crate::course_run::place_of(e).is_some_and(|p| self.runs.contains(&p))
     }
@@ -344,8 +352,9 @@ pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, Stri
         l.areas.len(),
     );
     let tiles = GlobeTiles { cloud: l.tiles.clone(), disk: l.on_disk.clone(), fetches: l.fetches };
-    let runs = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
-        Some(Ok(areas)) => crate::course_run::built_in(&areas),
+    let races_of = crate::challenge_list::file_generation();
+    let regions = match reader.home().map(|h| crate::world_store::areas_of(&h)) {
+        Some(Ok(areas)) => areas,
         Some(Err(e)) => {
             warn!("globe: {e}: no challenge's ring");
             l.unread.push(e);
@@ -353,7 +362,8 @@ pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, Stri
         }
         None => Vec::new(),
     };
-    let world = GlobeWorld { places: important(l.places.clone(), NAMED), areas: l.areas.clone(), runs };
+    let runs = crate::course_run::built_in(&regions);
+    let world = GlobeWorld { places: important(l.places.clone(), NAMED), areas: l.areas.clone(), runs, regions, races_of };
     (tiles, world, l, said)
 }
 
@@ -500,6 +510,10 @@ fn receive(
     mut world: ResMut<GlobeWorld>,
 ) {
     use std::sync::mpsc::TryRecvError;
+    if world.races_of != crate::challenge_list::file_generation() {
+        world.see_races();
+        globe.drawn = None;
+    }
     let got = match source.loading.lock().unwrap().as_ref().map(|r| r.try_recv()) {
         None | Some(Err(TryRecvError::Empty)) => return,
         Some(got) => got.ok(),

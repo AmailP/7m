@@ -1164,7 +1164,9 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
 4. Cones (4) are the hints at the side streets: a click puts one, a drag a row of them, 1.8 m apart.
 5. Give it a name at the top of the list, and press T to **try it**. The map closes and the car stands in the start box: press the start and
    drive. It is a run like any other, with its gates, splits and resets, but no record. The first time you finish it, the
-   streets you drove are the race's. A try you leave changes nothing.
+   streets you drove are the race's. A try you leave changes nothing,
+   and neither does a later one: to take other streets, put a split on them. The race being tried is in the records until you
+   next close the map without T, or go to another race.
 6. Back on the map, Cmd-S (Ctrl-S) **saves** it. It is at once in the records with **Go**, on the globe and on the road.
 
 | In the race editor | Keys and mouse |
@@ -1177,13 +1179,14 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
 | try, save | T, Cmd-S (Ctrl-S) |
 | leave | N or Esc |
 
-The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time. **New race**
+The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time; each region of the world has its own. **New race**
 begins another; Cmd-Z brings the one before back, until the game closes.
 
 To change a race of yours, stop in its start box, open the map and press N (or **Open** in the list, when another race is
 in hand). Move a line, the box or a cone and it is another version of the race: you try it to its finish again before you save, and
 its best times start afresh; the older times stay in the records under the version before. New names need no try. One of the game's races opens
-as a copy with a name and times of its own: the editor never changes the game's.
+as a copy with a name and times of its own: the editor never changes the game's. A race's file that you edited by hand since it was opened
+in the editor is kept beside the new one, as `<id>.old`.
 
 If a try ends with "it does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
 put a split on that part.
@@ -2731,6 +2734,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
 | races of your own, a file each, and your copy of one of the game's, read instead of it (`challenges/<id>.json`, for example `challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| the race you are making, one for each region of the world (`race-draft-<region>.json`); one that did not read is put aside beside it (`.damaged`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where the start boxes and flags on the lot stand), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |

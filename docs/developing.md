@@ -1951,13 +1951,14 @@ compared and lie within a fifth of a millimetre of the old ones.
 
 **The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
 its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines
-are there and which a hand turned, kept in `race-draft.json` in the data folder at every change. Its route is found on a
+are there and which a hand turned, kept in `race-draft-<region>.json` in the data folder at every change. Its route is found on a
 thread beside the game at each change (`race_draft::lay`: the streets named stay while they lead from line to line, else the
 shortest way over all of them). A try takes it in under the id `draft`, which no file may have; the run notes where the car went
 (`course_run::Runs::tried`), and `race_draft::driven` finds the streets of that. A street's number is the whole street's: a way
 round between two crossings with the same street needs a split on it, and the editor says so. Saving (`races::save`) writes
-`challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file changed by hand since the
-game read it as `<id>.old`. A saved race has the points put down, the numbers of its streets and the player's words alone
+`challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file that is not
+the one the draft was opened from or saved as beside it, `<id>.old`. The race `draft` goes when the map is next closed
+without a try, or another race is gone to. A saved race has the points put down, the numbers of its streets and the player's words alone
 (`a_race_made_is_tried` holds it). No street's name is put in either: the start is "Start" until the player names it.
 
 What this does not do yet: laps on the roads (the file has no field for them; one would come beside `steps`), tasks other than lines, and a new challenge on the lot from its file alone (its

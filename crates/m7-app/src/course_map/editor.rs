@@ -43,6 +43,9 @@ const ROUND: [f64; 2] = [3_000.0, 12_000.0];
 /// Read again where a line comes this near the edge of what is read [m].
 const EDGE: f64 = 1_000.0;
 
+/// The box of a try is waited for this long, its streets coming over the network [s] (a choice).
+const WAIT_BOX: f64 = 60.0;
+
 const WIDE: f32 = 330.0;
 const LIGHT: Color32 = Color32::from_rgb(242, 242, 247);
 const DIM: Color32 = Color32::from_rgb(178, 182, 198);
@@ -114,8 +117,8 @@ struct Finding {
 #[derive(Default)]
 pub struct Editor {
     pub on: bool,
-    /// The draft's file was looked for.
-    read: bool,
+    /// The region whose draft this is: each has its own, in metres of its own.
+    region: Option<String>,
     pub draft: Draft,
     undo: Vec<Draft>,
     tool: Tool,
@@ -128,11 +131,15 @@ pub struct Editor {
     found: u64,
     stuck: Option<Stuck>,
     finding: Option<Finding>,
+    /// A route found while a button was down, for the draft of this serial number: its lines turn to it after.
+    late: Option<(u64, Race)>,
     net: Arc<Mutex<Option<Net>>>,
-    /// The race in whose start box the car stands.
-    here: Option<Arc<Loaded>>,
-    /// The race to be tried, once the map is closed.
-    pub(super) trying: Option<Loaded>,
+    /// The race in whose start box the car stands (its id).
+    here: Option<String>,
+    /// The race to be tried, once the map is closed; and until when its box is waited for (online its streets
+    /// are read first).
+    trying: Option<Loaded>,
+    waiting: Option<(crate::challenge_list::Entry, f64)>,
     /// The streets of a try being found, for the race of this version.
     matching: Option<(String, Arc<Mutex<Option<Matched>>>)>,
     /// A text box has the keys.
@@ -145,6 +152,8 @@ pub struct Editor {
     file: Option<PathBuf>,
     /// Where the panel is: the view under it takes no click.
     panel: Option<Rect>,
+    /// The row at the foot of the view, and each of its tools.
+    row: Option<(Rect, Vec<Rect>)>,
 }
 
 /// The road under `p`: its middle there, and its way.
@@ -173,6 +182,7 @@ impl Editor {
         if self.draft == before {
             return;
         }
+        self.chosen = self.chosen.filter(|m| self.draft.has(*m));
         self.undo.push(before);
         if self.undo.len() > UNDOS {
             self.undo.remove(0);
@@ -182,7 +192,9 @@ impl Editor {
     }
 
     fn file(&self) -> PathBuf {
-        self.file.clone().unwrap_or_else(|| crate::paths::dirs().data.join("race-draft.json"))
+        let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '-' };
+        let region: String = self.region.iter().flat_map(|r| r.chars()).map(plain).collect();
+        self.file.clone().unwrap_or_else(|| crate::paths::dirs().data.join(format!("race-draft-{region}.json")))
     }
 
     /// Writes the draft's file; said in the log if it cannot be.
@@ -197,9 +209,9 @@ impl Editor {
     fn undo(&mut self) {
         if let Some(mut d) = self.undo.pop() {
             // (the race whose streets were driven since is still that race)
-            if self.draft.driven == Some(d.race.fingerprint()) {
-                d.driven.clone_from(&self.draft.driven);
-                d.race.ways.clone_from(&self.draft.race.ways);
+            if let Some((of, ways)) = self.draft.driven.clone().filter(|v| v.0 == d.race.fingerprint()) {
+                d.race.ways.clone_from(&ways);
+                d.driven = Some((of, ways));
             }
             self.draft = d;
             self.chosen = None;
@@ -209,21 +221,35 @@ impl Editor {
         }
     }
 
-    /// Reads the draft kept, the first time.
-    fn read_kept(&mut self) -> Result<(), String> {
-        if std::mem::replace(&mut self.read, true) {
-            return Ok(());
+    /// Reads the draft kept of `region`, unless it is the one in hand. One that does not read is put aside: what
+    /// is said of it; `Err`: it could not be, and would be lost.
+    fn read_kept(&mut self, region: &str) -> Result<Option<String>, String> {
+        if self.region.as_deref() == Some(region) {
+            return Ok(None);
         }
+        // (what is under way is another region's)
+        (self.finding, self.late, self.matching) = (None, None, None);
+        (self.draft, self.chosen, self.stuck) = (Draft::default(), None, None);
+        self.undo.clear();
+        self.tool = Tool::Start;
+        self.region = Some(region.into());
+        self.changed();
         let path = self.file();
-        let Ok(text) = crate::store::read_to_string(&path) else { return Ok(()) };
-        self.draft = Draft::read(&path.display().to_string(), &text).map_err(|e| format!("the race kept does not read: {e}"))?;
+        let Ok(text) = crate::store::read_to_string(&path) else { return Ok(None) };
+        self.draft = match Draft::read(&path.display().to_string(), &text) {
+            Ok(d) => d,
+            Err(e) => {
+                let aside = crate::store::keep_copy(&path.with_extension("damaged"), &text).inspect_err(|_| self.region = None)?;
+                return Ok(Some(format!("the race kept does not read ({e}): put aside as {}", aside.display())));
+            }
+        };
         self.tool = match (self.draft.start, self.draft.finish) {
             (false, _) => Tool::Start,
             (true, false) => Tool::Split,
             (true, true) => Tool::Cones,
         };
         self.changed();
-        Ok(())
+        Ok(None)
     }
 
     /// Does `does` for a hand that went down at `at` and is at `now`.
@@ -283,16 +309,14 @@ impl Editor {
     /// The course to draw, when there is a new one.
     fn find_route(&mut self, w: &crate::world_store::World) -> Option<Option<Chart>> {
         let mut out = None;
-        let done = self.finding.as_ref().and_then(|f| f.done.lock().unwrap_or_else(|e| e.into_inner()).take());
+        let done = self.finding.as_ref().and_then(|f| answer(&f.done));
         if let Some(laid) = done {
             let of = self.finding.take().unwrap().serial;
             self.found = of;
             match laid {
                 Ok((race, course)) => {
                     // (one of an earlier draft is drawn until the next is there; its lines are not turned to it)
-                    if of == self.serial && self.hold.is_none() {
-                        self.draft.take(&race);
-                    }
+                    self.late = Some((of, race));
                     self.stuck = None;
                     out = Some(Some(Chart::making(course)));
                 }
@@ -300,6 +324,11 @@ impl Editor {
                     self.stuck = Some(s);
                     out = Some(None);
                 }
+            }
+        }
+        if self.hold.is_none() {
+            if let Some((_, race)) = self.late.take().filter(|l| l.0 == self.serial) {
+                self.draft.take(&race);
             }
         }
         if self.finding.is_none() && self.found != self.serial {
@@ -347,7 +376,10 @@ impl Editor {
     /// A try of the race of version `version` was finished, its drive left `trace`: the streets of it are
     /// found beside the game.
     fn match_streets(&mut self, w: &crate::world_store::World, version: String, trace: Vec<P2>) {
-        let Some(m) = self.draft.so_far().filter(|_| self.draft.race.fingerprint() == version) else {
+        if self.draft.is_driven() {
+            return;
+        }
+        let Some(m) = self.draft.so_far().filter(|_| self.draft.race.version_now() == version) else {
             bevy::log::info!("the race was changed since this try began: the streets driven are not taken");
             return;
         };
@@ -364,15 +396,15 @@ impl Editor {
 
     /// The streets of a try are in, or why they are not: what the player is told.
     fn take_streets(&mut self) -> Option<String> {
-        let ways = self.matching.as_ref()?.1.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        let ways = answer(&self.matching.as_ref()?.1)?;
         let (version, _) = self.matching.take()?;
-        if self.draft.race.fingerprint() != version {
+        if self.draft.race.version_now() != version {
             return None;
         }
         Some(match ways {
             Ok((ways, other)) => {
                 self.draft.race.ways = ways;
-                self.draft.driven = Some(version);
+                self.draft.now_driven();
                 self.changed();
                 self.keep();
                 match other {
@@ -392,15 +424,18 @@ impl Editor {
     }
 
     /// The race whose start box the car stands in, where it is not the one in hand.
-    fn other_here(&self) -> Option<&Arc<Loaded>> {
-        self.here.as_ref().filter(|l| l.race.id != ID && self.draft.from.as_ref() != Some(&l.race.id))
+    /// (One in hand and changed, there or in its file: as it is saved.)
+    fn other_here(&self) -> Option<Arc<Loaded>> {
+        let id = self.here.as_ref().filter(|id| *id != ID)?;
+        let same = self.draft.from.as_ref() == Some(id) && (!self.draft.own || self.draft.is_saved());
+        crate::races::races().iter().find(|l| !same && l.race.id == *id).cloned()
     }
 
     /// Opens the race in whose start box the car stands: the player's own to be changed, one of the game's as
     /// a copy.
     fn open_here(&mut self) {
-        if let Some(l) = self.other_here().cloned() {
-            self.begin(Draft::of(&l.race, !crate::races::is_games(&l.race.id)));
+        if let Some(l) = self.other_here() {
+            self.begin(Draft::of(&l, !crate::races::is_games(&l.race.id)));
         }
     }
 
@@ -418,7 +453,8 @@ impl Editor {
         if !self.draft.is_driven() {
             return Err(format!("it is saved after a try driven to its finish ({})", fixed_first(Function::MapTry)));
         }
-        crate::races::save(l)?;
+        let print = crate::race_draft::print(&l.text);
+        crate::races::save(l, self.draft.file.as_ref().filter(|_| was.1))?;
         // (the try's race is that one now)
         crate::races::take_in(ID, None);
         crate::challenge_list::file_moved();
@@ -427,7 +463,7 @@ impl Editor {
             if (&d.from, d.own) != (&was.0, was.1) || d.is_empty() {
                 break;
             }
-            (d.from, d.own) = (Some(id.clone()), true);
+            (d.from, d.own, d.file) = (Some(id.clone()), true, Some(print.clone()));
         }
         self.keep();
         Ok(format!("{} is saved: challenges/{id}.json", self.draft.race.name))
@@ -437,6 +473,13 @@ impl Editor {
     fn settled(&self) -> bool {
         self.found == self.serial && self.hold.is_none()
     }
+}
+
+/// What a job beside the game found, once it has; a job that ended without a word found nothing.
+fn answer<T>(done: &Arc<Mutex<Option<Result<T, Stuck>>>>) -> Option<Result<T, Stuck>> {
+    let alone = Arc::strong_count(done) == 1;
+    let found = done.lock().unwrap_or_else(|e| e.into_inner()).take();
+    found.or_else(|| alone.then(|| Err(Stuck { line: 0, what: "its way could not be looked for".into() })))
 }
 
 /// Runs `job` on a thread of its own (a browser has none).
@@ -465,13 +508,16 @@ fn read_streets<'n>(net: &'n mut Option<Net>, of: &(PathBuf, String), b: [f64; 4
 fn route(net: &mut Option<Net>, of: (PathBuf, String), f: &S2Frame, m: Making) -> Result<Laid, String> {
     let at: Vec<P2> = m.race.lines().map(|c| Earth(*f).place(c.spot.at)).collect();
     let b = crate::road_course::bounds(&at);
-    let mut laid = None;
+    let mut laid: Option<Laid> = None;
     for by in ROUND {
         let now = lay(f, m.clone(), read_streets(net, &of, b, by)?);
-        if now.is_ok() {
+        // (streets driven that do not lead there as far as is read: they may go farther round)
+        if now.as_ref().is_ok_and(|(r, _)| !m.driven || r.ways == m.race.ways) {
             return Ok(now);
         }
-        laid.get_or_insert(now);
+        if laid.as_ref().is_none_or(|l| l.is_err() && now.is_ok()) {
+            laid = Some(now);
+        }
     }
     Ok(laid.expect("looked for once"))
 }
@@ -495,11 +541,10 @@ impl CourseMap {
 
     /// The map is opened, the editor with it if it was on: the course drawn is the race's.
     /// `here`: the race in whose start box the car stands.
-    pub(super) fn reopen_race(&mut self, here: Option<Arc<Loaded>>) {
-        self.race.here = here;
-        if self.race.on {
-            self.chart = None;
-            self.race.found = u64::MAX;
+    pub(super) fn reopen_race(&mut self, sim: &Sim, here: Option<Arc<Loaded>>) {
+        self.race.here = here.map(|l| l.race.id.clone());
+        if std::mem::take(&mut self.race.on) {
+            self.open_race(sim);
         }
     }
 
@@ -510,7 +555,7 @@ impl CourseMap {
             r.draft = h.base;
             r.changed();
         }
-        (r.naming, r.typing) = (None, false);
+        (r.naming, r.typing, r.chosen) = (None, false, None);
     }
 
     /// Closes the map to try the race (`apply_open` puts the car in its box).
@@ -541,34 +586,31 @@ impl CourseMap {
             self.leave_race();
             return;
         }
-        let Some(w) = &sim.world else {
+        if sim.world.is_none() {
             self.tell("a race is made on the roads, not on the lot");
             return;
-        };
+        }
         if cfg!(target_arch = "wasm32") {
             self.tell("a browser has no folder for races: they are made in the game itself");
             return;
         }
-        if let Err(e) = self.race.read_kept() {
-            self.problem(e);
+        self.open_race(sim);
+        if self.race.on && (self.race.draft.is_empty() || self.race.draft.is_saved()) {
+            self.race.open_here();
+        }
+    }
+
+    /// Puts the editor on, with the draft of the region open; not on the lot.
+    fn open_race(&mut self, sim: &Sim) {
+        let Some(w) = &sim.world else { return };
+        match self.race.read_kept(&w.area) {
+            Ok(None) => {}
+            Ok(Some(said)) => self.tell(said),
+            Err(e) => return self.problem(e),
         }
         self.race.on = true;
         self.chart = None;
         self.race.found = u64::MAX;
-        // (on other ground its metres would be another's)
-        let d = &self.race.draft;
-        let here = |m: &Mark| {
-            let at = d.spot(*m).at;
-            let on = m7_scene::s2cell::xyz_of_latlon(at[0], at[1]);
-            w.areas.iter().any(|a| a.name == w.area && a.holds(on).is_some())
-        };
-        if !d.lines().iter().all(here) {
-            self.race.begin(Draft::default());
-            self.tell(format!("the race kept lies on other ground: this is a new one ({} brings it back)", fixed_first(Function::MapUndo)));
-        }
-        if self.race.draft.is_empty() || self.race.draft.is_saved() {
-            self.race.open_here();
-        }
     }
 
     /// The editor's keys, and its route. (`hands`: no text box has the keys, no picture is taken.)
@@ -654,17 +696,65 @@ impl CourseMap {
     }
 }
 
-/// The race `l` is one like the others from now on, its box, its lines and its cones with it, and the car is
-/// put in its box.
-pub(super) fn put_in_box(l: Loaded, runs: &mut crate::course_run::Runs, sim: &mut crate::sim::Sim) -> Result<(), String> {
-    let e = l.entry();
-    crate::races::take_in(&e.id, Some(l));
-    crate::challenge_list::file_moved();
-    crate::course_run::go(runs, sim, &e)
+impl Editor {
+    /// The map closed. A race to be tried is one like the others from now on, its box, its lines and its cones
+    /// with it, and the car is put in its box; with none to be tried, the last one tried goes, unless it is being
+    /// driven: a start box is again the one of the race that is there.
+    pub(super) fn closed(&mut self, runs: &mut crate::course_run::Runs, sim: &mut Sim, now: f64) -> Result<(), String> {
+        let Some(l) = self.trying.take() else {
+            if !crate::course_run::driving(runs, ID) {
+                end_try();
+            }
+            return Ok(());
+        };
+        let e = l.entry();
+        crate::races::take_in(ID, Some(l));
+        crate::challenge_list::file_moved();
+        let online = sim.world.as_ref().is_some_and(|w| crate::world_fetch::is_fetched(&w.root));
+        match crate::course_run::go(runs, sim, &e) {
+            Err(_) if online => {
+                self.waiting = Some((e, now + WAIT_BOX));
+                Ok(())
+            }
+            done => done,
+        }
+    }
+
+    /// Goes to the box waited for, once it is there; `Err`: it did not come.
+    fn go_on(&mut self, runs: &mut crate::course_run::Runs, sim: &mut Sim, now: f64) -> Result<(), String> {
+        let Some((e, until)) = self.waiting.take() else { return Ok(()) };
+        let done = crate::course_run::go(runs, sim, &e);
+        if done.is_err() && now < until {
+            self.waiting = Some((e, until));
+            return Ok(());
+        }
+        done
+    }
+}
+
+/// A race tried is no longer one of those there are.
+fn end_try() {
+    if crate::races::races().iter().any(|l| l.race.id == ID) {
+        crate::races::take_in(ID, None);
+        crate::challenge_list::file_moved();
+    }
 }
 
 /// A try finished on the road, and its streets found: also with the map closed.
-pub(super) fn note_try(mut map: ResMut<CourseMap>, mut runs: ResMut<crate::course_run::Runs>, sim: Res<crate::SimRes>, mut ui: ResMut<crate::control::ControlUi>, time: Res<Time>) {
+pub(super) fn note_try(mut map: ResMut<CourseMap>, mut runs: ResMut<crate::course_run::Runs>, mut sim: ResMut<crate::SimRes>, mut ui: ResMut<crate::control::ControlUi>, time: Res<Time>) {
+    if map.race.waiting.is_some() {
+        // (opened again meanwhile: the player is there)
+        if map.open {
+            map.race.waiting = None;
+        } else if let Err(why) = map.race.go_on(&mut runs, &mut sim.0, time.elapsed_secs_f64()) {
+            ui.toast(why, time.elapsed_secs_f64() + super::PROBLEM_S);
+        }
+        return;
+    }
+    // (another race was gone to)
+    if !map.open && crate::course_run::other_in_hand(&runs, ID) {
+        end_try();
+    }
     if runs.tried.is_none() && map.race.matching.is_none() {
         return;
     }
@@ -700,8 +790,18 @@ pub(super) fn ui(ui: &mut egui::Ui, map: &mut CourseMap, sim: &Sim, view: &View,
     let seen: Vec<(Mark, Pos2)> = marks.iter().filter_map(|(m, p)| Some((*m, lens.point(*p)?))).collect();
 
     // The hand.
-    let (pos, down, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_released()));
-    if let Some(p) = pos.filter(|p| down && catcher.contains_pointer() && !map.race.panel.is_some_and(|r| r.contains(*p)) && map.race.hold.is_none() && !map.shooting()) {
+    let (pos, down, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_released() || !i.pointer.primary_down()));
+    // (a click on the row at the foot takes that tool, and puts nothing on the ground behind it)
+    let row = map.race.row.take().filter(|_| map.race.hold.is_none());
+    let on_row = pos.zip(row).filter(|(p, row)| down && row.0.contains(*p));
+    if let Some((p, (_, each))) = &on_row {
+        if let Some((_, t)) = each.iter().zip(TOOLS).find(|(r, _)| r.contains(*p)) {
+            map.race.tool = t.0;
+        }
+    }
+    // (nor does one on the box of where to go)
+    let free = on_row.is_none() && map.go.is_none();
+    if let Some(p) = pos.filter(|p| down && free && catcher.contains_pointer() && !map.race.panel.is_some_and(|r| r.contains(*p)) && map.race.hold.is_none() && !map.shooting()) {
         map.race.naming = None;
         let taken = seen.iter().map(|(m, q)| (*m, q.distance(p))).filter(|t| t.1 <= HOLD).min_by(|a, b| a.1.total_cmp(&b.1));
         match ground(p) {
@@ -712,7 +812,8 @@ pub(super) fn ui(ui: &mut egui::Ui, map: &mut CourseMap, sim: &Sim, view: &View,
             Err(why) => map.tell(format!("{why}: nothing put there")),
         }
     }
-    if let (Some(mut h), Some(p)) = (map.race.hold.take(), pos) {
+    // (the pointer out of the window: the thing stays in the hand)
+    if let Some((p, mut h)) = pos.and_then(|p| Some((p, map.race.hold.take()?))) {
         h.dragged |= p.distance(h.from) > DRAG;
         let now = h.dragged.then(|| ground(p).ok()).flatten();
         let look = map.eye.heading();
@@ -800,6 +901,7 @@ fn panel(ui: &mut egui::Ui, map: &mut CourseMap, e: &Earth, view: Rect) {
                     r.undo.push(before);
                 }
                 r.typing_name = true;
+                r.keep();
             }
             if te.lost_focus() && std::mem::take(&mut r.typing_name) {
                 r.draft.race.name = crate::notes::one_line(&r.draft.race.name);
@@ -913,7 +1015,7 @@ pub(super) fn head(map: &CourseMap) -> [(String, Color32); 2] {
 }
 
 /// The tools, in a row at the foot of the view, and the keys.
-pub(super) fn foot(painter: &egui::Painter, at: Pos2, most: f32, map: &CourseMap) -> Rect {
+pub(super) fn foot(painter: &egui::Painter, at: Pos2, most: f32, map: &mut CourseMap) -> Rect {
     let mut words: Vec<(String, Color32)> = TOOLS
         .iter()
         .map(|(t, f, name)| (format!("{} {name}", fixed_first(*f)), if *t == map.race.tool { crate::run_hud::GOLD } else { LIGHT }))
@@ -922,7 +1024,10 @@ pub(super) fn foot(painter: &egui::Painter, at: Pos2, most: f32, map: &CourseMap
     words.push(("drag a thing: move it".into(), DIM));
     words.push(("fly: as in the map".into(), DIM));
     words.push((format!("{} leave", fixed_first(Function::MapRace)), DIM));
-    draw::row(painter, at, Align2::CENTER_BOTTOM, most, &words)
+    let (plate, mut each) = draw::row(painter, at, Align2::CENTER_BOTTOM, most, &words);
+    each.truncate(TOOLS.len());
+    map.race.row = Some((plate, each));
+    plate
 }
 
 #[cfg(test)]
@@ -960,7 +1065,7 @@ mod tests {
         assert_eq!(r.draft.race.cones.len(), 3);
 
         let mut again = editor();
-        again.read_kept().unwrap();
+        again.read_kept("a").unwrap();
         assert_eq!(again.draft, r.draft);
         for lines in [2, 2, 1, 0] {
             r.undo();
@@ -1006,7 +1111,8 @@ mod tests {
         let chart = wait(|| r.find_route(&w)).expect("a way");
         let l = r.whole(Some(&chart), "the race being made", ID).unwrap();
         assert!(!r.draft.is_driven());
-        put_in_box(l, &mut runs, &mut sim).unwrap();
+        r.trying = Some(l);
+        r.closed(&mut runs, &mut sim, 0.0).unwrap();
         crate::lot_brick::settle(&mut sim);
         let mut t = sim.ticks as f64 * crate::sim::DT;
         let mut drive = |runs: &mut Runs, sim: &mut crate::sim::Sim, to: f64| {
@@ -1066,7 +1172,7 @@ mod tests {
         r.change(|d| d.set_spot(Mark::Finish, e.spot(at(350.0, -600.0), [1.0, 0.0]), false));
         let chart = wait(|| r.find_route(&w)).unwrap();
         assert!(r.save(Some(&chart)).unwrap_err().contains("driven"));
-        r.draft.driven = Some(r.draft.race.fingerprint());
+        r.draft.now_driven();
         r.save(Some(&chart)).unwrap();
         let now = std::fs::read_to_string(&file).unwrap();
         assert_ne!(version(&now), version(&text));
@@ -1077,13 +1183,66 @@ mod tests {
         // Another of the same name is another race.
         assert_eq!(crate::races::new_id("giro d'epoca try"), "giro-d-epoca-try-2");
         // Opened in its start box it is that race; a race of the game's is a copy.
-        let l = crate::races::races()[1].clone();
         r.begin(Draft::default());
-        r.here = Some(l);
+        r.here = Some("giro-d-epoca-try".into());
         r.open_here();
         assert!(r.draft.is_saved() && r.other_here().is_none());
+        // Its file edited by hand since is kept beside it, whatever the game read meanwhile.
+        let edited = std::fs::read_to_string(&file).unwrap() + "\n";
+        std::fs::write(&file, &edited).unwrap();
+        r.change(|d| d.race.name = "Other".into());
+        let chart = wait(|| r.find_route(&w)).unwrap();
+        r.save(Some(&chart)).unwrap();
+        assert_eq!(std::fs::read_to_string(file.with_extension("old")).unwrap(), edited);
+        assert!(crate::race_file::read("a", &std::fs::read_to_string(&file).unwrap()).unwrap().name == "Other");
+        // Its streets were driven: another try of the same race leaves them, by whatever way it went.
+        r.match_streets(&w, r.draft.race.fingerprint(), vec![at(0.0, 0.0), at(5.0, 0.0)]);
+        assert!(r.matching.is_none() && r.draft.is_driven());
+        std::fs::remove_file(file.with_extension("old")).unwrap();
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The map closed with a split still in the hand: it was not put, and nothing chosen names it.
+    #[test]
+    fn a_thing_in_the_hand_is_not_put() {
+        let mut map = CourseMap::default();
+        let dir = std::env::temp_dir().join(format!("m7-race-hand-{}", std::process::id()));
+        map.race.file = Some(dir.join("race-draft.json"));
+        let e = Earth(m7_open_format::frame_of(crate::made::cell()));
+        let spot = e.spot([0.0, 0.0], [1.0, 0.0]);
+        map.race.change(|d| d.put_start(&e, [0.0, 0.0], [1.0, 0.0], false));
+        let base = map.race.draft.clone();
+        map.race.draft.put_split(0, spot, false);
+        map.race.chosen = Some(Mark::Split(0));
+        map.race.hold = Some(Hold { base: base.clone(), does: Does::Put(Tool::Split), from: Pos2::ZERO, at: [0.0; 2], dragged: false });
+        map.drop_race();
+        assert!(map.race.draft == base && map.race.chosen.is_none());
+        map.race.change(|d| d.remove(Mark::Split(0)));
+        assert_eq!(map.race.draft, base, "what is not there is not taken away");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Each region has a draft of its own; one that does not read is put aside, not written over.
+    #[test]
+    fn a_draft_is_kept_for_each_region() {
+        let mut r = Editor::default();
+        let e = Earth(m7_open_format::frame_of(crate::made::cell()));
+        assert_eq!(r.read_kept("test one"), Ok(None));
+        r.change(|d| d.put_start(&e, [0.0, 0.0], [1.0, 0.0], false));
+        let (one, file) = (r.draft.clone(), r.file());
+        r.read_kept("test two").unwrap();
+        assert!(r.draft.is_empty() && r.undo.is_empty() && r.file() != file);
+        r.read_kept("test one").unwrap();
+        assert_eq!(r.draft, one);
+        r.region = None;
+        std::fs::write(&file, "{ no race").unwrap();
+        assert!(r.read_kept("test one").unwrap().is_some_and(|s| s.contains("damaged")));
+        r.keep();
+        let aside = file.with_extension("damaged");
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), "{ no race");
+        std::fs::remove_file(aside).unwrap();
+        std::fs::remove_file(file).unwrap();
     }
 
     /// A race saved carries the points the player put down, the numbers of its streets and the player's own
@@ -1125,7 +1284,7 @@ mod tests {
         let games = crate::races::races().iter().find(|l| crate::races::is_games(&l.race.id) && l.race.saved_as.is_some()).cloned();
         let games = games.expect("one that keeps its times under an earlier name");
         let mut r = Editor { file: Some(std::env::temp_dir().join(format!("m7-race-copy-{}.json", std::process::id()))), ..Editor::default() };
-        r.here = Some(games.clone());
+        r.here = Some(games.race.id.clone());
         r.open_here();
         let d = &r.draft;
         assert!(!d.own && !d.is_saved() && d.is_driven());
@@ -1136,7 +1295,7 @@ mod tests {
         let l = d.whole("copy.json", &id, 1000.0).unwrap();
         assert_eq!(l.race.runs_key(), id);
         // Nothing of the game's own is written over.
-        assert!(crate::races::save(d.whole("its own", &games.race.id, 1000.0).unwrap()).is_err());
+        assert!(crate::races::save(d.whole("its own", &games.race.id, 1000.0).unwrap(), None).is_err());
         std::fs::remove_file(r.file()).unwrap();
     }
 }

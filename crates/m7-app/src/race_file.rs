@@ -96,6 +96,8 @@ pub struct Race {
     pub cones: Vec<LatLon>,
     /// The name its times are kept under in the records' file, where that is not its id.
     pub saved_as: Option<String>,
+    /// Earlier versions that are this race, each with the fingerprint of the file it was found the same for.
+    pub same_as: Vec<(String, String)>,
     /// Its version, or the earlier one the file says is the same race.
     pub version: String,
 }
@@ -212,6 +214,9 @@ pub fn written(r: &Race) -> Value {
     }
     if let Some(k) = &r.saved_as {
         v["saved_as"] = json!(k);
+    }
+    if !r.same_as.is_empty() {
+        v["same_as"] = r.same_as.iter().map(|(v, of)| json!({"version": v, "for": of})).collect();
     }
     v
 }
@@ -433,18 +438,25 @@ impl Reader<'_> {
                 Some(_) => Some(self.str(root, top, "saved_as")?.to_string()),
                 None => None,
             },
+            same_as: Vec::new(),
             version: String::new(),
             id,
         };
-        let own = race.fingerprint();
         // (An earlier version counts while the file is as it was when it was found the same: `for`.)
-        let same = self.list(root, "same_as", |v, p| Ok((self.str(v, p, "version")?.to_string(), self.str(v, p, "for")? == own)))?;
-        race.version = same.into_iter().find(|(_, now)| *now).map_or(own, |(v, _)| v);
+        let same = self.list(root, "same_as", |v, p| Ok((self.str(v, p, "version")?.to_string(), self.str(v, p, "for")?.to_string())))?;
+        race.same_as = same;
+        race.version = race.version_now();
         Ok(race)
     }
 }
 
 impl Race {
+    /// The version its times are kept under as it is now.
+    pub fn version_now(&self) -> String {
+        let own = self.fingerprint();
+        self.same_as.iter().find(|s| s.1 == own).map_or(own.clone(), |s| s.0.clone())
+    }
+
     /// What is driven and how it is counted, in figures: the same race gives the same however its
     /// file writes them.
     pub fn fingerprint(&self) -> String {
@@ -475,9 +487,7 @@ mod tests {
         let races = all.iter().filter(|t| is_race(&serde_json::from_str(t).unwrap()));
         let mut n = 0;
         for text in races {
-            let mut race = read("a.json", text).unwrap();
-            // (an earlier version counts for the file it was found the same for alone)
-            race.version = race.fingerprint();
+            let race = read("a.json", text).unwrap();
             let again = read("b.json", &crate::challenge_file::pretty(&written(&race))).unwrap();
             assert_eq!(again, race);
             n += 1;
