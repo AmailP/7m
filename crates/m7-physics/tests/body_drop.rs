@@ -207,3 +207,122 @@ fn pushed_out_of_a_face_square_whatever_its_angle_on_the_map() {
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// A 1 m wall across the x axis, its near face at x = 0, its top ground.
+fn low_wall() -> Arc<Composite> {
+    let wall = Feature::Block { x: 6.0, z: 0.0, half_x: 6.0, half_z: 30.0, yaw: 0.0, height: 1.0, edge: Edge::Square { width: 0.012 } };
+    Arc::new(Composite::new(0.0, &[wall]))
+}
+
+/// Driven into the 1 m wall at 15 and 24 m/s, twice each (this crate has no body outline to
+/// stop the car, so the front hubs go in behind the face): a wheel with its hub under the top
+/// and nearer the face than the top is pushed back out through the face, its contact normal
+/// nearer level than upright, and the push does not turn the wheel (in neutral no wheel
+/// behind the face turns faster than it came in). The second time the wheels keep the set of
+/// the first.
+#[test]
+fn a_wheel_behind_a_wall_is_pushed_back_out_of_its_face() {
+    for (name, p) in cars() {
+        let mut car = neutral(p);
+        car.set_terrain(low_wall());
+        // Wheel steps behind the face in each of the two hits at 24 m/s.
+        let mut seen = [0; 2];
+        for v in [15.0, 24.0] {
+            car.reset(Vector3::new(-5.0, 0.0, 0.0), 0.0);
+            for _ in 0..1000 {
+                car.step(DT, &Controls::default());
+            }
+            let start = car.chassis_pose();
+            for hit in 1..=2 {
+                car.set_pose(start.translation.vector, start.rotation);
+                car.set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+                let mut came_in = [None; 4];
+                for _ in 0..1500 {
+                    car.step(DT, &Controls::default());
+                    assert!(car.fault().is_none(), "{name} at {v} m/s, hit {hit}: {:?}", car.fault());
+                    let t = car.telemetry();
+                    for (i, w) in t.wheels.iter().enumerate() {
+                        let c = car.wheel_pose(i).translation;
+                        let (inside, under) = (c.x, 1.0 - c.y);
+                        // (the telemetry is of the step's start, and the car moves 24 mm in
+                        // a step at 24 m/s: a margin of two steps)
+                        if inside > 0.05 && under > inside + 0.05 && w.fz > 0.0 {
+                            if v == 24.0 {
+                                seen[hit - 1] += 1;
+                            }
+                            assert!(w.normal.y < 0.75 && w.normal.x < 0.0, "{name} at {v} m/s, hit {hit}: hub {inside:.3} m behind the face, {under:.3} m under the top, normal {:?}", w.normal);
+                            let first = *came_in[i].get_or_insert(w.spin_speed.abs());
+                            // (0.5 rad/s: a choice, small beside the tens of rad/s it rolls in with)
+                            assert!(w.spin_speed.abs() <= first + 0.5, "{name} at {v} m/s, hit {hit}: wheel {i} came in at {first:.1} rad/s and turns at {:.1}", w.spin_speed);
+                        }
+                    }
+                }
+            }
+        }
+        println!("{name}: {seen:?} loaded wheel steps behind the face");
+        assert!(seen.iter().all(|&n| n > 0), "{name}: no loaded wheel behind the face: {seen:?}");
+    }
+}
+
+/// Standing on the wall's top, the nearest hubs 20 cm from its edge, the top is ground: the
+/// normals are upright and the car stays where it is. And standing beside the wall with the
+/// outermost of a tyre's three stations inside its face, the car keeps the road under the rest of the tyre:
+/// two thirds of the tread carry it, so the hub sinks by about half the tyre's deflection
+/// more. Band: half a static deflection and 1 cm. A guard on the ground a wheel keeps, not a
+/// test of the push out of the face (that is the one above).
+#[test]
+fn a_wheel_on_a_walls_top_stands_and_one_partly_behind_its_face_keeps_the_road() {
+    for (name, p) in cars() {
+        let tyre = p.tyre_front.clone();
+        let mut car = neutral(p);
+        car.set_terrain(low_wall());
+        let hub = |car: &Car, i: usize| car.wheel_pose(i).translation;
+        let near = |car: &Car| (0..4).map(|i| hub(car, i).x).fold(f64::INFINITY, f64::min);
+        car.reset(Vector3::new(3.0, 0.0, 0.0), 0.0);
+        let x = 3.2 - near(&car);
+        car.reset(Vector3::new(x, 0.0, 0.0), 0.0);
+        for _ in 0..2000 {
+            car.step(DT, &Controls::default());
+        }
+        assert!((near(&car) - 0.2).abs() < 0.05, "{name}: moved to {:.3} m on the wall's top", near(&car));
+        for w in &car.telemetry().wheels {
+            assert!(w.normal.y > 0.99 && w.fz > 0.0, "{name}: on the wall's top, normal {:?}, load {:.0} N", w.normal, w.fz);
+        }
+        // Beside the wall, along it: the outermost station (a third of the width out from
+        // the wheel's middle) 1 cm behind the face; then again with the wheels' set from
+        // a hit at 24 m/s, which gives the face no push there, also at 20 degrees to it.
+        for (hit, angle) in [(false, 0.0f64), (true, 0.0), (true, 20.0)] {
+            car.reset(Vector3::new(-10.0, 0.0, 0.0), std::f64::consts::FRAC_PI_2 - angle.to_radians());
+            for _ in 0..1000 {
+                car.step(DT, &Controls::default());
+            }
+            let start = car.chassis_pose();
+            if hit {
+                // (sideways into the wall, so that the wheels on its side are the ones bent)
+                car.set_motion(car.chassis_pose().rotation.inverse() * Vector3::new(24.0, 0.0, 0.0), Vector3::zeros());
+                for _ in 0..1000 {
+                    car.step(DT, &Controls::default());
+                }
+                // (and settled again on the open road)
+                car.set_pose(start.translation.vector, start.rotation);
+                car.set_motion(Vector3::zeros(), Vector3::zeros());
+                for _ in 0..3000 {
+                    car.step(DT, &Controls::default());
+                }
+            }
+            let (w, far) = (0..4).map(|i| (i, hub(&car, i))).max_by(|a, b| a.1.x.total_cmp(&b.1.x)).unwrap();
+            let pose = car.chassis_pose();
+            let shift = 0.01 - tyre.width / 3.0 * angle.to_radians().cos() - far.x;
+            car.set_pose(pose.translation.vector + Vector3::new(shift, 0.0, 0.0), pose.rotation);
+            car.set_motion(Vector3::zeros(), Vector3::zeros());
+            let mut lowest = f64::INFINITY;
+            for _ in 0..1000 {
+                car.step(DT, &Controls::default());
+                lowest = lowest.min(hub(&car, w).y);
+            }
+            let static_deflection = tyre.radius - far.y;
+            println!("{name}: beside the wall (hit before: {hit}, {angle} deg) the hub sinks {:.1} mm, static deflection {:.1} mm", 1e3 * (far.y - lowest), 1e3 * static_deflection);
+            assert!(car.fault().is_none() && far.y - lowest < 0.5 * static_deflection + 0.01, "{name}: the hub sinks {:.3} m beside the wall (hit before: {hit}, {angle} deg)", far.y - lowest);
+        }
+    }
+}
