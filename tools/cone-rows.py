@@ -295,7 +295,7 @@ class Spot:
 
 
 def rows(found, ground, file, named, also=()):
-    course, ways = ground["climb"] + ground["route"] + ground["ins"][0], set(file["legs"][-1]["osm_ways"])
+    course, ways = ground["climb"] + ground["route"] + ground["ins"][0], set(file["ways"])
     others = [p for w in ground["ins"][1:] for p in w]
     spots = {tuple(s["latlon"]): s for s in ground["spots"]}
     out = []

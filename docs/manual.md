@@ -974,6 +974,8 @@ to the lot's wall.
   and `record    1:39.0 · Anna · il Camoscio · 12 Dec`, the record being the best of
   all cars' bests in that place. A file from an earlier version loads; its bests show a
   dash for the name and the date until they are beaten.
+  A run in a car model on trial (`7m --models`) shows its time and is not kept, nor is its
+  ghost: the card says `NOT SAVED: MODEL ON TRIAL`.
 - **The ghost.** The best run is recorded, and drives along on your next one: the same car,
   see-through, from the moment your clock starts, on every lap again. It is a picture only:
   no contact, no sound, no shadow, and it fades out where it comes within 6 m of your car.
@@ -990,7 +992,7 @@ to the lot's wall.
 On the coast road, in the world scene (`--scene world --at lampare`, or **Go** in the records), there is a timed run from the restaurant on
 the Lampare, the fishing beach below the castle at Castel di Tusa, through the village
 to the SS113, west along it to Cefalù and through the town to Via Vittorio
-Emanuele by the shore: 24.4 km with ten splits on the way.
+Emanuele by the shore: 24.5 km with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
@@ -1082,7 +1084,7 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   | 22.01 | Contrada San Cosimo | the scene's hamlet |
   | 22.40 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
   | 23.51 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
-  | 24.44 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
+  | 24.46 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
   The splits are about 2 km apart (1.45 to 2.77 km; 2.42 km from the last to the
   finish). Other named places were left out
@@ -1092,26 +1094,17 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   in the map: each is called after the named place beside it. The holiday village in the
   map lies west of Cefalù, past the finish, so it is not a split.
 - **The course is a file**: the start, the splits, the finish, the gates and the cones
-  are read from `coast.json`, every point a place on the earth, and put on the scene's
-  roads when the scene loads. The start box and the flag are placed from the list of
-  challenges, `list.json`, so nothing of the run is in the scene itself, and the parked
-  cars keep clear of the start. The box and the flag stand only when the run's file fits
-  the scene, as the run does: a box with no run is not drawn. A challenge added to your
-  copy of the list is listed in the records pane, its Go greyed until it has a run; the
-  coast run's own box stays where its file has it. The game brings its own copy; a copy in `challenges/`, beside
-  the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
-  read instead, so a split or the finish moved there shows at the next start. A file the
-  game cannot use (a field missing, a line off its street) is named in the log with the
-  line and the field, and the scene then has no timed run. Each course has a **version**,
+  are read from `coast.json`, every point a place on the earth; the way between them the game finds on the
+  roads of the scene, by the streets the file names. See [Races of your own](#races-of-your-own). Each course has a **version**,
   and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
   notes. The course through Via Stazione with its 902 cones is a new one again: times set on the course before it
-  stay in the pane under that one. A copy you have edited is a new course, with its
+  stay in the pane under that one. A copy whose course you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
-  `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
+  `Cmd-Y / D-pad up: back to the start box`); a new scene has no race readout, and the log says
   why. R does not: with the clock going it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
   heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
@@ -1133,9 +1126,7 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
   or wet).
   Runs of different set-ups are listed apart, never compared. A total compares only with
-  totals on the same course version; a split compares with a record's split of the same
-  name while its distance from the start is the same within 5 m, so after a rebake that
-  moves only the finish the splits before it still compare.
+  totals on the same course version, and a split with that record's split of the same name.
 - **The records pane** (the drawer's Records entry) has the driver's name at its top (Player until you
   type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
   the one name of the game: the name last given to **Who's driving?** shows here, and a name typed here is the one the next prompt offers (Player,
@@ -1148,6 +1139,30 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   kept beside it as `road_records.damaged-1.json` (then `-2`, ...) and the records start
   empty, so nothing in it is overwritten.
 
+### The short race: Castel di Tusa to Milianni
+
+The first 4.9 km of the coast road, for when the whole of it is too long: from Via Nazionale, the SS113 in Castel di
+Tusa, west to the houses of Milianni, with splits at Camping Lo Scoglio (1.72 km) and Galleria Tonnara
+(3.18 km). Its start box is on the road itself: **Go** in the records, `--at tusa-milianni`, or its ring on the
+globe. Everything else is as on the long race: the start, the resets, the cones (26), the records and the ghost, kept
+apart from the long one's.
+
+The two races share the road. The box you stop in decides which one you drive: the course that appears, the cones and
+the readout are that race's, and the lines of the other count for nothing. A race under way stays the
+one driven, also in the other's box: go back to the start (Cmd-R / Ctrl-R) to end it, then start the other.
+
+### Races of your own
+
+A race is one file. Put a file with a race into the `challenges` folder (see
+[Where your files live](#where-your-files-live)) and it is there at the next start of the game: in the records with
+**Go**, on the globe, with its start box, gates, splits, cones, best times and course map. A file with the name of one of
+the game's races is driven in its place; take it away and the game's own is back. The file has the
+points of the start, the splits and the finish with the way they are crossed, the cones, and the numbers of the streets
+the race takes; the game finds the way along them. How to write one is in the
+[developer notes](developing.md#the-races-files). A file the game cannot use (a field missing, a line off its street) is
+named in the log with the line and the field, and that race is not offered. A race needs its whole road in the scene:
+where it is not, its Go is grey.
+
 ## Where you start
 
 The game starts at the scene's own start: the west end of the parking lot, or the
@@ -1159,7 +1174,7 @@ town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
-coast road `lampare` is the timed run's start box. `7m
+coast road `lampare` is the long race's start box and `tusa-milianni` the short one's. `7m
 --help` lists the names each scene knows (not those of bricks read from an address).
 
 The Busa, the plain at the head of Lake Garda, is in the world scene too, still in the
@@ -1210,7 +1225,7 @@ brought you to, wherever you have driven since. To leave the world scene, choose
 in the touch menu or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
 only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
-hold the coast road. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+hold the coast road, the short race's in Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
 scene, with the same start box, splits, finish, best times and ghosts; its marks and the
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
@@ -1421,6 +1436,7 @@ driven street.)
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
+  From dusk to dawn this line and the lines at the top right are light on a soft dark ground.
 - Top right: frame rate and physics rate; on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
   folder**, **from a zip**) and their format. On a road also its name in a town and the kilometre along
@@ -1514,7 +1530,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
+(telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -2024,7 +2040,9 @@ replay) goes on exactly where it was. With at least one note, the picture, a cop
 pins and their texts, and a `.txt` (the screenshot's, plus each note with its pixel and the
 ground point under it: where the camera ray meets the terrain, buildings and walls not
 counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
-data folder when there is no Desktop); a toast says where. The web build copies the notes
+data folder when there is no Desktop); a toast says where. Beside them a `.csv` keeps the last minute you drove
+(about 1.5 MB): `7m --replay` drives it again (see [Telemetry and replay](#telemetry-and-replay)), with
+the command in the `.txt`. The web build copies the notes
 with the location line instead. Notes can be taken over the records pane too (I or F12,
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
@@ -2169,7 +2187,7 @@ Go is greyed where the challenge has no run on the ground you are on, its reason
 when you point at it and under the table if you press it, for example "LAMPARE - CEFALÙ:
 no run on this ground yet": a "box only" entry everywhere, and in the world scene every
 challenge whose run its bricks do not hold (the Scrub Loop and the Test Yard are there
-when they include the lot's deck, the coast run when they include the whole coast road). From the world scene Go never
+when they include the lot's deck, a race when they include its whole road). From the world scene Go never
 opens another scene. The
 row chosen at first is the challenge whose box is nearest you on the ground you are on,
 else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
@@ -2218,7 +2236,8 @@ the road shades the road, and a ridge kilometres away shades the whole stretch. 
 are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
 ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
 drawn only within 100 m, so trees and slopes further off stay in the sun even where the
-hills hide it; on `low` there are no shadows at all. The towns' paving (streets, squares,
+hills hide it; on `low` there are no shadows at all. At night the moon's shadows reach 140 m on
+`high`. The towns' paving (streets, squares,
 kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
 the thin lines along kerbs would show.
 
@@ -2252,9 +2271,9 @@ A replay shows the stop lamps as they were and the lights and signals as they ar
 By day the lamps glow and light next to nothing. In the web build and on the iPad only the
 glow is drawn; the iPad has no dash, so there the lights need a keyboard.
 
-The lights cost frame rate. At full screen on a very large screen (6016x3384) a night drive
-on `high` ran at 30 to 40 pictures a second on an M5 Pro; the lights are a part of that, not
-the whole. If it is not smooth, choose `medium`, which draws fewer pixels (see
+The lights cost frame rate: on `high`, drawn at 3200x1800, nine pictures in ten of a measured night
+drive with the high beam came in time for 60 a second on an M5 Pro, with little to spare. If it is not smooth on yours,
+choose a smaller size for the scene or `medium` (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 ### Reverse view
@@ -2470,10 +2489,18 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N) and `car` (`scheggia` or `camoscio`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (`scheggia` or `camoscio`). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
-a slow spot can be found by position afterwards. Older recordings without these columns
-still replay.
+a slow spot can be found by position afterwards. After them come the car's attitude (`qw` to `qz`), its
+speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`) and the `area` of the world: with them
+`7m --replay` starts the recorded car where, and as fast as, the first row has it, and puts it
+again wherever it was put in the drive. Older recordings without these columns
+still replay, from the scene's start with la Scheggia.
+
+A replay from a file drives the inputs again and draws nothing: the car is on its standard
+setup, and it parts slowly from the recorded way, sooner where the tyres slide or where the
+recording begins with the clutch slipping (the engine starts at its wheels' speed). The last line
+says how far apart the two ended.
 
 `7m --where [file.csv]` lists where a recorded drive (default: the last one) left the
 asphalt and what it hit:
@@ -2516,9 +2543,9 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
 | sky and light | painted sky and haze, flat colours (web, iPhone and iPad: painted sky, lit) | the real day's sky (web, iPhone and iPad: painted) | the real day's sky (web, iPhone and iPad: painted) |
-| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
+| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m, the moon's 140 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
-| 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
+| 3D view drawn at most at, where you choose no size (scaled up under the HUD) | 1280x720 | 1920x1080 | 3200x1800 |
 | road scene loaded around the car | 350 m | 700 m | 900 m |
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
@@ -2527,8 +2554,26 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
 window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.
-When the window is within the cap (and always on `high`) the view is drawn straight into
-the window as before.
+When the window is within the cap the view is drawn straight into the window.
+
+**The size the scene is drawn at** is the row under it, "Scene drawn at most at (lines)":
+`auto` (the default) is the preset's own size in the table; 720, 1080, 1440, 1800 and 2160
+are as many pixels as a 16:9 picture of so many lines has (1800: 3200x1800), whatever the
+window's shape; `full` is every pixel of the window. A size you choose holds on every
+preset, also when `auto` quality steps down. On a large screen it is the setting that weighs
+most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
+`--resolution 1440` sets it for one run.
+
+**Full screen**: F11, or the drawer's "Window" row, or the window's own button. (A Mac usually
+keeps F11 for showing its desktop: there use the row or the button.) The game
+opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
+and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
+while notes are being taken (their pins are places on the picture), nor by key over the course map.
+
+**The screen stays on** while the game is in front and you drive, with a wheel or a gamepad
+too, fly the course map or the globe with a gamepad, and while a replay plays. Paused,
+behind another window, or five minutes after the car was last driven or a control moved, the computer's own setting holds again. (macOS, Windows
+and Linux; on Linux where the desktop offers it to programs.)
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited
 by the work done for every pixel (on such a computer of about 2017 the game as released drew 18
@@ -2639,7 +2684,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the gamepad's figures as you set them (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the driving aids' figures as you set them (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the wheel's figures as you set them (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
-| graphics quality, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| graphics quality, the size the scene is drawn at, full screen, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
@@ -2647,9 +2692,9 @@ passes: their cost on a real graphics card has not been measured yet.
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
-| your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| races of your own, a file each, and your copy of one of the game's, read instead of it (`challenges/<id>.json`, for example `challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
-| your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| your copy of the list of challenges (where the start boxes and flags on the lot stand), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |

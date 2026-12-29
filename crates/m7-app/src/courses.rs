@@ -1,5 +1,5 @@
 //! Timed runs on the Scrub Loop (`--at circuit`), in the Test Yard (`--at yard`) and on
-//! the coast road from Lampare to Cefalù (`road_course`) (plain data, no Bevy): a run's
+//! the races on the real roads (`road_course`) (plain data, no Bevy): a run's
 //! clock, its penalties, the next station or challenge, the Scrub Loop's laps, and the
 //! best times per place and car (the coast road's records: `road_records`).
 //!

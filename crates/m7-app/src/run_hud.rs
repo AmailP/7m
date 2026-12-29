@@ -467,7 +467,7 @@ fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
         0.0,
         Across::Centre,
     );
-    // The coast road's lines under it: a warning in orange, a record in gold.
+    // A race's lines under it: a warning in orange, a record in gold.
     for n in &r.notes {
         let colour = if n.starts_with("OFF THE ROUTE")
             || n.starts_with(crate::course_run::ENDED)

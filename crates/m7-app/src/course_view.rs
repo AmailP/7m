@@ -1,7 +1,7 @@
-//! The coast road's timed run in the world (`road_course`). Its start box, painted on the
-//! ground, and its flag stand at all times, placed from the list of challenges
-//! (`challenge_list`): nothing of the run is baked into the scene or read from it to place
-//! them, so the run is a file and an entry, with no rebake. Box, flag and board are drawn
+//! The races in the world (`road_course`). A race's start box, painted on the
+//! ground, and its flag stand at all times, placed from its file
+//! (`challenge_list`): nothing of a race is baked into the scene or read from it to place
+//! them, so a race is a file, with no rebake. Box, flag and board are drawn
 //! by the one path every challenge's start takes (`world::spawn_start`): the lot's by
 //! `world`, the world's by `world_starts`. A start is drawn
 //! only for a course built on the ground (`course_run::built`, the list the run reads): a
@@ -25,9 +25,10 @@
 //! already judges). They are drawn within `MARK_RANGE` of the camera, and cast the sun's
 //! shadow only on the presets that have one (`marks_cast`).
 //!
-//! The marks are drawn from the run's file on the roads there (`course_marks`): each when the ground under it is in memory, all of them
+//! The marks are those of the race in hand (`course_run::Runs::race`), drawn from its file on
+//! the roads there (`course_marks`): each when the ground under it is in memory, all of them
 //! again for another scene, another reading of the list or the files
-//! (`challenge_list::generation`, `--watch-challenges`) or other courses built.
+//! (`challenge_list::generation`, `--watch-challenges`), other courses built or another race in hand.
 
 use crate::meshes::MeshBuilder;
 use crate::road_course::{self, Resolved, POST_HALF};
@@ -44,16 +45,17 @@ pub enum Kind {
     Finish,
 }
 
-/// A line of the course as drawn: the line as timed, the OpenStreetMap way of the street it
-/// crosses (none: the route), how far along the course it is and what it is.
+/// A line of the course as drawn: the line as timed, the street it
+/// crosses by its number in the map, how far along the course it is and what it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     pub line: [[f64; 2]; 2],
-    pub way: Option<u64>,
+    pub way: u64,
     /// From the start along the course [m].
     pub m: f64,
     pub kind: Kind,
-    /// Its gate's posts' middles (x, z), left and right (the file's; none at a split).
+    /// Its gate's posts' middles (x, z), left and right, where the file gives them (a split has no
+    /// gate; a start or a finish without them has its posts beside the road, `beside`).
     pub posts: Option<[[f64; 2]; 2]>,
 }
 
@@ -65,25 +67,14 @@ impl Mark {
     }
 }
 
-/// The course's lines as drawn: the start's, the splits' that are shown, the finish's.
+/// The course's lines as drawn: the start's, the splits', the finish's.
 pub fn marks(r: &Resolved) -> Vec<Mark> {
-    let gate = |k: usize, line, m, kind| Mark {
-        line,
-        way: Some(r.line_ways[k]),
-        m,
-        kind,
-        posts: Some(r.posts[k]),
-    };
-    let splits = r.splits.iter().zip(&r.split_lines).zip(&r.split_shown);
-    std::iter::once(gate(0, r.start_line, r.start.m, Kind::Start))
-        .chain(splits.filter(|(_, &shown)| shown).map(|((p, &line), _)| Mark {
-            line,
-            way: None,
-            m: p.m,
-            kind: Kind::Split,
-            posts: None,
-        }))
-        .chain([gate(1, r.finish_line, r.finish.m, Kind::Finish)])
+    let n = r.line_ways.len();
+    let mark = |k: usize, line, m, kind, posts| Mark { line, way: r.line_ways[k], m, kind, posts };
+    let splits = r.splits.iter().zip(&r.split_lines).enumerate();
+    std::iter::once(mark(0, r.start_line, r.start.m, Kind::Start, r.posts[0]))
+        .chain(splits.map(|(k, (p, &line))| mark(k + 1, line, p.m, Kind::Split, None)))
+        .chain([mark(n - 1, r.finish_line, r.finish.m, Kind::Finish, r.posts[1])])
         .collect()
 }
 
@@ -92,6 +83,9 @@ pub fn marks(r: &Resolved) -> Vec<Mark> {
 pub const BAND: f64 = 1.0;
 /// The squares of the start and finish bands, and of the finish banner [m] (a choice).
 pub const SQUARE: f64 = 0.5;
+/// A gate's post stands this far off the road's edge where the race's file does not place it [m] (a
+/// choice: clear of a kerb, on most pavements).
+const POST_CLEAR: f64 = 0.3;
 /// The banner's lowest edge above the highest point of the carriageway and verges under
 /// it [m] (a choice: the usual headroom of a gantry over a road; the tallest car, the bus,
 /// stands 1.94 m, so 3 m clear of it, and of a car over a crest).
@@ -107,9 +101,9 @@ const SPLIT_YELLOW: [f32; 4] = [0.93, 0.78, 0.18, 1.0];
 const POST_GREY: [f32; 4] = [0.55, 0.56, 0.58, 1.0];
 
 /// The start box as drawn: its middle on the road (world x, y, z: the minimap's dot and
-/// the HUD's arrow) and its turn, both from the list (`challenge_list::Entry::start`); the
-/// START board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0),
-/// from the run's file, if it fits the scene; and the flag, from the list.
+/// the HUD's arrow) and its turn; the
+/// START board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0), if
+/// its race has one; and the flag.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StartBox {
     pub mid: [f64; 3],
@@ -122,8 +116,8 @@ pub struct StartBox {
 
 impl StartBox {
     /// As placed for the one drawing path (`world::spawn_start`), the start of `place`: a
-    /// start box on a road is `road_course::BOX_SIDE` square (the size its file gives,
-    /// `size_m`, which the run's file must have, `road_course::place`), with no START
+    /// start box on a road is `road_course::BOX_SIDE` square (the size a
+    /// race's file must give, `race_file`), with no START
     /// word, and its start line the course's own band, drawn with the course
     /// (`course_marks`).
     pub fn placed(&self, place: crate::challenges::Place) -> crate::world::PlacedStart {
@@ -142,31 +136,6 @@ impl StartBox {
 
 /// The start box's painted sides' width [m] (as the Scrub Loop's box).
 pub const BOX_LINE: f64 = 0.3;
-
-/// The coast run's start as drawn on either ground: its flag from the list (`m`), its box
-/// and its START board from the run's file, the box the run is judged by: a list whose box
-/// lies more than `LIST_BOX_OFF` from it is reported, and the file's is drawn.
-fn run_box(t: &dyn Ground, m: crate::challenge_list::Marks, r: &Resolved) -> StartBox {
-    let ((a, yaw), b) = (r.box_at, m.box_at);
-    let off = (a[0] - b[0]).hypot(a[1] - b[1]);
-    if off > LIST_BOX_OFF {
-        bevy::log::warn_once!(
-            "the list's start box for {} is {off:.1} m off its file's; the file's is drawn and judged",
-            road_course::PLACE.key
-        );
-    }
-    let m = crate::challenge_list::Marks {
-        box_at: a,
-        box_yaw: yaw,
-        ..m
-    };
-    drawn_box(t, m, r.board)
-}
-
-/// How far the list's start box may lie from its file's before it is reported [m] (a
-/// choice: the list's figures are rounded to 1e-8 degrees, about a millimetre, so this
-/// is a box moved by hand).
-pub const LIST_BOX_OFF: f64 = 0.5;
 
 /// A list entry's box and flag as drawn, with a START board at `board` if it has one.
 fn drawn_box(t: &dyn Ground, m: crate::challenge_list::Marks, board: Option<[f64; 2]>) -> StartBox {
@@ -247,6 +216,14 @@ impl Across<'_> {
     fn offset(&self, q: [f64; 2]) -> f64 {
         let (p, n) = (self.on.at.p, self.on.at.n);
         (q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1]
+    }
+
+    /// The posts' places of a gate whose file gives none, off the street's middle, left and right [m]:
+    /// outside its kerbs and verges, `POST_CLEAR` off them.
+    fn beside(&self) -> [f64; 2] {
+        let smp = &self.on.at;
+        let edge = |k: usize| smp.hw[k] + smp.verge + smp.kerb[k] + POST_HALF + POST_CLEAR;
+        [-edge(0), edge(1)]
     }
 
     /// `f` of the ground's own terrain at `q`.
@@ -333,8 +310,7 @@ fn starts_key(sim: &crate::sim::Sim, runs: Option<&crate::course_run::Runs>) -> 
 /// the list the run reads: a box nothing keeps is not drawn), on the ground of its bricks
 /// as a road scene's are on its file's (`drawn_box`, `world::spawn_start`: one path): each
 /// drawn once the ground under its box and its flag is in memory (`World::ready_within`),
-/// all again for another scene, another reading of the list or other courses built; the
-/// coast run's from its own file (`run_box`). A box whose ground is read but holds no tile
+/// all again for another scene, another reading of the list or other courses built. A box whose ground is read but holds no tile
 /// under it (the world's edge) is not drawn.
 #[allow(clippy::type_complexity)]
 pub fn world_starts(
@@ -389,11 +365,8 @@ pub fn world_starts(
             continue;
         }
         todo.swap_remove(i);
-        let coast = runs.and_then(|r| r.coast.as_ref());
-        let b = match coast.filter(|_| place == crate::challenges::Place::Coast) {
-            Some(r) => run_box(w.terrain.as_ref(), m, r),
-            None => drawn_box(w.terrain.as_ref(), m, None),
-        };
+        let race = runs.and_then(|r| r.races.iter().find(|r| r.place == place));
+        let b = drawn_box(w.terrain.as_ref(), m, race.and_then(|r| r.board));
         if !on_ground(w.terrain.as_ref(), &b) {
             warn!("world scene: no ground under the start box or flag of {id}: not drawn");
             continue;
@@ -459,12 +432,12 @@ pub fn marks_cast(p: crate::quality::Preset) -> bool {
     p.shadow().is_some()
 }
 
-/// The course's marks still to be drawn: what for (`StartsKey`), the lines whose ground is
+/// The course's marks still to be drawn: what for (`StartsKey`, and the race in hand), the lines whose ground is
 /// not in memory yet, the course's length [m] and the marks' material.
-type MarksLeft = (StartsKey, Vec<Mark>, f64, Handle<StandardMaterial>);
+type MarksLeft = ((StartsKey, Option<crate::challenges::Place>), Vec<Mark>, f64, Handle<StandardMaterial>);
 
-/// The marks of the coast run built here (`course_run::Runs::coast`): each spawned once the ground round it is in memory, all again for another
-/// `StartsKey`. A line that does not lie on this ground's street (`Resolved::fits`) is
+/// The marks of the race in hand (`course_run::Runs::race`): each spawned once the ground round it is
+/// in memory, all again for another race or another `StartsKey`. A line that does not lie on this ground's street (`Resolved::fits`) is
 /// reported and not drawn.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn course_marks(
@@ -477,7 +450,8 @@ pub(crate) fn course_marks(
     mut left: Local<Option<MarksLeft>>,
 ) {
     let Some(runs) = runs else { return };
-    let key = starts_key(&sim.0, Some(&runs));
+    let race = runs.race();
+    let key = (starts_key(&sim.0, Some(&runs)), race.map(|r| r.place));
     if left.as_ref().is_none_or(|l| l.0 != key) {
         for e in &old {
             commands.entity(e).despawn();
@@ -487,11 +461,10 @@ pub(crate) fn course_marks(
             perceptual_roughness: 0.8,
             ..default()
         });
-        let r = runs.coast.as_deref();
-        *left = Some((key, r.map_or(Vec::new(), marks), r.map_or(1.0, |r| r.length()), mat));
+        *left = Some((key, race.map_or(Vec::new(), |r| marks(r)), race.map_or(1.0, |r| r.length()), mat));
     }
     let (Some((_, todo, length, mat)), Some(r), Some(roads)) =
-        (left.as_mut(), runs.coast.as_deref(), sim.0.roads())
+        (left.as_mut(), race, sim.0.roads())
     else {
         return;
     };
@@ -534,16 +507,17 @@ pub(crate) fn mark_mesh(roads: &dyn Roads, m: &Mark) -> Option<(Mesh, [f64; 3], 
     let mid = m.mid();
     let x = Across {
         roads,
-        on: roads.street_at(mid[0], mid[1], MARK_GROUND, road_course::which(m.way))?,
+        on: roads.street_at(mid[0], mid[1], MARK_GROUND, road_course::which(Some(m.way)))?,
     };
     let other = road_course::other_carriageway(roads, &x.on, mid).map(|on| Across { roads, on });
     let y = x.road_y(x.on.at.p, 0.0);
     let p = if other.is_some() { mid } else { x.on.at.p };
     // (The posts by their offsets from the street's middle, left first.)
-    let posts = m.posts.map(|p| {
+    let given = m.posts.map(|p| {
         let [a, b] = p.map(|q| x.offset(q));
         [a.min(b), a.max(b)]
     });
+    let posts = given.or_else(|| (m.kind != Kind::Split).then(|| x.beside()));
     let mut b = crate::meshes::with_origin(p, || {
         let mut b = MeshBuilder::new();
         std::iter::once(&x).chain(&other).for_each(|x| band(&mut b, x, m.kind));
@@ -571,6 +545,11 @@ pub fn spring(level: f32, at: f32) -> f32 {
     let (c1, c3) = (1.70158f32, 2.70158f32);
     let u = k - 1.0;
     1.0 + c3 * u * u * u + c1 * u * u
+}
+
+/// How far the race in hand is accepted (`course_run::accepted`); 0 with none.
+fn in_hand(runs: &crate::course_run::Runs) -> f32 {
+    runs.race().map_or(0.0, |r| crate::course_run::accepted(runs, r.place)) as f32
 }
 
 /// The course's marks follow the run (`course_run::accepted`): hidden until it is
@@ -602,7 +581,7 @@ pub(crate) fn update_marks(
             }
         }
     }
-    let want = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
+    let want = in_hand(&runs);
     // (Rising, it follows the run's own clock; falling, it takes the same second back.)
     let rate = time.delta_secs() / crate::courses::CONE_FADE_S as f32;
     let before = *eased;
@@ -653,7 +632,7 @@ pub(crate) fn update_marks(
     }
 }
 
-/// A piece of the paper that falls from the start gate as the coast run is armed: where
+/// A piece of the paper that falls from the start gate as a race is armed: where
 /// it is (world x, y, z), how it moves [m/s] and turns [rad/s], and how long it has been
 /// falling [s].
 #[derive(Component)]
@@ -902,12 +881,11 @@ pub(crate) fn show_hint_cones(
         // (How far along the course each cone's side road meets it, as a share of the
         // course.)
         // (Spawned at the size they spring to now, so none shows whole for a frame.)
-        let level = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
+        let level = in_hand(&runs);
         for (i, c) in sim.hint_cones.iter().enumerate() {
             let p = c.base_position();
             let at = runs
-                .coast
-                .as_ref()
+                .race()
                 .and_then(|r| {
                     let (m, _) = r.locate(runs.hint_spot(i)?)?;
                     Some((m / r.length().max(1.0)).clamp(0.0, 1.0) as f32)
@@ -929,7 +907,7 @@ pub(crate) fn show_hint_cones(
         return;
     }
     // (No run accepted: the cones are out for a picture, `M7_HINT_CONES`, and stand.)
-    let level = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
+    let level = in_hand(&runs);
     let shown = crate::changes::At::shown(&rewind);
     for (_, h, mut t) in &mut q {
         // (One whose ground is not in memory is not there.)
@@ -954,32 +932,37 @@ pub(crate) fn show_hint_cones(
 mod tests {
     use super::*;
 
-    /// A world of bricks (`M7_WORLD`) draws the coast run's start: its box and board where the run's file puts
+    /// A world of bricks (`M7_WORLD`) draws the races' starts: each box and board where its file puts
     /// them, the box's painted sides over its ground by the paint's lift, with the start's spot for the
     /// minimap's dot and the arrow; nothing of it before its ground is read. Skipped without the bricks.
     #[test]
-    fn a_world_of_bricks_draws_the_coast_start() {
-        use crate::challenges::Place;
+    fn a_world_of_bricks_draws_the_races_starts() {
         if std::env::var_os("M7_WORLD").is_none() {
             eprintln!("no bricks (M7_WORLD): skipped");
             return;
         }
         let mut bricks = crate::road_bricks_tests::on_the_coast().expect("the coast's bricks");
-        let r = road_course::here(&bricks).expect("the coast run on these bricks");
+        let races = road_course::here(&bricks);
+        assert_eq!(races.len(), crate::races::races().len(), "every race of the game is on these bricks");
         let w = bricks.world.clone().unwrap();
         let mut runs = crate::course_run::Runs::for_tests();
-        // (Far from the box, on the route.)
-        assert!(w.read_round(r.route.pts[1_000], &mut bricks.layout));
+        // (Far from the boxes, on a route.)
+        assert!(w.read_round(races[0].route.pts[1_000], &mut bricks.layout));
         crate::course_run::step(&mut runs, &mut bricks, false);
-        assert!(crate::course_run::built(&runs, Place::Coast));
-        let list = crate::challenge_list::list();
-        let entry = list.iter().find(|e| e.id == Place::Coast.key()).unwrap();
-        let here = crate::course_run::marks_here(&bricks, entry).expect("the entry's marks");
+        let here: Vec<_> = races
+            .iter()
+            .map(|r| {
+                assert!(crate::course_run::built(&runs, r.place));
+                let list = crate::challenge_list::list();
+                let entry = list.iter().find(|e| e.id == r.place.key()).unwrap();
+                crate::course_run::marks_here(&bricks, entry).expect("the entry's marks")
+            })
+            .collect();
 
         let mut world = World::new();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
-        let there = w.ready_within(r.box_at.0, BOX_GROUND);
+        let there = races.iter().any(|r| w.ready_within(r.box_at.0, BOX_GROUND));
         world.insert_resource(crate::SimRes(bricks));
         world.insert_resource(runs);
         let draw = world.register_system(world_starts);
@@ -989,26 +972,28 @@ mod tests {
         };
         world.run_system(draw).unwrap();
         assert_eq!(spots(&mut world).is_empty(), !there, "with its ground");
-        assert!(w.read_round(r.box_at.0, &mut world.resource_mut::<crate::SimRes>().0.layout));
-        world.run_system(draw).unwrap();
-        let [(place, at)] = spots(&mut world)[..] else {
-            panic!("one start");
-        };
-        assert_eq!((place, at), (Place::Coast, run_box(w.terrain.as_ref(), here.clone(), &r).mid));
-
-        let b = run_box(w.terrain.as_ref(), here, &r);
-        assert!((r.box_at.1 - b.yaw).abs() < 1e-3, "{} against {}", r.box_at.1, b.yaw);
-        let off = |p: [f64; 2], q: [f64; 3]| (p[0] - q[0]).hypot(p[1] - q[2]);
-        assert!(off(r.box_at.0, b.mid) < 0.01, "{:?} against {:?}", r.box_at.0, b.mid);
-        assert!(off(r.board.expect("a board"), b.board.expect("a board").0) < 0.01);
-        // The painted sides on the bricks' ground, over it by the paint's lift.
-        let m = crate::world::start_paint(&b.placed(Place::Coast), w.terrain.as_ref());
-        assert!(!m.pos.is_empty());
-        let o = crate::meshes::origin();
-        for v in &m.pos {
-            let q = [v[0] as f64 + o[0], v[2] as f64 + o[1]];
-            let up = v[1] as f64 - w.terrain.drawn_y(q);
-            assert!(up > 0.0 && up < 0.1, "{up} m over the ground at {q:?}");
+        for r in &races {
+            assert!(w.read_round(r.box_at.0, &mut world.resource_mut::<crate::SimRes>().0.layout));
+            world.run_system(draw).unwrap();
+        }
+        let drawn = spots(&mut world);
+        assert_eq!(drawn.len(), races.len());
+        for (r, m) in races.iter().zip(here) {
+            let b = drawn_box(w.terrain.as_ref(), m, r.board);
+            assert!(drawn.contains(&(r.place, b.mid)), "{:?}", r.place);
+            assert!((r.box_at.1 - b.yaw).abs() < 1e-3, "{} against {}", r.box_at.1, b.yaw);
+            let off = |p: [f64; 2], q: [f64; 3]| (p[0] - q[0]).hypot(p[1] - q[2]);
+            assert!(off(r.box_at.0, b.mid) < 0.01, "{:?} against {:?}", r.box_at.0, b.mid);
+            assert_eq!(r.board.map(|p| off(p, b.board.unwrap().0) < 0.01), r.board.map(|_| true));
+            // The painted sides on the bricks' ground, over it by the paint's lift.
+            let m = crate::world::start_paint(&b.placed(r.place), w.terrain.as_ref());
+            assert!(!m.pos.is_empty());
+            let o = crate::meshes::origin();
+            for v in &m.pos {
+                let q = [v[0] as f64 + o[0], v[2] as f64 + o[1]];
+                let up = v[1] as f64 - w.terrain.drawn_y(q);
+                assert!(up > 0.0 && up < 0.1, "{up} m over the ground at {q:?}");
+            }
         }
     }
 }
