@@ -3,9 +3,10 @@
 //! change under a run. Native builds only.
 //!
 //! Once a second the names, the sizes and the modification times of the folder's files are compared
-//! with those of the last reading. What reads is taken in, and the chunks shown are read again
-//! (`world_view`, by `overrides::generation`). That holds for the trees' models: a place, its model or what
-//! goes for it is read at the next start (`overrides::late`). A file that does not read keeps what is there and is said
+//! with those of the last reading. What reads is taken in, and the chunks shown are read again, each staying until
+//! the new one is there (`world_view`, by `overrides::generation`); the ground from far is built again only where its
+//! colours changed (`World::renew`). That holds for the trees' models and for the ground's colours by area: a place, its
+//! model, what goes for it or a kind of ground is read at the next start (`overrides::late`). A file that does not read keeps what is there and is said
 //! once: it is tried again when the folder changes again.
 
 use crate::{overrides, SimRes};
@@ -16,11 +17,11 @@ pub fn install(app: &mut App) {
 }
 
 #[derive(Resource, Default)]
-struct Watch {
+pub(crate) struct Watch {
     next_look: f64,
 }
 
-fn watch(mut w: ResMut<Watch>, sim: Res<SimRes>, time: Res<Time<Real>>) {
+pub(crate) fn watch(mut w: ResMut<Watch>, sim: Res<SimRes>, time: Res<Time<Real>>) {
     let now = time.elapsed_secs_f64();
     let Some(world) = sim.0.world.as_ref().filter(|_| now >= w.next_look) else {
         return;

@@ -35,6 +35,7 @@ use m7_scene::world::{Tile, WorldTerrain, TILE_LEVEL};
 use m7_scene::Scene;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -80,9 +81,29 @@ type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>, Vec<Ar
 /// A brick's exact ground and fixed obstacles, by its cell's id.
 pub type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
 
+/// A mid or far object in memory.
+#[derive(Clone)]
+pub struct Distant {
+    pub object: Arc<MeshObject>,
+    /// The look its ground was coloured with (`world_bricks::stamp`).
+    look: u64,
+    /// The overrides it is known to be of (`overrides::generation`, taken before they were asked): where that has moved,
+    /// whether its look still is the set's is to be found out (`World::renew`).
+    of: u32,
+}
+
 enum Done {
-    Mid(Cell, Result<Arc<MeshObject>, String>),
+    Mid(Cell, Result<Distant, String>),
+    /// A mid or far object that was in memory, looked at again after the overrides changed: built anew, or found to
+    /// have the set's look still.
+    Renewed(Cell, Result<Found, String>),
     Tile(Cell, Result<TileRead, String>),
+}
+
+enum Found {
+    Another(Distant),
+    /// The look it has, still the set's, and the overrides it was looked for in.
+    Same(u64, u32),
 }
 
 /// What is known and asked for.
@@ -106,6 +127,9 @@ struct Index {
     last: Vec<[f64; 2]>,
     /// A place whose ground is read and kept beside the car's (`World::keep_round`).
     ahead: Option<[f64; 2]>,
+    /// Not before then is the distant ground looked at again: a part of it could not be read [s since the world was
+    /// opened].
+    renew_from: f64,
 }
 
 /// An object that could not be read.
@@ -175,12 +199,15 @@ pub struct World {
     seas: Mutex<SeaCells>,
     pub terrain: Arc<WorldTerrain>,
     /// The far objects of every directory (a few dozen; each lists its mids).
-    pub fars: Vec<Arc<MeshObject>>,
+    pub fars: RwLock<Vec<Distant>>,
     /// The mid objects in memory (the view draws them; each lists its tiles).
-    pub mids: RwLock<HashMap<(u32, u32), Arc<MeshObject>>>,
+    pub mids: RwLock<HashMap<(u32, u32), Distant>>,
     index: Mutex<Index>,
     jobs: Mutex<Sender<Job>>,
     done: Mutex<Receiver<Done>>,
+    /// What a renewal gives its answers to (`renew`), and whether one is at work.
+    answers: Mutex<Sender<Done>>,
+    at_work: Arc<AtomicBool>,
     /// Objects asked for and no longer wanted before a loader came to them (level, i, j).
     dropped: Arc<Mutex<HashSet<(u8, u32, u32)>>>,
     /// When it was opened (the clock of the retries).
@@ -283,8 +310,16 @@ pub fn read_override(root: &Path, part: Part, file: &Listed) -> Result<Vec<u8>, 
 }
 
 /// The mid or far object of cell `c`, built from its coarse cells.
-fn read_distant(b: &Bricks, c: Cell) -> Result<Arc<MeshObject>, String> {
-    b.distant(c).map(Arc::new)
+fn read_distant(b: &Bricks, c: Cell) -> Result<Distant, String> {
+    let of = crate::overrides::generation();
+    let look = b.look();
+    Ok(Distant { object: Arc::new(b.distant_in(c, &look)?), look: crate::world_bricks::stamp(&look), of })
+}
+
+/// The object of cell `c` again, unless the set's look is still `had`, the one it was built with.
+fn look_at_again(b: &Bricks, c: Cell, had: u64) -> Result<Found, String> {
+    let of = crate::overrides::generation();
+    if crate::world_bricks::stamp(&b.look()) == had { Ok(Found::Same(had, of)) } else { read_distant(b, c).map(Found::Another) }
 }
 
 /// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
@@ -348,8 +383,8 @@ impl World {
 
     /// The far ground in memory, by its level-9 cells.
     #[cfg(test)]
-    pub fn far_objects(&self) -> impl Iterator<Item = &MeshObject> {
-        self.fars.iter().map(|o| &**o)
+    pub fn far_objects(&self) -> Vec<Arc<MeshObject>> {
+        self.fars.read().unwrap().iter().map(|d| d.object.clone()).collect()
     }
 
     /// Open area `area` of the world in `folder` (a version folder; None: `default_area`),
@@ -410,6 +445,7 @@ impl World {
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
         let jrx = Arc::new(Mutex::new(jrx));
+        let answers = Mutex::new(dtx.clone());
         let dropped: Arc<Mutex<HashSet<(u8, u32, u32)>>> = Arc::default();
         for _ in 0..WORKERS {
             let (jrx, dtx, b, dropped) = (jrx.clone(), dtx.clone(), region.clone(), dropped.clone());
@@ -443,11 +479,13 @@ impl World {
             face,
             seas: Mutex::new(seas),
             terrain: Arc::new(WorldTerrain::new(frame)),
-            fars,
+            fars: RwLock::new(fars),
             mids: RwLock::new(HashMap::new()),
             index: Mutex::new(Index::default()),
             jobs: Mutex::new(jtx),
             done: Mutex::new(drx),
+            answers,
+            at_work: Arc::default(),
             dropped,
             opened: std::time::Instant::now(),
             retry,
@@ -470,7 +508,7 @@ impl World {
         };
         for (c, r) in got {
             match r {
-                Ok(o) => _ = w.mids.write().unwrap().insert((c.i, c.j), o),
+                Ok(o) => w.keep_distant(c, o),
                 Err(e) => again(c, e)?,
             }
         }
@@ -491,7 +529,7 @@ impl World {
             w.root.display(),
             w.area,
             dirs.len(),
-            w.fars.len(),
+            w.fars.read().unwrap().len(),
             w.mids.read().unwrap().len(),
             w.terrain.loaded().len(),
             if round.is_some() { "the place" } else { "the start" },
@@ -524,7 +562,7 @@ impl World {
     fn wanted_mids(&self, p: [f64; 2]) -> Vec<Cell> {
         let lvl = crate::world_bake::MID_LEVEL;
         let mut out = Vec::new();
-        for far in &self.fars {
+        for far in self.fars.read().unwrap().iter().map(|d| &d.object) {
             for (mc, &sum) in far.cell.children(lvl - far.cell.level).zip(&far.kids) {
                 if sum != 0 && dist_to(&self.frame, mc, p) <= MID_WANT {
                     out.push(mc);
@@ -541,7 +579,7 @@ impl World {
         for c in self.terrain.cells_near(p[0], p[1], TILE_WANT) {
             let m = c.parent(crate::world_bake::MID_LEVEL);
             let Some(mid) = mids.get(&(m.i, m.j)) else { continue };
-            if mid.kids.get(child_index(m, c)).is_some_and(|&s| s != 0) {
+            if mid.object.kids.get(child_index(m, c)).is_some_and(|&s| s != 0) {
                 out.push(c);
             }
         }
@@ -704,6 +742,8 @@ impl World {
         // (a mid object read lists tiles not known before: they are asked for at once, or a
         // car standing still where no mid was in memory would wait for them for ever)
         let mut mid_read = false;
+        // (asked before its answers are taken: when it has ended, all of them are there)
+        let at_work = self.at_work.load(Ordering::Acquire);
         let done: Vec<Done> = self.done.lock().unwrap().try_iter().collect();
         let now = self.now();
         let retry_due;
@@ -716,12 +756,26 @@ impl World {
                         idx.mid_pending.remove(&(c.i, c.j));
                         match r {
                             Ok(o) => {
-                                self.mids.write().unwrap().insert((c.i, c.j), o);
+                                self.keep_distant(c, o);
                                 idx.failed.remove(&(c.level, c.i, c.j));
                                 mid_read = true;
                             }
                             Err(e) => self.failed(&mut idx, c, e, now),
                         }
+                    }
+                    Done::Renewed(c, Ok(Found::Another(o))) => self.put_again(c, |d| {
+                        if d.of <= o.of {
+                            *d = o;
+                        }
+                    }),
+                    Done::Renewed(c, Ok(Found::Same(look, of))) => self.put_again(c, |d| {
+                        if d.look == look {
+                            d.of = of;
+                        }
+                    }),
+                    Done::Renewed(c, Err(e)) => {
+                        bevy::log::warn!("world: {e}: the ground from far of cell {} keeps its colours for now", c.token());
+                        idx.renew_from = now + RETRY_EVERY;
                     }
                     Done::Tile(c, r) => {
                         self.dropped.lock().unwrap().remove(&(c.level, c.i, c.j));
@@ -744,6 +798,9 @@ impl World {
             // standing still, held by it)
             retry_due = idx.failed.values().any(|f| f.next <= now);
         }
+        if !at_work {
+            self.renew(ps, now);
+        }
         if changed {
             let t0 = std::time::Instant::now();
             for b in new_placed {
@@ -761,6 +818,68 @@ impl World {
             self.look_round(ps);
         }
         changed
+    }
+
+    /// Keeps a mid or far object. One that was begun under overrides older than those of the one there is dropped; where
+    /// none is there it is kept all the same, since its tiles must be known, and is renewed after (`renew`).
+    fn keep_distant(&self, c: Cell, o: Distant) {
+        let mut mids = self.mids.write().unwrap();
+        match mids.get_mut(&(c.i, c.j)) {
+            Some(d) if d.of > o.of => {}
+            Some(d) => *d = o,
+            None => _ = mids.insert((c.i, c.j), o),
+        }
+    }
+
+    /// Changes the mid or far object of cell `c` in its place, if it still is in memory.
+    fn put_again(&self, c: Cell, change: impl FnOnce(&mut Distant)) {
+        if c.level == crate::world_bake::MID_LEVEL {
+            self.mids.write().unwrap().get_mut(&(c.i, c.j)).map(change);
+        } else {
+            self.fars.write().unwrap().iter_mut().find(|d| d.object.cell == c).map(change);
+        }
+    }
+
+    /// Whether some of the distant ground in memory may be of overrides that are no longer the set's.
+    pub fn renewing(&self) -> bool {
+        let now = crate::overrides::generation();
+        self.mids.read().unwrap().values().any(|d| d.of != now) || self.fars.read().unwrap().iter().any(|d| d.of != now)
+    }
+
+    /// After the overrides changed, the mid and far objects in memory are looked at again, the nearest first, by a thread of
+    /// their own, so that no tile waits for them; those whose ground has another look by now are built anew, and each takes
+    /// the place of the one there when it comes (`pump_round`). Here nothing is asked but whether the overrides moved: to
+    /// ask them can take as long as an address takes to answer.
+    fn renew(&self, ps: &[[f64; 2]], now: f64) {
+        let moved = crate::overrides::generation();
+        let old = |d: &Distant| (d.of != moved).then_some((d.object.cell, d.look));
+        let mut all: Vec<(Cell, u64)> = self.mids.read().unwrap().values().filter_map(old).collect();
+        all.extend(self.fars.read().unwrap().iter().filter_map(old));
+        if all.is_empty() || now < self.index.lock().unwrap().renew_from {
+            return;
+        }
+        let dist = |c: Cell| ps.iter().map(|&p| dist_to(&self.frame, c, p)).fold(f64::INFINITY, f64::min);
+        all.sort_by(|a, b| b.0.level.cmp(&a.0.level).then(dist(a.0).total_cmp(&dist(b.0))));
+        self.at_work.store(true, Ordering::Release);
+        let (tx, b, at_work) = (self.answers.lock().unwrap().clone(), self.region.clone(), self.at_work.clone());
+        std::thread::spawn(move || {
+            // (however it ends)
+            struct Ends(Arc<AtomicBool>);
+            impl Drop for Ends {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::Release);
+                }
+            }
+            let _ends = Ends(at_work);
+            for (c, had) in all {
+                let found = look_at_again(&b, c, had);
+                let failed = found.is_err();
+                // (the world was left, or its address does not answer: the others would not come either)
+                if tx.send(Done::Renewed(c, found)).is_err() || failed {
+                    return;
+                }
+            }
+        });
     }
 
     /// The ground round `p` too is read and kept from now on, wherever the car is; None: the
@@ -922,10 +1041,10 @@ impl World {
             }
             let m = c.parent(crate::world_bake::MID_LEVEL);
             match mids.get(&(m.i, m.j)) {
-                Some(mid) => mid.kids.get(child_index(m, c)).is_none_or(|&s| s == 0),
+                Some(mid) => mid.object.kids.get(child_index(m, c)).is_none_or(|&s| s == 0),
                 // (no mid there: either beyond the world, or not read yet; a far object
                 // lists the mids that exist)
-                None => !self.fars.iter().any(|f| f.cell.contains(m) && f.kids.get(child_index(f.cell, m)).is_some_and(|&s| s != 0)),
+                None => !self.fars.read().unwrap().iter().map(|d| &d.object).any(|f| f.cell.contains(m) && f.kids.get(child_index(f.cell, m)).is_some_and(|&s| s != 0)),
             }
         })
     }
@@ -1278,6 +1397,115 @@ pub(crate) mod tests {
         y > h && y < h + 2.0
     }
 
+    /// How many corners of the distant ground of `o` are in a shade of the channel `k` alone, and how many of the rest are no
+    /// skirt's.
+    fn shades(o: &MeshObject, k: usize) -> [usize; 2] {
+        let skirt = m7_scene::picture::quantise_colour(crate::road_view::SKIRT);
+        o.parts.iter().filter(|p| p.group == 0).flat_map(|p| &p.col).filter(|c| **c != skirt).fold([0; 2], |[n, m], c| {
+            let is = (0..3).all(|j| if j == k { c[j] >= 236 } else { c[j] == 0 });
+            [n + is as usize, m + !is as usize]
+        })
+    }
+
+    /// The made-up country with an area over all of it, in this colour, driven at its first village.
+    fn coloured(name: &str, rgb: &str) -> (std::path::PathBuf, World, [f64; 2]) {
+        use crate::world_bricks::area_look_tests::{all_of, put};
+        let root = crate::landmarks::tests::country_with_mill(name, [-760.0, 90.0], "Ground", &[]);
+        put(&root, "all.ron", &all_of(rgb));
+        let w = World::open(&root, None).unwrap();
+        let p = [w.directory.start[0], w.directory.start[1]];
+        (root, w, p)
+    }
+
+    /// The middle and the far ground have an area's colour as the near ground has. (The area ends inside the far cells.)
+    #[test]
+    fn the_distant_ground_has_the_areas_colour() {
+        let (root, w, _) = coloured("look-far", "FF0000");
+        let mids: Vec<_> = w.mids.read().unwrap().values().map(|d| d.object.clone()).collect();
+        assert!(!mids.is_empty() && !w.fars.read().unwrap().is_empty());
+        for o in &mids {
+            let [red, other] = shades(o, 0);
+            assert!(red > 1000 && other == 0, "{}: {red} and {other}", o.cell.token());
+        }
+        let fars: Vec<_> = w.far_objects().iter().map(|o| shades(o, 0)).collect();
+        assert!(fars.iter().any(|n| n[0] > 100 && n[1] > 100), "{fars:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A changed colour renews the distant ground in its place: no middle or far view goes before the new one is there, the
+    /// ground round the car is ready all the while, and the tiles stay.
+    #[test]
+    fn a_changed_colour_renews_the_distant_ground_in_place() {
+        use crate::world_bricks::area_look_tests::{all_of, put};
+        let (root, w, p) = coloured("look-far-changed", "FF0000");
+        let mut layout = w.layout();
+        let now = |w: &World| -> Vec<(Cell, Arc<MeshObject>)> {
+            let mut all: Vec<_> = w.mids.read().unwrap().values().map(|d| d.object.clone()).chain(w.far_objects()).map(|o| (o.cell, o)).collect();
+            all.sort_by_key(|o| o.0);
+            all
+        };
+        let settle = |w: &World, layout: &mut Layout, done: &dyn Fn(&World) -> bool| {
+            let t0 = std::time::Instant::now();
+            loop {
+                w.pump(p, layout);
+                if done(w) {
+                    return;
+                }
+                assert!(t0.elapsed().as_secs() < WAIT_S, "not done");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        settle(&w, &mut layout, &|w| w.mids_near(p) && w.wanted_tiles(p).iter().all(|c| w.terrain.has(*c)) && !w.renewing());
+        let (before, tiles) = (now(&w), w.wanted_tiles(p));
+        let held: Vec<_> = tiles.iter().map(|c| w.tile(*c).unwrap()).collect();
+        // (what changes nothing of the ground's colours builds nothing again)
+        crate::overrides::tests::round_model(&root, [0.8, 0.0, 0.8, 1.0]);
+        assert_eq!(crate::overrides::look_again(&root), Ok(true));
+        settle(&w, &mut layout, &|w| !w.renewing());
+        assert!(now(&w).iter().zip(&before).all(|(a, b)| Arc::ptr_eq(&a.1, &b.1)), "a tree's model alone changed");
+        put(&root, "all.ron", &all_of("0000FF"));
+        assert_eq!(crate::overrides::look_again(&root), Ok(true));
+        settle(&w, &mut layout, &|w| {
+            let all = now(w);
+            assert!(w.ready_near(p) && w.wanted_tiles(p) == tiles && all.iter().map(|o| o.0).eq(before.iter().map(|o| o.0)));
+            !w.renewing()
+        });
+        for (o, old) in now(&w).iter().zip(&before) {
+            let ([blue, _], [red, _], [was, _]) = (shades(&o.1, 2), shades(&o.1, 0), shades(&old.1, 0));
+            assert!(!Arc::ptr_eq(&o.1, &old.1) && red == 0 && blue == was, "{}", o.0.token());
+        }
+        assert!(tiles.iter().zip(&held).all(|(c, t)| Arc::ptr_eq(&w.tile(*c).unwrap(), t)), "a tile was read again");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A middle view begun under the look before, that arrives late: dropped where a newer one is, kept where none is
+    /// (its tiles must be known) and renewed after.
+    #[test]
+    fn a_mid_begun_under_the_look_before_is_dropped() {
+        use crate::world_bricks::area_look_tests::{all_of, put};
+        let (root, w, p) = coloured("look-far-late", "FF0000");
+        let cell = w.wanted_mids(p)[0];
+        let key = (cell.i, cell.j);
+        let late = read_distant(&w.region, cell).unwrap();
+        put(&root, "all.ron", &all_of("0000FF"));
+        assert_eq!(crate::overrides::look_again(&root), Ok(true));
+        let new = read_distant(&w.region, cell).unwrap();
+        w.keep_distant(cell, new.clone());
+        w.keep_distant(cell, late.clone());
+        let there = || w.mids.read().unwrap().get(&key).map(|d| d.object.clone());
+        assert!(Arc::ptr_eq(&there().unwrap(), &new.object));
+        w.mids.write().unwrap().remove(&key);
+        w.keep_distant(cell, late.clone());
+        assert!(Arc::ptr_eq(&there().unwrap(), &late.object));
+        let (mut layout, t0) = (w.layout(), std::time::Instant::now());
+        while shades(&there().unwrap(), 2)[0] == 0 {
+            assert!(t0.elapsed().as_secs() < WAIT_S, "not renewed");
+            w.pump(p, &mut layout);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// The far world opened at its start, then asked for the ground at the other end,
     /// beyond `MID_WANT` of the start (`--at` far from the start, or a jump): no mid there
     /// is in memory at the first look round, so the tiles must be asked for when the mid
@@ -1286,7 +1514,7 @@ pub(crate) mod tests {
     fn a_far_jump_reads_the_ground_there() {
         let far = far_world();
         let w = World::open(&far.root, None).unwrap();
-        assert!(w.fars.len() >= 2, "{}", w.fars.len());
+        assert!(w.far_objects().len() >= 2, "{}", w.far_objects().len());
         assert!(w.terrain.has(far.tiles[0]) && !w.terrain.has(far.tiles[1]));
         assert!(w.wanted_tiles(far.there).is_empty(), "a mid object there is in memory");
         let mut layout = w.layout();
@@ -1675,7 +1903,7 @@ pub(crate) mod tests {
                 v.sort();
                 v
             };
-            assert_eq!(sorted(w.fars.iter().map(|o| o.cell).collect()), sorted(own.far_cells().into_iter().map(|c| c.0).collect()));
+            assert_eq!(sorted(w.far_objects().iter().map(|o| o.cell).collect()), sorted(own.far_cells().into_iter().map(|c| c.0).collect()));
             assert_eq!(w.tile(tile).expect("the tile at its start, in memory").cell, tile);
             // (the tiles of its bricks alone, none beyond the reach; a tile whose corner alone
             // comes within it may be left out: the game looks for them every 200 m)

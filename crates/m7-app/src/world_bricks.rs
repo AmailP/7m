@@ -99,7 +99,7 @@ pub struct Drawn {
 }
 
 /// Tells the look a picture's ground was coloured with from another; 0 for none.
-fn stamp(look: &Option<Arc<AreaLook>>) -> u64 {
+pub(crate) fn stamp(look: &Option<Arc<AreaLook>>) -> u64 {
     look.as_ref().map_or(0, |l| l.stamp())
 }
 
@@ -660,12 +660,17 @@ impl Bricks {
     /// (`world_bake::distant_object`): its ground
     /// from the 16 m far field and the panorama, its children listed by identity.
     pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
+        self.distant_in(c, &self.look())
+    }
+
+    /// The same with its ground in the colours of `look`.
+    pub(crate) fn distant_in(&self, c: Cell, look: &Option<Arc<AreaLook>>) -> Result<MeshObject, String> {
         let (kind, cell, patch, kid) = if c.level == MID_LEVEL { (Kind::Mid, MID_CELL, CHUNK_LEVEL, TILE_LEVEL) } else { (Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL) };
         let road = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * cell))?;
         let land = world_bake::Land { road: &road, cell, gaps: true };
         let lakes = (kind == Kind::Far).then(|| world_bake::lakes_from(&road, world_bake::build_origin(&self.frame, c)));
         let kids = c.children(kid - c.level).map(|k| self.identity(k)).collect();
-        Ok(world_bake::distant_object(&land, &self.frame, c, kind, patch, lakes.as_ref(), kids))
+        Ok(road_view::with_area_look(look.clone(), || world_bake::distant_object(&land, &self.frame, c, kind, patch, lakes.as_ref(), kids)))
     }
 
     /// The level-11 cells of the folder's bricks (where its 2 m ground is).

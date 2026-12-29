@@ -66,14 +66,14 @@ fn without_a_look_the_ground_is_as_it_was() {
 
 /// A places' file of one area over the whole brick, with every kind of ground, the slopes' green and the steep earth in
 /// this colour, whole.
-fn all_of(rgb: &str) -> String {
+pub(crate) fn all_of(rgb: &str) -> String {
     use crate::area_look::tests::{entry, square, text};
     let colours: Vec<String> = m7_scene::placed::Tone::ALL.iter().map(|t| format!("{:?}: {rgb:?}", t.name())).collect();
     text(&[entry("all", &colours.join(", "), 0.0, &square([0.0; 2], 6000.0))])
 }
 
 /// Puts a file of our own part into the set at `root`.
-fn put(root: &Path, file: &str, text: &str) {
+pub(crate) fn put(root: &Path, file: &str, text: &str) {
     let ours = root.join("overrides/ours");
     std::fs::create_dir_all(&ours).unwrap();
     std::fs::write(ours.join(file), text).unwrap();
@@ -154,5 +154,35 @@ fn an_area_elsewhere_gives_a_region_no_look() {
     put(&root, "far.ron", &text(&[entry("far", "\"rock\": \"FF0000\"", 0.0, &far)]));
     let b = Bricks::open_uncached(&root).unwrap();
     assert!(b.look().is_none() && !b.overrides().look.is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Another colour changes nothing but the colour: the same triangles, and in each, on the slopes too, as much of the one as
+/// there was of the other, the rest (the ochre of the hillsides, the terraces' walls) as it was. (Colours that no shade takes
+/// over the brightest there is.)
+#[test]
+fn one_colour_for_another_changes_nothing_else() {
+    let root = striped("look-exchanged");
+    put(&root, "all.ron", &all_of("C00000"));
+    let b = Bricks::open_uncached(&root).unwrap();
+    for low in [false, true] {
+        put(&root, "all.ron", &all_of("C00000"));
+        let _ = crate::overrides::look_again(&root);
+        let red = drawn_tile(&b, low);
+        put(&root, "all.ron", &all_of("0000C0"));
+        assert_eq!(crate::overrides::look_again(&root), Ok(true));
+        let blue = drawn_tile(&b, low);
+        let (mut mixed, mut all) = (0, 0);
+        for (p, q) in red.iter().zip(&blue).flat_map(|(p, q)| p.parts.iter().zip(&q.parts)) {
+            assert!(p.group == q.group && p.pos == q.pos && p.nor == q.nor);
+            for (c, d) in p.col.iter().zip(&q.col) {
+                let [r, g, b] = [0, 1, 2].map(|k| c[k] as i32 - d[k] as i32);
+                assert!(g.abs() <= 1 && (r + b).abs() <= 2 && r >= 0, "group {}: {c:?} and {d:?}", p.group);
+                all += (r > 0) as usize;
+                mixed += (r > 0 && c[1] > 2) as usize;
+            }
+        }
+        assert!(all > 10_000 && mixed > 1000 && mixed < all, "low {low}: {mixed} of {all}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
