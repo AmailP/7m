@@ -180,6 +180,25 @@ pub struct Records<'r> {
     pub clear: &'r [Vec<[f64; 2]>],
 }
 
+/// What of ours says which trees grow in and round a brick, in its frame ([`Base::with_trees`]). Without it they are the
+/// tops of the lidar, their kinds by chance.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trees {
+    /// The areas, the largest first: of those that have a say in a tree the last has it, whole.
+    pub areas: Vec<TreeArea>,
+}
+
+/// The shares of the kinds of tree in an outline (`crate::tree_rules::Area`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeArea {
+    /// Kinds and their shares, of 1.
+    pub shares: Vec<(u8, f64)>,
+    /// Whether it has a say outside woods too.
+    pub any: bool,
+    /// Corners in turn [m].
+    pub outline: Vec<[f64; 2]>,
+}
+
 /// The cells within a brick's margin of a square: those that hold a part of its piece.
 fn holders(c: Cell, q: Square) -> BTreeSet<Cell> {
     let f = m7_osm_format::frame_of(c);
@@ -219,6 +238,7 @@ pub struct Base {
     kept: (Vec<Wall>, held::Mapped),
     /// [`Records::clear`].
     clear: Vec<Vec<[f64; 2]>>,
+    trees: Trees,
 }
 
 impl Base {
@@ -251,7 +271,13 @@ impl Base {
         let town = things::town(&map, plan.houses(), &land);
         let kept = things::walls(&map, &standing, &mut land, &roads, town);
         seat::found(&mut houses, &land);
-        Base { c, map, plan, land, roads, houses, mouths, kept, clear: r.clear.to_vec() }
+        Base { c, map, plan, land, roads, houses, mouths, kept, clear: r.clear.to_vec(), trees: Trees::default() }
+    }
+
+    /// With what of ours says which trees grow there. Only the brick's own scene has trees, so whoever asks for its
+    /// junctions alone needs none.
+    pub fn with_trees(self, trees: Trees) -> Base {
+        Base { trees, ..self }
     }
 
     /// What the lidar shows in a town and the map does not have: a list to read, nothing drawn follows from it.
@@ -313,7 +339,7 @@ impl Base {
         s.walls = clear.walls(holding, false);
         s.walls.extend(clear.walls(mapped, true));
         s.cover = things::cover(map, &land);
-        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls, &self.clear);
+        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls, &self.clear, &self.trees);
         s.walls.extend(clear.walls(roads.walls(), false));
         s.walls.extend(clear.walls(things::bollards(map, &land, &roads, &plan), false));
         (s.railway, s.minor, s.scenery) = things::lines(map, &land, &roads, &self.mouths);

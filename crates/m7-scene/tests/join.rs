@@ -13,8 +13,8 @@ use on_paving::{crossings, standing};
 use m7_open_format::{frame_of, Area, Far, Ground, House, Nodes, Step, Top, NODE};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
-use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Wall, NO_SEA};
-use m7_scene::join::{self, Records, Rim};
+use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Tree, Wall, NO_SEA};
+use m7_scene::join::{self, Records, Rim, TreeArea, Trees};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
 
@@ -2712,4 +2712,167 @@ fn an_open_house_across_the_street_does_not_dig_away_the_bank_below_it() {
     for (x, z) in (190..=222).flat_map(|x| [3.0, 4.5, 5.0, 6.0, 7.0, 8.4].map(|z| (m[0] + x as f64, m[1] + z))) {
         assert!((a.ground_at(x, z) - b.ground_at(x, z)).abs() < 0.01, "{:.0}, {:.1}: {} and {} without the house", x - m[0], z - m[1], a.ground_at(x, z), b.ground_at(x, z));
     }
+}
+
+/// A place for trees, in metres east and south of the brick's middle: woods to the west (x under 0) and a meadow to the
+/// east, both with tops every 12 m, 4 to 19 m high, and bushes between them; a road through both along z = 0, a house at (60, 60),
+/// an orchard far to the south, and something flat and high the map does not have, far to the north.
+fn grove() -> (Brick, Ground) {
+    let m = middle(cell());
+    let at = |p: P2| [m[0] + p[0], m[1] + p[1]];
+    let of = |kind: u8, a: P2, b: P2| Land { kind, tags: Tags::default(), rings: vec![ring(at(a), at(b))] };
+    let map = Brick {
+        roads: vec![road(at([-200.0, 0.0]), 400)],
+        houses: vec![Line { id: 1, kind: m7_osm_format::house::HOUSE, pts: ring(at([55.0, 55.0]), at([65.0, 65.0])), ..Default::default() }],
+        land: vec![of(land::TREES, [-150.0, -150.0], [0.0, 150.0]), of(land::GRASS, [0.0, -150.0], [150.0, 150.0]), of(land::ORCHARD, [-60.0, 200.0], [60.0, 260.0])],
+        ..Default::default()
+    };
+    let grown = move |p: P2| (-60.0..60.0).contains(&(p[0] - m[0])) && (-260.0..-200.0).contains(&(p[1] - m[1]));
+    let mut g = ground(cell(), |_| Some(20.0), move |p| if grown(p) { 6.0 } else { 0.0 }, move |p| grown(p).then_some(26.0));
+    let node = m.map(|v| (v / NODE) as i64);
+    let one = |i: i64, k: i64, dm: u32, low: bool| Top { k: node[1] + k, i: node[0] + i, dm, low };
+    g.tops = (-12..12).flat_map(|k| (-12..12).map(move |i| (i, k))).flat_map(|(i, k)| [one(6 * i, 6 * k, 40 + ((i * 7 + k * 13).rem_euclid(16) * 10) as u32, false), one(6 * i + 3, 6 * k + 3, 15, true)]).collect();
+    (map, g)
+}
+
+/// Counts of the kinds, by number.
+fn kinds(s: &Scene) -> [usize; 10] {
+    std::array::from_fn(|k| s.trees.iter().filter(|t| t.kind as usize == k).count())
+}
+
+/// Without rules and lists the trees are those there were before either was known (30 December 2026): how many of
+/// each kind everywhere, and to the bit where they were recorded.
+#[test]
+fn without_rules_the_trees_are_those_of_before() {
+    let (map, g) = grove();
+    let s = joined(&map, &g);
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for t in &s.trees {
+        for v in [t.p[0].to_bits(), t.p[1].to_bits(), t.p[2].to_bits(), t.height.to_bits(), t.kind as u32] {
+            h = (h ^ u64::from(v)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    assert_eq!(kinds(&s), [609, 77, 28, 573, 257, 0, 0, 0, 0, 0]);
+    assert!(!cfg!(all(target_os = "macos", target_arch = "aarch64")) || h == 0xd9f7_8220_0818_fd89, "{h:#x}");
+}
+
+/// The grove's scene with these trees of ours.
+fn planted(trees: Trees) -> Scene {
+    let (map, g) = grove();
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] }).with_trees(trees);
+    let (edge, inner) = (b.edge(), b.inner());
+    b.scene(inner, &[&edge])
+}
+
+/// A box about the brick's middle as an outline.
+fn boxed(a: P2, b: P2) -> Vec<P2> {
+    let m = middle(cell());
+    [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].map(|p| [m[0] + p[0], m[1] + p[1]]).to_vec()
+}
+
+fn shares(shares: &[(u8, f64)], any: bool, outline: Vec<P2>) -> TreeArea {
+    TreeArea { shares: shares.to_vec(), any, outline }
+}
+
+/// Each tree of the grove with what it was without the areas; its place from the brick's middle.
+fn beside_todays(areas: Vec<TreeArea>) -> Vec<(P2, Tree, Tree)> {
+    let (map, g) = grove();
+    let (today, s) = (joined(&map, &g), planted(Trees { areas, ..Default::default() }));
+    let m = middle(cell());
+    assert_eq!(today.trees.len(), s.trees.len());
+    let all = today.trees.iter().zip(&s.trees).map(|(a, b)| {
+        assert_eq!((a.p, a.height), (b.p, b.height), "an area moves no tree");
+        ([a.p[0] as f64 - m[0], a.p[2] as f64 - m[1]], *a, *b)
+    });
+    // (not by the edge of the woods, where the ground's kind is one or the other)
+    all.filter(|t| t.0[0].abs() > 4.0).collect()
+}
+
+/// In an area the tall trees in woods have its kinds; the bushes, the meadow's trees and those outside stay.
+#[test]
+fn an_area_gives_the_tall_trees_of_its_woods_their_kind() {
+    let all = beside_todays(vec![shares(&[(6, 1.0)], false, boxed([-150.0, -150.0], [150.0, -1.0]))]);
+    let mine = |p: P2, t: &Tree| p[0] < 0.0 && (-150.0..-1.0).contains(&p[1]) && t.kind < 3;
+    assert!(all.iter().filter(|(p, a, _)| mine(*p, a)).count() > 50);
+    for (p, a, b) in &all {
+        assert_eq!(b.kind, if mine(*p, a) { 6 } else { a.kind }, "{p:?}");
+    }
+}
+
+/// `any`: the trees of its meadows too. (What grows where the map has nothing is no top: it stays round.)
+#[test]
+fn an_area_may_have_a_say_whatever_the_ground_is() {
+    let all = beside_todays(vec![shares(&[(6, 1.0)], true, boxed([-150.0, -400.0], [150.0, -1.0]))]);
+    let grown = |p: P2| p[1] < -190.0;
+    assert!(all.iter().filter(|t| grown(t.0)).count() > 20 && all.iter().filter(|t| t.0[0] > 0.0 && t.2.kind == 6).count() > 50);
+    for (p, a, b) in &all {
+        let mine = p[1] < -1.0 && a.kind < 3 && !grown(*p);
+        assert_eq!(b.kind, if mine { 6 } else { a.kind }, "{p:?}");
+    }
+}
+
+/// Of areas that lie over each other the last has the word, whole: it is given the smallest last.
+#[test]
+fn the_smaller_area_has_the_word() {
+    let small = boxed([-100.0, -100.0], [-20.0, -20.0]);
+    let all = beside_todays(vec![shares(&[(6, 1.0)], false, boxed([-150.0, -150.0], [150.0, 150.0])), shares(&[(2, 0.5)], false, small)]);
+    let inside = |p: P2| (-100.0..-20.0).contains(&p[0]) && (-100.0..-20.0).contains(&p[1]);
+    let mut of = [0; 10];
+    for (p, a, b) in all.iter().filter(|t| t.0[0] < 0.0 && t.0[1].abs() < 150.0 && t.1.kind < 3) {
+        if inside(*p) {
+            of[b.kind as usize] += 1;
+        } else {
+            assert_eq!(b.kind, 6, "{p:?} was {}", a.kind);
+        }
+    }
+    assert!(of[6] == 0 && of[2] > 10 && of[0] > 0 && of[1] > 0, "{of:?}");
+    // One of woods alone takes nothing from a larger one in the meadow, where it has no say.
+    let all = beside_todays(vec![shares(&[(6, 1.0)], true, boxed([-150.0, -150.0], [150.0, 150.0])), shares(&[(2, 1.0)], false, boxed([-100.0, -100.0], [100.0, 100.0]))]);
+    let near = |p: P2| p[0].abs() < 99.0 && p[1].abs() < 99.0;
+    for (p, a, b) in all.iter().filter(|t| t.1.kind < 3 && near(t.0)) {
+        assert_eq!(b.kind, if p[0] < 0.0 { 2 } else { 6 }, "{p:?} was {}", a.kind);
+    }
+}
+
+/// Two bricks side by side in a wood of tall tops, each with its own ground and the rim of the other's, and the
+/// trees of ours that both are given; (their line's place, their scenes)
+fn both(trees: &Trees) -> (P2, [Scene; 2]) {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let map = Brick { land: vec![Land { kind: land::TREES, tags: Tags::default(), rings: vec![ring([x - 200.0, z - 200.0], [x + 200.0, z + 200.0])] }], ..Default::default() };
+    let parts = shared(&[a, other], &map);
+    let maps = [(a, &parts[0]), (other, &parts[1])];
+    let f = frame_of(a);
+    let of = |c: Cell| {
+        let mut g = ground(c, |_| Some(20.0), |_| 0.0, |_| None);
+        let node = [x, z].map(|v| (v / NODE).round() as i64);
+        let all = (-20..20).flat_map(|k| (-20..20).map(move |i| Top { k: node[1] + 5 * k, i: node[0] + 5 * i, dm: 120, low: false }));
+        g.tops = all.filter(|t| f.cell(t.i as f64 * NODE, t.k as f64 * NODE, c.level) == c).collect();
+        g
+    };
+    let grounds = [a, other].map(of);
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let scene = |n: usize| {
+        let b = join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] }).with_trees(trees.clone());
+        let (edge, inner) = (b.edge(), b.inner());
+        b.scene(inner, &[&edge])
+    };
+    ([x, z], [scene(0), scene(1)])
+}
+
+/// The trees of a scene within `by` metres of the line x, in an order of their own.
+fn at_the_line(s: &Scene, x: f64, by: f64) -> Vec<Tree> {
+    let mut v: Vec<Tree> = s.trees.iter().filter(|t| (t.p[0] as f64 - x).abs() < by).copied().collect();
+    v.sort_by(|a, b| a.p.partial_cmp(&b.p).unwrap());
+    v
+}
+
+#[test]
+fn a_tree_by_the_line_between_two_bricks_has_one_kind_in_both() {
+    let ([x, z], _) = east_side(cell());
+    let mine = vec![[x - 90.0, z - 60.0], [x + 90.0, z - 60.0], [x + 70.0, z + 80.0], [x - 90.0, z + 40.0]];
+    let (_, [a, b]) = both(&Trees { areas: vec![shares(&[(2, 0.3), (6, 0.3)], false, mine)], ..Default::default() });
+    let (a, b) = (at_the_line(&a, x, 40.0), at_the_line(&b, x, 40.0));
+    assert!(a.len() > 200 && a.iter().filter(|t| t.kind == 6).count() > 20);
+    assert_eq!(a, b);
 }

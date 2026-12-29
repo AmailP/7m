@@ -8,6 +8,7 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
+use super::{TreeArea, Trees};
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
 use crate::format::{prop, Behind, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
@@ -1398,10 +1399,52 @@ const EDGE: f64 = 1.0;
 const EVERY: i64 = 3;
 const MOST: f32 = 8.0;
 
+/// The kind of a top by its draw `r` (0 to 1): of an area's `shares`, by the kinds' numbers, and for what these leave of 1 the
+/// kinds of the `default` that the area does not name, in the default's order and in its proportions. Where none of those is
+/// left the shares are all there is, made to sum to 1; an area with no share leaves the default.
+fn kind_of(default: &[(u8, f64)], shares: &[(u8, f64)], r: f64) -> u8 {
+    let left: f64 = default.iter().filter(|d| shares.iter().all(|s| s.0 != d.0)).map(|d| d.1).sum();
+    let own: f64 = shares.iter().map(|s| s.1).sum();
+    let (of_own, of_left) = match (own > 0.0, left > 0.0) {
+        (_, true) => (1.0, (1.0 - own).max(0.0) / left),
+        (true, false) => (1.0 / own, 0.0),
+        (false, false) => return kind_of(default, &[], r),
+    };
+    let rest = default.iter().filter(|d| shares.iter().all(|s| s.0 != d.0)).map(|d| (d.0, d.1 * of_left));
+    let (mut to, mut last) = (0.0, 0);
+    for (kind, share) in shares.iter().map(|s| (s.0, s.1 * of_own)).chain(rest).filter(|s| s.1 > 0.0) {
+        to += share;
+        last = kind;
+        if r < to {
+            break;
+        }
+    }
+    // (the last of them has what the last bits of the sum leave)
+    last
+}
+
+/// An outline as a brick's places ask it: its sides alone that a place of the box [x0, x1, z0, z1] has to its east,
+/// or one up to a node outside it (a tree stands a little off its node: `Win::nearest` takes it from half a node outside).
+struct Ring(Vec<[P2; 2]>);
+
+impl Ring {
+    fn over(ring: &[P2], b: [f64; 4]) -> Ring {
+        let b = [b[0] - NODE, b[1] + NODE, b[2] - NODE, b[3] + NODE];
+        let sides = (0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()]]);
+        Ring(sides.filter(|[p, q]| p[1].min(q[1]) <= b[3] && p[1].max(q[1]) >= b[2] && p[0].max(q[0]) >= b[0]).collect())
+    }
+
+    /// (By the outline alone, so that two bricks say the same of one place.)
+    fn holds(&self, p: P2) -> bool {
+        let passes = |[a, b]: &&[P2; 2]| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+        self.0.iter().filter(passes).count() % 2 == 1
+    }
+}
+
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
-/// track nor water is, nor what is kept `clear`; rows in the orchards.
+/// track nor water is, nor what is kept `clear`; rows in the orchards. `ours`: which of them grow in an area of ours.
 #[allow(clippy::too_many_arguments)]
-pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>]) -> Vec<Tree> {
+pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>], ours: &Trees) -> Vec<Tree> {
     let w = land.win;
     let mut taken = vec![1e9f32; w.len()];
     let stood = || houses.iter().map(|h| &h.pts).chain(clear);
@@ -1426,6 +1469,9 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         let ok = taken[n] >= 2.5 && land.wet[n] == DRY && land.h[n].is_finite() && roads.gap(p, |_, _| false) > road;
         ok.then(|| land.at(p))
     };
+    let (at, side) = ([w.i0, w.k0].map(|v| v as f64 * w.cell), [w.ni, w.nk].map(|v| v as f64 * w.cell));
+    let b = [at[0], at[0] + side[0], at[1], at[1] + side[1]];
+    let areas: Vec<(&TreeArea, Ring)> = ours.areas.iter().map(|a| (a, Ring::over(&a.outline, b))).filter(|a| !a.1 .0.is_empty()).collect();
     let mut out = Vec::new();
     for t in tops {
         let mut d = Draw::of([t.i, t.k, 2]);
@@ -1448,8 +1494,19 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         }
         let height = (t.dm as f64 * 0.1).clamp(0.8, 22.0);
         let r = d.next();
+        let wood = class == Cover::Trees;
+        let area = areas.iter().rev().find(|a| !t.low && (wood || a.0.any) && a.1.holds(p));
         let kind = match () {
             _ if t.low => 3,
+            // (its odds are those of the arms below)
+            _ if area.is_some() => {
+                let default: &[(u8, f64)] = match height > 9.0 {
+                    _ if !wood => &[(0, 1.0)],
+                    true => &[(1, 0.45), (0, 0.43), (2, 0.12)],
+                    false => &[(0, 0.88), (2, 0.12)],
+                };
+                area.map_or(0, |a| kind_of(default, &a.0.shares, r))
+            }
             _ if class == Cover::Trees && height > 9.0 && r < 0.45 => 1,
             _ if class == Cover::Trees && r > 0.88 => 2,
             _ => 0,
@@ -1509,4 +1566,73 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{kind_of, Ring};
+
+    /// The default's odds in woods, over 9 m and up to it, and elsewhere.
+    const TALL: &[(u8, f64)] = &[(1, 0.45), (0, 0.43), (2, 0.12)];
+    const LOW: &[(u8, f64)] = &[(0, 0.88), (2, 0.12)];
+    const OPEN: &[(u8, f64)] = &[(0, 1.0)];
+
+    /// How many of 1000 draws are of each kind.
+    fn counts(default: &[(u8, f64)], shares: &[(u8, f64)]) -> [i32; 10] {
+        let mut n = [0; 10];
+        (0..1000).for_each(|i| n[kind_of(default, shares, i as f64 / 1000.0) as usize] += 1);
+        n
+    }
+
+    fn near(got: [i32; 10], want: &[(usize, i32)]) {
+        for (k, n) in got.iter().enumerate() {
+            let w = want.iter().find(|w| w.0 == k).map_or(0, |w| w.1);
+            assert!((n - w).abs() <= 2, "{got:?}, not {want:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_keeps_its_picks() {
+        let at = |r: f64| kind_of(TALL, &[], r);
+        assert_eq!([0.0, 0.44, 0.46, 0.87, 0.89, 0.999_999].map(at), [1, 1, 0, 0, 2, 2]);
+        near(counts(OPEN, &[]), &[(0, 1000)]);
+    }
+
+    #[test]
+    fn an_areas_kinds_come_first_and_the_rest_keep_their_proportions() {
+        let shares = [(2, 0.3)];
+        assert_eq!([0.0, 0.29, 0.31, 0.999].map(|r| kind_of(TALL, &shares, r)), [2, 2, 1, 0]);
+        near(counts(TALL, &shares), &[(2, 300), (1, 358), (0, 342)]);
+        near(counts(TALL, &[(2, 0.2), (6, 0.4)]), &[(2, 200), (6, 400), (1, 205), (0, 195)]);
+        near(counts(TALL, &[(6, 1.0)]), &[(6, 1000)]);
+        near(counts(TALL, &[(6, 0.4), (7, 0.6)]), &[(6, 400), (7, 600)]);
+        // (a share of none: the kind does not grow there)
+        near(counts(LOW, &[(2, 0.0)]), &[(0, 1000)]);
+    }
+
+    /// Where the area names every kind the default has there, its shares are all there is.
+    #[test]
+    fn a_rest_that_nobody_takes_goes_to_the_areas_kinds() {
+        near(counts(OPEN, &[(0, 0.4)]), &[(0, 1000)]);
+        near(counts(LOW, &[(0, 0.4), (2, 0.2)]), &[(0, 667), (2, 333)]);
+        near(counts(OPEN, &[(0, 0.1), (6, 0.3)]), &[(0, 250), (6, 750)]);
+        // With no share at all the default stays.
+        near(counts(OPEN, &[(0, 0.0)]), &[(0, 1000)]);
+        near(counts(LOW, &[(0, 0.0), (2, 0.0)]), &[(0, 880), (2, 120)]);
+    }
+
+    /// A tree may stand up to half a node outside the window: a side out there beside it counts as any other.
+    #[test]
+    fn an_outline_is_asked_right_beside_the_window() {
+        let window = [0.0, 100.0, 0.0, 100.0];
+        // (its west side and its north side lie just outside)
+        let ring = [[-0.6, -0.6], [50.0, -0.6], [50.0, 50.0], [-0.6, 50.0]];
+        let r = Ring::over(&ring, window);
+        for (p, inside) in [([-0.9, 5.0], false), ([-0.3, 5.0], true), ([5.0, -0.9], false), ([5.0, -0.3], true), ([5.0, 5.0], true), ([60.0, 5.0], false)] {
+            assert_eq!(r.holds(p), inside, "{p:?}");
+        }
+        // One that ends there: all of it is outside the window.
+        let r = Ring::over(&[[-0.9, 0.0], [-0.3, 0.0], [-0.3, 50.0], [-0.9, 50.0]], window);
+        assert!(r.holds([-0.6, 5.0]) && !r.holds([-0.95, 5.0]) && !r.holds([0.0, 5.0]));
+    }
 }
