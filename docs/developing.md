@@ -1916,7 +1916,7 @@ there is read a second later. The smallest race:
 | `name`, `description`, `ground`, `length_m` | shown only |
 | `start` | `box` (middle and the way out; 6 m by 6 m), `clock` (the start line), and if given `name` (its `--at` word), `flag`, `board` |
 | `steps` | the lines in order; the last is the finish. Each has a `name` and `cross` |
-| `cross`, `clock` | the line's middle `at`, the way it is driven (`heading_deg`), and if given `width_m` (else the street's), `either_way` (the finish counts both ways), `posts_m` (how far left and right the gate's posts stand; else beside the road) |
+| `cross`, `clock` | the line's middle `at`, the way it is driven (`heading_deg`), and if given `width_m` (else 28 m), `either_way` (the finish counts both ways), `posts_m` (how far left and right the gate's posts stand; else beside the road) |
 | `ways` | the OpenStreetMap numbers of the streets the race drives, in any order; more than it needs do no harm |
 | `ways_in` | other ways to the finish: a `name` and `ways` each |
 | `towns` | stretches where any street will do: `name`, `from`, `to` (a point, `"start"` or `"finish"`), `reach_m` |
@@ -1935,7 +1935,7 @@ the log names the file, its line and the field, and that race is not offered. Th
 Several races may share a road. The start box the car stops in decides which one is on: its course is drawn, its cones
 stand, its readout shows (`course_run::here_of`).
 
-The **version** is a fingerprint of what is driven and judged (lines, box, streets, cones, costs), not of names or words.
+The **version** is a fingerprint of what is driven and judged (the box, the lines, the cones, the cost of a reset), not of names, words or the list of streets.
 Times belong to a version. `same_as` names an earlier version that drives the same course, with the
 fingerprint of the file it was written for (`for`), so that a later change of the file ends it by itself. The coast
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were

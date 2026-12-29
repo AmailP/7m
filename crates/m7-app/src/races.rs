@@ -166,6 +166,40 @@ mod tests {
         assert!(n >= 2, "{n} races");
     }
 
+    /// A file in the player's folder is a race; one of a game's race's id is driven in its place; one that does
+    /// not read, or whose name is not its id's, is none, and the game's own stays.
+    #[test]
+    fn a_file_in_the_players_folder_is_a_race() {
+        // (those the other tests read: kept before the files are there)
+        let before = races();
+        let own_text = BUILT_IN.iter().find(|(k, _)| *k == before[0].race.id).unwrap().1;
+        let first = &before[0].race.id;
+        let file = |id: &str, text: &str| {
+            let p = crate::challenge_file::user_file(id);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        let named = |id: &str, name: &str| {
+            own_text.replacen(&format!("\"id\": \"{first}\""), &format!("\"id\": \"{id}\""), 1).replacen(&format!("\"name\": \"{}\"", before[0].race.name), &format!("\"name\": \"{name}\""), 1)
+        };
+        let made = [
+            file("a-players-race", &named("a-players-race", "OURS")),
+            file("a-wrong-name", &named("another-id", "WRONG")),
+            file(first, &named(first, "EDITED")),
+            file("not-read", "{\"type\": \"race\""),
+        ];
+        let now = read_all();
+        std::fs::write(&made[2], "{").unwrap();
+        let broken = read_all();
+        made.iter().for_each(|p| std::fs::remove_file(p).unwrap());
+        let name = |r: &Races, id: &str| r.iter().find(|l| l.race.id == id).map(|l| l.race.name.clone());
+        assert_eq!(now.len(), before.len() + 1, "{:?}", now.iter().map(|l| &l.race.id).collect::<Vec<_>>());
+        assert_eq!(name(&now, "a-players-race").as_deref(), Some("OURS"));
+        assert_eq!(name(&now, first).as_deref(), Some("EDITED"));
+        assert_eq!(name(&broken, first), Some(before[0].race.name.clone()), "the game's own");
+    }
+
     #[test]
     fn a_start_is_named_by_its_word_or_the_races_id() {
         for l in races().iter() {

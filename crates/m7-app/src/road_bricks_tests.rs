@@ -350,6 +350,36 @@ fn the_start_line_cannot_be_driven_round() {
     assert!(past.is_empty(), "round the line at {:.1?} and {} more", past[0], past.len() - 1);
 }
 
+/// Every race is driven from its box to its finish: its own lines count, each once and in order, those of a race
+/// on the same road do not, and the finish makes a record under its own name.
+#[test]
+fn every_race_is_driven_from_its_box_to_its_finish() {
+    for mut g in each() {
+        let c = g.course();
+        course_run::arm_here(&mut g.runs, &mut g.sim);
+        let line: Vec<_> = along(&whole(&c), 2.0, 0.0);
+        let mut read = [f64::MAX; 2];
+        for (p, f) in line {
+            if (p[0] - read[0]).hypot(p[1] - read[1]) > 50.0 {
+                g.read(p);
+                read = p;
+            }
+            g.put(p, f, 0.1);
+            assert_eq!(g.course().place, c.place, "the race in hand at {p:.1?}");
+            if g.phase() == Some(Phase::Done) {
+                break;
+            }
+        }
+        let (k, run) = g.runs.run.as_ref().unwrap();
+        let time = run.result.map_or(0.0, |r| r.0);
+        println!("{} splits, {time:.1} s at 20 m/s over {:.0} m", c.splits.len(), c.length());
+        assert_eq!((run.phase, run.skipped(&g.runs.courses[*k])), (Phase::Done, 0));
+        assert!((time - c.length() / 20.0).abs() < 1.0, "{time:.2} s");
+        let r = g.runs.records.runs.last().expect("a record");
+        assert_eq!((&r.course, &r.version, r.splits.len()), (&c.runs_key, &c.version, c.splits.len()));
+    }
+}
+
 /// How far from the start line the way out of the box is looked at [m] (a choice: past the climb from the beach to
 /// the main road).
 const WAY_OUT: f64 = 400.0;
