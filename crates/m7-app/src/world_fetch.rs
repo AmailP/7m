@@ -1218,6 +1218,39 @@ mod tests {
         }
     }
 
+    /// A brick waits for the list of trees that reaches it, and asks for it and for its landmark's model at once: both
+    /// clocks run from the first time (`overrides::PATIENCE`), not one after the other.
+    #[test]
+    fn a_brick_asks_for_its_list_and_its_model_together() {
+        use crate::landmarks::tests::{country_with_mill, latlon};
+        use crate::world_folders::Folders;
+        let set = country_with_mill("grove-served", [150.0, 90.0], "Ground", &[]);
+        let at = |x: f64, z: f64| latlon([x, z]).map(|v| format!("{v:.9}"));
+        let corner = |x: f64, z: f64| format!("({})", at(x, z).join(", "));
+        let ring = [corner(-90.0, -90.0), corner(90.0, -90.0), corner(90.0, 60.0), corner(-90.0, 60.0)].join(", ");
+        let place = format!("(drawn_from: \"a test\", trees: [(label: \"a grove\", list: \"grove.tsv\", outline: [{ring}])])");
+        let list = format!("lat\tlon\theight\tkind\n{}\t7\tpalm\n", at(20.0, 40.0).join("\t"));
+        crate::region_trees::tests::put(&set, &[("open/grove.ron", place), ("open/grove.tsv", list)]);
+        let base = scratch("grove-base");
+        std::fs::rename(&set, base.join(FOLDER)).unwrap();
+        let (c, five) = (crate::made::cell(), crate::made::cell().parent(5));
+        let server = Server::serving(Some(base.clone()));
+        let late = ["overrides/open/grove.tsv", "overrides/open/models/mill.glb"];
+        late.iter().for_each(|l| server.put(l, &[Reply::Status(503)]));
+        let f = fetcher(&server, &scratch("grove-cache"), BIG);
+        let home = f.home();
+        beside(f);
+        let two = Folders::read(&home, five).unwrap();
+        for _ in 0..2 {
+            let e = two.brick(c).err().expect("joined without them");
+            assert!(late.iter().all(|l| e.contains(l)), "{e}");
+        }
+        server.routes.lock().unwrap().clear();
+        let s = two.brick(c).unwrap().unwrap();
+        assert_eq!(s.trees.iter().filter(|t| t.kind == 8).count(), 1);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     /// A brick waits for what stands in it as for a part of its own: while the address does not give a place's file, or
     /// its model, it is not joined, and what the landmark stands for is not drawn in the meantime. With an address
     /// that is not there at all the set is read from its cache, and the brick is there without the landmark.

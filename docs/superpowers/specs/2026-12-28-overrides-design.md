@@ -8,7 +8,8 @@ December): what he changed is marked "the owner's answer". Read on main 22d184c6
 **Built so far:** the models of the cypress (pull request #175) and of Arco's castle with its solid
 shapes (#176); its lighter versions, and the code that reads a place's file and a landmark's model and
 turns a part at its place into triangles and obstacles (#180, #181); the folder itself, read by the game,
-with the cypress drawn from it (stage 1); and of stage 2 Arco's castle seen from near, solid, in the place
+with the cypress drawn from it (stage 1); the trees by area and one by one (stage 3; how it was settled:
+`docs/superpowers/plans/2026-12-29-trees-by-area.md`); and of stage 2 Arco's castle seen from near, solid, in the place
 of what the map has there. What of stage 2 is still to come: a place edited while it is driven, a landmark seen
 from far, the coast's files in `osm/`. What was not looked at is listed under "Not checked".
 

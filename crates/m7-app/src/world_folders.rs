@@ -4,6 +4,7 @@
 //! (`m7_scene::join`).
 
 use crate::landmarks::Region;
+use crate::region_trees;
 use crate::lot_brick::{Standing, LOT, NO_PLATFORM};
 use crate::world_store::read_object;
 use m7_scene::decks::Deck;
@@ -39,6 +40,8 @@ pub struct Folders {
     thinned: Held<Map>,
     /// What of ours stands in the region (`landmarks`): worked out when the first brick is joined.
     landmarks: OnceLock<Region>,
+    /// What of ours says which trees grow in it, worked out then too.
+    trees: OnceLock<region_trees::Region>,
     rims: Held<Rim>,
     fars: Held<Far>,
     /// By the brick that makes them and the one they are for (itself: all of them).
@@ -148,7 +151,7 @@ impl Folders {
                 Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
             }
         }
-        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The set they are of.
@@ -213,6 +216,15 @@ impl Folders {
             let _ = self.landmarks.set(Region::of(self.cell, m7_open_format::frame_of(self.cell), places, &grounded));
         }
         Ok(self.landmarks.get().expect("just set"))
+    }
+
+    /// What of ours grows in and round brick `c`. Only the brick's own scene has trees, so only `brick` asks.
+    fn trees(&self, c: Cell) -> Result<join::Trees, String> {
+        if self.trees.get().is_none() {
+            let places = crate::overrides::places(&self.root)?;
+            let _ = self.trees.set(region_trees::Region::of(self.cell, m7_open_format::frame_of(self.cell), places));
+        }
+        self.trees.get().expect("just set").trees(c)
     }
 
     /// The same once a brick has been joined, without reading anything.
@@ -296,6 +308,15 @@ impl Folders {
     /// Brick `c` joined; None where there is no ground. The junctions at its edges that a
     /// brick beside it makes are made here if that one is not loaded yet, from its files.
     pub fn brick(&self, c: Cell) -> Result<Option<Scene>, String> {
+        if !self.open.contains_key(&(c.id(), Open::Ground)) {
+            return Ok(None);
+        }
+        // (asked for side by side: a list and a model that do not answer are waited for once, not one after the other)
+        let (trees, models) = (self.trees(c), self.landmarks()?.near(c));
+        let trees = match (trees, models) {
+            (Ok(t), Ok(_)) => t,
+            (t, m) => return Err([t.err(), m.err()].into_iter().flatten().collect::<Vec<_>>().join("; ")),
+        };
         // (its own edges first: the bricks beside it wait for them)
         let mut base = None;
         let mine = held(&self.edges, NEAR_HELD, [c, c], || {
@@ -303,6 +324,7 @@ impl Folders {
             Ok(base.as_ref().map(join::Base::edge).unwrap_or_default())
         })?;
         let Some(base) = (if base.is_some() { base } else { self.base(c)? }) else { return Ok(None) };
+        let base = base.with_trees(trees);
         let owners = base.owners();
         // (each of the others is a brick's roads and junctions: side by side, and with its
         // own, where there are threads)
@@ -665,7 +687,7 @@ mod tests {
     #[test]
     fn a_brick_waits_for_the_junctions_of_one_being_joined() {
         let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
-        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             let own = s.spawn(|| {

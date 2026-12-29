@@ -139,7 +139,7 @@ and panes stand up to 6 cm proud) and between its foot and its top.
 
 Its files lie in [`assets/overrides/open/`](../../../assets/overrides/open/), in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
-The game reads the five parts' places through `m7_scene::placed`; the trees, the ground from far and the cliff it does not use yet.
+The game reads the five parts' places and the trees through `m7_scene::placed`; the ground from far and the cliff it does not use yet.
 What of the map the castle takes the place of is [`assets/overrides/osm/arco-castle.json`](../../../assets/overrides/osm/arco-castle.json).
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;

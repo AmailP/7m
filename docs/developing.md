@@ -277,12 +277,12 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. It takes the models of trees, one for each of the ten kinds, and of the places' files the landmarks ("What stands in a place") and the ground's colours by area ("How the ground looks in an area"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. It takes the models of trees, one for each of the ten kinds, and of the places' files the landmarks ("What stands in a place") the trees given one by one and the ground's colours by area ("How the ground looks in an area"), and which trees grow where ("Which trees grow where"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
-  other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
+  other file, a list that is not the files' and a model, a rule or a list of trees the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
   To see a change without copying: `7m --scene world --overrides assets/overrides`. In a folder on this disk (that one, or the set's own) a changed file is read again within a
-  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models and the ground's colours: a changed landmark, a place in a places' file or a file of `osm/` is said once in the log and read at the next start. A zip and an
+  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models and the ground's colours: a changed landmark, a place in a places' file, a file of `osm/`, the rules for trees or a list of trees is said once in the log and read at the next start. A zip and an
   address are read once a run.
 - **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
   `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
@@ -1839,7 +1839,7 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places` and the colours of its `look`; `trees`, `ground`, `faces`,
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`, its `trees` and the colours of its `look`; `ground`, `faces`,
 a look's kind of ground and a part's `shown: Always` are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
@@ -1850,7 +1850,7 @@ and name models and lists of their own part alone. The example is Arco's,
 | `drawn_from` | a sentence | what the file was drawn from; always there |
 | `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees and of an open map's houses (an outline, may be left out) |
 | `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
-| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
+| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of the tall ones the lidar shows in the outline ([below](#which-trees-grow-where)) |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
 | `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
 | `look` | `label`, `colours`, `fade_m`, `ground`, `outline` | how the ground looks in an area ([below](#how-the-ground-looks-in-an-area)) |
@@ -1880,6 +1880,50 @@ brick waits for the models it needs. Over an address, a file that does not answe
 (about 17 s with the pauses between two tries) and left out for that run. To hold a set against the files:
 `M7_WORLD=<bricks> M7_LANDMARKS=$PWD/assets/overrides cargo test --release -p m7-app -- --ignored every_selector_of_a_set`
 tells every point and line that finds nothing.
+
+### Which trees grow where
+
+Trees stand at the tops the lidar shows, and the code gives each its kind by chance (`join::things::trees`): in woods 12 % cypresses, of the tops
+over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scrub; rows in orchards. Two files of ours have a say in it.
+
+**`assets/overrides/ours/trees.ron`** (`m7_scene::tree_rules`) gives areas shares of the kinds:
+
+```ron
+(
+    drawn_from: "Our own choice of how a place should look.",
+    areas: [
+        (
+            label: "the olives under the castle",
+            kinds: { "olive": 60, "cypress": 10 },
+            on: Any,
+            outline: [(45.9195, 10.8840), (45.9245, 10.8840), (45.9245, 10.8910), (45.9195, 10.8910)],
+        ),
+    ],
+)
+```
+
+| Field | |
+|---|---|
+| `drawn_from` | what the areas were drawn from; always there |
+| `kinds` | percent of the tall tops by a kind's name, 100 together at the most. What is left keeps the code's kinds in their proportions, those the area names left out; where the area names them all, its shares are all there is. 0 says that a kind does not grow there. `scrub`, `orchard`, `reeds` and `broom` take no share: a share reaches tops of 3 to 22 m |
+| `on` | `Woods` (the default): the tall tops where the map has woods. `Any`: all of them |
+| `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across. Its sides are straight in the region's metres: one some 40 km long along a parallel lies tens of metres off it |
+
+Where areas lie over each other the smallest that has a say in a tree gives it its kind, whole: a small one of `Woods` in a large one of `Any` gives the trees of its woods their kinds, and those of its meadows keep the large one's. An area moves no tree. One that lies nowhere in the set is named in the log.
+A palm as tall as a tall top is a large one: at 22 m its fronds are 8 m long ([the palm](../models/trees/palm/README.md)).
+
+**A list** gives the trees one by one: an entry of `trees` in a places' file names it with its outline. It is a table with tabs between, a first line
+`lat lon height kind`, then a tree a line; lines that begin with `#` are comments. At most 20,000 trees. The example is Arco's,
+[`arco-castle.trees.tsv`](../assets/overrides/open/arco-castle.trees.tsv).
+
+- In the outline the tall trees of the lidar go, and so does what grows where something flat stands that the map does not have. Low bushes and the orchards' rows stay.
+- A listed tree stands where a tall one of the lidar could: not on a road, within 3 m of a house, in water or on what a landmark keeps clear. It is
+  0.8 to 22 m high, whatever the list says, as any tree is.
+- One outside the outline is left out, and the log says how many. Of two lists whose outlines meet, the one of the later file is a fault.
+- A kind without a model in the set is drawn by the code's shape.
+
+The rules are read when a set is opened, a list when a brick that it reaches is joined. Over an address the brick waits for it as for a landmark's model, 10 s from the first
+failure and at the same time as for that; then the lidar's trees stay there, with a line in the log.
 
 ### How the ground looks in an area
 

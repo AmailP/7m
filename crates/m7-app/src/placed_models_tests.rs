@@ -159,6 +159,12 @@ fn every_places_file_reads_and_names_what_is_there() {
         assert!(!texts.is_empty(), "{part}: no places");
         let mut named = Vec::new();
         for name in texts {
+            // (the rules for trees by area, which are no place's)
+            if name == "trees.ron" && part == Part::Ours.name() {
+                let text = std::fs::read_to_string(folder.join(&name)).unwrap();
+                m7_scene::tree_rules::of(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                continue;
+            }
             let name = format!("{part}/{name}");
             let file = read(&name);
             for place in &file.places {
@@ -176,7 +182,12 @@ fn every_places_file_reads_and_names_what_is_there() {
                 m7_scene::placed::Far::of(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
                 named.push(sheet.kept_from_far.clone());
             }
-            named.extend(file.trees.iter().map(|t| t.list.clone()));
+            for trees in &file.trees {
+                let text = std::fs::read_to_string(folder.join(&trees.list));
+                let text = text.unwrap_or_else(|e| panic!("{name}: {e}"));
+                m7_scene::tree_rules::list(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                named.push(trees.list.clone());
+            }
             named.extend(file.faces.iter().map(|f| f.list.clone()));
         }
         let sorted = |mut v: Vec<String>| {

@@ -4,7 +4,8 @@
 //! heights of the ground kept from far are a JSON file beside it ([`Far`]). Every fault is named, and
 //! of a file with one nothing is taken.
 //!
-//! Nothing calls this yet: the join and the game's world will, when a set of bricks has such files.
+//! The game reads them with a set of bricks that has such files: its landmarks, its trees and the colours of its ground.
+//! The ground kept from far, the faces and a look's kind of ground nothing uses yet.
 
 use crate::Cover;
 use m7_cells::outline;
@@ -335,7 +336,7 @@ const HEIGHTS: std::ops::RangeInclusive<f64> = -500.0..=9000.0;
 pub(crate) const DRAWN_FROM: &str = "drawn_from: what was it drawn from?";
 
 /// A place in steps of 1e-7 degree, as `m7_cells::outline` has them; none on the earth where it is none.
-pub(crate) fn steps(p: [f64; 2]) -> outline::Corner {
+pub fn steps(p: [f64; 2]) -> outline::Corner {
     p.map(|v| if v.is_finite() { (v * 1e7).round() as i32 } else { i32::MAX })
 }
 

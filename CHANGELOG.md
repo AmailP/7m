@@ -137,6 +137,9 @@
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
 - The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
   set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.
+- For developers: `overrides/ours/trees.ron` says which kinds of tree grow in an area, and in what shares; a places' file gives trees one by one from a
+  list, in the place of the lidar's in an outline. So the kinds that no set had can stand: olives, citrus trees, palms, broom and reeds. `docs/developing.md`,
+  "Which trees grow where", has the form.
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
   of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, and Torre Selichente
