@@ -141,6 +141,7 @@
   `--overrides assets/overrides` shows them.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
   read at the next start.
+- For developers: `--shots` draws its pictures also where the scene is drawn smaller than the picture, as on `low` above 1280x720: they were black.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.

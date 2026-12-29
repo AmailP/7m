@@ -385,17 +385,10 @@ fn shot_list_driver(
     mut sim: ResMut<SimRes>,
     mut cams: Query<(&views::ViewId, &mut camera::CamState)>,
     offscreen: Res<camera::OffscreenTarget>,
-    mut hud: Query<&mut Camera, With<camera::HudCamera>>,
     mut car: Query<&mut Visibility, With<car_view::CarVisual>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     use std::sync::atomic::Ordering;
-    // (the 3D view alone: no HUD over it)
-    for mut c in &mut hud {
-        if c.is_active {
-            c.is_active = false;
-        }
-    }
     if list.i >= list.shots.len() {
         // (not before a set of notes is written)
         if !notes::busy() {
@@ -1231,7 +1224,7 @@ fn run(args: Vec<String>) {
             flag: Default::default(),
             failed: false,
         })
-        .add_systems(Last, shot_list_driver);
+        .add_systems(Last, (camera::leave_the_hud_out, shot_list_driver));
     } else if let Some(path) = screenshot {
         let image = Image::new_target_texture(
             width,

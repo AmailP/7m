@@ -1853,7 +1853,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             "--models does not work with {export}: it writes the game's own models"
         )));
     }
-    // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
+    // (--shots shows one view, with the HUD's camera off (`camera::leave_the_hud_out`); it is
     // the HUD's cameras that show the pictures of several.)
     let views = value(args, "--views").and_then(|v| views_from_text(&v));
     if seen.contains(&"--shots") && views.is_some_and(|n| n > 1) {
