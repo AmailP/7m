@@ -183,7 +183,8 @@ Workspace:
 - `crates/m7-open`: the CC Baker, from open elevation data and outlines of houses to the folder `open/`:
   `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron packaging/inputs/open-rules.ron [BRICK...]`.
   `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
-  `scripts/fetch-sources.sh sources [AREA]` downloads (930 MB in all; `--list` names the areas, `--check` compares a folder
+  `scripts/fetch-sources.sh sources [AREA]` downloads (944 MB in all; `--list` names the areas; the area `coast` takes `hill` too, the map that
+  the ground behind it is made from; `--check` compares a folder
   with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
@@ -196,8 +197,8 @@ Workspace:
   its credit to the licence file it writes where `packaging/world/v12/` does not have it yet. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
   (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
   a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
-  says, and the baker stops where neither does. A surveyed map with heights (folder kind `surveyed`) is shapefiles, cut to the
-  region and otherwise as they were published; its description says which codes are contours, roads, houses and so on. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
+  says, and the baker stops where neither does. A surveyed map with heights (folder kind `surveyed`) is shapefiles cut to the
+  region, their heights and places as published; its description says which codes are contours, roads, houses and so on. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
   at the most (32 km by 32 km, as the box round them all). Outlines of houses are text, written by `tools/house-outlines.py ZIP LAYER FIELD
   "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"); a file of them lies in the
   folder of a region with ground, and the baker names one that does not and stops. The map never goes into `sources/open/`, nor anything made from it.

@@ -891,14 +891,14 @@ fn every_reviewed_file_is_a_publishers_by_its_name() {
             other => panic!("{other}: say here what the manifest calls it"),
         };
         // (a text drawn from an archive names it in its origin)
-        let from = if says == "SITR" { r[5].split(", ").find(|w| w.ends_with(".zip")).unwrap() } else { r[0] };
+        let from = if r[0].ends_with(".txt") { r[5].split(", ").find(|w| w.ends_with(".zip")).unwrap() } else { r[0] };
         assert!(known.contains(&(stem(from), says)), "{l}: not in tools/data-manifest.txt");
         assert!(paths.insert(r[0]), "{}: twice", r[0]);
     }
 }
 
 #[test]
-fn the_licence_names_every_source_and_not_the_map() {
+fn the_licence_names_every_source_and_not_the_open_map() {
     let own = m7_inputs::described(DESCRIBED, &TAKES).unwrap();
     for s in &own {
         assert!(LICENCE.contains(&format!("- {}", s.name)), "{}", s.name);
