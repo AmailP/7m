@@ -1519,7 +1519,7 @@ Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
 **Esc** closes what is open on top, one thing a press: the globe, the records pane, the touch
-menu, the help card, the setup drawer, in that order. With nothing open it asks
+menu, the help card, the setup drawer, the course map, in that order. With nothing open it asks
 "Quit 7m?": Enter quits, Esc stays. Where Esc already means something on the card
 in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
 "Who's driving?" (keeps the last name), the notes screen,

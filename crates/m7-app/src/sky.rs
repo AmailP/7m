@@ -192,10 +192,12 @@ pub fn update_sun(
     clock: Res<SkyClock>,
     wall: Res<WallClock>,
     place: Res<Place>,
+    dusk: Res<crate::dusk::Dusk>,
     mut suns: Query<&mut Transform, (With<DirectionalLight>, Without<crate::world::SkyFill>)>,
 ) {
     let p = sun_position(clock.shown((wall.0)()), place.lat, place.lon);
-    let to = if p.elevation_deg < f64::from(crate::dusk::SUN_GONE_DEG) {
+    // (By the same figure as the light's strength: the two change in one frame.)
+    let to = if dusk.sun_deg < crate::dusk::SUN_GONE_DEG {
         crate::dusk::MOON_TO
     } else {
         -Vec3::from_array(sun_dir(p))
@@ -291,8 +293,9 @@ mod tests {
         world.insert_resource(at);
         world.spawn((DirectionalLight::default(), Transform::default()));
         let run = |w: &mut World| {
-            let id = w.register_system(update_sun);
-            w.run_system(id).unwrap();
+            w.init_resource::<crate::dusk::Dusk>();
+            w.run_system_cached(crate::dusk::find).unwrap();
+            w.run_system_cached(update_sun).unwrap();
         };
         run(&mut world);
         let want = Vec3::from_array(sun_dir(sun_position(noon, at.lat, at.lon)));

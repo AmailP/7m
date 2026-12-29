@@ -2780,10 +2780,12 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   changes. From there to -9 the sunlight falls by equal shares to four thousandths, where the sky
   it lights is about as bright as the moon's; there the scene's one directional light becomes the
   moon, 0.1 lux, a typical full moon's. Over the same 3 degrees the base exposure goes from EV100
-  15 to -0.4, slowly at first, and the meter's range closes on it, so at night the exposure stands still: a meter
-  would open the dark until it looked like day. The twilight's own light on the ground comes in as
-  the sun's goes, from 3.2 lux at -6 (0.3 foot-candle, National Academies) down to the night's
-  share at -12 (end of nautical twilight), so no hour of the dusk is darker than the night.
+  15 to -0.4, slowly at first, and the meter's range closes on it, so at night the exposure stands
+  still: a meter would open the dark until it looked like day. The twilight's own light on the
+  ground falls from 3.2 lux at -6 (0.3 foot-candle, National Academies) to the night's 0.02 at -12
+  (end of nautical twilight). It is given only as far as the sun's has gone, as the drawn sky
+  still lights the scene until then: half a lux at most, a quarter at -9. So no hour of the dusk
+  is darker than the night.
   The painted sky goes from midday at sunset to the same night at -12, its flat colours lit
   from sunset on. The exposure is one for the whole
   picture, between the tables' 5 for traffic at night and -3 to -2 for a moonlit land, where a

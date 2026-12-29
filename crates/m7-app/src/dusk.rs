@@ -31,10 +31,10 @@ pub const MOON_TO: Vec3 = Vec3::new(0.5, -0.62, 0.6);
 /// The night sky's glow on the scene [cd/m2]: a fifth of the moon's light, spread over the
 /// sky, as a clear day's sky gives about a fifth of the sun's (estimate).
 const NIGHT_AMBIENT: f32 = 0.2 * MOON_LUX / std::f32::consts::PI;
-/// The sky's glow on the scene at the end of civil twilight [cd/m2]: about 0.3 foot-candle, 3.2
-/// lux, on open ground (National Academies, nap.edu/read/1037, chapter 3; under 0.003 at the end
-/// of nautical twilight, where `NIGHT_AMBIENT` stands for 0.002). It stands in for the light of the
-/// real sky, which goes with the sun's.
+/// The sky's glow on the scene at the end of civil twilight [cd/m2]: about 3.2 lux on open ground
+/// (0.3 foot-candle: National Academies, nap.edu/read/1037, chapter 3, which gives under 0.03 lux
+/// at the end of nautical twilight, where `NIGHT_AMBIENT` stands for 0.02). It comes in as the
+/// real sky's light goes with the sun's (`Dusk::glow`).
 const TWILIGHT_AMBIENT: f32 = 3.2 / std::f32::consts::PI;
 /// The night's exposure [EV100], fixed, one for the whole picture. Exposure tables (ANSI
 /// PH2.7) give 5 for traffic at night and -3 to -2 for a land under the full moon; between
@@ -166,7 +166,7 @@ impl Plugin for DuskPlugin {
     }
 }
 
-fn find(
+pub(crate) fn find(
     clock: Res<SkyClock>,
     wall: Res<crate::sky::WallClock>,
     place: Res<crate::sky::Place>,
@@ -316,8 +316,8 @@ mod tests {
         assert!(at(SUN_GONE_DEG).sun().0 <= day * SUN_FADED * 1.001);
     }
 
-    /// No hour of the dusk is darker than the night: from where the sun gives way on, the moon,
-    /// the sky's glow and the exposure are the night's or brighter.
+    /// From where the sun gives way on, no dusk is darker than the night: the moon and the
+    /// exposure are the night's, the sky's glow is the night's or brighter.
     #[test]
     fn no_dusk_is_darker_than_the_night() {
         for k in 1..=300 {
