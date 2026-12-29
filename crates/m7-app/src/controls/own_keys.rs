@@ -562,7 +562,7 @@ mod tests {
     fn a_key_left_out_is_out_of_the_variants_too() {
         let later = edited(KEYBOARD.text, |v| {
             v["revision"] = json!(5);
-            v["reserved"] = json!(["F4-F11", "F13-F35", "Semicolon"]);
+            v["reserved"] = json!(["F4-F10", "F13-F35", "Semicolon"]);
         });
         for variant in [None, Some("web")] {
             let today = game(KEYBOARD.text, variant);

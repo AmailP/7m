@@ -77,6 +77,14 @@ ctrlc = "3.5"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
+# The screen kept awake while the game is played (`awake`): one small library for the three
+# systems' own calls (macOS power assertions, Windows' execution state, the Linux desktop's
+# screen saver over D-Bus), whose D-Bus part is not one to write by hand. MIT. It brings a
+# derive macro (derive_builder) everywhere and zbus on Linux; the system bindings of macOS and
+# Windows are in Bevy's tree already.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+keepawake = "0.6.1"
+
 # Web build (`web/build.sh`): scene download, browser storage, the page's loading line.
 # All of these are already in Bevy's dependency tree for wasm32.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
