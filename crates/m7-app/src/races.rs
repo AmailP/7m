@@ -116,6 +116,51 @@ fn players(id: &str) -> Option<Result<Loaded, String>> {
     }))
 }
 
+/// Whether the race `id` is one the game carries (whether or not a player's file is driven in its place).
+pub fn is_games(id: &str) -> bool {
+    BUILT_IN.iter().any(|(k, _)| *k == id)
+}
+
+/// An id for a new race of the player's called `name`: its letters and figures, and a number after them where
+/// another file, race or list of times goes by that already.
+pub fn new_id(name: &str) -> String {
+    let plain = |c: char| match c.to_lowercase().next().unwrap_or(c) {
+        'à' | 'á' | 'â' | 'ä' => 'a',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ò' | 'ó' | 'ô' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        c if c.is_ascii_alphanumeric() => c,
+        _ => ' ',
+    };
+    let words: String = name.chars().take(40).map(plain).collect();
+    let word = words.split_whitespace().collect::<Vec<_>>().join("-");
+    let word = if word.is_empty() { "race".into() } else { word };
+    let free = |id: &String| {
+        let used = is_games(id) || race_file::taken(id) || games_key(id, "") || *id == crate::race_draft::ID;
+        !used && !crate::store::exists(&crate::challenge_file::user_file(id)) && races().iter().all(|l| l.race.id != *id)
+    };
+    std::iter::once(word.clone()).chain((2..).map(|n| format!("{word}-{n}"))).find(free).expect("one is free")
+}
+
+/// Writes the player's race `l` to its file and takes it in: a race like the others from now on.
+pub fn save(l: Loaded) -> Result<(), String> {
+    let id = l.race.id.clone();
+    if is_games(&id) {
+        return Err(format!("\"{id}\" is a race of the game's"));
+    }
+    let path = crate::challenge_file::user_file(&id);
+    let known = races().iter().find(|r| r.race.id == id).map(|r| r.text.clone());
+    if let Some(now) = crate::store::read_to_string(&path).ok().filter(|t| known.as_ref() != Some(t)) {
+        // (edited by hand since the game read it)
+        crate::store::keep_copy(&path.with_extension("old"), &now)?;
+    }
+    let folder = path.parent().map_or(Ok(()), crate::store::create_dir_all);
+    folder.and_then(|_| crate::store::write_whole(&path, &l.text)).map_err(|e| format!("{}: {e}", path.display()))?;
+    take_in(&id, Some(l));
+    Ok(())
+}
+
 /// The ids of the player's files.
 pub fn players_ids() -> Vec<String> {
     let folder = crate::paths::dirs().data.join("challenges");

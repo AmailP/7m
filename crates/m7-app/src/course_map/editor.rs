@@ -129,6 +129,8 @@ pub struct Editor {
     stuck: Option<Stuck>,
     finding: Option<Finding>,
     net: Arc<Mutex<Option<Net>>>,
+    /// The race in whose start box the car stands.
+    here: Option<Arc<Loaded>>,
     /// The race to be tried, once the map is closed.
     pub(super) trying: Option<Loaded>,
     /// The streets of a try being found, for the race of this version.
@@ -386,6 +388,55 @@ impl Editor {
         })
     }
 
+    /// Another race in hand: a new one, or `d`. The one there was comes back by undoing.
+    fn begin(&mut self, d: Draft) {
+        self.tool = if d.finish { Tool::Cones } else { Tool::Start };
+        (self.chosen, self.naming) = (None, None);
+        self.change(|now| *now = d);
+    }
+
+    /// The race whose start box the car stands in, where it is not the one in hand.
+    fn other_here(&self) -> Option<&Arc<Loaded>> {
+        self.here.as_ref().filter(|l| l.race.id != ID && self.draft.from.as_ref() != Some(&l.race.id))
+    }
+
+    /// Opens the race in whose start box the car stands: the player's own to be changed, one of the game's as
+    /// a copy.
+    fn open_here(&mut self) {
+        if let Some(l) = self.other_here().cloned() {
+            self.begin(Draft::of(&l.race, !crate::races::is_games(&l.race.id)));
+        }
+    }
+
+    /// Saves the race among the player's own; what the player is told.
+    fn save(&mut self, chart: Option<&Chart>) -> Result<String, String> {
+        if self.draft.race.name.is_empty() {
+            return Err("give the race a name first, at the top of the list".into());
+        }
+        let was = (self.draft.from.clone(), self.draft.own);
+        let id = match &was {
+            (Some(id), true) => id.clone(),
+            _ => crate::races::new_id(&self.draft.race.name),
+        };
+        let l = self.whole(chart, &crate::challenge_file::user_file(&id).display().to_string(), &id)?;
+        if !self.draft.is_driven() {
+            return Err(format!("it is saved after a try driven to its finish ({})", fixed_first(Function::MapTry)));
+        }
+        crate::races::save(l)?;
+        // (the try's race is that one now)
+        crate::races::take_in(ID, None);
+        crate::challenge_list::file_moved();
+        // (and so is this race at every step before, back to where it was begun)
+        for d in std::iter::once(&mut self.draft).chain(self.undo.iter_mut().rev()) {
+            if (&d.from, d.own) != (&was.0, was.1) || d.is_empty() {
+                break;
+            }
+            (d.from, d.own) = (Some(id.clone()), true);
+        }
+        self.keep();
+        Ok(format!("{} is saved: challenges/{id}.json", self.draft.race.name))
+    }
+
     /// Whether the route of the draft as it is was found, or that there is none.
     fn settled(&self) -> bool {
         self.found == self.serial && self.hold.is_none()
@@ -447,7 +498,9 @@ impl CourseMap {
     }
 
     /// The map is opened, the editor with it if it was on: the course drawn is the race's.
-    pub(super) fn reopen_race(&mut self) {
+    /// `here`: the race in whose start box the car stands.
+    pub(super) fn reopen_race(&mut self, here: Option<Arc<Loaded>>) {
+        self.race.here = here;
         if self.race.on {
             self.chart = None;
             self.race.found = u64::MAX;
@@ -475,7 +528,18 @@ impl CourseMap {
         }
     }
 
-    /// Opens the editor with the race kept, or leaves it.
+    fn save_race(&mut self) {
+        match self.race.save(self.chart.as_ref()) {
+            Ok(said) => {
+                bevy::log::info!("race editor: {said}");
+                self.tell(said);
+            }
+            Err(why) => self.tell(why),
+        }
+    }
+
+    /// Opens the editor with the race kept, or (nothing of that one to be lost) with the race in whose start
+    /// box the car stands; or leaves it.
     fn toggle_race(&mut self, sim: &Sim) {
         if self.race.on {
             self.leave_race();
@@ -503,9 +567,11 @@ impl CourseMap {
             w.areas.iter().any(|a| a.name == w.area && a.holds(on).is_some())
         };
         if !d.lines().iter().all(here) {
-            self.race.change(|d| *d = Draft::default());
-            self.race.tool = Tool::Start;
+            self.race.begin(Draft::default());
             self.tell(format!("the race kept lies on other ground: this is a new one ({} brings it back)", fixed_first(Function::MapUndo)));
+        }
+        if self.race.draft.is_empty() || self.race.draft.is_saved() {
+            self.race.open_here();
         }
     }
 
@@ -539,11 +605,15 @@ impl CourseMap {
             }
         }
         let tries = r.hold.is_none() && pressed(Function::MapTry);
+        let saves = r.hold.is_none() && hands && bindings::keyboard().fixed_pressed(keys, Function::MapSave);
         if let Some(chart) = r.find_route(w) {
             self.chart = chart;
         }
         if tries {
             self.try_race();
+        }
+        if saves {
+            self.save_race();
         }
     }
 
@@ -719,7 +789,7 @@ fn row_button(ui: &mut egui::Ui, on: bool, name: &str) -> bool {
 fn panel(ui: &mut egui::Ui, map: &mut CourseMap, e: &Earth, view: Rect) {
     let frame = Rect::from_min_size(pos2(view.right() - WIDE - 12.0, view.top() + 12.0), vec2(WIDE, view.height() - 90.0));
     let stops = map.chart.as_ref().map(Chart::stops);
-    let (mut go, mut rename, mut round, mut tries) = (None, None, None, false);
+    let (mut go, mut rename, mut round, mut tries, mut saves) = (None, None, None, false, false);
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(frame).layout(egui::Layout::top_down(egui::Align::Min)));
     let shown = egui::Frame::new().fill(crate::help::PANEL).corner_radius(6.0).inner_margin(12.0).show(&mut ui, |ui| {
         ui.set_width(WIDE - 24.0);
@@ -789,13 +859,28 @@ fn panel(ui: &mut egui::Ui, map: &mut CourseMap, e: &Earth, view: Rect) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             tries = ui.button(format!("{}  Try it", fixed_first(Function::MapTry))).clicked();
+            let saved = r.draft.is_saved();
+            let words = if saved { "Saved".into() } else { format!("{}  Save", fixed_first(Function::MapSave)) };
+            saves = ui.add_enabled(!saved && r.draft.is_driven(), egui::Button::new(words)).clicked();
+            if ui.add_enabled(!r.draft.is_empty(), egui::Button::new("New race")).clicked() {
+                r.begin(Draft::default());
+            }
         });
+        if let Some(l) = r.other_here() {
+            let copy = if crate::races::is_games(&l.race.id) { "a copy of " } else { "" };
+            if ui.button(format!("Open {copy}{}", l.race.name)).clicked() {
+                r.open_here();
+            }
+        }
         ui.add_space(4.0);
         ui.colored_label(DIM, format!("click a line: go there\n{}: its name\n{}: take it away", fixed_first(Function::Accept), fixed_first(Function::MapRemove)));
     });
     map.race.panel = Some(shown.response.rect);
     if tries {
         map.try_race();
+    }
+    if saves {
+        map.save_race();
     }
     if let Some(m) = round {
         map.race.change(|d| d.turn_round(e, m));
@@ -966,6 +1051,98 @@ mod tests {
         assert!(!r.draft.is_driven());
         r.undo();
         assert!(r.draft.is_driven());
+
+        // Saved: a file of the player's, a race among the others, and no longer one being made.
+        let chart = wait(|| r.find_route(&w)).expect("a way");
+        assert!(r.save(Some(&chart)).unwrap_err().contains("name"));
+        r.change(|d| d.race.name = "Giro d'Època (Try)".into());
+        assert!(!r.draft.is_saved());
+        let chart = wait(|| r.find_route(&w)).unwrap_or(chart);
+        r.save(Some(&chart)).unwrap();
+        let file = crate::challenge_file::user_file("giro-d-epoca-try");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let ids = || crate::races::races().iter().map(|l| l.race.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(), ["borgo-porto", "giro-d-epoca-try"]);
+        assert!(r.draft.is_saved() && r.draft.own);
+        only_points_and_numbers(&text, &r.draft);
+        // Changed, it is the same race of another version, which is driven again before it is saved.
+        let version = |text: &str| crate::race_file::read("a", text).unwrap().version;
+        r.change(|d| d.set_spot(Mark::Finish, e.spot(at(350.0, -600.0), [1.0, 0.0]), false));
+        let chart = wait(|| r.find_route(&w)).unwrap();
+        assert!(r.save(Some(&chart)).unwrap_err().contains("driven"));
+        r.draft.driven = Some(r.draft.race.fingerprint());
+        r.save(Some(&chart)).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert_ne!(version(&now), version(&text));
+        assert_eq!(ids().len(), 2);
+        // Its steps before are steps of the same race.
+        r.undo();
+        assert!(r.draft.own && r.draft.from.as_deref() == Some("giro-d-epoca-try"));
+        // Another of the same name is another race.
+        assert_eq!(crate::races::new_id("giro d'epoca try"), "giro-d-epoca-try-2");
+        // Opened in its start box it is that race; a race of the game's is a copy.
+        let l = crate::races::races()[1].clone();
+        r.begin(Draft::default());
+        r.here = Some(l);
+        r.open_here();
+        assert!(r.draft.is_saved() && r.other_here().is_none());
+        std::fs::remove_file(file).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A race saved carries the points the player put down, the numbers of its streets and the player's own
+    /// words: no line of the map, and none of its tags.
+    fn only_points_and_numbers(text: &str, d: &Draft) {
+        fn walk(v: &serde_json::Value, keys: &mut Vec<String>, points: &mut usize, words: &mut Vec<String>) {
+            match v {
+                serde_json::Value::Object(o) => o.iter().for_each(|(k, v)| {
+                    keys.push(k.clone());
+                    walk(v, keys, points, words);
+                }),
+                serde_json::Value::Array(a) => {
+                    *points += usize::from(a.len() == 2 && a.iter().all(serde_json::Value::is_f64));
+                    a.iter().for_each(|v| walk(v, keys, points, words));
+                }
+                serde_json::Value::String(s) => words.push(s.clone()),
+                _ => {}
+            }
+        }
+        let root: serde_json::Value = serde_json::from_str(text).unwrap();
+        let (mut keys, mut points, mut words) = (Vec::new(), 0, Vec::new());
+        walk(&root, &mut keys, &mut points, &mut words);
+        let known = [
+            "id", "type", "frame", "ground", "description", "length_m", "name", "start", "box", "at", "heading_deg", "clock", "width_m", "steps", "cross", "either_way", "ways",
+            "cones", "costs", "cone_s", "missed_s", "never_came", "reset_s", "score", "size_m",
+        ];
+        assert!(keys.iter().all(|k| known.contains(&k.as_str())), "{keys:?}");
+        // (the box and its size, the clock's line, the splits and the finish, and the cones)
+        assert_eq!(points, 3 + d.race.steps.len() + d.race.cones.len(), "{text}");
+        assert!(root["ways"].as_array().unwrap().iter().all(serde_json::Value::is_u64));
+        let own = |w: &String| {
+            let given = [&d.race.name, &d.race.start, &d.race.ground].contains(&w) || d.race.steps.iter().any(|s| s.name == *w);
+            given || ["giro-d-epoca-try", "race", "earth", "time", "no result"].contains(&w.as_str())
+        };
+        assert!(words.iter().all(own), "{words:?}");
+    }
+
+    /// A race of the game's is opened as a copy under a name of its own, with times of its own.
+    #[test]
+    fn a_race_of_the_game_s_is_opened_as_a_copy() {
+        let games = crate::races::races().iter().find(|l| crate::races::is_games(&l.race.id) && l.race.saved_as.is_some()).cloned();
+        let games = games.expect("one that keeps its times under an earlier name");
+        let mut r = Editor { file: Some(std::env::temp_dir().join(format!("m7-race-copy-{}.json", std::process::id()))), ..Editor::default() };
+        r.here = Some(games.clone());
+        r.open_here();
+        let d = &r.draft;
+        assert!(!d.own && !d.is_saved() && d.is_driven());
+        assert_ne!(d.race.name, games.race.name);
+        assert_eq!((d.race.saved_as.as_ref(), &d.race.steps, &d.race.ways), (None, &games.race.steps, &games.race.ways));
+        let id = crate::races::new_id(&d.race.name);
+        assert!(!crate::races::is_games(&id));
+        let l = d.whole("copy.json", &id, 1000.0).unwrap();
+        assert_eq!(l.race.runs_key(), id);
+        // Nothing of the game's own is written over.
+        assert!(crate::races::save(d.whole("its own", &games.race.id, 1000.0).unwrap()).is_err());
+        std::fs::remove_file(r.file()).unwrap();
     }
 }

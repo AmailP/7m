@@ -17,6 +17,7 @@ use crate::road_course::{self, Resolved};
 use m7_scene::geo::Georef;
 use m7_scene::s2frame::S2Frame;
 use serde_json::json;
+use std::sync::Arc;
 
 type P2 = [f64; 2];
 
@@ -141,6 +142,13 @@ impl Draft {
         let driven = Some(race.fingerprint());
         race.version.clear();
         Draft { race, start: true, finish: true, turned, driven, from, own }
+    }
+
+    /// Whether it is the player's race it was opened from or saved as, with nothing changed.
+    pub fn is_saved(&self) -> bool {
+        let plain = |r: &Race| Race { id: String::new(), version: String::new(), length: None, ..r.clone() };
+        let saved = |l: &Arc<Loaded>| Some(&l.race.id) == self.from.as_ref() && plain(&l.race) == plain(&self.race);
+        self.own && self.start && self.finish && crate::races::races().iter().any(saved)
     }
 
     /// Whether the streets of the race as it is were driven.

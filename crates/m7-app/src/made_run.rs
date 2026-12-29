@@ -36,6 +36,8 @@ const SPLITS: [(&str, P2, f64); 6] = [
 thread_local! {
     static OPEN: Cell<bool> = const { Cell::new(false) };
     static PUT: std::cell::RefCell<Option<Races>> = const { std::cell::RefCell::new(None) };
+    /// How many times this thread's races changed (`challenge_list::file_moved`).
+    pub(crate) static MOVES: Cell<u64> = const { Cell::new(0) };
 }
 
 /// `all` are the races there are, for this test's thread from now on.

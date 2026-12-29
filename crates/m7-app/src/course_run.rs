@@ -928,6 +928,11 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
         .then(|| runs.courses[*k].place)
 }
 
+/// The race in whose start box the car stands.
+pub fn race_at_box(runs: &Runs) -> Option<std::sync::Arc<crate::races::Loaded>> {
+    crate::races::race(start_pressed(runs).filter(|p| p.is_race())?)
+}
+
 /// Whether the car stands in a challenge's start box and its start has not been pressed: where
 /// and when a gamepad opens the course map (the key opens it anywhere).
 pub fn before_the_start(runs: &Runs) -> bool {
