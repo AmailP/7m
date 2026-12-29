@@ -213,6 +213,42 @@ fn the_start_box_is_on_asphalt() {
     assert!(wrong.is_empty(), "of 169 points: {wrong:?}");
 }
 
+/// The street the run's line is on at `q`: the main road, or else the nearest street of any kind, if the line lies on it
+/// or within 1 m of its edge (a choice: a baker may have moved the street a little), and not past its end by more than 2 m.
+fn run_street(roads: &dyn Roads, q: [f64; 2]) -> Option<m7_scene::roads::Stretch> {
+    let on = |s: &m7_scene::roads::Stretch| {
+        let (d, n) = ([q[0] - s.at.p[0], q[1] - s.at.p[1]], s.at.n);
+        let (past, across) = (d[0] * n[1] - d[1] * n[0], d[0] * n[0] + d[1] * n[1]);
+        past.abs() <= 2.0 && across.abs() <= s.at.hw[usize::from(across > 0.0)] + 1.0
+    };
+    road_course::street_beside(roads, q, None).filter(on).or_else(|| roads.street_at(q[0], q[1], 30.0, Which::Any).filter(on))
+}
+
+/// The asphalt of the street `on` straight across from the foot of a cone at `p` [m], on the side where there is more: up
+/// to the street's edge there (not on into a side street), or to another of the `cones` (one within 2 m along the
+/// road, a choice above a row's spacing; not those beside `p` in a row along the road).
+fn free_across(w: &crate::world_store::World, p: [f64; 2], on: &m7_scene::roads::Stretch, cones: &[[f64; 2]]) -> f64 {
+    use crate::cones::CONE_BASE;
+    let (c, n) = (on.at.p, on.at.n);
+    // (along the road and across it, from `a`)
+    let from = |a: [f64; 2], x: [f64; 2]| {
+        let d = [x[0] - a[0], x[1] - a[1]];
+        (d[1] * n[0] - d[0] * n[1], d[0] * n[0] + d[1] * n[1])
+    };
+    let free = |side: f64| {
+        let asphalt = |d: &f64| {
+            let x = [p[0] + side * n[0] * d, p[1] + side * n[1] * d];
+            let on = w.terrain.tile_at(x[0], x[1]).map(|t| t.terrain.surface(x[0], x[1]).0);
+            matches!(on, Some(m7_scene::Surface::Asphalt | m7_scene::Surface::Paint))
+        };
+        let street = on.at.hw[usize::from(side > 0.0)] - side * from(c, p).1;
+        let edge = (0..400).map(|i| CONE_BASE + 0.05 * i as f64).take_while(asphalt).last().unwrap_or(CONE_BASE);
+        let next = cones.iter().map(|x| from(p, *x)).filter(|(along, across)| along.abs() < 2.0 && side * across > 0.5);
+        next.map(|(_, across)| side * across - CONE_BASE).fold(edge.min(street), f64::min) - CONE_BASE
+    };
+    free(1.0).max(free(-1.0))
+}
+
 /// What stands on the ground stands well: the gates' posts are off the asphalt, the START board on no road, no
 /// cone in the run's way, and no gate runs through a house.
 #[test]
@@ -243,18 +279,38 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
         // 2 m on either side of the run's line, a choice: a lane and its shoulder. (The line rounds a corner by the map's
         // points, up to 4.7 m off the drawn one the rows were set out by; there one cone of 902 has 2.27 m, the rest 2.5.) In the towns' narrow streets of the
         // ways in, half the widest car, the bus, 1.75 m by its manual.)
+        // The line follows the map's points, not the lane a car drives: it may lie at the street's very edge, and a cone
+        // that closes a side street's mouth there is near the line and in nobody's way. So a cone nearer than that passes
+        // where the widest car on the line still clears its foot, and `WIDE` of the street's asphalt with no other cone in it lies
+        // straight across from it: 3.5 m, a choice, twice the widest car.
         const FREE: f64 = 2.0;
+        const WIDE: f64 = 2.0 * 1.75;
         const FREE_IN: f64 = 0.5 * 1.75;
         let far = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
         let line: Vec<_> = along(&c.climb.pts, 0.5, 0.0).into_iter().chain(along(&c.route.pts, 0.5, 0.0)).collect();
         let ins: Vec<_> = c.ins.iter().flat_map(|w| along(&w.path.pts, 0.5, 0.0)).collect();
+        let mut judged = 0;
         let mut divided = 0;
         for &p in &c.hints {
-            for (what, line, free) in [("run's line", &line, FREE), ("way in", &ins, FREE_IN)] {
-                let off = line.iter().map(|q| far(q.0, p)).fold(f64::INFINITY, f64::min);
-                if off < free + crate::cones::CONE_BASE {
-                    wrong.push(format!("a cone at {p:.1?}: {off:.2} m from the {what}"));
+            g.read(p);
+            let q = line.iter().map(|q| q.0).min_by(|a, b| far(*a, p).total_cmp(&far(*b, p))).expect("the run's line");
+            let off = far(q, p);
+            if off < FREE + crate::cones::CONE_BASE {
+                judged += 1;
+                let Some(on) = run_street(w.as_ref(), q) else {
+                    wrong.push(format!("a cone at {p:.1?}: {off:.2} m from the run's line, which is on no street there"));
+                    continue;
+                };
+                let wide = free_across(&w, p, &on, &c.hints);
+                let what = format!("a cone at {p:.1?}: {off:.2} m from the run's line, {wide:.2} m of its street free beside it");
+                println!("{what}");
+                if wide < WIDE || off < FREE_IN + crate::cones::CONE_BASE {
+                    wrong.push(what);
                 }
+            }
+            let off = ins.iter().map(|q| far(q.0, p)).fold(f64::INFINITY, f64::min);
+            if off < FREE_IN + crate::cones::CONE_BASE {
+                wrong.push(format!("a cone at {p:.1?}: {off:.2} m from the way in"));
             }
             // (a divided road has one line for both carriageways: there the car's own lane is held too. A row may narrow it,
             // so a choice: the widest car, on the lane's middle, still passes the cone's foot)
@@ -262,7 +318,6 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
             if near.is_empty() {
                 continue;
             }
-            g.read(p);
             let lanes: Vec<_> = near.into_iter().filter_map(|q| own_carriageway(&g, &c, q)).collect();
             divided += usize::from(!lanes.is_empty());
             let off = lanes.iter().map(|&q| far(q, p)).fold(f64::INFINITY, f64::min);
@@ -270,7 +325,7 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
                 wrong.push(format!("a cone at {p:.1?}: {off:.2} m from the run's lane on the divided road"));
             }
         }
-        println!("{divided} of {} cones beside a divided road", c.hints.len());
+        println!("{divided} of {} cones beside a divided road, {judged} near the run's line", c.hints.len());
         all += divided;
         let mut at = |p: [f64; 2]| g.read(p);
         for [a, b] in c.posts.into_iter().flatten() {
@@ -425,10 +480,13 @@ fn the_way_out_of_the_box_can_be_driven() {
 }
 
 /// No parked vehicle stands in the start box (its footprint grown by 0.5 m, a car door's swing, a choice), nor
-/// within 1.5 m (a choice: half the board's 2.5 m width and a little) of the START board or the flag.
+/// within 1.5 m (a choice: half the board's 2.5 m width and a little) of the START board or the flag. A start may
+/// have none near it; over all races some were looked at, and one of them put in each box, at each board and at each
+/// flag is found there.
 #[test]
 fn no_parked_vehicle_stands_at_the_start() {
     use crate::parking::{in_rect, rects_overlap};
+    let (mut seen, mut starts) = (None, Vec::new());
     for mut g in each() {
         let c = g.course();
         let w = g.sim.world.clone().unwrap();
@@ -439,26 +497,44 @@ fn no_parked_vehicle_stands_at_the_start() {
         let start = [corner(h, -h), corner(h, h), corner(-h, h), corner(-h, -h)];
         let list = crate::challenge_list::list();
         let entry = list.iter().find(|e| e.id == g.course().place.key()).unwrap();
+        let board = c.board;
         let flag = course_run::marks_here(&g.sim, entry).expect("the run's marks here").flag_at;
+        // (what is wrong with a vehicle there)
+        let judge = move |v: &crate::parking::Parked| {
+            let mut wrong = Vec::new();
+            if rects_overlap(&v.corners(0.5), &start) {
+                wrong.push(format!("{:?} at {:.2?} in the start box", v.kind, v.c));
+            }
+            for (p, what) in [(c.board, "START board"), (Some(flag), "flag")] {
+                if p.is_some_and(|p| in_rect(&v.corners(1.5), p)) {
+                    wrong.push(format!("{:?} at {:.2?} at the {what}", v.kind, v.c));
+                }
+            }
+            wrong
+        };
         let (mut near, mut wrong) = (BTreeMap::new(), Vec::new());
         let bricks = crate::world_bricks::area(&w.root, &w.area).expect("its bricks");
         for b in bricks.frame.cells_in([m[0] - 100.0, m[0] + 100.0, m[1] - 100.0, m[1] + 100.0], crate::world_bricks::BRICK_LEVEL, 50.0) {
             let full = bricks.full(b).unwrap();
             for v in full.parked.iter().filter(|v| (v.c[0] - m[0]).hypot(v.c[1] - m[1]) < 100.0) {
                 near.insert(v.c.map(|q| (q * 100.0).round() as i64), v.kind);
-                if rects_overlap(&v.corners(0.5), &start) {
-                    wrong.push(format!("{:?} at {:.2?} in the start box", v.kind, v.c));
-                }
-                for (p, what) in [(c.board, "START board"), (Some(flag), "flag")] {
-                    if p.is_some_and(|p| in_rect(&v.corners(1.5), p)) {
-                        wrong.push(format!("{:?} at {:.2?} at the {what}", v.kind, v.c));
-                    }
-                }
+                wrong.extend(judge(v));
+                seen.get_or_insert(*v);
             }
         }
         println!("{} parked vehicles within 100 m of the start box at {m:.1?}: {near:?}", near.len());
-        assert!(!near.is_empty(), "no vehicles to look at");
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        starts.push(([(Some(m), "start box"), (board, "START board"), (Some(flag), "flag")], judge));
+    }
+    if starts.is_empty() {
+        return; // (no bricks)
+    }
+    let v = seen.expect("no vehicles to look at, at any start");
+    for (places, judge) in &starts {
+        for (p, what) in places.iter().filter_map(|(p, what)| Some((p.as_ref()?, what))) {
+            let there = crate::parking::Parked { c: *p, ..v };
+            assert!(judge(&there).iter().any(|w| w.ends_with(what)), "a vehicle put at the {what}, {p:.1?}, is not found");
+        }
     }
 }
 

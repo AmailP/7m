@@ -74,8 +74,14 @@ pub fn device_key(vid: u16, pid: u16) -> String {
 /// Default direction: byte above 0x80 turns the wheel LEFT. Reasoning: hid-lg4ff sends
 /// `0x80 + x` with `x = level * sin(direction)` (ff-memless); Linux direction 0x4000 is
 /// "left" and SDL maps a +X (east) force, i.e. a force coming from the right, to 0x4000.
-/// That chain has never been checked on this hardware, so the Test pulses and the invert
-/// flag decide; FFB stays off until confirmed.
+///
+/// The force is on in this direction from the first start, without a question. Basis: the
+/// owner's G29 on macOS, whose direction test was answered "felt left then right" twice, last on
+/// 29 December 2026, with nothing inverted; the bytes are the same on every system. No one has
+/// felt the G27, G25, Driving Force GT or Driving Force Pro. For them it is assumed: the Linux
+/// driver sends every wheel of the family this one command, with no sign of a model's own
+/// (`hid-lg4ff.c`, `lg4ff_play`, read 29 December 2026). The direction test in the Controller tab
+/// turns it round for a wheel that pulls the wrong way.
 pub fn encode_force(force_right: f32, invert: bool) -> u8 {
     if !force_right.is_finite() {
         return 0x80;

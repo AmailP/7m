@@ -516,6 +516,81 @@ fn impact_walls_ends_for_every_car() {
     assert!(worst.0 < 0.1, "{:.3} m: {}", worst.0, worst.1);
 }
 
+/// La Scheggia and il Bus into walls about as high as the underside of their bodies, which pass under the body or
+/// which it slides up on to: from the road, and from the high side of one that holds the ground they are on, 1.5 m
+/// over what lies beyond. However far a wheel corner is crushed there, nothing stands behind it to take over, so it
+/// goes on holding: a fast car may still go over the wall, but only with a small part of her energy left. (Once a
+/// corner that was used up let go here too, and la Scheggia crossed at 72 of 90 km/h.) Of the wall's end only the
+/// checks of every run are asked.
+#[test]
+fn impact_low_wall_holds_the_wheels() {
+    use crate::cars::CarKind;
+    use m7_physics::{Edge, Feature};
+    /// What a retaining wall holds at least [m] (`held::RISE` in `m7_scene::join`).
+    const HELD: f64 = 1.5;
+    // (With each car the most of her energy of motion she may still have as she crosses the wall, a band: la Scheggia
+    // has 0.05 at most and il Bus 0.29, at 130 km/h, and had it before a corner could be used up. Where corners let
+    // go it was 0.64 and more.)
+    let mut past = Vec::new();
+    for (kind, left) in [(CarKind::Scheggia, 0.25), (CarKind::Bus, 0.5)] {
+        let under = kind.shape().piece_y[0].0;
+        for (high, top) in [0.0, HELD].into_iter().flat_map(|h| {
+            // (In pieces of 2 m, as a map's walls have them: each is an obstacle of its own.)
+            [0.5 * under, under - 0.01, under + 0.01, under + 0.03, under + 0.06].map(|t| (h, t))
+        }) {
+            for (kmh, deg, end) in [(50.0, 0.0f64, false), (90.0, 0.0, false), (90.0, 30.0, false), (130.0, 15.0, false), (90.0, 0.0, true)] {
+                // (The wall along x = 0; the car comes from x < 0. Or its end, before a front wheel: she may go on
+                // beside that wall, and only the run's own checks hold.)
+                let wheel = kind.shape().pieces[1];
+                let line = (0..60).map(|i| {
+                    let (z, x) = (-60.0 + 2.0 * i as f64, 2.0 * i as f64);
+                    let side = 0.5 * (wheel.2 + wheel.3);
+                    let (a, b) = if end { ([x, side], [x + 2.0, side]) } else { ([0.0, z], [0.0, z + 2.0]) };
+                    let shape = Shape::Segment { a, b, r: 0.2, y: [-0.3, high + top] };
+                    Obstacle { shape, kind: ObstacleKind::Wall }
+                });
+                let mut sim = flat_sim(line.collect());
+                if high > 0.0 {
+                    let edge = Edge::Square { width: 0.012 };
+                    let ground = Feature::Block { x: -30.0, z: 0.0, half_x: 30.0, half_z: 60.0, yaw: 0.0, height: high, edge };
+                    sim.terrain = Arc::new(Composite::new(0.0, &[ground]));
+                }
+                sim.set_car(0, kind);
+                // (Out of gear, as in the hits of every car.)
+                let mut p = kind.params();
+                p.start_gear = 0;
+                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car.set_terrain(sim.terrain.clone());
+                let yaw = yaw_q(deg.to_radians());
+                let ahead = yaw * Vector3::x();
+                sim.teleport(0, [-8.0, -8.0 * ahead.z / ahead.x], deg.to_radians());
+                run(&mut sim, 0.5, 0.5, none);
+                let pose = sim.cars[0].car.chassis_pose();
+                place(&mut sim, pose.translation.vector, pose.rotation, ahead * (kmh / 3.6), Vector3::zeros());
+                sim.cars[0].stats = Default::default();
+                let name = format!("{kind:?} at {kmh} km/h, {deg} deg, a wall{} {top:.3} m high from {}", if end { "'s end" } else { "" }, if high > 0.0 { "above" } else { "the road" });
+                let mut far = f64::NEG_INFINITY;
+                let mut over = None;
+                let r = run_seen(&mut sim, 4.0, 1.0, none, |sim| {
+                    far = far.max(sim.cars[0].car.cg_position().x);
+                    if far > 0.0 && over.is_none() {
+                        over = Some((sim.cars[0].car.velocity().norm() * 3.6, tilt_deg(sim)));
+                    }
+                });
+                let crush = &sim.cars[0].contact_state.crush;
+                let most = (1..5).flat_map(|p| &crush[p][..4]).fold(0.0, |m: f64, c| m.max(*c));
+                let how = over.map_or("held".to_string(), |(v, t)| format!("over at {v:.0} km/h {t:.0} deg"));
+                eprintln!("{name}: {how}, past it {far:.2} m, met at {:.0} km/h, a corner crushed {most:.2} m, peak {:.0} kN, tilt {:.0} deg, end {:.0} km/h", r.first_contact_kmh, r.peak_force / 1e3, r.max_tilt_deg, r.end_kmh);
+                check(&name, &r);
+                if !end && over.is_some_and(|(v, _)| (v / kmh).powi(2) > left) {
+                    past.push(format!("{name}: {how}"));
+                }
+            }
+        }
+    }
+    assert!(past.is_empty(), "{} drove on over it:\n{}", past.len(), past.join("\n"));
+}
+
 /// How deep a line obstacle's middle line is in the car's body, less what the body is crushed on each side and the most
 /// that a rail has given anywhere [m]. (A rail met end-on is pushed back along itself, all of it that the car comes
 /// to: its give at one place does not say so. For a rail the figure is so much the kinder. How far the body is

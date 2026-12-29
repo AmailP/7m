@@ -1,11 +1,17 @@
 [workspace]
 resolver = "2"
 members = ["crates/m7-physics", "crates/m7-app", "crates/m7-mcp", "crates/m7-scene", "crates/m7-cells", "crates/m7-inputs", "crates/m7-osm-format", "crates/m7-open-format", "crates/m7-osm", "crates/m7-open"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
+
+# gilrs-core 0.6.8 with one correction of its own project's, not released yet: the D-pad of a
+# wheel on macOS (`vendor/gilrs-core/README-7m.md`). It goes with their next release.
+[patch.crates-io]
+gilrs-core = { path = "vendor/gilrs-core" }
 
 [profile.release]
 debug = false

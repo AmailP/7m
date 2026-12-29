@@ -152,7 +152,7 @@ fn take_hud(r: &mut Runs, pen: &mut Vec<crate::courses::Penalty>, cards: &mut Ve
     for e in r.hud.drain(..) {
         match e {
             course_run::HudEvent::Penalty(p) => pen.push(p),
-            course_run::HudEvent::Finish(_) => cards.push("finish"),
+            course_run::HudEvent::Finish(_) | course_run::HudEvent::Try(_) => cards.push("finish"),
             course_run::HudEvent::Lap(_) => cards.push("lap"),
             course_run::HudEvent::Summary(_) => cards.push("summary"),
             course_run::HudEvent::Clear => {}

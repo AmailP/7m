@@ -202,7 +202,7 @@ on it, to look at any part of it and pin notes there (see
 ![The course map over Cefalù: the coast run's course as a yellow line down the lane to the finish, the finish line with its kilometre, another way in in blue with its street's name, and the keys along the foot](docs/img/course-map.png)
 
 On the map, N makes a race of your own: click the start, the splits, the finish and the cones, and the game finds the way
-between them. T tries it, Cmd-S (Ctrl-S) saves it among your races (see
+between them. T tries it, Cmd-S (Ctrl-S) saves it among your races, and the list says the next step all along (see
 [races of your own](docs/manual.md#races-of-your-own)).
 
 ![The race editor over the coast road: the way found as a yellow line, a split across the road, three cones on a side road, and at the right the race's lines with their kilometres and the buttons to try and save it](docs/img/race-editor.png)

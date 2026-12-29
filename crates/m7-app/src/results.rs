@@ -222,6 +222,8 @@ pub enum Style {
     Rule,
     Total,
     Verdict,
+    /// What to do next.
+    Next,
     Note,
 }
 
@@ -357,6 +359,78 @@ pub fn finish_card(
         }
     }
     foot(&mut c, car, car_after, record_after);
+    c
+}
+
+/// How the try of a race being made ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TryEnd {
+    /// Its streets are the race's: it can be saved. `named`: it has a name. `short`: it does not go all the way
+    /// that was driven.
+    Counts { named: bool, short: bool },
+    /// It does not count: why. The race can be driven again as it is.
+    Again(String),
+    /// The race was changed since the try began.
+    Changed,
+}
+
+/// The keys a try's card names, as they are bound (`None`: none is).
+#[derive(Clone, Debug, Default)]
+pub struct TryKeys {
+    pub map: Option<String>,
+    pub restart: Option<String>,
+    pub save: String,
+    pub try_it: String,
+    /// A gamepad is there.
+    pub pad: bool,
+}
+
+/// What a try's card says when it does not count.
+const NO_TRY: &str = "THIS TRY DOES NOT COUNT";
+
+/// The card at the finish of a try of the race `name`: its time, and what comes next.
+pub fn try_card(name: &str, time: f64, end: &TryEnd, keys: &TryKeys) -> Vec<CardLine> {
+    let next = |s: String| CardLine::new(Style::Next, s);
+    let note = |s: &str| CardLine::new(Style::Note, s);
+    let map = keys.map.clone().unwrap_or("the course map".into());
+    let back = |c: &mut Vec<CardLine>, then: String| {
+        c.push(next(format!("{map}: back to your race")));
+        if keys.pad {
+            c.push(note("gamepad: stop, then click the left stick"));
+        }
+        c.push(next(then));
+    };
+    let mut c = vec![
+        CardLine::new(Style::Head, format!("{} — TRY FINISHED", name.to_uppercase())),
+        CardLine::new(Style::Plain, "time").with(Value::Clock(time)),
+        CardLine::new(Style::Rule, ""),
+    ];
+    match end {
+        TryEnd::Counts { named, short } => {
+            c.push(CardLine::new(Style::Verdict, "NOW SAVE IT"));
+            back(&mut c, match named {
+                true => format!("then {} saves it", keys.save),
+                false => format!("then give it a name, and {} saves it", keys.save),
+            });
+            if *short {
+                c.push(note("the race does not go all the way you went: a split there holds it"));
+            }
+            c.push(note("a try is no record: once it is saved, its times count"));
+        }
+        TryEnd::Again(why) => {
+            c.push(CardLine::new(Style::Verdict, NO_TRY));
+            c.push(note(why));
+            let k = keys.restart.clone().unwrap_or("the restart key".into());
+            let pad = if keys.pad { " or D-pad up" } else { "" };
+            c.push(next(format!("{k}{pad}: back to the start box, to drive it again")));
+            c.push(next(format!("{map}: back to your race, to change it")));
+        }
+        TryEnd::Changed => {
+            c.push(CardLine::new(Style::Verdict, NO_TRY));
+            c.push(note("the race was changed after this try began"));
+            back(&mut c, format!("then {} tries it as it is now", keys.try_it));
+        }
+    }
     c
 }
 
@@ -499,15 +573,31 @@ pub fn reveal_s(lines: usize) -> f64 {
     lines.saturating_sub(1) as f64 * LINE_S + COUNT_S
 }
 
-/// Whether a card line is the "NO TIME" one (drawn as a penalty, not as a prize).
+/// Whether a card line is the "NO TIME" one, or a try's that does not count (drawn as a penalty, not as a prize).
 pub fn is_no_time(l: &CardLine) -> bool {
-    l.style == Style::Verdict && l.left.starts_with("NO TIME")
+    l.style == Style::Verdict && (l.left.starts_with("NO TIME") || l.left == NO_TRY)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::courses::{Best, Counts, Finish, Penalty, Place};
+
+    /// A try's card says what comes next, with the keys it is given; a gamepad's way only with one there.
+    #[test]
+    fn a_try_s_card_names_the_next_step() {
+        let keys = TryKeys { map: Some("Cmd+J".into()), restart: Some("K".into()), save: "Cmd+S".into(), try_it: "T".into(), pad: false };
+        let words = |end: TryEnd, keys: &TryKeys| try_card("Giro", 61.0, &end, keys).iter().map(|l| l.left.clone()).collect::<Vec<_>>().join("\n");
+        let s = words(TryEnd::Counts { named: true, short: false }, &keys);
+        assert!(s.contains("GIRO") && s.contains("NOW SAVE IT") && s.contains("Cmd+J: back to your race\nthen Cmd+S saves it"), "{s}");
+        assert!(!s.contains("gamepad") && !s.contains("name") && !s.contains("split"), "{s}");
+        let s = words(TryEnd::Counts { named: false, short: true }, &TryKeys { pad: true, map: None, ..keys.clone() });
+        assert!(s.contains("the course map: back") && s.contains("left stick") && s.contains("give it a name") && s.contains("a split there"), "{s}");
+        let s = words(TryEnd::Again("1 split missed".into()), &keys);
+        assert!(s.contains(NO_TRY) && s.contains("1 split missed") && s.contains("K: back to the start box") && !s.contains("SAVE"), "{s}");
+        let s = words(TryEnd::Changed, &keys);
+        assert!(s.contains(NO_TRY) && s.contains("then T tries it"), "{s}");
+    }
 
     fn best(total: f64, name: &str, date: &str) -> Best {
         Best {
