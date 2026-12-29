@@ -639,7 +639,6 @@ static LOT: std::sync::Mutex<Vec<(Place, std::sync::Arc<Challenge>)>> =
     std::sync::Mutex::new(Vec::new());
 
 /// The fields in the order a file is written in.
-#[cfg(test)]
 const ORDER: &[&str] = &[
     "challenges",
     "id",
@@ -708,7 +707,6 @@ const ORDER: &[&str] = &[
 
 /// A file's text as the game's own are laid out: indented, a point or a short list of numbers on one line,
 /// a list of points one point to a line.
-#[cfg(test)]
 pub fn pretty(v: &Value) -> String {
     fn flat(v: &Value) -> bool {
         v.as_array()

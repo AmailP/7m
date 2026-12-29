@@ -28,10 +28,19 @@ pub struct Loaded {
 
 impl Loaded {
     pub fn read(file: &str, text: &str) -> Result<Loaded, FileError> {
-        let race = race_file::read(file, text)?;
+        Ok(Loaded::of(file, text, race_file::read(file, text)?))
+    }
+
+    /// As `read`, a race that is being made too.
+    pub fn read_made(file: &str, text: &str) -> Result<Loaded, FileError> {
+        Ok(Loaded::of(file, text, race_file::read_draft(file, text)?))
+    }
+
+    /// The race `race`, read from `text`.
+    pub fn of(file: &str, text: &str, race: Race) -> Loaded {
         // (its place alone: what is shown of a race there is stays, should this file be refused, `accept`)
         let place = Place::of_race(&race.id).unwrap_or_else(|| Place::race(&race.id, &race.name));
-        Ok(Loaded { place, file: file.into(), text: text.into(), race })
+        Loaded { place, file: file.into(), text: text.into(), race }
     }
 
     /// The race as one of those there are, shown under its name.
@@ -107,6 +116,50 @@ fn players(id: &str) -> Option<Result<Loaded, String>> {
     }))
 }
 
+/// Whether the race `id` is one the game carries (whether or not a player's file is driven in its place).
+pub fn is_games(id: &str) -> bool {
+    BUILT_IN.iter().any(|(k, _)| *k == id)
+}
+
+/// An id for a new race of the player's called `name`: its letters and figures, and a number after them where
+/// another file, race or list of times goes by that already.
+pub fn new_id(name: &str) -> String {
+    let plain = |c: char| match c.to_lowercase().next().unwrap_or(c) {
+        'à' | 'á' | 'â' | 'ä' => 'a',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ò' | 'ó' | 'ô' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        c if c.is_ascii_alphanumeric() => c,
+        _ => ' ',
+    };
+    let words: String = name.chars().take(40).map(plain).collect();
+    let word = words.split_whitespace().collect::<Vec<_>>().join("-");
+    let word = if word.is_empty() { "race".into() } else { word };
+    let free = |id: &String| {
+        let used = is_games(id) || race_file::taken(id) || games_key(id, "") || *id == crate::race_draft::ID;
+        !used && !crate::store::exists(&crate::challenge_file::user_file(id)) && races().iter().all(|l| l.race.id != *id)
+    };
+    std::iter::once(word.clone()).chain((2..).map(|n| format!("{word}-{n}"))).find(free).expect("one is free")
+}
+
+/// Writes the player's race `l` to its file and takes it in: a race like the others from now on. `was`: the
+/// print of the file it is a change of (`race_draft::print`); a file that is another by now is kept beside it.
+pub fn save(l: Loaded, was: Option<&String>) -> Result<(), String> {
+    let id = l.race.id.clone();
+    if is_games(&id) {
+        return Err(format!("\"{id}\" is a race of the game's"));
+    }
+    let path = crate::challenge_file::user_file(&id);
+    if let Some(now) = crate::store::read_to_string(&path).ok().filter(|t| was != Some(&crate::race_draft::print(t))) {
+        crate::store::keep_copy(&path.with_extension("old"), &now)?;
+    }
+    let folder = path.parent().map_or(Ok(()), crate::store::create_dir_all);
+    folder.and_then(|_| crate::store::write_whole(&path, &l.text)).map_err(|e| format!("{}: {e}", path.display()))?;
+    take_in(&id, Some(l));
+    Ok(())
+}
+
 /// The ids of the player's files.
 pub fn players_ids() -> Vec<String> {
     let folder = crate::paths::dirs().data.join("challenges");
@@ -173,6 +226,10 @@ pub fn take_in(id: &str, new: Option<Loaded>) {
     let mut all: Vec<Arc<Loaded>> = races().iter().filter(|l| l.race.id != id).cloned().collect();
     all.extend(new.map(Loaded::accept));
     all.sort_by(|a, b| a.race.id.cmp(&b.race.id));
+    #[cfg(test)]
+    if crate::made_run::races().is_some() {
+        return crate::made_run::put(Arc::new(all));
+    }
     *RACES.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(all));
 }
 

@@ -258,7 +258,7 @@ pub(crate) fn esc_rule(
             }
             Layer::CourseMap => {
                 if let Some(m) = map.as_mut() {
-                    m.open = false;
+                    m.back();
                 }
             }
             Layer::Typing | Layer::Notes | Layer::Prompt | Layer::KeyCapture | Layer::TryCard => {}
