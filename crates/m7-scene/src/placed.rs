@@ -265,7 +265,7 @@ impl Far {
                 faults.push(format!("row {} from the south has {} heights, not {}", n + 1, row.len(), s.columns));
             }
             if row.iter().any(|h| !h.is_finite()) {
-                faults.push(format!("row {} from the south: a height that is none", n + 1));
+                faults.push(format!("row {} from the south: a height out of range", n + 1));
             }
         }
         all(faults)?;
@@ -449,7 +449,7 @@ mod tests {
             ("[1, 2, 3]", "[1, 2]", "row 1 from the south has 2 heights, not 3"),
             ("[1, 2, 3], ", "", "1 rows of heights, not 2"),
             ("\"columns\": 3", "\"columns\": 1", "1 by 2 nodes"),
-            ("[4, 5, 6.5]", "[4, 5, 1e300]", "row 2 from the south"),
+            ("[4, 5, 6.5]", "[4, 5, 1e300]", "out of range"),
             ("[4, 5, 6.5]", "[4, 5, null]", "null"),
             ("\"cell_m\": 5", "\"cell_m\": 0", "cells of 0 m"),
             ("each cell from its south-west to its north-east corner", "the other way", "the other way"),

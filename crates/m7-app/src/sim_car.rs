@@ -68,6 +68,8 @@ pub struct SimCar {
     /// follow what is fitted, however that changed (`apply_params`, `set_engine`), and a
     /// change is marked for saving (`cars::options::save_on_change`).
     pub kept: crate::cars::options::KeptParts,
+    /// Its lamp switches (they are no part of its motion; kept across a car change).
+    pub lamps: crate::lamps::Switches,
 }
 
 impl SimCar {
@@ -100,6 +102,7 @@ impl SimCar {
             start_at: None,
             shift_assist: true,
             kept: Default::default(),
+            lamps: Default::default(),
         }
     }
 

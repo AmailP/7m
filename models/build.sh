@@ -23,7 +23,6 @@ LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-cano
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
 BUILT=""    # the models built in this run
-LISTS=""    # whether a file of assets/overrides/ was kept
 
 sum() {
     [ -f "$1" ] || { echo "build.sh: no file $1" >&2; exit 1; }
@@ -161,7 +160,6 @@ keep() {
     cp "$NEW" "$K/built.txt.new"
     mv "$K/built.txt.new" "$K/built.txt"
     echo "kept $OUT and $K/built.txt"
-    case $OUT in assets/overrides/*) LISTS=stale ;; esac
 }
 
 HAVE=$("$BLENDER" --version 2>/dev/null | sed -n '1s/^Blender //p' | cut -d' ' -f1)
@@ -191,7 +189,5 @@ case ${1:-} in
         [ $# -gt 0 ] || set -- $MODELS
         for c in "$@"; do known "$c"; done
         for c in "$@"; do build "$c"; done
-        for c in "$@"; do keep "$c"; done
-        [ -z "$LISTS" ] || echo "now write the lists of assets/overrides/ again:
-  cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides" ;;
+        for c in "$@"; do keep "$c"; done ;;
 esac
