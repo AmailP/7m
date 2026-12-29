@@ -261,3 +261,60 @@ fn the_made_up_meadow_is_blue() {
     }
     assert!(changed > 0);
 }
+
+/// What an area costs the building of pictures: printed, on a quiet machine, for the brick that holds `M7_AT` (latitude,
+/// longitude) of the set of `M7_WORLD`. Without a look, with the repository's places' files, and under an area of as many
+/// corners as an outline may have.
+#[test]
+#[ignore = "a timing: reads a set of bricks: M7_WORLD, M7_AT"]
+fn what_an_area_costs() {
+    use crate::area_look::tests::{entry, text};
+    use crate::area_look::Areas;
+    use std::time::Instant;
+    let root = crate::world_fetch::home().expect("M7_WORLD: a set of bricks");
+    let at: Vec<f64> = std::env::var("M7_AT").expect("M7_AT").split(',').map(|v| v.parse().unwrap()).collect();
+    let brick = Cell::of_latlon(at[0], at[1], BRICK_LEVEL);
+    let b = of(&root, brick).unwrap();
+    let t = Instant::now();
+    b.full(brick).unwrap();
+    println!("the brick joined: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+    let ours = crate::overrides::places_for(Some(&crate::overrides::tests::assets().join("overrides")), &root).0;
+    let ring: Vec<[f64; 2]> = (0..4096).map(|i| (i as f64 / 4096.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| [at[0] + 0.2 * s, at[1] + 0.3 * c]).collect();
+    let round = m7_scene::placed::of(&text(&[entry("round", "\"rock\": \"BEBCB4\", \"steep\": \"B9B5AA\", \"paved\": \"7C7875\"", 40.0, &ring)])).unwrap();
+    let of = |a: Areas| Some(Arc::new(AreaLook::of(&a, &b.frame, b.cell)));
+    let looks = [
+        ("no look", None),
+        ("the repository's", of(Areas::of(ours.files.iter().map(|(n, f)| (n.as_str(), &f.1.look[..]))))),
+        ("4,096 corners", of(Areas::of([("round", &round.look[..])]))),
+    ];
+    let d = b.drawn(brick).unwrap();
+    let tiles: Vec<Cell> = brick.children(TILE_LEVEL - BRICK_LEVEL).collect();
+    let mid = brick;
+    let far = brick.parent(FAR_LEVEL);
+    // (in turn, so that whatever else the machine does falls on all of them; the first round is not counted)
+    let mut took = vec![[0.0; 4]; looks.len()];
+    let mut tris = vec![[0usize; 2]; looks.len()];
+    const ROUNDS: usize = 3;
+    for round in 0..=ROUNDS {
+        for (n, (_, look)) in looks.iter().enumerate() {
+            for (k, low) in [true, false].into_iter().enumerate() {
+                d.squares.lock().unwrap().clear();
+                let t = Instant::now();
+                let all: Vec<_> = tiles.iter().map(|c| b.build_cells(*c, low, CHUNK_LEVEL, look).unwrap()).collect();
+                took[n][k] += if round > 0 { t.elapsed().as_secs_f64() } else { 0.0 };
+                tris[n][k] = all.iter().flat_map(|a| a.values()).map(|o| o.triangles() + o.grids.iter().map(|g| g.tris.len()).sum::<usize>()).sum();
+            }
+            for (k, c) in [mid, far].into_iter().enumerate() {
+                let t = Instant::now();
+                b.distant_in(c, look).unwrap();
+                took[n][2 + k] += if round > 0 { t.elapsed().as_secs_f64() } else { 0.0 };
+            }
+        }
+    }
+    for (n, (name, _)) in looks.iter().enumerate() {
+        let [low, high, mid, far] = took[n].map(|t| t / ROUNDS as f64 * 1e3);
+        let of = |k: usize| 100.0 * (took[n][k] / took[0][k] - 1.0);
+        println!("{name}: the brick's pictures low {low:.0} ms ({:+.1} %), high {high:.0} ms ({:+.1} %); a mid {mid:.0} ms ({:+.1} %), a far {far:.0} ms ({:+.1} %); {} and {} triangles", of(0), of(1), of(2), of(3), tris[n][0], tris[n][1]);
+        assert_eq!(tris[n], tris[0]);
+    }
+}
