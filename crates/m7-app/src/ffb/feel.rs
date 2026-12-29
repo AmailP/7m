@@ -80,9 +80,12 @@ pub const DEFAULT_STRENGTH: f32 = OLD_GAIN * OLD_STRENGTH * G29_PEAK_NM / OLD_SC
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FfbSettings {
-    /// On (only after the direction test has been confirmed).
+    /// On, from the first start: the direction is the one `classic_hid::encode_force` takes.
     pub enabled: bool,
-    /// Direction confirmed with the Test pulses.
+    /// The player has had a say: answered the direction test, or set the switch or the direction.
+    /// A saved "off" counts only with it: versions up to 0.3.0 wrote "off" for every wheel whose
+    /// direction had not been tried, and let it be switched off only after that. (They also
+    /// wrote so when a tried direction was changed again: such a file cannot be told apart.)
     pub confirmed: bool,
     /// Strength: motor fraction = column torque [Nm] x strength / the wheel's peak torque
     /// [Nm]. 1.0: the car's torque 1:1 up to the wheel's capacity. 0..`STRENGTH_MAX`.
@@ -95,7 +98,7 @@ pub struct FfbSettings {
     pub damping: f32,
     /// Smallest non-zero force (motor deadband compensation), 0..`MIN_FORCE_MAX`.
     pub min_force: f32,
-    /// Flip the force direction (set by the Test calibration).
+    /// Flip the force direction (the direction test's answer "reversed", or the tab's box).
     pub invert: bool,
     /// Aid: slide rumble on.
     pub rumble_on: bool,
@@ -112,7 +115,7 @@ pub struct FfbSettings {
 impl Default for FfbSettings {
     fn default() -> Self {
         FfbSettings {
-            enabled: false,
+            enabled: true,
             confirmed: false,
             strength: DEFAULT_STRENGTH,
             limit: DEFAULT_LIMIT,
@@ -129,6 +132,18 @@ impl Default for FfbSettings {
 }
 
 impl FfbSettings {
+    /// The player's switch.
+    pub fn switch(&mut self, on: bool) {
+        self.enabled = on;
+        self.confirmed = true;
+    }
+
+    /// The other direction, by the player: it pulled the wrong way.
+    pub fn reverse(&mut self) {
+        self.invert = !self.invert;
+        self.confirmed = true;
+    }
+
     /// The settings as saved. The law's values have keys of their own (`car_strength`,
     /// `damping_abs`), so a file is never read with the other law's meaning.
     pub fn to_json(&self) -> Value {
@@ -175,7 +190,7 @@ impl FfbSettings {
                 )
             };
         FfbSettings {
-            enabled: b("enabled", d.enabled) && confirmed,
+            enabled: b("enabled", d.enabled) || !confirmed,
             confirmed,
             strength: strength.clamp(0.0, STRENGTH_MAX),
             limit: limit.clamp(LIMIT_MIN, LIMIT_MAX),
@@ -637,9 +652,40 @@ mod tests {
             FfbSettings::from_json(&json!({"slide_rumble": 0.0})).slide_rumble,
             0.0
         );
-        // Enabled without confirmation is not honoured, in either format.
-        assert!(!FfbSettings::from_json(&json!({"enabled": true, "confirmed": false})).enabled);
-        assert!(!FfbSettings::from_json(&json!({"enabled": true, "car_strength": 0.1})).enabled);
+    }
+
+    /// On from the first start. Off is kept from a player who chose it, and not from a file that
+    /// an earlier version wrote before the direction was tried; the direction is kept from both.
+    #[test]
+    fn the_force_is_on_unless_the_player_switched_it_off() {
+        let on = |v: Value| FfbSettings::from_json(&v).enabled;
+        assert!(FfbSettings::default().enabled && !FfbSettings::default().invert);
+        assert!(on(json!({})));
+        for law in [json!({"car_strength": 0.1}), json!({"strength": 0.5})] {
+            let file = |enabled: bool, confirmed: bool| {
+                let mut v = law.clone();
+                (v["enabled"], v["confirmed"]) = (json!(enabled), json!(confirmed));
+                v["invert"] = json!(true);
+                v
+            };
+            assert!(on(file(false, false)), "never answered");
+            assert!(!on(file(false, true)), "answered, then switched off");
+            assert!(on(file(true, true)));
+            assert!(FfbSettings::from_json(&file(false, false)).invert);
+        }
+        // Switched off now and saved: off at the next start.
+        let mut s = FfbSettings::default();
+        s.switch(false);
+        assert!(!on(s.to_json()));
+        s.switch(true);
+        assert!(on(s.to_json()));
+        // The other way round: it stays as it was, on or off.
+        for enabled in [true, false] {
+            let mut s = FfbSettings { enabled, ..Default::default() };
+            s.reverse();
+            assert_eq!((s.invert, s.enabled), (true, enabled));
+            assert_eq!(FfbSettings::from_json(&s.to_json()), s);
+        }
     }
 
     #[test]

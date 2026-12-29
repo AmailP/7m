@@ -28,9 +28,12 @@ const GAME: [(&str, &[&str]); 4] = [
     ("m7-app", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
 ];
 
+/// Copies of a library in the repository (`vendor/`), each with the one crate that may use it.
+const COPIES: [(&str, &str); 1] = [("gilrs-core", "gilrs")];
+
 /// A package as `Cargo.lock` has it.
 struct Package {
-    /// From the public registry, held by its checksum. (Else it is a folder: one of ours.)
+    /// From the public registry, held by its checksum. (Else it is a folder: one of ours, or a copy.)
     registry: bool,
     dependencies: BTreeSet<String>,
 }
@@ -57,15 +60,34 @@ fn crossed(text: &str) -> Vec<String> {
     let ours: BTreeSet<&str> = WALLED.iter().chain(&GAME).map(|c| c.0).collect();
     for (name, p) in &all {
         // (one of each of ours: a second of the same name could stand in for it)
-        let own = ours.contains(name.as_str());
+        let copy = COPIES.iter().find(|c| c.0 == name);
+        let own = ours.contains(name.as_str()) || copy.is_some();
         if p.iter().any(|p| p.registry == own) || own && p.len() != 1 {
             out.push(format!("{name}: a crate this test does not know, or one from elsewhere under a name of ours"));
+        }
+        // (a copy could carry anything to whoever uses it)
+        let Some((_, user)) = copy else { continue };
+        for (by, _) in all.iter().filter(|(by, p)| by != user && p.iter().any(|p| p.dependencies.contains(name))) {
+            out.push(format!("{by} depends on the copy of {name}, which is for {user}"));
+        }
+        for d in p[0].dependencies.iter().filter(|d| ours.contains(d.as_str()) || COPIES.iter().any(|c| c.0 == *d)) {
+            out.push(format!("the copy of {name} depends on {d}"));
         }
     }
     for (name, may) in WALLED {
         let deps = &all[name][0].dependencies;
         if !deps.iter().map(String::as_str).eq(may.iter().copied()) {
             out.push(format!("{name} depends on {deps:?}, not on {may:?}"));
+        }
+        // Nor by way of another's crate, however far, on a copy.
+        let (mut reached, mut todo) = (BTreeSet::new(), vec![name]);
+        while let Some(at) = todo.pop() {
+            if reached.insert(at) {
+                todo.extend(all.get(at).into_iter().flatten().flat_map(|p| p.dependencies.iter().map(String::as_str)));
+            }
+        }
+        for (copy, _) in COPIES.iter().filter(|c| reached.contains(c.0)) {
+            out.push(format!("{name} reaches the copy of {copy}"));
         }
     }
     for (name, may) in GAME {
@@ -100,8 +122,15 @@ fn no_crate_crosses_the_walls() {
         ("m7-scene", "m7-osm"),
         ("m7-app", "m7-open"),
         ("m7-app", "m7-inputs"),
+        ("m7-app", "gilrs-core"),
+        ("gilrs-core", "m7-open"),
     ] {
         assert_eq!(with(name, more).len(), 1, "{name} on {more}");
+    }
+    // Another's crate on the copy, itself or by its user: said for each crate of ours that reaches it.
+    for more in ["gilrs", "gilrs-core"] {
+        let said = with("flate2", more);
+        assert!(said.contains(&"m7-open reaches the copy of gilrs-core".to_string()), "{said:?}");
     }
     // A second crate under a name of ours.
     assert_eq!(crossed(&format!("{lock}\n[[package]]\nname = \"m7-cells\"\nversion = \"0.0.1\"\n")).len(), 1);

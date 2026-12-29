@@ -1611,9 +1611,13 @@ impl Hands {
         use crate::wheel::Func;
         let on_wheel = |f: Function| Func::ALL.into_iter().find(|w| Function::from(*w) == f);
         let on_pad = |f: Function| PAD_GLOBE.iter().filter(move |r| r.1 == f).map(|r| r.0);
+        // (The wheel's D-pad, as a gamepad's.)
+        let on_globe = |f: Function| PAD_GLOBE.iter().any(|r| r.1 == f);
+        let on_dpad = |f: Function| wheel.dpad.given(&PAD_GLOBE, on_globe).any(|g| g.0 == f);
         let far = |f: Function| {
             let pad: f64 = pad.map_or(0.0, |p| on_pad(f).map(|i| i.travel(p)).sum());
-            pad + on_wheel(f).is_some_and(|w| wheel.held[w.idx()]) as i32 as f64
+            pad + on_dpad(f) as i32 as f64
+                + on_wheel(f).is_some_and(|w| wheel.held[w.idx()]) as i32 as f64
         };
         let pressed = |f: Function| {
             pad.is_some_and(|p| on_pad(f).any(|i| i.pressed(p)))
@@ -2813,6 +2817,15 @@ mod tests {
         }
         let want = Hands { turn: [0.0, -1.0], closer: 1.0, drive: false, back: true };
         assert_eq!(Hands::read(None, &wheel), want);
+        // A wheel's d-pad, not bound.
+        let mut w = crate::wheel::WheelState::default();
+        let e = Entity::from_raw_u32(901).unwrap();
+        w.connect(e, "W", None, None);
+        let steer = crate::wheel::Source::Axis(GamepadAxis::LeftStickX);
+        w.bind(e, Func::Steer, crate::wheel::Binding::new(steer, 0.0, 1.0, Func::Steer), 0.0);
+        w.raw(e, crate::wheel::Source::Button(GamepadButton::DPadLeft), 1.0, 0.0);
+        let want = Hands { turn: [-1.0, 0.0], ..Hands::default() };
+        assert_eq!(Hands::read(None, &w.poll()), want);
     }
 
     #[test]

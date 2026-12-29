@@ -72,6 +72,13 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   them is deleted or overwritten. Ask the owner before downloading anything.
 - **Outward steps need the owner's word**: push, pull request, merge, tag, release,
   uploading scene bricks. Commit locally and say what is ready.
+- **A commit is one change that makes sense by itself**, with its tests and its docs, and a
+  message that says what changes and why. Work in progress, corrections and a reviewer's
+  findings are folded into the commit they belong to before the branch goes up. A branch's name
+  says in plain words what the change does.
+- **Our own data files are RON.** A new file that we write by hand is RON. The reasons for
+  another format, and the older JSON files still to change, are in `docs/architecture.md`,
+  "The format of our data files".
 - Scripts and lists keep LF line endings. No new dependencies without a reason given.
   `cargo fmt` only on code you changed.
 
@@ -167,7 +174,7 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
          road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines \
          the_cypress_is_drawn_as_before what_each_car_draws todays_shaping_is_reproduced \
          one_cars_marks_are_the_same_to_the_bit the_lot_is_the_lot_of_today_to_the_bit \
-         the_files_are_the_export the_shaping_is_calibrated_on_this_cars_full_lock old_jobs_are_forgotten
+         the_files_are_the_export the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten
      ```
 
      - GitHub's jobs run the other tests on the same merge. The pull request is merged only

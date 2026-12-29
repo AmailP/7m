@@ -841,6 +841,12 @@ impl Plugin for CourseMapPlugin {
                     std::process::exit(2);
                 }
             }
+            if let Ok(v) = std::env::var("M7_COURSE_MAP_THEN") {
+                if let Err(e) = map.read_race_steps(&v) {
+                    eprintln!("7m: M7_COURSE_MAP_THEN: {e}");
+                    std::process::exit(2);
+                }
+            }
             if let Ok(v) = std::env::var("M7_COURSE_MAP_NOTES") {
                 match text::parse_script(&v) {
                     Ok(left) if !left.is_empty() => {
@@ -992,7 +998,7 @@ fn apply_open(
         map.fps = 0.0;
         crate::course_run::step_build(&mut runs, &sim.0);
         map.chart = runs.race().cloned().map(Chart::of);
-        map.reopen_race(&sim.0, &runs);
+        map.reopen_race(&sim.0, &mut runs);
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
@@ -1149,7 +1155,7 @@ fn fly(
     // no gamepad while something is typed; none while pictures are taken.)
     let hands = offscreen.is_none() && !holding;
     let typing = map.typing();
-    map.step_race(sim, &keys, hands && !typing);
+    map.step_race(sim, &keys, hands && !typing, hands);
     // (With the command modifier a key is not the flying's: G alone is the same with it.)
     if hands && !typing && bindings::keyboard().fixed_pressed(&keys, Function::MapGoTo) {
         map.open_go(sim);
@@ -1163,8 +1169,15 @@ fn fly(
         let pad = wheel.pick_pad(pads.iter().map(|(e, _)| e));
         let pad = pad.filter(|_| wheel.capture.is_none());
         let pad = pad.and_then(|e| pads.get(e).ok()).map(|(_, p)| p);
+        // (Of a wheel its D-pad, as a gamepad's: no binding of a wheel's acts here.)
+        let on_dpad = |f| {
+            wheel.capture.is_none()
+                && wheel.dpad.given(&crate::input::MAP_PAD, |_| false).any(|g| g == (f, true))
+        };
         let pressed = |f| {
-            bindings::keyboard().fixed_pressed(&keys, f) || pad.is_some_and(|p| pad_pressed(p, f))
+            bindings::keyboard().fixed_pressed(&keys, f)
+                || pad.is_some_and(|p| pad_pressed(p, f))
+                || on_dpad(f)
         };
         let held = |f| {
             let key = bindings::keyboard().fixed_held(&keys, f);

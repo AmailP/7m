@@ -100,7 +100,7 @@ this car, and its X is the roof (below).
 ### La Piera's sunroof
 
 La Piera you drive has a fabric roof, in every paint. X or J (the car's own control,
-remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad, the
+remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad or a wheel, the
 touch layer's ROOF button, or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
 of folds across the rear edge of the opening, over the rear seats; the same again draws
@@ -425,7 +425,7 @@ the gears and the final drive (3.31), which moves both axles together. There is 
 ### The 4x4 lever
 
 Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
-**car's own control** in the Keyboard tab; on a gamepad, d-pad left; on the touch layer,
+**car's own control** in the Keyboard tab; on a gamepad or a wheel, d-pad left; on the touch layer,
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
 HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
@@ -842,7 +842,7 @@ from there, under your name.
 the screen's edge points the way), drive in and stop:
 the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The readout
 then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
-gamepad, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
+gamepad or a wheel, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
 do), or **Start the run** in the touch menu, which lists it only while a start is
 possible. Pressed anywhere else, while rolling, or while paused, it does nothing; pressed
 again once the run is armed in the box, it only asks for the name again.
@@ -855,8 +855,8 @@ and it takes every key: Esc does not quit and letters are not shortcuts.
 - **Gamepad**: a letter picker, as on an arcade machine. The d-pad up and down change the
   letter under the cursor (a space, A to Z, 0 to 9, a dash and a full stop), left and right
   move along the name; A confirms.
-- **Wheel**: the same picker: the shift paddles change the letter, steering past half lock
-  either way moves the cursor, the **Start run** button confirms (confirming the name
+- **Wheel**: the same picker: the d-pad as a gamepad's; or the shift paddles change the letter and steering past half lock
+  either way moves the cursor. The **Start run** button confirms (confirming the name
   unchanged keeps it).
 - **Touch and the web build**: an on-screen keyboard, or the device's own.
 - A name is at most 12 characters, on one line. Esc or B leaves the last name as it was
@@ -884,7 +884,7 @@ cross the line to start** on the Scrub Loop, with your name (a dash when there i
   the start: stop in the box and press it again.
 
 **Restart**: Cmd-Y (Ctrl-Y on Windows and Linux; in the browser Enter as well), a
-gamepad's **d-pad up**, or a wheel's **Restart run** button puts the car back in the
+gamepad's or a wheel's **d-pad up**, or a wheel's **Restart run** button puts the car back in the
 place's start box, stands the cones up at once and clears the clock. Your name is kept,
 and a run that had been started under it stands armed again in the box (no new prompt;
 the clock starts as it did before); one nobody had started stays unstarted. (Y alone was
@@ -1048,7 +1048,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   the forecourt between two houses, with the chequered flag beside it
   and a gold dot on the minimap (within 100 m, the gold arrow at the screen's edge points
   to it). The scene starts there, and `--at lampare` or the restart key anywhere on the
-  road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's d-pad up) puts the car in the
+  road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's or a wheel's d-pad up) puts the car in the
   box's middle, facing the line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
@@ -1114,7 +1114,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   finish shows as a line of the readout for 12 s: its time (with the resets' seconds,
   and `resets 2 +20 s` when there were any) and **RECORD**, **PERSONAL
   BEST**, **FIRST RECORD**, the difference to this set-up's record, or **NOT A RECORD**
-  and why; there is no finish card on the coast road.
+  and why; there is no finish card on the coast road (a try of [a race of your own](#races-of-your-own) has one).
 
   | km | split | where the name comes from |
   | --- | --- | --- |
@@ -1210,18 +1210,25 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
    the streets, with its kilometres. A split pulls it onto the streets you want. Lines turn with the way; **turn** in the list,
    or a drag as you put one down, turns a line by hand, and it stays so.
 4. Cones (4) are the hints at the side streets: a click puts one, a drag a row of them, 1.8 m apart.
-5. Give it a name at the top of the list, and press T to **try it**. The map closes and the car stands in the start box: press the start and
+5. Press T to **try it**. The map closes and the car stands in the start box: press the start and
    drive. It is a run like any other, with its gates, splits and resets, but no record. The first time you finish it, the
-   streets you drove are the race's. A try you leave changes nothing,
-   and neither does a later one: to take other streets, put a split on them. The race being tried is in the records until you
-   next close the map without T (with no run under way), or go to another race.
-6. Back on the map, Cmd-S (Ctrl-S) **saves** it. It is at once in the records with **Go**, on the globe and on the road.
+   streets you drove are the race's; a later try leaves them: to take other streets, put a split on them.
+6. A card at the finish says whether the try counts and what comes next, and stays while you stand there, until you drive off (20 s if you do not stop). Press Cmd-F (Ctrl-F), or stop and
+   click a gamepad's left stick: the map opens on your race. If the try does not count (a split missed, the race changed since it
+   began), the card says why, and which key takes you back to the start box or to the race.
+7. Give the race a name at the top of the list, and Cmd-S (Ctrl-S) **saves** it. It is at once in the drawer's Records with **Go**, on the globe and on the road.
+8. T now puts you in the start box of the race itself, and its times count.
+
+The list says all along where you are (MAKE, TRY, SAVE, RACE) and what to do next, and the button for that is gold. Saving before a finished
+try is not possible; the answer is under the buttons. A race being tried is in the records until you
+next close the map without T (with no run under way), or go to another race.
 
 | In the race editor | Keys and mouse |
 | --- | --- |
 | start, split, finish, cones | 1, 2, 3, 4, then click the road |
 | move a thing | drag it |
 | go to a line | click it in the list |
+| turn a line | drag as you put it down; or choose it in the list, then **turn**: the other way round |
 | name the line chosen, take it (or a cone) away | Enter, Delete or Backspace |
 | undo | Cmd-Z (Ctrl-Z) |
 | try, save | T, Cmd-S (Ctrl-S) |
@@ -1230,13 +1237,17 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
 The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time; each region of the world has its own. **New race**
 begins another; Cmd-Z brings the one before back, until the game closes or you open the editor in another region.
 
-To change a race of yours, stop in its start box, open the map and press N (or **Open** in the list, when another race is
-in hand). Move a line, the box or a cone and it is another version of the race: you try it to its finish again before you save, and
+**RACES HERE** at the foot of the list has the races of this region with their kilometres, yours first, then the game's. A click
+opens one, yours to be changed (**Open**), the game's as a copy (**Open a copy**), and flies the camera to its start; the car stays where it is.
+The one in hand is marked, and says "not saved" while it is new or changed. If the race you leave this way is not saved, the list says so, and
+Cmd-Z brings it back. To drop what you changed in a saved race, open another one and then it again. N pressed in a race's start box opens that race at once, when nothing unsaved is in hand.
+
+Move a line, the box or a cone of a saved race and it is another version of the race: you try it to its finish again before you save, and
 its best times start afresh; the older times stay in the records under the version before. New names need no try. One of the game's races opens
 as a copy with a name and times of its own: the editor never changes the game's. A race's file that you edited by hand since it was opened
 in the editor is kept beside the new one, as `<id>.old`.
 
-If a try ends with "it does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
+If a try's card says "the race does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
 put a split on that part.
 
 The editor makes races from one place to another. Laps, areas, stops, several ways to one finish, and races on the parking
@@ -1396,10 +1407,9 @@ under the crosshair (inside a challenge's ring: to its start box), and B closes 
 crosshair is there while a controller is the last thing you used: the mouse or a finger
 hides it; the keys work about it, and Enter drives to its place.
 
-A steering wheel does the same with its buttons: the paddles go closer and farther, **Start run**
-drives to the crosshair's place. A G29 also has cross for driving there and circle for closing,
-and on Linux its d-pad turns the earth. On the Mac the game cannot read that d-pad: there the
-arrow keys turn it. Turning the wheel itself does nothing here. The Controller tab binds each of
+A steering wheel does the same: its d-pad turns the earth, the paddles go closer and farther, **Start run**
+drives to the crosshair's place. A G29 also has cross for driving there and circle for closing.
+Turning the wheel itself does nothing here. The Controller tab binds each of
 these (the rows **Globe: west** to **Globe: close**) to any button, one that has a function while
 driving too.
 
@@ -1534,7 +1544,7 @@ driven street.)
   the car's heading up; the yellow arrow in the middle is the car. The compass in its
   bottom-right corner is a needle whose red end points north. It turns with the car
   and is redrawn 20 times a second (the 3D view keeps its own frame rate). U
-  (remappable, **minimap near / wide / off** in the Keyboard tab) or the gamepad's D-pad
+  (remappable, **minimap near / wide / off** in the Keyboard tab) or a gamepad's or a wheel's D-pad
   right steps it through near (400 m from edge to edge), wide (1200 m) and off; every
   start begins near. It is a quarter of the view's height, smaller with the telemetry
   panel open, and not on the iPad.
@@ -1932,21 +1942,59 @@ gamepad is connected. Every device shows its live raw axes and buttons; a wheel 
 **bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
-bind them. The rows named **Globe** work [the globe](#the-globe). After **bind**, move the control: for an
+bind them. A wheel's d-pad does what a gamepad's does, with nothing to bind: down starts a timed
+run, up restarts it, left is the car's own control, right the minimap; it works the course map,
+the globe and "Who's driving?" too. A direction you bind to something else does that instead,
+where that something acts. (Not in the browser.) If you had bound button 16, 17, 18 or 19 of a
+wheel on a Mac with an earlier version, a direction of the d-pad now does what that button did: bind it again, or unbind it. The buttons you have bound stay as they are beside it. The rows named **Globe** work [the globe](#the-globe). After **bind**, move the control: for an
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
-Each binding has an invert toggle and a deadzone. On Linux, a device whose name contains
-"G29" or "Driving Force" starts with a built-in guess you can rebind.
+Each binding has an invert toggle and a deadzone. A G29 on a Mac starts with its rim, pedals and paddles bound, the
+handbrake on square, the camera on triangle and reset on share; the other buttons are yours to bind. On Linux, a device whose name contains
+"G29" or "Driving Force" starts with a built-in guess, handbrake, reset and camera with it. Either can be rebound. On Windows
+nothing is bound at first: how a wheel's controls are named there is not known yet. A control you bind on another device,
+pedals of another maker say, takes the place of the built-in one while it is plugged in. A wheel that is bound, also from the start, steers instead of a
+gamepad while it is plugged in: to drive with the gamepad, unplug the wheel or unbind its steering and pedals.
 
 A wheel has no input shaping and no aids: the wheel angle maps 1:1 to the car's steering
 ("wheel range" 900 deg and "rotation for full lock" 612 deg by default, about 1.7 turns
-lock to lock), the pedals are linear (optional brake gamma), and the clutch pedal drives
+lock to lock), the pedals are linear (optional brake gamma; a G29 has [its own defaults](#what-a-g29-starts-on)), and the clutch pedal drives
 the clutch directly (the automatic clutch still works with the pedal up). The
 **Response** section (see [Gamepad](#gamepad)) edits the bound wheel and pedals while they are
 connected (it says which device it edits, and the gamepad stays selectable); for them it
-starts linear with max 1.00, and stays so unless you change it. The curve applies to the
+starts linear with max 1.00, and stays so unless you change it (a G29 starts on curves of its own, below). The curve applies to the
 steering fraction of full lock and to each pedal after the brake gamma.
+
+#### What a G29 starts on
+
+The game knows a G29 by its USB number (`046d:c24f`) and gives it settings
+of its own, those it was raced with; every other wheel starts on the general ones named in this chapter:
+
+| Setting | A G29 | Other wheels |
+| --- | --- | --- |
+| wheel range, rotation for full lock | 900 and 900 deg | 900 and 612 deg |
+| brake gamma | 0.65 | 1 |
+| response curve: steering, throttle, brake | 0, 0.33, 0.42 | 0, 0, 0 (linear) |
+| force: strength, force limit | 0.46, 86 % | 0.082, 50 % |
+| force: damping, min force | 0.0252, 0.07 | 0.015, 0 |
+| standstill centring, slide rumble | 0.084, 0.12 | 0.06, 0.12 |
+
+With 900 deg for full lock the wheel's whole travel gives the car's full lock, in every car. La
+Scheggia's own steering wheel turns 612 deg, so your hands turn about 1.5 times as far as the
+driver's; set the rotation for full lock to 612 to turn as far. The brake's gamma and its curve act
+one after the other: half the pedal gives 0.41 of the brake. The force feedback is on as soon as the wheel steers, as on any wheel. With a rim and pedals of two makers, the range
+and the rotation are those of the device that steers, the brake's gamma and curve those of the one that brakes.
+
+What you have saved goes before these: the range, the rotation and the gamma as one group (a wheel saved
+with them and without curves stays linear), the curves you have moved, and the force by itself. The
+response's **reset to defaults** goes back to what the line beside it says. An earlier version saved the general
+settings with the first control you bound, so if you have used a G29 with one, nothing changes for you: to
+drive on these settings, set them from the table in the Controller tab.
+
+A G29 that has not been switched to its native mode shows `046d:c294`. Several older
+wheels show the same one, so the game cannot tell that it is a G29 and starts it on the general settings,
+without force feedback. The maker's own program on Windows, or the wheel's driver on Linux, does the switch.
 
 #### The wheel's feel
 
@@ -1970,11 +2018,18 @@ Force feedback works with Logitech wheels that speak the classic Logitech protoc
 G27, G25, Driving Force GT and Driving Force Pro (G920 and G923 use a different protocol
 and are not supported). The force is the car's simulated steering-column torque (the
 tie-rod forces along the rack, as a rigid column without assistance would pass them on),
-shaped to what the wheel can give, plus two aids. To turn it on: Controller tab, **Force
-feedback**, **Test direction**. After a moment the wheel pulls left for a second, then
-right, at 20 % of its force: a free rim turns some 40 degrees each way, a held one tugs
-at the hands. When both pulls are over, answer **felt left then right** or **reversed**. Until confirmed it stays off. Everything below is
-saved per wheel.
+shaped to what the wheel can give, plus two aids. It is on from the first start for the wheel you
+steer with. A G29 steers as soon as it is plugged into a Mac or a Linux computer; on Linux so does a wheel named "Driving Force". Any other
+wheel, and every wheel on Windows, does once you have bound its steering in the Controller tab. The switch is **force feedback on**, first under **Force feedback** in the Controller
+tab. The status line ends in **FFB on**, or in **FFB off** if you have switched it off.
+
+If the wheel pulls the wrong way (it turns itself further into a bend instead of back), press **Test direction** there. After
+a moment the wheel pulls left for a second, then right, at 20 % of its force: a free rim turns some
+40 degrees each way, a held one tugs at the hands. When both pulls are over, answer **felt left
+then right** or **reversed**; the second turns the force round at once. The direction the game starts with has been felt on a
+G29 on a Mac. Nobody has tried the G27, the G25, the Driving Force GT or the Driving Force Pro: for them it is assumed,
+as the Linux driver sends all five the same commands. Everything below is
+saved per wheel. The defaults named here are the general ones; [a G29 has its own](#what-a-g29-starts-on).
 
 **Strength.** The motor's force is the column torque x strength / the wheel's peak
 torque. At 1.00 the wheel gives the car's torque 1:1, as far as it can; a car's column
@@ -2028,8 +2083,8 @@ the file takes its own defaults. Going back to an earlier version and forward ag
 earlier version saves only its own keys, so the new settings are mapped afresh from them
 and both aid switches return to on.
 
-The force is zeroed while paused, during a reset, when the window loses focus and if the
-frames stop. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
+The force is zeroed while paused, under the help card, during a reset, when the window loses focus and if the
+frames stop. Each time, and at the start or when the wheel is plugged in, it comes back over a second. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
 it is replugged.
 
 Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been
@@ -2141,7 +2196,7 @@ letter of the name); the card stays in the picture and takes no click until note
 Cmd-F (Ctrl-F on Windows and Linux), or the **Course map** entry of the [setup drawer](#setup-drawer), opens the course map: the game holds still and the view becomes a camera that flies free
 over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
 click opens it while the car stands in a challenge's start box and its start has not been
-pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
+pressed, and while it stands past the finish of a try of [a race of your own](#races-of-your-own); elsewhere, during a run, and while the game is paused or replayed, the click does
 nothing. The map is for looking at a course and leaving notes on it without driving there:
 the coast run's 24 km are crossed in about ten seconds. The same key, Esc or a gamepad's B leaves;
 the car, its run and its clock are as they were. What you held before opening it and never
@@ -2167,6 +2222,8 @@ What is drawn, always on top so the course is found behind hills and houses:
 The plate at the top left says, for the ground under the middle of the picture, how far
 along the course it is, how far off it, which way it is nearest to, the street, and its
 latitude and longitude; then the camera's height and speed. The keys are along the bottom.
+
+Of a wheel the d-pad works here, as a gamepad's.
 
 | Action | Keys and mouse | Gamepad |
 | --- | --- | --- |

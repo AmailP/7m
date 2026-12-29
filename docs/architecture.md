@@ -185,11 +185,36 @@ flowchart TB
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 183 000 |
 | `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
 writes no files and keeps no state of its own.
+
+**One library is a copy.** `vendor/gilrs-core` is gilrs-core 0.6.8, the reader of gamepads and
+wheels under Bevy, with one correction of its own project's that is in no release yet: without it
+the d-pad of a wheel with 16 buttons or more never reaches the game on macOS. The workspace's
+`Cargo.toml` puts it in the place of the published crate (`[patch.crates-io]`). The copy goes at
+their next release: update the crate, delete the folder and the entry. What was changed, and why
+it is a copy, is in `vendor/gilrs-core/README-7m.md`; its licence texts are beside it.
+
+### The format of our data files
+
+A data file of our own is RON. It takes comments, so a figure has its basis beside it, and it
+writes a choice (`Tyres`, `Ground`) as the code names it. Another format has one of these reasons:
+
+- **The form is somebody else's:** OpenStreetMap's JSON for what we add to the map or take from
+  it, glTF, Cargo's TOML, the workflows' YAML.
+- **It is a long table:** TSV.
+- **A program writes it, or one in another language reads it:** JSON, as the Python scripts read
+  no RON.
+- **It is a player's own:** what the game saves for them (settings, setups, races, times) is
+  JSON, and the files they have go on being read.
+
+Written before this rule, in JSON without such a reason: `assets/challenges/`,
+`assets/controls/`, `assets/wheels/`, `assets/beams/`, `assets/metadata/`, `assets/lamps.json` and
+`assets/quality.json`. The first three share a reader with files of a player, so a change of
+format there goes on reading JSON too.
 
 ## 3. Components of the game
 
