@@ -6,6 +6,7 @@
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
 mod about;
+mod area_look;
 mod aside;
 mod audio;
 mod bench;

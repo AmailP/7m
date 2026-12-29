@@ -191,6 +191,10 @@ pub const FADE_M: f64 = 40.0;
 pub const FADE_MOST_M: f64 = 2000.0;
 /// The most corners of a look's outline: each place inside its box is held against all of them. (Our choice.)
 const CORNERS: usize = 4096;
+/// The most degrees of latitude or longitude it reaches over: a region has it on a plane that touches the earth in the
+/// region's middle, and from there a corner a quarter of the way round has no place on it. (Our choice, wider than
+/// any country the game is likely to have; an outline over the 180th meridian is refused with it.)
+const REACH_DEG: f64 = 60.0;
 
 /// A place's file.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -312,7 +316,10 @@ impl WrittenLook {
             faults.push(format!("a fade of {} m, not between 0 and {FADE_MOST_M}", self.fade_m));
         }
         let n = self.outline.len();
+        let wide = |k: usize| self.outline.iter().map(|p| p[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |w, v| (w.0.min(v), w.1.max(v)));
+        let wide = [wide(0), wide(1)].map(|w| w.1 - w.0).into_iter().fold(0.0, f64::max);
         let wrong = if n > CORNERS { Some(format!("{n} corners, at most {CORNERS}")) } else { outline_fault(&self.outline) };
+        let wrong = wrong.or((wide > REACH_DEG).then(|| format!("it reaches over {wide} degrees, at most {REACH_DEG}")));
         faults.extend(wrong.map(|f| format!("its outline: {f}")));
         let faults = faults.into_iter().map(|f| format!("{name}: {f}")).collect();
         (Look { label: self.label, colours, fade_m: self.fade_m, ground: self.ground, outline: self.outline }, faults)
@@ -653,6 +660,8 @@ mod tests {
             (format!("{rock}, fade_m: NaN, {ring}"), "a fade of NaN m"),
             (format!("{rock}, outline: [(45.0, 10.0), (45.0, 10.1)]"), "its outline: an outline of 2 corners"),
             (format!("{rock}, outline: [(45.0, 10.0), (45.1, 10.1), (45.1, 10.0), (45.0, 10.1)]"), "its outline: an outline that meets itself"),
+            (format!("{rock}, outline: [(-60.0, 10.0), (0.5, 10.0), (0.0, 20.0)]"), "its outline: it reaches over 60.5 degrees, at most 60"),
+            (format!("{rock}, outline: [(45.0, -179.0), (45.0, 179.0), (46.0, 179.0)]"), "its outline: it reaches over 358 degrees"),
         ] {
             let e = with(&format!(r#"(label: "a", {entry})"#));
             assert!(e.starts_with("1 fault(s)") && e.contains("look 1 (a): ") && e.contains(says), "{entry}: {e}");
