@@ -802,6 +802,16 @@ fn face_line_depth(
     best.map(|(depth, q)| (depth, q, o))
 }
 
+/// The ends of a line obstacle with its round ends: a and b, each `r` farther out.
+fn beyond_the_ends(a: [f64; 2], b: [f64; 2], r: f64) -> ([f64; 2], [f64; 2]) {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let k = r / d[0].hypot(d[1]).max(1e-9);
+    (
+        [a[0] - k * d[0], a[1] - k * d[1]],
+        [b[0] + k * d[0], b[1] + k * d[1]],
+    )
+}
+
 /// Ground direction of a chassis-frame direction (None when it is nearly vertical).
 fn ground_dir(kin: &CarKin, d: [f64; 3]) -> Option<[f64; 2]> {
     let w = kin.pose.rotation * Vector3::new(d[0], d[1], d[2]);
@@ -1138,6 +1148,10 @@ impl CarGeom {
 /// as one box's is, when it comes to the wall and on every new segment of it. While both touch, a
 /// face can only be pressed inwards: where the wall would push the upper part out of that face (its end may be
 /// nearest to the cabin's rear while the body slides along it), the lower part alone is pushed.
+/// Not where the lower part is pressed on its top: the bonnet and the roof are two surfaces, one above
+/// the other. A wall's end that slides along the bonnet of a car on her side comes to the cabin's
+/// windscreen or rear, and the cabin meets it with that, from its first touch on. (Not with its
+/// underside, which is inside the car.)
 /// Done when all of this tick's contacts are known, each with its stick at the same place in the
 /// two lists.
 fn faces_of_the_lower(
@@ -1159,6 +1173,10 @@ fn faces_of_the_lower(
         };
         let lower = sticks.iter().filter(|e| e.0 .0 == 0 && !e.1.top);
         if let Some((&(_, lead), _)) = other_part(layout, oi, sub, ab, lower) {
+            if lead.face == 4 {
+                keep[i] = st.face != 5;
+                continue;
+            }
             let n = kin.pose.rotation.inverse() * hits[i].n;
             let out = [n.x, -n.x, n.z, -n.z, n.y, -n.y][lead.face as usize];
             // (A push exactly along the face, as a box's corner often gives, does not press it.)
@@ -1349,15 +1367,36 @@ fn obstacle_hits(
             if cut && stick.or(first).is_none() && own_side().is_none() {
                 continue;
             }
+            // (The top is as long as the thing: its ends are rounded, `r` beyond a and b. A car that
+            // runs into an end meets that round first, before the edges between a and b.)
+            let (ea, eb) = beyond_the_ends(a, b, r);
+            // (How deep the tops that she lies on already are in the same face: the next one, over a gap
+            // or round a bend, she lies on too if it is no deeper.)
+            let sunk = || {
+                (old.iter().chain(sticks.iter()))
+                    .filter(|((p, o, _), st)| {
+                        (*p as usize, st.face as usize) == under && st.top && *o != oi
+                    })
+                    .filter_map(|((_, o, _), _)| {
+                        let Shape::Segment { a, b, r, y } =
+                            layout.obstacles.get(*o as usize)?.shape
+                        else {
+                            return None;
+                        };
+                        let (a, b) = beyond_the_ends(a, b, r);
+                        face_line_depth(geo.lying(under.0, under.1), under.1, a, b, r, y[1])
+                    })
+                    .fold(0.0, |most: f64, (v, ..)| most.max(v))
+            };
             let top = match stick.or(first) {
                 Some(st) => st.top,
                 None => {
                     a != b
                         && y[1].is_finite()
                         && ycentre > y[1]
-                        && face_line_depth(geo.lying(under.0, under.1), under.1, a, b, r, y[1])
+                        && face_line_depth(geo.lying(under.0, under.1), under.1, ea, eb, r, y[1])
                             .is_none_or(|(v, ..)| {
-                                let v = v - memory.0[under.0][under.1];
+                                let v = v - memory.0[under.0][under.1].max(sunk());
                                 own_side().is_none_or(|(h, _, _, t, st)| {
                                     let q = match ob.kind {
                                         ObstacleKind::Rail => {
@@ -1385,7 +1424,13 @@ fn obstacle_hits(
                     continue;
                 }
                 let bx = geo.lying(pi, face);
-                let Some((depth, point, o)) = face_line_depth(bx, face, a, b, r, y[1]) else {
+                // (It bears her as far as its round end, once she touches that, where no other piece
+                // goes on from it.)
+                let round = stick.is_some() || own_side().is_some();
+                let on = |a, b| !round || continues_straight(layout, oi, (a, b));
+                let bears = (if on(a, b) { a } else { ea }, if on(b, a) { b } else { eb });
+                let Some((depth, point, o)) = face_line_depth(bx, face, bears.0, bears.1, r, y[1])
+                else {
                     continue;
                 };
                 sticks.push((
@@ -2355,9 +2400,9 @@ mod tests {
 
     /// Every car, whatever way she lies in the air or on the ground, comes to low walls and rails
     /// sideways or from above. Nothing should be found deep inside her that was not there a tick
-    /// before. With one box that happens in 21 to 39 of 1500 ways, most of them on a side or a
-    /// roof (a line that changes from one face to another); cut in two, a body does it in 7 to
-    /// 17 ways more, and no deeper. (The limits are bands round that.)
+    /// before. With one box that happens in 5 to 25 of 1500 ways, most of them on a side or a
+    /// roof (a line that changes from one face to another); cut in two, a body does it in up to
+    /// 19 ways more, and by at most 4 cm deeper. (The limits are bands round that.)
     #[test]
     fn nothing_begins_deep_in_a_body() {
         for kind in crate::cars::CarKind::ALL {
@@ -2736,6 +2781,109 @@ mod tests {
             }
         }
         most
+    }
+
+    /// Every car let down with only her nose over the round end of a wall or a rail: it bears her floor
+    /// from the first touch on.
+    #[test]
+    fn a_round_end_bears_a_nose() {
+        for kind in crate::cars::CarKind::ALL {
+            let shape = kind.shape();
+            let (front, under) = (shape.pieces[0].1, shape.piece_y[0].0);
+            for what in [ObstacleKind::Wall, ObstacleKind::Rail] {
+                let r = 0.2;
+                let layout = Layout {
+                    obstacles: vec![Obstacle {
+                        shape: Shape::Segment {
+                            a: [front - 0.15 + r, 0.0],
+                            b: [front + 9.0, 0.0],
+                            r,
+                            y: [0.4, 0.8],
+                        },
+                        kind: what,
+                    }],
+                    ..Default::default()
+                };
+                let mut kin = standing(shape, 0.0, 0.0, 0.0);
+                kin.v = Vector3::new(0.0, -0.001, 0.0) / TICK;
+                let (mut st, mut out) = (ContactState::default(), Vec::new());
+                let mut touched = None;
+                for k in 0..60 {
+                    // (2 cm above it, 1 mm down a tick.)
+                    let deep = 0.001 * f64::from(k) - 0.02;
+                    kin.pose.translation.y = 0.8 - under - deep;
+                    resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
+                    if let (None, Some(c)) = (touched, out.iter().find(|c| c.piece == 0)) {
+                        touched = Some((deep, c.face));
+                    }
+                }
+                let first = touched.map(|(deep, face)| (deep < 0.003, face));
+                assert_eq!(first, Some((true, 5)), "{kind:?} {what:?}: {touched:?}");
+            }
+        }
+    }
+
+    /// Every car lies on a wall and slides along it, slowly and faster, on to the next one, over a gap or
+    /// round a bend: she lies on that too, and it does not meet her front. A next one 5 cm higher
+    /// does, but for the bend under 30 degrees, where the two are one wall (`continues_straight`).
+    #[test]
+    fn a_car_on_a_wall_slides_on_to_the_next() {
+        let nexts = [
+            ([0.5, 0.0], [9.0, 0.0]),
+            ([0.0, 0.0], [6.9, 5.8]),
+            ([0.0, 0.0], [8.5, 3.1]),
+        ];
+        for kind in crate::cars::CarKind::ALL {
+            let shape = kind.shape();
+            let (front, under) = (shape.pieces[0].1, shape.piece_y[0].0);
+            for next in nexts {
+                let wall = |a, b, top| Obstacle {
+                    shape: Shape::Segment {
+                        a,
+                        b,
+                        r: 0.2,
+                        y: [0.4, top],
+                    },
+                    kind: ObstacleKind::Wall,
+                };
+                for (step, sunk, up) in [
+                    (0.001, 0.002, 0.0),
+                    (0.001, 0.02, 0.0),
+                    (0.01, 0.005, 0.0),
+                    (0.001, 0.005, 0.05),
+                ] {
+                    let layout = Layout {
+                        obstacles: vec![
+                            wall([-9.0, 0.0], [0.0, 0.0], 0.8),
+                            wall(next.0, next.1, 0.8 + up),
+                        ],
+                        ..Default::default()
+                    };
+                    let mut met = false;
+                    let mut kin = standing(shape, 0.0, 0.0, 0.0);
+                    kin.pose.translation.y = 0.8 - under - sunk;
+                    kin.v = Vector3::new(step, 0.0, 0.0) / TICK;
+                    let (mut st, mut out) = (ContactState::default(), Vec::new());
+                    for k in 0..(1.5 / step) as u32 {
+                        kin.pose.translation.x = -front - 0.3 + step * f64::from(k);
+                        resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
+                        let body = out.iter().filter(|c| structure(c.piece as usize) == 0);
+                        let faces: Vec<_> = body.map(|c| c.face).collect();
+                        met |= faces.iter().any(|f| *f != 5);
+                        assert!(
+                            !faces.is_empty() && (up > 0.0 || !met),
+                            "{kind:?} on to {next:?}, {step} m a tick, {sunk} m deep: {faces:?}"
+                        );
+                    }
+                    let end = next != nexts[2];
+                    assert_eq!(
+                        met,
+                        up > 0.0 && end,
+                        "{kind:?} on to {next:?}, {up} m higher"
+                    );
+                }
+            }
+        }
     }
 
     /// On her side on the top of a barrier along her, slid over it from her roof's side to her

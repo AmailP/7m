@@ -591,6 +591,110 @@ fn impact_low_wall_holds_the_wheels() {
     assert!(past.is_empty(), "{} drove on over it:\n{}", past.len(), past.join("\n"));
 }
 
+/// Every car into the free end of a wall or a guard rail that runs on along her way, before her middle and before a
+/// front wheel. Their ends are round and meet her before their top edges do: that first touch is one of the front.
+/// (Once it was taken for lying on top, and then the side of the wall, already deep inside her, pushed her aside: il
+/// Bus went on at 88 of 90 km/h along a wall 1 m high, and along a rail.)
+#[test]
+fn impact_free_ends_hold_or_slow_every_car() {
+    /// The most of her energy of motion a car may still have as her centre passes the end of a wall before a wheel, of
+    /// a rail, and of a rail that meets a wheel alone (bands: 0.19, 0.48 and 0.69 at most were measured).
+    const LEFT: [f64; 3] = [0.25, 0.55, 0.75];
+    let mut wrong = Vec::new();
+    for kind in crate::cars::CarKind::all() {
+        let (wheel, under) = (kind.shape().pieces[1], kind.shape().piece_y[0].0);
+        // (Walls that reach the body by more than its floor is crushed when it slides up on to one, and a rail.)
+        for top in [Some(under + 0.15), Some(0.6), Some(0.8), Some(1.0), None] {
+            for (at, z) in [("middle", 0.0), ("wheel", 0.5 * (wheel.2 + wheel.3))] {
+                let line = (0..30).map(|i| {
+                    let (a, b) = ([2.0 * i as f64, z], [2.0 * i as f64 + 2.0, z]);
+                    top.map_or(rail(a, b), |top| Obstacle {
+                        shape: Shape::Segment { a, b, r: 0.2, y: [-0.3, top] },
+                        kind: ObstacleKind::Wall,
+                    })
+                });
+                let line: Vec<Obstacle> = line.collect();
+                let line_shape = line[0].shape;
+                let mut sim = flat_sim(line);
+                sim.set_car(0, kind);
+                let mut p = kind.params();
+                p.start_gear = 0;
+                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car.set_terrain(sim.terrain.clone());
+                sim.teleport(0, [-8.0, 0.0], 0.0);
+                run(&mut sim, 0.5, 0.5, none);
+                let pose = sim.cars[0].car.chassis_pose();
+                place(&mut sim, pose.translation.vector, pose.rotation, Vector3::new(25.0, 0.0, 0.0), Vector3::zeros());
+                sim.cars[0].stats = Default::default();
+                let what = top.map_or("a rail".to_string(), |t| format!("a wall {t:.2} m high"));
+                let name = format!("{kind:?}, the end of {what} before her {at}");
+                let mut past = None;
+                let r = run_seen(&mut sim, 3.0, 1.0, none, |sim| {
+                    let car = &sim.cars[0].car;
+                    if past.is_none() && car.cg_position().x > 0.0 {
+                        past = Some((car.velocity().norm() / 25.0).powi(2));
+                    }
+                });
+                eprintln!("{name}: {}", past.map_or("held".to_string(), |e| format!("past it with {e:.2} of her energy")));
+                check(&name, &r);
+                let held = at == "middle" && top.is_some();
+                // (La Scheggia's wheels stand outside her body: a rail before one meets the wheel alone, and she goes on
+                // once that is crushed away.)
+                let round = match line_shape {
+                    Shape::Segment { r, .. } => r,
+                    _ => 0.0,
+                };
+                let alone = z.abs() - round > kind.shape().pieces[0].3;
+                let left = LEFT[if top.is_some() { 0 } else { 1 + alone as usize }];
+                if past.is_some_and(|e| held || e > left) {
+                    wrong.push(format!("{name}: {:.2}", past.unwrap()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} went on past it:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A car let down on to the end of a wall or of a rail lies on it: it carries her there as it does farther along.
+#[test]
+fn impact_a_free_end_carries_a_car_that_lies_on_it() {
+    for kind in crate::cars::CarKind::all() {
+        let under = kind.shape().piece_y[0].0;
+        for top in [Some(0.5), None] {
+            // (The end 0.4 m ahead of her middle, the wall behind it under the rest of her.)
+            let line = (0..5).map(|i| {
+                let (a, b) = ([0.4 - 2.0 * i as f64, 0.0], [0.4 - 2.0 * (i + 1) as f64, 0.0]);
+                top.map_or(rail(a, b), |top| Obstacle {
+                    shape: Shape::Segment { a, b, r: 0.2, y: [-0.3, top] },
+                    kind: ObstacleKind::Wall,
+                })
+            });
+            let mut sim = flat_sim(line.collect());
+            sim.set_car(0, kind);
+            let mut p = kind.params();
+            p.start_gear = 0;
+            sim.cars[0].car = Car::new(p);
+            sim.cars[0].car.set_terrain(sim.terrain.clone());
+            let height = top.unwrap_or(RAIL_BEAM[1]);
+            let still = Vector3::zeros();
+            place(&mut sim, Vector3::new(0.0, height - under + 0.1, 0.0), UnitQuaternion::identity(), still, still);
+            sim.cars[0].stats = Default::default();
+            let name = format!("{kind:?} on the end of {}", if top.is_some() { "a wall" } else { "a rail" });
+            // How far the top of the wall, at its end, comes up into her underside.
+            let mut deep = 0.0f64;
+            let r = run_seen(&mut sim, 1.0, 1.0, none, |sim| {
+                let p = sim.cars[0].car.chassis_pose().inverse_transform_point(&Point3::new(0.4, height, 0.0));
+                if p.z.abs() < 0.3 {
+                    deep = deep.max(p.y - under);
+                }
+            });
+            eprintln!("{name}: {deep:.3} m into her, peak {:.0} kN", r.peak_force / 1e3);
+            check(&name, &r);
+            assert!(r.peak_force > 0.0 && deep < 0.1, "{name}: {deep:.3} m into her");
+        }
+    }
+}
+
 /// How deep a line obstacle's middle line is in the car's body, less what the body is crushed on each side and the most
 /// that a rail has given anywhere [m]. (A rail met end-on is pushed back along itself, all of it that the car comes
 /// to: its give at one place does not say so. For a rail the figure is so much the kinder. How far the body is

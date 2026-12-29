@@ -329,6 +329,8 @@
   the body or the next wheel meets the wall instead. And a cabin goes in with a side that a
   rail has pressed in below it, so it no longer catches the end of the next wall and throws the
   car up.
+- The free end of a low wall stops a car that runs into it, and that of a guard rail stops or
+  slows her. A tall car went along it at nearly full speed, with the wall or the rail inside her.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
   drew it straight. Nothing changes in the driving.

@@ -5158,11 +5158,23 @@ reach of the side roads).
     at 14 to 29 km/h: la Scheggia at 130 km/h and 15 degrees, 1 cm, at 23 from the road and at 20 from
     above, and 3 cm, at 20 from above; il Bus at 90 km/h square on, 1 cm, at 20 from the road and at 14
     from above, and at 130 km/h and 15 degrees, 3 cm, at 29 from above. Five of the six are the same if
-    no corner is ever used up. The end of so low a wall, not among the 80, holds il Bus's corner
-    in nine of ten hits (46 to 52 of 90 km/h left as she passes it); in the tenth, and with la Scheggia in
-    all ten, the wheel rolls up on to it, which hardly slows her (89 of 90 km/h). Until 29
+    no corner is ever used up. Until 29
     December 2026 it had no end: at the end of a wall a corner 0.60 m long was crushed by up to 1.94 m
     and pushed all the way.
+  - *The end of a wall or a rail* is round, `r` beyond the end of its line, and its top is as long as
+    that (`contact::beyond_the_ends`): whether a car lies on it or runs into it is asked with the round
+    end counted in, as it is asked of its long side. Until 29 December 2026 it was not. A car whose
+    middle stood higher than the top was taken, as she touched the round end, to be lying on top of it, so
+    nothing pushed; and as the line itself came into her, already deep, its side pushed her aside. At
+    90 km/h il Bus went on at 88 along a wall 1 m high or a guard rail that met her middle; now the wall
+    holds her and she passes the rail's end at 10. The end of a guard rail still lets some cars by, slower:
+    before her middle or a front wheel la Gipippa passes it at 61 to 62 km/h of 90, il Camoscio, la Peperina
+    and la Paciosa at 53 to 56. La Scheggia's wheel stands outside her body and meets the rail alone: she
+    passes at 75 (61 before a corner could be used up); before her middle, at 18. A car on her side whose
+    bonnet slides along a wall's end meets it with the cabin's windscreen or rear once it gets there: the
+    two parts of a cut body share a pressed face, but not the top, where they are two surfaces. A car
+    that lies on a wall is borne as far as its round end, and lies on the next one too, over a gap or
+    round a bend, if its top is no deeper in her floor.
   - *Passivity.* A face's normal force gives back no more work than it took from the
     car: each face keeps an account of the work its normal force absorbed (power at the
     start of the tick), never more than the elastic energy it stores now, and where the
