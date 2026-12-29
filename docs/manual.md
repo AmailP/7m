@@ -335,10 +335,10 @@ side, third and fourth beside them.
 
 The cockpit view is from a seated driver's eyes, on the left, just behind the front axle
 and 1.61 m over the road, with nothing ahead but the dashboard and the screen. On a
-level road you see the surface from about 4.5 m ahead of your eyes, which is 3.4 m ahead
+level road you see the surface from about 4.8 m ahead of your eyes, which is 3.7 m ahead
 of the front bumper: nearer than in any car here with a bonnet (la Paciosa: about 8 m).
 The speedometer stands in a pod on the dashboard's top edge and is read through the
-upper half of the wheel, clear of the HUD's panels; with the wheel turned a quarter turn
+upper half of the wheel, clear of the HUD's panels; with the wheel turned a fifth of a turn
 or more a spoke passes over it. The screen's pillars are close to your eyes and
 wide for it, and the roof is low over the screen: you look out under it. The chase camera
 stands further back and higher than the other cars', to see over the roof.

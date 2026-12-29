@@ -197,7 +197,7 @@ figure itself is `assets/models/people/figure.glb`, the same for every car.
 `shared/people.py` places them in a finished car: each car's `people` script in its `build/`
 holds its figures (the hip point, the feet, the outfit, the lean and `hands`), the hands are
 put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, il Bus
--38, which is below the middle), and `build.sh` runs it as the car's last step before the
+-37.5, which is below the middle), and `build.sh` runs it as the car's last step before the
 game's file is written, and leaves the car with its markers in `target/models/<car>/people.blend`,
 which is what `--open` shows. La Scheggia's own script places hers, in her own .blend.
 The figure's file is kept as it was built; its script comes into `models/` with stage 4 of
@@ -205,7 +205,7 @@ The figure's file is kept as it was built; its script comes into `models/` with 
 
 | Node | Parent | Where |
 |---|---|---|
-| `seat_driver` | the root | the hip point, about 3 to 10 cm above the cushion's drawn top |
+| `seat_driver` | the root | the hip point, 3 to 12 cm above the cushion's drawn top |
 | `foot_l`, `foot_r` | the root | where the soles rest, at the pedals |
 | `hand_l`, `hand_r` | `steering_wheel` | on the rim, the wheel straight ahead; at most 2 cm from it |
 

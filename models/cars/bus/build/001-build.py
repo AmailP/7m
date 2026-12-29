@@ -126,62 +126,6 @@ CLEAN = dict(frame=DARK, middle=(PAINT, WHITE), angle=30.5)
 exec(shared("start.py"))
 exec(shared("clean.py"))
 exec(shared("check.py"))
-KNOWN = [        # faces left out though an eye outside can reach their backs; open until they are closed. (node, colour, middle in mm)
-    ('body', 'white', -875, -1820, 378),
-    ('body', 'white', -875, -1780, 422),
-    ('body', 'white', -843, 1950, 335),
-    ('body', 'white', -843, 1950, 465),
-    ('body', 'white', -803, -1925, 422),
-    ('body', 'white', -790, -1850, 335),
-    ('body', 'white', -790, -1850, 465),
-    ('body', 'white', -777, 2066, 422),
-    ('body', 'white', -776, -419, 1727),
-    ('body', 'white', -776, 620, 1717),
-    ('body', 'white', -763, -417, 1708),
-    ('body', 'white', -751, 622, 1708),
-    ('body', 'white', -745, 2039, 335),
-    ('body', 'white', -745, 2039, 465),
-    ('body', 'white', -743, -1473, 1708),
-    ('body', 'white', -732, -1990, 378),
-    ('body', 'white', -718, -1955, 335),
-    ('body', 'white', -718, -1955, 465),
-    ('body', 'white', -678, 2102, 378),
-    ('body', 'white', -547, -2080, 422),
-    ('body', 'white', -533, -2045, 335),
-    ('body', 'white', -533, -2045, 465),
-    ('body', 'white', -433, -2105, 378),
-    ('body', 'white', -313, -2033, 335),
-    ('body', 'white', -213, -2130, 422),
-    ('body', 'white', -107, -2130, 378),
-    ('body', 'white', -107, -2093, 335),
-    ('body', 'white', 107, -2130, 422),
-    ('body', 'white', 107, -2093, 335),
-    ('body', 'white', 213, -2130, 378),
-    ('body', 'white', 313, -2033, 335),
-    ('body', 'white', 433, -2105, 422),
-    ('body', 'white', 533, -2045, 335),
-    ('body', 'white', 533, -2045, 465),
-    ('body', 'white', 547, -2080, 378),
-    ('body', 'white', 678, 2102, 422),
-    ('body', 'white', 718, -1955, 335),
-    ('body', 'white', 718, -1955, 465),
-    ('body', 'white', 732, -1990, 422),
-    ('body', 'white', 743, -1473, 1708),
-    ('body', 'white', 745, 2039, 335),
-    ('body', 'white', 745, 2039, 465),
-    ('body', 'white', 751, 622, 1708),
-    ('body', 'white', 763, -417, 1708),
-    ('body', 'white', 776, -419, 1717),
-    ('body', 'white', 776, 620, 1727),
-    ('body', 'white', 777, 2066, 378),
-    ('body', 'white', 790, -1850, 335),
-    ('body', 'white', 790, -1850, 465),
-    ('body', 'white', 803, -1925, 378),
-    ('body', 'white', 843, 1950, 335),
-    ('body', 'white', 843, 1950, 465),
-    ('body', 'white', 875, -1820, 422),
-    ('body', 'white', 875, -1780, 378),
-]
 
 def tris_of(o): return sum(len(q.vertices) - 2 for q in o.data.polygons)
 def checks(o):
@@ -280,6 +224,11 @@ N_UP = V((1, 0, (W - .018 - .758) / (1.690 - 1.317))).normalized()  # the leanin
 
 FRONT_ARCH, REAR_ARCH = (-1.14, .335, .385), (1.26, .335, .385)   # wheel centre along and up, radius
 X_IN = .50                                                      # inner wall of the wheel housings
+# The front housing's front wall in the cab, slanting back from the side wall to its inner wall (x, y): the driver's left foot
+# stands before it. Measured with the physics' own wheel places, the wheels 0.10 m up and the rack at its end (20 and 35
+# degrees there; 24 and 28 at rest): the tyre stays 3 cm from the wall at the cab's floor (z 0.60), and just touches it at its foot,
+# 10 cm lower, under that floor, where nobody sees it.
+HOUSING = ((.95, -1.584), (X_IN - T, -1.49))
 def arch_line(a, g=0.0):
     y, z, r = a; r += g
     n = int(OPT.get("arch", 6 if LEAN else 8))
@@ -336,9 +285,13 @@ def body():
     cr += [inner(R.tail[0], 90, -1, ZF), inner(R.tail[-1], 0, -1, ZF)]
     cav = to_obj("cavity", Part().hull([full(r) for r in cr], LINING), True)
     g = Part()
-    for (y, z, r) in (FRONT_ARCH, REAR_ARCH):
-        hb = [(y + r + T, -.2), (y + r + T, z + r + T), (y - r - T, z + r + T), (y - r - T, -.2)]
-        g.prism_x(hb, X_IN - T, .95, LINING); g.prism_x(hb, -.95, -X_IN + T, LINING)
+    y, z, r = REAR_ARCH
+    hb = [(y + r + T, -.2), (y + r + T, z + r + T), (y - r - T, z + r + T), (y - r - T, -.2)]
+    g.prism_x(hb, X_IN - T, .95, LINING); g.prism_x(hb, -.95, -X_IN + T, LINING)
+    y, z, r = FRONT_ARCH
+    for sg in (1, -1):
+        hp = [(X_IN - T, y + r + T), (.95, y + r + T), *HOUSING]
+        g.prism([(sg * px, py, -.2) for px, py in hp], (0, 0, 1), 0, z + r + T + .2, LINING)
     boolean(cav, g)
     cp = Part().add([v.co for v in cav.data.vertices], [list(q.vertices) for q in cav.data.polygons], LINING); bpy.data.objects.remove(cav)
     boolean(b, cp); stage("room")
@@ -398,8 +351,8 @@ def body():
     d = Part(); d.backs = False               # what is sunk in the body has no back face
     zb0, zb1 = .335, .465                                                   # bumpers: blades bowed with the body
     if LEAN:
-        d.plan([(0, -2.130), (.32, -2.130), (.66, -2.055), (.875, -1.86), (.875, -1.74), (.62, -1.95), (0, -2.02)], zb0, zb1, WHITE, skip=(4, 5, 6, 7))   # its back faces the nose, a hand's width away
-        d.plan([(0, 2.138), (.58, 2.138), (.875, 2.03), (.875, 1.87), (.78, 1.95), (0, 1.99)], zb0, zb1, WHITE, skip=(3, 4, 5, 6))   # its back across the middle lies in the tail
+        d.plan([(0, -2.130), (.32, -2.130), (.66, -2.055), (.875, -1.86), (.875, -1.74), (.62, -1.95), (0, -2.02)], zb0, zb1, WHITE)
+        d.plan([(0, 2.138), (.58, 2.138), (.875, 2.03), (.875, 1.87), (.78, 1.95), (0, 1.99)], zb0, zb1, WHITE)
     else:
         d.plan([(0, -2.130), (.32, -2.130), (.66, -2.055), (.875, -1.86), (.875, -1.74), (.80, -1.74), (.62, -1.95), (0, -2.02)], zb0, zb1, WHITE)
         d.plan([(0, 2.138), (.58, 2.138), (.875, 2.03), (.875, 1.87), (.82, 1.87), (.78, 1.95), (0, 1.99)], zb0, zb1, WHITE)
@@ -421,12 +374,12 @@ def body():
         d.disc(a1 + V((0, -.012, .03)), (0, 1, 0), (1, 0, 0), .07, 4 if LEAN else 6, .012, .012, "chrome"); d.unseen.discard(len(d.f) - (4 if LEAN else 6) - 1)      # the head's back is seen from ahead
         # the quarter light's upright: a slim chrome bar across the cab door's opening, down to the glass
         co, cn = wins["cab"]; yq = -1.335; zm = (ZW[0] + ZW[1]) / 2
-        d.slab(f(V((side_x(zm), yq, zm))), f(cn), (0, 1, 0), .028, ZW[1] - ZW[0] + .02, 0, .02, "chrome")
-        k0 = len(d.f) - 6; d.unseen.discard(k0 + 1); d.unseen |= {k0 + 2, k0 + 4}                       # its back is seen from the seat; its two ends are in the frame
+        d.slab(f(V((side_x(zm), yq, zm))), f(cn), (0, 1, 0), .028, (ZW[1] - ZW[0]) / N_UP.x, 0, .02, "chrome")          # as long as the opening is high along the leaning side: beyond it, it would lie in the post's plane
+        k0 = len(d.f) - 6; d.unseen.discard(k0 + 1); d.unseen |= {k0 + 2, k0 + 4}                       # its back is seen from the seat; its two ends meet the frame
         # wiper, parked along the screen's foot
         so, sn = wins["screen"]; so = [f(q) for q in so]; sn = f(sn)
         a, c2 = so[0], so[1]; u = (c2 - a).normalized(); v = sn.cross(u); v = v if v.z > 0 else -v
-        wc = (a + c2) / 2 + v * .03 + sn * .006
+        wc = (a + c2) / 2 + v * .012 + sn * .006                         # on the frame's foot, under the driver's line to the near road
         flats.append(([wc - u * .17 - v * .011, wc + u * .17 - v * .011, wc + u * .17 + v * .011, wc - u * .17 + v * .011], DARK, sn))
         flats.append(([wc - u * .17 - v * .011, wc + u * .17 - v * .011, wc + u * .17 + v * .011, wc - u * .17 + v * .011], DARK, -sn))     # and its back, seen from the seat
         if "nolouvre" not in OPT and (not LEAN or "louvre" in OPT):                                           # the engine's air: a dark panel with three slats
@@ -445,7 +398,7 @@ def body():
             vs += [p - o * .012 + V((0, 0, -.014)), p + o * .026 + V((0, 0, -.014)), p + o * .026 + V((0, 0, .014)), p - o * .012 + V((0, 0, .014))]
         for i in range(n if closed else n - 1):
             j = (i + 1) % n
-            for k in range(3): fs.append([4 * i + k, 4 * i + (k + 1) % 4, 4 * j + (k + 1) % 4, 4 * j + k])      # the fourth side lies in the body
+            for k in range(4): fs.append([4 * i + k, 4 * i + (k + 1) % 4, 4 * j + (k + 1) % 4, 4 * j + k])
         if not closed: fs += [[0, 1, 2, 3], [4 * n - 1, 4 * n - 2, 4 * n - 3, 4 * n - 4]]
         d.add(vs, fs, WHITE)
     if loop: strip(loop, True)
@@ -462,9 +415,9 @@ def cabin(needle_m):
     ZH = .78                                                                # over them
     # Faces no eye reaches are left out (rule 6): undersides on the floor, sides against a wall or a housing,
     # what a bench covers, the backs of the pedals and of the dashboard.
-    t.plan([(0, -1.99), (XH, -1.95), (XH, -.74), (0, -.74)], ZF - .01, ZC, TRIM, skip=(0, 5), back=False)
+    t.plan([(.20, -2.01), (.64, -1.855), (.83, -1.55), (XH + .01, -1.48), (XH + .01, -.74)], ZF - .01, ZC, TRIM, skip=(0, 1, 2, 3, 5, 6, 7, 8, 9), back=False)     # to the walls and, before the housings, out to the sides
     bench = lambda y0, zs, zb: [(y0, ZH), (y0, zs - .03), (y0 + .03, zs), (y0 + .40, zs - .02), (y0 + .47, zb), (y0 + .53, zb), (y0 + .50, ZH)]
-    c.prism_x(bench(-1.27, .86, 1.38), -.80, .80, SEAT, skip=(6,))                     # 7 cm lower with the eye (1.55 m recommended): eye 0.69 m over the cushion                     # the cab's bench, on a box between the housings
+    c.prism_x(bench(-1.27, .86, 1.38), -.80, .80, SEAT, skip=(6,))                     # the cab's bench, on a box between the housings; the eye (1.62 m) 0.77 m over the cushion
     t.box((-XH, -1.25, ZC - .01), (XH, -.78, ZH + .01), TRIM, back=False, top=False, skip=(1, 3))
     for y0 in (-.22, .55):
         c.prism_x(bench(y0, .90, 1.40), -.80, .80, SEAT, skip=(6,))
@@ -489,7 +442,7 @@ def cabin(needle_m):
     # the column from the wheel's hub to the floor, pedals, the mirror
     sw = bpy.data.objects["steering_wheel"].matrix_world; h = sw.translation; ax = sw.col[1].xyz.normalized(); sx = V((1, 0, 0)); sy = ax.cross(sx)
     t.prism([h + sy * .022, h - sx * .019 - sy * .011, h + sx * .019 - sy * .011], ax, .05, (h.z - ZC + .02) / -ax.z, TRIM, back=False, top=False)     # three sides; its ends are in the hub and the floor
-    for x, w in ((.24, .05), (.345, .06), (.455, .05)): t.box((x - w / 2, -1.86, ZC - .01), (x + w / 2, -1.80, ZC + .12), TRIM, back=False, skip=(0,))
+    for x, y, w in ((.24, -1.86, .05), (.345, -1.86, .06), (.545, -1.84, .05)): t.box((x - w / 2, y, ZC - .01), (x + w / 2, y + .06, ZC + .12), TRIM, back=False, skip=(0,))
     t.box((-.09, yn(1.62) + .04, 1.60), (.09, yn(1.62) + .07, 1.645), TRIM)
     return c, t
 
@@ -504,7 +457,7 @@ def steering_wheel():
         for k in range(4): fs.append([4 * i + k, 4 * i + (k + 1) % 4, 4 * j + (k + 1) % 4, 4 * j + k])
     p.add(vs, fs, IVORY + "_matt")
     for sg in (1, -1): p.box((min(sg * .03, sg * .205), -.006, -.035), (max(sg * .03, sg * .205), .012, -.011), IVORY + "_matt")
-    p.disc((0, 0, 0), (0, -1, 0), (1, 0, 0), .045, 8, .012, .06, IVORY + "_matt")
+    p.disc((0, 0, 0), (0, -1, 0), (1, 0, 0), .041, 8, .012, .06, IVORY + "_matt")      # the hub: its corners stay under the dial's end marks as it turns
     return p
 
 def gear_lever():
@@ -593,7 +546,7 @@ def main():
     for m in bpy.data.materials:
         b = m.node_tree.nodes.get("Principled BSDF") if m.node_tree else None
         if b: b.inputs["Roughness"].default_value = .95 if m.name.endswith("_matt") else .12 if m.name == "glass" else .5
-    bpy.context.view_layer.update(); check_car(KNOWN)        # stops here, before anything is written, when the car has a gap
+    bpy.context.view_layer.update(); check_car()        # stops here, before anything is written, when the car has a gap
     bpy.ops.wm.save_as_mainfile(filepath=OUT)
     bpy.ops.export_scene.gltf(filepath=os.path.splitext(OUT)[0] + ".glb", export_format="GLB", export_cameras=True, export_extras=True)
 main()

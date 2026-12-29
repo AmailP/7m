@@ -241,9 +241,9 @@ const HUD: [(f32, f32, f32); 3] = [
 const BUS_DIAL_R: f32 = 0.057;
 
 /// The bus's road is in view from the seat: from the driver's eyes, straight ahead, a level road
-/// shows from 5.1 m ahead of the eyes on (4.0 m ahead of the front bumper), over the screen's
-/// lower frame; the speedometer and the steering wheel stay under that line. The test prints the
-/// figures.
+/// shows from 4.8 m ahead of the eyes on (3.7 m ahead of the front bumper), over the wiper, which
+/// lies on the foot of the screen's frame; the speedometer and the steering wheel stay under that
+/// line. The test prints the figures.
 #[test]
 fn the_buss_road_shows_over_the_dashboard() {
     let seat = Seat::of(CarKind::Bus);
@@ -261,8 +261,8 @@ fn the_buss_road_shows_over_the_dashboard() {
         "bus: road first seen {d:.2} m ahead of the eyes ({:.2} m ahead of the front bumper), over {p:?}",
         d - (nose - seat.eye.x)
     );
-    assert!((4.8..5.3).contains(&d), "{d}");
-    assert!(p.x > 1.75 && (p.y - 1.375).abs() < 0.03, "{p:?}");
+    assert!((4.6..4.95).contains(&d), "{d}");
+    assert!(p.x > 1.75 && (p.y - 1.356).abs() < 0.01, "{p:?}");
     // The dial and the wheel alone would let the road show nearer.
     let dial = seat.pivot("needle_speed");
     let mut parts = seat.faces(&["cabin"]);
@@ -330,9 +330,11 @@ fn the_buss_driver_fits() {
 /// passes over the dial; turned, the rim stays off the marks at every angle. The dial faces the
 /// driver.
 ///
-/// Two known misses, held here so that they do not grow: the foot of the dial's housing, under
-/// the scale's open part, is 12 px behind the HUD's pedal panel (and behind the wheel's boss),
-/// and a spoke passes over a mark from 9 degrees of wheel on.
+/// The wheel's hub, whose corners turn with it, stays off the marks at every angle too; a spoke
+/// passes over one from 68 degrees of wheel on, as in any car with the dial behind the wheel.
+///
+/// A known miss, held here so that it does not grow: the foot of the dial's housing, under the
+/// scale's open part, is 12 px behind the HUD's pedal panel (and behind the wheel's hub).
 #[test]
 fn the_buss_dial_shows() {
     use std::f32::consts::TAU;
@@ -399,7 +401,7 @@ fn the_buss_dial_shows() {
         }
     }
     println!("  a spoke crosses a mark from {first} degrees of wheel on");
-    assert!(first >= 9, "{first}");
+    assert!(first >= 66, "{first}");
 }
 
 /// The bus's cabin is closed. The body is drawn from outside only, so from inside the cabin's
@@ -448,9 +450,8 @@ fn the_buss_cabin_is_closed() {
 
 /// Nothing flickers in the bus: two faces of different materials that look the same way, lie over
 /// each other and are less than 1.5 mm apart fight for the same pixels. There is no such pair among
-/// the cabin's parts as they stand. Between the body's own faces and the glass there are eight, a
-/// known miss held here so that it does not grow: on each cab door a chrome strip lies in the plane
-/// of the white post behind the window, 6 mm over it. The pairs are printed.
+/// the cabin's parts as they stand, and none among the body's own faces and the glass. Any pair is
+/// printed.
 #[test]
 fn nothing_flickers_in_the_bus() {
     let seat = Seat::of(CarKind::Bus);
@@ -461,13 +462,13 @@ fn nothing_flickers_in_the_bus() {
         "steering_wheel",
         "gear_lever",
     ];
-    for (names, known) in [(&inside[..], 0), (&["body", "glass"][..], 8)] {
+    for names in [&inside[..], &["body", "glass"][..]] {
         let found = fighting(&seat.faces(names), 0.0015);
         println!("bus {names:?}: {} pairs of faces fighting", found.len());
         for (a, b, gap) in found.iter().take(40) {
             println!("  {gap:.5} m apart: {a:?} and {b:?}");
         }
-        assert!(found.len() <= known, "{names:?}: {}", found.len());
+        assert!(found.is_empty(), "{names:?}: {}", found.len());
     }
 }
 

@@ -1,15 +1,16 @@
 # Il Bus's driver: where the figure sits, as markers in the car's file (models/shared/people.py).
 # Run:  blender -b --python-exit-code 1 target/models/bus/bus.blend --python models/cars/bus/build/002-people.py -- OUT.glb OUT.blend   (OUT.blend is for looking: models/build.sh --open)
-# Seat, feet and hands found on 25 December 2026 by seating the figure's own shape in the built car by the game's rule: legs clear
-# of the steering wheel and the body, arms reaching over the 35 degrees the hands go with the wheel, soles 4 to 5 mm over the
-# floor (models/check-seating.py). Estimate, flagged: nothing but that geometry sets where along the floor the feet stand.
-# The hands hold the flat wheel 38 degrees below the rim's middle. Near 35 degrees of wheel the upper arm is up to 1 cm in the
-# figure's jacket: accepted. Both feet are right of the column: the cabin's front wheel housing is a plain box 6.5 cm from the
-# column's line. With the housing narrowed or chamfered the left foot goes left of the column.
+# Seat, feet and hands found on 29 December 2026 by seating the figure's own shape in the built car by the game's rule: legs clear
+# of the steering wheel and the body, arms reaching over the 35 degrees the hands go with the wheel, soles 4 mm
+# over the floor (models/check-seating.py). Estimate, flagged: nothing but that geometry sets where along the floor the feet stand.
+# The hands hold the flat wheel 37.5 degrees below the rim's middle. Near 35 degrees of wheel the upper arm is up to 1 cm in the
+# figure's jacket: accepted. The left foot stands left of the column, between it and the clutch pedal, the right one by the
+# accelerator. The margins are 0 to 2 mm there: a foot that stands further back lifts the knee into the forearm.
+# The hip is 11.8 cm over the cushion; the game's test takes 12 at most.
 import bpy, sys, os
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "people.py")).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "game.py")).read())
-place_driver(seat=(.400, -.998, .945), feet=((.282, -1.630, .663), (.165, -1.791, .665)), outfit="suit", lean=3, hands=-38)
+place_driver(seat=(.400, -.973, .964), feet=((.470, -1.711, .662), (.165, -1.763, .665)), outfit="suit", lean=0, hands=-37.5)
 # What the car says to the game (models/shared/game.py). The speedometer's 120 km/h is the drawn dial's own figure; the gate
 # is an H of four with reverse back on the far left, its angles by eye.
 say_dial("needle_speed", 120)

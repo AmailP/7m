@@ -1944,7 +1944,7 @@ A ghost keeps its head.
   the mesh's largest radius about the node's axis (an assumption that parts rim from spokes
   in the six files).
 - Straight under the hip point the first face of the body or the cabin that looks up is 3 to
-  12 cm down: the cushion. (An assumption: the six files have 3.4 to 9.8 cm, 25 December 2026,
+  12 cm down: the cushion. (An assumption: the six files have 3.4 to 11.8 cm, 29 December 2026,
   and the floor at the feet is 21 cm down and more.)
 - The hip point is at most 2 cm to a side of the steering wheel's centre. (An assumption.)
 - The lowest point of each shoe, on the posed figure, is between 0.2 cm in and 2 cm over the

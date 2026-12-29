@@ -57,6 +57,9 @@
 - The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
   quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most
   3200x1800, enlarged on a larger window or screen.
+- Il Bus: the wipers lie on the foot of the screen, so the road shows from 4.8 m ahead of your eyes (it was 5.1 m); the wheel's
+  hub no longer touches the speedometer's end marks as it turns; the driver's left foot stands left of the column,
+  by the clutch; the bumpers and the gutter have backs, and nothing flickers at the cab doors' windows any more.
 - The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on

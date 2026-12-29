@@ -3056,10 +3056,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 - It is drawn from its file alone (`assets/cars/bus/bus.glb`):
   4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
   width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
-  made from published outside dimensions and by eye; no drawing was measured. Its sills
+  on published outside dimensions, its proportions measured on a dimension drawing
+  (which ones: `models/cars/bus/build/001-build.py`). Its sills
   are at the physics' 0.300 m. The parked vans are la Berta's own file (1477 triangles
   with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
-- It is 2431 triangles: 1114 the body, 22 the glass, 392 the four wheels and 903 the
+- It is 2460 triangles: 1146 the body, 22 the glass, 392 the four wheels and 900 the
   cabin with its steering wheel, lever and needle.
 - The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's
@@ -3082,19 +3083,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   0.77 m over the driver's cushion and 0.12 m behind the front axle (the physics has the
   driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's angle (66
   degrees from level) and its height, the lever's length, the dial's size and place.
-  `driver_view_tests` measures on the file what the driver sees. Level road first shows 5.1 m
-  ahead of the eyes, 4.0 m ahead of the front bumper, limited by the screen's lower frame
+  `driver_view_tests` measures on the file what the driver sees. Level road first shows 4.8 m
+  ahead of the eyes, 3.7 m ahead of the front bumper, limited by the wiper on the foot of the
+  screen's frame
   (`the_buss_road_shows_over_the_dashboard`). At 1600 x 900 with the HUD on, every mark of the
   dial is in view with the wheel straight, 4 px over the HUD's pedal panel; the foot of the
   dial's housing, under the scale's open part, is 12 px behind that panel, and with the wheel
-  turned 9 degrees or more a spoke can pass over a mark (`the_buss_dial_shows`). The HUD's
+  turned 68 degrees or more a spoke can pass over a mark (`the_buss_dial_shows`). The HUD's
   panels in that test are measured on a picture, so another window size or HUD layout is not
   covered by it. The body and the glass are drawn from outside only, so the cabin closes
   itself: `the_buss_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them,
   from where they turn to look back and from a passenger's in every direction, and finds a
   face of the cabin, a pane or a pane's frame first. `nothing_flickers_in_the_bus` finds no
-  two faces of different colours in one plane in the cabin, and eight pairs on the body: a
-  chrome strip and the white post behind each cab door's window overlap by 6 mm. One dial, the
+  two faces of different colours in one plane, in the cabin or on the body. One dial, the
   speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev counter in the
   cabin, as in buses of the period, while the HUD's rev counter is the game's own and stays,
   as for la Piera.
