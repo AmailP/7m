@@ -813,6 +813,10 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
+#[path = "area_look_tests.rs"]
+pub(crate) mod area_look_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
