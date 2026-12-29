@@ -1838,8 +1838,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places` and the colours of its `look`; `trees`, `ground`, `faces`,
-a look's kind of ground and a part's `shown: Always` are checked and not used yet, which is one line in the log.
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places` and the colours of its `look`; `trees`, `ground`, `faces`
+and a look's kind of ground are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
 [`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
@@ -1848,7 +1848,7 @@ and name models and lists of their own part alone. The example is Arco's,
 |---|---|---|
 | `drawn_from` | a sentence | what the file was drawn from; always there |
 | `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees and of an open map's houses (an outline, may be left out) |
-| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
+| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default), seen with the near ground alone, or `Always`, as far as 5 km too |
 | `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
 | `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
@@ -1862,6 +1862,10 @@ row from the south, between four `corners` in latitude and longitude. A node's p
 of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place)).
 Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
 refused.
+
+**Seen from far** is a part that its place's file calls `shown: Always`: in its lighter version (`m7_lighter`), out to 5,120 m. The ground within 64 m
+of it is then drawn from far on 8 m cells of the brick's own measured heights in the place of 64 m ones, so nothing more has to be surveyed or written. It adds triangles (Arco's
+castle and its crag about 13,400) and no mesh draw. A part that is small, or among houses, is better left `Near`: at 5 km a pixel of `low` is about 8 m.
 
 **What of the map goes for it** is said in `assets/overrides/osm/<place>.json` (`m7_scene::taken`), since it is drawn on the map: in the
 map's own form, a point takes the building whose outline holds it, a line the free-standing walls that run along it. The example is

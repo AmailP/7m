@@ -5644,7 +5644,8 @@ A place's file in a set's `overrides/` may give the ground its colours in an are
 
 A set's `overrides/` may say that a building of ours stands in a place (`landmarks.rs`, `landmarks_view.rs`; the files' form is in
 [developing.md](developing.md#what-stands-in-a-place)). The first is [Arco's castle](../models/landmarks/arco-castle/README.md): keep, summit
-tower, ring wall, long wall and palace, 1,476 triangles. It is drawn within the reach of the near ground (900 m on `high`, 350 m on `low`) and not from farther.
+tower, ring wall, long wall and palace, 1,476 triangles. It is seen as far as the middle view
+reaches, 5,120 m.
 
 - *What a car hits* is the upright shapes of its file: the sides that are the part's outside, and not what lies wholly under the
   ground. Of the castle's 209 pieces 181 stand (the walls' feet reach 2 m and more down). Where the ground is not known, more than 64 m
@@ -5675,6 +5676,17 @@ tower, ring wall, long wall and palace, 1,476 triangles. It is drawn within the 
   The castle does not show in the frame rate. Of the 16.7 ms a frame may take at 60 a second the slowest left 9.5 on `low` and 5.8 on `high`. But each part is a
   mesh of its own, and its four more draws take `low` past its budget of 150 in this view, which is over the limit of triangles
   with or without it (890,000 of 450,000, this set's own).
+  Since then the parts whose feet lie in one chunk are one mesh. (What that saves in draws is not measured yet.)
+- *From far* (beyond the near ground: 350 m on `low`, 900 on `high`; `world_bake::Carried`) the parts are drawn in their lighter version, 312 triangles, as part of the
+  middle view's ground, shaded flat. On that ground's 64 m cells the crag is a smooth hill some 40 m too low, and the castle hung in the air. So the patches within 64 m of a part, one
+  such cell, are on 8 m cells of the brick's measured heights. Their last 28 m beside a coarse patch go over into its ground, and the first 11 of those lie on it, so that no
+  edge shows. With 30 m round the parts a coarse patch showed as a cone of smeared crag at the cliff's foot.
+  Chosen by the contributor from pictures at 510 to 2,900 m, beside 16 m cells, where part of the palace hung over the cliff, and a surveyed sheet under the castle, whose
+  edge showed as a step.
+- *What that costs* (29 December 2026, Apple M5 Max, other programs running): Arco's middle object has 50,122 triangles in the place of 36,770. It is made in 20 to 40 ms after 57 to 71 ms
+  of reading the heights, on a thread of its own; its mesh is made again on the main thread, when a chunk over it comes or goes, in 0.9 ms (median) both ways. The heaviest view on `low` within
+  500 m of Arco does not have it in sight and stays as it was, 1,168,268 triangles in this set.
+- *The feet from far* stand on the measured ground: as near by to 2 cm, but for the long wall, which stands 14 cm lower.
 - *Trees*: the castle keeps its shapes' outlines clear. A few low bushes stand inside the ring, no tree, so its file has no `plan`.
 
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)

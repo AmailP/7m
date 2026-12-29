@@ -6,7 +6,8 @@ times. Each has a folder with its build script, its README with the source of ev
 `open/models/` for the four buildings sized on a survey, `ours/models/` for the open canopy and the table.
 [One table](../README.md#placed-models) has every placed model with its folder, its licence group and its sources.
 The game's reader (`crates/m7-app/src/landmark_models.rs`) takes every one of them, and the game draws them,
-solid, where a set of scene bricks has them. From far away nothing is drawn of them yet.
+solid, where a set of scene bricks has them. From far away it draws those
+that their place's file calls `shown: Always`, so far Arco's castle.
 
 | Model | Parts | Triangles near / far | Solid shapes |
 |---|---|---:|---:|
