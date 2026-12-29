@@ -93,16 +93,16 @@ the message with the pictures says so in one line.
 **Files:** `models/README.md` (two tables), `models/LICENCE.md`, `SCENE-LICENCE.md`, `docs/design.md`, `docs/developing.md`,
 `docs/architecture.md`, `docs/world-publishing.md`, `CHANGELOG.md`. Not `docs/manual.md`: a player sees no difference it speaks of.
 
-- [ ] **Step 1: Pictures at Arco**, 1600x900, on `high` and on `low` (there with `--screenshot`, not `--shots`), with and without: stage 1's
+- [x] **Step 1: Pictures at Arco**, 1600x900, on `high` and on `low` (there with `--screenshot`, not `--shots`), with and without: stage 1's
   views near, road and lane, and one close to a tall pine. "Without" is a scratch folder with the three models that are there, so a pair
   differs by the pine alone. The README's `docs/img/arco-cypress.png` has a pine's crown in a corner: it is rendered again only if
   it no longer shows the game.
 - [ ] **Step 2: Look at every picture**, then send them to the user through feat/overrides-coordination, with the line on the crown's depth.
   The look is not called done before the user's answer.
-- [ ] **Step 3: Triangles**: `low_keeps_its_budget_round_real_places` with `LOW_NEAR=Arco`, with and without (it fails either way): both counts.
+- [x] **Step 3: Triangles**: `low_keeps_its_budget_round_real_places` with `LOW_NEAR=Arco`, with and without (it fails either way): both counts.
   **No timing**: a brick's joining reads the overrides for one checksum alone, and the last two rounds measured nothing outside the
   runs' own spread for the same kind of file. If the reviewer wants it, `measure.sh`'s pairs in an `alone` slot.
-- [ ] **Step 4: Documents**, with those figures: four kinds where they say three, and the pine beside the round tree and the olive. The code's triangles
+- [x] **Step 4: Documents**, with those figures: four kinds where they say three, and the pine beside the round tree and the olive. The code's triangles
   for those two are corrected on the way (36 and 18 were worked out and wrong; counted, 40 and 22): design.md, the round tree's README, the last plan. **Commit.**
 - [ ] **Step 5: The coordinator reviews the code.** Findings are fixed with targeted runs.
 - [ ] **Step 6:** Merge main once #196 is in it (until then, #196's head as it is), then `scripts/check.sh` once, last line `CHECK PASSED`, and its self-test's lines

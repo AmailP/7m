@@ -3852,6 +3852,13 @@ reach of the side roads).
     0.34; 894 olives have 0.45 with their neighbours' crowns in it and 0.31 without, and the model 0.38. An olive is drawn
     to 0.902 of its recorded height and a round tree to 0.957, as in code. The trees joined from the bricks are of kinds 0 to 4, so
     no olive is drawn from its model yet.
+  - *Umbrella pines (`models/trees/umbrella-pine/`, `road_view::tree`, kind 1).* The model is made as those two are, of the shape the
+    code draws: a flat crown of seven sides on a trunk of four (36 triangles for the code's 44; 18 for 24 in the lighter one, six
+    sides on three), held to the code's within 1 mm by the same test. The code's trunk has 6 cm in its radius whatever the height, and the model has
+    it as at 12 m, a round figure of our choice among the heights the join gives this kind (over 9 m, up to 22 m): a tree of 9.1 m has a trunk of
+    0.41 m for 0.42 and one of 22 m has 0.99 m for 0.94. The shape is by eye and was held against no measurement: the survey of Arco's
+    castle rock does not tell pines apart. In a contributor's photograph of Arco (December 2026) a tree by the road that looks like an
+    umbrella pine, species not checked, has a domed crown, much deeper for its width than the drawn one.
   - *What the overrides cost (28 December 2026).* The cypress's model was the one file there was, 4 kB, so these
     are a floor to measure later stages against. Arco, bricks of format v12, `--at Arco`, 1600x900 offscreen, 600 frames, one run each
     on an Apple M5 Max (128 GB, macOS 27.2.1) with no build beside it, though other programs kept the
@@ -3878,6 +3885,8 @@ reach of the side roads).
     `low` was 4705 MB against 4766. On `high` it was 8885 MB against 6693, so that pair was run three times more: 8827 to 8940 MB with them, 8335 to
     8875 without. The 6693 was a chance, and what is left is within the runs' own spread. `low` draws 1,160,304 triangles from its heaviest
     view within 500 m of Arco, 3,856 fewer than with the cypress alone, and is still over its limit.
+    With the umbrella pine too (7 kB, the same day, on later code, so its counts are not to be set beside those), `low` draws 1,168,948 triangles from that view for 1,169,136
+    without it, 188 fewer. The joining time and the memory were not measured again: it is one more file of the same kind.
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules

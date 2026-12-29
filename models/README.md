@@ -30,6 +30,7 @@ says which. The plan is in
 | the slender cypress | [`trees/cypress`](trees/cypress/README.md) |
 | the round tree | [`trees/round`](trees/round/README.md) |
 | the olive | [`trees/olive`](trees/olive/README.md) |
+| the umbrella pine | [`trees/umbrella-pine`](trees/umbrella-pine/README.md) |
 
 ## Building a car
 
@@ -129,6 +130,7 @@ licence group, the models in its `models/`, the places' files beside that. From 
 | [`cypress`](trees/cypress/README.md) | the slender cypress | `ours/models/` | none: a kind of tree | our own work | by eye from a photograph of ours |
 | [`round`](trees/round/README.md) | the round tree | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`olive`](trees/olive/README.md) | the olive | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`umbrella-pine`](trees/umbrella-pine/README.md) | the umbrella pine | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 
 The licences and the credits: [`LICENCE.md`](LICENCE.md).
 
