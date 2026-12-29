@@ -1140,6 +1140,11 @@ pub(crate) mod tests {
         assert!(unused(&near).is_empty());
         let always = PLACE.replace("heading_deg: 30.0", "heading_deg: 30.0, shown: Always");
         assert_eq!(unused(&placed::of(&always).unwrap()), ["shown: Always"]);
+        // (of a look the colours are used, and a kind of ground is not)
+        let look = hill("B9B4A8", 100.0);
+        assert!(unused(&placed::of(&look).unwrap()).is_empty());
+        let yard = look.replace("fade_m", "ground: Rock, fade_m");
+        assert_eq!(unused(&placed::of(&yard).unwrap()), ["kinds of ground by area"]);
     }
 
     #[test]
