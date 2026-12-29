@@ -1416,11 +1416,12 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
 }
 
 /// The car: one button per car; choosing one puts it where the old one stands (as the
-/// next-car key does) and saves the choice (`car.json`). The hatchback 4x4's lever is shown under it.
+/// next-car key does) and saves the choice (`car.json`). A 4x4 lever is shown under it.
 fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: bool, now: f64) {
+    use crate::transfer_lever as lever;
     ui.label(egui::RichText::new("Car").color(DIM));
     ui.horizontal(|ui| {
-        for k in CarKind::ALL {
+        for k in CarKind::all() {
             if ui
                 .selectable_label(sim.cars[0].kind == k, k.label())
                 .on_hover_text("drive this car (where this one stands; saved for the next run)")
@@ -1433,22 +1434,23 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
     if sim.cars[0].kind.has_transfer() {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("4x4 lever").size(12.0));
-            let on = sim.cars[0].car.transfer_engaged();
-            if ui.selectable_label(!on, "out (front drive)").clicked() && on {
-                sim.cars[0].toggle_transfer();
-            }
-            if ui.selectable_label(on, "in (four-wheel drive)").clicked() && !on {
-                sim.cars[0].toggle_transfer();
+            let places: Vec<_> = lever::places(&sim.cars[0]).collect();
+            for place in places {
+                let on = sim.cars[0].car.transfer_place() == place;
+                if ui.selectable_label(on, lever::name(&sim.cars[0], place)).clicked() && !on {
+                    if let Err(e) = lever::ask(&mut sim.cars[0], place) {
+                        model.set_message(e, now, true);
+                    }
+                }
             }
         });
     }
-    // The car's own options (`cars::CarDef::options`: the city car's gear changes, tyres,
-    // paint and sunroof; the cup hatchback's tyres, engine and livery), one row each.
+    // The car's own options (`cars::options`), one row each.
     // Saved with the car chosen.
     let mut changed = false;
-    for (i, o) in sim.cars[0].kind.def().options.iter().enumerate() {
+    for (i, o) in sim.cars[0].kind.options().iter().enumerate() {
         let row = |ui: &mut egui::Ui| {
-            ui.label(egui::RichText::new(o.label).size(12.0));
+            ui.label(egui::RichText::new(&o.label).size(12.0));
             let cur = crate::cars::options::current(&sim.cars[0], i);
             for (j, (label, hover)) in crate::cars::options::choices(&sim.cars[0], i)
                 .into_iter()
@@ -1467,7 +1469,8 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
                 }
             }
         };
-        if o.wrap {
+        // (Many colours: over as many lines as they take.)
+        if o.does == crate::cars::options::Role::Paint {
             ui.horizontal_wrapped(row);
         } else {
             ui.horizontal(row);
@@ -1671,7 +1674,7 @@ fn setups_tab(
     }
     ui.label(egui::RichText::new("Engine").color(DIM));
     ui.horizontal(|ui| {
-        let cur = control::engine_code(&sim.cars[0].car.params().engine);
+        let cur = control::engine_code(&sim.cars[0].car.params().engine).to_string();
         for &(code, text) in kind.engines() {
             if !kind.engine_swap() {
                 // One engine: shown, nothing to choose.
@@ -2938,7 +2941,7 @@ mod tests {
                 "{} step {s}",
                 t.name
             );
-            let d = (t.get)(&CarParams::scheggia());
+            let d = (t.get)(&crate::cars::CarKind::Scheggia.params());
             assert!(nudge(span(t), d, true) > d || d >= t.max, "{}", t.name);
             assert!(nudge(span(t), d, false) < d || d <= t.min, "{}", t.name);
         }

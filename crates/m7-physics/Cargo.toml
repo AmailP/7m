@@ -6,4 +6,8 @@ license.workspace = true
 description = "Sim-level vehicle physics for a lightweight open-wheel roadster: FEM spaceframe, linkage suspension, Pacejka tyres, RK4."
 
 [dependencies]
-nalgebra = "0.35"
+nalgebra = { version = "0.35", features = ["serde-serialize"] }
+# The cars are read from files (`car_file`): RON, the notation of the bakers' rule files, at the
+# same version. It gives every f64 back to the bit, which serde_json as the game has it does not.
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }

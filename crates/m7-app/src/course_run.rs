@@ -575,11 +575,10 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
     use crate::cars::options::{self, Role};
     let kind = sim.cars[0].kind;
     let fit: Vec<String> = kind
-        .def()
-        .options
+        .options()
         .iter()
         .enumerate()
-        .filter(|(_, o)| !matches!(o.role, Role::Paint | Role::Roof))
+        .filter(|(_, o)| !matches!(o.does, Role::Paint | Role::Roof))
         .filter_map(|(i, o)| {
             let c = options::current(&sim.cars[0], i)?;
             let name = options::choices(&sim.cars[0], i).get(c)?.0.clone();
@@ -655,13 +654,7 @@ pub fn observe(sim: &crate::sim::Sim) -> Obs {
     let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
     let h = f.x.hypot(f.z).max(1e-9);
     let fwd = [f.x / h, f.z / h];
-    let nose_x = sim.cars[0]
-        .kind
-        .shape()
-        .pieces
-        .iter()
-        .map(|p| p.1)
-        .fold(f64::MIN, f64::max);
+    let nose_x = sim.cars[0].outline().nose();
     let p = [pose.translation.x, pose.translation.z];
     let v = sim.cars[0].car.velocity();
     Obs {

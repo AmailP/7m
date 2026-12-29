@@ -383,6 +383,7 @@ fn kept(key: &str) -> &'static str {
 fn contract(key: &str) -> Contract {
     Contract {
         root: kept(key),
+        any_root: false,
         parts: vec![],
         may: vec![],
         repeats: vec![],

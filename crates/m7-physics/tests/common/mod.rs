@@ -8,12 +8,19 @@ pub mod handling;
 pub mod knobs;
 
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{Car, CarFile, CarParams, Controls};
 
 pub const DT: f64 = 0.001;
 
 pub fn car() -> Car {
-    Car::new(CarParams::scheggia())
+    Car::new(CarFile::of_the_repository("scheggia").params())
+}
+
+/// The car an example runs, by the environment variable `CAR` (the name of its folder in
+/// `assets/cars`): `CAR=<name> cargo run ... --example ...`.
+pub fn the_car() -> CarParams {
+    let key = std::env::var("CAR").expect("CAR=<name>: the car to run, a folder of assets/cars");
+    CarFile::of_the_repository(&key).params()
 }
 
 /// Full-throttle acceleration with slip-limited throttle and red-line shifts.

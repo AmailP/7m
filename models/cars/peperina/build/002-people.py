@@ -18,6 +18,9 @@ say_unshadowed("cabin", "cabin_trim")
 # 7200). The 1000 rpm they are spread over is an assumption.
 for k, below in enumerate((1400, 1150, 900, 650, 400), 1):
     bpy.data.objects["shift_lamp_%d" % k]["m7_lit_below_limiter"] = float(below)
+# What gives way, or only lies on the body, is a node of its own and does not count where the car touches things.
+# (She has no number plates; the white panels on her doors are part of the sides.)
+apart("mirror_l", "none", (.800, -.660, .930)); apart("mirror_r", "none", (-.800, -.660, .930))
 # Her lamps are of about 2000, as the measured beam's are.
 say_lamps("halogen-2000")
 write(sys.argv[sys.argv.index("--") + 1:])

@@ -46,7 +46,7 @@ pub trait Controller: Send {
 /// physics tick. Filled by whoever steps the car.
 #[derive(Clone, Copy, Debug)]
 pub struct CarSide {
-    /// Steering-wheel rotation lock to lock [deg], from the car's descriptor (the hands'
+    /// Steering-wheel rotation lock to lock [deg], from the car's file (the hands'
     /// speed limit is in steering-wheel degrees).
     pub wheel_turn_deg: f64,
     /// Road-wheel angle at full lock [deg, positive] for the current rack travel, from the

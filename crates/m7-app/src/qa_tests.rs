@@ -353,7 +353,7 @@ fn wrong(p: &Place, w: &Way, b: &Bricks, road: &crate::scene::RoadScene, layout:
 /// The most a wheel's way bends up or down within 0.1 m, a point every 5 cm [m]: the bound of the level crossings
 /// (`m7-scene`, `tests/ground.rs`), 1 cm.
 const STEP: f64 = 0.01;
-/// La Scheggia's outline is 1.6 m wide (`contact::CAR_PIECES`); under this she cannot pass [m].
+/// La Scheggia is 1.6 m wide over her wheels and wings (her contact outline, `model_outline`); under this she cannot pass [m].
 const CAR_WIDTH: f64 = 1.6;
 /// Between walls closer than this the car goes slowly [m] (our own choice: a car's width and a metre on either side).
 const NARROW: f64 = 3.6;

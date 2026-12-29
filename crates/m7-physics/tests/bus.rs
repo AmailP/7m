@@ -1,4 +1,4 @@
-//! The bus (`CarParams::bus()`): rest state, masses, springs and their stresses, the
+//! The bus (`assets/cars/bus/car.ron`): rest state, masses, springs and their stresses, the
 //! engine, the twin-trailing-arm front's and the swing-axle rear's kinematic curves
 //! against their geometry, the hub gears' lift under power, performance and climbing
 //! against the published figures, braking, handling (constant radius, the rear's
@@ -7,7 +7,7 @@
 //! beside them where one was found, and set before the first run from the period figure
 //! or a hand calculation. A result outside its period figure is printed as a MISS.
 //!
-//! Published figures (see the module header of `cars::bus` for their sources): unladen
+//! Published figures (see the head of the car's file for their sources): unladen
 //! mass with the driver 1150 kg, gross 2070 kg, top speed 105 km/h, 32.4 kW at 4000 rpm
 //! and 102 Nm at 2000 rpm, climbing ability at the gross mass 28 / 14.5 / 7.5-8 / 4-4.5 %
 //! in the four gears, turning circle about 12 m, ground clearance 225 mm unladen. No
@@ -15,13 +15,15 @@
 //! figures were found: those checks are hand calculations or plausibility bands, and say
 //! so.
 
-use m7_physics::cars::bus as bu;
+use m7_physics::axle::{SwingAxle, TwinTrailingArm};
 use m7_physics::driveline::ShiftPhase;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use m7_physics::params::Suspension;
-use m7_physics::{Car, CarParams, Controls, Terrain};
-use std::sync::Arc;
+use m7_physics::springs;
+use m7_physics::{Car, CarFile, CarParams, Controls, Terrain};
+use std::sync::{Arc, OnceLock};
+use workings as wk;
 
 mod built;
 mod once;
@@ -31,10 +33,97 @@ use once::once;
 use par::par_map;
 
 const DT: f64 = 0.001;
-const WB: f64 = bu::WHEELBASE;
+const WB: f64 = wk::WHEELBASE;
+
+/// The bus's file, read once.
+fn file() -> &'static CarFile {
+    static FILE: OnceLock<CarFile> = OnceLock::new();
+    FILE.get_or_init(|| CarFile::of_the_repository("bus"))
+}
+
+fn bus() -> CarParams {
+    file().params()
+}
 
 fn car() -> Car {
-    Car::new(CarParams::bus())
+    Car::new(bus())
+}
+
+/// The bus's front and rear suspension.
+fn front_of(p: &CarParams) -> &TwinTrailingArm {
+    match &p.front.suspension {
+        Suspension::TwinTrailingArm(t) => t,
+        _ => panic!("the bus's front is a twin trailing arm"),
+    }
+}
+
+fn rear_of(p: &CarParams) -> &SwingAxle {
+    match &p.rear.suspension {
+        Suspension::SwingAxle(s) => s,
+        _ => panic!("the bus's rear is a swing axle"),
+    }
+}
+
+/// The place of a frame node by its full name [m].
+fn node(p: &CarParams, name: &str) -> Vector3<f64> {
+    p.body.frame.nodes[p.body.frame.index(name)]
+}
+
+/// All the car carries under this label [kg].
+fn carried(p: &CarParams, label: &str) -> f64 {
+    p.body.frame.masses.iter().filter(|m| m.2 == label).map(|m| m.1).sum()
+}
+
+const SHELL: &str = "body shell (non-structural share)";
+const REMAINDER: &str = "remainder to the published unladen mass";
+
+/// The figures of the file that were worked out from others, worked out again (`workings`):
+/// each the file's own, to rounding.
+#[test]
+fn the_files_figures_follow_from_their_workings() {
+    let p = bus();
+    let same = |what: &str, file: f64, worked: f64| {
+        println!("{what}: {file} (worked out {worked})");
+        assert!((file - worked).abs() <= 1e-9 * worked.abs().max(1e-3), "{what}: {file}, worked out {worked}");
+    };
+    let at = |what: &str, file: Vector3<f64>, worked: Vector3<f64>| {
+        println!("{what}: {:?} (worked out {:?})", file.as_slice(), worked.as_slice());
+        assert!((file - worked).norm() < 1e-9, "{what}: {file:?}, worked out {worked:?}");
+    };
+    same("wheelbase", p.wheelbase, wk::WHEELBASE);
+    same("front track", p.track_front, wk::TRACK_FRONT);
+    same("rear track", p.track_rear, wk::TRACK_REAR);
+    for (t, bar, end) in [(&p.tyre_front, wk::PRESSURE_FRONT, "front"), (&p.tyre_rear, wk::PRESSURE_REAR, "rear")] {
+        same(&format!("{end} tyre's radius"), t.radius, wk::TYRE_RADIUS);
+        same(&format!("{end} tyre's radial rate"), t.k_radial, wk::k_radial(bar));
+        same(&format!("{end} tyre's pressure"), t.pressure().expect("its pressure can be set"), bar);
+        same(&format!("{end} tyre's contact width"), t.width, 0.80 * wk::TYRE_WIDTH);
+    }
+    let (f, r) = (front_of(&p), rear_of(&p));
+    at("front wheel centre", f.wheel_centre, Vector3::new(WB / 2.0, wk::wheel_centre_front(), wk::TRACK_FRONT / 2.0));
+    at("upper joint", f.upper_joint, wk::kingpin_at(wk::UPPER_TUBE_Y));
+    at("lower joint", f.lower_joint, wk::kingpin_at(wk::LOWER_TUBE_Y));
+    for (joint, pivot) in [(f.upper_joint, "UT_r"), (f.lower_joint, "LT_r")] {
+        at(pivot, node(&p, pivot), Vector3::new(joint.x + wk::ARM_LENGTH, joint.y, wk::TUBE_END_Z));
+    }
+    at("track rod's outer end", f.tie_rod_outer, wk::tie_rod_outer());
+    same("front corner's mass", f.mass, wk::FRONT_CORNER_MASS);
+    same("front torsion rate", f.torsion_rate, wk::front_wheel_rate() * wk::ARM_LENGTH.powi(2));
+    same("front anti-roll bar", p.front_arb, springs::bar_rate(wk::FRONT_BAR, wk::FRONT_BAR_LENGTH) / wk::ARM_LENGTH.powi(2));
+    let hub = wk::wheel_centre_rear();
+    at("rear wheel centre", r.wheel_centre, Vector3::new(-WB / 2.0, hub, wk::TRACK_REAR / 2.0));
+    let tube = hub + wk::HUB_GEAR_RISE;
+    at("swing joint", node(&p, "SI_r"), Vector3::new(-WB / 2.0, tube, wk::SWING_JOINT_Z));
+    at("spring plate's root", node(&p, "TH_r"), Vector3::new(-WB / 2.0 + wk::PLATE_LENGTH, tube, wk::PLATE_Z));
+    at("spring plate's end", r.plate_end, Vector3::new(-WB / 2.0, tube, wk::PLATE_Z));
+    same("rear torsion rate", r.torsion_rate, springs::bar_rate(wk::REAR_BAR, wk::REAR_BAR_ACTIVE));
+    same("rear half-axle's mass", r.mass, wk::REAR_HALF_AXLE_MASS);
+    same("remainder to the published mass", carried(&p, REMAINDER), wk::SPREAD * wk::remainder(&p));
+    let model = car();
+    let steel = model.frame_model().tube_mass + model.frame_model().panel_mass;
+    same("body shell", carried(&p, SHELL), wk::SPREAD * (wk::BODY_IN_WHITE - steel));
+    same("front brake torque", p.brakes.front_max, wk::brakes::front_torque());
+    same("rear brake torque", p.brakes.rear_max, wk::brakes::rear_torque());
 }
 
 /// Roll (positive right side down) and pitch (positive nose up) of the body [rad].
@@ -120,19 +209,20 @@ fn rest_corner_weights_ride_height_and_frequencies() {
     let mr = 0.5 * (i.design_loads[2] + i.design_loads[3]);
     println!(
         "  mean corner loads front {mf:.0} N (set {:.0}), rear {mr:.0} N (set {:.0})",
-        bu::FRONT_CORNER_LOAD,
-        bu::REAR_CORNER_LOAD
+        wk::FRONT_CORNER_LOAD,
+        wk::REAR_CORNER_LOAD
     );
     assert!(
-        (mf / bu::FRONT_CORNER_LOAD - 1.0).abs() < 0.02
-            && (mr / bu::REAR_CORNER_LOAD - 1.0).abs() < 0.02
+        (mf / wk::FRONT_CORNER_LOAD - 1.0).abs() < 0.02
+            && (mr / wk::REAR_CORNER_LOAD - 1.0).abs() < 0.02
     );
+    let radius = car.params().tyre_front.radius;
     for w in [0, 2] {
         let y = car.wheel_pose(w).translation.vector.y;
         println!(
             "  wheel {w}: centre {:.1} mm, tyre deflection {:.1} mm",
             1e3 * y,
-            1e3 * (bu::TYRE_RADIUS - y)
+            1e3 * (radius - y)
         );
     }
     let oy = car.chassis_pose().translation.vector.y;
@@ -151,32 +241,33 @@ fn rest_corner_weights_ride_height_and_frequencies() {
     // Stresses at rest: the front leaves twisted by the arms' preload torque (both packs
     // turn through the same angle), the rear bar by the plate's.
     let p = car.params();
-    let t_front = i.spring_preload[0].abs() * bu::ARM_LENGTH;
-    let theta_f = t_front / bu::front_torsion_rate();
-    let t_leaf = bu::leaf_thickness();
-    let tau_f = bu::leaf_shear(t_leaf, bu::LEAF_LENGTH, theta_f);
-    let t_rear = i.spring_preload[2].abs() * bu::PLATE_LENGTH;
-    let tau_r = 16.0 * t_rear / (std::f64::consts::PI * bu::REAR_BAR.powi(3));
+    let (rate_f, rate_r) = (front_of(p).torsion_rate, rear_of(p).torsion_rate);
+    let t_front = i.spring_preload[0].abs() * wk::ARM_LENGTH;
+    let theta_f = t_front / rate_f;
+    let t_leaf = wk::leaf_thickness(rate_f);
+    let tau_f = springs::leaf_shear(t_leaf, wk::LEAF_LENGTH, theta_f);
+    let t_rear = i.spring_preload[2].abs() * wk::PLATE_LENGTH;
+    let tau_r = 16.0 * t_rear / (std::f64::consts::PI * wk::REAR_BAR.powi(3));
     println!(
         "  front leaves: {:.0} Nm/rad per wheel (leaves {:.2} mm thick at {:.0} mm wide), wound {:.1} deg at rest, shear {:.0} MPa; rear bar: {:.0} Nm/rad, {:.0} Nm at rest, wound {:.1} deg, shear {:.0} MPa; front anti-roll bar {:.0} N/m",
-        bu::front_torsion_rate(),
+        rate_f,
         1e3 * t_leaf,
-        1e3 * bu::LEAF_WIDTH,
+        1e3 * wk::LEAF_WIDTH,
         theta_f.to_degrees(),
         tau_f / 1e6,
-        bu::rear_torsion_rate(),
+        rate_r,
         t_rear,
-        (t_rear / bu::rear_torsion_rate()).to_degrees(),
+        (t_rear / rate_r).to_degrees(),
         tau_r / 1e6,
         p.front_arb
     );
     // The unladen mass with the driver within 0.5 % (by construction: the remainder closes
     // it; the remainder itself must be small and positive).
-    let rem = bu::remainder();
+    let rem = wk::remainder(p);
     println!("  remainder to the published mass {rem:.1} kg");
     assert!((0.0..60.0).contains(&rem), "{rem}");
     assert!(
-        (i.total_mass / bu::UNLADEN_WITH_DRIVER - 1.0).abs() < 0.005,
+        (i.total_mass / wk::UNLADEN_WITH_DRIVER - 1.0).abs() < 0.005,
         "{}",
         i.total_mass
     );
@@ -186,19 +277,19 @@ fn rest_corner_weights_ride_height_and_frequencies() {
     // Ground clearance: the published 225 mm within 10 mm.
     assert!((0.215..0.235).contains(&low), "{low}");
     // Ride frequencies: the rear's from its bars (weakly sourced diameter) is the figure
-    // the front's rule starts from (`REAR_RIDE_HZ`), within 2 %; the front's is set by
-    // the flat-ride rule (`FRONT_RIDE_HZ`, an estimate), so the model's ratio holds by
+    // the front's rule starts from (`wk::REAR_RIDE_HZ`), within 2 %; the front's is set by
+    // the flat-ride rule (`wk::front_wheel_rate`, an estimate), so the model's ratio holds by
     // construction within the 1.13-1.17 checked here (a check of the rates' arithmetic
     // and of the arms' motion ratio, not of the bus).
     assert!(
-        (i.ride_freq_hz[1] / bu::REAR_RIDE_HZ - 1.0).abs() < 0.02,
+        (i.ride_freq_hz[1] / wk::REAR_RIDE_HZ - 1.0).abs() < 0.02,
         "{:?}",
         i.ride_freq_hz
     );
     let ratio = i.ride_freq_hz[1] / i.ride_freq_hz[0];
     println!(
         "  rear over front ride frequency {ratio:.3} (rule {})",
-        bu::FLAT_RIDE_RATIO
+        wk::FLAT_RIDE_RATIO
     );
     assert!((1.13..1.17).contains(&ratio), "{ratio}");
     // Torsional stiffness within 15 % of the assumed 6000 Nm/deg.
@@ -218,7 +309,7 @@ fn rest_corner_weights_ride_height_and_frequencies() {
 
 #[test]
 fn engine_from_published_figures() {
-    let e = bu::engine();
+    let e = file().engine("1.5").expect("the 1.5 flat four");
     let (mut pk, mut pk_rpm, mut tq, mut tq_rpm) = (0.0, 0.0, 0.0, 0.0);
     for rpm in (1000..=5000).step_by(50) {
         let r = rpm as f64;
@@ -231,22 +322,22 @@ fn engine_from_published_figures() {
             (tq, tq_rpm) = (t, r);
         }
     }
-    let disp = 4.0 * std::f64::consts::PI / 4.0 * bu::BORE * bu::BORE * bu::STROKE;
+    let disp = 4.0 * std::f64::consts::PI / 4.0 * wk::BORE * wk::BORE * wk::STROKE;
     println!(
         "displacement {:.0} cc; peak power {:.1} kW at {pk_rpm:.0} rpm (published {:.1} kW at {:.0}); peak torque {tq:.1} Nm at {tq_rpm:.0} rpm (published {:.0} Nm at {:.0}); bmep at the torque peak {:.1} bar",
         disp * 1e6,
         pk / 1e3,
-        bu::POWER_KW,
-        bu::POWER_RPM,
-        bu::TORQUE_NM,
-        bu::TORQUE_RPM,
+        wk::POWER_KW,
+        wk::POWER_RPM,
+        wk::TORQUE_NM,
+        wk::TORQUE_RPM,
         4.0 * std::f64::consts::PI * tq / disp / 1e5
     );
     assert!((disp * 1e6 - 1493.0).abs() < 2.0);
     assert!(
-        (pk / 1e3 / bu::POWER_KW - 1.0).abs() < 0.01 && (pk_rpm - bu::POWER_RPM).abs() <= 250.0
+        (pk / 1e3 / wk::POWER_KW - 1.0).abs() < 0.01 && (pk_rpm - wk::POWER_RPM).abs() <= 250.0
     );
-    assert!((tq - bu::TORQUE_NM).abs() < 0.5 && (tq_rpm - bu::TORQUE_RPM).abs() <= 100.0);
+    assert!((tq - wk::TORQUE_NM).abs() < 0.5 && (tq_rpm - wk::TORQUE_RPM).abs() <= 100.0);
 }
 
 // ---- Kinematics ------------------------------------------------------------------------
@@ -303,8 +394,10 @@ fn roll_centre(car: &Car, axle: usize, r: f64) -> f64 {
 #[test]
 fn front_twin_trailing_arm_kinematics() {
     let car = car();
-    let r = bu::TYRE_RADIUS;
-    let (uj, lj) = (bu::upper_joint(), bu::lower_joint());
+    let p = bus();
+    let r = p.tyre_front.radius;
+    let arms = front_of(&p);
+    let (uj, lj) = (arms.upper_joint, arms.lower_joint);
     let kp = (uj - lj).normalize();
     let kpi = kp.z.atan2(kp.y).to_degrees();
     let caster = (-kp.x).atan2(kp.y).to_degrees();
@@ -324,8 +417,8 @@ fn front_twin_trailing_arm_kinematics() {
     );
     let (c0, t0) = camber_toe(&wc0, true);
     let p0 = contact(&wc0, r);
-    let tro = bu::tie_rod_outer();
-    let tri = bu::SWING_LEVER + bu::TIE_ROD_INNER_OFFSET;
+    let tro = arms.tie_rod_outer;
+    let tri = node(&p, "RK_r") + arms.tie_rod_inner_offset;
     let l_tr = (tro - tri).norm();
     println!("travel mm: camber change deg (hand: caster x steer), toe-in deg (hand: track rod's arc), half-track change mm, wheel centre x change mm (hand: arc + steer about the kingpin)");
     let (mut e_cam, mut worst_track, mut e_x, mut e_toe): (f64, f64, f64, f64) =
@@ -338,14 +431,14 @@ fn front_twin_trailing_arm_kinematics() {
         let dx = p.translation.vector.x - w.x;
         // The track rod: its outer end rises s, square to the rod; the rod's span across
         // the car shortens by s²/(2 l) and the arm behind the kingpin turns the wheel out.
-        let toe_hand = -((s * s / (2.0 * l_tr)) / bu::STEER_ARM).asin().to_degrees();
+        let toe_hand = -((s * s / (2.0 * l_tr)) / wk::STEER_ARM).asin().to_degrees();
         let steer = (toe - t0).to_radians();
         // Steering out (toe-in falling) about a kingpin leaning back by the caster tilts the
         // wheel's top in by caster x steer, and swings its centre, outboard of the kingpin,
         // back by offset x steer; the arms carry the stub axle forward on their arc.
         let cam_hand = caster.to_radians().sin() * steer.abs();
         let dx_hand =
-            (bu::ARM_LENGTH - (bu::ARM_LENGTH * bu::ARM_LENGTH - s * s).sqrt()) + offset * steer;
+            (wk::ARM_LENGTH - (wk::ARM_LENGTH * wk::ARM_LENGTH - s * s).sqrt()) + offset * steer;
         println!(
             "  {:+5.0}: {:+.3} ({:+.3})  {:+.3} ({:+.3})  {:+.2}  {:+.2} ({:+.2})",
             1e3 * s,
@@ -383,7 +476,7 @@ fn front_twin_trailing_arm_kinematics() {
     assert!(rc.abs() < 0.005, "{rc}");
     assert!(e_toe < 0.10, "{e_toe}");
     assert!(
-        (-kpi - bu::KINGPIN_INCLINATION_DEG).abs() < 0.01 && (caster - bu::CASTER_DEG).abs() < 0.01
+        (-kpi - wk::KINGPIN_INCLINATION_DEG).abs() < 0.01 && (caster - wk::CASTER_DEG).abs() < 0.01
     );
 }
 
@@ -402,8 +495,9 @@ fn rotate(p: Vector3<f64>, o: Vector3<f64>, a: Vector3<f64>, phi: f64) -> Vector
 #[test]
 fn rear_swing_axle_kinematics() {
     let car = car();
-    let r = bu::TYRE_RADIUS;
-    let (o, root) = (bu::swing_joint(), bu::plate_root());
+    let p = bus();
+    let r = p.tyre_rear.radius;
+    let (o, root) = (node(&p, "SI_r"), node(&p, "TH_r"));
     let a = (root - o).normalize();
     let d0 = heave(&car, 1, 0.0);
     let w0 = d0.translation.vector;
@@ -457,7 +551,7 @@ fn rear_swing_axle_kinematics() {
         e_ang = e_ang.max((cam - cam_h).abs()).max((toe - toe_h).abs());
         rows.push((s, cam, c.z - p0.z));
     }
-    let swing = bu::TRACK_REAR / 2.0 - bu::SWING_JOINT_Z;
+    let swing = p.track_rear / 2.0 - o.z;
     let gain = (rows[5].1 - rows[3].1) / (rows[5].0 - rows[3].0) / 100.0;
     let rc = roll_centre(&car, 1, r);
     // Roll centre of a swing axle: on the line from the contact through the joint, where
@@ -568,11 +662,12 @@ fn power_run(p: CarParams, gear: i32, v: f64) -> (f64, f64, f64, f64) {
 /// × wheel torque × the case's pitch per unit travel / the wheel rate.
 #[test]
 fn rear_lifts_under_power_from_the_hub_gears() {
-    let with = CarParams::bus();
+    let with = bus();
     let mut without = with.clone();
     if let Suspension::SwingAxle(s) = &mut without.rear.suspension {
         s.hub_ratio = None;
     }
+    let hub_ratio = rear_of(&with).hub_ratio.expect("gears in the hubs");
     let car = Car::new(with.clone());
     let k_w = car.info().wheel_rate[1];
     // The case's pitch per unit of wheel travel (see the swing axle's kinematics).
@@ -590,7 +685,7 @@ fn rear_lifts_under_power_from_the_hub_gears() {
         // From the design ride height (the run before full throttle coasts against the
         // engine, whose torque the gears turn into a squat).
         let lift = sa - sb;
-        let hand = -(1.0 + 1.0 / bu::HUB_RATIO) * twa * dpitch / k_w;
+        let hand = -(1.0 + 1.0 / hub_ratio) * twa * dpitch / k_w;
         println!(
             "gear {gear}, full throttle: rear travel {:+.1} mm with the hub gears ({:+.1} without them, the same drive: {:.0} / {:.0} N per wheel; coasting before {:+.1} / {:+.1} mm); the gears' share {:+.1} mm (hand {:+.1} mm at {:.0} Nm per wheel)",
             1e3 * sa,
@@ -743,8 +838,8 @@ fn acceleration_top_speed_and_gears() {
     println!(
         "top speed {:.1} km/h against the manual's {:.0} km/h{}",
         best.0,
-        bu::TOP_SPEED_KMH,
-        miss(best.0, bu::TOP_SPEED_KMH, 0.05)
+        wk::TOP_SPEED_KMH,
+        miss(best.0, wk::TOP_SPEED_KMH, 0.05)
     );
     println!("0-50 km/h {t50:.1} s, 0-80 km/h {t80:.1} s, standing quarter mile {t400:.1} s at {v400:.0} km/h (no period figure found for this engine)");
     // Bands set before running. Top speed: hand calculation (32.4 kW × 0.85 against the
@@ -767,7 +862,7 @@ fn acceleration_top_speed_and_gears() {
 /// line in every run (the yaw rate does not grow).
 #[test]
 fn straight_line_with_the_steering_held() {
-    let with = CarParams::bus();
+    let with = bus();
     let mut without = with.clone();
     if let Suspension::SwingAxle(s) = &mut without.rear.suspension {
         s.hub_ratio = None;
@@ -842,7 +937,7 @@ impl Terrain for Slope {
 /// mass and the axle loads, not the sag (`gross_load_on_the_unladen_springs` shows the
 /// sag).
 fn gross() -> CarParams {
-    let mut p = CarParams::bus();
+    let mut p = bus();
     let f = &mut p.body.frame;
     let items: [(&str, f64); 12] = [
         ("SE_r", 112.5),
@@ -860,14 +955,14 @@ fn gross() -> CarParams {
     ];
     let total: f64 = items.iter().map(|i| i.1).sum();
     assert!(
-        (total - (bu::GROSS - bu::UNLADEN_WITH_DRIVER)).abs() < 1e-9,
+        (total - (wk::GROSS - wk::UNLADEN_WITH_DRIVER)).abs() < 1e-9,
         "{total}"
     );
     for (n, kg) in items {
         let i = f.index(n);
         f.masses.push((i, kg, "payload".to_string()));
     }
-    p.tyre_rear = bu::tyre(2.8 * 0.981);
+    p.tyre_rear = p.tyre_rear.at_pressure(2.8 * 0.981);
     p
 }
 
@@ -902,7 +997,7 @@ fn climbs(car: &mut Car, gear: i32, grade: f64) -> (bool, f64) {
         }
     }
     let ratio = car.params().driveline.overall_ratio(gear).unwrap();
-    let v0 = bu::TORQUE_RPM * RPM_TO_RADS / ratio * (bu::TYRE_RADIUS - 0.02);
+    let v0 = wk::TORQUE_RPM * RPM_TO_RADS / ratio * (car.params().tyre_rear.radius - 0.02);
     car.set_motion(Vector3::new(v0, 0.0, 0.0), Vector3::zeros());
     let mut v1 = 0.0;
     for i in 0..5000 {
@@ -970,7 +1065,7 @@ fn climbing_ability_at_the_gross_mass() {
     // and 3.4 %, 5-15 % under the manual's lower ends. Band: 0.75-1.15 of the manual's
     // lower figure; within 10 % of its range is no miss.
     //
-    // With the drive's efficiency built stage by stage (0.936, `DRIVELINE_EFFICIENCY`; it
+    // With the drive's efficiency built stage by stage (0.936, `efficiency_indirect`; it
     // was the city car's 0.87 times 0.98) the four gears give 32.3, 15.5, 8.7 and 4.0 %:
     // 2nd, 3rd and 4th within 10 % of the manual's ranges, 1st a miss, 16 % over its 28 %.
     // Regression bands from here: 2nd to 4th from 0.75 of the manual's lower figure to
@@ -1031,14 +1126,14 @@ fn braking_from_80() {
         }
     }
     let a = (80.0f64 / 3.6).powi(2) / (2.0 * best.0 * 9.81);
-    let p = CarParams::bus();
+    let p = bus();
     println!(
         "best stop from 80 km/h {:.1} m at pedal {:.1} (mean {a:.2} g); front share of the brakes {:.0} %; lining pressure at full pedal {:.1} MPa front, {:.1} MPa rear",
         best.0,
         best.1,
         100.0 * p.brakes.front_bias(),
-        bu::brake_hw::lining_pressure(bu::brake_hw::front_torque(), bu::brake_hw::FRONT_SHOE_WIDTH) / 1e6,
-        bu::brake_hw::lining_pressure(bu::brake_hw::rear_torque(), bu::brake_hw::REAR_SHOE_WIDTH) / 1e6
+        wk::brakes::lining_pressure(p.brakes.front_max, wk::brakes::FRONT_SHOE_WIDTH) / 1e6,
+        wk::brakes::lining_pressure(p.brakes.rear_max, wk::brakes::REAR_SHOE_WIDTH) / 1e6
     );
     // No published braking distance. Hand calculation before running: the brakes' front
     // share (about 65 %) under the ideal at about 0.75 g (about 69 % with the CG 0.72 m up
@@ -1154,7 +1249,7 @@ fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
 /// limit, and the swing axles' jacking (the rear's heave against lateral g).
 #[test]
 fn steady_state_cornering_and_jacking() {
-    let (pts, ay_max) = on_40m(&CarParams::bus());
+    let (pts, ay_max) = on_40m(&bus());
     println!("40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, heave front/rear mm, loads FL FR RL RR N");
     for p in pts.iter().step_by(200) {
         println!(
@@ -1209,9 +1304,9 @@ fn steady_state_cornering_and_jacking() {
     // Jacking by hand: the rear's lateral force per g (its share of the weight) pushes the
     // body up by that force times the roll centre's height over the half track; the
     // springs of both wheels take it.
-    let rc = roll_centre(&car, 1, bu::TYRE_RADIUS);
+    let rc = roll_centre(&car, 1, car.params().tyre_rear.radius);
     let jack_hand =
-        -rear_share * i.total_mass * 9.81 * (rc / (bu::TRACK_REAR / 2.0)) / (2.0 * i.wheel_rate[1]);
+        -rear_share * i.total_mass * 9.81 * (rc / (car.params().track_rear / 2.0)) / (2.0 * i.wheel_rate[1]);
     println!(
         "understeer gradient {k:.2} deg/g (road wheel, 0.1-0.3 g); roll {roll:.2} deg/g; limit on the radius {ay_max:.2} g; lateral load transfer {dff:.0} N/g front, {dfr:.0} N/g rear ({:.0} % front); jacking: rear heave {:+.0} mm/g (hand {:+.0} mm/g, linear), front {:+.0} mm/g",
         100.0 * dff / (dff + dfr),
@@ -1293,7 +1388,7 @@ fn steady_state_cornering_and_jacking() {
     // body's sideways acceleration as an accelerometer in the body reads it, including g
     // times the sine of the roll): by this test's method (the centripetal acceleration,
     // the rear slip under 0.15), printed.
-    let (_, ay16) = constant_radius(Car::new(CarParams::bus()), 16.0);
+    let (_, ay16) = constant_radius(Car::new(bus()), 16.0);
     println!("limit on the 16 m circle by the same method {ay16:.3} g");
     assert!((-1.0..3.0).contains(&k), "understeer {k}");
     assert!((7.5..9.0).contains(&roll), "roll {roll}");
@@ -1302,7 +1397,7 @@ fn steady_state_cornering_and_jacking() {
 }
 
 /// The flat-ride rule asks the rear to ride 10 to 20 % above the front; the bus takes the
-/// middle, 1.15 (`bu::FLAT_RIDE_RATIO`). The front rate from 1.10 and 1.20 beside it, with
+/// middle, 1.15 (`wk::FLAT_RIDE_RATIO`). The front rate from 1.10 and 1.20 beside it, with
 /// the cornering figures of `steady_state_cornering_and_jacking` for each (the same
 /// circle, the same linear range). Printed, not asserted: the chosen ratio does not
 /// follow from these figures.
@@ -1312,13 +1407,13 @@ fn flat_ride_ratio_sensitivity() {
     // (Each ratio in its own thread: the runs are independent.)
     let ratios = [1.10, 1.15, 1.20];
     let runs = par_map(&ratios, |&ratio| {
-        let mut p = CarParams::bus();
+        let mut p = bus();
         // The rate goes with the square of the frequency; the frequency with 1 / ratio.
-        let scale = (bu::FLAT_RIDE_RATIO / ratio).powi(2);
+        let scale = (wk::FLAT_RIDE_RATIO / ratio).powi(2);
         let Suspension::TwinTrailingArm(t) = &mut p.front.suspension else {
             panic!("the bus's front is a twin trailing arm");
         };
-        t.torsion_rate = bu::front_torsion_rate() * scale;
+        t.torsion_rate *= scale;
         let rate = t.torsion_rate;
         let (pts, ay_max) = on_40m(&p);
         (scale, rate, pts, ay_max)
@@ -1337,8 +1432,8 @@ fn flat_ride_ratio_sensitivity() {
         let roll = slope(&lin.iter().map(|p| (p.lat_g, p.roll)).collect::<Vec<_>>()).to_degrees();
         println!(
             "  {ratio:.2}  {:.3} Hz  {rate:.0}  {:.1}: understeer {k:.2}, roll {roll:.2}, limit {ay_max:.4}",
-            bu::REAR_RIDE_HZ / ratio,
-            1e-3 * bu::front_wheel_rate() * scale
+            wk::REAR_RIDE_HZ / ratio,
+            1e-3 * wk::front_wheel_rate() * scale
         );
     }
 }
@@ -1352,7 +1447,7 @@ fn sideslip(car: &Car) -> f64 {
 fn steady_on_circle(frac: f64, limit: f64) -> (Car, f64, f64) {
     let radius = 40.0;
     let v_target = (frac * limit * 9.81 * radius).sqrt();
-    let mut car = rolling_in(CarParams::bus(), 3, 8.0);
+    let mut car = rolling_in(bus(), 3, 8.0);
     let mut steer = -0.08;
     let mut ie = 0.0;
     let mut thr = 0.0;
@@ -1387,7 +1482,7 @@ fn steady_on_circle(frac: f64, limit: f64) -> (Car, f64, f64) {
 /// the drive goes and the load moves forward).
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit) = on_40m(&CarParams::bus());
+    let (_, limit) = on_40m(&bus());
     println!("limit on the 40 m circle {limit:.3} g");
     let mut res = Vec::new();
     // (Each run in its own thread: the runs are independent.)
@@ -1460,7 +1555,7 @@ fn lift_off_near_the_limit() {
 #[test]
 fn trail_braking_into_a_corner() {
     for pedal in [0.3, 0.45, 0.6] {
-        let mut car = rolling_in(CarParams::bus(), 3, 60.0 / 3.6);
+        let mut car = rolling_in(bus(), 3, 60.0 / 3.6);
         let mut beta_max: f64 = 0.0;
         let mut ratio_max: f64 = 0.0;
         for i in 0..4500 {
@@ -1518,7 +1613,7 @@ fn steering_sign_and_turning_circle() {
     let r = car.telemetry().yaw_rate;
     println!("steer +0.3 for 2 s at 6 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
     assert!(r < -0.05 && dz > 1.0);
-    let car = Car::new(CarParams::bus());
+    let car = Car::new(bus());
     let p = car.params();
     let rack = p.steering.rack_travel * p.steering.rack_per_rad.signum();
     let lock = car.wheel_poses_at([0.0; 4], rack).expect("full lock pose");
@@ -1528,12 +1623,12 @@ fn steering_sign_and_turning_circle() {
     };
     let (sl, sr) = (steer(&lock[0]), steer(&lock[1]));
     let outer = sl.abs().min(sr.abs()).to_radians();
-    let circle = 2.0 * (WB / outer.sin() + 0.5 * bu::TYRE_WIDTH);
+    let circle = 2.0 * (WB / outer.sin() + 0.5 * wk::TYRE_WIDTH);
     let turns =
         2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs() / std::f64::consts::TAU;
     println!("full lock: road wheels {sl:+.1} / {sr:+.1} deg, turning circle {circle:.2} m (manual about 12 m), {turns:.2} turns lock to lock (manual 2.8)");
     // Within 3 % (the track rods' travel was set from it: a consistency check).
-    assert!((circle / bu::TURNING_CIRCLE - 1.0).abs() < 0.03, "{circle}");
+    assert!((circle / wk::TURNING_CIRCLE - 1.0).abs() < 0.03, "{circle}");
 }
 
 // ---- Energy and cost -------------------------------------------------------------------
@@ -1542,7 +1637,7 @@ fn steering_sign_and_turning_circle() {
 /// moves; the body rigid or flexing (its modes undamped). The torsion units' energy is in
 /// `stored_energy`.
 fn conservative(flex: bool) -> Car {
-    let mut p = CarParams::bus();
+    let mut p = bus();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -1626,11 +1721,12 @@ fn step_cost_against_the_other_cars() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let scheggia = run(Car::new(CarParams::scheggia()));
-    let camoscio = run(Car::new(CarParams::camoscio()));
-    let piera = run(Car::new(CarParams::piera()));
-    let peperina = run(Car::new(CarParams::peperina()));
-    let paciosa = run(Car::new(CarParams::paciosa()));
+    let of = |key: &str| Car::new(CarFile::of_the_repository(key).params());
+    let scheggia = run(of("scheggia"));
+    let camoscio = run(of("camoscio"));
+    let piera = run(of("piera"));
+    let peperina = run(of("peperina"));
+    let paciosa = run(of("paciosa"));
     let this = run(car());
     println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {paciosa:.1} µs, bus {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
@@ -1659,8 +1755,9 @@ fn rough_driving_stays_finite() {
 /// The tyre's force curves at half, nominal and twice the reference load.
 #[test]
 fn tyre_curves() {
-    let t = bu::tyre(bu::PRESSURE_FRONT);
-    println!("7.00-14 at {:.2} bar: radius {:.3} m, radial rate {:.0} kN/m ({:.0} at {:.2} bar), rolling resistance {:.4}", bu::PRESSURE_FRONT, t.radius, t.k_radial / 1e3, bu::k_radial(bu::PRESSURE_REAR) / 1e3, bu::PRESSURE_REAR, t.rolling_resistance);
+    let set = file().tyre_set("cross-ply").expect("the cross-plies");
+    let (t, rear) = (&set.front, &set.rear);
+    println!("7.00-14 at {:.2} bar: radius {:.3} m, radial rate {:.0} kN/m ({:.0} at {:.2} bar), rolling resistance {:.4}", wk::PRESSURE_FRONT, t.radius, t.k_radial / 1e3, rear.k_radial / 1e3, wk::PRESSURE_REAR, t.rolling_resistance);
     let mut peaks = Vec::new();
     for r in [0.5, 1.0, 2.0] {
         let fz = r * t.fz0;
@@ -1767,8 +1864,8 @@ fn gross_load_on_the_unladen_springs() {
     // Each unit's force is its torsion rate over its arm squared times the arc; keeping
     // the unladen preload means a perch offset (an arc, see `CarParams`) of the preload's
     // difference over that rate, per axle (the mean of the two sides).
-    let rate_f = bu::front_torsion_rate() / bu::ARM_LENGTH.powi(2);
-    let rate_r = bu::rear_torsion_rate() / bu::PLATE_LENGTH.powi(2);
+    let rate_f = front_of(&p).torsion_rate / wk::ARM_LENGTH.powi(2);
+    let rate_r = rear_of(&p).torsion_rate / wk::PLATE_LENGTH.powi(2);
     let d = |a: usize| {
         0.5 * ((iu.spring_preload[a] - ig.spring_preload[a])
             + (iu.spring_preload[a + 1] - ig.spring_preload[a + 1]))
@@ -1841,14 +1938,14 @@ fn full_throttle_start_in_first_keeps_the_front_wheels_down() {
     println!(
         "full throttle in first, 4 s: {:.1} km/h; lowest front wheel load {fz_min:.0} N (at rest {:.0}); front droop at most {:.1} mm (the droop stop at {:.0} mm at the damper)",
         3.6 * car.telemetry().speed,
-        bu::FRONT_CORNER_LOAD,
+        wk::FRONT_CORNER_LOAD,
         -1e3 * droop,
         1e3 * car.params().front_coilover.droop_gap
     );
     // Band set before running: half the rest load; it came out at 0.48 of it (1230 N), a
     // miss against that band, though far from lifting. Regression band: 0.45 of the rest
     // load, and the travel short of the droop stop.
-    assert!(fz_min > 0.45 * bu::FRONT_CORNER_LOAD, "{fz_min}");
+    assert!(fz_min > 0.45 * wk::FRONT_CORNER_LOAD, "{fz_min}");
     assert!(-droop < car.params().front_coilover.droop_gap, "{droop}");
 }
 
@@ -1931,10 +2028,10 @@ fn body_points(car: &Car) -> Vec<(String, Vector3<f64>)> {
 }
 
 /// The skin points stand at the places measured on the drawn body (its vertices in the
-/// chassis frame on the physics' wheel centres at rest, from `vehicles::build_driven_bus`
-/// in the game crate; see `bus::body`), within 2 mm on the settled bus; and the frame and
-/// skin pairs fit the contact list. The measured places are typed in here: a change to
-/// the mesh does not fail this test; the points are then to be measured again.
+/// chassis frame on the physics' wheel centres at rest; see `skin` in the car's file),
+/// within 2 mm on the settled bus; and the frame and skin pairs fit the contact list. The
+/// measured places are typed in here: a change to the mesh does not fail this test; the
+/// points are then to be measured again.
 #[test]
 fn skin_points_at_their_measured_places() {
     let car = car();
@@ -1973,7 +2070,7 @@ fn skin_points_at_their_measured_places() {
 fn on_its_roof_it_rests_on_the_crown() {
     let mut car = car();
     let flip = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
-    car.set_pose(Vector3::new(0.0, bu::HEIGHT + 0.05, 0.0), flip);
+    car.set_pose(Vector3::new(0.0, wk::HEIGHT + 0.05, 0.0), flip);
     car.set_motion(Vector3::zeros(), Vector3::zeros());
     for _ in 0..3000 {
         car.step(DT, &Controls::default());
@@ -1998,4 +2095,193 @@ fn on_its_roof_it_rests_on_the_crown() {
         "{:?}",
         &pts[..4]
     );
+}
+
+/// What the file's figures were worked out from, and the published figures the tests
+/// compare the bus with, as far as the tests need them. Bases: manual (the maker's owner's
+/// manuals), reference (a general reference work), parts (parts listings), an enthusiasts'
+/// site, estimate, assumed: at each figure here and in the car's file.
+mod workings {
+    use m7_physics::nalgebra::Vector3;
+    use m7_physics::{springs, CarParams};
+
+    /// Wheelbase, tracks and unladen height [m] (manual).
+    pub const WHEELBASE: f64 = 2.400;
+    pub const TRACK_FRONT: f64 = 1.375;
+    pub const TRACK_REAR: f64 = 1.360;
+    pub const HEIGHT: f64 = 1.925;
+    /// Unladen ground clearance [m] (manual): the front beam's lower tube.
+    const GROUND_CLEARANCE: f64 = 0.225;
+    /// Unladen mass ready to drive with the driver, and gross mass [kg] (manual).
+    pub const UNLADEN_WITH_DRIVER: f64 = 1150.0;
+    pub const GROSS: f64 = 2070.0;
+    /// Top speed and turning circle (manual).
+    pub const TOP_SPEED_KMH: f64 = 105.0;
+    pub const TURNING_CIRCLE: f64 = 12.0;
+    /// 32.4 kW (44 PS DIN) at 4000 rpm (manual), 102 Nm at 2000 rpm (reference).
+    pub const POWER_KW: f64 = 44.0 * 0.73550;
+    pub const POWER_RPM: f64 = 4000.0;
+    pub const TORQUE_NM: f64 = 102.0;
+    pub const TORQUE_RPM: f64 = 2000.0;
+    /// Bore and stroke [m] (manual).
+    pub const BORE: f64 = 0.083;
+    pub const STROKE: f64 = 0.069;
+
+    /// 7.00-14 (manual): section width; unloaded radius with a section height of 0.90 of it
+    /// (assumed) [m].
+    pub const TYRE_WIDTH: f64 = 7.00 * 0.0254;
+    pub const TYRE_RADIUS: f64 = (14.0 * 0.0254 + 2.0 * 0.90 * TYRE_WIDTH) / 2.0;
+    /// 2.0 and 2.3 at over atmospheric (manual), 1 at = 0.981 bar [bar].
+    pub const PRESSURE_FRONT: f64 = 2.0 * 0.981;
+    pub const PRESSURE_REAR: f64 = 2.3 * 0.981;
+    /// Radial rate [N/m]: a 145/80 R13 radial's at 1.8 bar (2260 N from its unloaded radius of
+    /// 281.1 mm to its loaded one of 262 mm), in proportion to the pressure and to the root of
+    /// width x outside diameter (estimate).
+    pub fn k_radial(bar: f64) -> f64 {
+        let size = TYRE_WIDTH * 2.0 * TYRE_RADIUS / (0.145 * 2.0 * 0.2811);
+        2260.0 / (0.2811 - 0.262) * bar / 1.8 * size.sqrt()
+    }
+
+    /// Mean static corner loads with the driver [N], from the masses, and the wheel-centre
+    /// heights they give [m].
+    pub const FRONT_CORNER_LOAD: f64 = 2560.0;
+    pub const REAR_CORNER_LOAD: f64 = 3071.0;
+    pub fn wheel_centre_front() -> f64 {
+        TYRE_RADIUS - FRONT_CORNER_LOAD / k_radial(PRESSURE_FRONT)
+    }
+    pub fn wheel_centre_rear() -> f64 {
+        TYRE_RADIUS - REAR_CORNER_LOAD / k_radial(PRESSURE_REAR)
+    }
+
+    /// Kingpin inclination and caster [deg] (an enthusiasts' site, the earlier bus: weak); its
+    /// distance inboard of the wheel's centre plane at wheel-centre height [m] (estimate).
+    pub const KINGPIN_INCLINATION_DEG: f64 = 4.0 + 20.0 / 60.0;
+    pub const CASTER_DEG: f64 = 2.5;
+    const KINGPIN_OFFSET: f64 = 0.095;
+    /// The tubes' axes: the lower one's underside (a 60 mm tube) at the ground clearance, the
+    /// upper 0.20 m above; the arms' length; the tubes' ends off the centreline [m] (estimate).
+    pub const LOWER_TUBE_Y: f64 = GROUND_CLEARANCE + 0.030;
+    pub const UPPER_TUBE_Y: f64 = LOWER_TUBE_Y + 0.200;
+    pub const ARM_LENGTH: f64 = 0.280;
+    pub const TUBE_END_Z: f64 = 0.500;
+    /// Steering arm [m] (estimate).
+    pub const STEER_ARM: f64 = 0.140;
+
+    /// A point on the right kingpin's axis at height `y` [m].
+    pub fn kingpin_at(y: f64) -> Vector3<f64> {
+        let dy = y - wheel_centre_front();
+        Vector3::new(
+            WHEELBASE / 2.0 - dy * CASTER_DEG.to_radians().tan(),
+            y,
+            TRACK_FRONT / 2.0 - KINGPIN_OFFSET - dy * KINGPIN_INCLINATION_DEG.to_radians().tan(),
+        )
+    }
+    /// The steering arm's end, inboard for Ackermann towards the rear axle's centre, at the
+    /// swing lever's height of 0.33 m.
+    pub fn tie_rod_outer() -> Vector3<f64> {
+        let k = kingpin_at(0.330);
+        Vector3::new(k.x - STEER_ARM, 0.330, k.z - STEER_ARM * k.z / WHEELBASE)
+    }
+
+    /// Two packs of 9 torsion leaves (parts), 25 mm wide (assumed), 0.50 m from the anchor to
+    /// the arm (estimate).
+    const LEAVES: f64 = 9.0;
+    pub const LEAF_WIDTH: f64 = 0.025;
+    pub const LEAF_LENGTH: f64 = 0.500;
+    /// The rear's ride frequency unladen on its bars [Hz], and rear over front (estimate: the
+    /// middle of the flat-ride guideline's 1.10 to 1.20).
+    pub const REAR_RIDE_HZ: f64 = 1.71;
+    pub const FLAT_RIDE_RATIO: f64 = 1.15;
+    /// The front wheel rate that gives the front's ride frequency on a corner's sprung mass
+    /// [N/m].
+    pub fn front_wheel_rate() -> f64 {
+        let sprung = FRONT_CORNER_LOAD / 9.81 - FRONT_CORNER_MASS;
+        (std::f64::consts::TAU * REAR_RIDE_HZ / FLAT_RIDE_RATIO).powi(2) * sprung
+    }
+    /// The leaves' thickness at which the two packs together have the torsion rate `rate`
+    /// [Nm/rad] (bisection) [m].
+    pub fn leaf_thickness(rate: f64) -> f64 {
+        let (mut lo, mut hi) = (0.001, 0.010);
+        for _ in 0..60 {
+            let t = 0.5 * (lo + hi);
+            if springs::leaf_pack_rate(LEAVES, LEAF_WIDTH, t, LEAF_LENGTH) < 0.5 * rate {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+    /// Front anti-roll bar: diameter and length between its clamps [m] (assumed).
+    pub const FRONT_BAR: f64 = 0.015;
+    pub const FRONT_BAR_LENGTH: f64 = 1.0;
+
+    /// Swing axle's joint off the centreline (estimate) and the half shaft's height over the
+    /// wheel centre at the hub gears (assumed) [m].
+    pub const SWING_JOINT_Z: f64 = 0.100;
+    pub const HUB_GEAR_RISE: f64 = 0.075;
+    /// Spring plate: length, and distance off the centreline [m] (estimate).
+    pub const PLATE_LENGTH: f64 = 0.450;
+    pub const PLATE_Z: f64 = 0.550;
+    /// Rear torsion bars [m]: 29 mm (parts, weak), 590 mm long (parts) less splined ends of
+    /// 25 mm each (assumed).
+    pub const REAR_BAR: f64 = 0.029;
+    pub const REAR_BAR_ACTIVE: f64 = 0.590 - 2.0 * 0.025;
+
+    /// Body in white (assumed); unsprung masses of a front corner and a rear half-axle
+    /// (estimate) [kg].
+    pub const BODY_IN_WHITE: f64 = 330.0;
+    pub const FRONT_CORNER_MASS: f64 = 36.0;
+    pub const REAR_HALF_AXLE_MASS: f64 = 50.0;
+    /// What the shell's nodes carry of the body shell and of the remainder: their shares add up
+    /// to 0.99, so the bus is about 2 kg lighter than its published mass.
+    pub const SPREAD: f64 = 0.99;
+    /// The mass the items do not account for [kg]: the published unladen mass less the items
+    /// (the driver among them), the body in white and the unsprung masses.
+    pub fn remainder(p: &CarParams) -> f64 {
+        let spread = [super::SHELL, super::REMAINDER];
+        let items: f64 = p.body.frame.masses.iter().filter(|m| !spread.contains(&m.2.as_str())).map(|m| m.1).sum();
+        UNLADEN_WITH_DRIVER - items - BODY_IN_WHITE - 2.0 * FRONT_CORNER_MASS - 2.0 * REAR_HALF_AXLE_MASS
+    }
+
+    /// The drum brakes' hardware.
+    pub mod brakes {
+        use std::f64::consts::PI;
+        /// Pedal force at full pedal [N], pedal ratio, master cylinder's bore [m] (assumed).
+        const PEDAL_FORCE: f64 = 500.0;
+        const PEDAL_RATIO: f64 = 5.0;
+        const MASTER_BORE: f64 = 0.02222;
+        /// Wheel cylinders' bores [m]: front (parts), rear (assumed).
+        const FRONT_CYLINDER: f64 = 0.0254;
+        const REAR_CYLINDER: f64 = 0.02222;
+        /// Drums' radius (parts; the rear assumed the same) and shoes' widths (parts) [m].
+        const DRUM_RADIUS: f64 = 0.125;
+        pub const FRONT_SHOE_WIDTH: f64 = 0.055;
+        pub const REAR_SHOE_WIDTH: f64 = 0.045;
+        /// Drum torque over one shoe's force times the drum's radius, at lining friction 0.38
+        /// (assumed): two leading shoes in front, a leading and a trailing one at the rear.
+        const FRONT_FACTOR: f64 = 2.8;
+        const REAR_FACTOR: f64 = 2.0;
+        /// Lining's arc a shoe [deg] (assumed).
+        const LINING_ARC_DEG: f64 = 110.0;
+
+        fn area(d: f64) -> f64 {
+            PI / 4.0 * d * d
+        }
+        /// Torque per wheel at full pedal [Nm].
+        fn torque(factor: f64, cylinder: f64) -> f64 {
+            factor * PEDAL_FORCE * PEDAL_RATIO / area(MASTER_BORE) * area(cylinder) * DRUM_RADIUS
+        }
+        pub fn front_torque() -> f64 {
+            torque(FRONT_FACTOR, FRONT_CYLINDER)
+        }
+        pub fn rear_torque() -> f64 {
+            torque(REAR_FACTOR, REAR_CYLINDER)
+        }
+        /// Mean lining pressure at a drum torque [Pa] (two shoes): about 1-2 MPa is what a
+        /// lining carries in a hard stop.
+        pub fn lining_pressure(torque: f64, width: f64) -> f64 {
+            torque / (0.38 * width * DRUM_RADIUS * DRUM_RADIUS * LINING_ARC_DEG.to_radians() * 2.0)
+        }
+    }
 }

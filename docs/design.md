@@ -26,8 +26,8 @@ low-fi and fun.
 
 Cargo workspace:
 
-- `crates/m7-physics`: pure library. Depends on `nalgebra` only. `f64` throughout. No
-  Bevy, no I/O, deterministic.
+- `crates/m7-physics`: a library of its own. Depends on `nalgebra`, and on `serde` and `ron`
+  to read a car's file. `f64` throughout. No Bevy, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
 - `crates/m7-scene`: real-road scenes. The join of the scene bricks' folders, the scene it makes, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
@@ -42,7 +42,7 @@ origin: on the ground plane, mid-wheelbase, on the centreline, at design ride he
 ground is a height field (`Terrain`): flat asphalt with raised islands, kerbs, speed bumps
 and a loading platform.
 
-## Vehicle data (la Scheggia: `crates/m7-physics/src/cars/scheggia.rs`)
+## Vehicle data (la Scheggia: `assets/cars/scheggia/car.ron`)
 
 - Wheelbase 2.225 m, track 1.336 m front / 1.316 m rear, tyre radius 0.270 m
   (185/55R13-class front, 215/55R13-class rear).
@@ -62,11 +62,11 @@ and a loading platform.
 Every value that a driver would adjust is a tunable (setup drawer, control channel);
 `crates/m7-app/src/tuning.rs` lists them with ranges.
 
-## Vehicle data (il Camoscio: `crates/m7-physics/src/cars/camoscio.rs`)
+## Vehicle data (il Camoscio: `assets/cars/camoscio/car.ron`)
 
-A small 1980s three-door hatchback with part-time four-wheel drive, `CarParams::
-camoscio()`. The module header lists every figure with the kind of source it comes
-from (owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
+A small 1980s three-door hatchback with part-time four-wheel drive. Its file
+gives every figure with the kind of source it comes from beside it
+(owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
 marked unverified, values derived from hardware dimensions, estimate); the app cannot
 select it yet. Where hardware dimensions are known, the rates are computed from them, not
 fitted: the front coil from wire, diameter and coils (G d⁴ / 8 D³ n, 20.1 kN/m), the rear
@@ -78,8 +78,8 @@ and the lower spring seat from the coil's free length.
 
 - Length 3.390 m, wheelbase 2.170 m, track 1.254 m front / 1.258 m rear, tyres 145 R13
   (radius 0.281 m), ground clearance about 180 mm (sump and differential housing).
-- Tyres: two sets, `TyreSet` in the module, chosen with `params_with_tyres`; `params()`
-  fits `FITTED_TYRES`, the period factory fitment, 145 R13 M+S (mud and snow, block
+- Tyres: two sets, `tyres` in the file; it comes with the first,
+  the period factory fitment, 145 R13 M+S (mud and snow, block
   tread). The alternative is a road-pattern 145/80 R13 radial of the period. No force
   data was found for either; the values are estimates, the curves built from an initial
   slope, a peak friction and the usual Magic Formula shape ranges, not by placing the
@@ -124,11 +124,11 @@ and the lower spring seat from the coil's free length.
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
   figure was found).
 
-## Vehicle data (la Piera: `crates/m7-physics/src/cars/piera.rs`)
+## Vehicle data (la Piera: `assets/cars/piera/car.ron`)
 
-A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version),
-`CarParams::piera()`. The module header lists every figure with the kind of source it
-comes from (specification database or encyclopaedia, parts catalogue, sale listing,
+A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version).
+Its file gives every figure with the kind of source it comes from beside it
+(specification database or encyclopaedia, parts catalogue, sale listing,
 later magazine review, enthusiasts' forum quoting a period road test, workshop figures
 relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
 hardware dimensions were found, so most rates come from assumed hardware sized by a
@@ -178,10 +178,10 @@ figure.
   cylinder, pedal ratio 4.5 (assumed): 382 / 266 Nm per wheel at a 500 N pedal, 59 %
   front (ideal at 0.8 g: 58 %).
 - Tyres: built on their own basis, not scaled from another car's. Reference load 2650 N
-  (load index 62 assumed for a period 125-12). `TyreSet::Radial` (fitted): peak friction
+  (load index 62 assumed for a period 125-12). The radial (fitted): peak friction
   0.88 lateral / 0.92 longitudinal at the reference load, load sensitivity -0.10 (0.94
   at 900 N, 0.85 at 3500 N), cornering coefficient 0.17 per degree at 1.6 bar;
-  `TyreSet::CrossPly`: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
+  the cross-ply: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
   relaxation. With these stiffnesses the lateral peaks fall at about 11 (radial) and 16
   (cross-ply) degrees at the reference load, later than the 6-8 / about 9 degrees a
   reviewer estimated; the stiffness that would give those (0.22-0.28 per degree) is
@@ -190,8 +190,8 @@ figure.
   original); both sets are kept. Pressures 1.2 / 1.6 bar (workshop, relayed). Pressure
   sets the radial rate (proportional), the cornering stiffness (∝ (p / 1.6)^0.4 radial,
   ^0.5 cross-ply; assumed relation of the published order) and rolling resistance
-  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); `piera::params_with` takes
-  other pressures.
+  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); other pressures go by these
+  laws (`tyre::Inflation`).
 - Aero: Cd 0.46 (estimate: no measurement found for this car; the published 0.38 has
   none behind it; period small cars measured 0.45-0.48) × 1.44 m² (the front view's
   sections, 0.82 of width × height).
@@ -213,13 +213,13 @@ the car does not spin; trail braking into the same circle from 60 km/h does not 
 either (sideslip at most 2.6 degrees). No period handling figures were found; these are
 the model's, not validated.
 
-## Vehicle data (la Peperina: `crates/m7-physics/src/cars/peperina.rs`)
+## Vehicle data (la Peperina: `assets/cars/peperina/car.ron`)
 
 A five-door front-drive supermini of about 2000 (the South American market's version with
 the 1.6 litre eight-valve single-cam four), prepared for one-make club circuit racing:
-`CarParams::peperina()` is the race car, `peperina::road_trim()` the road car as
-sold (used by the tests against published road-car figures). The module header lists the
-base car's figures with the kind of source (specification database, launch article,
+her file is the race car; the road car as sold is a file of the tests
+(`crates/m7-physics/tests/data/peperina-road.ron`, held against published road-car figures). The
+file gives the base car's figures with the kind of source (specification database, launch article,
 gearbox ratio guide, forum, derived, estimate, assumed) and states the race preparation as
 our own specification, item by item, each with the club practice it follows. The game
 drives the race car (`--car peperina`, the O cycle, the drawer's Car row); the road
@@ -295,7 +295,7 @@ trim is only for the tests.
   moved with the diameter: estimates on a stated basis (the published laboratory data of
   small racing slicks, their levels moved to tarmac). Pressure acts as
   in la Piera's tyres (radial rate ∝ p on a 0.35 floor for the slick, cornering ∝
-  (p/p_ref)^n, rolling resistance ∝ p^-0.4); `params_with` takes other pressures.
+  (p/p_ref)^n, rolling resistance ∝ p^-0.4); the laws are in the file's `inflation`.
 - Twist-beam rear (`TwistBeam`, below): bushes 450 mm ahead of the wheel centres, the beam
   an inverted channel 100 × 70 × 4 mm (assumed) 150 mm behind them; its torsion rate from
   the section with half the welded ends' full warping restraint, 1.56 kNm/rad (the range
@@ -324,15 +324,15 @@ under 2.3 deg. Trail braking from 100 km/h does not spin; out of a hairpin at fu
 in 2nd the inside front wheel spins up (slip 2.2) while the outside one holds about 2 %
 slip.
 
-## Vehicle data (la Paciosa: `crates/m7-physics/src/cars/paciosa.rs`)
+## Vehicle data (la Paciosa: `assets/cars/paciosa/car.ron`)
 
 A mid-size three-box family saloon of the mid 1970s, an original design inspired by the
 four-door saloons of its period: steel unibody, a 2.3 litre 60-degree pushrod V6 in front,
 a four-speed box, a two-piece propeller shaft (sprung) to a live rear axle on four links
-with the open differential in it (unsprung). `CarParams::paciosa()` is the car with a 75 kg
-driver. The module header lists every figure with the kind of source (specification
+with the open differential in it (unsprung). The file is the car with a 75 kg
+driver, every figure with the kind of source (specification
 database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
-assumed). The game side (`crates/m7-app/src/cars/paciosa.rs`) draws it in the parked
+assumed). The game side (`game:` in `assets/cars/paciosa/car.ron`) draws it in the parked
 saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
 
 - Published (database or reference unless said): length 4.340 m, width 1.700 m, height
@@ -492,7 +492,7 @@ propeller shaft's torque reaction loads the left rear wheel 490 N more than the 
 (430 by hand: the shaft torque times the front's share of the roll stiffness, over the
 track).
 
-## Vehicle data (the bus: `crates/m7-physics/src/cars/bus.rs`)
+## Vehicle data (the bus: `assets/cars/bus/car.ron`)
 
 A forward-control bus of the mid 1960s with a row of side windows, an original design
 inspired by the window buses of its period: the cab over the front axle, three benches,
@@ -500,8 +500,8 @@ an air-cooled 1.5 litre flat four behind the rear axle with a four-speed transax
 of it (final drive and open differential bolted to the body), swing half-axles with spur
 reduction gears in the hubs, located by trailing spring plates on transverse torsion
 bars, and at the front two transverse tubes with torsion leaf packs, each carrying a
-trailing arm per side (the twin trailing arms). `CarParams::bus()` is the bus with a 75 kg
-driver. The module header lists every figure with the kind of source (owner's manuals of
+trailing arm per side (the twin trailing arms). The file is the bus with a 75 kg
+driver, every figure with the kind of source (owner's manuals of
 two model years, specification database, reference, parts listing, forum, derived,
 estimate, assumed) and the simplifications. Its game side is described under
 [The bus as drawn](#the-bus-as-drawn).
@@ -662,11 +662,49 @@ units' reaction reaches the flexing frame as a force at the pivot node without i
 (front and rear); the flexing body's energy drift is printed only, as for the other cars
 (it gains up to 64 J now, 542 J with the soft front springs).
 
-## Car description (`params`, `axle`, `driveline`, `cars`)
+## Vehicle data (la Gipippa: `assets/cars/gipippa/car.ron`)
 
-A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
-each; `CarParams::scheggia()` is `cars::scheggia::params()`). `Car::new` reads only the
-description, so a new car needs no change to the stepping code. The parts:
+An open 4x4 of the early 1980s, an original design inspired by the open utility cars of its period: a ladder frame, a live axle
+on leaf springs at each end, an in-line six ahead, five gears, rear drive with a transfer case and a low range. The file is
+the car with a 75 kg driver, every figure with the kind of its source beside it; the whole table is in
+[her design note](superpowers/specs/2026-12-28-gipippa-design.md).
+
+- Published: wheelbase 2.372 m, tracks 1.417 / 1.400 m, gears 4.03, 2.37, 1.50, 1.00, 0.76, low range 2.6, final drives 3.31,
+  tyres, brakes, alignment and lock (factory manual); mass 1391 kg without a driver, mass centre and moments of inertia (a
+  road-safety agency's measurements of a 1983 car); 83.5 kW at 3200 rpm, 285 Nm at 2000 rpm (databases).
+- Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
+  rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
+  drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
+- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
+  just before 60 mph, and it is 13.7 with the quarter mile in 19.3; the test does not say where its driver changed), a quarter mile in 19.1 s at
+  71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
+- Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
+  steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
+  the rear wheels alone.
+- **In a fast bend she spins when the throttle is closed or the brake touched, and the edge is sharp.** Everything here is with the
+  steering wheel held, from a steady 0.5 g. On lifting off the body slips to 3.4 degrees at 72 km/h in third, 6.4 at 90 in fourth, and
+  she spins at 90 in third. With a light brake it is 5.9 degrees at 68 km/h, 14 at 72, and a spin from about 75. Il Camoscio
+  slips to 4.8 degrees at 90 in fourth; la Piera spins there. What makes it: the bend tightens as she slows, from 0.5 to
+  0.75 g at 90 in fourth, which is the limit of her grip; the engine drags on the rear wheels alone (with the clutch down 4.2 degrees
+  instead of 6.4), and the weight that moves forward leaves the rear axle less. How near the edge is hangs on estimates: without the front
+  leaves' twist she spins at 90 in fourth, with three times it she slips to 3.9; and on the tyres' reference load, 5687 N, his 2400 N
+  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 14 degrees into 43. No measured
+  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+- Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
+  or play; the tyres' grip does not follow their pressure.
+- She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
+  shafts as rods tied to them, both levers in their gates. The leaves' shackle ends are drawn up to 2 cm
+  from the physics'.
+
+## Car description (`params`, `axle`, `driveline`, `car_file`)
+
+A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
+`Car::new` reads only the description, so a new car needs no change to the stepping code.
+RON gives every figure back to the bit, so the file holds the very figures the physics uses; one
+worked out from others has its working in the comment, and the car's tests work it out again
+with the general formulas (`springs`). What a part's figures follow when a player changes them
+is a law named in the file with its own figures: a tyre's pressure (`tyre::Inflation`), a coil
+spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBar`). The parts:
 
 - **Body** (`Body`): a `FrameDef` (nodes, members, panels, lumped masses: the engine's
   position is its lumped mass, the node pairs for the torsional-stiffness load case),
@@ -682,7 +720,10 @@ description, so a new car needs no change to the stepping code. The parts:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
   the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
-  coordinate), `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates),
+  coordinate), `LeafAxle` (rigid axle on two longitudinal leaves, with the fixed eye ahead
+  of it or behind; 2 coordinates), `SteeredLeafAxle` (the same axle with steered wheels:
+  knuckles on inclined pins, a track rod, a drag link and a steering box on the frame; 2
+  coordinates),
   `TransverseLeaf` (a transverse leaf as lower locating member and spring, with upper
   wishbones; 1 coordinate per corner), `SemiTrailing` (an arm turning about the axis
   through two body pivots; 1 coordinate per corner), `TwistBeam` (two trailing arms
@@ -706,7 +747,8 @@ description, so a new car needs no change to the stepping code. The parts:
   optional lever-selected `Transfer` that couples the other axle's final drive rigidly
   (ratio of the two carriers' speeds, input-shaft axis, its own final drive and the
   ratio of that final drive, the propeller shaft's inertia, whether the other axle has
-  free-wheeling hubs; `Car::set_transfer`). The rotational solve handles rear, front and
+  free-wheeling hubs, and a low range if the case has one; the lever's places are
+  `TransferPlace`, set by `Car::set_transfer_place`, or by `Car::set_transfer` in or out). The rotational solve handles rear, front and
   coupled drive; the coupling is an unbounded constraint whose torque is the wind-up.
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
@@ -779,14 +821,25 @@ axle's wheels; with free-wheeling hubs that inertia counts only while the lever 
 reaches its carrier (gearbox output less what the transfer takes), not the full gearbox
 torque.
 
+A low range (`Transfer::low_range`: ratio and mesh efficiency) gives the lever a third place, `Low4`: both
+axles coupled, and the reduction between the gearbox and both final drives. It multiplies the ratio the clutch sees
+in every gear and in reverse, so the wheels' torque, the walking speed at idle, the rev match on a downshift and the
+input speed of a gearbox without synchromesh all follow from it, and the engine unit takes the
+reaction of the larger torque. The gears are taken as part of the engine unit and without inertia of their own. A car
+without one has the two places in and out; asked for `Low4` it goes to `High4`. The lever's place changes at once,
+at any speed: a real case wants the car nearly at rest for it, which is for the control that moves the lever to hold.
+
+Steering (`Steering`): a rack, or on an axle with knuckles the drop arm's ball along its arc. Optional power
+assistance (`SteeringAssist`) changes the torque the driver feels, not where the wheels go: the help grows with
+the square of the driver's own torque up to a limit.
+
 A plain trailing arm is a `SemiTrailing` with its axis square to the car.
 
 ### Who is aboard (`occupants`)
 
-Each car's module says which front seats it has (`FRONT_SEATS`; la Peperina by
-trim: its race trim has one) and who sits in it by default (`DEFAULT_OCCUPANTS`: the
-driver alone, on the side the car was modelled for), and builds its parameters for any
-occupants (`CarParams::<car>_for`). The default is the car as it was, to the bit.
+Each car's file says which front seats it has (`seats`; la Peperina's race trim has one) and
+where its driver sits (`driver`: alone by default, on the side the car was modelled for), and
+`CarFile::params_for` builds its parameters for any occupants. The default is the car as it was, to the bit.
 
 - An occupant is 75 kg (`OCCUPANT_KG`; basis: the type-approval rating of the driver and
   of each passenger at the seat's reference point). La Peperina's race driver, with
@@ -921,8 +974,32 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   on the dampers (in heave); their rates are the parts' own, kept, so at the wheel the
   rubber is about 20 % stiffer than on the damper and the droop limit about 5 % softer.
   The droop limit's load goes to the leaf's eye and shackle hangers rather than to the
-  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. The final drive
+  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. When the axle
+  tilts, its leaves twist, clamped to it and held level at their eyes: `leaf_twist` is that moment per radian, a pair of
+  forces at the seats reacted at the hangers. Limit: a car whose file does not give it has leaves that twist freely, so it
+  leans more than it would; il Camoscio's rear axle is one. The final drive
   sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
+- **Steered leaf-sprung rigid axle (×1)** (`knuckle`): the axle above, with a knuckle at each end that turns about an
+  inclined pin fixed in the axle. The steering is solved from lengths: the box places the drop arm's ball, the
+  drag link's length sets the angle of the knuckle it holds, the track rod's length the other's. Each is where a circle
+  about the pin meets a sphere about the far ball, in closed form, so there is no iteration; within a degree of the
+  rod and arm in line the solve gives up and the car reports a linkage fault. Bump steer, roll steer and the wind-up's steer come out of
+  the drag link's length as the axle moves, the two wheels' different lock out of the arms' angles, and camber, the
+  wheel centre's way and the jacking out of the pin's lean. The wheels' loads act on the axle; what is left of them
+  about the two pins goes by the track rod to the knuckle with the drag link and by that link to the frame node
+  that carries the box, whose drop arm's share is the steering torque.
+  The lock is the drop arm's travel, or a stop between each knuckle and the axle (`stop_deg`, optional). Without one the
+  lock changes with the axle's place: hanging 100 mm, the test car's left lock grows to 38 degrees at the inner wheel. With
+  one, the first knuckle to meet its stop ends the steering at any place of the axle, and the drop arm then moves with the axle.
+  The driver holds the knuckles to the stop with just what the road asks; what the road itself pushes onto it the
+  axle carries, and the hands are light (the least they need: a harder pull only presses the stop). Stop and rods are rigid, so while
+  the road pushes towards the stop that load comes off the hands in one step as the stop is met and back as it is left: up to 17 Nm
+  at the test car's wheel without assistance, sliding sideways at 7 m/s. How far past the stop the steering is asked to go is told (`Telemetry::rack_past_stop`): a real steering
+  wheel ends there. A car whose rods do not reach at full lock, both ways, with its axle on its bump
+  stops and droop limits is refused when it is built.
+  Left out: friction in the box, the knuckles' inertia about their pins (so no shimmy) and their weight about them, play, friction and
+  stretch in the joints and rods, the drag link's moment about the box's node in the frame's flexing, the shift of the axle's mass centre as they turn, and the half shafts'
+  joints as anything but constant-velocity ones.
 - **Transverse leaf front corner (×2)**: the kingpin carrier is located by the upper
   wishbone (two links), the tie rod and the leaf's half as its kinematic equivalent: the
   leaf, mounted at two points `±c` on rubber-padded supports it can rotate on, bends
@@ -1241,29 +1318,29 @@ flat, the car's own figures agreeing (−4 to +1 %).
 Climbing from rest (best of a driver feathering the throttle against wheelspin and
 three fixed throttles, 1st gear, 3 m in 10 s counts):
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa |
-|---|---|---|---|---|---|---|---|
-| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) |
-| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) |
-| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) |
+| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
+|---|---|---|---|---|---|---|---|---|---|
+| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) | 5 % (3 %) | 20 % (16 %) |
+| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) | 20 % (21 %) | 30 % (43 %) |
+| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) | 10 % (17 %) | 30 % (36 %) |
 
 In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
 model's steady state, not a published figure). On the flat, metres in 10 s from rest:
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa |
-|---|---|---|---|---|---|---|---|
-| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 |
-| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 |
-| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 |
-| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 |
-| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 |
-| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 |
+| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
+|---|---|---|---|---|---|---|---|---|---|
+| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 | 9.5 | 58 |
+| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 | 87 | 102 |
+| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 | 68 | 99 |
+| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 | 50 | 94 |
+| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 | 8.4 | 55 |
+| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 | 0.4 | 47 |
 
 In deep mud no car moves: the cars rest on their floors. La Peperina on its slicks
 is the worst of all off the road (no grooves, the heaviest wheel loads of the
-front-drive cars); on the road car's tyres it does about as well as the 4x4 with the
+front-drive cars); on the road car's tyres it does about as well as il Camoscio with the
 lever out. La Paciosa, rear-driven on road tyres, does about as la Scheggia on the
 loams and better on wet sand, and bogs down on the dry sand. An open differential spins the wheel in the mud and leaves the one on firm
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
@@ -1553,6 +1630,16 @@ front-drive car with the lever out and in (rear final drive in the axle) and la
 Scheggia, and that the propeller shaft's power (its torque times its speed) is positive
 and covers the rear half shafts' power, which a shaft torque of the wrong sense fails.
 
+`tests/steered_axle.rs` checks the steered live axle and the low range on a made-up open 4x4 whose car file is
+`tests/data/steered-axle.ron`: lock left and right, camber with lock and the wheel centre's place against the wheel turned about the
+pin by hand; the steer with one wheel raised 100 mm against the drag link's length; the front leaves as the rear
+ones turned round; energy with nothing damped, straight and at half lock, wheels still and spinning; self-centring and the
+assistance; the steering torque against the work of the tyres' forces, coasting, driven and braked; the stops on the knuckles, with the hands' work in the energy; the turning circle
+(11.56 m driven, a miss beside the real one's published 10.9); a lock out of the rods' reach refused; the push on the road and the walking speed in low against high; a gear change in low without synchromesh; the
+file's round trip and its faults. The unit tests of `knuckle` hold the knuckles' rates against differences of
+their angles and the linkage's forces to virtual work, and `low_range_reaches_every_part_of_the_driveline` in `car` the
+half shafts' torque to the overall ratio and the reactions to zero.
+
 `tests/piera.rs` checks la Piera the same way: rest state (mass, distribution,
 corner loads, ride height, clearance, torsional stiffness, CG height, yaw index), the leaf
 stress and rates and the coil rate from their dimensions, ride frequencies, brake
@@ -1626,7 +1713,7 @@ damping; rigid body bounded against the energy stored in the springs, the flexin
 printed), the tyre curves, the step cost against the other cars and abusive driving.
 
 `tests/handbrake.rs` pulls the handbrake on every car (la Peperina in both trims)
-for two seconds at 30, 60, 100 and 140 km/h (the 4x4 to 130, la Piera to 80), in
+for two seconds at 30, 60, 100 and 140 km/h (il Camoscio and la Gipippa to 130, la Piera to 80), in
 gear with the feet off and with the clutch pedal down: both rear wheels stop within the
 car's band and stay stopped, the front wheels keep turning with no more slip than
 engine braking and drag give, and the slowing on the locked rears is printed and
@@ -1655,51 +1742,47 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   flank leans back 18.8 degrees from the vertical. Each piece of the car's outline is a box
   from its lower edge (`CarShape::piece_y`: the body's sills or floor, the tyres from the
   ground) up, except ahead of the front wheels, where the body's lower edge is its front lower
-  edge (the fifth figure of the piece: the drawn body's lowest point there across the middle
-  0.8 m of its width, measured on each car's mesh, from 0.12 m on la Scheggia to 0.40 m on la
-  Paciosa; six are off their modelled bodies: la Piera's, 0.225 m, is 78 mm under it, whose
-  lowest part there is the bumper, il Camoscio's, 0.285 m, 45 mm, la Peperina's, 0.169 m, 15
-  mm and la Scheggia's 9 mm; la Paciosa's, 0.399 m, is 50 mm over it, whose number plate hangs
-  lower, and il Bus's, 0.386 m, 86 mm, whose floor reaches forward to the bumper). It meets
-  the cone with a face (a rim point or the tip inside the box, pushed out through the nearest
-  side or the underside) or with a lower edge on the flank (the flank's normal at the edge's
-  deepest point). A bumper edge above the base therefore presses the cone away and slightly
-  down, and the force acts where the two meet: no lift of its own and no fixed lever. Each
-  contact is a spring and damper of 25 Hz and a damping ratio of 0.40, a restitution of 0.26
-  (estimated 0.2-0.5 for a hollow PVC cone on a bumper) while the wall holds. The wall is
-  elastic-plastic: where the springs' sum would pass the load it folds at, 819 N (classical
-  buckling of a thin conical shell with a flexible PVC wall of 25 MPa and 3 mm, both
-  estimates; the same formula gives 330-2900 N over their ranges), the overlap past it is a
-  fold, its work is lost, and on the way out the springs give back only what is left past the
-  fold; the fold springs back once the car is off the cone. So a gentle hit bounces the cone
-  off and a hard one folds it and carries it along. Measured
-  (`sim::tests::cone_hit_square_figures`, hit square): at 20 km/h a cone met low leaves at
-  1.23-1.36 times the car's speed (a restitution of 0.23-0.36), at 40 km/h 0.95-1.21 times, at
-  60 km/h 1.00-1.02 times; one met higher (la Paciosa, the bus) tips under the car and is run
-  over at 0.6-0.8 times. It rises at most 0.13 m. Fast hits, measured the same way at 90 and
-  120 km/h on every car: the cone crosses the car's way at no more than 0.10 times its speed
-  (no sideways pop), rises at most 0.23 m (la Peperina's at 120 km/h: 0.82 m), reaches
-  0.47-1.02 times the car's speed at 90 km/h and only 0.39-0.47 times at 120, and ends behind
-  the stopped car (la Scheggia's at 90 km/h just ahead of it). Limits: the rear of the box
-  still reaches down to the sills; the fold is plastic only during one contact and has no
-  shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
+  edge (the fifth figure of the piece: the drawn body's lowest point within
+  0.17 m of the nose, the radius of the cone's base, between the front tyres' inner faces). The outline is measured from the car's model file ("The contact
+  outline" below). It meets the cone with a face (a rim point or the tip inside the box,
+  pushed out through the nearest side or the underside) or with a lower edge on the flank (the
+  flank's normal at the edge's deepest point). A bumper edge above the base therefore presses
+  the cone away and slightly down, and the force acts where the two meet: no lift of its own
+  and no fixed lever. Each contact is a spring and damper of 25 Hz and a damping ratio of
+  0.40, a restitution of 0.26 (estimated 0.2-0.5 for a hollow PVC cone on a bumper) while the
+  wall holds. The wall is elastic-plastic: where the springs' sum would pass the load it folds
+  at, 819 N (classical buckling of a thin conical shell with a flexible PVC wall of 25 MPa and
+  3 mm, both estimates; the same formula gives 330-2900 N over their ranges), the overlap past
+  it is a fold, its work is lost, and on the way out the springs give back only what is left
+  past the fold; the fold springs back once the car is off the cone. So a gentle hit bounces
+  the cone off and a hard one folds it and carries it along. Measured
+  (`sim::tests::cone_hit_square_figures`, hit square, every car with the outline of its file): at
+  20 km/h the cone leaves at 1.16-1.38 times the car's speed (a restitution of 0.16-0.38), at
+  40 km/h 0.92-1.20 times, at 60 km/h 0.76-1.02 times (the bus: 0.53). It rises at most 0.07 m.
+  Fast hits, measured the same way at 90 and 120 km/h: the cone crosses the car's way at no
+  more than 0.10 times its speed (no sideways pop), rises at most 0.24 m, reaches 0.51-1.08
+  times the car's speed at 90 km/h and only 0.45-0.58 times at 120, and ends behind the stopped
+  car (at 90 km/h la Scheggia's 20 m and la Piera's 4 m ahead of it). One hit is out of line:
+  ahead of the bus at 120 km/h the cone tumbles, strikes the ground 0.28 s after the hit and its
+  spin throws it 2.2 m up. Limits: the rear of the box still reaches down to the sills; the
+  fold is plastic only during one contact and has no shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
   real cone folded flat is solid against the bumper, but here the overlap a hit needs to bring
   the cone up to the car's speed grows as the square of the speed (v^2 / 2a, a = 819 N / 1.2
   kg = 680 m/s^2: 0.20 m at 60 km/h, 0.46 m at 90, 0.81 m at 120), past the cone's own depth
   along the push (0.13 m square at 0.3 m up). So a fast hit passes partly through the nose:
-  the cone sits up to 0.24-0.43 m inside the car's outline beyond what its wall could fold at
-  90-120 km/h, up to 0.28 m at 20-60 km/h on the cars that meet it high (la Paciosa) and none
-  at 20-40 km/h on la Scheggia and la Peperina (`Cone::overlap_past_fold`, the cone's chord
-  along the push less its two walls). Stopping the fold at that depth and taking the rest as a
-  rigid impact was tried and measured: it brought the 120 km/h cone to 0.51-0.84 times the
-  car's speed but left 0.12-0.31 m of overlap (a deep overlap pushes the rim points out
-  through the nearest face of the box, which can be its underside or its rear) and changed la
-  Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
+  the cone sits up to 0.17-0.35 m inside the car's outline beyond what its wall could fold at
+  90-120 km/h, up to 0.21 m at 60 km/h, up to 0.11 m at 20-40 km/h and none there on la
+  Scheggia and la Peperina (`Cone::overlap_past_fold`, the cone's chord along the push less its
+  two walls). Stopping the fold at that depth and taking the rest as a rigid impact was tried
+  and measured, with the outlines as they were before they came from the models: it brought the
+  120 km/h cone to 0.51-0.84 times the car's speed but left 0.12-0.31 m of overlap (a deep
+  overlap pushes the rim points out through the nearest face of the box, which can be its
+  underside or its rear) and changed la Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
   the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
-  them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
+  them do not change. Only the kinds that fit that box are parked here (`lot` in their `car.ron`):
   la Berta (1.72 × 4.28 m) and la Paciosa (1.70 × 4.27 m) and la Lepre
   (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
   can reach, so a hit from the aisle lands where the body is. At the far end, against
@@ -1831,7 +1914,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   and counts those that reach the outside through painted metal (`car_view::tests::
   looking_back_no_cabin_is_see_through`: 2 of 14,400 at most).
 - **La Piera's cloth roof** (`cloth_roof`) is the one part of a car's body whose shape code
-  makes, for it changes as it moves: 0.6 s from closed to folded
+  makes, for it changes as it moves, from the figures in her model file (`m7_cloth`): 0.6 s from closed to folded
   (`car_view::SUNROOF_SECONDS`), eased at both ends. The cloth lies on the roof's surface as
   the city car built in code has it, between 0.34 m ahead of the middle of her footprint and
   0.42 m behind, and folds up in three at the rear. Under the open roof each point of the
@@ -1856,8 +1939,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for
   `m7-mcp` and the tuning page in a browser (`control_web.rs`).
-- Setups: user files in the setups folder, plus built-in ones embedded in the binary
-  (`src/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
+- Setups: user files in the setups folder, plus built-in ones in the cars' folders
+  (`assets/cars/<key>/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
   front spring, less rebound damping, more front brake bias) was chosen with a headless
   evaluation on the Tusa - Cefalu road (`road_eval.rs`: ride CV and bump-stop time, downhill braking
   and lock order, bend limit speeds, step steer, lift-off, apex throttle, brake-and-turn,
@@ -2108,7 +2191,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 [the Scrub Loop](manual.md#the-scrub-loop), [the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
 
 - **Where each is described** (`challenges.rs`). Each is one entry of the table of timed
-  places, as each car is one entry of the car table: its `Place` (the key the best times
+  places, as each car is one folder: its `Place` (the key the best times
   are saved under: `circuit`, `yard`; the races on the roads have no entry here, each is
   its file, `races.rs`) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
@@ -2293,7 +2376,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   floor square on). Left astride a windrow's crest, its floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
   la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa and the bus stay beached. It goes by the place: before the
+  either tyres, la Paciosa, the bus and la Gipippa with the lever out stay beached. It goes by the place: before the
   trees were moved back from the ways the test stood at 901 m (0.31 m), where la
   Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
   on road tyres got off, and several cars only climbed back at 45° on a light throttle,
@@ -2388,42 +2471,38 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (la Scheggia) and
   0.698 (la Piera). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
-- **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the
-  challenges' own data, so it follows the layout. The line is the car's reference point
-  (the chassis frame's origin) through: each entry line's middle; a gate's middle (a gate
-  between two cones met square, through points 3 m before and after it along its
-  normal); once round a turn's cone starting 5 m inside the check's radius and closing in
-  by a quarter of that over the lap, so the way out runs inside the way in (entered and
-  left on tangents); a lemniscate on the eight's two cones (its loops reach twice the
-  cones' half spacing out); the stops placed for the nose: the longest nose of any car
-  (the largest forward reach of the cars' own contact outlines, as the timing finds the
-  nose: the bus's, 2.20 m ahead of the reference point, half its 2.400 m wheelbase and
-  its 1.00 m front overhang) at the stop box's middle and a third of the allowed 1.5 m
-  short of the hill start's line (the shortest nose, la Piera's 1.42 m, is then
-  about 1.3 m short, inside); then past the parking gap on a lane 9 m out from the bay's
-  middle (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay.
-  A centripetal Catmull-Rom through those points (through every one), a node every
-  0.4 m.
-  `the_guide_does_what_the_challenges_ask` checks it: through every entry and gate, once
-  round each turn, the eight's loops round its cones in opposite ways, every car's nose
-  inside the stop box and within the hill start's depth at the stops, the reverse ending
-  in the bay, at least half the marks' track plus 0.5 m (1.22 m) from every cone, and
-  every arrow on the way and along it. Drawn as two faint wheel lines 1.44 m apart (about
-  the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity varying
-  with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
-  one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
-  no shadow, on every preset. The start box has its "1" painted in it like the other
-  numbers. A board on two leaning posts beside the start box, west of it and clear of
-  the gate's line (`entrance_board`), shows the yard's plan at 1 : 114 with the same way
-  round dashed, small arrowheads where the way is not plain (which way round the wet
-  pad, the full turn and each loop of the eight, on past the parking gap; the reverse
-  into it hollow and paler), taken from `Guide::arrows`, which come from the shapes the
-  line is built on; the challenges' numbers a little to the left of their way and pushed
-  apart where they would touch, with a leader line when moved; and a "you are here" dot
-  where the reader stands. Faded, with patches where the paint has gone and grime
-  streaks from the top (colours per vertex from noise; no image). Scenery only, as the
-  Scrub Loop's flags: the car passes through it. All opacities, colours and sizes
-  chosen by eye.
+- **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the challenges'
+  own data, so it follows the layout. The line is the car's reference point (the chassis
+  frame's origin) through: each entry line's middle; a gate's middle (a gate between two cones
+  met square, through points 3 m before and after it along its normal); once round a turn's
+  cone starting 5 m inside the check's radius and closing in by a quarter of that over the
+  lap, so the way out runs inside the way in (entered and left on tangents); a lemniscate on
+  the eight's two cones (its loops reach twice the cones' half spacing out); the stops placed
+  for the nose: the longest nose of any car (the largest forward reach of the cars' own
+  contact outlines, as the timing finds the nose: the bus's, 2.19 m ahead of the reference
+  point) at the stop box's middle and a third of the allowed 1.5 m short of the hill start's
+  line (the shortest nose, la Piera's 1.42 m, is then about 1.3 m short, inside); then past
+  the parking gap on a lane 9 m out from the bay's middle (clear of the "PARK" paint) to 7 m
+  beyond it, and a reverse curve into the bay. A centripetal Catmull-Rom through those points
+  (through every one), a node every 0.4 m. `the_guide_does_what_the_challenges_ask` checks it:
+  through every entry and gate, once round each turn, the eight's loops round its cones in
+  opposite ways, every car's nose inside the stop box and within the hill start's depth at the
+  stops, the reverse ending in the bay, at least half the marks' track plus 0.5 m (1.22 m)
+  from every cone, and every arrow on the way and along it. Drawn as two faint wheel lines
+  1.44 m apart (about the cars' track, an estimate), 0.2 m wide, blended rubber at 13 %
+  opacity varying with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes
+  at 26 %: one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the
+  paint), no shadow, on every preset. The start box has its "1" painted in it like the other
+  numbers. A board on two leaning posts beside the start box, west of it and clear of the
+  gate's line (`entrance_board`), shows the yard's plan at 1 : 114 with the same way round
+  dashed, small arrowheads where the way is not plain (which way round the wet pad, the full
+  turn and each loop of the eight, on past the parking gap; the reverse into it hollow and
+  paler), taken from `Guide::arrows`, which come from the shapes the line is built on; the
+  challenges' numbers a little to the left of their way and pushed apart where they would
+  touch, with a leader line when moved; and a "you are here" dot where the reader stands.
+  Faded, with patches where the paint has gone and grime streaks from the top (colours per
+  vertex from noise; no image). Scenery only, as the Scrub Loop's flags: the car passes
+  through it. All opacities, colours and sizes chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`; each place's words and course from its
   entry in `challenges.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
@@ -2617,31 +2696,25 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ### La Paciosa as drawn
 
-`cars/paciosa.rs` is la Paciosa's game side; its limits:
+`game:` in `assets/cars/paciosa/car.ron` is la Paciosa's game side; its limits:
 
-- She is drawn from her file (`assets/models/cars/paciosa.glb`): a four-door, 4.28 m long,
+- She is drawn from her file (`assets/cars/paciosa/paciosa.glb`): a four-door, 4.28 m long,
   1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, where the physics uses
   the published 4.34 m. The 60 mm are in the overhangs: the model's wheelbase and tracks
   (2.58 m, 1.42 m) are within 2 mm of the physics' (2.579 m, 1.422 m).
-- The contact outline is the box of the parked saloon's shell built in code, 4.27 m long, with
-  the front lower edge measured on the driven body built in code. Where the drawn body is off
-  it, tests hold how far: the front bumper ends 15 mm inside the outline and the rear one stands
-  27 mm out of it; the sills are drawn 55 mm higher; the front lower edge, at the number plate,
-  is 50 mm lower.
 - Ground clearance: no figure was found for this car. The physics' lowest point is the
-  crossmember under the engine, 144 mm off the road at rest, an estimate from the
-  suspension's pivots. The sills are assumed level with it: the contact outline's sills are
-  there (0.165 m in the model's frame, which stands 21 mm lower on the loaded tyres), and so are
-  the physics' three sill contact points a side. The drawn sills are 0.20 m off the road, so
-  her sides touch down 55 mm before the drawing does.
+  crossmember under the engine, 144 mm off the road at rest, an estimate from the suspension's
+  pivots. The sills are assumed level with it, and the physics' three sill contact points a
+  side are there. The drawn sills are 0.20 m off the road, so her sides touch down 55 mm
+  before the drawing does.
 - The glass of the driven car is the driven cars' one-sided blended glass (`car_view`):
   clear from inside, each pane seen only from outside, so no pane is sorted against
   another. Its tint is the file's material `glass`: a light green, a quarter opaque,
   fainter in the see-through body modes, so the cabin and the far side show through.
-- The model's frame is put on the physics' wheel centres at spawn, as for la
-  Peperina. The physics' loaded wheel centres sit 21 mm lower than the model's 0.295 m
-  (the tyres' deflection under the car), so the driven body stands 21 mm lower than a
-  parked one.
+- The model sits on the chassis where her file says the chassis' origin is
+  (`m7_chassis_origin`), as every car. The physics' loaded wheel centres sit 21 mm lower than
+  the model's 0.295 m (the tyres' deflection under the car), so the driven body stands 21 mm
+  lower than a parked one.
 - The rear axle is drawn as a tube with a differential housing of 105 mm radius (an
   estimate: no dimension was used) between the physics' rear wheel centres, and the
   propeller shaft's rear half as a rod tied to it. The floor is drawn 0.22 m over the model's
@@ -2657,9 +2730,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   them as rates at the ball joints with pickups 0.9 m up, and rods along them would stand
   through the wings (the file's `m7_springs_hidden`; in no body mode, the frame-only view
   included).
-- The contact outline (`contact::CarShape`) has five pieces, the body and four wheel
-  corners. Against walls, rails and other cars that leaves no gap under the tail: the
-  body's box spans the whole footprint from the sills (0.14 m) up, below the axle. The
+- The contact outline (`contact::CarShape`), measured from her file, has five pieces, the body
+  (cut in two at the waist) and four wheel corners. Against walls, rails and other cars that leaves no gap under the
+  tail: the body's box spans the whole footprint from the body's lowest point up. The
   gap is against the ground: the rigid axle has no contact point of its own (the same
   as il Camoscio's), and the physics' underbody points are a few on the body, so
   a rock or a kerb's edge between the wheels that would catch the differential housing
@@ -2802,9 +2875,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   la Paciosa have it. The tungsten tables are derived, one from each: the same light by the share
   that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
   half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
-  built on the lamps of 2000, il Camoscio that of the 1980s; the rules do not tell a small lamp from
+  built on the lamps of 2000, il Camoscio and la Gipippa that of the 1980s; the rules do not tell a small lamp from
   a large one. Which lamp a car has rests on little: la Scheggia's halogen on the parts sold for
-  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Paciosa's halogen
+  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Gipippa's on nothing
+  (assumed: her manual says sealed units, not of which kind), la Paciosa's halogen
   on nothing (assumed: both kinds are sold for such saloons). Under 5 degrees down, on the road
   nearer than some 7 m, there is no measurement: the beam goes on falling, all of it at one rate,
   taken from the table's own last measured rows (assumed); left at its lowest figures it painted a
@@ -2975,9 +3049,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     "Performance"). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
-`cars/bus.rs` is the bus's game side; its limits:
+`game:` in `assets/cars/bus/car.ron` is the bus's game side; its limits:
 
-- It is drawn from its file alone (`assets/models/cars/bus.glb`, `car_view::Body::File`):
+- It is drawn from its file alone (`assets/cars/bus/bus.glb`):
   4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
   width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
   made from published outside dimensions and by eye; no drawing was measured. Its sills
@@ -2988,23 +3062,20 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 - The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's
   suspension.
-- The wheels are parts on the physics' wheel poses, so the swing axles' camber shows:
-  the drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says`
-  prints the range over a short drive). The model's frame is put on the physics' wheel
-  centres at spawn; they sit 14 mm lower than the model's 0.335 m (the tyres'
-  deflection), so the driven body stands 14 mm lower than a parked one. The wheels are
-  drawn at the physics' tyre size (7.00-14).
+- The wheels are parts on the physics' wheel poses, so the swing axles' camber shows: the
+  drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says` prints
+  the range over a short drive). The physics' wheel centres at rest sit 14 mm lower than the
+  model's 0.335 m (the tyres' deflection), so the driven body stands 14 mm lower than a parked
+  one. The wheels are drawn at the physics' tyre size (7.00-14).
 - The glass is the driven cars' one-sided blended glass, in the colour and opacity of the
   file's material `glass` (about a fifth opaque, by eye).
-- The contact outline (`contact::CarShape`) is the parked van's box from the sills to the roof
-  and the four tyres below it, held against the drawn body (`outline_is_the_drawn_body`): as
-  long, 15 mm narrower on each side, 15 mm higher at the roof. The mirrors stand 0.18 m out
-  past it on each side and touch nothing. The physics' `skin` points (the outer skin's points
-  for the body's own contact) are measured from the bus's body in code
-  (`vehicles::build_driven_bus`), not from the file, by the method of the other cars' (see the
-  body contact notes): eight pairs, three of them on the centreline; the skin stands at most
-  3.9 cm past the contact points and tyres (it was 18.2 cm). If the mesh changes they are to
-  be measured again (`skin_points_at_their_measured_places` holds the measured places).
+- The contact outline (`contact::CarShape`) is measured from the bus's file. The physics'
+  `skin` points (the outer skin's points for the body's own contact) are measured from the
+  bus's body in code (`vehicles::build_driven_bus`), not from the file, by the method of the
+  other cars' (see the body contact notes): eight pairs, three of them on the centreline; the
+  skin stands at most 3.9 cm past the contact points and tyres (it was 18.2 cm). If the mesh
+  changes they are to be measured again (`skin_points_at_their_measured_places` holds the
+  measured places).
 - The cabin is an original interior, in the file. Estimates, none from a drawing: the eyes
   0.77 m over the driver's cushion and 0.12 m behind the front axle (the physics has the
   driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's angle (66
@@ -4973,36 +5044,76 @@ reach of the side roads).
   buildings `Wall` (rigid); the lot's poles, shrubs, parked cars and perimeter walls use
   the same law (boxes as their four sides, poles as points, all of unbounded height).
   Trees are not obstacles.
-  - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis
-    frame (`CAR_PIECES` footprint, `PIECE_Y` height: body 0.10-0.85 m, wheel corners
-    0-0.58 m). The part of a box inside an obstacle's height range is projected on the
-    ground and tested against the obstacle there: the normal is the obstacle's face
-    (horizontal) and the force acts at the height where the two overlap. A piece whose box
-    centre is above the top of a line obstacle (a guard rail, a concrete barrier, a wall
-    or a building side) and that came down onto it (the top edges less deep in its lower
-    face than the line is in its side, each beyond that face's crush and the rail's
-    deflection there), while the same piece is not against the side of that polyline
-    within 6 m, bears on its top edges instead: the face of
-    the box that looked down when the contact started, its depth the deepest point of the
-    top edges inside the box, along that face's normal. Faces: front, rear, sides, top,
-    bottom (a push within 50 degrees of the car's axis loads front / rear).
-    Before (la Peperina through a rail on tusa-cefalu, s 21300-21960): the centre
-    alone decided. A hatchback's body box (sills to roof) has its centre 0.74-0.79 m up,
-    at the top of the beam (0.80 m), and above it where the road falls towards the rail:
-    a side hit became the floor resting on the beam (up to 238 kN upward, nothing
-    sideways) and the car rode over. The same held for barriers and walls with a top:
-    on ground falling towards them a tall body's side hit now stays a side hit there
-    too. Another piece's side contact does not stop a piece that came down onto the
-    top (a car going over a rail with a wheel still against it rests on the beam).
-    Before (the cause of the tusa-cefalu crash): the contact was solved in the chassis
-    plane, with the obstacle's points projected along the chassis Y axis, and the force
-    applied 0.27-0.32 m up, below the CG (0.37 m), against a rail that reached from 0.5 m
-    below to 1.0 m above the road. A rail hit rolled the car (a tripping moment the real
-    beam, above this car's CG, does not give), and once the car was on its side the
-    projection put the rail deep inside its footprint: the crush ran past the plateaus
-    into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension was driven past its
-    linkage limit and the step went NaN.
-  - *Force law.* Each contact is a car piece face (`CAR_PIECES`, faces front / rear /
+  - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis frame
+    (`contact::CarShape`: a footprint and a height each). The part of a box inside an obstacle's
+    height range is projected on the ground and tested against the obstacle there: the normal is
+    the obstacle's face (horizontal) and the force acts at the height where the two overlap. A
+    piece whose box centre (for the body, cut or not, the whole body's) is above the top of a
+    line obstacle (a guard rail, a concrete barrier, a wall or a building side) and that came
+    down onto it (the top edges less deep in its lower face than the line is in its side, each
+    beyond that face's crush and the rail's deflection there), while the same piece is not
+    against the side of that polyline within 6 m, bears on its top edges instead: the face of
+    the box that looked down when the contact started, its depth the deepest point of the top
+    edges inside the box, along that face's normal. Faces: front, rear, sides, top, bottom (a
+    push within 50 degrees of the car's axis loads front / rear). Before (la Peperina through a
+    rail on tusa-cefalu, s 21300-21960): the centre alone decided. A hatchback's body box (sills
+    to roof) has its centre 0.74-0.79 m up, at the top of the beam (0.80 m), and above it where
+    the road falls towards the rail: a side hit became the floor resting on the beam (up to 238
+    kN upward, nothing sideways) and the car rode over. The same held for barriers and walls
+    with a top: on ground falling towards them a tall body's side hit now stays a side hit there
+    too. Another piece's side contact does not stop a piece that came down onto the top (a car
+    going over a rail with a wheel still against it rests on the beam). Before (the cause of the
+    tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's points
+    projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below the CG (0.37
+    m), against a rail that reached from 0.5 m below to 1.0 m above the road. A rail hit rolled
+    the car (a tripping moment the real beam, above this car's CG, does not give), and once the
+    car was on its side the projection put the rail deep inside its footprint: the crush ran
+    past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension was driven past
+    its linkage limit and the step went NaN.
+  - *The contact outline.* The five boxes and the front lower edge are measured from the car's
+    model file (`model_outline`; the rule and its marks are in `docs/developing.md`, "The
+    contact outline"). The body is two boxes, one above the other, where a cabin or a roll hoop
+    stands on it (`Cut`), else one. What is drawn smaller than its box (a cabin narrower at the
+    roof than at the waist, la Scheggia's hoop over an open cockpit) is met as if it filled it.
+    A mirror or a
+    number plate that is a node of its own gives way: it touches nothing.
+  - *The search.* An obstacle is looked at when it is within the outline's reach of the
+    chassis' origin: the distance of the farthest corner of the five boxes, in three
+    dimensions, so that a car on its side or its roof meets a wall where its boxes do. A
+    contact in progress is followed for the whole margin of the obstacles' grid (3.5 m), as a
+    rail that has given way is further off than it was. An outline that reaches further than
+    the grid allows for (3.3 m) is refused with its file.
+  - *The body's two boxes.* With one box from the sills to the highest point, a pole at the nose
+    pushed at the middle of the two, for la Scheggia 0.594 m up, because of a roll hoop 1.2 m
+    further back. The lower box alone has its middle at 0.414 m. Each box has its own crush and
+    follows the force law below with the strength of the whole body's side, as there are no
+    figures for a cabin alone. Where both are pressed on one side they push with the larger of
+    their two forces, never the sum: so a flat wall gives a cut body the force of one box, and a
+    side is as strong as before. The push is shared between them by force times the height over
+    which each is pressed (`body_share`), as an even pressure would be: it moves from one box to
+    the other without a step when the car leans, and acts where the one box's did when a wall
+    presses both alike. The elastic energy is shared the same way; a rail bends under the shared
+    push, at one node of its beam where the two press it side by side. The body touches a line
+    as one: each box judges by its own faces whether it leans on a rail or lies on it, and the
+    one that comes to it second does as the first (but on her roof, where the bonnet and the
+    roof are two surfaces); the face that a wall presses is the lower box's, judged anew on
+    every piece of a wall as one box's is (the upper box's as long as it touches alone). So a
+    car that swings round to a wall is not held by the nose of one box and the side of the
+    other, and one that lies on her side does not catch on the cut. While both touch, a
+    face is only pressed inwards: where a wall's end would push the upper box along the face or
+    out of it, the lower box alone is pushed. A floor or a roof is pressed in through the whole height of the body. What
+    stands above a side goes in with it: where the lower box is crushed by more than the upper one
+    stands back from it, the upper one is crushed as far (assumed, and along the whole side). (La Scheggia's stands back 3 cm a side.
+    Until that was so it stood out by 22 cm over a flank that a rail had pressed in by 26, and
+    caught the end of the next wall 0.4 m above her centre of gravity.) Limits: a car on a side or on her roof that is
+    pushed on over a low wall may be found deep on another face at once, as one box is, somewhat
+    more often (`nothing_begins_deep_in_a_body`); two things that press one side at once, one at
+    each box, count as one push; at a joint of a wall's pieces, where the force of one box dips
+    as its corners change over, a cut body's dips less; where the harder pressed box leaves the
+    height of an obstacle (the top of a rail stands 8 cm above la Scheggia's cut) the force
+    falls to the other's at once; and a car let go gets back a little less than one box would
+    when one part is free before the other.
+  - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic
     part (car 1e7 N/m, in series with 3e6 N/m on a rail). Crush and rail deflection are
@@ -5024,6 +5135,23 @@ reach of the side roads).
     its plateau, so the total contact force is at most the sum, over the faces in
     contact, of cap x 1.3 (damping) x sqrt(1 + 0.5^2) (friction) (`face_force_bound`,
     `ContactStats::force_bound`); the crash tests assert it every tick.
+    A known point: the front's depths are estimates of the energy taken, not places of parts
+    measured on the car, and they were set with la Scheggia's nose at 1.72 m ahead of the
+    wheelbase's middle; her file has it at 1.563 m. Counted from there the physics frame's
+    engine front is at 0.59 m of crush, its engine mounts at 0.86 m and the footwell's bulkhead
+    at 1.26 m (`assets/cars/scheggia/car.ron`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
+    begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
+    the bulkhead. No figure was changed for it.
+    A wheel corner is used up when it is crushed by its own length, height or width (the box's, from
+    the car's model; across, until the body's side has been pressed as well): it no longer pushes, and
+    what stands behind it, the body or the next wheel, meets the wall. Its last stretch, as long as
+    the tyre gives before the rim bears (`Rim::bottoming`, 85 mm for la Scheggia; 68 mm at least, for the solver), is the far side of
+    the tyre: its strength goes evenly to nothing over it, not all at once
+    (`contact::corner_strength`; that it goes evenly, and as far the other ways, is assumed). A
+    limit: a thing too low for the body's box, which only the corners meet, no longer stops a car
+    whose corner is used up, until the reset. Until 29
+    December 2026 it had no end: at the end of a wall a corner 0.60 m long was crushed by up to 1.94 m
+    and pushed all the way.
   - *Passivity.* A face's normal force gives back no more work than it took from the
     car: each face keeps an account of the work its normal force absorbed (power at the
     start of the tick), never more than the elastic energy it stores now, and where the
@@ -5473,15 +5601,13 @@ does in the bakes for scene pack 6, which a test counts.)
   3.0 m one-way / 5.0 m two-way; not within a structure (bridge, tunnel) or 15 m of one, no
   tight bend (0.2 rad over the length plus 12 m on a street, 0.3 on a road). Noses with the
   traffic on their side (right-hand traffic; a one-way street's direction), 15 % (10 %)
-  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn from `KIND_TRY` (la Berta 0.24, la Paciosa 0.26, la Lepre
+  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn by the shares in the cars' files (`parked: (roadside: (share: ...))`; la Berta 0.24, la Paciosa 0.26, la Lepre
   0.17, la Codamozza 0.16, il Camoscio 0.05,
   la Piera 0.12) and gives way to shorter kinds where it does not
-  fit (`fallbacks`); a longer vehicle keeps la Piera's rear end and reaches forward; all
-  four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
-  `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
-  parts merged for the props), collider, `axles`, and slot length are derived.
-  `vehicles::build_body` gives a kind's body without its wheels (their centres from
-  `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
+  fit (`instead`); a longer vehicle keeps la Piera's rear end and reaches forward; all
+  four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are the `parked` block of its
+  `car.ron` (`vehicles::spec`), from which the collider, `axles` and slot length are derived, and to which
+  its model is held; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. Il Camoscio
   (`camoscio`) shares il Camoscio's loft (`hatch_loft`, `hatch_face_lamps`) and was
   fitted by measurement to a four-view drawing of the later series (wheelbase and tracks
@@ -5497,8 +5623,8 @@ does in the bakes for scene pack 6, which a test counts.)
   under the arches, the lamps round the nose's corners as bands of the loft. Its
   windscreen and door windows are left open on a bare cabin with a roll cage and one
   seat, and each paint is a two-tone livery (`peperina_livery`) with plain white panels. It is
-  a racing car: `--show-vehicle` shows it, but it is not among the parked kinds
-  (`KIND_TRY`).
+  a racing car: `--show-vehicle` shows it, but its file gives it no share of
+  the roadside.
 - *Never.* Within 12 m of a junction node (a road's end on another road's formation);
   within 6 m beyond the half width of a railway bridge, viaduct or portal (scenery), 7 m of
   the railway, 15 m of a level crossing's box, 4 m of a minor road or 10 m of its ends

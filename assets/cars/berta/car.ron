@@ -1,0 +1,23 @@
+// La Berta, the forward-control van of the 1950s and 60s. It is parked and nobody drives it: a folder without `physics`.
+// Its sizes are its period figures.
+(
+    format: 1,
+    game: (
+        label: "la Berta",
+        parked: (
+            order: 1,
+            // It is the bus's shell: a file of the bus's that is tried (`--models`) is parked as it.
+            car: "bus",
+            size: (4.28, 1.72, 1.94),
+            wheelbase: 2.40,
+            track: (1.37, 1.36),
+            tyre: (0.67, 0.15),
+            front_overhang: 1.00,
+            ground_clearance: 0.24,
+            roadside: (share: 0.24, instead: ["piera"]),
+            lot: 0.33,
+            // (The palette's first six are the 1950s and 60s pastels: the colour below its white upper half.)
+            colours: 6,
+        ),
+    ),
+)

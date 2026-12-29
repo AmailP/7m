@@ -1,0 +1,280 @@
+// A car for the tests of the steered live axle and the low range (`tests/steered_axle.rs`): a made-up open 4x4 with a
+// separate frame, a rigid axle on leaf springs at each end and a transfer with a low range. No car of the game.
+// It is a car file like the others, so the tests also show that a file alone is enough for these kinds.
+//
+// Kinds of source: "manual" a factory workshop manual's figure; "database" a published specification database;
+// "derived" worked out from the other figures here; "forum" an owner's measurement (weak); "estimate" from geometry,
+// component masses or physics; "assumed" a typical value for the kind of part, no source found.
+// A figure without a line of its own is an estimate for the tests' sake: the frame's sections, the masses and their places.
+//
+// Metres, kilograms, newtons, seconds. X forward, Y up, Z right, from the ground at mid-wheelbase on the centreline.
+(
+    format: 1,
+    physics: (
+        wheelbase: 2.372, // manual
+        track_front: 1.417, // manual
+        track_rear: 1.4, // manual
+        chassis: (
+            nodes: [
+                // Ladder frame: rails 0.699 m apart centre to centre at the front (manual), the same taken along the car.
+                ("FB", (1.72, 0.5, 0.35)), // front crossmember
+                ("FS", (1.69, 0.42, 0.39)), // front shackle's hanger, ahead of the axle
+                ("SB", (1.5, 0.48, 0.35)), // rail at the steering box
+                ("FD", (1.12, 0.66, 0.42)), // front damper's top
+                ("FM", (1.12, 0.5, 0.35)), // rail over the front axle
+                ("EM", (0.85, 0.55, 0.35)), // engine mount
+                ("FE", (0.623, 0.285, 0.39)), // front axle's fixed eye, behind the axle: eyes 1.246 m apart, both at one height (manual)
+                ("FR", (0.6, 0.48, 0.35)),
+                ("FC", (0.6, 0.45, 0.0)), // crossmember, takes the front windup row
+                ("GB", (0.05, 0.45, 0.35)), // rail at the gearbox crossmember
+                ("GC", (0.05, 0.4, 0.0)),
+                ("RE", (-0.623, 0.285, 0.39)), // rear axle's fixed eye, ahead of the axle
+                ("RR", (-0.6, 0.48, 0.35)),
+                ("RC", (-0.6, 0.45, 0.0)), // crossmember, takes the rear windup row
+                ("RM", (-1.12, 0.5, 0.35)),
+                ("RD", (-1.12, 0.66, 0.42)), // rear damper's top
+                ("RS", (-1.69, 0.42, 0.39)), // rear shackle's hanger, behind the axle
+                ("RB", (-1.75, 0.5, 0.35)), // rear crossmember
+                // Tub, screen and hoop.
+                ("NT", (1.5, 0.95, 0.45)), // front panel's top
+                ("TF", (0.6, 0.55, 0.68)), // tub's floor, front
+                ("CT", (0.6, 1.0, 0.65)), // scuttle
+                ("TM", (-0.25, 0.55, 0.68)), // floor at the seats
+                ("TS", (-0.25, 0.9, 0.68)), // tub's side
+                ("TR", (-1.5, 0.65, 0.65)), // tub's floor, rear
+                ("TT", (-1.5, 1.0, 0.65)),
+                ("WT", (0.35, 1.7, 0.6)), // screen's top
+                ("HT", (-0.45, 1.75, 0.5)), // hoop's top
+            ],
+            members: [
+                Pair("FB", "SB", Main), Pair("SB", "FM", Main), Pair("FM", "EM", Main), Pair("EM", "FR", Main),
+                Pair("FR", "GB", Main), Pair("GB", "RR", Main), Pair("RR", "RM", Main), Pair("RM", "RB", Main),
+                Cross("FB", "FB", Main), Cross("SB", "SB", Main), Cross("RB", "RB", Main), Cross("RM", "RM", Main), Cross("EM", "EM", Main),
+                Pair("FR", "FC", Main), Pair("GB", "GC", Main), Pair("RR", "RC", Main),
+                Pair("FC", "GC", Main), Pair("GC", "RC", Main),
+                Pair("FB", "FS", Main), Pair("SB", "FS", Main), Pair("FR", "FE", Main), Pair("EM", "FE", Main), Pair("GB", "FE", Main), Pair("FC", "FE", Main),
+                Pair("RB", "RS", Main), Pair("RM", "RS", Main), Pair("RR", "RE", Main), Pair("GB", "RE", Main), Pair("RM", "RE", Main), Pair("RC", "RE", Main),
+                Pair("FM", "FD", Main), Pair("SB", "FD", Main), Pair("EM", "FD", Main), Cross("FD", "FD", Main),
+                Pair("RM", "RD", Main), Pair("RB", "RD", Main), Pair("RR", "RD", Main), Cross("RD", "RD", Main),
+                Cross("FS", "FS", Main), Cross("RS", "RS", Main),
+                Pair("FB", "NT", Main), Pair("SB", "NT", Main), Pair("NT", "CT", Main), Cross("NT", "NT", Main), Pair("NT", "FD", Main),
+                Pair("TF", "CT", Main), Pair("TF", "FR", Main), Pair("TF", "TM", Main), Pair("TM", "GB", Main), Pair("TM", "TS", Main),
+                Pair("CT", "TS", Main), Pair("TS", "TT", Main), Pair("TM", "TR", Main), Pair("TR", "TT", Main), Pair("TR", "RB", Main),
+                Pair("CT", "FR", Main), Pair("TT", "RB", Main), Pair("TM", "RR", Main), Pair("TR", "RM", Main),
+                Cross("CT", "CT", Main), Cross("TF", "TF", Main), Cross("TM", "TM", Main), Cross("TR", "TR", Main), Cross("TT", "TT", Main),
+                Pair("CT", "WT", Main), Cross("WT", "WT", Main), Pair("TF", "WT", Main),
+                Pair("TS", "HT", Main), Cross("HT", "HT", Main), Pair("TT", "HT", Main),
+            ],
+            panels: [],
+            sections: (
+                steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                main_size: 0.05,
+                main_wall: 0.0015,
+                secondary_size: 0.034,
+                secondary_wall: 0.001,
+                panel_thickness: 0.0002,
+            ),
+            masses: [
+                Both("EM", 150.0, "engine"),
+                Both("FM", 70.0, "engine"),
+                Both("GB", 50.0, "gearbox and transfer case"),
+                Both("GC", 50.0, "gearbox and transfer case"),
+                Both("FB", 25.0, "front bumper, radiator"),
+                Both("NT", 40.0, "front panel, bonnet, wings"),
+                Both("CT", 45.0, "scuttle, screen"),
+                Both("TF", 40.0, "tub"),
+                Both("TM", 60.0, "tub, seats"),
+                Both("TS", 25.0, "tub, hoop"),
+                Both("TR", 50.0, "tub, rear bench"),
+                Both("RB", 60.0, "spare wheel, rear bumper, fuel"),
+                Both("RR", 30.0, "exhaust, fuel"),
+                Driver,
+            ],
+            driver: (seat: Left, label: "driver", on: [At("TM_l", 40.0), At("TS_l", 35.0)]),
+            seats: [Left, Right],
+            torsion_nodes: ("FD", ("RD", "RS")),
+            twist_nodes: ("FD", "RD"),
+            contact: (
+                points: [
+                    ("FB", 0.0), ("FE", 0.0), ("GB", -0.1), ("RE", 0.0), ("RB", 0.0), ("NT", 0.0), ("CT", 0.0), ("TS", 0.0), ("TT", 0.0),
+                    ("WT", 0.0), ("HT", 0.0),
+                ],
+                skin: [],
+                k: 300000.0, c: 3000.0, mu: 0.5, v0: 0.05, max: 20000.0,
+            ),
+        ),
+        front: (
+            suspension: SteeredLeafAxle(
+                axle: (
+                    wheel_centre: (1.186, 0.35, 0.7085), // half the wheelbase and the track; the tyre's loaded radius (estimate)
+                    // The fixed eye behind the axle and the shackle ahead (manual). The leaves over the axle
+                    // are this made-up car's own; `seat` below the wheel's centre puts them under it.
+                    seat: (1.186, 0.405, 0.39),
+                    eye_node: "FE",
+                    shackle_node: "FS",
+                    windup_node: "FC",
+                    windup_drop: 0.12,
+                    leaf_rate: 25000.0, // estimate, from one owner's calculation (144 lb/in)
+                    interleaf_friction: 0.08, // assumed, as il Camoscio's
+                    friction_v0: 0.01,
+                    damper_body: (1.15, 0.31, 0.45),
+                    damper_node: "FD",
+                    // Tube with the final drive to the right, knuckles, hubs, discs, wheels, tyres, half the springs.
+                    mass: 170.0,
+                    cg: (1.186, 0.35, 0.02),
+                    inertia: (64.0, 65.0, 2.5),
+                ),
+                knuckles: (
+                    // The pin: leaning in 10 and back 6 degrees (manual). It meets the wheel centre's height 107 mm inboard
+                    // of the wheel's middle, level with the wheel's centre in side view, which puts it 45 mm inboard of
+                    // the tyre's middle at the ground (estimate: a wheel with an open knuckle and a disc inside it).
+                    // The joints 0.22 m apart (estimate: only their line matters).
+                    lower_joint: (1.1975611548899, 0.24, 0.6208959678792),
+                    upper_joint: (1.1744388451101, 0.46, 0.5821040321208),
+                    // Arms ahead of the axle, 0.165 m from the pin (estimate: about the drop arm's length). The track
+                    // rod's turned out 19.49 degrees, from which the wheels' angles follow: 26 outer (derived from the 10.9 m
+                    // turning circle, manual, by the outer wheel alone) with 30.5 inner (the lock, 30-31, manual).
+                    // Driven, the two together give 11.56 m, a miss (`turning_circle` in the test).
+                    track_rod_ball: (1.3446997734, 0.32, 0.6618374393),
+                    // Turned out 22.23 degrees, for the same lock both ways from the same swing of the drop arm (derived).
+                    drag_link_ball: (1.3366307183, 0.37, 0.6604049396),
+                    // The box on the left-hand rail, its shaft upright ahead of the axle and the arm pointing back
+                    // (estimate). The arm's length: 165-171 mm in owners' measurements (forum). Its ball stands where the
+                    // drag link comes out at 0.813 m (forum: one owner's 32 in between centres).
+                    box_node: "SB_l",
+                    drop_arm_ball: (1.3366307183, 0.42, -0.1510560864),
+                    drop_arm_shaft: (1.5046307183, 0.42, -0.1510560864),
+                    drop_arm_axis: (0.0, 1.0, 0.0),
+                ),
+            ),
+            static_camber_deg: 0.0, // manual
+            static_toe_in_deg: 0.0, // manual: 0 to 2.4 mm a side
+            springs: (
+                rate: 0.0, // unused: the leaf's rate is the suspension's
+                bump_damping: 1500.0, // assumed
+                rebound_damping: 3000.0, // assumed
+                bump_gap: 0.08, bump_rate: 150000.0, droop_gap: 0.1, droop_rate: 300000.0, // assumed
+                perch_offset: 0.0,
+            ),
+        ),
+        rear: (
+            // The front's leaves turned round, so that a test can lay the two beside each other.
+            suspension: LeafAxle(
+                wheel_centre: (-1.186, 0.35, 0.7),
+                seat: (-1.186, 0.405, 0.39),
+                eye_node: "RE",
+                shackle_node: "RS",
+                windup_node: "RC",
+                windup_drop: 0.12,
+                leaf_rate: 25000.0,
+                interleaf_friction: 0.08,
+                friction_v0: 0.01,
+                damper_body: (-1.15, 0.31, 0.45),
+                damper_node: "RD",
+                mass: 150.0,
+                cg: (-1.186, 0.35, 0.02),
+                inertia: (58.0, 59.0, 2.5),
+            ),
+            static_camber_deg: 0.0,
+            static_toe_in_deg: 0.0,
+            springs: (
+                rate: 0.0,
+                bump_damping: 1500.0,
+                rebound_damping: 3000.0,
+                bump_gap: 0.08, bump_rate: 150000.0, droop_gap: 0.1, droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+        ),
+        tyres: [
+            // 235/75 R15 off-road tread. Radius derived; the rate from 17 mm of deflection under about 3.2 kN; the rest
+            // assumed: a block tread's figures on tarmac, as il Camoscio's, with a wider tyre's carcass.
+            (
+                key: "off-road",
+                name: "235/75 R15, block tread",
+                front: (
+                    radius: 0.367, k_radial: 188000.0, c_radial: 300.0, fz0: 3200.0,
+                    cx: 1.35, mux: 0.92, mux_load: -0.15, ex: -1.0, kx: 13.5, kx_load: -0.1,
+                    cy: 1.35, muy: 0.88, muy_load: -0.15, ey: -1.0, ky1: 10.488497990865424, ky2: 1.7,
+                    camber_thrust: 0.7, muy_camber: 3.0, rbx1: 13.0, rbx2: 9.0, rcx1: 1.0, rby1: 7.5, rby2: 9.0, rcy1: 1.0,
+                    trail0: 0.03, trail_b: 7.0, rolling_resistance: 0.016,
+                    carcass_kx: 180000.0, carcass_ky: 50000.0, carcass_dx: 1000.0, carcass_dy: 450.0, v_low: 0.01, width: 0.18, tread_soil: 0.6,
+                ),
+                rear: (
+                    radius: 0.367, k_radial: 188000.0, c_radial: 300.0, fz0: 3200.0,
+                    cx: 1.35, mux: 0.92, mux_load: -0.15, ex: -1.0, kx: 13.5, kx_load: -0.1,
+                    cy: 1.35, muy: 0.88, muy_load: -0.15, ey: -1.0, ky1: 10.488497990865424, ky2: 1.7,
+                    camber_thrust: 0.7, muy_camber: 3.0, rbx1: 13.0, rbx2: 9.0, rcx1: 1.0, rby1: 7.5, rby2: 9.0, rcy1: 1.0,
+                    trail0: 0.03, trail_b: 7.0, rolling_resistance: 0.016,
+                    carcass_kx: 180000.0, carcass_ky: 50000.0, carcass_dx: 1000.0, carcass_dy: 450.0, v_low: 0.01, width: 0.18, tread_soil: 0.6,
+                ),
+                rim: (bottoming: 0.15, k: 1000000.0, c: 3000.0, mu: 0.5, max: 40000.0),
+            ),
+        ],
+        engines: [
+            // 4.2 l in-line six: 285 Nm at 2000 and 83.5 kW at 3200 rpm (database), which is 249 Nm; the rest of the curve,
+            // friction and inertia estimated.
+            (
+                id: "4.2",
+                name: "4.2 l",
+                wot: [(0.0, 150.0), (500.0, 220.0), (1000.0, 262.0), (1500.0, 278.0), (2000.0, 285.0), (2500.0, 276.0), (3200.0, 249.0), (4000.0, 200.0), (4500.0, 160.0), (5000.0, 110.0)],
+                friction: (25.0, 0.052, 4.4e-5),
+                inertia: 0.25,
+                idle_rpm: 700.0,
+                idle_base: 0.15, idle_gain: 0.6, idle_max: 0.4,
+                limiter_rpm: 4500.0, limiter_band: 100.0,
+                manifold_tau: 0.08, throttle_flow_k: 0.5,
+                cylinders: 6,
+                firing_deg: [0.0, 480.0, 240.0, 600.0, 120.0, 360.0], // 1-5-3-6-2-4 (manual)
+            ),
+        ],
+        gearbox: (
+            ratios: [4.03, 2.37, 1.5, 1.0, 0.76], // manual
+            reverse: 3.76, // manual
+            final_drive: 3.31, // manual
+            efficiency_indirect: 0.92, efficiency_direct: 0.95, // assumed
+            direct_gear: 4,
+            spin_loss: 0.05,
+            clutch_capacity: 450.0,
+            auto_clutch: true,
+            launch_bite_rpm: 800.0, launch_full_rpm: 1800.0, drive_lo_rpm: 650.0, drive_hi_rpm: 900.0,
+            sync_rpm: 100.0, takeup_slip_rpm: 1200.0,
+            lsd_preload: 0.0, lsd_ramp: 0.0, lsd_ramp_coast: 0.0, lsd_viscous: 0.0, lsd_viscous_max: 0.0,
+            constraint_tau: 0.004,
+            upshift_cut: 0.25, downshift_neutral: 0.15, engage_time: 0.25, auto_blip: true, upshift_sync_cut: 0.5,
+            wheel_inertia_front: 2.3, wheel_inertia_rear: 2.3,
+            crash_box: None,
+        ),
+        drive: (
+            crank_axis: (-1.0, 0.0, 0.0),
+            engine_mounts: ["EM_r", "EM_l", "GB_r", "GB_l"],
+            driven_axle: Rear,
+            drive: (diff: Open, mount: Axle),
+            transfer: (
+                drive: (diff: Open, mount: Axle),
+                ratio: 1.0, // both final drives 3.31 (manual)
+                final_drive: 3.31,
+                input_axis: (-1.0, 0.0, 0.0),
+                shaft_inertia: 0.1,
+                freewheel_hubs: false,
+                engaged: false,
+                low_range: (
+                    ratio: 2.6, // manual
+                    efficiency: 0.97, // assumed: two more spur meshes at about 1.5 % each
+                ),
+            ),
+        ),
+        brakes: (front_max: 1800.0, rear_max: 800.0, handbrake_max: 900.0, handbrake_axle: Rear),
+        aero: (rho: 1.225, cda: 1.2, cla_front: 0.0, cla_rear: 0.0, centre_of_pressure: (0.0, 0.9, 0.0)),
+        steering: (
+            // The drop arm's 0.168 m through 25.33 degrees each way, for the lock above (derived): 2.46 turns of the
+            // steering wheel from lock to lock at 17.5:1.
+            rack_travel: 0.0742845,
+            rack_per_rad: 0.0096, // 0.168 / 17.5 (manual)
+            tau: 0.03,
+            // The usual size of such a pump's help (estimate): it does the last three quarters of the work of turning
+            // the wheels at rest.
+            assist: (max: 25.0, full_at: 6.0),
+        ),
+    ),
+)

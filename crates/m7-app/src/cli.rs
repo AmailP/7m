@@ -1,6 +1,6 @@
 //! The command line: one list of every option, `all()`: the game's own in the table
 //! `OPTIONS`, and the cars' option flags (`--paint`, `--tyres`, ...) from the cars'
-//! descriptors (`cars::options::Flag`: a car's flag, its value names, its help lines and
+//! files (`cars::options::Flag`: a car's flag, its value names, its help lines and
 //! its example are written with the car, never here). The same list checks the arguments
 //! before the game starts (`check`: an unknown option, a missing value or a bad value is
 //! an error, never ignored) and writes `--help` (`help_text`), so the two cannot drift
@@ -11,7 +11,7 @@
 //! name, a road scene's file) are made when the world is built, in `main`, and fail the
 //! same way (`fail`).
 
-use crate::cars::options::{self, Flag};
+use crate::cars::options;
 use crate::cars::CarKind;
 use crate::scene::SceneId;
 
@@ -176,7 +176,7 @@ fn scene_sizes() -> Vec<String> {
 }
 
 pub fn car_names() -> Vec<String> {
-    CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
+    CarKind::all().map(|k| k.key().to_string()).collect()
 }
 pub fn scene_names() -> Vec<String> {
     SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
@@ -217,8 +217,7 @@ fn view_counts() -> Vec<String> {
     (1..=crate::views::MAX).map(|n| n.to_string()).collect()
 }
 fn vehicle_names() -> Vec<String> {
-    crate::vehicles::VehicleKind::ALL
-        .iter()
+    crate::vehicles::VehicleKind::all()
         .map(|k| k.name().to_string())
         .collect()
 }
@@ -328,10 +327,14 @@ fn at_values() -> String {
 
 fn setup_values() -> String {
     let dir = crate::control::default_setups_dir();
-    CarKind::ALL
-        .iter()
+    CarKind::all()
         .map(|k| {
-            let names = crate::control::setup_names_for(&dir, *k);
+            // (One that comes with the car with what it is for, as the car's file has it.)
+            let told = |n: &String| match k.game().setups.iter().find(|s| s.name == *n) {
+                Some(s) if !s.about.is_empty() => format!("{n} ({})", s.about),
+                _ => n.clone(),
+            };
+            let names: Vec<String> = crate::control::setup_names_for(&dir, k).iter().map(told).collect();
             format!(
                 "{}: {}",
                 k.key(),
@@ -366,7 +369,7 @@ fn scene_values() -> String {
 }
 
 /// Every option the game reads, bar the cars' option flags (`all` adds those from the
-/// cars' descriptors). Add a new option here, with its check and example: the help and the
+/// cars' files). Add a new option here, with its check and example: the help and the
 /// checks follow, and a test fails for an option read in the code but missing from `all`.
 pub static OPTIONS: &[Opt] = &[
     // --- where and how to start
@@ -377,10 +380,10 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Start,
         about: "Drive this car this run (not saved).",
         values: || car_names().join(", "),
-        default: "the car last chosen in the game (car.json); la Scheggia in screenshot and bench runs",
+        default: "the car last chosen in the game (car.json); {first} in screenshot and bench runs",
         needs: None,
         check: |v| one_of(v, &car_names(), CarKind::parse(v).is_some()),
-        example: "--car piera",
+        example: "--car {car}",
     },
     Opt {
         name: "--scene",
@@ -434,13 +437,12 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("NAME"),
         group: Group::Start,
-        about: "Start on a saved setup of this car, or a built-in one (la Scheggia's road: for\n\
-                the real roads and keyboard driving; drift: more lock and caster for slides).",
+        about: "Start on a saved setup of this car, or on one that comes with it.",
         values: setup_values,
         default: "the car's default setup",
         needs: None,
         check: not_empty,
-        example: "--setup drift",
+        example: "--setup my-setup",
     },
     Opt {
         name: "--driver",
@@ -768,7 +770,7 @@ pub static OPTIONS: &[Opt] = &[
                 Some(x) => Err(format!("'{x}' is not body")),
             }
         },
-        example: "--show-vehicle berta,ivory --orbit 30,15,8",
+        example: "--show-vehicle {parked},ivory --orbit 30,15,8",
     },
     Opt {
         name: "--models",
@@ -784,13 +786,13 @@ pub static OPTIONS: &[Opt] = &[
                 model in it. The environment variable M7_MODELS=DIR does the same. Desktop\n\
                 only.",
         values: || {
-            let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
+            let cars = car_names().join(", ");
             format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))
         },
         default: "",
         needs: None,
         check: not_empty,
-        example: "--models my-models --show-vehicle paciosa,mustard --orbit 30,15,8",
+        example: "--models my-models --show-vehicle {parked},mustard --orbit 30,15,8",
     },
     Opt {
         name: "--overrides",
@@ -889,7 +891,7 @@ pub static OPTIONS: &[Opt] = &[
             let names: Vec<String> = crate::results_demo::NAMES.map(String::from).to_vec();
             one_of(v, &names, crate::results_demo::parse(v).is_some())
         },
-        example: "--car piera --at yard-park --results-demo yard --screenshot card.png --size 1600x900",
+        example: "--car {car} --at yard-park --results-demo yard --screenshot card.png --size 1600x900",
     },
     Opt {
         name: "--control",
@@ -962,12 +964,12 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("FILE.png"),
         group: Group::Shots,
         about: "Render offscreen, save a PNG and exit. Set M7_SNAPSHOT_AT_FRAME=999999 to keep\n\
-                the window hidden. The car is la Scheggia unless --car; nothing is saved.",
+                the window hidden. The car is {first} unless --car; nothing is saved.",
         values: none,
         default: "",
         needs: None,
         check: not_empty,
-        example: "--screenshot out.png --car piera --camera cockpit",
+        example: "--screenshot out.png --car {car} --camera cockpit",
     },
     Opt {
         name: "--shots",
@@ -1239,45 +1241,29 @@ pub static OPTIONS: &[Opt] = &[
     },
     // --- tools
     Opt {
-        name: "--export-vehicle",
-        short: None,
-        takes: Takes::ValueAndFile("KIND[,COLOUR]", "OUT.glb"),
-        group: Group::Tools,
-        about: "Write a parked vehicle's model to OUT.glb (glTF binary, which Blender opens): its\n\
-                body, glass and wheels as nodes, its colours as materials. COLOUR is a palette\n\
-                name (pastel_blue, red, ...) or number. No window.",
-        values: || vehicle_names().join(", "),
-        default: "",
-        needs: None,
-        check: |v| {
-            crate::vehicles::parse_show(v)?;
-            match v.split(',').nth(2) {
-                None => Ok(()),
-                Some(x) => Err(format!("'{x}' after the colour")),
-            }
-        },
-        example: "--export-vehicle paciosa,mustard paciosa.glb",
-    },
-    Opt {
         name: "--export-car",
         short: None,
         takes: Takes::ValueAndFile("NAME", "OUT.glb"),
         group: Group::Tools,
         about: "Write a car's own file to OUT.glb, as the game has it: every part a node with its\n\
-                pivot, the cabin included, and the driver's view as a camera. No window.",
-        values: || car_names().join(", "),
+                pivot, the cabin included, and the driver's view as a camera. A vehicle that is\n\
+                only parked has its body, glass and wheels. No window.",
+        values: || crate::model_files::names().join(", "),
         default: "",
         needs: None,
-        check: |v| one_of(v, &car_names(), CarKind::parse(v).is_some()),
-        example: "--export-car paciosa paciosa.glb",
+        check: |v| {
+            let names = crate::model_files::names();
+            one_of(v, &names, names.iter().any(|n| n == v))
+        },
+        example: "--export-car {car} {car}.glb",
     },
     Opt {
         name: "--export-models",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Write every model: DIR/parked/KIND.glb for each parked vehicle (the first palette\n\
-                colour) and DIR/cars/NAME.glb for each car. Folders are made as needed; files\n\
+        about: "Write every model: DIR/cars/NAME.glb for each car and DIR/parked/NAME.glb for\n\
+                each vehicle that is only parked. Folders are made as needed; files\n\
                 of these names are written again, others stay. No window.",
         values: none,
         default: "",
@@ -1561,7 +1547,7 @@ pub struct Listed {
     pub default: String,
     pub needs: Option<&'static str>,
     pub example: String,
-    /// The table's entry; None: a flag of the cars' options, read from their descriptors.
+    /// The table's entry; None: a flag of the cars' options, read from their files.
     fixed: Option<&'static Opt>,
 }
 
@@ -1576,6 +1562,20 @@ fn joined(values: impl Iterator<Item = &'static str>, with: &str) -> String {
     seen.join(with)
 }
 
+/// The car of the examples: one that is not driven anyway, if the run has a second.
+fn an_example_car() -> &'static str {
+    CarKind::all().nth(1).unwrap_or_default().key()
+}
+
+/// A text of `OPTIONS` with this run's cars in it: `{first}` the car driven where none is chosen,
+/// `{car}` a car's key, `{parked}` a parked vehicle's.
+fn filled(text: &str) -> String {
+    let parked = crate::vehicles::VehicleKind::all().next().map_or("KIND", |k| k.name());
+    text.replace("{first}", CarKind::default().label())
+        .replace("{car}", an_example_car())
+        .replace("{parked}", parked)
+}
+
 impl Listed {
     fn fixed(o: &'static Opt) -> Listed {
         Listed {
@@ -1583,31 +1583,31 @@ impl Listed {
             short: o.short,
             takes: o.takes,
             group: o.group,
-            about: o.about.to_string(),
-            default: o.default.to_string(),
+            about: filled(o.about),
+            default: filled(o.default),
             needs: o.needs,
-            example: o.example.to_string(),
+            example: filled(o.example),
             fixed: Some(o),
         }
     }
 
     /// The cars' option flag `name`: what each car that has it says about it, in the
-    /// table's order (one car: its own words as they are).
+    /// cars' order (one car: its own words as they are).
     fn flag(name: &'static str) -> Listed {
         let owners = options::flag_owners(name);
-        let help = || owners.iter().map(|(_, f)| f.help());
+        let help = || owners.iter().map(|(.., f)| f);
         Listed {
             name,
             short: None,
-            takes: match owners[0].1 {
-                Flag::Value { value, .. } => Takes::Value(value),
-                Flag::Switch { .. } => Takes::Nothing,
+            takes: match &owners[0].2.value {
+                Some(value) => Takes::Value(value),
+                None => Takes::Nothing,
             },
             group: Group::Car,
-            about: joined(help().map(|h| h.about), "\n"),
-            default: joined(help().map(|h| h.default), "; "),
+            about: joined(help().map(|h| h.about.as_str()), "\n"),
+            default: joined(help().map(|h| h.default.as_str()), "; "),
             needs: None,
-            example: help().next().map_or("", |h| h.example).to_string(),
+            example: owners[0].2.example.clone(),
             fixed: None,
         }
     }
@@ -1616,10 +1616,8 @@ impl Listed {
     fn flag_values(&self) -> Vec<(CarKind, Vec<String>)> {
         options::flag_owners(self.name)
             .into_iter()
-            .filter_map(|(k, f)| match f {
-                Flag::Value { names, .. } => Some((k, names(k))),
-                Flag::Switch { .. } => None,
-            })
+            .filter(|(.., f)| f.value.is_some())
+            .map(|(k, o, _)| (k, o.flag_values(k)))
             .collect()
     }
 
@@ -1649,7 +1647,7 @@ impl Listed {
         }
         let taken = options::flag_owners(self.name)
             .iter()
-            .any(|(_, f)| matches!(f, Flag::Value { parse, .. } if parse(v).is_some()));
+            .any(|(k, o, f)| f.value.is_some() && o.parse(*k, v).is_some());
         let per_car = self.flag_values();
         match per_car.as_slice() {
             [(_, names)] => one_of(v, names, taken),
@@ -1682,6 +1680,11 @@ pub fn all() -> &'static [Listed] {
 /// Options whose values `--help` reads from files (the baked scenes, the setups folder):
 /// a missing value's message does not read them.
 const LISTED_FROM_FILES: [&str; 3] = ["--at", "--setup", "--scene"];
+
+/// Whether `name` is one of the game's own options, which a car's cannot take.
+pub fn is_the_games(name: &str) -> bool {
+    OPTIONS.iter().any(|o| o.name == name)
+}
 
 /// The option called `name` (long or short form).
 pub fn find(name: &str) -> Option<&'static Listed> {
@@ -1841,7 +1844,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
     if let (Some(export), Some(flag)) = (export, seen.iter().find(|n| flags.contains(n))) {
         return Err(Wrong(format!(
             "{flag} does not work with {export}: cars are written as their files in the \
-             game are (--export-vehicle takes a colour: paciosa,mustard)"
+             game are"
         )));
     }
     if let (Some(export), true) = (export, seen.contains(&"--models")) {
@@ -1891,10 +1894,11 @@ pub fn help_text() -> String {
          \n\
          With no options 7m opens the game window in the parking lot with the car last\n\
          chosen. Options apply to this run only; the game saves only what is chosen in it.\n\
-         Every option is written in full, its value after a space (--car piera).\n\
+         Every option is written in full, its value after a space (--car {}).\n\
          An unknown option, a missing value or a wrong value stops 7m with a message on\n\
          standard error and exit status 2.\n",
-        env!("CARGO_PKG_VERSION")
+        env!("CARGO_PKG_VERSION"),
+        an_example_car()
     );
     for g in Group::ALL {
         out += &format!("\n{}\n", g.title());
@@ -2005,34 +2009,34 @@ mod tests {
     /// the words its car gives it; cars that share a flag agree on whether it takes a
     /// value.
     #[test]
-    fn the_cars_flags_come_from_their_descriptors() {
+    fn the_cars_flags_come_from_their_files() {
         for kind in CarKind::ALL {
-            for (_, flag) in options::flags(kind) {
-                let o = find(flag.name()).expect("a car's flag is listed");
-                assert_eq!(o.group, Group::Car, "{}", flag.name());
-                assert!(o.about.contains(flag.help().about), "{}", flag.name());
+            for (_, option, flag) in options::flags(kind) {
+                let name = flag.name.as_str();
+                let o = find(name).expect("a car's flag is listed");
+                assert_eq!(o.group, Group::Car, "{name}");
+                assert!(o.about.contains(&flag.about), "{name}");
                 assert_eq!(
-                    matches!(flag, Flag::Value { .. }),
+                    flag.value.is_some(),
                     o.takes != Takes::Nothing,
-                    "{}: the cars that share it differ on its value",
-                    flag.name()
+                    "{name}: the cars that share it differ on its value"
                 );
-                if let Flag::Value { names, parse, .. } = flag {
-                    for n in names(kind) {
-                        assert!(parse(&n).is_some(), "{} {n}", flag.name());
-                        assert!(o.check(&n).is_ok(), "{} {n}", flag.name());
+                if flag.value.is_some() {
+                    for n in option.flag_values(kind) {
+                        assert!(option.parse(kind, &n).is_some(), "{name} {n}");
+                        assert!(o.check(&n).is_ok(), "{name} {n}");
                     }
-                    assert!(o.check("no-such-value").is_err(), "{}", flag.name());
+                    assert!(o.check("no-such-value").is_err(), "{name}");
                 }
                 // (the car's own example passes the whole check)
-                let ex: Vec<&str> = flag.help().example.split_whitespace().collect();
-                assert!(ex.contains(&flag.name()));
-                assert_eq!(check(&args(&ex)), Ok(()), "{}", flag.help().example);
+                let ex: Vec<&str> = flag.example.split_whitespace().collect();
+                assert!(ex.contains(&name));
+                assert_eq!(check(&args(&ex)), Ok(()), "{}", flag.example);
                 assert_eq!(
                     options::check_args(&args(&ex), kind),
                     Ok(()),
                     "{}",
-                    flag.help().example
+                    flag.example
                 );
             }
         }
@@ -2252,10 +2256,6 @@ mod tests {
         assert!(m.contains("not a port number"), "{m}");
         let m = wrong(&["--show-vehicle", "bus"]);
         assert!(m.contains("unknown vehicle 'bus'"), "{m}");
-        let m = wrong(&["--export-vehicle", "bus", "bus.glb"]);
-        assert!(m.contains("unknown vehicle 'bus'"), "{m}");
-        let m = wrong(&["--export-vehicle", "berta,ivory,body", "berta.glb"]);
-        assert!(m.contains("'body' after the colour"), "{m}");
         let m = wrong(&["--export-car", "tram", "tram.glb"]);
         assert!(m.contains("'tram' is not one of: scheggia"), "{m}");
         let m = wrong(&["--export-car"]);
@@ -2336,7 +2336,7 @@ mod tests {
             value_and_file(&e, "--export-car"),
             Some(("bus".into(), "out/bus.glb".into()))
         );
-        assert_eq!(value_and_file(&e, "--export-vehicle"), None);
+        assert_eq!(check(&args(&["--export-car", "berta", "berta.glb"])), Ok(()));
         assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, None, Where::Lane))));
         assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, Some(90.0), Where::Free))));
         assert_eq!(at_coords("1,2,through"), Some(Ok((1.0, 2.0, None, Where::Through))));

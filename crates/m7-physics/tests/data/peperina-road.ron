@@ -1,0 +1,697 @@
+// The road car la Peperina, the cup hatchback, is made from, as sold, with a 75 kg driver: for the tests
+// alone, against its published road figures. Not a car of the game.
+//
+// A figure without a note is the one of assets/cars/peperina/car.ron, whose notes say what it is based on,
+// what the words database, launch, guide, estimate and assumed mean, and how the race car's differing figures
+// come from these.
+//
+// Kerb mass 1025 kg, five-door 1.6, taken with a full 42 l tank (database; the fuel state is assumed). 0-100
+// km/h 10.9 s (maker's, database), 12.69 s (launch, measured, saloon); top speed 178-180 km/h (database;
+// launch); turning circle 10.3 m (database); braking distance: none found.
+(
+    format: 1,
+    physics: (
+        wheelbase: 2.446, // database
+        track_front: 1.434, // database
+        track_rear: 1.378, // database
+        chassis: (
+            // Estimates from the dimensions and the usual layout of the kind.
+            nodes: [
+                ("FB", (1.85, 0.33, 0.48)), // front crossmember / bumper mount
+                ("FT", (1.8, 0.72, 0.5)), // front panel top
+                ("RL", (1.223, 0.33, 0.45)), // front rail under the strut tower
+                ("ST", (1.2, 0.76, 0.5465)), // strut top mount
+                ("AF", (1.33, 0.19, 0.33)), // lower arm front pivot (subframe)
+                ("AR", (1.0, 0.2, 0.35)), // lower arm rear pivot (subframe)
+                ("RK", (1.09, 0.25, 0.2)), // steering rack mount
+                ("EM", (1.25, 0.56, 0.43)), // engine / gearbox mount on the rail
+                ("BB", (0.78, 0.23, 0.74)), // sill front
+                ("BT", (0.78, 0.88, 0.66)), // scuttle
+                ("TF", (0.78, 0.23, 0.0)), // floor front centre
+                ("SC", (0.78, 0.88, 0.0)), // scuttle centre
+                ("AP", (0.3, 1.33, 0.62)), // A pillar top
+                ("RF", (0.3, 1.397, 0.0)), // roof front centre
+                ("AM", (0.78, 0.62, 0.72)), // hinge pillar at the door hinges
+                ("SB", (-0.25, 0.23, 0.74)), // sill at the B pillar
+                ("BM", (-0.25, 0.88, 0.7)), // B pillar at the waist
+                ("BP", (-0.25, 1.36, 0.64)), // B pillar top
+                ("RM", (-0.25, 1.397, 0.0)),
+                ("TM", (-0.25, 0.23, 0.0)), // floor centre under the seats
+                ("SR", (-0.7, 0.26, 0.72)), // sill end, arch front
+                ("WU", (-0.7, 0.25, 0.0)), // rear floor crossmember centre
+                ("TB", (-0.773, 0.3, 0.56)), // twist-beam bush bracket, 450 mm ahead of the wheel centre
+                ("SP", (-1.133, 0.5, 0.56)), // rear spring top (side member)
+                ("WA", (-1.2, 0.72, 0.65)), // rear arch top
+                ("CP", (-1.2, 1.33, 0.62)), // C pillar top
+                ("RR", (-1.2, 1.38, 0.0)),
+                ("DT", (-1.32, 0.62, 0.56)), // rear damper top
+                ("RN", (-1.55, 0.38, 0.52)), // rear rail end
+                ("RC", (-1.55, 0.38, 0.0)), // rear crossmember centre
+                ("RB", (-1.8, 0.4, 0.64)), // rear panel bottom
+                ("RT", (-1.7, 1.25, 0.58)), // tailgate header
+                ("RE", (-1.7, 1.3, 0.0)),
+            ],
+            members: [
+                Pair("FB", "FT", Main),
+                Cross("FB", "FB", Main),
+                Cross("FT", "FT", Secondary),
+                Pair("FB", "RL", Main),
+                Pair("FT", "ST", Main),
+                Pair("FT", "EM", Main),
+                Pair("RL", "ST", Main),
+                Pair("RL", "EM", Main),
+                Pair("EM", "ST", Main),
+                Pair("RL", "AF", Secondary),
+                Pair("AF", "AR", Main),
+                Pair("FB", "AF", Secondary),
+                Cross("AF", "AF", Main),
+                Cross("AR", "AR", Main),
+                Pair("RL", "AR", Secondary),
+                Pair("RK", "AR", Secondary),
+                Cross("RK", "RK", Secondary),
+                Pair("RL", "BB", Main),
+                Pair("AR", "BB", Main),
+                Pair("ST", "BT", Secondary),
+                Pair("EM", "BT", Secondary),
+                Pair("BB", "AM", Secondary),
+                Pair("AM", "BT", Secondary),
+                Pair("BT", "SC", Secondary),
+                Pair("BB", "TF", Main),
+                Pair("TF", "SC", Secondary),
+                Pair("RK", "BT", Secondary),
+                Pair("BT", "AP", Main),
+                Pair("AP", "RF", Secondary),
+                Pair("AP", "BP", Secondary),
+                Pair("BP", "RM", Secondary),
+                Pair("RF", "RM", Secondary),
+                Pair("BP", "CP", Secondary),
+                Pair("CP", "RR", Secondary),
+                Pair("RM", "RR", Secondary),
+                Pair("CP", "RT", Secondary),
+                Pair("RT", "RE", Secondary),
+                Pair("RR", "RE", Secondary),
+                Pair("BB", "SB", Main),
+                Pair("SB", "SR", Main),
+                Pair("SB", "BM", Main),
+                Pair("BM", "BP", Main),
+                Pair("TF", "TM", Main),
+                Pair("TM", "WU", Main),
+                Pair("SB", "TM", Main),
+                Pair("SR", "WU", Main),
+                Pair("SR", "TB", Main),
+                Pair("TB", "WU", Secondary),
+                Pair("SR", "WA", Secondary),
+                Pair("TB", "WA", Secondary),
+                Pair("TB", "SP", Main),
+                Pair("SP", "WA", Secondary),
+                Pair("WA", "CP", Main),
+                Pair("WA", "DT", Secondary),
+                Pair("SP", "DT", Secondary),
+                Pair("SP", "RN", Main),
+                Pair("DT", "RN", Secondary),
+                Pair("DT", "RB", Secondary),
+                Pair("RN", "RB", Main),
+                Pair("RN", "RC", Main),
+                Pair("RB", "RT", Secondary),
+                Pair("WA", "RT", Secondary),
+                Cross("RB", "RB", Main),
+                Cross("WA", "WA", Secondary),
+                Cross("SP", "SP", Secondary),
+            ],
+            // Steel panels, in shear.
+            panels: [
+                ("BB", "SB", "TM", "TF"), // front floor
+                ("SB", "SR", "WU", "TM"), // rear floor
+                ("TB", "RN", "RC", "WU"), // boot floor
+                ("BB", "BT", "SC", "TF"), // bulkhead
+                ("RL", "ST", "BT", "BB"), // inner wing / apron
+                ("FB", "FT", "ST", "RL"), // front apron
+                ("AP", "BP", "RM", "RF"), // roof front
+                ("BP", "CP", "RR", "RM"), // roof middle
+                ("CP", "RT", "RE", "RR"), // roof rear
+                ("SR", "WA", "CP", "BP"), // rear quarter
+                ("TB", "SP", "WA", "SR"), // rear arch
+                ("RN", "RB", "RT", "DT"), // rear corner
+            ],
+            // Sized to a torsional stiffness of about 9000 Nm/deg (assumed: no figure found; usual for a late-1990s
+            // steel supermini). The model gives 9400.
+            sections: (
+                steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                main_size: 0.055,
+                main_wall: 0.0011,
+                secondary_size: 0.038,
+                secondary_wall: 0.0008,
+                panel_thickness: 0.0002,
+            ),
+            // The sprung masses, item by item [kg]: estimates from typical component masses of the class. Beside an
+            // item's first line: its mass and the shares its nodes take. The race car has the items down to the
+            // bumper skins too.
+            masses: [
+                // 112 kg: 0.4, 0.25, 0.35
+                At("EM_r", 44.800000000000004, "engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil"),
+                Both("AF", 28.0, "engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil"),
+                Both("AR", 39.199999999999996, "engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil"),
+                At("EM_l", 22.8, "gearbox and final drive with oil"), // 38 kg: 0.6, 0.4
+                Both("AR", 15.200000000000001, "gearbox and final drive with oil"),
+                Both("EM", 3.5999999999999996, "engine and gearbox mounts and brackets"), // 6 kg: 0.6, 0.4
+                Both("AR", 2.4000000000000004, "engine and gearbox mounts and brackets"),
+                Both("FB", 9.0, "radiator, fan, coolant"),
+                Both("FT", 16.0, "bonnet, wings, headlamps"),
+                Both("RT", 9.0, "tailgate with glass"), // 15 kg: 0.6, 0.4
+                Both("RB", 6.0, "tailgate with glass"),
+                Both("AM", 18.0, "front doors: skins, glass, winders, locks (no cards)"), // 36 kg: 0.5, 0.3, 0.1, 0.1
+                Both("BM", 10.799999999999999, "front doors: skins, glass, winders, locks (no cards)"),
+                Both("BB", 3.6, "front doors: skins, glass, winders, locks (no cards)"),
+                Both("SB", 3.6, "front doors: skins, glass, winders, locks (no cards)"),
+                Both("BM", 11.600000000000001, "rear doors: skins, glass, winders, locks (no cards)"), // 29 kg: 0.4, 0.2, 0.3, 0.1
+                Both("SR", 5.800000000000001, "rear doors: skins, glass, winders, locks (no cards)"),
+                Both("WA", 8.7, "rear doors: skins, glass, winders, locks (no cards)"),
+                Both("SB", 2.9000000000000004, "rear doors: skins, glass, winders, locks (no cards)"),
+                Both("BT", 13.0, "windscreen, wipers"),
+                Both("SC", 8.4, "dashboard moulding, cross beam, instruments"), // 14 kg: 0.6, 0.4
+                Both("BT", 5.6000000000000005, "dashboard moulding, cross beam, instruments"),
+                Both("RK", 8.0, "steering column and rack"),
+                Both("SR", 3.2, "fuel tank (empty), pump, lines"), // 8 kg: 0.4, 0.6
+                Both("WU", 4.8, "fuel tank (empty), pump, lines"),
+                Both("BT", 7.0, "brake servo, master cylinder, pedals"),
+                Both("TM", 3.2, "brake and fuel pipes, cables, gear linkage, clips"), // 8 kg: 0.4, 0.3, 0.3
+                Both("SB", 2.4, "brake and fuel pipes, cables, gear linkage, clips"),
+                Both("BT", 2.4, "brake and fuel pipes, cables, gear linkage, clips"),
+                Both("FB", 3.0, "lights, washer, horn"), // 10 kg: 0.3, 0.3, 0.4
+                Both("RB", 3.0, "lights, washer, horn"),
+                Both("SB", 4.0, "lights, washer, horn"),
+                Both("AF", 7.0, "front subframe"), // 14 kg: 0.5, 0.5
+                Both("AR", 7.0, "front subframe"),
+                Both("SC", 4.800000000000001, "main loom, engine computer, fuse box"), // 12 kg: 0.4, 0.3, 0.3
+                Both("EM", 3.5999999999999996, "main loom, engine computer, fuse box"),
+                Both("SB", 3.5999999999999996, "main loom, engine computer, fuse box"),
+                At("EM_r", 4.2, "engine oil top-up, brake and clutch fluid, washer fluid"), // 7 kg: 0.6, 0.4
+                Both("FT", 2.8000000000000003, "engine oil top-up, brake and clutch fluid, washer fluid"),
+                Both("BM", 2.4, "mirrors, handles"), // 4 kg: 0.6, 0.4
+                Both("AM", 1.6, "mirrors, handles"),
+                Both("CP", 3.0, "rear quarter glass, rear lamps"), // 6 kg: 0.5, 0.5
+                Both("RT", 3.0, "rear quarter glass, rear lamps"),
+                Both("FB", 2.8000000000000003, "undertray, splash and heat shields, wheel-arch liners"), // 7 kg: 0.4, 0.3, 0.3
+                Both("TM", 2.1, "undertray, splash and heat shields, wheel-arch liners"),
+                Both("WA", 2.1, "undertray, splash and heat shields, wheel-arch liners"),
+                Both("FB", 3.3000000000000003, "bumper skins and mounts"), // 6 kg: 0.55, 0.45
+                Both("RB", 2.7, "bumper skins and mounts"),
+                // In the road car only: taken out for racing.
+                Both("TM", 7.0, "exhaust system"), // 14 kg: 0.5, 0.5
+                Both("RN", 7.0, "exhaust system"),
+                Both("FB", 4.0, "front bumper beam and foam"),
+                Both("RB", 3.0, "rear bumper beam and foam"),
+                At("FT_l", 14.0, "battery (production)"),
+                At("SB_r", 6.800000000000001, "passenger seat"), // 17 kg: 0.4, 0.3, 0.3
+                Both("TM", 5.1, "passenger seat"),
+                At("BM_r", 5.1, "passenger seat"),
+                At("SB_l", 6.800000000000001, "driver\'s seat (production)"), // 17 kg: 0.4, 0.3, 0.3
+                Both("TM", 5.1, "driver\'s seat (production)"),
+                At("BM_l", 5.1, "driver\'s seat (production)"),
+                Both("SR", 6.4, "rear bench"), // 16 kg: 0.4, 0.3, 0.3
+                Both("WU", 4.8, "rear bench"),
+                Both("WA", 4.8, "rear bench"),
+                Both("BM", 2.4, "seat belts"), // 4 kg: 0.6, 0.4
+                Both("TM", 1.6, "seat belts"),
+                Both("TF", 3.0, "carpets and underlay"), // 10 kg: 0.3, 0.4, 0.3
+                Both("TM", 4.0, "carpets and underlay"),
+                Both("WU", 3.0, "carpets and underlay"),
+                Both("BP", 1.5, "headlining"), // 3 kg: 0.5, 0.5
+                Both("CP", 1.5, "headlining"),
+                Both("BM", 4.2, "door cards"), // 7 kg: 0.6, 0.2, 0.2
+                Both("AM", 1.4000000000000001, "door cards"),
+                Both("WA", 1.4000000000000001, "door cards"),
+                Both("SR", 2.6999999999999997, "pillar and boot trims, parcel shelf"), // 9 kg: 0.3, 0.3, 0.2, 0.2
+                Both("CP", 2.6999999999999997, "pillar and boot trims, parcel shelf"),
+                Both("RT", 1.8, "pillar and boot trims, parcel shelf"),
+                Both("BP", 1.8, "pillar and boot trims, parcel shelf"),
+                Both("TF", 4.2, "sound deadening: bitumen pads, bulkhead and bonnet insulation"), // 14 kg: 0.3, 0.3, 0.2, 0.2
+                Both("TM", 4.2, "sound deadening: bitumen pads, bulkhead and bonnet insulation"),
+                Both("WU", 2.8000000000000003, "sound deadening: bitumen pads, bulkhead and bonnet insulation"),
+                Both("BT", 2.8000000000000003, "sound deadening: bitumen pads, bulkhead and bonnet insulation"),
+                Both("RC", 9.0, "spare wheel, jack, tools"), // 15 kg: 0.6, 0.4
+                Both("RN", 6.0, "spare wheel, jack, tools"),
+                At("EM_r", 3.5, "power steering pump, reservoir, lines"), // 7 kg: 0.5, 0.5
+                Both("RK", 3.5, "power steering pump, reservoir, lines"),
+                Both("SC", 7.0, "heater, blower and ducts"),
+                Both("SC", 3.0, "airbag steering wheel"),
+                Both("SR", 10.85, "fuel, full 42 l"), // 31 kg: 0.35, 0.65
+                Both("WU", 20.150000000000002, "fuel, full 42 l"),
+                Driver,
+                // Spread over the shell's nodes, in the shares the race car's file gives: the body shell's
+                // non-structural share, 139.87 kg: the body in white, 240 kg (assumed), less the 100.13 kg of steel
+                // in the beam model's members and panels; and the remainder, 65 kg: the published kerb mass (1025)
+                // and the driver (75) less the items above, the body in white and the unsprung masses (2 x 37 and 2 x
+                // 33). Nothing says what it is.
+                Both("FB", 6.993294083561015, "body shell (non-structural share)"),
+                Both("FB", 3.25, "remainder to the published kerb mass"),
+                Both("FT", 8.391952900273216, "body shell (non-structural share)"),
+                Both("FT", 3.9, "remainder to the published kerb mass"),
+                Both("RL", 9.79061171698542, "body shell (non-structural share)"),
+                Both("RL", 4.550000000000001, "remainder to the published kerb mass"),
+                Both("ST", 6.993294083561015, "body shell (non-structural share)"),
+                Both("ST", 3.25, "remainder to the published kerb mass"),
+                Both("BB", 11.189270533697622, "body shell (non-structural share)"),
+                Both("BB", 5.2, "remainder to the published kerb mass"),
+                Both("BT", 11.189270533697622, "body shell (non-structural share)"),
+                Both("BT", 5.2, "remainder to the published kerb mass"),
+                Both("SB", 11.189270533697622, "body shell (non-structural share)"),
+                Both("SB", 5.2, "remainder to the published kerb mass"),
+                Both("SR", 9.79061171698542, "body shell (non-structural share)"),
+                Both("SR", 4.550000000000001, "remainder to the published kerb mass"),
+                Both("TM", 8.391952900273216, "body shell (non-structural share)"),
+                Both("TM", 3.9, "remainder to the published kerb mass"),
+                Both("TF", 6.993294083561015, "body shell (non-structural share)"),
+                Both("TF", 3.25, "remainder to the published kerb mass"),
+                Both("AP", 5.594635266848811, "body shell (non-structural share)"),
+                Both("AP", 2.6, "remainder to the published kerb mass"),
+                Both("BP", 6.993294083561015, "body shell (non-structural share)"),
+                Both("BP", 3.25, "remainder to the published kerb mass"),
+                Both("CP", 6.993294083561015, "body shell (non-structural share)"),
+                Both("CP", 3.25, "remainder to the published kerb mass"),
+                Both("RT", 5.594635266848811, "body shell (non-structural share)"),
+                Both("RT", 2.6, "remainder to the published kerb mass"),
+                Both("RM", 5.594635266848811, "body shell (non-structural share)"),
+                Both("RM", 2.6, "remainder to the published kerb mass"),
+                Both("TB", 5.594635266848811, "body shell (non-structural share)"),
+                Both("TB", 2.6, "remainder to the published kerb mass"),
+                Both("WA", 6.993294083561015, "body shell (non-structural share)"),
+                Both("WA", 3.25, "remainder to the published kerb mass"),
+                Both("DT", 2.7973176334244054, "body shell (non-structural share)"),
+                Both("DT", 1.3, "remainder to the published kerb mass"),
+                Both("RN", 2.7973176334244054, "body shell (non-structural share)"),
+                Both("RN", 1.3, "remainder to the published kerb mass"),
+            ],
+            // 75 kg (road test), in the shares 0.13, 0.24, 0.03, 0.47, 0.13: mass centre at x -0.085, y 0.586, z
+            // -0.519 m, further outboard than a seat's middle.
+            driver: (
+                seat: Left,
+                label: "road driver",
+                on: [At("SB_l", 9.75), Both("TM", 18.0), Both("TF", 2.25), At("BM_l", 35.25), At("AM_l", 9.75)],
+            ),
+            seats: [Left, Right], // both front seats: it takes a passenger, who is no mass item and not in the remainder
+            torsion_nodes: ("ST", ("SP", "TB")),
+            twist_nodes: ("ST", "SP"),
+            contact: (
+                points: [
+                    ("FB", 0.0),
+                    ("AF", -0.01),
+                    ("BB", 0.0),
+                    ("SB", 0.0),
+                    ("SR", 0.0),
+                    ("TB", -0.03),
+                    ("RN", 0.0),
+                    ("RB", 0.0),
+                    ("FT", 0.0),
+                    ("ST", 0.0),
+                    ("BT", 0.0),
+                    ("AP", 0.0),
+                    ("BP", 0.0),
+                    ("CP", 0.0),
+                    ("RT", 0.0),
+                    ("WA", 0.0),
+                ],
+                skin: [
+                    ("FT", (-0.017, -0.135, 0.225)),
+                    ("FT", (0.192, -0.152, -0.246)),
+                    ("RT", (-0.001, -0.325, 0.183)),
+                    ("FB", (0.103, -0.09, -0.082)),
+                ],
+                k: 300000.0,
+                c: 3000.0,
+                mu: 0.5,
+                v0: 0.05,
+                max: 20000.0,
+            ),
+        ),
+        front: (
+            // The steering axis is laid out to the values usual for front-drive strut cars of the time (the race
+            // car's file has the layout): kingpin inclination 13 deg, scrub radius -5 mm (-2.7 measured at rest),
+            // kingpin offset at the hub 58 mm, caster about 2 deg.
+            suspension: MacPherson(
+                // 1/2 wheelbase; 0.29155 less 19 mm of tyre deflection (2.2-3.4 kN a corner); 1/2 track.
+                wheel_centre: (1.223, 0.27254999999999996, 0.717),
+                lower_ball_joint: (1.223, 0.14, 0.6897),
+                tie_rod_outer: (1.09, 0.25, 0.67),
+                lower_front_node: "AF",
+                lower_rear_node: "AR",
+                rack_node: "RK",
+                tie_rod_inner_offset: (0.0, 0.033, 0.1),
+                top_node: "ST",
+                strut_lower: (1.216, 0.33, 0.6458),
+                spring_seat: (1.2094201466293804, 0.5068335593354031, 0.6049637850185918), // 0.26 m below the top mount on the strut axis (estimate)
+                friction: (mu: 0.06, top_to_guide: 0.2, guide_to_piston: 0.18, v0: 0.01),
+                mass: 37.0,
+                cg: (1.223, 0.27254999999999996, 0.67),
+                inertia: (0.55, 0.55, 0.18),
+            ),
+            static_camber_deg: -0.5, // assumed, usual for the class
+            static_toe_in_deg: 0.0,
+            // Coil sized for a usual ride frequency, about 1.3 Hz (assumed); dampers assumed.
+            springs: (
+                rate: 22000.0,
+                bump_damping: 1100.0,
+                rebound_damping: 2200.0,
+                bump_gap: 0.07,
+                bump_rate: 100000.0,
+                droop_gap: 0.09,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+            anti_roll_bar: 16402.062134618882, // 18 mm (assumed, the production part), worked out as the race car's
+        ),
+        rear: (
+            suspension: TwistBeam(
+                wheel_centre: (-1.223, 0.27254999999999996, 0.689),
+                bush_node: "TB",
+                // The beam 150 mm behind the bushes; 28 mm above its web, which is 300 mm up (estimate).
+                shear_centre: (-0.923, 0.32826923076923076, 0.0),
+                torsion_rate: 1560.2208464622001, // the beam alone, no bar in it
+                bush_radial_rate: 1500000.0,
+                // Coil spring on the arm 90 mm ahead of the wheel centre, under the floor's side member; damper
+                // behind the axle, leaning slightly (estimate).
+                spring_body: (-1.133, 0.235, 0.56),
+                spring_node: "SP",
+                damper_body: (-1.3, 0.23, 0.6),
+                damper_node: "DT",
+                inner_bar: (beam_rate: 1560.2208464622001, length: 1.0),
+                mass: 33.0,
+                cg: (-1.15, 0.272, 0.59),
+                inertia: (0.7, 0.75, 0.25),
+            ),
+            static_camber_deg: -1.0,
+            static_toe_in_deg: 0.1,
+            // Coil sized for a usual ride frequency, about 1.5 Hz (assumed); dampers assumed.
+            springs: (
+                rate: 25000.0,
+                bump_damping: 700.0,
+                rebound_damping: 1400.0,
+                bump_gap: 0.07,
+                bump_rate: 100000.0,
+                droop_gap: 0.09,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+        ),
+        tyres: [
+            (
+                key: "road",
+                name: "175/65 R14 road",
+                front: (
+                    radius: 0.29155,
+                    k_radial: 154448.24751301156,
+                    c_radial: 200.0,
+                    fz0: 3500.0,
+                    cx: 1.4,
+                    mux: 1.05,
+                    mux_load: -0.15,
+                    ex: -1.0,
+                    kx: 18.0,
+                    kx_load: -0.1,
+                    cy: 1.4,
+                    muy: 1.0,
+                    muy_load: -0.15,
+                    ey: -1.0,
+                    ky1: 14.421684737439957,
+                    ky2: 1.7,
+                    camber_thrust: 0.7,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.03,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.011,
+                    carcass_kx: 286363.63636363635,
+                    carcass_ky: 80214.09131831524,
+                    carcass_dx: 1200.0,
+                    carcass_dy: 600.0,
+                    v_low: 0.01,
+                    width: 0.155,
+                    tread_soil: 0.3,
+                    inflation: (
+                        radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.1188223239564556),
+                        grip: (
+                            reference: 2.1,
+                            cornering: 0.22,
+                            cornering_exponent: 0.4,
+                            relaxation: 0.55,
+                            rolling: 0.011,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rear: (
+                    radius: 0.29155,
+                    k_radial: 147093.56906001098,
+                    c_radial: 200.0,
+                    fz0: 3500.0,
+                    cx: 1.4,
+                    mux: 1.05,
+                    mux_load: -0.15,
+                    ex: -1.0,
+                    kx: 18.0,
+                    kx_load: -0.1,
+                    cy: 1.4,
+                    muy: 1.0,
+                    muy_load: -0.15,
+                    ey: -1.0,
+                    ky1: 14.142958854015767,
+                    ky2: 1.7,
+                    camber_thrust: 0.7,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.03,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.011216785239164823,
+                    carcass_kx: 286363.63636363635,
+                    carcass_ky: 78663.8047968159,
+                    carcass_dx: 1200.0,
+                    carcass_dy: 600.0,
+                    v_low: 0.01,
+                    width: 0.155,
+                    tread_soil: 0.3,
+                    inflation: (
+                        radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.1188223239564556),
+                        grip: (
+                            reference: 2.1,
+                            cornering: 0.22,
+                            cornering_exponent: 0.4,
+                            relaxation: 0.55,
+                            rolling: 0.011,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rim: (bottoming: 0.097, k: 1000000.0, c: 3000.0, mu: 0.5, max: 45000.0),
+            ),
+            (
+                key: "slick",
+                name: "slick 20.0x8.0-13",
+                front: (
+                    radius: 0.254,
+                    k_radial: 218753.63856623028,
+                    c_radial: 300.0,
+                    fz0: 3328.8597173122002,
+                    cx: 1.65,
+                    mux: 1.6,
+                    mux_load: -0.2,
+                    ex: -0.2,
+                    kx: 35.0,
+                    kx_load: -0.1,
+                    cy: 1.75,
+                    muy: 1.55,
+                    muy_load: -0.2,
+                    ey: -0.2,
+                    ky1: 29.498900599309003,
+                    ky2: 1.7,
+                    camber_thrust: 0.6,
+                    muy_camber: 2.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.025,
+                    trail_b: 10.0,
+                    rolling_resistance: 0.01588900972122743,
+                    carcass_kx: 728188.0631620438,
+                    carcass_ky: 214570.81394223907,
+                    carcass_dx: 1500.0,
+                    carcass_dy: 800.0,
+                    v_low: 0.01,
+                    width: 0.178,
+                    tread_soil: 0.0,
+                    inflation: (
+                        radial: AirAndCarcass(rate: 218753.6385662303, at: 1.9, carcass: 0.35, air: 0.65),
+                        grip: (
+                            reference: 1.9,
+                            cornering: 0.45,
+                            cornering_exponent: 0.3,
+                            relaxation: 0.4,
+                            rolling: 0.01588900972122743,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rear: (
+                    radius: 0.254,
+                    k_radial: 218753.63856623028,
+                    c_radial: 300.0,
+                    fz0: 3328.8597173122002,
+                    cx: 1.65,
+                    mux: 1.6,
+                    mux_load: -0.2,
+                    ex: -0.2,
+                    kx: 35.0,
+                    kx_load: -0.1,
+                    cy: 1.75,
+                    muy: 1.55,
+                    muy_load: -0.2,
+                    ey: -0.2,
+                    ky1: 29.498900599309003,
+                    ky2: 1.7,
+                    camber_thrust: 0.6,
+                    muy_camber: 2.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.025,
+                    trail_b: 10.0,
+                    rolling_resistance: 0.01588900972122743,
+                    carcass_kx: 728188.0631620438,
+                    carcass_ky: 214570.81394223907,
+                    carcass_dx: 1500.0,
+                    carcass_dy: 800.0,
+                    v_low: 0.01,
+                    width: 0.178,
+                    tread_soil: 0.0,
+                    inflation: (
+                        radial: AirAndCarcass(rate: 218753.6385662303, at: 1.9, carcass: 0.35, air: 0.65),
+                        grip: (
+                            reference: 1.9,
+                            cornering: 0.45,
+                            cornering_exponent: 0.3,
+                            relaxation: 0.4,
+                            rolling: 0.01588900972122743,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rim: (bottoming: 0.07556500000000001, k: 1000000.0, c: 3000.0, mu: 0.5, max: 45000.0),
+            ),
+        ],
+        engines: [
+            (
+                // 95 cv (69.9 kW) at 5500 rpm, 14.1 kgfm (138.3 Nm) (database, launch), 9.5:1. The torque peak's
+                // speed, 4250 rpm, is assumed: the database lists 2250, taken as a misprint (an engine of this kind
+                // peaks at 3500-4500). The curve elsewhere is an estimate (a two-valve engine with a mild cam: broad,
+                // falling about 7 % per 500 rpm above the power peak).
+                id: "1.6r",
+                name: "1.6 eight-valve / 95 cv",
+                wot: [
+                    (0.0, 70.0),
+                    (500.0, 85.0),
+                    (1000.0, 100.0),
+                    (1500.0, 112.0),
+                    (2000.0, 121.0),
+                    (2500.0, 128.0),
+                    (3000.0, 133.0),
+                    (3500.0, 136.5),
+                    (4250.0, 138.3), // published peak (its speed assumed)
+                    (5000.0, 131.0),
+                    (5500.0, 121.4), // published peak power
+                    (6000.0, 110.0),
+                    (6500.0, 96.0),
+                    (7000.0, 80.0),
+                ],
+                friction: (9.6, 0.02, 1.6e-5),
+                inertia: 0.12,
+                idle_rpm: 850.0,
+                idle_base: 0.12,
+                idle_gain: 0.6,
+                idle_max: 0.4,
+                limiter_rpm: 6300.0, // assumed
+                limiter_band: 100.0,
+                manifold_tau: 0.05,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0],
+            ),
+        ],
+        gearbox: (
+            ratios: [3.58, 1.93, 1.28, 0.95, 0.76],
+            reverse: 3.62,
+            final_drive: 3.82,
+            efficiency_indirect: 0.92,
+            efficiency_direct: 0.92,
+            direct_gear: None,
+            spin_loss: 0.03,
+            clutch_capacity: 210.0, // about 1.5 times the peak torque
+            auto_clutch: true,
+            launch_bite_rpm: 1300.0,
+            launch_full_rpm: 2800.0,
+            drive_lo_rpm: 900.0,
+            drive_hi_rpm: 1300.0,
+            sync_rpm: 100.0,
+            takeup_slip_rpm: 1200.0,
+            lsd_preload: 0.0,
+            lsd_ramp: 0.0,
+            lsd_ramp_coast: 0.0,
+            lsd_viscous: 0.0,
+            lsd_viscous_max: 0.0,
+            constraint_tau: 0.004,
+            upshift_cut: 0.25,
+            downshift_neutral: 0.15,
+            engage_time: 0.25,
+            auto_blip: true,
+            upshift_sync_cut: 0.5,
+            // Wheel and tyre, hub, disc or drum, half shaft (estimate).
+            wheel_inertia_front: 0.75,
+            wheel_inertia_rear: 0.68,
+            crash_box: None,
+        ),
+        drive: (
+            crank_axis: (-0.0, -0.0, -1.0),
+            engine_mounts: ["EM_r", "EM_l", "AR_r", "AR_l"],
+            driven_axle: Front,
+            drive: (
+                diff: Open,
+                mount: Body([
+                    "EM_r",
+                    "EM_l",
+                    "AR_r",
+                    "AR_l",
+                ]),
+            ),
+            transfer: None,
+        ),
+        // One line pressure front and rear: the car's load-sensing rear valve is not modelled (the front wheels lock
+        // first anyway).
+        brakes: (
+            front_max: 1914.6247931743778, // 2 mu p A r, mu 0.38 (road organic pads, assumed)
+            rear_max: 476.2458113301278, // shoe factor 2.0 (leading-trailing at mu 0.38, assumed) x p x A x r
+            handbrake_max: 687.9599999999999, // shoe factor 2.0 x shoe force 3822 N x 90 mm, with the production lever, 7 to 1
+            handbrake_axle: Rear,
+        ),
+        aero: (rho: 1.225, cda: 0.6324000000000001, cla_front: 0.06, cla_rear: 0.1, centre_of_pressure: (0.1, 0.6, 0.0)),
+        steering: (rack_travel: 0.0615, rack_per_rad: -0.006525352666767709, tau: 0.03),
+    ),
+)

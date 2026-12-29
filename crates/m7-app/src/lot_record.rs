@@ -332,7 +332,7 @@ fn piece_kind(r: &R, t: u8) -> Result<Kind, String> {
 }
 
 fn vehicle_kind(r: &R, name: &str) -> Result<VehicleKind, String> {
-    match VehicleKind::ALL.into_iter().find(|k| k.name() == name) {
+    match VehicleKind::parse(name) {
         Some(k) => Ok(k),
         None => r.err(format!("vehicle kind {name:?}")),
     }

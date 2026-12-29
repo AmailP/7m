@@ -1,20 +1,21 @@
 //! The car description: [`CarParams`] collects every physical parameter of one car. The
-//! cars themselves are in [`crate::cars`] (`CarParams::scheggia()`).
+//! cars themselves are files, `assets/cars/<key>/car.ron`, read by [`crate::car_file`].
 //!
 //! Coordinates: chassis frame, X forward, Y up, Z right, origin on the ground plane at
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, SteeredLeafAxle, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
+use serde::{Deserialize, Serialize};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
-use crate::occupants::{NoPassengerSeat, Occupants};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
 
 /// Coil-over spring/damper unit with bump and droop stops.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CoilOver {
     /// Spring rate [N/m] (preload is set by the perch so the car sits at design height).
     pub rate: f64,
@@ -30,10 +31,26 @@ pub struct CoilOver {
     pub droop_rate: f64,
     /// Spring perch adjustment [m]: lengthens the spring's free length from the value that
     /// gives design ride height (positive raises that corner).
+    #[serde(default)]
     pub perch_offset: f64,
+    /// Where the coil spring sits on an arm rather than at the wheel or joint `rate` is
+    /// given for: its lever, spring over wheel. `rate` is the spring's own rate times its
+    /// square ([`CoilOver::spring_rate`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lever: Option<f64>,
 }
 
 impl CoilOver {
+    /// The rate of the coil spring itself [N/m].
+    pub fn spring_rate(&self) -> f64 {
+        self.lever.map_or(self.rate, |l| self.rate / l.powi(2))
+    }
+
+    /// Fit a coil spring of this rate [N/m].
+    pub fn set_spring_rate(&mut self, spring: f64) {
+        self.rate = self.lever.map_or(spring, |l| spring * l.powi(2));
+    }
+
     /// Force along the unit, positive pushing the ends apart. `free_length` from the perch.
     pub fn force(&self, free_length: f64, design_length: f64, len: f64, len_rate: f64) -> f64 {
         let spring = (self.rate * (free_length - len)).max(0.0);
@@ -95,20 +112,59 @@ impl CoilOver {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Steering {
-    /// Rack displacement at full steering-wheel lock (`steer = ±1`) [m].
+    /// Rack displacement at full steering-wheel lock (`steer = ±1`) [m]. On an axle with
+    /// steering knuckles (`knuckle`) the "rack" here and below is the drop arm's ball, and its
+    /// displacement the way along its arc: the arm's length times its swing [rad].
     pub rack_travel: f64,
     /// Rack travel per steering-wheel radian [m/rad] (for steering torque). Its sign is
     /// the steering gear's: positive when the rack moves right (+Z) for a right turn of
     /// the steering wheel (steering arms ahead of the axle), negative when it moves left
-    /// (arms behind the axle, rack on the bulkhead side).
+    /// (arms behind the axle, rack on the bulkhead side). With a drop arm: its length over the
+    /// steering box's ratio.
     pub rack_per_rad: f64,
     /// Driver hands/column lag between commanded and actual rack position [s].
     pub tau: f64,
+    /// Power assistance (none: the driver's hands hold all of the torque).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assist: Option<SteeringAssist>,
 }
 
-#[derive(Clone, Debug)]
+/// Hydraulic power assistance. A valve opened by the driver's own torque (a torsion bar in
+/// the steering shaft) lets the pump's pressure help: the help grows with the square of the
+/// driver's torque, the usual shape of such a valve near its middle, until the pump's relief
+/// pressure, past which the driver holds the rest. It changes the torque in the hands, not
+/// where the wheels point: the steering's position is commanded.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SteeringAssist {
+    /// The most it helps, at the relief pressure [Nm at the steering wheel].
+    pub max: f64,
+    /// The driver's torque at which it gets there [Nm].
+    pub full_at: f64,
+}
+
+impl Steering {
+    /// The torque in the driver's hands [Nm] when the steering gear asks for `load` [Nm at
+    /// the steering wheel].
+    pub fn felt_torque(&self, load: f64) -> f64 {
+        let Some(a) = &self.assist else { return load };
+        let most = a.full_at + a.max;
+        let own = if load.abs() >= most {
+            load.abs() - a.max
+        } else {
+            // own + k own^2 = load, k = max / full_at^2
+            let k = a.max / (a.full_at * a.full_at);
+            2.0 * load.abs() / (1.0 + (1.0 + 4.0 * k * load.abs()).sqrt())
+        };
+        own.copysign(load)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Aero {
     pub rho: f64,
     /// Drag area Cd·A [m²].
@@ -122,7 +178,8 @@ pub struct Aero {
 
 /// Penalty contact of the body against the ground: frame nodes (and the sump, which hangs
 /// below them) bearing on the road.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BodyContact {
     /// Contact points: symmetric frame node pairs (base name, without side suffix) and a
     /// vertical offset [m] (e.g. a sump hanging below the bottom rails).
@@ -156,10 +213,12 @@ pub struct Body {
 }
 
 /// The rim bearing on the ground once the tyre carcass has bottomed out.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rim {
     /// Tyre deflection at which the carcass bottoms out and the rim bears [m] (about 85%
-    /// of the section height).
+    /// of the section height). The game's crash model reads it too: a crushed wheel corner lets
+    /// go over this length, 68 mm at least.
     pub bottoming: f64,
     /// Contact stiffness [N/m] and damping [N s/m] of the rim on the ground (a steel rim
     /// flange crushing on asphalt), and its sliding friction.
@@ -198,6 +257,9 @@ pub struct CarParams {
     /// (used on axles whose suspension kind has a bar).
     pub front_arb: f64,
     pub rear_arb: f64,
+    /// The key of the tyre set fitted (`car_file::TyreSet`): what is on, whatever a player has
+    /// changed of its figures.
+    pub tyres: String,
     pub tyre_front: TyreParams,
     pub tyre_rear: TyreParams,
     pub rim: Rim,
@@ -216,67 +278,6 @@ pub struct CarParams {
 }
 
 impl CarParams {
-    /// The lightweight open-wheel roadster (2.0 l engine) with a 75 kg driver.
-    pub fn scheggia() -> CarParams {
-        crate::cars::scheggia::params()
-    }
-
-    /// The roadster with the given occupants.
-    pub fn scheggia_for(occupants: Occupants) -> CarParams {
-        crate::cars::scheggia::params_for(occupants)
-    }
-
-    /// The small 1980s three-door hatchback with part-time four-wheel drive, with a 75 kg
-    /// driver.
-    pub fn camoscio() -> CarParams {
-        crate::cars::camoscio::params()
-    }
-
-    /// The hatchback 4x4 with the given occupants.
-    pub fn camoscio_for(occupants: Occupants) -> CarParams {
-        crate::cars::camoscio::params_for(occupants)
-    }
-
-    /// The small rear-engined city car of the 1960s, with a 75 kg driver.
-    pub fn piera() -> CarParams {
-        crate::cars::piera::params()
-    }
-
-    /// The city car with the given occupants.
-    pub fn piera_for(occupants: Occupants) -> CarParams {
-        crate::cars::piera::params_for(occupants)
-    }
-
-    pub fn peperina() -> CarParams {
-        crate::cars::peperina::params()
-    }
-
-    /// The cup hatchback in its race trim with the given occupants: it has one seat, so a
-    /// passenger is an error.
-    pub fn peperina_for(occupants: Occupants) -> Result<CarParams, NoPassengerSeat> {
-        crate::cars::peperina::params_for(occupants)
-    }
-
-    /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.
-    pub fn paciosa() -> CarParams {
-        crate::cars::paciosa::params()
-    }
-
-    /// The saloon with the given occupants.
-    pub fn paciosa_for(occupants: Occupants) -> CarParams {
-        crate::cars::paciosa::params_for(occupants)
-    }
-
-    /// The forward-control rear-engined bus of the 1960s, unladen with its driver.
-    pub fn bus() -> CarParams {
-        crate::cars::bus::params()
-    }
-
-    /// The bus with the given occupants.
-    pub fn bus_for(occupants: Occupants) -> CarParams {
-        crate::cars::bus::params_for(occupants)
-    }
-
     pub fn axle(&self, axle: usize) -> &Axle {
         if axle == 0 {
             &self.front

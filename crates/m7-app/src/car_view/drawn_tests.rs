@@ -16,35 +16,38 @@ type Row = (&'static str, &'static str, [u64; 2]);
 
 /// Recorded from a macOS build on Apple silicon. A row of zeros is one to be recorded.
 #[rustfmt::skip]
-const RECORDED: [Row; 28] = [
-    ("scheggia", "at rest", [0xe917d4a826778e43, 0x37b26dce60859ddf]),
-    ("scheggia", "see-through", [0xf871e6de883eb04e, 0xd67a294a14ac878e]),
-    ("scheggia", "moved", [0x91d1d00c8d4542f2, 0x08c3a05af679e760]),
-    ("camoscio", "at rest", [0xb7bf533f53451982, 0xbe77ae74b544b64f]),
-    ("camoscio", "see-through", [0x66daba12fb70f93d, 0x939ebff6c8b7383d]),
-    ("camoscio", "moved", [0xd409e130a3c49aa0, 0x10afe7bc96a2d541]),
-    ("piera", "at rest", [0x35f06868bb4eb467, 0xcc811d4577e0ed39]),
-    ("piera", "see-through", [0x2e19c6a055d54573, 0xb92191d8e017749b]),
-    ("piera", "moved", [0xede61f281b4ea5a8, 0x5c7f82185cfa4263]),
-    ("piera, roof open", "at rest", [0x8c3f01e8596cdab1, 0xcc811d4577e0ed39]),
-    ("piera, roof open", "see-through", [0x1680068e5d8096b1, 0xb92191d8e017749b]),
-    ("piera, roof open", "moved", [0x42da61eab59725ba, 0x5c7f82185cfa4263]),
-    ("peperina", "at rest", [0x730e5fec66be1137, 0xfbbdeebed936cb6f]),
-    ("peperina", "see-through", [0x1d7f1ff7a6e5a6de, 0x6104792e61ad4adf]),
-    ("peperina", "moved", [0xe077ac6cf545a7c7, 0x64d875b30dc92f07]),
-    ("peperina, road tyres", "at rest", [0x46e2d5d2118d1fed, 0x88baf16f18987a61]),
-    ("peperina, road tyres", "see-through", [0xe45a9bd29904201a, 0xb1fa435d4b0bfad0]),
-    ("peperina, road tyres", "moved", [0x620ea94d1677f6f3, 0x1af60ae03663c10e]),
-    ("paciosa", "at rest", [0x014318ee623bda79, 0xb042a6439638231b]),
-    ("paciosa", "see-through", [0x090001d3c86e7583, 0x6613db886a673ec6]),
-    ("paciosa", "moved", [0x5d5ed7b2e59d9405, 0xb1c0fbf210f9a7be]),
-    ("bus", "at rest", [0xee9b15f3a06bce44, 0x9c3605f47cea2cf3]),
-    ("bus", "see-through", [0x0392316ec3b1ed80, 0x94592253ba5a734e]),
-    ("bus", "moved", [0x2ec985b0e4bf64d3, 0x2247499d4f44c6d7]),
-    ("camoscio", "frame only", [0xa1b3436b02c260e1, 0x939ebff6c8b7383d]),
-    ("piera, roof half-way", "at rest", [0x81630ceca54e9ff4, 0xcc811d4577e0ed39]),
-    ("peperina, engine 1.6f", "moved, 6500 rpm", [0xc4c4f54ef2d95b01, 0xe94a9610b0173e91]),
-    ("paciosa, dark_green", "at rest", [0x5e35a2cbdabca9cc, 0xb042a6439638231b]),
+const RECORDED: [Row; 31] = [
+    ("scheggia", "at rest", [0x9ed6fd69b31785e5, 0x37b26dce60859ddf]),
+    ("scheggia", "see-through", [0xc9101c5a82c61079, 0xd67a294a14ac878e]),
+    ("scheggia", "moved", [0xedf439c259fa34f3, 0x08c3a05af679e760]),
+    ("camoscio", "at rest", [0x1da4423d996b4702, 0xbe77ae74b544b64f]),
+    ("camoscio", "see-through", [0x1cc6c6a8e9346f5a, 0x939ebff6c8b7383d]),
+    ("camoscio", "moved", [0x0734250b057c6afb, 0x10afe7bc96a2d541]),
+    ("piera", "at rest", [0x69c45a8e4fc13d3a, 0xcc811d4577e0ed39]),
+    ("piera", "see-through", [0x08a37c8e8fba6727, 0xb92191d8e017749b]),
+    ("piera", "moved", [0xfe23da6de2e00dd2, 0x5c7f82185cfa4263]),
+    ("piera, roof open", "at rest", [0x7fecdfa22a14c748, 0xcc811d4577e0ed39]),
+    ("piera, roof open", "see-through", [0x2089124d411531d1, 0xb92191d8e017749b]),
+    ("piera, roof open", "moved", [0xc979d2a3e726d7dc, 0x5c7f82185cfa4263]),
+    ("peperina", "at rest", [0x861ba544acbac6b7, 0xfbbdeebed936cb6f]),
+    ("peperina", "see-through", [0x19f65842f7cc22c1, 0x6104792e61ad4adf]),
+    ("peperina", "moved", [0xbca2789fefce00df, 0x64d875b30dc92f07]),
+    ("peperina, road tyres", "at rest", [0xe68e7a2670dffe07, 0x88baf16f18987a61]),
+    ("peperina, road tyres", "see-through", [0xc227be5da7f938a0, 0xb1fa435d4b0bfad0]),
+    ("peperina, road tyres", "moved", [0xc158af2bb57f65d8, 0x1af60ae03663c10e]),
+    ("paciosa", "at rest", [0xff07c6e4abde61f9, 0xb042a6439638231b]),
+    ("paciosa", "see-through", [0xa5d68fccdf99a26b, 0x6613db886a673ec6]),
+    ("paciosa", "moved", [0x11ba48b8bfcf6181, 0xb1c0fbf210f9a7be]),
+    ("bus", "at rest", [0x28210699b1ba0ee8, 0x9c3605f47cea2cf3]),
+    ("bus", "see-through", [0xffd78a073272f9c8, 0x94592253ba5a734e]),
+    ("bus", "moved", [0x5b8b0ff36e2343eb, 0x2247499d4f44c6d7]),
+    ("gipippa", "at rest", [0x1b34dd3dc2fc8eda, 0x444662df0f5df2b9]),
+    ("gipippa", "see-through", [0x6d63f51abbf92d30, 0x1c4482ae119319cb]),
+    ("gipippa", "moved", [0x9f6e693ae6209ab1, 0x1ee6ccfaf16a59f3]),
+    ("camoscio", "frame only", [0x68699ada2c1227bc, 0x939ebff6c8b7383d]),
+    ("piera, roof half-way", "at rest", [0x932e93860e9b9f49, 0xcc811d4577e0ed39]),
+    ("peperina, engine 1.6f", "moved, 6500 rpm", [0x4a586dc10debc435, 0xe94a9610b0173e91]),
+    ("paciosa, dark_green", "at rest", [0xd62f6827c346cb40, 0xb042a6439638231b]),
 ];
 
 /// The steps the figures are rounded to before they are folded: places [m] and unit vectors,
@@ -58,6 +61,68 @@ const COLOUR: f64 = 1e-4;
 /// (`near.rs`). Compared on every system; read when the test runs, so that recording needs no
 /// second build.
 const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/car_view/drawn_values.txt");
+
+/// The body of the same rows as a set of triangles (`Triangles`), one line each: how many, and
+/// `WAVES` sums over them. Unlike the digests and `VALUES`, it does not ask which node a
+/// triangle is in: a part that becomes a node of its own changes those and leaves this.
+/// Recorded from main b4247e2d, whose mirrors, plates and wings were in the body's mesh; but
+/// for la Peperina on her road tyres, whose body stood 0.056 mm lower there: it was put where
+/// the wheels stood, and is now where her file says.
+/// `M7_RECORD_DRAWN_TRIANGLES=1` writes it.
+const TRIANGLES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/car_view/drawn_triangles.txt"
+);
+
+/// How many waves a triangle is put through: that two sets agree in all of them by chance is
+/// out of the question at 8. (Our own choice.)
+const WAVES: usize = 8;
+
+/// How far a sum of `TRIANGLES` may be: each triangle adds a number between -1 and 1, so one
+/// that is missing, added or of another colour shows in several of the waves, and one moved by
+/// a centimetre in most. (Our own choice; the test prints the largest difference.)
+/// What it does not see: one triangle moved by less than about 0.2 mm; and the wheels, and what
+/// else stands on its own beside the car's root, moved against the body, for
+/// the body is taken in the root's frame and they in the world's (the digests have the world's
+/// place of both). A triangle that names its corners from another one on counts as another.
+/// Not measured on other systems yet: one last digit of an f32 in one coordinate of a wheel's
+/// place moves a sum by about 0.002 (an estimate).
+const TRIANGLES_NEAR: f64 = 0.01;
+
+/// A set of triangles, whatever their order and whichever meshes they are in: each one's
+/// corners, normals, colours and material together are the phase of `WAVES` cosines, and the
+/// cosines are summed.
+#[derive(Clone, Copy, Default)]
+struct Triangles {
+    n: u64,
+    sums: [f64; WAVES],
+}
+
+impl Triangles {
+    /// `v`: the triangle's figures, each with how fast it turns the phase [rad per unit].
+    fn add(&mut self, v: &[(f64, f64)]) {
+        self.n += 1;
+        for (wave, sum) in self.sums.iter_mut().enumerate() {
+            // (Weights between 1/2 and 1, no two alike, the same on every system.)
+            let weight = |k: usize| {
+                let of = (wave * 64 + k + 1) as u32;
+                0.5 + f64::from(of.wrapping_mul(0x9E37_79B9)) / 8_589_934_592.0
+            };
+            let phase: f64 = (v.iter().enumerate())
+                .map(|(k, (x, turn))| x * turn * weight(k))
+                .sum();
+            *sum += phase.cos();
+        }
+    }
+
+    fn join(mut self, other: &Triangles) -> Triangles {
+        self.n += other.n;
+        for (a, b) in self.sums.iter_mut().zip(other.sums) {
+            *a += b;
+        }
+        self
+    }
+}
 
 /// How far a row's sums may be. The figures are f32, whose last digit is 7.6e-6 past 64 m, where
 /// the cars stand: one of a place's 12 numbers falling the other way moves a sum by 6.3e-7, and
@@ -107,6 +172,7 @@ struct One {
     physics: bool,
     digest: u64,
     near: [Kept; 2],
+    triangles: Triangles,
     says: String,
 }
 
@@ -125,9 +191,15 @@ fn one(w: &World, entity: Entity) -> One {
     let mut fold = Fold::new();
 
     // Where it is in the world, and whether it or what it hangs on is hidden.
+    // (`on_car`: on the car's root, near which an f32 is fine enough to tell the parts of one
+    // mesh from the same parts in several.)
     let (mut at, mut shown, mut up) = (DAffine3::IDENTITY, true, Some(entity));
+    let mut on_car = None;
     while let Some(x) = up {
         let x = w.entity(x);
+        if x.contains::<CarRoot>() {
+            on_car = Some(at);
+        }
         let t = x.get::<Transform>().copied().unwrap_or_default();
         let own = DAffine3::from_scale_rotation_translation(
             t.scale.as_dvec3(),
@@ -193,9 +265,55 @@ fn one(w: &World, entity: Entity) -> One {
     };
     fold.bytes(casts.as_bytes());
 
+    let mut triangles = Triangles::default();
+    let on_car = on_car.unwrap_or(at);
+    let floats = |a| match mesh.attribute(a) {
+        Some(VertexAttributeValues::Float32x3(v)) => v.as_slice(),
+        _ => &[],
+    };
+    let places = floats(Mesh::ATTRIBUTE_POSITION);
+    let normals = floats(Mesh::ATTRIBUTE_NORMAL);
+    let colours = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+        Some(VertexAttributeValues::Float32x4(v)) => v.as_slice(),
+        _ => &[],
+    };
+    let corners: Vec<usize> = match mesh.indices() {
+        Some(i) => i.iter().collect(),
+        None => (0..places.len()).collect(),
+    };
+    // (What it is said to be, as one number.)
+    let mut words = Fold::new();
+    words.digest(says.as_bytes());
+    words.digest(casts.as_bytes());
+    let words = (words.0 % 1_000_003) as f64;
+    // (A place turns the phase by 20 rad in a metre, the rest by 3 from none to all of it.)
+    for t in corners.chunks_exact(3) {
+        let mut v = vec![(words, 1.0)];
+        for &i in t {
+            let p = on_car.transform_point3(Vec3::from(places[i]).as_dvec3());
+            v.extend(p.to_array().map(|x| (x, 20.0)));
+            if let Some(n) = normals.get(i) {
+                let n = on_car.transform_vector3(Vec3::from(*n).as_dvec3());
+                v.extend(n.normalize_or_zero().to_array().map(|x| (x, 3.0)));
+            }
+            // (The colour that is seen: the corner's over the material's.)
+            let c = colours.get(i).copied().unwrap_or([1.0; 4]);
+            v.extend((0..4).map(|k| (f64::from(c[k]) * f64::from(base[k]), 3.0)));
+        }
+        let of = [
+            m.perceptual_roughness,
+            m.reflectance,
+            m.metallic,
+            m.depth_bias,
+        ];
+        v.extend(of.map(|x| (f64::from(x), 3.0)));
+        v.extend(m.emissive.to_f32_array().map(|x| (f64::from(x), 3.0)));
+        triangles.add(&v);
+    }
+
     let physics = [
         (e.contains::<LinkRod>(), "link"),
-        (e.contains::<DeDionTube>(), "de Dion tube"),
+        (e.contains::<WheelTube>(), "de Dion tube"),
         (e.contains::<FrameVis>(), "strain frame"),
         (e.contains::<ContactBlob>(), "contact shadow"),
     ];
@@ -223,6 +341,7 @@ fn one(w: &World, entity: Entity) -> One {
         physics: physics.iter().any(|(is, _)| *is),
         digest: fold.0,
         near: [place, fold.1.kept()],
+        triangles,
         says: format!(
             "{is}, {} corners at ({:.5}, {:.5}, {:.5}), colour {base:.4?} rough {} reflect {} {says}, \
              {casts}, metallic {} emissive {:.4?} depth bias {}",
@@ -259,6 +378,12 @@ fn values(all: &[One]) -> [Kept; 2] {
                 (w.wrapping_add(v), [a + x, b + y])
             })
     })
+}
+
+/// The triangles of the body, however it is split.
+fn body_triangles(all: &[One]) -> Triangles {
+    let of = all.iter().filter(|o| !o.physics);
+    of.fold(Triangles::default(), |sum, o| sum.join(&o.triangles))
 }
 
 /// The car of `v` put somewhere else by hand: turned and leaning, its wheels up and down on
@@ -360,7 +485,9 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
 /// which part is another. The digests are compared where they were recorded, on a macOS build on
 /// Apple silicon: another platform's mathematics may differ in the last bits of the car at rest.
 /// The values (`VALUES`) are compared on every system; `M7_RECORD_DRAWN_VALUES=1` writes them,
-/// when the digests hold.
+/// when the digests hold. The body's triangles (`TRIANGLES`) are compared on every system too:
+/// when they hold and the digests do not, the same triangles are drawn from other pieces. When
+/// the picture itself is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes them.
 #[test]
 fn what_each_car_draws() {
     // (It opens the roof and fits tyres.)
@@ -398,7 +525,7 @@ fn what_each_car_draws() {
             options::toggle_roof(kind);
         }
         let tyres = options::find(kind, options::Role::Tyres);
-        if let (Some(i), Some(_)) = (tyres, kind.def().drawn_tyre) {
+        if let (Some(i), Some(_)) = (tyres, kind.tyre_drawn(&kind.params())) {
             let mut app = put_down(kind);
             let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
             let car = &mut sim.cars[0];
@@ -407,7 +534,7 @@ fn what_each_car_draws() {
             app.update();
             app.update();
             look(
-                format!("{n}, {} tyres", options::tyre_set_keys(kind)[other]),
+                format!("{n}, {} tyres", crate::tuning::tyre_choices(kind)[other].key()),
                 app,
             );
         }
@@ -455,7 +582,7 @@ fn what_each_car_draws() {
     let mut q = w.query::<&ShiftLamp>();
     let lit = q.iter(w).filter(|l| l.rpm <= 6500.0).count();
     assert_eq!(lit, 2, "the lamps are the other engine's");
-    let engine = &options::engine_codes(kind)[other];
+    let engine = kind.engines()[other].0;
     row(
         format!("{}, engine {engine}", kind.key()),
         "moved, 6500 rpm",
@@ -521,6 +648,49 @@ fn what_each_car_draws() {
         }
         println!("the values: at most {most:.1e} apart, {NEAR:.0e} allowed");
     }
+    // The triangles, before the digests: when those differ and these do not, the same car is
+    // drawn from other pieces.
+    let line = |(car, state, all): &(String, &str, Vec<One>)| {
+        let t = body_triangles(all);
+        let sums = t.sums.map(|x| format!("{x:.6}")).join(" ");
+        format!("{car}, {state} | {} {sums}", t.n)
+    };
+    let sets: Vec<String> = got.iter().map(line).collect();
+    if std::env::var("M7_RECORD_DRAWN_TRIANGLES").is_ok_and(|v| v == "1") {
+        assert!(
+            EXACT_HERE,
+            "the triangles are written where the digests are of"
+        );
+        std::fs::write(TRIANGLES, sets.join("\n") + "\n").unwrap();
+    }
+    let was = std::fs::read_to_string(TRIANGLES).unwrap_or_default();
+    assert_eq!(was.lines().count(), sets.len(), "the rows of the triangles");
+    let (mut other, mut most) = (Vec::new(), 0.0f64);
+    for (now, was) in sets.iter().zip(was.lines()) {
+        let cut = |l: &str| -> (String, Vec<f64>) {
+            let (row, v) = l.split_once(" | ").unwrap();
+            (
+                row.into(),
+                v.split(' ').map(|x| x.parse().unwrap()).collect(),
+            )
+        };
+        let ((row, a), (of, b)) = (cut(now), cut(was));
+        assert_eq!((&row, a.len()), (&of, b.len()), "the rows of the triangles");
+        let off = (a.iter().zip(&b).skip(1)).fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
+        most = most.max(off);
+        if a[0] != b[0] || off > TRIANGLES_NEAR {
+            other.push(format!(
+                "{row}: {} triangles, recorded {}; a sum {off:.3} apart",
+                a[0], b[0]
+            ));
+        }
+    }
+    println!("the triangles: the sums at most {most:.1e} apart, {TRIANGLES_NEAR} allowed");
+    // (Asserted last: the parts are printed first, and the values written.)
+    for l in &other {
+        println!("other triangles: {l}");
+    }
+    let same_triangles = || assert!(other.is_empty(), "other triangles are drawn: {other:#?}");
     let (mut missing, mut wrong) = (Vec::new(), Vec::new());
     for (car, state, all) in &got {
         let (now, was) = (digests(all), recorded(car, state));
@@ -554,6 +724,7 @@ fn what_each_car_draws() {
     assert!(beyond.is_empty(), "beyond the tolerance: {beyond:#?}");
     if !EXACT_HERE {
         assert!(!write, "the values are written where the digests are of");
+        same_triangles();
         return;
     }
     assert!(
@@ -567,4 +738,5 @@ fn what_each_car_draws() {
     if write {
         std::fs::write(VALUES, lines.join("\n") + "\n").unwrap();
     }
+    same_triangles();
 }

@@ -14,6 +14,7 @@ mod bench;
 #[cfg(test)]
 mod browser_tests;
 mod camera;
+mod car_files;
 mod car_view;
 mod cars;
 mod challenge_file;
@@ -67,7 +68,6 @@ mod feel;
 mod field;
 mod figure;
 mod figure_contract;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the web build writes no models)
 mod glb;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
@@ -155,10 +155,11 @@ mod minimap;
 mod model_car;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
 mod model_contract;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(test)]
 mod model_export;
 mod model_extras;
 mod model_files;
+mod model_outline;
 mod models;
 mod tree_models;
 mod name_prompt;
@@ -238,6 +239,7 @@ mod test_yard;
 mod test_yard_view;
 mod training;
 mod training_view;
+mod transfer_lever;
 mod touch;
 mod touch_menu;
 mod touch_view;
@@ -537,6 +539,17 @@ fn run(args: Vec<String>) {
         println!("7m {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
+        // Never touch the player's folders from the self-test.
+        std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
+    }
+    // The cars, before anything asks for one, the options' help and check among them (`car_files`;
+    // a browser's start has read them).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(e) = car_files::install() {
+        eprintln!("7m: {e}");
+        std::process::exit(1);
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{}", cli::help_text());
         return;
@@ -544,10 +557,6 @@ fn run(args: Vec<String>) {
     // An unknown option, a missing value or a wrong value: say so and stop (exit 2).
     if let Err(cli::Wrong(m)) = cli::check(&args) {
         cli::fail(&m);
-    }
-    if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
-        // Never touch the player's folders from the self-test.
-        std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
     }
     if let Some(i) = args.iter().position(|a| a == "--zip-bricks") {
         // A folder of scene bricks as one file (`m7_scene::brick_zip`); no window.
@@ -588,6 +597,11 @@ fn run(args: Vec<String>) {
             .filter(|a| !a.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| paths::telemetry_file().display().to_string());
+        // (The models: a car's contact outline is measured from its own.)
+        if let Err(e) = models::install(models::source(&args).as_deref()) {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
         replay(&path, !args.iter().any(|a| a == "--raw"));
         return;
     }
@@ -606,7 +620,7 @@ fn run(args: Vec<String>) {
         std::process::exit(if ok { 0 } else { 1 });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(done) = model_export::from_args(&args) {
+    if let Some(done) = model_files::from_args(&args) {
         // Car models written as GLB files; no window.
         if let Err(e) = done {
             eprintln!("7m: {e}");
@@ -615,12 +629,17 @@ fn run(args: Vec<String>) {
         return;
     }
     if args.iter().any(|a| a == "--selftest") {
+        if let Err(e) = models::check_own() {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
         let ok = selftest::run();
         std::process::exit(if ok { 0 } else { 1 });
     }
 
     // The car models, before anything draws one (`models`): the game's files, and a folder's
-    // over them. A wrong file stops the run; nothing is built in code in its place.
+    // over them. A wrong file of that folder or of a figure stops the run; a car or a parked
+    // kind whose own file is wrong is left out.
     if let Err(e) = models::install(models::source(&args).as_deref()) {
         #[cfg(target_arch = "wasm32")]
         return web::failed(&e);
@@ -706,12 +725,10 @@ fn run(args: Vec<String>) {
         screenshot.is_some(),
     );
     let screen = screen::Screen::from_args(&args, tool_run, screenshot.is_some());
-    // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
-    // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
-    // open|closed`; la Peperina's `--livery`, `--tyres`, `--engine`). Those of the
-    // run's store (paint, roof) now; the sim's below.
+    // Every car's options (`cars::options`): saved with the car chosen, or for this run by
+    // their flags. Those of the run's store (paint, roof) now; the sim's below.
     let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
-    for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
+    for (kind, values) in cars::CarKind::all().zip(&car_options) {
         cars::options::put_stored(kind, values);
     }
 
@@ -1058,6 +1075,9 @@ fn run(args: Vec<String>) {
                 "--setup: loaded {name} ({})",
                 r["source"].as_str().unwrap_or("")
             );
+            if let Some(why) = r["transfer_not_moved"].as_str() {
+                warn!("--setup: {why}");
+            }
         } else {
             let e = r["error"].as_str().unwrap_or("error").to_string();
             let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
@@ -1715,6 +1735,7 @@ fn replayed(text: &str, aids: bool) -> Result<Replayed, String> {
                 gear = last_drive::put(&mut sim, &at, g, &raw)?;
                 (t_sim, started) = (t_row, started.or(Some(t_row)));
             }
+            sim.cars[0].car.set_transfer_place(at.lever);
             last = Some((t_row, at));
         }
         while gear < g {
@@ -1863,6 +1884,34 @@ mod recorder_tests {
             assert!((r.seconds - 8.0).abs() < 0.1 && driven > 20.0, "{driven} {}", r.seconds);
             assert!(apart < 1.0, "{kind:?}: {apart:.2} m apart after {driven:.0} m");
         }
+    }
+
+    /// The 4x4 lever is where it was, moved in the drive too: in the low range the same inputs
+    /// go less than half as far.
+    #[test]
+    fn the_transfer_lever_is_replayed() {
+        use m7_physics::TransferPlace::{High4, Low4};
+        let mut sim = transfer_lever::tests::low_range_sim();
+        let mut text = csv_header() + "\n";
+        sim.cars[0].car.set_transfer_place(Low4);
+        let mut in_low = 0.0;
+        for f in 0..360 {
+            if f == 180 {
+                in_low = sim.cars[0].car.velocity().norm();
+                sim.cars[0].car.set_transfer_place(High4);
+            }
+            let raw = RawInput { throttle: 0.4, direct_pedals: true, ..Default::default() };
+            text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        assert!(in_low > 1.0, "{in_low} m/s in the low range");
+        let apart = replayed(&text, false).unwrap().apart.unwrap();
+        // (Without the lever's column, as a recording of before it.)
+        let cut = |l: &str| l.rsplit_once(',').unwrap().0.to_string();
+        let without: String = text.lines().map(|l| cut(l) + "\n").collect();
+        let out = replayed(&without, false).unwrap().apart.unwrap();
+        println!("{apart:.2} m apart, {out:.2} m with the lever out");
+        assert!(apart < 1.0 && out > 3.0 * apart.max(0.5), "{apart} m apart, {out} m with the lever out");
     }
 
     /// The car reset where it stands, or put elsewhere, in the recorded minute is put there in

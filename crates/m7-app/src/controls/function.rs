@@ -1,5 +1,5 @@
 //! The function table: everything a player can ask of the game through a device, one row
-//! per function, as a car is one row of the car table. A row says how the function is
+//! per function, as a car is one folder. A row says how the function is
 //! named in files, what kind of control gives it, whose it is, when it acts, and its words
 //! for the tabs and the help card. Which key, button or axis gives it is not here: that is
 //! a binding.

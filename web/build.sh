@@ -39,7 +39,18 @@ if [ "${WASM_OPT:-1}" != 0 ] && command -v wasm-opt > /dev/null; then
     mv "$OUT/7m_bg.opt.wasm" "$OUT/7m_bg.wasm"
 fi
 
-cp web/index.html "$OUT/"
+# (The cars, fetched by the game before it starts, and the list of their folders.)
+cp -R assets/cars "$OUT/"
+for car in assets/cars/*/car.ron; do basename "$(dirname "$car")"; done > "$OUT/cars/index.txt"
+# (The page's links to the cars that can be driven, in the game's order, with the names of their files.)
+links=$(for car in assets/cars/*/car.ron; do
+    awk -v key="$(basename "$(dirname "$car")")" '
+        /^    physics:/ { drives = 1 }
+        /^        order:/ { order = $2 + 0 }
+        /^        label:/ { split($0, part, "\""); label = part[2] }
+        END { if (drives) printf "%05d <a href=\"?car=%s\">%s</a>\n", (order == "" ? 99999 : order), key, label }' "$car"
+done | sort | cut -d" " -f2- | awk '{ printf "%s%s", (NR > 1 ? " / " : ""), $0 }')
+awk -v links="$links" '{ sub("@CARS@", links); print }' web/index.html > "$OUT/index.html"
 cp SCENE-LICENCE.md "$OUT/"
 
 size() { wc -c < "$1" | tr -d ' '; }

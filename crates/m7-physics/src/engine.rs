@@ -1,16 +1,18 @@
 //! Engine: WOT torque table, closed-throttle friction/pumping, throttle → manifold lag,
 //! idle controller and fuel-cut rev limiter.
 
+use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
 pub const RPM_TO_RADS: f64 = PI / 30.0;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EngineParams {
     /// Stable short id used in setup files and control commands ("2.0", "1.6").
-    pub id: &'static str,
+    pub id: String,
     /// Display label.
-    pub name: &'static str,
+    pub name: String,
     /// Full-load (WOT) brake torque table: (rpm, Nm), ascending rpm.
     pub wot: Vec<(f64, f64)>,
     /// Friction/pumping torque at closed throttle: a + b ω + c ω² [Nm], ω in rad/s.
@@ -38,95 +40,10 @@ pub struct EngineParams {
     /// (0-720 deg), in firing order. Data for sound and feel: the torque model is a mean
     /// value over the cycle (no torque pulsation per firing).
     pub cylinders: u32,
-    pub firing_deg: &'static [f64],
+    pub firing_deg: Vec<f64>,
 }
 
-/// Firing angles of an in-line four with a flat (180 deg) crank: evenly every 180 deg.
-pub const FIRING_I4: [f64; 4] = [0.0, 180.0, 360.0, 540.0];
-
 impl EngineParams {
-    /// 2.0 l four-cylinder, ≈180 bhp @ 7300 rpm, ≈194 Nm @ 6100 rpm.
-    pub fn i4_2000() -> EngineParams {
-        EngineParams {
-            id: "2.0",
-            name: "2.0 l / 180 bhp",
-            wot: vec![
-                (0.0, 60.0),
-                (500.0, 95.0),
-                (1000.0, 125.0),
-                (1500.0, 140.0),
-                (2000.0, 150.0),
-                (2500.0, 156.0),
-                (3000.0, 160.0),
-                (3500.0, 166.0),
-                (4000.0, 174.0),
-                (4500.0, 181.0),
-                (5000.0, 187.0),
-                (5500.0, 191.0),
-                (6100.0, 194.0),
-                (6500.0, 191.0),
-                (7000.0, 183.0),
-                (7300.0, 176.5),
-                (7600.0, 168.0),
-                (8000.0, 150.0),
-                (9000.0, 100.0),
-            ],
-            friction: [12.0, 0.025, 2.0e-5],
-            inertia: 0.15,
-            idle_rpm: 900.0,
-            idle_base: 0.11,
-            idle_gain: 0.6,
-            idle_max: 0.35,
-            limiter_rpm: 7600.0,
-            limiter_band: 100.0,
-            manifold_tau: 0.05,
-            throttle_flow_k: 0.5,
-            cylinders: 4,
-            firing_deg: &FIRING_I4,
-        }
-    }
-
-    /// 1.6 l four-cylinder with variable cam timing, ≈135 bhp @ 6800 rpm, ≈165 Nm @ 4100 rpm.
-    pub fn i4_1600() -> EngineParams {
-        EngineParams {
-            id: "1.6",
-            name: "1.6 l / 135 bhp",
-            wot: vec![
-                (0.0, 50.0),
-                (500.0, 80.0),
-                (1000.0, 105.0),
-                (1500.0, 120.0),
-                (2000.0, 132.0),
-                (2500.0, 142.0),
-                (3000.0, 152.0),
-                (3500.0, 160.0),
-                (4100.0, 165.0),
-                (4500.0, 164.0),
-                (5000.0, 161.0),
-                (5500.0, 157.0),
-                (6000.0, 152.0),
-                (6500.0, 146.0),
-                (6800.0, 141.5),
-                (7000.0, 136.0),
-                (7500.0, 118.0),
-                (8000.0, 100.0),
-                (9000.0, 70.0),
-            ],
-            friction: [10.0, 0.022, 1.8e-5],
-            inertia: 0.10,
-            idle_rpm: 900.0,
-            idle_base: 0.11,
-            idle_gain: 0.6,
-            idle_max: 0.35,
-            limiter_rpm: 7100.0,
-            limiter_band: 100.0,
-            manifold_tau: 0.05,
-            throttle_flow_k: 0.5,
-            cylinders: 4,
-            firing_deg: &FIRING_I4,
-        }
-    }
-
     /// WOT brake torque at `rpm` (linear interpolation, clamped at the table ends).
     pub fn wot_torque(&self, rpm: f64) -> f64 {
         let t = &self.wot;
@@ -192,9 +109,14 @@ impl EngineParams {
 mod tests {
     use super::*;
 
+    /// One of the roadster's engines, from her file.
+    fn engine(id: &str) -> EngineParams {
+        crate::CarFile::of_the_repository("scheggia").engine(id).unwrap().clone()
+    }
+
     #[test]
     fn peak_power_175_to_190_bhp_near_7300() {
-        let e = EngineParams::i4_2000();
+        let e = engine("2.0");
         let (mut best_rpm, mut best_p) = (0.0, 0.0);
         for i in 0..=9000 {
             let rpm = i as f64;
@@ -214,7 +136,7 @@ mod tests {
 
     #[test]
     fn limiter_cuts_fuel_and_idle_holds() {
-        let e = EngineParams::i4_2000();
+        let e = engine("2.0");
         assert!(e.torque(7800.0 * RPM_TO_RADS, 1.0, 1.0) < 0.0);
         // Idle equilibrium: manifold settles at the idle demand and torque balances near 900 rpm.
         let mut w = 700.0 * RPM_TO_RADS;
@@ -231,7 +153,7 @@ mod tests {
 
     #[test]
     fn small_engine_peak_power_is_about_135_bhp() {
-        let e = EngineParams::i4_1600();
+        let e = engine("1.6");
         let (mut best, mut at) = (0.0f64, 0.0);
         let mut rpm = 1000.0;
         while rpm <= 7100.0 {

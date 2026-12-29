@@ -428,7 +428,7 @@ pub fn stick_for(target: f64, slip: f64, aids: Aids, car: &CarSide, c: &Controll
 mod tests {
     use super::super::curve::Curve;
     use super::super::tests::{busy, stick_raw, Rig};
-    use super::super::{TEST_BASE_LOCK_DEG, TEST_WHEEL_TURN_DEG};
+    use super::super::{BASE_LOCK_DEG, TEST_WHEEL_TURN_DEG};
     use super::*;
     use crate::controls::device_file;
     use crate::controls::settings::{Settings, CONTROLLER_FIXTURE};
@@ -670,7 +670,7 @@ mod tests {
         let game = Settings::fixture().controller.flick;
         let v = 60.0 / 3.6;
         let lock = Rig::default().car.full_lock_deg;
-        let (turn, centre) = flick_rates(v, lock, TEST_BASE_LOCK_DEG, &game);
+        let (turn, centre) = flick_rates(v, lock, BASE_LOCK_DEG, &game);
         // A slow push (0.5 travel/s) is proportional until the edge.
         let mut s = Rig::default();
         let mut off = Rig::with(true, false);
@@ -756,7 +756,7 @@ mod tests {
         let game = Settings::fixture().controller.flick;
         let v = 100.0 / 3.6;
         let lock = Rig::default().car.full_lock_deg;
-        let (turn, centre) = flick_rates(v, lock, TEST_BASE_LOCK_DEG, &game);
+        let (turn, centre) = flick_rates(v, lock, BASE_LOCK_DEG, &game);
         let mut s = Rig::default();
         hold(&mut s, &travel(1.0), v, 300);
         let peak = s.hands.steer;

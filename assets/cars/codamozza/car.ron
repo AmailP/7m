@@ -1,0 +1,18 @@
+// La Codamozza, the small three-door hatchback of the mid-1980s, with a cut-off tail. It is parked and nobody drives it: a folder without `physics`.
+// Its sizes are its period figures.
+(
+    format: 1,
+    game: (
+        label: "la Codamozza",
+        parked: (
+            order: 4,
+            size: (3.39, 1.51, 1.43),
+            wheelbase: 2.16,
+            track: (1.28, 1.28),
+            tyre: (0.55, 0.135),
+            front_overhang: 0.66,
+            ground_clearance: 0.14,
+            roadside: (share: 0.16, instead: ["piera"]),
+        ),
+    ),
+)

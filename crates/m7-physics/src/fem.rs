@@ -3,12 +3,14 @@
 //!
 //! DOF order per node: ux, uy, uz, θx, θy, θz. Element-local x runs from node a to node b.
 
+use serde::{Deserialize, Serialize};
 use nalgebra::{DMatrix, DVector, Matrix3, SMatrix, Vector3};
 
 pub type Mat12 = SMatrix<f64, 12, 12>;
 
 /// Isotropic material.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Material {
     /// Young's modulus [Pa].
     pub e: f64,

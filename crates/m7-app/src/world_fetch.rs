@@ -159,26 +159,23 @@ fn older_in(p: &std::path::Path) -> bool {
     p.join(INDEX).is_file() || p.join("5").is_dir()
 }
 
-/// Where a baked world lies beside the game: `assets/world` here, or next to (or above) the program, or
-/// a package's (`Contents/Resources/world` of the app, `usr/share/7m/world`).
-fn beside_the_game() -> Vec<PathBuf> {
-    let mut c = vec![PathBuf::from("assets/world")];
+/// Where a folder of the game's own data (`world`, `cars`) lies: `assets/<name>` here, or next to
+/// (or above) the program, or a package's (`Contents/Resources/<name>` of the app,
+/// `usr/share/7m/<name>`).
+pub(crate) fn beside_the_game(name: &str) -> Vec<PathBuf> {
+    let assets = PathBuf::from("assets").join(name);
+    let mut c = vec![assets.clone()];
     if let Ok(exe) = std::env::current_exe() {
-        c.extend(
-            exe.ancestors()
-                .skip(1)
-                .take(5)
-                .map(|d| d.join("assets/world")),
-        );
-        c.extend(exe.ancestors().nth(2).map(|d| d.join("Resources/world")));
-        c.extend(exe.ancestors().nth(2).map(|d| d.join("share/7m/world")));
+        c.extend(exe.ancestors().skip(1).take(5).map(|d| d.join(&assets)));
+        c.extend(exe.ancestors().nth(2).map(|d| d.join("Resources").join(name)));
+        c.extend(exe.ancestors().nth(2).map(|d| d.join("share/7m").join(name)));
     }
     c
 }
 
 /// The baked world beside the game: its version folder.
 fn local_world() -> Option<PathBuf> {
-    baked_in(beside_the_game())
+    baked_in(beside_the_game("world"))
 }
 
 /// The scene bricks of the first of `folders` that holds them (in its `v12`).
@@ -265,7 +262,7 @@ pub fn side(side: Side) -> Result<std::sync::Arc<Fetcher>, String> {
         return fetcher();
     }
     let source = source_of_side(side, source(), local_world(), LIST).ok_or_else(|| match side {
-        Side::Local => no_bricks(beside_the_game(), "no bricks on this machine"),
+        Side::Local => no_bricks(beside_the_game("world"), "no bricks on this machine"),
         Side::Online => "no address of online bricks".into(),
     })?;
     let mut beside = BESIDE.lock().unwrap_or_else(|e| e.into_inner());
@@ -336,7 +333,7 @@ fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
-        let source = source().ok_or_else(|| no_bricks(beside_the_game(), "no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (Cmd-G or Ctrl-G, then Space)"))?;
+        let source = source().ok_or_else(|| no_bricks(beside_the_game("world"), "no bricks on this machine: put a baked world in assets/world, or give a folder or a zip of scene bricks with --baked-url; or choose the online ones on the globe (Cmd-G or Ctrl-G, then Space)"))?;
         Ok(std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT)))
     })
     .clone()

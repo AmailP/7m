@@ -2,9 +2,31 @@
 
 ## Unreleased
 
+- **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
+  rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
+  `highway`. The low range goes in and out below 5 km/h with the clutch open.
+- In a replay the 4X4 lamp shows where the lever was, on il Camoscio too. A recorded drive holds the lever's place, and `--replay` moves it. The control channel and the tuning server move the lever
+  with `set_transfer`, and `car_status` says its place (`transfer`) and the places it has (`transfer_places`).
+- The drawer's **Final drive** moves both axles' on a car with a 4x4 lever. On il Camoscio it moved the front's alone, and with
+  the lever in the axles then fought each other.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.
+- A car is a folder the game reads at its start, `cars/<key>/`: `car.ron`, what it is and how it drives, with what every
+  figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
+  with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others
+  drive. The six cars drive as before.
+- What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
+  little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
+  do not count.
+- The vehicles that are only parked (la Berta, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
+  how often it is parked, where and in which colours. The look of the suspension's links and the figures of la Piera's
+  cloth roof moved into the model files. No car is named in the game's code any more, and a test holds that. The tuning
+  server's `car_status` lists the engines and tyre sets of the car driven, `list_setups` says what a built-in setup
+  is for. `--export-car` writes the parked vehicles too; `--export-vehicle` is gone.
+- For developers: the code that described the cars is gone; `m7-physics` reads the physics (`car_file`), the game the rest
+  (`cars::game`), and the packages and the browser version carry the folders. The cars' models are no longer compiled in,
+  and the game's program does not start without its `cars` folder.
 - A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
   houses of Milianni, with two splits. It has its own start box and its own best times.
 - A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
@@ -25,7 +47,7 @@
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
   cars of 2000, la Scheggia and la Paciosa one measured on lamps of the 1980s, il Camoscio, la Piera and il Bus
-  the weaker one of tungsten lamps of their time. La Piera's dynamo and tired battery show in hers: dim and yellow at
+  the weaker one of tungsten lamps of their time, la Gipippa too (assumed). Her tail lamps, red alone, are her rear turn signals too. La Piera's dynamo and tired battery show in hers: dim and yellow at
   idle, brighter as the engine turns faster, and flickering with its beat at low speed. If you have given F to
   something else, it stays with that: choose a key for the lights in the drawer's Keyboard tab. `--lights` and
   `--signal` start a run with them.
@@ -68,8 +90,14 @@
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- For developers: a car's file can give the car a steered live axle on leaf springs (`SteeredLeafAxle`: knuckles on
+  inclined pins, track rod, drag link and steering box), a transfer case with a low range (`low_range`) and power-assisted
+  steering (`assist`). La Gipippa has them.
+  A knuckle can have a stop (`stop_deg`), and a leaf axle's leaves can resist its tilt by their own twist (`leaf_twist`).
 - A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
   out through the face, and the top of the wall is not ground under it.
+- A pole, a wall or a parked car pushes at the height of the body it meets: what stands above it, a cabin or a roll
+  hoop, is a box of its own. They pushed at the middle between the sills and the highest point of the car.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
@@ -205,6 +233,12 @@
   colour with a white panel on each door. For developers: `--models DIR` now tries a
   folder's files over the game's own, `--models builtin` and `?models=builtin` are gone, and
   a parked car of a kind the game drives comes from its car's file.
+- What a car touches walls, poles, guard rails, parked cars and cones with is now measured from
+  its model: the bumpers, the sides and the nose's lower edge are where they are drawn, on
+  every car, and a car on its side or its roof meets a wall as far out as it reaches. For car modellers: a mark on a node (`m7_contact`) says whether a part counts as
+  the body, belongs to a wheel's corner or gives way, and a car's file must say where the
+  chassis' origin is (`m7_chassis_origin`). Mirrors, number plates and mudflaps are nodes of their
+  own and touch nothing; la Scheggia's rear wings are nodes too and belong to their wheels.
 - Every car has a driver: someone in racing overalls and a helmet in la Scheggia and la
   Peperina, someone in a suit in the others, seated on the car's own seat, hands on the
   steering wheel: they go with it for the first 35 degrees each way and hold there beyond.
@@ -278,6 +312,10 @@
 - In the world scene one folder or zip can hold scenes far apart, such as the coast road and
   the Busa, and G goes through the places of them all. On the way from one to the
   other the screen names the place and says its ground is being loaded.
+- A wheel corner that is crushed away at the end of a wall no longer goes on braking the car:
+  the body or the next wheel meets the wall instead. And a cabin goes in with a side that a
+  rail has pressed in below it, so it no longer catches the end of the next wall and throws the
+  car up.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
   drew it straight. Nothing changes in the driving.

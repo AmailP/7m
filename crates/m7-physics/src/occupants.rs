@@ -23,6 +23,7 @@
 //! are to be set from the seat's own point when the seats get one: the next stage, before a
 //! player can choose a passenger.
 
+use serde::{Deserialize, Serialize};
 use crate::frame::FrameDef;
 
 /// Rated mass of an occupant [kg]. Basis: type-approval regulation: the driver and each
@@ -34,7 +35,7 @@ use crate::frame::FrameDef;
 pub const OCCUPANT_KG: f64 = 75.0;
 
 /// A front seat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Seat {
     Left,
     Right,

@@ -202,7 +202,7 @@ mod tests {
     /// rack's to the drift setup's.
     #[test]
     fn the_law_with_its_figures_written_out() {
-        let base = crate::controls::shaping::TEST_BASE_LOCK_DEG;
+        let base = crate::controls::shaping::BASE_LOCK_DEG;
         let keys = Settings::fixture().keys;
         for lock in [3.0, 20.0, base, 33.0, 48.2] {
             for v in (0..=280).map(|i| 0.25 * i as f64) {

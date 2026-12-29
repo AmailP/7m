@@ -713,7 +713,9 @@ pub(crate) fn act(
     // opens and closes while paused, it is no part of the live car's motion; the 4x4
     // lever does not, as the shifts.)
     if pressed(Function::CarControl) && (live || crate::cars::has_sunroof(sim.0.cars[0].kind)) {
-        car_control(&mut sim.0, choice.persist);
+        if let Some(said) = car_control(&mut sim.0, choice.persist) {
+            scene_msg.toast(said, scene_msg_now(&time) + 4.0);
+        }
     }
     if pressed(Function::Neutral) && live {
         sim.0.cars[0].queue_neutral();
@@ -907,7 +909,7 @@ pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
         return;
     }
     let next =
-        crate::cars::options::next_engine(sim.cars[0].kind, sim.cars[0].car.params().engine.id);
+        crate::cars::options::next_engine(sim.cars[0].kind, &sim.cars[0].car.params().engine.id);
     if sim.cars[0].set_engine(next).is_ok() && crate::cars::options::keeps_parts(sim.cars[0].kind) {
         info!("engine: {}", sim.cars[0].car.params().engine.name);
     }
@@ -915,17 +917,14 @@ pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
 
 /// The car's own control (its key, the gamepad's d-pad left, the wheel's button, the touch
 /// layer's ROOF button): the roof if the car has one that opens (`open_close_sunroof`),
-/// else the 4x4 lever (`SimCar::toggle_transfer`); false, and nothing changed, on a car with
-/// neither (`cars::has_own_control`).
-pub(crate) fn car_control(sim: &mut crate::sim::Sim, persist: bool) -> bool {
+/// else the 4x4 lever (`transfer_lever::step`); nothing on a car with neither
+/// (`cars::has_own_control`). What the driver is told, where there is something to tell.
+pub(crate) fn car_control(sim: &mut crate::sim::Sim, persist: bool) -> Option<String> {
     if crate::cars::has_sunroof(sim.cars[0].kind) {
-        return open_close_sunroof(sim, persist);
+        open_close_sunroof(sim, persist);
+        return None;
     }
-    if !sim.cars[0].kind.has_transfer() {
-        return false;
-    }
-    sim.cars[0].toggle_transfer();
-    true
+    crate::transfer_lever::step(&mut sim.cars[0])
 }
 
 /// A roof that opens (the city car's fabric roof) opens or closes, saved with the car's
@@ -1079,13 +1078,8 @@ fn autodrive_road(sim: &mut crate::sim::Sim) -> RawInput {
     let alpha = (rel[0] * right[0] + rel[1] * right[1]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
     let wb = sim.cars[0].car.params().wheelbase;
     let delta = (2.0 * wb * alpha.sin() / look).atan();
-    // Road-wheel angle at full lock (`cars::CarDef::autodrive_full_lock`: on the roadster
-    // rack travel scales the 24.7 deg of the base car; another car's from its steering
-    // geometry).
-    let full = match sim.cars[0].kind.def().autodrive_full_lock {
-        Some(f) => f(sim.cars[0].car.params()),
-        None => sim.cars[0].car.info().full_lock_deg.abs().to_radians(),
-    };
+    // Road-wheel angle at full lock.
+    let full = sim.cars[0].kind.autodrive_full_lock(&sim.cars[0].car);
     r.steer = (delta / full).clamp(-1.0, 1.0);
     // Target speed: 50 km/h, less where the road ahead bends tightly (lateral 0.6 g).
     let mut kmax: f64 = 0.0;
@@ -2094,6 +2088,29 @@ mod tests {
         cars::set_piera_sunroof(was);
     }
 
+    /// A lever with a low range: the key steps through its three places at rest; at speed the
+    /// step from 4WD goes back to 2WD and the driver is told why.
+    #[test]
+    fn x_steps_a_lever_with_a_low_range() {
+        use bevy::prelude::KeyCode;
+        use m7_physics::TransferPlace::{self, High2, High4, Low4};
+        fn place(w: &bevy::prelude::World) -> TransferPlace {
+            w.resource::<crate::SimRes>().0.cars[0].car.transfer_place()
+        }
+        let said = |w: &bevy::prelude::World| w.resource::<crate::control::ControlUi>().toasts.len();
+        let mut w = world(crate::transfer_lever::tests::low_range_sim());
+        for want in [High4, Low4, High2, High4] {
+            press(&mut w, KeyCode::KeyX);
+            assert_eq!((place(&w), said(&w)), (want, 0));
+        }
+        for _ in 0..4000 {
+            let raw = crate::controls::shaping::RawInput { throttle: 1.0, ..Default::default() };
+            w.resource_mut::<crate::SimRes>().0.tick(&raw);
+        }
+        press(&mut w, KeyCode::KeyX);
+        assert_eq!((place(&w), said(&w)), (High2, 1));
+    }
+
     /// The gamepad's d-pad left and the touch layer's ROOF tap go the X key's way: the
     /// city car's roof, the hatchback 4x4's lever, nothing on the cup hatchback.
     #[test]
@@ -2141,6 +2158,7 @@ mod tests {
                 .params()
                 .engine
                 .id
+                .clone()
         };
         let mut w = world(sim_with(CarKind::Scheggia));
         assert_eq!(id(&w), "2.0");

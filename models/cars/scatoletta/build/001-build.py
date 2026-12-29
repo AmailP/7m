@@ -5,8 +5,8 @@
 # Shape: the shell of its sister il Camoscio, as modelled there (../../camoscio/build/001-build.py: rings, door,
 # windows, lamps, cabin; figures measured there on the first model), set on this car's own figures:
 #   - wheel nodes as in the starting file (wheelbase 2.160, track 1.280, centres 0.275 above the ground);
-#   - length 3.390 with overhangs 0.660 / 0.570, height 1.430, tyre 0.550 across and 0.135 wide: `VehicleSpec`
-#     in crates/m7-app/src/vehicles.rs, which gives no basis for them (period figures, unverified: the sister's
+#   - length 3.390 with overhangs 0.660 / 0.570, height 1.430, tyre 0.550 across and 0.135 wide: `parked`
+#     in assets/cars/codamozza/car.ron, which gives no basis for them (period figures, unverified: the sister's
 #     factory sheet has 0.585 / 0.635 for the same shell). The game refuses a parked file more than 2 cm off them.
 #   - width: the shell is the sister's (1.485 over the rubbing strips); the kind's 1.51 is met with the mirrors.
 #   - the body stands 31 mm lower than the sister's (1.461 -> 1.430): everything of the body is written at the
@@ -14,7 +14,7 @@
 # Its own: plain arches without flares, a thin rubbing strip, road wheels with a pale disc, a grille in a bright
 # frame, a flat roof without ribs, no bonnet vent, no mud flaps.
 # ASSUMED, flagged: the driver's eye (camera_forward), the steering wheel and the speedometer's scale (160 km/h)
-# are the sister's, moved with the body; the car has no physics and no `CarDef` to read them from.
+# are the sister's, moved with the body; the car has no physics to read them from.
 # Helpers: models/shared/helpers.py.
 import sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
