@@ -25,7 +25,8 @@ lighter shape.
   0.06 / 12, exact at 12 m: our choice, a round figure among the heights the game gives this kind, over 9 m and up to 22 m
   (`m7_scene::join::things`). A tree of 9.1 m gets 0.41 m for the code's 0.42, one of 22 m gets 0.99 m for 0.94.
 - **The turn.** The game turns each tree by its own angle, trunk and all, and the other way round than it turns the crown built in
-  code, as it does the cypress: the same tree stands turned otherwise with the model than without.
+  code, as it does the cypress: the same tree stands turned otherwise with the model than without. In code the trunk does not turn. One of four
+  sides is up to 1.4 times as wide from a corner as from a side, so a trunk near the road can look narrower or wider than in code.
 
 The materials are `foliage_umbrella-pine`, sRGB (0.22, 0.38, 0.19), which the game shades from tree to tree, and `trunk`, sRGB
 (0.40, 0.30, 0.20), which it does not. Both are written as linear RGB, not metallic and fully rough.
