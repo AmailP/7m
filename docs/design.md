@@ -3845,8 +3845,8 @@ reach of the side roads).
     height cannot do all the code does. The code's trunk has 5 cm in its radius whatever the height: the models have it
     as at 7.5 m and 5 m, round figures of our choice (the castle rock's trees have medians of 7.6 m and 5.3 m), so a round tree of 3 m has a trunk of
     0.11 m for 0.14 and one of 15 m has 0.55 m for 0.50. In code a round tree up to 2.5 m has no trunk, and at 2 m its crown hangs 0.39 m
-    over the ground: with the model it has one. The models' trunks have no ends, which are not seen: 4 triangles
-    fewer than in code near and 2 far, but 8 and 6 more for the round trees up to 2.5 m (32 for 24, 16 for 10).
+    over the ground: with the model it has one. The models' trunks have no ends, which are not seen: 8 triangles
+    fewer than in code near and 6 far (32 for 40, 16 for 22), but 8 and 6 more for the round trees up to 2.5 m (32 for 24, 16 for 10).
     The crowns' width was checked in the LiDAR PAT 2014 / 2018 (0.5 m, CC BY 4.0) on Arco's castle rock, by the survey's measure
     (the crown's area at 0.6 of the height, as a circle's radius over the height): 559 round trees have 0.33 (median) and the model
     0.34; 894 olives have 0.45 with their neighbours' crowns in it and 0.31 without, and the model 0.38. An olive is drawn
