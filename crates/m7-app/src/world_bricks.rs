@@ -554,6 +554,12 @@ impl Bricks {
         out
     }
 
+    /// `distant_in` in the set's look.
+    #[cfg(test)]
+    pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
+        self.distant_in(c, &self.look())
+    }
+
     #[cfg(test)]
     pub fn build_chunks(&self, c: Cell, low: bool) -> Result<BTreeMap<(u32, u32), MeshObject>, String> {
         self.build_cells(c, low, CHUNK_LEVEL, &self.look())
@@ -658,12 +664,7 @@ impl Bricks {
 
     /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells
     /// (`world_bake::distant_object`): its ground
-    /// from the 16 m far field and the panorama, its children listed by identity.
-    pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
-        self.distant_in(c, &self.look())
-    }
-
-    /// The same with its ground in the colours of `look`.
+    /// from the 16 m far field and the panorama, in the colours of `look`, its children listed by identity.
     pub(crate) fn distant_in(&self, c: Cell, look: &Option<Arc<AreaLook>>) -> Result<MeshObject, String> {
         let (kind, cell, patch, kid) = if c.level == MID_LEVEL { (Kind::Mid, MID_CELL, CHUNK_LEVEL, TILE_LEVEL) } else { (Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL) };
         let road = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * cell))?;

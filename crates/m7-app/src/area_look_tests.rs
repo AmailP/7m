@@ -186,3 +186,78 @@ fn one_colour_for_another_changes_nothing_else() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): the grass of its meadow has the area's blue, all of
+/// it from 40 m inside the outline and as much as the fade gives before that, near and from the middle; outside of it, and
+/// where something else than grass lies, the ground has the colours of the same set without that file.
+#[test]
+#[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_UNCOLOURED"]
+fn the_made_up_meadow_is_blue() {
+    let area = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/expected.json");
+    let want: serde_json::Value = serde_json::from_slice(&std::fs::read(area).unwrap()).unwrap();
+    let want = &want["meadow"];
+    let at = |k: &str| [0, 1].map(|n| want[k][n].as_f64().unwrap());
+    let (sw, ne, fade) = (at("south_west"), at("north_east"), want["fade"].as_f64().unwrap());
+    let rgb = u32::from_str_radix(want["grass"].as_str().unwrap(), 16).unwrap().to_be_bytes();
+    let blue = [1, 2, 3].map(|k| rgb[k] as f32 / 255.0);
+    let grass = road_view::cover_rgb(m7_scene::Cover::Grass);
+    let xyz = |p: [f64; 2]| m7_scene::s2cell::xyz_of_latlon(p[0], p[1]);
+    let mid = [0.5 * (sw[0] + ne[0]), 0.5 * (sw[1] + ne[1])];
+    let [with, without] = ["M7_MADE_UP", "M7_MADE_UP_UNCOLOURED"].map(|set| {
+        let root = PathBuf::from(std::env::var(set).expect(set));
+        let b = of(&root, Cell::of_latlon(mid[0], mid[1], BRICK_LEVEL)).unwrap();
+        let p = b.frame.local_of(xyz(mid));
+        let tile = b.frame.cell(p[0], p[1], TILE_LEVEL);
+        let origin = world_bake::build_origin(&b.frame, tile);
+        let mut near: Vec<MeshObject> = b.chunks(tile, false).unwrap().values().cloned().collect();
+        near.iter_mut().for_each(|o| assert_eq!(world_bake::expand(o, origin), 0));
+        (b.clone(), near, b.distant(tile.parent(MID_LEVEL)).unwrap())
+    });
+    let f = with.0.frame;
+    // How far inside the meadow a place is [m] (its sides run along the compass's lines).
+    let inside = |x: f64, z: f64| {
+        let p = m7_scene::s2cell::latlon_of_xyz(f.xyz(x, z));
+        let m = [111_170.0, 111_320.0 * p[0].to_radians().cos()];
+        (0..2).map(|k| ((p[k] - sw[k]).min(ne[k] - p[k])) * m[k]).fold(f64::INFINITY, f64::min)
+    };
+    let pairs = |a: &[MeshObject], b: &[MeshObject]| -> [usize; 3] {
+        let (mut whole, mut fading, mut same) = (0, 0, 0);
+        for (o, (p, q)) in a.iter().zip(b).flat_map(|(o, u)| o.parts.iter().zip(&u.parts).map(move |s| (o, s))) {
+            assert!(p.group == q.group && p.pos == q.pos);
+            for ((pos, c), d) in p.pos.chunks(3).zip(p.col.chunks(3)).zip(q.col.chunks(3)) {
+                let at = [0, 2].map(|k| o.reference[k] + pos.iter().map(|v| v[k] as f64).sum::<f64>() / 3.0);
+                let d_in = inside(at[0], at[1]);
+                // (level grass: a shade of the code's, which the hillsides' green has no part in)
+                let by = d[0][0] as f32 / 255.0 / grass[0];
+                let is_grass = (0..3).all(|k| (d[0][k] as f32 - 255.0 * by * grass[k]).abs() < 1.6) && (0.9..1.1).contains(&by);
+                // (one cut on a cell's side has the colour of the whole one, whose middle is not known here)
+                let node = |v: f64| (v / 2.0 - (v / 2.0).round()).abs() < 1e-3;
+                let cut = pos.iter().any(|v| !node(o.reference[0] + v[0] as f64) || !node(o.reference[2] + v[2] as f64));
+                if p.group != 0 || !is_grass || d_in < -0.5 || cut {
+                    if d_in < -20.0 || d_in < -0.5 && !cut {
+                        assert_eq!(c, d, "{d_in:.1} m outside");
+                        same += 1;
+                    }
+                    continue;
+                }
+                let w = road_view::smooth01((d_in.max(0.0) / fade) as f32);
+                let to = (0..3).map(|k| 255.0 * by * (grass[k] + (blue[k] - grass[k]) * w));
+                assert!(to.zip(c[0]).all(|(t, c)| (t - c as f32).abs() < 4.0), "{d_in:.1} m inside: {c:?}, from {d:?}");
+                (whole, fading) = (whole + (w == 1.0) as usize, fading + (w > 0.05 && w < 0.95) as usize);
+            }
+        }
+        [whole, fading, same]
+    };
+    let near = pairs(&with.1, &without.1);
+    println!("near: {near:?} triangles whole, fading and outside");
+    assert!(near.iter().all(|n| *n > 100), "{near:?}");
+    // (from the middle there is a node every 64 m: it changed inside, and nowhere away from it)
+    let far = with.2.parts[0].col.iter().zip(&without.2.parts[0].col).zip(&with.2.parts[0].pos);
+    let mut changed = 0;
+    for ((c, d), pos) in far {
+        let d_in = inside(with.2.reference[0] + pos[0] as f64, with.2.reference[2] + pos[2] as f64);
+        assert!(d_in > -1.5 * MID_CELL || c == d, "{d_in:.1} m outside");
+        changed += (c != d) as usize;
+    }
+    assert!(changed > 0);
+}
