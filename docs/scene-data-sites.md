@@ -69,6 +69,20 @@ tools/fetch-data.sh --lidar-archive /root/lidar-dl tusa-cefalu
 Tile codes: `C` + latitude and longitude of the tile's corner in hundredths of a degree
 (`C3804` 38.04 N, `1400` 14.00 E), `_0202` the 2 m product; tiles are 0.02 degrees square.
 
+### Houses: Sicilian regional technical map (CTR 1:10,000, 2012-2013)
+
+The Regione Siciliana's *Carta Tecnica Regionale*, buildings, one archive of shapefiles (164 MB, ETRS89 / UTM 33N), CC BY 4.0,
+credit "Regione Siciliana - SITR". The areas are the layer `CTR_B_Edificato_1_A`, their codes the field `CODICE`: B001 a house, B006 a hut.
+The archive and the
+outlines stay out of git; the outlines are one of the bakers' files (`packaging/inputs/open.txt`).
+
+The box's west side is where the scene's streets thin out to single roads (measured: of the houses west of it one stands
+within 25 m of a street, nine within 50 m); further west whole settlements would stand in open fields. The file for the coast's bakes:
+
+```bash
+python3 -I tools/house-outlines.py CTR_ATA_2012_2013_B_Edificato.zip CTR_B_Edificato_1_A CODICE "B001 B006" 33 410500,4204000,440000,4215500 OUT.txt
+```
+
 ### Orthophotos: Sicilian regional map service (AGEA 2019, 20 cm)
 
 Host `map.sitr.regione.sicilia.it`, ArcGIS ImageServer

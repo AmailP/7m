@@ -231,5 +231,6 @@ pub fn ground(c: Cell, own: &Ground, rims: &[&Rim]) -> Ground {
         tops: own.tops.iter().chain(rims.iter().flat_map(|r| &r.tops).filter(|t| near.holds(place(t)))).copied().collect(),
         steps: own.steps.iter().chain(rims.iter().flat_map(|r| &r.steps).filter(|s| near.meets(&metres(&s.pts)))).cloned().collect(),
         areas: areas_over(&near, &own.areas).into_iter().chain(rims.iter().flat_map(|r| r.areas.iter().cloned())).collect(),
+        houses: Vec::new(),
     }
 }

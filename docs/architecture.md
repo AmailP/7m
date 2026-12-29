@@ -25,7 +25,7 @@ flowchart LR
     sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: the parking lot with its practice areas,<br/>and the world, real roads), with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
     rel["GitHub releases<br/><i>the scene pack, listed in<br/>packaging/bricks.txt</i>"]
-    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), orthophotos</i>"]
+    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), a technical map's houses, orthophotos</i>"]
 
     driver -- "drives, runs against the clock,<br/>tunes setups, leaves notes" --> sim
     ai -- "setup commands (through m7-mcp)" --> sim
@@ -47,6 +47,7 @@ and `m7-open`), and the libraries under them. Dependencies go one way, game → 
 
 ```
 LiDAR -----------------\
+Houses' outlines (CC) --\
                         >--> CC Baker ----> open/ (CC)  --\
 Overrides of the lidar-/                                   >--> V12 Bricks --> Scene Packager --> ScenePacks
 Overrides of the map --\                                  /         \                                  /
@@ -54,7 +55,7 @@ Overrides of the map --\                                  /         \           
 OSM -------------------/
 ```
 
-The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
+The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar and the outlines of houses of open technical maps. What we measured or drew
 ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
@@ -67,7 +68,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | Folder | What is in it | Written by | Licence |
 | --- | --- | --- | --- |
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
-| `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
+| `open/` | the measured ground, what stands on it and open technical maps' houses | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
 | `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws four kinds of tree from their models, and the landmarks, which a car hits too | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
@@ -134,7 +135,7 @@ flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
     rawosm[("sources/osm/<br/><i>the map's files,<br/>not in git</i>")]
-    rawopen[("sources/open/<br/><i>elevation files,<br/>not in git</i>")]
+    rawopen[("sources/open/<br/><i>elevation files and<br/>outlines of houses,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
