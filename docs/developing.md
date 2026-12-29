@@ -1261,14 +1261,14 @@ Car conventions:
 | `axle_front`, `axle_rear` | driven, a rigid axle there | origin midway between its wheels' centres |
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
 | `wing_rl`, `wing_rr` | la Scheggia | the rear wings, which stand still on the body, in the body's frame |
-| `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
+| `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Piera, la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven; read on every car, needed on all but la Scheggia | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
 | `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` |
 | `transfer_lever` | driven, a car with a 4x4 lever that moves | origin at its pivot; its places in `m7_gate_deg` |
 | `shift_lamp_1` ... `shift_lamp_5` | la Peperina | the lit shift lamps, first to last; each says how far under the limiter it lights (`m7_lit_below_limiter`) |
-| `roof_fabric`, `roof_lining` | la Piera | the closed cloth roof, and its underside as seen half way |
-| `cabin_closed`, `cabin_open`, each with `_trim` | la Piera | the cabin under a closed roof and under an open one (the two are needed, their `_trim` is not) |
+| `roof_fabric` | a car whose roof opens (la Piera) | the closed cloth, which the parked car wears too; it says how the roof opens (`m7_opens`) |
+| `roof_cloth`, `roof_lining`, `roof_open_rim`, any `roof_` and a word | the same | a part of the roof that is there when it says (`m7_shown`): the cloth as it folds back, its underside on the way, the opening's edge. One with shape keys moves by them |
 | `mirror_l`, `mirror_r`, ... | all, where the model has it | an attachment: a door mirror and its stalk |
 | `wiper_l`, `wiper_r`, `wiper_front`, `wiper_rear`, ... | the same | an attachment: a wiper, its arm and its blade |
 | `aerial` | the same (no model has one now) | an attachment: the radio's aerial |
@@ -1362,20 +1362,28 @@ Paint is told from other colours by building the model in a second palette colou
 where the second leaves a face open) and seeing what changes with it as the same share of
 the paint.
 
-La Piera's cabin under the open roof is in her file in the colours its faces have. The daylight
-that falls through the roof is the game's, put on as it draws the file (`cloth_roof::daylight`): a
-file with the daylight in its colours would have it twice.
+La Piera's cabin is in her file in the colours its faces have. The daylight that falls through the
+open roof is the game's, put on as it draws the file (`opening_roof::Opens::daylight`): a file with
+the daylight in its colours would have it twice.
+
+**A roof that opens.** The cloth's shape in the mesh is the closed roof's; its shape keys are where
+it is further on, each named by its share of the way (`0.2`), in order, the last one `1`. The cloth
+goes straight from each to the next, and a corner that must go round a bend needs a key there. The keys
+come with positions and normals, whole and not sparse (`export_try_sparse_sk=False` in Blender's
+exporter). Only the roof's parts have any: another node with shape keys is refused.
 
 | Extra | On | What it is |
 |---|---|---|
 | `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m]: where the car sits on its chassis. A driven car's file has it, or is refused |
 | `m7_contact` | a node with faces, not a wheel | what the node is to the [contact outline](#the-contact-outline): `"body"`, `"corner"` or `"none"` |
-| `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the lit shift lamps) |
+| `m7_hidden` | a node | true: not shown when the car is put down (what of a roof is not there while it is closed, the lit shift lamps) |
 | `m7_lit_below_limiter` | a `shift_lamp_` node | how far below the engine's limiter the lamp lights [rpm], 0 to 2800: with 400 it lights at 6800 rpm on an engine limited to 7200, at 7100 on one limited to 7500 |
 | `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. On `transfer_lever`: two for each place of the 4x4 lever, two-wheel drive, four-wheel drive and, where there is one, the low range. |
 | `m7_dial_values` | a needle | the values at the two ends of its scale, the first 0, in km/h or rpm: `[0, 160]` |
 | `m7_dial_deg` | a needle | where the needle points there, in degrees clockwise from straight up as the driver sees it: `[-135, 135]` |
 | `m7_unshadowed` | a cabin (`cabin...`) | true: the cabin, with all that moves or sits in it, is lit as if the roof cast no shadow into it. One cabin node says it for all |
+| `m7_unshadowed` | a part of the roof (`roof_...`) | the same for that part alone: some of the roof is outside. Such a part without shape keys has the daylight on it too |
+| `m7_shown` | a part of the roof | when it is there: `"always"`, `"closed"`, `"open"` (as soon as the roof is not closed) or `"moving"` |
 | `m7_see_through` | the material `glass` | the glass' opacity in the see-through body modes. Without it, 0.15/0.62 of its own (`model_extras::FAINTER`) |
 | `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_front` or `axle_rear` |
 | `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
@@ -1383,13 +1391,12 @@ file with the daylight in its colours would have it twice.
 | `m7_low`, `m7_high`, `m7_tail`, `m7_stop`, `m7_turn`, `m7_flash`, `m7_supply` | a `light_` node | the lamp's light ([the cars' lamps](#the-cars-lamps)) |
 | `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
 | `m7_links` | the root of a driven car | how its suspension's links look where they are not all alike: groups by any name, each `{"links": [4, 9], "radius": 0.010, "colour": [0.85, 0.85, 0.9], "metallic": 0.6, "roughness": 0.3}`, the links by their places among the physics' (`Car::links`), metres, sRGB. `"between": "wheel_rl wheel_rr"` in place of `links` is a tube between two wheels' middles (a De Dion axle's). A link in no group is drawn as every other car's. Not together with `m7_springs_hidden` |
-| `m7_cloth` | `roof_fabric` of a car whose roof opens | the cloth as it slides: the roof's surface round the opening as curves along the car (`crown`, `sill`, `glass`, `sill_half`, `edge_half`, `round`: place, value, place, value, ... from the tail forwards), the `opening`, where the cloth is folded (`stations`, `roll`, `folds`, `fold_x`, `fold_length`, `fold_height`) and its colours (`cloth`, `lining`), in the game's axes [m]; `cloth_roof::ClothRoof` says each. A roof that opens without it is refused |
+| `m7_opens` | `roof_fabric` of a car whose roof opens | `{"seconds": 0.6, "opening": [x, y, z, x, y, z, ...], "sky": 3.0}`: the time from closed to right back, the four corners round the opening the sky is seen through (the file's axes [m]), and how much a full sky brightens a colour of the cabin (3: four times, counted up to half a sky). A roof that opens without it is refused |
 | `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
 | `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
 
 Left out, as the game draws them from the physics each frame: the suspension links, a De
-Dion axle's tube, the strain-coloured frame and the contact shadow. A cloth roof is built as it moves
-(`cloth_roof`). Of the game's materials the files carry colour, opacity, roughness and double sides,
+Dion axle's tube, the strain-coloured frame and the contact shadow. Of the game's materials the files carry colour, opacity, roughness and double sides,
 and not: that the shift lamps are drawn at full brightness whatever the light (`unlit`), the
 reflectance (0.7 on the glass of the driven cars but la Scheggia, the engine's 0.5 elsewhere), and
 `metallic` (0 on every part written, and written as 0).
@@ -1636,12 +1643,10 @@ How the game knows what is what:
 
 From the file: every mesh with its colours and roughness, the glass' colour and how clear it is, the
 driver's eye, the places and turns of the steering wheel, needles, lever and shift lamps, the dials'
-scales and the lever's gate, the rods tied to the axle, which springs do not show, and whether the
-cabin is lit without the roof's shadow. Still from code: the suspension links, the strain-coloured
-frame, the contact shadow, a cloth roof and the daylight through it (`cloth_roof`, built as
-it moves from the file's figures; the file's `roof_fabric` and `roof_lining` are read and checked, and drawn only parked:
-the closed cloth, not the lining), and what is shown when (the roof's cabins, the lamps, the body
-modes). The start prints that in one line, and one line for each file: nodes, triangles, the
+scales and the lever's gate, the rods tied to the axle, which springs do not show, whether the
+cabin is lit without the roof's shadow, and a roof that opens, with its cloth's shapes and its opening. Still from code: the suspension links, the strain-coloured
+frame, the contact shadow, the daylight that falls through an open roof, and when the lamps and the body
+modes' parts are shown. The start prints that in one line, and one line for each file: nodes, triangles, the
 driver's eye, the seats that have a marker (`seats: driver, passenger`), what it is parked as, and
 the time taken, nearly all of it building the car's physics to check the wheels against: 0.1 to 0.2
 s a car, and 0.2 s for the six cars before la Gipippa, which are read side by side (on an Apple laptop).
@@ -1673,6 +1678,8 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 | a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_front, axle_rear); it is "axle"` |
 | a lamp's place at its glass, and a light the game can read: a beam there is, figures in their range, no unknown field | `node "light_head": no glass of the body in `lamp` within 0.1 m of it`; `node "light_head": `m7_low.beam` should be one of the beams halogen-1985, halogen-2000, tungsten-1960, tungsten-1985, is "x"` |
 | glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
+| shape keys on a part of the roof alone, each named by its share of the way, in order, the last `1` | `node "mirror_l" has shape keys: only a part of the roof moves by them`, `node "roof_cloth": a shape key's name is its share of the way, each above the one before and the last 1` |
+| a roof that opens: `m7_opens` on `roof_fabric`, `m7_shown` on each part, and one that is there when it is open | `node "roof_fabric": `m7_opens`: it is not there: a roof that opens says how`, `node "roof_cloth": `m7_shown` is to be "always", "closed", "open" or "moving"; it is null`, `no part of the roof is there when it is open (`m7_shown`)` |
 | the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
 | a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |
 | a figure and an outfit that are there | `node "seat_driver": there is no figure "tall" (the figures: figure)`, `node "seat_driver": the figure "figure" has no outfit "smart" (its outfits: racer, suit)` |
@@ -1687,7 +1694,7 @@ are refused. Without `m7_figure` the figure every car shares sits there, without
 first outfit, and a driver's hand marker that stands on the root is refused without its `m7_parent`.
 Without its `m7_contact` a wing that is a node of its own is left out of its wheel's corner. Where
 `m7_hidden` disagrees with what the game does, the file's line says so and the run goes on:
-`m7_hidden on "cabin_open" is not what the game does`.
+`m7_hidden on "roof_lining" is not what the game does`.
 
 A moving part the file leaves out is said in its line too, so that a still part is known at
 reading: `no node "gear_lever": if the cabin shows a gear lever, it stands still`, and the same
@@ -1766,7 +1773,7 @@ lists its steps; the results go to `target/models/`, as `KEY/KEY.glb` with the c
 key on the root node. The game reads the whole file of la Scheggia, and of il Camoscio, la
 Peperina, la Paciosa and the bus with the driver's markers their `people` script adds
 (`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
-car's writes the file as the game reads it today (la Piera's roof states joined, the two
+car's writes the file as the game reads it today (one of la Piera's variants joined, the two
 parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
 la Scatoletta are not in the game. A test (`cargo test --profile quick -p m7-app --test model_sources`) holds
 `models/`, `assets/cars/`, `assets/models/` and `assets/overrides/` free of `.blend` files and of paths

@@ -638,8 +638,8 @@ fn la_pieras_road_shows_over_the_dashboard() {
     let seat = Seat::of(CarKind::Piera);
     let body = seat.faces(&["body"]);
     let cabin = seat.faces(&[
-        "cabin_closed",
-        "cabin_closed_trim",
+        "cabin",
+        "cabin_trim",
         "steering_wheel",
         "needle_speed",
     ]);
@@ -664,22 +664,19 @@ fn la_pieras_road_shows_over_the_dashboard() {
 /// spare, and nothing over them under the open one; the wheel, 400 mm across, within reach on a
 /// column that rises to the driver, its rim's top under the eyes; the lever's knob within reach,
 /// right of the wheel; the dial facing the eyes, over the wheel's hub and read under the top of
-/// its rim. And both cabins stay inside the body.
+/// its rim. And the cabin stays inside the body.
 #[test]
 fn la_pieras_driver_fits() {
     let seat = Seat::of(CarKind::Piera);
     let eye = seat.eye;
     assert!(eye.z < 0.0, "left-hand drive");
-    for part in ["roof_fabric", "cabin_closed"] {
-        let roof = nearest(eye, Vec3::Y, &seat.faces(&[part]), false);
-        println!("la Piera: {part} {roof:.3} m over the eyes");
-        assert!((0.17..0.30).contains(&roof), "{part}: {roof}");
-    }
-    let open = seat.faces(&["cabin_open", "cabin_open_2", "cabin_open_trim"]);
+    let roof = nearest(eye, Vec3::Y, &seat.faces(&["roof_fabric"]), false);
+    println!("la Piera: the closed cloth {roof:.3} m over the eyes");
+    assert!((0.17..0.30).contains(&roof), "{roof}");
+    let open = seat.faces(&["cabin", "cabin_trim", "roof_open_rim"]);
     let over = nearest(eye, Vec3::Y, &open, false);
     assert_eq!(over, f32::MAX, "over the eyes under the open roof");
-    let closed = seat.faces(&["cabin_closed", "cabin_closed_trim"]);
-    for p in open.iter().chain(&closed).flat_map(|(_, t)| t) {
+    for p in open.iter().flat_map(|(_, t)| t) {
         let along = (-1.07..0.94).contains(&p.x);
         let up = (0.18..1.33).contains(&p.y);
         assert!(along && up && p.z.abs() < 0.66, "{p:?}");

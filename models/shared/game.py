@@ -117,12 +117,20 @@ def look(radius, colour, roughness, metallic=0, links=None, between=None):
     if between: d["between"] = between
     return d
 
-def say_cloth(**figures):
-    """What the cloth of a roof that opens is like, on `roof_fabric`: the figures of the game's `ClothRoof`
-    (crates/m7-app/src/cloth_roof.rs), in the game's axes (X to the nose, Y up, Z right), metres. A curve is a list of
-    (x, value) from the tail forwards."""
-    flat = lambda v: [float(x) for k in v for x in (k if isinstance(k, (tuple, list)) else (k,))]
-    bpy.data.objects["roof_fabric"]["m7_cloth"] = {k: flat(v) for k, v in figures.items()}
+def say_opens(seconds, opening, sky):
+    """How a roof opens, on `roof_fabric` (crates/m7-app/src/opening_roof.rs): the seconds from closed to right back, the four
+    corners round the opening the sky is seen through (the car's axes, metres), and how much a full sky brightens the cabin."""
+    bpy.data.objects["roof_fabric"]["m7_opens"] = {
+        "seconds": float(seconds), "sky": float(sky),
+        "opening": [float(c) for x, y, z in opening for c in (x, z, -y)]}  # in the file's axes: X left, Y up, Z to the nose
+
+def say_shown(when, *nodes, unshadowed=False):
+    """When these parts of a roof that opens are there: "always", "closed", "open" (as soon as it is not closed) or "moving".
+    The file is written with the roof closed: what is not there then is marked hidden, for whoever else reads it."""
+    for name in nodes:
+        o = bpy.data.objects[name]; o["m7_shown"] = when
+        if when in ("open", "moving"): o["m7_hidden"] = True
+        if unshadowed: o["m7_unshadowed"] = True
 
 def say_rod(name, body, end, radius, to="axle_rear"):
     """A round rod from `body`, a place on the car, to `end`, a place in the frame of the node `to`, which moves."""

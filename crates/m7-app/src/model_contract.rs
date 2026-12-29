@@ -140,6 +140,21 @@ pub fn parked_part(name: &str) -> Option<ParkedPart> {
     }
 }
 
+/// Whether a node is a part of a roof that opens: `roof_` and a word. When it is there, the node
+/// says itself (`model_extras::SHOWN`).
+pub fn roof_part(name: &str) -> bool {
+    name.strip_prefix("roof_").is_some_and(|word| !word.is_empty())
+}
+
+/// Whether a car's roof opens: it has the option.
+fn roof_opens(kind: CarKind) -> bool {
+    crate::cars::options::find(kind, crate::cars::options::Role::Roof).is_some()
+}
+
+fn is_place_or_roof(name: &str) -> bool {
+    is_place(name) || roof_part(name)
+}
+
 /// Whether a part may come in pieces (`Contract::repeats`): one that no code moves.
 fn stands_still(name: &str) -> bool {
     matches!(name, "body" | "glass") || name.starts_with("cabin")
@@ -171,7 +186,7 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     };
     let mut all = Contract {
         may: Vec::new(),
-        also: is_place,
+        also: if kind.car().is_some_and(roof_opens) { is_place_or_roof } else { is_place },
         ..parked(kind)
     };
     for car in cars {
@@ -226,9 +241,9 @@ pub fn driven(kind: CarKind) -> Contract {
     if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_)) {
         parts.push("axle_rear");
     }
-    let roof = crate::cars::options::find(kind, crate::cars::options::Role::Roof).is_some();
+    let roof = roof_opens(kind);
     if roof {
-        parts.extend(["roof_fabric", "roof_lining", "cabin_closed", "cabin_open"]);
+        parts.push("roof_fabric");
     }
     // The cabins; moving parts that not every car has (`model_car` turns them by what their
     // nodes say, `model_extras`); and the view looking back, where the game carries the
@@ -246,9 +261,6 @@ pub fn driven(kind: CarKind) -> Contract {
     if parts.contains(&"wing_fl") {
         may.extend(["wing_rl", "wing_rr"]);
     }
-    if roof {
-        may.extend(["cabin_closed_trim", "cabin_open_trim"]);
-    }
     let all = parts.iter().chain(&may).copied();
     Contract {
         root: kind.key(),
@@ -256,7 +268,7 @@ pub fn driven(kind: CarKind) -> Contract {
         repeats: all.filter(|n| stands_still(n)).collect(),
         parts,
         may,
-        also: is_place,
+        also: if roof { is_place_or_roof } else { is_place },
         materials: material,
     }
 }
@@ -562,7 +574,7 @@ mod tests {
                 assert_eq!(parked_part(name).is_some(), is, "{name}");
             }
         }
-        for name in ["wheel_rl_2", "cabin_2", "roof_fabric_2", "roof_lining"] {
+        for name in ["wheel_rl_2", "cabin_2", "roof_fabric_2", "roof_cloth", "roof_lining"] {
             assert_eq!(parked_part(name), None, "{name}");
         }
 
@@ -582,7 +594,11 @@ mod tests {
         );
         assert!(of(berta, &["berta", "mirror_l"]).is_none(), "on any model");
         let piera = of(VehicleKind::Piera, &["piera", "roof_fabric"]);
-        assert!(piera.unwrap().knows("roof_fabric"), "a driven car's part");
+        let piera = piera.unwrap();
+        assert!(piera.knows("roof_fabric") && piera.knows("roof_cloth"), "a driven car's part");
+        // (A roof's parts are those of a car whose roof opens: on another kind the name is not known.)
+        assert!(of(VehicleKind::Codamozza, &["codamozza", "roof_rack"]).is_none());
+        assert!(of(VehicleKind::Camoscio, &["camoscio", "roof_rack"]).is_none());
         let c = of(berta, &["berta", "seat_driver"]).unwrap();
         assert!(
             c.root == "berta" && c.knows("foot_l"),

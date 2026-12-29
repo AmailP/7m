@@ -561,10 +561,12 @@ pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
     ("white", WHITE),
 ];
 
+#[cfg(test)]
 pub(crate) fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, c[3]]
 }
 
+#[cfg(test)]
 /// Smooth (area-weighted, welded by position) normals over the triangles in `range` of `b`:
 /// each corner takes the mean of the faces round it that are within `crease_deg` of its
 /// own face, so real creases stay sharp and the rest shades as one soft surface.
@@ -572,6 +574,7 @@ pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>,
     smooth_normals_grouped(b, range, crease_deg, &|_| Some(0));
 }
 
+#[cfg(test)]
 /// [`smooth_normals`] with the triangles sorted into groups by their corners: a corner
 /// takes only faces of its own group, and a triangle with no group (`None`) keeps its
 /// flat normal and lends it to none (a lip under a panel that must shade clean to its

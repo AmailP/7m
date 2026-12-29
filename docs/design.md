@@ -1913,15 +1913,17 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   glass's foot. A test casts the picture's rays from the turned eye (half-way and all the way)
   and counts those that reach the outside through painted metal (`car_view::tests::
   looking_back_no_cabin_is_see_through`: 2 of 14,400 at most).
-- **La Piera's cloth roof** (`cloth_roof`) is the one part of a car's body whose shape code
-  makes, for it changes as it moves, from the figures in her model file (`m7_cloth`): 0.6 s from closed to folded
-  (`car_view::SUNROOF_SECONDS`), eased at both ends. The cloth lies on the roof's surface as
-  the city car built in code has it, between 0.34 m ahead of the middle of her footprint and
-  0.42 m behind, and folds up in three at the rear. Under the open roof each point of the
-  cabin is brightened by the share of the sky it sees through that opening (its form factor),
-  up to 2.5 times: the full sky's gain is an assumption. The opening in her modelled body lies
-  80 mm further forward (0.42 to -0.34 m), and the cabin under the closed roof has the strip
-  in between lined in the cloth's colour.
+- **La Piera's cloth roof** is in her model file, closed, folded and on its way, and the game moves
+  it (`opening_roof`): 0.6 s from closed to folded, eased at both ends. The cloth lies on the roof
+  over the hole in her body, 0.42 m ahead of the middle of her footprint to 0.34 m behind, and folds
+  up in three at the rear. Its front edge goes back evenly and the folds grow evenly, so every
+  corner goes in straight lines that bend only where the front edge takes a row of the cloth with
+  it, and where the bar along that edge has its full thickness: a shape key at each of those five
+  places and one at the end have the whole movement. Under the open roof
+  each point of the cabin is brightened by the share of the sky it sees through the opening (its
+  form factor), up to 2.5 times: the full sky's gain is an assumption. The opening the light is
+  counted through ends 0.34 m ahead of the middle, 80 mm short of the hole: as it was before the
+  cloth moved into the file, and about a tenth less light than the hole would let in.
 - HUD: speedometer and rev counter as twin dials with the gear, a clock (the sky's time
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is

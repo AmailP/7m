@@ -20,8 +20,9 @@
   little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
   do not count.
 - The vehicles that are only parked (la Berta, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
-  how often it is parked, where and in which colours. The look of the suspension's links and the figures of la Piera's
-  cloth roof moved into the model files. No car is named in the game's code any more, and a test holds that. The tuning
+  how often it is parked, where and in which colours. The look of the suspension's links and la Piera's cloth roof,
+  as it folds back and with the light it lets in, are in the model files; closed, the cloth now covers the whole opening: a
+  slot behind the windscreen is gone. No car is named in the game's code any more, and a test holds that. The tuning
   server's `car_status` lists the engines and tyre sets of the car driven, `list_setups` says what a built-in setup
   is for. `--export-car` writes the parked vehicles too; `--export-vehicle` is gone.
 - For developers: the code that described the cars is gone; `m7-physics` reads the physics (`car_file`), the game the rest

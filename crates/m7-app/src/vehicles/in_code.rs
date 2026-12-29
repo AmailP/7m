@@ -18,7 +18,6 @@
 //! leaves them out.
 
 use super::*;
-use crate::cloth_roof::curve as piera_curve;
 use crate::meshes::cylinder;
 
 /// The kinds of the game's own folders, by their places (`order`).
@@ -868,6 +867,36 @@ fn overrider(b: &mut MeshBuilder, base: Vec3, h: f32) {
 // tables below are the curves read off them: each a list of (x, value) knots from the tail
 // to the nose, joined by monotone cubics (`piera_curve`).
 
+/// Monotone cubic (Fritsch-Carlson) through `knots` (x ascending), held at the ends.
+fn piera_curve(knots: &[(f32, f32)], x: f32) -> f32 {
+    let n = knots.len();
+    let x = x.clamp(knots[0].0, knots[n - 1].0);
+    let i = knots.partition_point(|k| k.0 < x).clamp(1, n - 1) - 1;
+    let h = |j: usize| knots[j + 1].0 - knots[j].0;
+    let d = |j: usize| (knots[j + 1].1 - knots[j].1) / h(j);
+    let m = |j: usize| {
+        if j == 0 {
+            d(0)
+        } else if j == n - 1 {
+            d(n - 2)
+        } else {
+            let (d0, d1) = (d(j - 1), d(j));
+            if d0 * d1 <= 0.0 {
+                0.0
+            } else {
+                let (w1, w2) = (2.0 * h(j) + h(j - 1), h(j) + 2.0 * h(j - 1));
+                (w1 + w2) / (w1 / d0 + w2 / d1)
+            }
+        }
+    };
+    let t = (x - knots[i].0) / h(i);
+    let (t2, t3) = (t * t, t * t * t);
+    (2.0 * t3 - 3.0 * t2 + 1.0) * knots[i].1
+        + (t3 - 2.0 * t2 + t) * h(i) * m(i)
+        + (-2.0 * t3 + 3.0 * t2) * knots[i + 1].1
+        + (t3 - t2) * h(i) * m(i + 1)
+}
+
 /// Top profile on the centre line: nose face, front lid, screen, roof, rear window, engine
 /// lid, tail (heights above the ground).
 const PIERA_YT: &[(f32, f32)] = &[
@@ -1187,20 +1216,12 @@ impl PieraBody {
 
 // ---- The driven city car's fabric roof, a part of its own: it opens ---------------------
 
-/// The roof opening under the fabric: its front and rear edges (stations along X), as in her file.
+/// The roof opening under the fabric: its front and rear edges (stations along X).
 /// Across, it runs between the roof's corners (`piera`'s top bands).
 const PIERA_ROOF_OPENING: (f32, f32) = (0.34, -0.42);
 
-/// The cloth of her model file.
-fn her_cloth() -> &'static crate::cloth_roof::ClothRoof {
-    crate::models::own_car(crate::cars::CarKind::Piera).cloth.as_ref().expect("a roof that opens")
-}
-
-/// Ring indices of the opening's right and left edges.
-const PIERA_ROOF_EDGES: (usize, usize) = (PIERA_CROWN - 2, PIERA_CROWN + 2);
-
 /// The driven city car as built in code, for the tests alone: the game draws her
-/// from her model file, with the cloth of `cloth_roof`. It goes with the other builders and their hashes (stage 4 of the cars from
+/// from her model file. It goes with the other builders and their hashes (stage 4 of the cars from
 /// files), and with it `cut_piera_windows` and what only that asks for.
 ///
 /// Her fabric roof is taken out of the body as a part of its own:
@@ -1319,7 +1340,7 @@ mod sunroof_tests {
         }
     }
 
-    /// Whether a point is at the roof opening: over it or on the folds at its rear edge.
+    /// Whether a point is at the roof opening: over it or on the roll at its rear edge.
     fn at_roof(p: &[f32; 3]) -> bool {
         let (front, rear) = PIERA_ROOF_OPENING;
         p[0] <= front + 1e-4 && p[0] >= rear - 0.06 && p[1] > 1.2 && p[1] < 1.42 && p[2].abs() <= 0.43
@@ -1328,8 +1349,8 @@ mod sunroof_tests {
     /// The driven city car in two parts is the driven city car: the body without its
     /// fabric and the closed fabric are `build_driven`'s body, its windows cut open,
     /// triangle for triangle, in every paint; the glass the same but clear, the rest
-    /// untouched. Open and closed differ only at the roof: the same body, and every point
-    /// of the fabric (closed, opening, open) at the opening.
+    /// untouched. Without the fabric it differs only at the roof: every point of the fabric is
+    /// at the opening.
     #[test]
     fn piera_roof_open_and_closed_differ_only_at_the_roof() {
         for colour in 0..PALETTE.len() {
@@ -1359,8 +1380,6 @@ mod sunroof_tests {
             // roof; nothing dark is left over the opening, and no paint is the cloth's.
             assert_eq!(cloth.len(), 20 * 2 + 4 * 4 * 2, "colour {colour}");
             assert!(closed.pos.iter().all(at_roof), "colour {colour}");
-            // The game's closed cloth, built alone, is this one.
-            assert!(tris(&her_cloth().closed()) == cloth, "colour {colour}");
             assert!(closed.col.iter().all(|c| *c == FABRIC || *c == shade(FABRIC, 0.8)));
             assert!(PALETTE[colour].1 != FABRIC && PALETTE[colour].1 != shade(FABRIC, 0.8));
             // The body without it has a hole there: no triangle left inside the opening.
@@ -1373,38 +1392,6 @@ mod sunroof_tests {
                 );
             }
         }
-        // The parked ones are not built from any of this (`piera_prop_is_unchanged`).
-        let (front, rear) = PIERA_ROOF_OPENING;
-        let mut last = 0.0f32;
-        for k in 1..=20 {
-            let open = k as f32 / 20.0;
-            let m = her_cloth().moving(open);
-            assert!(m.pos.iter().all(at_roof), "open {open}");
-            assert!(m.pos.iter().flatten().chain(m.nor.iter().flatten()).all(|v| v.is_finite()));
-            // The cloth reaches forward to its front edge (the bar along it) or, at the
-            // end, to the folds' face; the folds grow all the way.
-            let edge = her_cloth().front(open);
-            let ahead = m.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
-            assert!(ahead >= edge - 1e-4 && ahead <= (edge + 0.012).max(rear + 0.1), "open {open}: cloth to {ahead}, edge {edge}");
-            let top = m.pos.iter().map(|p| p[1]).fold(0.0f32, f32::max);
-            assert!(top >= last, "open {open}");
-            last = top;
-        }
-        // Folded right back: the opening is clear but for its last tenth, under a stack
-        // some 7 cm thick and as wide as the opening.
-        let m = her_cloth().moving(1.0);
-        let ahead = m.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
-        assert!(ahead < rear + 0.12 * (front - rear), "the folds reach {ahead}");
-        let body = piera_body();
-        let thick = m.pos.iter().map(|p| p[1] - body.top_pt(rear - 0.02, p[2]).y).fold(0.0f32, f32::max);
-        assert!((0.06..0.08).contains(&thick), "folds {thick} m thick");
-        let wide = m.pos.iter().map(|p| p[2].abs()).fold(0.0f32, f32::max);
-        assert!((wide - body.ring(rear)[PIERA_ROOF_EDGES.0].z).abs() < 0.002, "folds {wide} m to a side");
-        assert_eq!(her_cloth().opening, PIERA_ROOF_OPENING);
-        assert_eq!(her_cloth().front(0.0), front);
-        assert_eq!(her_cloth().front(1.0), rear);
-        assert_eq!(her_cloth().stations(front), [0.34, 0.2, 0.03, -0.14, -0.3, -0.42]);
-        assert_eq!(her_cloth().stations(rear), [rear]);
     }
 
     /// The parked city cars know nothing of the roof that opens (their meshes are held to

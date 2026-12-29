@@ -252,7 +252,7 @@ flowchart TB
         direction LR
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
-        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>cloth_roof (a cloth that slides<br/>and the daylight through it)<br/>parking"]
+        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
@@ -506,9 +506,9 @@ Points that hold the design together:
   `camera_forward`; the spawn leaves it on the car's root (`car_view::DriversEye`), where
   `camera` finds it. The HUD's dials take their tops from the same scales (`CarKind::dials`).
   Code draws the links, the frame and the contact shadow from the physics, the links as the
-  file's `m7_links` says where they are not all alike, and a cloth roof with the daylight through
-  it (`cloth_roof`) from the figures of `m7_cloth`, for a file that has a cabin under a closed roof
-  and one under an open roof.
+  file's `m7_links` says where they are not all alike. A roof that opens is the file's
+  (`opening_roof`): each part says when it is there, the cloth's shapes from closed to folded are
+  the node's shape keys, and the one cabin gets the daylight through the opening the file states.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
   outline from the car's file as it is read (the body's box, the height that it is cut in two at
   where a cabin stands on it, a box for each wheel corner, the front lower edge; the marks

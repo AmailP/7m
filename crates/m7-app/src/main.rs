@@ -28,7 +28,6 @@ mod choice;
 mod circuit;
 mod circuit_view;
 mod cli;
-mod cloth_roof;
 mod cones;
 mod contact;
 mod course_map;
@@ -191,6 +190,7 @@ mod place;
 mod made;
 #[cfg(test)]
 mod made_run;
+mod opening_roof;
 mod road_board;
 mod race_draft;
 mod race_file;

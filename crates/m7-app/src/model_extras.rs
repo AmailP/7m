@@ -11,6 +11,7 @@ use crate::cars::CarKind;
 use crate::glb::axes;
 use crate::model_contract::{MaterialIs, WHEELS};
 use crate::models::{ModelFile, Node};
+use crate::opening_roof::{Opens, When};
 use crate::vehicles::GlassTint;
 use bevy::prelude::*;
 use serde_json::Value;
@@ -57,9 +58,11 @@ pub const SPRINGS_HIDDEN: &str = "m7_springs_hidden";
 /// each a `LinkLook`; a link that no group names is drawn as every other car's.
 pub const LINKS: &str = "m7_links";
 
-/// On `roof_fabric` of a car whose roof opens: what the cloth is like (`cloth_roof::ClothRoof`, whose
-/// fields it has).
-pub const CLOTH: &str = "m7_cloth";
+/// On `roof_fabric` of a car whose roof opens: how it opens and the light it lets in
+/// (`opening_roof::Opens`, whose fields it has).
+pub const OPENS: &str = "m7_opens";
+/// On every part of the roof: when it is there (`opening_roof::When`).
+pub const SHOWN: &str = "m7_shown";
 
 /// The start of the name of a rod's node: a place without faces where a rod meets the body,
 /// `rod_` and a word. The rod goes from there to a part that moves.
@@ -328,13 +331,34 @@ pub fn links(f: &ModelFile) -> Result<Vec<LinkLook>, String> {
     Ok(groups.into_values().collect())
 }
 
-/// What the cloth of the node `n` is like.
-pub fn cloth(n: &Node) -> Result<crate::cloth_roof::ClothRoof, String> {
-    let wrong = |why: String| format!("node \"{}\": `{CLOTH}`: {why}", n.name);
-    let v = of(&n.extras, CLOTH).ok_or_else(|| wrong("it is not there: a roof that opens says what its cloth is like".into()))?;
-    let cloth: crate::cloth_roof::ClothRoof = serde_json::from_value(v.clone()).map_err(|e| wrong(e.to_string()))?;
-    cloth.check().map_err(wrong)?;
-    Ok(cloth)
+/// How the roof of the cloth `n` opens.
+pub fn opens(n: &Node) -> Result<Opens, String> {
+    let wrong = |why: String| format!("node \"{}\": `{OPENS}`: {why}", n.name);
+    let v = of(&n.extras, OPENS)
+        .ok_or_else(|| wrong("it is not there: a roof that opens says how".into()))?;
+    let opens: Opens = serde_json::from_value(v.clone()).map_err(|e| wrong(e.to_string()))?;
+    opens.check().map_err(wrong)?;
+    Ok(opens)
+}
+
+const WHEN: &str = "\"always\", \"closed\", \"open\" or \"moving\"";
+
+/// When the part `n` of the roof is there, and whether it is lit as if the roof cast no shadow
+/// on it (its own `UNSHADOWED`: some of the roof is outside).
+pub fn roof_part(n: &Node) -> Result<(When, bool), String> {
+    let said = |key: &str, what: &str, v: &Value| {
+        format!("node \"{}\": `{key}` is to be {what}; it is {v}", n.name)
+    };
+    let shown = match of(&n.extras, SHOWN) {
+        None => return Err(said(SHOWN, WHEN, &Value::Null)),
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|_| said(SHOWN, WHEN, v))?,
+    };
+    let unshadowed = match of(&n.extras, UNSHADOWED) {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| said(UNSHADOWED, "true or false", v))?,
+    };
+    Ok((shown, unshadowed))
 }
 
 /// The glass as the file's materials have it.

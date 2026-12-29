@@ -155,7 +155,8 @@ driver's places):
 | `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
 | `say_links(tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)))` | `m7_links` on the root: how the links of the suspension look, group by group, and a tube between two wheels (`between="wheel_rl wheel_rr"`) | where they stand in the open and are not all alike |
-| `say_cloth(crown=[...], opening=(.34, -.42), ...)` | `m7_cloth` on `roof_fabric`: the roof's surface round the opening, the folds and the colours, from which the game draws the cloth as it slides | for a roof that opens |
+| `say_opens(seconds=.6, opening=[...], sky=3)` | `m7_opens` on `roof_fabric`: how long the roof takes, the four corners round the opening that the daylight falls through, and how much a full sky brightens the cabin | for a roof that opens |
+| `say_shown("open", "roof_cloth")` | `m7_shown` on a part of the roof: when it is there ("always", "closed", "open", "moving"), with `m7_hidden` where the closed roof has it not, and `m7_unshadowed` if asked. The cloth's shapes on its way are its shape keys, each named by its share of the way, the last `1` | for its parts |
 | `apart("mirror_l", "none", (.80, -.66, .93))` | a loose piece of `body`, told by the middle of the box round it, as a node of its own (several places: several pieces), with its `m7_contact`. The faces and normals stay as they are, and a piece that is not there stops the build | for mirrors, number plates, mudflaps, wings |
 | `say_contact("corner", "wing_fl")` | `m7_contact` on nodes that are there already | for what is not `body` and counts |
 

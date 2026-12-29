@@ -119,7 +119,8 @@ build() {
             b $T/2.blend --python $K/build/003-trim.py -- $T/piera.blend
             b $T/piera.blend --python $K/build/004-export.py -- $T/piera.glb
             b $T/piera.blend --python $K/build/006-people.py -- $T/people.glb $T/people.blend
-            b $T/people.blend --python $K/build/005-game-export.py -- $T/game.glb ;;
+            b $T/people.blend --python $K/build/007-roof.py -- $T/roof.blend
+            b $T/roof.blend --python $K/build/005-game-export.py -- $T/game.glb ;;
         peperina)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/peperina.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
