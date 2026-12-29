@@ -1,0 +1,488 @@
+//! The landmarks of one region of a set of bricks: what its text files say stands there (`overrides::Places`), in
+//! the region's own metres, and which bricks that reaches
+//! (docs/superpowers/plans/2026-12-29-landmarks-in-the-world.md). Working it out reads nothing: a model is asked
+//! for when a brick it can reach is joined, and so is what goes of the map for it.
+//!
+//! - **What goes** ([`Region::gone`]): a file of the map's part names no landmark, and none names it. What links
+//!   them is where they lie alone, so a house or a wall goes only for a solid shape that is there: where the model
+//!   does not read, or the part has no shape a car hits, the map's thing stays.
+//! - **What is kept clear** ([`Region::clear`]): the outlines of the shapes, and a place's own plan. The lidar saw
+//!   what stands there, and the map's outline that told it from a wood is gone.
+
+use crate::landmark_models::{Landmark, LandmarkPart, REACH};
+use crate::layout::Obstacle;
+use crate::overrides::Places;
+use crate::placed::{obstacles, over_ground, stand, Stand};
+use m7_osm_format::Brick;
+use m7_scene::join;
+use m7_scene::overrides::Part;
+use m7_scene::placed::{self, Seat};
+use m7_scene::s2cell::{xyz_of_latlon, Cell};
+use m7_scene::s2frame::S2Frame;
+use m7_scene::taken::{Taken, What};
+use m7_scene::world::grow;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+type P2 = [f64; 2];
+
+/// How far from the landmark's solid shapes what goes for it may lie [m]: a building's point, and every point of a
+/// wall's line, or a long one that touches a landmark at its end would take walls far from it. (Our choice. The
+/// drafts of the castle's lie up to 14.6 m off, as the map draws its summit some 13 m from where the lidar has it.)
+const LINK: f64 = 20.0;
+/// The steps a line is looked at in [m].
+const STEP: f64 = 0.5;
+/// How far from what goes the bricks are that may hold it [m]: a house is in the one that holds its middle.
+/// (Our choice: more than half of any house.)
+const ROUND: f64 = 100.0;
+
+/// A part as a place's file tells of it.
+pub(crate) struct Told {
+    /// The file's name in the set and the place's label, for the log.
+    pub name: String,
+    pub part: placed::Part,
+    /// Its model: of which part of the overrides, and its key.
+    pub model: (Part, String),
+    /// Where it stands, its foot at height 0: what a brick knows of it before the ground is there.
+    pub at: Stand,
+    /// The brick that holds its foot: that one seats it.
+    pub home: Cell,
+}
+
+impl Told {
+    pub fn foot(&self) -> P2 {
+        [self.at.foot[0], self.at.foot[2]]
+    }
+}
+
+/// A part with its model.
+pub(crate) struct Planned {
+    /// Its number among the region's (`Region::told`).
+    pub told: usize,
+    pub model: Arc<Landmark>,
+    /// Its number in the model.
+    pub part: usize,
+    /// The outlines of its solid shapes, seen from above.
+    pub solids: Vec<Vec<P2>>,
+}
+
+/// A part on the joined ground.
+pub(crate) struct Standing {
+    /// For the log.
+    pub name: String,
+    pub plan: Arc<Planned>,
+    pub at: Stand,
+    /// What a car hits of it there.
+    pub obstacles: Vec<Obstacle>,
+}
+
+impl Standing {
+    pub fn part(&self) -> &LandmarkPart {
+        &self.plan.model.parts[self.plan.part]
+    }
+}
+
+/// What goes of a brick's map.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Gone {
+    pub houses: BTreeSet<u64>,
+    pub walls: Vec<(Vec<P2>, f64)>,
+}
+
+impl Gone {
+    pub fn is_empty(&self) -> bool {
+        self.houses.is_empty() && self.walls.is_empty()
+    }
+}
+
+/// What goes, as a file tells of it, with its places in the frame.
+struct Selector {
+    /// For the log.
+    name: String,
+    what: What,
+    pts: Vec<P2>,
+    /// What it takes, once it was looked for.
+    found: Mutex<Option<Gone>>,
+}
+
+pub(crate) struct Region {
+    places: Arc<Places>,
+    frame: S2Frame,
+    pub told: Vec<Told>,
+    planned: Vec<Mutex<Option<Option<Arc<Planned>>>>>,
+    plans: Vec<Vec<P2>>,
+    goes: Vec<Selector>,
+}
+
+fn dist(a: P2, b: P2) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// How far a place is from a convex outline (0: in it).
+fn off(p: P2, ring: &[P2]) -> f64 {
+    let sides = || (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()]));
+    let turn = |(a, b): (P2, P2)| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    if sides().all(|s| turn(s) >= 0.0) || sides().all(|s| turn(s) <= 0.0) {
+        return 0.0;
+    }
+    let to = |(a, b): (P2, P2)| {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(f64::MIN_POSITIVE);
+        let t = t.clamp(0.0, 1.0);
+        dist(p, [a[0] + t * d[0], a[1] + t * d[1]])
+    };
+    sides().map(to).fold(f64::INFINITY, f64::min)
+}
+
+/// Whether two convex outlines meet.
+pub(crate) fn meet(a: &[P2], b: &[P2]) -> bool {
+    let apart = |ring: &[P2]| {
+        (0..ring.len()).any(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+            let n = [q[1] - p[1], p[0] - q[0]];
+            let span = |r: &[P2]| r.iter().map(|v| v[0] * n[0] + v[1] * n[1]).fold((f64::INFINITY, f64::NEG_INFINITY), |s, x| (s.0.min(x), s.1.max(x)));
+            let (s, t) = (span(a), span(b));
+            s.1 < t.0 || t.1 < s.0
+        })
+    };
+    !(apart(a) || apart(b))
+}
+
+fn bounds(p: &[P2]) -> [f64; 4] {
+    p.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
+}
+
+/// How far apart two boxes are.
+fn between(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let gap = |lo: f64, hi: f64, lo2: f64, hi2: f64| (lo2 - hi).max(lo - hi2).max(0.0);
+    gap(a[0], a[1], b[0], b[1]).hypot(gap(a[2], a[3], b[2], b[3]))
+}
+
+/// A line's places every `STEP`.
+fn walk(line: &[P2]) -> Vec<P2> {
+    let mut out: Vec<P2> = line.first().copied().into_iter().collect();
+    for w in line.windows(2) {
+        let n = (dist(w[0], w[1]) / STEP).ceil().max(1.0) as usize;
+        out.extend((1..=n).map(|k| [0, 1].map(|d| w[0][d] + (w[1][d] - w[0][d]) * k as f64 / n as f64)));
+    }
+    out
+}
+
+impl Region {
+    /// What `places` say of the region of level-5 cell `home`, in its frame. (And of the cells beside it: a brick at
+    /// its side has what stands over the line.)
+    pub fn of(home: Cell, frame: S2Frame, places: Arc<Places>) -> Region {
+        let near: Vec<Cell> = home.neighbours().into_iter().flatten().chain([home]).collect();
+        let here = |p: &P2| near.contains(&Cell::of_latlon(p[0], p[1], home.level));
+        let local = |p: &P2| frame.local_of(xyz_of_latlon(p[0], p[1]));
+        let (mut told, mut plans, mut goes) = (Vec::new(), Vec::new(), Vec::new());
+        for (file, (of, f)) in &places.files {
+            for p in &f.places {
+                let name = format!("{file}: {}", p.label);
+                plans.extend((!p.plan.is_empty() && p.plan.iter().all(here)).then(|| p.plan.iter().map(local).collect::<Vec<P2>>()));
+                for part in p.parts.iter().filter(|q| here(&q.at)) {
+                    let level = placed::Part { seat: Seat::Height(0.0), ..part.clone() };
+                    told.push(Told { name: name.clone(), part: part.clone(), model: (*of, p.model.clone()), at: stand(&frame, &level, &|_| 0.0), home: Cell::of_latlon(part.at[0], part.at[1], crate::world_bricks::BRICK_LEVEL) });
+                }
+            }
+        }
+        for (file, all) in &places.taken {
+            for t in all {
+                let pts: &[P2] = match &t.what {
+                    What::Building(p) => std::slice::from_ref(p),
+                    What::Wall { line, .. } => line,
+                };
+                if pts.iter().all(here) {
+                    goes.push(Selector { name: format!("{file}: {}", Taken::name(t)), what: t.what.clone(), pts: pts.iter().map(local).collect(), found: Mutex::default() });
+                }
+            }
+        }
+        let planned = told.iter().map(|_| Mutex::default()).collect();
+        Region { places, frame, told, planned, plans, goes }
+    }
+
+    /// Part `i` with its model; None where the model is not there, has a fault or lacks the part, which is said once.
+    fn plan(&self, i: usize) -> Result<Option<Arc<Planned>>, String> {
+        let mut slot = self.planned[i].lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = &*slot {
+            return Ok(p.clone());
+        }
+        let t = &self.told[i];
+        let made = self.places.model(t.model.0, &t.model.1)?.and_then(|model| {
+            let Some(part) = model.parts.iter().position(|p| p.name == t.part.node) else {
+                bevy::log::warn!("{}: \"{}\" is no part of the model {}: left out", t.name, t.part.node, t.model.1);
+                return None;
+            };
+            let flat = |s: &crate::landmark_models::Solid| s.outline.iter().map(|p| t.at.seen(*p)).collect();
+            let solids = model.parts[part].solids.iter().map(flat).collect();
+            Some(Arc::new(Planned { told: i, part, solids, model }))
+        });
+        *slot = Some(made.clone());
+        Ok(made)
+    }
+
+    /// The parts whose reach comes within `by` [m] of a box, each with its model.
+    fn within(&self, b: [f64; 4], by: f64) -> Result<Vec<Arc<Planned>>, String> {
+        let near = |i: &usize| between(b, bounds(&[self.told[*i].foot()])) <= REACH + by;
+        (0..self.told.len()).filter(near).filter_map(|i| self.plan(i).transpose()).collect()
+    }
+
+    /// The parts that can reach brick `c` or its margin.
+    pub fn near(&self, c: Cell) -> Result<Vec<Arc<Planned>>, String> {
+        self.within(self.frame.bbox(c), join::MARGIN)
+    }
+
+    /// The parts whose foot lies in brick `b`, on its ground (`ground`: its height at a place). That brick alone seats
+    /// them: a part may reach further than a brick knows its neighbour's ground.
+    pub fn stood(&self, b: Cell, ground: &dyn Fn(P2) -> f64) -> Result<Vec<Arc<Standing>>, String> {
+        let one = |p: Arc<Planned>| {
+            let t = &self.told[p.told];
+            let at = stand(&self.frame, &t.part, ground);
+            let hit = obstacles(&p.model.parts[p.part], &at);
+            let all = hit.len();
+            let obstacles = over_ground(hit, ground);
+            let name = format!("{}, {}", t.name, t.part.node);
+            bevy::log::info!("{name}: stands at {:.1} m, {} obstacles ({} under the ground)", at.foot[1], obstacles.len(), all - obstacles.len());
+            Arc::new(Standing { name, at, obstacles, plan: p })
+        };
+        Ok(self.near(b)?.into_iter().filter(|p| self.told[p.told].home == b).map(one).collect())
+    }
+
+    /// The outlines kept clear of trees in and round brick `c` (`join::Records::clear`).
+    pub fn clear(&self, c: Cell) -> Result<Vec<Vec<P2>>, String> {
+        let b = grow(self.frame.bbox(c), join::MARGIN);
+        let of = |p: &Vec<P2>| between(b, bounds(p)) == 0.0;
+        let solids = self.near(c)?.into_iter().flat_map(|p| p.solids.clone());
+        Ok(solids.chain(self.plans.iter().cloned()).filter(of).collect())
+    }
+
+    /// What goes of the map of brick `c`. `raw`: a brick's map as it is read.
+    pub fn gone(&self, c: Cell, raw: &dyn Fn(Cell) -> Result<Arc<Brick>, String>) -> Result<Gone, String> {
+        let b = self.frame.bbox(c);
+        let mut out = Gone::default();
+        for s in self.goes.iter().filter(|s| between(b, bounds(&s.pts)) <= ROUND) {
+            let one = self.found(s, raw)?;
+            out.houses.extend(one.houses);
+            out.walls.extend(one.walls);
+        }
+        Ok(out)
+    }
+
+    /// What `s` takes, looked for the first time it is asked, and what is wrong with it said then.
+    fn found(&self, s: &Selector, raw: &dyn Fn(Cell) -> Result<Arc<Brick>, String>) -> Result<Gone, String> {
+        let mut slot = s.found.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(g) = &*slot {
+            return Ok(g.clone());
+        }
+        let solids: Vec<Vec<P2>> = self.within(bounds(&s.pts), LINK)?.iter().flat_map(|p| p.solids.clone()).collect();
+        let far = |p: P2| solids.iter().map(|r| off(p, r)).fold(f64::INFINITY, f64::min);
+        let furthest = walk(&s.pts).into_iter().map(far).fold(0.0, f64::max);
+        let cells = self.frame.cells_in(grow(bounds(&s.pts), ROUND), crate::world_bricks::BRICK_LEVEL, 500.0);
+        let looked = || -> Result<Result<Gone, String>, String> {
+            if furthest > LINK {
+                let where_ = if furthest.is_finite() { format!("it lies {furthest:.0} m from the nearest, at most {LINK}") } else { "there is none near it".into() };
+                return Ok(Err(format!("no landmark that a car can hit stands for it: {where_}")));
+            }
+            let maps = cells.iter().map(|c| Ok((*c, raw(*c)?))).collect::<Result<Vec<_>, String>>()?;
+            let maps: Vec<(Cell, &Brick)> = maps.iter().map(|m| (m.0, &*m.1)).collect();
+            Ok(match &s.what {
+                What::Building(_) => match join::houses_at(s.pts[0], &maps)[..] {
+                    [id] => Ok(Gone { houses: [id].into(), walls: Vec::new() }),
+                    [] => Err("no building of the map holds the point".into()),
+                    ref more => Err(format!("{} buildings of the map hold the point", more.len())),
+                },
+                What::Wall { within, .. } => {
+                    let walls = vec![(s.pts.clone(), *within)];
+                    let took: f64 = maps.iter().map(|m| join::without(m.1, &BTreeSet::new(), &walls).1[0]).sum();
+                    if took > 0.0 { Ok(Gone { houses: BTreeSet::new(), walls }) } else { Err("no free-standing wall of the map runs along the line".into()) }
+                }
+            })
+        };
+        let gone = looked()?.unwrap_or_else(|e| {
+            bevy::log::warn!("{}: {e}: the map's stays", s.name);
+            Gone::default()
+        });
+        *slot = Some(gone.clone());
+        Ok(gone)
+    }
+
+    /// What nothing of the map answers to, of all the region's (a set's check asks: `M7_WORLD`).
+    #[cfg(test)]
+    pub fn idle(&self, raw: &dyn Fn(Cell) -> Result<Arc<Brick>, String>) -> Result<Vec<String>, String> {
+        let none = |s: &&Selector| self.found(s, raw).map(|g| g.is_empty());
+        self.goes.iter().map(|s| Ok((none(&s)?, s.name.clone()))).filter_map(|r: Result<_, String>| r.map(|(n, name)| n.then_some(name)).transpose()).collect()
+    }
+}
+
+/// Those of the landmarks that stand on a road's paving: the road's middle line within its half width of a solid shape,
+/// at a height the shape has. They stand there all the same, as told.
+pub(crate) fn on_a_road<'a>(all: &'a [Arc<Standing>], scene: &m7_scene::Scene) -> Vec<&'a str> {
+    let on = |s: &&Arc<Standing>| {
+        let shapes = || s.plan.solids.iter().zip(&s.part().solids);
+        scene.roads.iter().flat_map(|r| &r.samples).any(|q| shapes().any(|(ring, h)| (s.at.foot[1] + h.foot..=s.at.foot[1] + h.top).contains(&(q.y + 0.3)) && off(q.p, ring) < q.hw[0].min(q.hw[1])))
+    };
+    all.iter().filter(on).map(|s| s.name.as_str()).collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::made::{cell, middle};
+    use crate::overrides::tests::{mill, places};
+    use m7_osm_format::{barrier, Line};
+    use std::cell::RefCell;
+
+    /// Latitude and longitude of a place `d` [m] (x, z) from the made-up brick's middle.
+    pub(crate) fn latlon(d: P2) -> P2 {
+        let (f, m) = (m7_open_format::frame_of(cell()), middle(cell()));
+        m7_scene::s2cell::latlon_of_xyz(f.xyz(m[0] + d[0], m[1] + d[1]))
+    }
+
+    fn words(p: P2) -> String {
+        format!("\"lat\": {:.7}, \"lon\": {:.7}", p[0], p[1])
+    }
+
+    /// A region with the mill (4 m square) at the brick's middle and these elements of the map's part.
+    fn region(model: Option<Vec<u8>>, elements: &[String]) -> (Region, Arc<Mutex<Vec<String>>>) {
+        let at = latlon([0.0, 0.0]);
+        let place = format!("(drawn_from: \"a test\", places: [(label: \"a mill\", model: \"mill\", parts: [(node: \"walls\", at: ({:.7}, {:.7}), heading_deg: 0.0)])])", at[0], at[1]);
+        let gone = format!("{{\"drawn_from\": \"a test\", \"elements\": [{}]}}", elements.join(","));
+        let (p, faults, asked) = places(vec![(Part::Osm, "mill.json", Some(gone.into())), (Part::Open, "mill.ron", Some(place.into())), (Part::Open, "models/mill.glb", model)]);
+        assert!(faults.is_empty(), "{faults:?}");
+        let home = cell().parent(5);
+        (Region::of(home, m7_open_format::frame_of(cell()), Arc::new(p)), asked)
+    }
+
+    pub(crate) fn building(d: P2) -> String {
+        format!("{{\"type\": \"node\", \"id\": -1, {}, \"tags\": {{\"7m:replaced\": \"building\"}}}}", words(latlon(d)))
+    }
+
+    pub(crate) fn wall(id: i32, a: P2, b: P2) -> String {
+        format!("{{\"type\": \"way\", \"id\": {id}, \"geometry\": [{{{}}}, {{{}}}], \"tags\": {{\"7m:replaced\": \"wall\", \"7m:within\": \"1\"}}}}", words(latlon(a)), words(latlon(b)))
+    }
+
+    fn cm(p: &[P2]) -> Vec<[i32; 2]> {
+        let m = middle(cell());
+        p.iter().map(|p| [0, 1].map(|k| ((p[k] + m[k]) * 100.0).round() as i32)).collect()
+    }
+
+    /// A map with a house 10 m square round `d` and a wall 60 m long from the middle to the east.
+    fn map(d: P2) -> Arc<Brick> {
+        let [x, z] = d;
+        let house = Line { id: 7, pts: cm(&[[x - 5.0, z - 5.0], [x - 5.0, z + 5.0], [x + 5.0, z + 5.0], [x + 5.0, z - 5.0]]), ..Default::default() };
+        let wall = Line { id: 8, kind: barrier::WALL, pts: cm(&[[0.0, 0.0], [60.0, 0.0]]), ..Default::default() };
+        Arc::new(Brick { houses: vec![house], barriers: vec![wall], ..Default::default() })
+    }
+
+    #[test]
+    fn a_house_goes_only_for_a_landmark_that_stands() {
+        let gone = |r: &Region, at: P2| r.gone(cell(), &|c| Ok(if c == cell() { map(at) } else { Arc::default() })).unwrap();
+        let (r, _) = region(Some(mill()), &[building([3.0, 0.0])]);
+        assert_eq!(gone(&r, [0.0, 0.0]).houses, [7].into());
+        // (its walls are 2 m from the foot: 20 m more is as far as it may lie)
+        assert_eq!(gone(&region(Some(mill()), &[building([21.5, 0.0])]).0, [21.5, 0.0]).houses, [7].into());
+        assert!(gone(&region(Some(mill()), &[building([23.0, 0.0])]).0, [23.0, 0.0]).is_empty());
+        // No building there, and no landmark: a model with a fault, one without a shape a car hits.
+        assert!(gone(&region(Some(mill()), &[building([3.0, 0.0])]).0, [15.0, 0.0]).is_empty());
+        let mut bare = crate::glb::read(&mill());
+        bare.nodes.retain(|n| !n.name.starts_with("solid_"));
+        for model in [b"no model".to_vec(), crate::glb::write(&bare)] {
+            assert!(gone(&region(Some(model), &[building([3.0, 0.0])]).0, [0.0, 0.0]).is_empty());
+        }
+        // One that does not answer is asked for again: nothing is settled without it.
+        let (r, _) = region(None, &[building([3.0, 0.0])]);
+        assert!(r.gone(cell(), &|_| Ok(map([0.0, 0.0]))).unwrap_err().contains("no connection"));
+    }
+
+    #[test]
+    fn a_line_counts_by_its_farthest_point() {
+        let gone = |a: P2, b: P2| region(Some(mill()), &[wall(-1, a, b)]).0.gone(cell(), &|c| Ok(if c == cell() { map([0.0, 90.0]) } else { Arc::default() })).unwrap();
+        assert_eq!(gone([0.0, 0.0], [21.5, 0.0]).walls.len(), 1);
+        assert!(gone([0.0, 0.0], [60.0, 0.0]).is_empty(), "a long wall that begins at the landmark");
+        assert!(gone([0.0, 9.0], [15.0, 9.0]).is_empty(), "no wall runs there");
+    }
+
+    /// Puts the mill into the set at `root`, `d` [m] (x, z) from the made-up brick's middle, turned by 30 degrees, and
+    /// `elements` of the map's part.
+    pub(crate) fn put_mill(root: &std::path::Path, d: P2, seat: &str, elements: &[String]) {
+        let at = latlon(d);
+        let place = format!("(drawn_from: \"a test\", places: [(label: \"a mill\", model: \"mill\", parts: [(node: \"walls\", at: ({:.9}, {:.9}), heading_deg: 30.0, seat: {seat})])])", at[0], at[1]);
+        let open = root.join("overrides/open");
+        std::fs::create_dir_all(open.join("models")).unwrap();
+        std::fs::write(open.join("mill.ron"), place).unwrap();
+        std::fs::write(open.join("models/mill.glb"), mill()).unwrap();
+        if !elements.is_empty() {
+            std::fs::create_dir_all(root.join("overrides/osm")).unwrap();
+            std::fs::write(root.join("overrides/osm/mill.json"), format!("{{\"drawn_from\": \"a test\", \"elements\": [{}]}}", elements.join(","))).unwrap();
+        }
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
+    }
+
+    /// The open country with its villages as a set that has the mill `d` [m] (x, z) from its middle, turned by
+    /// 30 degrees, and `elements` of the map's part.
+    pub(crate) fn country_with_mill(name: &str, d: P2, seat: &str, elements: &[String]) -> std::path::PathBuf {
+        let (map, ground) = crate::made::country_records();
+        let root = crate::world_folders::set_of(name, crate::world_folders::with_villages(map), ground);
+        put_mill(&root, d, seat, elements);
+        root
+    }
+
+    /// The brick that holds the foot has the part, on its own ground; the one beside it knows of it in plan alone.
+    #[test]
+    fn a_part_is_seated_by_the_brick_of_its_foot() {
+        use crate::world_bricks::Bricks;
+        for (seat, name) in [("Ground", "mill-on-the-ground"), ("Height(431.5)", "mill-at-a-height")] {
+            let root = country_with_mill(name, [150.0, 90.0], seat, &[]);
+            let b = Bricks::open_uncached(&root).unwrap();
+            let full = b.full(cell()).unwrap();
+            let [mill] = &full.landmarks[..] else { panic!("{} landmarks", full.landmarks.len()) };
+            let m = middle(cell());
+            let p = [m[0] + 150.0, m[1] + 90.0];
+            assert!(dist([mill.at.foot[0], mill.at.foot[2]], p) < 0.01);
+            let ground = m7_scene::SceneTerrain::new(&full.scene).ground_at(p[0], p[1]);
+            let want = if seat == "Ground" { ground } else { 431.5 };
+            assert!((mill.at.foot[1] - want).abs() < 0.01, "{} for {want}", mill.at.foot[1]);
+            assert_eq!(mill.obstacles.len(), 4);
+            let beside = b.two.landmarks().unwrap().stood(cell().neighbours()[0].unwrap(), &|_| panic!("its ground is asked for"));
+            assert!(beside.unwrap().is_empty());
+            // No tree of the lidar stands on it, nor within 2 m of it.
+            assert!(full.scene.trees.iter().all(|t| off([t.p[0] as f64, t.p[2] as f64], &mill.plan.solids[0]) > 2.0));
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_landmark_on_a_road_is_said() {
+        use crate::world_bricks::Bricks;
+        let (m, s) = (middle(cell()), &crate::made::country().0);
+        let q = s.roads[0].samples[s.roads[0].samples.len() / 2].p;
+        for (name, off, said) in [("mill-on-a-road", 0.0, 1), ("mill-by-a-road", 25.0, 0)] {
+            let root = country_with_mill(name, [q[0] - m[0], q[1] - m[1] + off], "Ground", &[]);
+            let full = Bricks::open_uncached(&root).unwrap().full(cell()).unwrap();
+            assert_eq!((full.landmarks.len(), on_a_road(&full.landmarks, &full.scene).len()), (1, said), "{name}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    /// A brick that nothing of it reaches asks for no model and no map.
+    #[test]
+    fn a_brick_out_of_reach_asks_for_nothing() {
+        let (r, asked) = region(Some(mill()), &[building([3.0, 0.0])]);
+        let before = asked.lock().unwrap().len();
+        let maps = RefCell::new(Vec::new());
+        let raw = |c: Cell| {
+            maps.borrow_mut().push(c);
+            Ok(map([0.0, 0.0]))
+        };
+        let far = cell().neighbours()[0].unwrap();
+        assert!(r.gone(far, &raw).unwrap().is_empty() && r.clear(far).unwrap().is_empty());
+        assert!(maps.borrow().is_empty() && asked.lock().unwrap().len() == before);
+        // (nor does any brick when the region is opened; the one it stands in asks once)
+        for _ in 0..2 {
+            assert_eq!(r.clear(cell()).unwrap().len(), 1);
+            assert!(!r.gone(cell(), &raw).unwrap().is_empty());
+        }
+        assert_eq!((maps.borrow().len(), asked.lock().unwrap().len()), (1, before + 1));
+        assert_eq!(r.told[0].home, cell());
+    }
+}

@@ -33,6 +33,12 @@ impl Stand {
         [x * cos + z * sin, up, -x * sin + z * cos]
     }
 
+    /// The same seen from above: (east, north) of the model, (x, z) of the frame.
+    pub(crate) fn seen(&self, p: [f64; 2]) -> [f64; 2] {
+        let [x, _, z] = self.put([p[0], 0.0, p[1]]);
+        [x, z]
+    }
+
     /// A place about the part's foot, (east, up, north) of the model, in the frame.
     fn put(&self, p: [f64; 3]) -> [f64; 3] {
         let ([x, y, z], [fx, fy, fz]) = (self.way(p), self.foot);
@@ -165,20 +171,13 @@ fn along(solids: &[Solid], i: usize) -> Vec<Bar> {
 /// building's sides are taken, so 0.1 m proud of what is drawn; a shape no thicker than 0.2 m as one
 /// line of its own thickness (`along`). Heights are from the shape's foot there to its top.
 ///
-/// Owed by the change that puts them into the world (stage 2's second part): what they cost a step of
-/// the physics; a scripted car scraped along a long wall and round a ring, as nothing has shown yet
-/// that `contact` carries a car on from a side to its piece at another height, or from a thin shape's
-/// line to the thick shape after it; and the pieces of sides that lie under the ground there, to drop.
+/// Those that lie under the ground where the part stands are dropped there (`over_ground`).
 pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle> {
     let solids = &part.solids;
     let mut out = Vec::new();
     let mut line = |a: [f64; 2], b: [f64; 2], r: f64, y: [f64; 2]| {
-        let seen = |p: [f64; 2]| {
-            let [x, _, z] = at.put([p[0], 0.0, p[1]]);
-            [x, z]
-        };
         let y = y.map(|h| at.foot[1] + h);
-        let (a, b) = (seen(a), seen(b));
+        let (a, b) = (at.seen(a), at.seen(b));
         let (shape, kind) = (Shape::Segment { a, b, r, y }, ObstacleKind::Wall);
         out.push(Obstacle { shape, kind });
     };
@@ -197,6 +196,38 @@ pub(crate) fn obstacles(part: &LandmarkPart, at: &Stand) -> Vec<Obstacle> {
         }
     }
     out
+}
+
+/// How far to either side of a piece, and in what steps along it, the ground is looked at [m]. (Our choice:
+/// more than a side reaches, less than the ground's own 2 m nodes.)
+const BESIDE: f64 = 0.5;
+
+/// The obstacles without the pieces that lie wholly under the ground: a wall's foot reaches 2 m and more
+/// under it, and what one stretch stands deeper than the next is a piece of its own there. `ground`: its
+/// height at a place of the frame [m above the sea].
+pub(crate) fn over_ground(hit: Vec<Obstacle>, ground: &dyn Fn([f64; 2]) -> f64) -> Vec<Obstacle> {
+    let lowest = |a: [f64; 2], b: [f64; 2]| {
+        let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let n = (long / BESIDE).ceil().max(1.0) as usize;
+        let along = (0..=n).map(|k| k as f64 / n as f64);
+        let along = along.map(|t| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+        let round = |p: [f64; 2]| {
+            [
+                [0.0, 0.0],
+                [BESIDE, 0.0],
+                [-BESIDE, 0.0],
+                [0.0, BESIDE],
+                [0.0, -BESIDE],
+            ]
+            .map(|d| ground([p[0] + d[0], p[1] + d[1]]))
+        };
+        along.flat_map(round).fold(f64::INFINITY, f64::min)
+    };
+    let shows = |o: &Obstacle| match o.shape {
+        Shape::Segment { a, b, y, .. } => y[1] > lowest(a, b),
+        _ => true,
+    };
+    hit.into_iter().filter(shows).collect()
 }
 
 #[cfg(test)]
@@ -541,6 +572,29 @@ pub(crate) mod tests {
             (&upper, 1.5, 3.0),
         ]));
         assert!(hit.iter().all(|l| l.0 != l.1), "{hit:?}");
+    }
+
+    #[test]
+    fn pieces_under_the_ground_are_dropped() {
+        // Two stretches of a wall, the west one deeper and the east one higher: their shared side has a piece
+        // under the west one's joint and one over it. The ground falls to the east, 1 m in 10.
+        let (west, east) = (block([0.0, 3.0], [0.0, 1.0]), block([3.0, 7.0], [0.0, 1.0]));
+        let wall = of_shapes(&[(&west, -2.0, 3.0), (&east, -1.0, 5.0)]);
+        let hit = obstacles(&wall, &HERE);
+        let joint = |hit: &[Obstacle]| {
+            let of = |o: &Obstacle| match o.shape {
+                Shape::Segment { a, b, y, .. } => (a[0] == 3.0 && b[0] == 3.0).then_some(y),
+                _ => None,
+            };
+            hit.iter().filter_map(of).collect::<Vec<_>>()
+        };
+        assert_eq!(joint(&hit), [[-2.0, -1.0], [3.0, 5.0]]);
+        let left = over_ground(hit.clone(), &|p| -0.1 * p[0]);
+        assert_eq!(joint(&left), [[3.0, 5.0]]);
+        assert_eq!(left.len(), hit.len() - 1);
+        // Where the ground is lower beside it than that piece's top, the piece shows and stays.
+        let left = over_ground(hit.clone(), &|p| if p[1] < -0.7 { -1.2 } else { 0.0 });
+        assert_eq!(left.len(), hit.len());
     }
 
     /// Just outside each side of each of the castle's shapes, at every height it has, a car is in

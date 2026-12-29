@@ -133,6 +133,7 @@ mod junction_view;
 mod keymap;
 #[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
 mod landmark_models;
+mod landmarks;
 #[cfg(test)]
 mod landmark_drive_tests;
 mod laps;

@@ -3,6 +3,7 @@
 //! records are read from each, checked against that folder's list, and joined in memory
 //! (`m7_scene::join`).
 
+use crate::landmarks::Region;
 use crate::lot_brick::{Standing, LOT, NO_PLATFORM};
 use crate::world_store::read_object;
 use m7_scene::decks::Deck;
@@ -33,7 +34,11 @@ pub struct Folders {
     osm: Rows<Osm>,
     open: Rows<Open>,
     maps: Held<Map>,
+    /// The bricks' maps as they are read, and those that something of ours stands in the place of a part of.
     bricks: Held<Map>,
+    thinned: Held<Map>,
+    /// What of ours stands in the region (`landmarks`): worked out when the first brick is joined.
+    landmarks: OnceLock<Region>,
     rims: Held<Rim>,
     fars: Held<Far>,
     /// By the brick that makes them and the one they are for (itself: all of them).
@@ -143,7 +148,7 @@ impl Folders {
                 Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
             }
         }
-        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The set they are of.
@@ -194,7 +199,32 @@ impl Folders {
         self.osm.keys().any(|k| k.1 == Osm::Map)
     }
 
+    /// What of ours stands in the region. An error where a text file that says so did not answer yet.
+    pub(crate) fn landmarks(&self) -> Result<&Region, String> {
+        if self.landmarks.get().is_none() {
+            let places = crate::overrides::places(&self.root)?;
+            let _ = self.landmarks.set(Region::of(self.cell, m7_open_format::frame_of(self.cell), places));
+        }
+        Ok(self.landmarks.get().expect("just set"))
+    }
+
+    /// The same once a brick has been joined, without reading anything.
+    pub(crate) fn known(&self) -> Option<&Region> {
+        self.landmarks.get()
+    }
+
+    /// The map of brick `c` as everything is laid out from it: without what a landmark stands for. Every join asks
+    /// here, for the bricks beside its own too, so a road or a tree by the line between two bricks is the same in both.
     fn map(&self, c: Cell) -> Result<Arc<Map>, String> {
+        let gone = self.landmarks()?.gone(c, &|n| self.raw(n))?;
+        if gone.is_empty() {
+            return self.raw(c);
+        }
+        held(&self.thinned, NEAR_HELD, c, || Ok(join::without(&*self.raw(c)?, &gone.houses, &gone.walls).0))
+    }
+
+    /// The map of brick `c` as the bricks have it.
+    fn raw(&self, c: Cell) -> Result<Arc<Map>, String> {
         held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 
@@ -225,7 +255,8 @@ impl Folders {
         let past = join::leans_on(c, &maps).into_iter().filter_map(|n| self.ground(n).transpose()).map(|g| g.map(Arc::new)).collect::<Result<_, _>>()?;
         let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
         let rims: Vec<&Rim> = rims.iter().map(|r| &**r).collect();
-        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks })))
+        let clear = self.landmarks()?.clear(c)?;
+        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks, clear: &clear })))
     }
 
     /// The pieces of junctions brick `c` makes that others hold a part of, those for `on` at least. Where
@@ -610,7 +641,7 @@ mod tests {
     #[test]
     fn a_brick_waits_for_the_junctions_of_one_being_joined() {
         let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
-        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             let own = s.spawn(|| {
@@ -828,6 +859,50 @@ mod tests {
         m7_osm_format::write(vec![map.object(Osm::Map, c), far.object(Osm::Far, nine)], &root).unwrap();
         m7_open_format::write(vec![ground.object(c), far_of(c, 30), far_of(nine, 30)], &root).unwrap();
         root
+    }
+
+    /// A house over the line between two bricks and a wall that crosses it go in both, where a landmark stands for them:
+    /// each brick is laid out from the same map. In the set without it they are there, in both.
+    #[test]
+    fn what_goes_is_gone_in_both_bricks() {
+        use crate::landmarks::tests::{building, put_mill, wall};
+        use m7_osm_format::{barrier, Line};
+        let (a, m) = (crate::made::cell(), crate::made::middle(crate::made::cell()));
+        let f = m7_open_format::frame_of(a);
+        let mut x = m[0].round();
+        while f.cell(x, m[1], a.level) == a {
+            x += 1.0;
+        }
+        let other = f.cell(x, m[1], a.level);
+        let cm = |p: [f64; 2]| [x + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32);
+        let line = |pts: [[f64; 2]; 2], cut| Line { id: 8, kind: barrier::WALL, cut, pts: pts.map(cm).to_vec(), ..Default::default() };
+        let house = Line { id: 7, pts: [[-2.0, -4.0], [-2.0, 4.0], [6.0, 4.0], [6.0, -4.0]].map(cm).to_vec(), ..Default::default() };
+        let maps = [Map { barriers: vec![line([[-40.0, 9.0], [0.0, 9.0]], [false, true])], ..Default::default() }, Map { houses: vec![house], barriers: vec![line([[0.0, 9.0], [40.0, 9.0]], [true, false])], ..Default::default() }];
+        let set = |name: &str| {
+            let root = std::env::temp_dir().join(format!("7m-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let nine: BTreeSet<Cell> = [a, other].map(|c| c.parent(m7_osm_format::FAR_LEVEL)).into();
+            m7_osm_format::write([a, other].iter().zip(&maps).map(|(c, m)| m.clone().object(Osm::Map, *c)).collect(), &root).unwrap();
+            let grounds = [a, other].into_iter().flat_map(|c| [crate::made::ground(c, |_| Some(100.0), |_| 0.0, |_| None).object(c), far_of(c, 100)]);
+            m7_open_format::write(grounds.chain(nine.iter().map(|c| far_of(*c, 100))).collect(), &root).unwrap();
+            root
+        };
+        let at = |p: [f64; 2]| [x + p[0] - m[0], p[1]];
+        let [with, without] = ["gone-with", "gone-without"].map(set);
+        put_mill(&with, at([2.0, 0.0]), "Ground", &[building(at([2.0, 0.0])), wall(-2, at([-14.0, 9.0]), at([14.0, 9.0]))]);
+        for c in [a, other] {
+            let [gone, there] = [&with, &without].map(|r| Folders::read(r, c.parent(object::LIST_LEVEL)).unwrap());
+            let houses = |f: &Folders| f.brick(c).unwrap().unwrap().buildings.len();
+            assert_eq!((houses(&there), houses(&gone)), (1, 0), "{}", c.token());
+            // (in both parts the wall ends where the line's reach does, and no part goes on over the bricks' line)
+            let walls = |f: &Folders| f.map(c).unwrap().barriers.iter().map(|b| (b.cut, b.pts.iter().map(|p| (p[0] as f64 * 0.01 - x).abs()).fold(f64::INFINITY, f64::min))).collect::<Vec<_>>();
+            assert!(walls(&there).iter().any(|w| w.0 != [false; 2] && w.1 < 0.01));
+            let left = walls(&gone);
+            assert!(left.len() == 1 && left[0].0 == [false; 2] && (left[0].1 - 14.0).abs() < 1.3, "{left:?}");
+        }
+        for r in [with, without] {
+            std::fs::remove_dir_all(r).unwrap();
+        }
     }
 
     /// Areas the game has never heard of, in two parts of the earth: the folder alone says what they are

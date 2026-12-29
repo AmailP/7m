@@ -1694,7 +1694,7 @@ fn both_sides(whole: [P2; 2]) -> [Vec<(P2, String)>; 2] {
     };
     let grounds = [a, other].map(|c| Ground { areas: part(c).into_iter().collect(), ..ground(c, |_| Some(5.0), |p| if on(p) { 9.0 - 0.3 * (p[1] - z - 12.0).abs() } else { 0.0 }, |_| None) });
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into() });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     [0, 1].map(|n| {
         let b = base(n);
@@ -1744,7 +1744,7 @@ fn a_house_whose_middle_lies_past_the_ground_has_its_marks() {
     let maps = [(a, &parts[0]), (other, &parts[1])];
     let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into() });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     for n in 0..2 {
         let b = base(n);
@@ -1767,7 +1767,7 @@ fn a_house_at_the_line_has_the_same_marks_in_both_bricks() {
     let maps = [(a, &parts[0]), (other, &parts[1])];
     let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into() });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     // (by where they stand, from the line)
     let houses = |n: usize| {
@@ -1805,7 +1805,7 @@ fn side_by_side(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy)
     let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
     let rims = [0, 1].map(|i| Rim::of(c[i], &grounds[i]));
     let held = [[&rims[1]], [&rims[0]]];
-    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into() });
+    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into(), clear: &[] });
     let (a, b) = (base(0), base(1));
     let edge = [a.edge(), b.edge()];
     let both: [&[join::Piece]; 2] = [&edge[0], &edge[1]];
@@ -2096,7 +2096,7 @@ fn cut_shapes_are_whole_again_in_any_order() {
     let rim = Rim::of(other, &grounds[1]);
     let rims = [&rim];
     let made = |maps: &[(Cell, &Brick)]| {
-        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into() });
+        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into(), clear: &[] });
         let base = of(a, 0);
         let edge = base.edge();
         let inner = base.inner();
@@ -2151,7 +2151,7 @@ fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
     assert!(join::leans_on(a, &maps).contains(&b));
     let rim = join::Rim::of(a, &gb);
     let past = vec![std::sync::Arc::new(gb)];
-    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into() });
+    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into(), clear: &[] });
     let edge = base.edge();
     let inner = base.inner();
     let s = base.scene(inner, &[&edge]);
@@ -2200,7 +2200,7 @@ fn a_bore_whose_road_ends_at_its_mouth_is_at_one_height_in_both_bricks() {
             assert!(join::leans_on(c[i], &maps).contains(&c[1 - i]), "{name}: {i}");
             let rim = Rim::of(c[1 - i], &grounds[1 - i]);
             let past = vec![std::sync::Arc::new(ground(c[1 - i], |p| Some(h(p)), |_| 0.0, flat))];
-            let base = join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &[&rim], past, bricks: [a, b].into() });
+            let base = join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &[&rim], past, bricks: [a, b].into(), clear: &[] });
             let (edge, inner) = (base.edge(), base.inner());
             let s = base.scene(inner, &[&edge]);
             let near = |x: f64| s.roads.iter().flat_map(|r| &r.samples).filter(|q| (q.p[1] - z).abs() < 0.5).min_by(|q, r| (q.p[0] - x).abs().total_cmp(&(r.p[0] - x).abs())).unwrap().y;
@@ -2448,4 +2448,44 @@ fn a_platform_is_seen_from_far() {
     assert!(!sea.is_empty() && sea.iter().all(|&m| far.h[m] < -3.0 && cover.h[m] == Cover::Sea as u8 as f32));
     // A brick with nothing measured and no platform has no grid at all.
     assert!(join::coarse(&[], &Far::default(), &[], &[], |_| None).far.is_empty());
+}
+
+/// On what is kept clear no tree of the lidar's grows, nor within 2 m of it, and in an area that has houses from the
+/// lidar none is made there; beside it all is as it was. Nothing kept clear changes nothing.
+#[test]
+fn what_is_kept_clear_has_no_tree_and_no_house_of_the_lidar() {
+    let m = middle(cell());
+    let map = Brick {
+        land: vec![Land { kind: land::TOWN, tags: Tags::default(), rings: vec![ring([m[0] - 200.0, m[1] - 200.0], [m[0] + 200.0, m[1] + 200.0])] }],
+        roads: vec![road([m[0] - 60.0, m[1] - 5.0], 200)],
+        ..Default::default()
+    };
+    // (a block 60 m by 24 with a roof's surface, its tops one in 12 m, and trees apart from it)
+    let over = |p: P2| {
+        let q = [p[0] - m[0], p[1] - m[1]];
+        if (0.0..=60.0).contains(&q[0]) && (0.0..=24.0).contains(&q[1]) { 9.0 - 0.3 * (q[1] - 12.0).abs() } else { 0.0 }
+    };
+    let mut g = ground(cell(), |_| Some(5.0), over, |_| None);
+    let at = |x: f64, z: f64| Top { k: ((m[1] + z) / NODE).round() as i64, i: ((m[0] + x) / NODE).round() as i64, dm: 70, low: false };
+    g.tops = (0..10).flat_map(|i| [40.0, 60.0].map(|z| at(8.0 * i as f64, z))).collect();
+    g.tops.sort();
+    g.areas = vec![area([m[0] - 100.0, m[1] - 100.0], [m[0] + 100.0, m[1] + 100.0])];
+    let joined = |clear: &[Vec<P2>]| {
+        let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear });
+        let (edge, inner) = (b.edge(), b.inner());
+        b.scene(inner, &[&edge])
+    };
+    let square = |x: P2, z: P2| vec![[m[0] + x[0], m[1] + z[0]], [m[0] + x[1], m[1] + z[0]], [m[0] + x[1], m[1] + z[1]], [m[0] + x[0], m[1] + z[1]]];
+    let bare = joined(&[]);
+    // (the western half of the block, and the trees' first row up to x 30)
+    let s = joined(&[square([-5.0, 30.0], [-2.0, 30.0]), square([-5.0, 30.0], [38.0, 42.0])]);
+    let houses = |s: &Scene, from: f64, to: f64| s.buildings.iter().filter(|b| b.pts.iter().all(|p| (from..=to).contains(&(p[0] - m[0])))).count();
+    assert!(houses(&bare, -1.0, 30.5) > 0 && houses(&bare, 30.0, 61.0) > 0, "no houses to begin with");
+    assert_eq!(s.buildings.iter().filter(|b| b.pts.iter().any(|p| p[0] - m[0] < 29.5)).count(), 0);
+    assert!(houses(&s, 29.0, 61.0) > 0);
+    let trees = |s: &Scene, x: P2, z: P2| s.trees.iter().map(|t| [t.p[0] as f64 - m[0], t.p[2] as f64 - m[1]]).filter(|p| (x[0]..=x[1]).contains(&p[0]) && (z[0]..=z[1]).contains(&p[1])).count();
+    assert!(trees(&bare, [-7.0, 32.0], [36.0, 44.0]) >= 4);
+    assert_eq!(trees(&s, [-7.0, 32.0], [36.0, 44.0]), 0);
+    assert_eq!(trees(&s, [-7.0, 80.0], [55.0, 65.0]), trees(&bare, [-7.0, 80.0], [55.0, 65.0]));
+    assert!(trees(&s, [-7.0, 80.0], [55.0, 65.0]) >= 8);
 }

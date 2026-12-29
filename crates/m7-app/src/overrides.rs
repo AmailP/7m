@@ -851,7 +851,7 @@ pub(crate) mod tests {
     /// The places of a set with these files, what is wrong with them, and the files asked for so far. A file
     /// whose bytes are None does not answer.
     #[allow(clippy::type_complexity)]
-    fn places(
+    pub(crate) fn places(
         files: Vec<(Part, &'static str, Option<Vec<u8>>)>,
     ) -> (Places, Vec<String>, Arc<Mutex<Vec<String>>>) {
         let listed: Vec<(Part, Listed)> = files

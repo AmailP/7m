@@ -165,8 +165,8 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
 
 /// The houses: the map's, each with the look its tags give it. What the lidar shows where the map has none
 /// is vegetation ([`trees`]), and is listed by [`unmapped`]; in the ground's areas that say so
-/// ([`m7_open_format::Area`]) a town's blocks get houses there ([`lots`]).
-pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Building> {
+/// ([`m7_open_format::Area`]) a town's blocks get houses there ([`lots`]), but not on what is kept `clear`.
+pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, clear: &[Vec<P2>]) -> Vec<Building> {
     let marked = |h: &Line, b: Building| {
         let in_rows = h.tags.is(key::IN_ROWS, 1) && b.height < IN_ROWS && h.kind != house::STATION;
         Building { marks: Marks { in_rows, ..Marks::default() }, ..b }
@@ -179,7 +179,7 @@ pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Ve
             let p = m7_osm_format::middle(&h.pts).map(|v| v as f64 * 0.01);
             areas.iter().any(|a| inside(a, p))
         };
-        let more = lots(map, paved, land, roads);
+        let more = lots(map, paved, land, roads, clear);
         out.extend(more.iter().filter(|(h, _)| within(h)).filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? })));
     }
     out
@@ -205,8 +205,8 @@ struct Block {
 }
 
 /// On land the map calls a town, what stands there in the lidar clear of the roads, the squares, the
-/// walls and the mapped houses.
-fn blocks(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Block> {
+/// walls, the mapped houses and what is kept `clear`.
+fn blocks(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, clear: &[Vec<P2>]) -> Vec<Block> {
     /// A roof is straight along its ridge or its slope: its surface bends less than this over two
     /// nodes [m] in one direction at least; a crown bends in all.
     const BEND: f64 = 0.25;
@@ -220,7 +220,7 @@ fn blocks(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Block
     }
     let mut stop = |r: &[Vec<P2>]| fill(r, &w, |n| town[n] = false);
     paved.iter().for_each(|s| stop(std::slice::from_ref(&s.ring)));
-    let outlines: Vec<(Vec<P2>, [f64; 4])> = map.houses.iter().map(|h| metres(&h.pts)).map(|p| (bounds(&p), p)).map(|(b, p)| (p, b)).collect();
+    let outlines: Vec<(Vec<P2>, [f64; 4])> = map.houses.iter().map(|h| metres(&h.pts)).chain(clear.iter().cloned()).map(|p| (bounds(&p), p)).map(|(b, p)| (p, b)).collect();
     // (a wall between a lane and a garden, a track and its poles)
     let lines = mapped(map).chain(rails(map)).chain(tracks(map)).map(|l| &l.pts).map(|p| metres(p));
     let round = |p: &[P2]| [&p[..], &p[..1]].concat();
@@ -263,7 +263,7 @@ fn blocks(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Block
 
 /// What stands in the lidar on land the map calls a town, clear of the roads, the squares, the walls and
 /// the map's houses: its nodes side by side are one thing.
-pub fn unmapped(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<Unmapped> {
+pub fn unmapped(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, clear: &[Vec<P2>]) -> Vec<Unmapped> {
     let w = land.win;
     let of = |b: Block| {
         let (n, area) = (b.nodes.len() as f64, b.nodes.len() as f64 * w.cell * w.cell);
@@ -273,7 +273,7 @@ pub fn unmapped(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec
             Unmapped { at: sum.map(|v| v / n), area, height, even: b.even }
         })
     };
-    blocks(map, paved, land, roads).into_iter().filter_map(of).collect()
+    blocks(map, paved, land, roads, clear).into_iter().filter_map(of).collect()
 }
 
 /// A house's width along its street [m] (an old town's roofs between their party walls), and
@@ -291,13 +291,13 @@ const ROOFED: f64 = 0.3;
 /// on land the map calls a town, what stands there in the lidar with a surface like a roof's,
 /// clear of the roads, the squares, the walls and the mapped houses. A block (nodes side by
 /// side) is cut along its longer side into lots as wide as a house, a deep one across too.
-fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads) -> Vec<(Line, f64)> {
+fn lots(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, kept: &[Vec<P2>]) -> Vec<(Line, f64)> {
     let w = land.win;
     let bored = |r: usize, i: usize| roads.bored(r, i);
-    let outlines: Vec<(Vec<P2>, [f64; 4])> = map.houses.iter().map(|h| metres(&h.pts)).map(|p| (bounds(&p), p)).map(|(b, p)| (p, b)).collect();
+    let outlines: Vec<(Vec<P2>, [f64; 4])> = map.houses.iter().map(|h| metres(&h.pts)).chain(kept.iter().cloned()).map(|p| (bounds(&p), p)).map(|(b, p)| (p, b)).collect();
     let half = 0.5 * w.cell;
     let mut out = Vec::new();
-    for Block { nodes: block, .. } in blocks(map, paved, land, roads).into_iter().filter(|b| b.even >= ROOFED && b.nodes.len() as f64 * w.cell * w.cell >= BLOCK) {
+    for Block { nodes: block, .. } in blocks(map, paved, land, roads, kept).into_iter().filter(|b| b.even >= ROOFED && b.nodes.len() as f64 * w.cell * w.cell >= BLOCK) {
         let corners: Vec<P2> = block.iter().flat_map(|&n| [[-half, -half], [half, -half], [half, half], [-half, half]].map(|d| [w.place(n)[0] + d[0], w.place(n)[1] + d[1]])).collect();
         let (ridge, _) = rectangle(&hull(corners));
         let u = [ridge.cos(), -ridge.sin()];
@@ -1390,12 +1390,14 @@ const EVERY: i64 = 3;
 const MOST: f32 = 8.0;
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
-/// track nor water is; rows in the orchards.
-pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall]) -> Vec<Tree> {
+/// track nor water is, nor what is kept `clear`; rows in the orchards.
+#[allow(clippy::too_many_arguments)]
+pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>]) -> Vec<Tree> {
     let w = land.win;
     let mut taken = vec![1e9f32; w.len()];
-    for h in houses {
-        fill(std::slice::from_ref(&h.pts), &w, |n| taken[n] = 0.0);
+    let stood = || houses.iter().map(|h| &h.pts).chain(clear);
+    for ring in stood() {
+        fill(std::slice::from_ref(ring), &w, |n| taken[n] = 0.0);
     }
     let mut stamp = |pts: &[P2], less: f32| {
         along(pts, 1.0, |p, _| {
@@ -1405,7 +1407,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         })
     };
     // (3 m clear of a house and of a wall 1 m, of a track 4 m: a wall's node counts as 2 m on)
-    houses.iter().for_each(|h| stamp(&[&h.pts[..], &h.pts[..1]].concat(), 0.0));
+    stood().filter(|r| !r.is_empty()).for_each(|r| stamp(&[&r[..], &r[..1]].concat(), 0.0));
     walls.iter().for_each(|w| stamp(&w.pts, 1.5));
     rails(map).for_each(|l| stamp(&metres(&l.pts), -1.0));
     tracks(map).for_each(|l| stamp(&metres(&l.pts), 0.5));

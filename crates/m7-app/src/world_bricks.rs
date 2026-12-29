@@ -76,6 +76,8 @@ pub struct Full {
     pub parked: Vec<crate::parking::Parked>,
     /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
     pub placed: Option<crate::world_store::Brickwide>,
+    /// The parts of landmarks whose foot lies in it (`landmarks`).
+    pub landmarks: Vec<Arc<crate::landmarks::Standing>>,
 }
 
 /// How many bricks made ready to draw a run keeps (estimate: the brick under
@@ -412,14 +414,21 @@ impl Bricks {
         }
         let placed = self.lot.as_ref().filter(on).map(|l| (l.home.id(), l.placed()));
         let terrain = m7_scene::join::set_down(&mut scene);
+        let standing = self.two.landmarks()?.stood(b, &|p| terrain.ground_at(p[0], p[1]))?;
+        for name in crate::landmarks::on_a_road(&standing, &scene) {
+            bevy::log::warn!("{name}: stands on a road");
+        }
         let look = crate::scenery_view::Look::of(&mut scene);
         let mut parked = crate::parking::place(&scene, &terrain);
         let starts = crate::challenge_list::marks_in(self.cell, &self.frame);
         parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b && starts.iter().all(|s| crate::parking::clear_of_start(p, s)));
+        // (nor on a landmark, which the scene does not have: as far from it as from a house)
+        let landmarks = self.two.landmarks()?.near(b)?;
+        parked.retain(|p| landmarks.iter().flat_map(|l| &l.solids).all(|s| !crate::landmarks::meet(&p.corners(0.25), s)));
         // (the same ones for the contact: `tile_scene` hands each felt tile those in it and near it)
         scene.world.parked = parked.iter().map(crate::parking::Parked::record).collect();
         bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
-        Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed })
+        Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed, landmarks: standing })
     }
 
     /// Lays the coarse grids round cell `c` in its scene.

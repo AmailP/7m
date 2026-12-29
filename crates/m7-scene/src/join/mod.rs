@@ -10,10 +10,12 @@
 //! - [`beside`], [`further`] and [`leans_on`]: the bricks round it whose records are read with its own
 //!   ([`Records`]), since each folder stores everything once ([`round`]).
 //! - [`decks`]: the level platforms of a brick and beside it.
+//! - [`without`]: a map without what something of ours stands for, before any of this ([`houses_at`]).
 //! - [`coarse`] and [`panorama`]: what is seen of a brick and of a level-9 cell from far.
 //!
 //! What is done otherwise than by default in some place stands in the bricks: a rule given to a
-//! baker puts it there. No place is named here, and no file but the folders' is read.
+//! baker puts it there. What of ours stands in a place is given beside them ([`Records::clear`]). No place is
+//! named here, and no file but the folders' is read.
 //!
 //! A brick follows from the folders' files alone, never from which others are loaded. What two
 //! bricks both hold near their common edge comes out the same in both, since both have the
@@ -22,6 +24,7 @@
 
 mod clear;
 mod far;
+mod gone;
 mod held;
 mod laid;
 mod land;
@@ -37,6 +40,7 @@ mod signs;
 mod things;
 
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
+pub use gone::{houses_at, without};
 pub use meets::Square;
 pub use near::MARGIN;
 pub use platforms::decks;
@@ -169,6 +173,9 @@ pub struct Records<'r> {
     pub past: Vec<Arc<Ground>>,
     /// Which bricks there are, of it and those beside it.
     pub bricks: BTreeSet<Cell>,
+    /// Outlines something of ours stands on, near the brick: no tree grows there and no house is made of what the
+    /// lidar shows there, as on a house of the map.
+    pub clear: &'r [Vec<[f64; 2]>],
 }
 
 /// The cells within a brick's margin of a square: those that hold a part of its piece.
@@ -201,6 +208,8 @@ pub struct Base {
     mouths: Vec<things::Mouth>,
     /// The map's walls that stand, and the road points beside them.
     kept: (Vec<Wall>, held::Mapped),
+    /// [`Records::clear`].
+    clear: Vec<Vec<[f64; 2]>>,
 }
 
 impl Base {
@@ -214,7 +223,7 @@ impl Base {
         laid.sort_by_key(|r| r.class);
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
-        let mut houses = things::buildings(&map, &plan.paved, &land, &roads);
+        let mut houses = things::buildings(&map, &plan.paved, &land, &roads, r.clear);
         // (which walls stand is said on the ground as measured: a house behind one is not seated past it)
         let standing = things::standing(&map, &land, &roads);
         seat::seat(&mut houses, &mut land, &roads, &standing);
@@ -222,12 +231,12 @@ impl Base {
         let town = things::town(&map, plan.houses(), &land);
         let kept = things::walls(&map, &standing, &mut land, &roads, town);
         seat::found(&mut houses, &land);
-        Base { c, map, plan, land, roads, houses, mouths, kept }
+        Base { c, map, plan, land, roads, houses, mouths, kept, clear: r.clear.to_vec() }
     }
 
     /// What the lidar shows in a town and the map does not have: a list to read, nothing drawn follows from it.
     pub fn unmapped(&self) -> Vec<Unmapped> {
-        things::unmapped(&self.map, &self.plan.paved, &self.land, &self.roads)
+        things::unmapped(&self.map, &self.plan.paved, &self.land, &self.roads, &self.clear)
     }
 
     fn made(&self, which: &BTreeSet<Square>) -> Vec<Piece> {
@@ -284,7 +293,7 @@ impl Base {
         s.walls = clear.walls(holding, false);
         s.walls.extend(clear.walls(mapped, true));
         s.cover = things::cover(map, &land);
-        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
+        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls, &self.clear);
         s.walls.extend(clear.walls(roads.walls(), false));
         s.walls.extend(clear.walls(things::bollards(map, &land, &roads, &plan), false));
         (s.railway, s.minor, s.scenery) = things::lines(map, &land, &roads, &self.mouths);
