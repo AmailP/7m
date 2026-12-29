@@ -26,5 +26,5 @@ The `foliage_cypress` material takes the base colour of the procedural cypress i
 `road_view::tree`, sRGB (0.15, 0.29, 0.15) converted to linear RGB for glTF. It is non-metallic
 and fully rough to give the foliage a matte surface.
 
-Tests read the file, but the game does not draw it yet. The
-[overrides design note](https://github.com/baol/7m/pull/174) describes how it will be used.
+The game draws the cypresses of a set of scene bricks from this file where the set has it in its `overrides/`;
+`7m --scene world --overrides assets/overrides` draws them so whatever the set has. A set without it has the wide cone built in code.

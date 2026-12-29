@@ -4,6 +4,7 @@
 
 use crate::landmark_models::{landmark, Drawn, Landmark, LANDMARKS};
 use crate::tree_models::TREES;
+use m7_scene::overrides::Part;
 use std::path::PathBuf;
 
 /// The folder of what was sized on a survey, and that of our own work.
@@ -127,22 +128,33 @@ fn places(file: &str) -> Vec<m7_scene::placed::Place> {
 }
 
 /// Every places' file of the repository reads, and what it names is in its own part: the model, each
-/// node of it, and the files beside it. No part holds a file that is none of these, and there is no
-/// third part yet.
+/// node of it, and the files beside it. No part holds a file that is none of these but its list, and
+/// the folder nothing but its parts and its licence (`m7_scene::overrides`). What is drawn on the map,
+/// `osm/`, has JSON files, which no places' file names: only position links two parts.
 #[test]
 fn every_places_file_reads_and_names_what_is_there() {
     let overrides = root().join("assets/overrides");
-    let parts = std::fs::read_dir(&overrides).unwrap();
-    let parts = parts.map(|e| e.unwrap().file_name().into_string().unwrap());
-    let mut parts: Vec<_> = parts.filter(|n| n != ".DS_Store").collect();
-    parts.sort_unstable();
-    assert_eq!(parts, ["open", "ours"]);
-    for part in parts {
-        let folder = overrides.join(&part);
+    // (its parts, its licence and its lists, and no name a part may not hold)
+    assert_eq!(
+        m7_scene::overrides::faults(&overrides),
+        Vec::<String>::new()
+    );
+    let parts = Part::ALL
+        .iter()
+        .filter(|p| overrides.join(p.name()).is_dir());
+    for part in parts.copied() {
+        if part == Part::Osm {
+            for file in m7_scene::overrides::walk(&overrides, part).unwrap() {
+                assert!(file.path.ends_with(".json"), "osm/{}", file.path);
+            }
+            continue;
+        }
+        let part = part.name();
+        let folder = overrides.join(part);
         let entries = std::fs::read_dir(&folder).unwrap();
         let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
         let (texts, others): (Vec<_>, Vec<_>) = names
-            .filter(|n| n != ".DS_Store" && n != "models")
+            .filter(|n| ![".DS_Store", "models", m7_scene::overrides::LIST].contains(&n.as_str()))
             .partition(|n| n.ends_with(".ron"));
         assert!(!texts.is_empty(), "{part}: no places");
         let mut named = Vec::new();

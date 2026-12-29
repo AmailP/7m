@@ -1,0 +1,19 @@
+7m world scene: licence of the files in this folder (overrides/)
+
+These files are what the driving game 7m (https://github.com/baol/7m) puts over its scene
+bricks: models of single things, such as a tree or a tower, and what stands where in one place.
+They lie in three parts, by where they come from, and each part has terms of its own. A part is
+there only where this set has something in it:
+
+- osm/: drawn on the map. (c) OpenStreetMap contributors.
+  https://www.openstreetmap.org/copyright
+  Licence: Open Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+- open/: made by the authors of the game, under the same licence as ours/, with figures read in
+  open data. The sources are credited below, each with its terms. Whoever passes these files on
+  gives those credits too, and says that the figures were adapted.
+- ours/: chosen or made by the authors of the game. Copyright (c) 2026 the 7m authors. Under
+  the licence of the game's own code: the MIT License (https://opensource.org/license/mit) or
+  the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0), as you choose.
+
+No file holds anything of another part or names a file there. The game puts the parts and the
+bricks together when it draws, and stores nothing it makes that way.
