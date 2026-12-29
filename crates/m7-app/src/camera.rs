@@ -609,7 +609,50 @@ fn spawn_view(
 }
 
 #[derive(Component)]
-struct ViewImage;
+pub struct ViewImage;
+
+/// What shows the 3D view's image in a picture without the HUD (`leave_the_hud_out`).
+#[derive(Component)]
+pub struct ImageCamera;
+
+/// `--shots`, whose pictures are the 3D view alone: the HUD's camera is off. A view drawn smaller than the picture
+/// (`fit_view`) is in an image that this camera shows in the game, so the image gets one of its own there, which
+/// shows nothing else. Nothing is to be shown of a view that draws straight into the picture. (The image is given its
+/// camera once: such a run has one view, `cli::check` holds that, made at its start.)
+#[allow(clippy::type_complexity)]
+pub fn leave_the_hud_out(
+    mut commands: Commands,
+    offscreen: Res<OffscreenTarget>,
+    mut huds: Query<&mut Camera, (With<HudCamera>, Without<ImageCamera>)>,
+    mut shows: Query<&mut Camera, With<ImageCamera>>,
+    views: Query<&SceneView>,
+    images: Query<Entity, With<ViewImage>>,
+) {
+    for mut c in &mut huds {
+        if c.is_active {
+            c.is_active = false;
+        }
+    }
+    let smaller = views.iter().any(|v| v.direct == Some(false));
+    for mut c in &mut shows {
+        if c.is_active != smaller {
+            c.is_active = smaller;
+        }
+    }
+    if smaller && shows.is_empty() {
+        let camera = commands.spawn((
+            ImageCamera,
+            Camera2d,
+            offscreen.target(),
+            Msaa::Off,
+            bevy::core_pipeline::tonemapping::Tonemapping::None,
+        ));
+        let camera = camera.id();
+        for node in &images {
+            commands.entity(node).insert(UiTargetCamera(camera));
+        }
+    }
+}
 
 /// Keeps each 3D view's image at its HUD viewport's size scaled down to its share of the
 /// pixel cap, the quality's or the player's (`screen::SceneSize`; same aspect,
@@ -1441,8 +1484,16 @@ mod tests {
     /// `n` views as `fit_view` finds them, each with a HUD rectangle of `size` (small enough
     /// for every preset's cap), after two frames of it.
     fn fitted(n: usize, size: UVec2) -> World {
+        fitted_at(n, size, crate::screen::SceneSize::Auto)
+    }
+
+    /// `fitted`, the 3D views drawn at this size at most.
+    fn fitted_at(n: usize, size: UVec2, scene: crate::screen::SceneSize) -> World {
         use bevy::ecs::system::RunSystemOnce;
         let mut w = World::new();
+        let mut screen = crate::screen::Screen::default();
+        screen.scene = scene;
+        w.insert_resource(screen);
         w.init_resource::<Assets<Image>>();
         for k in 0..n {
             let image = w
@@ -1473,8 +1524,8 @@ mod tests {
                 viewport: Some(viewport),
                 ..default()
             };
-            w.spawn((HudCamera, ViewId(k), camera, Msaa::Off));
-            w.spawn((ViewImage, ViewId(k), Node::default()));
+            let hud = w.spawn((HudCamera, ViewId(k), camera, Msaa::Off)).id();
+            w.spawn((ViewImage, ViewId(k), Node::default(), UiTargetCamera(hud)));
         }
         w.spawn((bevy_egui::PrimaryEguiContext, Msaa::Off));
         for _ in 0..2 {
@@ -1512,6 +1563,38 @@ mod tests {
             .single(&w)
             .unwrap();
         assert_eq!(node.display, Display::None);
+    }
+
+    /// `--shots` has the HUD's camera off. A view drawn straight into the picture needs no other; the image of
+    /// one drawn smaller is shown all the same, by a camera of its own on the same picture.
+    #[test]
+    fn a_picture_without_the_hud_shows_the_view_at_any_size() {
+        use crate::screen::SceneSize;
+        use bevy::ecs::system::RunSystemOnce;
+        let size = UVec2::new(1920, 1080);
+        for (scene, smaller) in [(SceneSize::Full, false), (SceneSize::Lines(720), true)] {
+            let mut w = fitted_at(1, size, scene);
+            let picture = OffscreenTarget(Handle::default(), 1.0);
+            w.insert_resource(picture.clone());
+            for _ in 0..3 {
+                w.run_system_once(leave_the_hud_out).unwrap();
+            }
+            let mut cameras = w.query_filtered::<(Entity, &Camera), Without<MainCamera>>();
+            let on = cameras.iter(&w).filter(|c| c.1.is_active).map(|c| c.0);
+            let on: Vec<Entity> = on.collect();
+            assert!(on.iter().all(|c| w.get::<HudCamera>(*c).is_none()), "{scene:?}: the HUD");
+            let mut image = w.query_filtered::<(&Node, &UiTargetCamera), With<ViewImage>>();
+            let (node, by) = image.single(&w).unwrap();
+            let (shown, by) = (node.display != Display::None, by.entity());
+            assert_eq!(shown, smaller, "{scene:?}");
+            assert_eq!(on.contains(&by), smaller, "{scene:?}: the image's camera is on");
+            if smaller {
+                let target = w.get::<bevy::camera::RenderTarget>(by).unwrap();
+                assert_eq!(target.normalize(None), picture.target().normalize(None));
+            }
+            let all = w.query_filtered::<(), (With<Camera2d>, Without<HudCamera>)>().iter(&w).count();
+            assert!(all <= 1, "{scene:?}: {all} cameras for one image");
+        }
     }
 
     /// Several views draw each into its own image, whole, at its rectangle's size; the HUDs
