@@ -225,3 +225,7 @@ says which trees have a model, `CHANGELOG.md`; `README.md`'s picture only if it 
 
 Nothing that must be fixed. Low round trees have one shape with its trunk: agreed. The olive keeps the code's height: agreed, named in
 the README and with the pictures. The one point asked for, that a new tree changes no other model's list, is in Task 2.
+
+After the merge of #191, whose `ours/` holds no figure read in open data: the heights at which the trunks are the code's are our
+own choice, 7.5 m and 5 m (radii 0.0367 and 0.0500), in the place of the survey's medians, 7.6 m and 5.3 m (0.0366 and 0.0494), which
+they are only held against. The figures above are the first ones. For the same reason `build.sh` stays main's but for two lines.

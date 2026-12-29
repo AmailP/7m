@@ -18,4 +18,6 @@ say_unshadowed("cabin", "cabin_trim")
 # 7200). The 1000 rpm they are spread over is an assumption.
 for k, below in enumerate((1400, 1150, 900, 650, 400), 1):
     bpy.data.objects["shift_lamp_%d" % k]["m7_lit_below_limiter"] = float(below)
+# Her lamps are of about 2000, as the measured beam's are.
+say_lamps("halogen-2000")
 write(sys.argv[sys.argv.index("--") + 1:])

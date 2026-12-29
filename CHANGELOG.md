@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
+  that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
+  arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
+  cars of 2000, la Scheggia and la Paciosa one measured on lamps of the 1980s, il Camoscio, la Piera and il Bus
+  the weaker one of tungsten lamps of their time. La Piera's dynamo and tired battery show in hers: dim and yellow at
+  idle, brighter as the engine turns faster, and flickering with its beat at low speed. If you have given F to
+  something else, it stays with that: choose a key for the lights in the drawer's Keyboard tab. `--lights` and
+  `--signal` start a run with them.
+- Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
+  twilight. On `low`, where it was always midday, it is now midday until sunset, and the nights there take more of
+  the graphics unit than the days (how much is not measured).
+- More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
+  pavement leaves room. A rounding error had kept them empty.
+- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.4 km in all, and cones
+  close the side streets all along, in the towns too, 902 of them (there were 102). The way into Cefalù by Via
+  Giovanni Meli stays open through a gap of 3.3 m. Best times start afresh; those of the course before stay in the records.
+- The course map (Cmd-F, or Ctrl-F on Windows and Linux, and the setup drawer's **Course map** entry): the game holds still and a camera flies free over the scene, with
+  the timed run's course drawn over it: the main way, the other ways in, the cones, the
+  off-route limit, the start, the splits and the finish. A left click drops a numbered
+  note on the ground; each note goes to `7m-notes` with a picture (bare pins near each
+  other share one), its place along the course, the way it is nearest to, its street and
+  its latitude and longitude. Pictures that fell behind their notes are taken again on
+  leaving or closing the window, and until then the text says so. [ ], Home and End jump
+  along the course, and G goes to a kilometre or to a line, a place or a street by its
+  name. A gamepad flies it too: the left stick's click opens it in a start box before the
+  start, the sticks and triggers fly and turn, A drops a pin, B leaves. `--course-map
+  [KM[,HEIGHT]]` opens it from the command line.
+- After the course map, the notes on a screenshot and the globe, what was held for the car
+  all along acts at once, and a key, button, stick or trigger pressed meanwhile does
+  nothing until it is let go once.
+- A run that ends with an error says so by its exit code: 2 for `--bench` over its budget (as
+  the manual says), 1 for a picture not captured or a scripted note not kept. It was always 0.
 - The globe opens above your car, which has a blue dot, near enough to see where you are, with
   no place chosen (it opened on the whole earth, or where you had left it). Cmd-C (Ctrl-C on
   Windows and Linux) copies the place chosen there, or the car's, as `38.026285, 14.027063`.
@@ -9,9 +41,14 @@
   Adriatic, and not of a point in Sicily: on 21 June it rises about 20
   minutes earlier and sets about 27 later. Without scene bricks
   nothing says where the lot is: the sun stands as over latitude 0, longitude 0.
+- Two faults of the engine that wrote outside their memory on the graphics unit are mended: one in the light meter, in
+  every picture under the real sky, and one when a light with shadows goes dark, as the cars' headlamps do. Whether they
+  caused the freezes seen in night drives while the lights were made is not proven.
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
+  out through the face, and the top of the wall is not ground under it.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
@@ -28,13 +65,18 @@
   time, a timing has the machine to itself.
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
   car is to hit and a lighter version of each part for far away; the game does not draw it yet.
+- For developers: `models/build.sh` builds the castle at Castel di Tusa, Torre Selichente, the beach restaurant, an
+  open canopy and a table as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
+  is to hit; the game does not draw them yet.
+- For developers: every placed model lies in `assets/overrides/`, in the part of its licence group, with the files that
+  say where it stands; Arco's castle and the cypress moved there. Of the folder the game reads the models of trees alone so far.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
   triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
 - For developers: a landmark's model keeps its normals and its two-sided surfaces when it is read, and is refused when it
   is too heavy or says something the game does not read; the sides its shapes share are no obstacles.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
-- Il Bus has amber turn signal lamps at the back, one above each red lamp. They do not light yet.
+- Il Bus has amber turn signal lamps at the back, one above each red lamp.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
   is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
@@ -106,7 +148,7 @@
   and the packages carry the bricks in place of the scene files. The web version has the
   parking lot alone until it reads bricks.
 - The coast run, LAMPARE - CEFALÙ, is run in the world scene as on its own scene: the start
-  box, the climb, every split, the finish, the hint cones, R at 10 s, the same best times
+  box, the climb, every split, the finish, the hint cones, R at 10 s, best times
   and ghosts. The records pane's Go and the globe's ring at Lampare reach it from anywhere
   in the world scene, the lot's deck and the Busa included.
 - A challenge's start box, flag, START board, minimap dot and arrow, and its ring on the
@@ -119,6 +161,14 @@
   from its run file. The Test Yard's box is painted with the loop's wider lines (30 cm).
   A box in the world scene has its minimap dot and arrow, and its flag is lowered during a
   run there, as on the lot.
+- The Scrub Loop and the Test Yard are read from their files, `challenges/circuit.json` and
+  `challenges/yard.json`, as the coast run is from its own: the start box, the board, the
+  checkpoints, the cones, the restart key's home, the `--at` points and R's ways. A copy
+  in the data folder is read first, and with `--watch-challenges` a saved copy moves the
+  lot's boxes, boards and courses a second later; a copy that moves a cone is refused
+  (the cones are placed once a launch). The courses are the ones driven before, to the
+  bit. For developers: serde_json reads numbers with its `float_roundtrip` feature, so a
+  file's points come back to the bit as they were written.
 - The cars and the parked cars are drawn from their models: every cabin has its modelled
   steering wheel, seats, dials and lever, and the bodies their modelled shapes. The models
   are files in the game, built from their sources in the repository (`models/build.sh`;
@@ -230,7 +280,7 @@
   manual's "The help card".
 - The frame flex view is gone: the frame's tubes are drawn deformed at their true size
   only (the x20 and x100 exaggeration, its F key and the `--flex` option are removed; the
-  frame's flex in the physics is as it was). F is free to bind. Your other keys stay: the
+  frame's flex in the physics is as it was). Your other keys stay: the
   old entry `"frame_flex"` is taken out of a saved `controls/keyboard.json`, and passed over
   in an older `controls.json`.
 - The drawer's Keyboard tab shows the keyboard's two layouts, **Arrows** and **Letters**, a
@@ -400,11 +450,10 @@
     metre too high.
   - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
 - The coast road's timed run is read from a file, `coast.json`, with every point a place on
-  the earth: the same course, the same splits, gates and cones. A copy in `challenges/`, beside
+  the earth. A copy in `challenges/`, beside
   your folder of saved setups, is read instead, so a split or the finish can be moved by
   editing it; a file the game cannot use is named in the log with its line and field.
-  **Saved times:** the times set on scene pack 6 stay current (the file names that course
-  as its own); an edited copy is a new course with a new list; nothing is deleted.
+  **Saved times:** an edited copy is a new course with a new list; nothing is deleted.
 - Parked cars are placed by rules that look only at what stands round each one, so the
   world scene's bricks and the whole scene park the same cars.
 - In the world scene R puts the car back on the nearest road, in its lane, and the tyres
@@ -457,18 +506,17 @@
 - The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
   the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
   from the SS113 and the line counts from either side: the main road (Via Gibilmanna,
-  Viale Mazzini, Piazza Garibaldi), along which the run is measured, 24.1 km, and Via
+  Viale Mazzini, Piazza Garibaldi), along which the run is measured, and Via
   Giovanni Meli through the old town, 1.1 km earlier off the coast road. In Castel di
-  Tusa (from the start to the village's end, 1.1 km) and in Cefalù (from Via Giovanni
-  Meli on) any street will do: the readout never calls the car off the route there, no
-  split stands there and no cones close the towns' streets. The ten splits stay where
+  Tusa (from the start to the village's end, 1.4 km) and in Cefalù (from Via Giovanni
+  Meli on) any street will do: the readout never calls the car off the route there and no
+  split stands there. The ten splits stay where
   they were. Times set on the old course stay apart from the new course's.
 
 - The coast road's timed run starts at the restaurant by the sea at Lampare: the start
   box stands on the forecourt in front of it. The start line and its gate cross Via
-  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
-  Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
-  Cefalù. The climb (0.54 km) counts in the run's length; the readout counts
+  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs through the village to the SS113, then goes on to
+  Cefalù. The climb counts in the run's length; the readout counts
   the climb and does not call it off the route. The gates' posts are slimmer (120 mm)
   and stand on the pavement beside the road, no longer 1 m beyond it. Times set on the
   old course stay apart from the new course's, as for any change of the course.

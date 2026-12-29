@@ -492,16 +492,28 @@ mod tests {
                 format!("assets/models/parked/{name}.glb"),
             )
         });
-        let trees = crate::tree_models::TREES
-            .map(|k| (format!("models/trees/{k}"), crate::tree_models::path(k)));
+        let trees = crate::tree_models::TREES.map(|k| {
+            (
+                format!("models/trees/{k}"),
+                format!("assets/overrides/ours/models/{k}.glb"),
+            )
+        });
         let landmarks = crate::landmark_models::LANDMARKS.map(|k| {
             (
                 format!("models/landmarks/{k}"),
-                format!("assets/models/landmarks/{k}.glb"),
+                format!("assets/overrides/open/models/{k}.glb"),
             )
         });
+        let placed = crate::placed_models_tests::MODELS
+            .map(|m| (format!("models/landmarks/{}", m.key), m.path()));
         let mut wrong = Vec::new();
-        for (folder, file) in cars.into_iter().chain(kinds).chain(trees).chain(landmarks) {
+        for (folder, file) in cars
+            .into_iter()
+            .chain(kinds)
+            .chain(trees)
+            .chain(landmarks)
+            .chain(placed)
+        {
             let list = format!("{folder}/built.txt");
             let text = String::from_utf8(read(&list)).unwrap();
             let mut lines = text.lines();
@@ -524,7 +536,7 @@ mod tests {
                     _ => panic!("{list}: {line:?}"),
                 }
             }
-            assert_eq!(out, [file.as_str()], "{list}");
+            assert_eq!(out, [file], "{list}");
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
@@ -533,8 +545,10 @@ mod tests {
             if folder.starts_with("models/trees/") && own.iter().any(shares) {
                 need.push("models/trees/tree.py".to_string());
             }
-            if file == "assets/models/landmarks/arco-castle.glb" {
+            if folder == "models/landmarks/arco-castle" {
                 need.push(format!("{folder}/rock.json"));
+            } else if folder.starts_with("models/landmarks/") {
+                need.push("models/landmarks/landmark.py".to_string());
             }
             for path in need.iter().filter(|p| !ins.contains(p)) {
                 wrong.push(format!("{list}: no line for {path}"));

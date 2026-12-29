@@ -2,10 +2,9 @@
 # Build the cars, trees and landmarks from their sources with Blender.
 #
 #   models/build.sh [MODEL...]  build the named models (all of them without a name), and keep
-#                               the exported files with their built.txt lists: a tree's in
-#                               assets/overrides/ours/models/, any other in assets/models/
-#   models/build.sh --check     build every model into target/models/ only, and say which kept
-#                               file is not what its sources give now
+#                               the exported files in assets/ with their built.txt lists
+#   models/build.sh --check     build every model into target/models/ only, and say which file
+#                               of assets/ is not what its sources give now
 #   models/build.sh --open CAR  build CAR and open its finished .blend in Blender (the one with
 #                               the driver's markers, for a car that is driven)
 #
@@ -19,17 +18,11 @@ cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
-# The trees are found by their folders: a new one changes neither this script nor another model's list.
-TREES=$(for f in models/trees/*/build/001-build.py; do
-    [ -f "$f" ] || continue
-    f=${f#models/trees/}; printf '%s ' "${f%%/*}"
-done)
-TREES=${TREES% }
-LANDMARKS="arco-castle"
+TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
+LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-canopy table"
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
 BUILT=""    # the models built in this run
-LISTS=""    # whether a file of assets/overrides/ was kept
 
 sum() {
     [ -f "$1" ] || { echo "build.sh: no file $1" >&2; exit 1; }
@@ -51,11 +44,12 @@ dir_of() {
     echo "models/cars/$1"
 }
 
-# The model's export, from the repository's root, or nothing for a build-only car.
+# The model's export, or nothing for a build-only car.
 out_of() {
     case $(dir_of "$1") in
-        models/trees/*) echo "assets/overrides/ours/models/$1.glb"; return ;;
-        models/landmarks/*) echo "assets/models/landmarks/$1.glb"; return ;;
+        models/trees/* | models/landmarks/open-canopy | models/landmarks/table)
+            echo "assets/overrides/ours/models/$1.glb"; return ;;
+        models/landmarks/*) echo "assets/overrides/open/models/$1.glb"; return ;;
     esac
     case $1 in
         scheggia | camoscio | piera | peperina | paciosa | bus) echo "assets/models/cars/$1.glb" ;;
@@ -66,11 +60,12 @@ out_of() {
 # The files a build reads beside its own build/ folder and models/shared/.
 reads() {
     case $(dir_of "$1") in
-        models/trees/*)                # a tree has no starting file, and may take the trees' own steps
-            ! grep -q 'tree\.py' "$(dir_of "$1")"/build/*.py || echo models/trees/tree.py
-            return 0 ;;
+        models/trees/*) ! grep -q 'tree\.py' "$(dir_of "$1")"/build/*.py || echo models/trees/tree.py; return 0 ;;    # no starting file
         models/landmarks/*)
-            case $1 in arco-castle) echo "models/landmarks/$1/rock.json" ;; esac
+            case $1 in
+                arco-castle) echo "models/landmarks/$1/rock.json" ;;
+                *) echo "models/landmarks/landmark.py" ;;
+            esac
             return 0 ;;
     esac
     case $1 in
@@ -165,7 +160,6 @@ keep() {
     cp "$NEW" "$K/built.txt.new"
     mv "$K/built.txt.new" "$K/built.txt"
     echo "kept $OUT and $K/built.txt"
-    case $OUT in assets/overrides/*) LISTS=stale ;; esac
 }
 
 HAVE=$("$BLENDER" --version 2>/dev/null | sed -n '1s/^Blender //p' | cut -d' ' -f1)
@@ -195,7 +189,5 @@ case ${1:-} in
         [ $# -gt 0 ] || set -- $MODELS
         for c in "$@"; do known "$c"; done
         for c in "$@"; do build "$c"; done
-        for c in "$@"; do keep "$c"; done
-        [ -z "$LISTS" ] || echo "now write the lists of assets/overrides/ again:
-  cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides" ;;
+        for c in "$@"; do keep "$c"; done ;;
 esac

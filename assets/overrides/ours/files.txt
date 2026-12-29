@@ -1,4 +1,7 @@
 # path, bytes, checksum (tabs between)
 models/cypress.glb	3876	8c04bf1a4ec2ad0d
-models/olive.glb	6428	ef9542066f5da9df
-models/round.glb	6424	9a6030b4e7deb585
+models/olive.glb	6420	17188d35a4f749a3
+models/open-canopy.glb	31344	c5f33e8c88f29012
+models/round.glb	6432	1ab93569f3a2fb78
+models/table.glb	12460	d305fc8bf42eb13a
+open-canopy-and-tables.ron	2761	88596a8225c7bafb

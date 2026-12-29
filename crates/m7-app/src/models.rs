@@ -562,6 +562,11 @@ impl Pieces {
         Pieces { place, piece }
     }
 
+    /// For each triangle, its piece's number.
+    pub fn numbers(&self) -> Vec<usize> {
+        self.piece.chunks(3).map(|t| t[0]).collect()
+    }
+
     /// For each triangle, whether its piece lies wholly between `lo` and `hi`. `pos`: the
     /// corners it was made of. (For the export, which finds a model's attachments by it.)
     #[cfg(not(target_arch = "wasm32"))]

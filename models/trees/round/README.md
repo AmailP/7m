@@ -12,7 +12,7 @@ foot at the origin.
 | `lighter` | 5 sides, 2 steps | 3 sides | 10 + 6 = 16 |
 
 In shares of the height: the crown is a ball of radius 0.42 about 0.60, flattened to 0.85, so it goes from 0.243 to 0.957; the
-trunk goes from the foot to 0.40 with a radius of 0.0366. Faces are flat. The trunk has no ends: one is under
+trunk goes from the foot to 0.40 with a radius of 0.0367. Faces are flat. The trunk has no ends: one is under
 the ground, the other inside the crown. `m7_lighter` on `near` names `lighter`.
 
 ## Where the figures come from
@@ -26,7 +26,8 @@ the ground, the other inside the crown. `m7_lighter` on `near` names `lighter`.
 - **Left as it was:** higher up the real crowns are narrower, 0.19 of the height at 0.75 of it (own cells) for the
   model's 0.34, and the model ends a little under the tree's recorded height, at 0.957 of it.
 - **The trunk's radius** is, in code, 0.03 of the height and 5 cm more. A shape that is scaled cannot have the 5 cm, so it has
-  0.05 / 7.6, exact at the survey's median height of 7.6 m. A tree of 3 m gets 0.11 m for the code's 0.14, one of 15 m
+  0.05 / 7.5, exact at 7.5 m: our choice, a round figure for a common tree. Held against the survey, whose median height is 7.6 m, it is
+  under 1 mm off there. A tree of 3 m gets 0.11 m for the code's 0.14, one of 15 m
   gets 0.55 m for 0.50.
 - **Trees up to 2.5 m** have a trunk here and none in code, where the crown of one of 2 m hangs 0.39 m over the ground. It costs
   them 32 triangles for 24 near and 16 for 10 far; the taller ones save, 32 for 36 and 16 for 18.

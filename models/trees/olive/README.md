@@ -11,7 +11,7 @@ scaled to any, with its foot at the origin.
 | `lighter` | 5 sides, 2 steps | 3 sides | 10 + 6 = 16 |
 
 In shares of the height: the crown is a ball of radius 0.46 about 0.58, flattened to 0.70, so it goes from 0.258 to 0.902; the
-trunk goes from the foot to 0.34 with a radius of 0.0494. Faces are flat. The trunk has no ends: one is under
+trunk goes from the foot to 0.34 with a radius of 0.05. Faces are flat. The trunk has no ends: one is under
 the ground, the other inside the crown. `m7_lighter` on `near` names `lighter`.
 
 **The drawn tree ends at 0.902 of its recorded height**, a tenth under it, as the olive in code does. It is kept so by
@@ -28,8 +28,9 @@ choice, with the pictures looked at (29 December 2026).
 - **Left as it was:** higher up the real crowns are narrower, 0.22 of the height at 0.75 of it (own cells) for the
   model's 0.34.
 - **The trunk's radius** is, in code, 0.04 of the height and 5 cm more. A shape that is scaled cannot have the 5 cm, so it has
-  0.05 / 5.3, exact at the survey's median height of 5.3 m. A tree of 3 m gets 0.15 m for the code's 0.17, one of 15 m
-  would get 0.74 m for 0.65.
+  0.05 / 5, exact at 5 m: our choice, a round figure for a common olive. Held against the survey, whose median height is 5.3 m, it is
+  3 mm off there. A tree of 3 m gets 0.15 m for the code's 0.17, one of 15 m
+  would get 0.75 m for 0.65.
 - **The trunk's top** is at 0.34 of the height and at 0.30 in code: without an end to close it, it goes further into the crown.
 - **The turn.** The game turns each tree by its own angle, trunk and all, and the other way round than it turns the crown built in
   code, as it does the cypress: the same tree stands turned otherwise with the model than without.

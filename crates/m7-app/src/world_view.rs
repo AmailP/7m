@@ -469,7 +469,7 @@ fn at(reference: [f64; 3]) -> Transform {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>, views: Query<&crate::views::Follows>) {
+pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, (rewind, place): (Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>), views: Query<&crate::views::Follows>) {
     let _t = crate::bench::timer(crate::bench::Slot::Stream);
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
@@ -520,8 +520,8 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         wv.mats = Some(Mats::new(&mut materials, setts));
     }
     let mats = wv.mats.as_ref().unwrap();
-    // (Loaded round one place, the first car's as shown.)
-    let ([x, _, z], _) = rewind.place(&sim.0);
+    // (Loaded round one place, the first car's as shown or a held one.)
+    let ([x, _, z], _) = crate::view_place::at(place.as_deref(), &rewind, &sim.0);
     let p = [x, z];
     let (load, unload) = preset.radii();
     let root = Arc::new(w.root.clone());
