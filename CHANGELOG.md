@@ -130,7 +130,7 @@
 - For developers: a set of scene bricks may have a fourth folder, `overrides/`: source files the game puts over the bricks when it draws them, in three parts by
   licence group (`osm/`, `open/`, `ours/`), with no bake. It is written from `assets/overrides/` by `m7-overrides`, known to `--check-bricks`, the zip, the download and
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
-  the folder has of it. The first are the slender cypress, the round tree, the olive and the umbrella pine, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
+  the folder has of it. Each of the ten kinds has one, built by `models/build.sh` (no bricks have an olive, a citrus tree, reeds, a palm or a broom to draw yet); the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, and Torre Selichente

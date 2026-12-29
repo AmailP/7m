@@ -3933,6 +3933,22 @@ reach of the side roads).
     0.41 m for 0.42 and one of 22 m has 0.99 m for 0.94. The shape is by eye and was held against no measurement: the survey of Arco's
     castle rock does not tell pines apart. In a contributor's photograph of Arco (December 2026) a tree by the road that looks like an
     umbrella pine, species not checked, has a domed crown, much deeper for its width than the drawn one.
+  - *The other six kinds (`models/trees/{orchard,citrus,broom,scrub,reeds,palm}/`, `road_view::tree`, kinds 4, 7, 9, 3, 5 and 8).* Their models are the
+    shapes the code draws, by eye and held against no measurement; tests hold each to the code's within 1 mm at one height, and hold the triangles of both
+    (near / lighter, code then model): orchard and citrus 40 / 22, 32 / 16; broom and scrub 18 / 6, the same; reeds 8 / 8, the same; palm 66 / 66, 56 / 56. What
+    one shape scaled by the height cannot do, and what was chosen:
+
+    | kind | exact at | elsewhere |
+    |---|---|---|
+    | orchard tree | 4 m | trunk of 0.105 m for 0.115 at 3 m, 0.158 for 0.153 at 4.5 m |
+    | citrus | 3 m | trunk of 0.087 m for 0.092 at 2.6 m, 0.113 for 0.108 at 3.4 m |
+    | broom, scrub | 1 m | the foot 0.15 of the height under the ground for 15 cm: deeper on a slope, and about 3 % narrower at the ground at 2.3 m |
+    | reeds | 2 m, but for the blades' lengths | each blade's length is drawn by chance in code, 0.8 to 1 of the height; here they are 0.87, 1, 0.80 and 0.93 in every clump |
+    | palm | 8 m | the code's trunk is 17 cm at any height and its fronds stop growing at 8 m: at 2.8 m the model's trunk is 6 cm, at 11 m 23 cm with fronds of 4.18 m for 3.04 |
+
+    A bush of scrub has one of three greens by its key: the file says them (`m7_tones`) and the game picks as the code does. The game draws a face from its front
+    alone, so a blade and a frond are there twice, looking either way, as in code. The trees joined from the bricks are of kinds 0 to 4: scrub and orchard trees are
+    drawn from their models (11,273 and 105,737 within 1.5 km each way of Arco), and no citrus, reeds, palm or broom is yet. The clumps that dress a hillside stay in code.
   - *What the overrides cost (28 December 2026).* The cypress's model was the one file there was, 4 kB, so these
     are a floor to measure later stages against. Arco, bricks of format v12, `--at Arco`, 1600x900 offscreen, 600 frames, one run each
     on an Apple M5 Max (128 GB, macOS 27.2.1) with no build beside it, though other programs kept the
@@ -3961,6 +3977,12 @@ reach of the side roads).
     view within 500 m of Arco, 3,856 fewer than with the cypress alone, and is still over its limit.
     With the umbrella pine too (7 kB, the same day, on later code, so its counts are not to be set beside those), `low` draws 1,168,948 triangles from that view for 1,169,136
     without it, 188 fewer. The joining time and the memory were not measured again: it is one more file of the same kind.
+    With all ten kinds (3 to 9 kB each, the same day), against those four: now most trees round Arco are drawn from a model, so the drawing out itself was measured
+    (`world_bake::expand`). The brick with the most orchard trees there (88 chunks, 68,732 of them) takes 182.8 ms against 177.1 near and 81.9 against 83.7 at the lighter
+    detail, and 181.7 and 86.3 with none from a model: the mean of three taken in turn, which lie up to 16 ms apart. It has 11,661,666 triangles against 12,211,522 near, 5,045,295 against
+    5,457,687 lighter. A brick joined in 3170 ms against 3177 on `low` (mean of four) and 3334 against 3264 on `high`, the slowest in 4270 against 4292 and 4484 against 4388; peak
+    memory was 4327 MB against 4295 and 8136 against 8118: one run each, nothing outside the spread seen above. All from builds in release with `codegen-units=16` for the game. `low` draws 1,168,268
+    triangles from its heaviest view for 1,168,948.
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules
