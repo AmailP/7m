@@ -426,6 +426,11 @@ impl WorldView {
         self.chunks.len()
     }
 
+    /// Whether chunk `c` is shown.
+    pub fn chunk_shown(&self, c: Cell) -> bool {
+        self.chunks.contains_key(&(c.i, c.j))
+    }
+
     /// A chunk that could not be read and has had all its tries again (`RETRY_WAITS`): it
     /// is still asked for now and then, but nothing waits for it any more.
     fn given_up(&self, k: &ChunkKey) -> bool {

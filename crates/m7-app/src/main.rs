@@ -131,9 +131,9 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
-#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
 mod landmark_models;
 mod landmarks;
+mod landmarks_view;
 #[cfg(test)]
 mod landmark_drive_tests;
 mod laps;
@@ -163,7 +163,6 @@ mod overrides;
 mod overrides_watch;
 mod parking;
 mod paths;
-#[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
 mod placed;
 mod qr;
 mod quality;
@@ -869,6 +868,7 @@ fn run(args: Vec<String>) {
     .add_plugins(stream::StreamPlugin)
     .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
+    .add_plugins(landmarks_view::LandmarksPlugin)
     .add_systems(
         Update,
         // (After the replay: the origin is kept near the car it shows.)

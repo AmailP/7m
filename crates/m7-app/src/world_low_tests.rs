@@ -1,6 +1,6 @@
 //! What `low` draws of the world in a frame, counted without a window as `--bench` counts it, against the
 //! budget's limit (`bench::BUDGET_TRIS_LIMIT`): in the made-up town and country, and, asked for by name, round
-//! four places of a real set.
+//! four places of a real set. With the landmarks, which a view of their own draws (`landmarks_view`).
 //!
 //! The camera is the chase camera (the longest of the cars) of a car on a road, each way, every `STEP` metres
 //! of every road within reach of a place. A mesh counts when its box meets the camera's view from side to side
@@ -205,6 +205,20 @@ fn most(b: &Bricks, middle: [f64; 2], reach: f64) -> (usize, String) {
     let chunks: Vec<(Cell, Chunk)> = each(&chunks, |c| {
         chunk_of(b, c, cars.iter().any(|q| dist(c, q.0) <= open))
     });
+    // The landmarks: each part's triangles and its box, and the chunk under its foot.
+    let mut landmarks: Vec<(u64, usize, Area)> = Vec::new();
+    for brick in there(crate::world_bricks::BRICK_LEVEL, unload, 1000.0) {
+        if b.identity(brick) == 0 {
+            continue;
+        }
+        for s in &b.full(brick).unwrap().landmarks {
+            let c = b.frame.cell(s.at.foot[0], s.at.foot[2], CHUNK_LEVEL);
+            let drawn = crate::placed::triangles(s.part(), &s.at, false).corners;
+            let near = |p: &[f64; 3]| [p[0] - s.at.foot[0], 0.0, p[2] - s.at.foot[2]].map(|v| v as f32);
+            let pts: Vec<[f32; 3]> = drawn.iter().map(near).collect();
+            landmarks.push((c.id(), drawn.len() / 3, around(s.at.foot, &pts)));
+        }
+    }
     let mut mids = there(MID_LEVEL, MID_SHOW, 1000.0);
     mids.retain(|c| b.identity(*c) != 0);
     let mids = each(&mids, |c| distant_of(b, c));
@@ -254,6 +268,9 @@ fn most(b: &Bricks, middle: [f64; 2], reach: f64) -> (usize, String) {
                 }
             }
         }
+        let here = landmarks.iter().filter(|l| shown.contains(&l.0) && seen(cam, d, half, l.2));
+        let stand: usize = here.map(|l| l.1).sum();
+        ground += stand;
         // Distant ground: each object one mesh, of the patches with nothing nearer over them.
         let mut add = |o: &Distant, over: &BTreeSet<u64>| {
             let kept = o.0.iter().filter(|q| !over.contains(&q.0));
@@ -275,14 +292,14 @@ fn most(b: &Bricks, middle: [f64; 2], reach: f64) -> (usize, String) {
         for (_, o) in &fars {
             add(o, &over);
         }
-        (ground, far)
+        (ground, far, stand)
     });
-    let ((p, d), (ground, far)) = *views.iter().max_by_key(|v| v.1.0 + v.1.1).unwrap();
+    let ((p, d), (ground, far, stand)) = *views.iter().max_by_key(|v| v.1.0 + v.1.1).unwrap();
     let all = ground + far + sea + OTHER;
     (
         all,
         format!(
-            "{all} triangles of {} at ({:.0}, {:.0}) going ({:.2}, {:.2}): {ground} near ground, {far} distant, {sea} sea, {OTHER} car and marks; {} views",
+            "{all} triangles of {} at ({:.0}, {:.0}) going ({:.2}, {:.2}): {ground} near ground ({stand} of landmarks), {far} distant, {sea} sea, {OTHER} car and marks; {} views",
             crate::bench::BUDGET_TRIS_LIMIT,
             p[0],
             p[1],
@@ -309,6 +326,28 @@ fn low_keeps_its_budget_in_the_made_up_places() {
             "{name}: {words}"
         );
     }
+}
+
+/// What a landmark's own view draws is counted: the mill's 12 triangles, from where it is seen.
+#[test]
+fn low_counts_the_landmarks() {
+    use crate::landmarks::tests::country_with_mill;
+    let middle = crate::made::middle(crate::made::cell());
+    let count = |name: &str, mill: bool| {
+        // (60 m from the middle, among the roads that are looked at)
+        let root = country_with_mill(name, [0.0, 60.0], "Ground", &[]);
+        if !mill {
+            std::fs::remove_dir_all(root.join("overrides")).unwrap();
+        }
+        let (n, words) = most(&Bricks::open_uncached(&root).unwrap(), middle, 300.0);
+        std::fs::remove_dir_all(root).unwrap();
+        println!("{words}");
+        (n, words)
+    };
+    let ((with, says), (without, _)) = (count("low-mill", true), count("low-none", false));
+    assert!(says.contains("(12 of landmarks)"), "{says}");
+    // (its shapes keep a tree or two off as well: no more than it adds)
+    assert!(with <= without + 12, "{with} and {without}");
 }
 
 /// The set of `M7_WORLD` within 500 m of each place named in `LOW_NEAR` (split at `;`). Slow.
