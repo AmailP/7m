@@ -5147,9 +5147,20 @@ reach of the side roads).
     what stands behind it, the body or the next wheel, meets the wall. Its last stretch, as long as
     the tyre gives before the rim bears (`Rim::bottoming`, 85 mm for la Scheggia; 68 mm at least, for the solver), is the far side of
     the tyre: its strength goes evenly to nothing over it, not all at once
-    (`contact::corner_strength`; that it goes evenly, and as far the other ways, is assumed). A
-    limit: a thing too low for the body's box, which only the corners meet, no longer stops a car
-    whose corner is used up, until the reset. Until 29
+    (`contact::corner_strength`; that it goes evenly, and as far the other ways, is assumed).
+    Where the thing is so low that it passes under the body, or that the body slides up on to it, as at
+    the end of a low retaining wall, nothing stands behind the corner to take over: there it has no
+    end, and is crushed on by more than its own size (`contact::Stick::low`; once so, it stays so
+    while the two touch, since the body dips as the corner goes). Measured on 80 hits of la Scheggia
+    and il Bus against such walls (50 to 130 km/h, from the road and from 1.5 m above what lies beyond),
+    beside the game before the two boxes: a car that crosses does so at the same speed within 3 km/h, or
+    slower, but for six hits, at tops 1 to 3 cm above the underside, where she was held and now goes over
+    at 14 to 29 km/h: la Scheggia at 130 km/h and 15 degrees, 1 cm, at 23 from the road and at 20 from
+    above, and 3 cm, at 20 from above; il Bus at 90 km/h square on, 1 cm, at 20 from the road and at 14
+    from above, and at 130 km/h and 15 degrees, 3 cm, at 29 from above. Five of the six are the same if
+    no corner is ever used up. The end of so low a wall, not among the 80, holds il Bus's corner
+    in nine of ten hits (46 to 52 of 90 km/h left as she passes it); in the tenth, and with la Scheggia in
+    all ten, the wheel rolls up on to it, which hardly slows her (89 of 90 km/h). Until 29
     December 2026 it had no end: at the end of a wall a corner 0.60 m long was crushed by up to 1.94 m
     and pushed all the way.
   - *Passivity.* A face's normal force gives back no more work than it took from the
