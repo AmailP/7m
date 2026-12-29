@@ -294,7 +294,7 @@ fn a_railways_bridges_clear_the_roads_under_them() {
 }
 
 /// A no-exit sign stands at the mouth of a street that ends: beside it, on the right going in and
-/// facing the traffic, and no other road begins where the street ends.
+/// facing the traffic, and no other road begins where the street ends. It has its street's number.
 #[test]
 #[ignore = "reads baked bricks: M7_BRICKS"]
 fn a_no_exit_sign_stands_at_the_mouth_of_a_street_that_ends() {
@@ -311,26 +311,38 @@ fn a_no_exit_sign_stands_at_the_mouth_of_a_street_that_ends() {
             }
             count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let face = [sign.yaw.cos(), -sign.yaw.sin()];
-            // The streets it can be for, and what lies at the end of each.
-            let ends = s.roads.iter().enumerate().filter(|(_, r)| r.kind == RoadKind::Street).filter_map(|(ri, r)| {
-                let near = |q: &m7_scene::format::RoadSample| (q.p[0] - at[0]).hypot(q.p[1] - at[1]);
-                let q = r.samples.iter().min_by(|a, b| near(a).total_cmp(&near(b)))?;
-                let on = [q.n[1], -q.n[0]];
-                let into = if face[0] * on[0] + face[1] * on[1] < 0.0 { 1.0 } else { -1.0 };
-                let turned = (face[0] * on[0] + face[1] * on[1]).abs() > 0.9;
-                let right = ((at[0] - q.p[0]) * q.n[0] + (at[1] - q.p[1]) * q.n[1]) * into > 0.0;
+            // Its street, by the number it has, and the nearest point of that where it stands as it should.
+            let ri = sign.value as usize;
+            let Some(r) = s.roads.get(ri).filter(|r| sign.value >= 0.0 && r.kind == RoadKind::Street) else {
+                out.push(format!("{} its number {} is no street", place(c, at), sign.value));
+                continue;
+            };
+            let near = |q: &m7_scene::format::RoadSample| (q.p[0] - at[0]).hypot(q.p[1] - at[1]);
+            let along = |q: &m7_scene::format::RoadSample| face[0] * q.n[1] - face[1] * q.n[0];
+            let stands = |q: &&m7_scene::format::RoadSample| {
+                let right = ((at[0] - q.p[0]) * q.n[0] + (at[1] - q.p[1]) * q.n[1]) * along(q) < 0.0;
                 let beside = near(q) < q.hw[0].max(q.hw[1]) + q.verge.max(q.kerb[0]).max(q.kerb[1]) + 1.5;
-                let end = if into > 0.0 { r.samples.last()? } else { r.samples.first()? };
-                // (a road whose paving the end reaches, at its height)
-                let goes_on = |h: &m7_scene::terrain::Hit| {
-                    let o = &s.roads[h.road].samples[h.seg];
-                    h.road != ri && h.beyond <= 0.0 && h.d.abs() < o.hw[usize::from(h.d >= 0.0)] + 1.0 && (o.y - end.y).abs() < 1.5
-                };
-                (turned && right && beside).then(|| t.hits(end.p[0], end.p[1]).iter().flatten().filter(|h| goes_on(h)).count())
-            });
-            let ends: Vec<usize> = ends.collect();
-            if !ends.contains(&0) {
-                out.push(format!("{} other roads at its streets' ends: {ends:?}", place(c, at)));
+                along(q).abs() > 0.9 && right && beside
+            };
+            let Some(q) = r.samples.iter().filter(stands).min_by(|a, b| near(a).total_cmp(&near(b))) else {
+                out.push(format!("{} not beside its street '{}', on the right going in", place(c, at), r.name));
+                continue;
+            };
+            // At its mouth: the join looks for a place within 30 points, some 1 m each, of the other end.
+            let into = if along(q) < 0.0 { q.s - r.samples[0].s } else { r.samples[r.samples.len() - 1].s - q.s };
+            if into > 35.0 {
+                out.push(format!("{} {into:.0} m into its street '{}'", place(c, at), r.name));
+                continue;
+            }
+            // What lies at the end it is for: a road whose paving the end reaches, at its height.
+            let end = &r.samples[if along(q) < 0.0 { r.samples.len() - 1 } else { 0 }];
+            let goes_on = |h: &&m7_scene::terrain::Hit| {
+                let o = &s.roads[h.road].samples[h.seg];
+                h.road != ri && h.beyond <= 0.0 && h.d.abs() < o.hw[usize::from(h.d >= 0.0)] + 1.0 && (o.y - end.y).abs() < 1.5
+            };
+            let on = t.hits(end.p[0], end.p[1]).iter().flatten().filter(goes_on).count();
+            if on > 0 {
+                out.push(format!("{} other roads at the end of its street '{}': {on}", place(c, at), r.name));
             }
         }
         out
