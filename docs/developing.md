@@ -774,14 +774,32 @@ all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run giv
 slot back by itself, and stopping the script stops all that its command started.
 `tools/test-slot.py` tests both scripts without building anything.
 
-For a targeted test of the game add `--config
-profile.release.package.m7-app.codegen-units=16`: the compiler then works on `m7-app` on
-several cores instead of one, and no other crate is built differently. With `--bin 7m` the
-unit tests are built without the game's own binary, so `target/release/7m` stays as it was:
-build it before a self-test or a render. After a small edit to `m7-app` the compile took 236
-s without the two, 207 s with `--bin 7m` alone and 75 s with both (Apple M5 Max, 18 cores,
-28 December 2026, each timed once with no other build running). 256 units were no faster
-than 16. The full round's build is kept beside it: going back to it built nothing again.
+For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo test
+--profile quick -p m7-app --bin 7m course_tests::`). The profile (`Cargo.toml`) is
+release without optimising across crates, with `m7-app` lightly optimised and compiled
+incrementally; like release it has no debug assertions and no overflow checks. It builds
+into `target/quick` (several GB; the first build there compiles Bevy once more, about 3
+minutes) and leaves `target/release` as it was, so build the game before a self-test or
+a render.
+
+| Compile of `m7-app`'s tests after an edit | Time |
+|---|---|
+| `cargo test --release -p m7-app` | 236 s |
+| the same with `--bin 7m` | 207 s |
+| and with `--config profile.release.package.m7-app.codegen-units=16` | 71 to 75 s |
+| `cargo test --profile quick -p m7-app --bin 7m` | 19 to 27 s |
+
+Apple M5 Max, 18 cores, 28 and 29 December 2026, each timed once. The figures of the
+last two rows are of three edits: a new test, a new method on `CarKind`, a new field in
+`RawInput`. The tests themselves take as long with each (`course_tests::`, 47 tests: 82
+to 90 s). With `quick` la Scheggia's regression trace is the same and the self-test
+prints its saved lines. The dev profile compiles as fast, but 33 of the game's tests
+fail in it, on debug assertions and overflow checks that release does not have.
+
+Two checkouts must not share a target folder. Cargo names what it builds by the crate's
+place in the workspace, not by the checkout's path, and tells old from new by the files'
+times: a checkout whose files are older than the other's build is given the other's
+program, with no message.
 
 The tests do not depend on the machine's speed or load: the throughput checks (physics
 steps per second, nearest-section lookups) only print their figures unless

@@ -20,6 +20,20 @@ inherits = "release"
 debug = "line-tables-only"
 strip = false
 
+# Targeted tests while working (AGENTS.md, "Running and checking"): incremental, no optimising
+# across crates, the game's crate lightly optimised. No debug assertions and no overflow checks,
+# as in release. Its folder is target/quick, so the release build stays as it is. The full round
+# uses release.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+
+[profile.quick.package.m7-app]
+opt-level = 1
+
 [profile.test]
 opt-level = 1
 
