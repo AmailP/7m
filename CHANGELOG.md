@@ -11,7 +11,7 @@
   the lever in the axles then fought each other.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
-  among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.
+  among your races. The list and a card at the finish of the try say the next step each time. The list has the region's races, yours to be opened, the game's as copies. Races from one place to another only: laps are not there yet.
 - A car is a folder the game reads at its start, `cars/<key>/`: `car.ron`, what it is and how it drives, with what every
   figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
   with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others

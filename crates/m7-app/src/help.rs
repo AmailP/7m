@@ -207,6 +207,7 @@ pub const CAR: Section = Section {
         row(&[Act(Function::NextScene)], "next place"),
         // (The map's own keys are in its bottom line, `course_map::keys_line`. In a browser the drawer opens it.)
         desktop(&[Act(Function::CourseMap)], "course map: open / close"),
+        desktop(&[Act(Function::CourseMap), Word("then"), OneFixed(Function::MapRace)], "make a race of your own"),
     ],
 };
 

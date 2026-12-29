@@ -99,6 +99,9 @@ fn popup_room(age: f64) -> f32 {
 struct Card {
     lines: Vec<CardLine>,
     born: f64,
+    /// A try's: it stays until the car, once it stood, drives off (`stood`), and says all that is to be said.
+    a_try: bool,
+    stood: bool,
 }
 
 /// What of the run is on screen now.
@@ -148,7 +151,7 @@ impl RunHud {
     /// Takes the run's events at the HUD's time `now`.
     pub fn take(&mut self, events: impl IntoIterator<Item = HudEvent>, now: f64) {
         for e in events {
-            let card = |lines| Some(Card { lines, born: now });
+            let card = |lines| Some(Card { lines, born: now, a_try: false, stood: false });
             match e {
                 HudEvent::Penalty(p) => {
                     // One more than `POPUPS_MAX` showing: the oldest goes now.
@@ -166,6 +169,7 @@ impl RunHud {
                     });
                 }
                 HudEvent::Finish(lines) => self.finish = card(lines),
+                HudEvent::Try(lines) => self.finish = card(lines).map(|c| Card { a_try: true, ..c }),
                 HudEvent::Lap(lines) => self.lap = card(lines),
                 HudEvent::Summary(lines) => self.summary = card(lines),
                 HudEvent::Clear => {
@@ -195,9 +199,16 @@ impl RunHud {
         {
             self.summary = None;
         }
-        if self.finish.as_ref().is_some_and(|c| {
+        if self.finish.as_mut().is_some_and(|c| {
             let age = now - c.born;
-            card_closes(age, speed, age >= results::reveal_s(c.lines.len()))
+            let revealed = age >= results::reveal_s(c.lines.len());
+            if !c.a_try {
+                return card_closes(age, speed, revealed);
+            }
+            // (A race's finish is crossed at speed: a try's card is there until the car has stood and drives
+            // off, or for as long as another where it does not stop.)
+            c.stood |= revealed && speed <= CARD_OFF_SPEED;
+            if c.stood { speed > CARD_OFF_SPEED } else { age > CARD_MAX_S }
         }) {
             self.finish = None;
         }
@@ -224,6 +235,11 @@ impl RunHud {
     /// Whether a run's finish card or lap card is on screen (`Runs::card_up`).
     pub fn run_card(&self) -> bool {
         self.finish.is_some() || self.lap.is_some()
+    }
+
+    /// Whether it is a try's: in the readout's place, whose words are the card's.
+    fn try_card(&self) -> bool {
+        self.finish.as_ref().is_some_and(|c| c.a_try)
     }
 
     /// Whether anything of it is on screen.
@@ -281,7 +297,7 @@ pub(crate) const GOLD: Color32 = Color32::from_rgb(0xFF, 0xD7, 0x50);
 const ORANGE: Color32 = Color32::from_rgb(0xFF, 0xA0, 0x3C);
 const GREEN: Color32 = Color32::from_rgb(0x5A, 0xDC, 0x6E);
 /// The badge's letters, on its gold.
-const ON_GOLD: Color32 = Color32::from_rgb(40, 30, 0);
+pub(crate) const ON_GOLD: Color32 = Color32::from_rgb(40, 30, 0);
 /// The star beside the visit's best lap.
 const STAR: &str = "★";
 
@@ -613,7 +629,7 @@ fn card_block(ctx: &egui::Context, lines: &[CardLine], age: f64, min_w: f32, alp
                 y += h;
             }
             Shape::Centred => {
-                let colour = if l.style == Style::Head { TEXT } else { DIM };
+                let colour = if matches!(l.style, Style::Head | Style::Next) { TEXT } else { DIM };
                 let g = lay(ctx, &joined(&l, frac), ls, c(colour));
                 let h = g.size().y + if l.style == Style::Head { 6.0 } else { 2.0 };
                 centred(&mut items, g, y, h);
@@ -823,7 +839,8 @@ pub(crate) fn run_hud_ui(
     let key = start_key(&wheel.keys);
     let readout =
         crate::course_run::readout(&runs, sim.0.cars[0].kind.key(), key.as_deref(), on_touch)
-            .map(|r| hud.readout_shown(r));
+            .map(|r| hud.readout_shown(r))
+            .filter(|_| !hud.try_card());
     let laps = runs.session.as_ref().filter(|s| !s.laps.is_empty());
     if readout.is_none() && laps.is_none() && !hud.showing() {
         return Ok(());
@@ -884,9 +901,9 @@ pub(crate) fn run_hud_ui(
     // The yard's finish card: higher in the middle, under whatever the column holds.
     if let Some(c) = &hud.finish {
         let age = hud.card_age(c, now);
-        let alpha = hud.card_alpha(age, CARD_MAX_S);
+        let alpha = if c.a_try { 1.0 } else { hud.card_alpha(age, CARD_MAX_S) };
         let b = card_block(&ctx, &c.lines, age, FULL_CARD_W, alpha);
-        let top = (screen.top() + FINISH_TOP * screen.height()).max(y);
+        let top = if c.a_try { y } else { (screen.top() + FINISH_TOP * screen.height()).max(y) };
         b.paint(&painter, pos2(mid - b.size.x / 2.0, top));
     }
     // The visit's laps, at the right edge; on the touch layer over its right-hand
@@ -955,6 +972,26 @@ mod tests {
         let a = card_alpha(LAP_CARD_S - CARD_FADE_S / 2.0, LAP_CARD_S);
         assert!((a - 0.5).abs() < 1e-6);
         assert_eq!(card_alpha(LAP_CARD_S + 1.0, LAP_CARD_S), 0.0);
+    }
+
+    /// A try's card: crossed at speed it is still there, and there as long as the car stands; driving off
+    /// closes it, and so does the map (`HudEvent::Clear`). One that never stops has it for its time.
+    #[test]
+    fn a_try_s_card_waits_for_the_driver() {
+        let mut h = RunHud::default();
+        h.take([HudEvent::Try(card("t"))], 0.0);
+        h.expire(5.0, 30.0);
+        assert!(h.try_card(), "at speed past the finish");
+        h.expire(10.0, 0.0);
+        h.expire(500.0, 0.5);
+        assert!(h.try_card(), "it stands");
+        h.expire(501.0, CARD_OFF_SPEED + 1.0);
+        assert!(!h.try_card(), "driven off");
+        h.take([HudEvent::Try(card("t"))], 0.0);
+        h.expire(CARD_MAX_S + 0.1, 30.0);
+        assert!(!h.try_card(), "never stopped");
+        h.take([HudEvent::Try(card("t")), HudEvent::Clear], 0.0);
+        assert!(!h.try_card());
     }
 
     /// A card of two lines, the first reading `text`.

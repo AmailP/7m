@@ -335,6 +335,10 @@ map" says what a player sees.
   a start, the splits and a finish at those points, as clicks do, and a row of cones for each four numbers; a
   `--screenshot` waits for the race's way. It takes the place of the draft kept in that home folder: use a scratch
   `M7_HOME`. A value of another form stops 7m, exit status 2.
+- `M7_COURSE_MAP_THEN="STEP,..."` with it does what comes after, one step every 90 frames: `name:WORDS`, `try` and `save` (the
+  keys T and Cmd-S), `finish` or `finish:MISSED` (the try finished as by a drive along the race's line, with an invented time
+  and that many splits missed; the car stands past the finish), `map` (the map's key), `open:ID` (a click in the list of races). The steps go the way a player's keys do, so a picture shows each state of the
+  path: `name:GIRO,try,finish` with `--frames 700` the card at the finish. `save` writes into that home folder.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round
@@ -2128,7 +2132,8 @@ are there and which a hand turned, kept in `race-draft-<region>.json` in the dat
 thread beside the game at each change (`race_draft::lay`: the streets named stay while they lead from line to line, else the
 shortest way over all of them). A try takes it in under the id `draft`, which no file may have; the run notes where the car went
 (`course_run::Runs::tried`), and `race_draft::driven` finds the streets of that. A street's number is the whole street's: a way
-round between two crossings with the same street needs a split on it, and the editor says so. Saving (`races::save`) writes
+round between two crossings with the same street needs a split on it, and the try's card says so. How a try ended is
+`results::TryEnd`, and its card `results::try_card`: `Editor::next` says the next step on the map, the card at the finish. Saving (`races::save`) writes
 `challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file that is not
 the one the draft was opened from or saved as beside it, `<id>.old`. The race `draft` goes when the map is next closed
 without a try, or another race is gone to. A saved race has the points put down, the numbers of its streets and the player's words alone

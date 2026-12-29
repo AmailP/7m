@@ -578,8 +578,9 @@ pub(crate) fn gather_input(
                     }
                     // (A thumb may press the steering stick while driving: the map opens from
                     // a gamepad in a start box alone, before the start; not under a replay, a
-                    // card or a menu, which pause the game.)
-                    let ready = !paused && crate::course_run::before_the_start(&runs);
+                    // card or a menu, which pause the game. And standing past the finish of a try of a race
+                    // being made, whose next step is there.)
+                    let ready = !paused && (crate::course_run::before_the_start(&runs) || crate::course_run::try_is_over(&runs));
                     if f == Function::CourseMap && !ready {
                         continue;
                     }

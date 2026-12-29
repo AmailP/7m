@@ -1114,7 +1114,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   finish shows as a line of the readout for 12 s: its time (with the resets' seconds,
   and `resets 2 +20 s` when there were any) and **RECORD**, **PERSONAL
   BEST**, **FIRST RECORD**, the difference to this set-up's record, or **NOT A RECORD**
-  and why; there is no finish card on the coast road.
+  and why; there is no finish card on the coast road (a try of [a race of your own](#races-of-your-own) has one).
 
   | km | split | where the name comes from |
   | --- | --- | --- |
@@ -1210,18 +1210,25 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
    the streets, with its kilometres. A split pulls it onto the streets you want. Lines turn with the way; **turn** in the list,
    or a drag as you put one down, turns a line by hand, and it stays so.
 4. Cones (4) are the hints at the side streets: a click puts one, a drag a row of them, 1.8 m apart.
-5. Give it a name at the top of the list, and press T to **try it**. The map closes and the car stands in the start box: press the start and
+5. Press T to **try it**. The map closes and the car stands in the start box: press the start and
    drive. It is a run like any other, with its gates, splits and resets, but no record. The first time you finish it, the
-   streets you drove are the race's. A try you leave changes nothing,
-   and neither does a later one: to take other streets, put a split on them. The race being tried is in the records until you
-   next close the map without T (with no run under way), or go to another race.
-6. Back on the map, Cmd-S (Ctrl-S) **saves** it. It is at once in the records with **Go**, on the globe and on the road.
+   streets you drove are the race's; a later try leaves them: to take other streets, put a split on them.
+6. A card at the finish says whether the try counts and what comes next, and stays while you stand there, until you drive off (20 s if you do not stop). Press Cmd-F (Ctrl-F), or stop and
+   click a gamepad's left stick: the map opens on your race. If the try does not count (a split missed, the race changed since it
+   began), the card says why, and which key takes you back to the start box or to the race.
+7. Give the race a name at the top of the list, and Cmd-S (Ctrl-S) **saves** it. It is at once in the drawer's Records with **Go**, on the globe and on the road.
+8. T now puts you in the start box of the race itself, and its times count.
+
+The list says all along where you are (MAKE, TRY, SAVE, RACE) and what to do next, and the button for that is gold. Saving before a finished
+try is not possible; the answer is under the buttons. A race being tried is in the records until you
+next close the map without T (with no run under way), or go to another race.
 
 | In the race editor | Keys and mouse |
 | --- | --- |
 | start, split, finish, cones | 1, 2, 3, 4, then click the road |
 | move a thing | drag it |
 | go to a line | click it in the list |
+| turn a line | drag as you put it down; or choose it in the list, then **turn**: the other way round |
 | name the line chosen, take it (or a cone) away | Enter, Delete or Backspace |
 | undo | Cmd-Z (Ctrl-Z) |
 | try, save | T, Cmd-S (Ctrl-S) |
@@ -1230,13 +1237,17 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
 The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time; each region of the world has its own. **New race**
 begins another; Cmd-Z brings the one before back, until the game closes or you open the editor in another region.
 
-To change a race of yours, stop in its start box, open the map and press N (or **Open** in the list, when another race is
-in hand). Move a line, the box or a cone and it is another version of the race: you try it to its finish again before you save, and
+**RACES HERE** at the foot of the list has the races of this region with their kilometres, yours first, then the game's. A click
+opens one, yours to be changed (**Open**), the game's as a copy (**Open a copy**), and flies the camera to its start; the car stays where it is.
+The one in hand is marked, and says "not saved" while it is new or changed. If the race you leave this way is not saved, the list says so, and
+Cmd-Z brings it back. To drop what you changed in a saved race, open another one and then it again. N pressed in a race's start box opens that race at once, when nothing unsaved is in hand.
+
+Move a line, the box or a cone of a saved race and it is another version of the race: you try it to its finish again before you save, and
 its best times start afresh; the older times stay in the records under the version before. New names need no try. One of the game's races opens
 as a copy with a name and times of its own: the editor never changes the game's. A race's file that you edited by hand since it was opened
 in the editor is kept beside the new one, as `<id>.old`.
 
-If a try ends with "it does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
+If a try's card says "the race does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
 put a split on that part.
 
 The editor makes races from one place to another. Laps, areas, stops, several ways to one finish, and races on the parking
@@ -2185,7 +2196,7 @@ letter of the name); the card stays in the picture and takes no click until note
 Cmd-F (Ctrl-F on Windows and Linux), or the **Course map** entry of the [setup drawer](#setup-drawer), opens the course map: the game holds still and the view becomes a camera that flies free
 over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
 click opens it while the car stands in a challenge's start box and its start has not been
-pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
+pressed, and while it stands past the finish of a try of [a race of your own](#races-of-your-own); elsewhere, during a run, and while the game is paused or replayed, the click does
 nothing. The map is for looking at a course and leaving notes on it without driving there:
 the coast run's 24 km are crossed in about ten seconds. The same key, Esc or a gamepad's B leaves;
 the car, its run and its clock are as they were. What you held before opening it and never
