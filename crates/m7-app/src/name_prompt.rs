@@ -320,21 +320,23 @@ impl NamePrompt {
     }
 }
 
+const PAD_PICKS: [(GamepadButton, Pick); 6] = [
+    (GamepadButton::DPadUp, Pick::Up),
+    (GamepadButton::DPadDown, Pick::Down),
+    (GamepadButton::DPadLeft, Pick::Left),
+    (GamepadButton::DPadRight, Pick::Right),
+    (GamepadButton::South, Pick::Confirm),
+    (GamepadButton::East, Pick::Keep),
+];
+
 /// A controller's picks this frame: the d-pad's four ways, A (South) Confirm, B (East)
 /// Keep.
 pub fn pad_picks(pad: &Gamepad) -> Vec<Pick> {
-    [
-        (GamepadButton::DPadUp, Pick::Up),
-        (GamepadButton::DPadDown, Pick::Down),
-        (GamepadButton::DPadLeft, Pick::Left),
-        (GamepadButton::DPadRight, Pick::Right),
-        (GamepadButton::South, Pick::Confirm),
-        (GamepadButton::East, Pick::Keep),
-    ]
-    .into_iter()
-    .filter(|(b, _)| pad.just_pressed(*b))
-    .map(|(_, p)| p)
-    .collect()
+    PAD_PICKS
+        .into_iter()
+        .filter(|(b, _)| pad.just_pressed(*b))
+        .map(|(_, p)| p)
+        .collect()
 }
 
 /// Steering past this (of full lock, either way) moves the cursor once. Design choice,
@@ -349,7 +351,8 @@ const STEER_REARM: f64 = 0.25;
 
 /// A bound wheel's picks this frame: shift up Up, shift down Down, steering past
 /// `STEER_PICK` Right or Left once (re-armed under `STEER_REARM`; `steer_held` keeps
-/// which way it is held, 0 for none), the start button (`Func::StartRun`) Confirm. No
+/// which way it is held, 0 for none), the start button (`Func::StartRun`) Confirm; its d-pad as
+/// a controller's, but for a direction that is one of those three buttons. No
 /// Keep: Confirm on the name unchanged keeps it.
 pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
     let mut v = Vec::new();
@@ -370,6 +373,9 @@ pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
     if wi.pressed[Func::StartRun.idx()] {
         v.push(Pick::Confirm);
     }
+    let picks = [Func::ShiftUp, Func::ShiftDown, Func::StartRun].map(Function::from);
+    let now = |b| wi.dpad.on(b, |f| picks.contains(&f)) == Some(true);
+    v.extend(PAD_PICKS.into_iter().filter(|(b, _)| now(*b)).map(|(_, p)| p));
     v
 }
 
@@ -987,6 +993,22 @@ mod tests {
         let mut wi = WheelInput::default();
         wi.pressed[Func::StartRun.idx()] = true;
         assert_eq!(wheel_picks(&wi, &mut held), vec![Pick::Confirm]);
+        // The D-pad as a controller's; bound to the start it is the start alone.
+        use crate::wheel::{Binding, Source, WheelState};
+        let mut w = WheelState::default();
+        let e = Entity::from_raw_u32(3).unwrap();
+        w.connect(e, "W", None, None);
+        let down = Source::Button(GamepadButton::DPadDown);
+        let bind = |w: &mut WheelState, f| w.bind(e, f, Binding::new(down, 0.0, 1.0, f), 0.0);
+        bind(&mut w, Func::Camera);
+        w.raw(e, down, 1.0, 0.0);
+        assert_eq!(wheel_picks(&w.poll(), &mut held), vec![Pick::Down]);
+        assert_eq!(wheel_picks(&w.poll(), &mut held), vec![], "held: once");
+        bind(&mut w, Func::StartRun);
+        w.raw(e, down, 0.0, 0.0);
+        w.poll();
+        w.raw(e, down, 1.0, 0.0);
+        assert_eq!(wheel_picks(&w.poll(), &mut held), vec![Pick::Confirm]);
         // (The run's restart is not a pick.)
         let mut wi = WheelInput::default();
         wi.pressed[Func::RestartRun.idx()] = true;

@@ -100,7 +100,7 @@ this car, and its X is the roof (below).
 ### La Piera's sunroof
 
 La Piera you drive has a fabric roof, in every paint. X or J (the car's own control,
-remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad, the
+remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad or a wheel, the
 touch layer's ROOF button, or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
 of folds across the rear edge of the opening, over the rear seats; the same again draws
@@ -425,7 +425,7 @@ the gears and the final drive (3.31), which moves both axles together. There is 
 ### The 4x4 lever
 
 Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
-**car's own control** in the Keyboard tab; on a gamepad, d-pad left; on the touch layer,
+**car's own control** in the Keyboard tab; on a gamepad or a wheel, d-pad left; on the touch layer,
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
 HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
@@ -842,7 +842,7 @@ from there, under your name.
 the screen's edge points the way), drive in and stop:
 the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The readout
 then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
-gamepad, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
+gamepad or a wheel, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
 do), or **Start the run** in the touch menu, which lists it only while a start is
 possible. Pressed anywhere else, while rolling, or while paused, it does nothing; pressed
 again once the run is armed in the box, it only asks for the name again.
@@ -855,8 +855,8 @@ and it takes every key: Esc does not quit and letters are not shortcuts.
 - **Gamepad**: a letter picker, as on an arcade machine. The d-pad up and down change the
   letter under the cursor (a space, A to Z, 0 to 9, a dash and a full stop), left and right
   move along the name; A confirms.
-- **Wheel**: the same picker: the shift paddles change the letter, steering past half lock
-  either way moves the cursor, the **Start run** button confirms (confirming the name
+- **Wheel**: the same picker: the d-pad as a gamepad's; or the shift paddles change the letter and steering past half lock
+  either way moves the cursor. The **Start run** button confirms (confirming the name
   unchanged keeps it).
 - **Touch and the web build**: an on-screen keyboard, or the device's own.
 - A name is at most 12 characters, on one line. Esc or B leaves the last name as it was
@@ -884,7 +884,7 @@ cross the line to start** on the Scrub Loop, with your name (a dash when there i
   the start: stop in the box and press it again.
 
 **Restart**: Cmd-Y (Ctrl-Y on Windows and Linux; in the browser Enter as well), a
-gamepad's **d-pad up**, or a wheel's **Restart run** button puts the car back in the
+gamepad's or a wheel's **d-pad up**, or a wheel's **Restart run** button puts the car back in the
 place's start box, stands the cones up at once and clears the clock. Your name is kept,
 and a run that had been started under it stands armed again in the box (no new prompt;
 the clock starts as it did before); one nobody had started stays unstarted. (Y alone was
@@ -1048,7 +1048,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   the forecourt between two houses, with the chequered flag beside it
   and a gold dot on the minimap (within 100 m, the gold arrow at the screen's edge points
   to it). The scene starts there, and `--at lampare` or the restart key anywhere on the
-  road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's d-pad up) puts the car in the
+  road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's or a wheel's d-pad up) puts the car in the
   box's middle, facing the line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
@@ -1396,10 +1396,9 @@ under the crosshair (inside a challenge's ring: to its start box), and B closes 
 crosshair is there while a controller is the last thing you used: the mouse or a finger
 hides it; the keys work about it, and Enter drives to its place.
 
-A steering wheel does the same with its buttons: the paddles go closer and farther, **Start run**
-drives to the crosshair's place. A G29 also has cross for driving there and circle for closing,
-and on Linux its d-pad turns the earth. On the Mac the game cannot read that d-pad: there the
-arrow keys turn it. Turning the wheel itself does nothing here. The Controller tab binds each of
+A steering wheel does the same: its d-pad turns the earth, the paddles go closer and farther, **Start run**
+drives to the crosshair's place. A G29 also has cross for driving there and circle for closing.
+Turning the wheel itself does nothing here. The Controller tab binds each of
 these (the rows **Globe: west** to **Globe: close**) to any button, one that has a function while
 driving too.
 
@@ -1534,7 +1533,7 @@ driven street.)
   the car's heading up; the yellow arrow in the middle is the car. The compass in its
   bottom-right corner is a needle whose red end points north. It turns with the car
   and is redrawn 20 times a second (the 3D view keeps its own frame rate). U
-  (remappable, **minimap near / wide / off** in the Keyboard tab) or the gamepad's D-pad
+  (remappable, **minimap near / wide / off** in the Keyboard tab) or a gamepad's or a wheel's D-pad
   right steps it through near (400 m from edge to edge), wide (1200 m) and off; every
   start begins near. It is a quarter of the view's height, smaller with the telemetry
   panel open, and not on the iPad.
@@ -1932,7 +1931,11 @@ gamepad is connected. Every device shows its live raw axes and buttons; a wheel 
 **bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
-bind them. The rows named **Globe** work [the globe](#the-globe). After **bind**, move the control: for an
+bind them. A wheel's d-pad does what a gamepad's does, with nothing to bind: down starts a timed
+run, up restarts it, left is the car's own control, right the minimap; it works the course map,
+the globe and "Who's driving?" too. A direction you bind to something else does that instead,
+where that something acts. (Not in the browser.) If you had bound button 16, 17, 18 or 19 of a
+wheel on a Mac with an earlier version, a direction of the d-pad now does what that button did: bind it again, or unbind it. The buttons you have bound stay as they are beside it. The rows named **Globe** work [the globe](#the-globe). After **bind**, move the control: for an
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
@@ -2208,6 +2211,8 @@ What is drawn, always on top so the course is found behind hills and houses:
 The plate at the top left says, for the ground under the middle of the picture, how far
 along the course it is, how far off it, which way it is nearest to, the street, and its
 latitude and longitude; then the camera's height and speed. The keys are along the bottom.
+
+Of a wheel the d-pad works here, as a gamepad's.
 
 | Action | Keys and mouse | Gamepad |
 | --- | --- | --- |

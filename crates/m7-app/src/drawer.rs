@@ -2046,6 +2046,11 @@ fn controller_tab(
             });
         }
     }
+    let d_pad = !cfg!(target_arch = "wasm32");
+    if rows && d_pad && name.as_ref().is_some_and(|n| w.profile(n).is_some()) {
+        let text = "d-pad, where it is not bound: as a gamepad's (start run, restart run, car's own control, minimap)";
+        ui.label(small(text.into()).color(DIM));
+    }
 
     // Wheel settings.
     ui.add_space(6.0);

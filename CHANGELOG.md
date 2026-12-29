@@ -29,6 +29,10 @@
   and the game's program does not start without its `cars` folder.
 - A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
   houses of Milianni, with two splits. It has its own start box and its own best times.
+- A wheel's d-pad does what a gamepad's does: down starts a timed run, up restarts it, left is the car's own control, right the
+  minimap, and it works the globe, the course map and "Who's driving?". What you have bound stays. Not in the browser. On the Mac the game
+  did not read the d-pad of a wheel with many buttons, a G29's too: that is corrected. Buttons 16 to 19
+  have names of their own there now: if you had bound one, the d-pad does what it did until you bind it again.
 - A G29 starts on settings of its own, those it was raced with: its whole travel for the car's full lock, a stronger
   force with a higher limit, curves for the throttle and the brake. What you have saved stays as it is: if you have used a G29 with an earlier
   version, the manual has the settings to set by hand. Other wheels and gamepads start as before.

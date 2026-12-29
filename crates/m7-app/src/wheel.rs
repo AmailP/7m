@@ -17,7 +17,9 @@ use bevy::input::gamepad::{
     GamepadAxis, GamepadButton, GamepadConnection, GamepadConnectionEvent,
     RawGamepadAxisChangedEvent, RawGamepadButtonChangedEvent,
 };
+use crate::controls::function::FunctionSet;
 use crate::controls::Function;
+use crate::input::PadIn;
 use bevy::prelude::*;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -433,12 +435,11 @@ fn named_like_a_wheel(name: &str) -> bool {
 }
 
 /// What a known wheel's own buttons do on the globe until the player says otherwise: on a G29
-/// the d-pad turns the earth, cross drives to the crosshair's place, circle closes. Basis: on
-/// the Mac the press log of 21 December 2026 (`controls-from-data` design note); there the
-/// d-pad does not reach the game (the reader has the wheel's 16th to 19th buttons under its
-/// numbers), so the earth is turned with the keys. On Linux cross as in `default_profile`,
-/// circle by the same usual order, the d-pad as the reader names every wheel's hat: assumed,
-/// not tried with a wheel. Elsewhere none is known.
+/// cross drives to the crosshair's place, circle closes (the d-pad turns the earth as every
+/// wheel's does, `Dpad`). Basis: on the Mac the press log of 21 December 2026
+/// (`controls-from-data` design note). On Linux cross as in `default_profile`, circle by the
+/// same usual order: assumed, not tried with a wheel. Elsewhere none is known. (The d-pad's way
+/// to the game is read in the readers' code on every system, not yet seen on a wheel.)
 fn known_globe(name: &str) -> &'static [(Func, GamepadButton)] {
     let lower = name.to_lowercase();
     if !(lower.contains("g29") || lower.contains("driving force")) {
@@ -451,10 +452,6 @@ fn known_globe(name: &str) -> &'static [(Func, GamepadButton)] {
         ]
     } else if cfg!(target_os = "linux") {
         &[
-            (Func::GlobePanWest, GamepadButton::DPadLeft),
-            (Func::GlobePanEast, GamepadButton::DPadRight),
-            (Func::GlobePanNorth, GamepadButton::DPadUp),
-            (Func::GlobePanSouth, GamepadButton::DPadDown),
             (Func::GlobeDrive, GamepadButton::Other((1 << 16) | 0x120)),
             (Func::Back, GamepadButton::Other((1 << 16) | 0x122)),
         ]
@@ -745,6 +742,48 @@ impl Capture {
     }
 }
 
+/// The D-pad's directions, by the names every device's come under.
+const DPAD: [GamepadButton; 4] = [
+    GamepadButton::DPadUp,
+    GamepadButton::DPadDown,
+    GamepadButton::DPadLeft,
+    GamepadButton::DPadRight,
+];
+
+/// The D-pad of the bound devices in a frame. It does what a gamepad's does, by the gamepad's own
+/// tables (`input::PAD_MAP`, `input::MAP_PAD`, `input::PAD_GLOBE`, the name prompt's picks). A
+/// direction the player has bound gives its binding alone, where that binding acts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dpad([Direction; 4]);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Direction {
+    held: bool,
+    pressed: bool,
+    bound: FunctionSet,
+}
+
+impl Dpad {
+    /// Whether `b` is a direction held in this frame, and if so whether it went down in it.
+    /// `acts`: which functions a binding gives where this is asked.
+    pub fn on(&self, b: GamepadButton, acts: impl Fn(Function) -> bool) -> Option<bool> {
+        let d = &self.0[DPAD.iter().position(|x| *x == b)?];
+        (d.held && !d.bound.iter().any(acts)).then_some(d.pressed)
+    }
+
+    /// The functions a gamepad's `map` gives the directions held, with whether each went down now.
+    pub fn given<'a>(
+        &'a self,
+        map: &'a [(PadIn, Function)],
+        acts: impl Fn(Function) -> bool + Copy + 'a,
+    ) -> impl Iterator<Item = (Function, bool)> + 'a {
+        map.iter().filter_map(move |(i, f)| match i {
+            PadIn::Button(b) => self.on(*b, acts).map(|now| (*f, now)),
+            _ => None,
+        })
+    }
+}
+
 /// Inputs from bound devices this frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WheelInput {
@@ -755,6 +794,7 @@ pub struct WheelInput {
     /// Digital functions held / pressed this frame (edge), indexed by `Func::idx`.
     pub held: [bool; NFUNC],
     pub pressed: [bool; NFUNC],
+    pub dpad: Dpad,
     /// Name of the device providing steering or pedals.
     pub device: Option<String>,
 }
@@ -795,6 +835,8 @@ pub struct WheelState {
     /// The keyboard's keys (the drawer's Keyboard tab); saved in the player's keyboard file, not
     /// here (`controls::settings::save_keys`).
     pub keys: crate::keymap::KeyMap,
+    /// The D-pad as last read (`poll`), for what reads the devices itself.
+    pub dpad: Dpad,
     prev_held: [bool; NFUNC],
     debug_logged: Vec<(Entity, Source, f32)>,
 }
@@ -820,6 +862,7 @@ impl Default for WheelState {
             live_pad: [0.0; 3],
             live_wheel: Default::default(),
             keys: Default::default(),
+            dpad: Dpad::default(),
             prev_held: [false; NFUNC],
             debug_logged: Vec::new(),
         }
@@ -1098,6 +1141,8 @@ impl WheelState {
     pub fn disconnect(&mut self, e: Entity) {
         if let Some(d) = self.devices.iter_mut().find(|d| d.entity == e) {
             d.connected = false;
+            // (A button held as it goes is not held, nor pressed, when it comes back.)
+            d.values.retain(|(s, _)| !s.is_button());
             if self.debug {
                 info!("pad-debug: disconnected {e}: \"{}\"", d.name);
             }
@@ -1159,6 +1204,10 @@ impl WheelState {
                 let func = cap.func;
                 self.capture = None;
                 self.bind(dev, func, b, now);
+                // (The press that is bound is not a press for the game too.)
+                if let Some(i) = DPAD.iter().position(|d| Source::Button(*d) == b.source) {
+                    self.dpad.0[i].held = true;
+                }
             }
         }
     }
@@ -1307,6 +1356,8 @@ impl WheelState {
         let mut out = WheelInput::default();
         self.follow_defaults();
         self.live_wheel = Default::default();
+        // (Read while binding too: what is held then is not pressed after it.)
+        self.dpad = self.read_dpad();
         if self.capture.is_some() {
             self.prev_held = [false; NFUNC];
             return out;
@@ -1353,7 +1404,35 @@ impl WheelState {
             out.pressed[i] = out.held[i] && !self.prev_held[i];
         }
         self.prev_held = out.held;
+        out.dpad = self.dpad;
         out
+    }
+
+    /// (Not in a browser: there a wheel's 13th to 16th buttons come under the D-pad's names, and
+    /// its D-pad as an axis.)
+    fn read_dpad(&self) -> Dpad {
+        let mut now = Dpad::default();
+        if cfg!(target_arch = "wasm32") {
+            return now;
+        }
+        for d in self.devices.iter().filter(|d| d.connected) {
+            let Some(p) = self.profile(&d.name) else { continue };
+            for (i, dir) in now.0.iter_mut().enumerate() {
+                let source = Source::Button(DPAD[i]);
+                if d.value(source).is_none_or(|v| v <= 0.5) {
+                    continue;
+                }
+                dir.held = true;
+                for f in Func::ALL {
+                    let on_it = p.get(f).is_some_and(|b| b.source == source);
+                    dir.bound.insert_if(Function::from(f), on_it);
+                }
+            }
+        }
+        for (dir, before) in now.0.iter_mut().zip(self.dpad.0) {
+            dir.pressed = dir.held && !before.held;
+        }
+        now
     }
 }
 
@@ -2248,6 +2327,72 @@ mod tests {
         assert_eq!(wheel_to_steer(-1.0, &s), -1.0);
         // 1:1 in angle: 90° of wheel = 90/306 of lock.
         assert!((wheel_to_steer(90.0 / 450.0, &s) - 90.0 / 306.0).abs() < 1e-6);
+    }
+
+    /// A bound wheel's D-pad has the rows of the gamepad's maps; a direction the player has bound
+    /// gives its binding alone, and only where that acts.
+    #[test]
+    fn a_wheels_d_pad_is_a_gamepads() {
+        use crate::input::{MAP_PAD, PAD_GLOBE, PAD_MAP};
+        let mut w = WheelState::default();
+        let e = dev(&mut w, 9, "W");
+        let hat = |w: &mut WheelState, b, v| w.raw(e, Source::Button(b), v, 0.0);
+        let driving = |f: Function| f.def().when.driving;
+        hat(&mut w, GamepadButton::DPadUp, 1.0);
+        assert_eq!(w.poll().dpad.given(&PAD_MAP, driving).count(), 0, "not bound: a gamepad's part");
+        hat(&mut w, GamepadButton::DPadUp, 0.0);
+        let steer = Source::Axis(GamepadAxis::LeftStickX);
+        w.bind(e, Func::Steer, Binding::new(steer, 0.0, 1.0, Func::Steer), 0.0);
+        let rows = [
+            (GamepadButton::DPadDown, Function::StartRun, Function::MapLast, Function::GlobePanSouth),
+            (GamepadButton::DPadUp, Function::RestartRun, Function::MapFirst, Function::GlobePanNorth),
+            (GamepadButton::DPadLeft, Function::CarControl, Function::MapPrevLine, Function::GlobePanWest),
+            (GamepadButton::DPadRight, Function::Minimap, Function::MapNextLine, Function::GlobePanEast),
+        ];
+        let all = |d: Dpad, map: &[(PadIn, Function)]| d.given(map, driving).collect::<Vec<_>>();
+        for (b, drive, map, globe) in rows {
+            hat(&mut w, b, 1.0);
+            let d = w.poll().dpad;
+            assert_eq!(all(d, &PAD_MAP), [(drive, true)]);
+            assert_eq!(all(d, &MAP_PAD), [(map, true)]);
+            assert_eq!(all(d, &PAD_GLOBE), [(globe, true)]);
+            assert_eq!(all(w.poll().dpad, &PAD_MAP), [(drive, false)], "held: one press");
+            hat(&mut w, b, 0.0);
+            assert_eq!(all(w.poll().dpad, &PAD_MAP), []);
+        }
+        // Bound to the camera: that alone while driving, the earth still on the globe.
+        let up = Source::Button(GamepadButton::DPadUp);
+        w.start_capture(Func::Camera, 0.0);
+        hat(&mut w, GamepadButton::DPadUp, 1.0);
+        assert!(w.capture.is_none() && w.profile("W").unwrap().get(Func::Camera).unwrap().source == up);
+        let i = w.poll();
+        assert_eq!(all(i.dpad, &PAD_MAP), []);
+        let on_globe = |f: Function| PAD_GLOBE.iter().any(|r| r.1 == f);
+        assert!(i.dpad.given(&PAD_GLOBE, on_globe).any(|g| g.0 == Function::GlobePanNorth));
+        // Bound to what does not act while driving: the press that binds it restarts nothing, the
+        // next one does.
+        hat(&mut w, GamepadButton::DPadUp, 0.0);
+        w.poll();
+        w.unbind(e, Func::Camera, 0.0);
+        w.start_capture(Func::GlobeIn, 0.0);
+        hat(&mut w, GamepadButton::DPadUp, 1.0);
+        let restart = |now| [(Function::RestartRun, now)];
+        assert!(w.capture.is_none());
+        assert_eq!(all(w.poll().dpad, &PAD_MAP), restart(false));
+        hat(&mut w, GamepadButton::DPadUp, 0.0);
+        w.poll();
+        hat(&mut w, GamepadButton::DPadUp, 1.0);
+        assert_eq!(all(w.poll().dpad, &PAD_MAP), restart(true));
+        // Another wheel's directions are its own, and one held as it is unplugged is let go.
+        w.disconnect(e);
+        assert_eq!(all(w.poll().dpad, &PAD_MAP), []);
+        w.connect(e, "W", None, None);
+        assert_eq!(all(w.poll().dpad, &PAD_MAP), []);
+        let other = dev(&mut w, 10, "Another");
+        let on = |b| Binding::new(Source::Button(b), 0.0, 1.0, Func::Handbrake);
+        w.bind(other, Func::Handbrake, on(GamepadButton::DPadUp), 0.0);
+        hat(&mut w, GamepadButton::DPadUp, 1.0);
+        assert_eq!(all(w.poll().dpad, &PAD_MAP), restart(true));
     }
 
     #[test]

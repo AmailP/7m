@@ -378,7 +378,10 @@ pub const WHEEL: Section = Section {
             &[Fixed(Function::ControllerTab)],
             "bind them; 1:1 steering, no aids",
         ),
-        row(&[Word("globe")], "paddles zoom; bind the rest"),
+        desktop(&[Word("d-pad")], "as a controller's"),
+        desktop(&[Word("globe")], "d-pad turns it, paddles zoom"),
+        // (No D-pad of a wheel in a browser: `WheelState::read_dpad`.)
+        web(&[Word("globe")], "paddles zoom; bind the rest"),
     ],
 };
 

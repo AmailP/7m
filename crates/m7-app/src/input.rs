@@ -656,6 +656,10 @@ pub(crate) fn gather_input(
             .pressed
             .insert_if(f, one_shot(f) && wi.pressed[w.idx()]);
     }
+    // Its D-pad does what a gamepad's does, a direction bound to something else apart.
+    for (f, now) in wi.dpad.given(&PAD_MAP, |f| f.def().when.driving) {
+        asked.pressed.insert_if(f, one_shot(f) && now);
+    }
     // (On or off, whichever device holds it.)
     if asked.held.contains(Function::Handbrake) {
         r.handbrake = 1.0;
@@ -2308,6 +2312,36 @@ mod tests {
         press_cmd(&mut w, KeyCode::KeyY);
         assert!(w.resource::<RestartAsk>().0);
         assert!(!w.resource::<StartAsk>().0, "Cmd-Y is not also the start");
+    }
+
+    /// A wheel's D-pad drives as a gamepad's, beside its own buttons.
+    #[test]
+    fn a_wheels_d_pad_starts_and_restarts() {
+        use crate::course_run::{RestartAsk, StartAsk};
+        use crate::wheel::{Binding, Func, Source, WheelState};
+        use bevy::prelude::{Entity, GamepadAxis, GamepadButton};
+        let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
+        let e = Entity::from_raw_u32(900).unwrap();
+        let hat = |w: &mut bevy::prelude::World, b, v| {
+            w.resource_mut::<WheelState>().raw(e, Source::Button(b), v, 0.0);
+            run_input(w);
+        };
+        {
+            let mut wheel = w.resource_mut::<WheelState>();
+            wheel.connect(e, "W", None, None);
+            let steer = Source::Axis(GamepadAxis::LeftStickX);
+            wheel.bind(e, Func::Steer, Binding::new(steer, 0.0, 1.0, Func::Steer), 0.0);
+        }
+        hat(&mut w, GamepadButton::DPadDown, 1.0);
+        assert!(w.resource::<StartAsk>().0 && !w.resource::<RestartAsk>().0);
+        hat(&mut w, GamepadButton::DPadDown, 0.0);
+        hat(&mut w, GamepadButton::DPadUp, 1.0);
+        assert!(w.resource::<RestartAsk>().0);
+        hat(&mut w, GamepadButton::DPadUp, 0.0);
+        hat(&mut w, GamepadButton::DPadLeft, 1.0);
+        assert!(lever(&w), "the lever in");
+        run_input(&mut w);
+        assert!(lever(&w), "held: once");
     }
 
     /// The gamepad's d-pad down asks for the start (it was the 4x4 lever: the lever stays

@@ -1163,8 +1163,15 @@ fn fly(
         let pad = wheel.pick_pad(pads.iter().map(|(e, _)| e));
         let pad = pad.filter(|_| wheel.capture.is_none());
         let pad = pad.and_then(|e| pads.get(e).ok()).map(|(_, p)| p);
+        // (Of a wheel its D-pad, as a gamepad's: no binding of a wheel's acts here.)
+        let on_dpad = |f| {
+            wheel.capture.is_none()
+                && wheel.dpad.given(&crate::input::MAP_PAD, |_| false).any(|g| g == (f, true))
+        };
         let pressed = |f| {
-            bindings::keyboard().fixed_pressed(&keys, f) || pad.is_some_and(|p| pad_pressed(p, f))
+            bindings::keyboard().fixed_pressed(&keys, f)
+                || pad.is_some_and(|p| pad_pressed(p, f))
+                || on_dpad(f)
         };
         let held = |f| {
             let key = bindings::keyboard().fixed_held(&keys, f);
