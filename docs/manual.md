@@ -1266,7 +1266,7 @@ brought you to, wherever you have driven since. To leave the world scene, choose
 in the touch menu or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
 only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
-hold the coast road, the short race's in Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+hold the coast road, the short race's at the bridge east of Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
 scene, with the same start box, splits, finish, best times and ghosts; its marks and the
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
