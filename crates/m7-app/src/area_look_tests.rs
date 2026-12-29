@@ -281,7 +281,12 @@ fn what_an_area_costs() {
     let ours = crate::overrides::places_for(Some(&crate::overrides::tests::assets().join("overrides")), &root).0;
     let ring: Vec<[f64; 2]> = (0..4096).map(|i| (i as f64 / 4096.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| [at[0] + 0.2 * s, at[1] + 0.3 * c]).collect();
     let round = m7_scene::placed::of(&text(&[entry("round", "\"rock\": \"BEBCB4\", \"steep\": \"B9B5AA\", \"paved\": \"7C7875\"", 40.0, &ring)])).unwrap();
-    let of = |a: Areas| Some(Arc::new(AreaLook::of(&a, &b.frame, b.cell)));
+    let of = |a: Areas| {
+        let t = Instant::now();
+        let look = AreaLook::of(&a, &b.frame, b.cell);
+        println!("a look made: {:.2} ms, its grids {:.0} kB", t.elapsed().as_secs_f64() * 1e3, look.grids() as f64 / 1e3);
+        Some(Arc::new(look))
+    };
     let looks = [
         ("no look", None),
         ("the repository's", of(Areas::of(ours.files.iter().map(|(n, f)| (n.as_str(), &f.1.look[..]))))),

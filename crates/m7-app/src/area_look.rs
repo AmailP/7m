@@ -47,27 +47,139 @@ fn size(ring: &[P2]) -> f64 {
 /// Whether a place is in an outline, and how far it is from it [m].
 fn stands(outline: &[P2], p: P2) -> (bool, f64) {
     let (mut inside, mut least) = (false, f64::INFINITY);
-    let mut a = outline[outline.len() - 1];
-    for &b in outline {
-        let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
-        if (a[1] > p[1]) != (b[1] > p[1]) && q[0] < d[0] * q[1] / d[1] {
-            inside = !inside;
-        }
-        let t = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
-        let off = [q[0] - t * d[0], q[1] - t * d[1]];
-        least = least.min(off[0] * off[0] + off[1] * off[1]);
-        a = b;
+    for (a, b) in sides(outline) {
+        inside ^= passes(a, b, p, 0);
+        least = least.min(off(a, b, p));
     }
     (inside, least.sqrt())
 }
 
-/// How much of an area's colours a place has: none outside its outline and on it, all of them `fade` [m] inside.
-fn weight(outline: &[P2], fade: f64, p: P2) -> f32 {
-    match stands(outline, p) {
-        (false, _) => 0.0,
-        (true, d) if d >= fade => 1.0,
-        (true, d) => smooth01((d / fade) as f32),
+/// How much of an area's colours a place has that `stands` so: none outside its outline and on it, all of them `fade` [m]
+/// inside.
+fn share((inside, d): (bool, f64), fade: f64) -> f32 {
+    match inside {
+        false => 0.0,
+        true if d >= fade => 1.0,
+        true => smooth01((d / fade) as f32),
     }
+}
+
+/// How far `p` is from the side a to b, squared [m²].
+fn off(a: P2, b: P2, p: P2) -> f64 {
+    let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+    let t = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+    let off = [q[0] - t * d[0], q[1] - t * d[1]];
+    off[0] * off[0] + off[1] * off[1]
+}
+
+/// Whether the side a to b passes `p` on the side of the greater coordinate `k`, on the line through `p` along it.
+fn passes(a: P2, b: P2, p: P2, k: usize) -> bool {
+    let o = 1 - k;
+    (a[o] > p[o]) != (b[o] > p[o]) && p[k] - a[k] < (b[k] - a[k]) * (p[o] - a[o]) / (b[o] - a[o])
+}
+
+/// The most squares along a side of the grid over an area, and the least side of one [m]. (Our choices. The ceiling keeps
+/// what an area costs to prepare and to keep within bounds however large it is (docs/design.md has the figures). Smaller squares than the
+/// second would save nothing: with the fade most areas have, all of them by the outline are asked for their sides.)
+const SQUARES: usize = 256;
+const LEAST: f64 = 40.0;
+
+/// Squares over an area's box, so that a place is held against the few sides near it and most places against none: in a
+/// square that no side comes near, all is outside, or all inside and past the fade. The others list the sides that a
+/// place in them can be nearest to, or have between itself and the square's middle.
+struct Grid {
+    /// The box's corner, a square's side [m], and how many squares there are along the grid's.
+    from: P2,
+    side: f64,
+    n: usize,
+    /// Whether the middle of a square is inside the outline.
+    inside: Vec<bool>,
+    /// By the square, where its sides begin in `sides`, and how many they are.
+    lists: Vec<[u32; 2]>,
+    /// Numbers of corners: a side runs from its corner to the next.
+    sides: Vec<u16>,
+}
+
+impl Grid {
+    fn of(outline: &[P2], fade: f64, b: [f64; 4]) -> Grid {
+        let long = (b[1] - b[0]).max(b[3] - b[2]);
+        let n = ((long / LEAST).ceil().max(1.0) as usize).next_power_of_two().min(SQUARES);
+        let mut g = Grid { from: [b[0], b[2]], side: long / n as f64, n, inside: vec![false; n * n], lists: vec![[0; 2]; n * n], sides: Vec::new() };
+        // Row by row, where the sides cross the line through the squares' middles.
+        for k in 0..n {
+            let z = g.middle([0, k], 1)[1];
+            let mut at: Vec<f64> = sides(outline).filter(|(a, b)| (a[1] > z) != (b[1] > z)).map(|(a, b)| a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1])).collect();
+            at.sort_by(f64::total_cmp);
+            for i in 0..n {
+                let x = g.middle([i, k], 1)[0];
+                g.inside[k * n + i] = (at.len() - at.partition_point(|c| *c <= x)) % 2 == 1;
+            }
+        }
+        g.list(outline, fade, [0, 0], n, &(0..outline.len() as u16).collect::<Vec<_>>());
+        g
+    }
+
+    /// The middle of the block of `n` by `n` squares that begins at square `at`.
+    fn middle(&self, at: [usize; 2], n: usize) -> P2 {
+        [0, 1].map(|k| self.from[k] + (at[k] as f64 + 0.5 * n as f64) * self.side)
+    }
+
+    /// Lists the sides of a block of squares, of those that its larger block has.
+    fn list(&mut self, outline: &[P2], fade: f64, at: [usize; 2], n: usize, of: &[u16]) {
+        let c = self.middle(at, n);
+        // (from the middle to a corner, and a millimetre for the last bits)
+        let reach = 0.5 * n as f64 * self.side * std::f64::consts::SQRT_2 + 1e-3;
+        let next = |i: u16| outline[(i as usize + 1) % outline.len()];
+        let far: Vec<f64> = of.iter().map(|i| off(outline[*i as usize], next(*i), c).sqrt()).collect();
+        // The nearest side of a place in the block is at most twice the reach further from the middle than the middle's
+        // own; past the fade no side counts, and one that crosses the block is within its reach.
+        let most = (far.iter().copied().fold(f64::INFINITY, f64::min) + 2.0 * reach).min(fade + reach);
+        let near: Vec<u16> = of.iter().zip(&far).filter(|(_, d)| **d <= most).map(|(i, _)| *i).collect();
+        if near.is_empty() {
+            return;
+        }
+        if n == 1 {
+            self.lists[at[1] * self.n + at[0]] = [self.sides.len() as u32, near.len() as u32];
+            self.sides.extend(near);
+            return;
+        }
+        let h = n / 2;
+        for [i, k] in [[0, 0], [h, 0], [0, h], [h, h]] {
+            self.list(outline, fade, [at[0] + i, at[1] + k], h, &near);
+        }
+    }
+
+    /// The square of a place; None out of the grid.
+    fn square(&self, p: P2) -> Option<usize> {
+        let [i, k] = [0, 1].map(|k| (p[k] - self.from[k]) / self.side);
+        // (the far sides of the box belong to the last squares)
+        let on = |v: f64| (0.0..=self.n as f64).contains(&v).then(|| (v as usize).min(self.n - 1));
+        Some(on(k)? * self.n + on(i)?)
+    }
+
+    fn near(&self, square: usize) -> &[u16] {
+        let [from, n] = self.lists[square].map(|v| v as usize);
+        &self.sides[from..from + n]
+    }
+
+    /// How a place of `square` stands (`stands`), its distance to the outline where that is less than the fade.
+    fn stands(&self, outline: &[P2], square: usize, p: P2) -> (bool, f64) {
+        let c = self.middle([square % self.n, square / self.n], 1);
+        let (mut inside, mut least) = (self.inside[square], f64::INFINITY);
+        for i in self.near(square) {
+            let (a, b) = (outline[*i as usize], outline[(*i as usize + 1) % outline.len()]);
+            // (from the place to under the middle, and from there to the middle: each side crossed turns it round)
+            inside ^= passes(a, b, p, 0) != passes(a, b, [c[0], p[1]], 0);
+            inside ^= passes(a, b, [c[0], p[1]], 1) != passes(a, b, c, 1);
+            least = least.min(off(a, b, p));
+        }
+        (inside, least.sqrt())
+    }
+}
+
+/// An outline's sides, each from its corner to the next.
+fn sides(outline: &[P2]) -> impl Iterator<Item = (P2, P2)> + '_ {
+    outline.iter().copied().zip(outline.iter().copied().cycle().skip(1))
 }
 
 impl Area {
@@ -132,6 +244,7 @@ struct Here {
     outline: Vec<P2>,
     /// [x0, x1, z0, z1]
     bounds: [f64; 4],
+    grid: Grid,
 }
 
 /// The areas of a set that concern one region, in its frame, the largest first.
@@ -139,7 +252,7 @@ struct Here {
 pub(crate) struct AreaLook {
     all: Vec<Here>,
     stamp: u64,
-    /// How many outlines were walked, of this look alone: the tests run side by side.
+    /// How many sides places were held against, of this look alone: the tests run side by side.
     #[cfg(test)]
     walked: std::sync::atomic::AtomicUsize,
 }
@@ -150,7 +263,7 @@ impl AreaLook {
         let here = |a: &Area| {
             let outline = local(&a.outline, frame);
             let bounds = outline.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
-            Here { colours: a.colours, fade: a.fade, outline, bounds }
+            Here { colours: a.colours, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
         };
         AreaLook { all: areas.all.iter().filter(|a| a.near(home)).map(here).collect(), stamp: areas.stamp, ..Default::default() }
     }
@@ -172,14 +285,21 @@ impl AreaLook {
             if p[0] < b[0] || p[0] > b[1] || p[1] < b[2] || p[1] > b[3] {
                 continue;
             }
+            let Some(square) = a.grid.square(p) else { continue };
             #[cfg(test)]
-            self.walked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let w = weight(&a.outline, a.fade, p);
+            self.walked.fetch_add(a.grid.near(square).len(), std::sync::atomic::Ordering::Relaxed);
+            let w = share(a.grid.stands(&a.outline, square, p), a.fade);
             if w > 0.0 {
                 of.push((n, w));
             }
         }
         if of.is_empty() { Tint::NONE } else { Tint { look: Some(self.clone()), of } }
+    }
+
+    /// What its grids take up [bytes].
+    #[cfg(test)]
+    pub fn grids(&self) -> usize {
+        self.all.iter().map(|a| a.grid.inside.len() + std::mem::size_of_val(&a.grid.lists[..]) + std::mem::size_of_val(&a.grid.sides[..])).sum()
     }
 
     #[cfg(test)]
@@ -357,14 +477,70 @@ pub(crate) mod tests {
         let m = middle(cell());
         let far = look.at([m[0] + 1500.0, m[1]]);
         assert_eq!((look.walked(), far.colour(Tone::Rock, CODE)), (0, CODE));
-        // In its box and out of it; and inside, where every colour comes of one walk.
-        assert_eq!(look.at([m[0] + 450.0, m[1] + 450.0]).colour(Tone::Rock, CODE), CODE);
-        assert_eq!(look.walked(), 1);
-        let t = look.at([m[0], m[1]]);
-        close(t.colour(Tone::Rock, CODE), [1.0, 0.0, 0.0, 1.0], 1e-6);
-        close(t.colour(Tone::Hill, CODE), [0.0, 1.0, 0.0, 1.0], 1e-6);
-        assert_eq!(look.walked(), 2);
+        // Nor in its box, far from the outline on either side of it.
+        assert_eq!(look.at([m[0] + 480.0, m[1] + 480.0]).colour(Tone::Rock, CODE), CODE);
+        close(look.at(m).colour(Tone::Rock, CODE), [1.0, 0.0, 0.0, 1.0], 1e-6);
+        assert_eq!(look.walked(), 0);
+        // In the fade every colour comes of one walk, along the sides near by alone.
+        let t = look.at([m[0] + 480.0, m[1]]);
+        assert!(t.colour(Tone::Rock, CODE) != CODE && t.colour(Tone::Hill, CODE) != CODE);
+        assert!((1..400).contains(&look.walked()), "{} sides", look.walked());
         assert_eq!(Tint::NONE.colour(Tone::Rock, CODE), CODE);
+    }
+
+    /// The grid over an area gives every place what a walk along the whole outline gives it, to the bit: over a round
+    /// outline and a jagged one of as many corners as there may be, a plain square and one without a fade; in and out,
+    /// at the corners, on both sides of the outline and in squares of each kind.
+    #[test]
+    fn the_grid_gives_what_the_whole_outline_gives() {
+        let round = |r: &dyn Fn(usize) -> f64| -> Vec<P2> {
+            let at = |i: usize| (i as f64 / 4096.0 * std::f64::consts::TAU).sin_cos();
+            (0..4096).map(|i| latlon([r(i) * at(i).1, r(i) * at(i).0])).collect()
+        };
+        let mut seed = 0x10CA7Eu64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut turned = square([0.0; 2], 900.0);
+        turned[0] = latlon([-1100.0, -700.0]);
+        for (what, ring, fade) in [
+            ("round", round(&|_| 3000.0), 40.0),
+            ("jagged", round(&|i| if i % 2 == 0 { 3000.0 } else { 1800.0 }), 40.0),
+            ("a long fade", round(&|i| 2500.0 + 400.0 * (i as f64 / 90.0).sin()), 900.0),
+            ("four corners", turned.clone(), 40.0),
+            ("no fade", turned, 0.0),
+        ] {
+            let look = here(&[("a.ron", text(&[entry("one", "\"rock\": \"FF0000\"", fade, &ring)]))]);
+            let a = &look.all[0];
+            let b = a.bounds;
+            let mut places: Vec<P2> = (0..20_000).map(|_| [b[0] - 50.0 + next() * (b[1] - b[0] + 100.0), b[2] - 50.0 + next() * (b[3] - b[2] + 100.0)]).collect();
+            for (i, c) in a.outline.iter().enumerate() {
+                let d = a.outline[(i + 1) % a.outline.len()];
+                places.push(*c);
+                for _ in 0..(20_000 / a.outline.len()) {
+                    let (t, off) = (next(), (next() - 0.5) * 2.2 * fade.max(1.0));
+                    let long = dist(*c, d);
+                    places.push([c[0] + t * (d[0] - c[0]) - off * (d[1] - c[1]) / long, c[1] + t * (d[1] - c[1]) + off * (d[0] - c[0]) / long]);
+                }
+            }
+            let mut kinds = [0; 3];
+            for p in places {
+                let want = share(stands(&a.outline, p), a.fade);
+                let got = look.at(p).of.first().map_or(0.0, |w| w.1);
+                assert_eq!(got.to_bits(), want.to_bits(), "{what}: {got} for {want} at {p:?}");
+                if let Some(k) = a.grid.square(p) {
+                    kinds[if a.grid.near(k).is_empty() { a.grid.inside[k] as usize } else { 2 }] += 1;
+                }
+            }
+            println!("{what}: places in squares outside, inside and near the outline: {kinds:?}; {} squares, {} sides listed", a.grid.inside.len(), a.grid.sides.len());
+            assert!(kinds.iter().all(|k| *k > 100) || what == "a long fade" || what == "jagged", "{what}: {kinds:?}");
+            assert!(a.grid.inside.len() <= SQUARES * SQUARES);
+        }
+    }
+
+    fn dist(a: P2, b: P2) -> f64 {
+        (a[0] - b[0]).hypot(a[1] - b[1])
     }
 
     #[test]
