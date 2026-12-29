@@ -20,8 +20,8 @@ bricks together when it draws, and stores nothing it makes that way.
 
 The figures in open/ were read in these sources:
 
-- For the coast (tusa-castle, selichente-tower, lampare-restaurant): Ministero dell'Ambiente e
-  della Sicurezza Energetica - Geoportale Nazionale, Piano Straordinario di Telerilevamento
+- For the coast (tusa-castle, selichente-tower, lampare-restaurant, riverbed-sculpture):
+  Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale Nazionale, Piano Straordinario di Telerilevamento
   (lidar), CC BY 4.0. https://gn.mase.gov.it
   Modified: places, sizes and heights read from it and rounded to plain shapes.
 - For Arco's castle (arco-castle): Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018 (terrain

@@ -18,6 +18,7 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
 | [`tusa-castle`](tusa-castle/README.md) | `castle` | 464 / 124 | 6 |
 | [`selichente-tower`](selichente-tower/README.md) | `tower` | 185 / 22 | 2 |
 | [`lampare-restaurant`](lampare-restaurant/README.md) | `restaurant` | 359 / 88 | 6 |
+| [`riverbed-sculpture`](riverbed-sculpture/README.md) | `slabs` | 708 / 352 | 7 |
 | [`open-canopy`](open-canopy/README.md) | `canopy` | 212 / 52 | 10 |
 | [`table`](table/README.md) | `set` | 62 / 18 | 5 |
 
@@ -50,6 +51,7 @@ other READMEs mark every figure with one of these:
 - **photo**: our own measurement on the 2019 aerial photo, at 0.4 m a pixel (credit for the photo: Ortofoto AGEA 2019; AGEA;
   Regione Siciliana - S.I.T.R., Sistema Informativo Territoriale Regionale). It is used for what the lidar
   does not show. Where both show a size, the lidar's is taken, and the README gives the photo's for comparison.
+- **published**: a figure that descriptions of the place give.
 - **own**: drawn by us, by eye or by estimate. How many storeys, openings and roofs a building has, its
   colours and its broken edges were looked up in photos of the place; no size was read from them.
 - **assumed**: no photo shows it.

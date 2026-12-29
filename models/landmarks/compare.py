@@ -24,6 +24,7 @@ PLACES = {  # key: (part, east, north, height of its zero, reach of the comparis
     "tusa-castle": [("castle", 434178.7, 4207240.7, 29.0, 3)],
     "selichente-tower": [("tower", 430581.2, 4207734.0, 19.0, 3)],
     "lampare-restaurant": [("restaurant", 434228.7, 4207264.1, 3.6, 3)],
+    "riverbed-sculpture": [("slabs", 436017.3, 4205946.0, 24.0, 3)],
 }
 
 
@@ -75,15 +76,27 @@ def survey(folder, kind, e, n, half):
     """The cells of `kind` round a place: their middles east and north of it, and their heights."""
     there, back = to_degrees()
     lon, lat, _ = there.TransformPoint(e, n)
+    near = []
     for path in sorted(glob.glob(os.path.join(folder, "**", "*.tif*"), recursive=True)):
         if not re.search(kind, os.path.basename(path), re.I): continue
         d = gdal.Open(path); t = d.GetGeoTransform()
+        c, r = (lon - t[0]) / t[1], (lat - t[3]) / t[5]
+        if -99 < c < d.RasterXSize + 99 and -99 < r < d.RasterYSize + 99: near.append(path)
+    if near:        # (the tiles round the place as one: it may stand at their edge)
+        tiles = [gdal.Open(p) for p in near]
+        if len({(q.GetProjection(), round(q.GetGeoTransform()[1], 9), round(q.GetGeoTransform()[5], 9)) for q in tiles}) > 1:
+            raise SystemExit(f"the {kind} tiles round {e}, {n} differ in cell size or system")
+        d = gdal.BuildVRT("", near); t = d.GetGeoTransform()
         c, r = int((lon - t[0]) / t[1]), int((lat - t[3]) / t[5])
         k = int(half / 1.7) + 1    # (cells either way)
-        if not (k <= c < d.RasterXSize - k and k <= r < d.RasterYSize - k): continue
+        if not (k <= c < d.RasterXSize - k and k <= r < d.RasterYSize - k):
+            raise SystemExit(f"the {kind} tiles in {folder} end near {e}, {n}")
         z = d.ReadAsArray(c - k, r - k, 2 * k + 1, 2 * k + 1).astype(float)
-        p = np.array(back.TransformPoints([(t[0] + (c - k + i + .5) * t[1], t[3] + (r - k + j + .5) * t[5])
-                                           for j in range(2 * k + 1) for i in range(2 * k + 1)]))
+        q = [(t[0] + (c - k + i + .5) * t[1], t[3] + (r - k + j + .5) * t[5]) for j in range(2 * k + 1) for i in range(2 * k + 1)]
+        held = [(g[0], g[0] + g[1] * s.RasterXSize, g[3] + g[5] * s.RasterYSize, g[3]) for s in tiles for g in [s.GetGeoTransform()]]
+        if not all(any(w < u < o and b < v < a for w, o, b, a in held) for u, v in q):
+            raise SystemExit(f"a {kind} tile in {folder} is missing near {e}, {n}")
+        p = np.array(back.TransformPoints(q))
         return p[:, 0].reshape(z.shape) - e, p[:, 1].reshape(z.shape) - n, z
     raise SystemExit(f"no {kind} tile round {e}, {n} in {folder}")
 
@@ -99,8 +112,12 @@ def compare(folder, key, part, e, n, zero, reach):
     full, some = np.isfinite(m).all(0), np.isfinite(m)
     mean = np.where(full, np.where(some, m, 0).mean(0), np.nan)
     d = (mean - top)[full]
-    print(f"{key}: {part}: {full.sum()} cells wholly under the model; model less lidar: "
-          f"middle {np.median(d):+.1f} m, nine in ten between {np.percentile(d, 5):+.1f} and {np.percentile(d, 95):+.1f} m")
+    if len(d):
+        print(f"{key}: {part}: {full.sum()} cells wholly under the model; model less lidar: "
+              f"middle {np.median(d):+.1f} m, nine in ten between {np.percentile(d, 5):+.1f} and {np.percentile(d, 95):+.1f} m")
+    else:       # (a model thinner than a cell)
+        print(f"{key}: {part}: no cell wholly under the model; its top {tris[..., 2].max():.1f} m over its zero, "
+              f"the lidar's highest cell on it {(top[some.any(0)] - zero).max():.1f} m")
     for name in names(path):
         if name != "solid_" + part and not name.startswith("solid_" + part + "_"): continue
         q = full & np.isfinite(roof(triangles(path, name), x, y))

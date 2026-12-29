@@ -154,7 +154,7 @@
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
   car is to hit and a lighter version of each part for far away.
 - For developers: `models/build.sh` builds the castle at Castel di Tusa, Torre Selichente, the beach restaurant, an
-  open canopy and a table as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
+  open canopy, a table and the sculpture in the riverbed as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
   is to hit.
 - For developers: every placed model lies in `assets/overrides/`, in the part of its licence group, with the files that
   say where it stands; Arco's castle and the cypress moved there.

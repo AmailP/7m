@@ -13,12 +13,13 @@ const PHOTO: &str = "Ortofoto AGEA 2019; AGEA; Regione Siciliana - S.I.T.R. (Sis
     Territoriale Regionale), https://map.sitr.regione.sicilia.it";
 
 /// The models that owe a credit, and to whom. Every other one owes none.
-const OWED: [(&str, &[&str]); 5] = [
+const OWED: [(&str, &[&str]); 6] = [
     ("arco-castle", &[PROVINCE]),
     ("tusa-castle", &[MINISTRY, PHOTO]),
     ("selichente-tower", &[MINISTRY]),
     ("lampare-restaurant", &[MINISTRY, PHOTO]),
     ("open-canopy", &[PHOTO]),
+    ("riverbed-sculpture", &[MINISTRY]),
 ];
 
 const FAMILIES: [&str; 4] = ["cars", "people", "trees", "landmarks"];

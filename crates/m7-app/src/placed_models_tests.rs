@@ -24,12 +24,13 @@ pub(crate) struct Model {
     counts: [usize; 3],
 }
 
-pub(crate) const MODELS: [Model; 5] = [
+pub(crate) const MODELS: [Model; 6] = [
     model("tusa-castle", OPEN, "castle", [464, 124, 6]),
     model("selichente-tower", OPEN, "tower", [185, 22, 2]),
     model("lampare-restaurant", OPEN, "restaurant", [359, 88, 6]),
     model("open-canopy", OURS, "canopy", [212, 52, 10]),
     model("table", OURS, "set", [62, 18, 5]),
+    model("riverbed-sculpture", OPEN, "slabs", [708, 352, 7]),
 ];
 
 const fn model(
@@ -246,12 +247,14 @@ fn the_restaurant_and_the_canopy_stand_where_they_were_measured() {
 }
 
 /// The single landmarks stand where they were measured (EPSG:25833, east and north: the castle
-/// 434178.7, 4207240.7; the tower 430581.2, 4207734.0), each turned with the grid's north at its place.
+/// 434178.7, 4207240.7; the tower 430581.2, 4207734.0;
+/// the sculpture 436017.3, 4205946.0), each turned with the grid's north at its place.
 #[test]
 fn the_single_landmarks_stand_where_they_were_measured() {
     let measured = [
         ("open/tusa-castle", [38.0104595, 14.2502029], GRID),
         ("open/selichente-tower", [38.0146358, 14.2091779], 359.51),
+        ("open/riverbed-sculpture", [37.9989227, 14.2712606], 359.55),
     ];
     for (file, at, north) in measured {
         let parts = placed(&format!("{file}.ron"));
@@ -276,6 +279,7 @@ fn the_outlines_hold_their_models() {
         ("open/selichente-tower.ron", 135.0),
         ("open/lampare-restaurant.ron", 425.0),
         ("ours/open-canopy-and-tables.ron", 84.0),
+        ("open/riverbed-sculpture.ron", 46.2),
     ];
     for (file, area) in files {
         let place = &places(file)[0];
