@@ -101,6 +101,9 @@ struct Selector {
     name: String,
     what: What,
     pts: Vec<P2>,
+    /// Whether it lies in the region's own cell. The region beside it looks for it too, for its bricks at the side, but
+    /// among its own maps alone: what it does not find is not said there.
+    own: bool,
     /// What it takes, once it was looked for.
     found: Mutex<Option<Gone>>,
 }
@@ -170,8 +173,10 @@ fn walk(line: &[P2]) -> Vec<P2> {
 
 impl Region {
     /// What `places` say of the region of level-5 cell `home`, in its frame. (And of the cells beside it: a brick at
-    /// its side has what stands over the line.)
-    pub fn of(home: Cell, frame: S2Frame, places: Arc<Places>) -> Region {
+    /// its side has what stands over the line.) `grounded`: whether a brick of the region has ground. A part whose foot
+    /// lies in one without is left out, or a house of the brick beside it would go for a landmark that never stands. (Of
+    /// the bricks of the cells beside it nothing is known here: they are taken to have ground.)
+    pub fn of(home: Cell, frame: S2Frame, places: Arc<Places>, grounded: &dyn Fn(Cell) -> bool) -> Region {
         let near: Vec<Cell> = home.neighbours().into_iter().flatten().chain([home]).collect();
         let here = |p: &P2| near.contains(&Cell::of_latlon(p[0], p[1], home.level));
         let local = |p: &P2| frame.local_of(xyz_of_latlon(p[0], p[1]));
@@ -181,8 +186,13 @@ impl Region {
                 let name = format!("{file}: {}", p.label);
                 plans.extend((!p.plan.is_empty() && p.plan.iter().all(here)).then(|| p.plan.iter().map(local).collect::<Vec<P2>>()));
                 for part in p.parts.iter().filter(|q| here(&q.at)) {
+                    let brick = Cell::of_latlon(part.at[0], part.at[1], crate::world_bricks::BRICK_LEVEL);
+                    if brick.parent(home.level) == home && !grounded(brick) {
+                        bevy::log::warn!("{name}, {}: no ground of the set there: left out, and what it would stand for stays", part.node);
+                        continue;
+                    }
                     let level = placed::Part { seat: Seat::Height(0.0), ..part.clone() };
-                    told.push(Told { name: name.clone(), part: part.clone(), model: (*of, p.model.clone()), at: stand(&frame, &level, &|_| 0.0), home: Cell::of_latlon(part.at[0], part.at[1], crate::world_bricks::BRICK_LEVEL) });
+                    told.push(Told { name: name.clone(), part: part.clone(), model: (*of, p.model.clone()), at: stand(&frame, &level, &|_| 0.0), home: brick });
                 }
             }
         }
@@ -193,7 +203,7 @@ impl Region {
                     What::Wall { line, .. } => line,
                 };
                 if pts.iter().all(here) {
-                    goes.push(Selector { name: format!("{file}: {}", Taken::name(t)), what: t.what.clone(), pts: pts.iter().map(local).collect(), found: Mutex::default() });
+                    goes.push(Selector { name: format!("{file}: {}", Taken::name(t)), what: t.what.clone(), pts: pts.iter().map(local).collect(), own: pts.iter().any(|p| Cell::of_latlon(p[0], p[1], home.level) == home), found: Mutex::default() });
                 }
             }
         }
@@ -235,12 +245,13 @@ impl Region {
     /// The parts whose foot lies in brick `b`, on its ground (`ground`: its height at a place). That brick alone seats
     /// them: a part may reach further than a brick knows its neighbour's ground.
     pub fn stood(&self, b: Cell, ground: &dyn Fn(P2) -> f64) -> Result<Vec<Arc<Standing>>, String> {
+        let known = join::known(b);
         let one = |p: Arc<Planned>| {
             let t = &self.told[p.told];
             let at = stand(&self.frame, &t.part, ground);
             let hit = obstacles(&p.model.parts[p.part], &at);
             let all = hit.len();
-            let obstacles = over_ground(hit, ground);
+            let obstacles = over_ground(hit, &|p| known(p).then(|| ground(p)));
             let name = format!("{}, {}", t.name, t.part.node);
             bevy::log::info!("{name}: stands at {:.1} m, {} obstacles ({} under the ground)", at.foot[1], obstacles.len(), all - obstacles.len());
             Arc::new(Standing { name, at, obstacles, plan: p })
@@ -299,7 +310,9 @@ impl Region {
             })
         };
         let gone = looked()?.unwrap_or_else(|e| {
-            bevy::log::warn!("{}: {e}: the map's stays", s.name);
+            if s.own {
+                bevy::log::warn!("{}: {e}: the map's stays", s.name);
+            }
             Gone::default()
         });
         *slot = Some(gone.clone());
@@ -350,7 +363,7 @@ pub(crate) mod tests {
         let (p, faults, asked) = places(vec![(Part::Osm, "mill.json", Some(gone.into())), (Part::Open, "mill.ron", Some(place.into())), (Part::Open, "models/mill.glb", model)]);
         assert!(faults.is_empty(), "{faults:?}");
         let home = cell().parent(5);
-        (Region::of(home, m7_open_format::frame_of(cell()), Arc::new(p)), asked)
+        (Region::of(home, m7_open_format::frame_of(cell()), Arc::new(p), &|_| true), asked)
     }
 
     pub(crate) fn building(d: P2) -> String {
@@ -405,12 +418,34 @@ pub(crate) mod tests {
     /// Puts the mill into the set at `root`, `d` [m] (x, z) from the made-up brick's middle, turned by 30 degrees, and
     /// `elements` of the map's part.
     pub(crate) fn put_mill(root: &std::path::Path, d: P2, seat: &str, elements: &[String]) {
+        put(root, d, seat, elements, &mill());
+    }
+
+    /// The mill's walls as one that runs 99 m to the east: three stretches, the middle one higher and less deep, so that at
+    /// 40 and at 80 m a piece of a side lies 2 m and more under the foot and one stands over the lower tops.
+    pub(crate) fn long_wall() -> Vec<u8> {
+        use crate::models::tests::a_box;
+        let mut s = crate::glb::read(&mill());
+        let (root, kept) = (s.nodes[0].clone(), s.meshes[0].clone());
+        (s.nodes, s.meshes) = (vec![root], Vec::new());
+        for (name, x, y) in [("walls", [0.0, 99.0], [-2.5, 5.0]), ("solid_walls_1", [0.0, 40.0], [-2.5, 3.0]), ("solid_walls_2", [40.0, 80.0], [-2.0, 5.0]), ("solid_walls_3", [80.0, 99.0], [-2.5, 3.0])] {
+            let mut mesh = kept.clone();
+            (mesh.primitives[0].pos, mesh.primitives[0].nor) = a_box([x[0], y[0], -0.5], [x[1], y[1], 0.5]);
+            let mut n = crate::glb::Node::new(name, Some(0));
+            n.mesh = Some(s.meshes.len());
+            s.meshes.push(mesh);
+            s.nodes.push(n);
+        }
+        crate::glb::write(&s)
+    }
+
+    pub(crate) fn put(root: &std::path::Path, d: P2, seat: &str, elements: &[String], model: &[u8]) {
         let at = latlon(d);
         let place = format!("(drawn_from: \"a test\", places: [(label: \"a mill\", model: \"mill\", parts: [(node: \"walls\", at: ({:.9}, {:.9}), heading_deg: 30.0, seat: {seat})])])", at[0], at[1]);
         let open = root.join("overrides/open");
         std::fs::create_dir_all(open.join("models")).unwrap();
         std::fs::write(open.join("mill.ron"), place).unwrap();
-        std::fs::write(open.join("models/mill.glb"), mill()).unwrap();
+        std::fs::write(open.join("models/mill.glb"), model).unwrap();
         if !elements.is_empty() {
             std::fs::create_dir_all(root.join("overrides/osm")).unwrap();
             std::fs::write(root.join("overrides/osm/mill.json"), format!("{{\"drawn_from\": \"a test\", \"elements\": [{}]}}", elements.join(","))).unwrap();
@@ -495,7 +530,7 @@ pub(crate) mod tests {
         let places = Arc::new(places);
         let parts = places.files.values().flat_map(|f| &f.1.places).flat_map(|p| &p.parts);
         let cells: BTreeSet<Cell> = parts.map(|p| Cell::of_latlon(p.at[0], p.at[1], m7_scene::geo::FRAME_LEVEL)).collect();
-        cells.into_iter().map(|c| Region::of(c, m7_open_format::frame_of(c), places.clone())).collect()
+        cells.into_iter().map(|c| Region::of(c, m7_open_format::frame_of(c), places.clone(), &|_| true)).collect()
     }
 
     /// The parts of a region that stand in it, on level ground at `y`: the model's key and the part there.
@@ -613,9 +648,9 @@ pub(crate) mod tests {
         let places = Arc::new(places);
         let (mut idle, mut looked) = (Vec::new(), 0);
         for b in crate::world_bricks::regions(&root).unwrap().iter() {
-            let r = Region::of(b.cell, b.frame, places.clone());
+            let r = Region::of(b.cell, b.frame, places.clone(), &|_| true);
             // (of the region's own: what lies in the one beside it is that one's to find)
-            let own = r.goes.iter().filter(|s| b.frame.cell(s.pts[0][0], s.pts[0][1], b.cell.level) == b.cell).count();
+            let own = r.goes.iter().filter(|s| s.own).count();
             looked += own;
             println!("{}: {} parts, {own} things that go", b.cell.token(), r.told.len());
             if own > 0 {

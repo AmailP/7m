@@ -1,7 +1,7 @@
 {
  "version": 0.6,
  "generator": "7m rules",
- "drawn_from": "The map alone (busa/osm_extra.json): the outlines and lines it draws on the castle rock.",
+ "drawn_from": "The map alone, as OpenStreetMap had it on 16 December 2026 (the extract of data/busa/osm_extra.overpassql): the outlines and lines it draws on the castle rock.",
  "elements": [
   {"type": "node", "id": -1, "lat": 45.921759, "lon": 10.887988, "tags": {"note": "the keep, which the map outlines as a ruin", "7m:replaced": "building"}},
   {"type": "node", "id": -2, "lat": 45.922604, "lon": 10.888889, "tags": {"note": "the summit tower (Torre Renghera)", "7m:replaced": "building"}},

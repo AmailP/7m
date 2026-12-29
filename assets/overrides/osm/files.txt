@@ -1,2 +1,2 @@
 # path, bytes, checksum (tabs between)
-arco-castle.json	3880	4e5344cc7208f8aa
+arco-castle.json	3951	11306f5f1e9b0c3e

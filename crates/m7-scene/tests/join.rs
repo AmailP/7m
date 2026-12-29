@@ -769,6 +769,27 @@ fn a_mapped_wall_over_two_bricks_is_one() {
     }
 }
 
+/// A wall cut in its middle, because something of ours stands for that part, leaves two walls that stand: they have one
+/// number, and the one that goes on over the bricks' line is still one with its other half. Both bricks have the same.
+#[test]
+fn a_wall_cut_in_its_middle_leaves_both_its_pieces() {
+    let (m, east) = east_side(cell());
+    let from = [m[0] - 160.0, m[1]].map(|v| (0.5 * v).round() * 2.0);
+    let h = |p: P2| Some(20.0 + 3.0 * ((p[1] - from[1] - 5.0) / 2.0).clamp(0.0, 1.0));
+    let cm = |x: f64| [m[0] + x, from[1] + 6.0].map(|v| (v * 100.0).round() as i32);
+    let w = Line { id: 3, kind: barrier::WALL, pts: vec![cm(-60.0), cm(60.0)], ..Default::default() };
+    let map = Brick { roads: vec![road(from, 320)], barriers: vec![w], ..Default::default() };
+    let line = (vec![[m[0] - 32.0, from[1] + 6.0], [m[0] - 18.0, from[1] + 6.0]], 1.0);
+    let cut: Vec<Brick> = shared(&[cell(), east], &map).iter().map(|b| join::without(b, &Default::default(), std::slice::from_ref(&line)).0).collect();
+    assert_eq!(cut.iter().map(|b| b.barriers.len()).collect::<Vec<_>>(), [2, 1]);
+    let ([a, b], _) = side_by_side_of([cell(), east], cut, h);
+    let at = |s: &Scene, x: f64| s.walls.iter().filter(|w| w.thick == 0.35).any(|w| w.pts.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0));
+    for x in [-55.0, -45.0, -36.0, -25.0, -14.0, -5.0, 0.5, 5.0, 40.0] {
+        let (stands, both) = (x != -25.0, (-60.0..60.0).contains(&x));
+        assert_eq!((at(&a, x), both && at(&b, x)), (stands, stands), "{x} m from the line");
+    }
+}
+
 /// A wall the map draws over a street or a car park is left out there; over a square it stays, but
 /// for the street that crosses it.
 #[test]
@@ -1800,7 +1821,11 @@ fn east_side(a: Cell) -> (P2, Cell) {
 /// Two bricks side by side, each from the parts of a map and of a ground that both have, and the
 /// pieces of junctions each made for both.
 fn side_by_side(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy) -> ([Scene; 2], [Vec<join::Piece>; 2]) {
-    let maps = shared(&c, map);
+    side_by_side_of(c, shared(&c, map), h)
+}
+
+/// The same from each brick's own map.
+fn side_by_side_of(c: [Cell; 2], maps: Vec<Brick>, h: impl Fn(P2) -> Option<f64> + Copy) -> ([Scene; 2], [Vec<join::Piece>; 2]) {
     let maps = [(c[0], &maps[0]), (c[1], &maps[1])];
     let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
     let rims = [0, 1].map(|i| Rim::of(c[i], &grounds[i]));

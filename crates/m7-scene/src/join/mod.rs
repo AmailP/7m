@@ -186,6 +186,13 @@ fn holders(c: Cell, q: Square) -> BTreeSet<Cell> {
     of(b[0], b[1]).into_iter().flat_map(|x| of(b[2], b[3]).map(|z| f.cell(x, z, c.level))).collect()
 }
 
+/// Where brick `c` knows the ground as it was measured: in it and within [`MARGIN`] of it. Further off its scene has the
+/// coarse ground alone.
+pub fn known(c: Cell) -> impl Fn([f64; 2]) -> bool {
+    let near = Near::of(c);
+    move |p| near.holds(p)
+}
+
 /// A piece of a junction, made: a square of the frame ([`meets::SIDE`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {

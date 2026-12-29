@@ -203,7 +203,8 @@ impl Folders {
     pub(crate) fn landmarks(&self) -> Result<&Region, String> {
         if self.landmarks.get().is_none() {
             let places = crate::overrides::places(&self.root)?;
-            let _ = self.landmarks.set(Region::of(self.cell, m7_open_format::frame_of(self.cell), places));
+            let grounded = |c: Cell| self.open.contains_key(&(c.id(), Open::Ground));
+            let _ = self.landmarks.set(Region::of(self.cell, m7_open_format::frame_of(self.cell), places, &grounded));
         }
         Ok(self.landmarks.get().expect("just set"))
     }
@@ -861,34 +862,49 @@ mod tests {
         root
     }
 
-    /// A house over the line between two bricks and a wall that crosses it go in both, where a landmark stands for them:
-    /// each brick is laid out from the same map. In the set without it they are there, in both.
-    #[test]
-    fn what_goes_is_gone_in_both_bricks() {
-        use crate::landmarks::tests::{building, put_mill, wall};
-        use m7_osm_format::{barrier, Line};
+    /// Where the made-up brick's east side is [m] on the row of its middle, and the brick beyond.
+    fn east_line() -> (f64, Cell) {
         let (a, m) = (crate::made::cell(), crate::made::middle(crate::made::cell()));
         let f = m7_open_format::frame_of(a);
         let mut x = m[0].round();
         while f.cell(x, m[1], a.level) == a {
             x += 1.0;
         }
-        let other = f.cell(x, m[1], a.level);
+        (x, f.cell(x, m[1], a.level))
+    }
+
+    /// The made-up brick and the one east of it as a set: their maps, the ground's height by how far a place is to the
+    /// east of the line between them (None: a brick without ground), and that of the coarse ground.
+    fn two_bricks(name: &str, maps: [Map; 2], h: impl Fn(Cell, f64) -> Option<f64>, coarse: i32) -> PathBuf {
+        let (a, (x, other)) = (crate::made::cell(), east_line());
+        let root = std::env::temp_dir().join(format!("7m-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        m7_osm_format::write([a, other].into_iter().zip(maps).map(|(c, m)| m.object(Osm::Map, c)).collect(), &root).unwrap();
+        let ground = |c: Cell| h(c, 0.0).map(|_| crate::made::ground(c, |p| h(c, p[0] - x), |_| 0.0, |_| None).object(c));
+        let nine: BTreeSet<Cell> = [a, other].map(|c| c.parent(m7_osm_format::FAR_LEVEL)).into();
+        let far = [a, other].into_iter().chain(nine).map(|c| far_of(c, coarse));
+        m7_open_format::write([a, other].into_iter().filter_map(ground).chain(far).collect(), &root).unwrap();
+        root
+    }
+
+    /// A house whose middle is 2 m east of the line between the two bricks, and in each its half of a wall across it.
+    fn over_the_line() -> [Map; 2] {
+        use m7_osm_format::{barrier, Line};
+        let (x, m) = (east_line().0, crate::made::middle(crate::made::cell()));
         let cm = |p: [f64; 2]| [x + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32);
         let line = |pts: [[f64; 2]; 2], cut| Line { id: 8, kind: barrier::WALL, cut, pts: pts.map(cm).to_vec(), ..Default::default() };
         let house = Line { id: 7, pts: [[-2.0, -4.0], [-2.0, 4.0], [6.0, 4.0], [6.0, -4.0]].map(cm).to_vec(), ..Default::default() };
-        let maps = [Map { barriers: vec![line([[-40.0, 9.0], [0.0, 9.0]], [false, true])], ..Default::default() }, Map { houses: vec![house], barriers: vec![line([[0.0, 9.0], [40.0, 9.0]], [true, false])], ..Default::default() }];
-        let set = |name: &str| {
-            let root = std::env::temp_dir().join(format!("7m-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            let nine: BTreeSet<Cell> = [a, other].map(|c| c.parent(m7_osm_format::FAR_LEVEL)).into();
-            m7_osm_format::write([a, other].iter().zip(&maps).map(|(c, m)| m.clone().object(Osm::Map, *c)).collect(), &root).unwrap();
-            let grounds = [a, other].into_iter().flat_map(|c| [crate::made::ground(c, |_| Some(100.0), |_| 0.0, |_| None).object(c), far_of(c, 100)]);
-            m7_open_format::write(grounds.chain(nine.iter().map(|c| far_of(*c, 100))).collect(), &root).unwrap();
-            root
-        };
+        [Map { barriers: vec![line([[-40.0, 9.0], [0.0, 9.0]], [false, true])], ..Default::default() }, Map { houses: vec![house], barriers: vec![line([[0.0, 9.0], [40.0, 9.0]], [true, false])], ..Default::default() }]
+    }
+
+    /// A house over the line between two bricks and a wall that crosses it go in both, where a landmark stands for them:
+    /// each brick is laid out from the same map. In the set without it they are there, in both.
+    #[test]
+    fn what_goes_is_gone_in_both_bricks() {
+        use crate::landmarks::tests::{building, put_mill, wall};
+        let (a, m, (x, other)) = (crate::made::cell(), crate::made::middle(crate::made::cell()), east_line());
         let at = |p: [f64; 2]| [x + p[0] - m[0], p[1]];
-        let [with, without] = ["gone-with", "gone-without"].map(set);
+        let [with, without] = ["gone-with", "gone-without"].map(|n| two_bricks(n, over_the_line(), |_, _| Some(100.0), 100));
         put_mill(&with, at([2.0, 0.0]), "Ground", &[building(at([2.0, 0.0])), wall(-2, at([-14.0, 9.0]), at([14.0, 9.0]))]);
         for c in [a, other] {
             let [gone, there] = [&with, &without].map(|r| Folders::read(r, c.parent(object::LIST_LEVEL)).unwrap());
@@ -903,6 +919,61 @@ mod tests {
         for r in [with, without] {
             std::fs::remove_dir_all(r).unwrap();
         }
+    }
+
+    /// Where the brick of a landmark's foot has no ground nothing stands there: what it would stand for in the brick beside
+    /// it stays.
+    #[test]
+    fn a_house_stays_for_a_landmark_without_ground() {
+        use crate::landmarks::tests::{building, put_mill};
+        use m7_osm_format::Line;
+        let (a, m, (x, _)) = (crate::made::cell(), crate::made::middle(crate::made::cell()), east_line());
+        let at = |p: [f64; 2]| [x + p[0] - m[0], p[1]];
+        let cm = |p: [f64; 2]| [x + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32);
+        for (name, ground, left) in [("foot-on-ground", true, 0), ("foot-on-none", false, 1)] {
+            let house = Line { id: 7, pts: [[-12.0, -4.0], [-12.0, 4.0], [-4.0, 4.0], [-4.0, -4.0]].map(cm).to_vec(), ..Default::default() };
+            let maps = [Map { houses: vec![house], ..Default::default() }, Map::default()];
+            let root = two_bricks(name, maps, |c, _| (ground || c == a).then_some(100.0), 100);
+            put_mill(&root, at([6.0, 0.0]), "Ground", &[building(at([-8.0, 0.0]))]);
+            let f = Folders::read(&root, a.parent(object::LIST_LEVEL)).unwrap();
+            assert_eq!(f.brick(a).unwrap().unwrap().buildings.len(), left, "{name}");
+            assert_eq!(f.landmarks().unwrap().told.len(), usize::from(ground), "{name}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    /// A long wall on ground that climbs is hit alike wherever the line between two bricks crosses it, as far as the brick
+    /// of its foot knows the ground (64 m past its own): what lies under it there is left out, no more and no less. Past
+    /// that a piece that may be under the ground stays.
+    #[test]
+    fn a_wall_over_the_bricks_line_is_hit_as_one_within() {
+        use crate::landmarks::tests::{long_wall, put};
+        use crate::layout::Shape;
+        let (a, m, (x, _)) = (crate::made::cell(), crate::made::middle(crate::made::cell()), east_line());
+        // (how far before the line the foot is; the coarse ground lies 20 m over the measured one)
+        let hit = |before: f64| {
+            let root = two_bricks(&format!("wall-{before}"), [Map::default(), Map::default()], |_, x| Some(110.0 + 0.05 * x), 135);
+            put(&root, [x - before - m[0], 0.0], "Ground", &[], &long_wall());
+            let b = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+            let full = b.full(a).unwrap();
+            let [w] = &full.landmarks[..] else { panic!("{} landmarks", full.landmarks.len()) };
+            let foot = w.at.foot;
+            let of = |o: &crate::layout::Obstacle| {
+                let Shape::Segment { a, b, y, .. } = o.shape else { panic!() };
+                [a[0] - foot[0], a[1] - foot[2], b[0] - foot[0], b[1] - foot[2], y[0] - foot[1], y[1] - foot[1]].map(|v| (v * 20.0).round() as i64)
+            };
+            let all: Vec<_> = w.obstacles.iter().map(of).collect();
+            std::fs::remove_dir_all(root).unwrap();
+            all
+        };
+        let (within, over, far) = (hit(150.0), hit(50.0), hit(1.0));
+        println!("{} obstacles within, {} with its end 49 m over the line, {} with 98 m", within.len(), over.len(), far.len());
+        assert_eq!(over, within);
+        // (what stays there though it lies under the ground is of the last stretch, from 80 m on)
+        let more: Vec<_> = far.iter().filter(|o| !within.contains(o)).collect();
+        assert!(within.iter().all(|o| far.contains(o)), "a hole: {within:?} {far:?}");
+        let out = |x: i64, z: i64| (x as f64).hypot(z as f64) / 20.0;
+        assert!(!more.is_empty() && more.iter().all(|o| out(o[0], o[1]).min(out(o[2], o[3])) > 79.0), "{more:?}");
     }
 
     /// Areas the game has never heard of, in two parts of the earth: the folder alone says what they are

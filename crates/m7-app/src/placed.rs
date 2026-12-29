@@ -211,8 +211,12 @@ const BESIDE: f64 = 0.5;
 
 /// The obstacles without the pieces that lie wholly under the ground: a wall's foot reaches 2 m and more
 /// under it, and what one stretch stands deeper than the next is a piece of its own there. `ground`: its
-/// height at a place of the frame [m above the sea].
-pub(crate) fn over_ground(hit: Vec<Obstacle>, ground: &dyn Fn([f64; 2]) -> f64) -> Vec<Obstacle> {
+/// height at a place of the frame [m above the sea], where that is known. A piece whose ground is not known
+/// all along stays: it is better hit than driven through.
+pub(crate) fn over_ground(
+    hit: Vec<Obstacle>,
+    ground: &dyn Fn([f64; 2]) -> Option<f64>,
+) -> Vec<Obstacle> {
     let lowest = |a: [f64; 2], b: [f64; 2]| {
         let long = (b[0] - a[0]).hypot(b[1] - a[1]);
         let n = (long / BESIDE).ceil().max(1.0) as usize;
@@ -226,7 +230,7 @@ pub(crate) fn over_ground(hit: Vec<Obstacle>, ground: &dyn Fn([f64; 2]) -> f64) 
                 [0.0, BESIDE],
                 [0.0, -BESIDE],
             ]
-            .map(|d| ground([p[0] + d[0], p[1] + d[1]]))
+            .map(|d| ground([p[0] + d[0], p[1] + d[1]]).unwrap_or(f64::NEG_INFINITY))
         };
         along.flat_map(round).fold(f64::INFINITY, f64::min)
     };
@@ -511,6 +515,18 @@ pub(crate) mod tests {
             panic!("not one post")
         };
         assert!(a == b && one(a, [0.17, 0.17]) && (r - 0.17).abs() < 1e-9);
+        // The thickest that is one line: its faces are where they are drawn, its corners rounded by 8 cm.
+        let bench = block([0.0, 2.0], [0.0, 0.4]);
+        let [(a, b, r, _)] = lines(&of_shapes(&[(&bench, 0.0, 0.5)]))[..] else {
+            panic!("not one line")
+        };
+        let out = |p: [f64; 2]| off(p, a, b) - r;
+        for p in [[0.3, 0.0], [1.0, 0.0], [1.7, 0.4], [0.0, 0.2], [2.0, 0.2]] {
+            assert!(out(p).abs() < 1e-9, "{p:?} is {} m off", out(p));
+        }
+        for p in [[0.0, 0.0], [2.0, 0.0], [2.0, 0.4], [0.0, 0.4]] {
+            assert!((0.0..0.083).contains(&out(p)), "{p:?} is {} m off", out(p));
+        }
         let pier = block([0.0, 0.45], [0.0, 0.45]);
         assert_eq!(lines(&of_shapes(&[(&pier, 0.0, 3.0)])).len(), 4);
     }
@@ -602,12 +618,15 @@ pub(crate) mod tests {
             hit.iter().filter_map(of).collect::<Vec<_>>()
         };
         assert_eq!(joint(&hit), [[-2.0, -1.0], [3.0, 5.0]]);
-        let left = over_ground(hit.clone(), &|p| -0.1 * p[0]);
+        let left = over_ground(hit.clone(), &|p| Some(-0.1 * p[0]));
         assert_eq!(joint(&left), [[3.0, 5.0]]);
         assert_eq!(left.len(), hit.len() - 1);
         // Where the ground is lower beside it than that piece's top, the piece shows and stays.
-        let left = over_ground(hit.clone(), &|p| if p[1] < -0.7 { -1.2 } else { 0.0 });
+        let left = over_ground(hit.clone(), &|p| Some(if p[1] < -0.7 { -1.2 } else { 0.0 }));
         assert_eq!(left.len(), hit.len());
+        // So does one whose ground is not known all along: better hit than driven through.
+        let left = over_ground(hit.clone(), &|p| (p[0] < 3.2).then_some(9.0));
+        assert_eq!(joint(&left), [[-2.0, -1.0], [3.0, 5.0]]);
     }
 
     /// Just outside each side of each of the castle's shapes, at every height it has, a car is in

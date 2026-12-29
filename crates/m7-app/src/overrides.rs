@@ -493,6 +493,7 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
     if kept.made.places.unanswered.is_empty() {
         return Ok(kept.made.places.clone());
     }
+    // (those that answered come from the fetcher's cache: the network is asked for the others alone)
     let (mut places, faults) = places_for(GIVEN.get().map(PathBuf::as_path), root);
     if !places.unanswered.is_empty()
         && kept.silent.get_or_insert_with(Instant::now).elapsed() < now.patience
