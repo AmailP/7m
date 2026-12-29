@@ -152,10 +152,40 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
      runs again, until the reviewer has nothing left that must or should be fixed.
   4. Only then, with the latest main merged, run the full round once, on the final code.
      A change to docs alone does not need it.
+  5. When main moves after a round that passed and before the pull request is merged, merge
+     it in. If nothing but docs and the CHANGELOG had a conflict, the round stands, and two
+     things are run on the merge instead: the change's targeted tests, and this list. It
+     holds the long tests GitHub's jobs skip and the ones they compare only roughly, because
+     the exact values are of a Mac with Apple silicon. It is built in release, not `quick`,
+     and its tests take about 3 minutes:
+
+     ```sh
+     export CARGO_BUILD_WARNINGS=deny
+     scripts/slot.py small cargo test --release -p m7-physics --test regression
+     scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -- \
+         cutting_across_the_land the_trial_beside_the_carousel the_bowls_berm_gives_a_car_back \
+         road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines \
+         the_cypress_is_drawn_as_before what_each_car_draws todays_shaping_is_reproduced \
+         one_cars_marks_are_the_same_to_the_bit the_lot_is_the_lot_of_today_to_the_bit \
+         the_files_are_the_export the_shaping_is_calibrated_on_this_cars_full_lock old_jobs_are_forgotten
+     ```
+
+     - GitHub's jobs run the other tests on the same merge. The pull request is merged only
+       when they and this list have passed.
+     - Run the list before the push. After "Update branch" on GitHub the merge is there
+       first: fetch it, run the list on it, and say in the pull request that it is still to
+       pass, then that it did.
+     - Left to the next full round, knowingly: that the web build links (GitHub only checks
+       that it compiles).
+     - The full round is run again when anything but docs and the CHANGELOG had a conflict,
+       when the change itself was altered after the round in more than docs or comments, or
+       when a check here or on GitHub fails; and, with `M7_WORLD` and `VILLAGE_NEAR`, when
+       the change and what main brought both touch the scene or the road view: the tests
+       that read real bricks pass on GitHub without running.
   A failure in the full round is fixed with targeted runs, then the full round is run
   once more. Do not run it earlier "to see", do not run it again after a fix that only
-  touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
-  made once, in an `alone` slot, not repeated in alternation.
+  touched docs or comments, and do not leave it to GitHub's jobs, but for step 5. A timing
+  comparison is made once, in an `alone` slot, not repeated in alternation.
 - **A change is what goes up for review**, not each step of the work. A plan whose steps
   land in one pull request ends each step with the targeted runs above (the step's own
   tests, the self-test against its saved copy when the step shows there) and runs the
@@ -424,7 +454,9 @@ collector's box is ticked when the stage merges.
 What you push must already be finished work: an agent is responsible for what it sends.
 
 - **Tested and working.** The full set of checks above has been run on exactly the code
-  being pushed, and passed. Not an earlier version, not "should still pass".
+  being pushed, and passed. Not an earlier version, not "should still pass". The one
+  exception is a merge of main after the round (step 5 above): say then which commit had
+  the round, what main brought, and what was run on the merge.
 - **Reviewed.** A separate reviewer has read the change, and its findings are fixed or
   listed as open. Report those findings in plain words, without code.
 - **Well made.** No leftovers, no half-finished paths, docs and pictures updated with the
