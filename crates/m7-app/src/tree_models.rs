@@ -7,7 +7,7 @@ use crate::models::{self, ModelFile, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
-pub(crate) const TREES: [&str; 9] = [
+pub(crate) const TREES: [&str; 10] = [
     "cypress",
     "round",
     "olive",
@@ -17,6 +17,7 @@ pub(crate) const TREES: [&str; 9] = [
     "broom",
     "scrub",
     "reeds",
+    "palm",
 ];
 
 /// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
@@ -286,7 +287,7 @@ mod tests {
     /// drawn from their front alone (as the code's leaves are).
     #[test]
     fn each_leaf_is_seen_from_both_sides() {
-        for (key, leaves) in [("reeds", 4)] {
+        for (key, leaves) in [("reeds", 4), ("palm", 21)] {
             let f = file(key);
             for name in ["near", "lighter"] {
                 let n = f.node(name).unwrap();

@@ -37,6 +37,7 @@ says which. The plan is in
 | the flowering broom | [`trees/broom`](trees/broom/README.md) |
 | the scrub | [`trees/scrub`](trees/scrub/README.md) |
 | the reeds | [`trees/reeds`](trees/reeds/README.md) |
+| the palm | [`trees/palm`](trees/palm/README.md) |
 
 ## Card
 
@@ -199,6 +200,7 @@ licence group, the models in its `models/`, the places' files beside that. From 
 | [`broom`](trees/broom/README.md) | the flowering broom | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`scrub`](trees/scrub/README.md) | the scrub | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`reeds`](trees/reeds/README.md) | the reeds | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`palm`](trees/palm/README.md) | the palm | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 
 The licences and the credits: [`LICENCE.md`](LICENCE.md).
 

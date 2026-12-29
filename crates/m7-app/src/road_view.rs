@@ -5755,6 +5755,13 @@ mod tree_model_tests {
         }
     }
 
+    /// The triangles of a tree's foliage (or of its trunk, of this colour), as `triangles`.
+    fn of_colour(b: &MeshBuilder, trunk: [f32; 3], foliage: bool, turn: f32) -> Vec<([Vec3; 3], Vec3)> {
+        let is = |c: &[f32; 4]| c.iter().zip(trunk).all(|(a, b)| (a - b).abs() < 1e-3);
+        let all = triangles(b, turn).into_iter().zip(b.col.chunks_exact(3));
+        all.filter(|(_, c)| is(&c[0]) != foliage).map(|(t, _)| t).collect()
+    }
+
     /// At 2 m the reeds' blades stand on the code's feet and lean as its own do; each has a length of its own in the
     /// range of the code's, which draws one by chance for every blade.
     #[test]
@@ -5783,6 +5790,48 @@ mod tree_model_tests {
                         assert!((u[2].x - tip.x).hypot(u[2].z - tip.z) < 1e-3, "{what}: the tip at {} for {tip}", u[2]);
                         assert!([u[2].y, tip.y].iter().all(|y| (1.6 - 1e-3..=2.0 + 1e-3).contains(y)), "{what}: {} and {}", u[2].y, tip.y);
                     }
+                }
+            }
+        }
+    }
+
+    /// At 8 m the palm's fronds are the code's own to 1 mm, and its trunk goes through the same three points, as thick.
+    /// (Its three sides turn with the tree, which the code's do not, so the trunk's corners are held by their distance from
+    /// the points.) Of a trunk's ends the model has the two that can be seen.
+    #[test]
+    fn the_palm_is_the_codes_shape_at_8_m() {
+        let o = Some(overrides::of(&overrides::tests::assets()));
+        let bark = [0.50, 0.42, 0.32];
+        for low in [false, true] {
+            for k in 0..6 {
+                let what = format!("low {low}, key {k}");
+                let (code, model) = (drawn_as(&None, low, 8, 8.0, k), drawn_as(&o, low, 8, 8.0, k));
+                assert_eq!((code.pos.len(), model.pos.len()), (3 * 66, 3 * 56), "{what}");
+                let back = -6.0 * hash(k as i64, 77);
+                are_the_same(&of_colour(&code, bark, true, 0.0), &of_colour(&model, bark, true, back), &what);
+                let green = |b: &MeshBuilder| *b.col.last().unwrap();
+                let green = [green(&code), *model.col.iter().find(|c| (c[0] - bark[0]).abs() > 1e-3).unwrap()];
+                assert!(green[0].iter().zip(green[1]).all(|(a, b)| (a - b).abs() < 1e-3), "{what}: {green:?}");
+                let twist = 3.0 * hash(k as i64, 77);
+                let lean = Vec3::new(twist.cos(), 0.0, twist.sin()) * 0.48;
+                let (mid, top) = (Vec3::Y * 4.0 + lean * 0.3, Vec3::Y * 8.0 + lean);
+                let on = [(Vec3::ZERO, 0.17), (mid, 0.17), (mid, 0.13), (top, 0.13)];
+                for (b, turn) in [(&code, 0.0), (&model, back)] {
+                    let mut met = [false; 4];
+                    for (t, nor) in of_colour(b, bark, false, turn) {
+                        // (an end looks along the trunk, a side away from its middle)
+                        let of = (t[0] + t[1] + t[2]) / 3.0;
+                        let axis = lean * if of.y < 4.0 { 0.6 * of.y / 8.0 } else { 0.3 + 1.4 * (of.y / 8.0 - 0.5) } + Vec3::Y * of.y;
+                        assert!(nor.y.abs() > 0.9 || nor.dot(of - axis) > 0.0, "{what}: a face of the trunk looks inward at {of}");
+                        for p in t {
+                            let at = on.iter().position(|(c, r)| (p.distance(*c) - r).abs() < 1e-3);
+                            // (the code's ends have a corner in their middle)
+                            let middle = on.iter().any(|(c, _)| p.distance(*c) < 1e-3);
+                            assert!(at.is_some() || middle, "{what}: a corner of the trunk at {p}");
+                            at.into_iter().for_each(|n| met[n] = true);
+                        }
+                    }
+                    assert_eq!(met, [true; 4], "{what}");
                 }
             }
         }
