@@ -7,7 +7,7 @@ use crate::models::{self, ModelFile, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
-pub(crate) const TREES: [&str; 8] = [
+pub(crate) const TREES: [&str; 9] = [
     "cypress",
     "round",
     "olive",
@@ -16,6 +16,7 @@ pub(crate) const TREES: [&str; 8] = [
     "citrus",
     "broom",
     "scrub",
+    "reeds",
 ];
 
 /// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
@@ -276,6 +277,33 @@ mod tests {
                         out < -0.01,
                         "{what}: the trunk's end is {out} from the crown's skin"
                     );
+                }
+            }
+        }
+    }
+
+    /// Of the kinds with leaves: each is there twice in one place, looking either way, since the bricks' pictures are
+    /// drawn from their front alone (as the code's leaves are).
+    #[test]
+    fn each_leaf_is_seen_from_both_sides() {
+        for (key, leaves) in [("reeds", 4)] {
+            let f = file(key);
+            for name in ["near", "lighter"] {
+                let n = f.node(name).unwrap();
+                let all = n.mesh.pos.chunks_exact(3).zip(n.mesh.nor.chunks_exact(3));
+                let faces: Vec<([Vec3; 3], Vec3)> = all
+                    .zip(&n.mesh.material)
+                    .filter(|(_, m)| f.materials[**m].name != "trunk")
+                    .map(|((t, nor), _)| ([t[0].into(), t[1].into(), t[2].into()], nor[0].into()))
+                    .collect();
+                assert_eq!(faces.len(), 2 * leaves, "{key}, {name}");
+                for (t, nor) in &faces {
+                    let behind = |(u, other): &&([Vec3; 3], Vec3)| {
+                        let near = |p: &Vec3| u.iter().any(|q| p.distance(*q) < 1e-6);
+                        nor.dot(*other) < -0.999 && t.iter().all(near)
+                    };
+                    let backs = faces.iter().filter(behind).count();
+                    assert_eq!(backs, 1, "{key}, {name}: the other side of {t:?}");
                 }
             }
         }

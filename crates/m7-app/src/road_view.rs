@@ -5755,6 +5755,39 @@ mod tree_model_tests {
         }
     }
 
+    /// At 2 m the reeds' blades stand on the code's feet and lean as its own do; each has a length of its own in the
+    /// range of the code's, which draws one by chance for every blade.
+    #[test]
+    fn the_reeds_are_the_codes_but_for_the_blades_lengths() {
+        let o = Some(overrides::of(&overrides::tests::assets()));
+        for low in [false, true] {
+            for k in 0..6 {
+                let what = format!("low {low}, key {k}");
+                let (code, model) = (drawn_as(&None, low, 5, 2.0, k), drawn_as(&o, low, 5, 2.0, k));
+                assert!(code.col[0].iter().zip(model.col[0]).all(|(a, b)| (a - b).abs() < 1e-3), "{what}");
+                let (code, model) = (triangles(&code, 0.0), triangles(&model, -6.0 * hash(k as i64, 77)));
+                assert_eq!((code.len(), model.len()), (8, 8), "{what}");
+                // (a blade's highest corner is its tip)
+                let split = |t: &[Vec3; 3]| {
+                    let mut t = *t;
+                    t.sort_by(|a, b| a.y.total_cmp(&b.y));
+                    t
+                };
+                for (t, _) in &code {
+                    let [a, b, tip] = split(t);
+                    let same = |u: &&[Vec3; 3]| [a, b].iter().all(|p| u[..2].iter().any(|q| p.distance(*q) < 1e-3));
+                    let model: Vec<[Vec3; 3]> = model.iter().map(|m| split(&m.0)).collect();
+                    let on: Vec<&[Vec3; 3]> = model.iter().filter(same).collect();
+                    assert_eq!(on.len(), 2, "{what}: a blade's two sides on {a} and {b}");
+                    for u in on {
+                        assert!((u[2].x - tip.x).hypot(u[2].z - tip.z) < 1e-3, "{what}: the tip at {} for {tip}", u[2]);
+                        assert!([u[2].y, tip.y].iter().all(|y| (1.6 - 1e-3..=2.0 + 1e-3).contains(y)), "{what}: {} and {}", u[2].y, tip.y);
+                    }
+                }
+            }
+        }
+    }
+
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
     #[test]
     fn every_other_tree_is_the_codes() {
