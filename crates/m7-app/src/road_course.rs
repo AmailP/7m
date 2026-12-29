@@ -773,6 +773,10 @@ pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
     let find = move || {
         let runs = find_all(&root, &areas, &area, &races, &before, fetched)?;
         let mut all = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+        // (found meanwhile by another who asked: those are the ones there are)
+        if let Some(f) = all.iter().find(|f| f.root == root && f.area == area && Arc::ptr_eq(&f.races, &races)) {
+            return Ok(f.runs.clone());
+        }
         all.push(Found { root, area, races, runs: runs.clone() });
         if all.len() > KEPT {
             all.remove(0);

@@ -739,14 +739,12 @@ impl Editor {
         let e = l.entry();
         crate::races::take_in(ID, Some(l));
         crate::challenge_list::file_moved();
-        let online = sim.world.as_ref().is_some_and(|w| crate::world_fetch::is_fetched(&w.root));
-        match crate::course_run::go(runs, sim, &e) {
-            Err(_) if online => {
-                self.waiting = Some(Waiting { e, until: now + WAIT_BOX, scene: sim.scene_gen, at: sim.ground_place() });
-                Ok(())
-            }
-            done => done,
+        // (The race of an earlier try may still stand on the road: this one is there once it was found itself.)
+        if online(sim) && !stands(runs, sim) {
+            self.waiting = Some(Waiting { e, until: now + WAIT_BOX, scene: sim.scene_gen, at: sim.ground_place() });
+            return Ok(());
         }
+        crate::course_run::go(runs, sim, &e)
     }
 
     /// Goes to the box waited for, once it is there; `Err`: it did not come.
@@ -756,13 +754,23 @@ impl Editor {
         if sim.scene_gen != w.scene || (p[0] - w.at[0]).hypot(p[1] - w.at[1]) > GONE || crate::course_run::scene_held(runs).is_some() {
             return Err("the try is left: the car has gone on".into());
         }
-        let done = crate::course_run::go(runs, sim, &w.e);
-        if done.is_err() && now < w.until {
+        if !stands(runs, sim) && now < w.until {
             self.waiting = Some(w);
             return Ok(());
         }
-        done
+        crate::course_run::go(runs, sim, &w.e)
     }
+}
+
+fn online(sim: &Sim) -> bool {
+    sim.world.as_ref().is_some_and(|w| crate::world_fetch::is_fetched(&w.root))
+}
+
+/// Whether the race being made, as it is now, was found on the ground open and stands on its road.
+fn stands(runs: &crate::course_run::Runs, sim: &Sim) -> bool {
+    let all = sim.world.as_ref().map_or(Vec::new(), |w| crate::road_course::for_world(w));
+    let made = all.iter().find(|r| r.place.key() == ID);
+    made.is_some_and(|m| runs.races.iter().any(|r| Arc::ptr_eq(r, m)))
 }
 
 /// A race tried is no longer one of those there are.
@@ -1231,6 +1239,13 @@ mod tests {
         r.closed(&mut runs, &mut sim, 0.0).unwrap();
         course_run::step_build(&mut runs, &sim);
         assert!(runs.races.len() == 2 && runs.races.iter().all(|r| found.iter().any(|f| Arc::ptr_eq(f, r))));
+        // It stands on its road once the courses are built with it, and not before.
+        crate::races::take_in(ID, Some(r.draft.whole("a try", ID, 600.0).unwrap()));
+        crate::challenge_list::file_moved();
+        assert!(!stands(&runs, &sim));
+        course_run::step_build(&mut runs, &sim);
+        assert!(stands(&runs, &sim));
+        end_try();
         // A box waited for is let go once the car has gone on.
         let e_ = crate::races::races()[0].entry();
         r.waiting = Some(Waiting { e: e_, until: 60.0, scene: sim.scene_gen, at: at(5000.0, 0.0) });
