@@ -5349,6 +5349,12 @@ the embankment stands 1 m or more over the edge; no other retaining wall is plac
 there. A village retaining wall that ends within 12 m of a house standing 4 m or less
 from the road runs on to it and turns in to the footprint. In the gaps under 6 m between two seated houses (up to
 18 m from a road's edge) the ground takes the lower of their road levels.
+In the join of the scene bricks (`join/seat.rs`) a house from an open technical map is seated by the road it faces: one with another road
+between is not its own, and the ground is lowered on the house's side of that road alone. So the bank between two roads at two heights
+stays as measured, and with it the wall that holds it. A house of OpenStreetMap lowers the ground across its street too.
+A house from an open technical map is as high as the median of the lidar's surface in its outline: a flat roof lies at it, a pitched one has its
+eaves half its rise under it. OpenStreetMap's houses go by the 90th percentile. (Mean distance to the surface over 35 such houses of one
+hamlet: 0.76 m with the median, 1.23 m with the 90th percentile; an outline there may hold roofs at several heights.)
 
 Ground beside streets: outside every formation the embankments of the non-street roads
 are applied in priority order, then each street's on top, weighted by distance against

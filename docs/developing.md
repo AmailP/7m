@@ -180,7 +180,7 @@ Workspace:
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
   v12): `cargo run --release -p m7-osm -- OUT_DIR OSM_SOURCES packaging/inputs/osm.txt packaging/inputs/osm-sources.ron packaging/inputs/osm-edits.json [BRICK...]`.
-- `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
+- `crates/m7-open`: the CC Baker, from open elevation data and outlines of houses to the folder `open/`:
   `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron packaging/inputs/open-rules.ron [BRICK...]`.
   `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
   `scripts/fetch-sources.sh sources [AREA]` downloads (930 MB in all; `--list` names the areas, `--check` compares a folder
@@ -197,7 +197,8 @@ Workspace:
   (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
   a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
   says, and the baker stops where neither does. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
-  at the most (32 km by 32 km, as the box round them all). The map never goes into `sources/open/`, nor anything made from it.
+  at the most (32 km by 32 km, as the box round them all). Outlines of houses are text, written by `tools/house-outlines.py ZIP LAYER FIELD
+  "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"). The map never goes into `sources/open/`, nor anything made from it.
   `M7_FOR_OPEN=... cargo test --release -p m7-open --lib -- --ignored every_file` reads a whole folder of heights and
   prints each source's range (2 s).
 - `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
@@ -241,6 +242,9 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
   lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
   where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
+  `houses_on_the_paving_are_listed` of the same tests prints each brick's count of houses, its metres of retaining wall and the houses that
+  reach more than 0.15 m onto the paving (add `--exact --nocapture`). `M7_HOUSES=map` or `open` gives all these tests the map's houses
+  or the open ones everywhere, in place of the common rule.
   `what_the_map_does_not_have_is_listed` of the same tests writes to the file `$M7_UNMAPPED` what the
   lidar shows in the towns and the map does not have, a line each: latitude and longitude, area,
   height, and how even its surface is (a roof's is). In the game trees stand there.
@@ -1842,7 +1846,7 @@ and name models and lists of their own part alone. The example is Arco's,
 | Section | An entry | |
 |---|---|---|
 | `drawn_from` | a sentence | what the file was drawn from; always there |
-| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees (an outline, may be left out) |
+| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees and of an open map's houses (an outline, may be left out) |
 | `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
 | `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |

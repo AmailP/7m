@@ -9,6 +9,8 @@
 //!   ([`Region::stands_for`]).
 //! - **What is kept clear** ([`Region::clear`]): the outlines of the shapes, and a place's own plan. The lidar saw
 //!   what stands there, and the map's outline that told it from a wood is gone.
+//! - **No open house stands in one** ([`Region::shapes`]): the open ground's houses know no landmark either, so the game
+//!   leaves out those a landmark that is there stands on (`join::left_open`).
 
 use crate::landmark_models::{Landmark, LandmarkPart, REACH};
 use crate::layout::Obstacle;
@@ -50,6 +52,8 @@ pub(crate) struct Told {
     pub home: Cell,
     /// Its place's plan, where the place has this part alone: of several no plan says which of them it is.
     plan: Vec<P2>,
+    /// Which of the region's plans is its place's, however many parts that has.
+    place: Option<usize>,
 }
 
 impl Told {
@@ -200,12 +204,13 @@ impl Region {
             for p in &f.places {
                 let name = format!("{file}: {}", p.label);
                 let plan: Vec<P2> = if p.plan.iter().all(here) { p.plan.iter().map(local).collect() } else { Vec::new() };
-                plans.extend((!plan.is_empty()).then(|| plan.clone()));
+                let place = (!plan.is_empty()).then_some(plans.len());
+                plans.extend(place.map(|_| plan.clone()));
                 for part in p.parts.iter().filter(|q| here(&q.at)) {
                     let brick = Cell::of_latlon(part.at[0], part.at[1], crate::world_bricks::BRICK_LEVEL);
                     let level = placed::Part { seat: Seat::Height(0.0), ..part.clone() };
                     let plan = if p.parts.len() == 1 { plan.clone() } else { Vec::new() };
-                    let one = Told { name: name.clone(), part: part.clone(), model: (*of, p.model.clone()), at: stand(&frame, &level, &|_| 0.0), home: brick, plan };
+                    let one = Told { name: name.clone(), part: part.clone(), model: (*of, p.model.clone()), at: stand(&frame, &level, &|_| 0.0), home: brick, plan, place };
                     if brick.parent(home.level) == home && !grounded(brick) {
                         bevy::log::warn!("{}: no ground of the set there: left out, and what it would stand for stays", one.name());
                         lost.push(one);
@@ -284,6 +289,14 @@ impl Region {
         let of = |p: &Vec<P2>| between(b, bounds(p)) == 0.0;
         let solids = self.near(c)?.into_iter().flat_map(|p| p.solids.clone());
         Ok(solids.chain(self.plans.iter().cloned()).filter(of).collect())
+    }
+
+    /// The outlines of what stands in and round brick `c`: the shapes a car hits of each part, and the plan of each place
+    /// that has such a part. (Of all that can reach the brick, wherever they lie: a house of it reaches over its side.)
+    pub fn shapes(&self, c: Cell) -> Result<Vec<Vec<P2>>, String> {
+        let there: Vec<_> = self.near(c)?.into_iter().filter(|p| !p.solids.is_empty()).collect();
+        let plans: BTreeSet<usize> = there.iter().filter_map(|p| self.told[p.told].place).collect();
+        Ok(there.iter().flat_map(|p| &p.solids).chain(plans.iter().map(|i| &self.plans[*i])).cloned().collect())
     }
 
     /// What goes of the map of brick `c`. `raw`: a brick's map as it is read.
@@ -526,6 +539,31 @@ pub(crate) mod tests {
             let mill = r.told.iter().position(|t| t.model.1 == "mill").unwrap();
             *r.planned[mill].lock().unwrap() = Some(None);
             assert_eq!(why(&r, &at).is_some(), stays);
+        }
+    }
+
+    /// No open house stands in the plan of a place, also where it has several parts; where the model cannot be read
+    /// nothing stands there.
+    #[test]
+    fn a_places_plan_counts_with_all_its_parts() {
+        let words = |d: P2| format!("({:.9}, {:.9})", latlon(d)[0], latlon(d)[1]);
+        let parts = [("walls", [0.0, 0.0]), ("barn", [30.0, 0.0])].map(|(n, d)| format!("(node: \"{n}\", at: {}, heading_deg: 0.0)", words(d))).join(", ");
+        let plan = [[-10.0, -10.0], [-10.0, 10.0], [40.0, 10.0], [40.0, -10.0]].map(words).join(", ");
+        let place = format!("(drawn_from: \"a test\", places: [(label: \"a mill and its barn\", model: \"mill\", parts: [{parts}], plan: [{plan}])])");
+        // (the barn is a second part of the mill's model, with the same shape)
+        let mut both = crate::glb::read(&mill());
+        for (of, name) in [("walls", "barn"), ("solid_walls", "solid_barn")] {
+            let n = both.nodes.iter().find(|n| n.name == of).unwrap().clone();
+            both.nodes.push(crate::glb::Node { name: name.into(), ..n });
+        }
+        for (model, there) in [(crate::glb::write(&both), 1), (b"no model".to_vec(), 0)] {
+            let (p, faults, _) = places(vec![(Part::Open, "mill.ron", Some(place.clone().into())), (Part::Open, "models/mill.glb", Some(model))]);
+            let r = Region::of(cell().parent(5), m7_open_format::frame_of(cell()), Arc::new(p), &|_| true);
+            assert!(faults.is_empty(), "{faults:?}");
+            let (m, all) = (middle(cell()), r.shapes(cell()).unwrap());
+            let holds = |d: P2| all.iter().filter(|s| off([m[0] + d[0], m[1] + d[1]], s) == 0.0).count();
+            // (between the two: in the plan alone, and once; at each of them in its shape too)
+            assert_eq!([[15.0, 0.0], [0.0, 0.0], [30.0, 0.0]].map(holds), [there, 2 * there, 2 * there]);
         }
     }
 

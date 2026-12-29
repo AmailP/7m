@@ -11,7 +11,7 @@ set of them has three folders, and may have a fourth, each with its own licence 
   so it is made available under the [Open Database License (ODbL)
   1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may copy, share and adapt it as
   long as you keep its credit and offer any database you derive from it under the same licence.
-- **`open/`**, the ground as measured and what stands on it, under its sources' own licences,
+- **`open/`**, the ground as measured, what stands on it and outlines of houses from an open technical map, under its sources' own licences,
   with nothing from the map in it.
 - **`metadata/`**, what we chose for the game ourselves (where a car starts, where a ground of
   the game's own stands), under the licence of the game's code.
@@ -37,6 +37,10 @@ or passed on.
   <https://siat.provincia.tn.it/geonetwork/> Modified: averaged from 0.5 m onto a 2 m grid,
   small holes filled; the steps in the ground, the heights over it and the flat surfaces
   found in it. And the walls and towers of Arco's castle measured in it, for its model and its place.
+- **The outlines of houses in `open/`, on the coast:** Regione Siciliana - SITR, Carta Tecnica
+  Regionale 1:10.000, 2012-2013, CC BY 4.0. <https://www.sitr.regione.sicilia.it> Modified: the
+  outlines of buildings and huts alone, on whole centimetres, without their courtyards; those in
+  which the lidar shows nothing standing, or of under 1 m², left out.
 - **The ground far round and in the holes of the lidar:** produced using Copernicus WorldDEM-30
   © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
   by the European Union and ESA; all rights reserved. The organisations in charge of the

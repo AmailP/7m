@@ -176,8 +176,14 @@ impl Folders {
         Some((self.osm.get(&(c.id(), osm)).copied().unwrap_or(0), *self.open.get(&(c.id(), open))?))
     }
 
+    /// The ground of brick `c`, without the houses in it that a landmark stands in the place of. Every join asks here, as
+    /// for the map ([`Folders::map`]).
     fn ground(&self, c: Cell) -> Result<Option<Ground>, String> {
-        read(&self.root, &self.open, Open::Ground, c)?.map(|o| Ground::of(&o)).transpose()
+        let mut ground = read(&self.root, &self.open, Open::Ground, c)?.map(|o| Ground::of(&o)).transpose()?;
+        if let Some(g) = ground.as_mut().filter(|g| !g.houses.is_empty()) {
+            join::left_open(&mut g.houses, c, &self.landmarks()?.shapes(c)?, &*self.raw(c)?, &*self.map(c)?);
+        }
+        Ok(ground)
     }
 
     /// The level platforms that come near brick `c`, its own and those of the bricks beside it.
@@ -893,11 +899,19 @@ mod tests {
     /// The made-up brick and the one east of it as a set: their maps, the ground's height by how far a place is to the
     /// east of the line between them (None: a brick without ground), and that of the coarse ground.
     fn two_bricks(name: &str, maps: [Map; 2], h: impl Fn(Cell, f64) -> Option<f64>, coarse: i32) -> PathBuf {
+        two_bricks_with(name, maps, h, coarse, Default::default())
+    }
+
+    /// The same with these houses of an open map in each.
+    fn two_bricks_with(name: &str, maps: [Map; 2], h: impl Fn(Cell, f64) -> Option<f64>, coarse: i32, houses: [Vec<m7_open_format::House>; 2]) -> PathBuf {
         let (a, (x, other)) = (crate::made::cell(), east_line());
         let root = std::env::temp_dir().join(format!("7m-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         m7_osm_format::write([a, other].into_iter().zip(maps).map(|(c, m)| m.object(Osm::Map, c)).collect(), &root).unwrap();
-        let ground = |c: Cell| h(c, 0.0).map(|_| crate::made::ground(c, |p| h(c, p[0] - x), |_| 0.0, |_| None).object(c));
+        let ground = |c: Cell| {
+            let houses = houses[usize::from(c != a)].clone();
+            h(c, 0.0).map(|_| Ground { houses, ..crate::made::ground(c, |p| h(c, p[0] - x), |_| 0.0, |_| None) }.object(c))
+        };
         let nine: BTreeSet<Cell> = [a, other].map(|c| c.parent(m7_osm_format::FAR_LEVEL)).into();
         let far = [a, other].into_iter().chain(nine).map(|c| far_of(c, coarse));
         m7_open_format::write([a, other].into_iter().filter_map(ground).chain(far).collect(), &root).unwrap();
@@ -935,6 +949,60 @@ mod tests {
         }
         for r in [with, without] {
             std::fs::remove_dir_all(r).unwrap();
+        }
+    }
+
+    /// The outline of a house 10 m by 8 about a place of the frame.
+    fn outline(p: [f64; 2]) -> Vec<[i32; 2]> {
+        [[-5.0, -4.0], [-5.0, 4.0], [5.0, 4.0], [5.0, -4.0]].map(|d| [0, 1].map(|k| ((p[k] + d[k]) * 100.0).round() as i32)).to_vec()
+    }
+
+    /// Whether a house of the joined brick stands about a place.
+    fn stands(s: &Scene, p: [f64; 2]) -> bool {
+        let about = |h: &Vec<[f64; 2]>, k: usize| h.iter().any(|q| q[k] < p[k]) && h.iter().any(|q| q[k] > p[k]);
+        s.buildings.iter().any(|b| about(&b.pts, 0) && about(&b.pts, 1))
+    }
+
+    /// Where the map has no house, one of the open map does not stand in a landmark, in none of the two bricks whose line it
+    /// lies over; the one beside it stays. Without the landmark both are there.
+    #[test]
+    fn no_open_house_stands_in_a_landmark() {
+        let (a, m, (x, other)) = (crate::made::cell(), crate::made::middle(crate::made::cell()), east_line());
+        let [on, by] = [[x + 2.0, m[1]], [x + 32.0, m[1]]];
+        let [with, without] = ["open-with", "open-without"].map(|n| {
+            let houses = [on, by].map(|p| m7_open_format::House { up: 60, outline: outline(p) }).to_vec();
+            two_bricks_with(n, Default::default(), |_, _| Some(100.0), 100, [Vec::new(), houses])
+        });
+        crate::landmarks::tests::put_mill(&with, [on[0] - m[0], 0.0], "Ground", &[]);
+        for (root, there) in [(&without, true), (&with, false)] {
+            let f = Folders::read(root, a.parent(object::LIST_LEVEL)).unwrap();
+            let [west, east] = [a, other].map(|c| f.brick(c).unwrap().unwrap());
+            assert_eq!([stands(&west, on), stands(&east, on), stands(&east, by)], [there, there, true]);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    /// Where the only house of the map in a place goes for a landmark, the place stays the map's: no house of the open map
+    /// comes in there, neither in the landmark nor beside it. The next place has its open ones all along.
+    #[test]
+    fn a_place_whose_house_went_for_a_landmark_takes_no_open_ones() {
+        use crate::landmarks::tests::{building, put_mill};
+        let (a, m) = (crate::made::cell(), crate::made::middle(crate::made::cell()));
+        let f = m7_open_format::frame_of(a);
+        let place = |p: [f64; 2]| f.cell(p[0], p[1], join::PLACE);
+        let by = [[60.0, 0.0], [-60.0, 0.0], [0.0, 60.0], [0.0, -60.0]].map(|d| [m[0] + d[0], m[1] + d[1]]).into_iter().find(|p| place(*p) == place(m)).unwrap();
+        let next = [m[0] + 900.0, m[1]];
+        assert!(place(next) != place(m) && f.cell(next[0], next[1], a.level) == a);
+        let [with, without] = ["emptied-with", "emptied-without"].map(|n| {
+            let map = Map { houses: vec![m7_osm_format::Line { id: 7, pts: outline(m), ..Default::default() }], ..Default::default() };
+            let houses = [m, by, next].map(|p| m7_open_format::House { up: 60, outline: outline(p) }).to_vec();
+            two_bricks_with(n, [map, Map::default()], |_, _| Some(100.0), 100, [houses, Vec::new()])
+        });
+        put_mill(&with, [0.0, 0.0], "Ground", &[building([0.0, 0.0])]);
+        for (root, there) in [(&without, true), (&with, false)] {
+            let s = Folders::read(root, a.parent(object::LIST_LEVEL)).unwrap().brick(a).unwrap().unwrap();
+            assert_eq!([m, by, next].map(|p| stands(&s, p)), [there, false, true]);
+            std::fs::remove_dir_all(root).unwrap();
         }
     }
 
