@@ -70,7 +70,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground, what stands on it and open technical maps' houses | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
-| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws every kind of tree, ten, from its model, and the landmarks, which a car hits too | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
+| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws every kind of tree, ten, from its model, the landmarks, which a car hits too, and the ground's colours by area | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
@@ -89,7 +89,7 @@ is baked: the game reads the source files themselves, and reads them again when 
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
 listed; the names, the lists and the checks are `m7_scene::overrides`. The game takes from it the models of the kinds of
 tree, one for each of the ten in `ours/models/`, and the landmarks: their models, the places' files that say where they stand,
-and in `osm/` what of the map goes for them. A place's trees, ground and faces, and a part's `shown: Always`, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
+and in `osm/` what of the map goes for them. Of the same files it takes the ground's colours by area. A place's trees, ground and faces, a kind of ground by area, and a part's `shown: Always`, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
@@ -255,7 +255,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -451,7 +451,12 @@ Points that hold the design together:
   (`road_view::with_overrides`), and `road_view::tree` takes the model of the tree's kind or, without one, builds the
   shape in code. The lot and every picture that is not of a set's bricks never enter that scope. `overrides_watch` looks at
   the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
-  its chunks anew. The bricks stay joined.
+  its chunks anew, each staying until its successor is there. The bricks stay joined.
+- **The ground's colours by area reach the shading by the thread that builds.** `area_look` takes them from the places' files `overrides::Places` has
+  read (`Areas`, the same for every region) and lays them in a region's metres (`AreaLook`). `Bricks::drawing` and `World`'s distant objects are built with it in force for
+  their thread (`road_view::with_area_look`); there a place is asked once (`tint_at`), and `ground_colour` takes the code's colour, which decides, and the one shown. The lot and a scene of no set never enter that scope.
+  Whatever keeps ground that is drawn has the look's stamp: `Bricks`' pictures in their keys, the world's middle and far objects beside them. When
+  `overrides::generation` moves, `WorldView` asks for its chunks again, and `World::renew` has a thread of its own look at the distant ground again, so that no tile waits for it. The main thread asks for that number alone.
 - **Landmark sources are no part of the program.** `models/build.sh` builds
   `models/landmarks/<key>/` into `assets/overrides/open/models/` (sized on a survey) or
   `assets/overrides/ours/models/` (our own work); the places' files lie beside `models/`. The

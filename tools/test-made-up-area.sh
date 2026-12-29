@@ -3,7 +3,8 @@
 # rule files that hold no rule, join both and hold them to expected.json. The first set also gets the
 # village's start (tools/made-up-area/metadata) and the overrides of the repository
 # (assets/overrides) with the area's own among them, a tower in the place of a house
-# (tools/made-up-area/overrides); the second neither, and the game's check passes on both. The programs, the game's reader among
+# (tools/made-up-area/overrides); the second neither, and the game's check passes on both. A copy of the first without the
+# area's colours of the ground (overrides/ours/hill.ron) shows what they alone change. The programs, the game's reader among
 # them, are built first and are the same files for both.
 #
 #   tools/test-made-up-area.sh
@@ -35,8 +36,12 @@ cp -R assets/overrides "$tmp/overrides"
 cp -R "$at/overrides/." "$tmp/overrides"
 "$bin/m7-overrides" list "$tmp/overrides"
 "$bin/m7-overrides" put "$tmp/overrides" "$tmp/told"
-export M7_MADE_UP=$tmp/told M7_MADE_UP_PLAIN=$tmp/plain M7_HOME=$tmp/home
-for set in told plain; do "$bin/7m" --check-bricks "$tmp/$set"; done
+cp -R "$tmp/told" "$tmp/uncoloured"
+rm "$tmp/overrides/ours/hill.ron"
+"$bin/m7-overrides" list "$tmp/overrides"
+"$bin/m7-overrides" put "$tmp/overrides" "$tmp/uncoloured"
+export M7_MADE_UP=$tmp/told M7_MADE_UP_PLAIN=$tmp/plain M7_MADE_UP_UNCOLOURED=$tmp/uncoloured M7_HOME=$tmp/home
+for set in told plain uncoloured; do "$bin/7m" --check-bricks "$tmp/$set"; done
 cargo test --release -p m7-scene --test paving -- --ignored an_area_of_files_alone
-cargo test --release -p m7-app -- --ignored a_place_starts_where_its_file_says a_landmark_stands_in_the_made_up_village
+cargo test --release -p m7-app -- --ignored a_place_starts_where_its_file_says a_landmark_stands_in_the_made_up_village the_made_up_meadow_is_blue
 M7_WORLD=$tmp/told cargo test --release -p m7-app -- --ignored every_selector_of_a_set_finds_its_thing

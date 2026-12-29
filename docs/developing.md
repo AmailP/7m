@@ -277,12 +277,12 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. It takes the models of trees, one for each of the ten kinds, and the landmarks with their places' files ("What stands in a place"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. It takes the models of trees, one for each of the ten kinds, and of the places' files the landmarks ("What stands in a place") and the ground's colours by area ("How the ground looks in an area"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
   other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
   To see a change without copying: `7m --scene world --overrides assets/overrides`. In a folder on this disk (that one, or the set's own) a changed file is read again within a
-  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models: a changed landmark, places' file or file of `osm/` is said once in the log and read at the next start. A zip and an
+  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models and the ground's colours: a changed landmark, a place in a places' file or a file of `osm/` is said once in the log and read at the next start. A zip and an
   address are read once a run.
 - **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
   `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
@@ -1838,8 +1838,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`; `trees`, `ground`, `faces`
-and a part's `shown: Always` are checked and not used yet, which is one line in the log.
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places` and the colours of its `look`; `trees`, `ground`, `faces`,
+a look's kind of ground and a part's `shown: Always` are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
 [`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
@@ -1852,6 +1852,7 @@ and name models and lists of their own part alone. The example is Arco's,
 | `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
 | `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
+| `look` | `label`, `colours`, `fade_m`, `ground`, `outline` | how the ground looks in an area ([below](#how-the-ground-looks-in-an-area)) |
 
 A section may be left out. A file with a fault is not taken at all: each fault is named with its
 entry, and what the RON parser refuses (an unknown field, say) with its line, alone.
@@ -1878,6 +1879,31 @@ brick waits for the models it needs. Over an address, a file that does not answe
 (about 17 s with the pauses between two tries) and left out for that run. To hold a set against the files:
 `M7_WORLD=<bricks> M7_LANDMARKS=$PWD/assets/overrides cargo test --release -p m7-app -- --ignored every_selector_of_a_set`
 tells every point and line that finds nothing.
+
+### How the ground looks in an area
+
+An entry of `look` in a places' file of `open/` or `ours/` gives the ground its colours inside an outline
+([the note](superpowers/specs/2026-12-29-ground-look-design.md); [how they are laid on, and what they cost](design.md#the-grounds-colours-by-area)).
+The example is the Busa's, [`assets/overrides/ours/busa.ron`](../assets/overrides/ours/busa.ron):
+
+| Field | |
+|---|---|
+| `label` | for the reader and the log |
+| `colours` | six hex digits (sRGB) by name: a kind of ground (`sand`, `grass`, `scrub`, `trees`, `rock`, `paved`, `ballast`, `orchard`, `wetland`, `gravel`), `hill`, the green of slopes, or `steep`, the bare earth of steep ground. What is not named keeps its colour |
+| `fade_m` | how far inside the outline the colours are whole, 0 to 2,000 m; 40 where it is left out |
+| `ground` | a kind of ground to lie there, bare or `Paved(Asphalt)`, `Paved(Stone)`, `Paved(Gravel)`: checked, and not used yet |
+| `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across |
+
+An entry has colours, a kind of ground, or both. Where areas lie over each other the smaller has the word. A name given twice is a fault.
+
+To try colours: `7m --scene world --overrides assets/overrides`, and save the file. The ground shown is built again near and far, and
+each part keeps the old colour until its new one is there. A file that does not read keeps what it gave before. An area that lies nowhere in the set, nor beside it, is named in the log once.
+
+Two things to know: a look in a file of `osm/` is not read by this version (an outline drawn on the map would belong there), and a game older than this
+refuses a places' file with a `look` whole, so an area's look is best a file of its own.
+
+`tools/test-made-up-area.sh` holds the made-up area's blue meadow. The timings behind the figures in `design.md` are `what_an_area_costs` (`M7_WORLD`, `M7_AT=45.919,10.885`) and
+`how_long_a_saved_colour_takes` (`M7_LOOK_SET`, a set whose `overrides/` may be written to), both `--ignored`, in an `alone` slot.
 
 ### Landmark model sources
 

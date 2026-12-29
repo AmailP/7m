@@ -346,6 +346,84 @@ struct Readers {
     started: Instant,
 }
 
+/// A chunk shown: its entities, their triangles, and the overrides it was read under (`overrides::generation`): one
+/// read under others stays until it is read again.
+struct Shown {
+    entities: Vec<Entity>,
+    tris: usize,
+    of: u32,
+}
+
+/// A chunk's bricks (`stream::Cut`), with their reference point.
+type Bricks = (crate::stream::Cut, [f64; 3]);
+
+/// The bricks of a chunk near a car: those there, and those read after the overrides changed, which take their place
+/// once all of them are uploaded.
+#[derive(Default)]
+struct NearCut {
+    shown: Option<Bricks>,
+    next: Option<Bricks>,
+    /// The question last asked for it (`CutFor`), and whether its answer is still to come.
+    asked: u32,
+    waits: bool,
+}
+
+impl NearCut {
+    /// Takes an answer. Bricks that are not all uploaded yet are shown by nobody: their successors do not wait for them.
+    fn take(&mut self, bricks: Bricks, commands: &mut Commands) {
+        self.waits = false;
+        let whole = self.shown.as_ref().is_some_and(|b| b.0.shown);
+        let slot = if whole { &mut self.next } else { &mut self.shown };
+        let_go(slot.replace(bricks), commands);
+    }
+
+    /// Uploads what is to be; when the successors are all there, those before them go in the same frame.
+    fn advance(&mut self, commands: &mut Commands, budget: &mut usize, mut spawn: impl FnMut(&mut Commands, [f64; 3], u8, Mesh) -> Vec<Entity>) {
+        let Some((cut, at)) = self.next.as_mut().or(self.shown.as_mut()) else { return };
+        let at = *at;
+        cut.advance(commands, budget, |commands, group, m, _| spawn(commands, at, group, m));
+        if self.next.as_ref().is_some_and(|b| b.0.shown) {
+            let before = std::mem::replace(&mut self.shown, self.next.take());
+            let_go(before, commands);
+        }
+    }
+
+    /// Whether what is shown is what the question `asked` was answered with.
+    fn done(&self, asked: u32) -> bool {
+        self.asked == asked && !self.waits && self.next.is_none() && self.shown.as_ref().is_some_and(|b| b.0.shown)
+    }
+}
+
+fn let_go(bricks: Option<Bricks>, commands: &mut Commands) {
+    for (e, _) in bricks.into_iter().flat_map(|b| b.0.parts) {
+        commands.entity(e).despawn();
+    }
+}
+
+/// A mid object shown.
+struct MidShown {
+    entity: Entity,
+    /// The one it was made of: another in the world's memory is another ground.
+    of: Arc<MeshObject>,
+    /// The chunks it was built without, and where the car was.
+    under: BTreeSet<ChunkKey>,
+    car: [f64; 2],
+}
+
+/// A far object shown, as a mid one: `under`, the mids it was built without.
+struct FarShown {
+    ground: Option<Entity>,
+    lakes: Option<Entity>,
+    of: Arc<MeshObject>,
+    under: BTreeSet<ChunkKey>,
+    car: [f64; 2],
+}
+
+/// Whether what was built of `was`, without what lay over it then, with the car at `car`, is to be built again.
+fn outdated(o: &Arc<MeshObject>, was: &Arc<MeshObject>, under: [&BTreeSet<ChunkKey>; 2], car: [f64; 2], p: [f64; 2]) -> bool {
+    !Arc::ptr_eq(o, was) || under[0] != under[1] || (car[0] - p[0]).hypot(car[1] - p[1]) > REBUILD_MOVED
+}
+
 #[derive(Resource, Default)]
 pub struct WorldView {
     /// The scene, whether its chunks are of the mid geometry, and what is put over its bricks
@@ -353,11 +431,9 @@ pub struct WorldView {
     gen: Option<(u32, bool, u32)>,
     mats: Option<Mats>,
     readers: Option<Readers>,
-    /// Chunks shown: their entities and triangles.
-    chunks: HashMap<ChunkKey, (Vec<Entity>, usize)>,
-    /// The bricks of those near a car (`stream::Cut`; none: asked for), with their reference
-    /// point.
-    cuts: HashMap<ChunkKey, Option<(crate::stream::Cut, [f64; 3])>>,
+    chunks: HashMap<ChunkKey, Shown>,
+    /// The bricks of those near a car.
+    cuts: HashMap<ChunkKey, NearCut>,
     cut_for: Option<CutFor>,
     cuts_asked: u32,
     /// Those that could not be cut, as `failed`.
@@ -371,11 +447,8 @@ pub struct WorldView {
     /// Chunks that could not be read: how often, and when they are asked for again (the
     /// store's pauses, `world_store::retry_wait`).
     failed: HashMap<ChunkKey, (u32, f64)>,
-    /// Mid objects shown: entity, the chunks it was built without, where the car was.
-    mids: HashMap<ChunkKey, (Entity, BTreeSet<ChunkKey>, [f64; 2])>,
-    /// Far objects shown: ground and lakes entities, the mids it was built without, where
-    /// the car was.
-    fars: HashMap<ChunkKey, (Option<Entity>, Option<Entity>, BTreeSet<ChunkKey>, [f64; 2])>,
+    mids: HashMap<ChunkKey, MidShown>,
+    fars: HashMap<ChunkKey, FarShown>,
     /// The sea surface, where the car was when it was built, and the chunks' reach it was
     /// built for.
     sea: Option<(Entity, [f64; 2], f64)>,
@@ -436,6 +509,12 @@ impl WorldView {
     /// How many chunks are shown.
     pub fn shown(&self) -> usize {
         self.chunks.len()
+    }
+
+    /// Whether nothing is asked for or waits to be shown.
+    #[cfg(test)]
+    pub(crate) fn all_shown(&self) -> bool {
+        !self.chunks.is_empty() && self.pending.is_empty() && self.ready.is_empty()
     }
 
     /// Whether chunk `c` is shown.
@@ -514,16 +593,19 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     let kind = kind_of(preset);
     let gen = (sim.0.scene_gen, kind == Kind::ChunkLow, crate::overrides::generation());
     if wv.gen != Some(gen) {
-        if wv.gen.is_some_and(|g| g.0 == gen.0) {
-            // (the same scene at another geometry or with other overrides: the chunks go, the
-            // rest stays)
-            for (_, (es, _)) in wv.chunks.drain() {
-                for e in es {
-                    commands.entity(e).despawn();
-                }
+        if wv.gen.is_some_and(|g| g.0 == gen.0 && g.1 == gen.1) {
+            // (the same scene at the same geometry with other overrides: all that is shown stays, and is
+            // asked for again)
+            wv.cuts_asked += 1;
+            wv.cut_for = wv.cut_for.map(|f| (f.0, wv.cuts_asked));
+            wv.uncut.clear();
+        } else {
+            // (at another geometry: the chunks go, the rest stays)
+            for e in wv.chunks.drain().flat_map(|c| c.1.entities) {
+                commands.entity(e).despawn();
             }
+            wv.cut_for = None;
         }
-        wv.cut_for = None;
         wv.round += 1;
         wv.pending.clear();
         wv.ready.clear();
@@ -567,14 +649,19 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     }
     // The chunks wanted: in reach, listed by their tile (in memory).
     let wanted = wanted(&w, kind, p, load);
+    // (those shown a little beyond it too, where they were read under other overrides)
+    let earlier = |c: &Shown| c.of != gen.2;
+    let cell_of = |k: &ChunkKey| Cell { face: w.face, level: lvl, i: k.0, j: k.1 };
+    let mut beyond: Vec<Cell> = wv.chunks.iter().filter(|c| earlier(c.1)).map(|c| cell_of(c.0)).filter(|c| crate::world_store::dist_to(&w.frame, *c, p) > load).collect();
+    beyond.sort();
     // (A few at a time: a car that jumps is not kept waiting for the ground
     // it has left.)
-    for &c in &wanted {
+    for &c in wanted.iter().chain(&beyond) {
         if wv.pending.len() >= crate::stream::MAX_JOBS {
             break;
         }
         let key = (c.i, c.j);
-        if !wv.chunks.contains_key(&key) && !wv.pending.contains(&key) && wv.failed.get(&key).is_none_or(|f| f.1 <= clock) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
+        if wv.chunks.get(&key).is_none_or(earlier) && !wv.pending.contains(&key) && wv.failed.get(&key).is_none_or(|f| f.1 <= clock) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
             wv.pending.insert(key);
             let _ = readers.jobs.send(Ask::Whole(root.clone(), c, kind, crate::world_bake::build_origin(&w.frame, c), wv.round));
         }
@@ -607,13 +694,20 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             }
             es.push(e.id());
         }
-        wv.chunks.insert((c.i, c.j), (es, n));
+        // (the one it takes the place of goes in the same frame)
+        let before = wv.chunks.insert((c.i, c.j), Shown { entities: es, tris: n, of: gen.2 });
+        for e in before.into_iter().flat_map(|b| b.entities) {
+            commands.entity(e).despawn();
+        }
     }
     // Let go of chunks beyond the unload radius.
     let gone: Vec<ChunkKey> = wv.chunks.keys().copied().filter(|&(i, j)| crate::world_store::dist_to(&w.frame, Cell { face: w.face, level: lvl, i, j }, p) > unload).collect();
     for k in gone {
-        let bricks = wv.cuts.remove(&k).flatten().into_iter().flat_map(|c| c.0.parts).map(|p| p.0);
-        for e in wv.chunks.remove(&k).unwrap().0.into_iter().chain(bricks) {
+        if let Some(c) = wv.cuts.remove(&k) {
+            let_go(c.shown, &mut commands);
+            let_go(c.next, &mut commands);
+        }
+        for e in wv.chunks.remove(&k).unwrap().entities {
             commands.entity(e).despawn();
         }
     }
@@ -623,8 +717,9 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         _ => {
             // (the bricks of another level: what shares a mesh follows its rules)
             wv.cuts_asked += 1;
-            for (e, _) in wv.cuts.drain().filter_map(|c| c.1).flat_map(|c| c.0.parts) {
-                commands.entity(e).despawn();
+            for (_, c) in wv.cuts.drain() {
+                let_go(c.shown, &mut commands);
+                let_go(c.next, &mut commands);
             }
             wv.uncut.clear();
             *wv.cut_for.insert((preset, wv.cuts_asked))
@@ -633,16 +728,20 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     for ((c, _, at, parts), holds) in readers.cuts.lock().unwrap().try_iter().filter(|r| r.0 .1 == cut_for.1) {
         let key = (c.i, c.j);
         match (parts, wv.cuts.get_mut(&key)) {
-            (Ok(parts), Some(slot)) if slot.is_none() => {
+            (Ok(parts), Some(cut)) if cut.waits => {
                 wv.uncut.remove(&key);
-                *slot = Some((crate::stream::Cut { holds, ..crate::stream::Cut::of(parts) }, at));
+                cut.take((crate::stream::Cut { holds, ..crate::stream::Cut::of(parts) }, at), &mut commands);
             }
             (Err(e), _) => {
                 let tries = wv.uncut.get(&key).map_or(0, |f| f.0) + 1;
                 let wait = crate::world_store::retry_wait(tries);
                 warn!("world: {e}: not cut in bricks (try {tries}; again in {wait:.0} s)");
                 wv.uncut.insert(key, (tries, clock + wait));
-                wv.cuts.remove(&key);
+                // (those there stay, and are asked for again as one that has none is)
+                match wv.cuts.get_mut(&key) {
+                    Some(c) if c.shown.is_some() => (c.waits, c.asked) = (false, 0),
+                    _ => _ = wv.cuts.remove(&key),
+                }
             }
             _ => {}
         }
@@ -651,38 +750,41 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     if let Some((near, bricks)) = near.and_then(|n| Some((n, crate::world_bricks::area(&w.root, &w.area)?))) {
         let cars: Vec<[f64; 2]> = views.iter().filter_map(|f| crate::choice::followed(&sim.0, &rewind, f.car)).chain([p]).collect();
         let mut budget = SPAWN_TRIS / 4;
-        let mut asked = wv.cuts.values().filter(|c| c.is_none()).count();
-        let cell = |key: &ChunkKey| Cell { face: w.face, level: lvl, i: key.0, j: key.1 };
-        let far = |key: &ChunkKey| cars.iter().map(|p| crate::world_store::dist_to(&w.frame, cell(key), *p)).fold(f64::INFINITY, f64::min) - near as f64;
+        let mut asked = wv.cuts.values().filter(|c| c.waits && c.asked == cut_for.1).count();
+        let far = |key: &ChunkKey| cars.iter().map(|p| crate::world_store::dist_to(&w.frame, cell_of(key), *p)).fold(f64::INFINITY, f64::min) - near as f64;
         let mut order: Vec<(ChunkKey, f64)> = wv.chunks.keys().map(|k| (*k, far(k))).collect();
         order.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
         for (key, d) in order {
-            let (c, key) = (cell(&key), &key);
-            match wv.cuts.get_mut(key) {
-                Some(Some(_)) if d > crate::stream::CUT_KEPT => {
-                    for (e, _) in wv.cuts.remove(key).flatten().unwrap().0.parts {
-                        commands.entity(e).despawn();
-                    }
-                }
-                Some(Some((cut, r))) => cut.advance(&mut commands, &mut budget, |commands, group, m, _| {
-                    let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(*r), crate::stream::ChunkGroup(group), Visibility::Hidden));
+            let (c, key) = (cell_of(&key), &key);
+            let there = wv.cuts.get(key).is_some_and(|c| c.shown.is_some());
+            if there && d > crate::stream::CUT_KEPT {
+                let c = wv.cuts.remove(key).unwrap();
+                let_go(c.shown, &mut commands);
+                let_go(c.next, &mut commands);
+                continue;
+            }
+            // (not asked for yet; or asked for under other overrides, then those there stay meanwhile)
+            let ask = wv.cuts.get(key).map_or(d <= crate::stream::CUT_AHEAD, |c| c.asked != cut_for.1);
+            if ask && asked < WORKERS && wv.uncut.get(key).is_none_or(|f| clock >= f.1) {
+                asked += 1;
+                let cut = wv.cuts.entry(*key).or_default();
+                (cut.asked, cut.waits) = (cut_for.1, true);
+                let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), cut_for));
+            }
+            if let Some(cut) = wv.cuts.get_mut(key) {
+                cut.advance(&mut commands, &mut budget, |commands, r, group, m| {
+                    let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), crate::stream::ChunkGroup(group), Visibility::Hidden));
                     crate::stream::style_chunk_entity(&mut e, group, preset);
                     vec![e.id()]
-                }),
-                None if asked < WORKERS && d <= crate::stream::CUT_AHEAD && wv.uncut.get(key).is_none_or(|f| clock >= f.1) => {
-                    asked += 1;
-                    wv.cuts.insert(*key, None);
-                    let _ = readers.jobs.send(Ask::Cut(bricks.clone(), c, crate::world_bake::build_origin(&w.frame, c), cut_for));
-                }
-                _ => {}
+                });
             }
-            all_cut &= d > crate::stream::CUT_AHEAD || wv.cuts.get(key).is_some_and(|c| c.as_ref().is_some_and(|c| c.0.shown)) || wv.uncut.get(key).is_some_and(tried_out);
+            all_cut &= d > crate::stream::CUT_AHEAD || wv.cuts.get(key).is_some_and(|c| c.done(cut_for.1)) || wv.uncut.get(key).is_some_and(tried_out);
         }
     }
 
     // Mid objects: shown within `MID_SHOW`, without the patches under a chunk shown.
     let lower = |x: f64, z: f64| ((x - p[0]).powi(2) + (z - p[1]).powi(2)) / (2.0 * EARTH_R);
-    let mids: Vec<Arc<MeshObject>> = w.mids.read().unwrap().values().cloned().collect();
+    let mids: Vec<Arc<MeshObject>> = w.mids.read().unwrap().values().map(|d| d.object.clone()).collect();
     let mut shown_mids = BTreeSet::new();
     for o in &mids {
         let key = (o.cell.i, o.cell.j);
@@ -691,16 +793,12 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         }
         shown_mids.insert(key);
         let under: BTreeSet<ChunkKey> = wv.chunks.keys().copied().filter(|&(i, j)| o.cell.contains(Cell { face: w.face, level: lvl, i, j })).collect();
-        let stale = match wv.mids.get(&key) {
-            None => true,
-            Some((_, u, q)) => *u != under || (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED,
-        };
-        if !stale {
+        if !wv.mids.get(&key).is_none_or(|m| outdated(o, &m.of, [&m.under, &under], m.car, p)) {
             continue;
         }
         let keep = |id: u64| Cell::from_id(id).is_none_or(|c| !under.contains(&(c.i, c.j)));
         let mesh = mesh_of(o, 0, &keep, Some(&lower)).map(|(m, _, bb)| (meshes.add(m), bb));
-        let e = match (wv.mids.get(&key).map(|m| m.0), mesh) {
+        let e = match (wv.mids.get(&key).map(|m| m.entity), mesh) {
             (Some(e), Some((mh, bb))) => {
                 commands.entity(e).insert((Mesh3d(mh), bb, Visibility::Inherited));
                 e
@@ -712,28 +810,25 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             (None, Some((mh, bb))) => commands.spawn((ViewEntity, Rebased, Mesh3d(mh), bb, MeshMaterial3d(mats.ground.clone()), at(o.reference), bevy::light::NotShadowCaster)).id(),
             (None, None) => commands.spawn((ViewEntity, Rebased, MeshMaterial3d(mats.ground.clone()), at(o.reference), Visibility::Hidden, bevy::light::NotShadowCaster)).id(),
         };
-        wv.mids.insert(key, (e, under, p));
+        wv.mids.insert(key, MidShown { entity: e, of: o.clone(), under, car: p });
     }
     let old: Vec<ChunkKey> = wv.mids.keys().copied().filter(|k| !shown_mids.contains(k)).collect();
     for k in old {
-        let (e, _, _) = wv.mids.remove(&k).unwrap();
-        commands.entity(e).despawn();
+        commands.entity(wv.mids.remove(&k).unwrap().entity).despawn();
     }
 
     // Far objects: their patches except those under a mid shown; their lakes.
     let mid_lvl = crate::world_bake::MID_LEVEL;
-    for o in &w.fars {
+    // (a few dozen of them, and no more mids above: handles alone, so that no lock is held while meshes are made)
+    let fars: Vec<Arc<MeshObject>> = w.fars.read().unwrap().iter().map(|d| d.object.clone()).collect();
+    for o in &fars {
         let key = (o.cell.i, o.cell.j);
         let under: BTreeSet<ChunkKey> = wv.mids.keys().copied().filter(|&(i, j)| o.cell.contains(Cell { face: w.face, level: mid_lvl, i, j })).collect();
-        let stale = match wv.fars.get(&key) {
-            None => true,
-            Some((_, _, u, q)) => *u != under || (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED,
-        };
-        if !stale {
+        if !wv.fars.get(&key).is_none_or(|f| outdated(o, &f.of, [&f.under, &under], f.car, p)) {
             continue;
         }
         let keep = |id: u64| Cell::from_id(id).is_none_or(|c| !under.contains(&(c.i, c.j)));
-        let (old_g, old_l) = wv.fars.get(&key).map_or((None, None), |f| (f.0, f.1));
+        let (old_g, old_l) = wv.fars.get(&key).map_or((None, None), |f| (f.ground, f.lakes));
         let g = mesh_of(o, 0, &keep, Some(&lower));
         let ge = match (g, old_g) {
             (Some((m, _, bb)), Some(e)) => {
@@ -756,7 +851,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             (Some((m, _, bb)), None) => Some(commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), bb, MeshMaterial3d(mats.lake.clone()), at(o.reference), bevy::light::NotShadowCaster)).id()),
             (None, e) => e,
         };
-        wv.fars.insert(key, (ge, le, under, p));
+        wv.fars.insert(key, FarShown { ground: ge, lakes: le, of: o.clone(), under, car: p });
     }
 
     // The sea round the car, at the highest level of the far cells within its reach that
@@ -805,7 +900,9 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
 
     // (a chunk that could not be read is waited for while it is still being tried again at
     // the growing pauses, then no longer: it is asked for every `RETRY_EVERY` meanwhile)
-    let waiting = wanted.iter().any(|c| !wv.settled_chunk(&(c.i, c.j))) || sim.0.world_hold || !all_cut || !w.ready_near(p);
+    // (and one read under other overrides while it is read again, near and far)
+    let waits = |k: ChunkKey| !wv.settled_chunk(&k) || wv.chunks.get(&k).is_some_and(earlier) && !wv.given_up(&k);
+    let waiting = wanted.iter().any(|c| waits((c.i, c.j))) || w.renewing() || sim.0.world_hold || !all_cut || !w.ready_near(p);
     SETTLED.store(!waiting, Ordering::Relaxed);
     let now = time.elapsed_secs_f64();
     if now - wv.last_log > 10.0 {
@@ -813,7 +910,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         info!(
             "world view: {} chunks shown ({} triangles), {} waiting; {} mid and {} far objects; {} tiles in memory",
             wv.chunks.len(),
-            wv.chunks.values().map(|c| c.1).sum::<usize>(),
+            wv.chunks.values().map(|c| c.tris).sum::<usize>(),
             wv.pending.len() + wv.ready.len(),
             wv.mids.len(),
             wv.fars.len(),
@@ -909,7 +1006,7 @@ mod tests {
     fn a_chunk_given_up_is_waited_for_no_longer() {
         let mut wv = WorldView::default();
         let (shown, trying, lost) = ((1, 1), (2, 2), (3, 3));
-        wv.chunks.insert(shown, (Vec::new(), 0));
+        wv.chunks.insert(shown, Shown { entities: Vec::new(), tris: 0, of: 0 });
         let tries = crate::world_store::RETRY_WAITS.len() as u32;
         wv.failed.insert(trying, (tries, 0.0));
         wv.failed.insert(lost, (tries + 1, 0.0));
@@ -917,5 +1014,209 @@ mod tests {
         assert!(!wv.settled_chunk(&trying), "still tried again");
         assert!(wv.settled_chunk(&lost), "given up");
         assert!(!wv.settled_chunk(&(4, 4)), "never asked");
+    }
+
+    /// What the views of the bricks and of their landmarks need to be shown.
+    fn seen(w: &mut World, sim: crate::sim::Sim) {
+        w.insert_resource(crate::SimRes(sim));
+        w.init_resource::<Time>();
+        w.init_resource::<Time<Real>>();
+        w.init_resource::<WorldView>();
+        w.init_resource::<crate::landmarks_view::LandmarksView>();
+        w.init_resource::<Assets<Mesh>>();
+        w.init_resource::<Assets<StandardMaterial>>();
+        w.init_resource::<Assets<Image>>();
+        w.init_resource::<crate::setts_view::Look>();
+        w.init_resource::<crate::telemetry::Rewind>();
+    }
+
+    /// How long a saved colour takes to show, near and far: printed, on a quiet machine, at Arco in a set of bricks at
+    /// `M7_LOOK_SET` whose folder `overrides/` may be written to (`ours/busa.ron` is changed and put back).
+    #[test]
+    #[ignore = "a timing: reads and changes a set of bricks: M7_LOOK_SET"]
+    fn how_long_a_saved_colour_takes() {
+        use crate::quality::Preset;
+        let root = std::path::PathBuf::from(std::env::var("M7_LOOK_SET").expect("M7_LOOK_SET"));
+        let file = root.join("overrides/ours/busa.ron");
+        let first = std::fs::read_to_string(&file).unwrap();
+        for (preset, rgb) in [(Preset::Low, "BEBCB5"), (Preset::High, "BEBCB6")] {
+            let _back = crate::quality::here(preset);
+            let mut w = World::new();
+            let mut sim = crate::road_bricks_tests::in_world(&root, None);
+            sim.place(0, "arco").unwrap();
+            crate::lot_brick::tests::settle(&mut sim);
+            let world = sim.world.clone().unwrap();
+            let p = sim.ground_place();
+            let mut layout = world.layout();
+            seen(&mut w, sim);
+            let mut frame = |w: &mut World| {
+                world.pump(p, &mut layout);
+                w.run_system_cached(show).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            };
+            // The seconds until each of these is so: the chunk under the car, those within 200 m, all near ones with their
+            // bricks, and what is seen from far.
+            let mut until = |w: &mut World, t0: Instant| -> [f64; 4] {
+                let mut at = [f64::NAN; 4];
+                while at.iter().any(|t| t.is_nan()) {
+                    assert!(t0.elapsed().as_secs() < 600);
+                    frame(w);
+                    let wv = w.resource::<WorldView>();
+                    let now = wv.gen.map_or(0, |g| g.2);
+                    let within = |r: f64| wv.chunks.iter().filter(|c| crate::world_store::dist_to(&world.frame, Cell { face: world.face, level: crate::world_bake::CHUNK_LEVEL, i: c.0 .0, j: c.0 .1 }, p) <= r).all(|c| c.1.of == now);
+                    let idle = wv.pending.is_empty() && wv.ready.is_empty() && wv.cuts.values().all(|c| c.done(wv.cuts_asked));
+                    let is = [within(0.0), within(200.0), within(1e4) && idle, !world.renewing()];
+                    for (t, _) in at.iter_mut().zip(is).filter(|(t, is)| *is && t.is_nan()) {
+                        *t = t0.elapsed().as_secs_f64();
+                    }
+                }
+                at
+            };
+            until(&mut w, Instant::now());
+            // (the first frames have nothing to wait for: until all that is wanted is there)
+            while !settled() {
+                until(&mut w, Instant::now());
+            }
+            std::fs::write(&file, first.replace("BEBCB4", rgb)).unwrap();
+            let t0 = Instant::now();
+            assert_eq!(crate::overrides::look_again(&root), Ok(true));
+            let read = t0.elapsed().as_secs_f64();
+            let [under, round, near, far] = until(&mut w, t0);
+            println!("{preset:?}: read again in {:.1} ms; the ground under the car after {under:.1} s, within 200 m after {round:.1} s, all of the near ground ({} chunks) after {near:.1} s, the far view after {far:.1} s", read * 1e3, w.resource::<WorldView>().shown());
+        }
+        std::fs::write(&file, first).unwrap();
+    }
+
+    /// Another colour saved while the car stands still: the near ground, whole and in bricks, the middle and the far view have
+    /// it, and in no frame between is anything gone that was shown: each is replaced when the new one is there. A landmark,
+    /// which is shown with its chunk, stays too, the same one. And what takes another's place says which parked cars it
+    /// holds, as that did: one that was pushed away is taken out of it by that (`pushed_view`).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_saved_colour_shows_near_and_far_with_the_car_standing_still() {
+        use crate::overrides_watch::{watch, Watch};
+        use crate::world_bricks::area_look_tests::{all_of, put};
+        use bevy::mesh::VertexAttributeValues;
+        const WAIT_S: u64 = 120;
+        // (`low`, whose chunks near the car are cut in bricks)
+        let _back = crate::quality::here(crate::quality::Preset::Low);
+        let (map, ground) = crate::parking::tests::village();
+        let mut map = crate::world_folders::with_villages(map);
+        // (the first place in the streets where cars are parked, the landmark beside them)
+        let m = crate::made::middle(crate::made::cell());
+        map.places[0].at = [m[0] - 260.0, m[1]].map(|v| (v * 100.0).round() as i32);
+        let root = crate::world_folders::set_of("look-shown", map, ground);
+        crate::landmarks::tests::put_mill(&root, [-340.0, 40.0], "Ground", &[]);
+        put(&root, "all.ron", &all_of("FF0000"));
+        let mut w = World::new();
+        let mut sim = crate::road_bricks_tests::in_world(&root, None);
+        sim.place(0, &crate::world_folders::VILLAGES[0].to_lowercase()).unwrap();
+        crate::lot_brick::tests::settle(&mut sim);
+        let world = sim.world.clone().unwrap();
+        let p = sim.ground_place();
+        let mut layout = world.layout();
+        seen(&mut w, sim);
+        w.init_resource::<Watch>();
+        let mut frame = |w: &mut World| {
+            world.pump(p, &mut layout);
+            w.run_system_cached(show).unwrap();
+            w.run_system_cached(crate::landmarks_view::show).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        // Whether all is shown that is to be, and nothing more is being built.
+        let all_there = |w: &World| {
+            let wv = w.resource::<WorldView>();
+            let now = wv.gen.map_or(0, |g| g.2);
+            let near = !wv.cuts.is_empty() && wv.cuts.values().all(|c| c.done(wv.cuts_asked));
+            near && wv.pending.is_empty() && wv.ready.is_empty() && wv.chunks.values().all(|c| c.of == now)
+        };
+        let until = |w: &mut World, frame: &mut dyn FnMut(&mut World), what: &str, done: &dyn Fn(&mut World) -> bool| {
+            let t0 = std::time::Instant::now();
+            loop {
+                frame(w);
+                if done(w) {
+                    return;
+                }
+                assert!(t0.elapsed().as_secs() < WAIT_S, "{what}");
+            }
+        };
+        // (corners in a shade of red alone, and of blue alone, of an entity that is shown)
+        let tones = |w: &World, e: Entity| -> [usize; 2] {
+            let Some(m) = w.get::<Mesh3d>(e) else { return [0; 2] };
+            let mesh = w.resource::<Assets<Mesh>>().get(&m.0).expect("its mesh");
+            let Some(VertexAttributeValues::Float32x4(c)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { return [0; 2] };
+            [0, 2].map(|k| c.iter().filter(|c| c[k] > 0.8 && (0..3).all(|j| j == k || c[j] == 0.0)).count())
+        };
+        // Everything shown, by what it is: its entities.
+        let shown = |w: &World| -> BTreeMap<String, Vec<Entity>> {
+            let wv = w.resource::<WorldView>();
+            let mut out = BTreeMap::new();
+            for (k, c) in &wv.chunks {
+                out.insert(format!("chunk {k:?}"), c.entities.clone());
+            }
+            for (k, c) in &wv.cuts {
+                if let Some((cut, _)) = c.shown.as_ref().filter(|c| c.0.shown) {
+                    out.insert(format!("bricks of {k:?}"), cut.parts.iter().map(|p| p.0).collect());
+                }
+            }
+            for (k, m) in &wv.mids {
+                out.insert(format!("mid {k:?}"), vec![m.entity]);
+            }
+            for (k, f) in &wv.fars {
+                out.insert(format!("far {k:?}"), f.ground.into_iter().chain(f.lakes).collect());
+            }
+            out
+        };
+        // The parked cars in each of them.
+        let cars = |w: &World| -> BTreeMap<String, Vec<String>> {
+            let of = |es: &[Entity]| {
+                let mut all: Vec<String> = es.iter().filter_map(|e| w.get::<Holds>(*e)).flat_map(|h| &h.0).map(|h| format!("{h:?}")).collect();
+                all.sort();
+                all
+            };
+            shown(w).iter().map(|(k, es)| (k.clone(), of(es))).filter(|c| !c.1.is_empty()).collect()
+        };
+        let mills = |w: &mut World| w.query_filtered::<Entity, With<crate::landmarks_view::LandmarkEntity>>().iter(w).collect::<Vec<_>>();
+        until(&mut w, &mut frame, "the first colour is not all shown", &|w| all_there(w));
+        let (before, mill, parked) = (shown(&w), mills(&mut w), cars(&w));
+        assert!(["chunk", "bricks"].iter().all(|k| parked.keys().any(|n| n.starts_with(k))), "{:?}", parked.keys());
+        assert_eq!(mill.len(), 1);
+        assert!(["chunk", "bricks", "mid", "far"].iter().all(|k| before.keys().any(|n| n.starts_with(k))), "{:?}", before.keys());
+        let entities = |w: &mut World| w.query_filtered::<Entity, With<ViewEntity>>().iter(w).count();
+        let count = entities(&mut w);
+        let total = |w: &World| shown(w).values().flatten().map(|e| tones(w, *e)).fold([0; 2], |s, n| [s[0] + n[0], s[1] + n[1]]);
+        let [red, blue] = total(&w);
+        assert!(red > 10_000 && blue == 0, "{red} and {blue}");
+
+        put(&root, "all.ron", &all_of("0000FF"));
+        w.resource_mut::<Time<Real>>().update_with_duration(std::time::Duration::from_millis(1100));
+        let old = crate::overrides::generation();
+        w.run_system_cached(watch).unwrap();
+        assert!(crate::overrides::generation() > old, "the watch did not take it in");
+        let mut frames = 0;
+        let t0 = Instant::now();
+        loop {
+            frame(&mut w);
+            frames += 1;
+            let now = shown(&w);
+            for (what, es) in &before {
+                let there = now.get(what).unwrap_or_else(|| panic!("{what} is gone in frame {frames}"));
+                assert_eq!(there.is_empty(), es.is_empty(), "{what} in frame {frames}");
+                assert!(there.iter().all(|e| w.get::<Mesh3d>(*e).is_some()), "{what} has nothing to show in frame {frames}");
+            }
+            assert_eq!(mills(&mut w), mill, "the landmark in frame {frames}");
+            if all_there(&w) && !world.renewing() && total(&w)[0] == 0 {
+                break;
+            }
+            assert!(t0.elapsed().as_secs() < WAIT_S, "the second colour is not all shown: {:?}", total(&w));
+        }
+        println!("{frames} frames, {:.2} s", t0.elapsed().as_secs_f64());
+        // (but for the corners with so little of another colour that it rounds to none beside the one and to a step beside
+        // the other: `area_look_tests::one_colour_for_another_changes_nothing_else` holds every one)
+        let blue = total(&w)[1];
+        assert!(blue.abs_diff(red) * 1000 < red, "{red} and {blue}");
+        assert_eq!(entities(&mut w), count, "entities left over");
+        assert!(cars(&w) == parked, "other parked cars than before in what took the place");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

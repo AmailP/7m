@@ -445,23 +445,26 @@ impl Land<'_> {
         let slope = if self.gaps && (sx + sz).is_nan() { 0.0 } else { sx.hypot(sz) as f32 };
         let g = self.road.terrain.grid();
         let cover = &self.road.scene.cover;
-        let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !(self.gaps && g.sample(x, z).is_nan()) {
+        // (the areas at the node itself, for all its footprint)
+        let tint = road_view::tint_at([x, z]);
+        let (base, shown) = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !(self.gaps && g.sample(x, z).is_nan()) {
             let r = c / 3.0;
-            let mut acc = [0f32; 4];
+            let (mut acc, mut seen) = ([0f32; 4], [0f32; 4]);
             for dk in [-1.0, 0.0, 1.0] {
                 for di in [-1.0, 0.0, 1.0] {
-                    let q = road_view::cover_blend(cover, x + di * r, z + dk * r);
+                    let (q, s) = road_view::blends(cover, x + di * r, z + dk * r, &tint);
                     for j in 0..4 {
                         acc[j] += q[j] / 9.0;
+                        seen[j] += s[j] / 9.0;
                     }
                 }
             }
-            acc
+            (acc, seen)
         } else {
-            crate::stream::far_base(x, z, y as f32, slope, c / 3.0)
+            crate::stream::far_base(x, z, y as f32, slope, c / 3.0, &tint)
         };
         let jit = 0.5 + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
-        let col = road_view::hillside_detail(road_view::ground_colour(base, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
+        let col = road_view::hillside_detail(road_view::ground_colour(base, shown, &tint, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
         [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64]
     }
 

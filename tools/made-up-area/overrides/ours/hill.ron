@@ -1,0 +1,17 @@
+// How the ground of the made-up village looks (docs/superpowers/specs/2026-12-29-ground-look-design.md).
+(
+    drawn_from: "Made up for a test.",
+    look: [
+        (
+            label: "the blue meadow",
+            colours: { "grass": "4060B0", "rock": "B04040" },
+            fade_m: 40.0,
+            outline: [
+                (47.2002699, -27.3573875),
+                (47.2002699, -27.3553419),
+                (47.2015292, -27.3553419),
+                (47.2015292, -27.3573875),
+            ],
+        ),
+    ],
+)

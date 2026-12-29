@@ -1148,7 +1148,7 @@ mod tests {
             assert_eq!(two.header(c).unwrap().world.frame, two.header(nine).unwrap().world.frame);
         }
         let w = crate::world_store::World::open(&root, None).unwrap();
-        assert_eq!(w.far_objects().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
+        assert_eq!(w.far_objects().iter().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
         let b = m7_scene::world::grow(f.bbox(brick), 1000.0);
         for o in w.far_objects() {
             let of = o.parts.iter().filter(|p| p.group == 0).flat_map(|p| &p.pos).map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]);

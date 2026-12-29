@@ -237,7 +237,10 @@ def middle(ring):
 # they are where the one comes from a survey and the other from the map.
 TOWER_AT, TOWER_HEADING, TOWER_SIDE, TOWER_HIGH = (146, -17), 30, 4, 9
 TOWER_FOR = 900109
-
+# How the ground looks in an area of its own (docs/superpowers/specs/2026-12-29-ground-look-design.md): a meadow north-west
+# of the crossing, its grass blue as no grass is, whole 40 m inside its outline. The rock's colour goes with it, of
+# which there is none there.
+MEADOW, MEADOW_FADE, MEADOW_COLOURS = box(-215, -60, 30, 170), 40, {"grass": "4060B0", "rock": "B04040"}
 
 text("expected.json", json.dumps({
     "houses": {str(k): {t: v for _, area, tags in AREAS if inside(middle(ring), area) for t, v in tags.items()} for k, ring in HOUSES.items()},
@@ -245,6 +248,7 @@ text("expected.json", json.dumps({
     "start": {"place": "Borgo Inventato", "point": latlon(PLACE_AT), "at": latlon(START), "bearing": BEARING},
     "hamlet": {"place": "Casale Inventato", "at": latlon(HAMLET_START), "bearing": HAMLET_BEARING},
     "landmark": {"node": "walls", "at": latlon(TOWER_AT), "side": TOWER_SIDE, "high": TOWER_HIGH, "for": str(TOWER_FOR)},
+    "meadow": {"south_west": latlon(MEADOW[0]), "north_east": latlon(MEADOW[2]), "fade": MEADOW_FADE, "grass": MEADOW_COLOURS["grass"]},
 }, ensure_ascii=False, indent=1) + "\n")
 # Where the car starts in the village and in the hamlet: chosen for the game, of neither the map nor the heights.
 starts = [
@@ -307,6 +311,23 @@ text("overrides/open/tower.ron", """// What stands in the made-up village (docs/
     ],
 )
 """.format(*latlon(TOWER_AT), TOWER_HEADING))
+corners = ",\n".join("                ({:.7f}, {:.7f})".format(*latlon(p)) for p in MEADOW)
+colours = ", ".join(f'"{k}": "{v}"' for k, v in MEADOW_COLOURS.items())
+text("overrides/ours/hill.ron", f"""// How the ground of the made-up village looks (docs/superpowers/specs/2026-12-29-ground-look-design.md).
+(
+    drawn_from: "Made up for a test.",
+    look: [
+        (
+            label: "the blue meadow",
+            colours: {{ {colours} }},
+            fade_m: {MEADOW_FADE:.1f},
+            outline: [
+{corners},
+            ],
+        ),
+    ],
+)
+""")
 elements("overrides/osm/tower.json", {
     "version": 0.6,
     "generator": "7m rules",
