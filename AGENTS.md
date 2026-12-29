@@ -52,7 +52,7 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   car once as "la Piera, the city car" and then use the name; the game shows the
   name alone. The name without its article is also the car's key (`--car piera`, its
   setups folder, its model file) and its word in the code (`cars/piera.rs`,
-  `CarKind::Piera`, `CarParams::piera()`, `tests/piera.rs`); comments go on saying in
+  `CarKind::Piera`, `tests/piera.rs`), and names its folder `assets/cars/piera/`; comments go on saying in
   English what the car is. The names so far are the table of
   `docs/superpowers/specs/2026-12-19-car-names-design.md`.
 - **Say where every figure comes from.** In the code and the design notes, give each
@@ -180,14 +180,16 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
 
 ## Adding a car
 
-A car is data plus a view. Read `cars/camoscio.rs` and `cars/piera.rs` and their
-tests first and follow them.
+A car is data plus a view. Read `assets/cars/camoscio/car.ron` and `assets/cars/piera/car.ron`,
+`cars/camoscio.rs` and `cars/piera.rs` in the game and the cars' tests first and follow them.
 
-1. **Physics** (`crates/m7-physics`): a new `cars/<name>.rs` with `CarParams::<name>()`,
-   built from published dimensions, masses, gear ratios, brake and tyre sizes. The module
-   header lists every figure with its basis and every simplification. A new suspension or
-   driveline layout is a new kind beside the existing ones (`axle.rs`, `suspension.rs`,
-   `driveline.rs`), inert for the other cars.
+1. **Physics**: a new file `assets/cars/<name>/car.ron`, from published dimensions, masses, gear
+   ratios, brake and tyre sizes. Its head comment says what the car is, the kinds of source
+   and every simplification; every figure has its basis in a comment beside it, a worked-out one
+   its working, which the car's test works out again (`m7_physics::springs` has the formulas).
+   What a player's change moves is a law of the file (`Inflation`, `lever`, `inner_bar`). A new
+   suspension, driveline layout or law is code: a new kind in `m7-physics` beside the existing
+   ones (`axle.rs`, `suspension.rs`, `driveline.rs`, `tyre.rs`), inert for the other cars.
 2. **Its tests** (`tests/<name>.rs`): corner weights and ride height at rest, ride
    frequencies, top speed (limited by power or gearing, or by the rev limit where the
    period figures show that), acceleration, braking, constant-radius limit and understeer
@@ -225,15 +227,15 @@ tests first and follow them.
      tests: their rows are not edited.
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
    follow `cars/camoscio.rs`, and `cars/peperina.rs` for a car with options.
-   - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
+   - `cars/<name>.rs` builds its `CarDef`: names, its file's engines and tyre sets by their keys, contact outline
      and underbody (the outline here, the underbody in its physics; la Scheggia's outline is
      `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the speedometer
      (the rev counter comes from the engine's own limits), the engine voice (pitched from
      the engine's cylinders and firing intervals), the steering-wheel turn, its setups
      folder `setups/<car>/`, its body (`car_view::Body::File`, with its `VehicleKind` if it
-     is a parked kind), its tyre sets and their pressure law (`tuning::PressureLaw`; a car
-     whose pressure does not do what the shared law's text says writes its own pressure
-     tunables with its own text, as la Paciosa does), its own tunables and ranges and the
+     is a parked kind), its pressure tunables (`tuning::pressure_tunables`; a car whose
+     pressure does not do what their text says writes its own with its own text, as la
+     Paciosa does), its own tunables and ranges and the
      common ones it hides (`hidden_tunables`), and its options: one `CarOption` each, with
      its drawer row, command-line flag and key in `car.json`. Where an option lives
      (`Holder`) decides how it behaves: a setting is saved when chosen, a part the car keeps

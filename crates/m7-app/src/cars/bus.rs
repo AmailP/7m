@@ -1,5 +1,5 @@
 //! The bus: the forward-control, rear-engined bus of the early 1960s with a row of side
-//! windows (`m7_physics::cars::bus`), an air-cooled 1.5 litre flat four behind the rear
+//! windows (`assets/cars/bus/car.ron`), an air-cooled 1.5 litre flat four behind the rear
 //! axle, four speeds, swing half-axles with reduction gears in the hubs. Drawn from its
 //! file (`car_view::Body::File`) on the physics' wheels, cabin and all. One engine, one set
 //! of tyres; its one option is its paint.
@@ -12,9 +12,7 @@ use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Sav
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::bus as bu;
 use m7_physics::params::Suspension;
-use m7_physics::CarParams;
 
 mod selftest;
 
@@ -22,11 +20,9 @@ pub static DEF: CarDef = CarDef {
     kind: CarKind::Bus,
     key: "bus",
     label: "il Bus",
-    params: CarParams::bus,
     engines: &[("1.5", "1.5 flat four / 44 PS")],
-    engine: |code| (code == "1.5").then(bu::engine),
+    tyres: &["cross-ply"],
     engine_hint: "\"1.5\", 1.5 flat four / 44 PS",
-    tyre_sets: None,
     shape: |_| shape(),
     // A tall box, 1.94 m to the roof: the chase camera further back and higher than the
     // other cars', looking at the waist, so the road ahead shows over the roof. The
@@ -68,7 +64,7 @@ pub static DEF: CarDef = CarDef {
     paint: None,
     // (The body's wheels are drawn at the physics' 7.00-14: 8 mm more diameter and 28 mm
     // more section than the parked van's.)
-    drawn_tyre: Some(|p| (p.tyre_front.radius as f32, bu::TYRE_WIDTH as f32)),
+    drawn_tyre: Some(|p| (p.tyre_front.radius as f32, TYRE_WIDTH as f32)),
     // (The rear wheels it drives.)
     traction_axle: Axle::Rear,
     tunables,
@@ -127,12 +123,6 @@ pub fn paint_by_name(name: &str) -> Option<usize> {
         .position(|(n, _)| *n == name)
 }
 
-/// The pressure of one of its tyres [bar], from its radial rate (proportional to it:
-/// `m7_physics::cars::bus::k_radial`).
-fn pressure(t: &m7_physics::tyre::TyreParams) -> f64 {
-    t.k_radial / bu::k_radial(1.0)
-}
-
 /// The torsion rate of an axle's springs [Nm/rad per wheel] (0 for another suspension).
 fn torsion_rate(s: &Suspension) -> f64 {
     match s {
@@ -153,7 +143,7 @@ fn set_torsion_rate(s: &mut Suspension, v: f64) {
 /// Its own tunables: its tyre pressures (which set the tyres' radial rates and, in this
 /// car's model, nothing else) and its torsion springs by their rates at the bars.
 fn tunables() -> Vec<crate::tuning::Tunable> {
-    use crate::tuning::{Group, Tunable};
+    use crate::tuning::{pressure_of, Group, Tunable};
     let pressure_desc = "Inflation pressure (the maker's 2.0 front / 2.3 rear in the old gauge unit, 1.96 / 2.26 bar, up to three quarters of the payload; 2.75 bar at the rear fully laden). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the bus sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the maker's pressures and do not follow it.";
     vec![
         Tunable {
@@ -165,8 +155,8 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             min: 1.4,
             max: 3.0,
             desc: pressure_desc,
-            get: |p| pressure(&p.tyre_front),
-            set: |p, v| p.tyre_front.k_radial = bu::k_radial(v),
+            get: |p| pressure_of(&p.tyre_front),
+            set: |p, v| p.tyre_front.inflate(v),
         },
         Tunable {
             name: "tyre.rear.pressure",
@@ -177,8 +167,8 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             min: 1.4,
             max: 3.0,
             desc: pressure_desc,
-            get: |p| pressure(&p.tyre_rear),
-            set: |p, v| p.tyre_rear.k_radial = bu::k_radial(v),
+            get: |p| pressure_of(&p.tyre_rear),
+            set: |p, v| p.tyre_rear.inflate(v),
         },
         Tunable {
             name: "front.torsion_rate",
@@ -227,8 +217,15 @@ const FRONT: f64 = 0.40;
 const ROOF: f64 = 1.94;
 const MODEL_AXLE: f64 = 0.335;
 
+/// Its published length and width, and its tyres' section (7.00-14: 7.00 in) [m].
+#[cfg(test)]
+const LENGTH: f64 = 4.280;
+#[cfg(test)]
+const WIDTH: f64 = 1.750;
+const TYRE_WIDTH: f64 = 7.00 * 0.0254;
+
 /// Its contact outline (`contact`; chassis frame: origin mid-wheelbase), from its physics
-/// (`m7_physics::cars::bus`: wheelbase, tracks, the tyre's radius and section, the loaded
+/// (its file: wheelbase, tracks, the tyre's radius and section, the loaded
 /// wheel centres' heights) and the box above, held against the drawn body
 /// (`tests::outline_is_the_drawn_body`): the body is the whole box from bumper to bumper
 /// (4.28 m), 1.72 m wide, from the sills to the roof, moved by how much the physics' wheel
@@ -242,9 +239,10 @@ const MODEL_AXLE: f64 = 0.335;
 fn shape() -> &'static CarShape {
     static SHAPE: std::sync::OnceLock<CarShape> = std::sync::OnceLock::new();
     SHAPE.get_or_init(|| {
-        let (r, hw) = (bu::TYRE_RADIUS, 0.5 * bu::TYRE_WIDTH);
-        let xa = 0.5 * bu::WHEELBASE;
-        let (tf, tr) = (0.5 * bu::TRACK_FRONT, 0.5 * bu::TRACK_REAR);
+        let p = CarKind::Bus.params();
+        let (r, hw) = (p.tyre_front.radius, 0.5 * TYRE_WIDTH);
+        let xa = 0.5 * p.wheelbase;
+        let (tf, tr) = (0.5 * p.track_front, 0.5 * p.track_rear);
         let lift = lift();
         let (sill, roof) = (SILL + lift, ROOF + lift);
         CarShape {
@@ -275,7 +273,7 @@ fn shape() -> &'static CarShape {
 /// How far the physics' wheel centres at rest sit over the model's [m] (negative: the
 /// driven body stands lower than a parked one, by the tyres' deflection).
 fn lift() -> f64 {
-    0.5 * (bu::wheel_centre_front() + bu::wheel_centre_rear()) - MODEL_AXLE
+    super::wheel_centres(&CarKind::Bus.params()) - MODEL_AXLE
 }
 
 #[cfg(test)]
@@ -308,15 +306,15 @@ mod tests {
         println!("driven bus: x {x:?}, y {y:?}, z {z:?} (with the mirrors {mirrors:?})");
         let body = shape().pieces[0];
         // The model's frame in the chassis frame: its axles on the physics'.
-        let dx = 0.5 * bu::WHEELBASE - sp.axle_x()[0] as f64;
+        let dx = 0.5 * CarKind::Bus.params().wheelbase - sp.axle_x()[0] as f64;
         assert!((body.1 - (x.1 as f64 + dx)).abs() < 0.012, "{body:?}");
         assert!((body.0 - (x.0 as f64 + dx)).abs() < 0.012, "{body:?}");
         let (wider, lower) = (0.015, 0.015);
         assert!((body.3 + wider - z.1 as f64).abs() < 0.005, "{z:?}");
         assert!((body.2 - wider - z.0 as f64).abs() < 0.005, "{z:?}");
         assert!((ROOF - lower - y.1 as f64).abs() < 0.005, "{y:?}");
-        assert!((body.1 - body.0 - bu::LENGTH).abs() < 0.001);
-        assert!((bu::WIDTH - (body.3 - body.2) - 0.03).abs() < 0.001);
+        assert!((body.1 - body.0 - LENGTH).abs() < 0.001);
+        assert!((WIDTH - (body.3 - body.2) - 0.03).abs() < 0.001);
         for w in &shape().pieces[1..] {
             assert!(
                 w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3,
@@ -327,7 +325,7 @@ mod tests {
         let sill = ext(1, &|p| p[0].abs() < 0.9 && p[2].abs() > 0.5).0;
         assert!((SILL - sill as f64).abs() < 1e-3, "{sill}");
         assert!((SILL + lift() - 0.300).abs() < 0.002, "{}", SILL + lift());
-        let car = m7_physics::Car::new(CarParams::bus());
+        let car = m7_physics::Car::new(CarKind::Bus.params());
         let pose = car.chassis_pose();
         let offset = crate::models::own_car(CarKind::Bus).own_frame.y as f64;
         let drawn = pose.translation.vector.y + offset + SILL;

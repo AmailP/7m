@@ -1,10 +1,8 @@
-//! The roadster: the open-wheel roadster (`m7_physics::cars`, `CarParams::scheggia`), the
+//! The roadster: the open-wheel roadster (`assets/cars/scheggia/car.ron`), the
 //! first car, drawn from its file (`car_view::Body::File`). Its setups are the setups folder
 //! itself and its files are written as before there was a second car.
 
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
-use m7_physics::engine::EngineParams;
-use m7_physics::CarParams;
 
 /// Its steering wheel's rotation for the full lock, lock to lock [deg]: about 1.7 turns, the
 /// same as the wheel settings' default (`wheel::WheelSettings`). An assumed figure: no
@@ -15,15 +13,9 @@ pub static DEF: CarDef = CarDef {
     kind: CarKind::Scheggia,
     key: "scheggia",
     label: "la Scheggia",
-    params: CarParams::scheggia,
     engines: &[("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")],
-    engine: |code| match code {
-        "2.0" => Some(EngineParams::i4_2000()),
-        "1.6" => Some(EngineParams::i4_1600()),
-        _ => None,
-    },
+    tyres: &["road-track"],
     engine_hint: "\"2.0\" (2.0 l / 180 bhp) or \"1.6\" (1.6 l / 135 bhp)",
-    tyre_sets: None,
     shape: |_| &crate::contact::SCHEGGIA_SHAPE,
     // Driver's eyes in the right-hand seat, inside the helmet.
     camera: || CarCamera {
@@ -68,7 +60,7 @@ pub static DEF: CarDef = CarDef {
 pub fn keys_base_lock_deg() -> f64 {
     static LOCK: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *LOCK.get_or_init(|| {
-        m7_physics::Car::new(CarParams::scheggia())
+        m7_physics::Car::new(CarKind::Scheggia.params())
             .info()
             .full_lock_deg
             .abs()

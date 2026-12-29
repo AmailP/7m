@@ -2788,6 +2788,7 @@ impl Car {
     pub fn needs_rebuild(&self, p: &CarParams) -> bool {
         let mut probe = p.clone();
         let old = &self.model.p;
+        probe.tyres = old.tyres.clone();
         probe.tyre_front = old.tyre_front.clone();
         probe.tyre_rear = old.tyre_rear.clone();
         probe.front_arb = old.front_arb;
@@ -2818,8 +2819,7 @@ impl Car {
     /// speeds, gear and clutch latch, time; suspension, carcass and modal states are kept as
     /// deviations from the new rest state. On error the car is left unchanged.
     pub fn apply_params(&mut self, p: CarParams) -> Result<(), String> {
-        let dbg = format!("{p:?}");
-        if dbg.contains("NaN") || dbg.contains("inf") {
+        if crate::car_file::has_non_finite(&format!("{p:?}")) {
             return Err("parameters contain a non-finite number".into());
         }
         if p.max_step <= 0.0 || p.gravity <= 0.0 {
@@ -3131,6 +3131,7 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CarFile;
 
     /// Driveline reactions close: the torques the engine unit and the final drive
     /// housings put on the body (or, for a live axle, on the axle) plus the torques on
@@ -3142,11 +3143,11 @@ mod tests {
     #[test]
     fn driveline_reaction_torques_close() {
         let cases: [(&str, CarParams, bool); 4] = [
-            ("il Camoscio, lever out", CarParams::camoscio(), false),
-            ("il Camoscio, lever in", CarParams::camoscio(), true),
-            ("la Scheggia", CarParams::scheggia(), false),
+            ("il Camoscio, lever out", CarFile::of_the_repository("camoscio").params(), false),
+            ("il Camoscio, lever in", CarFile::of_the_repository("camoscio").params(), true),
+            ("la Scheggia", CarFile::of_the_repository("scheggia").params(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
-            ("la Piera", CarParams::piera(), false),
+            ("la Piera", CarFile::of_the_repository("piera").params(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);
@@ -3205,7 +3206,7 @@ mod tests {
     /// stop it was ~10 kJ per wheel.
     #[test]
     fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
-        let car = Car::new(CarParams::scheggia());
+        let car = Car::new(CarFile::of_the_repository("scheggia").params());
         let m = &car.model;
         let x = [0.0; N_X];
         let mut cache = car.cache;

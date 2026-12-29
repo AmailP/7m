@@ -42,7 +42,7 @@ origin: on the ground plane, mid-wheelbase, on the centreline, at design ride he
 ground is a height field (`Terrain`): flat asphalt with raised islands, kerbs, speed bumps
 and a loading platform.
 
-## Vehicle data (la Scheggia: `crates/m7-physics/src/cars/scheggia.rs`)
+## Vehicle data (la Scheggia: `assets/cars/scheggia/car.ron`)
 
 - Wheelbase 2.225 m, track 1.336 m front / 1.316 m rear, tyre radius 0.270 m
   (185/55R13-class front, 215/55R13-class rear).
@@ -62,11 +62,11 @@ and a loading platform.
 Every value that a driver would adjust is a tunable (setup drawer, control channel);
 `crates/m7-app/src/tuning.rs` lists them with ranges.
 
-## Vehicle data (il Camoscio: `crates/m7-physics/src/cars/camoscio.rs`)
+## Vehicle data (il Camoscio: `assets/cars/camoscio/car.ron`)
 
-A small 1980s three-door hatchback with part-time four-wheel drive, `CarParams::
-camoscio()`. The module header lists every figure with the kind of source it comes
-from (owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
+A small 1980s three-door hatchback with part-time four-wheel drive. Its file
+gives every figure with the kind of source it comes from beside it
+(owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
 marked unverified, values derived from hardware dimensions, estimate); the app cannot
 select it yet. Where hardware dimensions are known, the rates are computed from them, not
 fitted: the front coil from wire, diameter and coils (G d⁴ / 8 D³ n, 20.1 kN/m), the rear
@@ -78,8 +78,8 @@ and the lower spring seat from the coil's free length.
 
 - Length 3.390 m, wheelbase 2.170 m, track 1.254 m front / 1.258 m rear, tyres 145 R13
   (radius 0.281 m), ground clearance about 180 mm (sump and differential housing).
-- Tyres: two sets, `TyreSet` in the module, chosen with `params_with_tyres`; `params()`
-  fits `FITTED_TYRES`, the period factory fitment, 145 R13 M+S (mud and snow, block
+- Tyres: two sets, `tyres` in the file; it comes with the first,
+  the period factory fitment, 145 R13 M+S (mud and snow, block
   tread). The alternative is a road-pattern 145/80 R13 radial of the period. No force
   data was found for either; the values are estimates, the curves built from an initial
   slope, a peak friction and the usual Magic Formula shape ranges, not by placing the
@@ -124,11 +124,11 @@ and the lower spring seat from the coil's free length.
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
   figure was found).
 
-## Vehicle data (la Piera: `crates/m7-physics/src/cars/piera.rs`)
+## Vehicle data (la Piera: `assets/cars/piera/car.ron`)
 
-A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version),
-`CarParams::piera()`. The module header lists every figure with the kind of source it
-comes from (specification database or encyclopaedia, parts catalogue, sale listing,
+A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version).
+Its file gives every figure with the kind of source it comes from beside it
+(specification database or encyclopaedia, parts catalogue, sale listing,
 later magazine review, enthusiasts' forum quoting a period road test, workshop figures
 relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
 hardware dimensions were found, so most rates come from assumed hardware sized by a
@@ -178,10 +178,10 @@ figure.
   cylinder, pedal ratio 4.5 (assumed): 382 / 266 Nm per wheel at a 500 N pedal, 59 %
   front (ideal at 0.8 g: 58 %).
 - Tyres: built on their own basis, not scaled from another car's. Reference load 2650 N
-  (load index 62 assumed for a period 125-12). `TyreSet::Radial` (fitted): peak friction
+  (load index 62 assumed for a period 125-12). The radial (fitted): peak friction
   0.88 lateral / 0.92 longitudinal at the reference load, load sensitivity -0.10 (0.94
   at 900 N, 0.85 at 3500 N), cornering coefficient 0.17 per degree at 1.6 bar;
-  `TyreSet::CrossPly`: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
+  the cross-ply: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
   relaxation. With these stiffnesses the lateral peaks fall at about 11 (radial) and 16
   (cross-ply) degrees at the reference load, later than the 6-8 / about 9 degrees a
   reviewer estimated; the stiffness that would give those (0.22-0.28 per degree) is
@@ -190,8 +190,8 @@ figure.
   original); both sets are kept. Pressures 1.2 / 1.6 bar (workshop, relayed). Pressure
   sets the radial rate (proportional), the cornering stiffness (∝ (p / 1.6)^0.4 radial,
   ^0.5 cross-ply; assumed relation of the published order) and rolling resistance
-  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); `piera::params_with` takes
-  other pressures.
+  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); other pressures go by these
+  laws (`tyre::Inflation`).
 - Aero: Cd 0.46 (estimate: no measurement found for this car; the published 0.38 has
   none behind it; period small cars measured 0.45-0.48) × 1.44 m² (the front view's
   sections, 0.82 of width × height).
@@ -213,13 +213,13 @@ the car does not spin; trail braking into the same circle from 60 km/h does not 
 either (sideslip at most 2.6 degrees). No period handling figures were found; these are
 the model's, not validated.
 
-## Vehicle data (la Peperina: `crates/m7-physics/src/cars/peperina.rs`)
+## Vehicle data (la Peperina: `assets/cars/peperina/car.ron`)
 
 A five-door front-drive supermini of about 2000 (the South American market's version with
 the 1.6 litre eight-valve single-cam four), prepared for one-make club circuit racing:
-`CarParams::peperina()` is the race car, `peperina::road_trim()` the road car as
-sold (used by the tests against published road-car figures). The module header lists the
-base car's figures with the kind of source (specification database, launch article,
+her file is the race car; the road car as sold is a file of the tests
+(`crates/m7-physics/tests/data/peperina-road.ron`, held against published road-car figures). The
+file gives the base car's figures with the kind of source (specification database, launch article,
 gearbox ratio guide, forum, derived, estimate, assumed) and states the race preparation as
 our own specification, item by item, each with the club practice it follows. The game
 drives the race car (`--car peperina`, the O cycle, the drawer's Car row); the road
@@ -295,7 +295,7 @@ trim is only for the tests.
   moved with the diameter: estimates on a stated basis (the published laboratory data of
   small racing slicks, their levels moved to tarmac). Pressure acts as
   in la Piera's tyres (radial rate ∝ p on a 0.35 floor for the slick, cornering ∝
-  (p/p_ref)^n, rolling resistance ∝ p^-0.4); `params_with` takes other pressures.
+  (p/p_ref)^n, rolling resistance ∝ p^-0.4); the laws are in the file's `inflation`.
 - Twist-beam rear (`TwistBeam`, below): bushes 450 mm ahead of the wheel centres, the beam
   an inverted channel 100 × 70 × 4 mm (assumed) 150 mm behind them; its torsion rate from
   the section with half the welded ends' full warping restraint, 1.56 kNm/rad (the range
@@ -324,13 +324,13 @@ under 2.3 deg. Trail braking from 100 km/h does not spin; out of a hairpin at fu
 in 2nd the inside front wheel spins up (slip 2.2) while the outside one holds about 2 %
 slip.
 
-## Vehicle data (la Paciosa: `crates/m7-physics/src/cars/paciosa.rs`)
+## Vehicle data (la Paciosa: `assets/cars/paciosa/car.ron`)
 
 A mid-size three-box family saloon of the mid 1970s, an original design inspired by the
 four-door saloons of its period: steel unibody, a 2.3 litre 60-degree pushrod V6 in front,
 a four-speed box, a two-piece propeller shaft (sprung) to a live rear axle on four links
-with the open differential in it (unsprung). `CarParams::paciosa()` is the car with a 75 kg
-driver. The module header lists every figure with the kind of source (specification
+with the open differential in it (unsprung). The file is the car with a 75 kg
+driver, every figure with the kind of source (specification
 database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
 assumed). The game side (`crates/m7-app/src/cars/paciosa.rs`) draws it in the parked
 saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
@@ -492,7 +492,7 @@ propeller shaft's torque reaction loads the left rear wheel 490 N more than the 
 (430 by hand: the shaft torque times the front's share of the roll stiffness, over the
 track).
 
-## Vehicle data (the bus: `crates/m7-physics/src/cars/bus.rs`)
+## Vehicle data (the bus: `assets/cars/bus/car.ron`)
 
 A forward-control bus of the mid 1960s with a row of side windows, an original design
 inspired by the window buses of its period: the cab over the front axle, three benches,
@@ -500,8 +500,8 @@ an air-cooled 1.5 litre flat four behind the rear axle with a four-speed transax
 of it (final drive and open differential bolted to the body), swing half-axles with spur
 reduction gears in the hubs, located by trailing spring plates on transverse torsion
 bars, and at the front two transverse tubes with torsion leaf packs, each carrying a
-trailing arm per side (the twin trailing arms). `CarParams::bus()` is the bus with a 75 kg
-driver. The module header lists every figure with the kind of source (owner's manuals of
+trailing arm per side (the twin trailing arms). The file is the bus with a 75 kg
+driver, every figure with the kind of source (owner's manuals of
 two model years, specification database, reference, parts listing, forum, derived,
 estimate, assumed) and the simplifications. Its game side is described under
 [The bus as drawn](#the-bus-as-drawn).
@@ -662,11 +662,15 @@ units' reaction reaches the flexing frame as a force at the pivot node without i
 (front and rear); the flexing body's energy drift is printed only, as for the other cars
 (it gains up to 64 J now, 542 J with the soft front springs).
 
-## Car description (`params`, `axle`, `driveline`, `cars`)
+## Car description (`params`, `axle`, `driveline`, `car_file`)
 
-A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
-each; `CarParams::scheggia()` is `cars::scheggia::params()`). `Car::new` reads only the
-description, so a new car needs no change to the stepping code. The parts:
+A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
+`Car::new` reads only the description, so a new car needs no change to the stepping code.
+RON gives every figure back to the bit, so the file holds the very figures the physics uses; one
+worked out from others has its working in the comment, and the car's tests work it out again
+with the general formulas (`springs`). What a part's figures follow when a player changes them
+is a law named in the file with its own figures: a tyre's pressure (`tyre::Inflation`), a coil
+spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBar`). The parts:
 
 - **Body** (`Body`): a `FrameDef` (nodes, members, panels, lumped masses: the engine's
   position is its lumped mass, the node pairs for the torsional-stiffness load case),
@@ -783,10 +787,9 @@ A plain trailing arm is a `SemiTrailing` with its axis square to the car.
 
 ### Who is aboard (`occupants`)
 
-Each car's module says which front seats it has (`FRONT_SEATS`; la Peperina by
-trim: its race trim has one) and who sits in it by default (`DEFAULT_OCCUPANTS`: the
-driver alone, on the side the car was modelled for), and builds its parameters for any
-occupants (`CarParams::<car>_for`). The default is the car as it was, to the bit.
+Each car's file says which front seats it has (`seats`; la Peperina's race trim has one) and
+where its driver sits (`driver`: alone by default, on the side the car was modelled for), and
+`CarFile::params_for` builds its parameters for any occupants. The default is the car as it was, to the bit.
 
 - An occupant is 75 kg (`OCCUPANT_KG`; basis: the type-approval rating of the driver and
   of each passenger at the seat's reference point). La Peperina's race driver, with

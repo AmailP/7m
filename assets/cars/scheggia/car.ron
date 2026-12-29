@@ -1,0 +1,559 @@
+// La Scheggia, the lightweight open-wheel roadster: tubular steel spaceframe with riveted aluminium panels,
+// double-wishbone front suspension, de Dion rear axle with the final drive on the body, longitudinal 2.0 l
+// four-cylinder in the front, five-speed gearbox, clutch-type limited-slip differential.
+//
+// She must not change: the tests hold a recorded trace of her, to the bit.
+//
+// Set by hand for the driver alone, and kept for any other occupants: the wheel centres' height and the tyres'
+// reference loads.
+//
+// Metres, kilograms, newtons, seconds unless a line says otherwise. X forward, Y up, Z right, from the ground at
+// mid-wheelbase on the centreline; right-hand points, mirrored for the left.
+(
+    format: 1,
+    physics: (
+        wheelbase: 2.225,
+        track_front: 1.336,
+        track_rear: 1.316,
+        chassis: (
+            // The spaceframe. Nodes of the right side, mirrored; z = 0 is a centre node.
+            nodes: [
+                // Nose frame.
+                ("NB", (1.45, 0.14, 0.225)), // nose bottom
+                ("NT", (1.45, 0.4, 0.2)), // nose top
+                // Front suspension bay: wishbone pivots are frame nodes.
+                ("LF", (1.25, 0.13, 0.225)), // lower wishbone front pivot
+                ("UF", (1.205, 0.37, 0.27)), // upper wishbone front pivot
+                ("RK", (1.23, 0.175, 0.14)), // steering rack mount
+                ("LR", (0.975, 0.13, 0.245)), // lower wishbone rear pivot
+                ("UR", (0.985, 0.37, 0.28)), // upper wishbone rear pivot
+                ("CT", (1.095, 0.5, 0.38)), // front coil-over top mount
+                // Engine bay.
+                ("EB", (0.7, 0.12, 0.33)), // bottom rail
+                ("EM", (0.7, 0.29, 0.33)), // engine mount
+                ("ET", (0.7, 0.48, 0.33)), // top rail
+                // Footwell / scuttle station.
+                ("SB", (0.3, 0.12, 0.48)),
+                ("SM", (0.3, 0.33, 0.49)),
+                ("ST", (0.3, 0.56, 0.49)),
+                ("SH", (0.3, 0.67, 0.25)), // scuttle hoop
+                ("TF", (0.3, 0.12, 0.12)), // tunnel front bottom
+                ("TT", (0.3, 0.42, 0.11)), // tunnel front top (gearbox mount)
+                ("SC", (0.3, 0.7, 0.0)), // scuttle hoop centre
+                // Cockpit.
+                ("CB", (-0.23, 0.12, 0.5)),
+                ("CU", (-0.23, 0.56, 0.5)),
+                ("MB", (-0.23, 0.12, 0.12)), // tunnel mid bottom
+                ("MT", (-0.23, 0.4, 0.11)), // tunnel mid top
+                // Rear bulkhead.
+                ("BB", (-0.75, 0.12, 0.5)),
+                ("BM", (-0.75, 0.32, 0.5)), // radius arm front pivot
+                ("BT", (-0.75, 0.58, 0.5)),
+                ("AB", (-0.75, 0.12, 0.15)), // A-frame front pivot
+                ("AT", (-0.75, 0.42, 0.13)),
+                ("BC", (-0.75, 0.58, 0.0)), // rear bulkhead top centre
+                // Roll hoop.
+                ("HT", (-0.8, 1.05, 0.4)),
+                // Rear suspension bay.
+                ("QB", (-1.12, 0.18, 0.43)),
+                ("QT", (-1.12, 0.6, 0.46)), // rear coil-over top mount
+                ("D1", (-0.95, 0.18, 0.15)), // diff mount front
+                ("D2", (-1.25, 0.36, 0.15)), // diff mount rear
+                ("ZB", (-1.25, 0.2, 0.43)), // rear end bottom
+                ("ZT", (-1.25, 0.56, 0.43)), // rear end top
+            ],
+            members: [
+                // Nose.
+                Pair("NB", "NT", Secondary),
+                Pair("NB", "LF", Main),
+                Pair("NT", "UF", Main),
+                Pair("NB", "UF", Secondary),
+                Cross("NB", "NB", Main),
+                Cross("NT", "NT", Secondary),
+                // Front suspension bay.
+                Pair("LF", "UF", Secondary),
+                Pair("LF", "LR", Main),
+                Pair("UF", "UR", Main),
+                Pair("LR", "UR", Secondary),
+                Pair("LF", "UR", Secondary),
+                Pair("UF", "CT", Secondary),
+                Pair("UR", "CT", Secondary),
+                Pair("RK", "LF", Secondary),
+                Pair("RK", "NB", Secondary),
+                Cross("RK", "RK", Secondary),
+                Cross("UF", "UF", Secondary),
+                Cross("LR", "LR", Main),
+                Cross("CT", "CT", Secondary),
+                // Engine bay.
+                Pair("LR", "EB", Main),
+                Pair("UR", "ET", Main),
+                Pair("EB", "EM", Secondary),
+                Pair("EM", "ET", Secondary),
+                Pair("LR", "EM", Secondary),
+                Pair("UR", "EM", Secondary),
+                Pair("CT", "ET", Secondary),
+                // Footwell to scuttle.
+                Pair("EB", "SB", Main),
+                Pair("ET", "ST", Main),
+                Pair("EM", "SM", Secondary),
+                Pair("SB", "SM", Secondary),
+                Pair("SM", "ST", Secondary),
+                Pair("EB", "SM", Secondary),
+                Pair("EM", "ST", Secondary),
+                Pair("EB", "TF", Secondary),
+                Pair("ET", "TT", Secondary),
+                // Scuttle station.
+                Pair("SB", "TF", Main),
+                Pair("TF", "TT", Secondary),
+                Pair("ST", "SH", Secondary),
+                Pair("SH", "SC", Secondary),
+                Pair("SH", "TT", Secondary),
+                Cross("TF", "TF", Main),
+                Cross("TT", "TT", Secondary),
+                // Cockpit sides.
+                Pair("SB", "CB", Main),
+                Pair("CB", "BB", Main),
+                Pair("ST", "CU", Main),
+                Pair("CU", "BT", Main),
+                Pair("CB", "CU", Secondary),
+                // Transmission tunnel.
+                Pair("TF", "MB", Main),
+                Pair("MB", "AB", Main),
+                Pair("TT", "MT", Secondary),
+                Pair("MT", "AT", Secondary),
+                Pair("MB", "MT", Secondary),
+                Pair("TF", "MT", Secondary),
+                Pair("MB", "AT", Secondary),
+                Pair("CB", "MB", Secondary),
+                // Rear bulkhead.
+                Pair("BB", "BM", Main),
+                Pair("BM", "BT", Main),
+                Pair("BB", "AB", Main),
+                Pair("AB", "AT", Secondary),
+                Pair("BT", "BC", Main),
+                Pair("BM", "AT", Secondary),
+                Pair("AT", "BC", Secondary),
+                Cross("AB", "AB", Main),
+                // Roll hoop.
+                Pair("BT", "HT", Main),
+                Cross("HT", "HT", Main),
+                Pair("HT", "QT", Secondary),
+                // Rear suspension bay.
+                Pair("BB", "QB", Main),
+                Pair("BT", "QT", Main),
+                Pair("BM", "QB", Secondary),
+                Pair("BM", "QT", Secondary),
+                Pair("QB", "QT", Secondary),
+                Pair("QB", "ZB", Main),
+                Pair("QT", "ZT", Main),
+                Pair("ZB", "ZT", Secondary),
+                Pair("QB", "ZT", Secondary),
+                Pair("AB", "D1", Secondary),
+                Pair("D1", "QB", Secondary),
+                Pair("D2", "ZB", Secondary),
+                Pair("D2", "ZT", Secondary),
+                Pair("D1", "D2", Secondary),
+                Pair("AT", "D2", Secondary),
+                Pair("AB", "QB", Secondary),
+                Cross("D1", "D1", Secondary),
+                Cross("D2", "D2", Secondary),
+                Cross("ZB", "ZB", Main),
+                Cross("ZT", "ZT", Main),
+                Cross("QT", "QT", Secondary),
+            ],
+            // Riveted aluminium panels.
+            panels: [
+                ("SB", "CB", "CU", "ST"), // cockpit side, front
+                ("CB", "BB", "BT", "CU"), // cockpit side, rear
+                ("SB", "TF", "MB", "CB"), // floor, front
+                ("CB", "MB", "AB", "BB"), // floor, rear
+                ("TF", "MB", "MT", "TT"), // tunnel side, front
+                ("MB", "AB", "AT", "MT"), // tunnel side, rear
+                ("BM", "AT", "BC", "BT"), // rear bulkhead, upper
+                ("EB", "SB", "SM", "EM"), // footwell outer side
+                ("BB", "QB", "QT", "BT"), // rear side, front
+                ("QB", "ZB", "ZT", "QT"), // rear side, rear
+            ],
+            sections: (
+                steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0), // E, G [Pa], density [kg/m3] of steel
+                panel_material: (e: 70000000000.0, g: 26000000000.0, rho: 2700.0), // aluminium
+                main_size: 0.0254, // main rails: 25.4 mm square tube
+                main_wall: 0.0016,
+                secondary_size: 0.019, // secondary tubes and diagonals: 19 mm round tube
+                secondary_wall: 0.0016,
+                panel_thickness: 0.001, // sheet
+            ),
+            // Lumped masses [kg].
+            masses: [
+                // Engine and gearbox (130 kg) on the engine mounts, the gearbox/tunnel mount and the front of the
+                // sump.
+                Both("EM", 56.0, "engine"),
+                Both("ET", 30.0, "engine (head, cams, inlet)"),
+                Both("TT", 36.0, "gearbox"),
+                Both("LR", 8.0, "engine front"),
+                Driver,
+                Both("D1", 12.0, "differential"),
+                Both("D2", 13.0, "differential"),
+                Both("QB", 8.0, "fuel"),
+                Both("ZB", 8.0, "fuel"),
+                Both("QT", 5.0, "fuel"),
+                Both("ZT", 5.0, "fuel"),
+                Both("ZT", 10.0, "battery"),
+                Both("NB", 6.0, "radiator"),
+                Both("NT", 6.0, "radiator"),
+                // Body, trim and ancillaries.
+                Both("NT", 8.0, "nose cone, lights"),
+                Both("CT", 8.0, "front wings, bonnet"),
+                Both("ET", 12.0, "bonnet, intake, ancillaries"),
+                Both("EB", 8.0, "exhaust manifold, alternator"),
+                Both("SH", 14.0, "dash, instruments, screen"),
+                Both("ST", 14.0, "screen frame, wiring"),
+                Both("SM", 8.0, "pedal box, master cylinders"),
+                Both("TF", 6.0, "propshaft, gear linkage"),
+                Both("CB", 8.0, "seats, exhaust"),
+                Both("BB", 12.0, "seats, harness"),
+                Both("CU", 10.0, "side screens, trim"),
+                Both("BT", 12.0, "hood, trim"),
+                Both("HT", 8.0, "roll-bar padding, belts"),
+                Both("QT", 18.0, "rear wings, lights"),
+                Both("ZT", 22.0, "rear body, spare"),
+                Both("D2", 8.0, "half-shafts (inboard)"),
+                Both("SM", 6.0, "exhaust silencer"),
+                Both("UF", 4.0, "coolant header, horns, brake lines"),
+                Both("NT", 2.0, "number plate, grille"),
+                Both("ET", 6.0, "air box, wiring loom"),
+                Both("LR", 2.0, "oil and coolant pipework"),
+            ],
+            // Driver (75 kg), right-hand drive: the seat is between the right side and the tunnel.
+            driver: (
+                seat: Right,
+                label: "driver",
+                on: [
+                    At("CB_r", 6.0),
+                    At("MB_r", 6.0),
+                    At("BB_r", 6.0),
+                    At("AB_r", 6.0),
+                    At("BM_r", 12.0),
+                    At("AT_r", 12.0),
+                    At("BT_r", 10.0),
+                    At("CU_r", 9.0),
+                    At("MT_r", 4.0),
+                    At("HT_r", 4.0),
+                ],
+            ),
+            seats: [Left, Right],
+            twist_nodes: ("CT", "QT"),
+            contact: (
+                // The lowest frame nodes (bottom rails, nose, differential mounts) and the sump/bellhousing; and the
+                // upper frame (front and scuttle tops, cockpit top rails, roll hoop, rear tops), on which a car on
+                // its side or roof rests (without them it would sink to its wheels).
+                points: [
+                    ("NB", 0.0),
+                    ("LF", 0.0),
+                    ("EB", 0.0),
+                    ("SB", 0.0),
+                    ("CB", 0.0),
+                    ("BB", 0.0),
+                    ("AB", 0.0),
+                    ("TF", -0.035), // the sump/bellhousing, about 35 mm below the bottom rails
+                    ("MB", 0.0),
+                    ("D1", -0.04),
+                    ("CT", 0.0),
+                    ("SH", 0.0),
+                    ("ST", 0.0),
+                    ("CU", 0.0),
+                    ("BT", 0.0),
+                    ("HT", 0.0),
+                    ("QT", 0.0),
+                    ("ZT", 0.0),
+                ],
+                // No points on the outer skin. Measured from our mesh of the car (over 3000 directions the skin
+                // vertex furthest past the points above and the tyres): the nose cone's tip stands 34.5 cm past them,
+                // the bodywork's top corner over the front suspension 20.4 cm, the tail 16.4 cm, the rear wings 16.2
+                // cm on the car's side. Points at the first two were tried: each touches the ground in the recorded
+                // trace's tumble and changes it, which must not change.
+                skin: [],
+                k: 300000.0,
+                c: 3000.0,
+                mu: 0.5,
+                v0: 0.05,
+                // Without the limit a tumbling car landing on a few nodes put 300 kN into the linear modal frame: 77
+                // deg of frame twist, the suspension pickups carried with it and the linkage driven past its
+                // kinematic limit with the coil-overs barely moved.
+                max: 20000.0,
+            ),
+        ),
+        front: (
+            suspension: DoubleWishbone(
+                wheel_centre: (1.1125, 0.262, 0.668), // height: tyre radius less the static deflection (about 8 mm)
+                lower_ball_joint: (1.1125, 0.135, 0.59),
+                upper_ball_joint: (1.09, 0.395, 0.56),
+                tie_rod_outer: (1.23, 0.18, 0.6),
+                lower_front_node: "LF",
+                lower_rear_node: "LR",
+                upper_front_node: "UF",
+                upper_rear_node: "UR",
+                rack_node: "RK",
+                tie_rod_inner_offset: (0.0, -0.004, 0.12),
+                coilover_node: "CT",
+                coilover_second: None,
+                mass: 22.0,
+                cg: (1.1125, 0.255, 0.64),
+                inertia: (0.35, 0.35, 0.1),
+            ),
+            static_camber_deg: -1.7,
+            static_toe_in_deg: 0.0,
+            springs: (
+                rate: 21000.0,
+                bump_damping: 2000.0,
+                rebound_damping: 3800.0,
+                bump_gap: 0.04,
+                bump_rate: 150000.0,
+                droop_gap: 0.06,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+            anti_roll_bar: 4000.0,
+        ),
+        rear: (
+            suspension: DeDion(
+                wheel_centre: (-1.1125, 0.262, 0.658), // height as the front's
+                a_frame_apex: (-1.15, 0.17, 0.0),
+                a_frame_node: "AB",
+                radius_arm_body: (-1.1125, 0.33, 0.56),
+                radius_arm_node: "BM",
+                coilover_body: (-1.135, 0.3, 0.53),
+                coilover_node: "QT",
+                mass: 62.0,
+                cg: (-1.105, 0.255, 0.0),
+                inertia: (18.0, 18.5, 1.5),
+            ),
+            static_camber_deg: -0.6,
+            static_toe_in_deg: 0.05,
+            springs: (
+                rate: 33000.0,
+                bump_damping: 1800.0,
+                rebound_damping: 3300.0,
+                bump_gap: 0.045,
+                bump_rate: 150000.0,
+                droop_gap: 0.07,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+        ),
+        tyres: [
+            (
+                key: "road-track",
+                name: "185/55 R13, 215/55 R13 semi-slick",
+                // Road-legal track-day semi-slick, 185/55 R13.
+                front: (
+                    radius: 0.27,
+                    k_radial: 200000.0,
+                    c_radial: 250.0,
+                    fz0: 1600.0,
+                    cx: 1.35,
+                    mux: 1.38,
+                    mux_load: -0.12,
+                    ex: -0.1,
+                    kx: 28.0,
+                    kx_load: -0.1,
+                    cy: 1.55,
+                    muy: 1.36,
+                    muy_load: -0.134,
+                    ey: 0.2,
+                    ky1: 28.2,
+                    ky2: 1.7,
+                    camber_thrust: 0.8,
+                    muy_camber: 3.0,
+                    rbx1: 18.0,
+                    rbx2: 9.8,
+                    rcx1: 1.0,
+                    rby1: 9.5,
+                    rby2: 11.5,
+                    rcy1: 1.0,
+                    trail0: 0.035,
+                    trail_b: 8.0,
+                    rolling_resistance: 0.013,
+                    carcass_kx: 330000.0,
+                    carcass_ky: 85000.0,
+                    carcass_dx: 1500.0,
+                    carcass_dy: 700.0,
+                    v_low: 0.01,
+                    width: 0.185,
+                    // A semi-slick: a few shallow grooves, about 10 % void (track-day semi-slicks 5-15 %; estimate);
+                    // the rest slides rubber on soil.
+                    tread_soil: 0.1,
+                ),
+                // The same semi-slick, 215/55 R13: wider, higher nominal load and cornering stiffness.
+                rear: (
+                    radius: 0.27,
+                    k_radial: 200000.0,
+                    c_radial: 250.0,
+                    fz0: 2100.0,
+                    cx: 1.35,
+                    mux: 1.4,
+                    mux_load: -0.12,
+                    ex: -0.1,
+                    kx: 29.0,
+                    kx_load: -0.1,
+                    cy: 1.55,
+                    muy: 1.38,
+                    muy_load: -0.134,
+                    ey: 0.2,
+                    ky1: 31.0,
+                    ky2: 1.7,
+                    camber_thrust: 0.8,
+                    muy_camber: 3.0,
+                    rbx1: 18.0,
+                    rbx2: 9.8,
+                    rcx1: 1.0,
+                    rby1: 9.5,
+                    rby2: 11.5,
+                    rcy1: 1.0,
+                    trail0: 0.038,
+                    trail_b: 8.0,
+                    rolling_resistance: 0.013,
+                    carcass_kx: 380000.0,
+                    carcass_ky: 100000.0,
+                    carcass_dx: 1700.0,
+                    carcass_dy: 800.0,
+                    v_low: 0.01,
+                    width: 0.215,
+                    tread_soil: 0.1,
+                ),
+                // 185/55 R13: the carcass bottoms at about 85 % of the section height.
+                rim: (bottoming: 0.085, k: 1000000.0, c: 3000.0, mu: 0.5, max: 50000.0),
+            ),
+        ],
+        engines: [
+            // 2.0 l four-cylinder: about 180 bhp at 7300 rpm, about 194 Nm at 6100 rpm.
+            (
+                id: "2.0",
+                name: "2.0 l / 180 bhp",
+                // Full-load torque (rpm, Nm).
+                wot: [
+                    (0.0, 60.0),
+                    (500.0, 95.0),
+                    (1000.0, 125.0),
+                    (1500.0, 140.0),
+                    (2000.0, 150.0),
+                    (2500.0, 156.0),
+                    (3000.0, 160.0),
+                    (3500.0, 166.0),
+                    (4000.0, 174.0),
+                    (4500.0, 181.0),
+                    (5000.0, 187.0),
+                    (5500.0, 191.0),
+                    (6100.0, 194.0),
+                    (6500.0, 191.0),
+                    (7000.0, 183.0),
+                    (7300.0, 176.5),
+                    (7600.0, 168.0),
+                    (8000.0, 150.0),
+                    (9000.0, 100.0),
+                ],
+                friction: (12.0, 0.025, 2e-5),
+                inertia: 0.15,
+                idle_rpm: 900.0,
+                idle_base: 0.11,
+                idle_gain: 0.6,
+                idle_max: 0.35,
+                limiter_rpm: 7600.0,
+                limiter_band: 100.0,
+                manifold_tau: 0.05,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0], // in-line four with a flat (180 deg) crank: evenly every 180 deg
+            ),
+            // 1.6 l four-cylinder with variable cam timing: about 135 bhp at 6800 rpm, about 165 Nm at 4100 rpm.
+            (
+                id: "1.6",
+                name: "1.6 l / 135 bhp",
+                // Full-load torque (rpm, Nm).
+                wot: [
+                    (0.0, 50.0),
+                    (500.0, 80.0),
+                    (1000.0, 105.0),
+                    (1500.0, 120.0),
+                    (2000.0, 132.0),
+                    (2500.0, 142.0),
+                    (3000.0, 152.0),
+                    (3500.0, 160.0),
+                    (4100.0, 165.0),
+                    (4500.0, 164.0),
+                    (5000.0, 161.0),
+                    (5500.0, 157.0),
+                    (6000.0, 152.0),
+                    (6500.0, 146.0),
+                    (6800.0, 141.5),
+                    (7000.0, 136.0),
+                    (7500.0, 118.0),
+                    (8000.0, 100.0),
+                    (9000.0, 70.0),
+                ],
+                friction: (10.0, 0.022, 1.8e-5),
+                inertia: 0.1,
+                idle_rpm: 900.0,
+                idle_base: 0.11,
+                idle_gain: 0.6,
+                idle_max: 0.35,
+                limiter_rpm: 7100.0,
+                limiter_band: 100.0,
+                manifold_tau: 0.05,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0], // as the 2.0 l
+            ),
+        ],
+        gearbox: (
+            ratios: [3.136, 1.888, 1.33, 1.0, 0.814],
+            reverse: 3.2,
+            final_drive: 3.92,
+            efficiency_indirect: 0.92,
+            efficiency_direct: 0.95,
+            direct_gear: 4,
+            spin_loss: 0.04,
+            clutch_capacity: 300.0,
+            auto_clutch: true,
+            launch_bite_rpm: 1300.0,
+            launch_full_rpm: 3200.0,
+            drive_lo_rpm: 1000.0,
+            drive_hi_rpm: 1500.0,
+            sync_rpm: 100.0,
+            takeup_slip_rpm: 1500.0,
+            lsd_preload: 25.0,
+            lsd_ramp: 0.1,
+            lsd_ramp_coast: 0.1,
+            lsd_viscous: 0.0,
+            lsd_viscous_max: 300.0,
+            constraint_tau: 0.004,
+            upshift_cut: 0.15,
+            downshift_neutral: 0.08,
+            engage_time: 0.2,
+            auto_blip: true,
+            upshift_sync_cut: 0.5,
+            wheel_inertia_front: 0.55,
+            wheel_inertia_rear: 0.75,
+            crash_box: None,
+        ),
+        drive: (
+            crank_axis: (-1.0, -0.0, -0.0),
+            engine_mounts: ["EM_r", "EM_l", "TT_r", "TT_l", "LR_r", "LR_l"],
+            driven_axle: Rear,
+            drive: (
+                diff: ClutchLsd,
+                mount: Body([
+                    "D1_r",
+                    "D1_l",
+                    "D2_r",
+                    "D2_l",
+                ]),
+            ),
+            transfer: None,
+        ),
+        // Per wheel [Nm]. Front share of the total brake torque: 2 front / (2 front + 2 rear) = 0.62.
+        brakes: (front_max: 1100.0, rear_max: 674.0, handbrake_max: 900.0, handbrake_axle: Rear),
+        aero: (rho: 1.225, cda: 0.92, cla_front: 0.1, cla_rear: 0.05, centre_of_pressure: (0.0, 0.45, 0.0)),
+        steering: (rack_travel: 0.05, rack_per_rad: 0.0088, tau: 0.02),
+    ),
+)

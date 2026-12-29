@@ -9,7 +9,7 @@
 #   dimension drawing (read off, not traced): length 3.100, width 1.575,
 #     front overhang 0.450, rear overhang 0.425, wheelbase 2.225, front track 1.336,
 #     scuttle top 0.745 (the drawing's "745": ASSUMED to be the scuttle, the highest fixed panel).
-#   physics (crates/m7-physics/src/cars/scheggia.rs): wheelbase, tracks, frame nodes the skin covers
+#   physics (assets/cars/scheggia/car.ron): wheelbase, tracks, frame nodes the skin covers
 #     (scuttle hoop 0.711, cockpit rails 0.571, rear tops 0.611, nose 0.411, roll hoop 1.061 above ground),
 #     tyre 185/55 R13, radius 0.2725 as drawn, widths 0.19 front and 0.215 rear.
 #   the code-built model (sections every 10 cm): widths of the tub (0.286 at the front axle to 0.52 at the

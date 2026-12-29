@@ -1,15 +1,12 @@
-//! The city car: the small rear-engined city car of the 1960s (`m7_physics::cars::piera`),
+//! The city car: the small rear-engined city car of the 1960s (`assets/cars/piera/car.ron`),
 //! drawn from its file (`car_view::Body::File`) with a fabric roof that opens
 //! (`cloth_roof`). Its options: who changes gear on its gearbox without synchromesh, its
 //! tyres, its paint (one of the period colours) and its roof.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::piera::{self as cc, TyreSet};
-use m7_physics::tyre::TyreParams;
-use m7_physics::CarParams;
 
 mod selftest;
 
@@ -17,16 +14,9 @@ pub static DEF: CarDef = CarDef {
     kind: CarKind::Piera,
     key: "piera",
     label: "la Piera",
-    params: CarParams::piera,
     engines: &[("0.5", "499.5 cc twin / 18 CV")],
-    engine: |code| (code == "0.5").then(m7_physics::cars::piera::engine),
+    tyres: &["radial", "cross-ply"],
     engine_hint: "\"0.5\", 499.5 cc twin / 18 CV",
-    tyre_sets: Some(TyreSets {
-        keys: &["radial", "cross-ply"],
-        name: |i| TyreSet::ALL[i].name(),
-        on: |p| TyreSet::ALL.iter().position(|s| *s == set_of(&p.tyre_front)).unwrap_or(0),
-        fit: fit_tyres,
-    }),
     shape: |_| &SHAPE,
     // A very small car: the chase camera closer and lower. The driver sits on the left,
     // low and close to the screen: the eyes about 1.11 m off the ground under the 1.32 m
@@ -67,7 +57,7 @@ pub static DEF: CarDef = CarDef {
     // (The rear wheels it drives.)
     traction_axle: Axle::Rear,
     // (Its tyre model takes the inflation pressure; its radial rates are the pressures'.)
-    tunables: crate::tuning::pressure_tunables::<Pressure>,
+    tunables: crate::tuning::pressure_tunables,
     // (Its rear springs sit on its swinging arms: the physics does not settle the car on
     // a moved perch there.)
     hidden_tunables: &["rear.perch_offset"],
@@ -209,61 +199,6 @@ pub fn paint_by_name(name: &str) -> Option<usize> {
     crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS]
         .iter()
         .position(|(n, _)| *n == name.trim())
-}
-
-// Its tyres: two sets (`m7_physics::cars::piera::TyreSet`) on one pressure law.
-
-/// The pressure of a tyre [bar], from its radial rate (proportional to it).
-fn pressure(t: &TyreParams) -> f64 {
-    t.k_radial / cc::k_radial(1.0)
-}
-
-/// Which set a tyre is of (the carcass' fore-aft rate tells them apart; no tunable
-/// changes it).
-fn set_of(t: &TyreParams) -> TyreSet {
-    let cross = TyreSet::CrossPly.tyres().0.carcass_kx;
-    if (t.carcass_kx - cross).abs() < 1e-6 * cross {
-        TyreSet::CrossPly
-    } else {
-        TyreSet::Radial
-    }
-}
-
-/// Fit set `i`: every tyre setting of both axles goes to that set's own values at the
-/// present pressures.
-fn fit_tyres(p: &mut CarParams, i: usize) {
-    let (f, r) = TyreSet::ALL[i].tyres_at(pressure(&p.tyre_front), pressure(&p.tyre_rear));
-    p.tyre_front = f;
-    p.tyre_rear = r;
-}
-
-/// Its tyres' pressure law (`tuning::pressure_tunables`).
-struct Pressure;
-
-impl crate::tuning::PressureLaw for Pressure {
-    fn pressure(t: &TyreParams) -> f64 {
-        pressure(t)
-    }
-
-    /// Everything the pressure sets in the tyre's model (radial rate, cornering stiffness
-    /// and the carcass' side rate, rolling resistance) follows by its own law.
-    fn inflate(t: &mut TyreParams, bar: f64) {
-        let old = pressure(t);
-        if old <= 0.0 || bar <= 0.0 {
-            return;
-        }
-        let exponent = match set_of(t) {
-            TyreSet::Radial => 0.4,
-            TyreSet::CrossPly => 0.5,
-        };
-        let k = cc::cornering_pressure_factor(bar, exponent)
-            / cc::cornering_pressure_factor(old, exponent);
-        t.k_radial = cc::k_radial(bar);
-        t.ky1 *= k;
-        t.carcass_ky *= k;
-        t.rolling_resistance *=
-            cc::rolling_resistance_at(1.0, bar) / cc::rolling_resistance_at(1.0, old);
-    }
 }
 
 /// Its contact outline (`contact`; chassis frame: origin mid-wheelbase, the wheelbase 1.84 m, tracks 1.121 /

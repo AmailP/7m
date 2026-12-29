@@ -8,12 +8,12 @@ pub mod handling;
 pub mod knobs;
 
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{Car, CarFile, CarParams, Controls};
 
 pub const DT: f64 = 0.001;
 
 pub fn car() -> Car {
-    Car::new(CarParams::scheggia())
+    Car::new(CarFile::of_the_repository("scheggia").params())
 }
 
 /// Full-throttle acceleration with slip-limited throttle and red-line shifts.

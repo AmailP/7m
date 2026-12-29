@@ -1671,7 +1671,7 @@ fn setups_tab(
     }
     ui.label(egui::RichText::new("Engine").color(DIM));
     ui.horizontal(|ui| {
-        let cur = control::engine_code(&sim.cars[0].car.params().engine);
+        let cur = control::engine_code(&sim.cars[0].car.params().engine).to_string();
         for &(code, text) in kind.engines() {
             if !kind.engine_swap() {
                 // One engine: shown, nothing to choose.
@@ -2938,7 +2938,7 @@ mod tests {
                 "{} step {s}",
                 t.name
             );
-            let d = (t.get)(&CarParams::scheggia());
+            let d = (t.get)(&crate::cars::CarKind::Scheggia.params());
             assert!(nudge(span(t), d, true) > d || d >= t.max, "{}", t.name);
             assert!(nudge(span(t), d, false) < d || d <= t.min, "{}", t.name);
         }

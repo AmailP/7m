@@ -5,7 +5,7 @@
 mod common;
 
 use common::handling::*;
-use m7_physics::CarParams;
+use m7_physics::{CarFile, CarParams};
 use std::time::Instant;
 
 /// Defaults before the coordinator's hand tuning (task C state).
@@ -19,7 +19,7 @@ pub fn old() -> CarParams {
 
 /// The coordinator's defaults at the start of the tuning task (linear pedal map).
 pub fn current() -> CarParams {
-    let mut p = CarParams::scheggia();
+    let mut p = CarFile::of_the_repository("scheggia").params();
     common::knobs::apply_in(&mut p, CURRENT);
     p.engine.throttle_flow_k = 0.0;
     p
@@ -36,7 +36,7 @@ fn main() {
         "current" => current(),
         "pac" => {
             // Combined-slip coefficients of a published MF (PAC2002) car-tyre data set.
-            let mut p = CarParams::scheggia();
+            let mut p = CarFile::of_the_repository("scheggia").params();
             for t in [&mut p.tyre_front, &mut p.tyre_rear] {
                 t.rby1 = 7.1;
                 t.rby2 = 9.2;
@@ -45,7 +45,7 @@ fn main() {
             }
             p
         }
-        _ => CarParams::scheggia(),
+        _ => CarFile::of_the_repository("scheggia").params(),
     };
     let p = match std::env::var("SPEC") {
         Ok(sp) => common::knobs::apply(&p, &sp),

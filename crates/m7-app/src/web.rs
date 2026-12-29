@@ -8,6 +8,7 @@
 //! the game's own words on the page, as on the command line. User files go to the browser's storage (`store`).
 
 use bevy::prelude::*;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 /// Options taken from the page's query string (name, then the command-line flag).
@@ -90,6 +91,29 @@ async fn repaint() {
     let _ = JsFuture::from(promise).await;
 }
 
+/// The cars' files beside the page (`cars/<key>/car.ron`, put there by `web/build.sh`): each
+/// one's name and text, in the cars' order.
+async fn fetch_cars() -> Result<Vec<(String, String)>, String> {
+    let mut cars = Vec::new();
+    for kind in crate::cars::CarKind::ALL {
+        let file = format!("cars/{}/{}", kind.key(), m7_physics::car_file::NAME);
+        cars.push((file.clone(), fetch_text(&file).await.map_err(|e| format!("{file}: {e}"))?));
+    }
+    Ok(cars)
+}
+
+async fn fetch_text(url: &str) -> Result<String, String> {
+    let said = |e: wasm_bindgen::JsValue| format!("{e:?}");
+    let window = web_sys::window().ok_or("no page")?;
+    let answer = JsFuture::from(window.fetch_with_str(url)).await.map_err(said)?;
+    let answer: web_sys::Response = answer.unchecked_into();
+    if !answer.ok() {
+        return Err(format!("the server answers {}", answer.status()));
+    }
+    let text = JsFuture::from(answer.text().map_err(said)?).await.map_err(said)?;
+    text.as_string().ok_or("no text".into())
+}
+
 /// Entry point in the browser: read the options, start the game.
 pub fn start() {
     set_panic_hook();
@@ -100,7 +124,10 @@ pub fn start() {
     wasm_bindgen_futures::spawn_local(async move {
         status("starting...");
         repaint().await;
-        crate::run(args);
+        match fetch_cars().await.and_then(|cars| crate::car_files::install_texts(&cars)) {
+            Ok(()) => crate::run(args),
+            Err(why) => failed(&why),
+        }
     });
 }
 

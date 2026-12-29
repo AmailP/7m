@@ -65,7 +65,7 @@ impl Lab {
             voice.edge,
             voice.hiss,
             voice.pulse,
-            firing_order(sim.cars[0].car.params().engine.firing_deg),
+            firing_order(&sim.cars[0].car.params().engine.firing_deg),
         ];
         for (a, x) in self.ep.voice.iter().zip(w) {
             store(a, x);

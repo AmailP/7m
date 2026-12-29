@@ -2421,7 +2421,7 @@ mod tests {
 
     /// What the player sees of the cup hatchback's body roll and pitch, next to the
     /// physics': the car as `--car peperina` builds it (the same parameters as
-    /// `CarParams::peperina()`, on slicks), steady on the lot's 16 m circle at 0.9 to
+    /// `crate::cars::CarKind::Peperina.params()`, on slicks), steady on the lot's 16 m circle at 0.9 to
     /// 1.2 g with the steering in directly, on the steering keys at speed, and in a stop
     /// from 100 km/h. The drawn body is the chassis (no roll added or doubled); the
     /// numbers are printed (`--nocapture`) for the report.
@@ -2431,7 +2431,7 @@ mod tests {
         {
             let sim = &app.world().resource::<SimRes>().0;
             let built = format!("{:?}", sim.cars[0].car.params());
-            let p = m7_physics::CarParams::peperina();
+            let p = crate::cars::CarKind::Peperina.params();
             assert_eq!(built, format!("{p:?}"), "the app's Peperina is the physics crate's");
             assert_eq!(crate::tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()).map(|t| t.key()), Some("slick"));
         }

@@ -4,7 +4,7 @@
 //! is the mirror image; the race trim refuses a passenger. Every test prints its numbers
 //! (`-- --nocapture`).
 
-use m7_physics::cars::{bus, camoscio, paciosa, peperina, piera, scheggia};
+use m7_physics::car_file::CarFile;
 use m7_physics::frame::{FrameDef, FrameModel};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::occupants::{NoPassengerSeat, OCCUPANT_KG};
@@ -13,21 +13,40 @@ use m7_physics::{Car, CarParams, Controls, Occupants, Seat};
 
 struct Case {
     name: &'static str,
-    default: Occupants,
-    /// The existing constructor and the one that takes occupants.
-    old: fn() -> CarParams,
-    new: fn(Occupants) -> CarParams,
+    file: CarFile,
+}
+
+impl Case {
+    fn of(name: &'static str, key: &str) -> Case {
+        Case { name, file: CarFile::of_the_repository(key) }
+    }
+
+    /// Who sits in front when nothing is said.
+    fn default(&self) -> Occupants {
+        self.file.default_occupants()
+    }
+
+    fn with(&self, occupants: Occupants) -> CarParams {
+        self.file.params_for(occupants).unwrap()
+    }
+}
+
+/// The cup hatchback in its road trim, which only the tests drive.
+fn road_trim() -> CarFile {
+    CarFile::read("peperina-road.ron", include_str!("data/peperina-road.ron")).unwrap()
 }
 
 /// Every car that takes a passenger (the cup hatchback in its road trim).
-const CASES: [Case; 6] = [
-    Case { name: "la Scheggia", default: scheggia::DEFAULT_OCCUPANTS, old: scheggia::params, new: scheggia::params_for },
-    Case { name: "la Piera", default: piera::DEFAULT_OCCUPANTS, old: piera::params, new: piera::params_for },
-    Case { name: "il Camoscio", default: camoscio::DEFAULT_OCCUPANTS, old: camoscio::params, new: camoscio::params_for },
-    Case { name: "la Paciosa", default: paciosa::DEFAULT_OCCUPANTS, old: paciosa::params, new: paciosa::params_for },
-    Case { name: "la Peperina (road)", default: peperina::DEFAULT_OCCUPANTS, old: peperina::road_trim, new: peperina::road_trim_for },
-    Case { name: "bus", default: bus::DEFAULT_OCCUPANTS, old: bus::params, new: bus::params_for },
-];
+fn cases() -> [Case; 6] {
+    [
+        Case::of("la Scheggia", "scheggia"),
+        Case::of("la Piera", "piera"),
+        Case::of("il Camoscio", "camoscio"),
+        Case::of("la Paciosa", "paciosa"),
+        Case { name: "la Peperina (road)", file: road_trim() },
+        Case::of("bus", "bus"),
+    ]
+}
 
 /// Equal to the bit: `{:?}` prints an f64 with the digits that give it back exactly (and
 /// the sign of a zero).
@@ -132,51 +151,20 @@ fn roll_stiffness(car: &Car) -> f64 {
 /// the drivers' rows, written out from the earlier code.
 #[test]
 fn default_occupants_give_the_existing_parameters() {
-    for c in &CASES {
-        assert!(!c.default.passenger, "{}", c.name);
-        let p = (c.new)(c.default);
-        assert_same(&p, &(c.old)(), c.name);
+    let race = Case::of("la Peperina (race)", "peperina");
+    for c in cases().iter().chain([&race]) {
+        assert!(!c.default().passenger, "{}", c.name);
+        let p = c.with(c.default());
+        assert_same(&p, &c.file.params(), c.name);
         assert!(p.body.frame.aboard.is_empty(), "{}", c.name);
-    }
-    assert_eq!(scheggia::DEFAULT_OCCUPANTS.driver, Seat::Right);
-    for d in [piera::DEFAULT_OCCUPANTS, camoscio::DEFAULT_OCCUPANTS, paciosa::DEFAULT_OCCUPANTS, peperina::DEFAULT_OCCUPANTS, bus::DEFAULT_OCCUPANTS] {
-        assert_eq!(d.driver, Seat::Left);
-    }
-    // `CarParams`' own constructors.
-    assert_same(&CarParams::scheggia_for(scheggia::DEFAULT_OCCUPANTS), &CarParams::scheggia(), "la Scheggia");
-    assert_same(&CarParams::piera_for(piera::DEFAULT_OCCUPANTS), &CarParams::piera(), "la Piera");
-    assert_same(&CarParams::camoscio_for(camoscio::DEFAULT_OCCUPANTS), &CarParams::camoscio(), "il Camoscio");
-    assert_same(&CarParams::paciosa_for(paciosa::DEFAULT_OCCUPANTS), &CarParams::paciosa(), "la Paciosa");
-    assert_same(&CarParams::bus_for(bus::DEFAULT_OCCUPANTS), &CarParams::bus(), "bus");
-    assert_same(&CarParams::peperina_for(peperina::DEFAULT_OCCUPANTS).unwrap(), &CarParams::peperina(), "la Peperina");
-    // The builders with tyres and pressures.
-    for t in piera::TyreSet::ALL {
-        let d = piera::DEFAULT_OCCUPANTS;
-        assert_same(&piera::params_with_tyres_for(t, d), &piera::params_with_tyres(t), t.name());
-        assert_same(&piera::params_with_for(t, 1.3, 1.7, d), &piera::params_with(t, 1.3, 1.7), t.name());
-    }
-    for t in camoscio::TyreSet::ALL {
-        assert_same(&camoscio::params_with_tyres_for(t, camoscio::DEFAULT_OCCUPANTS), &camoscio::params_with_tyres(t), t.name());
-    }
-    for trim in [peperina::Trim::Road, peperina::Trim::Cup] {
-        let d = peperina::DEFAULT_OCCUPANTS;
-        for t in peperina::TyreSet::ALL {
-            assert_same(&peperina::params_with_for(trim, t, 1.8, 2.0, d).unwrap(), &peperina::params_with(trim, t, 1.8, 2.0), "la Peperina");
+        // On every tyre set too: only the tyres and their rims are others.
+        for t in &c.file.physics.tyres {
+            let on = CarParams { tyres: t.key.clone(), tyre_front: t.front.clone(), tyre_rear: t.rear.clone(), rim: t.rim.clone(), ..p.clone() };
+            assert_same(&c.file.params_on(&t.key).unwrap(), &on, c.name);
         }
-        assert_same(&peperina::body_for(trim, d).unwrap(), &peperina::body(trim), "la Peperina body");
-        assert_same(&peperina::frame_for(trim, d).unwrap(), &peperina::frame(trim), "la Peperina frame");
+        let seat = if c.name == "la Scheggia" { Seat::Right } else { Seat::Left };
+        assert_eq!(c.default().driver, seat, "{}", c.name);
     }
-    // The bodies and frames alone.
-    assert_same(&scheggia::body_for(scheggia::DEFAULT_OCCUPANTS), &scheggia::body(), "la Scheggia body");
-    assert_same(&scheggia::frame_for(scheggia::DEFAULT_OCCUPANTS), &FrameDef::scheggia(), "la Scheggia frame");
-    assert_same(&piera::body_for(piera::DEFAULT_OCCUPANTS), &piera::body(), "la Piera body");
-    assert_same(&piera::frame_for(piera::DEFAULT_OCCUPANTS), &piera::frame(), "la Piera frame");
-    assert_same(&camoscio::body_for(camoscio::DEFAULT_OCCUPANTS), &camoscio::body(), "il Camoscio body");
-    assert_same(&camoscio::frame_for(camoscio::DEFAULT_OCCUPANTS), &camoscio::frame(), "il Camoscio frame");
-    assert_same(&paciosa::body_for(paciosa::DEFAULT_OCCUPANTS), &paciosa::body(), "la Paciosa body");
-    assert_same(&paciosa::frame_for(paciosa::DEFAULT_OCCUPANTS), &paciosa::frame(), "la Paciosa frame");
-    assert_same(&bus::body_for(bus::DEFAULT_OCCUPANTS), &bus::body(), "bus body");
-    assert_same(&bus::frame_for(bus::DEFAULT_OCCUPANTS), &bus::frame(), "bus frame");
 }
 
 /// The drivers' masses at their nodes as they were before occupants were data (written out
@@ -200,22 +188,23 @@ fn default_drivers_are_the_written_ones() {
         v
     };
     let own = |l: &[(&str, f64)]| -> Vec<(String, f64)> { l.iter().map(|(n, kg)| (n.to_string(), *kg)).collect() };
+    let frame = |key: &str| CarFile::of_the_repository(key).params().body.frame;
     let want = [
         (
             "la Scheggia",
-            scheggia::frame(),
+            frame("scheggia"),
             (78, 8..18),
             own(&[
                 ("CB_r", 6.0), ("MB_r", 6.0), ("BB_r", 6.0), ("AB_r", 6.0), ("BM_r", 12.0), ("AT_r", 12.0), ("BT_r", 10.0), ("CU_r", 9.0),
                 ("MT_r", 4.0), ("HT_r", 4.0),
             ]),
         ),
-        ("la Piera", piera::frame(), (113, 54..59), own(&[("SB_l", 20.0), ("TM", 20.0), ("TF", 3.0), ("BM_l", 25.0), ("AM_l", 7.0)])),
-        ("il Camoscio", camoscio::frame(), (130, 47..52), own(&[("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)])),
-        ("la Paciosa", paciosa::frame(), (230, 143..150), rows(75.0)),
-        ("la Peperina (road)", peperina::frame(peperina::Trim::Road), (250, 167..174), rows(75.0)),
-        ("la Peperina (race)", peperina::frame(peperina::Trim::Cup), (213, 130..137), rows(80.0)),
-        ("bus", bus::frame(), (201, 104..105), own(&[("SE_l", 75.0)])),
+        ("la Piera", frame("piera"), (113, 54..59), own(&[("SB_l", 20.0), ("TM", 20.0), ("TF", 3.0), ("BM_l", 25.0), ("AM_l", 7.0)])),
+        ("il Camoscio", frame("camoscio"), (130, 47..52), own(&[("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)])),
+        ("la Paciosa", frame("paciosa"), (230, 143..150), rows(75.0)),
+        ("la Peperina (road)", road_trim().params().body.frame, (250, 167..174), rows(75.0)),
+        ("la Peperina (race)", frame("peperina"), (213, 130..137), rows(80.0)),
+        ("bus", frame("bus"), (201, 104..105), own(&[("SE_l", 75.0)])),
     ];
     for (name, f, (len, at), w) in want {
         let got: Vec<(String, f64)> = f.masses.iter().filter(|m| is_driver(&m.2)).map(|m| (f.names[m.0].clone(), m.1)).collect();
@@ -229,11 +218,11 @@ fn default_drivers_are_the_written_ones() {
 #[test]
 fn a_passenger_is_75_kg_on_the_seat_beside_the_driver() {
     assert_eq!(OCCUPANT_KG, 75.0);
-    for c in &CASES {
+    for c in &cases() {
         for driver_seat in [Seat::Left, Seat::Right] {
-            let alone = (c.new)(Occupants::driver_only(driver_seat));
+            let alone = c.with(Occupants::driver_only(driver_seat));
             let two = Occupants::driver_only(driver_seat).with_passenger();
-            let p = (c.new)(two);
+            let p = c.with(two);
             let seat = two.passenger_seat().unwrap();
             assert_eq!(seat, driver_seat.other());
             let f = &p.body.frame;
@@ -252,17 +241,16 @@ fn a_passenger_is_75_kg_on_the_seat_beside_the_driver() {
             assert!(at.z * side(seat) > 0.1, "{}", c.name);
         }
     }
-    // No passenger in the itemisations.
-    assert!(paciosa::MASS_ITEMS.iter().chain(bus::MASS_ITEMS).all(|it| it.label != "passenger"));
-    assert!(peperina::MASS_ITEMS.iter().all(|it| it.label != "passenger"));
-    // The remainders are the closing sums they were (each car's published mass less what
-    // is itemised), one driver in them.
-    let items: f64 = paciosa::MASS_ITEMS.iter().map(|it| it.kg).sum();
-    assert_eq!(paciosa::remainder(), 1130.0 + 75.0 - items - paciosa::BODY_IN_WHITE - 2.0 * paciosa::FRONT_CORNER_MASS - paciosa::REAR_AXLE_MASS);
-    let items: f64 = bus::MASS_ITEMS.iter().map(|it| it.kg).sum();
-    assert_eq!(bus::remainder(), 1150.0 - items - bus::BODY_IN_WHITE - 2.0 * bus::FRONT_CORNER_MASS - 2.0 * bus::REAR_HALF_AXLE_MASS);
-    let items: f64 = peperina::MASS_ITEMS.iter().filter(|it| it.road).map(|it| it.kg).sum();
-    assert_eq!(peperina::remainder(), 1025.0 + 75.0 - items - peperina::BODY_IN_WHITE - 2.0 * peperina::FRONT_CORNER_MASS - 2.0 * peperina::REAR_HALF_MASS);
+    // No passenger in the files' own masses. (That these close on each car's published mass is
+    // in the cars' own tests.)
+    use m7_physics::car_file::Mass;
+    for c in cases() {
+        for m in &c.file.physics.chassis.masses {
+            if let Mass::Both(_, _, label) | Mass::At(_, _, label) | Mass::WithDriver(_, _, label) = m {
+                assert_ne!(label, "passenger", "{}", c.name);
+            }
+        }
+    }
 }
 
 /// A car at rest with a passenger, against the same car without: the springs are set for
@@ -271,15 +259,10 @@ fn a_passenger_is_75_kg_on_the_seat_beside_the_driver() {
 #[test]
 fn a_passenger_sinks_and_leans_the_car_at_rest() {
     let g = 9.81;
-    for c in &CASES {
-        let base = Car::new((c.new)(c.default));
-        // Without a passenger both builders settle to the same state, to the bit. (Today's
-        // code against itself, as in `default_occupants_give_the_existing_parameters`: that
-        // the state is the one from before is shown by the roadster's hashed trace and the
-        // self-test's lines.)
-        assert!(base.state() == Car::new((c.old)()).state(), "{}: rest state", c.name);
-        let two = c.default.with_passenger();
-        let car = Car::new((c.new)(two));
+    for c in &cases() {
+        let base = Car::new(c.with(c.default()));
+        let two = c.default().with_passenger();
+        let car = Car::new(c.with(two));
         assert_eq!((base.fault(), car.fault()), (None, None), "{}", c.name);
         let (a, b) = (base.info(), car.info());
         let right = side(two.passenger_seat().unwrap());
@@ -360,8 +343,8 @@ fn a_car_with_a_passenger_is_built_at_rest() {
     const HEIGHT: f64 = 1e-4;
     const SPEED: f64 = 3e-4;
     let mut failed = Vec::new();
-    for c in &CASES {
-        let mut car = Car::new((c.new)(c.default.with_passenger()));
+    for c in &cases() {
+        let mut car = Car::new(c.with(c.default().with_passenger()));
         let track = car.params().track_front;
         let (sinking, rolling) = (car.velocity().y, car.angular_velocity().x);
         let (y, r) = (car.chassis_pose().translation.vector.y, roll(&car));
@@ -393,16 +376,16 @@ fn a_car_with_a_passenger_is_built_at_rest() {
 #[test]
 fn a_rebuild_keeps_the_passengers_sag_and_lean() {
     let change = |p: &mut CarParams| p.front.static_camber_deg -= 0.5;
-    for c in &CASES {
+    for c in &cases() {
         let name = c.name;
-        let two = c.default.with_passenger();
+        let two = c.default().with_passenger();
         let right = side(two.passenger_seat().unwrap());
         let base = {
-            let mut p = (c.new)(c.default);
+            let mut p = c.with(c.default());
             change(&mut p);
             Car::new(p)
         };
-        let mut car = Car::new((c.new)(two));
+        let mut car = Car::new(c.with(two));
         let before = roll(&car);
         let mut p = car.params().clone();
         change(&mut p);
@@ -431,7 +414,7 @@ fn a_rebuild_keeps_the_passengers_sag_and_lean() {
         assert!(sag > 0.001, "{name}: {sag}");
         assert!(lean * right > 0.0005, "{name}: {lean}");
         // A passenger getting in is itself a rebuild.
-        let mut p = (c.new)(two);
+        let mut p = c.with(two);
         change(&mut p);
         assert!(base.needs_rebuild(&p), "{name}");
     }
@@ -439,10 +422,10 @@ fn a_rebuild_keeps_the_passengers_sag_and_lean() {
 
 #[test]
 fn a_driver_on_the_other_seat_is_the_mirror_image() {
-    let race = Case { name: "la Peperina (race)", default: peperina::DEFAULT_OCCUPANTS, old: peperina::params, new: |o| peperina::params_for(o).unwrap() };
-    for c in CASES.iter().chain([&race]) {
-        let p = (c.new)(c.default);
-        let q = (c.new)(Occupants::driver_only(c.default.driver.other()));
+    let race = Case::of("la Peperina (race)", "peperina");
+    for c in cases().iter().chain([&race]) {
+        let p = c.with(c.default());
+        let q = c.with(Occupants::driver_only(c.default().driver.other()));
         let (f, h) = (&p.body.frame, &q.body.frame);
         assert_eq!(f.masses.len(), h.masses.len(), "{}", c.name);
         // Same masses with the same labels in the same order; the driver's nodes (and the
@@ -472,19 +455,14 @@ fn a_driver_on_the_other_seat_is_the_mirror_image() {
 
 #[test]
 fn the_race_trim_refuses_a_passenger() {
-    use peperina::{Trim, TyreSet, SLICK_PRESSURE};
-    assert!(peperina::takes_passenger(Trim::Road) && !peperina::takes_passenger(Trim::Cup));
-    assert_eq!(peperina::front_seats(Trim::Cup), &[peperina::DEFAULT_OCCUPANTS.driver]);
-    assert_eq!(peperina::front_seats(Trim::Road).len(), 2);
+    let (race, road) = (CarFile::of_the_repository("peperina"), road_trim());
+    assert_eq!(race.physics.chassis.seats, [race.default_occupants().driver]);
+    assert_eq!(road.physics.chassis.seats.len(), 2);
     for driver in [Seat::Left, Seat::Right] {
         let two = Occupants::driver_only(driver).with_passenger();
-        assert_eq!(peperina::params_for(two).err(), Some(NoPassengerSeat));
-        assert_eq!(CarParams::peperina_for(two).err(), Some(NoPassengerSeat));
-        assert_eq!(peperina::params_with_for(Trim::Cup, TyreSet::Slick, SLICK_PRESSURE, SLICK_PRESSURE, two).err(), Some(NoPassengerSeat));
-        assert_eq!(peperina::body_for(Trim::Cup, two).err(), Some(NoPassengerSeat));
-        assert_eq!(peperina::frame_for(Trim::Cup, two).err(), Some(NoPassengerSeat));
-        assert!(peperina::frame_for(Trim::Road, two).is_ok());
-        assert!(peperina::params_for(Occupants::driver_only(driver)).is_ok());
+        assert_eq!(race.params_for(two).err(), Some(NoPassengerSeat));
+        assert!(road.params_for(two).is_ok());
+        assert!(race.params_for(Occupants::driver_only(driver)).is_ok());
     }
 }
 
@@ -508,9 +486,10 @@ fn the_race_trim_refuses_a_passenger() {
 /// Band: 10 mm on each axis.
 #[test]
 fn driver_centre_from_the_shares() {
+    let frame = |key: &str| CarFile::of_the_repository(key).params().body.frame;
     for (name, f, hand, intent) in [
-        ("la Piera", piera::frame(), Vector3::new(-0.187, 0.427, -0.439), Vector3::new(-0.20, 0.50, -0.27)),
-        ("il Camoscio", camoscio::frame(), Vector3::new(-0.098, 0.565, -0.491), Vector3::new(-0.10, 0.57, -0.35)),
+        ("la Piera", frame("piera"), Vector3::new(-0.187, 0.427, -0.439), Vector3::new(-0.20, 0.50, -0.27)),
+        ("il Camoscio", frame("camoscio"), Vector3::new(-0.098, 0.565, -0.491), Vector3::new(-0.10, 0.57, -0.35)),
     ] {
         let (m, c) = driver(&f);
         println!(

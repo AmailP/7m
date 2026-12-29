@@ -12,7 +12,7 @@ use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
-use m7_physics::{Car, CarParams, Composite};
+use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
 const G: f64 = 9.80665;
@@ -146,7 +146,7 @@ fn check(name: &str, r: &Run) {
 /// A sim on flat ground at y = 0 with these obstacles; the car in neutral.
 fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
     sim.layout = Layout {
@@ -249,7 +249,7 @@ fn none(_: usize) -> RawInput {
 /// of the road's direction, where a guard rail stands 5 m from its middle over falling ground.
 fn beside_the_rail(road: &RoadScene, kmh: f64, angle: f64) -> Sim {
     let mut sim = Sim::on(road);
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
@@ -306,7 +306,7 @@ fn recorded(i: usize, k: f64) -> RawInput {
 /// The roadster in 4th gear on the middle line, 12 m before the first of the made-up road's two bends.
 fn before_the_bends(road: &RoadScene, kmh: f64) -> Sim {
     let mut sim = Sim::on(road);
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());

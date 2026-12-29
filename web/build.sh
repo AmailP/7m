@@ -40,6 +40,8 @@ if [ "${WASM_OPT:-1}" != 0 ] && command -v wasm-opt > /dev/null; then
 fi
 
 cp web/index.html "$OUT/"
+# (The cars, fetched by the game before it starts.)
+cp -R assets/cars "$OUT/"
 cp SCENE-LICENCE.md "$OUT/"
 
 size() { wc -c < "$1" | tr -d ' '; }

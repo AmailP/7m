@@ -3334,7 +3334,7 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 /// The driven bus's sills' underside over the model's ground [m]: 0.300 m over the road
 /// on the physics' wheels, which stand 14 mm lower than the model's (the tyres'
 /// deflection under the car). Basis: the physics' sill contact points
-/// (`m7_physics::cars::bus`: its sill nodes at 0.300 m, an estimate there); the parked
+/// (`assets/cars/bus/car.ron`: its sill nodes at 0.300 m, an estimate there); the parked
 /// van's sills are drawn at 0.24 m.
 pub const BUS_SILL: f32 = 0.314;
 /// The bus's wheel arch radius [m] (the parked van's).
@@ -3903,7 +3903,7 @@ const BUS_ENGINE_TOP: f32 = 0.60;
 /// panel's foot to the rear axle, and behind the
 /// axle what hangs under the tail: the gearbox between the wheels and the flat engine
 /// behind it, their undersides where the physics has its contact points for them (0.34
-/// and 0.25 m over the road: `m7_physics::cars::bus`), the silencer across under the
+/// and 0.25 m over the road: `assets/cars/bus/car.ron`), the silencer across under the
 /// rear panel and its tailpipe on the right.
 #[cfg(test)]
 fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
@@ -4297,7 +4297,7 @@ fn paciosa_shell() -> Body {
 /// road. Basis: assumed level with the lowest point under the front crossmember, 144 mm
 /// (no published ground clearance or sill height was found); the physics' sill contact
 /// points are at the same height by the same assumption
-/// (`m7_physics::cars::paciosa::body`; `cars::paciosa`'s test holds the two together).
+/// (her file's `contact`; `cars::paciosa`'s test holds the two together).
 pub const PACIOSA_SILL: f32 = 0.165;
 
 /// The driven saloon's shell: the parked one's (`paciosa_shell`) with the sills at
@@ -7506,10 +7506,10 @@ mod tests {
             // Three times is assumed: a round figure for a hard bump. The spring's load
             // at rest is the wheel's less half the axle's weight.)
             const DAMPER_RATIO: f64 = 1.016;
-            let p = m7_physics::CarParams::paciosa();
+            let p = crate::cars::CarKind::Paciosa.params();
             let car = m7_physics::Car::new(p.clone());
             let rest =
-                car.info().design_loads[2] - 0.5 * m7_physics::cars::paciosa::REAR_AXLE_MASS * 9.81;
+                car.info().design_loads[2] - 0.5 * p.rear.unsprung_mass() * 9.81;
             let c = &p.rear_coilover;
             let ms = car.info().motion_ratio[2];
             let free = 1.0 + rest / (ms * c.rate);

@@ -360,7 +360,7 @@ pub fn drive_on(
 /// The cup hatchback on road tyres (its other set; slicks are its default).
 pub(crate) fn on_road_tyres(sim: &mut Sim) {
     let mut p = sim.cars[0].car.params().clone();
-    (sim.cars[0].kind.def().tyre_sets.as_ref().unwrap().fit)(&mut p, 1);
+    sim.cars[0].kind.file().fit_tyres(&mut p, 1);
     sim.cars[0].apply_params(p).unwrap();
 }
 

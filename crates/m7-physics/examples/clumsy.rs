@@ -4,12 +4,12 @@
 mod common;
 
 use common::clumsy::*;
-use m7_physics::CarParams;
+use m7_physics::CarFile;
 use std::time::Instant;
 
 fn main() {
     let spec = std::env::args().nth(1).unwrap_or_default();
-    let p = common::knobs::apply(&CarParams::scheggia(), &spec);
+    let p = common::knobs::apply(&CarFile::of_the_repository("scheggia").params(), &spec);
     let t = Instant::now();
     let g = grid(&p);
     println!("== {spec} ==");

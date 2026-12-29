@@ -5,7 +5,7 @@
 //! it, whatever way the face lies on the map).
 
 use m7_physics::nalgebra::{Isometry3, UnitQuaternion, Vector3};
-use m7_physics::{Car, CarParams, Composite, Controls, Edge, Feature};
+use m7_physics::{Car, CarFile, CarParams, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
 
 mod par;
@@ -15,12 +15,12 @@ const DT: f64 = 0.001;
 
 fn cars() -> [(&'static str, CarParams); 6] {
     [
-        ("la Scheggia", CarParams::scheggia()),
-        ("il Camoscio", CarParams::camoscio()),
-        ("la Piera", CarParams::piera()),
-        ("la Peperina", CarParams::peperina()),
-        ("la Paciosa", CarParams::paciosa()),
-        ("bus", CarParams::bus()),
+        ("la Scheggia", CarFile::of_the_repository("scheggia").params()),
+        ("il Camoscio", CarFile::of_the_repository("camoscio").params()),
+        ("la Piera", CarFile::of_the_repository("piera").params()),
+        ("la Peperina", CarFile::of_the_repository("peperina").params()),
+        ("la Paciosa", CarFile::of_the_repository("paciosa").params()),
+        ("bus", CarFile::of_the_repository("bus").params()),
     ]
 }
 

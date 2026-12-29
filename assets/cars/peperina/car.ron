@@ -1,0 +1,957 @@
+// La Peperina, the cup hatchback: a five-door front-drive supermini of about 2000 (the South American
+// market's version with the 1.6 litre eight-valve single-cam four), prepared for one-make club circuit
+// racing. Steel unibody; transverse engine and five-speed transaxle driving the front wheels through an open
+// differential; MacPherson struts in front, a twist-beam rear axle (two trailing arms joined by a cross beam,
+// separate coil springs and dampers); ventilated front discs, rear drums.
+//
+// The race car is the road car as sold plus our preparation. The road car, on the same data, is a file of the
+// physics tests (crates/m7-physics/tests/data/peperina-road.ron), for checks against road tests; "the road
+// car" below is that one.
+//
+// Where the figures come from. database = a published specification database (period factory figures as
+// listed there; it says itself that it may contain errors); launch = a period launch article with the maker's
+// figures and one measured 0-100 time; guide = a published gearbox ratio guide covering this gearbox family
+// (not this car's own listing; weak); spec = our own specification of the race car; estimate = from geometry,
+// component masses or physics; assumed = no source found, a typical value for the kind of part.
+//
+// The road car's published figures that stand nowhere below:
+// * length, width, height 3823, 1634, 1397 mm (database); kerb mass 1025 kg, five-door 1.6, taken with a full
+//   42 l tank (database; the fuel state is assumed);
+// * 0-100 km/h 10.9 s (maker's, database), 12.69 s (launch, measured, saloon); top speed 178-180 km/h
+//   (database; launch); turning circle 10.3 m (database); braking distance: none found; weight distribution:
+//   none found, it follows from the component masses (estimate);
+// * power steering (database); the race car has none.
+//
+// The preparation, an original specification of our own in the spirit of the one-make club rules of the
+// period, each item following what club racing commonly does with such a car (one-make club series keep the
+// cars close to production to keep them cheap and equal):
+// * Mass. Regulation style assumed: one-make club racing on a production shell, the interior fully stripped;
+//   the dash moulding, the door skins with their glass and winders, all glazing, lights and the bumper skins
+//   kept (no composite panels or plastic glazing). Out go both front seats and the rear bench, belts,
+//   carpets, headlining, door cards, pillar and boot trims, parcel shelf, sound deadening (not the
+//   underseal), the spare wheel and jack, the airbag wheel, the power-steering pump and its plumbing (a
+//   manual rack: the base 1.0 car's part), the heater and its blower, the bumpers' beams and foams, the
+//   production battery and exhaust. In go a welded multi-point roll cage (48 kg: usual for a small
+//   five-door), a race seat with its mounts and a harness, a quick-release wheel, a plumbed-in extinguisher,
+//   a battery cut-off and tow eyes, a light battery and a tubular exhaust. The standard 42 l tank stays (cups
+//   usually keep it), run with 20 l. Result: about 1010 kg with driver; not aimed at any figure.
+// * Ride height 40 mm lower on the springs than the road car (shorter springs on threaded perches); the
+//   smaller wheels take it down another 30 mm. The strut tops on camber plates.
+// * Roll-centre correction, springs, dampers, bars, alignment, brakes, engine, tyres: at their figures below.
+// * Differential: open. A plated limited-slip is normal in faster front-drive classes, but one-make club
+//   series of this kind usually keep the production open differential for cost and parity; the inside front
+//   wheel's spin out of slow corners is part of the car's character.
+// * Body: the cage raises the torsional stiffness by half (see sections).
+//
+// Simplifications: the unibody is a coarse equivalent beam frame. The wheel-centre heights and the static
+// corner loads they come from, the tyres' reference loads and the rear brake valve were set with the driver
+// alone on the left and are kept for a driver on the other side. The aerodynamic figures are the road car's.
+//
+// SI units. Every coordinate is in the chassis frame: X forward, Y up, Z right; origin on the ground,
+// mid-wheelbase, centreline; the right-hand side is given and mirrored.
+(
+    format: 1,
+    physics: (
+        wheelbase: 2.446, // database
+        track_front: 1.434, // database
+        track_rear: 1.378, // database
+        chassis: (
+            // Estimates from the dimensions and the usual layout of the kind. The body stands 69.55 mm lower than the
+            // road car's: 40 mm of lowering (spec) and 29.55 mm of smaller tyre (wheel centre 243 mm up against
+            // 272.55). Every height here is the road car's less that, but for the strut top and the bush, which move
+            // on their own paths.
+            nodes: [
+                ("FB", (1.85, 0.26045000000000007, 0.48)), // front crossmember / bumper mount
+                ("FT", (1.8, 0.65045, 0.5)), // front panel top
+                ("RL", (1.223, 0.26045000000000007, 0.45)), // front rail under the strut tower
+                // Strut top mount, on its camber plate: the road car's (1.200, 0.760, 0.5465), slid down the strut
+                // axis until 40 mm lower (threaded perch), down 29.55 mm with the wheel, then turned with the strut
+                // 2.5 deg top inboard about the lower ball joint (about 27 mm; plates of this kind give 20-40).
+                ("ST", (1.2014883720930232, 0.6840307991970407, 0.5294749828393175)),
+                ("AF", (1.33, 0.12045000000000003, 0.33)), // lower arm front pivot (subframe)
+                ("AR", (1.0, 0.13045000000000004, 0.35)), // lower arm rear pivot (subframe)
+                ("RK", (1.09, 0.18045000000000003, 0.2)), // steering rack mount
+                ("EM", (1.25, 0.49045000000000005, 0.43)), // engine / gearbox mount on the rail
+                ("BB", (0.78, 0.16045000000000004, 0.74)), // sill front
+                ("BT", (0.78, 0.81045, 0.66)), // scuttle
+                ("TF", (0.78, 0.16045000000000004, 0.0)), // floor front centre
+                ("SC", (0.78, 0.81045, 0.0)), // scuttle centre
+                ("AP", (0.3, 1.26045, 0.62)), // A pillar top
+                ("RF", (0.3, 1.32745, 0.0)), // roof front centre
+                ("AM", (0.78, 0.55045, 0.72)), // hinge pillar at the door hinges
+                ("SB", (-0.25, 0.16045000000000004, 0.74)), // sill at the B pillar
+                ("BM", (-0.25, 0.81045, 0.7)), // B pillar at the waist
+                ("BP", (-0.25, 1.29045, 0.64)), // B pillar top
+                ("RM", (-0.25, 1.32745, 0.0)),
+                ("TM", (-0.25, 0.16045000000000004, 0.0)), // floor centre under the seats
+                ("SR", (-0.7, 0.19045000000000004, 0.72)), // sill end, arch front
+                ("WU", (-0.7, 0.18045000000000003, 0.0)), // rear floor crossmember centre
+                // Twist-beam bush bracket: the road car's bush (-0.773, 0.300), 450 mm ahead of the wheel centre, put
+                // where the arm has it when it turns about the wheel centre until the bush is 69.55 mm lower.
+                ("TB", (-0.7723382643267791, 0.23045000000000002, 0.56)),
+                ("SP", (-1.133, 0.43045, 0.56)), // rear spring top (side member)
+                ("WA", (-1.2, 0.65045, 0.65)), // rear arch top
+                ("CP", (-1.2, 1.26045, 0.62)), // C pillar top
+                ("RR", (-1.2, 1.31045, 0.0)),
+                ("DT", (-1.32, 0.55045, 0.56)), // rear damper top
+                ("RN", (-1.55, 0.31045, 0.52)), // rear rail end
+                ("RC", (-1.55, 0.31045, 0.0)), // rear crossmember centre
+                ("RB", (-1.8, 0.33045, 0.64)), // rear panel bottom
+                ("RT", (-1.7, 1.18045, 0.58)), // tailgate header
+                ("RE", (-1.7, 1.23045, 0.0)),
+            ],
+            members: [
+                Pair("FB", "FT", Main),
+                Cross("FB", "FB", Main),
+                Cross("FT", "FT", Secondary),
+                Pair("FB", "RL", Main),
+                Pair("FT", "ST", Main),
+                Pair("FT", "EM", Main),
+                Pair("RL", "ST", Main),
+                Pair("RL", "EM", Main),
+                Pair("EM", "ST", Main),
+                Pair("RL", "AF", Secondary),
+                Pair("AF", "AR", Main),
+                Pair("FB", "AF", Secondary),
+                Cross("AF", "AF", Main),
+                Cross("AR", "AR", Main),
+                Pair("RL", "AR", Secondary),
+                Pair("RK", "AR", Secondary),
+                Cross("RK", "RK", Secondary),
+                Pair("RL", "BB", Main),
+                Pair("AR", "BB", Main),
+                Pair("ST", "BT", Secondary),
+                Pair("EM", "BT", Secondary),
+                Pair("BB", "AM", Secondary),
+                Pair("AM", "BT", Secondary),
+                Pair("BT", "SC", Secondary),
+                Pair("BB", "TF", Main),
+                Pair("TF", "SC", Secondary),
+                Pair("RK", "BT", Secondary),
+                Pair("BT", "AP", Main),
+                Pair("AP", "RF", Secondary),
+                Pair("AP", "BP", Secondary),
+                Pair("BP", "RM", Secondary),
+                Pair("RF", "RM", Secondary),
+                Pair("BP", "CP", Secondary),
+                Pair("CP", "RR", Secondary),
+                Pair("RM", "RR", Secondary),
+                Pair("CP", "RT", Secondary),
+                Pair("RT", "RE", Secondary),
+                Pair("RR", "RE", Secondary),
+                Pair("BB", "SB", Main),
+                Pair("SB", "SR", Main),
+                Pair("SB", "BM", Main),
+                Pair("BM", "BP", Main),
+                Pair("TF", "TM", Main),
+                Pair("TM", "WU", Main),
+                Pair("SB", "TM", Main),
+                Pair("SR", "WU", Main),
+                Pair("SR", "TB", Main),
+                Pair("TB", "WU", Secondary),
+                Pair("SR", "WA", Secondary),
+                Pair("TB", "WA", Secondary),
+                Pair("TB", "SP", Main),
+                Pair("SP", "WA", Secondary),
+                Pair("WA", "CP", Main),
+                Pair("WA", "DT", Secondary),
+                Pair("SP", "DT", Secondary),
+                Pair("SP", "RN", Main),
+                Pair("DT", "RN", Secondary),
+                Pair("DT", "RB", Secondary),
+                Pair("RN", "RB", Main),
+                Pair("RN", "RC", Main),
+                Pair("RB", "RT", Secondary),
+                Pair("WA", "RT", Secondary),
+                Cross("RB", "RB", Main),
+                Cross("WA", "WA", Secondary),
+                Cross("SP", "SP", Secondary),
+            ],
+            // Steel panels, in shear.
+            panels: [
+                ("BB", "SB", "TM", "TF"), // front floor
+                ("SB", "SR", "WU", "TM"), // rear floor
+                ("TB", "RN", "RC", "WU"), // boot floor
+                ("BB", "BT", "SC", "TF"), // bulkhead
+                ("RL", "ST", "BT", "BB"), // inner wing / apron
+                ("FB", "FT", "ST", "RL"), // front apron
+                ("AP", "BP", "RM", "RF"), // roof front
+                ("BP", "CP", "RR", "RM"), // roof middle
+                ("CP", "RT", "RE", "RR"), // roof rear
+                ("SR", "WA", "CP", "BP"), // rear quarter
+                ("TB", "SP", "WA", "SR"), // rear arch
+                ("RN", "RB", "RT", "DT"), // rear corner
+            ],
+            // Sections of the equivalent beam frame, sized to the assumed torsional stiffness: about 9000 Nm/deg for
+            // the road car (no figure found; usual for a late-1990s steel supermini) and, with the cage, half as much
+            // again, about 13500 (assumed: published measurements of welded cages in production bodies show 30-100
+            // %). The model gives 12700.
+            sections: (
+                steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                main_size: 0.055,
+                main_wall: 0.00155, // road car 1.1 mm
+                secondary_size: 0.038,
+                secondary_wall: 0.0011, // road car 0.8 mm
+                panel_thickness: 0.00028, // road car 0.20 mm
+            ),
+            // The sprung masses, item by item [kg]: estimates from typical component masses of the class. Beside an
+            // item's first line: its mass and the shares its nodes take. The road car has the items down to the
+            // bumper skins too; those after them are the preparation's. The tests hold the main ones to independent
+            // bands.
+            masses: [
+                // 112 kg: 0.4, 0.25, 0.35
+                At("EM_r", 44.800000000000004, "engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil"),
+                Both("AF", 28.0, "engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil"),
+                Both("AR", 39.199999999999996, "engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil"),
+                At("EM_l", 22.8, "gearbox and final drive with oil"), // 38 kg: 0.6, 0.4
+                Both("AR", 15.200000000000001, "gearbox and final drive with oil"),
+                Both("EM", 3.5999999999999996, "engine and gearbox mounts and brackets"), // 6 kg: 0.6, 0.4
+                Both("AR", 2.4000000000000004, "engine and gearbox mounts and brackets"),
+                Both("FB", 9.0, "radiator, fan, coolant"),
+                Both("FT", 16.0, "bonnet, wings, headlamps"),
+                Both("RT", 9.0, "tailgate with glass"), // 15 kg: 0.6, 0.4
+                Both("RB", 6.0, "tailgate with glass"),
+                Both("AM", 18.0, "front doors: skins, glass, winders, locks (no cards)"), // 36 kg: 0.5, 0.3, 0.1, 0.1
+                Both("BM", 10.799999999999999, "front doors: skins, glass, winders, locks (no cards)"),
+                Both("BB", 3.6, "front doors: skins, glass, winders, locks (no cards)"),
+                Both("SB", 3.6, "front doors: skins, glass, winders, locks (no cards)"),
+                Both("BM", 11.600000000000001, "rear doors: skins, glass, winders, locks (no cards)"), // 29 kg: 0.4, 0.2, 0.3, 0.1
+                Both("SR", 5.800000000000001, "rear doors: skins, glass, winders, locks (no cards)"),
+                Both("WA", 8.7, "rear doors: skins, glass, winders, locks (no cards)"),
+                Both("SB", 2.9000000000000004, "rear doors: skins, glass, winders, locks (no cards)"),
+                Both("BT", 13.0, "windscreen, wipers"),
+                Both("SC", 8.4, "dashboard moulding, cross beam, instruments"), // 14 kg: 0.6, 0.4
+                Both("BT", 5.6000000000000005, "dashboard moulding, cross beam, instruments"),
+                Both("RK", 8.0, "steering column and rack"),
+                Both("SR", 3.2, "fuel tank (empty), pump, lines"), // 8 kg: 0.4, 0.6
+                Both("WU", 4.8, "fuel tank (empty), pump, lines"),
+                Both("BT", 7.0, "brake servo, master cylinder, pedals"),
+                Both("TM", 3.2, "brake and fuel pipes, cables, gear linkage, clips"), // 8 kg: 0.4, 0.3, 0.3
+                Both("SB", 2.4, "brake and fuel pipes, cables, gear linkage, clips"),
+                Both("BT", 2.4, "brake and fuel pipes, cables, gear linkage, clips"),
+                Both("FB", 3.0, "lights, washer, horn"), // 10 kg: 0.3, 0.3, 0.4
+                Both("RB", 3.0, "lights, washer, horn"),
+                Both("SB", 4.0, "lights, washer, horn"),
+                Both("AF", 7.0, "front subframe"), // 14 kg: 0.5, 0.5
+                Both("AR", 7.0, "front subframe"),
+                Both("SC", 4.800000000000001, "main loom, engine computer, fuse box"), // 12 kg: 0.4, 0.3, 0.3
+                Both("EM", 3.5999999999999996, "main loom, engine computer, fuse box"),
+                Both("SB", 3.5999999999999996, "main loom, engine computer, fuse box"),
+                At("EM_r", 4.2, "engine oil top-up, brake and clutch fluid, washer fluid"), // 7 kg: 0.6, 0.4
+                Both("FT", 2.8000000000000003, "engine oil top-up, brake and clutch fluid, washer fluid"),
+                Both("BM", 2.4, "mirrors, handles"), // 4 kg: 0.6, 0.4
+                Both("AM", 1.6, "mirrors, handles"),
+                Both("CP", 3.0, "rear quarter glass, rear lamps"), // 6 kg: 0.5, 0.5
+                Both("RT", 3.0, "rear quarter glass, rear lamps"),
+                Both("FB", 2.8000000000000003, "undertray, splash and heat shields, wheel-arch liners"), // 7 kg: 0.4, 0.3, 0.3
+                Both("TM", 2.1, "undertray, splash and heat shields, wheel-arch liners"),
+                Both("WA", 2.1, "undertray, splash and heat shields, wheel-arch liners"),
+                Both("FB", 3.3000000000000003, "bumper skins and mounts"), // 6 kg: 0.55, 0.45
+                Both("RB", 2.7, "bumper skins and mounts"),
+                // In the race car only (spec).
+                Both("TM", 5.0, "tubular 4-2-1 exhaust"), // 10 kg: 0.5, 0.5
+                Both("RN", 5.0, "tubular 4-2-1 exhaust"),
+                At("FT_l", 7.0, "light battery"),
+                Both("BB", 7.199999999999999, "roll cage (welded, multi-point)"), // 48 kg: 0.15, 0.15, 0.2, 0.15, 0.15, 0.1, 0.1
+                Both("AP", 7.199999999999999, "roll cage (welded, multi-point)"),
+                Both("BP", 9.600000000000001, "roll cage (welded, multi-point)"),
+                Both("SB", 7.199999999999999, "roll cage (welded, multi-point)"),
+                Both("SR", 7.199999999999999, "roll cage (welded, multi-point)"),
+                Both("WA", 4.800000000000001, "roll cage (welded, multi-point)"),
+                Both("BM", 4.800000000000001, "roll cage (welded, multi-point)"),
+                WithDriver("SB_l", 4.800000000000001, "race seat and mounts, harness"), // 12 kg: 0.4, 0.3, 0.3
+                Both("TM", 3.5999999999999996, "race seat and mounts, harness"),
+                WithDriver("BM_l", 3.5999999999999996, "race seat and mounts, harness"),
+                Both("SC", 1.5, "race steering wheel, quick release"),
+                Both("TM", 3.5, "extinguisher, cut-off, tow eyes, window net"), // 7 kg: 0.5, 0.2, 0.15, 0.15
+                Both("BT", 1.4000000000000001, "extinguisher, cut-off, tow eyes, window net"),
+                Both("FB", 1.05, "extinguisher, cut-off, tow eyes, window net"),
+                Both("RB", 1.05, "extinguisher, cut-off, tow eyes, window net"),
+                // 20 l in the standard 42 l tank.
+                Both("SR", 5.25, "fuel, 20 l"), // 15 kg: 0.35, 0.65
+                Both("WU", 9.75, "fuel, 20 l"),
+                Driver,
+                // Spread over the shell's nodes in the shares 0.05 FB, 0.06 FT, 0.07 RL, 0.05 ST, 0.08 BB, 0.08 BT,
+                // 0.08 SB, 0.07 SR, 0.06 TM, 0.05 TF, 0.04 AP, 0.05 BP, 0.05 CP, 0.04 RT, 0.04 RM, 0.04 TB, 0.05 WA,
+                // 0.02 DT, 0.02 RN, two masses:
+                // - the body shell's non-structural share, 101.07 kg: the body in white, 240 kg, less the 138.93 kg
+                // of steel in the beam model's members and panels. Body in white = the welded steel shell with its
+                // closures' hinges, sealer and paint, not the doors, bonnet or tailgate: assumed, the middle of the
+                // 220-260 kg usual for a five-door shell of this size. The thicker sections that stand for the cage's
+                // stiffness weigh more than the road car's; that steel comes off this share, so the cage weighs what
+                // its own item says;
+                // - the remainder, 65 kg: the published kerb mass (1025) and the road driver (75) less the road car's
+                // items, the body in white and the unsprung masses (2 x 37 and 2 x 33). Nothing says what it is
+                // (wiring, glass, small parts), so the race car keeps it.
+                Both("FB", 5.0536968053717555, "body shell (non-structural share)"),
+                Both("FB", 3.25, "remainder to the published kerb mass"),
+                Both("FT", 6.0644361664461055, "body shell (non-structural share)"),
+                Both("FT", 3.9, "remainder to the published kerb mass"),
+                Both("RL", 7.075175527520458, "body shell (non-structural share)"),
+                Both("RL", 4.550000000000001, "remainder to the published kerb mass"),
+                Both("ST", 5.0536968053717555, "body shell (non-structural share)"),
+                Both("ST", 3.25, "remainder to the published kerb mass"),
+                Both("BB", 8.08591488859481, "body shell (non-structural share)"),
+                Both("BB", 5.2, "remainder to the published kerb mass"),
+                Both("BT", 8.08591488859481, "body shell (non-structural share)"),
+                Both("BT", 5.2, "remainder to the published kerb mass"),
+                Both("SB", 8.08591488859481, "body shell (non-structural share)"),
+                Both("SB", 5.2, "remainder to the published kerb mass"),
+                Both("SR", 7.075175527520458, "body shell (non-structural share)"),
+                Both("SR", 4.550000000000001, "remainder to the published kerb mass"),
+                Both("TM", 6.0644361664461055, "body shell (non-structural share)"),
+                Both("TM", 3.9, "remainder to the published kerb mass"),
+                Both("TF", 5.0536968053717555, "body shell (non-structural share)"),
+                Both("TF", 3.25, "remainder to the published kerb mass"),
+                Both("AP", 4.042957444297405, "body shell (non-structural share)"),
+                Both("AP", 2.6, "remainder to the published kerb mass"),
+                Both("BP", 5.0536968053717555, "body shell (non-structural share)"),
+                Both("BP", 3.25, "remainder to the published kerb mass"),
+                Both("CP", 5.0536968053717555, "body shell (non-structural share)"),
+                Both("CP", 3.25, "remainder to the published kerb mass"),
+                Both("RT", 4.042957444297405, "body shell (non-structural share)"),
+                Both("RT", 2.6, "remainder to the published kerb mass"),
+                Both("RM", 4.042957444297405, "body shell (non-structural share)"),
+                Both("RM", 2.6, "remainder to the published kerb mass"),
+                Both("TB", 4.042957444297405, "body shell (non-structural share)"),
+                Both("TB", 2.6, "remainder to the published kerb mass"),
+                Both("WA", 5.0536968053717555, "body shell (non-structural share)"),
+                Both("WA", 3.25, "remainder to the published kerb mass"),
+                Both("DT", 2.0214787221487023, "body shell (non-structural share)"),
+                Both("DT", 1.3, "remainder to the published kerb mass"),
+                Both("RN", 2.0214787221487023, "body shell (non-structural share)"),
+                Both("RN", 1.3, "remainder to the published kerb mass"),
+            ],
+            // 80 kg with suit and helmet (assumed), in the shares 0.13, 0.24, 0.03, 0.47, 0.13. In the road car these
+            // shares put the mass centre at x -0.085, y 0.586, z -0.519 m: further outboard than a seat's middle.
+            driver: (
+                seat: Left,
+                label: "race driver with suit and helmet",
+                on: [At("SB_l", 10.4), Both("TM", 19.2), Both("TF", 2.4), At("BM_l", 37.599999999999994), At("AM_l", 10.4)],
+            ),
+            seats: [Left], // one seat, which goes where the driver sits: no passenger
+            torsion_nodes: ("ST", ("SP", "TB")),
+            twist_nodes: ("ST", "SP"),
+            contact: (
+                // Underbody first: front crossmember, sump (10 mm below the subframe's front pivots), sills, floor,
+                // bush brackets, rear rails; then the upper body: roof, pillars, strut towers, arches.
+                points: [
+                    ("FB", 0.0),
+                    ("AF", -0.01), // sump
+                    ("BB", 0.0),
+                    ("SB", 0.0),
+                    ("SR", 0.0),
+                    ("TB", -0.03),
+                    ("RN", 0.0),
+                    ("RB", 0.0),
+                    ("FT", 0.0),
+                    ("ST", 0.0),
+                    ("BT", 0.0),
+                    ("AP", 0.0),
+                    ("BP", 0.0),
+                    ("CP", 0.0),
+                    ("RT", 0.0),
+                    ("WA", 0.0),
+                ],
+                // The outer skin where it stands out past the frame, measured on our own body mesh with the wheel
+                // centres at rest: over 3000 directions the skin vertex furthest past the points above and the tyres,
+                // taken in turn, the door mirrors' heads left out as they fold. Furthest left out: 10.1 cm (the
+                // bumper's side, low).
+                skin: [
+                    ("FT", (-0.017, -0.135, 0.225)), // front wing's top front corner (17.7 cm past the points without it)
+                    ("FT", (0.192, -0.152, -0.246)), // bumper's front top (16.1 cm)
+                    ("RT", (-0.001, -0.325, 0.183)), // rear quarter's top rear corner (14.8 cm)
+                    ("FB", (0.103, -0.09, -0.082)), // bumper's lower corner (13.6 cm)
+                ],
+                k: 300000.0,
+                c: 3000.0,
+                mu: 0.5,
+                v0: 0.05,
+                max: 20000.0,
+            ),
+        ),
+        front: (
+            // MacPherson struts (database: the kind). No drawing found: on the road car the steering axis is laid out
+            // to the values usual for front-drive strut cars of the time (design texts and period data of the class):
+            // kingpin inclination 13 deg (12-14), scrub radius -5 mm (small and negative, as diagonally split brake
+            // circuits need; -15 to +10 usual), which gives a kingpin offset at the hub of 58 mm (50-65 usual);
+            // caster about 2 deg. The axis meets the ground 5 mm outboard of the tyre's centre plane (z 0.722 m) and
+            // runs up and inboard at tan 13 deg, from the lower ball joint at 140 mm to the top mount at 760 mm
+            // (estimates from the layout); the strut's axis is taken as the steering axis (the usual strut layout).
+            // The road car at rest measures -2.7 mm of scrub.
+            // The race car's points of the corner (wheel, carrier, strut) are the road car's 29.55 mm lower with the
+            // smaller tyre, then turned 2.5 deg top inboard about the lower ball joint by the camber plate; it
+            // measures 15.0 deg of inclination and +10.2 mm of scrub.
+            suspension: MacPherson(
+                // Road car (1.223, 0.27255, 0.717): 1/2 wheelbase, 1/2 track, moved as above.
+                wheel_centre: (1.223, 0.24404085658529537, 0.710101781969776),
+                // Roll-centre correction (spec): extended lower ball joints, the ball centre 25 mm lower on the
+                // carrier. Lowering a strut car 40 mm on its springs tips the lower arms up towards the wheel and
+                // drops the front roll centre towards the ground; club racers of this kind commonly fit such joints
+                // with the lowering (kits give 20-30 mm; the 13 in wheel's barrel leaves room for about the middle of
+                // that), restoring part of the arm's road angle. The front roll centre is at about 115 mm with them.
+                lower_ball_joint: (1.223, 0.08545000000000005, 0.6897), // road car 0.140, less 29.55 mm (tyre) and 25 mm (joint)
+                // On the steering arm behind the axle, the rack on the bulkhead side. Road car (1.090, 0.250, 0.670),
+                // moved with the corner, then 25 mm down: the roll-centre kit's spacer under the tie-rod end, as long
+                // as the ball joint's extension, keeps the arm and the tie rod parallel (bump steer).
+                tie_rod_outer: (1.09, 0.19446220798245373, 0.6641301327405171),
+                lower_front_node: "AF",
+                lower_rear_node: "AR",
+                rack_node: "RK",
+                // From the rack mount node. The height is where the road car's toe change in bump is smallest (found
+                // by a search over it; a designer's aim, no drawing found); the race car keeps it.
+                tie_rod_inner_offset: (0.0, 0.033, 0.1),
+                top_node: "ST",
+                // A point of the strut's axis on the carrier; road car (1.216, 0.330, 0.6458).
+                strut_lower: (1.216, 0.29833047653476125, 0.6364636147890093),
+                // 0.26 m below the top mount on the strut axis, as on the road car: the shorter spring sits as far
+                // below its lowered top.
+                spring_seat: (1.2109085187224036, 0.43365547137243593, 0.5989260883323381),
+                // As il Camoscio's (assumed): PTFE-lined guide and piston band.
+                friction: (mu: 0.06, top_to_guide: 0.2, guide_to_piston: 0.18, v0: 0.01),
+                // Estimate: hub carrier and strut, hub, disc and caliper, wheel and tyre, half the lower arm and the
+                // drive shaft. The race car's alloy wheels and slicks weigh about the same as the road car's steel
+                // wheels and radials (estimate).
+                mass: 37.0,
+                cg: (1.223, 0.24199074537912457, 0.6631465155554288), // road car (1.223, 0.27255, 0.670), moved with the corner
+                inertia: (0.55, 0.55, 0.18),
+            ),
+            static_camber_deg: -3.0, // spec: -0.5 production (assumed, usual for the class), -2.5 from the camber plates
+            static_toe_in_deg: -0.1, // spec: toe-out, per side
+            // Spec: 60 kN/m at the spring, about 51 at the wheel (motion ratio 0.92), 2.2 Hz: the usual 2-2.7 Hz of
+            // slick-shod club saloons without aero. Dampers about 0.3 / 0.6 of critical in bump / rebound at the
+            // wheel.
+            springs: (
+                rate: 60000.0,
+                bump_damping: 2500.0,
+                rebound_damping: 5000.0,
+                bump_gap: 0.04,
+                bump_rate: 100000.0,
+                droop_gap: 0.06,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+            // The bar as force per metre of left/right wheel travel difference: its torsion rate G pi d4 / (32 L)
+            // over its lever squared, times the drop link's motion ratio squared. 22 mm (spec: the uprated bars made
+            // for superminis of the time are 20-24 mm; the middle) in the production mounts: active length 0.90 m,
+            // levers 0.20 m, the links on the struts at 0.85 of wheel travel (estimate). The production bar: 18 mm
+            // (assumed).
+            anti_roll_bar: 36601.52289482625,
+        ),
+        rear: (
+            // Torsion beam, separate coil springs and dampers (database: the kind; the layout is estimated). The arms
+            // are 450 mm long from bush to wheel centre, the bushes in the floor's side members ahead of the arches.
+            // The points fixed in the arm are the road car's, moved with the wheel (29.55 mm down) and turned with
+            // the arm about the wheel centre until the bush sits at its lowered height.
+            suspension: TwistBeam(
+                // Loaded height: 1.8-3.2 kN a corner, 2.5 on average, on the slick's 219 kN/m.
+                wheel_centre: (-1.223, 0.243, 0.689), // 1/2 wheelbase; radius 0.254 less 11 mm of tyre deflection; 1/2 track
+                bush_node: "TB",
+                // The beam is an inverted channel welded across the arms 150 mm behind the bushes (a third of the
+                // arm; estimate): web 100 mm, flanges b 70 mm, 4 mm steel (assumed), the web on top, 300 mm up at the
+                // road car's ride height (estimate). Its shear centre lies 3 b2 / (h + 6 b) = 28 mm above the web, h
+                // the web's width: road car (-0.923, 0.3283).
+                shear_centre: (-0.9192416756398347, 0.2719052427670039, 0.0),
+                // The beam's own 1560 Nm/rad (at inner_bar) and a 28 mm solid bar welded inside it, twisting with it:
+                // G pi d4 / (32 L) = 4785. Spec: the middle of the 25-30 mm usual on club racers of this kind
+                // (front-drive practice: the rear's share of the roll stiffness at least the front's, with the front
+                // bar uprated as well).
+                torsion_rate: 6345.477183491314,
+                // Fore-aft (radial) rate of each arm's bush (assumed: rubber pivot bushes of twist-beam axles of this
+                // class are about 1-2 kN/mm radially). The race car keeps the production bushes, as one-make rules
+                // usually require; their compliance steers the axle out of the turn by about 0.03 deg per kN of side
+                // force.
+                bush_radial_rate: 1500000.0,
+                // Coil spring on the arm 90 mm ahead of the wheel centre, under the floor's side member (estimate);
+                // road car (-1.133, 0.235).
+                spring_body: (-1.136683094157875, 0.19761945057800942, 0.56),
+                spring_node: "SP",
+                // Damper behind the axle, leaning slightly (estimate); road car (-1.300, 0.230).
+                damper_body: (-1.3034688506619416, 0.2074434735506106, 0.6),
+                damper_node: "DT",
+                // The beam without a bar, over its 1.0 m between the arms: free warping (St Venant, G J / L, J = sum
+                // of b t3 / 3) gives 406 Nm/rad, the lower bound; ends whose warping is fully held 2714, the upper: G
+                // J / L / (1 - 2 tanh(k L / 2) / (k L)), k = sqrt(G J / (E Cw)), Cw = t b3 h2 (3 b + 2 h) / (12 (6 b
+                // + h)). Taken half way (assumed): the arms and the weld plates twist and let the flanges warp in
+                // part. G 79.3, E 206 GPa.
+                inner_bar: (beam_rate: 1560.2208464622001, length: 1.0),
+                // Estimate, per side: arm, half the beam, stub axle, drum, wheel and tyre, halves of the spring and
+                // damper.
+                mass: 33.0,
+                cg: (-1.1503361613593301, 0.23598080816598524, 0.59), // road car (-1.150, 0.272, 0.590), moved with the arm
+                inertia: (0.7, 0.75, 0.25),
+            ),
+            static_camber_deg: -1.5, // spec: shims at the stub axles
+            static_toe_in_deg: 0.15, // spec: shims at the stub axles
+            // Spec: 70 kN/m at the spring, about 46 at the wheel (motion ratio 0.81), 2.7 Hz: stiffer than the front
+            // (front-drive practice: it helps the car turn). Dampers about 0.3 / 0.6 of critical in bump / rebound at
+            // the wheel. No anti-roll bar beside the one in the beam.
+            springs: (
+                rate: 70000.0,
+                bump_damping: 1200.0,
+                rebound_damping: 2400.0,
+                bump_gap: 0.04,
+                bump_rate: 100000.0,
+                droop_gap: 0.06,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+        ),
+        tyres: [
+            (
+                // The racing slick (spec): 20.0 x 8.0-13, the long-standing 13 in club slick size for small
+                // front-drive saloons (13 in racing slicks are about 0.50-0.53 m across with sections of 180-200 mm;
+                // club racing runs them on 7-8 in rims, the wheels the body's arches take): 508 mm outside diameter,
+                // 203 mm section, about 178 mm of tread; 1.9 bar hot (assumed: slicks of this kind run about
+                // 1.8-2.1).
+                // No force data was found for a slick of this size. The published laboratory data of small racing
+                // slicks (13 in, measured on an abrasive belt) show the features kept here; their levels are moved to
+                // tarmac and to this load range: estimates, all of them. Several were first estimated for a 200/570
+                // R14 slick and are moved to this size by the radial-rate law sqrt(width x diameter), for the same
+                // carcass construction and pressure (the deflection at a load goes with the contact patch's length
+                // and width): sqrt(203 x 508 / (200 x 570)) = 0.951, the size factor below.
+                key: "slick",
+                name: "slick 20.0x8.0-13",
+                front: (
+                    radius: 0.254,
+                    // 230 kN/m at 1.9 bar for the 200/570 R14 slick (assumed: makers' data for small racing slicks
+                    // give about 190-300) x the size factor.
+                    k_radial: 218753.63856623028,
+                    c_radial: 300.0, // assumed: no figure found; above the road tyres' 200-250 for the stiffer, more hysteretic carcass
+                    // Reference load: 3500 N for the 200/570 R14 slick x the size factor (the smaller carcass reaches
+                    // the same deflection and working range at a smaller load).
+                    fz0: 3328.8597173122002,
+                    cx: 1.65, // shape: with ex, a longitudinal peak at about 10 % slip
+                    // Peak friction 1.60 longitudinal, 1.55 lateral at the reference load (slick-shod club saloons
+                    // without aero corner at about 1.4-1.6 g), falling steeply with load: -0.20 per unit of load
+                    // above the reference, steeper than a road tyre's (-0.15), as the belt data are.
+                    mux: 1.6,
+                    mux_load: -0.2,
+                    ex: -0.2,
+                    kx: 35.0, // slip stiffness per unit slip, of load
+                    kx_load: -0.1,
+                    // With ey, this stiffness and this friction: a peak at about 7 degrees (the belt data's are at
+                    // 4-7) and a sharper fall-off beyond it than a road tyre's.
+                    cy: 1.75,
+                    muy: 1.55,
+                    muy_load: -0.2,
+                    ey: -0.2,
+                    // Cornering coefficient 0.45 per degree at the reference load and 1.9 bar (a stiff low-profile
+                    // racing carcass; road tyres 0.2-0.3), in radians, over sin(2 atan(1 / ky2)).
+                    ky1: 29.498900599309003,
+                    ky2: 1.7, // the cornering stiffness peaks at 1.7 times the reference load
+                    // Of the load per radian, and a friction loss per rad2 (assumed: no figure found; below the road
+                    // tyres' 0.70-0.80 and 3.0, as a wide, flat racing tread makes less thrust from camber and loses
+                    // less grip to it).
+                    camber_thrust: 0.6,
+                    muy_camber: 2.0,
+                    // rbx1 to rcy1: as il Camoscio's road tyre.
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    // Pneumatic trail 25 mm at the reference load, falling with slip at 10 per rad (assumed: no
+                    // figure found; the road tyres' 25-35 mm and 7-8 per rad, the shorter, stiffer contact patch
+                    // keeping it short and its faster fall-off bringing the peak aligning moment to the slick's
+                    // smaller peak slip angle).
+                    trail0: 0.025,
+                    trail_b: 10.0,
+                    // A soft, hysteretic compound: 0.015 on a 570 mm slick, raised as diameter^-0.5: x sqrt(570 /
+                    // 508).
+                    rolling_resistance: 0.01588900972122743,
+                    // Relaxation lengths about 0.16 m longitudinal and 0.40 m lateral (stiff carcass; 0.18 and 0.45
+                    // for the 570 mm slick, scaled with the radius): 35 x fz0 / 0.16, and the cornering stiffness
+                    // 0.45 per degree x fz0 / 0.40.
+                    carcass_kx: 728188.0631620438,
+                    carcass_ky: 214570.81394223907,
+                    carcass_dx: 1500.0,
+                    carcass_dy: 800.0,
+                    v_low: 0.01,
+                    width: 0.178, // of the tread
+                    tread_soil: 0.0, // a dry slick has no grooves (no void, by design): the whole contact slides rubber on soil
+                    inflation: (
+                        // The stiff low-profile sidewall carries 35 % whatever the pressure (assumed), the air the
+                        // rest.
+                        radial: AirAndCarcass(rate: 218753.6385662303, at: 1.9, carcass: 0.35, air: 0.65),
+                        grip: (
+                            reference: 1.9,
+                            cornering: 0.45,
+                            cornering_exponent: 0.3, // a stiff sidewall carries more of the side load than the air
+                            relaxation: 0.4,
+                            rolling: 0.01588900972122743,
+                            rolling_exponent: -0.4, // as la Piera's tyres
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rear: ( // the front's tyre at the front's pressure
+                    radius: 0.254,
+                    k_radial: 218753.63856623028,
+                    c_radial: 300.0,
+                    fz0: 3328.8597173122002,
+                    cx: 1.65,
+                    mux: 1.6,
+                    mux_load: -0.2,
+                    ex: -0.2,
+                    kx: 35.0,
+                    kx_load: -0.1,
+                    cy: 1.75,
+                    muy: 1.55,
+                    muy_load: -0.2,
+                    ey: -0.2,
+                    ky1: 29.498900599309003,
+                    ky2: 1.7,
+                    camber_thrust: 0.6,
+                    muy_camber: 2.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.025,
+                    trail_b: 10.0,
+                    rolling_resistance: 0.01588900972122743,
+                    carcass_kx: 728188.0631620438,
+                    carcass_ky: 214570.81394223907,
+                    carcass_dx: 1500.0,
+                    carcass_dy: 800.0,
+                    v_low: 0.01,
+                    width: 0.178,
+                    tread_soil: 0.0,
+                    inflation: (
+                        radial: AirAndCarcass(rate: 218753.6385662303, at: 1.9, carcass: 0.35, air: 0.65),
+                        grip: (
+                            reference: 1.9,
+                            cornering: 0.45,
+                            cornering_exponent: 0.3,
+                            relaxation: 0.4,
+                            rolling: 0.01588900972122743,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                // Section height 89 mm: 0.254 less half the 13 in rim. The tyre bottoms at 85 % of it.
+                rim: (bottoming: 0.07556500000000001, k: 1000000.0, c: 3000.0, mu: 0.5, max: 45000.0),
+            ),
+            (
+                // The road car's 175/65 R14 radial (size: database), a period economy tyre, at 2.1 bar front, 2.0
+                // rear (assumed: usual placard values for the class). No force data found for it: estimates on the
+                // basis of il Camoscio's road tyre, moved to a 65-series tyre of about 2000. What has no note here is
+                // that tyre's figure.
+                key: "road",
+                name: "175/65 R14 road",
+                front: (
+                    radius: 0.29155, // unloaded: 14 x 25.4 / 2 + 0.65 x 175 mm
+                    // In proportion to the pressure and to sqrt(width x outside diameter), from il Camoscio's 145/80
+                    // R13: 118.3 kN/m at 1.8 bar (at inflation).
+                    k_radial: 154448.24751301156,
+                    c_radial: 200.0,
+                    fz0: 3500.0, // the car's static corner loads are 2.2-3.4 kN
+                    cx: 1.4,
+                    // Peak friction 1.05 longitudinal, 1.00 lateral at the reference load, -0.15 per unit of load
+                    // above it.
+                    mux: 1.05,
+                    mux_load: -0.15,
+                    ex: -1.0,
+                    kx: 18.0, // slip stiffness per unit slip, of load
+                    kx_load: -0.1,
+                    cy: 1.4,
+                    muy: 1.0,
+                    muy_load: -0.15,
+                    ey: -1.0,
+                    // Cornering coefficient 0.22 per degree at 2.1 bar (65-series radials of the time about
+                    // 0.20-0.25), in radians, over sin(2 atan(1 / ky2)).
+                    ky1: 14.421684737439957,
+                    ky2: 1.7,
+                    camber_thrust: 0.7,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.03,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.011, // at 2.1 bar: a 2000s economy radial
+                    // Relaxation lengths about 0.22 m longitudinal and 0.55 m lateral: 18 x 3500 / 0.22, and the
+                    // cornering stiffness 0.22 per degree x 3500 / 0.55.
+                    carcass_kx: 286363.63636363635,
+                    carcass_ky: 80214.09131831524,
+                    carcass_dx: 1200.0,
+                    carcass_dy: 600.0,
+                    v_low: 0.01,
+                    width: 0.155,
+                    tread_soil: 0.3, // rib-and-groove pattern, about 30 % void (passenger road tyres 25-35 %; estimate, as il Camoscio's)
+                    inflation: (
+                        // il Camoscio's front tyre: 2260 N on 19.1 mm at 1.8 bar. Size: sqrt(175 x 583.1 / (145 x
+                        // 562.2)). A low-profile tyre's stiff sidewall makes it stiffer than this (not represented;
+                        // estimate).
+                        radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.1188223239564556),
+                        grip: (
+                            reference: 2.1,
+                            cornering: 0.22,
+                            cornering_exponent: 0.4, // this and the rolling law: as la Piera's tyres
+                            relaxation: 0.55,
+                            rolling: 0.011,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rear: ( // the front's tyre at 2.0 bar: k_radial, ky1, rolling_resistance and carcass_ky follow
+                    radius: 0.29155,
+                    k_radial: 147093.56906001098,
+                    c_radial: 200.0,
+                    fz0: 3500.0,
+                    cx: 1.4,
+                    mux: 1.05,
+                    mux_load: -0.15,
+                    ex: -1.0,
+                    kx: 18.0,
+                    kx_load: -0.1,
+                    cy: 1.4,
+                    muy: 1.0,
+                    muy_load: -0.15,
+                    ey: -1.0,
+                    ky1: 14.142958854015767,
+                    ky2: 1.7,
+                    camber_thrust: 0.7,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.03,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.011216785239164823,
+                    carcass_kx: 286363.63636363635,
+                    carcass_ky: 78663.8047968159,
+                    carcass_dx: 1200.0,
+                    carcass_dy: 600.0,
+                    v_low: 0.01,
+                    width: 0.155,
+                    tread_soil: 0.3,
+                    inflation: (
+                        radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.1188223239564556),
+                        grip: (
+                            reference: 2.1,
+                            cornering: 0.22,
+                            cornering_exponent: 0.4,
+                            relaxation: 0.55,
+                            rolling: 0.011,
+                            rolling_exponent: -0.4,
+                            change: FromPresent,
+                        ),
+                    ),
+                ),
+                rim: (bottoming: 0.097, k: 1000000.0, c: 3000.0, mu: 0.5, max: 45000.0), // section height 114 mm; bottoming at 85 % of it
+            ),
+        ],
+        // The four: 1598 cc, bore x stroke 82.07 x 75.5 mm, single overhead cam, two valves per cylinder, roller
+        // rockers, multipoint injection; as sold 9.5:1, 95 cv (69.9 kW) at 5500 rpm, 14.1 kgfm (138.3 Nm) (database,
+        // launch).
+        // The race curves are worked out, not scaled to any target: torque = BMEP Vd / (4 pi), BMEP = eta x VE x air
+        // x heating value / air-fuel ratio - FMEP. VE, the volumetric efficiency, stands beside each point
+        // (estimate). Air 1.184 kg/m3 (25 C), petrol's lower heating value 44.0 MJ/kg, air-fuel ratio at full power
+        // 12.8 (lambda about 0.88). eta, the gross indicated efficiency, 0.37 at 9.5:1 (assumed: the usual 0.35-0.40
+        // of a two-valve engine at full load), at another ratio r by the air-standard efficiency with gamma = 1.3 (a
+        // fuel-air cycle's effective value): 0.37 x (1 - r^-0.3) / (1 - 9.5^-0.3), 0.391 at 11.5:1. FMEP, friction
+        // and pumping at wide-open throttle: 0.80 + 0.08 N + 0.03 N2 bar, N in thousands of rpm (assumed: motored
+        // strip-down measurements of roller-follower fours of 1.4-2.0 l give about 1.1 bar at 2000 rpm and 2.2-2.6 at
+        // 6000; this passes through 1.08 and 2.36, and gives 2.83 at 7000. The older textbook correlation for
+        // sliding-follower engines, 0.97 + 0.15 N + 0.05 N2, gives 4.5 bar at 7000, too high for this valve train).
+        // The points at 0 and 500 rpm are 0.6 and 0.85 of the one at 1000.
+        // Check: the road engine's published points come out at VE 0.83 at its torque peak (4250 rpm) and 0.78 at
+        // 5500.
+        engines: [
+            (
+                // The race engine (spec): compression raised to 11.5:1 (skimmed head), a race cam, ported head,
+                // tubular 4-2-1 exhaust, remapped injection; the production single throttle body and plenum inlet
+                // manifold kept (no individual throttles: one-make rules usually freeze them; this is the stricter of
+                // the two honest specifications and the default). About 97 kW (130 bhp) at 6750 rpm and 163 Nm at
+                // 5000.
+                // VE from the road engine's: cam, head and exhaust raise the peak by 12 % (the usual 10-15 % such
+                // work gives a two-valve engine) to 0.93 and move it about 1000 rpm up. Above it the retained
+                // throttle body and plenum manifold, whose runners are tuned for the road engine's mid-range, limit
+                // the filling: down about 4 % per 500 rpm. (Two valves per cylinder do not limit VE to 1, tuned
+                // runners take it above; the frozen throttle and plenum do.) The overlap costs low-speed filling.
+                id: "1.6c",
+                name: "1.6 eight-valve / race",
+                wot: [
+                    (0.0, 68.40691890256326),
+                    (500.0, 96.90980177863129),
+                    (1000.0, 114.01153150427211), // VE 0.62
+                    (2000.0, 124.0029745827266), // VE 0.68
+                    (3000.0, 137.28251042082235), // VE 0.76
+                    (3500.0, 145.6616983193388), // VE 0.81
+                    (4000.0, 153.85013901855953), // VE 0.86
+                    (4500.0, 159.82229174007279), // VE 0.90
+                    (5000.0, 162.56538609467236), // VE 0.925
+                    (5500.0, 161.06665169315247), // VE 0.93
+                    (6000.0, 152.28777736789513), // VE 0.90
+                    (6500.0, 142.3053854541361), // VE 0.865
+                    (7000.0, 132.13224634108153), // VE 0.83
+                    (7500.0, 120.7555896395253), // VE 0.79
+                ],
+                // La Scheggia's closed-throttle friction and pumping scaled by displacement.
+                friction: (9.6, 0.02, 1.6e-5),
+                inertia: 0.09, // crank, flywheel and clutch; lightened flywheel (spec)
+                idle_rpm: 1100.0,
+                idle_base: 0.14,
+                idle_gain: 0.6,
+                idle_max: 0.4,
+                // Solid valve lash adjusters and stiffer valve springs (spec); mean piston speed 18.1 m/s, inside the
+                // 18-20 m/s club engines of this stroke run.
+                limiter_rpm: 7200.0,
+                limiter_band: 100.0,
+                manifold_tau: 0.04,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0],
+            ),
+            (
+                // A freer specification, not the default: individual throttles on tuned runners and a cam to suit;
+                // otherwise the engine above. About 125 kW (168 bhp) at 7000 rpm. Ram and wave tuning take a
+                // two-valve engine above VE 1 around the tuned speed (well-developed examples reach about 1.05);
+                // estimate: 1.04 at 6500 rpm, falling either side, weaker low down.
+                id: "1.6f",
+                name: "1.6 eight-valve / race, free intake",
+                wot: [
+                    (0.0, 63.545621034374584),
+                    (500.0, 90.02296313203065),
+                    (1000.0, 105.90936839062431), // VE 0.58
+                    (2000.0, 115.90081146907879), // VE 0.64
+                    (3000.0, 129.1803473071746), // VE 0.72
+                    (3500.0, 139.58507598410296), // VE 0.78
+                    (4000.0, 149.79905746173566), // VE 0.84
+                    (4500.0, 157.79675096166076), // VE 0.89
+                    (5000.0, 167.62923804070223), // VE 0.95
+                    (5500.0, 175.2454371420361), // VE 1.00
+                    (6000.0, 178.61980748725037), // VE 1.03
+                    (6500.0, 177.7523490763452), // VE 1.04
+                    (7000.0, 170.6175211309085), // VE 1.02
+                    (7500.0, 157.21532365094032), // VE 0.97
+                    (8000.0, 139.5712974148527), // VE 0.90
+                ],
+                friction: (9.6, 0.02, 1.6e-5),
+                inertia: 0.09,
+                idle_rpm: 1100.0,
+                idle_base: 0.14,
+                idle_gain: 0.6,
+                idle_max: 0.4,
+                limiter_rpm: 7500.0, // mean piston speed 18.9 m/s
+                limiter_band: 100.0,
+                manifold_tau: 0.04,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0],
+            ),
+        ],
+        // Five speeds, transverse two-shaft box (database, launch), every gear indirect.
+        gearbox: (
+            // Guide: the same box behind a 1.6 of the maker's (this car's own listing not found); reverse and final
+            // too.
+            ratios: [3.58, 1.93, 1.28, 0.95, 0.76],
+            reverse: 3.62,
+            // The production final drive (spec: one-make rules usually freeze it): on the 13 in slick it gives about
+            // the overall gearing a 4.25 final gives on a 14 in tyre, the drag-limited top speed in 5th near the
+            // power peak.
+            final_drive: 3.82,
+            efficiency_indirect: 0.92,
+            efficiency_direct: 0.92,
+            direct_gear: None,
+            spin_loss: 0.03,
+            clutch_capacity: 270.0, // a race clutch, about 1.7 times the peak torque (assumed)
+            auto_clutch: true,
+            launch_bite_rpm: 2500.0,
+            launch_full_rpm: 4500.0,
+            drive_lo_rpm: 1200.0,
+            drive_hi_rpm: 1700.0,
+            sync_rpm: 100.0,
+            takeup_slip_rpm: 1200.0,
+            lsd_preload: 0.0,
+            lsd_ramp: 0.0,
+            lsd_ramp_coast: 0.0,
+            lsd_viscous: 0.0,
+            lsd_viscous_max: 0.0,
+            constraint_tau: 0.004,
+            upshift_cut: 0.15,
+            downshift_neutral: 0.15,
+            engage_time: 0.15,
+            auto_blip: true,
+            upshift_sync_cut: 0.5,
+            // Wheel and tyre, hub, disc or drum, half shaft (estimate): 0.75 front, 0.68 rear on the road car, the
+            // wheel and tyre about 0.6 of it on its 14 in steel wheels and radials. The race car's 13 in alloys and
+            // slicks weigh about the same with their mass at a smaller radius, so that share scales with the radius
+            // squared: x (0.4 + 0.6 x (0.254 / 0.29155)^2).
+            wheel_inertia_front: 0.641549658548281,
+            wheel_inertia_rear: 0.5816716904171082,
+            crash_box: None,
+        ),
+        drive: (
+            crank_axis: (-0.0, -0.0, -1.0), // transverse engine, two spur stages: the crank turns as the wheels
+            engine_mounts: ["EM_r", "EM_l", "AR_r", "AR_l"],
+            driven_axle: Front,
+            drive: (
+                diff: Open, // spec: the production open differential kept
+                mount: Body([
+                    "EM_r",
+                    "EM_l",
+                    "AR_r",
+                    "AR_l",
+                ]),
+            ),
+            transfer: None,
+        ),
+        // Ventilated front discs, rear drums, servo (database: the kinds; sizes, hydraulics and linings assumed): 240
+        // mm discs 20 mm thick, pads 40 mm high, one 54 mm piston in a floating caliper; 180 mm drums, 17.5 mm wheel
+        // cylinders. Line pressure at full pedal 110 bar (assumed: about the servo's run-out in a hard stop). Torques
+        // per wheel. Spec: production hardware, race pads in front, competition linings in the drums, a proportioning
+        // valve in the rear line.
+        brakes: (
+            // 2 mu p A r: mu 0.48 (race pads, assumed), A of the piston, r = 120 - 40 / 2 mm.
+            front_max: 2418.4734229571086,
+            // 0.35 x shoe factor x p x A x r: shoe factor 2.3 (competition linings at about mu 0.45, assumed), A of
+            // the wheel cylinder, r 90 mm.
+            // 0.35 is the adjustable proportioning valve (spec), rear pressure over front (usual in club racing: the
+            // production car's load-sensing valve is set for road tyres), set as a race engineer sets it on a test
+            // day, by stab stops: the highest knob step (0.05 apart) at which no rear wheel locks in full-pedal stops
+            // from 100 and 80 km/h (the pedal applied at once, in 0.05 s and in 0.2 s; in gear and in neutral), then
+            // one step back for margin (tyre wear, temperature, bumps). The highest clean step is 0.40 (at 0.45 the
+            // lighter rear wheel locks for up to 0.05 s in the slower stabs), so 0.35: about 93 % of the brake torque
+            // in front. The quasi-static bound (fronts first, the lightest rear wheel at most 90 % of its grip when
+            // the lighter front locks) allows more, about 0.54; it misses the full pedal's further rise of the rear
+            // torque once the fronts have locked and the pitch transient, which in the slower stabs takes the lighter
+            // rear wheel's load to nothing for a moment just after the fronts lock.
+            rear_max: 191.6889390603764,
+            // The rear drums by lever and cables (an estimated linkage; the valve is in the hydraulic line and does
+            // not touch it): shoe factor 2.3 x shoe force 4914 N x 90 mm. Shoe force: 400 N at the grip x lever 9 x
+            // 0.7 (cables) / 2 (equaliser) x 3.9 (the lever in the drum). The hand lever, grip to cable pin, is 9 to
+            // 1 against the production 7 to 1: an assumed part, chosen at the owner's request after driving with the
+            // production lever, from no car's documents: an upright competition lever, its grip about 400 mm from the
+            // pivot and the pin about 45 mm, on the production cables and drums. The production lever does not lock
+            // the loaded outside slick in a turn; this one locks both. The cables carry 3600 N at the pin against
+            // 2800, and each shoe gets 1.7 times the wheel cylinder's most at full pedal; their stretch is not
+            // modelled.
+            handbrake_max: 1017.1979999999999,
+            handbrake_axle: Rear,
+        ),
+        // Drag: Cd 0.34 x 1.86 m2 (database: the 1.6 of 2000 for the first; the area listed for the 1995 car of the
+        // same body; the measuring basis not stated); the race car's wider slicks and lower stance not accounted. No
+        // lift data: small lift on both axles (assumed). The centre of pressure is 0.60 m up on the road car, 69.55
+        // mm lower here.
+        aero: (rho: 1.225, cda: 0.6324000000000001, cla_front: 0.06, cla_rear: 0.1, centre_of_pressure: (0.1, 0.53045, 0.0)),
+        // Rack travel at full lock set from the road car's turning circle, 10.3 m. Ratio: 3.0 turns lock to lock
+        // (assumed), 2 x 0.0615 / (3.0 x 2 pi). The arms are behind the axle: the rack moves left for a right turn
+        // (negative).
+        steering: (rack_travel: 0.0615, rack_per_rad: -0.006525352666767709, tau: 0.03),
+    ),
+)

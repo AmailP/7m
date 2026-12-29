@@ -73,6 +73,8 @@ icon 167 AppIcon83.5x83.5@2x~ipad.png
 scripts/fetch-bricks.sh
 mkdir -p "$APP/assets/world"
 cp -R assets/world/v12 "$APP/assets/world/"
+# The cars (assets/cars), found the same way.
+cp -R assets/cars "$APP/assets/"
 
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

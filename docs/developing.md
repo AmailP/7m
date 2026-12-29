@@ -76,6 +76,8 @@ Packages:
   The iOS code can be type-checked from Linux with `cargo check --target
   aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
+- All four scripts put the cars' files into the package (`assets/cars/`): the game does not start
+  without them.
 - All four scripts put the world's scene bricks into the package: `assets/world/v12/`, filled
   by `scripts/fetch-bricks.sh` from the pack listed in `packaging/bricks.txt`, or by hand
   while none is listed.
@@ -418,13 +420,30 @@ colour where they are in the cloud and in another where they are on this machine
   `tools/test-publish-world.sh` (needs the built `7m`) runs the script against a local
   stand-in for the S3 API (`tools/s3-stand-in.py`).
 
+A car's physics is its file, `assets/cars/<key>/car.ron`, in RON: chassis, suspension, springs,
+tyre sets, engines, gearbox, brakes, aero, steering, each figure with its basis in a comment.
+The game reads the six files at every start (`car_files`), from the player's folder of cars if
+one is there, else from `assets/cars` in the working folder or beside or above the program, or from
+the package. A changed figure drives at the next start, without a build. A wrong file stops the
+run with the file, the line and the fault:
+
+    7m: assets/cars/piera/car.ron, line 300: front suspension: clamp_node "LX" is no node of the chassis
+
+The keys of the engines and tyre sets, and their order, are those the car's `CarDef` names. A file
+from the player's folder is also built once at the start, on each of its tyre sets. The line goes to
+the terminal; a game started from its icon closes without showing it.
+
+The fields are those of `car_file::CarFile` and the types in it; a field with a usual value may be
+left out. The order of nodes, members and masses is the order they are added up in, so moving
+one changes a car's last digits. Tests take a car with `CarFile::of_the_repository(key)`.
+
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
 `peperina.rs`, `paciosa.rs`, `bus.rs`), with its part of the self-test in its own folder
 (`cars/<name>/selftest.rs`), and listed in the table in `cars/mod.rs`. It holds what the
-game needs to know about the car: its name, parameters and engines, contact outline,
-cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin, tyre
-sets and their pressure law, its own tunables and ranges and the common ones it hides, and
+game needs to know about the car: its name, engines by name, contact outline,
+cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin,
+its own tunables and ranges and the common ones it hides, and
 its options (drawer row, command-line flag and key in `car.json` for each, read and saved
 by `cars/options.rs` for every car alike; where an option lives decides whether it is
 saved when chosen, kept with the car or only fitted). The rest of the game reads the
@@ -2161,7 +2180,8 @@ force feedback) is built by hand with a script, not in CI:
     web/build.sh
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
-`web/dist/` holds the page, the JS and wasm. It drives the parking lot: the world scene's
+`web/dist/` holds the page, the JS, the wasm and the cars' files (`cars/`), which the page fetches
+before the game starts. It drives the parking lot: the world scene's
 bricks are not read in the browser yet, and `?scene=world` stops with the words `--scene world`
 has on a machine without bricks. wasm-opt is used when it is installed
 (`WASM_OPT=0` skips it). Serve the folder from any static web server.

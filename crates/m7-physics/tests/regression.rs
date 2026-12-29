@@ -18,9 +18,8 @@
 //! `REFERENCE`) within a tolerance (`STATE`, `ENDS`);
 //! `a_small_change_is_outside_the_tolerance` shows how small a change it still sees.
 
-use m7_physics::engine::EngineParams;
 use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
-use m7_physics::{BumpProfile, Car, CarParams, Composite, Controls, Edge, Feature, Telemetry, Terrain};
+use m7_physics::{BumpProfile, Car, CarFile, CarParams, Composite, Controls, Edge, Feature, Telemetry, Terrain};
 use std::sync::Arc;
 
 #[path = "common/near.rs"]
@@ -326,10 +325,10 @@ enum Config {
 }
 
 fn params(cfg: Config) -> CarParams {
-    let mut p = CarParams::scheggia();
+    let mut p = CarFile::of_the_repository("scheggia").params();
     match cfg {
         Config::Base => {}
-        Config::Engine16 => p.engine = EngineParams::i4_1600(),
+        Config::Engine16 => p.engine = CarFile::of_the_repository("scheggia").engine("1.6").unwrap().clone(),
         Config::Rigid => p.n_flex = 0,
     }
     p
@@ -498,7 +497,7 @@ fn retune(mut car: Car) -> Outcome {
             hash_info(&mut r.all, &car);
         }
         if i == 3000 {
-            car.set_engine(EngineParams::i4_1600());
+            car.set_engine(CarFile::of_the_repository("scheggia").engine("1.6").unwrap().clone());
         }
         if (3500..3600).contains(&i) {
             car.add_external_force(Vector3::new(0.0, 0.0, 2500.0), Point3::new(car.cg_position().x + 1.0, 0.6, car.cg_position().z));

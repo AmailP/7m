@@ -14,7 +14,7 @@
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::soil::{wheel_on_soil, SoilTyre, SoilWheel};
 use m7_physics::tyre::TyreParams;
-use m7_physics::{Car, CarParams, Controls, Ground, Soil, SoilKind, Terrain};
+use m7_physics::{Car, CarFile, CarParams, Controls, Ground, Soil, SoilKind, Terrain};
 use std::sync::Arc;
 
 mod built;
@@ -62,23 +62,29 @@ struct Entry {
     driven: [bool; 4],
 }
 
+/// A car as it comes, from its file.
+fn car(key: &str) -> CarParams {
+    CarFile::of_the_repository(key).params()
+}
+
 fn cars() -> Vec<Entry> {
     vec![
-        Entry { name: "la Scheggia", params: CarParams::scheggia(), lever: false, driven: [false, false, true, true] },
-        Entry { name: "il Camoscio, lever out", params: CarParams::camoscio(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "il Camoscio, lever in", params: CarParams::camoscio(), lever: true, driven: [true; 4] },
-        Entry { name: "la Piera", params: CarParams::piera(), lever: false, driven: [false, false, true, true] },
-        Entry { name: "la Peperina, slicks", params: CarParams::peperina(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "la Scheggia", params: car("scheggia"), lever: false, driven: [false, false, true, true] },
+        Entry { name: "il Camoscio, lever out", params: car("camoscio"), lever: false, driven: [true, true, false, false] },
+        Entry { name: "il Camoscio, lever in", params: car("camoscio"), lever: true, driven: [true; 4] },
+        Entry { name: "la Piera", params: car("piera"), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Peperina, slicks", params: car("peperina"), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Peperina, road tyres", params: peperina_on_road_tyres(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "la Paciosa", params: CarParams::paciosa(), lever: false, driven: [false, false, true, true] },
-        Entry { name: "bus", params: CarParams::bus(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Paciosa", params: car("paciosa"), lever: false, driven: [false, false, true, true] },
+        Entry { name: "bus", params: car("bus"), lever: false, driven: [false, false, true, true] },
     ]
 }
 
 /// The cup hatchback on the road car's tyres (the drawer's other set).
 fn peperina_on_road_tyres() -> CarParams {
-    let mut p = CarParams::peperina();
-    (p.tyre_front, p.tyre_rear) = m7_physics::cars::peperina::TyreSet::Road.tyres();
+    let mut p = car("peperina");
+    let road = CarFile::of_the_repository("peperina").tyre_set("road").unwrap().clone();
+    (p.tyre_front, p.tyre_rear) = (road.front, road.rear);
     p
 }
 

@@ -75,8 +75,8 @@ fn short(x: f64) -> String {
     }
 }
 
-pub fn engine_code(e: &EngineParams) -> &'static str {
-    e.id
+pub fn engine_code(e: &EngineParams) -> &str {
+    &e.id
 }
 
 fn engine_by_code(kind: CarKind, code: &str) -> Result<EngineParams, String> {
@@ -649,10 +649,10 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             if !kind.engine_swap() {
                 return Err(format!("{} has one engine: no engine swap", kind.label()));
             }
-            let old = ctx.sim.cars[0].car.params().engine.name;
+            let old = ctx.sim.cars[0].car.params().engine.name.clone();
             // (A car that keeps its engine keeps this one for the next time it is chosen.)
             ctx.sim.cars[0].set_engine(code)?;
-            let new = ctx.sim.cars[0].car.params().engine.name;
+            let new = ctx.sim.cars[0].car.params().engine.name.clone();
             ctx.toasts.push(format!("engine: {new}"));
             Ok(json!({"old": old, "new": new, "car_kept_motion": true}))
         }
@@ -1426,13 +1426,13 @@ mod tests {
                 t.max
             );
             assert!(
-                differs(t, &p, &CarParams::scheggia()),
+                differs(t, &p, &crate::cars::CarKind::Scheggia.params()),
                 "{k} equals the default"
             );
         }
         // The default keeps its own values for everything `road` changes (the lot's
         // handling and selftest numbers are pinned by their own tests).
-        let def = CarParams::scheggia();
+        let def = crate::cars::CarKind::Scheggia.params();
         for (k, x) in [
             ("front.spring_rate", 21000.0),
             ("front.rebound_damping", 3800.0),
@@ -1519,7 +1519,7 @@ mod tests {
                     t.max
                 );
                 assert!(
-                    differs(t, &p, &CarParams::scheggia()),
+                    differs(t, &p, &crate::cars::CarKind::Scheggia.params()),
                     "{name}: {k} equals the default"
                 );
             }
@@ -1528,7 +1528,7 @@ mod tests {
             assert_eq!(v["ok"], true, "{name}: {v}");
             assert_eq!(v["source"], "built-in");
         }
-        let def = CarParams::scheggia();
+        let def = crate::cars::CarKind::Scheggia.params();
         for (k, x) in [
             ("steering.rack_travel", 50.0),
             ("front.caster_adjust_deg", 0.0),
@@ -1553,7 +1553,7 @@ mod tests {
     /// options the next choice of the car and `car.json` take, and marks them for saving.
     #[test]
     fn peperina_options_follow_setups_and_the_control_channel() {
-        use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
+        use crate::cars::PeperinaTyres;
         let dir = tmpdir("peperina-options");
         let mut s = sim();
         // (The options' tyres and engine as the sim holds them, and the change mark.)
@@ -1689,14 +1689,14 @@ mod tests {
     /// saloon's folder, and loaded back after a reset it gives the same springs.
     #[test]
     fn paciosa_setup_with_its_spring_rows() {
-        use m7_physics::cars::paciosa as sa;
         let dir = tmpdir("paciosa");
         let mut s = sim();
         s.set_car(0, CarKind::Paciosa);
         let stock = (s.cars[0].car.params().front_coilover.rate, s.cars[0].car.params().rear_coilover.rate);
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.coil_spring_rate": 60e3, "rear.coil_spring_rate": 30e3}}));
         assert_eq!(v["ok"], true, "{v}");
-        let want = (sa::front_rate() * 60e3 / sa::FRONT_SPRING, sa::rear_rate() * 30e3 / sa::REAR_SPRING);
+        // (The springs as fitted: 275 lb/in as catalogued, 25 kN/m assumed.)
+        let want = (stock.0 * 60e3 / (275.0 * 175.127), stock.1 * 30e3 / 25_000.0);
         let rates = |s: &Sim| (s.cars[0].car.params().front_coilover.rate, s.cars[0].car.params().rear_coilover.rate);
         let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
         assert!(close(rates(&s), want), "{:?} {want:?}", rates(&s));

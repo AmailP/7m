@@ -14,6 +14,7 @@ mod bench;
 #[cfg(test)]
 mod browser_tests;
 mod camera;
+mod car_files;
 mod car_view;
 mod cars;
 mod challenge_file;
@@ -535,6 +536,17 @@ fn run(args: Vec<String>) {
         println!("7m {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
+        // Never touch the player's folders from the self-test.
+        std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
+    }
+    // The cars, before anything asks for one, the options' help and check among them (`car_files`;
+    // a browser's start has read them).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(e) = car_files::install() {
+        eprintln!("7m: {e}");
+        std::process::exit(1);
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{}", cli::help_text());
         return;
@@ -542,10 +554,6 @@ fn run(args: Vec<String>) {
     // An unknown option, a missing value or a wrong value: say so and stop (exit 2).
     if let Err(cli::Wrong(m)) = cli::check(&args) {
         cli::fail(&m);
-    }
-    if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
-        // Never touch the player's folders from the self-test.
-        std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
     }
     if let Some(i) = args.iter().position(|a| a == "--zip-bricks") {
         // A folder of scene bricks as one file (`m7_scene::brick_zip`); no window.

@@ -183,14 +183,14 @@ pub fn pick(
 
 /// The name of the engine fitted, as the car's engine list gives it (`CarKind::engines`;
 /// the engine's own name if it is not in the list).
-pub fn engine_label(sim: &Sim) -> &'static str {
+pub fn engine_label(sim: &Sim) -> &str {
     let e = &sim.cars[0].car.params().engine;
     sim.cars[0]
         .kind
         .engines()
         .iter()
         .find(|(code, _)| *code == e.id)
-        .map_or(e.name, |(_, label)| *label)
+        .map_or(e.name.as_str(), |(_, label)| *label)
 }
 
 /// The menu: open or not, the row a controller has selected, and whether the pause is the

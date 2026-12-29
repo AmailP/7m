@@ -2,7 +2,7 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::clumsy::*;
-use m7_physics::CarParams;
+use m7_physics::CarFile;
 
 fn f(o: &Out) -> String {
     let p = o.prog();
@@ -11,7 +11,7 @@ fn f(o: &Out) -> String {
 }
 
 fn main() {
-    let base = common::knobs::apply(&CarParams::scheggia(), &std::env::var("BASE").unwrap_or_default());
+    let base = common::knobs::apply(&CarFile::of_the_repository("scheggia").params(), &std::env::var("BASE").unwrap_or_default());
     let mut specs: Vec<String> = std::env::args().skip(1).collect();
     if specs.is_empty() {
         specs.push(String::new());

@@ -1,15 +1,13 @@
 //! The cup hatchback: the five-door front-drive supermini of about 2000 prepared for club
-//! circuit racing (`m7_physics::cars::peperina`), drawn from its file
+//! circuit racing (`assets/cars/peperina/car.ron`), drawn from its file
 //! (`car_view::Body::File`), its bare cabin with it (a race seat, a cage, a rev counter with
 //! shift lights). Its options: its tyres and engine, which it keeps from one choice of it to
 //! the next (`Holder::Kept`), and its livery.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::peperina::{self as ch, TyreSet};
-use m7_physics::tyre::TyreParams;
 use m7_physics::CarParams;
 
 mod selftest;
@@ -18,22 +16,11 @@ pub static DEF: CarDef = CarDef {
     kind: CarKind::Peperina,
     key: "peperina",
     label: "la Peperina",
-    params: CarParams::peperina,
     engines: &[("1.6c", "1.6 cup / 130 bhp"), ("1.6f", "1.6 free intake / 168 bhp")],
-    engine: |code| match code {
-        "1.6c" => Some(m7_physics::cars::peperina::cup_engine()),
-        "1.6f" => Some(m7_physics::cars::peperina::cup_engine_free_intake()),
-        _ => None,
-    },
+    tyres: &["slick", "road"],
     engine_hint: "\"1.6c\" (cup, 130 bhp) or \"1.6f\" (free intake, 168 bhp)",
-    tyre_sets: Some(TyreSets {
-        keys: TYRE_KEYS,
-        name: |i| TyreSet::ALL[i].name(),
-        on: |p| set_index(set_of(&p.tyre_front)),
-        fit: fit_tyres,
-    }),
     // (The outline follows the tyres fitted.)
-    shape: |p| shape(set_of(&p.tyre_front)),
+    shape: |p| shape(fitted(p)),
     // A low car: the chase camera a little lower than the hatchback's. The driver sits on
     // the left in a race seat, low and back: the eyes about 1.05 m off the ground under
     // the 1.34 m roof (helmet clear of the cage's roof bars), about 0.5 m behind the
@@ -76,7 +63,7 @@ pub static DEF: CarDef = CarDef {
     // (Its radial rates are its pressures', `tuning::pressure_tunables`.)
     hidden_tunables: &[],
     // (The race car's rear-line valve puts over 90 % of the braking in front:
-    // `m7_physics::cars::peperina::CUP_REAR_VALVE`.)
+    // its file's `rear_valve`.)
     tunable_ranges: &[("brakes.bias", 0.70, 0.98)],
     options: &[
         CarOption {
@@ -89,7 +76,7 @@ pub static DEF: CarDef = CarDef {
             holder: Holder::Kept,
             saved: Some(Saved {
                 key: "peperina_tyres",
-                write: |v| serde_json::json!(TYRE_KEYS[v % TYRE_KEYS.len()]),
+                write: |v| serde_json::json!(tyre_key(v)),
                 read: |v| v.as_str().and_then(tyres_by_key),
             }),
             flag: Some(Flag::Value {
@@ -180,93 +167,31 @@ pub fn livery_by_name(name: &str) -> Option<usize> {
     crate::vehicles::palette_index(&name.trim().replace('-', "_"))
 }
 
+/// The key of its tyre set `i` (round again past the last).
+fn tyre_key(i: usize) -> &'static str {
+    let sets = crate::tuning::tyre_choices(CarKind::Peperina);
+    sets[i % sets.len()].key()
+}
+
+/// Which of its tyre sets is on: a place in its file's list.
+fn fitted(p: &CarParams) -> usize {
+    CarKind::Peperina.file().fitted_tyres(p)
+}
+
+/// The section widths of its tyre sets [m], in its file's order: the slick 20.0x8.0-13 and the
+/// road 175/65 R14.
+const SECTIONS: [f64; 2] = [0.203, 0.175];
+
 /// The tyre its wheels are drawn as: (radius, section width) [m] of the set on its front
 /// axle (slick or road).
 fn drawn_tyre(p: &CarParams) -> (f32, f32) {
-    let r = p.tyre_front.radius;
-    let w = if (r - ch::ROAD_RADIUS).abs() < 1e-6 {
-        ch::ROAD_WIDTH
-    } else {
-        ch::SLICK_WIDTH
-    };
-    (r as f32, w as f32)
-}
-
-// Its tyres: two sets (`m7_physics::cars::peperina::TyreSet`), each with its own
-// pressure law.
-
-/// The sets' keys, in `TyreSet::ALL`'s order.
-const TYRE_KEYS: &[&str] = &["slick", "road"];
-
-fn set_index(set: TyreSet) -> usize {
-    TyreSet::ALL.iter().position(|s| *s == set).unwrap_or(0)
-}
-
-/// Which set a tyre is of (their radii differ; no tunable changes it).
-fn set_of(t: &TyreParams) -> TyreSet {
-    if (t.radius - ch::ROAD_RADIUS).abs() < 1e-6 {
-        TyreSet::Road
-    } else {
-        TyreSet::Slick
-    }
-}
-
-/// Fit set `i`: every tyre setting of both axles goes to that set's own values at its
-/// usual pressures (a slick and a road tyre run at different ones), the rims' bottoming
-/// with the tyre's section. Nothing when the set is already on.
-fn fit_tyres(p: &mut CarParams, i: usize) {
-    let set = TyreSet::ALL[i];
-    if set_of(&p.tyre_front) == set {
-        return;
-    }
-    let (f, r) = set.tyres();
-    let rim = ch::params_with(ch::Trim::Cup, set, ch::SLICK_PRESSURE, ch::SLICK_PRESSURE).rim;
-    p.tyre_front = f;
-    p.tyre_rear = r;
-    p.rim = rim;
-}
-
-/// Its tyres' pressure law (`tuning::pressure_tunables`).
-struct Pressure;
-
-impl crate::tuning::PressureLaw for Pressure {
-    /// The pressure [bar], from the radial rate (`slick_k_radial`, `k_radial`: the inverse
-    /// of each set's law).
-    fn pressure(t: &TyreParams) -> f64 {
-        match set_of(t) {
-            // (Both laws are straight lines in the pressure: read back from two points.)
-            TyreSet::Slick => {
-                let k0 = ch::slick_k_radial(0.0);
-                (t.k_radial - k0) / (ch::slick_k_radial(1.0) - k0)
-            }
-            TyreSet::Road => t.k_radial / ch::k_radial(1.0, ch::ROAD_WIDTH, ch::ROAD_RADIUS),
-        }
-    }
-
-    /// What the pressure sets in its model (radial rate, cornering stiffness and the
-    /// carcass' side rate, rolling resistance) follows by the set's own laws
-    /// (`m7_physics::cars::peperina::slick_tyre`, `road_tyre`).
-    fn inflate(t: &mut TyreParams, bar: f64) {
-        let old = Self::pressure(t);
-        if old <= 0.0 || bar <= 0.0 {
-            return;
-        }
-        let (k, exponent) = match set_of(t) {
-            TyreSet::Slick => (ch::slick_k_radial(bar), 0.3),
-            TyreSet::Road => (ch::k_radial(bar, ch::ROAD_WIDTH, ch::ROAD_RADIUS), 0.4),
-        };
-        let f = ch::pressure_factor(bar, old, exponent);
-        t.k_radial = k;
-        t.ky1 *= f;
-        t.carcass_ky *= f;
-        t.rolling_resistance *= ch::pressure_factor(bar, old, -0.4);
-    }
+    (p.tyre_front.radius as f32, SECTIONS[fitted(p)] as f32)
 }
 
 /// Its own tunables: its tyre pressures and the bar inside its twist beam.
 fn tunables() -> Vec<crate::tuning::Tunable> {
     use crate::tuning::{Group, Tunable};
-    let mut v = crate::tuning::pressure_tunables::<Pressure>();
+    let mut v = crate::tuning::pressure_tunables();
     v.push(Tunable {
         name: "rear.beam_bar_mm",
         label: "Rear bar in the beam",
@@ -282,30 +207,21 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
     v
 }
 
-/// The diameter [mm] of the twist beam's welded-in anti-roll bar, read back from the
-/// beam's torsion rate (`m7_physics::cars::peperina::bar_rate`: a solid bar the
-/// beam's length; 0: none, the plain beam).
+/// The diameter [mm] of the bar welded into the twist beam, read back from the beam's
+/// torsion rate (`m7_physics::axle::InnerBar`; 0: none, the plain beam).
 fn bar_mm(p: &CarParams) -> f64 {
-    use m7_physics::params::Suspension;
-    match &p.rear.suspension {
-        Suspension::TwistBeam(t) => {
-            let extra = (t.torsion_rate - ch::beam_torsion_rate()).max(0.0);
-            1000.0 * (extra / ch::bar_rate(1.0, ch::BEAM_LENGTH)).powf(0.25)
-        }
-        _ => 0.0,
-    }
+    let beam = p.rear.twist_beam();
+    1000.0 * beam.and_then(|t| t.bar_diameter()).unwrap_or(0.0)
 }
 
 fn set_bar_mm(p: &mut CarParams, mm: f64) {
-    use m7_physics::params::Suspension;
-    if let Suspension::TwistBeam(t) = &mut p.rear.suspension {
-        t.torsion_rate =
-            ch::beam_torsion_rate() + ch::bar_rate(mm.max(0.0) / 1000.0, ch::BEAM_LENGTH);
+    if let m7_physics::params::Suspension::TwistBeam(t) = &mut p.rear.suspension {
+        t.set_bar_diameter(mm / 1000.0);
     }
 }
 
 /// Its contact outline (`contact`) on tyre set `set` (chassis frame: origin
-/// mid-wheelbase), from its physics (`m7_physics::cars::peperina`: wheelbase, tracks, the fitted tyre's
+/// mid-wheelbase), from its physics (its file: wheelbase, tracks, the fitted tyre's
 /// radius and section width, the loaded wheel centres' height) and the body built in code: the
 /// body is the whole box from bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the
 /// body's width (1.634 m), from the sills to the roof (0.17 and 1.31 m over the prop's
@@ -318,22 +234,22 @@ fn set_bar_mm(p: &mut CarParams, mm: f64) {
 /// front spoiler's, 0.175 m over the prop's ground, moved the same way (measured on the body
 /// built in code; the drawn body's is higher: `cones::tests`), the tyres' their own lower
 /// edge.
-fn shape(set: TyreSet) -> &'static CarShape {
+fn shape(set: usize) -> &'static CarShape {
     static SHAPES: [std::sync::OnceLock<CarShape>; 2] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let (i, r, w) = match set {
-        TyreSet::Slick => (0, ch::SLICK_RADIUS, ch::SLICK_WIDTH),
-        TyreSet::Road => (1, ch::ROAD_RADIUS, ch::ROAD_WIDTH),
-    };
-    SHAPES[i].get_or_init(|| {
-        let hw = 0.5 * w;
-        let xa = 0.5 * ch::WHEELBASE;
-        let (tf, tr) = (0.5 * ch::TRACK_FRONT, 0.5 * ch::TRACK_REAR);
+    SHAPES[set].get_or_init(|| {
+        let p = CarKind::Peperina.params();
+        let r = CarKind::Peperina.file().physics.tyres[set].front.radius;
+        let hw = 0.5 * SECTIONS[set];
+        let xa = 0.5 * p.wheelbase;
+        let (tf, tr) = (0.5 * p.track_front, 0.5 * p.track_rear);
         // (The prop's axle height, sills, front spoiler and roof [m]: `vehicles`, as
         // drawn.)
-        let lift = ch::wheel_centre_y(ch::Trim::Cup) - 0.25;
+        // (The wheels' height in the design: the rear ones', the front ones' is with their
+        // camber.)
+        let lift = p.rear.suspension.wheel_centre().y - 0.25;
         let (sill, front, roof) = (0.17 + lift, 0.175 + lift, 1.31 + lift);
-        let ground = ch::SLICK_RADIUS - r;
+        let ground = p.tyre_front.radius - r;
         CarShape {
             pieces: [
                 (-1.835, 1.993, -0.817, 0.817, front),
@@ -390,7 +306,7 @@ mod tests {
                 }
             }),
         ];
-        let outline = shape(TyreSet::Slick);
+        let outline = shape(0);
         let (rear, front, left, right, _) = outline.pieces[0];
         let (sill, roof) = outline.piece_y[0];
         let with_misses = [

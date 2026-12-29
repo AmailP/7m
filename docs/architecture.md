@@ -147,7 +147,8 @@ flowchart TB
         fosm["<b>m7-osm-format</b> (lib)<br/>osm/: types, writer, reader"]
         fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
         cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
-        phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
+        phys["<b>m7-physics</b> (lib)<br/>f64; reads a car's file<br/>FEM frame, linkages, tyres, driveline, RK4"]
+        carfiles[("assets/cars/&lt;key&gt;/car.ron<br/><i>each car's physics</i>")]
         bricks[("assets/world/v12/<br/><i>scene bricks: the release's pack<br/>(packaging/bricks.txt), or online</i>")]
         user[("User folder<br/><i>controls, setups, car.json,<br/>best times and records,<br/>telemetry.csv, notes;<br/>web: localStorage</i>")]
     end
@@ -167,6 +168,7 @@ flowchart TB
     rawosm --> osm
     rawopen --> open
     game -- "reads" --> bricks
+    phys -- "reads" --> carfiles
     game -- "reads / writes" --> user
 
     style game fill:#ffe600,stroke:#111,color:#111
@@ -176,7 +178,7 @@ flowchart TB
 
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
-| `m7-physics` | library | `nalgebra` | about 16 000 lines |
+| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 11 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 900 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
@@ -366,12 +368,19 @@ Points that hold the design together:
   (`course_map`, with the race editor, `course_map/editor.rs` and `race_draft.rs`, whose races go
   back into the game as files by `races::save`) is its first holder; a jump from the globe and a scene editor are to hold
   it the same way.
+- **A car's physics is a file.** `assets/cars/<key>/car.ron` holds every figure of it with its
+  basis in a comment; `m7-physics`'s `car_file` reads and checks it, and `car_files` in the game
+  finds it at the start: in the player's own folder of cars, then beside the program or in its
+  package (in a browser the page's files are fetched first). No car is compiled in: a wrong or
+  missing file stops the run with its name, the line and the fault. What a tyre set, a pressure
+  or a spring row changes is a law in the file, so the game has one code for every car. The rest
+  of a car is still its descriptor, below.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
 - **Who is aboard is part of the car's parameters.** `m7-physics`'s `occupants` names the
-  front seats and who sits in them; each car's module builds its `CarParams` for any
-  occupants (`CarParams::<car>_for`), the default being the car as it always was. A
+  front seats and who sits in them; a car's file builds its `CarParams` for any
+  occupants (`CarFile::params_for`), the default being its driver alone. A
   passenger is a mass kept apart in the frame (`FrameDef::aboard`), added after the springs
   are set for the driver alone.
 - **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,

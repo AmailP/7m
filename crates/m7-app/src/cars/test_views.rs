@@ -5,7 +5,17 @@
 use super::options::{self, Role};
 use super::CarKind;
 use crate::sim::Sim;
-use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
+
+/// The cup hatchback's tyre sets, in her file's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeperinaTyres {
+    Slick,
+    Road,
+}
+
+impl PeperinaTyres {
+    pub const ALL: [PeperinaTyres; 2] = [PeperinaTyres::Slick, PeperinaTyres::Road];
+}
 
 /// What holds the run's state still for a test (`super::SUNROOF_TEST_LOCK`). `lock`: alone,
 /// for a test that changes it, or whose own cars do not all leave it the same. `share`: side

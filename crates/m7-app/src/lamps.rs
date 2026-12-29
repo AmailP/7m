@@ -976,7 +976,8 @@ mod tests {
             let car = &sim.cars[0].car;
             let rpm = car.telemetry().rpm as f32;
             let open = car.telemetry().throttle_actual as f32;
-            let engine = Turning::of(&car.params().engine, rpm, open, true);
+            let params = car.params().engine.clone();
+            let engine = Turning::of(&params, rpm, open, true);
             let supply = of_kind(kind).supply;
             assert_eq!(supply.is_some(), kind == CarKind::Piera);
             let fed = |b| match supply {

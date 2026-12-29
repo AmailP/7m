@@ -1,11 +1,10 @@
 //! The hatchback 4x4: the small 1980s hatchback with part-time four-wheel drive
-//! (`m7_physics::cars::camoscio`), drawn from its model file alone.
+//! (`assets/cars/camoscio/car.ron`), drawn from its model file alone.
 //! Its 4x4 lever comes from its parameters (`CarKind::has_transfer`).
 
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::CarParams;
 
 mod selftest;
 
@@ -13,11 +12,9 @@ pub static DEF: CarDef = CarDef {
     kind: CarKind::Camoscio,
     key: "camoscio",
     label: "il Camoscio",
-    params: CarParams::camoscio,
     engines: &[("0.97", "965 cc / 48 CV")],
-    engine: |code| (code == "0.97").then(m7_physics::cars::camoscio::engine),
+    tyres: &["mud-and-snow", "road"],
     engine_hint: "\"0.97\", 965 cc / 48 CV",
-    tyre_sets: None,
     shape: |_| &SHAPE,
     // A taller car: the chase camera a little further back and higher. The driver sits on
     // the left (left-hand drive), eyes about 1.17 m off the ground under the 1.46 m roof,

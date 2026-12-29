@@ -1,8 +1,0 @@
-//! The cars: each module holds one car's data and builds its [`crate::CarParams`].
-
-pub mod scheggia;
-pub mod camoscio;
-pub mod piera;
-pub mod peperina;
-pub mod paciosa;
-pub mod bus;

@@ -44,7 +44,7 @@ pub enum Role {
     /// Who changes gear on a gearbox without synchromesh (`SimCar::shift_assist`): choice 0
     /// the car (assisted), 1 the driver.
     ShiftAssist,
-    /// The tyre set fitted (`CarDef::tyre_sets`): a part (`Holder::Kept` or
+    /// The tyre set fitted (of its file's): a part (`Holder::Kept` or
     /// `Holder::Fitted`).
     Tyres,
     /// The engine fitted (`CarDef::engines`): a part (`Holder::Kept` or `Holder::Fitted`).
@@ -77,7 +77,7 @@ pub enum Choices {
     Fixed(&'static [(&'static str, Option<&'static str>)]),
     /// The first `n` colours of `vehicles::PALETTE`, by name.
     Palette(usize),
-    /// The car's tyre sets (`CarDef::tyre_sets`).
+    /// The car's tyre sets, its file's.
     TyreSets,
     /// The car's engines (`CarDef::engines`).
     Engines,
@@ -700,7 +700,7 @@ pub fn write_palette_name(v: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
+    use crate::cars::PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
     /// choices, each saved key used once and each flag once on a car, a saved value read
@@ -749,7 +749,7 @@ mod tests {
                 // What it offers fits what it does.
                 match o.role {
                     Role::Tyres => assert!(
-                        matches!(o.choices, Choices::TyreSets) && def.tyre_sets.is_some(),
+                        matches!(o.choices, Choices::TyreSets) && kind.file().physics.tyres.len() > 1,
                         "{what}"
                     ),
                     Role::Engine => assert!(

@@ -1,5 +1,5 @@
 //! The saloon: the mid-size three-box family saloon of the mid 1970s
-//! (`m7_physics::cars::paciosa`), a 2.3 litre V6 in front, four speeds, rear drive, a rigid
+//! (`assets/cars/paciosa/car.ron`), a 2.3 litre V6 in front, four speeds, rear drive, a rigid
 //! rear axle on four links. Drawn from its file (`car_view::Body::File`), a four-door on
 //! the physics' wheels, cabin and all. One engine, one set of tyres; its one option is its
 //! paint.
@@ -13,8 +13,6 @@ use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Sav
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::paciosa as sa;
-use m7_physics::CarParams;
 
 mod selftest;
 
@@ -22,11 +20,9 @@ pub static DEF: CarDef = CarDef {
     kind: CarKind::Paciosa,
     key: "paciosa",
     label: "la Paciosa",
-    params: CarParams::paciosa,
     engines: &[("2.3v6", "2.3 V6 / 108 PS")],
-    engine: |code| (code == "2.3v6").then(sa::engine),
+    tyres: &["radial"],
     engine_hint: "\"2.3v6\", 2.3 V6 / 108 PS",
-    tyre_sets: None,
     shape: |_| shape(),
     // A long, low three-box car: the chase camera a little further back than the
     // hatchback's. The driver sits on the left, the eyes 1.11 m over the model's ground:
@@ -66,7 +62,7 @@ pub static DEF: CarDef = CarDef {
     // (Its paint option's.)
     paint: None,
     // (The body's wheels are drawn at the physics' 185/70 R13.)
-    drawn_tyre: Some(|p| (p.tyre_front.radius as f32, sa::TYRE_WIDTH as f32)),
+    drawn_tyre: Some(|p| (p.tyre_front.radius as f32, TYRE_WIDTH as f32)),
     // (The rear wheels it drives.)
     traction_axle: Axle::Rear,
     tunables,
@@ -123,28 +119,11 @@ pub fn paint_by_name(name: &str) -> Option<usize> {
         .position(|(n, _)| *n == name)
 }
 
-/// The pressure of one of its tyres [bar], from its radial rate (proportional to it:
-/// `m7_physics::cars::paciosa::k_radial`).
-fn pressure(t: &m7_physics::tyre::TyreParams) -> f64 {
-    t.k_radial / sa::k_radial(1.0)
-}
-
-/// The lever ratios of its springs along their arms (spring travel per travel of the
-/// arm's outer end, where the physics has the unit): the rate at the spring is the
-/// unit's over the ratio squared.
-fn front_lever() -> f64 {
-    sa::FRONT_SPRING_LEVER
-}
-
-fn rear_lever() -> f64 {
-    sa::rear_spring_lever()
-}
-
 /// Its own tunables: its tyre pressures (which set the tyres' radial rates and, in this
 /// car's model, nothing else) and its two pairs of coil springs by their rates at the
-/// spring.
+/// spring (the file's `lever`).
 fn tunables() -> Vec<crate::tuning::Tunable> {
-    use crate::tuning::{Group, Tunable};
+    use crate::tuning::{pressure_of, Group, Tunable};
     let pressure_desc = "Inflation pressure (1.8 front / 2.0 rear assumed as the usual figures for the size). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the usual pressures and do not follow it.";
     vec![
         Tunable {
@@ -156,8 +135,8 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             min: 1.2,
             max: 2.6,
             desc: pressure_desc,
-            get: |p| pressure(&p.tyre_front),
-            set: |p, v| p.tyre_front.k_radial = sa::k_radial(v),
+            get: |p| pressure_of(&p.tyre_front),
+            set: |p, v| p.tyre_front.inflate(v),
         },
         Tunable {
             name: "tyre.rear.pressure",
@@ -168,8 +147,8 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             min: 1.2,
             max: 2.6,
             desc: pressure_desc,
-            get: |p| pressure(&p.tyre_rear),
-            set: |p, v| p.tyre_rear.k_radial = sa::k_radial(v),
+            get: |p| pressure_of(&p.tyre_rear),
+            set: |p, v| p.tyre_rear.inflate(v),
         },
         Tunable {
             name: "front.coil_spring_rate",
@@ -180,8 +159,8 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             min: 30e3,
             max: 80e3,
             desc: "Rate of the front coil spring itself (48.2 kN/m as fitted). It sits on the lower arm at 0.61 of the arm's length, so at the ball joint it acts as 0.38 of this (about 18 kN/m). Stiffer: less roll and dive, more load transfer at the front (more understeer). Geometry change: brief hitch.",
-            get: |p| p.front_coilover.rate / front_lever().powi(2),
-            set: |p, v| p.front_coilover.rate = v * front_lever().powi(2),
+            get: |p| p.front_coilover.spring_rate(),
+            set: |p, v| p.front_coilover.set_spring_rate(v),
         },
         Tunable {
             name: "rear.coil_spring_rate",
@@ -192,8 +171,8 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             min: 15e3,
             max: 45e3,
             desc: "Rate of the rear coil spring itself (25 kN/m: an assumed figure, no rate was found for this car). It sits on the lower trailing arm at 0.77 of the arm's length, so at the arm's axle end it acts as 0.59 of this (about 14.7 kN/m). Stiffer: less squat, more load transfer at the rear (the tail lets go sooner). Geometry change: brief hitch.",
-            get: |p| p.rear_coilover.rate / rear_lever().powi(2),
-            set: |p, v| p.rear_coilover.rate = v * rear_lever().powi(2),
+            get: |p| p.rear_coilover.spring_rate(),
+            set: |p, v| p.rear_coilover.set_spring_rate(v),
         },
     ]
 }
@@ -211,8 +190,14 @@ const FRONT: f64 = 0.42;
 const ROOF: f64 = 1.36;
 const MODEL_AXLE: f64 = 0.295;
 
+/// Its published length and width, and its tyres' section (185/70 R13) [m].
+#[cfg(test)]
+pub(super) const LENGTH: f64 = 4.340;
+pub(super) const WIDTH: f64 = 1.700;
+const TYRE_WIDTH: f64 = 0.185;
+
 /// Its contact outline (`contact`; chassis frame: origin mid-wheelbase), from its physics
-/// (`m7_physics::cars::paciosa`: wheelbase, tracks, width, the tyre's radius and section,
+/// (its file: wheelbase, tracks, width, the tyre's radius and section,
 /// the loaded wheel centres' heights) and the box above, held against the drawn body
 /// (`tests::outline_is_the_drawn_body`): the body is the whole box from bumper to bumper
 /// (4.27 m, 70 mm shorter than the published 4.34 m), the published width, from the sills to
@@ -228,18 +213,19 @@ const MODEL_AXLE: f64 = 0.295;
 fn shape() -> &'static CarShape {
     static SHAPE: std::sync::OnceLock<CarShape> = std::sync::OnceLock::new();
     SHAPE.get_or_init(|| {
-        let (r, hw) = (sa::TYRE_RADIUS, 0.5 * sa::TYRE_WIDTH);
-        let xa = 0.5 * sa::WHEELBASE;
-        let (tf, tr) = (0.5 * sa::TRACK_FRONT, 0.5 * sa::TRACK_REAR);
-        let lift = 0.5 * (sa::wheel_centre_front() + sa::wheel_centre_rear()) - MODEL_AXLE;
+        let p = CarKind::Paciosa.params();
+        let (r, hw) = (p.tyre_front.radius, 0.5 * TYRE_WIDTH);
+        let xa = 0.5 * p.wheelbase;
+        let (tf, tr) = (0.5 * p.track_front, 0.5 * p.track_rear);
+        let lift = super::wheel_centres(&p) - MODEL_AXLE;
         let (sill, roof) = (SILL + lift, ROOF + lift);
         CarShape {
             pieces: [
                 (
                     -xa - OVERHANG.1,
                     xa + OVERHANG.0,
-                    -0.5 * sa::WIDTH,
-                    0.5 * sa::WIDTH,
+                    -0.5 * WIDTH,
+                    0.5 * WIDTH,
                     FRONT + lift,
                 ),
                 (xa - r, xa + r, -tf - hw, -tf + hw, 0.0),
@@ -313,7 +299,7 @@ mod tests {
             .filter(|p| p.x.abs() < 0.9 && p.z.abs() > 0.5)
             .fold(f32::MAX, |a, p| a.min(p.y));
         assert!((low as f64 - (SILL + 0.055)).abs() < 0.002, "{low}");
-        let car = m7_physics::Car::new(CarParams::paciosa());
+        let car = m7_physics::Car::new(CarKind::Paciosa.params());
         let pose = car.chassis_pose();
         // (The model's ground in the world: the chassis origin and the model's offset
         // from it, as `car_view` places the body.)

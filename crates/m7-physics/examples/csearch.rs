@@ -6,7 +6,7 @@ mod common;
 use common::clumsy::*;
 use common::handling::balance;
 use common::knobs;
-use m7_physics::CarParams;
+use m7_physics::CarFile;
 
 /// (knob, lo, hi, anchor): plausible ranges for the 2.0 l car on road semi-slicks.
 const KNOBS: &[(&str, f64, f64, f64)] = &[
@@ -87,7 +87,7 @@ impl Rng {
 }
 
 fn eval(base: &str, x: &[f64]) -> (f64, String) {
-    let p = knobs::apply(&knobs::apply(&CarParams::scheggia(), base), &spec(x));
+    let p = knobs::apply(&knobs::apply(&CarFile::of_the_repository("scheggia").params(), base), &spec(x));
     let (g, b) = std::thread::scope(|s| {
         let hb = s.spawn(|| balance(&p, 2, 15.0));
         let g = grid(&p);

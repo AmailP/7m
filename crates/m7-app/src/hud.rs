@@ -1825,7 +1825,7 @@ mod tests {
             let line = usual(k, false);
             let parts: Vec<&str> = line.split(" | ").collect();
             assert_eq!(parts[0], k.label(), "{line}");
-            assert!(parts[1].starts_with(sim.cars[0].car.params().engine.name), "{line}");
+            assert!(parts[1].starts_with(&sim.cars[0].car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
             assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
             assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));

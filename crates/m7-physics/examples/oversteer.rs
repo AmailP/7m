@@ -8,7 +8,7 @@ mod common;
 use common::*;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{Car, CarFile, CarParams, Controls};
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("align") {
@@ -360,7 +360,7 @@ fn straight() {
     for old in [true, false] {
         println!("{}", if old { "-- auto clutch WITHOUT sync latch (previous model: drive engagement dumps at high slip)" } else { "-- auto clutch with sync latch (current)" });
         for (gear, speed) in [(1, 0.0), (2, 0.0), (3, 0.0), (2, 3.0), (3, 3.0), (2, 10.0), (3, 7.0)] {
-            let mut p = CarParams::scheggia();
+            let mut p = CarFile::of_the_repository("scheggia").params();
             if old {
                 p.driveline.sync_rpm = 1e9;
             }
@@ -436,12 +436,12 @@ fn pad_table(name: &str, p: &CarParams) {
 /// springs, little rear camber, symmetric LSD), for before/after comparison.
 fn previous_setup() -> CarParams {
     use m7_physics::tyre::TyreParams;
-    let mut p = CarParams::scheggia();
+    let mut p = CarFile::of_the_repository("scheggia").params();
     let f = TyreParams {
         cx: 1.50, mux: 1.22, mux_load: -0.08, ex: 0.10, kx: 28.0, cy: 1.35, muy: 1.20, muy_load: -0.10, ey: -0.50,
-        ky1: 22.0, ky2: 1.5, rbx1: 18.0, rbx2: 12.0, rby1: 14.0, rby2: 9.0, ..TyreParams::front()
+        ky1: 22.0, ky2: 1.5, rbx1: 18.0, rbx2: 12.0, rby1: 14.0, rby2: 9.0, ..p.tyre_front.clone()
     };
-    let r = TyreParams { ky1: 23.0, kx: 29.0, ..TyreParams { fz0: p.tyre_rear.fz0, trail0: p.tyre_rear.trail0, carcass_kx: p.tyre_rear.carcass_kx, carcass_ky: p.tyre_rear.carcass_ky, carcass_dx: p.tyre_rear.carcass_dx, carcass_dy: p.tyre_rear.carcass_dy, ..f } };
+    let r = TyreParams { ky1: 23.0, kx: 29.0, ..TyreParams { fz0: p.tyre_rear.fz0, trail0: p.tyre_rear.trail0, carcass_kx: p.tyre_rear.carcass_kx, carcass_ky: p.tyre_rear.carcass_ky, carcass_dx: p.tyre_rear.carcass_dx, carcass_dy: p.tyre_rear.carcass_dy, ..f.clone() } };
     p.tyre_front = f;
     p.tyre_rear = r;
     p.front_arb = 4000.0;
@@ -457,7 +457,7 @@ fn previous_setup() -> CarParams {
 
 fn pad_suite() {
     println!("=== Pad driver, 2nd gear, 2.0 l engine ===");
-    let base = CarParams::scheggia();
+    let base = CarFile::of_the_repository("scheggia").params();
     if std::env::args().any(|a| a == "before") {
         pad_table("previous setup", &previous_setup());
     }

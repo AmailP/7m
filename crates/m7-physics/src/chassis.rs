@@ -157,11 +157,16 @@ pub fn quat_derivative(q: &Quaternion<f64>, w_body: &Vector3<f64>) -> Quaternion
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{FrameDef, FrameModel, FrameParams};
+    use crate::frame::FrameModel;
+
+    /// The roadster, from her file.
+    fn roadster() -> crate::CarParams {
+        crate::CarFile::of_the_repository("scheggia").params()
+    }
 
     #[test]
     fn node_set_distribution_is_exact() {
-        let fm = FrameModel::new(FrameDef::scheggia(), &FrameParams::default(), 4, 150.0);
+        let fm = FrameModel::new(roadster().body.frame, &roadster().frame_params, 4, 150.0);
         let mut t = FlexTable::new(&fm);
         let ids: Vec<usize> = ["EM_r", "EM_l", "TT_r", "TT_l"].iter().map(|n| t.add(&fm, fm.def.index(n))).collect();
         let set = NodeSet::new(&t, &ids);

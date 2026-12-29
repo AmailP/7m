@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Each car's physics is a file the game reads at its start, `cars/<key>/car.ron`, with what every figure is based on
+  beside it. A copy of it in your own folder of cars, with your figures, is driven instead of the game's at the next
+  launch. The six cars drive as before.
+- For developers: the code that built the cars' physics is gone; `m7-physics` reads the files (`car_file`), and the packages
+  and the browser version carry them. The game's program no longer starts without its `cars` folder.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.

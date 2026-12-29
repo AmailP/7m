@@ -1,5 +1,5 @@
 //! The cars a player can drive, and what the app needs to know about each beyond its
-//! physics (`m7_physics::cars`): its name, contact outline, camera positions, dials, engine
+//! physics (its file, `car_files`): its name, contact outline, camera positions, dials, engine
 //! note, steering-wheel turns, the engines it can take, its setups, its options and how it
 //! is drawn.
 //!
@@ -27,7 +27,7 @@ use crate::car_view::DialSource;
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::engine::EngineParams;
-use m7_physics::CarParams;
+use m7_physics::{CarFile, CarParams};
 
 #[cfg(test)]
 pub use piera::{paint_by_name, sunroof_by_name};
@@ -37,6 +37,7 @@ pub use peperina::livery_by_name;
 pub use scheggia::keys_base_lock_deg;
 #[cfg(test)]
 pub use test_views::{
+    PeperinaTyres,
     piera_colour, piera_options_now, piera_sunroof_open, peperina_options_from_args, peperina_options_now,
     load_peperina_options_from, load_options_from, options_from_args, save_peperina_options_to,
     save_options_to, set_piera_paint, set_piera_sunroof, PieraOptions, PeperinaOptions,
@@ -91,17 +92,13 @@ pub struct CarDef {
     pub key: &'static str,
     /// The name shown to the player.
     pub label: &'static str,
-    /// Its default setup (`m7_physics::cars`).
-    pub params: fn() -> CarParams,
-    /// The engines it can take: (code, label). The first is its default; a car with one
-    /// engine has no engine swap.
+    /// Its file's engines (`car_files`) as the player sees them: (code, label). The first is
+    /// its default; a car with one engine has no engine swap.
     pub engines: &'static [(&'static str, &'static str)],
-    /// One of its engines by code (None: not one of its engines).
-    pub engine: fn(&str) -> Option<EngineParams>,
+    /// The keys of its file's tyre sets, in the file's order.
+    pub tyres: &'static [&'static str],
     /// Its engines as named in the message for an unknown code (`CarKind::engine`).
     pub engine_hint: &'static str,
-    /// Its choice of tyre sets (None: one set).
-    pub tyre_sets: Option<TyreSets>,
     /// The contact outline (`contact`) for the parameters fitted.
     pub shape: fn(&CarParams) -> &'static CarShape,
     /// Where the cameras sit.
@@ -143,20 +140,6 @@ pub struct CarDef {
     pub options: &'static [options::CarOption],
     /// Its part of the self-test (None: the run's own lines, the roadster's).
     pub selftest: Option<fn(&mut crate::sim::Sim, &mut crate::selftest::Checker, CarKind)>,
-}
-
-/// A car's choice of tyre sets (`CarDef::tyre_sets`, `tuning::TyreChoice`): fitted parts
-/// like the engine, kept in a setup as `"tyres"`.
-pub struct TyreSets {
-    /// Each set's key in setups, `car.json` and on the control channel, in order (the
-    /// first is on its default setup).
-    pub keys: &'static [&'static str],
-    /// A set's name shown to the player.
-    pub name: fn(usize) -> &'static str,
-    /// The set on these parameters.
-    pub on: fn(&CarParams) -> usize,
-    /// Fit a set to these parameters.
-    pub fit: fn(&mut CarParams, usize),
 }
 
 /// An axle: the front wheels are 0 and 1, the rear 2 and 3.
@@ -286,6 +269,11 @@ pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
     (2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs()).to_degrees()
 }
 
+/// The height of the wheel centres in a car's design [m], the mean of front and rear.
+pub(crate) fn wheel_centres(p: &CarParams) -> f64 {
+    0.5 * (p.front.suspension.wheel_centre().y + p.rear.suspension.wheel_centre().y)
+}
+
 impl CarKind {
     pub const ALL: [CarKind; 6] = [
         CarKind::Scheggia,
@@ -331,9 +319,14 @@ impl CarKind {
         self == ORIGINAL
     }
 
+    /// Its file as read (`car_files`): its physics, with the engines and tyres it can have.
+    pub fn file(self) -> &'static CarFile {
+        crate::car_files::of(self)
+    }
+
     /// The car's default setup.
     pub fn params(self) -> CarParams {
-        (self.def().params)()
+        self.file().params()
     }
 
     /// The engines the car can take: (code, label). The first is its default; a car with
@@ -350,7 +343,7 @@ impl CarKind {
     /// One of the car's engines by code.
     pub fn engine(self, code: &str) -> Result<EngineParams, String> {
         let d = self.def();
-        (d.engine)(code).ok_or_else(|| {
+        self.file().engine(code).cloned().ok_or_else(|| {
             if self.engine_swap() {
                 format!("unknown engine '{code}': use {}", d.engine_hint)
             } else {
@@ -832,8 +825,8 @@ mod tests {
         let sh = (k.def().shape)(&p);
         let body = sh.pieces[0];
         assert!((body.1 - body.0 - 4.27).abs() < 0.005, "{body:?}");
-        assert!(((body.3 - body.2) as f64 - m7_physics::cars::paciosa::WIDTH).abs() < 1e-6);
-        assert!((m7_physics::cars::paciosa::LENGTH - (body.1 - body.0) as f64 - 0.07).abs() < 0.005);
+        assert!(((body.3 - body.2) as f64 - paciosa::WIDTH).abs() < 1e-6);
+        assert!((paciosa::LENGTH - (body.1 - body.0) as f64 - 0.07).abs() < 0.005);
         for w in &sh.pieces[1..] {
             assert!(w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3, "{w:?}");
         }
@@ -1078,7 +1071,7 @@ mod tests {
         let piera = PieraOptions { shift_assist: false, paint: 3, sunroof_open: true };
         save_options_to(&path, piera).unwrap();
         let o = PeperinaOptions {
-            tyres: m7_physics::cars::peperina::TyreSet::Road,
+            tyres: PeperinaTyres::Road,
             engine: "1.6f",
             livery: livery_by_name("sea-blue").unwrap(),
         };
@@ -1093,7 +1086,7 @@ mod tests {
 
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let o = peperina_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true, CarKind::Peperina);
-        assert_eq!((o.livery, o.tyres, o.engine), (1, m7_physics::cars::peperina::TyreSet::Road, "1.6f"));
+        assert_eq!((o.livery, o.tyres, o.engine), (1, PeperinaTyres::Road, "1.6f"));
         assert_eq!(peperina_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::Peperina), PeperinaOptions::default());
 
         // The sim fits them when the car is chosen, and only to it.

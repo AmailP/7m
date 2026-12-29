@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Composite, Controls, Edge, Feature};
+use m7_physics::{Car, CarFile, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -118,7 +118,7 @@ fn main() {
 
     println!("\n== Handling (closed-loop human-like driver, tests/common/handling.rs) ==");
     let t = Instant::now();
-    common::handling::print_metrics(&common::handling::metrics(&CarParams::scheggia()));
+    common::handling::print_metrics(&common::handling::metrics(&CarFile::of_the_repository("scheggia").params()));
     println!("({:.1} s)", t.elapsed().as_secs_f64());
 }
 
@@ -176,5 +176,5 @@ fn kerb_strike() {
 }
 
 fn car_clone() -> Car {
-    Car::new(CarParams::scheggia())
+    Car::new(CarFile::of_the_repository("scheggia").params())
 }

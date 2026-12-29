@@ -5,7 +5,7 @@
 
 pub mod axle;
 pub mod car;
-pub mod cars;
+pub mod car_file;
 pub mod chassis;
 pub mod driveline;
 pub mod engine;
@@ -15,11 +15,13 @@ pub mod integrate;
 pub mod occupants;
 pub mod params;
 pub mod soil;
+pub mod springs;
 pub mod suspension;
 pub mod terrain;
 pub mod twist;
 pub mod tyre;
 
+pub use car_file::CarFile;
 pub use car::{Car, CarInfo, Controls, Fault, Telemetry, WheelTelemetry, STATE_LEN};
 pub use frame::{Tube, TubeKind};
 pub use occupants::{Occupants, Seat};
