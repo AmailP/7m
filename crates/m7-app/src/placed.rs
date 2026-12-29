@@ -1,5 +1,5 @@
-//! A landmark's part at its place: where it stands in a region's frame, the triangles the game
-//! draws of it there and the obstacles a car hits
+//! A landmark's part at its place: where it stands in a region's frame, and the obstacles a car hits
+//! there
 //! (docs/superpowers/specs/2026-12-28-overrides-design.md, "What the game does with it"). What
 //! stands where is a place's file (`m7_scene::placed`), the part a model's (`landmark_models`).
 
@@ -65,8 +65,9 @@ pub(crate) fn stand(frame: &S2Frame, part: &Part, ground: &dyn Fn([f64; 2]) -> f
     }
 }
 
-/// What is drawn of a part, in the frame: as `landmark_models::Drawn`, which says what the drawing
-/// owes to each.
+/// What is drawn of a part, in the frame: what the drawing (`landmarks_view`, which leaves the turn and the
+/// place to the entity) is held to by the tests, as `landmark_models::Drawn` has it.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Surface {
     /// Three a triangle: x and z in the frame, y above the sea [m].
@@ -77,6 +78,7 @@ pub(crate) struct Surface {
 }
 
 /// The part's triangles in the frame. `far`: those of its lighter version, where it has one.
+#[cfg(test)]
 pub(crate) fn triangles(part: &LandmarkPart, at: &Stand, far: bool) -> Surface {
     let drawn = part.drawn(far);
     let corners = drawn.corners.iter().map(|p| at.put(p.map(f64::from)));

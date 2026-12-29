@@ -54,6 +54,7 @@ pub(crate) struct LandmarkPart {
     pub name: String,
     pub near: Drawn,
     /// What is drawn in its place from far, where the model has it.
+    #[cfg_attr(not(test), allow(dead_code))] // (drawn from far by the change after this one)
     pub lighter: Option<Drawn>,
     pub solids: Vec<Solid>,
 }
@@ -77,6 +78,7 @@ pub(crate) struct Drawn {
 
 impl LandmarkPart {
     /// What is drawn of it: from far its lighter version, where it has one.
+    #[cfg_attr(not(test), allow(dead_code))] // (drawn from far by the change after this one)
     pub fn drawn(&self, far: bool) -> &Drawn {
         self.lighter.as_ref().filter(|_| far).unwrap_or(&self.near)
     }
@@ -96,7 +98,6 @@ impl Drawn {
 }
 
 pub(crate) struct Landmark {
-    pub key: String,
     pub parts: Vec<LandmarkPart>,
 }
 
@@ -468,8 +469,7 @@ pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
         }
     }
     if bad.is_empty() {
-        let key = key.to_string();
-        Ok(Landmark { key, parts })
+        Ok(Landmark { parts })
     } else {
         Err(format!("{file}: {}", bad.join("; ")))
     }
@@ -639,7 +639,6 @@ pub(crate) mod tests {
     #[test]
     fn arcos_castle_is_five_parts_with_their_shapes() {
         let castle = castle();
-        assert_eq!(castle.key, "arco-castle");
         let mut parts: Vec<_> = (castle.parts.iter())
             .map(|p| (p.name.as_str(), p.solids.len()))
             .collect();
@@ -785,7 +784,7 @@ pub(crate) mod tests {
         let walls = a_box([1.0, 0.0, -7.0], [3.0, 2.0, -4.0]);
         let at = [40.0, 5.0, -6.0];
         let hut = read(&[("a", at, walls.clone()), ("solid_a", at, walls)]).unwrap();
-        assert_eq!((hut.key.as_str(), hut.parts.len()), ("hut", 1));
+        assert_eq!(hut.parts.len(), 1);
         let a = &hut.parts[0];
         assert_eq!((a.name.as_str(), a.near.corners.len()), ("a", 36));
         assert!(a.lighter.is_none() && std::ptr::eq(a.drawn(true), &a.near));

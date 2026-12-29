@@ -346,8 +346,7 @@ fn low_counts_the_landmarks() {
     };
     let ((with, says), (without, _)) = (count("low-mill", true), count("low-none", false));
     assert!(says.contains("(12 of landmarks)"), "{says}");
-    // (its shapes keep a tree or two off as well: no more than it adds)
-    assert!(with <= without + 12, "{with} and {without}");
+    assert_eq!(with, without + 12);
 }
 
 /// The set of `M7_WORLD` within 500 m of each place named in `LOW_NEAR` (split at `;`). Slow.
