@@ -65,9 +65,8 @@ pub(crate) fn stand(frame: &S2Frame, part: &Part, ground: &dyn Fn([f64; 2]) -> f
     }
 }
 
-/// What is drawn of a part, in the frame, as `landmark_models::Drawn` has it: for the ground seen from far
-/// (`world_bake::Carried`), and what the drawing near by (`landmarks_view`, which leaves the turn and the place to
-/// the entity) is held to by the tests.
+/// What is drawn of a part, in the frame, as `landmark_models::Drawn` has it: near by (`landmarks_view`), and in the
+/// ground seen from far (`world_bake::Carried`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Surface {
     /// Three a triangle: x and z in the frame, y above the sea [m].
