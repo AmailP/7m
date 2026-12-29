@@ -20,7 +20,7 @@ fn cars() -> [(&'static str, CarParams); 7] {
         ("la Piera", CarFile::of_the_repository("piera").params()),
         ("la Peperina", CarFile::of_the_repository("peperina").params()),
         ("la Paciosa", CarFile::of_the_repository("paciosa").params()),
-        ("bus", CarFile::of_the_repository("bus").params()),
+        ("berta", CarFile::of_the_repository("berta").params()),
         ("la Gipippa", CarFile::of_the_repository("gipippa").params()),
     ]
 }

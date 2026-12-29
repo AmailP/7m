@@ -26,6 +26,7 @@
 
 use crate::origin::Rebased;
 use crate::place::Place;
+use crate::pushed_view::{holds, Holds};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
 use bevy::mesh::PrimitiveTopology;
@@ -180,8 +181,8 @@ pub struct ViewEntity;
 
 type ChunkKey = (u32, u32);
 /// A chunk read: its cell, the round it was asked in (`WorldView::round`), reference point
-/// and meshes by group.
-type Read = (Cell, u32, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>);
+/// and meshes by group, each with the parked cars in it.
+type Read = (Cell, u32, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb, Holds)>, String>);
 /// What is asked of a reader: a chunk's picture (root, chunk, kind, the origin its
 /// picture is drawn from, the round), or a chunk cut in bricks.
 enum Ask {
@@ -340,7 +341,7 @@ pub(crate) fn whole_read(b: &crate::world_bricks::Bricks, mut o: MeshObject, ori
 struct Readers {
     jobs: Sender<Ask>,
     done: Mutex<Receiver<Read>>,
-    cuts: Mutex<Receiver<CutRead>>,
+    cuts: Mutex<Receiver<(CutRead, Vec<Holds>)>>,
     /// Since when they have been there (the clock of `WorldView::failed`).
     started: Instant,
 }
@@ -385,7 +386,7 @@ impl Readers {
     fn start() -> Readers {
         let (jtx, jrx) = channel::<Ask>();
         let (dtx, drx) = channel::<Read>();
-        let (ctx, crx) = channel::<CutRead>();
+        let (ctx, crx) = channel::<(CutRead, Vec<Holds>)>();
         let jrx = Arc::new(Mutex::new(jrx));
         for _ in 0..WORKERS {
             let (jrx, dtx, ctx) = (jrx.clone(), dtx.clone(), ctx.clone());
@@ -394,14 +395,25 @@ impl Readers {
                 let (root, c, kind, origin, round) = match ask {
                     Ok(Ask::Whole(root, c, kind, origin, round)) => (root, c, kind, origin, round),
                     Ok(Ask::Cut(b, c, origin, of)) => {
-                        if ctx.send(cut_read(&b, c, origin, of)).is_err() {
+                        let read = cut_read(&b, c, origin, of);
+                        let cars = b.cars_in(c);
+                        let holds = read.3.iter().flatten().map(|p| holds(&p.2, read.2, &cars)).collect();
+                        if ctx.send((read, holds)).is_err() {
                             return;
                         }
                         continue;
                     }
                     Err(_) => return,
                 };
-                let read = crate::world_bricks::of(&root, c).and_then(|b| Ok(whole_read(&b, b.chunk(c, kind)?, origin, &c.token())));
+                let read = crate::world_bricks::of(&root, c).and_then(|b| {
+                    let (at, list) = whole_read(&b, b.chunk(c, kind)?, origin, &c.token());
+                    let cars = b.cars_in(c);
+                    let with = |(g, m, n, bb): (u8, Mesh, usize, Aabb)| {
+                        let h = holds(&m, at, &cars);
+                        (g, m, n, bb, h)
+                    };
+                    Ok((at, list.into_iter().map(with).collect()))
+                });
                 let d = match read {
                     Ok((at, list)) => (c, round, at, Ok(list)),
                     Err(e) => (c, round, [0.0; 3], Err(e)),
@@ -581,9 +593,12 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             continue;
         }
         let mut es = Vec::new();
-        for (group, m, _, bb) in list.unwrap_or_default() {
+        for (group, m, _, bb, cars) in list.unwrap_or_default() {
             let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), bb, crate::stream::ChunkGroup(group)));
             crate::stream::style_chunk_entity(&mut e, group, preset);
+            if !cars.0.is_empty() {
+                e.insert(cars);
+            }
             if group == crate::road_view::LAYER_RAILS {
                 // (beside the bricks)
                 e.insert(crate::rails_view::ChunkRails::new(crate::rails_view::Ground::cell(&w.frame, c, r)));
@@ -615,12 +630,12 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             *wv.cut_for.insert((preset, wv.cuts_asked))
         }
     };
-    for (c, _, at, parts) in readers.cuts.lock().unwrap().try_iter().filter(|r| r.1 == cut_for.1) {
+    for ((c, _, at, parts), holds) in readers.cuts.lock().unwrap().try_iter().filter(|r| r.0 .1 == cut_for.1) {
         let key = (c.i, c.j);
         match (parts, wv.cuts.get_mut(&key)) {
             (Ok(parts), Some(slot)) if slot.is_none() => {
                 wv.uncut.remove(&key);
-                *slot = Some((crate::stream::Cut::of(parts), at));
+                *slot = Some((crate::stream::Cut { holds, ..crate::stream::Cut::of(parts) }, at));
             }
             (Err(e), _) => {
                 let tries = wv.uncut.get(&key).map_or(0, |f| f.0) + 1;

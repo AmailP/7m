@@ -4,11 +4,12 @@ These objects are the measured ground of the world scene of the driving game 7m
 (https://github.com/baol/7m), brick by brick: the ground's heights on a 2 m and a 16 m grid,
 how high the surface model stands over it, the highest points of what stands on it, the
 heights of the flat surfaces over it, the steps in it (terrace walls), and a coarser model of
-the ground round about and where the finer one has no data. They hold data
-from the elevation models below and nothing from any other source. Each object names the ones
+the ground round about and where the finer one has no data; and, on the coast, outlines of
+houses with how high the surface model stands in them. They hold data from the elevation
+models and the technical map below and nothing from any other source. Each object names the ones
 it was made from. Where an object has a level platform, or the outline of an area in which
 something is switched on, that part is our own: it comes from the rule file the authors of the
-game gave the baker, holds nothing of these models and is under the licence of the game's code. Heights are rounded to whole centimetres, the highest points' to whole
+game gave the baker, holds nothing of these sources and is under the licence of the game's code. Heights are rounded to whole centimetres, the highest points' to whole
 decimetres.
 
 - Piano Straordinario di Telerilevamento (lidar): Ministero dell'Ambiente e della Sicurezza
@@ -29,6 +30,11 @@ decimetres.
   passes on this notice and this sentence with them.
   Modified: for the ground seen from far, means of two by two posts in whole decimetres; round
   the holes of the finer models, its posts in whole centimetres.
+- Carta Tecnica Regionale 1:10.000, 2012-2013: Regione Siciliana - SITR, CC BY 4.0.
+  https://www.sitr.regione.sicilia.it
+  Modified: the outlines of buildings and huts alone, on whole centimetres in the frame of
+  their S2 level-5 cell, without their courtyards; those in which the lidar shows nothing
+  standing, or of under 1 m2, left out.
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 

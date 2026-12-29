@@ -118,6 +118,8 @@ A brick of `open/` keeps what the elevation files say and nothing worked out wit
 - **What stands on the ground**: at each 2 m node where the surface model is 2.5 m or more over the
   terrain model, by how much, in steps of 25 cm. A house's height is read from it under the map's outline.
 - **Trees**: the highest points, thinned by a fixed rule by place to about what is drawn.
+- **Houses, where an open technical map draws them**: the outline as published and the middle of what stands in it. The baker leaves out an
+  outline in which nothing stands and knows nothing of the map; whose houses a place has is the game's choice, in memory.
 - **Terrace walls**: line, foot and top, from the steps of the lidar's ground. The game draws no wall for them; the ground has their shape.
 - **Steep rock**, from the slope (to be built, as are the overrides).
 - **The ground from far**: every eighth node for a brick, and for a level-9 cell the coarse

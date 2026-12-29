@@ -6,7 +6,7 @@
 //!   brick's frame, the coarser surface model's own posts where the 2 m model has nothing,
 //!   how high the surface stands over the ground, the tops of what stands there (trees, and roofs
 //!   too: which is which takes another source), the surface where it is flat over the ground
-//!   (decks, and roofs), and the steps in the ground (terrace walls).
+//!   (decks, and roofs), the steps in the ground (terrace walls), and the outlines of houses.
 //! - **[`Far`]**: a brick's ground at 16 m, and a level-9 cell's from the coarse model.
 //! - **[`platform`]**: the level platforms a rule given to the baker puts in a brick. No survey has them.
 //!
@@ -284,7 +284,17 @@ pub struct Area {
     pub houses_from_lidar: bool,
 }
 
-/// A brick's ground as measured, and what is switched on over it.
+/// A house of an open technical map.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct House {
+    /// The middle of the surface model's heights over the ground in it [dm]; 0: none was measured there.
+    pub up: u32,
+    /// Its corners in turn [cm], counter-clockwise seen from above. It is whole, in the brick whose cell holds the
+    /// middle of the box round it.
+    pub outline: Vec<[i32; 2]>,
+}
+
+/// A brick's ground as measured, what stands on it, and what is switched on over it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ground {
     /// Its sources, by the names the folder's licence gives them.
@@ -307,6 +317,8 @@ pub struct Ground {
     pub steps: Vec<Step>,
     /// In the order of the rules. A brick without one has no section for them.
     pub areas: Vec<Area>,
+    /// Sorted by their outlines. A brick without one has no section for them.
+    pub houses: Vec<House>,
 }
 
 /// The ground seen from far.
@@ -327,6 +339,7 @@ const TOPS: &[u8; 4] = b"TOPS";
 const FLAT: &[u8; 4] = b"FLAT";
 const STEPS: &[u8; 4] = b"STEP";
 const AREAS: &[u8; 4] = b"AREA";
+const HOUSES: &[u8; 4] = b"HOUS";
 /// The bit of each switch of an area.
 const HOUSES_FROM_LIDAR: u64 = 1;
 
@@ -443,6 +456,34 @@ fn areas_from_bytes(b: &[u8]) -> Result<Vec<Area>, String> {
     Ok(out)
 }
 
+/// How many; of each its height, how many corners, and those as steps from the one before (the first from
+/// the last of the house before).
+fn houses_to_bytes(houses: &[House]) -> Vec<u8> {
+    let mut b = Vec::new();
+    varint(&mut b, houses.len() as u64);
+    let mut last = [0i64; 2];
+    for h in houses {
+        varint(&mut b, h.up as u64);
+        ring_to_bytes(&mut b, &h.outline, &mut last);
+    }
+    b
+}
+
+fn houses_from_bytes(b: &[u8]) -> Result<Vec<House>, String> {
+    let mut at = 0;
+    let n = read_varint(b, &mut at)?;
+    let mut out = Vec::new();
+    let mut last = [0i64; 2];
+    for _ in 0..n {
+        let up = u32::try_from(read_varint(b, &mut at)?).map_err(|_| "brick: a house too high")?;
+        out.push(House { up, outline: ring_from_bytes(b, &mut at, &mut last)? });
+    }
+    if out.is_empty() || at != b.len() {
+        return Err("brick: houses that are none, or bytes left after them".into());
+    }
+    Ok(out)
+}
+
 impl Ground {
     pub fn object(&self, c: Cell) -> Object {
         let mut o = Object::new(Kind::Ground, c);
@@ -456,18 +497,22 @@ impl Ground {
         if !self.areas.is_empty() {
             o.put(AREAS, areas_to_bytes(&self.areas));
         }
+        if !self.houses.is_empty() {
+            o.put(HOUSES, houses_to_bytes(&self.houses));
+        }
         o
     }
 
     pub fn of(o: &Object) -> Result<Ground, String> {
         of_kind(o, Kind::Ground)?;
-        if o.sections.iter().any(|s| ![FROM, NODES, POST, STANDS, TOPS, FLAT, STEPS, AREAS].contains(&&s.0)) {
+        if o.sections.iter().any(|s| ![FROM, NODES, POST, STANDS, TOPS, FLAT, STEPS, AREAS, HOUSES].contains(&&s.0)) {
             return Err("brick: a section that is not known here".into());
         }
         let nodes = |tag| Nodes::from_bytes(section(o, tag)?);
         let (tops, steps) = (tops_from_bytes(section(o, TOPS)?)?, step::from_bytes(section(o, STEPS)?)?);
         let areas = o.get(AREAS).map_or(Ok(Vec::new()), areas_from_bytes)?;
-        Ok(Ground { from: names(o)?, nodes: nodes(NODES)?, posts: nodes(POST)?, stands: nodes(STANDS)?, tops, flat: nodes(FLAT)?, steps, areas })
+        let houses = o.get(HOUSES).map_or(Ok(Vec::new()), houses_from_bytes)?;
+        Ok(Ground { from: names(o)?, nodes: nodes(NODES)?, posts: nodes(POST)?, stands: nodes(STANDS)?, tops, flat: nodes(FLAT)?, steps, areas, houses })
     }
 }
 
@@ -541,11 +586,15 @@ mod tests {
         Area { outline: vec![[x, 0], [x + 9000, -100], [i32::MAX, 5], [i32::MIN, 4000]], houses_from_lidar: true }
     }
 
+    fn house(x: i32, up: u32) -> House {
+        House { up, outline: vec![[x, 0], [x + 900, -100], [x + 5, i32::MAX]] }
+    }
+
     fn a_ground() -> Ground {
         let tops = vec![Top { k: -70, i: 9, dm: 81, low: false }, Top { k: -70, i: 12, dm: 9, low: true }, Top { k: 4000, i: -8, dm: u32::MAX, low: false }];
         let wall = Step { pts: vec![[-500, 40], [-300, 44], [900, 80]], foot: vec![100, 104, 90], top: vec![250, 260, 251] };
         let stands = Nodes { i0: 4, k0: 5, ni: 3, nk: 1, v: vec![10, NONE, 41] };
-        Ground { from: vec!["a".into(), "b".into()], nodes: some(), posts: Nodes { i0: 1, k0: 1, ni: 1, nk: 1, v: vec![3] }, stands, tops, flat: Nodes::default(), steps: vec![wall], areas: vec![field(0), field(700_000)] }
+        Ground { from: vec!["a".into(), "b".into()], nodes: some(), posts: Nodes { i0: 1, k0: 1, ni: 1, nk: 1, v: vec![3] }, stands, tops, flat: Nodes::default(), steps: vec![wall], areas: vec![field(0), field(700_000)], houses: vec![house(0, 31), house(i32::MIN, u32::MAX)] }
     }
 
     #[test]
@@ -563,8 +612,8 @@ mod tests {
         for s in 0..whole.sections.len() {
             let mut o = whole.clone();
             o.sections.remove(s);
-            // (without areas it is a ground with none)
-            assert!(&whole.sections[s].0 == AREAS || Ground::of(&o).is_err(), "without its section {s}");
+            // (without areas or houses it is a ground with none)
+            assert!([AREAS, HOUSES].contains(&&whole.sections[s].0) || Ground::of(&o).is_err(), "without its section {s}");
             let b = &whole.sections[s].1;
             for n in 0..b.len() {
                 // (the names are text: cut short they are other names)
@@ -585,14 +634,16 @@ mod tests {
     }
 
     #[test]
-    fn a_ground_without_a_rule_says_nothing_of_rules() {
+    fn a_ground_without_a_rule_or_a_house_says_nothing_of_them() {
         let c = Cell::from_token("13173bc").unwrap();
         let o = Ground { areas: Vec::new(), ..a_ground() }.object(c);
         assert!(o.get(AREAS).is_none() && a_ground().object(c).get(AREAS).is_some());
+        let o = Ground { houses: Vec::new(), ..a_ground() }.object(c);
+        assert!(o.get(HOUSES).is_none() && a_ground().object(c).get(HOUSES).is_some());
     }
 
     #[test]
-    fn an_area_that_is_not_understood_is_an_error() {
+    fn an_area_or_a_house_that_is_not_understood_is_an_error() {
         let two = vec![field(0), field(5)];
         assert_eq!(areas_from_bytes(&areas_to_bytes(&two)).unwrap(), two);
         // No area, a switch of another kind, one with nothing on, two corners, 2^60 areas and corners.
@@ -606,6 +657,16 @@ mod tests {
         assert!(of(&[1, 0, 3, 0, 0, 0, 0, 0, 0]).contains("not known here: 0"));
         assert!(of(&[1, 1, 2, 0, 0, 0, 0]).contains("2 corners"));
         assert!(of(&[1, 1, 1 << 60, 0, 0]).contains("corners"));
+        assert!(!of(&[1 << 60]).is_empty());
+        // No house, one of two corners, one as high as no number here, 2^60 of them.
+        let of = |v: &[u64]| {
+            let mut b = Vec::new();
+            v.iter().for_each(|v| varint(&mut b, *v));
+            houses_from_bytes(&b).unwrap_err()
+        };
+        assert!(of(&[0]).contains("none"));
+        assert!(of(&[1, 30, 2, 0, 0, 0, 0]).contains("2 corners"));
+        assert!(of(&[1, 1 << 40, 3, 0, 0, 0, 0, 0, 0]).contains("too high"));
         assert!(!of(&[1 << 60]).is_empty());
         // A section of another name.
         let mut o = a_ground().object(Cell::from_token("13173bc").unwrap());

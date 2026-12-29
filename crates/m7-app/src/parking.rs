@@ -1167,7 +1167,7 @@ pub(crate) mod tests {
         for (name, road, range) in [("village", &village, 230..=350), ("run", &*crate::made_run::road(), 0..=0)] {
             let (sc, t) = (&road.scene, road.terrain.as_ref());
             let list = place(sc, t);
-            let bertas = list.iter().filter(|p| p.kind == VehicleKind::Berta).count();
+            let vans = list.iter().filter(|p| p.kind == VehicleKind::Bus).count();
             let per_kind: Vec<String> = VehicleKind::ALL
                 .iter()
                 .map(|&k| {
@@ -1211,8 +1211,8 @@ pub(crate) mod tests {
                 list.len()
             );
             assert!(
-                bertas * 3 <= list.len(),
-                "{}: {bertas} vans of {}",
+                vans * 3 <= list.len(),
+                "{}: {vans} vans of {}",
                 name,
                 list.len()
             );

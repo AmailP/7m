@@ -8,7 +8,7 @@ use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_inputs::{sha256, Form, Inputs, LIST};
-use m7_open_format::{frame_of, Area, Far, Ground, Kind, List, Nodes, Object, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use m7_open_format::{frame_of, Area, Far, Ground, House, Kind, List, Nodes, Object, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +35,8 @@ pub struct Made {
 pub const OWN: Made = Made { name: "First lidar", licence: "CC BY 4.0", says: &[SEA] };
 /// A lidar whose pixels are copies of a metric grid's.
 pub const COPIED: Made = Made { name: "Second lidar", licence: "CC BY 4.0", says: &[SEA, ("copied_cells_m", "2"), ("copied_cells_on", "UTM")] };
+/// An open technical map whose houses have two codes.
+const DRAWN: Made = Made { name: "A technical map", licence: "CC BY 4.0", says: &[("codes_of_houses", "H1 H2")] };
 const COARSE: Made = Made { name: "A coarse model", licence: "Copernicus DEM licence", says: &[SEA] };
 
 fn repo() -> PathBuf {
@@ -145,7 +147,7 @@ fn described(all: &[File]) -> String {
     for (p, _, s) in all {
         by.entry(s.name).or_insert((*s, Default::default())).1.insert(p.rsplit_once('/').unwrap().0);
     }
-    let role = |f: &str| ["ground", "surface"].into_iter().find(|r| f.ends_with(&format!("/{r}"))).unwrap_or("coarse");
+    let role = |f: &str| ["ground", "surface", "outlines"].into_iter().find(|r| f.ends_with(&format!("/{r}"))).unwrap_or("coarse");
     by.values().map(|(s, folders)| s.described(&folders.iter().map(|f| (role(f), *f)).collect::<Vec<_>>(), s.says)).collect()
 }
 
@@ -472,8 +474,9 @@ fn the_reviewed_list_is_of_the_sources_described() {
     }
     // No folder is described that the list has no file of.
     assert!(own.iter().flat_map(|s| &s.folders).all(|f| used.contains(f.path.as_str())));
-    // Heights and nothing else, whatever source is added.
-    assert!(TAKES.roles.iter().all(|r| r.1 == Form::HeightTiff));
+    // Heights and outlines and nothing else, whatever source is added, under licences that ask for the credit.
+    assert!(TAKES.roles.iter().all(|r| r.1 == if r.0 == "outlines" { Form::Outlines } else { Form::HeightTiff }));
+    assert_eq!(TAKES.licences, ["CC BY 4.0", "Copernicus DEM licence"]);
 }
 
 #[test]
@@ -870,7 +873,7 @@ fn every_reviewed_file_is_a_publishers_by_its_name() {
     let stem = |p: &str| p.rsplit('/').next().unwrap().rsplit_once('.').unwrap().0.to_string();
     let known: std::collections::BTreeSet<(String, &str)> = (manifest.lines().filter(|l| !l.starts_with('#')))
         .map(|l| l.split('\t').collect::<Vec<_>>())
-        .filter_map(|f| Some((stem(f[0]), ["PST lidar", "LiDAR PAT", "Copernicus"].into_iter().find(|w| f[6].contains(w))?)))
+        .filter_map(|f| Some((stem(f[0]), ["PST lidar", "LiDAR PAT", "Copernicus", "SITR"].into_iter().find(|w| f[6].contains(w))?)))
         .collect();
     let mut paths = std::collections::BTreeSet::new();
     for l in REVIEWED.lines().filter(|l| !l.starts_with('#')) {
@@ -879,9 +882,12 @@ fn every_reviewed_file_is_a_publishers_by_its_name() {
             "Piano Straordinario di Telerilevamento" => "PST lidar",
             "LiDAR PAT" => "LiDAR PAT",
             "Copernicus DEM GLO-30" => "Copernicus",
+            "Carta Tecnica Regionale 1:10.000, 2012-2013" => "SITR",
             other => panic!("{other}: say here what the manifest calls it"),
         };
-        assert!(known.contains(&(stem(r[0]), says)), "{l}: not in tools/data-manifest.txt");
+        // (a text drawn from an archive names it in its origin)
+        let from = if says == "SITR" { r[5].split(", ").find(|w| w.ends_with(".zip")).unwrap() } else { r[0] };
+        assert!(known.contains(&(stem(from), says)), "{l}: not in tools/data-manifest.txt");
         assert!(paths.insert(r[0]), "{}: twice", r[0]);
     }
 }
@@ -894,7 +900,7 @@ fn the_licence_names_every_source_and_not_the_map() {
     }
     assert_eq!(m7_inputs::licence(LICENCE, &own), LICENCE, "another credit than a source's description has");
     assert_eq!(LICENCE.lines().filter(|l| l.starts_with("- ")).count(), own.len(), "a credit for a source it does not have");
-    for other in ["OpenStreetMap", "ODbL", "Regione", "AGEA", "photo"] {
+    for other in ["OpenStreetMap", "ODbL", "AGEA", "photo"] {
         assert!(!LICENCE.contains(other), "the text of open/ names {other}");
     }
 }
@@ -998,4 +1004,73 @@ fn a_platform_stands_where_the_rules_say() {
     assert!(alone.empty.is_empty() && alone.objects.iter().all(|o| with.contains(o)) && alone.objects.len() == 4, "{}", alone.objects.len());
     let idle = super::compile(&told, &[plain.objects[0].cell]).unwrap().idle;
     assert_eq!(idle, ["deck 1: in none of the bricks baked here", "deck 2: in none of the bricks baked here"]);
+}
+
+/// A file of outlines in the slope's own zone: each its code and a box from the window's corner [m].
+fn outlines(all: &[(&str, [f64; 4])]) -> File {
+    let [e0, n0] = corner();
+    let place = |e: f64, n: f64| {
+        let ll = geo::utm_to_latlon(e0 + e, n0 + n, OFF_ZONE);
+        let u = geo::latlon_to_utm(ll[0], ll[1], ZONE);
+        format!("{:.2} {:.2}", u[0], u[1])
+    };
+    let line = |(code, b): &(&str, [f64; 4])| format!("{code}\t{},{},{},{}\n", place(b[0], b[1]), place(b[2], b[1]), place(b[2], b[3]), place(b[0], b[3]));
+    ("r0/outlines/a.txt".into(), format!("# outlines, UTM zone {ZONE}\n{}", all.iter().map(line).collect::<String>()).into_bytes(), DRAWN)
+}
+
+/// Houses are the outlines whose code says so, whole, each in one brick, as high as the middle of what stands in it;
+/// one with nothing in it is left out, one where nothing was measured is there without a height. Nothing else changes.
+#[test]
+fn houses_are_the_outlines_with_something_in_them() {
+    let within = |b: [f64; 4], e: f64, n: f64| (b[0]..b[2]).contains(&e) && (b[1]..b[3]).contains(&n);
+    let (two, bare, unknown, other) = ([100.0, 100.0, 130.0, 120.0], [40.0, 40.0, 60.0, 60.0], [215.0, 215.0, 245.0, 245.0], [300.0, 100.0, 320.0, 120.0]);
+    // (6 m tall, and 12 on a third of it)
+    let over = |e: f64, n: f64| if within(two, e, n) { if e < 110.0 { 12.0 } else { 6.0 } } else if within(other, e, n) { 8.0 } else { 0.0 };
+    let dir = scene_of(600, 0.0, 0.0, &over);
+    let plain = together(&[&dir]);
+    // (and a slip of the drawing, 0.6 m²)
+    let slip = [112.0, 105.0, 112.8, 105.8];
+    let file = outlines(&[("H1", two), ("H2", bare), ("H1", unknown), ("T9", other), ("H1", slip)]);
+    let with = [plain.clone(), vec![file]].concat();
+    let (a, b) = (super::compile(&sources(&plain), &[]).unwrap(), super::compile(&sources(&with), &[]).unwrap());
+    assert_eq!((a.houses, b.houses), ([0, 0], [2, 1]));
+    let mut all = Vec::new();
+    for ((c, a), (_, mut b)) in ground(&a.objects).into_iter().zip(ground(&b.objects)) {
+        let houses = std::mem::take(&mut b.houses);
+        assert_eq!(b.from.iter().any(|f| f == DRAWN.name), !houses.is_empty());
+        b.from.retain(|f| f != DRAWN.name);
+        assert_eq!(a, b, "{}", c.token());
+        all.extend(houses.into_iter().map(|h| (c, h)));
+    }
+    all.sort_by_key(|h| h.1.up);
+    let [(_, none), (c, high)] = &all[..] else { panic!("{all:?}") };
+    assert_eq!(none.up, 0);
+    assert!((58..=62).contains(&high.up), "{} dm", high.up);
+    // Its corners where the file has them, counter-clockwise seen from above.
+    let f = frame_of(*c);
+    let [e0, n0] = corner();
+    let at = |e: f64, n: f64| {
+        let ll = geo::utm_to_latlon(e0 + e, n0 + n, OFF_ZONE);
+        f.local_of(m7_cells::s2cell::xyz_of_latlon(ll[0], ll[1])).map(|v| v * 100.0)
+    };
+    for p in [[100.0, 100.0], [130.0, 100.0], [130.0, 120.0], [100.0, 120.0]].map(|p| at(p[0], p[1])) {
+        assert!(high.outline.iter().any(|q| (q[0] as f64 - p[0]).hypot(q[1] as f64 - p[1]) < 3.0), "{p:?} of {high:?}");
+    }
+    let turn = |h: &House| (0..4).map(|i| (h.outline[i], h.outline[(i + 1) % 4])).map(|(a, b)| a[0] as i64 * b[1] as i64 - b[0] as i64 * a[1] as i64).sum::<i64>();
+    assert!(all.iter().all(|h| h.1.outline.len() == 4 && turn(&h.1) < 0));
+}
+
+#[test]
+fn outlines_that_are_not_understood_stop_the_bake() {
+    let good = together(&[&scene(100, 0.0, 0.0)]);
+    let of = |text: &str, source: Made| {
+        let all = [good.clone(), vec![("r0/outlines/a.txt".into(), text.as_bytes().to_vec(), source)]].concat();
+        super::compile(&sources(&all), &[]).err().unwrap()
+    };
+    assert!(of("# outlines, UTM zone 33 north\n", DRAWN).contains("line 1: no UTM zone"));
+    assert!(of("# outlines, UTM zone 61\n", DRAWN).contains("line 1: no UTM zone"));
+    assert!(of("# outlines, UTM zone 33\nH1 1 2,3 4\n", DRAWN).contains("line 2: no code"));
+    assert!(of("# outlines, UTM zone 33\nT9\tanything\nH1\t1 2,3 x\n", DRAWN).contains("line 3: a corner"));
+    assert!(of("# outlines, UTM zone 33\nH1\t1 2,3 NaN\n", DRAWN).contains("line 2: a corner"));
+    assert!(of("# outlines, UTM zone 33\n", Made { says: &[], ..DRAWN }).contains("does not say which codes"));
 }

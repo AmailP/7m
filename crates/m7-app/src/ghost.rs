@@ -62,6 +62,15 @@ impl Key {
         let name = format!("{}-{}-{}.json", self.place, self.car, h.hex());
         crate::paths::dirs().data.join("ghosts").join(name)
     }
+
+    /// Its ghosts: its file's, and those of files named by a key the car had earlier. (A file put under
+    /// another run's name is not this one's.)
+    fn read(&self) -> impl Iterator<Item = Ghost> + '_ {
+        let earlier = crate::cars::CarKind::parse(&self.car).map(|k| k.earlier_keys()).unwrap_or_default();
+        let earlier = earlier.into_iter().map(|k| Key { car: k.into(), ..self.clone() });
+        let texts = std::iter::once(self.clone()).chain(earlier).filter_map(|k| crate::store::read_to_string(&k.file()).ok());
+        texts.filter_map(|t| Ghost::from_json(&t)).filter(|g| g.is_of(self))
+    }
 }
 
 /// A recorded run.
@@ -326,9 +335,9 @@ impl Ghost {
     fn from_json(text: &str) -> Option<Ghost> {
         let mut entry: serde_json::Value = serde_json::from_str(text).ok()?;
         let v = entry.as_object_mut()?.remove("recording")?;
-        entry["class"]["car"]
-            .as_str()
-            .and(entry["total_s"].as_f64())?;
+        let car = crate::cars::key_today(entry["class"]["car"].as_str()?).to_string();
+        entry["class"]["car"] = car.into();
+        entry["total_s"].as_f64()?;
         if v["format"].as_u64() != Some(FORMAT) {
             return None;
         }
@@ -483,14 +492,9 @@ impl Slot {
     /// 6) and is no ghost here.
     fn fetch(&mut self, key: Option<Key>, out: Option<[f64; 2]>) {
         if self.key != key {
-            let text = key
-                .as_ref()
-                .and_then(|k| crate::store::read_to_string(&k.file()).ok());
-            let ghost = text.and_then(|t| Ghost::from_json(&t));
-            // (A file put under another run's name is not this one's.)
-            let of = |g: &Ghost| key.as_ref().is_some_and(|k| g.is_of(k));
             let here = |g: &Ghost| out.is_none_or(|p| g.sets_out_at(p));
-            self.ghost = ghost.filter(|g| of(g) && here(g)).map(Arc::new);
+            let ghosts = key.iter().flat_map(Key::read).filter(here);
+            self.ghost = ghosts.min_by(|a, b| a.total().total_cmp(&b.total())).map(Arc::new);
             self.key = key;
         }
     }
@@ -975,14 +979,14 @@ mod tests {
             ..default()
         };
         let of = |total: f64| Ghost {
-            entry: result(&key("bus", "yard", "v"), total),
+            entry: result(&key("berta", "yard", "v"), total),
             ..default()
         };
-        assert!(of(60.0).is_of(&key("bus", "yard", "v")));
+        assert!(of(60.0).is_of(&key("berta", "yard", "v")));
         assert!(!of(60.0).is_of(&key("paciosa", "yard", "v")));
-        assert!(!of(60.0).is_of(&key("bus", "circuit", "v")));
-        assert!(!of(60.0).is_of(&key("bus", "yard", "w")));
-        assert!(!of(0.0).is_of(&key("bus", "yard", "v")), "never beaten");
+        assert!(!of(60.0).is_of(&key("berta", "circuit", "v")));
+        assert!(!of(60.0).is_of(&key("berta", "yard", "w")));
+        assert!(!of(0.0).is_of(&key("berta", "yard", "v")), "never beaten");
     }
 
     /// A ghost kept in other metres than the scene's now does not set out at its start line.
@@ -1106,7 +1110,7 @@ mod tests {
             total: Some(total),
             ..default()
         };
-        for (car, total) in [("scheggia", 60.0), ("bus", 50.0)] {
+        for (car, total) in [("scheggia", 60.0), ("berta", 50.0)] {
             runs.bests
                 .rows
                 .insert(("yard".into(), car.into()), best(total));
@@ -1114,18 +1118,18 @@ mod tests {
         runs.ghost = Choice::Place;
         let mut g = Ghosts::default();
         step(&mut g, &mut runs, &sim);
-        assert!(g.rival.ghost.is_none(), "the bus has no ghost yet");
+        assert!(g.rival.ghost.is_none(), "the minibus has no ghost yet");
         let key = runs.place_best_key().unwrap();
-        let bus = Ghost {
+        let berta = Ghost {
             entry: result(&key, 50.0),
             ..default()
         };
-        bus.save(&key.file());
+        berta.save(&key.file());
         // (Looked for once: found when the place is entered again.)
         let mut g = Ghosts::default();
         step(&mut g, &mut runs, &sim);
         let there = g.wanted(Choice::Place).unwrap().clone();
-        assert_eq!(*there, bus);
+        assert_eq!(*there, berta);
         // The same one through the start and to the finish: not read or built again.
         for phase in [Phase::Armed, Phase::Running, Phase::Done] {
             runs.run.as_mut().unwrap().1.phase = phase;
@@ -1133,10 +1137,10 @@ mod tests {
             assert!(Arc::ptr_eq(g.wanted(Choice::Place).unwrap(), &there));
         }
         // A quicker ghost of the driver's own is the one to race, also before the record
-        // is known to be theirs; then the bus is no rival.
+        // is known to be theirs; then the minibus is no rival.
         let mine = Ghost {
             entry: result(&runs.ghost_key(&sim).unwrap(), 48.0),
-            ..bus.clone()
+            ..berta.clone()
         };
         g.own.ghost = Some(Arc::new(mine));
         assert_eq!(g.wanted(Choice::Place).unwrap().total(), 48.0);
@@ -1238,6 +1242,28 @@ mod tests {
             assert_eq!((b[0], b[1], b[8 + 3 * WHEEL], b[8 + 3 * WHEEL + 5]), (200, -68_625_100, 1003, 600));
             assert!(found(key(place, car, "another")).is_none());
             names.push(k.file().file_name().unwrap().to_string_lossy().into_owned());
+            let _ = std::fs::remove_file(k.file());
+        }
+        // La Berta's, driven while her key was `bus`: hers under today's.
+        let (was, now) = (key("circuit", "bus", &circuit), key("circuit", "berta", &circuit));
+        crate::store::write(&was.file(), &file(&was)).unwrap();
+        let hers = || {
+            let mut s = Slot::default();
+            s.fetch(Some(now.clone()), None);
+            let g = s.ghost.expect("the ghost of an earlier key");
+            (g.car().to_string(), g.total())
+        };
+        assert_eq!(hers(), ("berta".into(), 100.0));
+        // (Of two, the faster; one that cannot be read is passed over.)
+        for (total, best) in [(110.0, 100.0), (90.0, 90.0)] {
+            let mut v: serde_json::Value = serde_json::from_str(&file(&now)).unwrap();
+            v["total_s"] = json!(total);
+            crate::store::write(&now.file(), &v.to_string()).unwrap();
+            assert_eq!(hers().1, best);
+        }
+        crate::store::write(&now.file(), "{").unwrap();
+        assert_eq!(hers().1, 100.0);
+        for k in [&was, &now] {
             let _ = std::fs::remove_file(k.file());
         }
         const SHOWN: [&str; 13] = [

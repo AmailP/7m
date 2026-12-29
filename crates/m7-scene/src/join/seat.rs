@@ -18,6 +18,8 @@ const MOST: f64 = 4.0;
 /// Two houses nearer than this [m] have no bank between them, up to `DEEP` from the road.
 const GAP: f64 = 6.0;
 const DEEP: f64 = 15.0;
+/// So many points of a road along it are the same stretch.
+const SAME: usize = 8;
 /// The ground lies this far under the road's edge [m]: the verge or the pavement covers it.
 const UNDER: f64 = 0.1;
 
@@ -25,24 +27,44 @@ const UNDER: f64 = 0.1;
 /// has it higher at its upper end (chosen: a common house has one level).
 const ALONG: f64 = 25.0;
 
-/// The roads' edges before a house, with no wall between: where on its outline, their height, and the road's
-/// point there.
-fn front(ring: &[P2], roads: &Roads, walls: &Lines) -> Vec<(P2, f64, P2)> {
+/// A road's edge before a house: the place on the house's outline, the height of the edge, the road's point there
+/// and the way from it to the house's side.
+struct Front {
+    on: P2,
+    y: f64,
+    at: P2,
+    out: P2,
+}
+
+/// The roads' edges before a house, with no wall between; `alone`: and no other road.
+fn front(ring: &[P2], roads: &Roads, walls: &Lines, alone: bool) -> Vec<Front> {
+    // (from the house to the edge, in half metres)
+    let across = |p: P2, of: (usize, usize), e: f64| {
+        let q = roads.roads[of.0].samples[of.1].p;
+        let far = (q[0] - p[0]).hypot(q[1] - p[1]);
+        (1..((far - e).max(0.0) / 0.5) as usize).map(|k| 0.5 * k as f64 / far).any(|t| {
+            let on = [0, 1].map(|d| p[d] + t * (q[d] - p[d]));
+            roads.standing(on, 0.0).any(|(r, i, _)| !roads.off_ground[r][i] && (r != of.0 || i.abs_diff(of.1) > SAME))
+        })
+    };
     let edges = split(ring, 2.0).into_iter().filter_map(|p| {
         let edges = roads.around(p).filter(|(r, i, _)| !roads.off_ground[*r][*i]).filter_map(|(r, i, d)| {
             let s = &roads.roads[r].samples[i];
             let right = (p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0;
             let e = s.hw[right as usize] + s.verge.max(s.kerb[right as usize]);
-            ((-0.5..=STRIP).contains(&(d - e)) && !walls.between(p, s.p)).then(|| (s.y - s.crown * e + if right { s.slope * e } else { -s.slope * e }, s.p))
+            let out = s.n.map(|v| if right { v } else { -v });
+            let y = s.y - s.crown * e + if right { s.slope * e } else { -s.slope * e } - UNDER;
+            ((-0.5..=STRIP).contains(&(d - e)) && !walls.between(p, s.p) && !(alone && across(p, (r, i), e))).then_some(Front { on: p, y, at: s.p, out })
         });
-        edges.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(y, at)| (p, y - UNDER, at))
+        edges.min_by(|a, b| a.y.total_cmp(&b.y))
     });
     edges.collect()
 }
 
 /// Cuts the ground of the houses beside the roads, and stands them on it. Their roofs stay where
-/// they were measured.
-pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads, walls: &Lines) {
+/// they were measured. An open house (`open`, one for each) is seated by the road it faces and digs on its own side of
+/// it alone; one of the map lowers the ground across the street too.
+pub fn seat(houses: &mut [Building], open: &[bool], land: &mut Land, roads: &Roads, walls: &Lines) {
     let w = land.win;
     // Whether a wall holds the ground at a place over the road nearest to it.
     let held = |p: P2| {
@@ -54,7 +76,7 @@ pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads, walls: &Lin
     let mut seated = Vec::new();
     for (h, b) in houses.iter().enumerate() {
         let ring = [&b.pts[..], &b.pts[..1]].concat();
-        let front = front(&ring, roads, walls);
+        let front = front(&ring, roads, walls, open[h]);
         if front.is_empty() {
             continue;
         }
@@ -68,8 +90,9 @@ pub fn seat(houses: &mut [Building], land: &mut Land, roads: &Roads, walls: &Lin
                 continue;
             }
             // (nor is it dug to the level of a road past a wall that the house meets on another side)
-            let seen = front.iter().filter(|(q, _, at)| (q[0] - p[0]).hypot(q[1] - p[1]) <= ALONG && !walls.between(p, *at));
-            let Some(y) = seen.map(|f| f.1).min_by(f64::total_cmp) else { continue };
+            let faces = |f: &&Front| !open[h] || (p[0] - f.at[0]) * f.out[0] + (p[1] - f.at[1]) * f.out[1] > 0.0;
+            let seen = front.iter().filter(faces).filter(|f| (f.on[0] - p[0]).hypot(f.on[1] - p[1]) <= ALONG && !walls.between(p, f.at));
+            let Some(y) = seen.map(|f| f.y).min_by(f64::total_cmp) else { continue };
             let gap = roads.gap(p, |r, i| roads.off_ground[r][i]);
             if d <= 1.0 || (0.0..=STRIP - d + 1.0).contains(&gap) {
                 cut.entry(n).and_modify(|v| *v = v.min(y)).or_insert(y);

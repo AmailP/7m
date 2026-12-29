@@ -656,6 +656,7 @@ fn spawn_lot_on(
         clip: Some(own),
         bare: true,
         cones: None,
+        offset: p.at.offset,
     };
     spawn_lot_in(commands, meshes, materials, coarse, &on);
 }
@@ -1439,6 +1440,7 @@ fn spawn_lot(
         clip: None,
         bare: false,
         cones: Some(&sim.cones),
+        offset: [0.0; 2],
     };
     spawn_lot_in(commands, meshes, materials, coarse, &on);
 }
@@ -1461,6 +1463,8 @@ struct LotOn<'a> {
     /// The cones to draw, with the courses' start marks (the lot scene's); none: drawn by
     /// the caller.
     cones: Option<&'a [crate::cones::Cone]>,
+    /// Where its middle is in the world: its parked cars are known by their place there.
+    offset: [f64; 2],
 }
 
 /// A mesh entity of the lot's world, under `root` when there is one.
@@ -1777,16 +1781,24 @@ fn spawn_lot_in(
     // body mesh and one glass mesh with the scenes' two vehicle materials.
     // (On `low`: body and glass, opaque, in the body mesh, as the road scenes draw them.)
     let (mut body, mut glass) = (MeshBuilder::new(), MeshBuilder::new());
+    // (which corners of each are whose: `pushed_view`)
+    let mut runs = [Vec::new(), Vec::new()];
     for pc in &layout.parked {
+        let c = [pc.at[0] + on.offset[0], pc.at[1] + on.offset[1]];
+        let id = crate::changes::Id::car(&crate::pushed::Stood { kind: pc.kind, c, yaw: pc.yaw });
+        let from = [body.pos.len(), glass.pos.len()];
         let pos = Vec3::new(pc.at[0] as f32, 0.0, pc.at[1] as f32);
         let rot = Quat::from_rotation_y(pc.yaw as f32);
         let vm = crate::parking::mesh(pc.kind, pc.colour);
         if coarse {
             crate::parking::append_low(&mut body, vm, pos, rot);
+            runs[0].push((id, from[0]..body.pos.len()));
             continue;
         }
         crate::parking::append(&mut body, &vm.body, pos, rot);
         crate::parking::append(&mut glass, &vm.glass, pos, rot);
+        runs[0].push((id, from[0]..body.pos.len()));
+        runs[1].push((id, from[1]..glass.pos.len()));
     }
     info!(
         "lot: {} parked cars, {} triangles, 2 draw calls",
@@ -1806,10 +1818,11 @@ fn spawn_lot_in(
     });
     // (Indexed: corners of one flat face share their vertices.)
     let mut verts = 0;
-    for (m, mat) in [(body, paint), (glass, glass_mat)] {
+    for ((m, mat), runs) in [(body, paint), (glass, glass_mat)].into_iter().zip(&runs) {
         let (mesh, v) = crate::meshes::indexed(&m, 0..m.pos.len() / 3, None);
         verts += v;
-        put(commands, on.root, (WorldEntity, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
+        let holds = crate::pushed_view::indexed(&mesh, runs);
+        put(commands, on.root, (WorldEntity, holds, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
     }
     info!("lot: parked cars on {verts} vertices");
 

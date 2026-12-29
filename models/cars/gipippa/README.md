@@ -1,5 +1,9 @@
 # La Gipippa, the open 4x4
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: factory manuals; heights and openings scaled from side, front, rear and top views; the cabin by eye
+
 An open tub on two live axles, modelled from nothing: it reads no `start.glb`. Its figures and their bases are in
 [the design note](../../../docs/superpowers/specs/2026-12-28-gipippa-design.md) and at the top of the script.
 

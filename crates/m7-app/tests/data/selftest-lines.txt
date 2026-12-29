@@ -4,7 +4,7 @@
   cone: hit after 2.2 s, knocked 17.8 m (CoM now 0.12 m up)
   pole: impact 18.2 m/s (66 km/h), peak contact 189.5 kN, max depth 0.019 m, crush 0.747 m, max speed after 17.31 m/s, speed at separation 2.34 m/s, final 0.00 m/s, 1.21 m from target
   wall: impact 21.2 m/s (76 km/h), peak contact 322.8 kN, max depth 0.017 m, crush 0.666 m, max speed after 20.23 m/s, speed at separation 2.53 m/s, final 0.00 m/s, 2.05 m from target
-  parked car: impact 11.9 m/s (43 km/h), peak contact 207.2 kN, max depth 0.012 m, crush 0.323 m, max speed after 11.05 m/s, speed at separation 1.63 m/s, final 0.00 m/s, 3.38 m from target
+  parked car: impact 12.0 m/s (43 km/h), peak contact 95.7 kN, max depth 0.018 m, crush 0.136 m, max speed after 11.22 m/s, speed at separation 3.36 m/s, final 0.00 m/s, 2.62 m from target
   speed bump 30 km/h: 6.1 s, max 28.9 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4619 4802 5953 6350] N, underbody 0 N, end (0.2, 48.2) up 1.000, origin 0.000 m above ground
   kerb strip 15 km/h: 3.8 s, max 15.8 km/h, wheel ground max [0.045 0.045 0.045 0.045] m, peak Fz [3908 4022 4459 4685] N, underbody 0 N, end (21.0, 16.5) up 1.000, origin 0.000 m above ground
   dropped kerb up, square side down: 10.1 s, max 11.3 km/h, wheel ground max [0.100 0.100 0.100 0.100] m, peak Fz [3023 3209 3716 3955] N, underbody 0 N, end (60.9, 39.8) up 1.000, origin 0.000 m above ground
@@ -12,7 +12,7 @@
   terrain cases: 41.7 s simulated
   reset: back at (-80.00, -0.00), speed 0.000 m/s, gear 1
   cones: 23 total, 1 knocked, 0 lying down, 0 still moving
-  totals: 80.4 s simulated, max speed 77 km/h, max lat 2.31 g, lowest frame node 0.005 m, max tube strain 4.2e-4, NaN resets 0, physics faults 0
+  totals: 80.4 s simulated, max speed 77 km/h, max lat 3.04 g, lowest frame node 0.005 m, max tube strain 4.2e-4, NaN resets 0, physics faults 0
   il Camoscio launch: 3 s full throttle -> 27.6 km/h in gear 2 (front drive), 31.6 km/h in gear 2 (4x4 in), at x = -68.8 / -66.6 m
   il Camoscio slalom: 7 cones 10 m apart at 22 km/h in 24.1 s, peak lateral 0.62 g, off the line by up to 0.24 m, 0.01 m off the centre line after the last cone, cones touched 0
   il Camoscio brake: 0-60 km/h in 7.5 s, stop in 19.1 m (2.2 s), heading at rest -1.0 deg (straight ahead: 0)
@@ -45,14 +45,14 @@
   la Paciosa speed bump 30 km/h: 7.3 s, max 28.4 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [6444 6143 6467 6159] N, underbody 0 N, end (1.1, 48.2) up 1.000, origin 0.001 m above ground
   la Paciosa square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.4 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [5430 5066 3665 2987] N, underbody 0 N, end (88.0, 15.7) up 0.999, origin -0.059 m above ground
   la Paciosa totals: 130.0 s simulated, max speed 80 km/h, max lat 0.87 g, lowest frame node 0.033 m, max beam strain 1.2e-4, NaN resets 0, physics faults 0
-  il Bus launch: 3 s full throttle -> 26.0 km/h in gear 2, at x = -69.0 m, rear wheel slip up to 2.05 (over 0.3 for 0.13 s); traction aid off: 30.6 km/h, slip up to 2.05 (over 0.3 for 0.79 s)
-  il Bus gears: changing up at 3000 rpm at full throttle, into 1 at -0 km/h, 2 at 17 km/h, 3 at 32 km/h, 4 at 54 km/h; 60 km/h in fourth after 11.3 s and 113 m; stopped 22 m further on (brake key), 0.0 km/h at the end
-  il Bus slalom: 7 cones 10 m apart at 16 km/h in 34.7 s, peak lateral 0.29 g, off the line by up to 0.26 m, 0.01 m off the centre line after the last cone, cones touched 0
-  il Bus brake: 0-60 km/h in 9.3 s, stop in 20.1 m (2.3 s), wheels locked (FL FR RL RR) [1, 1, 1, 1] in the order FR at 0.21 s, FL at 0.22 s, RR at 0.47 s, RL at 0.59 s, heading at rest -0.6 deg (straight ahead: 0)
-  il Bus constant radius 16 m: held up to 0.69 g within 1 m of the line with the body's slip under 6 deg, at most 0.6 m off it; the tail stepped out (slip past 10 deg) at 29 km/h after 42.2 s; the tail up to 54 mm higher on its swing axles (at 0.66 g); inside rear wheel slip up to 0.29 (at 0.64 g; over 0.3 for 0.0 s)
-  il Bus speed bump 30 km/h: 7.6 s, max 28.2 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [5787 5617 6768 6646] N, underbody 0 N, end (1.8, 48.2) up 1.000, origin 0.006 m above ground
-  il Bus square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.2 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4688 4517 5499 5220] N, underbody 0 N, end (88.0, 15.6) up 0.999, origin -0.056 m above ground
-  il Bus totals: 142.1 s simulated, max speed 60 km/h, max lat 0.72 g, lowest frame node 0.134 m, max beam strain 1.5e-4, NaN resets 0, physics faults 0
+  la Berta launch: 3 s full throttle -> 26.0 km/h in gear 2, at x = -69.0 m, rear wheel slip up to 2.05 (over 0.3 for 0.13 s); traction aid off: 30.6 km/h, slip up to 2.05 (over 0.3 for 0.79 s)
+  la Berta gears: changing up at 3000 rpm at full throttle, into 1 at -0 km/h, 2 at 17 km/h, 3 at 32 km/h, 4 at 54 km/h; 60 km/h in fourth after 11.3 s and 113 m; stopped 22 m further on (brake key), 0.0 km/h at the end
+  la Berta slalom: 7 cones 10 m apart at 16 km/h in 34.7 s, peak lateral 0.29 g, off the line by up to 0.26 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Berta brake: 0-60 km/h in 9.3 s, stop in 20.1 m (2.3 s), wheels locked (FL FR RL RR) [1, 1, 1, 1] in the order FR at 0.21 s, FL at 0.22 s, RR at 0.47 s, RL at 0.59 s, heading at rest -0.6 deg (straight ahead: 0)
+  la Berta constant radius 16 m: held up to 0.69 g within 1 m of the line with the body's slip under 6 deg, at most 0.6 m off it; the tail stepped out (slip past 10 deg) at 29 km/h after 42.2 s; the tail up to 54 mm higher on its swing axles (at 0.66 g); inside rear wheel slip up to 0.29 (at 0.64 g; over 0.3 for 0.0 s)
+  la Berta speed bump 30 km/h: 7.6 s, max 28.2 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [5787 5617 6768 6646] N, underbody 0 N, end (1.8, 48.2) up 1.000, origin 0.006 m above ground
+  la Berta square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.2 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4688 4517 5499 5220] N, underbody 0 N, end (88.0, 15.6) up 0.999, origin -0.056 m above ground
+  la Berta totals: 142.1 s simulated, max speed 60 km/h, max lat 0.72 g, lowest frame node 0.134 m, max beam strain 1.5e-4, NaN resets 0, physics faults 0
   la Gipippa launch: 3 s full throttle -> 40.0 km/h in gear 0 (rear drive), 40.7 km/h in gear 2 (4x4 in), at x = -64.4 / -61.7 m
   la Gipippa slalom: 7 cones 10 m apart at 22 km/h in 24.0 s, peak lateral 0.72 g, off the line by up to 0.28 m, 0.02 m off the centre line after the last cone, cones touched 0
   la Gipippa brake: 0-60 km/h in 5.2 s, stop in 18.8 m (2.1 s), heading at rest 1.4 deg (straight ahead: 0)

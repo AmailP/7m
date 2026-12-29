@@ -44,7 +44,7 @@ fn cases() -> [Case; 7] {
         Case::of("il Camoscio", "camoscio"),
         Case::of("la Paciosa", "paciosa"),
         Case { name: "la Peperina (road)", file: road_trim() },
-        Case::of("bus", "bus"),
+        Case::of("berta", "berta"),
         Case::of("la Gipippa", "gipippa"),
     ]
 }
@@ -206,7 +206,7 @@ fn default_drivers_are_the_written_ones() {
         ("la Paciosa", frame("paciosa"), (230, 143..150), rows(75.0)),
         ("la Peperina (road)", road_trim().params().body.frame, (250, 167..174), rows(75.0)),
         ("la Peperina (race)", frame("peperina"), (213, 130..137), rows(80.0)),
-        ("bus", frame("bus"), (201, 104..105), own(&[("SE_l", 75.0)])),
+        ("berta", frame("berta"), (201, 104..105), own(&[("SE_l", 75.0)])),
     ];
     for (name, f, (len, at), w) in want {
         let got: Vec<(String, f64)> = f.masses.iter().filter(|m| is_driver(&m.2)).map(|m| (f.names[m.0].clone(), m.1)).collect();

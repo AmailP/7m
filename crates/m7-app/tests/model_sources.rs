@@ -72,5 +72,5 @@ fn a_machine_path_is_found_in_text_and_among_other_bytes() {
     assert_eq!(machine_paths(b"see /Users/someone/car.blend"), ["/Users/"]);
     assert_eq!(machine_paths(b"\x00\xff/tmp/x\x00"), ["/tmp/"]);
     assert_eq!(machine_paths(b"C:\\Users\\someone"), ["\\Users\\"]);
-    assert!(machine_paths(b"models/cars/bus/start.glb target/models/bus").is_empty());
+    assert!(machine_paths(b"models/cars/berta/start.glb target/models/berta").is_empty());
 }

@@ -188,6 +188,9 @@ pub struct Bricks {
     /// The lot, where it stands in this region (`metadata/grounds/`).
     pub lot: Option<crate::lot_brick::Standing>,
     full: crate::world_folders::Held<Full>,
+    /// The parked cars of every brick read so far (some hundred bytes a car): asked for with its
+    /// pictures, and when one of them is pushed.
+    cars: Mutex<HashMap<Cell, Arc<Vec<crate::parking::Parked>>>>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
     chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
     /// The two folders it is joined from.
@@ -347,6 +350,7 @@ impl Bricks {
                 lot: None,
                 full: Mutex::default(),
                 drawn: Mutex::default(),
+                cars: Mutex::default(),
                 chunks: Mutex::default(),
                 dir: Mutex::default(),
                 two,
@@ -428,7 +432,19 @@ impl Bricks {
         // (the same ones for the contact: `tile_scene` hands each felt tile those in it and near it)
         scene.world.parked = parked.iter().map(crate::parking::Parked::record).collect();
         bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
+        self.cars.lock().unwrap().insert(b, Arc::new(parked.clone()));
         Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed, landmarks: standing })
+    }
+
+    /// The parked cars of the brick (read before) at `p`.
+    pub fn cars_at(&self, p: [f64; 2]) -> Option<Arc<Vec<crate::parking::Parked>>> {
+        self.cars.lock().unwrap().get(&self.frame.cell(p[0], p[1], BRICK_LEVEL)).cloned()
+    }
+
+    /// The parked cars in cell `c` of a brick read before.
+    pub fn cars_in(&self, c: Cell) -> Vec<crate::parking::Parked> {
+        let all = self.cars.lock().unwrap().get(&c.parent(BRICK_LEVEL)).cloned();
+        all.iter().flat_map(|v| v.iter()).filter(|p| self.frame.cell(p.c[0], p.c[1], c.level) == c).cloned().collect()
     }
 
     /// Lays the coarse grids round cell `c` in its scene.
@@ -1051,6 +1067,7 @@ pub(crate) mod tests {
         let gap = |o: &crate::layout::Obstacle| match o.shape {
             Shape::Circle { c, r } => (p[0] - c[0]).hypot(p[1] - c[1]) - r,
             Shape::Aabb { c, half } => (0..2).map(|k| ((p[k] - c[k]).abs() - half[k]).max(0.0)).fold(0.0, f64::hypot),
+            Shape::Turned { c, half, turn } => { let d = crate::layout::turned_own(c, turn, p); (d[0].abs() - half[0]).max(0.0).hypot((d[1].abs() - half[1]).max(0.0)) },
             Shape::Segment { a, b, r, .. } => {
                 let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
                 let u = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12)).clamp(0.0, 1.0);
@@ -1389,7 +1406,7 @@ pub(crate) mod tests {
         /// How high over the road they run [m] (the last under the vault, whose crown is 5 m up).
         const EYES: [f64; 4] = [0.7, 1.5, 2.6, 3.9];
         /// Half a car's width and the heights of its body over the road [m] (the widest
-        /// driven car is 1.7 m; the bus is let through by the sight lines).
+        /// driven car is 1.7 m; the minibus is let through by the sight lines).
         const CAR: f64 = 0.85;
         const BODY: [f64; 2] = [0.25, 1.3];
         /// The buckets the triangles are kept in [m].
@@ -1465,6 +1482,7 @@ pub(crate) mod tests {
                                         let f = ((ab[0] * ap[0] + ab[1] * ap[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12)).clamp(0.0, 1.0);
                                         ((ap[0] - f * ab[0]).hypot(ap[1] - f * ab[1]) - r, y)
                                     }
+                                    Shape::Turned { c, half, turn } => ({ let d = crate::layout::turned_own(c, turn, [p[0], p[2]]); (d[0].abs() - half[0]).max(0.0).hypot((d[1].abs() - half[1]).max(0.0)) }, [f64::MIN, f64::MAX]),
                                     Shape::Circle { c, r } => ((p[0] - c[0]).hypot(p[2] - c[1]) - r, [f64::MIN, f64::MAX]),
                                     Shape::Aabb { c, half } => (((p[0] - c[0]).abs() - half[0]).max(0.0).hypot(((p[2] - c[1]).abs() - half[1]).max(0.0)), [f64::MIN, f64::MAX]),
                                 };

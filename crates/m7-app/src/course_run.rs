@@ -1224,6 +1224,7 @@ pub fn go(
     runs.split_gap = None;
     runs.landing = None;
     sim.take_in_hint_cones();
+    sim.reset_parked();
     sim.put_in_box(0, m.box_at, m.box_yaw)?;
     sim.reset_cones();
     if let Some(p) = place_of(e).filter(|p| p.is_race()) {
@@ -1353,6 +1354,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
                 sim.teleport(0, runs.scene(p), yaw);
             }
             sim.reset_cones();
+            sim.reset_parked();
             if runs.live.is_some() {
                 info!("timed run: ended, restarted with the restart key");
             }
@@ -1590,9 +1592,10 @@ fn advance(
     cone_states(sim, course, at, &mut cones);
     let events = run.update(course, own, &cones);
     if events.contains(&Event::Started) {
-        // A new run or lap: the place's cones up again, away from the car.
+        // A new run or lap: the place's cones up again, away from the car, and the parked cars back.
         let r = course.cone_offset..course.cone_offset + course.cones.len();
         sim.reset_cones_in(r, car, KEEP_CONES);
+        sim.reset_parked_free();
         cone_states(sim, course, at, &mut cones);
         run.take_cones(&cones);
     }

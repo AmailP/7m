@@ -46,7 +46,7 @@ impl CarKind {
     pub const Piera: CarKind = CarKind(2);
     pub const Peperina: CarKind = CarKind(3);
     pub const Paciosa: CarKind = CarKind(4);
-    pub const Bus: CarKind = CarKind(5);
+    pub const Berta: CarKind = CarKind(5);
     pub const Gipippa: CarKind = CarKind(6);
     pub const ALL: [CarKind; 7] = [
         CarKind::Scheggia,
@@ -54,7 +54,7 @@ impl CarKind {
         CarKind::Piera,
         CarKind::Peperina,
         CarKind::Paciosa,
-        CarKind::Bus,
+        CarKind::Berta,
         CarKind::Gipippa,
     ];
 }
@@ -77,6 +77,12 @@ impl Default for CarKind {
 /// (`Game::files_without_a_car`). None: it is left out of this run, and no other stands in for it.
 pub fn original() -> Option<CarKind> {
     CarKind::all().find(|k| k.game().files_without_a_car && !k.folder().extra)
+}
+
+/// The earlier keys a car's file states that count in this run: none of a player's own folder (`extra`:
+/// a copy states those of the car it was copied from), and none that a car here has as its key.
+fn earlier_keys_of(stated: &'static [String], extra: bool, here: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    stated.iter().map(String::as_str).filter(|k| !extra && !here(k)).collect()
 }
 
 /// An axle: the front wheels are 0 and 1, the rear 2 and 3.
@@ -264,6 +270,17 @@ impl CarKind {
         CarKind::all().find(|k| k.key() == s || norm(k.label()) == s)
     }
 
+    /// A car as the game's own files name it: `parse`, else the car that had this key in an earlier
+    /// version (`Game::earlier_keys`).
+    pub fn saved(s: &str) -> Option<CarKind> {
+        CarKind::parse(s).or_else(|| CarKind::all().find(|k| k.earlier_keys().contains(&s)))
+    }
+
+    /// The keys under which what was saved is this car's (`Game::earlier_keys`).
+    pub fn earlier_keys(self) -> Vec<&'static str> {
+        earlier_keys_of(&self.game().earlier_keys, self.folder().extra, |k| CarKind::all().any(|c| c.key() == k))
+    }
+
     /// The next car (the car key cycles through them).
     pub fn next(self) -> CarKind {
         let after = CarKind::all().find(|k| k.index() > self.index());
@@ -428,7 +445,13 @@ pub fn to_json(kind: CarKind) -> String {
 
 pub fn from_json(text: &str) -> Option<CarKind> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
-    CarKind::parse(v["car"].as_str()?)
+    CarKind::saved(v["car"].as_str()?)
+}
+
+/// Today's key for a car's key in a file of the game's: another only where the car had that one in an
+/// earlier version. A key of no car stays as it is.
+pub fn key_today(key: &str) -> &str {
+    CarKind::saved(key).map_or(key, |k| k.key())
 }
 
 /// The saved choice (None: never chosen, or unreadable).
@@ -538,7 +561,7 @@ pub fn not_known(text: &str) -> Vec<String> {
     let mut said = vec![];
     for (key, value) in &doc {
         if key == "car" {
-            if let Some(v) = value.as_str().filter(|v| CarKind::parse(v).is_none()) {
+            if let Some(v) = value.as_str().filter(|v| CarKind::saved(v).is_none()) {
                 said.push(format!(
                     "'{v}' is not a car of this run ({}); the changelog has the names of older files",
                     keys.join(", ")
@@ -546,7 +569,7 @@ pub fn not_known(text: &str) -> Vec<String> {
             }
         } else if !CarKind::all()
             .flat_map(|k| k.options())
-            .any(|o| o.saved.as_ref() == Some(key))
+            .any(|o| o.saved.as_ref() == Some(key) || o.saved_earlier.contains(key))
         {
             said.push(format!("'{key}' is no option of a car of this run, passed over"));
         }
@@ -824,7 +847,7 @@ mod tests {
         assert_eq!(k.setups_subdir(), Some("paciosa"));
     }
 
-    /// The bus: the HUD's dials from its engine's limiter (4600 rpm: a dial to 5000, red
+    /// The minibus: the HUD's dials from its engine's limiter (4600 rpm: a dial to 5000, red
     /// from 4300; its cabin has a speedometer alone) and a speedometer to 120 for a top
     /// speed of about 113 km/h, four gears; one engine, no lever, a synchromesh gearbox;
     /// its steering wheel 2.8 turns lock to lock; its engine's voice from four cylinders
@@ -833,11 +856,11 @@ mod tests {
     /// the six period colours, saved under its own key, `--paint` its own when it is the
     /// car driven.
     #[test]
-    fn bus_dials_and_fittings() {
+    fn berta_dials_and_fittings() {
         use crate::vehicles::{CLASSIC_COLOURS, PALETTE};
-        let k = CarKind::Bus;
-        assert_eq!((k.key(), k.label()), ("bus", "il Bus"));
-        assert_eq!(CarKind::parse("bus"), Some(k));
+        let k = CarKind::Berta;
+        assert_eq!((k.key(), k.label()), ("berta", "la Berta"));
+        assert_eq!(CarKind::parse("berta"), Some(k));
         assert_eq!(CarKind::ALL[5], k);
         let d = k.dials();
         assert_eq!(
@@ -881,13 +904,13 @@ mod tests {
             );
         }
         assert!(k.folder().setups.is_empty());
-        assert_eq!(k.setups_subdir(), Some("bus"));
+        assert_eq!(k.setups_subdir(), Some("berta"));
         // Its paint.
         let i = options::find(k, options::Role::Paint).unwrap();
         assert_eq!(k.options().len(), 1);
         let def = options::defaults(k)[i];
         assert_eq!(PALETTE[def].0, "sea_blue");
-        let dir = std::env::temp_dir().join(format!("m7-bus-options-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("m7-berta-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
         assert_eq!(options::load_from(&path, k), options::defaults(k));
@@ -896,15 +919,15 @@ mod tests {
             assert_eq!(options::load_from(&path, k), vec![n], "{name}");
             assert!(std::fs::read_to_string(&path)
                 .unwrap()
-                .contains(&format!("\"bus_paint\":\"{name}\"")));
+                .contains(&format!("\"berta_paint\":\"{name}\"")));
         }
         // (A colour that is not one of its six: the default.)
-        std::fs::write(&path, "{\"car\": \"bus\", \"bus_paint\": \"bronze\"}").unwrap();
+        std::fs::write(&path, "{\"car\": \"berta\", \"berta_paint\": \"bronze\"}").unwrap();
         assert_eq!(options::load_from(&path, k), options::defaults(k));
         assert_eq!(load_saved_from(&path), Some(k));
         let _ = std::fs::remove_dir_all(&dir);
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let a = args(&["7m", "--car", "bus", "--paint", "pastel-blue"]);
+        let a = args(&["7m", "--car", "berta", "--paint", "pastel-blue"]);
         assert_eq!(from_args(&a, true), k);
         assert_eq!(
             PALETTE[options::from_args(&a, true, k, k)[i]].0,
@@ -915,13 +938,94 @@ mod tests {
             options::check_args(&args(&["--paint", "bronze"]), k).is_err(),
             "bronze is not one of its six"
         );
-        // (Driving another car, `--paint` is not the bus's.)
+        // (Driving another car, `--paint` is not the minibus's.)
         let a = args(&["7m", "--paint", "mint"]);
         assert_eq!(
             options::from_args(&a, true, k, CarKind::Scheggia),
             options::defaults(k)
         );
         assert_eq!(k.paint(), options::stored(k, i));
+    }
+
+    /// What the game saved while la Berta was "il Bus", with the key `bus`, is hers: the car chosen, her paint, her
+    /// best times, her race records under one name, her setups and a setup's own word. Typed, `bus` is no
+    /// car to drive: it is the parked van's.
+    #[test]
+    fn what_was_saved_under_an_earlier_key_is_the_cars() {
+        use crate::challenges::Place;
+        let k = CarKind::Berta;
+        assert_eq!((CarKind::parse("bus"), CarKind::parse("il Bus"), CarKind::saved("bus")), (None, None, Some(k)));
+        assert_eq!((key_today("bus"), key_today("berta"), key_today("roadster")), ("berta", "berta", "roadster"));
+        let car = args(&["7m", "--car", "bus"]);
+        let said = crate::cli::check(&car).unwrap_err().0;
+        assert!(said.contains("'bus'") && said.contains("berta"), "{said}");
+
+        let dir = std::env::temp_dir().join(format!("m7-earlier-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("car.json");
+        let old = r#"{"car": "bus", "bus_paint": "mint"}"#;
+        std::fs::write(&path, old).unwrap();
+        assert!(not_known(old).is_empty(), "{:?}", not_known(old));
+        assert_eq!(load_saved_from(&path), Some(k));
+        let i = options::find(k, options::Role::Paint).unwrap();
+        let paint = || crate::vehicles::PALETTE[options::load_from(&path, k)[i]].0;
+        assert_eq!(paint(), "mint");
+        // (A paint chosen since is today's.)
+        std::fs::write(&path, r#"{"bus_paint": "mint", "berta_paint": "sea_blue"}"#).unwrap();
+        assert_eq!(paint(), "sea_blue");
+
+        // Her best time; of two, the better, and the furthest station of both.
+        let best = |text: &str| {
+            let b = crate::courses::Bests::from_json(text);
+            assert_eq!(b.rows.len(), 1, "{b:?}");
+            let b = b.get(Place::Circuit, "berta");
+            (b.total, b.name, b.furthest)
+        };
+        let ann = r#"{"best_s": 150.6, "name": "Ann", "furthest": 4}"#;
+        let ben = r#"{"best_s": 152.0, "name": "Ben", "furthest": 6}"#;
+        assert_eq!(best(&format!(r#"{{"circuit": {{"bus": {ann}}}}}"#)), (Some(150.6), Some("Ann".into()), 4));
+        for (bus, berta) in [(ann, ben), (ben, ann)] {
+            let both = format!(r#"{{"circuit": {{"bus": {bus}, "berta": {berta}}}}}"#);
+            assert_eq!(best(&both), (Some(150.6), Some("Ann".into()), 6), "{both}");
+        }
+
+        // A race record: of the same class as a run of today, and of one driver's the fastest alone.
+        let run = |car: &str, name: &str| format!(r#"{{"course": "coast", "version": "v", "car": "{car}", "car_name": "{name}", "time_s": 900.0}}"#);
+        let text = format!(r#"{{"runs": [{}, {}, {}]}}"#, run("bus", "il Bus"), run("berta", "la Berta").replace("900.0", "890.0"), run("roadster", "Roadster"));
+        let r = crate::road_records::Records::from_json(&text).runs;
+        assert_eq!((r.len(), r[0].time), (2, 890.0));
+        assert_eq!((r[0].class.car.as_str(), r[0].class.car_label.as_str()), ("berta", "la Berta"));
+        assert_eq!((r[1].class.car.as_str(), r[1].class.car_label.as_str()), ("roadster", "Roadster"));
+
+        // Her setups: those of both folders, today's first where both have one of a name.
+        use crate::control::{setup_file, setup_from_json_for, setup_names_for};
+        let setups = dir.join("setups");
+        assert_eq!(setup_file(&setups, k, "hills"), setups.join("berta/hills.json"));
+        std::fs::create_dir_all(setups.join("bus")).unwrap();
+        let doc = r#"{"car": "bus", "values": {}}"#;
+        std::fs::write(setups.join("bus/hills.json"), doc).unwrap();
+        assert_eq!(setup_file(&setups, k, "hills"), setups.join("bus/hills.json"));
+        assert_eq!(setup_names_for(&setups, k), ["hills"]);
+        assert!(setup_from_json_for(k, "hills", doc).is_ok());
+        std::fs::create_dir_all(setups.join("berta")).unwrap();
+        std::fs::write(setups.join("berta/own.json"), r#"{"car": "berta", "values": {}}"#).unwrap();
+        assert_eq!(setup_names_for(&setups, k), ["hills", "own"]);
+        std::fs::write(setups.join("berta/hills.json"), doc).unwrap();
+        assert_eq!(setup_names_for(&setups, k), ["hills", "own"]);
+        assert_eq!(setup_file(&setups, k, "hills"), setups.join("berta/hills.json"));
+
+        // A copy of her folder states her earlier key too, and has nothing of hers; nor has she what is saved for a
+        // car of this run with that key.
+        let stated = &k.game().earlier_keys;
+        assert_eq!(earlier_keys_of(stated, false, |_| false), ["bus"]);
+        assert!(earlier_keys_of(stated, true, |_| false).is_empty());
+        assert!(earlier_keys_of(stated, false, |k| k == "bus").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
     }
 
     /// The saloon's paint: any palette colour, saved under its own key beside the city
@@ -1005,7 +1109,7 @@ mod tests {
             CarKind::Scheggia,
             CarKind::Peperina,
             CarKind::Paciosa,
-            CarKind::Bus,
+            CarKind::Berta,
         ] {
             assert!(!has_own_control(k), "{k:?}");
             assert_eq!(own_control_label(k), None, "{k:?}");

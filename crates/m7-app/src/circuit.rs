@@ -459,7 +459,7 @@ const LAP: [Ctrl; 59] = [
     [345.0, -62.0, 6.4, 3.5],
     [328.0, -62.0, 5.2, 3.5],
     [311.0, -62.0, 4.0, 3.5],
-    // Round the knoll: the carousel, right. (Its way in is eased and widened: the bus
+    // Round the knoll: the carousel, right. (Its way in is eased and widened: the minibus
     // ran wide of a tighter one at the careful pace.)
     [293.0, -61.0, 3.0, 4.0],
     [279.0, -51.0, 2.4, 4.2],
@@ -1222,7 +1222,7 @@ pub fn place_ground(c: &Circuit) -> crate::courses::PlaceGround {
             .filter_map(|sh| match *sh {
                 crate::layout::Shape::Circle { c, r } => Some((c, r)),
                 crate::layout::Shape::Aabb { c, half } => Some((c, half[0].hypot(half[1]))),
-                crate::layout::Shape::Segment { .. } => None,
+                crate::layout::Shape::Turned { .. } | crate::layout::Shape::Segment { .. } => None,
             })
             .collect(),
         posts: Some(c.posts),

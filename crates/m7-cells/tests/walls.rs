@@ -289,8 +289,8 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
         sources.extend(text.lines().filter_map(|l| Some(l.trim().strip_prefix("name: \"")?.strip_suffix("\",")?.to_string())));
     }
     assert!(sources.len() >= 4 && places.len() > 700);
-    // (what a folder is to a baker, which two folders happen to be called too)
-    places.retain(|p| !["ground", "surface"].contains(&p.as_str()));
+    // (what a folder is to a baker, which folders happen to be called too)
+    places.retain(|p| !["ground", "surface", "outlines"].contains(&p.as_str()));
     // The coordinates in the rule files.
     let numbers: BTreeSet<String> = ["osm-edits.json", "open-rules.ron"]
         .iter()

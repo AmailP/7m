@@ -1,16 +1,19 @@
 blender 5.3.1
-in   609ed5467348e36ca8ee948f90b6f52751c7a7b7c143a9ff8d6c8486dce53f78  models/build.sh
+in   6d20b4dd1cc92788ee5a92cd8e34a9a391924bb0692fa15e96a203291332ac7c  models/build.sh
 in   0237760f71379d18d4fd415a6866dad27671a7a527dd89b27a99254f3633cea5  models/cars/piera/build/001-rebuild-clean.py
 in   743efc5548f661531218d9bf36035b9470f50c9f336bc0fb11fa831dd393ff0e  models/cars/piera/build/002-folded-cloth.py
 in   a50b8b4b9e49b1f169fda31e317353c910fe831647c93eddb124583a018bb83b  models/cars/piera/build/003-trim.py
 in   c5eade512f75780a29a49b386473997cc66b62f8d80a88b550287dbff1d189db  models/cars/piera/build/004-export.py
-in   e9f427544afc17c4f4ace49e55aa20c05dc76afaeacae80e93c1787fb63c164f  models/cars/piera/build/005-game-export.py
-in   52b28acacfa18d0304621b5f0f6a07ddd93db53745670b77a0ec480b09ff698c  models/cars/piera/build/006-people.py
+in   39ae389b9d4f5810c8c12ac9ffa1f8f4156a1c4c68c7306728a4c7e57dd6ea65  models/cars/piera/build/005-game-export.py
+in   c33a3dfd585004640c0bb9620e3b3f2138498d0962dcfad1f75193f2c497ff20  models/cars/piera/build/006-people.py
+in   6b160c695e9a122b09f03151958de02ab21c85bb8239fb90971d45a9a04481d9  models/cars/piera/build/007-roof.py
 in   5e8883f0e533771f0650d0796621322afbd4440fb26153676172ef5ff9bbbecb  models/cars/piera/start.glb
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
-in   d3b45239fd469ab1d4d13370f41a49298367e95b7c9ee58a277ccf0924076ebe  models/shared/game.py
+in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  7a9eab185feb72bce50773ea1027ecc7a9a5b10467ac0a04064ddd197906564a  assets/cars/piera/piera.glb
+card e90f8339d17cffb7d4d7c84c3c1dd9b97d807f312364457dff054ed7a413a466  models/cars/piera/README.md
+out  2699f2d6de984d7322d8c244179a84613f3a418fa1c1d4b24fb622f2acb0854e  assets/cars/piera/piera.glb

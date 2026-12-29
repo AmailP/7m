@@ -18,7 +18,7 @@ except ImportError:
     sys.exit("numpy is needed: run this with a Python that has it, or name Blender's in BLENDER_PYTHON")
 import json, math, struct
 ROOT = os.environ.get("M7_MODELS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "models")
-CARS = "scheggia camoscio piera peperina paciosa bus gipippa".split()
+CARS = "scheggia camoscio piera peperina paciosa berta gipippa".split()
 g = lambda p: np.stack([np.asarray(p)[..., 2], np.asarray(p)[..., 1], -np.asarray(p)[..., 0]], -1)   # glTF to game
 bl = lambda p: (-p[2], -p[0], p[1])                                                                 # game to Blender
 nz = lambda v: v / np.linalg.norm(v)
@@ -118,7 +118,7 @@ class Car:
         s.wheel = C["steering_wheel"]; s.wc = s.wheel["at"]; ax = nz(g(s.wheel["M"][:3, 2])); s.ax = -ax if ax[0] > 0 else ax
         s.hand = {q: C["hand_" + q]["at"] for q in "lr"}
         up = g(C["seat_driver"]["M"][:3, 1]); s.today = dict(hip=C["seat_driver"]["at"], lean=math.degrees(math.atan2(-up[0], up[1])), l=C["foot_l"]["at"], r=C["foot_r"]["at"])
-        s.pieces = [(n, k) for n, x in C.items() if len(x["tri"]) and n.startswith(("body", "cabin", "glass", "gear_lever", "roof_lining")) and not n.startswith("cabin_open") for k in comps(x["T"])]
+        s.pieces = [(n, k) for n, x in C.items() if len(x["tri"]) and n.startswith(("body", "cabin", "glass", "gear_lever", "roof_fabric")) for k in comps(x["T"])]
         hip = s.today["hip"]; big = lambda k: np.linalg.norm(np.ptp(k.reshape(-1, 3), axis=0)) > .3
         # The driver's seat: what is under the hip and behind the back, and what lies wholly within 3 cm of those.
         own = []

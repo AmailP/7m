@@ -1,5 +1,9 @@
 # The round tree
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: by eye, the shape the game draws in code; the trunk set exact at 7.5 m
+
 A holm oak or a round shrub: the game's most common tree. `models/build.sh round` builds
 [`build/001-build.py`](build/001-build.py) with Blender, without a starting file, and keeps
 `assets/overrides/ours/models/round.glb` and [`built.txt`](built.txt). The crown, the trunk and the export are

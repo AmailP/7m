@@ -1,5 +1,9 @@
 # La Scatoletta
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: the shell of il Camoscio, set on the parked kind's length, height and overhangs, period figures not verified
+
 The small hatchback with the sloping hatch. It starts from la Codamozza's `start.glb`, which gives no shape: where the wheels stand, and materials.
 
 ```sh

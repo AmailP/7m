@@ -242,38 +242,42 @@ fn says_lighter(n: &Node) -> Option<&serde_json::Value> {
     n.extras.as_ref()?.get("m7_lighter")
 }
 
+/// The words of a model's card in its file (`models/shared/identity.py`), for whoever finds the file.
+const CARD: &[&str] = &["m7_model", "m7_sources"];
+
 /// What would be lost without a word: a property `m7_...`, which is said to the game, where none such
 /// is read. Read is `m7_lighter` on a node below the root (`key`), alone; the format lets a file say
-/// something on every object of its JSON, so all of them are looked at.
+/// something on every object of its JSON, so all of them are looked at. (In its `asset` block a file says
+/// what it is: `CARD`.)
 fn unread(json: &serde_json::Value, key: &str, bad: &mut Vec<String>) {
     use serde_json::Value;
-    fn look(v: &Value, whose: &str, known: &str, bad: &mut Vec<String>) {
+    fn look(v: &Value, whose: &str, known: &[&str], bad: &mut Vec<String>) {
         let Some(all) = v.as_object() else { return };
         for (name, v) in all {
             if name == "extras" {
                 let said = v.as_object().into_iter().flat_map(|o| o.keys());
-                for p in said.filter(|p| p.starts_with("m7_") && *p != known) {
+                for p in said.filter(|p| p.starts_with("m7_") && !known.contains(&p.as_str())) {
                     bad.push(format!("{whose}: its property \"{p}\" is not read"));
                 }
                 continue;
             }
             let under = |i: &str| format!("{whose}, {name}{i}");
-            look(v, &under(""), "", bad);
+            look(v, &under(""), &[], bad);
             for (i, v) in v.as_array().into_iter().flatten().enumerate() {
-                look(v, &under(&format!(" {i}")), "", bad);
+                look(v, &under(&format!(" {i}")), &[], bad);
             }
         }
     }
     for (kind, v) in json.as_object().into_iter().flatten() {
-        look(v, kind, "", bad);
+        look(v, kind, if kind == "asset" { CARD } else { &[] }, bad);
         for (i, v) in v.as_array().into_iter().flatten().enumerate() {
             let name = v["name"].as_str().unwrap_or_default();
-            let (whose, known) = match kind.as_str() {
-                "nodes" if name == key => ("the root".to_string(), ""),
-                "nodes" => (format!("node \"{name}\""), "m7_lighter"),
-                "meshes" => (format!("mesh \"{name}\""), ""),
-                "materials" => (format!("material \"{name}\""), ""),
-                _ => (format!("{kind} {i}"), ""),
+            let (whose, known): (_, &[&str]) = match kind.as_str() {
+                "nodes" if name == key => ("the root".to_string(), &[]),
+                "nodes" => (format!("node \"{name}\""), &["m7_lighter"]),
+                "meshes" => (format!("mesh \"{name}\""), &[]),
+                "materials" => (format!("material \"{name}\""), &[]),
+                _ => (format!("{kind} {i}"), &[]),
             };
             look(v, &whose, known, bad);
         }
@@ -1163,6 +1167,10 @@ pub(crate) mod tests {
             );
             let note = with_extras(&file, at, serde_json::json!({ "note": "m7_lighter" }));
             assert!(landmark("hut", &note).is_ok(), "{at:?}");
+            // (What a file is, its card says in the one place for it.)
+            let card = serde_json::json!({ "m7_model": "hut", "m7_sources": "none" });
+            let card = landmark("hut", &with_extras(&file, at, card));
+            assert_eq!(card.is_ok(), at == ["asset"], "{at:?}");
         }
     }
 

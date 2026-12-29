@@ -9,6 +9,8 @@
   with `set_transfer`, and `car_status` says its place (`transfer`) and the places it has (`transfer_places`).
 - The drawer's **Final drive** moves both axles' on a car with a 4x4 lever. On il Camoscio it moved the front's alone, and with
   the lever in the axles then fought each other.
+- Houses in the country where OpenStreetMap has none: the game can show those of an open technical map, once the world's
+  bricks carry them. Every house OpenStreetMap has stays.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The list and a card at the finish of the try say the next step each time. The list has the region's races, yours to be opened, the game's as copies. Races from one place to another only: laps are not there yet.
@@ -19,9 +21,10 @@
 - What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
   little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
   do not count.
-- The vehicles that are only parked (la Berta, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
-  how often it is parked, where and in which colours. The look of the suspension's links and the figures of la Piera's
-  cloth roof moved into the model files. No car is named in the game's code any more, and a test holds that. The tuning
+- The vehicles that are only parked (il Bus, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
+  how often it is parked, where and in which colours. The look of the suspension's links and la Piera's cloth roof,
+  as it folds back and with the light it lets in, are in the model files; closed, the cloth now covers the whole opening: a
+  slot behind the windscreen is gone. No car is named in the game's code any more, and a test holds that. The tuning
   server's `car_status` lists the engines and tyre sets of the car driven, `list_setups` says what a built-in setup
   is for. `--export-car` writes the parked vehicles too; `--export-vehicle` is gone.
 - For developers: the code that described the cars is gone; `m7-physics` reads the physics (`car_file`), the game the rest
@@ -56,10 +59,13 @@
 - The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
   quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most
   3200x1800, enlarged on a larger window or screen.
+- La Berta: the wipers lie on the foot of the screen, so the road shows from 4.8 m ahead of your eyes (it was 5.1 m); the wheel's
+  hub no longer touches the speedometer's end marks as it turns; the driver's left foot stands left of the column,
+  by the clutch; the bumpers and the gutter have backs, and nothing flickers at the cab doors' windows any more.
 - The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
-  cars of 2000, la Scheggia and la Paciosa one measured on lamps of the 1980s, il Camoscio, la Piera and il Bus
+  cars of 2000, la Scheggia and la Paciosa one measured on lamps of the 1980s, il Camoscio, la Piera and la Berta
   the weaker one of tungsten lamps of their time, la Gipippa too (assumed). Her tail lamps, red alone, are her rear turn signals too. La Piera's dynamo and tired battery show in hers: dim and yellow at
   idle, brighter as the engine turns faster, and flickering with its beat at low speed. If you have given F to
   something else, it stays with that: choose a key for the lights in the drawer's Keyboard tab. `--lights` and
@@ -69,6 +75,11 @@
   the graphics unit than the days (how much is not measured). On `high` the moon's shadows are drawn to 140 m, the
   sun's to 650 m. From dusk the lines at the top of the screen (car, tyres, frame rate) are light on a soft dark
   ground, so they can be read.
+- A parked car moves when you hit it: it slides and turns on its tyres with its handbrake on, by its own weight, is stopped by walls,
+  rails and other parked cars, and stays where it stops until a timed run starts or you go back to the start. A replay shows it as it was.
+  Along the roads it is met as the box it is, not with round ends: its corners are square, close to where you see them. A light
+  graze of one stops la Scheggia where she used to slide past: overlapping the parked van by 5 cm at 10 m/s she went on at 7.8 m/s, and
+  stands still now. A light car, as la Piera is, is pushed along, and she keeps 4.5 m/s.
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
 - The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.5 km in all, and cones
@@ -124,8 +135,12 @@
   the folder has of it. The first are the slender cypress, the round tree, the olive and the umbrella pine, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
+- On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, and Torre Selichente
+  stand as models of their own, solid. The map's plain buildings there make room for them:
+  `assets/overrides/osm/tusa-castle.json` and `lampare.json` say which. They come with the online bricks' next `overrides/`; until then
+  `--overrides assets/overrides` shows them.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
-  read at the next start. The coast's three buildings have no such file yet, so a set of the coast would show the map's own houses with them.
+  read at the next start.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.
@@ -144,7 +159,7 @@
   is too heavy or says something the game does not read; the sides its shapes share are no obstacles.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on
   the rear deck, a lamp over the number plate, a roll hoop bent from round tube and a clearer screen.
-- Il Bus has amber turn signal lamps at the back, one above each red lamp.
+- La Berta has amber turn signal lamps at the back, one above each red lamp.
 - For developers: two new bakers write scene bricks, one per licence: `m7-osm` from OpenStreetMap alone,
   `m7-open` from open elevation data alone. Each reads an input folder of its own, stops on any file that
   is not on the reviewed list or not its source's by content, and takes the bricks to bake as an argument. Which
@@ -329,6 +344,8 @@
   the body or the next wheel meets the wall instead. And a cabin goes in with a side that a
   rail has pressed in below it, so it no longer catches the end of the next wall and throws the
   car up.
+- The free end of a low wall stops a car that runs into it, and that of a guard rail stops or
+  slows her. A tall car went along it at nearly full speed, with the wall or the rail inside her.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
   drew it straight. Nothing changes in the driving.
@@ -380,26 +397,27 @@
   row chooses this car's best, the best of any car, or none.
 - The cars have names: Italian nicknames of our own, said with their article. The
   roadster is **la Scheggia**, the hatchback 4x4 **il Camoscio**, the city car **la
-  Piera**, the cup hatchback **la Peperina**, the saloon **la Paciosa** and the bus **il
-  Bus**; among the parked ones the van is la Berta, the sports saloon la Lepre and the
+  Piera**, the cup hatchback **la Peperina**, the saloon **la Paciosa** and the minibus **la
+  Berta**; among the parked ones the van is il Bus, the sports saloon la Lepre and the
   hatchback with the cut-off tail la Codamozza. The drawer, the HUD, the touch menu, the
   help card, the records and the messages show the names.
 - The names are what is typed and saved too: `--car scheggia`, `camoscio`, `piera`,
-  `peperina`, `paciosa` or `bus` (and `?car=` in the browser); the old words (`roadster`,
+  `peperina`, `paciosa` or `berta` (and `?car=` in the browser); the old words (`roadster`,
   `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`) are no longer read. A car's
   setups live in the folder of its key inside the setups folder (`setups/camoscio/`,
   `setups/piera/`, `setups/peperina/`, `setups/paciosa/`; la Scheggia's in the folder
   itself, as before): to keep an old folder's setups, rename it by hand and change the
-  `"car"` line of each file in it to the new key. In `car.json` the
-  options are `piera_paint`, `paciosa_paint`, `peperina_tyres`, `peperina_engine` and
+  `"car"` line of each file in it to the new key. What was saved for the minibus while she was `bus` (best times, race
+  records, ghosts, recordings, setups, her paint) is read as la Berta's; typed, `--car bus` is no car to drive. In `car.json` the
+  options are `piera_paint`, `paciosa_paint`, `berta_paint`, `peperina_tyres`, `peperina_engine` and
   `peperina_livery`; an older file's choices are forgotten once, and the
-  terminal names each at the start. Each car's own best
+  terminal names each at the start. The own best of each car but la Berta
   starts again. Times saved under the old keys stay in the files and still count for a
   place's record and in the records pane, under the old word: to carry them over, rename
   the car keys in `best_times.json`, and `car` and `car_name` in `road_records.json`. A
-  drive recording made before, with an old key, is read as la Scheggia's. `--show-vehicle` and the model
-  files take the same words: `piera`, `berta`, `paciosa`, `codamozza`, `lepre`,
-  `camoscio`, `peperina` (`assets/models/parked/berta.glb`, `cars/scheggia.glb`).
+  drive recording made before, with one of the old words as its key, is refused. `--show-vehicle` and the model
+  files take the same words: `piera`, `bus`, `paciosa`, `codamozza`, `lepre`,
+  `camoscio`, `peperina` (`assets/cars/bus/bus.glb`, `assets/cars/scheggia/scheggia.glb`).
 - On `low` everything within 50 m of the car is drawn as on `high`: the ground, the roads,
   the walls and buildings, the trees. Farther out it is coarser, as before.
 - The graphics levels are settings in one file (`assets/quality.json`): picture, light,
@@ -483,7 +501,7 @@
   Piera's cloth roof are still built in code. Their names, wheel places and materials are
   checked; more triangles than a driven car's budget are said and let through. A `cabin` is read on
   every car. One file serves a car driven and parked: a kind without a file in `parked/` is
-  drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
+  drawn from its car's in `cars/` (the van from the minibus's), without the cabin and with the
   solid dark glass of every parked vehicle; another size than the parked kind's figures, or
   more triangles than its budget, is a printed warning.
 - The coast road's run shows only its start box and its chequered flag until you start

@@ -25,7 +25,7 @@ flowchart LR
     sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: the parking lot with its practice areas,<br/>and the world, real roads), with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
     rel["GitHub releases<br/><i>the scene pack, listed in<br/>packaging/bricks.txt</i>"]
-    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), orthophotos</i>"]
+    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), a technical map's houses, orthophotos</i>"]
 
     driver -- "drives, runs against the clock,<br/>tunes setups, leaves notes" --> sim
     ai -- "setup commands (through m7-mcp)" --> sim
@@ -47,6 +47,7 @@ and `m7-open`), and the libraries under them. Dependencies go one way, game → 
 
 ```
 LiDAR -----------------\
+Houses' outlines (CC) --\
                         >--> CC Baker ----> open/ (CC)  --\
 Overrides of the lidar-/                                   >--> V12 Bricks --> Scene Packager --> ScenePacks
 Overrides of the map --\                                  /         \                                  /
@@ -54,7 +55,7 @@ Overrides of the map --\                                  /         \           
 OSM -------------------/
 ```
 
-The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
+The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar and the outlines of houses of open technical maps. What we measured or drew
 ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
@@ -67,7 +68,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | Folder | What is in it | Written by | Licence |
 | --- | --- | --- | --- |
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
-| `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
+| `open/` | the measured ground, what stands on it and open technical maps' houses | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
 | `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws four kinds of tree from their models, and the landmarks, which a car hits too | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
@@ -98,11 +99,12 @@ the join (`m7_scene::join`), in this order for one brick:
 
 | Module | From | Makes |
 | --- | --- | --- |
+| `houses` | both folders, of the brick and of those beside it | the houses in use: the map's, or the open technical map's where a cell of level 14 has none of the map's; every later step takes them as the map's. Once the streets are laid out, an open house is cut along the edge of the paving it reaches onto |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |
+| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between, nor, for an open house, across its street; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
@@ -134,7 +136,7 @@ flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
     rawosm[("sources/osm/<br/><i>the map's files,<br/>not in git</i>")]
-    rawopen[("sources/open/<br/><i>elevation files,<br/>not in git</i>")]
+    rawopen[("sources/open/<br/><i>elevation files and<br/>outlines of houses,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
@@ -242,17 +244,17 @@ flowchart TB
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
-        contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
+        contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
+        changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["car_files · cars: the folders found<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
-        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>cloth_roof (a cloth that slides<br/>and the daylight through it)<br/>parking"]
+        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
@@ -437,7 +439,7 @@ Points that hold the design together:
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
   game does not read the folder: `models/build.sh` puts what it reads into the cars' folders in `assets/cars/`,
-  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
+  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the minibus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
   into tracked GLBs under `assets/overrides/ours/models/`, which is no part of `model_files`' library: they
@@ -469,7 +471,8 @@ Points that hold the design together:
   one level-5 cell. For a brick, `world_folders` first takes out of the map what `osm/<place>.json` names
   (`m7_scene::taken`, `join::without`) where a solid shape stands within 20 m of it and the landmark nearest to it did not fail, so houses, walls, roads' edges and trees are laid out
   as if it had never been there, and alike in the bricks beside it; the join then keeps the shapes' outlines and the place's `plan` clear of trees
-  (`Records::clear`). `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
+  (`Records::clear`). A house of an open technical map that a landmark stands on is left out of the ground the same way (`Region::shapes`,
+  `join::left_open`), and a place whose every house of the map went takes no open ones instead. `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
   `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws each part as
   an entity while the chunk under its foot is shown: not in the bricks' pictures, which keep one normal a triangle. The two parts of the folder never name each
   other: what goes for which landmark is worked out from where they lie ([the plan](superpowers/plans/2026-12-29-landmarks-in-the-world.md)).
@@ -506,9 +509,9 @@ Points that hold the design together:
   `camera_forward`; the spawn leaves it on the car's root (`car_view::DriversEye`), where
   `camera` finds it. The HUD's dials take their tops from the same scales (`CarKind::dials`).
   Code draws the links, the frame and the contact shadow from the physics, the links as the
-  file's `m7_links` says where they are not all alike, and a cloth roof with the daylight through
-  it (`cloth_roof`) from the figures of `m7_cloth`, for a file that has a cabin under a closed roof
-  and one under an open roof.
+  file's `m7_links` says where they are not all alike. A roof that opens is the file's
+  (`opening_roof`): each part says when it is there, the cloth's shapes from closed to folded are
+  the node's shape keys, and the one cabin gets the daylight through the opening the file states.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
   outline from the car's file as it is read (the body's box, the height that it is cut in two at
   where a cabin stands on it, a box for each wheel corner, the front lower edge; the marks
@@ -602,11 +605,11 @@ Points that hold the design together:
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
   contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as
   drawn: the one thing a view writes into the simulation), the cones come to rest (by the
-  tick). A change is named by its place: a rail by its two ends and heights, a cone by its
-  spot, a mark by its number, never by an obstacle's number, which depends on the order the
+  tick), the parked cars that were pushed (by `pushed`, as they move). A change is named by its place: a rail by its two ends and heights, a cone by its
+  spot, a parked car by where it was parked, a mark by its number, never by an obstacle's number, which depends on the order the
   ground was read in. A reader keeps the count it has read up to and asks for what is new. What
   a thing was before is kept as long as the replay reaches back, and a view asks for the moment
-  it shows (`At::shown`), so a replay shows rails, marks and cones as they were. The list is
+  it shows (`At::shown`), so a replay shows rails, marks, cones and parked cars as they were. The list is
   cleared with the scene. The contact reads bends from it by name.
 - **One rail, bent and drawn.** A guard rail's bend is the world's, for any number of cars
   (in the list of changes, above): per piece of rail, how far each node (every 0.5 m) is
@@ -619,6 +622,15 @@ Points that hold the design together:
   once whatever details the views draw the place in, and the bricks never change. The world
   scene's chunks have the same mesh (`rails_view::Ground`), its pieces read from the rail
   lines of the world tile in memory, the ones its obstacles are made of.
+- **A parked car is an obstacle that can be pushed.** It is one of the layout's obstacles, like a
+  wall. When a car touches it, `Sim::pushed` (`pushed.rs`) finds which vehicle it is and makes it
+  a body (`m7_physics::standing`: it slides and turns on its tyres, with the figures of its
+  car file). Its obstacle keeps its number and moves with it (`Layout::moved`). One contact code
+  serves both: `contact::resolve_among` takes a body's outline and speed, a driven car's or a parked
+  one's, and hands back forces that `pushed` turns round on whom they met. `pushed_view`
+  draws it from the list of changes. The meshes of the places stay as they were built: each says where
+  its parked cars' corners lie (`pushed_view::Holds`), and those of a car that moved are blanked on the
+  graphics card.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, station platforms, the rules' level platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of

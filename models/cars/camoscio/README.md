@@ -1,5 +1,9 @@
 # Il Camoscio, the hatchback 4x4
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: our first model of her, built in code, and published dimensions
+
 `start.glb` gives the steering wheel and the rear axle (400 of 2,372 triangles), where the wheels and the driver's eye stand, and the materials.
 
 ```sh

@@ -1,5 +1,11 @@
 # The restaurant on the beach
 
+- Licence: MIT OR Apache-2.0
+- Group: open
+- Credit: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0, https://gn.mase.gov.it
+- Credit: Ortofoto AGEA 2019; AGEA; Regione Siciliana - S.I.T.R. (Sistema Informativo Territoriale Regionale), https://map.sitr.regione.sicilia.it
+- Measured from: the Ministry's lidar; our measurements on the aerial photo of 2019; our own drawing
+
 `models/build.sh lampare-restaurant` builds it into
 `assets/overrides/open/models/lampare-restaurant.glb`. The [open canopy](../open-canopy/README.md) beside it and the
 [table](../table/README.md) are models of their own.
@@ -32,7 +38,8 @@ For comparison, the restaurant measures 26.8 by 11.8 m on the photo, turned 107 
 
 [`assets/overrides/open/lampare-restaurant.ron`](../../../assets/overrides/open/lampare-restaurant.ron) places the restaurant from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md). It has the outline that is to be kept clear of
-trees, which takes in the balconies and the front canopy. The game does not read it yet.
+trees, which takes in the balconies and the front canopy. The map's building
+that goes for it, and the one that goes for the canopy, are named in [`lampare.json`](../../../assets/overrides/osm/lampare.json).
 
 ## Left out, and held against the lidar
 

@@ -353,6 +353,7 @@ pub(crate) fn w_shape(w: &mut W, s: &Shape) {
             w.p(c);
             w.p(half);
         }
+        Shape::Turned { .. } => unreachable!("a parked car of a road, which no record has"),
         Shape::Segment { a, b, r, y } => {
             w.u8(2);
             w.p(a);
