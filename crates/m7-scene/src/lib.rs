@@ -50,6 +50,7 @@ pub mod setts;
 pub mod shapes;
 pub mod taken;
 pub mod terrain;
+pub mod tree_rules;
 pub mod world;
 
 pub use m7_cells::{geo, object, s2cell, s2frame};
