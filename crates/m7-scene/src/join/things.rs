@@ -8,7 +8,7 @@ use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
-use super::{TreeArea, Trees};
+use super::{TreeArea, TreeList, Trees};
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
 use crate::format::{prop, Behind, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
@@ -1398,6 +1398,9 @@ const EDGE: f64 = 1.0;
 /// are our own choice: nothing says what it is).
 const EVERY: i64 = 3;
 const MOST: f32 = 8.0;
+/// A tree stands no lower and no higher than this [m], whatever is measured (our choices).
+const LOWEST: f64 = 0.8;
+const HIGHEST: f64 = 22.0;
 
 /// The kind of a top by its draw `r` (0 to 1): of an area's `shares`, by the kinds' numbers, and for what these leave of 1 the
 /// kinds of the `default` that the area does not name, in the default's order and in its proportions. Where none of those is
@@ -1442,7 +1445,8 @@ impl Ring {
 }
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
-/// track nor water is, nor what is kept `clear`; rows in the orchards. `ours`: which of them grow in an area of ours.
+/// track nor water is, nor what is kept `clear`; rows in the orchards. `ours`: which of them grow in an area of ours, and
+/// trees that stand in an outline in the place of the lidar's.
 #[allow(clippy::too_many_arguments)]
 pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>], ours: &Trees) -> Vec<Tree> {
     let w = land.win;
@@ -1472,7 +1476,12 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
     let (at, side) = ([w.i0, w.k0].map(|v| v as f64 * w.cell), [w.ni, w.nk].map(|v| v as f64 * w.cell));
     let b = [at[0], at[0] + side[0], at[1], at[1] + side[1]];
     let areas: Vec<(&TreeArea, Ring)> = ours.areas.iter().map(|a| (a, Ring::over(&a.outline, b))).filter(|a| !a.1 .0.is_empty()).collect();
+    let lists: Vec<(&TreeList, Ring)> = ours.lists.iter().map(|l| (l, Ring::over(&l.outline, b))).filter(|l| !l.1 .0.is_empty()).collect();
+    let listed = |p: P2| lists.iter().any(|l| l.1.holds(p));
     let mut out = Vec::new();
+    // (the tall trees of an outline with a list go, but not before what grows round about is known: it keeps off them,
+    // and outside the outline all is to stay as it is without the list)
+    let mut goes = Vec::new();
     for t in tops {
         let mut d = Draw::of([t.i, t.k, 2]);
         let p = [t.i as f64 * NODE + 1.2 * (d.next() - 0.5), t.k as f64 * NODE + 1.2 * (d.next() - 0.5)];
@@ -1492,7 +1501,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         if !t.low && land.level_beside(at, level) {
             continue;
         }
-        let height = (t.dm as f64 * 0.1).clamp(0.8, 22.0);
+        let height = (t.dm as f64 * 0.1).clamp(LOWEST, HIGHEST);
         let r = d.next();
         let wood = class == Cover::Trees;
         let area = areas.iter().rev().find(|a| !t.low && (wood || a.0.any) && a.1.holds(p));
@@ -1511,6 +1520,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
             _ if class == Cover::Trees && r > 0.88 => 2,
             _ => 0,
         };
+        goes.push(!t.low && listed(p));
         out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height as f32, kind });
     }
     // Something flat stands in the lidar and the map has nothing there: growth, not bare ground. The
@@ -1518,6 +1528,8 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
     let mut has = vec![1e9f32; w.len()];
     out.iter().filter_map(|t: &Tree| w.nearest([t.p[0] as f64, t.p[2] as f64])).for_each(|n| has[n] = 0.0);
     w.spread(&mut has);
+    let mut goes = goes.into_iter();
+    out.retain(|_| !goes.next().unwrap_or(false));
     for n in (0..w.len()).filter(|n| has[*n] >= EVERY as f32 * NODE as f32) {
         let (i, k) = w.node(n);
         let mut d = Draw::of([i, k, 5]);
@@ -1530,8 +1542,16 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         if stands == 0.0 || land.flat(at).is_none() || matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard | Cover::Paved | Cover::Wetland) {
             continue;
         }
-        if let Some(y) = clear(p, 1.5) {
+        if let Some(y) = clear(p, 1.5).filter(|_| !listed(p)) {
             out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (stands as f32).min(MOST) * (0.7 + 0.3 * d.next() as f32), kind: 0 });
+        }
+    }
+    // The listed trees, where a tall one of the lidar's could stand and as high as one may be.
+    for (list, ring) in &lists {
+        for (p, height, kind) in list.trees.iter().filter(|t| ring.holds(t.0)) {
+            if let Some(y) = clear(*p, 1.5) {
+                out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height.clamp(LOWEST, HIGHEST) as f32, kind: *kind });
+            }
         }
     }
     // Orchards: rows along their longest side, 5.5 m apart, a tree every 5 m (as groves are

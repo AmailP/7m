@@ -14,7 +14,7 @@ use m7_open_format::{frame_of, Area, Far, Ground, House, Nodes, Step, Top, NODE}
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Tree, Wall, NO_SEA};
-use m7_scene::join::{self, Records, Rim, TreeArea, Trees};
+use m7_scene::join::{self, Records, Rim, TreeArea, TreeList, Trees};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
 
@@ -2758,8 +2758,13 @@ fn without_rules_the_trees_are_those_of_before() {
 
 /// The grove's scene with these trees of ours.
 fn planted(trees: Trees) -> Scene {
+    planted_round(trees, &[])
+}
+
+/// The same with these outlines kept clear.
+fn planted_round(trees: Trees, clear: &[Vec<P2>]) -> Scene {
     let (map, g) = grove();
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] }).with_trees(trees);
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear }).with_trees(trees);
     let (edge, inner) = (b.edge(), b.inner());
     b.scene(inner, &[&edge])
 }
@@ -2875,4 +2880,70 @@ fn a_tree_by_the_line_between_two_bricks_has_one_kind_in_both() {
     let (a, b) = (at_the_line(&a, x, 40.0), at_the_line(&b, x, 40.0));
     assert!(a.len() > 200 && a.iter().filter(|t| t.kind == 6).count() > 20);
     assert_eq!(a, b);
+}
+
+/// A list over a box about the brick's middle, its trees' places from there.
+fn listed(a: P2, b: P2, trees: &[(P2, f64, u8)]) -> Trees {
+    let m = middle(cell());
+    Trees { lists: vec![TreeList { outline: boxed(a, b), trees: trees.iter().map(|(p, h, k)| ([m[0] + p[0], m[1] + p[1]], *h, *k)).collect() }], ..Default::default() }
+}
+
+/// The trees of a scene, their places from the brick's middle.
+fn trees_of(s: &Scene) -> Vec<(P2, Tree)> {
+    let m = middle(cell());
+    s.trees.iter().map(|t| ([t.p[0] as f64 - m[0], t.p[2] as f64 - m[1]], *t)).collect()
+}
+
+/// In a list's outline its trees stand and none of the lidar's tall ones; its bushes stay, and outside all is as it was.
+#[test]
+fn a_list_takes_the_place_of_the_tall_trees_in_its_outline() {
+    let (a, b) = ([-100.0, -140.0], [-20.0, -20.0]);
+    let mine = [([-60.0, -60.0], 7.5, 6), ([-31.0, -90.0], 30.0, 2), ([-90.0, -30.5], 0.3, 9), ([-10.0, -60.0], 5.0, 6)];
+    let s = trees_of(&planted(listed(a, b, &mine)));
+    let (map, g) = grove();
+    let today = trees_of(&joined(&map, &g));
+    let inside = |p: P2| (a[0]..b[0]).contains(&p[0]) && (a[1]..b[1]).contains(&p[1]);
+    let of = |all: &[(P2, Tree)], keep: &dyn Fn(P2, u8) -> bool| -> Vec<Tree> { all.iter().filter(|t| keep(t.0, t.1.kind)).map(|t| t.1).collect() };
+    let gone = of(&today, &|p, k| inside(p) && k != 3);
+    assert!(gone.len() > 30, "{}", gone.len());
+    let stays = |p: P2, k: u8| !inside(p) || k == 3;
+    assert_eq!(of(&today, &stays), of(&s, &stays), "the bushes, and all outside the outline");
+    let mut there: Vec<(P2, f32, f32, u8)> = s.iter().filter(|t| !stays(t.0, t.1.kind)).map(|(p, t)| (*p, t.p[1], t.height, t.kind)).collect();
+    there.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    // (one of 30 m stands at 22, one of 0.3 m at 0.8, as a top would; the last lies outside the outline)
+    assert_eq!(there, [([-90.0, -30.5], 20.0, 0.8, 9), ([-60.0, -60.0], 20.0, 7.5, 6), ([-31.0, -90.0], 20.0, 22.0, 2)]);
+}
+
+/// A listed tree stands where a tall one of the lidar could: not on a road, by a house or on what is kept clear.
+#[test]
+fn a_listed_tree_stands_only_where_a_tree_can() {
+    let mine = [([-50.0, 0.5], 6.0, 6), ([60.0, 60.0], 6.0, 6), ([67.0, 60.0], 6.0, 6), ([100.0, -100.0], 6.0, 6), ([100.0, 100.0], 6.0, 6)];
+    let s = planted_round(listed([-150.0, -150.0], [150.0, 150.0], &mine), &[boxed([90.0, -110.0], [110.0, -90.0])]);
+    let there: Vec<P2> = trees_of(&s).iter().filter(|t| t.1.kind == 6).map(|t| t.0).collect();
+    assert_eq!(there, [[100.0, 100.0]]);
+}
+
+/// What grows where the map has nothing goes with the tall trees; an orchard's rows are the map's and stay.
+#[test]
+fn a_list_leaves_the_orchards_and_no_growth() {
+    let (map, g) = grove();
+    let today = kinds(&joined(&map, &g));
+    let s = trees_of(&planted(listed([-150.0, -400.0], [150.0, -190.0], &[])));
+    assert!(s.iter().all(|t| t.0[1] > -190.0 || t.1.kind == 3));
+    let north = trees_of(&joined(&map, &g)).iter().filter(|t| t.0[1] < -190.0).count();
+    assert!(north > 20 && s.len() + north == today.iter().sum::<usize>());
+    assert_eq!(kinds(&planted(listed([-150.0, 150.0], [150.0, 400.0], &[]))), today);
+}
+
+/// Each brick has the listed trees within its margin, its neighbour's among them, as it has the lidar's.
+#[test]
+fn a_listed_tree_by_the_line_between_two_bricks_is_in_both() {
+    let ([x, z], _) = east_side(cell());
+    let outline = vec![[x - 90.0, z - 60.0], [x + 90.0, z - 60.0], [x + 90.0, z + 60.0], [x - 90.0, z + 60.0]];
+    let trees: Vec<(P2, f64, u8)> = (-8..=8).map(|i| ([x + 10.0 * i as f64, z + 3.0 * (i % 5) as f64], 6.0 + 0.5 * i as f64, 6)).collect();
+    let (_, [a, b]) = both(&Trees { lists: vec![TreeList { outline, trees }], ..Default::default() });
+    let olives = |s: &Scene, by: f64| at_the_line(s, x, by).into_iter().filter(|t| t.kind == 6).collect::<Vec<_>>();
+    assert_eq!(olives(&a, 45.0).len(), 9);
+    assert_eq!(at_the_line(&a, x, 45.0), at_the_line(&b, x, 45.0));
+    assert!(olives(&a, 85.0).len() < 17 && olives(&b, 85.0).len() < 17, "past its margin a brick has none");
 }

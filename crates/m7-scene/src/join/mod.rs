@@ -186,6 +186,16 @@ pub struct Records<'r> {
 pub struct Trees {
     /// The areas, the largest first: of those that have a say in a tree the last has it, whole.
     pub areas: Vec<TreeArea>,
+    pub lists: Vec<TreeList>,
+}
+
+/// Trees one by one, in the place of the lidar's in an outline (`crate::placed::Trees`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeList {
+    /// Corners in turn [m].
+    pub outline: Vec<[f64; 2]>,
+    /// Each one's place, its height [m] and its kind.
+    pub trees: Vec<([f64; 2], f64, u8)>,
 }
 
 /// The shares of the kinds of tree in an outline (`crate::tree_rules::Area`).
