@@ -1,0 +1,11 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "The map alone: points inside two of its outlines. Which building is which is our own knowledge of the place.",
+ "elements": [
+  {"type": "node", "id": -1, "lat": 38.010603, "lon": 14.250791,
+   "tags": {"note": "the restaurant", "7m:replaced": "building"}},
+  {"type": "node", "id": -2, "lat": 38.010918, "lon": 14.250676,
+   "tags": {"note": "the building beside it, where the open canopy stands", "7m:replaced": "building"}}
+ ]
+}

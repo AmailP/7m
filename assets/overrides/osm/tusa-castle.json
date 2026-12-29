@@ -1,0 +1,9 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "The map alone: a point inside the outline it calls a castle.",
+ "elements": [
+  {"type": "node", "id": -1, "lat": 38.010459, "lon": 14.250148,
+   "tags": {"note": "the building the map calls a castle", "7m:replaced": "building"}}
+ ]
+}

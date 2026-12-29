@@ -133,8 +133,12 @@
   the folder has of it. The first are the slender cypress, the round tree, the olive and the umbrella pine, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
+- On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, and Torre Selichente
+  stand as models of their own, solid. The map's plain buildings there make room for them:
+  `assets/overrides/osm/tusa-castle.json` and `lampare.json` say which. They come with the online bricks' next `overrides/`; until then
+  `--overrides assets/overrides` shows them.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
-  read at the next start. The coast's three buildings have no such file yet, so a set of the coast would show the map's own houses with them.
+  read at the next start.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.
