@@ -29,7 +29,7 @@ For comparison, the tower measures 9.7 by 10.0 m on the photo.
 
 [`assets/overrides/open/selichente-tower.ron`](../../../assets/overrides/open/selichente-tower.ron) places it from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
-trees. The game does not read it yet.
+trees. The map has no building there that would have to go.
 
 ## Held against the lidar
 

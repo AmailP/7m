@@ -242,3 +242,22 @@ fn every_finished_file_says_what_it_is() {
         wrong.join("\n")
     );
 }
+
+/// What the card says inside a file is in nobody's way: the game reads each tree and each landmark as it is
+/// kept, card and all. (The cars and the driver's figure: `model_files::built_in_files_are_every_model`.)
+#[test]
+fn the_game_reads_every_tree_and_landmark_with_its_card() {
+    let cards = cards();
+    let of = |family: &str| cards.iter().filter(move |c| c.family == family).collect::<Vec<_>>();
+    let landmarks = of("landmarks");
+    assert!(landmarks.len() >= 6);
+    let wrong: Vec<String> = (landmarks.iter())
+        .filter_map(|c| {
+            let bytes = std::fs::read(root().join(c.file())).unwrap();
+            crate::landmark_models::landmark(&c.key, &bytes).err()
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let set = crate::overrides::of(&root().join("assets"));
+    assert_eq!(set.trees.len(), of("trees").len(), "a tree's file is left out");
+}

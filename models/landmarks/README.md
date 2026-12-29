@@ -34,8 +34,8 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
   convex prism of the material `solid`, never drawn.
 
 Where each stands is said by the places' files, `assets/overrides/open/*.ron` and `assets/overrides/ours/*.ron`.
-The game reads them through `m7_scene::placed`. What of the map each takes the place of is said in `assets/overrides/osm/`: so far
-for Arco's castle alone, so the coast's three buildings would stand inside the map's own in a set of the coast.
+The game reads them through `m7_scene::placed`. What of the map each takes the place of is said in `assets/overrides/osm/`:
+for Arco's castle, the castle of Castel di Tusa, the restaurant and the canopy. The map has nothing where Torre Selichente stands.
 
 `landmark.py` has what the scripts share beside `models/shared/helpers.py`, all but the one of Arco's castle: walls,
 roofs, battlements, broken wall tops, openings, the solid shapes and the export.

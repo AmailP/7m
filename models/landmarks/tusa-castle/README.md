@@ -56,7 +56,8 @@ their shapes.
 
 [`assets/overrides/open/tusa-castle.ron`](../../../assets/overrides/open/tusa-castle.ron) places it from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
-trees, in one piece with a strip 1 m wide out to `bastion` (own). The game does not read it yet.
+trees, in one piece with a strip 1 m wide out to `bastion` (own). The map's building
+that goes for it is named in [`tusa-castle.json`](../../../assets/overrides/osm/tusa-castle.json).
 
 ## Held against the lidar
 
