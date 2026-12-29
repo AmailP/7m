@@ -263,7 +263,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. So far it takes the models of trees alone, and there are three, of the cypress, the round tree and the olive; the landmarks and their places' files are carried and not drawn yet. After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. So far it takes the models of trees alone, and there are four, of the cypress, the round tree, the olive and the umbrella pine; the landmarks and their places' files are carried and not drawn yet. After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
   other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.

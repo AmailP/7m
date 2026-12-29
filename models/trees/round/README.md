@@ -30,7 +30,7 @@ the ground, the other inside the crown. `m7_lighter` on `near` names `lighter`.
   under 1 mm off there. A tree of 3 m gets 0.11 m for the code's 0.14, one of 15 m
   gets 0.55 m for 0.50.
 - **Trees up to 2.5 m** have a trunk here and none in code, where the crown of one of 2 m hangs 0.39 m over the ground. It costs
-  them 32 triangles for 24 near and 16 for 10 far; the taller ones save, 32 for 36 and 16 for 18.
+  them 32 triangles for 24 near and 16 for 10 far; the taller ones save, 32 for 40 and 16 for 22.
 - **The turn.** The game turns each tree by its own angle, trunk and all, and the other way round than it turns the crown built in
   code, as it does the cypress: the same tree stands turned otherwise with the model than without.
 

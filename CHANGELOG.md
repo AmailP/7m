@@ -80,7 +80,7 @@
 - For developers: a set of scene bricks may have a fourth folder, `overrides/`: source files the game puts over the bricks when it draws them, in three parts by
   licence group (`osm/`, `open/`, `ours/`), with no bake. It is written from `assets/overrides/` by `m7-overrides`, known to `--check-bricks`, the zip, the download and
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
-  the folder has of it. The first are the slender cypress, the round tree and the olive, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
+  the folder has of it. The first are the slender cypress, the round tree, the olive and the umbrella pine, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.

@@ -53,6 +53,9 @@ the olive is a choice for the user, not made here.
 | round up to 2.5 m | 24 | **32** | 10 | **16** |
 | olive | 36 | **32** | 18 | **16** |
 
+(Corrected later the same day: the code's figures over 2.5 m were worked out and wrong. Counted as drawn they are 40 near and 22 lighter,
+since each end of its trunk is a fan about a middle point.)
+
 The models leave out the trunk's two caps: one is under the ground, the other inside the crown.
 
 **Nothing makes an olive of kind 6 today.** `m7_scene::join::things::trees` gives kinds 0 to 4 only, so
