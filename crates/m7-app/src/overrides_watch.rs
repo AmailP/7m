@@ -56,8 +56,8 @@ mod tests {
     /// How long a test waits for chunks on a busy machine before it fails [s].
     const WAIT_S: u64 = 60;
 
-    /// A model changed under a world that is driven: the chunks shown are read again and have the new
-    /// one; a file that breaks after that changes nothing.
+    /// A model changed under a world whose car stands still: the chunks shown are read again and have the new one, and
+    /// each stays shown until then; a file that breaks after that changes nothing.
     #[test]
     fn a_changed_model_is_drawn_while_the_game_runs() {
         let root = wooded("watched");
@@ -137,9 +137,15 @@ mod tests {
             drawn(&w) > 0 || overrides::generation() != before,
             "nothing changed, and the chunks went"
         );
+        // (all that is to be shown is, before the model changes)
+        until(&mut w, "the chunks are not all shown", &|w| {
+            w.resource::<WorldView>().all_shown()
+        });
+        let all = drawn(&w);
         round_model(&root, [0.0, 0.0, 0.8, 1.0]);
         look(&mut w);
         until(&mut w, "the second model is not drawn", &|w| {
+            assert_eq!(drawn(w), all, "a chunk went before the new one was there");
             count(w, &blue) > 0 && count(w, &red) == 0
         });
         std::fs::write(root.join("overrides/ours/models/round.glb"), "no model").unwrap();

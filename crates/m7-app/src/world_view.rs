@@ -499,6 +499,12 @@ impl WorldView {
         self.chunks.len()
     }
 
+    /// Whether nothing is asked for or waits to be shown.
+    #[cfg(test)]
+    pub(crate) fn all_shown(&self) -> bool {
+        !self.chunks.is_empty() && self.pending.is_empty() && self.ready.is_empty()
+    }
+
     /// Whether chunk `c` is shown.
     pub fn chunk_shown(&self, c: Cell) -> bool {
         self.chunks.contains_key(&(c.i, c.j))
@@ -798,6 +804,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
 
     // Far objects: their patches except those under a mid shown; their lakes.
     let mid_lvl = crate::world_bake::MID_LEVEL;
+    // (a few dozen of them, and no more mids above: handles alone, so that no lock is held while meshes are made)
     let fars: Vec<Arc<MeshObject>> = w.fars.read().unwrap().iter().map(|d| d.object.clone()).collect();
     for o in &fars {
         let key = (o.cell.i, o.cell.j);
