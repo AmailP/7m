@@ -850,7 +850,7 @@ impl World {
     /// their own, so that no tile waits for them; those whose ground has another look by now are built anew, and each takes
     /// the place of the one there when it comes (`pump_round`). Here nothing is asked but whether the overrides moved: to
     /// ask them can take as long as an address takes to answer. (Not reached in the browser, where no thread can be started:
-    /// no world opens there, and one that did would have started its loaders the same way.)
+    /// no world opens there; `browser_tests` lists it.)
     fn renew(&self, ps: &[[f64; 2]], now: f64) {
         let moved = crate::overrides::generation();
         let old = |d: &Distant| (d.of != moved).then_some((d.object.cell, d.look));
