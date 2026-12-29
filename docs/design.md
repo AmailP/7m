@@ -2647,7 +2647,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   through the wings (the file's `m7_springs_hidden`; in no body mode, the frame-only view
   included).
 - The contact outline (`contact::CarShape`), measured from her file, has five pieces, the body
-  and four wheel corners. Against walls, rails and other cars that leaves no gap under the
+  (cut in two at the waist) and four wheel corners. Against walls, rails and other cars that leaves no gap under the
   tail: the body's box spans the whole footprint from the body's lowest point up. The
   gap is against the ground: the rigid axle has no contact point of its own (the same
   as il Camoscio's), and the physics' underbody points are a few on the body, so
@@ -4960,36 +4960,37 @@ reach of the side roads).
   the same law (boxes as their four sides, poles as points, all of unbounded height).
   Trees are not obstacles.
   - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis frame
-    (`contact::CarShape`: a footprint and a height each). The part of a box inside an
-    obstacle's height range is projected on the ground and tested against the obstacle there:
-    the normal is the obstacle's face (horizontal) and the force acts at the height where the
-    two overlap. A piece whose box centre is above the top of a line obstacle (a guard rail, a
-    concrete barrier, a wall or a building side) and that came down onto it (the top edges
-    less deep in its lower face than the line is in its side, each beyond that face's crush
-    and the rail's deflection there), while the same piece is not against the side of that
-    polyline within 6 m, bears on its top edges instead: the face of the box that looked down
-    when the contact started, its depth the deepest point of the top edges inside the box,
-    along that face's normal. Faces: front, rear, sides, top, bottom (a push within 50 degrees
-    of the car's axis loads front / rear). Before (la Peperina through a rail on tusa-cefalu,
-    s 21300-21960): the centre alone decided. A hatchback's body box (sills to roof) has its
-    centre 0.74-0.79 m up, at the top of the beam (0.80 m), and above it where the road falls
-    towards the rail: a side hit became the floor resting on the beam (up to 238 kN upward,
-    nothing sideways) and the car rode over. The same held for barriers and walls with a top:
-    on ground falling towards them a tall body's side hit now stays a side hit there too.
-    Another piece's side contact does not stop a piece that came down onto the top (a car
-    going over a rail with a wheel still against it rests on the beam). Before (the cause of
-    the tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's
-    points projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below the
-    CG (0.37 m), against a rail that reached from 0.5 m below to 1.0 m above the road. A rail
-    hit rolled the car (a tripping moment the real beam, above this car's CG, does not give),
-    and once the car was on its side the projection put the rail deep inside its footprint:
-    the crush ran past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension
-    was driven past its linkage limit and the step went NaN.
+    (`contact::CarShape`: a footprint and a height each). The part of a box inside an obstacle's
+    height range is projected on the ground and tested against the obstacle there: the normal is
+    the obstacle's face (horizontal) and the force acts at the height where the two overlap. A
+    piece whose box centre (for the body, cut or not, the whole body's) is above the top of a
+    line obstacle (a guard rail, a concrete barrier, a wall or a building side) and that came
+    down onto it (the top edges less deep in its lower face than the line is in its side, each
+    beyond that face's crush and the rail's deflection there), while the same piece is not
+    against the side of that polyline within 6 m, bears on its top edges instead: the face of
+    the box that looked down when the contact started, its depth the deepest point of the top
+    edges inside the box, along that face's normal. Faces: front, rear, sides, top, bottom (a
+    push within 50 degrees of the car's axis loads front / rear). Before (la Peperina through a
+    rail on tusa-cefalu, s 21300-21960): the centre alone decided. A hatchback's body box (sills
+    to roof) has its centre 0.74-0.79 m up, at the top of the beam (0.80 m), and above it where
+    the road falls towards the rail: a side hit became the floor resting on the beam (up to 238
+    kN upward, nothing sideways) and the car rode over. The same held for barriers and walls
+    with a top: on ground falling towards them a tall body's side hit now stays a side hit there
+    too. Another piece's side contact does not stop a piece that came down onto the top (a car
+    going over a rail with a wheel still against it rests on the beam). Before (the cause of the
+    tusa-cefalu crash): the contact was solved in the chassis plane, with the obstacle's points
+    projected along the chassis Y axis, and the force applied 0.27-0.32 m up, below the CG (0.37
+    m), against a rail that reached from 0.5 m below to 1.0 m above the road. A rail hit rolled
+    the car (a tripping moment the real beam, above this car's CG, does not give), and once the
+    car was on its side the projection put the rail deep inside its footprint: the crush ran
+    past the plateaus into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension was driven past
+    its linkage limit and the step went NaN.
   - *The contact outline.* The five boxes and the front lower edge are measured from the car's
     model file (`model_outline`; the rule and its marks are in `docs/developing.md`, "The
-    contact outline"). The body is one box round all of the contact body, so what is drawn
-    narrower or lower than its widest and highest parts (a roof narrower than the waist, la
-    Scheggia's roll hoop over an open cockpit) is met as if it filled the box. A mirror or a
+    contact outline"). The body is two boxes, one above the other, where a cabin or a roll hoop
+    stands on it (`Cut`), else one. What is drawn smaller than its box (a cabin narrower at the
+    roof than at the waist, la Scheggia's hoop over an open cockpit) is met as if it filled it.
+    A mirror or a
     number plate that is a node of its own gives way: it touches nothing.
   - *The search.* An obstacle is looked at when it is within the outline's reach of the
     chassis' origin: the distance of the farthest corner of the five boxes, in three
@@ -4997,6 +4998,36 @@ reach of the side roads).
     contact in progress is followed for the whole margin of the obstacles' grid (3.5 m), as a
     rail that has given way is further off than it was. An outline that reaches further than
     the grid allows for (3.3 m) is refused with its file.
+  - *The body's two boxes.* With one box from the sills to the highest point, a pole at the nose
+    pushed at the middle of the two, for la Scheggia 0.594 m up, because of a roll hoop 1.2 m
+    further back. The lower box alone has its middle at 0.414 m. Each box has its own crush and
+    follows the force law below with the strength of the whole body's side, as there are no
+    figures for a cabin alone. Where both are pressed on one side they push with the larger of
+    their two forces, never the sum: so a flat wall gives a cut body the force of one box, and a
+    side is as strong as before. The push is shared between them by force times the height over
+    which each is pressed (`body_share`), as an even pressure would be: it moves from one box to
+    the other without a step when the car leans, and acts where the one box's did when a wall
+    presses both alike. The elastic energy is shared the same way; a rail bends under the shared
+    push, at one node of its beam where the two press it side by side. The body touches a line
+    as one: each box judges by its own faces whether it leans on a rail or lies on it, and the
+    one that comes to it second does as the first (but on her roof, where the bonnet and the
+    roof are two surfaces); the face that a wall presses is the lower box's, judged anew on
+    every piece of a wall as one box's is (the upper box's as long as it touches alone). So a
+    car that swings round to a wall is not held by the nose of one box and the side of the
+    other, and one that lies on her side does not catch on the cut. While both touch, a
+    face is only pressed inwards: where a wall's end would push the upper box along the face or
+    out of it, the lower box alone is pushed. A floor or a roof is pressed in through the whole height of the body. What
+    stands above a side goes in with it: where the lower box is crushed by more than the upper one
+    stands back from it, the upper one is crushed as far (assumed, and along the whole side). (La Scheggia's stands back 3 cm a side.
+    Until that was so it stood out by 22 cm over a flank that a rail had pressed in by 26, and
+    caught the end of the next wall 0.4 m above her centre of gravity.) Limits: a car on a side or on her roof that is
+    pushed on over a low wall may be found deep on another face at once, as one box is, somewhat
+    more often (`nothing_begins_deep_in_a_body`); two things that press one side at once, one at
+    each box, count as one push; at a joint of a wall's pieces, where the force of one box dips
+    as its corners change over, a cut body's dips less; where the harder pressed box leaves the
+    height of an obstacle (the top of a rail stands 8 cm above la Scheggia's cut) the force
+    falls to the other's at once; and a car let go gets back a little less than one box would
+    when one part is free before the other.
   - *Force law.* Each contact is a car piece face (`CarShape`, faces front / rear /
     sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
     crush + permanent rail deflection + elastic part; normal force = stiffness x elastic
@@ -5026,6 +5057,16 @@ reach of the side roads).
     at 1.26 m (`cars/scheggia.rs`, nodes LR, EM and SB). So the stiff part, from 1.1 m on, now
     begins 16 cm further back on the car than it did: 24 cm behind the mounts, 16 cm ahead of
     the bulkhead. No figure was changed for it.
+    A wheel corner is used up when it is crushed by its own length, height or width (the box's, from
+    the car's model; across, until the body's side has been pressed as well): it no longer pushes, and
+    what stands behind it, the body or the next wheel, meets the wall. Its last stretch, as long as
+    the tyre gives before the rim bears (`Rim::bottoming`, 85 mm for la Scheggia; 68 mm at least, for the solver), is the far side of
+    the tyre: its strength goes evenly to nothing over it, not all at once
+    (`contact::corner_strength`; that it goes evenly, and as far the other ways, is assumed). A
+    limit: a thing too low for the body's box, which only the corners meet, no longer stops a car
+    whose corner is used up, until the reset. Until 29
+    December 2026 it had no end: at the end of a wall a corner 0.60 m long was crushed by up to 1.94 m
+    and pushed all the way.
   - *Passivity.* A face's normal force gives back no more work than it took from the
     car: each face keeps an account of the work its normal force absorbed (power at the
     start of the tick), never more than the elastic energy it stores now, and where the

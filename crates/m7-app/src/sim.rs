@@ -971,7 +971,7 @@ impl Sim {
             msg += &format!("\n    at {:.3} {:.3} {:.3} force {:.1} {:.1} {:.1} kN depth {:.3} crush {:.3} deflection {:.3}", c.point.x, c.point.y, c.point.z, c.force.x / 1e3, c.force.y / 1e3, c.force.z / 1e3, c.depth, c.crush, c.deflection);
         }
         msg += &format!(
-            "\n  crush per piece (front, rear, right, left, top, bottom) {:?}",
+            "\n  crush (front, rear, right, left, top, bottom) of the body, the wheel corners fl fr rl rr, the body above its cut {:?}",
             sc.contact_state.crush
         );
         eprintln!("{msg}");

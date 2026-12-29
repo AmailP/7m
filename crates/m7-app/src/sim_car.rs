@@ -276,12 +276,15 @@ impl SimCar {
             self.stats.peak_deflection = self.stats.peak_deflection.max(cf.deflection);
         }
         self.stats.active = self.contacts.len();
-        let mut faces: Vec<(u8, u8)> = self.contacts.iter().map(|c| (c.piece, c.face)).collect();
+        // (The body's two parts push with one strength between them: `contact::body_share`.)
+        let mut faces: Vec<(usize, u8)> = (self.contacts.iter())
+            .map(|c| (crate::contact::structure(c.piece as usize), c.face))
+            .collect();
         faces.sort_unstable();
         faces.dedup();
         self.stats.force_bound = faces
             .iter()
-            .map(|&(p, f)| crate::contact::face_force_bound(p as usize, f as usize))
+            .map(|&(p, f)| crate::contact::face_force_bound(p, f as usize))
             .sum();
         self.stats.force = total.norm();
         self.stats.peak_force = self.stats.peak_force.max(self.stats.force);

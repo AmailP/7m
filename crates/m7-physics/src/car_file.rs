@@ -410,6 +410,11 @@ impl CarFile {
             if ![&t.front, &t.rear].iter().all(|t| t.radius > 0.0 && t.k_radial > 0.0) {
                 bad.say(Some(&t.key), format!("tyres \"{}\": radius and k_radial are above 0", t.key));
             }
+            // (How far the tyre gives before the rim bears: the crash model divides by it.)
+            let give = t.rim.bottoming;
+            if !(give > 0.0 && [&t.front, &t.rear].iter().all(|t| give < t.radius)) {
+                bad.say(Some(&t.key), format!("tyres \"{}\": rim: bottoming is above 0 and less than the tyre's radius", t.key));
+            }
         }
         if p.gearbox.ratios.is_empty() {
             bad.say(None, "gearbox: ratios: a car needs a gear".into());

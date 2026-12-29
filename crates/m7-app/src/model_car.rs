@@ -935,6 +935,14 @@ fn contact_said(f: &ModelFile, s: &CarShape) -> Vec<String> {
         y.0,
         y.1
     )];
+    if let Some(c) = &s.cut {
+        said.push(format!(
+            "it is cut at {:.2} m: above that the box is {:.2} m long and {:.2} m wide",
+            c.y,
+            c.high.1 - c.high.0,
+            c.high.3 - c.high.2
+        ));
+    }
     for n in f.nodes.iter().filter(|n| n.name.starts_with("wing_")) {
         let mark = n
             .extras

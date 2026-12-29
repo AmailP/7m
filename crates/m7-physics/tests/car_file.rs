@@ -63,6 +63,12 @@ fn what_would_fail_in_the_building_is_told_before() {
         let e = said("wheelbase: 1.84,", &format!("wheelbase: 1.84, numerics: ({numerics}),"));
         assert!(e.contains("numerics: max_step"), "{numerics}: {e}");
     }
+    for give in [0.0, -0.1, 0.5] {
+        let mut car = CarFile::of_the_repository("peperina");
+        car.physics.tyres[1].rim.bottoming = give;
+        let e = CarFile::read("x", &notation().to_string_pretty(&car, ron::ser::PrettyConfig::new()).unwrap()).unwrap_err().to_string();
+        assert!(e.contains("rim: bottoming is above 0"), "{give}: {e}");
+    }
     let e = said("format: 1,", "format: 2, colour: \"red\",");
     assert!(e.contains("reads format 1"), "{e}");
 }

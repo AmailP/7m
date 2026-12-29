@@ -78,6 +78,8 @@
   to `SCENE-LICENCE.md` for the game's own colours.
 - A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
   out through the face, and the top of the wall is not ground under it.
+- A pole, a wall or a parked car pushes at the height of the body it meets: what stands above it, a cabin or a roll
+  hoop, is a box of its own. They pushed at the middle between the sills and the highest point of the car.
 - For developers: `mise.toml` has the Blender the models are made with, pinned in `mise.lock`, and `mise run models`
   builds them.
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
@@ -288,6 +290,10 @@
 - In the world scene one folder or zip can hold scenes far apart, such as the coast road and
   the Busa, and G goes through the places of them all. On the way from one to the
   other the screen names the place and says its ground is being loaded.
+- A wheel corner that is crushed away at the end of a wall no longer goes on braking the car:
+  the body or the next wheel meets the wall instead. And a cabin goes in with a side that a
+  rail has pressed in below it, so it no longer catches the end of the next wall and throws the
+  car up.
 - A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
   posts with it, and it stays so for the drive. The car already felt it bent; the picture
   drew it straight. Nothing changes in the driving.

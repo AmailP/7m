@@ -2,9 +2,9 @@
   launch: 3 s full throttle -> 59.9 km/h in gear 2, at x = -54.9 m
   slalom: 7 cones in 6.6 s, max lat 1.36 g, cones touched 0
   cone: hit after 2.2 s, knocked 17.8 m (CoM now 0.12 m up)
-  pole: impact 18.2 m/s (66 km/h), peak contact 191.2 kN, max depth 0.019 m, crush 0.757 m, max speed after 17.30 m/s, speed at separation 2.06 m/s, final 0.00 m/s, 1.31 m from target
-  wall: impact 21.2 m/s (76 km/h), peak contact 324.1 kN, max depth 0.017 m, crush 0.671 m, max speed after 20.22 m/s, speed at separation 2.43 m/s, final 0.00 m/s, 2.06 m from target
-  parked car: impact 11.9 m/s (43 km/h), peak contact 207.7 kN, max depth 0.012 m, crush 0.326 m, max speed after 11.05 m/s, speed at separation 1.58 m/s, final 0.00 m/s, 3.38 m from target
+  pole: impact 18.2 m/s (66 km/h), peak contact 189.5 kN, max depth 0.019 m, crush 0.747 m, max speed after 17.31 m/s, speed at separation 2.34 m/s, final 0.00 m/s, 1.21 m from target
+  wall: impact 21.2 m/s (76 km/h), peak contact 322.8 kN, max depth 0.017 m, crush 0.666 m, max speed after 20.23 m/s, speed at separation 2.53 m/s, final 0.00 m/s, 2.05 m from target
+  parked car: impact 11.9 m/s (43 km/h), peak contact 207.2 kN, max depth 0.012 m, crush 0.323 m, max speed after 11.05 m/s, speed at separation 1.63 m/s, final 0.00 m/s, 3.38 m from target
   speed bump 30 km/h: 6.1 s, max 28.9 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4619 4802 5953 6350] N, underbody 0 N, end (0.2, 48.2) up 1.000, origin 0.000 m above ground
   kerb strip 15 km/h: 3.8 s, max 15.8 km/h, wheel ground max [0.045 0.045 0.045 0.045] m, peak Fz [3908 4022 4459 4685] N, underbody 0 N, end (21.0, 16.5) up 1.000, origin 0.000 m above ground
   dropped kerb up, square side down: 10.1 s, max 11.3 km/h, wheel ground max [0.100 0.100 0.100 0.100] m, peak Fz [3023 3209 3716 3955] N, underbody 0 N, end (60.9, 39.8) up 1.000, origin 0.000 m above ground
@@ -12,7 +12,7 @@
   terrain cases: 41.7 s simulated
   reset: back at (-80.00, -0.00), speed 0.000 m/s, gear 1
   cones: 23 total, 1 knocked, 0 lying down, 0 still moving
-  totals: 80.4 s simulated, max speed 77 km/h, max lat 2.31 g, lowest frame node -0.006 m, max tube strain 4.2e-4, NaN resets 0, physics faults 0
+  totals: 80.4 s simulated, max speed 77 km/h, max lat 2.31 g, lowest frame node 0.005 m, max tube strain 4.2e-4, NaN resets 0, physics faults 0
   il Camoscio launch: 3 s full throttle -> 27.6 km/h in gear 2 (front drive), 31.6 km/h in gear 2 (4x4 in), at x = -68.8 / -66.6 m
   il Camoscio slalom: 7 cones 10 m apart at 22 km/h in 24.1 s, peak lateral 0.62 g, off the line by up to 0.24 m, 0.01 m off the centre line after the last cone, cones touched 0
   il Camoscio brake: 0-60 km/h in 7.5 s, stop in 19.1 m (2.2 s), heading at rest -1.0 deg (straight ahead: 0)
@@ -32,7 +32,7 @@
   la Peperina constant radius 16 m: held up to 1.28 g within 1 m of the line, ran 0.2 m wide after 45.0 s; inside rear tyre off the ground by up to 7 mm (at 1.27 g, 50 km/h)
   la Peperina speed bump 30 km/h: 8.3 s, max 28.6 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [7932 7669 6093 5793] N, underbody 0 N, end (-0.3, 48.2) up 1.000, origin -0.000 m above ground
     lowest body point over the bump: AF_l 49 mm clear; within 20 mm: []
-  la Peperina square 120 mm kerb at walking pace: 8.0 s, max 4.0 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [6356 6120 3588 3254] N, underbody 0 N, end (88.0, 15.8) up 0.999, origin -0.060 m above ground
+  la Peperina square 120 mm kerb at walking pace: 8.0 s, max 4.0 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [6356 6120 2634 2281] N, underbody 0 N, end (88.0, 15.7) up 0.999, origin -0.060 m above ground
     lowest body point over the kerb: AF_l 20 mm clear; within 20 mm: ["AF_l"]
   la Peperina along the 45 mm kerb strip at 30 km/h: 4.4 s, max 28.4 km/h, wheel ground max [0.000 0.000 0.000 0.000] m, peak Fz [3331 3011 2798 2524] N, underbody 0 N, end (33.7, 10.5) up 1.000, origin -0.000 m above ground
     lowest body point on the strip: AF_l 60 mm clear; within 20 mm: []
@@ -43,7 +43,7 @@
   la Paciosa brake: 0-80 km/h in 7.5 s, stop in 31.4 m (2.7 s), wheels locked (FL FR RL RR) [1, 1, 1, 1] in the order FL at 0.17 s, FR at 0.17 s, RR at 0.44 s, RL at 1.11 s, heading at rest -0.4 deg (straight ahead: 0)
   la Paciosa constant radius 16 m: held up to 0.87 g within 1 m of the line, at most 3.0 m wide; the run ended on its 45 s limit, not by running 4 m wide; inside rear wheel slip up to 0.19 (at 0.81 g; over 0.3 for 0.0 s)
   la Paciosa speed bump 30 km/h: 7.3 s, max 28.4 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [6444 6143 6467 6159] N, underbody 0 N, end (1.1, 48.2) up 1.000, origin 0.001 m above ground
-  la Paciosa square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.4 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [5430 5066 4180 3372] N, underbody 0 N, end (88.0, 15.7) up 0.999, origin -0.059 m above ground
+  la Paciosa square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.4 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [5430 5066 3665 2987] N, underbody 0 N, end (88.0, 15.7) up 0.999, origin -0.059 m above ground
   la Paciosa totals: 130.0 s simulated, max speed 80 km/h, max lat 0.87 g, lowest frame node 0.033 m, max beam strain 1.2e-4, NaN resets 0, physics faults 0
   il Bus launch: 3 s full throttle -> 26.0 km/h in gear 2, at x = -69.0 m, rear wheel slip up to 2.05 (over 0.3 for 0.13 s); traction aid off: 30.6 km/h, slip up to 2.05 (over 0.3 for 0.79 s)
   il Bus gears: changing up at 3000 rpm at full throttle, into 1 at -0 km/h, 2 at 17 km/h, 3 at 32 km/h, 4 at 54 km/h; 60 km/h in fourth after 11.3 s and 113 m; stopped 22 m further on (brake key), 0.0 km/h at the end

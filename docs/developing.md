@@ -1662,11 +1662,12 @@ own colour.
 
 #### The contact outline
 
-What a car touches walls, poles, rails, parked cars and cones with is measured from its model
-file when the file is read: five boxes in the chassis frame (the body, then the four wheel
-corners) and the height of the body's front lower edge. The file needs nothing for it but its
-`body`, its four wheels and `m7_chassis_origin` on the root. Three marks say what the names
-do not, in the custom property `m7_contact` on a node:
+What a car touches walls, poles, rails, parked cars and cones with is measured from its
+model file when the file is read: five boxes in the chassis frame (the body, then the four
+wheel corners), the height that the body's box is cut in two at, and the height of the
+body's front lower edge. The file needs nothing for it but its `body`, its four wheels and
+`m7_chassis_origin` on the root. Three marks say what the names do not, in the custom
+property `m7_contact` on a node:
 
 | `m7_contact` | The node | For example |
 |---|---|---|
@@ -1682,6 +1683,13 @@ plates, il Camoscio's mudflaps and la Scheggia's exhaust (`tailpipe`) are `"none
 - **The body's box** is the bounding box of the contact body. What hangs lowest is the
   underside of the whole box: a mudflap or an exhaust that gives way is better a node of its
   own, marked `"none"`.
+- **The cut.** Walls, poles, rails and parked cars meet the body as two boxes where a cabin or a
+  roll hoop stands on it: a lower one, and an upper one that is as long and as wide as what is
+  above the cut. The height is the one at which the two boxes take up the least room together,
+  looked for in steps of 1 cm. A cut that saves less than a tenth of the one box is not made
+  (`CUT_SAVES`): a body straight from its sills to its roof, as il Bus's, stays one box. The
+  file says nothing about it. The cones know the one box only. The start line says where a
+  car is cut.
 - **A wheel corner's box** is the wheel's, joined with the nodes marked for it. A car whose wheels
   are drawn at the size of the tyre set fitted (la Peperina) gets the box of that tyre, from its
   radius, its section width (`CarDef::drawn_tyre`) and the track. The wheels as drawn stand on the
