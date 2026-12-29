@@ -261,23 +261,26 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
 }
 
 /// Base colour of far ground outside the scene's land cover: the class the baker gives land
-/// nothing maps (`Cover::unmapped`), its mean over a footprint of half-width `r`.
-pub(crate) fn far_base(x: f64, z: f64, y: f32, slope: f32, r: f64) -> [f32; 4] {
+/// nothing maps (`Cover::unmapped`), its mean over a footprint of half-width `r`: the code's, which decides, and the
+/// one shown where `tint`'s areas lie.
+pub(crate) fn far_base(x: f64, z: f64, y: f32, slope: f32, r: f64, tint: &road_view::Tint) -> ([f32; 4], [f32; 4]) {
     use m7_scene::Cover;
     let here = Cover::unmapped(y as f64, slope as f64, x, z);
     if matches!(here, Cover::Rock | Cover::Sand) {
-        return road_view::cover_rgb(here); // (of the height and slope alone)
+        return (road_view::cover_rgb(here), road_view::shown(tint, here)); // (of the height and slope alone)
     }
-    let mut acc = [0f32; 4];
+    let (mut acc, mut seen) = ([0f32; 4], [0f32; 4]);
     for dk in [-1.0, 0.0, 1.0] {
         for di in [-1.0, 0.0, 1.0] {
-            let c = road_view::cover_rgb(Cover::unmapped(y as f64, slope as f64, x + di * r, z + dk * r));
+            let c = Cover::unmapped(y as f64, slope as f64, x + di * r, z + dk * r);
+            let (c, s) = (road_view::cover_rgb(c), road_view::shown(tint, c));
             for j in 0..4 {
                 acc[j] += c[j] / 9.0;
+                seen[j] += s[j] / 9.0;
             }
         }
     }
-    acc
+    (acc, seen)
 }
 
 /// The riverbed sculpture (`roof::SCULPTURE`): two flat upright slabs a few metres apart

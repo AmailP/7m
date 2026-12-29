@@ -199,6 +199,10 @@ impl Tint {
     /// Where no area is.
     pub const NONE: Tint = Tint { look: None, of: Vec::new() };
 
+    pub fn is_none(&self) -> bool {
+        self.of.is_empty()
+    }
+
     /// The colour of `tone` there, where the code's own is `code`: the same bits where no area gives it one.
     pub fn colour(&self, tone: Tone, code: [f32; 4]) -> [f32; 4] {
         let Some(look) = &self.look else { return code };
@@ -238,13 +242,14 @@ pub(crate) mod tests {
         Areas::of(read.iter().map(|(n, f)| (*n, &f.look[..])))
     }
 
-    fn here(a: &Areas) -> Arc<AreaLook> {
-        Arc::new(AreaLook::of(a, &frame_of(cell()), cell().parent(m7_scene::geo::FRAME_LEVEL)))
+    /// The look of the made-up brick's region with these files.
+    pub(crate) fn here(files: &[(&str, String)]) -> Arc<AreaLook> {
+        Arc::new(AreaLook::of(&areas(files), &frame_of(cell()), cell().parent(m7_scene::geo::FRAME_LEVEL)))
     }
 
     /// The look of one area, `half` metres to each side of the middle, and a place `d` metres inside its west side.
     fn one(colours: &str, fade_m: f64, half: f64) -> (Arc<AreaLook>, impl Fn(f64) -> P2) {
-        let look = here(&areas(&[("a.ron", text(&[entry("one", colours, fade_m, &square([0.0; 2], half))]))]));
+        let look = here(&[("a.ron", text(&[entry("one", colours, fade_m, &square([0.0; 2], half))]))]);
         let m = middle(cell());
         (look, move |d| [m[0] - half + d, m[1]])
     }
@@ -287,7 +292,7 @@ pub(crate) mod tests {
             vec![("a.ron", text(&[small.clone()])), ("b.ron", text(&[large.clone()]))],
             vec![("b.ron", text(&[large.clone()])), ("a.ron", text(&[small.clone()]))],
         ] {
-            let look = here(&areas(&files));
+            let look = here(&files);
             close(rock(&look, 0.0), [1.0; 4], 1e-6);
             close(rock(&look, 60.0), [0.0, 0.0, 0.0, 1.0], 1e-6);
         }
@@ -301,7 +306,7 @@ pub(crate) mod tests {
             vec![("b.ron", text(&[white.clone()])), ("a.ron", text(&[black.clone()]))],
             vec![("a.ron", text(&[black.clone(), white.clone()]))],
         ] {
-            close(rock(&here(&areas(&files)), 0.0), [1.0; 4], 1e-6);
+            close(rock(&here(&files), 0.0), [1.0; 4], 1e-6);
         }
     }
 
@@ -309,7 +314,7 @@ pub(crate) mod tests {
     #[test]
     fn a_fading_area_lies_over_what_is_under_it() {
         let of = |rgb: &str, half: f64| entry("one", &format!("\"rock\": {rgb:?}"), 40.0, &square([0.0; 2], half));
-        let look = here(&areas(&[("a.ron", text(&[of("FFFFFF", 80.0), of("000000", 100.0)]))]));
+        let look = here(&[("a.ron", text(&[of("FFFFFF", 80.0), of("000000", 100.0)]))]);
         let m = middle(cell());
         // (20 m inside the small one, 40 m inside the large)
         close(look.at([m[0] - 60.0, m[1]]).colour(Tone::Rock, CODE), [0.5, 0.5, 0.5, 1.0], 1e-5);
@@ -348,7 +353,7 @@ pub(crate) mod tests {
     #[test]
     fn outside_every_box_nothing_is_asked() {
         let ring: Vec<P2> = (0..4096).map(|i| (i as f64 / 4096.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| latlon([500.0 * c, 500.0 * s])).collect();
-        let look = here(&areas(&[("a.ron", text(&[entry("round", "\"rock\": \"FF0000\", \"hill\": \"00FF00\"", 40.0, &ring)]))]));
+        let look = here(&[("a.ron", text(&[entry("round", "\"rock\": \"FF0000\", \"hill\": \"00FF00\"", 40.0, &ring)]))]);
         let m = middle(cell());
         let far = look.at([m[0] + 1500.0, m[1]]);
         assert_eq!((look.walked(), far.colour(Tone::Rock, CODE)), (0, CODE));
@@ -375,12 +380,12 @@ pub(crate) mod tests {
         assert_eq!(all.outside(&[home]), ["far.ron: the hills"]);
         let hills = Cell::of_latlon(p[0] - 6.0, p[1], home.level);
         assert_eq!((all.outside(&[home, hills]), all.outside(&[]).len()), (Vec::new(), 2));
-        let look = here(&areas(&[("far.ron", far)]));
+        let look = here(&[("far.ron", far)]);
         let there = frame_of(cell()).local_of(xyz_of_latlon(p[0] - 6.0, p[1]));
         assert_eq!((look.at(there).colour(Tone::Rock, CODE), look.is_empty()), (CODE, true));
         // A country: no corner of it is in the cells round here, and it lies over all of them.
-        let country = areas(&[("country.ron", text(&[entry("all of it", red, 0.0, &ring(p[0], p[1], [8.0, 14.0]))]))]);
-        assert!(country.outside(&[home]).is_empty());
+        let country = [("country.ron", text(&[entry("all of it", red, 0.0, &ring(p[0], p[1], [8.0, 14.0]))]))];
+        assert!(areas(&country).outside(&[home]).is_empty());
         close(here(&country).at(middle(cell())).colour(Tone::Rock, CODE), [1.0, 0.0, 0.0, 1.0], 1e-6);
     }
 
@@ -397,6 +402,6 @@ pub(crate) mod tests {
         for none in [areas(&[]), areas(&[("a.ron", yard.to_string())])] {
             assert!(none.is_empty() && none.stamp() == 0);
         }
-        assert!(one != 0 && here(&areas(&[])).is_empty());
+        assert!(one != 0 && here(&[]).is_empty());
     }
 }

@@ -5,10 +5,13 @@
 //! Every height comes from the same `SceneTerrain` the physics uses, so the drawn road is
 //! the driven road. Meshes are cut into 128 m tiles so Bevy can cull what is off screen.
 
+pub(crate) use crate::area_look::Tint;
+use crate::area_look::AreaLook;
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scene::RoadScene;
 use bevy::prelude::*;
 use m7_scene::format::flags;
+use m7_scene::placed::Tone;
 use m7_scene::terrain::{shoulder, DASH, DASH_PERIOD, LINE_W};
 use m7_scene::{Cover, SceneTerrain};
 use std::collections::BTreeMap;
@@ -555,9 +558,10 @@ pub(crate) fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
 
 /// The grass of a gore island between two diverging ribbons (their verges facing each
 /// other, and a junction patch's verge there): the flat-ground grass of the terrain, so
-/// the island's visible edge is the asphalt's edge, not the stepped verge contour.
-pub(crate) fn gore_grass(jit: f32) -> [f32; 4] {
-    ground_colour(cover_rgb(Cover::Grass), 0.0, 0.0, jit)
+/// the island's visible edge is the asphalt's edge, not the stepped verge contour. `tint`: the
+/// areas at its place, as the ground's beside it.
+pub(crate) fn gore_grass(jit: f32, tint: &Tint) -> [f32; 4] {
+    ground_colour(cover_rgb(Cover::Grass), shown(tint, Cover::Grass), tint, 0.0, 0.0, jit)
 }
 
 /// A hole or narrow seam in the paving (`SceneTerrain::paving_hole`), drawn paved: the
@@ -581,14 +585,15 @@ pub(crate) fn terrain_colour(
 ) -> [f32; 4] {
     let (x, z) = (crate::meshes::wx(c.x), crate::meshes::wz(c.z));
     if t.enclosed_by_paving(x, z) {
-        return gore_grass(jit);
+        return gore_grass(jit, &tint_at([x, z]));
     }
     if t.paving_hole(x, z) {
         return hole_paving(jit);
     }
-    let base = cover_blend(&scene.cover, x, z);
+    let tint = tint_at([x, z]);
+    let (base, shown) = blends(&scene.cover, x, z, &tint);
     let c0 = hillside_detail(
-        ground_colour(base, slope, c.y, jit),
+        ground_colour(base, shown, &tint, slope, c.y, jit),
         base,
         slope,
         x,
@@ -610,7 +615,7 @@ fn dist3(a: [f32; 4], b: [f32; 4]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-/// Base colour of a ground cover.
+/// Base colour of a ground cover, the code's own: what a colour decides goes by it. (What is seen is `shown`.)
 pub(crate) fn cover_rgb(cover: Cover) -> [f32; 4] {
     match cover {
         Cover::Sea => [0.72, 0.66, 0.50, 1.0],
@@ -634,8 +639,29 @@ pub(crate) fn cover_rgb(cover: Cover) -> [f32; 4] {
     }
 }
 
+/// The colour a ground cover is shown in where `tint`'s areas lie (`area_look`), else the code's own.
+pub(crate) fn shown(tint: &Tint, cover: Cover) -> [f32; 4] {
+    let code = cover_rgb(cover);
+    Tone::of_cover(cover).map_or(code, |t| tint.colour(t, code))
+}
+
 /// Cover colour blended bilinearly between the 4 m cover cells (no blocky patches).
 pub(crate) fn cover_blend(cg: &m7_scene::format::CoverGrid, x: f64, z: f64) -> [f32; 4] {
+    blend(cg, x, z, cover_rgb)
+}
+
+/// The same of the colours shown.
+pub(crate) fn shown_blend(cg: &m7_scene::format::CoverGrid, x: f64, z: f64, tint: &Tint) -> [f32; 4] {
+    blend(cg, x, z, |c| shown(tint, c))
+}
+
+/// Both: the code's, which decides, and the one shown.
+pub(crate) fn blends(cg: &m7_scene::format::CoverGrid, x: f64, z: f64, tint: &Tint) -> ([f32; 4], [f32; 4]) {
+    let base = cover_blend(cg, x, z);
+    (base, if tint.is_none() { base } else { shown_blend(cg, x, z, tint) })
+}
+
+fn blend(cg: &m7_scene::format::CoverGrid, x: f64, z: f64, of: impl Fn(Cover) -> [f32; 4]) -> [f32; 4] {
     let fx = (x - cg.x0) / cg.cell - 0.5;
     let fz = (z - cg.z0) / cg.cell - 0.5;
     let (i, k) = (fx.floor(), fz.floor());
@@ -652,7 +678,7 @@ pub(crate) fn cover_blend(cg: &m7_scene::format::CoverGrid, x: f64, z: f64) -> [
                 )
             })
         };
-        cover_rgb(c)
+        of(c)
     };
     let top = mix(at(0.0, 0.0), at(1.0, 0.0), u);
     let bot = mix(at(0.0, 1.0), at(1.0, 1.0), u);
@@ -661,6 +687,8 @@ pub(crate) fn cover_blend(cg: &m7_scene::format::CoverGrid, x: f64, z: f64) -> [
 
 /// Darker olive-and-scrub green of the hillsides (see `ground_colour`).
 const HILL_GREEN: [f32; 4] = [0.26, 0.31, 0.18, 1.0];
+/// The bare rock and earth of steep ground (see `ground_colour`).
+const STEEP_EARTH: [f32; 4] = [0.56, 0.52, 0.46, 1.0];
 
 /// How green a cover colour is (grass, scrub, orchard, wood: 1; sand, rock, paving: 0).
 fn greenness(base: [f32; 4]) -> f32 {
@@ -688,20 +716,22 @@ fn bareness(y: f32) -> f32 {
     smooth01((y - BARE_FROM[0]) / (BARE_FROM[1] - BARE_FROM[0]))
 }
 
-/// Ground colour from a base colour, steepness and height.
-pub(crate) fn ground_colour(base: [f32; 4], slope: f32, y: f32, jitter: f32) -> [f32; 4] {
+/// Ground colour from a base colour, steepness and height: `base`, the code's colour of what grows there, says how much of
+/// a hillside it is, and `shown` is what is seen of it (the same where no area lies, `blends`). The areas of `tint` give the
+/// green of the slopes, the steep earth and the rock over the tree line their colours too.
+pub(crate) fn ground_colour(base: [f32; 4], shown: [f32; 4], tint: &Tint, slope: f32, y: f32, jitter: f32) -> [f32; 4] {
     // Green covers on slopes: the darker, denser Mediterranean green of the hills (olive
     // groves, scrub) instead of the pale yellow-green of the flat fields.
-    let c = mix(base, HILL_GREEN, 0.8 * hillness(base, slope));
+    let c = mix(shown, tint.colour(Tone::Hill, HILL_GREEN), 0.8 * hillness(base, slope));
     // Steep ground shows bare rock and earth; high ground gets a little drier.
     let rocky = ((slope - 0.7) / 0.8).clamp(0.0, 0.8);
-    let c = mix(c, [0.56, 0.52, 0.46, 1.0], rocky);
+    let c = mix(c, tint.colour(Tone::Steep, STEEP_EARTH), rocky);
     let c = mix(
         c,
         [0.58, 0.55, 0.40, 1.0],
         ((y - 150.0) / 500.0).clamp(0.0, 0.18),
     );
-    let c = mix(c, cover_rgb(Cover::Rock), bareness(y));
+    let c = mix(c, self::shown(tint, Cover::Rock), bareness(y));
     shade(c, 0.93 + 0.14 * jitter)
 }
 
@@ -2204,6 +2234,31 @@ thread_local! {
     static OVERRIDES: std::cell::RefCell<Option<std::sync::Arc<crate::overrides::Overrides>>> = const { std::cell::RefCell::new(None) };
 }
 
+thread_local! {
+    /// How the ground looks by area in the set whose pictures are built on this thread (`with_area_look`).
+    static AREA_LOOK: std::cell::RefCell<Option<std::sync::Arc<AreaLook>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the ground coloured on this thread taken as of a region with this look. Outside it (the lot, a scene that
+/// is no set's) and with None, it has the code's colours. The one before is put back however `f` ends.
+pub(crate) fn with_area_look<R>(look: Option<std::sync::Arc<AreaLook>>, f: impl FnOnce() -> R) -> R {
+    struct Back(Option<std::sync::Arc<AreaLook>>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let before = self.0.take();
+            AREA_LOOK.with(|c| *c.borrow_mut() = before);
+        }
+    }
+    let _back = Back(AREA_LOOK.with(|c| c.replace(look)));
+    f()
+}
+
+/// The areas that give the ground at (x, z) of the frame its colours: asked once for a place, all its colours are taken
+/// from it.
+pub(crate) fn tint_at(p: [f64; 2]) -> Tint {
+    AREA_LOOK.with(|c| c.borrow().as_ref().map_or(Tint::NONE, |l| l.at(p)))
+}
+
 /// Runs `f` with what is drawn on this thread taken as of a set of bricks with these overrides. Outside
 /// it (the lot, a scene that is no set's) and with None, all is drawn as the code draws it.
 ///
@@ -3540,7 +3595,7 @@ fn road_mesh(
                                     m7_scene::terrain::Surface::Asphalt
                                         | m7_scene::terrain::Surface::Paint
                                 );
-                            v.push((tri, if asphalt { asphalt_c } else { gore_grass(jit) }));
+                            v.push((tri, if asphalt { asphalt_c } else { gore_grass(jit, &tint_at([crate::meshes::wx(m.x), crate::meshes::wz(m.z)])) }));
                         }
                         v
                     })
@@ -3575,7 +3630,7 @@ fn road_mesh(
                                 if paved {
                                     asphalt_c
                                 } else if grass {
-                                    gore_grass(jit)
+                                    gore_grass(jit, &tint_at([mx, mz]))
                                 } else {
                                     verge_c
                                 },
@@ -3588,7 +3643,7 @@ fn road_mesh(
                         if on_asphalt {
                             asphalt_c
                         } else if island {
-                            gore_grass(jit)
+                            gore_grass(jit, &tint_at([crate::meshes::wx(c.x), crate::meshes::wz(c.z)]))
                         } else {
                             verge_c
                         },
@@ -5776,7 +5831,7 @@ mod high_ground {
     fn high_ground_is_bare_rock_whatever_grows_below() {
         let col = |cover, y, slope, x: f64| {
             let base = cover_rgb(cover);
-            hillside_detail(ground_colour(base, slope, y, 0.5), base, slope, x, -x, y, f32::NAN)
+            hillside_detail(ground_colour(base, base, &Tint::NONE, slope, y, 0.5), base, slope, x, -x, y, f32::NAN)
         };
         for k in 0..200 {
             let (x, slope) = (k as f64 * 31.0, 0.05 + 0.004 * k as f32);
@@ -5785,5 +5840,170 @@ mod high_ground {
             }
             assert_ne!(col(Cover::Trees, 1900.0, slope, x), col(Cover::Rock, 1900.0, slope, x));
         }
+    }
+}
+
+/// The ground's colours where an area gives it some (`area_look`).
+#[cfg(test)]
+mod area_tests {
+    use super::*;
+    use crate::area_look::tests::{entry, here, square, text};
+    use crate::area_look::AreaLook;
+    use crate::made::{cell, middle};
+    use std::sync::Arc;
+
+    const ROCK: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+    const STEEP: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+    const HILL: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+    const SAND: [f32; 4] = [16.0 / 255.0, 16.0 / 255.0, 16.0 / 255.0, 1.0];
+    const GRASS: [f32; 4] = [128.0 / 255.0, 64.0 / 255.0, 32.0 / 255.0, 1.0];
+
+    /// Whole, 2 km to each side of the made-up brick's middle, in those colours.
+    fn turned() -> Option<Arc<AreaLook>> {
+        let colours = r#""rock": "FF0000", "steep": "00FF00", "hill": "0000FF", "sand": "101010", "grass": "804020""#;
+        Some(here(&[("a.ron", text(&[entry("all", colours, 0.0, &square([0.0; 2], 2000.0))]))]))
+    }
+
+    fn close(a: [f32; 4], b: [f32; 4]) {
+        assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6), "{a:?} for {b:?}");
+    }
+
+    /// The ground of kind `c` at the brick's middle.
+    fn at(c: Cover, slope: f32, y: f32, jit: f32) -> [f32; 4] {
+        let t = tint_at(middle(cell()));
+        ground_colour(cover_rgb(c), shown(&t, c), &t, slope, y, jit)
+    }
+
+    /// `ground_colour` as it was before there were areas (a708e32e).
+    fn plain(base: [f32; 4], slope: f32, y: f32, jitter: f32) -> [f32; 4] {
+        let c = mix(base, HILL_GREEN, 0.8 * hillness(base, slope));
+        let c = mix(c, [0.56, 0.52, 0.46, 1.0], ((slope - 0.7) / 0.8).clamp(0.0, 0.8));
+        let c = mix(c, [0.58, 0.55, 0.40, 1.0], ((y - 150.0) / 500.0).clamp(0.0, 0.18));
+        shade(mix(c, cover_rgb(Cover::Rock), bareness(y)), 0.93 + 0.14 * jitter)
+    }
+
+    #[test]
+    fn without_a_look_the_ground_has_the_codes_colours_to_the_bit() {
+        let p = middle(cell());
+        let mut grid = m7_scene::format::CoverGrid::dense(p[0] - 8.0, p[1] - 8.0, 4.0, 4, 4, (0..16).map(|k| [2, 5, 1][k % 3]).collect());
+        grid.far = m7_scene::lattice::Dense::default();
+        for c in Cover::ALL {
+            for (slope, y) in [0.0, 0.2, 0.9, 1.6].into_iter().flat_map(|s| [0.0, 400.0, 2300.0].map(|y| (s, y))) {
+                // (the scope of a set that has none is the same as no scope)
+                for look in [None, Some(Arc::default())] {
+                    assert_eq!(with_area_look(look, || at(c, slope, y, 0.3)), plain(cover_rgb(c), slope, y, 0.3), "{c:?}");
+                }
+            }
+        }
+        for k in 0..40 {
+            let (x, z) = (p[0] - 6.0 + 0.3 * k as f64, p[1] + 5.0 - 0.2 * k as f64);
+            assert_eq!(shown_blend(&grid, x, z, &tint_at([x, z])), cover_blend(&grid, x, z));
+        }
+        assert_eq!(gore_grass(0.3, &tint_at(p)), plain(cover_rgb(Cover::Grass), 0.0, 0.0, 0.3));
+    }
+
+    #[test]
+    fn an_area_colours_the_kind_the_hillside_and_the_steep_ground() {
+        with_area_look(turned(), || {
+            // (a jitter of a half shades by one)
+            close(at(Cover::Rock, 0.0, 0.0, 0.5), ROCK);
+            close(at(Cover::Rock, 0.0, 0.0, 1.0), shade(ROCK, 1.07));
+            close(at(Cover::Rock, 1.5, 0.0, 0.5), mix(ROCK, STEEP, 0.8));
+            // A kind it does not name keeps its own, and is on a slope towards the area's green.
+            let share = 0.8 * hillness(cover_rgb(Cover::Trees), 0.3);
+            assert!(share > 0.5);
+            close(at(Cover::Trees, 0.0, 0.0, 0.5), cover_rgb(Cover::Trees));
+            close(at(Cover::Trees, 0.3, 0.0, 0.5), mix(cover_rgb(Cover::Trees), HILL, share));
+            // Over the tree line all is the area's rock.
+            for c in [Cover::Trees, Cover::Sand, Cover::Paved] {
+                close(at(c, 0.4, 2600.0, 0.5), ROCK);
+            }
+            // The sea's bed is not the land's to colour.
+            close(at(Cover::Sea, 0.0, 0.0, 0.5), cover_rgb(Cover::Sea));
+        });
+    }
+
+    #[test]
+    fn the_kind_decides_and_the_area_colours() {
+        let p = middle(cell());
+        with_area_look(turned(), || {
+            // Grass turned brown: as much of a hillside as grass is, not as the brown would be.
+            let share = 0.8 * hillness(cover_rgb(Cover::Grass), 0.15);
+            assert!(share > 0.05 && (share - 0.8 * hillness(GRASS, 0.15)).abs() > 0.05);
+            close(at(Cover::Grass, 0.15, 0.0, 0.5), mix(GRASS, HILL, share));
+            close(gore_grass(0.5, &tint_at(p)), GRASS);
+        });
+    }
+
+    /// A beach turned dark is as wet at the waterline as before: the share of the wet band in its colour is the same.
+    #[test]
+    fn a_beach_turned_dark_keeps_its_wet_band() {
+        let (scene, t) = crate::made::coast();
+        let m = middle(cell());
+        crate::meshes::with_origin([m[0].round(), m[1].round()], || {
+            let mut wet = 0;
+            for (x, z) in (0..20).flat_map(|i| (0..150).map(move |k| (m[0] - 600.0 + 40.0 * i as f64, m[1] + 740.0 + k as f64))) {
+                if cover_blend(&scene.cover, x, z) != cover_rgb(Cover::Sand) {
+                    continue;
+                }
+                let y = t.ground_at(x, z);
+                let colour = || terrain_colour(t, scene, v3(x, y, z), 0.0, 0.5, y as f32, y as f32);
+                let share = |c: [f32; 4], dry: [f32; 4]| (c[0] - dry[0]) / (0.46 - dry[0]);
+                let before = share(colour(), plain(cover_rgb(Cover::Sand), 0.0, y as f32, 0.5));
+                let after = share(with_area_look(turned(), colour), SAND);
+                assert!((before - after).abs() < 1e-4, "{before} and {after} at {y} m");
+                wet += (after > 0.3) as usize;
+            }
+            assert!(wet > 20, "{wet} places in the wet band");
+        });
+    }
+
+    /// The ground's pictures ask it wherever they colour ground: with every kind of ground, the slopes' green and the
+    /// steep earth turned red, no face is left in the green of a kind of the code's.
+    #[test]
+    fn no_face_of_ground_keeps_the_codes_green() {
+        let red: Vec<String> = m7_scene::placed::Tone::ALL.iter().map(|t| format!("{:?}: \"FF0000\"", t.name())).collect();
+        let look = Some(here(&[("a.ron", text(&[entry("all", &red.join(", "), 0.0, &square([0.0; 2], 4000.0))]))]));
+        // (the grass of an island between ribbons: a shade of it, on the layers of the roads and of the junctions)
+        let grass = gore_grass(0.5, &Tint::NONE);
+        let is = |c: &[f32; 4]| {
+            let k = c[0] / grass[0];
+            (0.92..1.08).contains(&k) && (0..3).all(|j| (c[j] - k * grass[j]).abs() < 1e-3)
+        };
+        let m = middle(cell());
+        let (i, k) = ((m[0] / CHUNK).floor() as i32, (m[1] / CHUNK).floor() as i32);
+        let mut before = [0; 2];
+        for made in [crate::made::town(), crate::made::country()] {
+            let road = RoadScene::made(made);
+            crate::meshes::with_origin([i as f64 * CHUNK, k as f64 * CHUNK], || {
+                let sh = shared(&road.terrain, &road.scene);
+                for key in (-3..3).flat_map(|a| (-3..3).map(move |b| (i + a, k + b))) {
+                    let bb = [key.0 as f64 * CHUNK, (key.0 + 1) as f64 * CHUNK, key.1 as f64 * CHUNK, (key.1 + 1) as f64 * CHUNK];
+                    let count = || chunk_tiles(&road, &sh, key, Tiles::chunk(bb)).into_layers().filter(|((_, _, l), _)| [0, 1, crate::junction_view::LAYER_JUNCTION, LAYER_MINOR].contains(l)).fold([0; 2], |mut n, ((_, _, l), b)| {
+                        n[(l > 0) as usize] += b.col.iter().filter(|c| is(c)).count();
+                        n
+                    });
+                    let n = count();
+                    before = [before[0] + n[0], before[1] + n[1]];
+                    assert_eq!(with_area_look(look.clone(), count), [0; 2], "chunk {key:?}");
+                }
+            });
+        }
+        println!("{before:?} corners in that grass without it: the terrain's, the roads' and the junctions'");
+        assert!(before[0] > 100);
+    }
+
+    #[test]
+    fn the_look_is_put_back() {
+        let p = middle(cell());
+        let rock = || shown(&tint_at(p), Cover::Rock);
+        let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_area_look(turned(), || panic!("left"))));
+        assert!(left.is_err());
+        assert_eq!(rock(), cover_rgb(Cover::Rock));
+        with_area_look(turned(), || {
+            close(rock(), ROCK);
+            assert_eq!(with_area_look(None, rock), cover_rgb(Cover::Rock));
+            close(rock(), ROCK);
+        });
     }
 }
