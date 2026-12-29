@@ -270,14 +270,22 @@ tests first and follow them.
 
 ## Adding a challenge
 
-A timed challenge is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
-(`Place`, `Place::ALL`, `TABLE`), as a car is one entry in the car table. Read
+**A race on the real roads is a file, and no code**: `assets/challenges/<id>.json` with `"type": "race"` ("The races'
+files" in `docs/developing.md`). It holds points of our own, headings and the numbers of the streets, never a line copied from the map.
+Its places are named in the file alone (`place_names_tests.rs`). Try it from the player's folder with
+`--watch-challenges`; then `M7_WORLD=<bricks>` and `road_bricks_tests.rs`, which take every race. An `id` is never renamed; a
+file whose course changes drops its `same_as`. Docs: a paragraph in the manual beside "The coast road", CHANGELOG.
+
+The rest of this chapter is for a challenge on the lot, whose ground is built in code.
+
+A challenge on the lot is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
+(`Place`, `Place::LOT`, `TABLE`), as a car is one entry in the car table. Read
 `challenges.rs`, `test_yard.rs` (a run with one finish) and `circuit.rs` (laps) and their
 tests first and follow them. The run itself (`courses::Run`), the readout, the cards, the
 best times, the cones' fading, the start light and board and the minimap's dot read the
 entry and its course; none of them is edited for a new challenge.
 
-1. **The entry.** A `Place` variant at the end of the enum, of `ALL` and of `TABLE` (its
+1. **The entry.** A `Place` variant at the end of the enum, of `Place::LOT` and of `TABLE` (its
    key is saved: never renamed), and a `PLACE: PlaceDef` in the challenge's own module:
    - `place`: its own `Place` (the table's tests check each row is its variant's).
    - `key`: its key in `best_times.json`, also the name of its first `--at` point.
@@ -286,9 +294,7 @@ entry and its course; none of them is edited for a new challenge.
      `armed`, the readout's words once the run is started and the clock waits.
    - `lot: Some(Challenge { .. })` for a challenge on the lot's ground: `area` (its
      ground), and `course`, `starts` and `board`, which read its file
-     (`challenges::lot_course`, `challenge_file::lot`, `challenges::lot_board`). A
-     scene's run (the coast road) has `lot: None` and builds its course when the scene
-     loads.
+     (`challenges::lot_course`, `challenge_file::lot`, `challenges::lot_board`).
 2. **Its file** (`assets/challenges/<key>.json`, built in by `challenge_file::built_in`,
    frame `lot`, and its entry in `list.json`): the course is data, read into a
    `courses::Course` (`challenge_file::Challenge::course`); what the run does comes from

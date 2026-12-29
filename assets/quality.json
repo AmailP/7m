@@ -13,9 +13,9 @@
     "light": {
       "sky": "real",
       "shadows": {
-        "real": { "cascades": 2, "size": 1024, "first": 18, "reach": 100,
+        "real": { "cascades": 2, "size": 1024, "first": 18, "reach": 100, "moon_reach": 100,
           "casts": { "ground": true, "roads": true, "structures": true, "buildings": true, "trees": true, "props": true, "parked": true } },
-        "painted": { "cascades": 2, "size": 1024, "first": 18, "reach": 100,
+        "painted": { "cascades": 2, "size": 1024, "first": 18, "reach": 100, "moon_reach": 100,
           "casts": { "ground": false, "roads": false, "structures": true, "buildings": true, "trees": true, "props": true, "parked": true } }
       }
     },
@@ -26,13 +26,13 @@
     "lot": "near"
   },
   "high": {
-    "picture": { "pixels": null, "samples": 4, "setts": { "size": 1024, "samples": 16 }, "smoke": 160, "skid_marks": 3000 },
+    "picture": { "pixels": [3200, 1800], "samples": 4, "setts": { "size": 1024, "samples": 16 }, "smoke": 160, "skid_marks": 3000 },
     "light": {
       "sky": "real",
       "shadows": {
-        "real": { "cascades": 3, "size": 4096, "first": 14, "reach": 650,
+        "real": { "cascades": 3, "size": 4096, "first": 14, "reach": 650, "moon_reach": 140,
           "casts": { "ground": true, "roads": true, "structures": true, "buildings": true, "trees": true, "props": true, "parked": true } },
-        "painted": { "cascades": 3, "size": 2048, "first": 14, "reach": 140,
+        "painted": { "cascades": 3, "size": 2048, "first": 14, "reach": 140, "moon_reach": 140,
           "casts": { "ground": false, "roads": true, "structures": true, "buildings": true, "trees": true, "props": true, "parked": true } }
       }
     },

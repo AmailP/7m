@@ -173,7 +173,7 @@ fn boxed(at: &GlobalTransform, bb: &Aabb) -> ([f64; 4], f64) {
 #[allow(clippy::type_complexity)]
 pub fn choose(
     mut commands: Commands,
-    (sim, rewind, place): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>),
+    (sim, rewind, place, dusk): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>, Option<Res<crate::dusk::Dusk>>),
     bricks: Query<(&Brick, Option<&Place>, &GlobalTransform, &Aabb)>,
     mut views: Query<(Entity, &Follows, &Camera, Option<&Projection>, &GlobalTransform, &mut VisibleEntities, Option<&mut Known>)>,
     mut suns: Query<(&DirectionalLight, &GlobalTransform, &mut CascadesVisibleEntities)>,
@@ -196,7 +196,7 @@ pub fn choose(
     };
     let ground = |x: f64, z: f64| grid(x, z).1;
     let sun = suns.iter().find(|s| s.0.shadow_maps_enabled).map(|s| s.1.forward().as_dvec3().to_array());
-    let reach = crate::quality::current().shadow().map_or(0.0, |s| s.distance as f64);
+    let reach = crate::quality::current().shadow().map_or(0.0, |s| s.reach(dusk.map_or_else(Default::default, |d| *d)) as f64);
     for (view, follows, camera, projection, at, mut seen, known) in &mut views {
         if !camera.is_active {
             continue;

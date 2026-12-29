@@ -198,6 +198,23 @@ impl Folders {
         held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 
+    /// Reads the map of each brick whose cell meets the box `b` (x0, x1, z0, z1), one after another;
+    /// none of them is kept.
+    pub fn maps_in(&self, b: [f64; 4], mut each: impl FnMut(&Map)) -> Result<(), String> {
+        let f = m7_open_format::frame_of(self.cell);
+        let mut cells: Vec<Cell> = self.osm.keys().filter(|k| k.1 == Osm::Map).filter_map(|k| Cell::from_id(k.0)).collect();
+        cells.sort();
+        for c in cells {
+            let o = f.bbox(c);
+            if o[0] <= b[1] && o[1] >= b[0] && o[2] <= b[3] && o[3] >= b[2] {
+                if let Some(o) = read(&self.root, &self.osm, Osm::Map, c)? {
+                    each(&Map::read(&o)?);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// What the bricks beside brick `c` need of its ground; None where it has none.
     fn rim(&self, c: Cell) -> Result<Option<Arc<Rim>>, String> {
         if !self.open.contains_key(&(c.id(), Open::Ground)) {

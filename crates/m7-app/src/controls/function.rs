@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 94;
+pub const NFUNCTION: usize = 95;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -62,6 +62,7 @@ pub enum Function {
     Drawer,
     ControllerTab,
     Telemetry,
+    FullScreen,
     CourseMap,
     Quit,
     Menu,
@@ -384,6 +385,9 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "controller tab", "controller: wheel, pedals, curves"),
         row(F::Telemetry, "telemetry", Press, Shared, When::ALWAYS_AND_GLOBE,
             "telemetry plots", "telemetry plots"),
+        // (On a computer only: `screen::CAN_FILL`.)
+        row(F::FullScreen, "full_screen", Press, Shared, When::ALWAYS_AND_GLOBE,
+            "full screen", "full screen / window"),
         row(F::CourseMap, "course_map", Press, Shared, When::ALWAYS_AND_MAP,
             "course map", "course map: open / close"),
         row(F::Quit, "quit", Press, Shared, ALWAYS,
@@ -707,8 +711,8 @@ mod tests {
     }
 
     #[test]
-    fn ninety_four_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 94);
+    fn ninety_five_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 95);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -769,9 +773,9 @@ mod tests {
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 9);
         assert_eq!(count(map), 20);
-        assert_eq!(count(|d| d.scope == Scope::Shared), 53);
+        assert_eq!(count(|d| d.scope == Scope::Shared), 54);
         let rest = |d: &FunctionDef| d.scope == Scope::Shared && !replay(d) && !globe(d) && !map(d);
-        assert_eq!(count(rest), 13);
+        assert_eq!(count(rest), 14);
     }
 
     #[test]

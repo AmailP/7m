@@ -728,7 +728,10 @@ pub(crate) fn drawer_ui(
     time: Res<Time>,
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
-    mut gfx: ResMut<crate::quality::Graphics>,
+    (mut gfx, mut screen_choice): (
+        ResMut<crate::quality::Graphics>,
+        ResMut<crate::screen::Screen>,
+    ),
     mut reverse: ResMut<crate::camera::ReverseSetting>,
     // Read-only inputs go in as one group: a system takes at most 16 inputs.
     // (The course map is asked for by the drawer's entry.)
@@ -823,7 +826,7 @@ pub(crate) fn drawer_ui(
                             &mut sim.0,
                             &mut wheel,
                             &mut ffb,
-                            &mut gfx,
+                            (&mut gfx, &mut screen_choice),
                             sky_clock.as_deref().zip(place.as_deref()),
                             &mut reverse,
                             choice.persist,
@@ -902,7 +905,7 @@ fn drawer_contents(
     sim: &mut Sim,
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
-    gfx: &mut crate::quality::Graphics,
+    (gfx, screen): (&mut crate::quality::Graphics, &mut crate::screen::Screen),
     sky: Option<(&crate::sky_clock::SkyClock, &crate::sky::Place)>,
     reverse: &mut crate::camera::ReverseSetting,
     persist_car: bool,
@@ -1026,6 +1029,8 @@ fn drawer_contents(
                     car_row(ui, model, sim, persist_car, now);
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
+                    ui.add_space(6.0);
+                    screen_rows(ui, screen, gfx);
                     ui.add_space(6.0);
                     // (only with the real sky: `Place` exists where `sky.rs` runs)
                     if let Some((clock, place)) = sky {
@@ -1548,6 +1553,57 @@ fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
     });
 }
 
+/// How large the scene is drawn, and the window over the whole screen (see `screen`).
+fn screen_rows(
+    ui: &mut egui::Ui,
+    screen: &mut crate::screen::Screen,
+    gfx: &mut crate::quality::Graphics,
+) {
+    use crate::screen::{SceneSize, CAN_FILL};
+    ui.label(egui::RichText::new("Scene drawn at most at (lines)").color(DIM));
+    ui.horizontal_wrapped(|ui| {
+        for s in SceneSize::ALL {
+            // (auto says the quality's: a 16:9 picture's lines)
+            let text = match (s, gfx.preset.pixel_cap()) {
+                (SceneSize::Auto, Some(px)) => {
+                    format!("auto ({:.0})", (px as f64 * 9.0 / 16.0).sqrt())
+                }
+                _ => s.name(),
+            };
+            let hint = match s {
+                SceneSize::Auto => "as the graphics quality says",
+                SceneSize::Lines(_) => {
+                    "a larger window shows the scene enlarged, under sharp instruments; \
+                     fewer lines, more frames a second"
+                }
+                SceneSize::Full => "every pixel of the window: the heaviest on a large screen",
+            };
+            if ui
+                .selectable_label(screen.scene == s, text)
+                .on_hover_text(hint)
+                .clicked()
+                && screen.scene != s
+            {
+                screen.choose_scene(s);
+                gfx.forget_learned();
+            }
+        }
+    });
+    if !CAN_FILL {
+        return;
+    }
+    ui.add_space(6.0);
+    let key = keymap::fixed_label(Function::FullScreen);
+    ui.label(egui::RichText::new(format!("Window ({key})")).color(DIM));
+    ui.horizontal(|ui| {
+        for (full, text) in [(false, "window"), (true, "full screen")] {
+            if ui.selectable_label(screen.full == full, text).clicked() && screen.full != full {
+                screen.choose_full(full);
+            }
+        }
+    });
+}
+
 /// What the chase camera does while reversing (see `camera::ReverseView`).
 fn reverse_view_row(ui: &mut egui::Ui, reverse: &mut crate::camera::ReverseSetting) {
     use crate::camera::ReverseView;
@@ -2048,7 +2104,8 @@ fn fixed_note() -> String {
     let has_keys = |f: &Function| !keyboard.fixed(*f).is_empty();
     let always = Function::ALL
         .into_iter()
-        .filter(|f| f.acts_always() && has_keys(f));
+        .filter(|f| f.acts_always() && has_keys(f))
+        .filter(|f| *f != Function::FullScreen || crate::screen::CAN_FILL);
     let always: Vec<String> = always
         .map(|f| format!("{} ({})", keymap::fixed_label(f), f.def().title))
         .collect();
@@ -2959,7 +3016,7 @@ mod tests {
             "H or F1 (help)",
             "Tab (setup drawer)",
             "Esc (quit)",
-            "kept free: F4-F11, F13-F35.",
+            "kept free: F4-F10, F13-F35.",
             "Home, End work the replay",
         ] {
             assert!(said.contains(part), "{part}: {said}");
