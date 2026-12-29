@@ -540,6 +540,11 @@ mod tests {
             let mut need = scripts(&format!("{folder}/build"));
             need.extend(scripts("models/shared"));
             need.push("models/build.sh".to_string());
+            let own = scripts(&format!("{folder}/build"));
+            let shares = |p: &String| String::from_utf8_lossy(&read(p)).contains("tree.py");
+            if folder.starts_with("models/trees/") && own.iter().any(shares) {
+                need.push("models/trees/tree.py".to_string());
+            }
             if folder == "models/landmarks/arco-castle" {
                 need.push(format!("{folder}/rock.json"));
             } else if folder.starts_with("models/landmarks/") {
@@ -554,6 +559,52 @@ mod tests {
             "build the affected models again (models/build.sh MODEL):\n{}",
             wrong.join("\n")
         );
+    }
+
+    /// A new kind of tree is a new folder and nothing else of `models/`: `build.sh` finds the trees by
+    /// their folders and names none, and no other model's `built.txt` has a line for a tree's file.
+    #[test]
+    fn a_tree_is_in_no_other_models_list() {
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models");
+        let text = |p: &std::path::Path| std::fs::read_to_string(p).unwrap_or_default();
+        let folders = |of: &str| -> Vec<String> {
+            let all = std::fs::read_dir(models.join(of))
+                .unwrap()
+                .map(|e| e.unwrap().path());
+            let all = all.filter(|p| {
+                p.join("build/001-build.py").is_file() || p.join("built.txt").is_file()
+            });
+            all.map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let mut trees = folders("trees");
+        trees.sort();
+        let mut known = crate::tree_models::TREES.map(String::from);
+        known.sort();
+        assert_eq!(trees, known);
+        let script = text(&models.join("build.sh"));
+        for key in &trees {
+            let named = script
+                .split(|c: char| !c.is_alphanumeric() && c != '-')
+                .any(|w| w == key);
+            assert!(!named, "build.sh names {key}");
+        }
+        for of in ["cars", "landmarks", "trees"] {
+            for key in folders(of) {
+                let list = text(&models.join(of).join(&key).join("built.txt"));
+                let own = format!("models/{of}/{key}/");
+                for path in list
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("in ")?.split_whitespace().nth(1))
+                {
+                    let one = path == "models/trees/tree.py" && of == "trees";
+                    assert!(
+                        !path.starts_with("models/trees/") || path.starts_with(&own) || one,
+                        "{of}/{key}: {path}"
+                    );
+                }
+            }
+        }
     }
 
     /// SHA-256 (FIPS 180-4), for the lists alone.

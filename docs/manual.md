@@ -2644,7 +2644,8 @@ grid instead of 0.5 m; the road surface in 2-sample sections where nothing chang
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km. On the real roads, where the scene bricks have a model of the cypress, cypresses
-have slender, tapering crowns in full detail and are narrow cones in the lighter one.
+have slender, tapering crowns in full detail and are narrow cones in the lighter one, and where they have a model of the
+round tree, even the lowest round trees stand on a trunk.
 
 The road scenes have towns to draw, and rules of their own for it. On `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a

@@ -28,6 +28,8 @@ says which. The plan is in
 | Tree | Folder |
 |---|---|
 | the slender cypress | [`trees/cypress`](trees/cypress/README.md) |
+| the round tree | [`trees/round`](trees/round/README.md) |
+| the olive | [`trees/olive`](trees/olive/README.md) |
 
 ## Building a car
 
@@ -65,7 +67,11 @@ The same script builds the trees from `trees/<key>/build/`, without a starting f
 keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; after a change, write the lists of
 that folder again: `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. The GLB has an empty root
 named by the key, which is one of the game's kinds of tree, with the mesh nodes `near` and `lighter` at the root's
-origin. The `m7_lighter` property on `near` names the lighter node. The game draws every tree of that kind from the
+origin. The `m7_lighter` property on `near` names the lighter node. Its materials are `foliage_<key>`, whose colour the
+game shades from tree to tree, and, where the tree has one, `trunk`, which is the same in all; the game refuses a file
+with any other. A new tree is a new folder: the script finds the trees by their folders, and no other
+model's `built.txt` changes. `trees/tree.py` holds the round crown, the trunk and the export for the trees whose script reads it.
+The game draws every tree of that kind from the
 file where the scene bricks have it in their `overrides/` ("A kind of tree gets a model" in
 [docs/developing.md](../docs/developing.md)).
 
@@ -121,6 +127,8 @@ licence group, the models in its `models/`, the places' files beside that. From 
 | [`open-canopy`](landmarks/open-canopy/README.md) | the canopy beside it | `ours/models/` | `ours/open-canopy-and-tables.ron` | our own work | our measurements on the aerial photo of 2019; our own drawing |
 | [`table`](landmarks/table/README.md) | a table with four stools | `ours/models/` | `ours/open-canopy-and-tables.ron`, eight times | our own work | our own drawing |
 | [`cypress`](trees/cypress/README.md) | the slender cypress | `ours/models/` | none: a kind of tree | our own work | by eye from a photograph of ours |
+| [`round`](trees/round/README.md) | the round tree | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`olive`](trees/olive/README.md) | the olive | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 
 The licences and the credits: [`LICENCE.md`](LICENCE.md).
 
