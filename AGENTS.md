@@ -152,6 +152,22 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
      runs again, until the reviewer has nothing left that must or should be fixed.
   4. Only then, with the latest main merged, run the full round once, on the final code.
      A change to docs alone does not need it.
+  5. When main moves after a round that passed, before the pull request is merged, merge it
+     in. If git merged everything but docs and the CHANGELOG by itself, the round stands,
+     and this is run on the merge instead: the change's targeted tests, and what GitHub's
+     jobs leave out (`docs/developing.md` lists it):
+
+     ```sh
+     scripts/slot.py small cargo test --release -p m7-physics --test regression
+     scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 \
+         -p m7-app -- cutting_across_the_land the_trial_beside_the_carousel the_bowls_berm_gives_a_car_back \
+         road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines
+     ```
+
+     GitHub's jobs run the rest on the same merge, and the pull request waits for them. The
+     full round is run again when code, data or models had a conflict, when the change
+     itself was altered after the round, or when any of these checks fails. "Update branch"
+     on GitHub is such a merge too.
   A failure in the full round is fixed with targeted runs, then the full round is run
   once more. Do not run it earlier "to see", do not run it again after a fix that only
   touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
@@ -450,7 +466,9 @@ collector's box is ticked when the stage merges.
 What you push must already be finished work: an agent is responsible for what it sends.
 
 - **Tested and working.** The full set of checks above has been run on exactly the code
-  being pushed, and passed. Not an earlier version, not "should still pass".
+  being pushed, and passed. Not an earlier version, not "should still pass". The one
+  exception is a merge of main after the round (step 5 above): say then which commit had
+  the round, what main brought, and what was run on the merge.
 - **Reviewed.** A separate reviewer has read the change, and its findings are fixed or
   listed as open. Report those findings in plain words, without code.
 - **Well made.** No leftovers, no half-finished paths, docs and pictures updated with the

@@ -106,14 +106,17 @@ Packages:
   10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
   longest ago are removed first.
   What it does not cover, and stays a local run before a push:
+  - the self-test's lines letter by letter: on Linux each figure may be one unit of its last
+    digit away (`crates/m7-app/tests/selftest_lines.rs`);
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
   - the game's four longest tests, skipped by name in the workflow's Tests step. Together
     they are 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
-    same ground. They are plain tests, so the full round on the Mac runs them, before every
-    push. A test renamed here is renamed in the workflow too, or it runs there again:
+    same ground. They are plain tests, so the full round on the Mac runs them, and so
+    does the short check after a merge of main (`AGENTS.md`, "Running and checking", step 5).
+    A test renamed here is renamed there and in the workflow too, or it runs on GitHub again:
 
     | Test | What it holds | Working time |
     |---|---|---|
