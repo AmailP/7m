@@ -45,16 +45,14 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
     armed: "go when ready",
     lot: Some(crate::challenges::Challenge {
         area: || &TestYard::shared().area,
-        course: |at| crate::courses::Course::yard(TestYard::shared(), at),
+        // (The course, the starts and the board from the yard's file, `yard.json`.)
+        course: |at| crate::challenges::lot_course(crate::challenges::Place::Yard, at),
         starts: || {
-            let y = TestYard::shared();
-            let named = y.start_names().into_iter();
-            named
-                .filter_map(|n| y.start(&n).map(|(p, yaw)| (n, p, yaw)))
-                .collect()
+            crate::challenge_file::lot(crate::challenges::Place::Yard)
+                .starts
+                .clone()
         },
-        // (Between the box and the yard's east edge, facing the gate.)
-        board: |b| (b[1] + 1.2, 0.0),
+        board: || crate::challenges::lot_board(crate::challenges::Place::Yard),
     }),
 };
 /// Wet over dry asphalt (see the module notes): the figure used and its source band.
@@ -96,12 +94,11 @@ pub enum Check {
     },
 }
 
-/// One challenge: its key (`--at yard-KEY`), its label, its entry line (crossing it
+/// One challenge: its key (`--at yard-KEY`), its entry line (crossing it
 /// moves the run on to it, past any challenge left behind) and its checks in order.
 #[derive(Clone, Debug)]
 pub struct Challenge {
     pub key: &'static str,
-    pub label: &'static str,
     pub entry: [[f64; 2]; 2],
     pub checks: Vec<Check>,
     /// The start point before it (x, z) and the yaw to face.
@@ -181,7 +178,6 @@ impl TestYard {
         labels.push(([xg, 64.0], south, "START"));
         ch.push(Challenge {
             key: "start",
-            label: "START BOX",
             entry: [[start_box[0], 72.0], [start_box[1], 72.0]],
             checks: vec![],
             start: [xg, 69.0],
@@ -209,7 +205,6 @@ impl TestYard {
         labels.push(([slalom_x, 80.0], south, "SLALOM"));
         ch.push(Challenge {
             key: "slalom",
-            label: "SLALOM",
             entry: [[slalom_x - 6.0, 82.0], [slalom_x + 6.0, 82.0]],
             checks,
             start: [xg, 74.0],
@@ -243,7 +238,6 @@ impl TestYard {
         labels.push(([pc[0], pc[1] - ring - 2.5], south, "WET PAD"));
         ch.push(Challenge {
             key: "wet-pad",
-            label: "WET PAD LAP",
             entry: [[pc[0] - 4.0, pc[1] - ring], [pc[0] + 4.0, pc[1] - ring]],
             checks: vec![Check::Round {
                 c: pc,
@@ -264,7 +258,6 @@ impl TestYard {
         cones.extend([ga, gb]);
         ch.push(Challenge {
             key: "drift-gate",
-            label: "DRIFT EXIT",
             entry: [
                 [pc[0] - ring - 1.0, pc[1] - 4.0],
                 [pc[0] - ring - 1.0, pc[1] + 4.0],
@@ -287,7 +280,6 @@ impl TestYard {
         labels.push(([44.5, zl], west, "GATES"));
         ch.push(Challenge {
             key: "gates",
-            label: "OFFSET GATES",
             entry: [[43.0, zl - 6.0], [43.0, zl + 6.0]],
             checks,
             start: [50.5, zl],
@@ -300,7 +292,6 @@ impl TestYard {
         labels.push(([bx1 + 4.0, zl], west, "STOP"));
         ch.push(Challenge {
             key: "stop-box",
-            label: "STOP BOX",
             entry: [[bx1 + 8.0, zl - 6.0], [bx1 + 8.0, zl + 6.0]],
             checks: vec![Check::StopBox {
                 far: [[bx0, zl - 2.0], [bx0, zl + 2.0]],
@@ -315,7 +306,6 @@ impl TestYard {
         cones.push(one);
         ch.push(Challenge {
             key: "turn",
-            label: "FULL TURN",
             entry: [[bx0 - 4.0, zl - 6.0], [bx0 - 4.0, zl + 6.0]],
             checks: vec![Check::Round { c: one, r: 12.0 }],
             start: [bx0 - 2.0, zl],
@@ -328,7 +318,6 @@ impl TestYard {
         labels.push(([-30.0, 186.0], south, "EIGHT"));
         ch.push(Challenge {
             key: "eight",
-            label: "FIGURE OF EIGHT",
             entry: [[-40.0, 186.0], [-20.0, 186.0]],
             checks: vec![Check::Eight { c: eight, r: 12.0 }],
             start: [-30.0, 180.0],
@@ -381,7 +370,6 @@ impl TestYard {
         labels.push(([foot - 4.0, zr], east, "HILL START"));
         ch.push(Challenge {
             key: "hill-start",
-            label: "HILL START",
             entry: [[foot - 2.0, zr - rh], [foot - 2.0, zr + rh]],
             checks: vec![
                 Check::StopLine {
@@ -417,7 +405,6 @@ impl TestYard {
         labels.push(([gx, bz[0] - 2.0], west, "PARK"));
         ch.push(Challenge {
             key: "park",
-            label: "REVERSE PARK",
             entry: [[ramp_end + 1.0, zr - 6.0], [ramp_end + 1.0, zr + 6.0]],
             checks: vec![Check::Park {
                 c: [gx, 0.5 * (bz[0] + bz[1])],
@@ -439,33 +426,6 @@ impl TestYard {
             pad: (pc, ring),
             labels,
         }
-    }
-
-    /// Named start points: "yard" (in the start box, facing south) and "yard-KEY"
-    /// before each challenge after the start box (one name for each place: the start
-    /// box's is "yard").
-    pub fn start(&self, name: &str) -> Option<([f64; 2], f64)> {
-        let name = name.trim().to_ascii_lowercase();
-        let key = if name == "yard" {
-            "start"
-        } else {
-            name.strip_prefix("yard-").filter(|k| *k != "start")?
-        };
-        self.challenges
-            .iter()
-            .find(|c| c.key == key)
-            .map(|c| (c.start, c.yaw))
-    }
-
-    pub fn start_names(&self) -> Vec<String> {
-        std::iter::once("yard".to_string())
-            .chain(
-                self.challenges
-                    .iter()
-                    .filter(|c| c.key != "start")
-                    .map(|c| format!("yard-{}", c.key)),
-            )
-            .collect()
     }
 }
 

@@ -834,6 +834,14 @@ impl Sim {
         }
     }
 
+    /// What a step of the cars does for the cones of the ground just read, while the cars hold
+    /// still and the view is somewhere else (`view_place::follow`): the cones the layout gained
+    /// and the hint cones stand on their spots.
+    pub fn stand_cones(&mut self) {
+        self.sync_cones();
+        self.stand_hint_cones();
+    }
+
     /// Take the route hints' cones in (none out: nothing happens).
     pub fn take_in_hint_cones(&mut self) {
         if !self.hint_cones.is_empty() {
@@ -1255,7 +1263,7 @@ impl Goal {
 
 /// The scene's named places (the bricks' list also holds each start again as a jump point
 /// of the globe's).
-fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
+pub(crate) fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
     r.places().iter().filter(|p| p.kind != "start")
 }
 

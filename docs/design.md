@@ -2112,9 +2112,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   are saved under: `circuit`, `yard`; the coast road's `coast` is the table's third
   entry, with no ground of the lot) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
-  its `Challenge` on the lot's ground: its area, its course (`Course::circuit`,
-  `Course::yard`, which carries its cones), its `--at` points and where its START board
-  stands. One challenge per ground: the run goes to the first course whose bounds hold
+  its `Challenge` on the lot's ground: its area, its course (which carries its cones), its `--at` points and where its START board
+  stands, read from its file (`challenges::lot_course`, `challenges::lot_board`). One challenge per ground: the run goes to the first course whose bounds hold
   the car.
   `Place::lot()` walks the two in the table's order, which is the order of the lot's
   courses, of their cones in the lot's list and of their areas in `LotTerrain`. The run,
@@ -2458,8 +2457,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the box's exit, a loop run at the line, so a lap is never timed without a start. The
   coast road's run is started the same way, from a box of the same size off the route:
   on the plain asphalt forecourt in front of the restaurant on the Lampare beach, a point
-  measured on the bake (`road_course::RESTAURANT_START`, one block of plain data: the
-  box, a point of the line, the streets of the climb), turned to face the start line's
+  measured on the bake (the `start` of `coast.json`: the box, the line, the gate's posts and the
+  board), turned to face the start line's
   middle 15.1 m away (so its far side is about 12 m before the line, as the loop's;
   `Course::box_yaw`: the box is tested in its own axes). The line crosses Via Cesare
   Battisti's one-way loop where, turned inland off the forecourt, it runs between two
@@ -2470,60 +2469,51 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   crossing it, and that run is never timed.) The car's home, `--at lampare` and the scene's own start are the box's
   middle. Its START board stands level with the box's far side, 1 m or more beyond its
   side, on the right for the run's way, or on the left where a road, a house or a wall is
-  within 1.5 m of it (`road_course::board_spot`). From the line the run climbs a fixed
-  list of streets, each named by its OpenStreetMap way and joined when the scene loads
-  (`road_course::Lead`: each street from where the last left off to where it comes
-  nearest the next, a one-way street only the way it runs, the last to where it comes
-  nearest the route): the loop, Via Cesare Battisti, the service street above the beach,
-  Via Turrisi's upper piece and Via Turrisi, 537 m on the bake of 21 December 2026, at
-  most 18 % steep, to the SS113 at Castel di Tusa. Distances along the course count from
+  within 1.5 m of it. From the line the run climbs the
+  streets of the file's first leg, each named by its OpenStreetMap way with the points where it is
+  entered and left: the loop, Via Cesare Battisti and Via Stazione, 459 m, at
+  most 11 % steep on the bricks baked on 28 December 2026, to the SS113 at Castel di Tusa. Distances along the course count from
   the start line along the climb's path and then along the route; where the car is is
   read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
-  the climb and does not call it off the route. The climb has no splits and no hint
-  cones, and its streets get no row of cones where they meet the route. The finish is
-  off the route too, one block of plain data (`road_course::CEFALU_FINISH`): a point of
-  the line, the owner's pin measured on the same bake, taken to Via Vittorio Emanuele's
+  the climb and does not call it off the route. The climb has no splits. The finish is
+  off the route too (the file's `finish`): a line across Via Vittorio Emanuele's
   centre line (OpenStreetMap way 1419142552, 45 m from its south end), and the ways in
-  from the route, each a list of streets joined as the climb's (`road_course::way_in`,
-  from where its first street comes nearest the route, its last street to where it comes
-  nearest the line's middle, then straight to it): the main road (Via Gibilmanna, Viale
-  Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 940 m
-  from station 3663) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
-  Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2342 m from station
-  4770, the last 17 m against the street's mapped one-way: no street reaches the line
+  from the route (the file's `ways_in`), each a list of streets as the first leg's: the main road (Via Gibilmanna, Viale
+  Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 925 m
+  from km 23.51) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
+  Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2344 m from
+  km 22.40, the last 17 m against the street's mapped one-way: no street reaches the line
   from the north the way it runs). The finish line counts crossed either way: its
   `Step::alt` is the same line the other way round, so a one-way course's rule (a line
   counts from the side before it) passes both. The course is measured along the main
-  road: 24.13 km. The game measures along the centre lines the run's file carries,
+  road: 24.44 km. The game measures along the centre lines the run's file carries,
   placed by latitude and longitude, so a scene file and scene bricks give the same metres;
   the ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
   climb, the route between the climb's join and the main road's way in (past it, the
   distance to that point), and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
   the way's own. No split lies past the fork, where the first way in leaves the route
-  (km 22.07; Contrada San Cosimo, the last, is at km 21.68), and the side roads of the
-  ways in get no row of cones, nor does a cone of another row stand on their asphalt or
-  verge (Via Giovanni Meli's other pieces at the fork stop at its edge). The towns
-  (`road_course::TOWNS`) are stretches of the course, each from and to a bound read
-  from the scene (the start, the fork, the finish, or a distance past the route's point
-  nearest a named place): Castel di Tusa from the start to 800 m past the village's
-  place (station 26543), where the houses along the route end (buildings within 200 m of
+  (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 902 cones stand where the notes of a test drive on the course
+  map asked for a side street closed (28 December 2026), in rows made by `tools/cone-rows.py`: along the coast road, in
+  the towns and along both ways in, with a gap of 3.3 m where Via Giovanni Meli leaves. On the climb and the coast road
+  at least 2.5 m stay free on either side of the run's line, and on the ways in half the widest car's width (a test
+  holds both). The towns
+  (the file's `towns`) are stretches of the course, each from and to the start, the finish or a
+  point: Castel di Tusa from the start to 800 m past the village's
+  place, where the houses along the route end (buildings within 200 m of
   the route, per 100 m of it, fall from 10 to 20 to 2 or fewer, measured on the bake of
-  21 December 2026), 1.10 km from the start; Cefalù from the fork to the finish. Within
-  400 m of the course's centre line in a town (`TOWN_REACH`, a choice: the streets of
+  21 December 2026), 1.42 km from the start; Cefalù from the fork to the finish. Within
+  400 m of the course's centre line in a town (the town's `reach_m`, a choice: the streets of
   both lie within it) the car is never off the route and may take any street; no split
-  stands in a town (one there is dropped with the reason), and no row of cones closes a
-  side road with both ends in the same town (every side road meeting the route in either
-  town, on this scene: 13 rows fewer). Along a way other than the course's own, the town
+  stands in a town; the cones there show the way and close nothing by rule. Along a way other than the course's own, the town
   reads the course's distance in proportion to the way, so it has no jump where the way
   leaves. The towns' stretches and reaches and the ways' paths are part of the course's
   version. The start's
   and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
   estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
-  asphalt and its verge (`POST_OUT`, a choice: on the pavement just behind the kerb, or
+  asphalt and its verge (a choice: on the pavement just behind the kerb, or
   just past the verge where there is none); where a house stands nearer, the post stands
-  against it on the verge, its face 5 cm off the asphalt and off the wall (`POST_GAP`,
-  the start's left post). Before a start
+  against it on the verge, its face 5 cm off the asphalt and off the wall (the start's left post). Before a start
   its readout shows only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
@@ -2745,18 +2735,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   whether the shader has changed. A view that no longer draws (the shadow of a light gone
   dark) kept its last list of jobs, which then wrote and read at places that belong to
   others: the game empties the lists after each frame. *Shown:* two hidden runs of this
-  code on the coast road, with and without the two, 2,400 pictures each, with two lights
-  of the check's own lit from the 1,200th on and switched from the 1,440th, then the view
-  and the cars changed. Without them the meter wrote outside 2,398 times, from the first
-  pictures on, lights or none, and the jobs made 153 writes and 825 reads outside, all
-  after the lights began to switch; with them there was none of either. The still picture
-  with a light on is the same (0.01 of 255 steps apart on average). No light of the game
-  today was seen to leave such jobs; the car lights, still in the making, do. *Not shown:*
-  that the two caused the freezes of the graphics unit in night drives with the car
-  lights. One of those froze after about 6 minutes; with a trial of the same two fixes one
-  drive of 14 minutes did not, which is a sign, not a proof. *When they go:* Bevy has its
-  own fixes on its main branch (pull requests 26484 and 26095), in no release yet; a test
-  fails when the engine has them, and then the module goes.
+  code before the cars had lights, on the coast road, with and without the two, 2,400
+  pictures each, with two lights of the check's own lit from the 1,200th on and switched
+  from the 1,440th, then the view and the cars changed. Without them the meter wrote
+  outside 2,398 times, from the first pictures on, lights or none, and the jobs made 153
+  writes and 825 reads outside, all after the lights began to switch; with them there was
+  none of either. The still picture with a light on is the same (0.01 of 255 steps apart
+  on average). The cars' headlamps leave such jobs too, seen in a run of their own; no
+  other light of the game was seen to. *Not shown:* that the two caused the freezes of the
+  graphics unit in night drives with the car lights. One of those froze after about 6
+  minutes; with a trial of the same two fixes one drive of 14 minutes did not, which is a
+  sign, not a proof. *When they go:* Bevy has its own fixes on its main branch (pull
+  requests 26484 and 26095), in no release yet; a test fails when the engine has them, and
+  then the module goes.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
   1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
   1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
@@ -2767,7 +2758,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   and the car show none, and the picture darkens by about 5 %, the light the glow moves.
   The minimap keeps the painted midday's look under the real sky: its sun
   (`views::FlatSun`), ambient light and exposure are the painted sky's, the sun standing
-  where the real one does.
+  where the real one does (at night where the moon does, in midday's colour).
   At Bevy's default base exposure the sun's disc overflowed and the sky was above the
   bloom's firefly filter's knee, which flattened the sun to the sky's level, hence the
   base exposure above. The
@@ -2784,9 +2775,90 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   of its own (it would be one more full-screen pass). Under the telemetry panel, where the
   3D view ends, the old horizon colour is painted: the real sky clears to black and the
   panel's last few percent showed it.
-- **Limits.** No night: the light and the sky use the sun's true azimuth and its
-  elevation held at -6 degrees (end of civil twilight) once it is lower, a stand-in until
-  street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
+- **Night (`dusk.rs`).** One figure, the sun's true height, lays the night over the day's
+  settings, last thing in the frame. Down to -6 degrees (end of civil twilight) nothing
+  changes. From there to -9 the sunlight falls by equal shares to four thousandths, where the sky
+  it lights is about as bright as the moon's; there the scene's one directional light becomes the
+  moon, 0.1 lux, a typical full moon's. Over the same 3 degrees the base exposure goes from EV100
+  15 to -0.4, slowly at first, and the meter's range closes on it, so at night the exposure stands
+  still: a meter would open the dark until it looked like day. The twilight's own light on the
+  ground falls from 3.2 lux at -6 (0.3 foot-candle, National Academies) to the night's 0.02 at -12
+  (end of nautical twilight). It is given only as far as the sun's has gone, as the drawn sky
+  still lights the scene until then: half a lux at most, a quarter at -9. So no hour of the dusk
+  is darker than the night.
+  The painted sky goes from midday at sunset to the same night at -12, its flat colours lit
+  from sunset on. The exposure is one for the whole
+  picture, between the tables' 5 for traffic at night and -3 to -2 for a moonlit land, where a
+  real low beam looks as in the picture chosen by eye. The moon's place and the painted night's
+  colours are chosen by eye.
+- **The cars' lamps (`lamps.rs`).** Where they are, where they point and how they shine comes from
+  the car's model file. A lit lamp is its own piece drawn again 2 mm out, glowing. What it lights
+  are spot lights: one with shadows for a headlamp in either beam, one without for each red or amber lamp.
+  A headlamp's light is a table of candela by angle (`assets/beams/`), looked up for each pixel
+  between its angles (`lamp_beam.wesl`). Two tables are measured. One is the median of the headlamps
+  of Europe's 20 best-selling cars of 2000 (report UMTRI-2001-19, University of Michigan), 18,900 cd
+  dipped and 48,500 cd on main beam. Its cut-off is that median's: softer than one lamp's, as the
+  report itself says. The other is the dipped beam of 37 European halogen lamps measured in 1983 to
+  1987, their median too (Transportation Research Record 1456, 1994), 13,800 cd; its main beam is
+  derived, the other table's by the share of light the two dipped beams have (0.78). La Scheggia and
+  la Paciosa have it. The tungsten tables are derived, one from each: the same light by the share
+  that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
+  half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
+  built on the lamps of 2000, il Camoscio that of the 1980s; the rules do not tell a small lamp from
+  a large one. Which lamp a car has rests on little: la Scheggia's halogen on the parts sold for
+  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Paciosa's halogen
+  on nothing (assumed: both kinds are sold for such saloons). Under 5 degrees down, on the road
+  nearer than some 7 m, there is no measurement: the beam goes on falling, all of it at one rate,
+  taken from the table's own last measured rows (assumed); left at its lowest figures it painted a
+  white patch before the car. The dipped beam does not lean with the car in a bend. One factor is no
+  lamp's, an assumption: at night the main beam is drawn 8.6 times stronger, since the picture has
+  one exposure where the eye adapts to the dark far road. The tables go into the engine's own light
+  shader when the game starts, since the engine's light pictures need a feature the Mac's graphics
+  lack; if a newer engine has another shader the game says so and the beam is a plain cone. Tail,
+  stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
+  rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
+  estimates.
+- **Frame rate, open.** On one night drive on an M5 Pro at `high` (28 December 2026, other
+  programs loading the computer) the game drew 30 to 40 pictures a second at full screen on a
+  6016x3384 screen with the lamps lit, under the floor of 60. In three spells of a second or less
+  with the lamps off it drew 36 to 40, against 31 to 35 just before and after: the lamps, with
+  their shadows, take some 3 to 7 ms a picture, and full screen is under the floor at night
+  without them too. In a window of 3200x1800 it drew 50 to 55 with the main beam. These are read
+  from the drive's log, not from a measurement of its own: what takes how much, and the remedy
+  (drawing fewer pixels and enlarging them under the sharp HUD, as `medium` does, is one), are
+  still to be found.
+- **`low` at night, not measured.** By day `low` draws flat colours with no tone mapping, the
+  savings an old computer needs (some 3.5 ms, and 1.5 with debanding, there, "What each part costs
+  on integrated graphics"). From sunset on the light and the tone mapping come back (debanding
+  stays off), and the lamps with them, so its nights cost more than its days; by how much on such
+  a computer is not measured, and there is no lower preset. The change from flat to lit is one
+  step, at sunset.
+- **What feeds the lamps (`lamp_supply.rs`).** La Piera's lamps follow her engine, by a model of
+  her dynamo and its regulator, a tired battery and the wires. The dynamo is joined to the battery
+  at every speed. At idle it makes less than the battery holds and takes current from it: the
+  lamps are a little under half as bright as at 3,000 rpm, and yellower. From some 1,100 rpm it
+  gives. One part is left out by choice: a real car of this kind has a cut-out relay, which joins
+  the dynamo at one voltage and parts it once enough current flows back. The light beats in two
+  ways. The ignition coil draws its current before each firing through contacts it shares with the
+  lamps. And the crank turns faster after each firing and slower in the next compression, by the
+  energy of its strokes (the gas by a power law, the inlet's pressure from the load); the dynamo's
+  voltage goes with it. A sound battery takes most of that second beat in, and out of gear, where
+  the engine works little, it is small. The filaments' heat (0.07 s for a headlamp) lets a part of
+  both through, more in the small tail lamps. **The beat's size is set by eye**: her file shows it
+  ten times as large as calculated (`look`), since the calculated one is hardly visible. At 900
+  rpm out of gear it moves the lit road by 7.7 of the screen's 255 steps, a lit wall by 12 and the
+  tail lamps' glass by 43; the calculated size is 1.0, 1.5 and 4.6. Its rhythm and the headlamps'
+  mean light stay the calculated ones; the small tail lamps come out a few percent brighter (4 %
+  at 900 rpm, calculated). Each picture has the light's mean over its time, so that no beat too
+  fast for the pictures shows as a slow one; for the same reason the beat goes back to its
+  calculated size between 0.55 and 0.7 firings a picture (from some 2,000 rpm at 60 pictures a
+  second, 1,000 at 30). The engine is read and nothing goes back to it. The dynamo's voltage at
+  1,100 rpm, its current and its regulator's voltage are a workshop manual's of such cars; the
+  speed at which its field dies, the battery, the contacts, the resistances, the field's delay,
+  the belt's inertia and the filament's time are estimates
+  (`models/cars/piera/build/006-people.py` names each). The other cars say nothing of it: their
+  lamps are always the same.
+- **Limits.** The moon does not move, and there are no stars, clouds or street lamps. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
   detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
   the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the
@@ -3188,7 +3260,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   0.4 ms, half the resolution almost nothing: with all of them off the processor is the
   limit again (main thread 9 ms). The owner's decision (2026-12-19): `low` on the
   desktop is the painted sky, no tone mapping or debanding, and flat lighting
-  (`world::flat_light`: every lit opaque material drawn unlit in its own colour; the
+  (`world::flat_light`: by day every lit opaque material drawn unlit in its own colour; the
   see-through ones (glass, smoke, prints, a translucent body), which take their tint from
   the light, stay lit; no brightness factor:
   the flat colours sit well against the painted sky in the pictures). The web and iPad

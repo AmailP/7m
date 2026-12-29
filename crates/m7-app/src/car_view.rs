@@ -637,7 +637,7 @@ pub fn spawn_kind(
 }
 
 /// The steering wheel's turn from the middle to the lock [deg]: half its turns lock to lock.
-fn lock_deg(car: &SimCar) -> f32 {
+pub(crate) fn lock_deg(car: &SimCar) -> f32 {
     (car.kind.wheel_turn_deg(car.car.params()) * 0.5) as f32
 }
 

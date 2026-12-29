@@ -277,6 +277,50 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   index's first, by the cells' numbers: Sicily before the Busa); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in.
 
+### The course map
+
+`course_map.rs` (the mode, the camera, the notes), `course_map/draw.rs` (what is drawn,
+flat on the picture from projected world points), `course_map/goto.rs` (the names G finds)
+and `course_map/text.rs` (the notes' text, written and read back). The manual's "The course
+map" says what a player sees.
+
+- `7m --course-map [KM[,HEIGHT]]` opens the map once the scene is up, the camera HEIGHT
+  metres (120) over the course at KM and as far behind it; without KM at the car's place
+  along the course, or the start. With `--screenshot` the picture is of the map, taken
+  once the ground round the camera is drawn:
+  `M7_SNAPSHOT_AT_FRAME=999999 7m --scene world --course-map 24.1,600 --size 1600x900 --screenshot map.png`.
+- `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops a note on the course at
+  each distance, as a click there would (the same ray, from a steeper view; the same
+  writing; the text `(pin)` drops a bare pin, as a gamepad does), waits for the ground under
+  each (20 s at most) and, with `--screenshot`, ends the run when the set and its pictures
+  are in `$M7_HOME/7m-notes`. Whatever went wrong (a distance beyond the course's end,
+  ground not read, a note more than 3 m from the point asked for, a file not written) is a
+  `problem:` line of the set and a warning in the log, and the run's exit code is 1. So it
+  is when the map cannot open within 60 s because something else holds the game (the globe).
+  A value that is not `KM,text;KM,text` stops 7m before anything opens, exit status 2. The
+  first note waits 15 s for the sky's light meter, which opens from the dark at the start.
+  `course_map::text::read_set` reads a set's text back (course, kilometres, metres off, way,
+  street, latitude and longitude, text, and what its `picture:` line says): a session acts
+  on a note from its `.txt` alone. The text and each picture are written beside the old file
+  and put in its place whole, so a run ended at any moment leaves a set that is true: a note
+  whose picture is missing or older than its pins has a `picture:` line
+  (`text::Taken::late`). One ended in the middle of a save can leave a
+  `shot-STAMP….part.png` or a `shot-STAMP.txt.part`: no text names them, the game neither
+  reads nor deletes those of earlier visits, and they can be thrown away.
+- The map is the first holder of the view place (`view_place::ViewPlace`,
+  `docs/architecture.md`): the ground, the picture and the render origin follow its
+  camera, and the car's ground is kept for leaving. The cones of the ground read stand round
+  the camera too (`Sim::stand_cones`), the route's hint cones as an accepted run has them
+  (`course_run::look_at`); they are taken in again on leaving.
+- Its keys are functions of the table that act in the map's own mode (`When::map`), bound
+  in `assets/controls/keyboard.json` under `fixed`; `course_map` itself is a key of the
+  layouts and can be changed in the drawer. The gamepad's are `input::MAP_PAD`, beside the
+  driving map `PAD_MAP`, and listed under it in the Controller tab. A hidden run takes no
+  keys or mouse while the map is open: the scripted notes and the option are how it is
+  driven there.
+- The course comes from `road_course::here` (`Resolved`): nothing in the map names a
+  course or a place.
+
 ### The world scene's globe
 
 The globe over the game
@@ -384,6 +428,11 @@ flags are read from the cars' descriptors; a test fails for any `"--name"` the c
 that is not in the list. Options are written in full with the value after a space
 (`--car piera`).
 
+A run of the game ends with the exit status of what ended it: 0, or 1 for a picture that
+was not captured (`--screenshot`, `--shots`) or a scripted note of the course map not kept,
+or 2 for `--bench` over its budget. `--selftest` and the other tools that open no window
+end by themselves: 0 when they pass, 1 when they do not.
+
 A wrong command line stops 7m before anything opens, with one line on standard error
 naming the problem and the valid choices, and exit status 2: an unknown option (with the
 nearest name, `did you mean --car?`), a missing value, a value that is not one of the
@@ -415,13 +464,15 @@ macOS may add when Finder opens the app, is ignored.
 | `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The quality's pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
-| `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |
+| `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it, as it does the lamps, and puts both in its `command:` line |
+| `--lights off\|low\|high` | the car's lamps at the start (default: off; see [the guide](manual.md#lights)) |
+| `--signal left\|right` | the car's turn signal on at the start |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
-| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
+| `--bench [S]` | frame-rate measurement, then exit (at the clock's hour: give `--time 12:00` to compare two runs, since a night draws more, on `low` above all); with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the boxes, flags and course stand where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--watch-challenges` | read your copies of the list of challenges and of the challenges' files (`challenges/list.json`, `coast.json`, `circuit.json` and `yard.json` in the data folder) again whenever they change: the boxes, flags, boards and courses stand where the files now put them. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
@@ -464,7 +515,8 @@ Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run
 ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
-(the quality levels' settings from this file instead of the built-in one, below).
+(the quality levels' settings from this file instead of the built-in one, below),
+`M7_LAMPS=FILE` (the same for the cars' lamps).
 
 ### The quality levels' settings
 
@@ -489,6 +541,63 @@ For example, `"casts": { "trees": 60, ... }` under `high`'s `real` shadows lets 
 trees within 60 m of the camera cast. The distance is to the piece of the scene they stand in: 64 m
 square near the car on a level with a `near`, 256 m on the others, where trees farther off in
 the camera's own piece still cast.
+
+### The cars' lamps
+
+Each car's model file says where its lamps are, where they point and how they shine: places
+without faces, `light_head`, `light_rear`, `light_turn_front` and `light_turn_rear`, on the car's
+left or in its middle (the game sets the right one opposite; `light_head_2` is a second pair).
+A lamp stands at its glass, a piece of the body in the material `lamp`, `red` or `amber`, and
+lights along its node's own forwards. `say_lamps` in `models/shared/game.py` writes them, and a
+new car brings its lights with its file.
+
+A headlamp's light is a file of [`assets/beams/`](../assets/beams), which the car's file names:
+candela by angle, for the low and the high beam, on angles of the file's own. With `--models DIR`,
+`DIR/beams/NAME.json` is read beside the game's.
+
+| Beam | What it is | Cars |
+| --- | --- | --- |
+| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa |
+| `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
+| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, il Bus |
+| `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio |
+
+Each file says in words where its figures come from and what is assumed.
+
+[`assets/lamps.json`](../assets/lamps.json), built into the game, has the rest; `M7_LAMPS=FILE`
+tries another file. A mistake in it is named with its line and field, one in a car's file with
+its node and field. Angles are in degrees, strengths in candela, reaches in metres, colours linear.
+
+| Under | Says |
+| --- | --- |
+| `car` | what a car is taken to say where its file says nothing: the same names, the same fields |
+| `reach` | how far the game follows the `low` and the `high` beam |
+| `eye` | how many times stronger than it is the high beam is drawn at night (an assumption, not the lamp's) |
+| `glow` | the lit faces' colours, as drawn |
+| `brake` | the brake pedal's travel that lights the stop lamps |
+| `stalk` | the steering wheel's turn that sets the turn signal's self-cancelling and lets it go |
+
+A lamp's custom properties:
+
+| Property | On | Says |
+| --- | --- | --- |
+| `m7_low`, `m7_high` | `light_head` | `beam`, the file's name, and `strength`, how many times stronger than it the lamp is |
+| `m7_tail`, `m7_stop` | `light_rear` | `cd`, the peak; `colour`; `cones`, each with its `share` of the peak, `reach`, the half `angles` (full inside the first, dark outside the second), `dip` and outward `splay` from where the lamp points, and whether it casts `shadows` |
+| `m7_turn` | `light_turn_front`, `light_turn_rear` | the same |
+| `m7_flash` | `light_turn_front` | flashes `per_minute` and the `lit` share, for all the car's turn signals |
+| `m7_supply` | `light_head` | what feeds all the car's lamps, so that their light follows the engine: the generator and its regulator, the battery, the wires, the ignition coil and, in `crank`, what makes the engine's speed swing within a turn. Every figure is to be there; only `crank` may be left out, and in it `look`, how many times its calculated size the beat is shown, set by eye (`say_supply` in `models/shared/game.py` names them with their units); a car without it has lamps that are always the same. La Piera has it |
+
+Where the figures come from: the red and amber lamps' candela and the flashes are inside the UN
+rules' limits (`say_lamps` names them). Estimates of ours, from no source: the red and amber
+lamps' cones (share, angles, dip, reach), their colours, the lit faces' colours, the brake pedal's
+travel, the stalk's angles, and how far the game follows a headlamp's beam. `eye` says its own.
+
+`cargo test -p m7-app a_lamp_gives_what_its_table_says -- --ignored` runs the beams' shader lines
+on the graphics card and compares them with the tables.
+
+The game sorts the lights into the camera's clusters on the processor, on every system
+(`sort_lights_on_the_processor`): the engine's way on the graphics card sizes its lists by a
+number read back from the card, without a limit, and one wrong number ends the game.
 
 ## Live tuning with an MCP client
 
@@ -843,7 +952,7 @@ and checked by `controls/bindings.rs`:
 | `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `controls/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
 | `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
 | `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F11"`) |
-| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function |
+| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `globe` and `course_map` have no key: a browser keeps Cmd-G and Cmd-F |
 
 A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
 or Ctrl-R), and is another key than the one without. A file is refused, with its line and field,
@@ -1051,6 +1160,7 @@ Car conventions:
 | `seat_driver`, `seat_passenger`, ... (`seat_` and a word) | driven; `seat_driver` in every car's file, the others where the file has them | a marker: where a [figure](#figures) sits, its hip point, turned as its trunk leans |
 | `foot_l`, `foot_r`; for another seat `foot_l_passenger`, ... | the same | a marker: where that figure's soles rest |
 | `hand_l`, `hand_r`; for another seat `hand_l_passenger`, ... | the same | a marker: where its hands hold, with the wheel straight. The driver's hang on `steering_wheel` |
+| `light_head`, `light_rear`, `light_turn_front`, `light_turn_rear` | driven; where one is missing, the game's lamp at the largest glass of its kind | a place without faces at a lamp's glass, pointing where it lights; its extras say how |
 | `rod_shaft`, ... (`rod_` and a word) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 
 A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the bus's cabin).
@@ -1143,6 +1253,7 @@ file with the daylight in its colours would have it twice.
 | `m7_tied_to` | a `rod_` node | the node the rod is tied to: `axle_rear` |
 | `m7_tied_at` | a `rod_` node | the rod's end in that node's own frame, in the file's axes [m] |
 | `m7_radius` | a `rod_` node | the rod's radius [m] |
+| `m7_low`, `m7_high`, `m7_tail`, `m7_stop`, `m7_turn`, `m7_flash`, `m7_supply` | a `light_` node | the lamp's light ([the cars' lamps](#the-cars-lamps)) |
 | `m7_springs_hidden` | the root of a driven car | the wheels whose springs the game draws no rod for, a space between them: `wheel_fl wheel_fr` (la Paciosa's front struts, inside the wings) |
 | `m7_figure`, `m7_outfit` | a `seat_` marker | who sits there: the figure's file without `.glb`, and its outfit. Without them the first of each in name order |
 | `m7_parent` | a hand's marker on the root | `steering_wheel`: it goes round with it |
@@ -1423,11 +1534,12 @@ to the same figure, and hers to 9,000 (`model_files`). Besides:
 | one roughness on a node, within 0.001: the game draws a node with one material | `node "body" has materials of 2 roughnesses (0.50, 0.90): the game draws a node with one` |
 | one roughness for all of the glass | `the glass nodes have roughnesses from 0.12 to 0.77: the game draws all the glass with one` |
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
-| no faces on `camera_forward`, `camera_back` or a rod's node | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
+| no faces on `camera_forward`, `camera_back`, a rod's node or a lamp's place | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
 | a lever with a gate: `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1 | `node "gear_lever" has no `m7_gate_deg`: give the node ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
 | a needle with a scale: two values, the first 0 (the HUD's dials start there) and the second the larger, and two angles 1 to 360 degrees apart | `node "needle_speed": `m7_dial_values` is to be the two values at the ends of its dial (km/h or rpm); it is not there`; `... starts at 20: a dial is to start at 0, as the HUD's dial of the same car does` |
 | a shift lamp with its place under the limiter, 0 to 2800 rpm (an assumption, to find a lamp that says the engine speed itself) | `node "shift_lamp_2": `m7_lit_below_limiter` is to be the lamp's distance below the limiter in rpm; it is not there`; `... is to be from 0 to 2800 rpm; it is 6050` |
 | a rod tied to a node of the file, with its end there and a radius of at most 0.112 m | `node "rod_shaft": `m7_tied_to` is to name the part of the file that the rod is tied to (axle_rear); it is "axle"` |
+| a lamp's place at its glass, and a light the game can read: a beam there is, figures in their range, no unknown field | `node "light_head": no glass of the body in `lamp` within 0.1 m of it`; `node "light_head": `m7_low.beam` should be one of the beams halogen-1985, halogen-2000, tungsten-1960, tungsten-1985, is "x"` |
 | glass of one kind: one opacity, one `m7_see_through`, seen from one side or from both | `the materials "glass" and "glass_r77" are of glass of two kinds ...` |
 | the wheels of `m7_springs_hidden` | `the root's `m7_springs_hidden` is to name wheels, a space between them (wheel_fl, wheel_fr, wheel_rl, wheel_rr); it is "front"` |
 | a place for the driver | `no node "seat_driver": a driven car's file says where its driver sits (a node without faces, see models/README.md)` |
@@ -1714,25 +1826,61 @@ challenge is baked into a scene: an entry's box and flag stand only where its co
 built on the ground (`course_run::built`, the courses the run reads; an entry with no
 course file has none), drawn by one path on every ground (`world::spawn_start`): on the
 lot and its deck at sea the loop's and the yard's box stands where the list's `start`
-puts it, of the size its course gives (`Course::start_box`, until `circuit.json` and
-`yard.json` carry it), and the coast run's where its file's `box` does. The
-coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
+puts it, of the size its file gives (`circuit.json`, `yard.json`), and the coast run's
+where its file's `box` does. Every
+run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
 read instead at the next launch; a copy that does not read is named in the log with its
 line and field, and the game's own list is used. With `7m --watch-challenges` the game
-reads the copies of the list and of `coast.json` again a second after they are saved
-(`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
+reads the copies of the list and of the challenges' files again a second after they are
+saved (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
 is checked against the ground the car is on, and the painted
-boxes, the flags and the course's marks move to where the files now put them. The boxes of the Scrub Loop and the Test Yard, on the lot and on its deck in the
-bricks, keep the place they were drawn at until the next launch. What is
+boxes, the flags and the course's marks move to where the files now put them; a lot file
+is checked against its ground (`challenge_file::reload_lot`) and the lot's starts are
+drawn again, on the lot and on its deck in the bricks (`world::redraw_lot_starts`). What is
 built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
-save. A coast run under way is not changed: the change waits until it is over. The list
+save. A timed run under way is not changed: the change waits until it is over. The list
 is also read by the globe (a ring at every challenge whose run the side shown holds) and the records
-pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
-their starts from their courses in code; a test checks their entries against them.
+pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does).
+
+## The Scrub Loop's and the Test Yard's files
+
+The lot's two courses are data files, `assets/challenges/circuit.json` and `yard.json`,
+built into the game, in the shape every challenge file has (`challenge_file.rs`) on the
+lot's frame (`"frame": "lot"`): a point is the lot's metres and a way a car's yaw
+(`yaw_rad`), written so that it reads back to the bit. Each gives the name and the
+readout's words (the readout and the cards still take theirs from the table of timed
+places, `challenges.rs`), the bounds, the start box (its middle, turn and size), its line and the
+gate's posts, the START board, the checkpoints in order (a gate, a ring, a figure of
+eight, a stop box or line, a parking bay, with the lines that judge a shortcut: `entry`,
+`near`, `alt`, `alt_near`; checkpoints of one name in a row are one station), the
+finish, the cones, the restart key's home, the `--at` points (`starts`), the R key's
+ways (`r_ways`), how their ground is judged (`lie`) and anything more R keeps clear of
+(`keep_clear`). The code keeps what judges a run (`courses::Run` and the check kinds).
+
+What is the ground's comes from the ground (`courses::place_ground`): an R way named by a
+key the ground has (the loop's `A` and `trial`) is the ground's own centre line, and
+points given with it must be those to a millimetre; a way the ground lacks (the yard's,
+round its tasks) carries its points and the step its spots are taken at (`every_m`). The
+loop's trees and stones and the yard's parked cars, which R keeps clear of, are the
+ground's too, which is code, on the lot and on its deck in the bricks.
+
+A copy in the user's folder (`challenges/circuit.json`, `challenges/yard.json`) is read
+before the built-in one; a copy that does not read, gives a way its ground does not fit,
+moves the gate's posts off the ones standing, or has no START board on the box's far edge
+is named in the log and the game's own file is used. With `--watch-challenges` a
+saved copy moves the box (its paint and the START word before it with it), the board,
+the lines, the home and R's spots a second later; the yard's and the loop's own ground
+paint stays, being the ground's. The
+lot's cones are part of its physics and are placed once a launch: a copy that moves, adds
+or takes away a cone is refused, and its `--at` points are taken at the next launch.
+`challenge_file::tests::the_lot_files_agree_with_their_ground` checks the game's own files
+against the ground drawn in code (the loop's gates and posts, the yard's tasks, cones and
+box), and the lot's hashes (`lot_guard_tests`) that the courses are the ones driven
+before.
 
 ## The coast road's timed run
 
@@ -1740,7 +1888,7 @@ The course is a data file, `assets/challenges/coast.json`, built into the game. 
 is the one every challenge file has (`crates/m7-app/src/challenge_file.rs`, the design
 note `docs/superpowers/specs/2026-12-21-challenge-files-design.md`): its type and rules,
 the start box, the start line and its gate's posts, the START board, the route as legs
-(the climb, the coast road), each with its streets' OpenStreetMap way numbers and its
+(out of Castel di Tusa, the coast road), each with its streets' OpenStreetMap way numbers and its
 centre line, the ways in to the finish, the splits as checkpoints (a gate line each), the
 finish, the towns, and the route hint's cones. Every point is a latitude and longitude
 (8 decimals, about a millimetre). When the scene loads the game puts the file on the
@@ -1766,6 +1914,19 @@ centre line, within a metre. The course's version is a fingerprint of the file's
 names an earlier version that drives the same course (with the file's version it was
 written for), so times saved under it stay current while the file is as written.
 
+`M7_COURSE=draft.json` has the brick tests read a draft of the course in place of the game's file. Drafts are kept in
+`assets/challenges/drafts/`, which the game does not read; when one is taken over it becomes `coast.json` without a
+`same_as` (it is another course: old times are not its), and the length and the words in
+`list.json` change with it. Two more, run by name, help to make one:
+`a_script_drives_the_whole_run_and_touches_no_cone` drives the course with the car's physics and the cones out (seven
+minutes; `M7_FROM=24000` starts there and `M7_TO=24300` ends there, in metres; `M7_CAR=camoscio` takes that car, its
+4x4 lever in, which gets out of the box by itself: `M7_FROM=0`; `M7_WAY=1` goes into the town by the second way), and
+`write_the_ground_round_places` writes the ground round places as JSON (`M7_ROUND`, `M7_OUT`; map data, so it stays
+out of the repository) for `tools/cone-rows.py`. That script reads a notes file of the course map and proposes a row
+of cones for each side street with a "pins" note: straight, from edge to edge, 1.8 m apart at most. A note whose
+street it cannot tell is named, with the reason; `--street` and `--also` say which street is meant. The steps are at
+the head of the script.
+
 A rebake from the same map data needs no new
 file: a line that does not reach across its street on the bricks is refused as the file is read, and named in the log.
 Only new map data (way numbers that
@@ -1779,7 +1940,7 @@ cargo test --release -p m7-app road_course -- --nocapture
 ```
 
 The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
-(the file's `cones`: a row across each side road meeting the route, out only while a
+(the file's `cones`: rows across the side roads meeting the run, out only while a
 run's clock is going, `Sim::hint_cones`) come from the same file. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
 The log has one `timed run:` line for the start, each split, the finish (with its verdict)
 and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the

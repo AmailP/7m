@@ -987,6 +987,25 @@ mod tests {
             (F::GlobeNextArea, &[K::Home]),
             (F::GlobeDrive, &[K::Enter, K::NumpadEnter]),
             (F::GlobeSource, &[K::Space]),
+            (F::MapForward, &[K::KeyW]),
+            (F::MapBack, &[K::KeyS]),
+            (F::MapLeft, &[K::KeyA]),
+            (F::MapRight, &[K::KeyD]),
+            (F::MapUp, &[K::KeyE]),
+            (F::MapDown, &[K::KeyQ]),
+            (F::MapTurnLeft, &[K::ArrowLeft]),
+            (F::MapTurnRight, &[K::ArrowRight]),
+            (F::MapPitchUp, &[K::ArrowUp]),
+            (F::MapPitchDown, &[K::ArrowDown]),
+            (F::MapRollLeft, &[K::KeyZ]),
+            (F::MapRollRight, &[K::KeyC]),
+            (F::MapLevel, &[K::KeyX]),
+            (F::MapFast, &[K::ShiftLeft, K::ShiftRight]),
+            (F::MapPrevLine, &[K::BracketLeft]),
+            (F::MapNextLine, &[K::BracketRight]),
+            (F::MapFirst, &[K::Home]),
+            (F::MapLast, &[K::End]),
+            (F::MapGoTo, &[K::KeyG]),
         ];
         const RAISE: &str = "a key became the game's: count the revision up";
         for text in [KEYBOARD.text, KEYBOARD_FIXTURE] {
@@ -996,7 +1015,7 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(3), &["F4-F11", "F13-F35"][..]),
+                (&json!(4), &["F4-F11", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
@@ -1025,6 +1044,9 @@ mod tests {
             (F::Neutral, one(K::KeyN), None),
             (F::Engine, one(K::KeyL), None),
             (F::CarControl, one(K::KeyX), one(K::KeyJ)),
+            (F::Lights, one(K::KeyF), None),
+            (F::SignalLeft, one(K::Comma), None),
+            (F::SignalRight, one(K::Period), None),
             (F::InputAids, one(K::KeyT), None),
             (F::Car, one(K::KeyO), None),
             (F::StartRun, one(K::KeyY), None),
@@ -1037,6 +1059,7 @@ mod tests {
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
             (F::Minimap, one(K::KeyU), None),
+            (F::CourseMap, Some(Bind::cmd(K::KeyF)), None),
             (F::Pause, one(K::KeyP), None),
             (F::Screenshot, one(K::KeyI), None),
         ];
@@ -1053,8 +1076,8 @@ mod tests {
                         (Some(_), F::RestartRun) => one(K::Enter),
                         _ => second,
                     };
-                    // (The browser keeps Cmd-G: there is no globe there.)
-                    let first = first.filter(|_| variant.is_none() || f != F::Globe);
+                    // (A browser keeps Cmd-G and Cmd-F: there the drawer opens the course map, the touch menu the globe.)
+                    let first = first.filter(|_| variant.is_none() || !matches!(f, F::Globe | F::CourseMap));
                     assert_eq!((arrows.key(f), letters.key(f)), (first, second), "{f:?}");
                 }
             }

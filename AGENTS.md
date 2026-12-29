@@ -87,7 +87,15 @@ When asked to look for comments or notes, list that folder newest first, read th
 and look at the `-pins.png` of every set newer than the last one handled. A note is
 anchored to its pin: work out which part is under the pixel before answering, and say what
 you took it to mean. The `.txt` carries a `--shots` line that re-renders the same view, to
-check a fix from the same spot. Never edit or delete the owner's notes. Comments may also
+check a fix from the same spot. A set whose `.txt` begins `kind: course map` was taken on
+the course map (Cmd-F): a note with words has a picture of its own
+(`shot-DATE-TIME-note-N.png`), bare pins (`(pin)`) share pictures
+(`shot-DATE-TIME-pins-N.png`), and the note's `view` line names its picture. A `picture:`
+line says that the picture is not taken yet or out of date (`taken before pins 4 to 9 came
+in`); without one it is as the note is. For each note there is a `place` line (course,
+kilometres along it, metres off, the way it is nearest to, street, latitude and longitude),
+that `view` line with a `--shots` line, and a `building` line when the ray passed through a
+house on its way to the ground. Never edit or delete the owner's notes. Comments may also
 be on GitHub (pull requests and issues of the repository).
 
 ## Running and checking
@@ -194,8 +202,8 @@ tests first and follow them.
      can move them.
    - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
      how clear the glass is, the rods tied to the axle, the cabin's light, the springs that do not
-     show ("What a car says to the game" in `models/README.md`, written with
-     `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
+     show, its lamps' places and beams (`say_lamps`) ("What a car says to the game" in
+     `models/README.md`, written with `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
      place", same page); the figure that sits there is one file, shared by every car.
      `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
      written by hand: add the new car to it.
@@ -277,19 +285,23 @@ entry and its course; none of them is edited for a new challenge.
      `missed`, what is missed whole, one and more ("NO TIME: 1 CHALLENGE MISSED");
      `armed`, the readout's words once the run is started and the clock waits.
    - `lot: Some(Challenge { .. })` for a challenge on the lot's ground: `area` (its
-     ground), `course` (its `Course` from the cone offset it is given; the lot takes
-     its cones from it), `starts` (its `--at` points, the key first, then
-     `<key>-<part>`), `board` (the START board's x on the start box's far edge and its
-     turn). A scene's run (the coast road) has `lot: None` and builds its course when
-     the scene loads.
-2. **Its course** (`courses::Course`, built by a `Course::<name>` beside `Course::yard`
-   and `Course::circuit`): what the run does comes from it, not from the place. `laps`
-   (the last step is the line, the next lap starts there, lap cards and a visit's
-   summary) or one finish (a finish card); `start`: `Start::Line` (the clock starts at
-   the line) or `Start::Box` (leaving the box); `steps` and `stations` (the checks of
-   `test_yard::Check`, in order, each station's `near` line for a shortcut); `cones`;
-   `home` (where the restart key puts the car: in the start box, facing out); `spots`,
-   `ways`, `obstacles` and `lie` (where R may put the car). Penalties are the same
+     ground), and `course`, `starts` and `board`, which read its file
+     (`challenges::lot_course`, `challenge_file::lot`, `challenges::lot_board`). A
+     scene's run (the coast road) has `lot: None` and builds its course when the scene
+     loads.
+2. **Its file** (`assets/challenges/<key>.json`, built in by `challenge_file::built_in`,
+   frame `lot`, and its entry in `list.json`): the course is data, read into a
+   `courses::Course` (`challenge_file::Challenge::course`); what the run does comes from
+   it, not from the place. Its rules give `laps` (the last step is the line, the next lap
+   starts there, lap cards and a visit's summary) or one finish (a finish card), and the
+   start by the line or by leaving the box; its checkpoints the checks of
+   `test_yard::Check`, in order, with the lines that judge a shortcut (`entry`, `near`,
+   `alt`); `cones`; `home` (where the restart key puts the car: in the start box, facing
+   out); `starts` (its `--at` points, the key first, then `<key>-<part>`); `r_ways`,
+   `lie` and `keep_clear` (where R may put the car). What is the ground's comes from the
+   ground, `courses::place_ground`: R's ways by key and what stands on the land. The
+   loop's and the yard's files are the models ("The Scrub Loop's and the Test Yard's
+   files" in `docs/developing.md`). Penalties are the same
    everywhere (`courses::CONE_S`, `MISSED_S`, `OVER_S`, `RESET_S`); a check kind that
    does not exist yet is a new variant of `Check` (defined in `test_yard.rs`), judged in
    `courses::Run::update` with its test in `courses.rs`.

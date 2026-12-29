@@ -75,12 +75,18 @@ fn at_words(p: [f64; 2], yaw: f64) -> String {
     format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees())
 }
 
+/// Where a listed place is (x, z), in the metres of the area that holds it.
+pub fn place_at(w: &crate::world_store::World, p: &Place) -> [f64; 2] {
+    let frame = w.area_of(p.brick).map_or(w.frame, |a| a.frame);
+    frame.local_of(s2cell::xyz_of_latlon(p.at[0], p.at[1]))
+}
+
 /// `--at`'s words for a listed place, in the metres of the area that holds it: exactly there
 /// with its heading, else on the nearest road that leads through (`start_road`).
 pub fn place_words(w: &crate::world_store::World, p: &Place) -> String {
     let frame = w.area_of(p.brick).map_or(w.frame, |a| a.frame);
     let to_local = |la: f64, lo: f64| frame.local_of(s2cell::xyz_of_latlon(la, lo));
-    let q = to_local(p.at[0], p.at[1]);
+    let q = place_at(w, p);
     match p.heading_deg {
         Some(deg) => at_words(q, crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], deg)),
         None => format!("{:.3},{:.3},through", q[0], q[1]),

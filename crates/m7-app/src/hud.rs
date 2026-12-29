@@ -349,6 +349,9 @@ const MCP_PAD: f32 = 2.0;
 #[cfg_attr(not(test), allow(dead_code))]
 const LINE: f32 = 1.2;
 
+/// Between the two dials, and from them to the dash's column [px].
+const DIAL_GAP: f32 = 10.0;
+
 /// The height of the bottom corner panels that hold dials (speedometer and rev counter
 /// left, clock and inclinometer right) [px]. The pedals' panel between them is lower.
 pub(crate) const DIAL_PANEL_H: f32 = DIAL + 2.0 * PANEL_PAD;
@@ -493,7 +496,7 @@ fn spawn_dial_panel(
                 left: px(MARGIN),
                 bottom: px(MARGIN),
                 padding: UiRect::all(px(PANEL_PAD)),
-                column_gap: px(10),
+                column_gap: px(DIAL_GAP),
                 align_items: AlignItems::Center,
                 border_radius: BorderRadius::all(px(12)),
                 ..default()
@@ -506,7 +509,7 @@ fn spawn_dial_panel(
         .with_children(|p| {
             p.spawn((
                 Node {
-                    column_gap: px(10),
+                    column_gap: px(DIAL_GAP),
                     align_items: AlignItems::Center,
                     ..default()
                 },
@@ -515,6 +518,7 @@ fn spawn_dial_panel(
             ))
             .with_children(|p| spawn_dials(p, &dials, view));
             crate::dash::spawn(p, dash, view);
+            crate::dash::spawn_between(p, dash, view, PANEL_PAD, 2.0 * DIAL + DIAL_GAP);
         });
 }
 
