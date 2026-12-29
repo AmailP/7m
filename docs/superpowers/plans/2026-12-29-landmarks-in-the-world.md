@@ -62,6 +62,17 @@ Nothing is asked of a set before a brick needs it, as over an address each file 
   the store's pauses, as any object of the brick; one that is not there, or has a fault, is left out
   for the run and said, and the map's thing stays.
 
+## What came out otherwise in change A
+
+- Arco's files were moved by #191, in the owner's layout: a model lies in the `models/` of the part its place's file is in, and
+  the `.ron` keeps its `trees`, `ground` and `faces`, which the log says are not used yet. So the table under "What happens to
+  the drafts" was not carried out, and nothing in `models/build.sh` changed.
+- A shape is one line up to 40 cm thick, not 20: eight tables cost a step 372 µs, and 104 so.
+- A model that does not answer is waited for 10 s, not 20.
+- Arco's ring and keep need no `plan`: only low bushes stand in them.
+- The help card shows the credits of `overrides/` (finding 8).
+- A piece whose ground is not known stays, and a landmark whose foot has no ground takes nothing away (the review).
+
 ## Findings: where the note cannot be built as written, or says too little
 
 Read in the code, nothing run. The first five need the user's and the owner's eye.

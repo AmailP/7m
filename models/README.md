@@ -95,8 +95,8 @@ The root is named by the key. Each child mesh is relative to its own foot, with 
 material is not read. A part's property `m7_lighter` names the node drawn in its place from far, which
 stands where the part stands and has no solid shape of its own. No part may have the key's own
 name, which is the root's: a landmark of one part still names the part for what it is (`tower`,
-and in it `walls`). `landmark_models` reads such a file; the running game does not call it yet,
-and compiles none in. It takes from a surface its colour, its normals (so a bend shaded smooth stays
+and in it `walls`). `landmark_models` reads such a file from a set's `overrides/`; the game
+compiles none in. It takes from a surface its colour, its normals (so a bend shaded smooth stays
 smooth) and whether its material is seen from both sides, but not its roughness. It refuses, each by
 its name: a part of more than 3,000 triangles, a model whose parts have more than 6,000 together, a
 lighter version with no fewer triangles than its part, a node without a name, and any property

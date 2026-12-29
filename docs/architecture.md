@@ -69,7 +69,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
-| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it takes the models of trees alone, and draws the cypress | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
+| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws the cypress from its model, and the landmarks, which a car hits too | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
@@ -86,9 +86,9 @@ assets/overrides/ --> m7-overrides put --> overrides/ --> the game (world_fetch,
 It has three parts, `osm/`, `open/` and `ours/`, one for each group of licences, so that no file mixes two. Nothing
 is baked: the game reads the source files themselves, and reads them again when they change in a folder on this disk.
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
-listed; the names, the lists and the checks are `m7_scene::overrides`. The folder holds the landmarks'
-models and places' files too, but so far the game takes from it the models of the kinds of tree alone, and there is one,
-`ours/models/cypress.glb`. A set without the folder is whole and is drawn from code. No baker names the folder and no
+listed; the names, the lists and the checks are `m7_scene::overrides`. The game takes from it the models of the kinds of
+tree, of which there is one, `ours/models/cypress.glb`, and the landmarks: their models, the places' files that say where they stand,
+and in `osm/` what of the map goes for them. A place's trees, ground and faces are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
@@ -412,22 +412,29 @@ Points that hold the design together:
   shape in code. The lot and every picture that is not of a set's bricks never enter that scope. `overrides_watch` looks at
   the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
   its chunks anew. The bricks stay joined.
-- **Landmark sources do not feed the running game.** `models/build.sh` builds
+- **Landmark sources are no part of the program.** `models/build.sh` builds
   `models/landmarks/<key>/` into `assets/overrides/open/models/` (sized on a survey) or
   `assets/overrides/ours/models/` (our own work); the places' files lie beside `models/`. The
-  files are in no program: the tests read them from disk, and a set of bricks gets them with its `overrides/`. They are
+  files are in no program: the game reads them from a set's `overrides/`, the tests from disk. They are
   not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
   lie beside its place's file, their scripts with the landmark's sources.
-- **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
+- **What stands in a place is read by the brick that needs it.** `m7-scene`'s `placed` reads a place's
   file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
   model through the shared `models::read` into parts, the lighter version of each for far away
   and the upright shapes a car hits, any landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
   north read off a meridian there, and gives its triangles, with their normals and which are seen from
   both sides, and its obstacles: the sides of its shapes that are the part's outside, as
-  `Layout::road` takes a building's, and a thin shape as one line. Nothing calls the three: the join and the world
-  will, with the reading of a set's `overrides/`
-  ([the note](superpowers/specs/2026-12-28-overrides-design.md), stage 2).
+  `Layout::road` takes a building's, and a thin shape as one line.
+- **A landmark goes through the join, the world and a view of its own.** `overrides::Places` has the text files of a set,
+  read once, and each model when a brick within its reach asks for it. `landmarks::Region` says what of them concerns the bricks of
+  one level-5 cell. For a brick, `world_folders` first takes out of the map what `osm/<place>.json` names
+  (`m7_scene::taken`, `join::without`) where a solid shape stands within 20 m of it, so houses, walls, roads' edges and trees are laid out
+  as if it had never been there, and alike in the bricks beside it; the join then keeps the shapes' outlines and the place's `plan` clear of trees
+  (`Records::clear`). `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
+  `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws each part as
+  an entity while the chunk under its foot is shown: not in the bricks' pictures, which keep one normal a triangle. The two parts of the folder never name each
+  other: what goes for which landmark is worked out from where they lie ([the plan](superpowers/plans/2026-12-29-landmarks-in-the-world.md)).
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
   it and knows none by name, nor any car; a test reads the two sources for such names, and

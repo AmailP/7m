@@ -7,9 +7,10 @@ December): what he changed is marked "the owner's answer". Read on main 22d184c6
 
 **Built so far:** the models of the cypress (pull request #175) and of Arco's castle with its solid
 shapes (#176); its lighter versions, and the code that reads a place's file and a landmark's model and
-turns a part at its place into triangles and obstacles (#180). Nothing is drawn or hit from any of
-them yet: no set has an `overrides/`, and the game reads none. What was not looked at is listed under
-"Not checked".
+turns a part at its place into triangles and obstacles (#180, #181); the folder itself, read by the game,
+with the cypress drawn from it (stage 1); and of stage 2 Arco's castle seen from near, solid, in the place
+of what the map has there. What of stage 2 is still to come: a place edited while it is driven, a landmark seen
+from far, the coast's files in `osm/`. What was not looked at is listed under "Not checked".
 
 ## The aim
 
@@ -142,6 +143,18 @@ assets/overrides/
 
 ## What the game does with it
 
+**As built in stage 2** ([the plan](../plans/2026-12-29-landmarks-in-the-world.md), its findings 1 to 3), where this
+section says otherwise:
+
+- A landmark is not drawn with the brick: the bricks' pictures keep one normal a triangle and one culled
+  material. It has a view of its own, and comes and goes with the chunk under its foot.
+- The text files are read when the first brick needs them, a model when a brick within its reach is joined.
+- What goes for which landmark is a matter of where they lie: a building's point, and every point of a wall's line, within
+  20 m of a solid shape that stands (our choice). Where none does, the map's thing stays and the log says so.
+- The solid shapes' outlines are kept clear of trees and of houses made from the lidar, and the `plan` beside them:
+  the lidar sees the castle's walls, and with the map's houses gone nothing else would clear them.
+- A changed place or model is said in the log and read at the next start. Reading it again while the game runs is a change of its own.
+
 When a set's regions are opened, it reads the text files of the three parts and keeps what they say
 by the brick it reaches: a point by the cell that holds it, an area and a line by every cell they
 cross, as the bricks themselves are cut (`m7-cells/src/cut.rs`). A model is read when a brick that
@@ -207,9 +220,9 @@ properties `m7_*`):
   takes its outline seen from above, its foot and its top, as it takes a building's (my call). One less
   than 10 cm tall is refused. A part's solid shapes are placed with the part. A side that lies inside
   another shape of the part is no obstacle, over the heights that shape has; a shape 40 cm thick or
-  less is one line of its own thickness, so that a post is hit no wider than it is drawn. Owed
-  by stage 2's second part: what the obstacles cost a step of the physics; a scripted car scraped
-  along the long wall and along the ring; and the pieces of sides that lie under the ground, dropped.
+  less is one line of its own thickness, so that a post is hit no wider than it is drawn. Pieces of sides
+  that lie under the ground are dropped. What the obstacles cost, and how a car scrapes along them, is in
+  [design.md](../../design.md#landmarks-from-files).
 - **What it may weigh** (my call): 3,000 triangles a part, as a driven car's file, and 6,000 for its
   parts together. A lighter version has fewer triangles than its part.
 - **Nothing is lost without a word**: the normals and the two-sided surfaces are carried (a material's
