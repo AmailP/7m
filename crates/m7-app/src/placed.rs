@@ -260,7 +260,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn of_castle(name: &str) -> LandmarkPart {
+    pub(crate) fn of_castle(name: &str) -> LandmarkPart {
         let mut parts = castle().parts.into_iter();
         parts.find(|p| p.name == name).unwrap()
     }
