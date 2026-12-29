@@ -32,6 +32,8 @@ says which. The plan is in
 | the round tree | [`trees/round`](trees/round/README.md) |
 | the olive | [`trees/olive`](trees/olive/README.md) |
 | the umbrella pine | [`trees/umbrella-pine`](trees/umbrella-pine/README.md) |
+| the flowering broom | [`trees/broom`](trees/broom/README.md) |
+| the scrub | [`trees/scrub`](trees/scrub/README.md) |
 
 ## Card
 
@@ -129,7 +131,7 @@ says its tones in `m7_tones`, on `near` too: red, green and blue of one after th
 one its place gives it. Any other word `m7_...`, or one of these elsewhere, is refused. Its materials are `foliage_<key>`, whose colour the
 game shades from tree to tree, and, where the tree has one, `trunk`, which is the same in all; the game refuses a file
 with any other. A new tree is a new folder: the script finds the trees by their folders, and no other
-model's `built.txt` changes. `trees/tree.py` holds the round crown, the trunk and the export for the trees whose script reads it.
+model's `built.txt` changes. `trees/tree.py` holds the round crown, the trunk, the bush, the leaf and the export for the trees whose script reads it.
 The game draws every tree of that kind from the
 file where the scene bricks have it in their `overrides/` ("A kind of tree gets a model" in
 [docs/developing.md](../docs/developing.md)).
@@ -189,6 +191,8 @@ licence group, the models in its `models/`, the places' files beside that. From 
 | [`round`](trees/round/README.md) | the round tree | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`olive`](trees/olive/README.md) | the olive | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`umbrella-pine`](trees/umbrella-pine/README.md) | the umbrella pine | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`broom`](trees/broom/README.md) | the flowering broom | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`scrub`](trees/scrub/README.md) | the scrub | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 
 The licences and the credits: [`LICENCE.md`](LICENCE.md).
 

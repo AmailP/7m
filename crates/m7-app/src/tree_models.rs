@@ -7,7 +7,14 @@ use crate::models::{self, ModelFile, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
-pub(crate) const TREES: [&str; 4] = ["cypress", "round", "olive", "umbrella-pine"];
+pub(crate) const TREES: [&str; 6] = [
+    "cypress",
+    "round",
+    "olive",
+    "umbrella-pine",
+    "broom",
+    "scrub",
+];
 
 /// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
 pub(crate) const KINDS: [(&str, u8); 10] = [

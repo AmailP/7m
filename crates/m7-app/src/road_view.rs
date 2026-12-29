@@ -5719,6 +5719,42 @@ mod tree_model_tests {
         }
     }
 
+    /// Triangles about the tree's base, each with its normal, turned by `turn`.
+    fn triangles(b: &MeshBuilder, turn: f32) -> Vec<([Vec3; 3], Vec3)> {
+        let (turn, base) = (Quat::from_rotation_y(turn), Vec3::new(12.0, 3.0, -6.0));
+        let at = |p: &[f32; 3]| turn * (Vec3::from(*p) - base);
+        let all = b.pos.chunks_exact(3).zip(b.nor.chunks_exact(3));
+        all.map(|(t, n)| ([at(&t[0]), at(&t[1]), at(&t[2])], turn * Vec3::from(n[0]))).collect()
+    }
+
+    /// The two are the same triangles that look the same way, each corner within 1 mm, in whatever order.
+    fn are_the_same(code: &[([Vec3; 3], Vec3)], model: &[([Vec3; 3], Vec3)], what: &str) {
+        assert_eq!(code.len(), model.len(), "{what}");
+        for (t, n) in code {
+            let on = |u: &[Vec3; 3]| t.iter().all(|p| u.iter().any(|q| p.distance(*q) < 1e-3));
+            assert!(model.iter().any(|(u, m)| on(u) && n.dot(*m) > 0.999), "{what}: no triangle at {t:?} that looks to {n}");
+        }
+    }
+
+    /// At 1 m, the height its foot under the ground is made for, a bush from its model is the code's own to 1 mm, in the
+    /// code's colour whatever the tree's key. (A model is turned the other way round: the turn is taken back.)
+    #[test]
+    fn a_bush_is_the_codes_shape() {
+        let o = Some(overrides::of(&overrides::tests::assets()));
+        for (kind, name) in [(9, "broom"), (3, "scrub")] {
+            for (low, tris) in [(false, 18), (true, 6)] {
+                for k in 0..6 {
+                    let what = format!("{name}, low {low}, key {k}");
+                    let (code, model) = (drawn_as(&None, low, kind, 1.0, k), drawn_as(&o, low, kind, 1.0, k));
+                    assert_eq!(code.pos.len(), 3 * tris, "{what}");
+                    are_the_same(&triangles(&code, 0.0), &triangles(&model, -6.0 * hash(k as i64, 77)), &what);
+                    assert!(code.col[0].iter().zip(model.col[0]).all(|(a, b)| (a - b).abs() < 1e-3), "{what}: {:?} and {:?}", code.col[0], model.col[0]);
+                    assert!(model.col.iter().all(|c| *c == model.col[0]), "{what}");
+                }
+            }
+        }
+    }
+
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
     #[test]
     fn every_other_tree_is_the_codes() {
