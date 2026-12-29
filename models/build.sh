@@ -19,7 +19,12 @@ cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
-TREES="cypress"
+# The trees are found by their folders: a new one changes neither this script nor another model's list.
+TREES=$(for f in models/trees/*/build/001-build.py; do
+    [ -f "$f" ] || continue
+    f=${f#models/trees/}; printf '%s ' "${f%%/*}"
+done)
+TREES=${TREES% }
 LANDMARKS="arco-castle"
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
@@ -61,7 +66,9 @@ out_of() {
 # The files a build reads beside its own build/ folder and models/shared/.
 reads() {
     case $(dir_of "$1") in
-        models/trees/*) return 0 ;;    # a tree has no starting file
+        models/trees/*)                # a tree has no starting file, and may take the trees' own steps
+            ! grep -q 'tree\.py' "$(dir_of "$1")"/build/*.py || echo models/trees/tree.py
+            return 0 ;;
         models/landmarks/*)
             case $1 in arco-castle) echo "models/landmarks/$1/rock.json" ;; esac
             return 0 ;;

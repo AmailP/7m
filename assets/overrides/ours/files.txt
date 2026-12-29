@@ -1,2 +1,4 @@
 # path, bytes, checksum (tabs between)
 models/cypress.glb	3876	8c04bf1a4ec2ad0d
+models/olive.glb	6428	ef9542066f5da9df
+models/round.glb	6424	9a6030b4e7deb585

@@ -7,7 +7,7 @@ use crate::models::{self, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
-pub(crate) const TREES: [&str; 1] = ["cypress"];
+pub(crate) const TREES: [&str; 3] = ["cypress", "round", "olive"];
 
 /// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
 pub(crate) const KINDS: [(&str, u8); 10] = [
@@ -110,7 +110,7 @@ pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<
 mod tests {
     use super::*;
     use crate::models::ModelFile;
-    use bevy::prelude::Transform;
+    use bevy::prelude::{Transform, Vec3};
 
     fn file(key: &'static str) -> ModelFile {
         let name = path(key);
@@ -131,6 +131,84 @@ mod tests {
         all.sort_by(|a, b| a.partial_cmp(b).unwrap());
         all.dedup();
         all
+    }
+
+    /// Of the round tree and the olive: both shapes, the code's in its colours, are a crown that closes and a
+    /// trunk that is open at both ends, the upper one inside the crown.
+    #[test]
+    fn a_round_crown_stands_on_a_trunk_that_ends_inside_it() {
+        // (linear, of the code's sRGB; the height of the crown's middle)
+        let trunk = ([0.132868, 0.073239, 0.033105, 1.0], "trunk");
+        for (key, foliage, middle, top) in [
+            ("round", [0.054972, 0.132868, 0.027212, 1.0], 0.60, 0.40),
+            ("olive", [0.132868, 0.178868, 0.088982, 1.0], 0.58, 0.34),
+        ] {
+            let f = file(key);
+            let mut has: Vec<_> = f.materials.iter().map(|m| m.name.as_str()).collect();
+            has.sort();
+            let leaves = format!("foliage_{key}");
+            assert_eq!(has, [leaves.as_str(), trunk.1], "{key}");
+            for m in &f.materials {
+                let want = if m.name == trunk.1 { trunk.0 } else { foliage };
+                assert!(
+                    m.colour.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5),
+                    "{key}, {}: {:?}",
+                    m.name,
+                    m.colour
+                );
+            }
+            for (name, all, stem) in [("near", 32, 8), ("lighter", 16, 6)] {
+                let n = f.node(name).unwrap();
+                let what = format!("{key}, {name}");
+                assert_eq!(
+                    (n.parent.as_deref(), n.at),
+                    (None, Transform::IDENTITY),
+                    "{what}"
+                );
+                let faces: Vec<([Vec3; 3], Vec3, bool)> = n
+                    .mesh
+                    .pos
+                    .chunks_exact(3)
+                    .zip(n.mesh.nor.chunks_exact(3))
+                    .zip(&n.mesh.material)
+                    .map(|((t, nor), m)| {
+                        assert_eq!(nor, &[nor[0]; 3], "{what}: a face is not flat");
+                        (
+                            [t[0].into(), t[1].into(), t[2].into()],
+                            nor[0].into(),
+                            f.materials[*m].name == trunk.1,
+                        )
+                    })
+                    .collect();
+                let trunks = faces.iter().filter(|f| f.2).count();
+                assert_eq!((faces.len(), trunks), (all, stem), "{what}");
+                let up = |y: f32| Vec3::Y * y;
+                for (t, nor, of_trunk) in &faces {
+                    let mid = (t[0] + t[1] + t[2]) / 3.0;
+                    let from = if *of_trunk { up(mid.y) } else { up(middle) };
+                    assert!(nor.dot(mid - from) > 0.0, "{what}: a face looks inward");
+                    assert!(
+                        (t[1] - t[0]).cross(t[2] - t[0]).dot(*nor) > 0.0,
+                        "{what}: a face is wound inward"
+                    );
+                }
+                let of_trunk = || faces.iter().filter(|f| f.2).flat_map(|f| f.0);
+                let ends = |y: f32| of_trunk().filter(|p| (p.y - y).abs() < 1e-5).count();
+                assert_eq!(ends(0.0) + ends(top), 3 * stem, "{what}: the trunk's ends");
+                for p in of_trunk().filter(|p| p.y > 0.1) {
+                    // (a centimetre inside at the least, of a tree of 1 m)
+                    let out = faces
+                        .iter()
+                        .filter(|f| !f.2)
+                        .map(|f| f.1.dot(p - f.0[0]))
+                        .fold(f32::MIN, f32::max);
+                    assert!(
+                        out < -0.01,
+                        "{what}: the trunk's end is {out} from the crown's skin"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
