@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(own.settings.steer.return_speed, 2.0);
         assert_eq!(own.keys, Some(keys));
         let v: Value = serde_json::from_str(&text(&file)).unwrap();
-        assert_eq!((&v["name"], &v["revision"]), (&json!("Mine"), &json!(4)));
+        assert_eq!((&v["name"], &v["revision"]), (&json!("Mine"), &json!(5)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

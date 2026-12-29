@@ -1,0 +1,749 @@
+//! The race editor: a race made on the course map with the pointer (`race_draft` is the race). N opens
+//! it. A click puts down what the tool in hand is, a drag from there turns it (a row, for cones), and a
+//! thing taken hold of moves; what is on the road lies along the road by itself.
+//!
+//! While a button is down the draft is made again from the one before it, by what the hand has done
+//! so far (`Hold`), so a drag is one step of undoing. The route is found beside the game, the last
+//! change first (`Editor::find_route`), and the map draws it as it draws any course.
+
+use super::{draw, meets, surface, Chart, CourseMap, Meets};
+use crate::controls::{bindings, Function};
+use crate::keymap::{cmd_held, fixed_first};
+use crate::notes::View;
+use crate::race_draft::{lay, Draft, Earth, Making, Mark, Stuck};
+use crate::race_file::Race;
+use crate::race_route::Streets;
+use crate::road_course::Resolved;
+use crate::sim::Sim;
+use bevy::prelude::{ButtonInput, KeyCode};
+use bevy_egui::egui;
+use egui::{pos2, vec2, Align2, Color32, Pos2, Rect};
+use m7_scene::roads::Which;
+use m7_scene::s2frame::S2Frame;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+type P2 = [f64; 2];
+
+/// Steps that can be undone (a choice).
+const UNDOS: usize = 200;
+/// A thing put down this near a road goes on it [m] (a choice: a click on its verge or pavement).
+const ON_ROAD: f64 = 15.0;
+/// The pointer takes hold of a thing this near it, and a drag begins past this [points].
+const HOLD: f32 = 14.0;
+const DRAG: f32 = 10.0;
+/// A split put this near the route goes in its place along it, else it is the last [m].
+const ON_ROUTE: f64 = 30.0;
+/// Cones are drawn this near the camera [m].
+const CONES: f64 = 1500.0;
+/// The streets are read this far round the race's lines [m], and again this far where the near ones do not
+/// lead from line to line (as `road_course` looks for a race's).
+const ROUND: [f64; 2] = [3_000.0, 12_000.0];
+/// Read again where a line comes this near the edge of what is read [m].
+const EDGE: f64 = 1_000.0;
+
+const WIDE: f32 = 330.0;
+const LIGHT: Color32 = Color32::from_rgb(242, 242, 247);
+const DIM: Color32 = Color32::from_rgb(178, 182, 198);
+const WARN: Color32 = Color32::from_rgb(255, 150, 90);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    #[default]
+    Start,
+    Split,
+    Finish,
+    Cones,
+}
+
+impl Tool {
+    /// The one in hand once this one put something down in `d`.
+    fn then(self, d: &Draft) -> Tool {
+        match self {
+            Tool::Start if !d.finish => Tool::Split,
+            Tool::Finish => Tool::Cones,
+            t => t,
+        }
+    }
+}
+
+const TOOLS: [(Tool, Function, &str); 4] = [
+    (Tool::Start, Function::MapStart, "Start"),
+    (Tool::Split, Function::MapSplit, "Split"),
+    (Tool::Finish, Function::MapFinish, "Finish"),
+    (Tool::Cones, Function::MapCones, "Cones"),
+];
+
+/// The button is down.
+struct Hold {
+    /// The draft as it was before.
+    base: Draft,
+    does: Does,
+    from: Pos2,
+    /// The ground where it went down.
+    at: P2,
+    dragged: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Does {
+    Put(Tool),
+    Move(Mark),
+}
+
+/// The streets read round a box of a region.
+struct Net {
+    of: (PathBuf, String),
+    /// Read up to here, and how far round the lines that was.
+    bounds: [f64; 4],
+    round: f64,
+    streets: Streets,
+}
+
+type Laid = Result<(Race, Resolved), Stuck>;
+
+/// A route being found, for the draft of this serial number.
+struct Finding {
+    serial: u64,
+    done: Arc<Mutex<Option<Laid>>>,
+}
+
+/// The editor, part of the map.
+#[derive(Default)]
+pub struct Editor {
+    pub on: bool,
+    /// The draft's file was looked for.
+    read: bool,
+    pub draft: Draft,
+    undo: Vec<Draft>,
+    tool: Tool,
+    chosen: Option<Mark>,
+    /// The name being typed for the chosen line; whether its box is to take the keys.
+    naming: Option<(String, bool)>,
+    hold: Option<Hold>,
+    /// Counts the draft's changes; the one whose route was found last, and why it has none.
+    serial: u64,
+    found: u64,
+    stuck: Option<Stuck>,
+    finding: Option<Finding>,
+    net: Arc<Mutex<Option<Net>>>,
+    /// A text box has the keys.
+    pub typing: bool,
+    /// What is to be put down by itself (`M7_COURSE_MAP_RACE`): points, and rows from one to another.
+    script: Vec<(P2, Option<P2>)>,
+    /// The race's name is being typed.
+    typing_name: bool,
+    /// The draft's file, where it is not the player's (a test's).
+    file: Option<PathBuf>,
+    /// Where the panel is: the view under it takes no click.
+    panel: Option<Rect>,
+}
+
+/// The road under `p`: its middle there, and its way.
+fn road_at(sim: &Sim, p: P2) -> Option<(P2, P2, String)> {
+    let on = sim.roads()?.street_at(p[0], p[1], ON_ROAD, Which::Any)?;
+    let dir = [on.yaw.cos(), -on.yaw.sin()];
+    // (its offset is to the right)
+    Some(([p[0] + on.d * dir[1], p[1] - on.d * dir[0]], dir, on.road().name.clone()))
+}
+
+impl Editor {
+    /// The draft changed.
+    fn changed(&mut self) {
+        self.serial += 1;
+    }
+
+    /// Changes the draft in one step of undoing, and keeps it.
+    fn change(&mut self, by: impl FnOnce(&mut Draft)) {
+        let before = self.draft.clone();
+        by(&mut self.draft);
+        self.step_from(before);
+    }
+
+    /// The draft was `before` until this step.
+    fn step_from(&mut self, before: Draft) {
+        if self.draft == before {
+            return;
+        }
+        self.undo.push(before);
+        if self.undo.len() > UNDOS {
+            self.undo.remove(0);
+        }
+        self.changed();
+        self.keep();
+    }
+
+    fn file(&self) -> PathBuf {
+        self.file.clone().unwrap_or_else(|| crate::paths::dirs().data.join("race-draft.json"))
+    }
+
+    /// Writes the draft's file; said in the log if it cannot be.
+    fn keep(&self) {
+        let path = self.file();
+        let folder = path.parent().map_or(Ok(()), crate::store::create_dir_all);
+        if let Err(e) = folder.and_then(|_| crate::store::write_whole(&path, &self.draft.text())) {
+            bevy::log::warn!("{}: the race being made is not kept: {e}", path.display());
+        }
+    }
+
+    fn undo(&mut self) {
+        if let Some(d) = self.undo.pop() {
+            self.draft = d;
+            self.chosen = None;
+            self.naming = None;
+            self.changed();
+            self.keep();
+        }
+    }
+
+    /// Reads the draft kept, the first time.
+    fn read_kept(&mut self) -> Result<(), String> {
+        if std::mem::replace(&mut self.read, true) {
+            return Ok(());
+        }
+        let path = self.file();
+        let Ok(text) = crate::store::read_to_string(&path) else { return Ok(()) };
+        self.draft = Draft::read(&path.display().to_string(), &text).map_err(|e| format!("the race kept does not read: {e}"))?;
+        self.tool = match (self.draft.start, self.draft.finish) {
+            (false, _) => Tool::Start,
+            (true, false) => Tool::Split,
+            (true, true) => Tool::Cones,
+        };
+        self.changed();
+        Ok(())
+    }
+
+    /// Does `does` for a hand that went down at `at` and is at `now`.
+    fn apply(draft: &mut Draft, chart: Option<&Chart>, sim: &Sim, e: &Earth, ahead: P2, does: Does, at: P2, now: Option<P2>) -> Option<Mark> {
+        let by_hand = now.map(|n| [n[0] - at[0], n[1] - at[1]]).filter(|d| d[0].hypot(d[1]) > 1.0);
+        let by_hand = by_hand.map(|d| d.map(|v| v / d[0].hypot(d[1])));
+        // On the road, the way nearest `like`; off it as it is.
+        let lie = |p: P2, like: P2| match road_at(sim, p) {
+            Some((q, d, name)) if d[0] * like[0] + d[1] * like[1] < 0.0 => (q, d.map(|v| -v), name),
+            Some(on) => on,
+            None => (p, like, String::new()),
+        };
+        match does {
+            Does::Put(Tool::Cones) => {
+                draft.put_cones(e, at, now.unwrap_or(at));
+                None
+            }
+            Does::Put(tool) => {
+                let (p, d, street) = lie(at, ahead);
+                let (dir, turned) = (by_hand.unwrap_or(d), by_hand.is_some());
+                Some(match tool {
+                    Tool::Start => {
+                        let new = !draft.start;
+                        draft.put_start(e, p, dir, turned);
+                        if new && !street.is_empty() {
+                            draft.race.start = street;
+                        }
+                        Mark::Start
+                    }
+                    Tool::Split => {
+                        let on = chart.and_then(|c| Some((c, c.course.locate(p).filter(|n| n.1 < ON_ROUTE)?.0)));
+                        // (past the last line of a race whose finish is not there: the last)
+                        let on = on.filter(|(c, m)| draft.finish || *m < c.course.length() - 1.0);
+                        let k = on.map_or(usize::MAX, |(c, m)| c.stops().iter().skip(1).filter(|s| **s < m).count());
+                        draft.put_split(k, e.spot(p, dir), turned)
+                    }
+                    _ => {
+                        draft.put_finish(e.spot(p, dir), turned);
+                        Mark::Finish
+                    }
+                })
+            }
+            Does::Move(m @ Mark::Cone(i)) => {
+                draft.race.cones[i] = e.point(now.unwrap_or(at));
+                Some(m)
+            }
+            Does::Move(m) => {
+                let Some(now) = now else { return Some(m) };
+                let (p, d, _) = lie(now, e.local(&draft.spot(m)).1);
+                let turned = draft.is_turned(m);
+                match m {
+                    Mark::Start => draft.put_start(e, p, d, turned),
+                    m => draft.set_spot(m, e.spot(p, d), turned),
+                }
+                Some(m)
+            }
+        }
+    }
+
+    /// Asks for the route of the draft as it is, unless one is being found; takes in one that was.
+    /// The course to draw, when there is a new one.
+    fn find_route(&mut self, w: &crate::world_store::World) -> Option<Option<Chart>> {
+        let mut out = None;
+        let done = self.finding.as_ref().and_then(|f| f.done.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(laid) = done {
+            let of = self.finding.take().unwrap().serial;
+            self.found = of;
+            match laid {
+                Ok((race, course)) => {
+                    // (one of an earlier draft is drawn until the next is there; its lines are not turned to it)
+                    if of == self.serial && self.hold.is_none() {
+                        self.draft.take(&race);
+                    }
+                    self.stuck = None;
+                    out = Some(Some(Chart::making(course)));
+                }
+                Err(s) => {
+                    self.stuck = Some(s);
+                    out = Some(None);
+                }
+            }
+        }
+        if self.finding.is_none() && self.found != self.serial {
+            match self.draft.so_far() {
+                Some(m) => self.start_finding(w, m),
+                None => {
+                    (self.found, self.stuck) = (self.serial, None);
+                    out = Some(None);
+                }
+            }
+        }
+        out
+    }
+
+    fn start_finding(&mut self, w: &crate::world_store::World, m: Making) {
+        let done = Arc::new(Mutex::new(None));
+        self.finding = Some(Finding { serial: self.serial, done: done.clone() });
+        let (net, of, f) = (self.net.clone(), (w.root.clone(), w.area.clone()), w.frame);
+        let find = move || {
+            let mut net = net.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(not(target_arch = "wasm32"))]
+            let begun = std::time::Instant::now();
+            let laid = route(&mut net, of, &f, m).unwrap_or_else(|what| Err(Stuck { line: 0, what }));
+            #[cfg(not(target_arch = "wasm32"))]
+            bevy::log::debug!("the race's way in {:.0} ms", 1000.0 * begun.elapsed().as_secs_f64());
+            *done.lock().unwrap_or_else(|e| e.into_inner()) = Some(laid);
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(find);
+        #[cfg(target_arch = "wasm32")]
+        find();
+    }
+
+    /// Whether the route of the draft as it is was found, or that there is none.
+    fn settled(&self) -> bool {
+        self.found == self.serial && self.hold.is_none()
+    }
+}
+
+/// The route of `m` on the streets of the region `of`, read as far round its lines as is needed.
+fn route(net: &mut Option<Net>, of: (PathBuf, String), f: &S2Frame, m: Making) -> Result<Laid, String> {
+    let at: Vec<P2> = m.race.lines().map(|c| Earth(*f).place(c.spot.at)).collect();
+    let b = crate::road_course::bounds(&at);
+    let mut laid = None;
+    for by in ROUND {
+        let near = m7_scene::world::grow(b, EDGE.min(by));
+        let has = |n: &Net| n.of == of && n.round >= by && n.bounds[0] <= near[0] && n.bounds[1] >= near[1] && n.bounds[2] <= near[2] && n.bounds[3] >= near[3];
+        if !net.as_ref().is_some_and(has) {
+            let bricks = crate::world_bricks::area(&of.0, &of.1).ok_or_else(|| format!("no bricks of {}", of.1))?;
+            let mut n = Net { of: of.clone(), bounds: m7_scene::world::grow(b, by), round: by, streets: Streets::default() };
+            bricks.two.maps_in(n.bounds, |map| n.streets.add_all(map))?;
+            *net = Some(n);
+        }
+        let now = lay(f, m.clone(), &net.as_ref().unwrap().streets);
+        if now.is_ok() {
+            return Ok(now);
+        }
+        laid.get_or_insert(now);
+    }
+    Ok(laid.expect("looked for once"))
+}
+
+impl CourseMap {
+    /// Leaves what is in front: the editor, else the map.
+    pub fn back(&mut self) {
+        match self.race.on {
+            true => self.leave_race(),
+            false => self.open = false,
+        }
+    }
+
+    fn leave_race(&mut self) {
+        let r = &mut self.race;
+        if let Some(h) = r.hold.take() {
+            r.draft = h.base;
+            r.changed();
+        }
+        (r.on, r.naming, r.typing) = (false, None, false);
+        // (the ground's own race again, at the next look)
+        self.chart = None;
+        self.look = u32::MAX - 1;
+    }
+
+    /// Opens the editor with the race kept, or leaves it.
+    fn toggle_race(&mut self, sim: &Sim) {
+        if self.race.on {
+            self.leave_race();
+            return;
+        }
+        let Some(w) = &sim.world else {
+            self.tell("a race is made on the roads, not on the lot");
+            return;
+        };
+        if cfg!(target_arch = "wasm32") {
+            self.tell("a browser has no folder for races: they are made in the game itself");
+            return;
+        }
+        if let Err(e) = self.race.read_kept() {
+            self.problem(e);
+        }
+        self.race.on = true;
+        self.chart = None;
+        self.race.found = u64::MAX;
+        // (on other ground its metres would be another's)
+        let d = &self.race.draft;
+        let here = |m: &Mark| {
+            let at = d.spot(*m).at;
+            let on = m7_scene::s2cell::xyz_of_latlon(at[0], at[1]);
+            w.areas.iter().any(|a| a.name == w.area && a.holds(on).is_some())
+        };
+        if !d.lines().iter().all(here) {
+            self.race.change(|d| *d = Draft::default());
+            self.race.tool = Tool::Start;
+            self.tell(format!("the race kept lies on other ground: this is a new one ({} brings it back)", fixed_first(Function::MapUndo)));
+        }
+    }
+
+    /// The editor's keys, and its route. (`hands`: no text box has the keys, no picture is taken.)
+    pub(super) fn step_race(&mut self, sim: &Sim, keys: &ButtonInput<KeyCode>, hands: bool) {
+        let pressed = |f| hands && !cmd_held(keys) && bindings::keyboard().fixed_pressed(keys, f);
+        if pressed(Function::MapRace) {
+            self.toggle_race(sim);
+        }
+        let r = &mut self.race;
+        if !r.on {
+            return;
+        }
+        let Some(w) = &sim.world else { return };
+        if r.hold.is_none() {
+            for (t, f, _) in TOOLS {
+                if pressed(f) {
+                    r.tool = t;
+                }
+            }
+            if hands && bindings::keyboard().fixed_pressed(keys, Function::MapUndo) {
+                r.undo();
+            }
+            if pressed(Function::MapRemove) {
+                if let Some(m) = r.chosen.take() {
+                    r.change(|d| d.remove(m));
+                }
+            }
+            if let Some(m) = r.chosen.filter(|m| !matches!(m, Mark::Cone(_)) && pressed(Function::Accept)) {
+                r.naming = Some((r.draft.name(m).to_string(), true));
+            }
+        }
+        if let Some(chart) = r.find_route(w) {
+            self.chart = chart;
+        }
+    }
+
+    /// Puts down the points of `M7_COURSE_MAP_RACE`, one at a time; whether some are left, or a route is
+    /// being found.
+    pub(super) fn script_race(&mut self, sim: &Sim) -> bool {
+        let Some(w) = sim.world.as_ref().filter(|_| !self.race.script.is_empty()) else {
+            return self.race.on && !self.race.settled();
+        };
+        if !self.race.on {
+            self.toggle_race(sim);
+            self.race.change(|d| *d = Draft::default());
+        }
+        let (p, to) = self.race.script.remove(0);
+        let last = self.race.script.iter().all(|s| s.1.is_some());
+        let tool = match (to, self.race.draft.start) {
+            (Some(_), _) => Tool::Cones,
+            (_, false) => Tool::Start,
+            _ if last => Tool::Finish,
+            _ => Tool::Split,
+        };
+        let e = Earth(w.frame);
+        let h = self.eye.heading();
+        self.race.change(|d| {
+            Editor::apply(d, None, sim, &e, [h.x, h.z], Does::Put(tool), e.place(p), to.map(|p| e.place(p)));
+        });
+        self.race.tool = tool.then(&self.race.draft);
+        true
+    }
+
+    pub(super) fn read_race_script(&mut self, v: &str) -> Result<(), String> {
+        let point = |s: &str| {
+            let p: Option<Vec<f64>> = s.split(',').map(|x| x.trim().parse().ok()).collect();
+            match p.as_deref() {
+                Some([a, b]) => Ok(([*a, *b], None)),
+                Some([a, b, c, d]) => Ok(([*a, *b], Some([*c, *d]))),
+                _ => Err(format!("\"{s}\" is not LAT,LON or LAT,LON,LAT,LON")),
+            }
+        };
+        self.race.script = v.split(';').map(point).collect::<Result<_, _>>()?;
+        Ok(())
+    }
+}
+
+/// The editor over the map's view: the race's lines and cones, the hand, the panel and the tools.
+/// `ppp`: the view's pixels to a point; `catcher`: the view, for what goes down on it and on nothing over it.
+pub(super) fn ui(ui: &mut egui::Ui, map: &mut CourseMap, sim: &Sim, view: &View, lens: &draw::Lens, ppp: f32, painter: &egui::Painter, catcher: &egui::Response) {
+    let Some(w) = &sim.world else { return };
+    let e = Earth(w.frame);
+    let ctx = ui.ctx().clone();
+    let floor = map.floor;
+    let foot = |p: P2| [p[0], surface(sim, p[0], p[1], f64::INFINITY).unwrap_or(floor), p[1]];
+    let ground = |p: Pos2| match meets(sim, view, [(p.x * ppp) as f64, (p.y * ppp) as f64]) {
+        Meets::Ground(g) => Ok([g[0], g[2]]),
+        none => Err(none.why()),
+    };
+
+    // What is there, and where it is on the screen.
+    let d = &map.race.draft;
+    let eye = [map.eye.pos.x, map.eye.pos.z];
+    let near = |p: &P2| (p[0] - eye[0]).hypot(p[1] - eye[1]) < CONES;
+    let mut marks: Vec<(Mark, [f64; 3])> = d.lines().into_iter().map(|m| (m, foot(e.place(d.spot(m).at)))).collect();
+    let cones = d.race.cones.iter().enumerate().map(|(i, c)| (i, e.place(*c))).filter(|c| near(&c.1));
+    marks.extend(cones.map(|(i, p)| (Mark::Cone(i), foot(p))));
+    let seen: Vec<(Mark, Pos2)> = marks.iter().filter_map(|(m, p)| Some((*m, lens.point(*p)?))).collect();
+
+    // The hand.
+    let (pos, down, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_released()));
+    if let Some(p) = pos.filter(|p| down && catcher.contains_pointer() && !map.race.panel.is_some_and(|r| r.contains(*p)) && map.race.hold.is_none() && !map.shooting()) {
+        map.race.naming = None;
+        let taken = seen.iter().map(|(m, q)| (*m, q.distance(p))).filter(|t| t.1 <= HOLD).min_by(|a, b| a.1.total_cmp(&b.1));
+        match ground(p) {
+            Ok(at) => {
+                let does = taken.map_or(Does::Put(map.race.tool), |t| Does::Move(t.0));
+                map.race.hold = Some(Hold { base: map.race.draft.clone(), does, from: p, at, dragged: false });
+            }
+            Err(why) => map.tell(format!("{why}: nothing put there")),
+        }
+    }
+    if let (Some(mut h), Some(p)) = (map.race.hold.take(), pos) {
+        h.dragged |= p.distance(h.from) > DRAG;
+        let now = h.dragged.then(|| ground(p).ok()).flatten();
+        let look = map.eye.heading();
+        let mut d = h.base.clone();
+        let chosen = Editor::apply(&mut d, map.chart.as_ref(), sim, &e, [look.x, look.z], h.does, h.at, now);
+        if d != map.race.draft {
+            // (the headings the route gave are the draft's own while nothing moves)
+            map.race.draft = d;
+            map.race.changed();
+        }
+        map.race.chosen = chosen;
+        if released {
+            map.race.step_from(h.base);
+            if let Does::Put(tool) = h.does {
+                map.race.tool = tool.then(&map.race.draft);
+            }
+        } else {
+            map.race.hold = Some(h);
+        }
+    }
+
+    // The race on the ground.
+    let r = &map.race;
+    for m in r.draft.lines() {
+        let c = r.draft.cross(m).unwrap();
+        let (p, dir) = e.local(&c.spot);
+        let at = |along: f64, off: f64| foot([p[0] + along * dir[0] - off * dir[1], p[1] + along * dir[1] + off * dir[0]]);
+        let half = 0.5 * c.width;
+        let line: Vec<[f64; 3]> = (-4..=4).map(|i| at(0.0, half * i as f64 / 4.0)).collect();
+        let (color, width) = match m {
+            Mark::Start => (draw::GREEN, 4.0),
+            Mark::Finish => (draw::WHITE, 5.0),
+            _ => (draw::WHITE, 3.0),
+        };
+        let width = if r.chosen == Some(m) { width + 2.0 } else { width };
+        draw::stroke(painter, lens, &line, width, color);
+        // (an arrow the way it is crossed)
+        draw::stroke(painter, lens, &[at(-1.0, -2.5), at(2.5, 0.0), at(-1.0, 2.5)], 3.0, color);
+        if m == Mark::Start {
+            let (q, f) = e.local(&r.draft.race.box_at);
+            let h = 0.5 * crate::road_course::BOX_SIDE;
+            let corner = |a: f64, b: f64| foot([q[0] + a * f[0] - b * f[1], q[1] + a * f[1] + b * f[0]]);
+            let square = [corner(h, h), corner(h, -h), corner(-h, -h), corner(-h, h), corner(h, h)];
+            draw::stroke(painter, lens, &square, width, color);
+        }
+        draw::words(painter, lens, &line, r.draft.name(m), color);
+    }
+    for (m, p) in seen.iter().filter(|(m, p)| matches!(m, Mark::Cone(_)) && lens.rect.contains(*p)) {
+        draw::cone(painter, *p);
+        if r.chosen == Some(*m) {
+            painter.circle_stroke(*p - vec2(0.0, 5.0), 13.0, egui::Stroke::new(2.0, draw::WHITE));
+        }
+    }
+
+    panel(ui, map, &e, lens.rect);
+    map.race.typing = ctx.text_edit_focused();
+}
+
+/// A line's name in the list, at the left of its row; whether it was clicked.
+fn row_button(ui: &mut egui::Ui, on: bool, name: &str) -> bool {
+    let row = egui::Layout::left_to_right(egui::Align::Center);
+    let shown = ui.allocate_ui_with_layout(vec2(200.0, 20.0), row, |ui| {
+        ui.set_min_width(200.0);
+        ui.add(egui::Button::selectable(on, name).truncate()).clicked()
+    });
+    shown.inner
+}
+
+/// The race in words at the right of the view: its name, its lines with their kilometres, its cones.
+fn panel(ui: &mut egui::Ui, map: &mut CourseMap, e: &Earth, view: Rect) {
+    let frame = Rect::from_min_size(pos2(view.right() - WIDE - 12.0, view.top() + 12.0), vec2(WIDE, view.height() - 90.0));
+    let stops = map.chart.as_ref().map(Chart::stops);
+    let (mut go, mut rename, mut round) = (None, None, None);
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(frame).layout(egui::Layout::top_down(egui::Align::Min)));
+    let shown = egui::Frame::new().fill(crate::help::PANEL).corner_radius(6.0).inner_margin(12.0).show(&mut ui, |ui| {
+        ui.set_width(WIDE - 24.0);
+        let r = &mut map.race;
+        ui.horizontal(|ui| {
+            ui.colored_label(crate::run_hud::GOLD, "RACE");
+            let before = r.draft.clone();
+            let te = ui.add(egui::TextEdit::singleline(&mut r.draft.race.name).id(egui::Id::new("race_name")).hint_text("its name").desired_width(f32::INFINITY));
+            if te.changed() {
+                // (the whole name is one step: the one before the first letter of it)
+                if !r.typing_name {
+                    r.undo.push(before);
+                }
+                r.typing_name = true;
+            }
+            if te.lost_focus() && std::mem::take(&mut r.typing_name) {
+                r.draft.race.name = crate::notes::one_line(&r.draft.race.name);
+                r.keep();
+            }
+        });
+        ui.add_space(4.0);
+        let lines = r.draft.lines();
+        if lines.is_empty() {
+            ui.colored_label(DIM, "Click the road where it starts.");
+        }
+        egui::ScrollArea::vertical().max_height(frame.height() - 190.0).show(ui, |ui| {
+            for (i, m) in lines.iter().enumerate() {
+                let on = r.chosen == Some(*m);
+                ui.horizontal(|ui| {
+                    let color = if *m == Mark::Start { draw::GREEN } else { draw::WHITE };
+                    let (dot, _) = ui.allocate_exact_size(vec2(12.0, 20.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), if matches!(m, Mark::Split(_)) { 3.5 } else { 5.5 }, color);
+                    if let Some((buf, focus)) = r.naming.as_mut().filter(|_| on) {
+                        let te = ui.add(egui::TextEdit::singleline(buf).id(egui::Id::new("race_line_name")).desired_width(200.0));
+                        if std::mem::take(focus) {
+                            te.request_focus();
+                        } else if te.lost_focus() {
+                            // (Esc leaves it as it was)
+                            let esc = ui.input(|i| crate::keymap::fixed_typed(i, Function::Back));
+                            rename = Some((*m, (!esc).then(|| crate::notes::one_line(buf))));
+                        }
+                    } else if row_button(ui, on, r.draft.name(*m)) {
+                        go = Some(*m);
+                    }
+                    let km = stops.as_ref().and_then(|s| s.get(i)).map_or("-".into(), |m| format!("{:.2}", m / 1000.0));
+                    ui.colored_label(DIM, km);
+                    if on && ui.small_button("turn").on_hover_text("the other way round").clicked() {
+                        round = Some(*m);
+                    }
+                });
+            }
+        });
+        ui.add_space(4.0);
+        ui.colored_label(DIM, format!("Cones   {}", r.draft.race.cones.len()));
+        if let Some(s) = &r.stuck {
+            let line = lines.get(s.line).map_or("the race", |m| r.draft.name(*m));
+            ui.colored_label(WARN, format!("{line}: {}", s.what));
+        }
+        ui.add_space(4.0);
+        ui.colored_label(DIM, format!("click a line: go there\n{}: its name\n{}: take it away", fixed_first(Function::Accept), fixed_first(Function::MapRemove)));
+    });
+    map.race.panel = Some(shown.response.rect);
+    if let Some(m) = round {
+        map.race.change(|d| d.turn_round(e, m));
+    }
+    if let Some((m, name)) = rename {
+        map.race.naming = None;
+        if let Some(name) = name {
+            let mut why = Ok(());
+            map.race.change(|d| why = d.set_name(m, &name));
+            if let Err(why) = why {
+                map.tell(why);
+            }
+        }
+    }
+    if let Some(m) = go {
+        map.race.chosen = Some(m);
+        let (at, dir) = e.local(&map.race.draft.spot(m));
+        map.goto_spot(super::Where::At(at, Some(dir)));
+    }
+}
+
+/// The first line over the map, and the one that says what a click does.
+pub(super) fn head(map: &CourseMap) -> [(String, Color32); 2] {
+    let r = &map.race;
+    let long = map.chart.as_ref().map_or(String::new(), |c| format!("  {:.2} km", c.course.length() / 1000.0));
+    let name = if r.draft.race.name.is_empty() { "NEW RACE" } else { &r.draft.race.name };
+    let next = match r.tool {
+        Tool::Start => "a click puts the start on the road; drag to point it",
+        Tool::Split => "a click puts a split across the road",
+        Tool::Finish => "a click puts the finish across the road",
+        Tool::Cones => "a click puts a cone, a drag a row of them",
+    };
+    [(format!("{name}{long}"), crate::run_hud::GOLD), (next.into(), LIGHT)]
+}
+
+/// The tools, in a row at the foot of the view, and the keys.
+pub(super) fn foot(painter: &egui::Painter, at: Pos2, map: &CourseMap) {
+    let mut words: Vec<(String, Color32)> = TOOLS
+        .iter()
+        .map(|(t, f, name)| (format!("{} {name}", fixed_first(*f)), if *t == map.race.tool { crate::run_hud::GOLD } else { LIGHT }))
+        .collect();
+    words.push((format!("{} undo", fixed_first(Function::MapUndo)), LIGHT));
+    words.push(("drag a thing: move it".into(), DIM));
+    words.push(("fly: as in the map".into(), DIM));
+    words.push((format!("{} leave", fixed_first(Function::MapRace)), DIM));
+    draw::row(painter, at, Align2::CENTER_BOTTOM, &words);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A click beside a road puts a thing on it, along it; a hand's drag turns it; what is taken hold of
+    /// moves; every one is a step undone by itself, and the draft kept in its file is the one there is.
+    #[test]
+    fn put_down_moved_and_undone() {
+        let mut sim = crate::road_bricks_tests::in_world(crate::made_run::set(), None);
+        let w = sim.world.clone().unwrap();
+        let m = crate::made::middle(crate::made::cell());
+        assert!(w.read_round([m[0], m[1] - 600.0], &mut sim.layout));
+        let e = Earth(w.frame);
+        let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
+        let file = std::env::temp_dir().join(format!("m7-race-draft-{}", std::process::id())).join("race-draft.json");
+        let editor = || Editor { file: Some(file.clone()), ..Editor::default() };
+        let mut r = editor();
+        let hand = |r: &mut Editor, does, a: P2, b: Option<P2>| {
+            r.change(|d| {
+                Editor::apply(d, None, &sim, &e, [1.0, 0.0], does, a, b);
+            });
+        };
+        hand(&mut r, Does::Put(Tool::Start), at(-300.0, -596.0), None);
+        let (p, d) = e.local(&r.draft.race.box_at);
+        assert!((p[1] - at(0.0, -600.0)[1]).abs() < 0.1 && (p[0] - at(-300.0, 0.0)[0]).abs() < 1.5, "{p:?}");
+        assert!(d[0] > 0.999, "{d:?}");
+        hand(&mut r, Does::Put(Tool::Split), at(200.0, -600.0), Some(at(180.0, -600.0)));
+        assert!(e.local(&r.draft.spot(Mark::Split(0))).1[0] < -0.99 && r.draft.is_turned(Mark::Split(0)));
+        hand(&mut r, Does::Move(Mark::Split(0)), at(200.0, -600.0), Some(at(260.0, -603.0)));
+        let (p, d) = e.local(&r.draft.spot(Mark::Split(0)));
+        assert!((p[0] - at(260.0, 0.0)[0]).abs() < 1.5 && d[0] < -0.99, "{p:?} {d:?}");
+        hand(&mut r, Does::Put(Tool::Cones), at(0.0, -590.0), Some(at(0.0, -585.0)));
+        assert_eq!(r.draft.race.cones.len(), 3);
+
+        let mut again = editor();
+        again.read_kept().unwrap();
+        assert_eq!(again.draft, r.draft);
+        for lines in [2, 2, 1, 0] {
+            r.undo();
+            assert_eq!((r.draft.lines().len(), r.draft.race.cones.len()), (lines, 0));
+        }
+        assert!(r.draft.is_empty());
+        r.undo();
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+}

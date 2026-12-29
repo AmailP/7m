@@ -66,6 +66,13 @@ pub(crate) fn streets() -> Streets {
     s
 }
 
+/// All of them, as the race editor reads them.
+pub(crate) fn every_street() -> Streets {
+    let mut s = Streets::default();
+    s.add_all(&map());
+    s
+}
+
 /// The main road's points, each 20 m.
 fn main_road() -> Vec<P2> {
     let mut p: Vec<P2> = (0..135).map(|i| [-1500.0 + 20.0 * i as f64, -600.0]).collect();

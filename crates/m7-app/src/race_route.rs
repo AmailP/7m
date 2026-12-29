@@ -59,12 +59,21 @@ pub struct Streets(Vec<Piece>);
 impl Streets {
     /// Adds the streets of `ways` in a brick.
     pub fn add(&mut self, map: &Map, ways: &HashSet<u64>) {
+        self.add_if(map, |s| ways.contains(&s.id));
+    }
+
+    /// Adds every street and road of a brick that is wide enough for a car: no footpath, no steps.
+    pub fn add_all(&mut self, map: &Map) {
+        self.add_if(map, |s| s.kind <= way::TRACK);
+    }
+
+    fn add_if(&mut self, map: &Map, takes: impl Fn(&m7_osm_format::Stretch) -> bool) {
         for r in &map.roads {
             // (a stretch begins at a point's number in the whole road; a cut end is not one of them)
             let number = |i: usize| (r.first as usize + i).saturating_sub(usize::from(r.cut[0]));
             for (i, w) in r.pts.windows(2).enumerate() {
                 let k = r.ways.partition_point(|s| s.from as usize <= number(i)).max(1) - 1;
-                let Some(s) = r.ways.get(k).filter(|s| ways.contains(&s.id) && w[0] != w[1]) else { continue };
+                let Some(s) = r.ways.get(k).filter(|s| takes(s) && w[0] != w[1]) else { continue };
                 let tag = |k| s.tags.get(k).unwrap_or(0);
                 self.0.push(Piece {
                     ends: [w[0], w[1]],
@@ -234,6 +243,14 @@ pub struct Laid {
 }
 
 impl Found {
+    /// The way the route goes over stop `k` (a unit vector).
+    pub fn way_over(&self, k: usize) -> P2 {
+        // (the piece that begins at the stop; at the finish the one that ends there)
+        let i = self.at.partition_point(|a| *a < self.stops[k] - 1e-9).min(self.pts.len() - 2);
+        let (a, b) = (self.pts[i], self.pts[i + 1]);
+        [0, 1].map(|d| (b[d] - a[d]) / dist(a, b))
+    }
+
     /// The street of each stretch and where it ends along the route [m], in order.
     pub fn stretches(&self) -> Vec<(u64, [f64; 2])> {
         let mut out: Vec<(u64, [f64; 2])> = Vec::new();

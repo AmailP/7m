@@ -15,7 +15,7 @@
 //! renumbers a street it splits), its towns, its flag and its board are not in it.
 
 use crate::data_file::{self, join, key, FileError, Seg};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// A gate's width where the file does not say [m]: about 14 m to each side of the point (a choice:
 /// both carriageways of a divided main road and its verges).
@@ -148,10 +148,72 @@ pub fn is_race(root: &Value) -> bool {
 
 /// Reads a race's file.
 pub fn read(file: &str, text: &str) -> Result<Race, FileError> {
+    let race = read_draft(file, text)?;
+    if race.id == crate::race_draft::ID {
+        let at = data_file::Reader { file, text };
+        return Err(at.at("id", format!("\"{}\" is a race's while it is made", race.id)));
+    }
+    Ok(race)
+}
+
+/// Reads a race as `read`, one that is being made too (`race_draft`).
+pub fn read_draft(file: &str, text: &str) -> Result<Race, FileError> {
     let root = data_file::parse(file, text)?;
     let r = Reader(data_file::Reader { file, text });
     r.every_name_once(&root, &[])?;
     r.race(&root)
+}
+
+/// The race `r` as its file: what `read` makes the same race of. It has what `Race` has and no more, so
+/// of the map the numbers of its streets alone, and no line of a road.
+pub fn written(r: &Race) -> Value {
+    let spot = |s: &Spot| json!({"at": s.at, "heading_deg": s.deg});
+    let cross = |c: &Cross| {
+        let mut v = spot(&c.spot);
+        if c.width != GATE_WIDTH {
+            v["width_m"] = json!(c.width);
+        }
+        if c.either_way {
+            v["either_way"] = json!(true);
+        }
+        if let Some(p) = c.posts {
+            v["posts_m"] = json!(p);
+        }
+        v
+    };
+    let mut v = json!({
+        "id": r.id, "type": TYPE, "frame": "earth", "name": r.name, "ground": r.ground,
+        "start": {"name": r.start, "box": spot(&r.box_at), "clock": cross(&r.clock)},
+        "steps": r.steps.iter().map(|s| json!({"name": s.name, "cross": cross(&s.cross)})).collect::<Vec<_>>(),
+        "costs": {"cone_s": 0, "missed_s": 0, "never_came": "no result", "reset_s": crate::courses::ROAD_RESET_S},
+        "score": "time", "ways": r.ways, "cones": r.cones,
+    });
+    let side = crate::road_course::BOX_SIDE;
+    v["start"]["box"]["size_m"] = json!([side, side]);
+    if let Some(f) = &r.flag {
+        v["start"]["flag"] = spot(f);
+    }
+    if let Some(b) = r.board {
+        v["start"]["board"] = json!({"at": b});
+    }
+    if !r.description.is_empty() {
+        v["description"] = json!(r.description);
+    }
+    if let Some(l) = r.length {
+        v["length_m"] = json!(l);
+    }
+    if !r.ways_in.is_empty() {
+        v["ways_in"] = r.ways_in.iter().map(|w| json!({"name": w.name, "ways": w.ways})).collect();
+    }
+    if !r.towns.is_empty() {
+        let end = |p: &Option<LatLon>, none: &str| p.map_or(json!(none), |p| json!(p));
+        let town = |t: &Town| json!({"name": t.name, "from": end(&t.from, "start"), "to": end(&t.to, "finish"), "reach_m": t.reach});
+        v["towns"] = r.towns.iter().map(town).collect();
+    }
+    if let Some(k) = &r.saved_as {
+        v["saved_as"] = json!(k);
+    }
+    v
 }
 
 struct Reader<'a>(data_file::Reader<'a>);
@@ -403,6 +465,25 @@ impl Race {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A race written is read as the same race, whatever of a race its file has.
+    #[test]
+    fn a_race_written_is_the_race() {
+        let mut all: Vec<String> = crate::challenge_file::BUILT_IN.iter().map(|b| b.1.to_string()).collect();
+        all.push(crate::made_run::text().into());
+        all.push(RACE.into());
+        let races = all.iter().filter(|t| is_race(&serde_json::from_str(t).unwrap()));
+        let mut n = 0;
+        for text in races {
+            let mut race = read("a.json", text).unwrap();
+            // (an earlier version counts for the file it was found the same for alone)
+            race.version = race.fingerprint();
+            let again = read("b.json", &crate::challenge_file::pretty(&written(&race))).unwrap();
+            assert_eq!(again, race);
+            n += 1;
+        }
+        assert!(n >= 4, "{n}");
+    }
 
     const RACE: &str = r#"{
   "id": "a-to-b", "type": "race", "frame": "earth", "name": "A - B",

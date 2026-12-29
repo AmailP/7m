@@ -874,7 +874,7 @@ const ON_LINE: f64 = 1.0;
 const ACROSS: f64 = 0.5;
 
 /// A point and a bearing in the metres of `f`: (x, z), and the yaw (`[cos, -sin]` forward).
-fn local(f: &m7_scene::s2frame::S2Frame, s: &crate::race_file::Spot) -> ([f64; 2], f64) {
+pub fn local(f: &m7_scene::s2frame::S2Frame, s: &crate::race_file::Spot) -> ([f64; 2], f64) {
     let g = m7_scene::geo::Georef::World(*f);
     let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
     (to(s.at[0], s.at[1]), crate::challenge_file::bearing_yaw(&to, s.at[0], s.at[1], s.deg))
@@ -1012,7 +1012,7 @@ fn laid_at(p: &Path, found_at: &[f64], u: f64) -> f64 {
     p.at[i - 1] + ((u - a) / (b - a).max(1e-9)).clamp(0.0, 1.0) * (p.at[i] - p.at[i - 1])
 }
 
-fn bounds(pts: &[[f64; 2]]) -> [f64; 4] {
+pub fn bounds(pts: &[[f64; 2]]) -> [f64; 4] {
     let none = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
     pts.iter().fold(none, |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
 }

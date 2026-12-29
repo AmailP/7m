@@ -32,8 +32,8 @@ const WAY: Color32 = Color32::from_rgb(255, 200, 40);
 const OTHER: Color32 = Color32::from_rgb(70, 220, 255);
 const LIMIT: Color32 = Color32::from_rgba_premultiplied(150, 145, 130, 150);
 const CONE: Color32 = Color32::from_rgb(255, 120, 20);
-const GREEN: Color32 = Color32::from_rgb(90, 230, 110);
-const WHITE: Color32 = Color32::from_rgb(250, 250, 250);
+pub const GREEN: Color32 = Color32::from_rgb(90, 230, 110);
+pub const WHITE: Color32 = Color32::from_rgb(250, 250, 250);
 const EDGE: Color32 = Color32::from_rgb(25, 20, 15);
 const PLATE: Color32 = Color32::from_rgba_premultiplied(8, 10, 16, 200);
 
@@ -282,6 +282,13 @@ impl Course {
         }
     }
 
+    /// The way and its kilometres alone: the rest is drawn by who makes the race (`editor`).
+    pub fn way_alone(mut self) -> Course {
+        self.lines.retain(|l| matches!(l.kind, Kind::Main | Kind::Tick));
+        self.cones = Laid::points(Vec::new());
+        self
+    }
+
     /// Takes the heights of the ground that came into memory round `at` (x, z).
     pub fn read(&mut self, at: [f64; 2], h: impl Fn([f64; 2]) -> Option<f64>) {
         let mut budget = READS;
@@ -457,13 +464,51 @@ fn runs(lens: &Lens, pts: impl Iterator<Item = [f64; 3]>) -> Vec<Vec<Pos2>> {
     out
 }
 
-fn cone(painter: &egui::Painter, foot: Pos2) {
+/// A cone, its foot at `foot`.
+pub fn cone(painter: &egui::Painter, foot: Pos2) {
     let pts = vec![
         foot + vec2(0.0, -13.0),
         foot + vec2(6.0, 1.0),
         foot + vec2(-6.0, 1.0),
     ];
     painter.add(Shape::convex_polygon(pts, CONE, Stroke::new(1.5, EDGE)));
+}
+
+/// A line over the points `pts`, with a dark edge.
+pub fn stroke(painter: &egui::Painter, lens: &Lens, pts: &[[f64; 3]], width: f32, color: Color32) {
+    let up = |p: &[f64; 3]| [p[0], p[1] + LIFT, p[2]];
+    let runs = runs(lens, pts.iter().map(up));
+    for (w, c) in [(width + 3.0, EDGE), (width, color)] {
+        for r in &runs {
+            painter.add(Shape::line(r.clone(), Stroke::new(w, c)));
+        }
+    }
+}
+
+/// The words of a line, off its right end on the screen.
+pub fn words(painter: &egui::Painter, lens: &Lens, line: &[[f64; 3]], text: &str, color: Color32) {
+    let ends = [line.first(), line.last()].into_iter().flatten();
+    let seen = ends.filter_map(|p| lens.point(*p)).filter(|p| lens.rect.contains(*p));
+    if let Some(p) = seen.max_by(|a, b| a.x.total_cmp(&b.x)) {
+        plate(painter, p + vec2(14.0, -20.0), Align2::LEFT_CENTER, &[(text.into(), color)]);
+    }
+}
+
+/// Words in a row on one dark plate.
+pub fn row(painter: &egui::Painter, at: Pos2, anchor: Align2, words: &[(String, Color32)]) {
+    const GAP: f32 = 22.0;
+    let of = |(t, c): &(String, Color32)| (painter.layout_no_wrap(t.clone(), FontId::proportional(14.0), *c), *c);
+    let all: Vec<_> = words.iter().map(of).collect();
+    let w: f32 = all.iter().map(|g| g.0.size().x + GAP).sum();
+    let h = all.iter().map(|g| g.0.size().y).fold(0.0, f32::max);
+    let r = anchor.anchor_size(at, vec2(w, h + 14.0));
+    painter.rect_filled(r, 6.0, PLATE);
+    let mut x = r.min.x + 0.5 * GAP;
+    for (g, c) in all {
+        let wide = g.size().x;
+        painter.galley(pos2(x, r.min.y + 7.0), g, c);
+        x += wide + GAP;
+    }
 }
 
 /// Lines of text on a dark plate whose corner `anchor` is at `at`.
