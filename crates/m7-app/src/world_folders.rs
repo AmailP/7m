@@ -9,6 +9,7 @@ use m7_scene::decks::Deck;
 use m7_scene::join::{self, Coarse, Rim};
 use m7_scene::lattice::Dense;
 use m7_scene::metadata;
+use m7_scene::overrides;
 use m7_scene::s2cell::Cell;
 use m7_scene::Scene;
 use m7_scene::object::{self, Kind, Named};
@@ -145,6 +146,11 @@ impl Folders {
         Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
+    /// The set they are of.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The cells of a kind of the open data's folder.
     fn cells_of(&self, kind: Open) -> BTreeSet<Cell> {
         self.open.keys().filter(|k| k.1 == kind).filter_map(|k| Cell::from_id(k.0)).collect()
@@ -190,6 +196,23 @@ impl Folders {
 
     fn map(&self, c: Cell) -> Result<Arc<Map>, String> {
         held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
+    }
+
+    /// Reads the map of each brick whose cell meets the box `b` (x0, x1, z0, z1), one after another;
+    /// none of them is kept.
+    pub fn maps_in(&self, b: [f64; 4], mut each: impl FnMut(&Map)) -> Result<(), String> {
+        let f = m7_open_format::frame_of(self.cell);
+        let mut cells: Vec<Cell> = self.osm.keys().filter(|k| k.1 == Osm::Map).filter_map(|k| Cell::from_id(k.0)).collect();
+        cells.sort();
+        for c in cells {
+            let o = f.bbox(c);
+            if o[0] <= b[1] && o[1] >= b[0] && o[2] <= b[3] && o[3] >= b[2] {
+                if let Some(o) = read(&self.root, &self.osm, Osm::Map, c)? {
+                    each(&Map::read(&o)?);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// What the bricks beside brick `c` need of its ground; None where it has none.
@@ -352,7 +375,8 @@ impl Folders {
 /// there, whole, under its own name; each folder has its licence, this version's text and what
 /// the baker added for a source that text does not name; no list lies there that its index does
 /// not name, and no file of another format. What we chose for the game, `metadata/`, may be beside
-/// them, and is right where it is (`metadata::faults`); any other folder or file is a fault. Every fault is named (of a folder whose index or list
+/// them, and so may the overrides, `overrides/`; each is right where it is (`metadata::faults`,
+/// `overrides::faults`), and the game reads what it takes of the overrides. Any other folder or file is a fault. Every fault is named (of a folder whose index or list
 /// does not read, that one). The cells one folder has and the other has not are named too, as no
 /// fault: the two are baked apart, the map as far as its extract goes, the ground from far as far
 /// as it is seen, and a map with nothing in a cell has no object there.
@@ -363,11 +387,14 @@ pub fn check_whole(root: &Path) -> Result<String, String> {
     let cells = index(root, Open::HOME).unwrap_or_default();
     faults.extend(metadata::faults(root, &cells));
     faults.extend(cells.iter().flat_map(|c| in_the_air(root, *c)));
+    faults.extend(overrides::faults(&root.join(overrides::FOLDER)));
+    faults.extend(crate::overrides::read_set(root).1);
     let ours = |f: &str| {
-        let baked = [Osm::HOME, Open::HOME].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
-        baked || f == metadata::LICENCE_FILE || metadata::cell_of(f).is_some()
+        // (what is wrong in these three is said above)
+        let known = [Osm::HOME, Open::HOME, overrides::FOLDER].iter().any(|s| f.strip_prefix(s).is_some_and(|r| r.starts_with('/')));
+        known || f == metadata::LICENCE_FILE || metadata::cell_of(f).is_some()
     };
-    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/, open/ or metadata/")));
+    faults.extend(crate::world_bricks::files_under(root).into_iter().filter(|f| !ours(f)).map(|f| format!("{f}: not a file of osm/, open/, metadata/ or overrides/")));
     if !faults.is_empty() {
         return Err(format!("{}: {} faults:\n  {}", root.display(), faults.len(), faults.join("\n  ")));
     }
@@ -459,7 +486,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::{area, bare, country, made_up, set_of, town, town_at, write_areas, VILLAGES};
+pub(crate) use tests::{area, bare, country, made_up, set_of, town, town_at, with_villages, write_areas, VILLAGES};
 
 #[cfg(test)]
 mod tests {
@@ -535,6 +562,38 @@ mod tests {
             }
             check().unwrap();
         }
+        // (the overrides: whole as they are put there; a file changed, a list that is not theirs, a file
+        // the list does not name, one of another kind and one of no part are a fault each)
+        let ours = root.join("overrides/ours");
+        std::fs::create_dir_all(ours.join("models")).unwrap();
+        std::fs::write(root.join("overrides/LICENCE.txt"), m7_scene::overrides::LICENCE).unwrap();
+        std::fs::write(ours.join("models/tree.glb"), "a tree").unwrap();
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
+        check().unwrap();
+        for (rel, named, put) in [
+            ("overrides/ours/models/tree.glb", "overrides/ours/files.txt", "a tref"),
+            ("overrides/ours/files.txt", "overrides/ours/files.txt", "a list"),
+            ("overrides/ours/other.ron", "overrides/ours/files.txt", "()"),
+            ("overrides/ours/notes.txt", "overrides/ours/notes.txt", "of another kind"),
+            ("overrides/notes.txt", "overrides/notes.txt", "of no part"),
+            ("overrides/LICENCE.txt", "overrides/LICENCE.txt", "an older text"),
+        ] {
+            let was = std::fs::read(root.join(rel)).ok();
+            std::fs::write(root.join(rel), put).unwrap();
+            let e = check().unwrap_err();
+            assert!(e.contains("1 faults") && e.contains(named), "{rel}: {e}");
+            match was {
+                Some(b) => std::fs::write(root.join(rel), b).unwrap(),
+                None => std::fs::remove_file(root.join(rel)).unwrap(),
+            }
+        }
+        // (a model of a kind of tree that the game cannot read, though the list has it as it is)
+        std::fs::write(ours.join("models/cypress.glb"), "no model").unwrap();
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
+        let e = check().unwrap_err();
+        assert!(e.contains("1 faults") && e.contains("overrides/ours/models/cypress.glb: not a GLB"), "{e}");
+        std::fs::remove_file(ours.join("models/cypress.glb")).unwrap();
+        m7_scene::overrides::write_lists(&root.join("overrides")).unwrap();
         assert_eq!(std::fs::read(root.join(&map)).unwrap(), bytes);
         assert_eq!(check().unwrap().lines().count(), 1);
         // (a brick of the map without ground is named, and no fault)
@@ -750,16 +809,21 @@ mod tests {
     /// The made-up open country (`made::country`) as a set of two folders, written once a run, with a
     /// village at each end of its main road: a world to be driven in.
     pub(crate) fn country() -> &'static Path {
-        use m7_osm_format::{key, Place};
         static SET: OnceLock<PathBuf> = OnceLock::new();
         SET.get_or_init(|| {
-            let (mut map, ground) = crate::made::country_records();
-            let m = crate::made::middle(crate::made::cell());
-            map.texts = vec!["Via Lunga".into()];
-            map.roads[0].ways.iter_mut().for_each(|w| w.tags.set(key::NAME, 0));
-            map.places = VILLAGES.iter().zip([-800.0, 700.0]).map(|(n, x)| Place { name: n.to_string(), kind: "village".into(), at: [m[0] + x, m[1] + 40.0].map(|v| (v * 100.0).round() as i32) }).collect();
-            set_of("country", map, ground)
+            let (map, ground) = crate::made::country_records();
+            set_of("country", with_villages(map), ground)
         })
+    }
+
+    /// The map of the made-up open country with a name for its main road and a village at each end of it.
+    pub(crate) fn with_villages(mut map: Map) -> Map {
+        use m7_osm_format::{key, Place};
+        let m = crate::made::middle(crate::made::cell());
+        map.texts = vec!["Via Lunga".into()];
+        map.roads[0].ways.iter_mut().for_each(|w| w.tags.set(key::NAME, 0));
+        map.places = VILLAGES.iter().zip([-800.0, 700.0]).map(|(n, x)| Place { name: n.to_string(), kind: "village".into(), at: [m[0] + x, m[1] + 40.0].map(|v| (v * 100.0).round() as i32) }).collect();
+        map
     }
 
     /// The made-up small town (`made::town`) as a set of two folders, written once a run.

@@ -87,7 +87,15 @@ When asked to look for comments or notes, list that folder newest first, read th
 and look at the `-pins.png` of every set newer than the last one handled. A note is
 anchored to its pin: work out which part is under the pixel before answering, and say what
 you took it to mean. The `.txt` carries a `--shots` line that re-renders the same view, to
-check a fix from the same spot. Never edit or delete the owner's notes. Comments may also
+check a fix from the same spot. A set whose `.txt` begins `kind: course map` was taken on
+the course map (Cmd-F): a note with words has a picture of its own
+(`shot-DATE-TIME-note-N.png`), bare pins (`(pin)`) share pictures
+(`shot-DATE-TIME-pins-N.png`), and the note's `view` line names its picture. A `picture:`
+line says that the picture is not taken yet or out of date (`taken before pins 4 to 9 came
+in`); without one it is as the note is. For each note there is a `place` line (course,
+kilometres along it, metres off, the way it is nearest to, street, latitude and longitude),
+that `view` line with a `--shots` line, and a `building` line when the ray passed through a
+house on its way to the ground. Never edit or delete the owner's notes. Comments may also
 be on GitHub (pull requests and issues of the repository).
 
 ## Running and checking
@@ -194,8 +202,8 @@ tests first and follow them.
      can move them.
    - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
      how clear the glass is, the rods tied to the axle, the cabin's light, the springs that do not
-     show ("What a car says to the game" in `models/README.md`, written with
-     `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
+     show, its lamps' places and beams (`say_lamps`) ("What a car says to the game" in
+     `models/README.md`, written with `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
      place", same page); the figure that sits there is one file, shared by every car.
      `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
      written by hand: add the new car to it.
@@ -262,14 +270,22 @@ tests first and follow them.
 
 ## Adding a challenge
 
-A timed challenge is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
-(`Place`, `Place::ALL`, `TABLE`), as a car is one entry in the car table. Read
+**A race on the real roads is a file, and no code**: `assets/challenges/<id>.json` with `"type": "race"` ("The races'
+files" in `docs/developing.md`). It holds points of our own, headings and the numbers of the streets, never a line copied from the map.
+Its places are named in the file alone (`place_names_tests.rs`). Try it from the player's folder with
+`--watch-challenges`; then `M7_WORLD=<bricks>` and `road_bricks_tests.rs`, which take every race. An `id` is never renamed; a
+file whose course changes drops its `same_as`. Docs: a paragraph in the manual beside "The coast road", CHANGELOG.
+
+The rest of this chapter is for a challenge on the lot, whose ground is built in code.
+
+A challenge on the lot is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
+(`Place`, `Place::LOT`, `TABLE`), as a car is one entry in the car table. Read
 `challenges.rs`, `test_yard.rs` (a run with one finish) and `circuit.rs` (laps) and their
 tests first and follow them. The run itself (`courses::Run`), the readout, the cards, the
 best times, the cones' fading, the start light and board and the minimap's dot read the
 entry and its course; none of them is edited for a new challenge.
 
-1. **The entry.** A `Place` variant at the end of the enum, of `ALL` and of `TABLE` (its
+1. **The entry.** A `Place` variant at the end of the enum, of `Place::LOT` and of `TABLE` (its
    key is saved: never renamed), and a `PLACE: PlaceDef` in the challenge's own module:
    - `place`: its own `Place` (the table's tests check each row is its variant's).
    - `key`: its key in `best_times.json`, also the name of its first `--at` point.
@@ -277,19 +293,21 @@ entry and its course; none of them is edited for a new challenge.
      `missed`, what is missed whole, one and more ("NO TIME: 1 CHALLENGE MISSED");
      `armed`, the readout's words once the run is started and the clock waits.
    - `lot: Some(Challenge { .. })` for a challenge on the lot's ground: `area` (its
-     ground), `course` (its `Course` from the cone offset it is given; the lot takes
-     its cones from it), `starts` (its `--at` points, the key first, then
-     `<key>-<part>`), `board` (the START board's x on the start box's far edge and its
-     turn). A scene's run (the coast road) has `lot: None` and builds its course when
-     the scene loads.
-2. **Its course** (`courses::Course`, built by a `Course::<name>` beside `Course::yard`
-   and `Course::circuit`): what the run does comes from it, not from the place. `laps`
-   (the last step is the line, the next lap starts there, lap cards and a visit's
-   summary) or one finish (a finish card); `start`: `Start::Line` (the clock starts at
-   the line) or `Start::Box` (leaving the box); `steps` and `stations` (the checks of
-   `test_yard::Check`, in order, each station's `near` line for a shortcut); `cones`;
-   `home` (where the restart key puts the car: in the start box, facing out); `spots`,
-   `ways`, `obstacles` and `lie` (where R may put the car). Penalties are the same
+     ground), and `course`, `starts` and `board`, which read its file
+     (`challenges::lot_course`, `challenge_file::lot`, `challenges::lot_board`).
+2. **Its file** (`assets/challenges/<key>.json`, built in by `challenge_file::built_in`,
+   frame `lot`, and its entry in `list.json`): the course is data, read into a
+   `courses::Course` (`challenge_file::Challenge::course`); what the run does comes from
+   it, not from the place. Its rules give `laps` (the last step is the line, the next lap
+   starts there, lap cards and a visit's summary) or one finish (a finish card), and the
+   start by the line or by leaving the box; its checkpoints the checks of
+   `test_yard::Check`, in order, with the lines that judge a shortcut (`entry`, `near`,
+   `alt`); `cones`; `home` (where the restart key puts the car: in the start box, facing
+   out); `starts` (its `--at` points, the key first, then `<key>-<part>`); `r_ways`,
+   `lie` and `keep_clear` (where R may put the car). What is the ground's comes from the
+   ground, `courses::place_ground`: R's ways by key and what stands on the land. The
+   loop's and the yard's files are the models ("The Scrub Loop's and the Test Yard's
+   files" in `docs/developing.md`). Penalties are the same
    everywhere (`courses::CONE_S`, `MISSED_S`, `OVER_S`, `RESET_S`); a check kind that
    does not exist yet is a new variant of `Check` (defined in `test_yard.rs`), judged in
    `courses::Run::update` with its test in `courses.rs`.
@@ -363,6 +381,9 @@ entry and its course; none of them is edited for a new challenge.
   this format alone, and says so of an older one.
 - What we choose for the game ourselves (where a car starts in a place, where the lot stands) is in the third folder of a set, `metadata/`: from
   `assets/metadata/`, put there by `m7-metadata`, by no baker, with nothing of the map or the heights in it.
+- What the game puts over the bricks (models, and what stands where in a place; it draws the trees' models so far) is in the fourth, `overrides/`: the source files of `assets/overrides/` as they are,
+  in three parts by licence group (`osm/`, `open/`, `ours/`); no file mixes two. A new survey is credited in its `LICENCE.txt`. After a change there:
+  `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. `--overrides assets/overrides` drives with it. No baker reads it, and no program has a file of it compiled in.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v12) alone. The game asks no host for anything before the player chooses the online
   bricks or gives an address; every request goes out in one place
@@ -374,7 +395,7 @@ entry and its course; none of them is edited for a new challenge.
   owner's word), update `packaging/bricks.txt`, and check that the set's licence files and
   `SCENE-LICENCE.md` still credit every source.
 - No place is named in the running code: what is said of one place is in a data file (`packaging/inputs/`,
-  `assets/metadata/`, `assets/challenges/`), and a test holds it (`place_names_tests.rs`).
+  `assets/metadata/`, `assets/overrides/`, `assets/challenges/`), and a test holds it (`place_names_tests.rs`).
 - A new place needs its region in the bricks, its places for G and `--at`, the manual and
   `docs/real-roads.md`.
 

@@ -1,5 +1,5 @@
 //! Timed runs on the Scrub Loop (`--at circuit`), in the Test Yard (`--at yard`) and on
-//! the coast road from Lampare to Cefalù (`road_course`) (plain data, no Bevy): a run's
+//! the races on the real roads (`road_course`) (plain data, no Bevy): a run's
 //! clock, its penalties, the next station or challenge, the Scrub Loop's laps, and the
 //! best times per place and car (the coast road's records: `road_records`).
 //!
@@ -45,7 +45,9 @@
 //!   `ROAD_RESET_S` per reset while the clock runs (`Run::road_reset`).
 
 use crate::circuit::{Circuit, Way};
-use crate::test_yard::{Check, TestYard};
+use crate::test_yard::Check;
+#[cfg(test)]
+use crate::test_yard::TestYard;
 use m7_physics::Terrain;
 use std::f64::consts::TAU;
 
@@ -213,17 +215,6 @@ pub const R_AHEAD: f64 = 0.5;
 /// passes further out has driven round the station, not run wide past it.
 pub const NEAR: f64 = 3.5;
 
-/// The line a → b made `d[0]` longer past a and `d[1]` past b (shorter where negative).
-fn widen(a: [f64; 2], b: [f64; 2], d: [f64; 2]) -> [[f64; 2]; 2] {
-    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-    let l = dx.hypot(dz).max(1e-9);
-    let (ux, uz) = (dx / l, dz / l);
-    [
-        [a[0] - ux * d[0], a[1] - uz * d[0]],
-        [b[0] + ux * d[1], b[1] + uz * d[1]],
-    ]
-}
-
 /// How the clock starts, once the run is armed in its start box (`Course::start_box`).
 #[derive(Clone, Debug)]
 pub enum Start {
@@ -272,133 +263,12 @@ pub struct Course {
 }
 
 impl Course {
-    pub fn circuit(c: &Circuit, cone_offset: usize) -> Course {
-        let mut steps = Vec::new();
-        let mut stations = vec!["START".to_string()];
-        for s in c.stations.iter().skip(1) {
-            stations.push(s.label.to_string());
-            steps.push(Step {
-                check: Check::Gate { a: s.a, b: s.b },
-                entry: None,
-                near: Some(widen(s.a, s.b, s.reach)),
-                alt: s.alt,
-                alt_near: s.alt.map(|l| widen(l[0], l[1], s.alt_reach)),
-                station: stations.len() - 1,
-            });
-        }
-        stations.push("FINISH".to_string());
-        let s0 = &c.stations[0];
-        steps.push(Step {
-            check: Check::Gate { a: s0.a, b: s0.b },
-            entry: None,
-            near: None,
-            alt: None,
-            alt_near: None,
-            station: stations.len() - 1,
-        });
-        // The ways round: the lap's from the start line, the Trial's from the tag of the
-        // lap's point nearest its start.
-        let main = &c.routes[0].pts;
-        let main_tags = tag_route(&steps, main, 0, true);
-        let mut spots = spots_of(main, &main_tags, 0);
-        for (w, r) in c.routes.iter().enumerate().skip(1) {
-            let k = nearest(main, r.pts[0]);
-            let more = spots_of(&r.pts, &tag_route(&steps, &r.pts, main_tags[k], true), w);
-            spots.extend(more);
-        }
-        // (The lap's line is "A", the way in from the gate's too, the Trial's its own key.)
-        let line = |w: usize| match c.routes.get(w) {
-            Some(r) if w > 0 => r.key,
-            _ => "A",
-        };
-        let ways = (c.geo.ways.iter().enumerate())
-            .map(|(w, way)| (line(w), way.clone()))
-            .collect();
-        // What R keeps clear of: the posts, and all that is solid on the land (a box as
-        // the circle round it).
-        let obstacles = c
-            .posts
-            .iter()
-            .map(|&p| (p, crate::circuit::POST_R))
-            .chain(c.solids.iter().filter_map(|sh| match *sh {
-                crate::layout::Shape::Circle { c, r } => Some((c, r)),
-                crate::layout::Shape::Aabb { c, half } => Some((c, half[0].hypot(half[1]))),
-                crate::layout::Shape::Segment { .. } => None,
-            }))
-            .collect();
-        Course {
-            place: Place::Circuit,
-            bounds: c.area.bounds,
-            start: Start::Line([s0.a, s0.b]),
-            steps,
-            stations,
-            laps: true,
-            one_way: false,
-            cones: Vec::new(),
-            cone_offset,
-            home: (s0.start, s0.yaw),
-            start_box: crate::circuit::START_BOX,
-            box_yaw: 0.0,
-            spots,
-            obstacles,
-            ways,
-            lie: Lie::Rolling,
-        }
-    }
-
-    pub fn yard(y: &TestYard, cone_offset: usize) -> Course {
-        let mut steps = Vec::new();
-        let mut stations = Vec::new();
-        for ch in &y.challenges {
-            stations.push(ch.label.to_string());
-            let station = stations.len() - 1;
-            for (j, c) in ch.checks.iter().enumerate() {
-                steps.push(Step {
-                    check: c.clone(),
-                    entry: (j == 0).then_some(ch.entry),
-                    near: (j == 0).then_some(ch.entry),
-                    alt: None,
-                    alt_near: None,
-                    station,
-                });
-            }
-        }
-        // (The start box's challenge: its start point is the box's centre, facing out.)
-        let home = (y.challenges[0].start, y.challenges[0].yaw);
-        // The R key's way: straight from each challenge's start point to the next's, a
-        // point every metre (the last one's, then the parking gap's middle).
-        let mut path = Vec::new();
-        let mut ends: Vec<[f64; 2]> = y.challenges.iter().map(|c| c.start).collect();
-        if let Some(Check::Park { c, .. }) = y.challenges.last().and_then(|c| c.checks.last()) {
-            ends.push(*c);
-        }
-        for w in ends.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            let n = (b[0] - a[0]).hypot(b[1] - a[1]).ceil().max(1.0) as usize;
-            path.extend((0..n).map(|i| {
-                let f = i as f64 / n as f64;
-                [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
-            }));
-        }
-        let spots = spots_of(&path, &tag_route(&steps, &path, 0, false), 0);
-        Course {
-            place: Place::Yard,
-            bounds: y.area.bounds,
-            start: Start::Box(y.start_box),
-            steps,
-            stations,
-            laps: false,
-            one_way: false,
-            cones: y.cones.clone(),
-            cone_offset,
-            home,
-            start_box: y.start_box,
-            box_yaw: 0.0,
-            spots,
-            obstacles: y.parked.iter().map(|&(p, _)| (p, PARKED_R)).collect(),
-            ways: Vec::new(),
-            lie: Lie::Level,
-        }
+    #[cfg(test)] // (the game reads a lot course by its entry, `challenges::lot_course`)
+    /// The course of the lot's challenge `place` (its file's, `challenges::lot_course`),
+    /// its cones from `cone_offset` on in the lot's list.
+    pub fn lot(place: Place, cone_offset: usize) -> Course {
+        let ch = place.def().lot.as_ref().expect("a challenge on the lot");
+        (ch.course)(cone_offset)
     }
 
     /// Which course this is: another one where the start box, a line, a check or a cone has
@@ -663,7 +533,7 @@ pub fn tag_route(steps: &[Step], pts: &[[f64; 2]], start: usize, lap: bool) -> V
 }
 
 /// A way's points as spots: each heading towards the next (the last as the one before).
-fn spots_of(pts: &[[f64; 2]], tags: &[usize], way: usize) -> Vec<Spot> {
+pub(crate) fn spots_of(pts: &[[f64; 2]], tags: &[usize], way: usize) -> Vec<Spot> {
     let mut s = 0.0;
     (0..pts.len())
         .map(|i| {
@@ -729,8 +599,53 @@ fn hollows(ground: &dyn Terrain, spots: &[Spot], closed: bool) -> Vec<bool> {
     hollow
 }
 
+/// Points straight from each corner to the next, `step` apart at most (evenly between
+/// them), the last corner left out.
+pub(crate) fn every(corners: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    let mut path = Vec::new();
+    for w in corners.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / step).ceil().max(1.0) as usize;
+        path.extend((0..n).map(|i| {
+            let f = i as f64 / n as f64;
+            [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
+        }));
+    }
+    path
+}
+
+/// What a place's ground gives a course read from its file: its ways' shapes by line
+/// (`Course::ways`, `line_at`), their centre lines by key, a point a metre in the way of
+/// travel, which the R key's ways of that key follow (`challenge_file::RWay`), and what
+/// stands on it that R keeps clear of (`solids`: centre and radius; the file adds its gate's
+/// posts and its own `keep_clear`). The loop's ways and solids (`circuit::place_ground`);
+/// the yard's parked cars on its flat ground. They come from the ground's
+/// code, on the lot and on its deck in the bricks.
+#[derive(Clone, Debug, Default)]
+pub struct PlaceGround {
+    pub ways: Vec<(&'static str, Way)>,
+    pub lines: Vec<(&'static str, Vec<[f64; 2]>)>,
+    pub solids: Vec<([f64; 2], f64)>,
+    /// The start gate's posts as they stand (the file's must be these).
+    pub posts: Option<[[f64; 2]; 2]>,
+}
+
+/// The ground of the lot challenge `place` (`PlaceGround`).
+pub fn place_ground(place: Place) -> PlaceGround {
+    match place {
+        Place::Circuit => crate::circuit::place_ground(Circuit::shared()),
+        Place::Yard => PlaceGround {
+            solids: (crate::test_yard::TestYard::shared().parked.iter())
+                .map(|&(p, _)| (p, PARKED_R))
+                .collect(),
+            ..Default::default()
+        },
+        _ => PlaceGround::default(),
+    }
+}
+
 /// The index of the point of `pts` nearest `q`.
-fn nearest(pts: &[[f64; 2]], q: [f64; 2]) -> usize {
+pub(crate) fn nearest(pts: &[[f64; 2]], q: [f64; 2]) -> usize {
     let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
     (0..pts.len())
         .min_by(|&a, &b| d(&pts[a]).total_cmp(&d(&pts[b])))
@@ -1854,7 +1769,7 @@ mod tests {
 
     fn yard_run(f: Faults) -> (Drive<'static>, f64) {
         let y = Box::leak(Box::new(TestYard::new()));
-        let course = Box::leak(Box::new(Course::yard(y, 0)));
+        let course = Box::leak(Box::new(Course::lot(crate::challenges::Place::Yard, 0)));
         let ch = |k: &str| y.challenges.iter().find(|c| c.key == k).unwrap();
         let sb = y.start_box;
         let x0 = 0.5 * (sb[0] + sb[1]);
@@ -2094,9 +2009,9 @@ mod tests {
     #[test]
     fn no_lap_without_a_start() {
         let c = Circuit::shared();
-        let course = Course::circuit(c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let s0 = &c.stations[0];
-        let (m0, f0) = (mid(s0.a, s0.b), dir(s0.yaw));
+        let (m0, f0) = (mid(s0.a, s0.b), dir(crate::challenges::lot_start("circuit").unwrap().1));
         let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
         d.go(add(m0, f0, 20.0), false);
         assert!(!d.events.contains(&Event::Started));
@@ -2125,9 +2040,10 @@ mod tests {
     #[test]
     fn the_loop_starts_from_its_box_at_the_line() {
         let c = Circuit::shared();
-        let course = Course::circuit(c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let b = course.start_box;
-        assert_eq!(b, crate::circuit::START_BOX);
+        // (The loop's box: 6 m by 6 m on the home straight, `circuit.json`.)
+        assert_eq!(b, [125.0, 131.0, -8.0, -2.0]);
         let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
         let mut d = Drive::new(&course, centre, [0.0, 1.0]);
         d.wait(0.5);
@@ -2175,7 +2091,7 @@ mod tests {
     #[test]
     fn the_yard_box_needs_arming() {
         let y = TestYard::shared();
-        let course = Course::yard(y, 0);
+        let course = Course::lot(crate::challenges::Place::Yard, 0);
         let b = course.start_box;
         assert_eq!(b, y.start_box);
         let x0 = 0.5 * (b[0] + b[1]);
@@ -2224,7 +2140,7 @@ mod tests {
     #[test]
     fn yard_starts_only_from_the_box() {
         let y = TestYard::new();
-        let course = Course::yard(&y, 0);
+        let course = Course::lot(crate::challenges::Place::Yard, 0);
         // Driving past the box without stopping in it: no run.
         let mut d = Drive::new(&course, [70.0, 75.0], [1.0, 0.0]);
         d.path(&[[85.0, 75.0], [95.0, 75.0], [95.0, 90.0]]);
@@ -2318,7 +2234,7 @@ mod tests {
     /// `yard_seen`).
     pub(crate) fn lap_seen() -> Vec<Obs> {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let mut d = circuit_start(&course, &c);
         circuit_lap(&mut d, &c, &[]);
         d.seen
@@ -2327,7 +2243,7 @@ mod tests {
     #[test]
     fn circuit_scripted_laps() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let mut d = circuit_start(&course, &c);
         let t0 = d.run.t0;
         circuit_lap(&mut d, &c, &[]);
@@ -2417,7 +2333,7 @@ mod tests {
 
     #[test]
     fn the_clock_is_the_total() {
-        let c = Course::yard(TestYard::shared(), 0);
+        let c = Course::lot(Place::Yard, 0);
         let mut r = Run::new(&c);
         assert_eq!(r.total(), 0.0, "not started");
         r.phase = Phase::Running;
@@ -2446,10 +2362,10 @@ mod tests {
     #[test]
     fn a_lap_records_its_splits() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let n = course.steps.len();
         let s0 = &c.stations[0];
-        let f0 = dir(s0.yaw);
+        let f0 = dir(crate::challenges::lot_start("circuit").unwrap().1);
         let m0 = mid(s0.a, s0.b);
         let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         assert!(d.run.last_splits.is_empty(), "no lap yet");
@@ -2496,7 +2412,7 @@ mod tests {
     #[test]
     fn a_wide_line_past_a_station_is_a_penalty_not_no_time() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let keys: Vec<&str> = c.stations.iter().skip(1).map(|s| s.key).collect();
         let lap = |wide: &[(&str, f64)]| {
             let mut d = circuit_start(&course, &c);
@@ -2528,7 +2444,7 @@ mod tests {
     #[test]
     fn the_knolls_lines_are_pinned() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let i = c.stations.iter().position(|s| s.key == "knoll").unwrap();
         let j = course.steps.iter().position(|s| s.station == i).unwrap();
         let over = |l: [[f64; 2]; 2], w: f64| {
@@ -2574,7 +2490,7 @@ mod tests {
     #[test]
     fn the_hill_start_stop_is_on_the_ramp() {
         let y = TestYard::new();
-        let course = Course::yard(&y, 0);
+        let course = Course::lot(crate::challenges::Place::Yard, 0);
         let h = y.challenges.iter().find(|c| c.key == "hill-start").unwrap();
         let Check::StopLine { a, b, .. } = h.checks[0] else {
             panic!()
@@ -2604,9 +2520,9 @@ mod tests {
     #[test]
     fn crossings_are_timed_inside_the_frame() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let s0 = &c.stations[0];
-        let f0 = dir(s0.yaw);
+        let f0 = dir(crate::challenges::lot_start("circuit").unwrap().1);
         let m0 = mid(s0.a, s0.b);
         // One long frame over the line: the start at the crossing, not at the frame.
         let mut d = Drive::new_armed(&course, add(m0, f0, -1.0), f0);
@@ -2622,7 +2538,7 @@ mod tests {
     #[test]
     fn a_shortcut_lap_is_no_time() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let (m0, f0) = across(&c.stations[0]);
         let mut d = circuit_start(&course, &c);
         let (ml, fl) = across(c.stations.last().unwrap());
@@ -2662,7 +2578,7 @@ mod tests {
     #[test]
     fn a_shortcut_run_in_the_yard_is_no_time() {
         let y = TestYard::new();
-        let course = Course::yard(&y, 0);
+        let course = Course::lot(crate::challenges::Place::Yard, 0);
         let sb = y.start_box;
         let x0 = 0.5 * (sb[0] + sb[1]);
         let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
@@ -2701,16 +2617,13 @@ mod tests {
     #[test]
     fn circuit_how_far_you_got() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let mut d = circuit_start(&course, &c);
         // Up to the hilltop's line, not over it.
         let top = c.stations.iter().find(|s| s.key == "hilltop").unwrap();
         lap_until(&mut d, &c, &[], top.s - 3.0);
         let reached = &course.stations[d.run.furthest];
-        assert_eq!(
-            reached,
-            c.stations.iter().find(|s| s.key == "climb").unwrap().label
-        );
+        assert_eq!(reached, "CLIMB");
         assert!(d.finished().is_empty());
         // Kept in the bests, with no time.
         let mut b = Bests::default();
@@ -2729,7 +2642,7 @@ mod tests {
     #[test]
     fn a_lap_by_the_trial_misses_nothing() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let (main, trial) = (&c.routes[0].pts, &c.routes[1].pts);
         let near = |pts: &[[f64; 2]], q: [f64; 2]| {
             let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
@@ -2755,9 +2668,9 @@ mod tests {
     #[test]
     fn time_going_back_ends_the_run() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let s0 = &c.stations[0];
-        let f0 = dir(s0.yaw);
+        let f0 = dir(crate::challenges::lot_start("circuit").unwrap().1);
         let m0 = mid(s0.a, s0.b);
         let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         d.go(add(m0, f0, 3.0), false);
@@ -3131,7 +3044,7 @@ mod tests {
     #[test]
     fn line_at_by_the_ways() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let (lap, trial) = (&c.geo.ways[0], &c.geo.ways[1]);
         // Every 20 m: to the track's edge, on a berm's crest, not beyond its foot.
         let mut berms = 0;
@@ -3190,7 +3103,7 @@ mod tests {
     #[test]
     fn safe_spot_by_the_ground() {
         let c = Circuit::new();
-        let course = Course::circuit(&c, 0);
+        let course = Course::lot(crate::challenges::Place::Circuit, 0);
         let lap = &c.geo.ways[0];
         let d = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
         let level = Land(LEVEL_LAND, FIRM);
@@ -3246,8 +3159,7 @@ mod tests {
     /// (across the wet pad, over from the loop).
     #[test]
     fn safe_spot_in_the_yard_is_the_nearest() {
-        let y = TestYard::shared();
-        let course = Course::yard(y, 0);
+        let course = Course::lot(crate::challenges::Place::Yard, 0);
         let ground = crate::sim::Sim::new().terrain;
         // South-west of the wet pad, and on the pad itself.
         for car in [[42.3, 162.9], [78.0, 170.0]] {

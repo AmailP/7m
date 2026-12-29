@@ -171,6 +171,10 @@ fn numbers(v: &str, n: &[usize]) -> Result<Vec<f64>, String> {
 
 // --- the names each option accepts, from the code that reads them -----------------------
 
+fn scene_sizes() -> Vec<String> {
+    crate::screen::SceneSize::ALL.iter().map(|s| s.name()).collect()
+}
+
 pub fn car_names() -> Vec<String> {
     CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
 }
@@ -205,7 +209,8 @@ fn window_names() -> Vec<String> {
 /// The drawer's tabs, then the groups of figures in them (`controls::figures::GROUPS`).
 fn drawer_names() -> Vec<String> {
     let groups = crate::controls::figures::GROUPS.iter().map(|g| g.key());
-    let tabs = crate::drawer::Tab::all().into_iter().map(|t| t.key());
+    // (The course map has an option of its own.)
+    let tabs = crate::drawer::Tab::all().into_iter().filter(|&t| t != crate::drawer::Tab::CourseMap).map(|t| t.key());
     tabs.chain(groups).map(str::to_string).collect()
 }
 fn view_counts() -> Vec<String> {
@@ -397,9 +402,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Start,
-        about: "Read the list of challenges and the coast run's file again whenever your copies\n\
-                of them change (list.json and coast.json in the challenges folder of your data\n\
-                folder): the scene is rebuilt round the car with the boxes, flags and course\n\
+        about: "Read the list of challenges and the challenges' files again whenever one\n\
+                changes in the challenges folder of your data folder (list.json, and a file per\n\
+                challenge; a race's file put there is a new race): the scene is rebuilt round the car with the boxes, flags and course\n\
                 where the files now put them. A run under way is left as it is until it is\n\
                 over. Not in the browser.",
         values: none,
@@ -503,6 +508,33 @@ pub static OPTIONS: &[Opt] = &[
         example: "--size 1280x720",
     },
     Opt {
+        name: "--full-screen",
+        short: None,
+        takes: Takes::Value("on|off"),
+        group: Group::Window,
+        about: "The game over the whole screen, or in a window, this run. --size alone asks\n\
+                for a window.",
+        values: || "on, off".into(),
+        default: "as last left; screenshot and bench runs: off",
+        needs: None,
+        check: |v| one_of(v, &["on".into(), "off".into()], crate::screen::on_off(v).is_some()),
+        example: "--full-screen on",
+    },
+    Opt {
+        name: "--resolution",
+        short: None,
+        takes: Takes::Value("LINES"),
+        group: Group::Window,
+        about: "How large the scene is drawn at most, this run: as many pixels as a 16:9\n\
+                picture of so many lines (1800: 3200x1800), enlarged to a larger window\n\
+                under sharp instruments. full: the window's own size.",
+        values: || scene_sizes().join(", "),
+        default: "the size last chosen in the drawer, else auto (the quality's own); screenshot and bench runs: auto",
+        needs: None,
+        check: |v| one_of(v, &scene_sizes(), crate::screen::SceneSize::parse(v).is_some()),
+        example: "--resolution 1440",
+    },
+    Opt {
         name: "--time",
         short: None,
         takes: Takes::Value("TIME"),
@@ -517,6 +549,34 @@ pub static OPTIONS: &[Opt] = &[
                 .map(|_| ())
         },
         example: "--time 16:46",
+    },
+    Opt {
+        name: "--lights",
+        short: None,
+        takes: Takes::Value("BEAM"),
+        group: Group::Window,
+        about: "The car's lamps at the start.",
+        values: || crate::lamps::Switches::NAMES.join(", "),
+        default: "off",
+        needs: None,
+        check: |v| {
+            one_of(v, &crate::lamps::Switches::NAMES.map(String::from), crate::lamps::Switches::parse(v).is_some())
+        },
+        example: "--time 23:00 --lights high",
+    },
+    Opt {
+        name: "--signal",
+        short: None,
+        takes: Takes::Value("SIDE"),
+        group: Group::Window,
+        about: "The car's turn signal at the start.",
+        values: || crate::lamps::Side::NAMES.join(", "),
+        default: "none",
+        needs: None,
+        check: |v| {
+            one_of(v, &crate::lamps::Side::NAMES.map(String::from), crate::lamps::Side::parse(v).is_some())
+        },
+        example: "--lights low --signal left",
     },
     Opt {
         name: "--telemetry",
@@ -731,6 +791,22 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: not_empty,
         example: "--models my-models --show-vehicle paciosa,mustard --orbit 30,15,8",
+    },
+    Opt {
+        name: "--overrides",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Window,
+        about: "Read DIR as the scene bricks' folder overrides/ (its parts osm/, open/, ours/) in\n\
+                the place of the set's own: the repository's assets/overrides, to change a place\n\
+                while driving it. A file that changes is read again within a second. A folder\n\
+                that is not there, or has none of the three parts, stops the run. The\n\
+                environment variable M7_OVERRIDES=DIR does the same. Desktop only.",
+        values: none,
+        default: "",
+        needs: None,
+        check: not_empty,
+        example: "--scene world --overrides assets/overrides",
     },
     // --- controllers, wheel, tuning
     Opt {
@@ -1226,7 +1302,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("FILE"),
         group: Group::Tools,
-        about: "Headless open-loop replay of a recorded drive's inputs; prints how far the tail got out.",
+        about: "Headless open-loop replay of a recorded drive's inputs, from where its first row has\n\
+                the car (telemetry.csv, or the .csv beside a note); prints how far the tail got out.",
         values: none,
         default: "the last drive's telemetry.csv",
         needs: None,
@@ -1349,6 +1426,21 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| crate::globe::View::parse_option(v).map(|_| ()),
         example: "--globe 45.885,10.842,12",
+    },
+    Opt {
+        name: "--course-map",
+        short: None,
+        takes: Takes::Optional("KM[,HEIGHT]"),
+        group: Group::Tools,
+        about: "Open the course map once the scene is up: the scene from a camera that flies\n\
+                free, with the timed run's course drawn on the ground; a click pins a note.\n\
+                The camera stands HEIGHT metres over the course at KM, as far behind it, and\n\
+                looks at it. With --screenshot the picture is of the map.",
+        values: none,
+        default: "the car's place along the course (off it: the start), from 120 m",
+        needs: None,
+        check: |v| crate::course_map::parse_option(v).map(|_| ()),
+        example: "--course-map 24.1,120",
     },
     Opt {
         name: "--ffb-test",
@@ -2182,6 +2274,9 @@ mod tests {
         assert!(m.contains("--models does not work with --export-models"), "{m}");
         let m = wrong(&["--export-car", "bus", "bus.obj"]);
         assert!(m.contains("must end in .glb"), "{m}");
+        let m = wrong(&["--overrides"]);
+        assert!(m.contains("--overrides needs a value"), "{m}");
+        assert_eq!(check(&args(&["--overrides", "assets/overrides"])), Ok(()));
         let m = wrong(&["--telemetry-window", "45"]);
         assert!(m.contains("10, 30, 60"), "{m}");
         let m = wrong(&["--drawer", "nope"]);

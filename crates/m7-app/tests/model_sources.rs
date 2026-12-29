@@ -1,4 +1,4 @@
-//! The cars' sources (`models/`) and the files the game reads (`assets/models/`) are public:
+//! The models' sources (`models/`) and their files (`assets/models/`, `assets/overrides/`) are public:
 //! none of them names a folder of the machine it was made on, as a measurement's report easily
 //! does. Blender writes such names into every `.blend`, compressed, where a search does not
 //! find them: so no `.blend` is kept at all, as the scripts make it again.
@@ -43,7 +43,7 @@ fn machine_paths(bytes: &[u8]) -> Vec<&'static str> {
 fn no_model_file_names_a_folder_of_a_machine() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut wrong = Vec::new();
-    for folder in ["models", "assets/models"] {
+    for folder in ["models", "assets/models", "assets/overrides"] {
         let mut all = Vec::new();
         files(&root.join(folder), &mut all);
         assert!(!all.is_empty(), "{folder} holds no files");

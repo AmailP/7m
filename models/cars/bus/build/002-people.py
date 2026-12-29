@@ -15,4 +15,6 @@ place_driver(seat=(.400, -.998, .945), feet=((.282, -1.630, .663), (.165, -1.791
 say_dial("needle_speed", 120)
 say_gate([-7, -10.8, 7, -4.5, -7, -4.5, 7, 4.5, -7, 4.5])
 say_unshadowed("cabin", "cabin_trim")
+# The headlamps are the 1960s', with a tungsten bulb (assumed): a derived beam, as its file says.
+say_lamps("tungsten-1960")
 write(sys.argv[sys.argv.index("--") + 1:])

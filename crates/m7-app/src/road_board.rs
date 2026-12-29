@@ -3,11 +3,11 @@
 //! length, place, the best with the car driven) and the same Go (`course_run::go`: the
 //! car to its start box, on its scene); on its right the chosen challenge's hall of fame
 //! (`fame`: the best per car, or per driver, with set-up, date and penalties) and the
-//! chosen line's splits with their gaps to the best. The coast road's lines are its
+//! chosen line's splits with their gaps to the best. A race's lines are its
 //! records (`road_records`), the lot's its bests per car (`courses::Bests`).
 
 use crate::challenge_list::Entry;
-use crate::challenges::Place;
+use crate::races::Loaded;
 use crate::course_run::Runs;
 use crate::courses::clock_text;
 use crate::drawer::{DIM, YELLOW};
@@ -29,29 +29,22 @@ pub struct Row {
 
 pub const NONE: &str = "-";
 
-/// The coast course's version whose records count: the one loaded, else the last seen.
-fn coast_version(runs: &Runs) -> Option<String> {
-    runs.coast
-        .as_ref()
-        .map(|c| c.version.clone())
-        .or_else(|| runs.records.courses.last().map(|c| c.version.clone()))
+/// The race of an entry; None for a challenge of the lot. Its records are those of its version
+/// (`race_file`), whatever ground is open.
+fn race_of(e: &Entry) -> Option<std::sync::Arc<Loaded>> {
+    crate::races::race(crate::course_run::place_of(e)?)
 }
 
 /// The row of `e`: nothing in it is particular to one challenge.
 pub fn row(e: &Entry, runs: &Runs, car: &str) -> Row {
     let place = crate::course_run::place_of(e);
-    let best = match place {
-        Some(Place::Coast) => {
-            let v = coast_version(runs);
-            runs.records
-                .runs
-                .iter()
-                .filter(|r| Some(&r.version) == v.as_ref() && r.class.car == car)
-                .map(|r| r.time)
-                .min_by(f64::total_cmp)
-        }
-        Some(p) => runs.bests.get(p, car).total,
-        None => None,
+    let best = match (race_of(e), place) {
+        (Some(l), _) => (runs.records.on(l.race.runs_key(), &l.race.version))
+            .filter(|r| r.class.car == car)
+            .map(|r| r.time)
+            .min_by(f64::total_cmp),
+        (None, Some(p)) => runs.bests.get(p, car).total,
+        (None, None) => None,
     };
     Row {
         name: e.name.clone(),
@@ -81,7 +74,7 @@ pub fn default_row(list: &[Entry], sim: &Sim) -> usize {
         .map_or(0, |(i, _)| i)
 }
 
-/// One line of a hall of fame: a record kept (on the coast road its splits; on the lot,
+/// One line of a hall of fame: a record kept (a race's with its splits; on the lot,
 /// as `best_times.json` keeps them, none), its car's name, its set-up in a few words and
 /// its penalties.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,16 +102,12 @@ pub fn setup_words(c: &road_records::Class) -> String {
     v.join(", ")
 }
 
-/// The best line per car (or per driver) of `e`, fastest first: the coast road's records
-/// on the course version that counts, the lot's bests per car.
+/// The best line per car (or per driver) of `e`, fastest first: a race's records
+/// on its version, the lot's bests per car.
 pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
-    let lines: Vec<Line> = match crate::course_run::place_of(e) {
-        Some(Place::Coast) => {
-            let v = coast_version(runs);
-            runs.records
-                .runs
-                .iter()
-                .filter(|r| Some(&r.version) == v.as_ref())
+    let lines: Vec<Line> = match (race_of(e), crate::course_run::place_of(e)) {
+        (Some(l), _) => {
+            (runs.records.on(l.race.runs_key(), &l.race.version))
                 .map(|r| Line {
                     setup: setup_words(&r.class),
                     penalties: if r.resets > 0 {
@@ -134,7 +123,7 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                 })
                 .collect()
         }
-        Some(p) => runs
+        (None, Some(p)) => runs
             .bests
             .rows
             .iter()
@@ -169,7 +158,7 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                 }
             })
             .collect(),
-        None => Vec::new(),
+        (None, None) => Vec::new(),
     };
     let mut best: Vec<Line> = Vec::new();
     for l in lines {
@@ -279,12 +268,11 @@ pub fn hall_of_fame(
             toggle = Some(true);
         }
     });
-    let place = crate::course_run::place_of(e);
-    let file = match place {
-        Some(Place::Coast) => Some(road_records::Records::file()),
-        Some(_) => Some(crate::courses::Bests::file()),
-        None => None,
-    };
+    let (place, race) = (crate::course_run::place_of(e), race_of(e));
+    let file = place.map(|_| match race {
+        Some(_) => road_records::Records::file(),
+        None => crate::courses::Bests::file(),
+    });
     if let Some(f) = file {
         let (words, hover) = kept_in(&f);
         let r = ui.label(egui::RichText::new(words).color(DIM).small());
@@ -303,7 +291,7 @@ pub fn hall_of_fame(
         return (pick, toggle);
     }
     let line = line.min(lines.len() - 1);
-    let lot = place != Some(Place::Coast);
+    let lot = race.is_none();
     egui::Grid::new(("fame", by_driver))
         .striped(true)
         .num_columns(6)
@@ -385,7 +373,7 @@ pub fn hall_of_fame(
                     {
                         "best".to_string()
                     } else {
-                        road_records::split_gap(r, &l.rec.start, s)
+                        road_records::split_gap(r, &l.rec.version, &l.rec.start, s)
                             .map_or(NONE.to_string(), road_records::gap_text)
                     }
                 };
@@ -411,8 +399,8 @@ pub fn hall_of_fame(
             .small(),
         );
     }
-    if place == Some(Place::Coast) {
-        let older = runs.records.older(coast_version(runs).as_deref());
+    if let Some(l) = race {
+        let older = runs.records.older(l.race.runs_key(), &l.race.version);
         if !older.is_empty() {
             ui.add_space(8.0);
             egui::CollapsingHeader::new(
@@ -553,11 +541,7 @@ mod tests {
     use super::*;
 
     fn the_list() -> Vec<Entry> {
-        crate::challenge_list::read(
-            "list.json",
-            include_str!("../../../assets/challenges/list.json"),
-        )
-        .unwrap()
+        crate::challenge_list::games()
     }
 
     /// One rule for every row: each entry of the list gives the same five columns, from
@@ -610,6 +594,7 @@ mod tests {
     #[test]
     fn the_hall_of_fame_is_the_best_per_car_or_driver() {
         let mut runs = Runs::for_tests();
+        let now = crate::races::named("coast").unwrap().race.version.clone();
         let run = |version: &str, driver: &str, car: &str, time: f64| Record {
             course: "tusa-cefalu".into(),
             start: "Lampare".into(),
@@ -628,13 +613,13 @@ mod tests {
             game: "0.0.0".into(),
         };
         runs.records.runs = vec![
-            run("v", "Ann", "piera", 1300.0),
-            run("v", "Bo", "piera", 1280.0),
-            run("v", "Ann", "scheggia", 1200.0),
+            run(&now, "Ann", "piera", 1300.0),
+            run(&now, "Bo", "piera", 1280.0),
+            run(&now, "Ann", "scheggia", 1200.0),
             run("old", "Cy", "scheggia", 1100.0),
         ];
         runs.records.courses.push(road_records::CourseNote {
-            version: "v".into(),
+            version: now.clone(),
             scene: "tusa-cefalu".into(),
             start: "Lampare".into(),
             finish: "Cefalù".into(),
@@ -659,7 +644,7 @@ mod tests {
             keys(&runs, true),
             vec![s("scheggia", "Ann", 1200.0), s("piera", "Bo", 1280.0)]
         );
-        runs.records.runs.push(run("v", "Bo", "scheggia", 1250.0));
+        runs.records.runs.push(run(&now, "Bo", "scheggia", 1250.0));
         assert_eq!(
             keys(&runs, true)[1],
             s("scheggia", "Bo", 1250.0),

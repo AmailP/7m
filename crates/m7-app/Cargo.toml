@@ -17,7 +17,9 @@ m7-scene = { path = "../m7-scene" }
 # The two folders of scene bricks the game joins (`world_folders`).
 m7-osm-format = { path = "../m7-osm-format" }
 m7-open-format = { path = "../m7-open-format" }
-serde_json = "1"
+# float_roundtrip: numbers read back to the bit as they were written (the lot's challenge
+# files carry the courses' points as exact f64s; the default parser may miss by an ulp).
+serde_json = { version = "1", features = ["float_roundtrip"] }
 bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
 # Telemetry plots (egui_plot 0.37 is the release built on egui 0.36, which bevy_egui 0.43 uses).
 egui_plot = "=0.37.0"
@@ -74,6 +76,14 @@ ctrlc = "3.5"
 # system. No gzip: the objects are deflated already.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+# The screen kept awake while the game is played (`awake`): one small library for the three
+# systems' own calls (macOS power assertions, Windows' execution state, the Linux desktop's
+# screen saver over D-Bus), whose D-Bus part is not one to write by hand. MIT. It brings a
+# derive macro (derive_builder) everywhere and zbus on Linux; the system bindings of macOS and
+# Windows are in Bevy's tree already.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+keepawake = "0.6.1"
 
 # Web build (`web/build.sh`): scene download, browser storage, the page's loading line.
 # All of these are already in Bevy's dependency tree for wasm32.

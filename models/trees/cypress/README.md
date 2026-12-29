@@ -1,7 +1,7 @@
 # The slender cypress
 
 `models/build.sh cypress` builds [`build/001-build.py`](build/001-build.py) with Blender,
-without a starting file. It keeps `assets/models/trees/cypress.glb` and [`built.txt`](built.txt).
+without a starting file. It keeps `assets/overrides/ours/models/cypress.glb` and [`built.txt`](built.txt).
 The model is 1 m tall so it can be scaled to any tree height. Its foot is the origin; in
 Blender, +Z is up, +X east and +Y north.
 
@@ -26,5 +26,5 @@ The `foliage_cypress` material takes the base colour of the procedural cypress i
 `road_view::tree`, sRGB (0.15, 0.29, 0.15) converted to linear RGB for glTF. It is non-metallic
 and fully rough to give the foliage a matte surface.
 
-Tests read the file, but the game does not draw it yet. The
-[overrides design note](https://github.com/baol/7m/pull/174) describes how it will be used.
+The game draws the cypresses of a set of scene bricks from this file where the set has it in its `overrides/`;
+`7m --scene world --overrides assets/overrides` draws them so whatever the set has. A set without it has the wide cone built in code.

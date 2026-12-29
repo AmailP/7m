@@ -467,7 +467,7 @@ fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
         0.0,
         Across::Centre,
     );
-    // The coast road's lines under it: a warning in orange, a record in gold.
+    // A race's lines under it: a warning in orange, a record in gold.
     for n in &r.notes {
         let colour = if n.starts_with("OFF THE ROUTE")
             || n.starts_with(crate::course_run::ENDED)
@@ -804,12 +804,17 @@ pub(crate) fn run_hud_ui(
     touch: Option<Res<crate::touch_view::TouchMode>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
     wheel: Res<crate::wheel::WheelState>,
+    course_map: Option<Res<crate::course_map::CourseMap>>,
 ) -> Result {
     let held = flags.paused || flags.frozen || rewind.active || prompt.is_open();
     hud.tick(time.delta_secs_f64(), held);
     let now = hud.now();
     let v = sim.0.cars[0].car.velocity();
     hud.frame(&mut runs, v.x.hypot(v.z), prompt.is_open());
+    // (The map has the view to itself.)
+    if course_map.is_some_and(|m| m.open) {
+        return Ok(());
+    }
     if over_replay(rewind.shown().is_some(), prompt.is_open()) {
         return Ok(());
     }

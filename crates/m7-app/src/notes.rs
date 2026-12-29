@@ -18,7 +18,7 @@
 //! with the pins and their texts drawn on it, captured once more without the bar or a
 //! text box) and `shot-STAMP.txt` (the screenshot's `.txt`, then `notes: N` and one line
 //! per note with its pixel, where the camera ray through it meets the ground, and its
-//! text). The web build has no files: the location line and the note lines go to the
+//! text) and `shot-STAMP.csv` (the last minute driven, `last_drive`, for `--replay`). The web build has no files: the location line and the note lines go to the
 //! clipboard instead.
 //!
 //! Test hook: `M7_SNAPSHOT_NOTES="X,Y,text;X,Y,text"` with `M7_SNAPSHOT_AT_FRAME=N` adds
@@ -52,8 +52,39 @@ const TOAST_S: f64 = 8.0;
 /// Whether note mode or its writing is under way (an offscreen run waits for it).
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// The same for the course map's notes (`course_map`), which are written on their own.
+pub(crate) static MAP_BUSY: AtomicBool = AtomicBool::new(false);
+
 pub fn busy() -> bool {
-    BUSY.load(Ordering::SeqCst)
+    BUSY.load(Ordering::SeqCst) || MAP_BUSY.load(Ordering::SeqCst)
+}
+
+/// How many sets this run has written, and the last few: their files, notes and the car's state
+/// then (`control`'s `notes`).
+static WRITTEN: std::sync::Mutex<(u64, Vec<serde_json::Value>)> = std::sync::Mutex::new((0, Vec::new()));
+/// How many are kept to be told.
+const TOLD: usize = 20;
+
+/// The sets written in this run after the `since`th, oldest first; `run` tells one start of the
+/// game from another.
+pub fn since(since: u64) -> serde_json::Value {
+    let w = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let new = (w.0.saturating_sub(since) as usize).min(w.1.len());
+    serde_json::json!({
+        "run": std::process::id(),
+        "count": w.0,
+        "notes": w.1[w.1.len() - new..],
+    })
+}
+
+/// A set is on disk, or a note of the course map's.
+pub(crate) fn told(note: serde_json::Value) {
+    let mut w = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    w.0 += 1;
+    w.1.push(note);
+    if w.1.len() > TOLD {
+        w.1.remove(0);
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -81,7 +112,7 @@ pub fn notes_dir(
 
 /// The notes folder for this run (`HOME`, on Windows `USERPROFILE`).
 #[cfg(not(target_arch = "wasm32"))]
-fn notes_dir_here() -> PathBuf {
+pub(crate) fn notes_dir_here() -> PathBuf {
     let v = |k: &str| std::env::var_os(k).map(PathBuf::from);
     let home = if cfg!(windows) {
         // (A Desktop kept in OneDrive is not under the profile folder.)
@@ -358,6 +389,8 @@ struct Out {
     base: String,
     problems: Vec<String>,
     clean_done: bool,
+    /// What is told of the set once it is written (`since`).
+    note: serde_json::Value,
 }
 
 #[derive(Resource, Default)]
@@ -442,6 +475,7 @@ fn notes_update(
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut ui: ResMut<crate::control::ControlUi>,
+    recorder: Res<crate::Recorder>,
     time: Res<Time>,
 ) {
     let nm = &mut *nm;
@@ -522,7 +556,16 @@ fn notes_update(
                 BUSY.store(false, Ordering::SeqCst);
                 return;
             }
-            nm.out = Some(write_text(shot, &lines));
+            let drive = recorder.last_minute();
+            let recorded = drive.is_some();
+            let mut out = write_text(shot, &lines, drive, sim.0.aids.traction);
+            out.note = serde_json::json!({
+                "folder": out.dir.display().to_string(),
+                "files": set_files(&out.base, recorded),
+                "notes": lines,
+                "car": crate::control::status(&sim.0),
+            });
+            nm.out = Some(out);
             nm.phase = Phase::Capture;
             nm.frames = 0;
         }
@@ -591,6 +634,8 @@ fn notes_update(
                 warn!("{msg}");
             }
             ui.toasts.push((msg, now + TOAST_S));
+            out.note["problems"] = serde_json::json!(out.problems);
+            told(std::mem::take(&mut out.note));
             nm.shot = None;
             nm.out = None;
             nm.phase = Phase::Idle;
@@ -607,9 +652,24 @@ fn unfreeze(froze: &mut bool, flags: &mut crate::UiFlags, vt: &mut Time<Virtual>
     }
 }
 
-/// Native: the notes folder, a free base name, the `.txt`. Problems are kept for the toast.
+/// The files of the set `base` (`recorded`: the drive's too).
+fn set_files(base: &str, recorded: bool) -> Vec<String> {
+    let all = [".txt", ".png", "-pins.png", ".csv"];
+    let n = if recorded { 4 } else { 3 };
+    all[..n].iter().map(|end| format!("{base}{end}")).collect()
+}
+
+/// The sidecar's line on the drive's file `csv`, `seconds` long: what replays it.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+fn drive_line(csv: &str, seconds: f64, aids: bool) -> String {
+    let raw = if aids { "" } else { " --raw" };
+    format!("drive: the {seconds:.0} s before, replayed by 7m --replay {csv}{raw}\n")
+}
+
+/// Native: the notes folder, a free base name, the last minute's drive (a recording and its
+/// length), the `.txt`. Problems are kept for the toast.
 #[cfg(not(target_arch = "wasm32"))]
-fn write_text(shot: &Shot, lines: &[String]) -> Out {
+fn write_text(shot: &Shot, lines: &[String], drive: Option<(String, f64)>, aids: bool) -> Out {
     let dir = notes_dir_here();
     let stem = shot
         .clean
@@ -622,6 +682,7 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
         base: stem.clone(),
         problems: Vec::new(),
         clean_done: false,
+        note: serde_json::Value::Null,
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
         out.problems.push(format!("cannot create the folder: {e}"));
@@ -629,7 +690,7 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
     }
     // A free name: never overwrite an earlier set.
     let taken = |b: &str| {
-        ["png", "txt"]
+        ["png", "txt", "csv"]
             .iter()
             .any(|x| dir.join(format!("{b}.{x}")).exists())
             || dir.join(format!("{b}-pins.png")).exists()
@@ -639,8 +700,19 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
         n += 1;
         out.base = format!("{stem}-n{n}");
     }
+    let mut sidecar = shot.rec.sidecar();
+    if let Some((rows, seconds)) = drive {
+        let csv = dir.join(format!("{}.csv", out.base));
+        match std::fs::write(&csv, rows) {
+            Ok(()) => sidecar += &drive_line(&format!("{}.csv", out.base), seconds, aids),
+            Err(e) => {
+                let what = format!("cannot write {}: {e}", csv.display());
+                out.problems.push(what);
+            }
+        }
+    }
     let txt = dir.join(format!("{}.txt", out.base));
-    if let Err(e) = std::fs::write(&txt, notes_text(&shot.rec.sidecar(), lines)) {
+    if let Err(e) = std::fs::write(&txt, notes_text(&sidecar, lines)) {
         out.problems
             .push(format!("cannot write {}: {e}", txt.display()));
     } else {
@@ -650,12 +722,13 @@ fn write_text(shot: &Shot, lines: &[String]) -> Out {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn write_text(_: &Shot, _: &[String]) -> Out {
+fn write_text(_: &Shot, _: &[String], _: Option<(String, f64)>, _: bool) -> Out {
     Out {
         dir: PathBuf::new(),
         base: String::new(),
         problems: vec!["no files in the web build".into()],
         clean_done: true,
+        note: serde_json::Value::Null,
     }
 }
 
@@ -715,14 +788,14 @@ fn copy_clean(_: &Shot, _: &Out) -> Result<bool, String> {
 // ---------------------------------------------------------------------------------------
 // Drawing
 
-const PIN_R: f32 = 11.0;
+pub(crate) const PIN_R: f32 = 11.0;
 const PIN_FILL: egui::Color32 = egui::Color32::from_rgb(222, 52, 36);
 const LABEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 0, 0, 200);
 const BAR_H: f32 = 26.0;
 
 /// Where a label or text box of `size` goes beside the pin at `c`: to its right, or to
 /// its left near the right edge; inside the screen.
-fn beside(c: egui::Pos2, size: egui::Vec2, screen: egui::Rect) -> egui::Rect {
+pub(crate) fn beside(c: egui::Pos2, size: egui::Vec2, screen: egui::Rect) -> egui::Rect {
     let mut x = c.x + PIN_R + 6.0;
     if x + size.x > screen.max.x - 4.0 {
         x = c.x - PIN_R - 6.0 - size.x;
@@ -748,31 +821,50 @@ fn paint_pins(
 ) {
     for (i, p) in pins.0.iter().enumerate() {
         let c = screen.min + egui::vec2(p.px[0], p.px[1]) / ppp;
-        if Some(i) != skip_label && !p.text.is_empty() {
-            let g = painter.layout(
-                p.text.clone(),
-                egui::FontId::proportional(15.0),
-                egui::Color32::WHITE,
-                320.0,
-            );
-            let r = beside(c, g.size() + egui::vec2(12.0, 8.0), screen);
-            painter.rect_filled(r, egui::CornerRadius::same(4), LABEL_BG);
-            painter.galley(r.min + egui::vec2(6.0, 4.0), g, egui::Color32::WHITE);
+        if Some(i) != skip_label {
+            paint_label(painter, c, &p.text, screen);
         }
-        painter.circle(
-            c,
-            PIN_R,
-            PIN_FILL,
-            egui::Stroke::new(2.0, egui::Color32::WHITE),
-        );
-        painter.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            (i + 1).to_string(),
-            egui::FontId::proportional(14.0),
-            egui::Color32::WHITE,
-        );
+        paint_pin(painter, c, i + 1);
     }
+}
+
+/// The words of the pin at `c`, beside it.
+pub(crate) fn paint_label(painter: &egui::Painter, c: egui::Pos2, text: &str, screen: egui::Rect) {
+    if text.is_empty() {
+        return;
+    }
+    let g = painter.layout(
+        text.to_string(),
+        egui::FontId::proportional(15.0),
+        egui::Color32::WHITE,
+        320.0,
+    );
+    let r = beside(c, g.size() + egui::vec2(12.0, 8.0), screen);
+    painter.rect_filled(r, egui::CornerRadius::same(4), LABEL_BG);
+    painter.galley(r.min + egui::vec2(6.0, 4.0), g, egui::Color32::WHITE);
+}
+
+/// The mark of pin `n`: wide enough for its number.
+pub(crate) fn pin_r(n: usize) -> f32 {
+    let digits = n.max(1).ilog10() as f32 + 1.0;
+    PIN_R + 4.0 * (digits - 2.0).max(0.0)
+}
+
+/// A pin at `c` with its number.
+pub(crate) fn paint_pin(painter: &egui::Painter, c: egui::Pos2, n: usize) {
+    painter.circle(
+        c,
+        pin_r(n),
+        PIN_FILL,
+        egui::Stroke::new(2.0, egui::Color32::WHITE),
+    );
+    painter.text(
+        c,
+        egui::Align2::CENTER_CENTER,
+        n.to_string(),
+        egui::FontId::proportional(14.0),
+        egui::Color32::WHITE,
+    );
 }
 
 /// Note mode's overlay: the bar, the pins and the text box; clicks and keys.
@@ -915,6 +1007,14 @@ pub(crate) fn notes_ui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pin's mark grows with the digits of its number, not before the third.
+    #[test]
+    fn a_pins_mark_holds_its_number() {
+        assert_eq!([1, 9, 10, 99].map(pin_r), [PIN_R; 4]);
+        assert_eq!((pin_r(100), pin_r(999)), (PIN_R + 4.0, PIN_R + 4.0));
+        assert_eq!(pin_r(1000), PIN_R + 8.0);
+    }
 
     #[test]
     fn folder_choice() {
@@ -1091,6 +1191,28 @@ mod tests {
         assert_eq!(rest.len(), 5);
         // Still one `key: value` per line.
         assert!(t.lines().all(|l| l.split_once(": ").is_some()));
+    }
+
+    #[test]
+    fn the_drives_line_says_how_to_replay_it() {
+        assert_eq!(
+            drive_line("shot-1.csv", 59.98, false),
+            "drive: the 60 s before, replayed by 7m --replay shot-1.csv --raw\n"
+        );
+        assert!(drive_line("shot-1.csv", 12.0, true).ends_with("--replay shot-1.csv\n"));
+    }
+
+    #[test]
+    fn a_set_written_is_told_once_counted() {
+        let before = since(0)["count"].as_u64().unwrap();
+        for i in 0..TOLD as u64 + 2 {
+            told(serde_json::json!({ "n": i }));
+        }
+        let now = before + TOLD as u64 + 2;
+        assert_eq!(since(now)["count"], now);
+        assert_eq!(since(now)["notes"], serde_json::json!([]));
+        assert_eq!(since(now - 2)["notes"], serde_json::json!([{ "n": TOLD }, { "n": TOLD + 1 }]));
+        assert_eq!(since(0)["notes"].as_array().unwrap().len(), TOLD);
     }
 
     #[test]

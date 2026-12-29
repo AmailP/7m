@@ -58,7 +58,7 @@ The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) 
 ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
-A set of bricks has a third folder, `metadata/`, which passes both bakers by:
+A set of bricks has a third folder, `metadata/`, which passes both bakers by (and a fourth, below):
 
 ```
 assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
@@ -69,13 +69,29 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
+| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it takes the models of trees alone, and draws the cypress | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
 it: a start names its place by the plain name and a point near it. It holds `starts/` and `grounds/` (a file for each level-5 cell with any); another
 kind of file gets a folder of its own beside that. It lies in the set, and the game's one reader takes it from a folder, a zip or an address, so
 a place put online later has its start in games already installed. A set without it is whole: each car starts on the road nearest the place.
-The game reads the three folders of format v12 and nothing else: a set of an older format is refused by name.
+
+The fourth folder, `overrides/`, passes the bakers by too ([design note](superpowers/specs/2026-12-28-overrides-design.md)):
+
+```
+assets/overrides/ --> m7-overrides put --> overrides/ --> the game (world_fetch, world_store, overrides)
+```
+
+It has three parts, `osm/`, `open/` and `ours/`, one for each group of licences, so that no file mixes two. Nothing
+is baked: the game reads the source files themselves, and reads them again when they change in a folder on this disk.
+Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
+listed; the names, the lists and the checks are `m7_scene::overrides`. The folder holds the landmarks'
+models and places' files too, but so far the game takes from it the models of the kinds of tree alone, and there is one,
+`ours/models/cypress.glb`. A set without the folder is whole and is drawn from code. No baker names the folder and no
+program has a file of it compiled in (a test of `walls.rs` holds both).
+
+The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
 
 `osm/` holds what the map says and no more: no width by class, no junction, no triangle. The game applies the rules in
 the join (`m7_scene::join`), in this order for one brick:
@@ -167,8 +183,8 @@ flowchart TB
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
-| `m7-mcp` | binary | `serde_json` | about 300 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
+| `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
 writes no files and keeps no state of its own.
@@ -189,9 +205,9 @@ flowchart TB
 
     subgraph svc["Services"]
         direction LR
-        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
+        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · last_drive · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -201,17 +217,17 @@ flowchart TB
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
-        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
-        v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
-        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
+        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
+        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
+        v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
     subgraph edge["Platform edges"]
@@ -219,7 +235,8 @@ flowchart TB
         ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
         web["web<br/>(wasm32 only)"]
-        qual["quality governor<br/>levels (assets/quality.json)"]
+        awake["awake: the screen stays on<br/>while played (keepawake;<br/>macOS, Windows, Linux)"]
+        qual["quality governor<br/>levels (assets/quality.json)<br/>screen (scene size, full screen)"]
     end
 
     phys[["m7-physics"]]
@@ -334,12 +351,21 @@ Points that hold the design together:
 - **What else is a player's.** Their HUD camera, whose viewport is their rectangle
   (`views::rect`, laid out each frame in what the telemetry panel leaves), their painted
   sky and every written part of their HUD carry their `ViewId`; systems go over the views
-  and show each the car it follows. The quality's pixel cap is shared among the road's
+  and show each the car it follows. The pixel cap, the quality's or the player's, is shared among the road's
   views by area. The window's own parts stay single and take the first view where they need
   one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
   replay follow car 0, as shown: in a replay the origin, the scene's chunks and the world's
   bricks are kept round the replayed car (`telemetry::Rewind::place`).
+- **One view place.** Where the view is, is one resource, `view_place::ViewPlace`: the
+  render origin (`origin::rebase`) and the world's bricks (`world_view`) read it and nothing
+  else. It follows the car shown; a view that is not a car's holds it (`hold`, `release`)
+  and holds the simulation still, and the view place then asks the store
+  for the ground round the held place and round the live car, and stands the scene's cones
+  there as the simulation does while it runs. The course map
+  (`course_map`, with the race editor, `course_map/editor.rs` and `race_draft.rs`, whose races go
+  back into the game as files by `races::save`) is its first holder; a jump from the globe and a scene editor are to hold
+  it the same way.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
@@ -378,13 +404,22 @@ Points that hold the design together:
   the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
-  into tracked GLBs under `assets/models/trees/`. Only the test-only `tree_models` module
-  passes them to the shared model reader; they do not enter `model_files`' embedded assets.
+  into tracked GLBs under `assets/overrides/ours/models/`, which is no part of `model_files`' library: they
+  reach the game with a set of bricks.
+- **A kind of tree is drawn from the model its set has.** `overrides` reads `models/<kind>.glb` of a set's
+  `overrides/` through `tree_models` and the shared `models::read`, once for each set, and names what does not
+  read in the log. A brick's picture holds a tree as a record; where the records are drawn
+  (`world_view::whole_read`, `cut_read`) the set's models are in force for that thread
+  (`road_view::with_overrides`), and `road_view::tree` takes the model of the tree's kind or, without one, builds the
+  shape in code. The lot and every picture that is not of a set's bricks never enter that scope. `overrides_watch` looks at
+  the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
+  its chunks anew. The bricks stay joined.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
-  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
-  file is in no program: the tests read it from disk. It is
+  `models/landmarks/<key>/` into `assets/overrides/open/models/` (sized on a survey) or
+  `assets/overrides/ours/models/` (our own work); the places' files lie beside `models/`. The
+  files are in no program: the tests read them from disk, and a set of bricks gets them with its `overrides/`. They are
   not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
-  stay with the landmark's sources.
+  lie beside its place's file, their scripts with the landmark's sources.
 - **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
   file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
@@ -452,9 +487,9 @@ Points that hold the design together:
   `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
   courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
-  scene, the lot's deck in a world) and `course_run::earth_courses` (the coast run on its
-  road scene and in the world's region that holds it: `road_course` places the run file's
-  lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
+  scene, the lot's deck in a world) and `road_course::here` (the races of the world's region that
+  holds them: `races` reads their files, `race_route` finds each one's way over the streets it names in the bricks, `road_course` places its
+  lines by latitude and longitude, measures along the way, and asks `m7_scene::roads::Roads`
   only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
   challenge (`course_run::built`): its start box, flag, START board, minimap dot and
   arrow and its Go are there only for a course built on the ground, its ring on the globe
@@ -465,11 +500,10 @@ Points that hold the design together:
   box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
   that ground's `course_view::Ground`: the box's outline, its line and word as a mesh of
   their own, then the flag, the board and the `StartSpot`. The places come from the
-  challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
+  challenges' files, not from the ground meshes: a race's from its file's box
   (`course_view::StartBox::placed`, drawn by `course_view::world_starts`), the loop's and the yard's middle and turn
   from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
-  deck), their size still from `Course::start_box` until `circuit.json` and `yard.json`
-  give it in the next stage. No chunk, brick or place mesh (`circuit_view`,
+  deck), their size and board from their files, `circuit.json` and `yard.json`. No chunk, brick or place mesh (`circuit_view`,
   `test_yard_view`) paints a start box. Times are saved in game runs only, never by a
   tool run.
 - **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any
@@ -490,7 +524,8 @@ Points that hold the design together:
 - **One rendering pipeline, set by rules.** `low`, `medium` and `high` are three sets of
   settings in `assets/quality.json` (`levels.rs`): picture, sky, shadows and what casts
   them, how far each kind of thing is drawn, how far the near detail reaches. No drawing
-  code asks which level it is. A chunk near a car is cut in 64 m bricks, each built in the
+  code asks which level it is. One of them the player may set over the level's: the size the
+  scene is drawn at (`screen.rs`, which has the full screen too; `camera::fit_view` reads it). A chunk near a car is cut in 64 m bricks, each built in the
   near and the mid detail (`place.rs`); the meshes are shared by all
   views. For each view `choice.rs` then takes, from what Bevy found in its picture and in
   its shadow maps, the bricks in the other detail, those the ground hides from the eye
@@ -550,10 +585,13 @@ Points that hold the design together:
   paint, raised ground, the places' pieces and height fields) is one run of bytes
   (`lot_record.rs`): tagged sections, every f64 kept as its bits. `Layout::parking_lot`
   reads it; it is written once a run from the builders (`Layout::built_lot`,
-  `Layout::terrain_built`), and a test holds that the two give the same lot to the bit.
+  `Layout::terrain_built`), and the challenges' cones and `--at` points are added from their files after it is
+  read (`Layout::with_challenges`); a test holds that the two give the same lot to the bit.
   Still read from the builders' statics: the loop's and the yard's own geometry
-  (`Circuit::shared`, `TestYard::shared`) and the courses and R's spots built on them,
-  `training::place_at`, the places' looks and sounds, and the views.
+  (`Circuit::shared`, `TestYard::shared`) and what a course takes from its ground (R's
+  ways and what stands on the land, `courses::place_ground`), `training::place_at`, the
+  places' looks and sounds, and the views. The courses themselves are their files
+  (`challenge_file::lot`).
 - **A ground of the game's own stands on a platform** (`lot_brick.rs`). The set's `metadata/grounds/` gives a
   name and a point; the platform under the point is ground of the set (`m7_scene::decks`, a rule of `m7-open`'s), and its top the
   height. When a set's regions are opened, `lot_brick::Standing` takes the point to the whole metre of its region's
@@ -640,7 +678,7 @@ Points that hold the design together:
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
   on this disk, as squares of one colour. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks. The one road course is the coast road's; each record notes the scene it was set
+  builder of `world_bake`) and the distant views from the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
   on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks
   (`course_view::course_marks`, each line, sign, flag
   and post once its own ground is in memory; the start boxes by
@@ -653,10 +691,10 @@ Points that hold the design together:
   where the course is not built, else its ground opened, then `Sim::put_in_box`,
   the globe's way into a box too).
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
-  the coast run's file again when they change, moves `challenge_list`'s generation on (by
-  which `course_view::marks` and `road_course::here` build again), once no timed run is under way. The lot's two starts
-  (`world::lot_start`) are drawn once, when the lot is spawned, and follow the files at the
-  next launch.
+  the challenges' files again when they change, moves `challenge_list`'s generation on (by
+  which `course_view::marks`, `road_course::here` and `course_run`'s courses build again), once no
+  timed run is under way; a lot file is taken in by `challenge_file::reload_lot` and the lot's
+  starts are drawn again (`world::redraw_lot_starts`).
 
 ## 4. One frame
 
@@ -678,7 +716,7 @@ sequenceDiagram
     loop n ≈ dt / 1 ms (dt capped at 50 ms)
         P->>P: controllers (shaping) → contact forces → Car::step
     end
-    P->>O: rebase the render origin if the car shown is far from it
+    P->>O: the view place (the car shown, or its holder's camera), then rebase the render origin if it is far
     O->>V: pose meshes, camera, HUD, drawer
     W-->>V: finished chunk meshes, a few per frame
     Note over W: on the web: built on the main thread, time-boxed
@@ -686,6 +724,10 @@ sequenceDiagram
 
 The driver's input is held for the whole frame while its ticks run; the shaping layer ramps
 it, so this shows as up to one frame of latency, not as steps.
+
+After the views are drawn, `engine_fixes` empties the engine's own lists of drawing jobs
+(render world, `RenderSystems::Cleanup`), so that a view that stops drawing leaves none
+behind; it goes when the engine does this itself (`design.md`, "Two faults of the engine").
 
 Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
 a view in flat light (the minimap) sees the world on its layer (`views::FLAT_LAYER`, which

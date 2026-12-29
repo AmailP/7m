@@ -2,9 +2,9 @@
 # Build the cars, trees and landmarks from their sources with Blender.
 #
 #   models/build.sh [MODEL...]  build the named models (all of them without a name), and keep
-#                               the exported files in assets/models/ with their built.txt lists
+#                               the exported files in assets/ with their built.txt lists
 #   models/build.sh --check     build every model into target/models/ only, and say which file
-#                               of assets/models/ is not what its sources give now
+#                               of assets/ is not what its sources give now
 #   models/build.sh --open CAR  build CAR and open its finished .blend in Blender (the one with
 #                               the driver's markers, for a car that is driven)
 #
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
 TREES="cypress"
-LANDMARKS="arco-castle"
+LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-canopy table"
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
 BUILT=""    # the models built in this run
@@ -44,15 +44,16 @@ dir_of() {
     echo "models/cars/$1"
 }
 
-# The model's export under assets/models/, or nothing for a build-only car.
+# The model's export, or nothing for a build-only car.
 out_of() {
     case $(dir_of "$1") in
-        models/trees/*) echo "trees/$1.glb"; return ;;
-        models/landmarks/*) echo "landmarks/$1.glb"; return ;;
+        models/trees/* | models/landmarks/open-canopy | models/landmarks/table)
+            echo "assets/overrides/ours/models/$1.glb"; return ;;
+        models/landmarks/*) echo "assets/overrides/open/models/$1.glb"; return ;;
     esac
     case $1 in
-        scheggia | camoscio | piera | peperina | paciosa | bus) echo "cars/$1.glb" ;;
-        codamozza | lepre) echo "parked/$1.glb" ;;
+        scheggia | camoscio | piera | peperina | paciosa | bus) echo "assets/models/cars/$1.glb" ;;
+        codamozza | lepre) echo "assets/models/parked/$1.glb" ;;
     esac
 }
 
@@ -61,7 +62,10 @@ reads() {
     case $(dir_of "$1") in
         models/trees/*) return 0 ;;    # a tree has no starting file
         models/landmarks/*)
-            case $1 in arco-castle) echo "models/landmarks/$1/rock.json" ;; esac
+            case $1 in
+                arco-castle) echo "models/landmarks/$1/rock.json" ;;
+                *) echo "models/landmarks/landmark.py" ;;
+            esac
             return 0 ;;
     esac
     case $1 in
@@ -149,13 +153,13 @@ keep() {
     K=$(dir_of "$KEY"); T=target/models/$KEY; NEW=$T/built.txt
     echo "blender $HAVE" >"$NEW"
     cat "$T/sources.txt" >>"$NEW"
-    h=$(sum "$T/game.glb"); echo "out  $h  assets/models/$OUT" >>"$NEW"
-    mkdir -p "$(dirname "assets/models/$OUT")"
-    cp "$T/game.glb" "assets/models/$OUT.new"
-    mv "assets/models/$OUT.new" "assets/models/$OUT"
+    h=$(sum "$T/game.glb"); echo "out  $h  $OUT" >>"$NEW"
+    mkdir -p "$(dirname "$OUT")"
+    cp "$T/game.glb" "$OUT.new"
+    mv "$OUT.new" "$OUT"
     cp "$NEW" "$K/built.txt.new"
     mv "$K/built.txt.new" "$K/built.txt"
-    echo "kept assets/models/$OUT and $K/built.txt"
+    echo "kept $OUT and $K/built.txt"
 }
 
 HAVE=$("$BLENDER" --version 2>/dev/null | sed -n '1s/^Blender //p' | cut -d' ' -f1)
@@ -167,8 +171,8 @@ case ${1:-} in
         bad=0
         for c in $MODELS; do
             build "$c"; OUT=$(out_of "$c"); [ -n "$OUT" ] || continue
-            if cmp -s "target/models/$c/game.glb" "assets/models/$OUT"; then echo "same  assets/models/$OUT"
-            else echo "DIFFERS  assets/models/$OUT from target/models/$c/game.glb"; bad=1; fi
+            if cmp -s "target/models/$c/game.glb" "$OUT"; then echo "same  $OUT"
+            else echo "DIFFERS  $OUT from target/models/$c/game.glb"; bad=1; fi
         done
         exit $bad ;;
     --open)

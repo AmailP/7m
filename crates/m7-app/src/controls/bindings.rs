@@ -284,7 +284,8 @@ impl Bindings {
                     return refused(format!("it is fixed for \"{}\"", f.def().key));
                 }
                 let clash = taken.iter().find(|(b, o, fixed)| {
-                    let same = if *fixed { answers(*b, k) } else { *b == k };
+                    let alike = *fixed && !o.function.both_the_maps(e.function);
+                    let same = if alike { answers(*b, k) } else { *b == k };
                     same && !o.function.shares_a_control_with(e.function)
                 });
                 if let Some((_, o, _)) = clash {
@@ -961,6 +962,7 @@ mod tests {
             (F::Drawer, &[K::Tab]),
             (F::ControllerTab, &[K::F2]),
             (F::Telemetry, &[K::F3]),
+            (F::FullScreen, &[K::F11]),
             (F::Quit, &[K::Escape]),
             (F::Accept, &[K::Enter, K::NumpadEnter]),
             (F::Back, &[K::Escape]),
@@ -987,6 +989,34 @@ mod tests {
             (F::GlobeNextArea, &[K::Home]),
             (F::GlobeDrive, &[K::Enter, K::NumpadEnter]),
             (F::GlobeSource, &[K::Space]),
+            (F::MapForward, &[K::KeyW]),
+            (F::MapBack, &[K::KeyS]),
+            (F::MapLeft, &[K::KeyA]),
+            (F::MapRight, &[K::KeyD]),
+            (F::MapUp, &[K::KeyE]),
+            (F::MapDown, &[K::KeyQ]),
+            (F::MapTurnLeft, &[K::ArrowLeft]),
+            (F::MapTurnRight, &[K::ArrowRight]),
+            (F::MapPitchUp, &[K::ArrowUp]),
+            (F::MapPitchDown, &[K::ArrowDown]),
+            (F::MapRollLeft, &[K::KeyZ]),
+            (F::MapRollRight, &[K::KeyC]),
+            (F::MapLevel, &[K::KeyX]),
+            (F::MapFast, &[K::ShiftLeft, K::ShiftRight]),
+            (F::MapPrevLine, &[K::BracketLeft]),
+            (F::MapNextLine, &[K::BracketRight]),
+            (F::MapFirst, &[K::Home]),
+            (F::MapLast, &[K::End]),
+            (F::MapGoTo, &[K::KeyG]),
+            (F::MapRace, &[K::KeyN]),
+            (F::MapStart, &[K::Digit1]),
+            (F::MapSplit, &[K::Digit2]),
+            (F::MapFinish, &[K::Digit3]),
+            (F::MapCones, &[K::Digit4]),
+            (F::MapRemove, &[K::Delete, K::Backspace]),
+            (F::MapUndo, &[K::KeyZ]),
+            (F::MapTry, &[K::KeyT]),
+            (F::MapSave, &[K::KeyS]),
         ];
         const RAISE: &str = "a key became the game's: count the revision up";
         for text in [KEYBOARD.text, KEYBOARD_FIXTURE] {
@@ -996,14 +1026,14 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(3), &["F4-F11", "F13-F35"][..]),
+                (&json!(5), &["F4-F10", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
                 let want = approved.iter().find(|a| a.0 == f).map_or(&[][..], |a| a.1);
                 let keys: Vec<K> = b.fixed(f).iter().map(|b| b.key).collect();
                 assert_eq!(keys, want, "{f:?}: {RAISE}");
-                assert!(b.fixed(f).iter().all(|b| !b.cmd), "{f:?}");
+                assert!(b.fixed(f).iter().all(|b| b.cmd == matches!(f, F::MapUndo | F::MapSave)), "{f:?}");
             }
         }
     }
@@ -1025,6 +1055,9 @@ mod tests {
             (F::Neutral, one(K::KeyN), None),
             (F::Engine, one(K::KeyL), None),
             (F::CarControl, one(K::KeyX), one(K::KeyJ)),
+            (F::Lights, one(K::KeyF), None),
+            (F::SignalLeft, one(K::Comma), None),
+            (F::SignalRight, one(K::Period), None),
             (F::InputAids, one(K::KeyT), None),
             (F::Car, one(K::KeyO), None),
             (F::StartRun, one(K::KeyY), None),
@@ -1037,6 +1070,7 @@ mod tests {
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
             (F::Minimap, one(K::KeyU), None),
+            (F::CourseMap, Some(Bind::cmd(K::KeyF)), None),
             (F::Pause, one(K::KeyP), None),
             (F::Screenshot, one(K::KeyI), None),
         ];
@@ -1053,8 +1087,8 @@ mod tests {
                         (Some(_), F::RestartRun) => one(K::Enter),
                         _ => second,
                     };
-                    // (The browser keeps Cmd-G: there is no globe there.)
-                    let first = first.filter(|_| variant.is_none() || f != F::Globe);
+                    // (A browser keeps Cmd-G and Cmd-F: there the drawer opens the course map, the touch menu the globe.)
+                    let first = first.filter(|_| variant.is_none() || !matches!(f, F::Globe | F::CourseMap));
                     assert_eq!((arrows.key(f), letters.key(f)), (first, second), "{f:?}");
                 }
             }

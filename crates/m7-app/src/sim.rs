@@ -92,8 +92,8 @@ pub struct Sim {
     /// (the loop's, the yard's) only from the start of its run until the run is left
     /// (`course_run`). A cone that is not out is neither stepped nor touched by a car.
     pub cones_out: Vec<bool>,
-    /// The coast road's route hints: cones across the side roads' mouths while a timed
-    /// run's clock is going (`course_run`), with their spots; they
+    /// A race's route hints: cones across the side roads' mouths while its
+    /// clock is going (`course_run`), with their spots; they
     /// are hit as the lot's cones are. Empty otherwise.
     pub hint_cones: Vec<Cone>,
     hint_spots: Vec<[f64; 2]>,
@@ -133,10 +133,8 @@ fn listed<'a>(areas: &[AreaFrame], open: &str, list: &'a [m7_scene::places::Plac
 /// there) is in, none of them open yet; None where their lists do not say (a challenge's box, metres).
 pub fn area_named(root: &std::path::Path, at: &str) -> Option<String> {
     let areas = crate::world_store::areas_of(root).ok()?;
-    if crate::road_course::start_name().is_some_and(|n| place_name(&n) == place_name(at)) {
-        if let Some(a) = crate::road_course::region_of(&areas) {
-            return Some(a);
-        }
+    if let Some(a) = crate::races::named(at).and_then(|l| crate::road_course::region_of(&areas, "", &l)) {
+        return Some(a);
     }
     let first = crate::world_store::default_area(&areas)?;
     // (a header names places round its brick too, some where the folder has no brick)
@@ -269,10 +267,8 @@ impl Sim {
     /// that starts there) is in, when it is another than the one open.
     fn other_area(&self, at: &str) -> Option<String> {
         let w = self.world.as_ref().filter(|w| w.areas.len() > 1)?;
-        if crate::road_course::start_name().is_some_and(|n| place_name(&n) == place_name(at)) {
-            if let Some(a) = crate::road_course::region(w) {
-                return (a != w.area).then_some(a);
-            }
+        if let Some(a) = crate::races::named(at).and_then(|l| crate::road_course::region(w, &l)) {
+            return (a != w.area).then_some(a);
         }
         let list = crate::scene::places(w)?;
         let a = w.area_of(listed(&w.areas, &w.area, &list, at)?.brick)?;
@@ -498,10 +494,10 @@ impl Sim {
             format!("no start point '{at}' in the {}; {known}", self.scene.label())
         };
         let roads = self.roads().ok_or_else(unknown)?;
-        // The coast road's timed run: its start (`--at lampare`).
-        if let Some(r) = crate::road_course::here(self).filter(|r| norm(&r.start.name) == low) {
-            let label = format!("the timed run's start, {}", r.start.name);
-            let (p, yaw) = r.box_at;
+        // A race's start, by the start's name or the race's id: its box.
+        let race = crate::races::named(at);
+        if let Some((l, (p, yaw))) = race.and_then(|l| Some((l.clone(), crate::road_course::box_in(self.world.as_ref()?, &l)?))) {
+            let label = format!("the start of {}, {}", l.race.name, l.race.start);
             return Ok((label, Goal::At { p, yaw: Some(yaw), put: Where::Free }));
         }
         // A station of the route (of several, the one it is nearest to the car on), or a
@@ -572,8 +568,12 @@ impl Sim {
     /// its places.
     pub fn start_names(&self) -> Vec<String> {
         let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
-        // (The timed run's start, where the run is built, `road_course::here`.)
-        v.extend(crate::road_course::here(self).map(|c| c.start.name.clone()));
+        // (The races' starts, in the region that holds them.)
+        if let Some(w) = &self.world {
+            let races = crate::races::races();
+            let here = races.iter().filter(|l| crate::road_course::box_in(w, l).is_some());
+            v.extend(here.map(|l| l.race.start.clone()));
+        }
         if let Some(list) = self.world.as_ref().and_then(|w| crate::scene::places(w)) {
             v.extend(list.into_iter().map(|p| p.name));
         } else if let Some(r) = self.roads() {
@@ -832,6 +832,14 @@ impl Sim {
             }
             self.hint_out[i] = ground;
         }
+    }
+
+    /// What a step of the cars does for the cones of the ground just read, while the cars hold
+    /// still and the view is somewhere else (`view_place::follow`): the cones the layout gained
+    /// and the hint cones stand on their spots.
+    pub fn stand_cones(&mut self) {
+        self.sync_cones();
+        self.stand_hint_cones();
     }
 
     /// Take the route hints' cones in (none out: nothing happens).
@@ -1255,7 +1263,7 @@ impl Goal {
 
 /// The scene's named places (the bricks' list also holds each start again as a jump point
 /// of the globe's).
-fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
+pub(crate) fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
     r.places().iter().filter(|p| p.kind != "start")
 }
 

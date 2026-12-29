@@ -71,6 +71,9 @@ the sky's code open to a cloud layer.
 
 ## Night until night lighting exists (call by Claude; the owner did not object)
 
+(Replaced on 28 December 2026: the cars have lamps, and after dusk it gets dark; `docs/design.md`,
+"The cars' lamps".)
+
 The sun's position is always the true one for the shown time, but the light is not let
 fall below its level at the end of civil twilight (sun 6 degrees below the horizon): after
 dusk the scene stays in a deep-blue twilight, drivable without lamps. This is a stand-in,

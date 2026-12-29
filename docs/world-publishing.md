@@ -13,7 +13,8 @@ is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.ratton
 ## 1. In the game: `world_fetch`
 
 One entry point, `world_fetch::Fetcher::get(rel) -> Result<Vec<u8>, String>`: a scene
-brick's object, a list, an index, a file of `metadata/` or a folder's `LICENCE.txt`, by its name in the
+brick's object, a list, an index, a file of `metadata/`, a list or a listed file of `overrides/`, or a folder's
+`LICENCE.txt`, by its name in the
 bricks' folder (2.1; the sum in an object's name is 16 hexadecimal digits). A name that is
 not one of these is refused before anything is asked of a host: no other folder, no `..`.
 
@@ -55,6 +56,8 @@ Nothing is copied.
 |---|---|
 | a brick's object (`.m7z`) | its payload's checksum is the one in its name, and its kind and cell are the ones its name says |
 | an index, a list, a file of `metadata/`, a folder's `LICENCE.txt` | whole and readable (of a licence text: it credits somebody); their names carry no sum, and once one is here it is not asked for again in the run (a licence text that did not come is, while the help is open) |
+| a part's list `overrides/<part>/files.txt` | every line reads and names a file a part may hold (no `..`, no other folder); asked for once a run and without a second try, as most sets need not have one |
+| a file of `overrides/` | its size and its checksum are its list's. The cache's copy is used while they are; else it is downloaded, held to them, and kept or refused. A name the list does not have is asked of no one |
 
 `world_fetch::ready()` says whether this run has a world of its own to open: a folder with its
 index, a zip that opens, or an address given to the run. The scene key offers the world then,
@@ -156,12 +159,13 @@ matching pattern; a shell pattern's `*` passes a `/`, so `v*/5/*` reaches `v12/o
 
 | Keys | Cache-Control |
 |---|---|
-| `v*/5/*` (lists), `v*/metadata/*`, `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
+| `v*/5/*` (lists), `v*/metadata/*`, `v*/overrides/*`, `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
 | everything else under `v*/` | `public, max-age=31536000, immutable` |
 
 Content-Type is `application/octet-stream`. Each set's licence is the one the bake wrote
 into the folder, from `packaging/world/v12/`; `m7-metadata` writes that of `metadata/`, what we chose for the
-game (where a car starts in a place), which a set may be without.
+game (where a car starts in a place), which a set may be without. So may it be without `overrides/`, what is put over the
+bricks, whose licence comes with the folder (`m7-overrides put`).
 
 ### 2.2 Publishing: `scripts/publish-world.sh`
 
@@ -177,7 +181,7 @@ of the older format is refused by name.
    read nor changed. The two indexes and their lists are fetched **through the S3 endpoint**, not
    the public address (whose copies may be five minutes old). One that is not whole stops the run
    before any upload; so does a cell the bucket's lists hold and DIR's do not, and a file of
-   `metadata/` that DIR does not have (it would stay online as it is).
+   `metadata/` or `overrides/` that DIR does not have (it would stay online as it is).
 3. An object the bucket holds under the same name must have the same size, or the run
    stops before uploading anything; one it holds is not uploaded again. The objects DIR's
    lists name and the bucket does not hold are uploaded one level at a time (11, then 9, of both
@@ -185,7 +189,8 @@ of the older format is refused by name.
    read it, compared byte for byte (SHA-256) and with its Cache-Control. A level must be
    whole before the next begins. An object no list names stays behind.
 4. Only then, one at a time and in this order, the two licences, the files of
-   `metadata/` (its licence, the starts), the lists (a cell's two together), `osm/index.m7i` and `open/index.m7i`, each when its bytes differ from what the bucket
+   `metadata/` (its licence, the starts), those of `overrides/` (its licence, then each part's files and after them
+   its `files.txt`), the lists (a cell's two together), `osm/index.m7i` and `open/index.m7i`, each when its bytes differ from what the bucket
    holds (the listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
    Cache-Control (its headers asked of the S3 endpoint, `HEAD`), each read back **through
    the S3 endpoint**: their names are fixed, so the public address may serve an older copy
@@ -227,7 +232,7 @@ every request's SigV4 signature and the payload hash of every upload, pages its 
 five keys at a time (or as many as a test asks), and quotes ETags as `&#34;`, as some S3
 services do; the listing's fields in R2's order, Size before ETag, which
 the script reads in any order. Checked, on made-up bricks: the order (each level whole, then
-the licences, the lists and the two indexes), the files of `metadata/` with them, and a set without one the bucket has
+the licences, the lists and the two indexes), the files of `metadata/` and of `overrides/` with them, and a set without one the bucket has
 refused, every key under `v12/` and nothing beside it asked for, Cache-Control by
 key, the licence's bytes, the fixed names read back through the endpoint and the objects
 through the public address, a fixed name held with the right bytes but another Cache-Control
@@ -276,10 +281,11 @@ refused.
 | `osm/index.m7i`, `open/index.m7i` | the level-5 cells that have a list |
 | `osm/LICENCE.txt`, `open/LICENCE.txt` | each folder's credits (`packaging/world/v12/`); a test holds them to `SCENE-LICENCE.md`'s list; the game shows them on the help card (`about.rs`) |
 | `metadata/starts/<token>.json`, `metadata/grounds/<token>.json`, `metadata/LICENCE.txt` | what we chose for the game: where a car starts in a place, where the lot stands |
+| `overrides/LICENCE.txt`, `overrides/{osm,open,ours}/files.txt` and the files they name | what the game puts over the bricks when it draws them (`m7_scene::overrides`): models, and what stands where in a place. So far it asks for `ours/models/cypress.glb` alone |
 
 Every object (`m7_cells::object::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. `7m --check-bricks DIR` reads the indexes,
-the lists, every object they name under its own checksum, `metadata/` and the
+the lists, every object they name under its own checksum, `metadata/`, `overrides/` and the
 licences, and refuses a file that the format does not have, by name.
 
 ## 3. What it costs

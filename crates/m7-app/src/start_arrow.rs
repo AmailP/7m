@@ -402,7 +402,7 @@ pub fn ease(shown: f32, want: f32, dt: f32) -> f32 {
     shown + (want - shown).clamp(-dt / FADE_S, dt / FADE_S)
 }
 
-/// The starts pointed to in one view: per place (`Place::ALL`'s order) how strongly it
+/// The starts pointed to in one view: per place (`Place::index`) how strongly it
 /// shows, eased, and where it was last seen and how far (kept, so one that drops out of
 /// the list fades where it was).
 type Shown = Vec<(f32, Option<(Seen, f64)>)>;
@@ -420,8 +420,13 @@ pub fn start_arrow_ui(
     huds: HudCams,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     mut shown: Local<PerView<Shown>>,
+    course_map: Option<Res<crate::course_map::CourseMap>>,
 ) -> Result {
     use crate::courses::Phase;
+    // (The map has the view to itself.)
+    if course_map.is_some_and(|m| m.open) {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
     let spots: Vec<StartSpot> = spots.iter().copied().collect();
@@ -484,9 +489,10 @@ fn draw(
     shown: &mut Shown,
     dt: f32,
 ) {
-    shown.resize(Place::ALL.len(), (0.0, None));
+    let places = Place::all();
+    shown.resize(places.len(), (0.0, None));
     // What each place wants now, and where.
-    let mut want = vec![0.0f32; Place::ALL.len()];
+    let mut want = vec![0.0f32; places.len()];
     for t in list {
         let Some(s) = spots.iter().find(|s| s.place == t.place) else {
             continue;
@@ -499,29 +505,29 @@ fn draw(
             continue;
         };
         let in_view = matches!(on, Seen::In(_));
-        want[t.place as usize] = strength(t.dist, in_view);
+        want[t.place.index()] = strength(t.dist, in_view);
         // (One coming into view fades where its arrow was.)
         if !in_view {
-            shown[t.place as usize].1 = Some((on, t.dist));
+            shown[t.place.index()].1 = Some((on, t.dist));
         }
     }
     for (s, w) in shown.iter_mut().zip(&want) {
         s.0 = ease(s.0, *w, dt);
     }
     // Nearest first, so the nearest keeps its place.
-    let mut order: Vec<Place> = Place::ALL
+    let mut order: Vec<Place> = places
         .into_iter()
-        .filter(|p| shown[*p as usize].0 > 0.01 && shown[*p as usize].1.is_some())
+        .filter(|p| shown[p.index()].0 > 0.01 && shown[p.index()].1.is_some())
         .collect();
     order.sort_by(|a, b| {
-        let d = |p: &Place| shown[*p as usize].1.map_or(f64::INFINITY, |s| s.1);
+        let d = |p: &Place| shown[p.index()].1.map_or(f64::INFINITY, |s| s.1);
         d(a).total_cmp(&d(b))
     });
     let pad = vec2(7.0, 4.0);
     let texts: Vec<_> = order
         .iter()
         .map(|p| {
-            let (a, last) = shown[*p as usize];
+            let (a, last) = shown[p.index()];
             let dist = last.map_or(0.0, |l| l.1);
             lay(ctx, &words(*p, dist), SMALL, TEXT.gamma_multiply(a))
         })
@@ -529,7 +535,7 @@ fn draw(
     let items: Vec<(Seen, EVec2)> = order
         .iter()
         .zip(&texts)
-        .filter_map(|(p, g)| Some((shown[*p as usize].1?.0, g.size() + 2.0 * pad)))
+        .filter_map(|(p, g)| Some((shown[p.index()].1?.0, g.size() + 2.0 * pad)))
         .collect();
     let laid = lay_out(f, &items);
     let layer = egui::LayerId::new(
@@ -547,7 +553,7 @@ fn draw(
         let Some(l) = l else {
             continue;
         };
-        let a = shown[*p as usize].0;
+        let a = shown[p.index()].0;
         let side = vec2(-l.dir.y, l.dir.x) * (ARROW_W / 2.0);
         let base = l.tip - l.dir * ARROW_LEN;
         painter.add(egui::Shape::convex_polygon(
@@ -579,7 +585,7 @@ mod tests {
         let spots = [
             spot(Place::Circuit, 70.0, 0.0),
             spot(Place::Yard, 0.0, 60.0),
-            spot(Place::Coast, 130.0, 0.0),
+            spot(Place::race("coast", "A RACE"), 130.0, 0.0),
         ];
         let t = targets(&spots, [0.0, 0.0], false);
         assert_eq!(
@@ -620,7 +626,7 @@ mod tests {
         assert_eq!(words(Place::Circuit, 337.0), "SCRUB LOOP 340 m");
         assert_eq!(words(Place::Yard, 994.0), "TEST YARD 990 m");
         assert_eq!(words(Place::Yard, 996.0), "TEST YARD 1.0 km");
-        assert_eq!(words(Place::Coast, 1240.0), "LAMPARE - CEFALÙ 1.2 km");
+        assert_eq!(words(Place::race("a-race", "A - B"), 1240.0), "A - B 1.2 km");
     }
 
     /// The arrow sits where the way to the start leaves the frame.

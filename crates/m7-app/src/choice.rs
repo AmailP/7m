@@ -173,7 +173,7 @@ fn boxed(at: &GlobalTransform, bb: &Aabb) -> ([f64; 4], f64) {
 #[allow(clippy::type_complexity)]
 pub fn choose(
     mut commands: Commands,
-    (sim, rewind): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>),
+    (sim, rewind, place, dusk): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>, Option<Res<crate::dusk::Dusk>>),
     bricks: Query<(&Brick, Option<&Place>, &GlobalTransform, &Aabb)>,
     mut views: Query<(Entity, &Follows, &Camera, Option<&Projection>, &GlobalTransform, &mut VisibleEntities, Option<&mut Known>)>,
     mut suns: Query<(&DirectionalLight, &GlobalTransform, &mut CascadesVisibleEntities)>,
@@ -196,7 +196,7 @@ pub fn choose(
     };
     let ground = |x: f64, z: f64| grid(x, z).1;
     let sun = suns.iter().find(|s| s.0.shadow_maps_enabled).map(|s| s.1.forward().as_dvec3().to_array());
-    let reach = crate::quality::current().shadow().map_or(0.0, |s| s.distance as f64);
+    let reach = crate::quality::current().shadow().map_or(0.0, |s| s.reach(dusk.map_or_else(Default::default, |d| *d)) as f64);
     for (view, follows, camera, projection, at, mut seen, known) in &mut views {
         if !camera.is_active {
             continue;
@@ -209,7 +209,8 @@ pub fn choose(
         };
         let known = &mut *known;
         let eye = crate::origin::to_world(at.translation());
-        let car = followed(sim, &rewind, follows.car).unwrap_or([eye[0], eye[2]]);
+        // (A held place, `view_place`, is where the view is: its near detail is there.)
+        let car = crate::view_place::held(place.as_deref()).or_else(|| followed(sim, &rewind, follows.car)).unwrap_or([eye[0], eye[2]]);
         // The detail and the size of the pieces, by the distance to the car.
         known.places = known.places.next(bricks.iter().filter_map(|b| b.1), |a, was| near(a, car, level.near, was), |a| distance(a, car) <= crate::place::OPEN);
         let shown = |p: &Place| known.places.shows(p);

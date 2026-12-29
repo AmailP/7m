@@ -177,11 +177,18 @@ pub const DRIVE: Section = Section {
         row(&[Act(Function::Brake)], "brake"),
         row(&[Pair(Function::SteerLeft, Function::SteerRight)], "steer"),
         row(&[Act(Function::Handbrake)], "handbrake"),
-        row(&[Act(Function::ShiftUp)], "shift up"),
-        row(&[Act(Function::ShiftDown)], "shift down"),
+        row(
+            &[Pair(Function::ShiftUp, Function::ShiftDown)],
+            "shift up / down",
+        ),
         row(&[Act(Function::Neutral)], "neutral"),
         row(&[Act(Function::Engine)], "switch engine"),
         row(&[Act(Function::CarControl)], "car's own control"),
+        row(&[Act(Function::Lights)], "lights: off / low / high"),
+        row(
+            &[Pair(Function::SignalLeft, Function::SignalRight)],
+            "turn signal left / right",
+        ),
         row(&[Act(Function::InputAids)], "input aids: on / off"),
     ],
 };
@@ -191,11 +198,15 @@ pub const CAR: Section = Section {
     note: None,
     rows: &[
         row(&[Act(Function::Car)], "next car"),
-        row(&[Act(Function::StartRun)], "start a timed run"),
+        row(
+            &[Pair(Function::StartRun, Function::RestartRun)],
+            "timed run: start / restart",
+        ),
         row(&[Act(Function::Reset)], "reset"),
         row(&[Act(Function::BackToStart)], "back to the start"),
-        row(&[Act(Function::RestartRun)], "restart the timed run"),
         row(&[Act(Function::NextScene)], "next place"),
+        // (The map's own keys are in its bottom line, `course_map::keys_line`. In a browser the drawer opens it.)
+        desktop(&[Act(Function::CourseMap)], "course map: open / close"),
     ],
 };
 
@@ -237,6 +248,11 @@ pub const PANELS: Section = Section {
             &[Act(Function::Screenshot)],
             "copy where you are, then pin notes",
         ),
+        Row {
+            keys: &[Fixed(Function::FullScreen)],
+            what: "full screen / window",
+            on: On::Quit,
+        },
         row(&[Fixed(Function::Help)], "this help"),
         Row {
             keys: &[Fixed(Function::Quit)],
@@ -310,7 +326,7 @@ pub const GAMEPAD: Section = Section {
     title: "GAMEPAD",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),
@@ -334,7 +350,7 @@ pub const IOS_PAD: Section = Section {
     title: "CONTROLLER",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),
@@ -1366,10 +1382,10 @@ mod tests {
                     .collect::<Vec<_>>()
             );
         }
-        // The README's size and above: the full type. 1280x720 is a step or more down.
+        // The README's size and above: the full type. 1280x720 is three steps down.
         assert_eq!(laid_out(1600.0, 900.0, &m).step, TYPE_STEPS[0]);
         assert_eq!(laid_out(1920.0, 1080.0, &m).step, TYPE_STEPS[0]);
-        assert_eq!(laid_out(1280.0, 720.0, &m).step, 11.5);
+        assert_eq!(laid_out(1280.0, 720.0, &m).step, 10.5);
         // With the default keys no row wraps at any of the three.
         for (w, h) in [(1280.0, 720.0), (1600.0, 900.0), (1920.0, 1080.0)] {
             let l = laid_out(w, h, &m);
@@ -1493,7 +1509,10 @@ mod tests {
             expand(find("steer"), &m),
             [cap(LEFT), cap(RIGHT), Item::Or, cap("A"), cap("D")]
         );
-        assert_eq!(expand(find("shift up"), &m), [cap("K"), Item::Or, cap("E")]);
+        assert_eq!(
+            expand(find("shift up / down"), &m),
+            [cap("K"), cap("M"), Item::Or, cap("E"), cap("Q")]
+        );
         assert_eq!(expand(find("switch engine"), &m), [cap("L")]);
         assert_eq!(expand(find("engine sound: on / off"), &m), [cap("V")]);
         assert_eq!(
@@ -1526,7 +1545,10 @@ mod tests {
             expand(find("engine sound: on / off"), &m),
             [Item::Word("unbound".into())]
         );
-        assert_eq!(expand(find("shift up"), &m), [cap("X"), Item::Or, cap("E")]);
+        assert_eq!(
+            expand(find("shift up / down"), &m),
+            [cap("X"), cap("M"), Item::Or, cap("E"), cap("Q")]
+        );
         // Fixed keys stay as they are.
         assert_eq!(expand(find("telemetry plots"), &m), [cap("F3")]);
         assert_eq!(
@@ -1549,11 +1571,10 @@ mod tests {
             expand(find("car's own control"), &m),
             [cap("X"), Item::Or, cap("J")]
         );
-        assert_eq!(expand(find("start a timed run"), &m), [cap("Y")]);
         let c = crate::keymap::cmd_name();
         assert_eq!(
-            expand(find("restart the timed run"), &m),
-            [cap(&format!("{c}+Y"))]
+            expand(find("timed run: start / restart"), &m),
+            [cap("Y"), cap(&format!("{c}+Y"))]
         );
     }
 }

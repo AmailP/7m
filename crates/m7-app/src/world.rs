@@ -40,6 +40,7 @@ impl Plugin for WorldPlugin {
             (
                 sync_world,
                 sync_lot_on_bricks,
+                redraw_lot_starts,
                 crate::course_view::world_starts,
                 crate::course_view::course_marks,
                 update_cones,
@@ -101,7 +102,7 @@ pub fn hole_check() -> u8 {
 /// The hole detector's colour (sRGB): nothing drawn below the horizon.
 pub const HOLE: [f32; 3] = [1.0, 0.0, 1.0];
 
-fn srgb(c: [f32; 3]) -> Color {
+pub(crate) fn srgb(c: [f32; 3]) -> Color {
     Color::srgb(c[0], c[1], c[2])
 }
 
@@ -133,7 +134,7 @@ pub fn sky_colour(y: f32) -> [f32; 3] {
 /// another's a little off, and it lies on layers only its own view sees (its 3D camera,
 /// `views::eye_layer`, and its pictures, `views::picture_layer`).
 #[derive(Component)]
-struct SkyDome;
+pub(crate) struct SkyDome;
 
 /// Radius of the sky dome [m] (inside the camera's far plane, outside the 60 km sea).
 const SKY_R: f32 = 90_000.0;
@@ -248,8 +249,14 @@ pub(crate) struct FlatLight {
 /// drawn unlit, in its own colour (`set_flat`), and lit again when another preset is chosen. On the low-end reference machine the lit path cost
 /// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on
 /// integrated graphics").
-fn flat_light(mut st: ResMut<FlatLight>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let flat = crate::sky::supported() && !crate::sky::enabled();
+fn flat_light(
+    mut st: ResMut<FlatLight>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    dusk: Option<Res<crate::dusk::Dusk>>,
+) {
+    // (Flat colours are midday's: from sunset on the scene is lit, `dusk`.)
+    let day = dusk.is_none_or(|d| d.night() == 0.0);
+    let flat = crate::sky::supported() && !crate::sky::enabled() && day;
     set_flat(flat, &mut st, &mut materials);
 }
 
@@ -491,6 +498,50 @@ fn sync_world(
 #[derive(Component)]
 struct OnBricks;
 
+/// The lot's challenges' starts as drawn on the lot scene (`spawn_lot_marks`), drawn again
+/// when their files change (`redraw_lot_starts`).
+#[derive(Component)]
+struct LotStartMark;
+
+/// `--watch-challenges`: once the list or a challenge's file is taken in again
+/// (`challenge_list::generation`), the lot scene's starts (boxes, lines, flags, boards,
+/// dots) are taken down and drawn from them. (The lot on bricks is drawn again whole,
+/// `sync_lot_on_bricks`.)
+fn redraw_lot_starts(
+    mut commands: Commands,
+    sim: Res<SimRes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    old: Query<Entity, With<LotStartMark>>,
+    mut seen: Local<Option<u64>>,
+) {
+    let generation = crate::challenge_list::generation();
+    if std::mem::replace(&mut *seen, Some(generation)).is_none_or(|g| g == generation) {
+        return;
+    }
+    if sim.0.world.is_some() || !sim.0.in_lot() || old.is_empty() {
+        return;
+    }
+    for e in &old {
+        commands.entity(e).try_despawn();
+    }
+    let coarse = crate::quality::current().light_lot();
+    let courses = crate::courses::courses(sim.0.layout.lot_cones);
+    let marks = spawn_lot_marks(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &courses,
+        sim.0.terrain.as_ref(),
+        None,
+        coarse,
+    );
+    for e in marks {
+        commands.entity(e).insert(LotStartMark);
+    }
+    info!("--watch-challenges: the lot's starts drawn again");
+}
+
 /// The world scene: once the exact piece that carries the lot (named `lot_brick::LOT`, the
 /// platform's) is in the physics, the lot drawn on it, as on the lot scene but under one
 /// root placed at the piece's offset and lift (`origin::Rebased`), kept to the piece's
@@ -506,14 +557,15 @@ fn sync_lot_on_bricks(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     old: Query<Entity, With<OnBricks>>,
-    mut shown: Local<Option<(u32, bool)>>,
+    mut shown: Local<Option<(u32, bool, u64)>>,
 ) {
     let Some(w) = &sim.0.world else {
         *shown = None;
         return;
     };
     let coarse = crate::quality::current().light_lot();
-    let key = (sim.0.scene_gen, coarse);
+    // (Drawn again too once the list or a challenge's file is taken in again.)
+    let key = (sim.0.scene_gen, coarse, crate::challenge_list::generation());
     if *shown == Some(key) && !old.is_empty() {
         return;
     }
@@ -1889,7 +1941,9 @@ fn spawn_lot_in(
         ));
     }
     commands.insert_resource(look);
-    spawn_lot_marks(commands, meshes, materials, &courses, terrain, None, coarse);
+    for e in spawn_lot_marks(commands, meshes, materials, &courses, terrain, None, coarse) {
+        commands.entity(e).insert(LotStartMark);
+    }
 }
 
 /// The lot's challenges' starts (`spawn_start`, the one path for every ground), of
@@ -1928,11 +1982,15 @@ fn spawn_lot_marks(
     spawned
 }
 
+/// How far the list's start box may lie from its course's before it is reported [m] (a choice: a box
+/// moved by hand).
+const LIST_BOX_OFF: f64 = 0.5;
+
 /// A lot challenge's start as placed (`PlacedStart`), in the scene's metres by `at`: the
-/// box's middle and the run's way, and the flag, from its entry in the list (`m`, the
-/// file); for now the box's size from its course (`course.start_box`) and the START board
-/// from the table (`challenges::Challenge::board`), both to move into the challenge's own
-/// file (`circuit.json`, `yard.json`) when those files exist. Its start line: the
+/// box's middle and the run's way, and the flag, from its entry in the list (`m`); the
+/// box's size from its course (`course.start_box`) and the START board
+/// (`challenges::Challenge::board`), both from the challenge's own file (`circuit.json`,
+/// `yard.json`). Its start line: the
 /// course's line (the loop's, between its posts), or, for a course that starts on leaving
 /// the box (the yard's), the box's exit edge. A list whose box lies more than
 /// `course_view::LIST_BOX_OFF` from the course's, which the run judges, is reported and
@@ -1949,7 +2007,7 @@ pub(crate) fn lot_start(
     let sb = course.start_box;
     let judged = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
     let off = (judged[0] - m.box_at[0]).hypot(judged[1] - m.box_at[1]);
-    let mid_at = if off > crate::course_view::LIST_BOX_OFF {
+    let mid_at = if off > LIST_BOX_OFF {
         warn!(
             "the list's start box for {} is {off:.1} m off its course's, which is judged: \
              drawn where it is judged",
@@ -1969,7 +2027,7 @@ pub(crate) fn lot_start(
             m.box_yaw.to_degrees()
         );
     }
-    let (side, turn) = (ch.board)(sb);
+    let (side, turn) = (ch.board)();
     let size = turned_size(sb, m.box_yaw);
     let mid = frame(mid_at);
     let line = match course.start {
@@ -2441,9 +2499,12 @@ fn spawn_sun(mut commands: Commands) {
 }
 
 /// The painted midday sun's direction (the real sky's follows the clock, `sky::update_sun`).
-const PAINTED_SUN_DIR: Vec3 = Vec3::new(-0.45, -0.8, 0.35);
+pub(crate) const PAINTED_SUN_DIR: Vec3 = Vec3::new(-0.45, -0.8, 0.35);
 /// The painted sun's colour.
-const PAINTED_SUN_COLOUR: Color = Color::srgb(1.0, 0.97, 0.9);
+pub(crate) const PAINTED_SUN_COLOUR: Color = Color::srgb(1.0, 0.97, 0.9);
+
+/// The painted sky's fill light [lux].
+pub(crate) const FILL_LUX: f32 = 3000.0;
 
 fn spawn_fill(commands: &mut Commands) {
     // The light the sunlit ground and the sky throw back onto the faces turned away from
@@ -2455,7 +2516,7 @@ fn spawn_fill(commands: &mut Commands) {
         // (on the minimap's layer too: it lights the map as it lights the road)
         bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::views::FLAT_LAYER]),
         DirectionalLight {
-            illuminance: 3000.0,
+            illuminance: FILL_LUX,
             shadow_maps_enabled: false,
             color: Color::srgb(1.0, 0.95, 0.88),
             ..default()
@@ -2558,14 +2619,15 @@ fn update_start_marks(
         &Mesh3d,
     )>,
     cams: Query<&GlobalTransform, With<MainCamera>>,
-    // Per place (`challenges::Place::ALL`'s order): how much shows, how lively the flag
+    // Per place (`challenges::Place::index`): how much shows, how lively the flag
     // is and how far its run is accepted, all eased (0..1).
     mut eased: Local<Vec<[f32; 3]>>,
 ) {
     use crate::challenges::Place;
     let dt = time.delta_secs();
-    eased.resize(Place::ALL.len(), [0.0; 3]);
-    for (k, place) in Place::ALL.into_iter().enumerate() {
+    let places = Place::all();
+    eased.resize(places.len(), [0.0; 3]);
+    for (k, place) in places.into_iter().enumerate() {
         let (level, ready) = crate::course_run::start_marker(&runs, place);
         let accepted = crate::course_run::accepted(&runs, place) as f32;
         let want = [level as f32, if ready { 1.0 } else { 0.0 }, accepted];
@@ -2575,12 +2637,11 @@ fn update_start_marks(
         }
     }
     for (mut mark, mut t, mut vis, seen, mesh) in &mut q {
-        // (`ALL` is in the enum's order: a place's index there is its own.)
-        let Some(&[level, ready, accepted]) = eased.get(mark.place as usize) else {
+        let Some(&[level, ready, accepted]) = eased.get(mark.place.index()) else {
             continue;
         };
         let (level, ready) = match mark.part {
-            Part::Board if mark.place == Place::Coast => (accepted, ready),
+            Part::Board if mark.place.is_race() => (accepted, ready),
             _ => (level, ready),
         };
         let v = if level > 0.003 {
@@ -3191,7 +3252,7 @@ mod tests {
                     &mut c,
                     &mut m,
                     &mut mat,
-                    Place::Coast,
+                    Place::race("coast", "A RACE"),
                     mid,
                     board,
                     flag,
@@ -3223,7 +3284,7 @@ mod tests {
         let courses = crate::courses::courses(sim.layout.lot_cones);
         for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
             let sb = course.start_box;
-            let (side, turn) = (ch.board)(sb);
+            let (side, turn) = (ch.board)();
             let mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
             let (q, fly) = flag_choices(mid, [side, sb[3]], turn)[0];
             let inside = |p: [f64; 2]| {
@@ -3309,10 +3370,8 @@ mod tests {
     /// placed on the deck at sea; `coast.json`'s box for the coast run's), and its size
     /// within 1 mm (the lot's: the box's reach along x and z, its corners', against
     /// `Course::start_box`, the size's source until `circuit.json` and `yard.json` give
-    /// it; the coast's: the file's `size_m`, which must be `road_course::BOX_SIDE`
-    /// square, `road_course::from_file`).
+    /// it; a race's: `road_course::BOX_SIDE` square, `race_file`).
     fn boxes_off(paints: &[PlacedStart], runs: &crate::course_run::Runs) -> Vec<String> {
-        use crate::courses::Place;
         let list = crate::challenge_list::list();
         let mut off = Vec::new();
         for c in &runs.courses {
@@ -3322,11 +3381,8 @@ mod tests {
                 off.push(format!("{key}: {} boxes drawn for its course", mine.len()));
                 continue;
             };
-            let (mid, size_off) = if c.place == Place::Coast {
-                let Some(r) = runs.coast.as_ref() else {
-                    off.push(format!("{key}: built with no run file"));
-                    continue;
-                };
+            let (mid, size_off) = if c.place.is_race() {
+                let r = runs.races.iter().find(|r| r.place == c.place).expect("a race's course is its race's");
                 let s = crate::road_course::BOX_SIDE;
                 (r.box_at.0, (p.size[0] - s).abs().max((p.size[1] - s).abs()))
             } else {
@@ -3384,7 +3440,9 @@ mod tests {
     fn every_ground_draws_the_starts_of_its_built_courses() {
         type Open = fn() -> Option<crate::sim::Sim>;
         let lot: &[&str] = &["circuit", "yard"];
-        let coast: &[&str] = &["coast"];
+        let races = crate::races::races();
+        let coast: Vec<&str> = races.iter().map(|l| l.place.key()).collect();
+        let coast = coast.as_slice();
         let rows: [(&str, Open, &[&str], &[&str]); 3] = [
             ("the lot scene", || Some(crate::sim::Sim::new()), lot, coast),
             (
@@ -3405,7 +3463,7 @@ mod tests {
                 || {
                     std::env::var_os("M7_WORLD")?;
                     let mut s = crate::road_bricks_tests::on_the_coast()?;
-                    let at = crate::road_course::here(&s).expect("the coast run").box_at.0;
+                    let at = crate::road_course::here(&s).first().expect("a race").box_at.0;
                     s.world.clone()?.read_round(at, &mut s.layout);
                     Some(s)
                 },

@@ -19,9 +19,18 @@ pub struct Shadow {
     pub size: usize,
     /// Where the first cascade ends [m].
     pub first: f32,
-    /// How far from the camera shadows are drawn [m].
+    /// How far from the camera shadows are drawn by the sun [m].
     pub distance: f32,
+    /// How far by the moon, once it has the sun's place [m].
+    pub by_moon: f32,
     pub casts: Casters,
+}
+
+impl Shadow {
+    /// How far from the camera shadows are drawn now [m].
+    pub fn reach(&self, dusk: crate::dusk::Dusk) -> f32 {
+        if dusk.moon() { self.by_moon } else { self.distance }
+    }
 }
 
 /// Whether a kind of thing casts the sun's shadow.
@@ -168,6 +177,7 @@ fn read_shadow(r: &Reader, v: &Value, path: &[Seg], k: &str) -> Result<Option<Sh
         size: count(r, s, &p, "size", &[512, 1024, 2048, 4096, 8192])?,
         first: above(r, s, &p, "first")? as f32,
         distance: above(r, s, &p, "reach")? as f32,
+        by_moon: above(r, s, &p, "moon_reach")? as f32,
         casts: Casters {
             ground: casts("ground")?,
             roads: casts("roads")?,
@@ -178,8 +188,10 @@ fn read_shadow(r: &Reader, v: &Value, path: &[Seg], k: &str) -> Result<Option<Sh
             parked: casts("parked")?,
         },
     };
-    if out.first >= out.distance {
-        return Err(r.err(&join(&p, key("first")), format!("should be below reach, {} m", out.distance)));
+    for (field, far) in [("reach", out.distance), ("moon_reach", out.by_moon)] {
+        if out.first >= far {
+            return Err(r.err(&join(&p, key("first")), format!("should be below {field}, {far} m")));
+        }
     }
     Ok(Some(out))
 }
@@ -241,11 +253,11 @@ mod tests {
     /// Shadows and lights are settings: any level takes any of them.
     #[test]
     fn a_level_takes_the_shadows_and_lights_its_file_gives() {
-        let on = r#""real": { "cascades": 1, "size": 512, "first": 10, "reach": 40, "casts": { "ground": false, "roads": false, "structures": true, "buildings": 60, "trees": 30, "props": false, "parked": true } }"#;
+        let on = r#""real": { "cascades": 1, "size": 512, "first": 10, "reach": 40, "moon_reach": 20, "casts": { "ground": false, "roads": false, "structures": true, "buildings": 60, "trees": 30, "props": false, "parked": true } }"#;
         let text = TEXT.replacen(r#""real": null"#, on, 1).replacen(r#""sky": "painted""#, r#""sky": "real""#, 1);
         let l = read("try.json", &text).unwrap();
         let s = l[0].shadows[0].unwrap();
-        assert_eq!((s.cascades, s.size, s.first, s.distance), (1, 512, 10.0, 40.0));
+        assert_eq!((s.cascades, s.size, s.first, s.distance, s.by_moon), (1, 512, 10.0, 40.0, 20.0));
         assert_eq!((s.casts.trees, s.casts.props, s.casts.parked), (Cast::Within(30.0), Cast::Never, Cast::Always));
         assert!(l[0].shadows[1].is_none() && !l[0].painted_sky);
         assert_eq!(&l[1..], &read(FILE, TEXT).unwrap()[1..]);
@@ -257,6 +269,7 @@ mod tests {
         for (from, to, field) in [
             (r#""samples": 1, "setts""#, r#""samples": 3, "setts""#, "low.picture.samples"),
             (r#""first": 18"#, r#""first": 180"#, "medium.light.shadows.real.first"),
+            (r#""moon_reach": 100"#, r#""moon_reach": 10"#, "medium.light.shadows.real.first"),
             (r#""sky": "real""#, r#""sky": "green""#, "medium.light.sky"),
             (r#""dropped": 550"#, r#""dropped": 350"#, "low.reach.dropped"),
             (r#""trees": 650"#, r#""trees": -1"#, "high.reach.trees"),

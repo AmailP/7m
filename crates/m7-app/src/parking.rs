@@ -1208,7 +1208,7 @@ pub(crate) mod tests {
         let mut scene = crate::made::joined(&map, &ground);
         let t = Arc::new(m7_scene::join::set_down(&mut scene));
         let village = RoadScene::made(&(scene, t));
-        // (a regression band; and the made-up run's streets, 5 m wide and two-way, have no room for any)
+        // (a regression band; and the made-up run's streets, 5 m wide and two-way, have no pavement and so no room for any)
         for (name, road, range) in [("village", &village, 230..=350), ("run", &*crate::made_run::road(), 0..=0)] {
             let (sc, t) = (&road.scene, road.terrain.as_ref());
             let list = place(sc, t);
@@ -1408,6 +1408,36 @@ pub(crate) mod tests {
         let at = |l: &[Parked]| l.iter().map(|p| (p.kind, p.c.map(f64::to_bits))).collect::<Vec<_>>();
         assert!(at(&full.parked) == at(&stay), "{} parked, {} wanted", full.parked.len(), stay.len());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A two-way street the map gives no width is 5 m wide, just what is to stay free beside a parked vehicle:
+    /// where the houses leave it a pavement, vehicles stand there, off its asphalt.
+    #[test]
+    fn vehicles_are_parked_on_a_street_of_just_the_width_to_stay_free() {
+        use crate::made::{cell, middle, ring};
+        let (mut map, ground) = village();
+        let m = middle(cell());
+        map.roads = vec![map.roads.swap_remove(1)];
+        map.roads[0].ways[0].tags = Default::default();
+        // (houses along both sides, 5.5 m from the street's middle)
+        let house = |i: usize| {
+            let (x, z) = (m[0] - 290.0 + 18.0 * (i / 2) as f64, m[1] + [-15.5, 5.5][i % 2]);
+            m7_osm_format::Line { id: i as u64 + 1, kind: m7_osm_format::house::HOUSE, pts: ring([x, z], [x + 12.0, z + 10.0]), ..Default::default() }
+        };
+        map.houses = (0..64).map(house).collect();
+        (map.barriers, map.land) = Default::default();
+        let mut scene = crate::made::joined(&map, &ground);
+        let t = m7_scene::join::set_down(&mut scene);
+        let widths: Vec<f64> = t.samples(0).iter().map(|q| q.hw[0] + q.hw[1]).collect();
+        assert!(widths.iter().all(|w| *w == CLEAR_TWOWAY), "{widths:?}");
+        let parked = place(&scene, &t);
+        let along: Vec<&Parked> = parked.iter().filter(|p| p.road == 0).collect();
+        assert!(!along.is_empty(), "none of {} at its kerbs", parked.len());
+        for p in along {
+            // (the 0.1 m: a vehicle stands up to 3 degrees askew, a corner that much nearer)
+            let d = p.corners(0.0).map(|c| t.nearest_on(0, c[0], c[1]).unwrap().1.abs());
+            assert!(d.iter().all(|d| *d >= 0.5 * CLEAR_TWOWAY - 0.1), "{d:?} m from its middle");
+        }
     }
 
     /// A challenge's start is kept clear: of a street's vehicles those over its box, beside it where its board

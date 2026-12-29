@@ -9,6 +9,11 @@ The machinery that runs, judges, shows and saves a run (`courses::Run`, `course_
 the HUD, the cards) keeps reading a `courses::Course`; what changes is where the course
 comes from and when.
 
+**Changed on 28 December 2026: a race on the roads is one file.** It is not in the list below; it holds gates as a point and a
+heading, cones and the numbers of its streets, no centre lines and no legs, and the game finds the way. A file in the folder is enough. The
+form is in `docs/developing.md`, "The races' files"; the race file shown below is the form before. The lot's challenges
+and their list are as below.
+
 ## The two files
 
 ### The list: `assets/challenges/list.json`
@@ -227,6 +232,11 @@ built for them, and their cones are in the lot's physics from the start
   cones keep their places in the lot's cone list.
 - The Scrub Loop's track, land and props (`circuit`).
 - How each check is judged, the penalties, the R key's spots from the course's line.
+- What a lot course takes from its ground (`courses::place_ground`): the R key's ways,
+  named by key in the file (the loop's `A` and `trial`), and what stands on the land (the
+  loop's trees and stones, the yard's parked cars). A file gives points only for a way its
+  ground lacks; points given with a key the ground has must be the ground's within a
+  millimetre.
 - Reading a data file, with its errors naming the file, the line and the field
   (`data_file`): the one way the game reads its data files. The challenge files use it
   first; the setups' and the bindings' files move to it in their own change.

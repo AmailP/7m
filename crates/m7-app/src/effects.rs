@@ -29,17 +29,18 @@ impl Plugin for EffectsPlugin {
 #[derive(Component)]
 struct RubberMarks;
 
-/// The rubber marks lit under the real sky and unlit under the painted one (`setup_effects`'
-/// material), following a change of sky (`sky::enabled`: `low` draws the painted sky).
+/// The rubber marks lit under the real sky and at night, and unlit under the painted midday
+/// (`setup_effects`' material), following a change (`sky::enabled`: `low` draws the painted sky).
 fn skid_light(
     mut last: Local<Option<bool>>,
     marks: Query<&MeshMaterial3d<StandardMaterial>, With<RubberMarks>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    dusk: Option<Res<crate::dusk::Dusk>>,
 ) {
     if !crate::sky::supported() {
         return;
     }
-    let real = crate::sky::enabled();
+    let real = crate::sky::enabled() || dusk.is_some_and(|d| d.night() > 0.0);
     if *last == Some(real) {
         return;
     }

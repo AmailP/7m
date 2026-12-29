@@ -1,0 +1,40 @@
+{
+  "car": {
+    "light_head": {
+      "m7_low": { "beam": "halogen-2000", "strength": 1 },
+      "m7_high": { "beam": "halogen-2000", "strength": 1 },
+      "m7_supply": null
+    },
+    "light_rear": {
+      "m7_tail": {
+        "cd": 4, "colour": [1, 0.0039, 0.0023],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      },
+      "m7_stop": {
+        "cd": 60, "colour": [1, 0.0039, 0.0023],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      }
+    },
+    "light_turn_front": {
+      "m7_turn": {
+        "cd": 175, "colour": [1, 0.19, 0],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      },
+      "m7_flash": { "per_minute": 90, "lit": 0.5 }
+    },
+    "light_turn_rear": {
+      "m7_turn": {
+        "cd": 50, "colour": [1, 0.19, 0],
+        "cones": [{ "share": 0.2, "reach": 12, "angles": [17.2, 74.5], "dip": 19.3, "splay": 0, "shadows": false }]
+      }
+    }
+  },
+  "reach": { "low": 250, "high": 1200 },
+  "eye": {
+    "high": 8.6,
+    "why": "assumed, not the lamp's: the picture has one exposure, set by the bright road near the car, where the eye adapts to the dark far road it looks at; by it the high beam looks as in the picture chosen by eye"
+  },
+  "glow": { "head": [6, 5.4, 4.2], "tail": [0.45, 0.008, 0.005], "stop": [4, 0.1, 0.06], "turn": [4, 1.1, 0.03] },
+  "brake": 0.02,
+  "stalk": { "set": 45, "free": 15 }
+}

@@ -8,6 +8,8 @@
 mod about;
 mod aside;
 mod audio;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod awake;
 mod bench;
 #[cfg(test)]
 mod browser_tests;
@@ -28,6 +30,7 @@ mod cli;
 mod cloth_roof;
 mod cones;
 mod contact;
+mod course_map;
 mod course_run;
 mod course_view;
 #[cfg(test)]
@@ -55,9 +58,11 @@ mod driver_view_tests;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
+mod dusk;
 #[cfg(not(target_arch = "wasm32"))]
 mod egui_copy;
 mod effects;
+mod engine_fixes;
 mod feel;
 mod field;
 mod figure;
@@ -133,8 +138,12 @@ mod junction_view;
 mod keymap;
 #[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
 mod landmark_models;
+mod lamp_file;
+mod lamp_supply;
+mod lamps;
 mod laps;
 mod layout;
+mod last_drive;
 mod levels;
 mod lot_brick;
 mod lot_record;
@@ -148,7 +157,6 @@ mod model_export;
 mod model_extras;
 mod model_files;
 mod models;
-#[cfg(test)]
 mod tree_models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
@@ -156,6 +164,9 @@ mod notes;
 mod origin;
 #[cfg(test)]
 mod par;
+mod overrides;
+#[cfg(not(target_arch = "wasm32"))]
+mod overrides_watch;
 mod parking;
 mod paths;
 #[cfg_attr(not(test), allow(dead_code))] // (called when a place's landmarks are drawn and hit: stage 2's second part)
@@ -178,9 +189,15 @@ mod made;
 #[cfg(test)]
 mod made_run;
 mod road_board;
+mod race_draft;
+mod race_file;
+mod race_route;
+mod races;
 mod road_course;
 #[cfg(test)]
 mod place_names_tests;
+#[cfg(test)]
+mod placed_models_tests;
 #[cfg(test)]
 mod qa_tests;
 #[cfg(test)]
@@ -194,6 +211,7 @@ mod road_view;
 mod run_hud;
 mod scene;
 mod scenery_view;
+mod screen;
 mod selftest;
 mod solar;
 mod sim;
@@ -224,6 +242,7 @@ mod touch_view;
 mod try_card;
 mod tuning;
 mod vehicles;
+mod view_place;
 mod views;
 #[cfg(test)]
 mod village;
@@ -347,6 +366,8 @@ struct ShotList {
     wait: u32,
     phase: u8,
     flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// A picture was not captured: the run ends with an error.
+    failed: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -370,7 +391,10 @@ fn shot_list_driver(
     if list.i >= list.shots.len() {
         // (not before a set of notes is written)
         if !notes::busy() {
-            exit.write(AppExit::Success);
+            exit.write(match list.failed {
+                true => AppExit::error(),
+                false => AppExit::Success,
+            });
         }
         return;
     }
@@ -448,6 +472,7 @@ fn shot_list_driver(
             if list.flag.load(Ordering::SeqCst) || list.frame > 600 {
                 if list.frame > 600 {
                     error!("shot {} was not captured", shot[0]);
+                    list.failed = true;
                 }
                 info!("shot {}/{}: {}", list.i + 1, list.shots.len(), shot[0]);
                 list.i += 1;
@@ -604,6 +629,13 @@ fn run(args: Vec<String>) {
         }
     }
 
+    // What is put over the bricks: a folder in the place of every set's own (`overrides`).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(e) = overrides::install(overrides::given(&args)) {
+        eprintln!("7m: {e}");
+        std::process::exit(1);
+    }
+
     // (`--shots`, many screenshots in one run, counts as a screenshot run: no help overlay,
     // no force feedback, a fixed quality)
     let screenshot = arg_value(&args, "--screenshot").or_else(|| arg_value(&args, "--shots"));
@@ -671,6 +703,7 @@ fn run(args: Vec<String>) {
         screenshot.is_some() || bench.is_some(),
         screenshot.is_some(),
     );
+    let screen = screen::Screen::from_args(&args, tool_run, screenshot.is_some());
     // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
     // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
     // open|closed`; la Peperina's `--livery`, `--tyres`, `--engine`). Those of the
@@ -701,6 +734,8 @@ fn run(args: Vec<String>) {
         try_card::TryCard::build(file.as_deref(), arg_value(&args, "--try").as_deref(), show)
     };
 
+    let lamps = arg_value(&args, "--lights").and_then(|v| lamps::Switches::parse(&v));
+    let signal = arg_value(&args, "--signal").and_then(|v| lamps::Side::parse(&v));
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -713,7 +748,7 @@ fn run(args: Vec<String>) {
             // window's inner size, and winit 0.30.13 on iOS then makes the UIWindow that size
             // instead of the screen's (`platform_impl/ios/window.rs` 505-520); borderless
             // fullscreen passes no size, and winit takes the screen's bounds. (Elsewhere a
-            // window of `--size`, 1600x900 by default.)
+            // window of `--size`, 1600x900 by default, which `screen` puts over the whole screen.)
             mode: if cfg!(target_os = "ios") {
                 WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
             } else {
@@ -754,6 +789,7 @@ fn run(args: Vec<String>) {
     .add_plugins(quality::QualityPlugin(std::sync::Mutex::new(Some(
         graphics,
     ))))
+    .add_plugins(screen::ScreenPlugin(screen))
     .configure_sets(
         Update,
         (
@@ -770,7 +806,7 @@ fn run(args: Vec<String>) {
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
-    // The timed runs (circuit, yard, coast road): best times and records loaded and saved
+    // The timed runs (circuit, yard, the races): best times and records loaded and saved
     // in game runs, only read in picture runs (`--screenshot`, `--shots`).
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
@@ -789,11 +825,19 @@ fn run(args: Vec<String>) {
     .add_plugins(records_pane::RecordsPanePlugin)
     // Esc: what is open on top closes; with nothing open, the quit card.
     .add_plugins(esc::EscPlugin)
+    // The course map (Cmd-F, the drawer): the scene and the course from a camera that flies free, and notes.
+    .add_plugins(course_map::CourseMapPlugin {
+        open: args
+            .iter()
+            .any(|a| a == "--course-map")
+            .then(|| arg_value(&args, "--course-map").and_then(|v| course_map::parse_option(&v).ok()).unwrap_or_default()),
+    })
     // The run's readout, pop-ups and cards.
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
     .add_plugins(start_arrow::StartArrowPlugin)
     .init_resource::<PhysRate>()
+    .init_resource::<Recorder>()
     .init_resource::<control::ControlUi>()
     .insert_resource(try_card)
     .init_resource::<UiCapture>()
@@ -811,7 +855,15 @@ fn run(args: Vec<String>) {
     })
     .add_plugins((
         world::WorldPlugin,
-        sky::SkyPlugin,
+        (
+            sky::SkyPlugin,
+            engine_fixes::EngineFixesPlugin,
+            dusk::DuskPlugin,
+            lamps::LampsPlugin {
+                start: lamps,
+                signal,
+            },
+        ),
         car_view::CarViewPlugin,
         camera::CameraPlugin,
         effects::EffectsPlugin,
@@ -854,13 +906,15 @@ fn run(args: Vec<String>) {
     .add_systems(Update, hold_window)
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
+    .init_resource::<view_place::ViewPlace>()
     .add_plugins(stream::StreamPlugin)
     .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
-        // (After the replay: the origin is kept near the car it shows.)
-        origin::rebase
+        // (After the replay: the origin is kept near the car it shows, or the held place.)
+        (view_place::follow, origin::rebase)
+            .chain()
             .in_set(Stage::Physics)
             .after(step_physics)
             .after(telemetry::record_and_replay),
@@ -907,6 +961,12 @@ fn run(args: Vec<String>) {
     // gamepad messages.
     #[cfg(target_os = "ios")]
     app.add_plugins(ios_pad::IosPadPlugin);
+
+    // The screen stays on while the game is played (`awake`; not in tool runs).
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    if !tool_run {
+        app.add_plugins(awake::AwakePlugin);
+    }
 
     // Live-tuning control channel and the tuning page: closed unless `--control`,
     // `--control-port N`, `--control-lan` or `--control-key K` is given (127.0.0.1 only,
@@ -955,12 +1015,16 @@ fn run(args: Vec<String>) {
         }
     }
 
-    // `--watch-challenges`: read the list of challenges and the coast run's file again when
+    // `--watch-challenges`: read the list of challenges and the challenges' files again when
     // the user's copies change.
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--watch-challenges") {
         challenge_watch::install(&mut app);
     }
+
+    // The files put over the bricks: read again when they change.
+    #[cfg(not(target_arch = "wasm32"))]
+    overrides_watch::install(&mut app);
 
     // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
     // the car back to it. A name the scene does not know stops the run.
@@ -1137,6 +1201,7 @@ fn run(args: Vec<String>) {
             wait: 0,
             phase: 0,
             flag: Default::default(),
+            failed: false,
         })
         .add_systems(Last, shot_list_driver);
     } else if let Some(path) = screenshot {
@@ -1161,7 +1226,11 @@ fn run(args: Vec<String>) {
     }
     #[cfg(target_arch = "wasm32")]
     web::install(&mut app);
-    app.run();
+    // (What the run ends with is the program's exit code: a picture not captured, a bench over
+    // its budget.)
+    if let AppExit::Error(code) = app.run() {
+        std::process::exit(code.get().into());
+    }
 }
 
 /// The game's one window, held to the very end on the main thread.
@@ -1236,7 +1305,7 @@ fn step_physics(
     rewind: Res<telemetry::Rewind>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
-    mut recorder: Local<Recorder>,
+    mut recorder: ResMut<Recorder>,
 ) {
     let _t = bench::timer(bench::Slot::Physics);
     // Note mode: nothing runs, nothing is recorded, the accumulator keeps its time.
@@ -1288,7 +1357,8 @@ fn screenshot_driver(
     mut exit: MessageWriter<AppExit>,
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
-    if !plan.taken && !world_view::settled() && plan.wait < 2000 {
+    // (With `--course-map`, the ground under the map's view.)
+    if !plan.taken && (!world_view::settled() || course_map::coming()) && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }
@@ -1319,15 +1389,20 @@ fn screenshot_driver(
     if notes::busy() {
         return;
     }
-    if let Some(f) = plan.done_at {
-        if plan.frame > f + 2 {
-            exit.write(AppExit::Success);
+    match plan.done_at {
+        Some(f) if plan.frame > f + 2 => {
+            // (A run whose scripted notes had problems says so by its exit code too.)
+            exit.write(match course_map::failed() {
+                true => AppExit::error(),
+                false => AppExit::Success,
+            });
         }
-    }
-    // Safety net: never hang if capture fails.
-    if plan.frame > plan.frames + 600 {
-        error!("screenshot was not captured; exiting");
-        exit.write(AppExit::error());
+        // Safety net: never hang if capture fails.
+        None if plan.frame > plan.frames + 600 => {
+            error!("screenshot was not captured; exiting");
+            exit.write(AppExit::error());
+        }
+        _ => {}
     }
 }
 
@@ -1337,8 +1412,8 @@ fn screenshot_driver(
 /// still with no pedal or steering input only a heartbeat row every
 /// [`IDLE_HEARTBEAT_S`] is kept (and the last idle row before activity resumes, so a
 /// replay holds the idle input until then).
-#[derive(Default)]
-struct Recorder {
+#[derive(Resource, Default)]
+pub struct Recorder {
     out: Option<std::io::BufWriter<std::fs::File>>,
     /// Sim time and raw steering of the last row written.
     last_t: Option<f64>,
@@ -1348,7 +1423,16 @@ struct Recorder {
     phys_ms: f64,
     phys_ticks: u32,
     /// Most recent idle row not written.
-    pending: Option<String>,
+    pending: Option<(f64, String)>,
+    /// The rows of the last minute, for a note.
+    kept: last_drive::Kept,
+}
+
+impl Recorder {
+    /// The last minute driven as a recording, and how long it is [s] (`None`: nothing driven).
+    pub fn last_minute(&self) -> Option<(String, f64)> {
+        Some((self.kept.text(&csv_header())?, self.kept.seconds()))
+    }
 }
 
 /// Sim seconds between rows while idle.
@@ -1383,18 +1467,20 @@ fn recorder_keep(idle: bool, t: f64, last_t: Option<f64>) -> bool {
     }
 }
 
-/// Frame cost columns, appended last: the frame's wall time, and the wall time and tick
+/// Frame cost columns, appended after the position's: the frame's wall time, and the wall time and tick
 /// count of the physics advance in it (empty in rows built without a frame).
 const FRAME_COST_HEADER: &str = "frame_ms,phys_ms,phys_ticks";
 
-/// The recorder's header line (the position columns, then the frame cost, appended last).
+/// The recorder's header line (the position columns, the frame cost and the pose are appended
+/// after the first ones, each after those before it).
 fn csv_header() -> String {
     format!(
         "t,raw_steer,raw_thr,raw_brk,raw_hb,analog,steer,thr,brk,hb,gear,rpm,speed_kmh,vx,vz,yaw_rate,\
          long_g,lat_g,thr_actual,eng_torque,clutch_slip,clutch_torque,rack,\
          fz_fl,fz_fr,fz_rl,fz_rr,k_fl,k_fr,k_rl,k_rr,a_fl,a_fr,a_rl,a_rr,s_fl,s_fr,s_rl,s_rr,\
-         fx_rl,fx_rr,fy_fl,fy_fr,fy_rl,fy_rr,w_rl,w_rr,{},{FRAME_COST_HEADER}",
-        incidents::HEADER
+         fx_rl,fx_rr,fy_fl,fy_fr,fy_rl,fy_rr,w_rl,w_rr,{},{FRAME_COST_HEADER},{}",
+        incidents::HEADER,
+        last_drive::HEADER
     )
 }
 
@@ -1448,6 +1534,12 @@ fn csv_row(sim: &Sim, raw: &RawInput) -> String {
     row
 }
 
+/// The whole row, the frame's cost and the car's pose with it.
+fn recorded(sim: &Sim, raw: &RawInput, cost: [f64; 3]) -> String {
+    let (row, pose) = (csv_row(sim, raw), last_drive::fields(sim));
+    format!("{row},{:.2},{:.2},{:.0},{pose}", cost[0], cost[1], cost[2])
+}
+
 fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
     use std::io::Write;
     if rec.out.is_none() {
@@ -1476,28 +1568,26 @@ fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
         raw,
         rec.last_steer,
     );
-    if rec.last_t == Some(time) {
+    // (Nor while the car waits for the ground of the place it is put in: it has the old place's
+    // metres still.)
+    if rec.last_t == Some(time) || sim.world_place.is_some() {
         return;
     }
-    let row = format!(
-        "{},{:.2},{:.2},{:.0}",
-        csv_row(sim, raw),
-        cost[0],
-        cost[1],
-        cost[2]
-    );
+    let row = recorded(sim, raw, cost);
     if !recorder_keep(idle, time, rec.last_t) {
-        rec.pending = Some(row);
+        rec.pending = Some((time, row));
         return;
     }
     let Some(w) = rec.out.as_mut() else { return };
     if !idle {
-        if let Some(p) = rec.pending.take() {
+        if let Some((t, p)) = rec.pending.take() {
             let _ = writeln!(w, "{p}");
+            rec.kept.push(t, &p);
         }
     }
     rec.pending = None;
     let _ = writeln!(w, "{row}");
+    rec.kept.push(time, &row);
     rec.last_t = Some(time);
     rec.last_steer = raw.steer;
     if sim.ticks % 500 < 10 {
@@ -1532,38 +1622,64 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
+    let r = replayed(&text, aids).unwrap_or_else(|e| {
+        eprintln!("7m: {path}: {e}");
+        std::process::exit(1);
+    });
+    println!(
+        "replay {path}: aids {}, {:.1} s, max speed {:.0} km/h, max sideslip {:.0} deg, spins {}",
+        if aids { "on" } else { "off" },
+        r.seconds,
+        r.max_speed * 3.6,
+        r.max_beta,
+        r.spins
+    );
+    if let Some(m) = r.apart {
+        println!("  ended {m:.1} m from where the recording ends");
+    }
+}
+
+/// What came of a replay.
+struct Replayed {
+    seconds: f64,
+    max_speed: f64,
+    max_beta: f64,
+    spins: u32,
+    /// The car at the end from where the recording has it [m] (recordings with the pose).
+    apart: Option<f64>,
+}
+
+/// A recording's inputs driven again (open loop). One with the car's pose starts at its first
+/// row's, wherever in a drive that is, and again wherever the car was put elsewhere; an older
+/// one starts with the first car at the start of the scene.
+fn replayed(text: &str, aids: bool) -> Result<Replayed, String> {
     // (On the game's own figures: the player's files are not read here, and a recording does
     // not say which it was driven on.)
     let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
     sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
-    let scene = incidents::scene_of(&text).unwrap_or_else(|e| {
-        eprintln!("7m: {path}: {e}");
-        std::process::exit(1);
-    });
+    let scene = incidents::scene_of(text)?;
     if let Some(id) = scene.filter(|id| *id != scene::SceneId::Lot) {
-        if let Err(e) = sim.set_scene(id) {
-            eprintln!("7m: {path} was driven in {}, which cannot be opened here: {e}", id.label());
-            std::process::exit(1);
-        }
+        sim.set_scene(id)
+            .map_err(|e| format!("driven in {}, which cannot be opened here: {e}", id.label()))?;
     }
     let trace = std::env::var_os("M7_TRACE").is_some();
-    let (mut t_sim, mut gear) = (0.0f64, 1i32);
+    let mut lines = text.lines();
+    let columns = lines.next().and_then(last_drive::Columns::of);
+    let mut last: Option<(f64, last_drive::Pose)> = None;
+    let (mut started, mut t_sim, mut gear) = (None, 0.0f64, 1i32);
+    let mut held = RawInput::default();
     let (mut max_beta, mut spins, mut in_spin, mut max_speed) = (0.0f64, 0, false, 0.0f64);
-    for line in text.lines().skip(1) {
+    for line in lines {
         let Some((t_row, raw, g)) = replay_row(line) else {
             continue;
         };
-        while gear < g {
-            sim.cars[0].queue_shift(true);
-            gear += 1;
-        }
-        while gear > g {
-            sim.cars[0].queue_shift(false);
-            gear -= 1;
-        }
-        while t_sim < t_row {
-            sim.tick(&raw);
+        // (A row's inputs hold from its time on: it is written before the frame's ticks.)
+        while t_sim < t_row && (columns.is_none() || started.is_some()) {
+            if columns.is_some() && ((t_sim * 1000.0).round() as i64) % 50 == 0 {
+                last_drive::ground(&mut sim)?;
+            }
+            sim.tick(&held);
             t_sim += sim::DT;
             let v = sim.cars[0].car.chassis_pose().rotation.inverse() * sim.cars[0].car.velocity();
             let speed = (v.x * v.x + v.z * v.z).sqrt();
@@ -1572,7 +1688,7 @@ fn replay(path: &str, aids: bool) {
                 let t = sim.cars[0].car.telemetry();
                 let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
                 println!("{:6.1} stick {:+.2} steer {:+.2} thr {:.2} {:3.0} km/h beta {:+5.0} aF {:+4.0} aR {:+4.0} kR {:+.2}",
-                    t_sim, raw.steer, sim.cars[0].controller.hands().steer(), sim.cars[0].controller.hands().throttle(), speed * 3.6,
+                    t_sim, held.steer, sim.cars[0].controller.hands().steer(), sim.cars[0].controller.hands().throttle(), speed * 3.6,
                     v.z.atan2(v.x).to_degrees(), deg(t.wheels[0].alpha, t.wheels[1].alpha),
                     deg(t.wheels[2].alpha, t.wheels[3].alpha), t.wheels[2].kappa.max(t.wheels[3].kappa));
                 println!("        steer torque {:+.1} Nm", sim.cars[0].steer_torque);
@@ -1590,15 +1706,34 @@ fn replay(path: &str, aids: bool) {
                 }
             }
         }
+        held = raw;
+        if let Some(at) = columns.as_ref().and_then(|c| c.pose(line)) {
+            if last.as_ref().is_none_or(|(_, before)| at.is_put(before)) {
+                gear = last_drive::put(&mut sim, &at, g, &raw)?;
+                (t_sim, started) = (t_row, started.or(Some(t_row)));
+            }
+            last = Some((t_row, at));
+        }
+        while gear < g {
+            sim.cars[0].queue_shift(true);
+            gear += 1;
+        }
+        while gear > g {
+            sim.cars[0].queue_shift(false);
+            gear -= 1;
+        }
     }
-    println!(
-        "replay {path}: aids {}, {:.1} s, max speed {:.0} km/h, max sideslip {:.0} deg, spins {}",
-        if aids { "on" } else { "off" },
-        t_sim,
-        max_speed * 3.6,
+    if columns.is_some() && started.is_none() {
+        return Err("no row says where a car this game has was".into());
+    }
+    let end = sim.cars[0].car.cg_position().coords;
+    Ok(Replayed {
+        seconds: t_sim - started.unwrap_or(0.0),
+        max_speed,
         max_beta,
-        spins
-    );
+        spins,
+        apart: last.map(|(_, at)| (at.cg - end).norm()),
+    })
 }
 
 #[cfg(test)]
@@ -1682,6 +1817,79 @@ mod recorder_tests {
             assert!(raw.analog_pedals && !raw.direct_pedals);
         }
         assert!(replay_row("t,raw_steer").is_none());
+    }
+
+    /// The last seconds of a drive that began long before, driven again from their first row:
+    /// the car is where it was, not at the scene's start, and keeps to the recorded way. (From a
+    /// moment with the clutch closed: `last_drive::put` has the engine at its wheels' speed. La
+    /// Piera's clutch slips until 7.7 s here.)
+    #[test]
+    fn a_drive_is_replayed_from_its_middle() {
+        for kind in [cars::CarKind::Scheggia, cars::CarKind::Piera] {
+            let mut sim = Sim::new();
+            sim.aids.traction = false;
+            sim.set_car(0, kind);
+            let mut kept = last_drive::Kept::default();
+            let (mut driven, mut hit) = (0.0f64, 0.0f64);
+            for f in 0..60 * 17 {
+                let t = f as f64 / 60.0;
+                if f == 60 {
+                    sim.cars[0].queue_shift(true);
+                }
+                let raw = RawInput {
+                    throttle: if t < 15.0 { 0.25 } else { 0.0 },
+                    brake: if t < 15.0 { 0.0 } else { 0.3 },
+                    steer: 0.5,
+                    direct_steer: true,
+                    direct_pedals: true,
+                    ..Default::default()
+                };
+                // (as the game: the row, then the frame's ticks)
+                if t >= 9.0 {
+                    driven += sim.cars[0].car.velocity().norm() / 60.0;
+                    kept.push(t, &recorded(&sim, &raw, [16.7, 1.0, 17.0]));
+                }
+                sim.advance(1.0 / 60.0, &raw);
+                hit = hit.max(sim.cars[0].stats.force);
+            }
+            assert_eq!(hit, 0.0, "{kind:?} hit something at {:?}", sim.cars[0].car.cg_position());
+            let text = kept.text(&csv_header()).unwrap();
+            let r = replayed(&text, false).unwrap();
+            let apart = r.apart.unwrap();
+            println!("{kind:?}: {driven:.1} m driven in {:.1} s, {} bytes, ends {apart:.2} m apart", r.seconds, text.len());
+            assert!((r.seconds - 8.0).abs() < 0.1 && driven > 20.0, "{driven} {}", r.seconds);
+            assert!(apart < 1.0, "{kind:?}: {apart:.2} m apart after {driven:.0} m");
+        }
+    }
+
+    /// The car reset where it stands, or put elsewhere, in the recorded minute is put there in
+    /// the replay too: it stops where the drive's did.
+    #[test]
+    fn a_reset_in_the_drive_is_one_in_the_replay() {
+        let mut sim = Sim::new();
+        let mut text = csv_header() + "\n";
+        for f in 0..360 {
+            if f == 180 {
+                assert!(sim.cars[0].car.velocity().norm() > 4.0);
+                sim.reset_in_place(0);
+            }
+            if f == 300 {
+                sim.teleport(0, [30.0, -20.0], 1.0);
+            }
+            if f == 290 {
+                let apart = replayed(&text, false).unwrap().apart.unwrap();
+                assert!(apart < 0.3, "{apart} after the reset in place");
+            }
+            let raw = RawInput {
+                throttle: if f < 180 { 0.5 } else { 0.0 },
+                direct_pedals: true,
+                ..Default::default()
+            };
+            text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        let apart = replayed(&text, false).unwrap().apart.unwrap();
+        assert!(apart < 0.2, "{apart}");
     }
 
     /// The whole path on a road of a world: drive off it into whatever is there, write the
