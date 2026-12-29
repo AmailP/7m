@@ -1002,7 +1002,7 @@ mod tests {
     /// the rule gives for the file, and it goes round what counts of what is drawn (la Piera's
     /// cloth roof does not: closed, it stands 27 mm over her box). It is the file's also as
     /// `glb::read` reads it, whose step from glTF's axes is not this module's. Printed
-    /// (`--nocapture`), the table of the six cars.
+    /// (`--nocapture`), the table of the cars.
     #[test]
     fn the_games_cars_have_their_files_outlines() {
         eprintln!(

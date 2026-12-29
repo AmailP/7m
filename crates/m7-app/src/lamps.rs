@@ -118,6 +118,11 @@ impl Switches {
         }
     }
 
+    /// Whether the turn signal is on to `side`, lit or between two flashes.
+    fn to(&self, side: Side) -> bool {
+        self.signal.is_some_and(|s| s.side == side)
+    }
+
     /// Whether `side`'s turn signals are lit now in the car's rhythm (each flash begins lit).
     pub fn flash(&self, side: Side, of: Flash) -> bool {
         self.signal
@@ -154,8 +159,9 @@ pub struct CarLamps {
     /// What feeds them; `None`: always the same.
     pub supply: Option<Supply>,
     /// The lit faces: the headlamps with a dipped beam, those with a main beam alone, the red
-    /// lamps, the amber ones on the left and on the right.
-    faces: [Glow; 5],
+    /// lamps, the amber ones on the left and on the right, and the red lamps that are turn signals too
+    /// (`CarLamps::of`), the same.
+    faces: [Glow; 7],
 }
 
 /// The place of each kind in `CarLamps::faces`.
@@ -163,6 +169,9 @@ const HEAD: usize = 0;
 const MAIN: usize = 1;
 const RED: usize = 2;
 const AMBER: usize = 3;
+const RED_TURN: usize = 5;
+/// The rear turn signals' place among `LIGHTS`.
+const TURN_REAR: usize = 3;
 
 /// How far a lit face stands off the lamp it covers [m].
 const OFF_THE_GLASS: f32 = 0.002;
@@ -188,10 +197,15 @@ impl CarLamps {
         }
         let mut lamps: Vec<Lamp> = Vec::new();
         let mut flash = None;
+        let mut turns_red: Vec<Vec3> = Vec::new();
         let mut bad = Vec::new();
         for (kind, (base, material)) in LIGHTS.into_iter().enumerate() {
             // (Red ahead is no tail lamp; the turn signals' amber is at both ends.)
             let ahead = [true, false, true, false][kind];
+            // Without amber glass at the tail the red lamps there are the turn signals too.
+            let amber = |p: &Pane| p.material == "amber" && p.at.x < 0.0;
+            let shared = kind == TURN_REAR && !panes.iter().any(amber);
+            let material = if shared { "red" } else { material };
             let glass = |p: &&Pane| p.material == material && (p.at.x > 0.0) == ahead;
             let mut own = Vec::new();
             for n in f.nodes.iter().filter(|n| light(&n.name) == Some(kind)) {
@@ -231,13 +245,25 @@ impl CarLamps {
                     }));
                 }
             }
+            if shared {
+                // (The glass makes the light's colour, where the file says none.)
+                let tail = lamps.iter().find_map(|l| l.says.tail.as_ref());
+                let game = says(base, kind, None).expect("the game's own").turn;
+                if let (Some(red), Some(game)) = (tail.map(|b| b.colour), game) {
+                    let turns = own.iter_mut().filter_map(|l| l.says.turn.as_mut());
+                    for turn in turns.filter(|t| t.colour == game.colour) {
+                        turn.colour = red;
+                    }
+                }
+                turns_red = own.iter().map(|l| l.at).collect();
+            }
             flash = flash.or(own.iter().find_map(|l| l.says.flash));
             lamps.extend(own);
         }
         if !bad.is_empty() {
             return Err(bad);
         }
-        let mut faces: [Glow; 5] = Default::default();
+        let mut faces: [Glow; 7] = Default::default();
         for p in panes {
             let to = match p.material {
                 "lamp" => {
@@ -248,6 +274,14 @@ impl CarLamps {
                         Some(_) => MAIN,
                         None => continue,
                     }
+                }
+                "red"
+                    if turns_red
+                        .iter()
+                        .any(|at| (*at - p.at).yz().length() < AT_ITS_GLASS)
+                        && p.at.x < 0.0 =>
+                {
+                    RED_TURN + (p.at.z > 0.0) as usize
                 }
                 "red" if p.at.x < 0.0 => RED,
                 "amber" => AMBER + (p.at.z > 0.0) as usize,
@@ -266,6 +300,13 @@ impl CarLamps {
             flash,
             faces,
         })
+    }
+
+    /// Whether a lamp's glass is a turn signal's too.
+    fn red_turns(&self, l: &Lamp) -> bool {
+        let near = |t: &Lamp| (t.at - l.at).yz().length() < AT_ITS_GLASS;
+        let mut turns = (self.lamps.iter()).filter(|t| t.says.turn.is_some() && t.at.x < 0.0);
+        self.faces[RED_TURN..].iter().any(|g| !g.pos.is_empty()) && turns.any(near)
     }
 
     /// The lamps with the model's frame at `offset` in the chassis'.
@@ -526,6 +567,9 @@ struct LampLight {
     cd: f32,
     colour: LinearRgba,
     shadows: bool,
+    /// The side whose turn signal the same bulb is (`CarLamps::of`): as a stop lamp it waits while it signals, and is the
+    /// tail lamp between two flashes.
+    signals: Option<Side>,
 }
 
 /// The lit faces of a car, one kind (`CarLamps::faces`).
@@ -579,6 +623,8 @@ fn fit_lamps(
                     cd: c.cd,
                     colour,
                     shadows: c.shadows,
+                    signals: (matches!(when, When::Stop | When::Tail) && lamps.red_turns(l))
+                        .then_some(side_of(l)),
                 },
                 SpotLight {
                     color: colour.into(),
@@ -601,6 +647,15 @@ fn fit_lamps(
 /// The engine's measure of a light [lm] for one candela.
 const LUMENS: f32 = 4.0 * std::f32::consts::PI;
 
+/// The side of the car a lamp is on.
+fn side_of(l: &Lamp) -> Side {
+    if l.at.z < 0.0 {
+        Side::Left
+    } else {
+        Side::Right
+    }
+}
+
 /// The lights of a lamp: when each is on, its colour and its cone.
 fn lights<'a>(l: &'a Lamp, all: &[&Table]) -> Vec<(&'a Lamp, When, LinearRgba, Cone)> {
     let mut out = Vec::new();
@@ -622,11 +677,7 @@ fn lights<'a>(l: &'a Lamp, all: &[&Table]) -> Vec<(&'a Lamp, When, LinearRgba, C
     if let Some(h) = &l.says.high {
         head(h, When::High, high);
     }
-    let side = if l.at.z < 0.0 {
-        Side::Left
-    } else {
-        Side::Right
-    };
+    let side = side_of(l);
     for (beam, when) in [
         (&l.says.tail, When::Tail),
         (&l.says.stop, When::Stop),
@@ -714,11 +765,15 @@ fn set_lamps(
     for (l, mut light, mut seen) in &mut lights {
         let car = &sim.0.cars[l.car];
         let (s, stop) = (&car.lamps, braking(l.car));
+        let signals = l.signals.filter(|side| s.to(*side));
         let on = match l.when {
             When::Low => s.on && !s.high,
             When::High => s.on && s.high,
-            When::Tail => s.on && !stop,
-            When::Stop => stop,
+            When::Tail => match signals {
+                Some(side) => s.on && !s.flash(side, of_kind(car.kind).flash),
+                None => s.on && !stop,
+            },
+            When::Stop => stop && signals.is_none(),
             When::Turn(side) => s.flash(side, of_kind(car.kind).flash),
         };
         // (Lit where the car itself is not drawn too: a note's view, `--shots` look.)
@@ -749,11 +804,17 @@ fn set_lamps(
     for (f, m, mut seen) in &mut faces {
         let s = &sim.0.cars[f.car].lamps;
         let flash = |side| s.flash(side, of_kind(sim.0.cars[f.car].kind).flash);
+        // (A red lamp that signals flashes as bright as it stops, and is a tail lamp between.)
+        let signals = [Side::Left, Side::Right]
+            .into_iter()
+            .enumerate()
+            .find(|(k, side)| f.kind == RED_TURN + k && s.to(*side));
+        let bright = signals.map_or(braking(f.car), |(_, side)| flash(side));
         let glow = match f.kind {
             HEAD => s.on.then_some(figures.glow.head),
             MAIN => (s.on && s.high).then_some(figures.glow.head),
-            RED if braking(f.car) => Some(figures.glow.stop),
-            RED => s.on.then_some(figures.glow.tail),
+            RED | RED_TURN.. if bright => Some(figures.glow.stop),
+            RED | RED_TURN.. => s.on.then_some(figures.glow.tail),
             AMBER => flash(Side::Left).then_some(figures.glow.turn),
             _ => flash(Side::Right).then_some(figures.glow.turn),
         };
@@ -761,7 +822,7 @@ fn set_lamps(
         let Some(glow) = glow else { continue };
         let bulb = match f.kind {
             HEAD | MAIN => Bulb::Head,
-            RED if !braking(f.car) => Bulb::Tail,
+            RED | RED_TURN.. if !bright => Bulb::Tail,
             _ => Bulb::Flash,
         };
         let feed = &feed[f.car][bulb as usize];
@@ -830,7 +891,7 @@ mod tests {
     }
 
     /// Every car's own file says how its lamps shine, each lamp stands at its glass, and it has
-    /// two headlamps, red lamps at the tail, and amber ones front and rear on both sides.
+    /// two headlamps, red lamps at the tail, and amber ones front and rear on both sides, or red ones at the rear.
     #[test]
     fn every_car_has_its_lamps() {
         for kind in crate::cars::CarKind::ALL {
@@ -852,8 +913,15 @@ mod tests {
                     "{kind:?}: {at}"
                 );
             }
-            assert!(!l.faces[HEAD].pos.is_empty() && !l.faces[RED].pos.is_empty());
-            for (side, g) in [-1.0, 1.0].into_iter().zip(&l.faces[AMBER..]) {
+            let red = l.faces[RED].pos.is_empty();
+            assert!(
+                !l.faces[HEAD].pos.is_empty() && red == !l.faces[RED_TURN].pos.is_empty(),
+                "{kind:?}"
+            );
+            assert_eq!(red, kind == CarKind::Gipippa, "{kind:?}");
+            for (k, side) in [-1.0, 1.0].into_iter().enumerate() {
+                let mut g = l.faces[AMBER + k].clone();
+                g.join(l.faces[RED_TURN + k].clone());
                 assert!(g.pos.iter().all(|p| p.z * side > 0.0), "{kind:?}");
                 let (lo, hi) = g.bounds();
                 assert!(lo.x < -1.0 && hi.x > 1.0, "{kind:?}: {lo} {hi}");
@@ -1232,6 +1300,79 @@ mod tests {
                 (cd - want).abs() <= 0.01 * want + 0.1,
                 "beam {k}, {h} {v}: {cd}, {want}"
             );
+        }
+    }
+
+    /// Red lamps at the tail alone (la Gipippa's): the brake lights both; with a signal on, its side flashes red instead,
+    /// a tail lamp between two flashes, and the other stays as the brake has it.
+    #[test]
+    fn a_red_lamp_signals_too() {
+        use bevy::ecs::system::RunSystemOnce;
+        let kind = CarKind::Gipippa;
+        let flash = of_kind(kind).flash;
+        for (brake, on_for, stops, turns, tails, bright) in [
+            (0.0, None, 0, 0, 2, [false, false]),
+            (1.0, None, 2, 0, 0, [true, true]),
+            (1.0, Some(0.0), 1, 1, 0, [true, true]),
+            (1.0, Some(flash.lit + 0.1), 1, 0, 1, [false, true]),
+            (0.0, Some(0.0), 0, 1, 1, [true, false]),
+        ] {
+            let mut sim = crate::sim::Sim::new();
+            sim.set_car(0, kind);
+            sim.cars[0].controls.brake = brake;
+            sim.cars[0].lamps = Switches::parse("low").unwrap();
+            if let Some(part) = on_for {
+                sim.cars[0].lamps.push(Side::Left);
+                sim.cars[0].lamps.tick(part / flash.hz, 0.0);
+            }
+            let mut w = World::new();
+            w.insert_resource(SimRes(sim));
+            let dusk = Dusk { sun_deg: -60.0 };
+            w.insert_resource(Dusk { sun_deg: -60.0 });
+            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<ViewSettings>();
+            w.init_resource::<Assets<Mesh>>();
+            w.init_resource::<Assets<StandardMaterial>>();
+            w.spawn((SimCarOf(0), crate::models::own_car(kind).lamps_lit.clone()));
+            w.run_system_once(fit_lamps).unwrap();
+            w.run_system_once(set_lamps).unwrap();
+            let lit: Vec<_> = (w
+                .query::<(&LampLight, &Visibility, &SpotLight, &Transform)>()
+                .iter(&w))
+            .filter(|(_, v, ..)| **v != Visibility::Hidden)
+            .filter(|(.., at)| at.translation.x < 0.0)
+            .map(|(l, _, light, _)| (l.when, light.color.to_linear()))
+            .collect();
+            let count = |of: fn(&When) -> bool| lit.iter().filter(|(w, _)| of(w)).count();
+            assert_eq!(count(|w| *w == When::Tail), tails, "{brake} {on_for:?}");
+            assert_eq!(count(|w| *w == When::Stop), stops, "{brake} {on_for:?}");
+            assert_eq!(
+                count(|w| matches!(w, When::Turn(_))),
+                turns,
+                "{brake} {on_for:?}"
+            );
+            assert!(lit.iter().all(|(_, c)| c.green < 0.05), "{lit:?}");
+            let (stop, tail) = (lamps().glow.stop.red, lamps().glow.tail.red);
+            let mut red = [0.0; 2];
+            let mats: Vec<_> = (w
+                .query::<(&Face, &MeshMaterial3d<StandardMaterial>)>()
+                .iter(&w))
+            .filter(|(f, _)| f.kind >= RED_TURN)
+            .map(|(f, m)| (f.kind - RED_TURN, m.0.clone()))
+            .collect();
+            assert_eq!(mats.len(), 2);
+            let of = w.resource::<Assets<StandardMaterial>>();
+            for (k, m) in mats {
+                red[k] = of.get(&m).unwrap().base_color.to_linear().red;
+            }
+            let want = bright.map(|b| if b { stop } else { tail });
+            let share = (-dusk.meter_opens()).exp2();
+            for k in 0..2 {
+                assert!(
+                    (red[k] / share / want[k] - 1.0).abs() < 1e-3,
+                    "{brake} {on_for:?}: {red:?} {want:?}"
+                );
+            }
         }
     }
 }

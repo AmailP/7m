@@ -174,16 +174,10 @@ pub(crate) mod tests {
     use crate::sim::Sim;
     use serde_json::json;
 
-    /// A simulation whose car is the physics' own test car with a low range, in the place of the
-    /// hatchback 4x4, standing with its engine idling.
+    /// A simulation with the open 4x4, which has a low range, standing with its engine idling.
     pub(crate) fn low_range_sim() -> Sim {
         let mut sim = Sim::new();
-        sim.set_car(0, CarKind::Camoscio);
-        let text = include_str!("../../m7-physics/tests/data/steered-axle.ron");
-        let p = m7_physics::CarFile::read("steered-axle.ron", text).unwrap().params();
-        let at = sim.cars[0].car.chassis_pose().translation.vector;
-        sim.cars[0].car = m7_physics::Car::new(p);
-        sim.cars[0].car.reset(m7_physics::nalgebra::Vector3::new(at.x, 0.0, at.z), 0.0);
+        sim.set_car(0, CarKind::Gipippa);
         for _ in 0..1000 {
             sim.tick(&RawInput::default());
         }

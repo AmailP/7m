@@ -47,13 +47,15 @@ impl CarKind {
     pub const Peperina: CarKind = CarKind(3);
     pub const Paciosa: CarKind = CarKind(4);
     pub const Bus: CarKind = CarKind(5);
-    pub const ALL: [CarKind; 6] = [
+    pub const Gipippa: CarKind = CarKind(6);
+    pub const ALL: [CarKind; 7] = [
         CarKind::Scheggia,
         CarKind::Camoscio,
         CarKind::Piera,
         CarKind::Peperina,
         CarKind::Paciosa,
         CarKind::Bus,
+        CarKind::Gipippa,
     ];
 }
 
@@ -836,7 +838,7 @@ mod tests {
         let k = CarKind::Bus;
         assert_eq!((k.key(), k.label()), ("bus", "il Bus"));
         assert_eq!(CarKind::parse("bus"), Some(k));
-        assert_eq!(CarKind::ALL.last(), Some(&k));
+        assert_eq!(CarKind::ALL[5], k);
         let d = k.dials();
         assert_eq!(
             (

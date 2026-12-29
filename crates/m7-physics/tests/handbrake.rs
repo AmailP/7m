@@ -487,6 +487,26 @@ fn paciosa_handbrake_locks_the_rears_only() {
     );
 }
 
+/// The open 4x4 in rear drive: 5.0 times the lever's pull on its drums (her file's `brakes`). With the lever in, the axles are
+/// coupled as il Camoscio's are.
+#[test]
+fn gipippa_handbrake_locks_the_rears_only() {
+    let p = car("gipippa");
+    assert!(!Car::new(p.clone()).transfer_engaged());
+    check(
+        "la Gipippa",
+        &p,
+        &[30.0, 60.0, 100.0, 130.0],
+        &Bands {
+            in_gear: 0.45,
+            clutch_down: 0.35,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.27, 0.45),
+        },
+    );
+}
+
 /// The bus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
 /// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
 /// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.

@@ -63,7 +63,7 @@ fn a_seventh_car_is_listed_and_driven() {
     let out = home.run(&["--selftest"]);
     let text = said(&out);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("7 cars and 9 parked kinds"), "{text}");
+    assert!(text.contains("8 cars and 9 parked kinds"), "{text}");
     assert!(!text.contains("left out"), "{text}");
     let lines = |key: &str, label: &str| -> Vec<String> {
         let of = |l: &&str| l.contains(key) || l.contains(label);

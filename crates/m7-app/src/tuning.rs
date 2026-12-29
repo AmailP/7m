@@ -1140,6 +1140,36 @@ mod tests {
         }
     }
 
+    /// La Gipippa's drawer: her tyres' pressures as the manual gives them, no row that acts on nothing (her springs are leaves,
+    /// her axles rigid), and a final drive that moves both axles together, as on il Camoscio.
+    #[test]
+    fn gipippa_tunables() {
+        use crate::cars::CarKind;
+        let k = CarKind::Gipippa;
+        let mut p = k.params();
+        let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();
+        // (28 psi in the file's radial rate; the row says 1.93 bar.)
+        for n in ["tyre.front.pressure", "tyre.rear.pressure"] {
+            assert!(((t(&p, n).get)(&p) - 1.93).abs() < 1e-3, "{n}: {}", (t(&p, n).get)(&p));
+        }
+        let names: Vec<&str> = for_car(k, &p).map(|(_, t)| t.name).collect();
+        for n in ["front.spring_rate", "rear.spring_rate", "front.camber_deg", "rear.camber_deg", "rear.toe_in_deg", "lsd.preload"] {
+            assert!(!names.contains(&n), "{n} listed");
+        }
+        for n in ["front.toe_in_deg", "front.bump_damping", "brakes.bias", "driveline.ratio_5", "driveline.final_drive"] {
+            assert!(names.contains(&n), "{n} missing");
+        }
+        (t(&p, "driveline.final_drive").set)(&mut p, 2.73);
+        assert_eq!(p.driveline.final_drive, 2.73);
+        assert!((p.drive.transfer.as_ref().unwrap().final_drive - 2.73).abs() < 1e-12);
+        let c = CarKind::Camoscio;
+        let mut p = c.params();
+        let ratio = |p: &CarParams| p.drive.transfer.as_ref().unwrap().final_drive / p.driveline.final_drive;
+        let before = ratio(&p);
+        (find_on(c, &p, "driveline.final_drive").unwrap().set)(&mut p, 4.0);
+        assert!((ratio(&p) - before).abs() < 1e-12);
+    }
+
     /// The cup hatchback's tunables: its pressures read back what its default tyres are
     /// inflated to and a change round-trips; the bar in its twist beam reads the physics' diameter and
     /// a new diameter round-trips; changing tyre set changes the tyres' size; the list has

@@ -37,7 +37,7 @@ fn road_trim() -> CarFile {
 }
 
 /// Every car that takes a passenger (the cup hatchback in its road trim).
-fn cases() -> [Case; 6] {
+fn cases() -> [Case; 7] {
     [
         Case::of("la Scheggia", "scheggia"),
         Case::of("la Piera", "piera"),
@@ -45,6 +45,7 @@ fn cases() -> [Case; 6] {
         Case::of("la Paciosa", "paciosa"),
         Case { name: "la Peperina (road)", file: road_trim() },
         Case::of("bus", "bus"),
+        Case::of("la Gipippa", "gipippa"),
     ]
 }
 

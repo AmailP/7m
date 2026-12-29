@@ -18,7 +18,7 @@ except ImportError:
     sys.exit("numpy is needed: run this with a Python that has it, or name Blender's in BLENDER_PYTHON")
 import json, math, struct
 ROOT = os.environ.get("M7_MODELS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "models")
-CARS = "scheggia camoscio piera peperina paciosa bus".split()
+CARS = "scheggia camoscio piera peperina paciosa bus gipippa".split()
 g = lambda p: np.stack([np.asarray(p)[..., 2], np.asarray(p)[..., 1], -np.asarray(p)[..., 0]], -1)   # glTF to game
 bl = lambda p: (-p[2], -p[0], p[1])                                                                 # game to Blender
 nz = lambda v: v / np.linalg.norm(v)

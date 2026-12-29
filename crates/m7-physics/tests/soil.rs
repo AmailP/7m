@@ -77,6 +77,8 @@ fn cars() -> Vec<Entry> {
         Entry { name: "la Peperina, road tyres", params: peperina_on_road_tyres(), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Paciosa", params: car("paciosa"), lever: false, driven: [false, false, true, true] },
         Entry { name: "bus", params: car("bus"), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Gipippa, lever out", params: car("gipippa"), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Gipippa, lever in", params: car("gipippa"), lever: true, driven: [true; 4] },
     ]
 }
 
@@ -456,10 +458,13 @@ fn climb_table_soft_sand_and_mud() {
             }
             best.push((top, est));
         }
-        let (h, est) = best[2];
-        assert!(best.iter().all(|b| b.0.unwrap_or(-1.0) <= h.unwrap_or(-1.0)), "on {sname} another car climbs steeper than the 4x4 lever in");
-        if est > 0.0 {
-            assert!(h.unwrap_or(-1.0) >= est.min(0.30) - 0.10, "4x4 lever in on {sname} climbs {h:?}, figures {est}");
+        for (e, &(h, est)) in all.iter().zip(&best).filter(|(e, _)| e.lever) {
+            let h = h.unwrap_or(-1.0);
+            let steepest = all.iter().zip(&best).filter(|(o, _)| !o.lever).map(|(_, b)| b.0.unwrap_or(-1.0)).fold(-1.0, f64::max);
+            assert!(steepest <= h, "on {sname} a car on two driven wheels climbs steeper than {}", e.name);
+            if est > 0.0 {
+                assert!(h >= est.min(0.30) - 0.10, "{} on {sname} climbs {h}, figures {est}", e.name);
+            }
         }
     }
 

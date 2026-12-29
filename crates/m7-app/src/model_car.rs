@@ -61,10 +61,13 @@ enum Is {
     SteeringWheel,
     Needle(DialSource),
     Lever,
+    /// The 4x4 lever.
+    TransferLever,
     Lamp(usize),
     Wheel(usize),
     Wing(usize),
-    Axle,
+    /// A rigid axle: the front one or the rear one.
+    Axle(usize),
     /// A camera: the driver's eye ahead, and the one looking back, which is compared with the
     /// game's own.
     View,
@@ -82,7 +85,9 @@ fn what_is(name: &str) -> Option<Is> {
         "needle_speed" => Some(Is::Needle(DialSource::Speed)),
         "needle_revs" => Some(Is::Needle(DialSource::Revs)),
         "gear_lever" => Some(Is::Lever),
-        "axle_rear" => Some(Is::Axle),
+        "transfer_lever" => Some(Is::TransferLever),
+        "axle_front" => Some(Is::Axle(0)),
+        "axle_rear" => Some(Is::Axle(1)),
         "wing_fl" => Some(Is::Wing(0)),
         "wing_fr" => Some(Is::Wing(1)),
         // (The rear wings are fixed: they stand still on the body.)
@@ -118,7 +123,7 @@ fn what_is(name: &str) -> Option<Is> {
 /// One node to draw.
 struct Part {
     is: Is,
-    /// In the model's frame; a wheel's, a wing's and the axle's comes from the physics.
+    /// In the model's frame; a wheel's, a wing's and an axle's comes from the physics.
     at: Transform,
     mesh: Painted,
     roughness: f32,
@@ -177,6 +182,8 @@ pub struct DrivenCar {
     dials: Vec<(DialSource, DialScale)>,
     /// Its lever's gate, where the file has a lever.
     gate: Option<Gate>,
+    /// Its 4x4 lever's, the same.
+    transfer_gate: Option<Gate>,
     /// Its shift lamps (`Is::Lamp`), and how far below the limiter each lights [rpm].
     lamps: Vec<(usize, f32)>,
     /// The lamps on its body, in the model's frame.
@@ -187,9 +194,9 @@ pub struct DrivenCar {
     paint: Option<[f32; 4]>,
     /// Its cabin is lit as if the roof cast no shadow into it, and has materials of its own.
     unshadowed: bool,
-    /// The rods tied to the rear axle, as `vehicles::VehicleMesh::tied`: from the body (the
-    /// model's frame) to the axle (its own), and the radius.
-    rods: Vec<(Vec3, Vec3, f32)>,
+    /// The rods tied to the rigid axles, as `vehicles::VehicleMesh::tied`: from the body (the
+    /// model's frame) to the axle (its own), the radius, and which axle.
+    rods: Vec<(Vec3, Vec3, f32, usize)>,
     /// The wheels whose springs are not drawn.
     springs_hidden: Vec<usize>,
     /// How its links look, where they are not all alike.
@@ -226,8 +233,8 @@ pub fn wheel_at_rest(car: &m7_physics::Car, i: usize) -> Transform {
 /// that the physics moves stand, in the chassis' frame.
 struct Rest {
     wheels: [Transform; 4],
-    /// `axle_rear`'s and the wings', as `car_view::update_car` places them.
-    axle: Transform,
+    /// The rigid axles' (front, rear) and the wings', as `car_view::update_car` places them.
+    axles: [Transform; 2],
     wings: [Transform; 2],
     tyre: Option<(f32, f32)>,
     /// How many links its suspension has.
@@ -239,14 +246,12 @@ fn rest(kind: CarKind) -> Rest {
     let car = m7_physics::Car::new(kind.params());
     let wheels: [Transform; 4] = std::array::from_fn(|i| wheel_at_rest(&car, i));
     let turned = |x: Vec3, y: Vec3, z: Vec3| Quat::from_mat3(&Mat3::from_cols(x, y, z));
-    let (a, b) = (wheels[2].translation, wheels[3].translation);
-    let across = (b - a).normalize_or(Vec3::Z);
-    let ahead = (Vec3::X - across * across.x).normalize_or(Vec3::X);
-    let axle = Transform::from_translation(0.5 * (a + b)).with_rotation(turned(
-        ahead,
-        across.cross(ahead),
-        across,
-    ));
+    let axles = [0, 2].map(|i| {
+        let (a, b) = (wheels[i].translation, wheels[i + 1].translation);
+        let across = (b - a).normalize_or(Vec3::Z);
+        let ahead = (Vec3::X - across * across.x).normalize_or(Vec3::X);
+        Transform::from_translation(0.5 * (a + b)).with_rotation(turned(ahead, across.cross(ahead), across))
+    });
     let wings = [0, 1].map(|i| {
         let axle = (wheels[i].rotation * Vec3::Z).normalize();
         let ahead = Vec3::Y.cross(axle).normalize();
@@ -257,7 +262,7 @@ fn rest(kind: CarKind) -> Rest {
     car.links(&mut links);
     Rest {
         wheels,
-        axle,
+        axles,
         wings,
         links: links.len(),
         tyre: kind.tyre_drawn(car.params()).map(|(r, w)| (r as f32, w as f32)),
@@ -530,7 +535,7 @@ impl DrivenCar {
         let mut said = Vec::new();
         let mut triangles = 0;
         let mut inner = 0;
-        let mut gate = None;
+        let (mut gate, mut transfer_gate) = (None, None);
         let mut lamps = Vec::new();
         let (mut dials, mut rods) = (Vec::new(), Vec::new());
         // (`contract::driven` asks for the node.)
@@ -577,14 +582,15 @@ impl DrivenCar {
                 continue; // (`lamps::CarLamps::of`)
             }
             if is == Is::Rod {
-                match (extras::rod(f, n), f.node(extras::TIES[0])) {
-                    (Ok(rod), Some(axle)) => {
-                        let axle = own_frame(axle, rest.axle, offset);
-                        rods.push((rod.body, axle.transform_point(rod.end), rod.r));
+                match extras::rod(f, n) {
+                    // (`extras::rod` has refused one whose axle is not there.)
+                    Ok(rod) => {
+                        if let Some(axle) = f.node(extras::TIES[rod.to]) {
+                            let axle = own_frame(axle, rest.axles[rod.to], offset);
+                            rods.push((rod.body, axle.transform_point(rod.end), rod.r, rod.to));
+                        }
                     }
-                    (Err(e), _) => bad.push(e),
-                    // (`extras::rod` has refused it.)
-                    (Ok(_), None) => {}
+                    Err(e) => bad.push(e),
                 }
                 continue;
             }
@@ -596,6 +602,10 @@ impl DrivenCar {
             match is {
                 Is::Lever => match extras::gate(kind, n) {
                     Ok(leans) => gate = Some(Gate(leans)),
+                    Err(e) => bad.push(e),
+                },
+                Is::TransferLever => match extras::transfer_gate(kind, n) {
+                    Ok(leans) => transfer_gate = Some(Gate(leans)),
                     Err(e) => bad.push(e),
                 },
                 Is::Needle(source) => match extras::dial(n) {
@@ -643,7 +653,7 @@ impl DrivenCar {
                     offset,
                 ),
                 Is::Wing(i) => carried(f, n, rest.wings[i], offset),
-                Is::Axle => carried(f, n, rest.axle, offset),
+                Is::Axle(i) => carried(f, n, rest.axles[i], offset),
                 Is::Glass => {
                     let (mesh, out) = panes(n, eye);
                     inner += out;
@@ -767,6 +777,7 @@ impl DrivenCar {
             eye,
             dials,
             gate,
+            transfer_gate,
             lamps,
             glass,
             paint,
@@ -1064,13 +1075,13 @@ impl DrivenCar {
             self.unshadowed
                 && matches!(
                     p.is,
-                    Is::Cabin | Is::Roof(_) | Is::SteeringWheel | Is::Needle(_) | Is::Lever
+                    Is::Cabin | Is::Roof(_) | Is::SteeringWheel | Is::Needle(_) | Is::Lever | Is::TransferLever
                 )
         };
         let mut other_mats: Vec<(bool, f32, Handle<StandardMaterial>)> = Vec::new();
         for p in &self.parts {
             // (Those with a material of their own that no body mode changes.)
-            let apart = matches!(p.is, Is::Glass | Is::Lamp(_) | Is::Wheel(_) | Is::Axle);
+            let apart = matches!(p.is, Is::Glass | Is::Lamp(_) | Is::Wheel(_) | Is::Axle(_));
             let key = (inside(p), p.roughness);
             if !apart
                 && key != (false, body_rough)
@@ -1107,7 +1118,7 @@ impl DrivenCar {
             let (centre, base) = (at.translation, at.rotation);
             let axis = base * Vec3::X;
             let mat = match p.is {
-                Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle => continue,
+                Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle(_) => continue,
                 Is::Cloth | Is::View | Is::Marker | Is::Rod | Is::Light => continue,
                 Is::Glass => glass_mat.clone(),
                 // (Lit: glowing over the dark lamps in the cabin.)
@@ -1115,7 +1126,9 @@ impl DrivenCar {
                     unlit: true,
                     ..plain(p.roughness)
                 }),
-                Is::Body | Is::Cabin | Is::SteeringWheel | Is::Needle(_) | Is::Lever => mat_of(p),
+                Is::Body | Is::Cabin | Is::SteeringWheel | Is::Needle(_) | Is::Lever | Is::TransferLever => {
+                    mat_of(p)
+                }
             };
             let mut b = build(p);
             if p.is == Is::Glass {
@@ -1151,14 +1164,17 @@ impl DrivenCar {
                         source,
                     });
                 }
-                Is::Lever => {
+                Is::Lever | Is::TransferLever => {
+                    let transfer = p.is == Is::TransferLever;
                     // (`new` refuses a lever without a gate.)
-                    let Some(gate) = self.gate.clone() else { continue };
+                    let gate = if transfer { &self.transfer_gate } else { &self.gate };
+                    let Some(gate) = gate.clone() else { continue };
                     e.insert(GearLeverVis {
                         pivot: centre,
                         base,
                         lean: Vec2::ZERO,
                         gate,
+                        transfer,
                     });
                 }
                 Is::Lamp(k) => {
@@ -1297,10 +1313,10 @@ impl DrivenCar {
                         iso_to_transform(&car.wheel_pose(i)),
                     ));
                 }
-                Is::Axle => {
+                Is::Axle(i) => {
                     commands.spawn((
                         CarVisual(root),
-                        car_view::AxleVis,
+                        car_view::AxleVis(i),
                         Mesh3d(meshes.add(build(p).build())),
                         MeshMaterial3d(materials.add(plain(p.roughness))),
                         Transform::default(),

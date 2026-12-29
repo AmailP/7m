@@ -13,7 +13,7 @@ use par::par_map;
 
 const DT: f64 = 0.001;
 
-fn cars() -> [(&'static str, CarParams); 6] {
+fn cars() -> [(&'static str, CarParams); 7] {
     [
         ("la Scheggia", CarFile::of_the_repository("scheggia").params()),
         ("il Camoscio", CarFile::of_the_repository("camoscio").params()),
@@ -21,6 +21,7 @@ fn cars() -> [(&'static str, CarParams); 6] {
         ("la Peperina", CarFile::of_the_repository("peperina").params()),
         ("la Paciosa", CarFile::of_the_repository("paciosa").params()),
         ("bus", CarFile::of_the_repository("bus").params()),
+        ("la Gipippa", CarFile::of_the_repository("gipippa").params()),
     ]
 }
 

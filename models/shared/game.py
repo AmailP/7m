@@ -17,6 +17,11 @@ def say_gate(degrees):
     """The lever's lean towards the nose and to the car's right in each place, in degrees: reverse, then each gear."""
     bpy.data.objects["gear_lever"]["m7_gate_deg"] = [float(a) for a in degrees]
 
+def say_transfer_gate(degrees):
+    """The 4x4 lever's lean towards the nose and to the car's right in each place, in degrees: two-wheel drive, four-wheel
+    drive, and its low range if there is one."""
+    bpy.data.objects["transfer_lever"]["m7_gate_deg"] = [float(a) for a in degrees]
+
 def say_unshadowed(*cabins):
     """These cabin nodes, and all that moves or sits in the cabin, are lit as if the roof cast no shadow into it."""
     for name in cabins: bpy.data.objects[name]["m7_unshadowed"] = True
@@ -54,6 +59,8 @@ def _glass(material, ahead):
             if mid[0] <= 0 or (mid[1] < 0) != ahead: continue
             size = (hi[0] - lo[0]) * (hi[2] - lo[2])
             if best is None or size > best[0]: best = (size, V((mid[0], lo[1] if ahead else hi[1], mid[2])))
+    if best is None and material == "amber" and not ahead:
+        print("no glass in `amber` at the tail: the red lamps are the turn signals too"); return _glass("red", ahead)
     if best is None: raise SystemExit("no glass in `%s` at the %s, on the left" % (material, "nose" if ahead else "tail"))
     return best[1]
 

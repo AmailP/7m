@@ -262,16 +262,17 @@ pub(crate) struct WheelTube {
 }
 #[derive(Component)]
 pub(crate) struct FrameVis;
-/// A rigid rear axle drawn between the rear wheel centres (the hatchback 4x4's).
+/// A rigid axle drawn between its wheels' centres: the front one (0) or the rear one (1).
 #[derive(Component)]
-pub(crate) struct AxleVis;
-/// A part tied between the body and the rigid axle (a leaf spring's half, the propeller
+pub(crate) struct AxleVis(pub(crate) usize);
+/// A part tied between the body and a rigid axle, front (0) or rear (1) (`on`; a leaf spring's half, the propeller
 /// shaft): a rod from `body` (chassis frame) to `axle` (the axle's frame), radius `r`.
 #[derive(Component)]
 pub(crate) struct TiedRod {
     pub(crate) body: Vec3,
     pub(crate) axle: Vec3,
     pub(crate) r: f32,
+    pub(crate) on: usize,
 }
 /// The steering wheel: turns about its column (`axis`, through `centre`, chassis frame)
 /// by the steering-wheel angle.
@@ -364,8 +365,8 @@ impl DialScale {
     }
 }
 
-/// A gear lever: leans about its `pivot` (chassis frame) into the gear's
-/// place in the gate, moving there over a moment (`lean`: forwards, to the right).
+/// A gear lever, or the 4x4 lever: leans about its `pivot` (chassis frame) into the place in its gate that
+/// it is in, moving there over a moment (`lean`: forwards, to the right).
 #[derive(Component)]
 pub(crate) struct GearLeverVis {
     pub(crate) pivot: Vec3,
@@ -374,6 +375,8 @@ pub(crate) struct GearLeverVis {
     pub(crate) lean: Vec2,
     /// Where the gate puts it in a gear.
     pub(crate) gate: Gate,
+    /// It is the 4x4 lever: its gate's places are the transfer case's (`transfer_lever::index`).
+    pub(crate) transfer: bool,
 }
 
 /// Where a gear lever leans in each gear (forwards, to the right) [rad], from the car's file
@@ -667,6 +670,7 @@ fn live_view(car: &SimCar) -> View {
     ch[ch::GEAR] = c.gearbox().gear as f32;
     ch[ch::RPM] = t.rpm as f32;
     ch[ch::STEER] = car.controls.steer as f32;
+    ch[ch::TRANSFER] = crate::transfer_lever::index(c.transfer_place()) as f32;
     let mut ends = Vec::new();
     c.links(&mut ends);
     View {
@@ -736,7 +740,7 @@ pub(crate) struct DrawnBody<'a> {
     pub(crate) offset: Vec3,
     pub(crate) glass_tint: crate::vehicles::GlassTint,
     /// What its file says (`model_extras`).
-    pub(crate) tied: &'a [(Vec3, Vec3, f32)],
+    pub(crate) tied: &'a [(Vec3, Vec3, f32, usize)],
     pub(crate) hidden_links: &'a [usize],
     pub(crate) looks: &'a [LinkLook],
     pub(crate) body_mat: Handle<StandardMaterial>,
@@ -763,13 +767,14 @@ pub(crate) fn spawn_links(
         perceptual_roughness: 0.5,
         ..default()
     });
-    for &(body, axle, r) in tied {
+    for &(body, axle, r, on) in tied {
         commands.spawn((
             CarVisual(root),
             TiedRod {
                 body: body + offset,
                 axle,
                 r,
+                on,
             },
             Mesh3d(rod.clone()),
             MeshMaterial3d(link_mat.clone()),
@@ -884,10 +889,10 @@ pub fn frame_mesh(
     b.build()
 }
 
-/// The rear axle's place between the rear wheels: the beam on the two wheel centres, its
+/// A rigid axle's place between its wheels, the front's (0) or the rear's (1): the beam on the two wheel centres, its
 /// forward axis square to it in the plane of the chassis' forward and the beam.
-fn axle_place(v: &View) -> Transform {
-    let (a, b) = (v.wheels[2].p, v.wheels[3].p);
+fn axle_place(v: &View, end: usize) -> Transform {
+    let (a, b) = (v.wheels[2 * end].p, v.wheels[2 * end + 1].p);
     let across = (b - a).normalize_or(v.chassis.q * Vec3::Z);
     let fwd0 = v.chassis.q * Vec3::X;
     let fwd = (fwd0 - across * fwd0.dot(across)).normalize_or(fwd0);
@@ -912,7 +917,7 @@ fn update_car(
             Option<&CycleWing>,
             Option<&LinkRod>,
             Option<&WheelTube>,
-            Has<AxleVis>,
+            Option<&AxleVis>,
             Option<&TiedRod>,
         ),
         Without<SteeringWheelVis>,
@@ -940,12 +945,12 @@ fn update_car(
         } else if let Some(tube) = tube {
             let [a, b] = tube.wheels.map(|w| v.wheels[w].p);
             *t = rod_transform(a, b, tube.r);
-        } else if axle {
-            *t = axle_place(v);
+        } else if let Some(axle) = axle {
+            *t = axle_place(v, axle.0);
         } else if let Some(r) = tied {
             *t = rod_transform(
                 at(&v.chassis).transform_point(r.body),
-                axle_place(v).transform_point(r.axle),
+                axle_place(v, r.on).transform_point(r.axle),
                 r.r,
             );
         }
@@ -1016,7 +1021,7 @@ fn update_frame(
     }
 }
 
-/// The gear lever where the gearbox is, and the shift lamps by the engine speed (the replay:
+/// The gear lever where the gearbox is, the 4x4 lever where the transfer case is, and the shift lamps by the engine speed (the replay:
 /// the recorded ones).
 fn update_cabin(
     time: Res<Time>,
@@ -1034,7 +1039,12 @@ fn update_cabin(
         let Some(car) = of(c) else {
             continue;
         };
-        let (fore, side) = l.gate.at(car.view.ch[ch::GEAR].round() as i32);
+        let (fore, side) = if l.transfer {
+            let place = car.view.ch[ch::TRANSFER].round().max(0.0) as usize;
+            l.gate.0.get(place).copied().unwrap_or_default()
+        } else {
+            l.gate.at(car.view.ch[ch::GEAR].round() as i32)
+        };
         let want = Vec2::new(fore, side);
         l.lean = if car.live { l.lean + (want - l.lean) * k } else { want };
         // (Forwards: about Z the other way from leaning back; to the right: about X.)
@@ -1489,6 +1499,75 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(count(&mut app), (4, 0, 2, 0, 1));
+    }
+
+    /// The open 4x4: both rigid axles are drawn on their own two wheels' centres and the leaves and shafts tied to each
+    /// follow it, with the body leaning over them, and her short lever stands where the transfer case is.
+    #[test]
+    fn gipippa_drawn_where_physics_says() {
+        use m7_physics::TransferPlace::{High2, High4, Low4};
+        let mut app = app(CarKind::Gipippa);
+        let w = app.world_mut();
+        let mut ends: Vec<usize> = w.query::<&AxleVis>().iter(w).map(|a| a.0).collect();
+        ends.sort();
+        assert_eq!(ends, [0, 1]);
+        // (Two leaves in two halves each and a shaft, on each axle.)
+        let on: Vec<usize> = w.query::<&TiedRod>().iter(w).map(|r| r.on).collect();
+        assert_eq!([0, 1].map(|a| on.iter().filter(|x| **x == a).count()), [5, 5]);
+        let lever = |app: &mut App, place| {
+            crate::transfer_lever::ask(&mut app.world_mut().resource_mut::<SimRes>().0.cars[0], place).unwrap();
+            // (Standing: the low range goes in. The lever takes a few frames of real time to get there.)
+            for _ in 0..60 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                app.update();
+            }
+            let w = app.world_mut();
+            let mut q = w.query::<&GearLeverVis>();
+            let l = q.iter(w).find(|l| l.transfer).expect("the 4x4 lever");
+            let want = l.gate.0[crate::transfer_lever::index(place)];
+            assert!((l.lean - Vec2::new(want.0, want.1)).length() < 0.01, "{place:?}: {:?}, {want:?}", l.lean);
+            l.lean.x
+        };
+        for _ in 0..500 {
+            app.world_mut().resource_mut::<SimRes>().0.tick(&RawInput { brake: 1.0, ..Default::default() });
+        }
+        let (high2, high4, low) = (lever(&mut app, High2), lever(&mut app, High4), lever(&mut app, Low4));
+        assert!(high4 < high2 && high2 < low);
+        lever(&mut app, High2);
+        let mut lean = 0.0f32;
+        for frame in 0..420 {
+            let t = frame as f64 / 60.0;
+            let raw = RawInput {
+                throttle: if t < 5.0 { 0.8 } else { 0.0 },
+                steer: if t > 3.0 { 0.5 } else { 0.0 },
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            for _ in 0..17 {
+                app.world_mut().resource_mut::<SimRes>().0.tick(&raw);
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            let wheels: [Vec3; 4] = std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)).translation);
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let mut axles = [Transform::IDENTITY; 2];
+            for (a, t) in w.query::<(&AxleVis, &Transform)>().iter(w) {
+                let (l, r) = (wheels[2 * a.0], wheels[2 * a.0 + 1]);
+                assert!((t.translation - 0.5 * (l + r)).length() < 1e-4, "frame {frame}, axle {}", a.0);
+                assert!((t.rotation * Vec3::Z).dot((r - l).normalize()) > 0.9999);
+                axles[a.0] = *t;
+            }
+            for (r, t) in w.query::<(&TiedRod, &Transform)>().iter(w) {
+                let (from, to) = (chassis.transform_point(r.body), axles[r.on].transform_point(r.axle));
+                let off = (t.translation - from).length().max((t.transform_point(Vec3::Y) - to).length());
+                assert!(off < 1e-3, "frame {frame}: a rod of axle {}, {off} m off", r.on);
+            }
+            lean = lean.max(axles[0].rotation.angle_between(chassis.rotation));
+        }
+        assert!(lean > 0.05, "the body hardly leaned over its front axle ({lean:.3} rad)");
     }
 
     /// The roadster, drawn from its file, driven off screen (pull away, steer, brake): no physics

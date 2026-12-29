@@ -387,7 +387,7 @@ mod tests {
             files += 1;
         }
         println!("{files} files, {count} numbers");
-        assert_eq!(files, 13);
+        assert_eq!(files, 14);
     }
 
     /// `packaging/models.txt` lists every built-in file with its checksum.

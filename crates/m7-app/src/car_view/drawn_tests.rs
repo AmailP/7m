@@ -16,7 +16,7 @@ type Row = (&'static str, &'static str, [u64; 2]);
 
 /// Recorded from a macOS build on Apple silicon. A row of zeros is one to be recorded.
 #[rustfmt::skip]
-const RECORDED: [Row; 28] = [
+const RECORDED: [Row; 31] = [
     ("scheggia", "at rest", [0x9ed6fd69b31785e5, 0x37b26dce60859ddf]),
     ("scheggia", "see-through", [0xc9101c5a82c61079, 0xd67a294a14ac878e]),
     ("scheggia", "moved", [0xedf439c259fa34f3, 0x08c3a05af679e760]),
@@ -41,6 +41,9 @@ const RECORDED: [Row; 28] = [
     ("bus", "at rest", [0x28210699b1ba0ee8, 0x9c3605f47cea2cf3]),
     ("bus", "see-through", [0xffd78a073272f9c8, 0x94592253ba5a734e]),
     ("bus", "moved", [0x5b8b0ff36e2343eb, 0x2247499d4f44c6d7]),
+    ("gipippa", "at rest", [0x1b34dd3dc2fc8eda, 0x444662df0f5df2b9]),
+    ("gipippa", "see-through", [0x6d63f51abbf92d30, 0x1c4482ae119319cb]),
+    ("gipippa", "moved", [0x9f6e693ae6209ab1, 0x1ee6ccfaf16a59f3]),
     ("camoscio", "frame only", [0x68699ada2c1227bc, 0x939ebff6c8b7383d]),
     ("piera, roof half-way", "at rest", [0x932e93860e9b9f49, 0xcc811d4577e0ed39]),
     ("peperina, engine 1.6f", "moved, 6500 rpm", [0x4a586dc10debc435, 0xe94a9610b0173e91]),

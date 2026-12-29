@@ -17,6 +17,7 @@ next build starts again from the scripts.
 | la Lepre, the sports saloon | [`cars/lepre`](cars/lepre/README.md) |
 | la Zeppa, the wedge saloon | [`cars/zeppa`](cars/zeppa/README.md) |
 | la Scatoletta | [`cars/scatoletta`](cars/scatoletta/README.md) |
+| la Gipippa, the open 4x4 | [`cars/gipippa`](cars/gipippa/README.md) |
 
 Seven cars also have a `start.glb`, the file their build opens first. It gives the places of the
 wheels, the materials and, for five cars, some parts that no script makes yet; each car's README
@@ -146,10 +147,11 @@ driver's places):
 |---|---|---|
 | `say_dial("needle_speed", 160)` | the needle's scale: `m7_dial_values`, the values at its two ends (km/h or rpm; the first is 0, where the HUD's dials start), and `m7_dial_deg`, the angles it has there, clockwise from straight up as the driver sees it (-135 and 135 where nothing else is said) | for every needle |
 | `say_gate([-9, -14, 9, -7, ...])` | `m7_gate_deg` on `gear_lever`: its lean towards the nose and to the car's right, in degrees, in reverse and then in each gear | for a lever |
-| `say_rod("shaft", body, end, radius)` | an empty `rod_shaft` where a round rod meets the body, with `m7_tied_to` (`axle_rear`), `m7_tied_at` (the rod's end in that node's frame) and `m7_radius`: a leaf spring, a propeller shaft. The game draws it from one to the other as the axle moves | where the car has one |
+| `say_transfer_gate([-3.5, 0, -10.5, 0, 10.5, 0])` | `m7_gate_deg` on `transfer_lever`: the 4x4 lever's lean in two-wheel drive, in four-wheel drive and, where there is one, in the low range | for a 4x4 lever that moves |
+| `say_rod("shaft", body, end, radius)` | an empty `rod_shaft` where a round rod meets the body, with `m7_tied_to` (`axle_front` or `axle_rear`), `m7_tied_at` (the rod's end in that node's frame) and `m7_radius`: a leaf spring, a propeller shaft. The game draws it from one to the other as the axle moves | where the car has one |
 | `say_unshadowed("cabin", "cabin_trim")` | `m7_unshadowed`: the cabin is lit as if the roof cast no shadow into it. A shell whose faces look outwards only would leave it black | under a closed roof |
 | `say_see_through(.12)` | `m7_see_through` on the material `glass`: its opacity where the game draws the body see-through | where the game's own share (0.15 of 0.62) does not suit |
-| `say_lamps("halogen-2000")` | places without faces at the lamps' glass (`light_head`, `light_rear`, `light_turn_front`, `light_turn_rear`), found from the body's largest pieces in `lamp`, `red` and `amber` on the left, each pointing where the lamp lights, with its light: the headlamps' beam by the name of a file of `assets/beams/`, the others' strengths in candela, the flashes a minute | for a car whose lamps are not the game's |
+| `say_lamps("halogen-2000")` | places without faces at the lamps' glass (`light_head`, `light_rear`, `light_turn_front`, `light_turn_rear`), found from the body's largest pieces in `lamp`, `red` and `amber` on the left (without `amber` at the tail the rear turn signal is the `red` lamp, and the build says so), each pointing where the lamp lights, with its light: the headlamps' beam by the name of a file of `assets/beams/`, the others' strengths in candela, the flashes a minute | for a car whose lamps are not the game's |
 | `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
 | `say_links(tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)))` | `m7_links` on the root: how the links of the suspension look, group by group, and a tube between two wheels (`between="wheel_rl wheel_rr"`) | where they stand in the open and are not all alike |

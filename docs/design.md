@@ -662,6 +662,40 @@ units' reaction reaches the flexing frame as a force at the pivot node without i
 (front and rear); the flexing body's energy drift is printed only, as for the other cars
 (it gains up to 64 J now, 542 J with the soft front springs).
 
+## Vehicle data (la Gipippa: `assets/cars/gipippa/car.ron`)
+
+An open 4x4 of the early 1980s, an original design inspired by the open utility cars of its period: a ladder frame, a live axle
+on leaf springs at each end, an in-line six ahead, five gears, rear drive with a transfer case and a low range. The file is
+the car with a 75 kg driver, every figure with the kind of its source beside it; the whole table is in
+[her design note](superpowers/specs/2026-12-28-gipippa-design.md).
+
+- Published: wheelbase 2.372 m, tracks 1.417 / 1.400 m, gears 4.03, 2.37, 1.50, 1.00, 0.76, low range 2.6, final drives 3.31,
+  tyres, brakes, alignment and lock (factory manual); mass 1391 kg without a driver, mass centre and moments of inertia (a
+  road-safety agency's measurements of a 1983 car); 83.5 kW at 3200 rpm, 285 Nm at 2000 rpm (databases).
+- Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
+  rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
+  drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
+- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
+  just before 60 mph, and it is 13.7 with the quarter mile in 19.3; the test does not say where its driver changed), a quarter mile in 19.1 s at
+  71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
+- Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
+  steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
+  the rear wheels alone.
+- **In a fast bend she spins when the throttle is closed or the brake touched, and the edge is sharp.** Everything here is with the
+  steering wheel held, from a steady 0.5 g. On lifting off the body slips to 3.4 degrees at 72 km/h in third, 6.4 at 90 in fourth, and
+  she spins at 90 in third. With a light brake it is 5.9 degrees at 68 km/h, 14 at 72, and a spin from about 75. Il Camoscio
+  slips to 4.8 degrees at 90 in fourth; la Piera spins there. What makes it: the bend tightens as she slows, from 0.5 to
+  0.75 g at 90 in fourth, which is the limit of her grip; the engine drags on the rear wheels alone (with the clutch down 4.2 degrees
+  instead of 6.4), and the weight that moves forward leaves the rear axle less. How near the edge is hangs on estimates: without the front
+  leaves' twist she spins at 90 in fourth, with three times it she slips to 3.9; and on the tyres' reference load, 5687 N, his 2400 N
+  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 14 degrees into 43. No measured
+  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+- Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
+  or play; the tyres' grip does not follow their pressure.
+- She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
+  shafts as rods tied to them, both levers in their gates. The leaves' shackle ends are drawn up to 2 cm
+  from the physics'.
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
@@ -1284,29 +1318,29 @@ flat, the car's own figures agreeing (−4 to +1 %).
 Climbing from rest (best of a driver feathering the throttle against wheelspin and
 three fixed throttles, 1st gear, 3 m in 10 s counts):
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa |
-|---|---|---|---|---|---|---|---|
-| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) |
-| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) |
-| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) |
+| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
+|---|---|---|---|---|---|---|---|---|---|
+| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) | 5 % (3 %) | 20 % (16 %) |
+| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) | 20 % (21 %) | 30 % (43 %) |
+| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) | 10 % (17 %) | 30 % (36 %) |
 
 In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
 model's steady state, not a published figure). On the flat, metres in 10 s from rest:
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa |
-|---|---|---|---|---|---|---|---|
-| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 |
-| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 |
-| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 |
-| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 |
-| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 |
-| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 |
+| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
+|---|---|---|---|---|---|---|---|---|---|
+| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 | 9.5 | 58 |
+| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 | 87 | 102 |
+| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 | 68 | 99 |
+| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 | 50 | 94 |
+| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 | 8.4 | 55 |
+| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 | 0.4 | 47 |
 
 In deep mud no car moves: the cars rest on their floors. La Peperina on its slicks
 is the worst of all off the road (no grooves, the heaviest wheel loads of the
-front-drive cars); on the road car's tyres it does about as well as the 4x4 with the
+front-drive cars); on the road car's tyres it does about as well as il Camoscio with the
 lever out. La Paciosa, rear-driven on road tyres, does about as la Scheggia on the
 loams and better on wet sand, and bogs down on the dry sand. An open differential spins the wheel in the mud and leaves the one on firm
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
@@ -1679,7 +1713,7 @@ damping; rigid body bounded against the energy stored in the springs, the flexin
 printed), the tyre curves, the step cost against the other cars and abusive driving.
 
 `tests/handbrake.rs` pulls the handbrake on every car (la Peperina in both trims)
-for two seconds at 30, 60, 100 and 140 km/h (the 4x4 to 130, la Piera to 80), in
+for two seconds at 30, 60, 100 and 140 km/h (il Camoscio and la Gipippa to 130, la Piera to 80), in
 gear with the feet off and with the clutch pedal down: both rear wheels stop within the
 car's band and stay stopped, the front wheels keep turning with no more slip than
 engine braking and drag give, and the slowing on the locked rears is printed and
@@ -2342,7 +2376,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   floor square on). Left astride a windrow's crest, its floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
   la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa and the bus stay beached. It goes by the place: before the
+  either tyres, la Paciosa, the bus and la Gipippa with the lever out stay beached. It goes by the place: before the
   trees were moved back from the ways the test stood at 901 m (0.31 m), where la
   Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
   on road tyres got off, and several cars only climbed back at 45° on a light throttle,
@@ -2841,9 +2875,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   la Paciosa have it. The tungsten tables are derived, one from each: the same light by the share
   that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
   half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
-  built on the lamps of 2000, il Camoscio that of the 1980s; the rules do not tell a small lamp from
+  built on the lamps of 2000, il Camoscio and la Gipippa that of the 1980s; the rules do not tell a small lamp from
   a large one. Which lamp a car has rests on little: la Scheggia's halogen on the parts sold for
-  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Paciosa's halogen
+  such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Gipippa's on nothing
+  (assumed: her manual says sealed units, not of which kind), la Paciosa's halogen
   on nothing (assumed: both kinds are sold for such saloons). Under 5 degrees down, on the road
   nearer than some 7 m, there is no measurement: the beam goes on falling, all of it at one rate,
   taken from the table's own last measured rows (assumed); left at its lowest figures it painted a

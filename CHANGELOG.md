@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
+  rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
+  `highway`. The low range goes in and out below 5 km/h with the clutch open.
 - In a replay the 4X4 lamp shows where the lever was, on il Camoscio too. A recorded drive holds the lever's place, and `--replay` moves it. The control channel and the tuning server move the lever
   with `set_transfer`, and `car_status` says its place (`transfer`) and the places it has (`transfer_places`).
 - The drawer's **Final drive** moves both axles' on a car with a 4x4 lever. On il Camoscio it moved the front's alone, and with
@@ -44,7 +47,7 @@
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
   cars of 2000, la Scheggia and la Paciosa one measured on lamps of the 1980s, il Camoscio, la Piera and il Bus
-  the weaker one of tungsten lamps of their time. La Piera's dynamo and tired battery show in hers: dim and yellow at
+  the weaker one of tungsten lamps of their time, la Gipippa too (assumed). Her tail lamps, red alone, are her rear turn signals too. La Piera's dynamo and tired battery show in hers: dim and yellow at
   idle, brighter as the engine turns faster, and flickering with its beat at low speed. If you have given F to
   something else, it stays with that: choose a key for the lights in the drawer's Keyboard tab. `--lights` and
   `--signal` start a run with them.
@@ -89,7 +92,7 @@
   to `SCENE-LICENCE.md` for the game's own colours.
 - For developers: a car's file can give the car a steered live axle on leaf springs (`SteeredLeafAxle`: knuckles on
   inclined pins, track rod, drag link and steering box), a transfer case with a low range (`low_range`) and power-assisted
-  steering (`assist`).
+  steering (`assist`). La Gipippa has them.
   A knuckle can have a stop (`stop_deg`), and a leaf axle's leaves can resist its tilt by their own twist (`leaf_twist`).
 - A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
   out through the face, and the top of the wall is not ground under it.

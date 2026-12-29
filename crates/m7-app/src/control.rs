@@ -1259,7 +1259,7 @@ mod tests {
             assert_eq!(v["setup"]["transfer"], key, "{v}");
         }
         // A setup with a place that is none is refused whole.
-        crate::store::write(&dir.join("camoscio/odd.json"), r#"{"car": "camoscio", "transfer": "sideways", "values": {}}"#).unwrap();
+        crate::store::write(&dir.join("gipippa/odd.json"), r#"{"car": "gipippa", "transfer": "sideways", "values": {}}"#).unwrap();
         let v = run(json!({"cmd": "load_setup", "name": "odd"}));
         assert!(v["ok"] == false && v["error"].as_str().unwrap().contains("sideways"), "{v}");
         assert_eq!(run(json!({"cmd": "status"}))["transfer_places"], json!(["2wd", "4wd", "4wd_low"]), "the car is as it was");
@@ -1276,6 +1276,41 @@ mod tests {
         assert!(run(json!({"cmd": "save_setup", "name": "lever"}))["setup"].get("transfer").is_none());
         s.set_car(0, CarKind::Scheggia);
         assert_eq!(call(&mut s, &dir, json!({"cmd": "set_transfer", "place": true}))["ok"], false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A setup loaded gives the lever its place back; one that names none is 2WD; at speed the values
+    /// go in and the low range waits, and the reply says so. For every car with a low range.
+    #[test]
+    fn a_loaded_setup_moves_the_lever() {
+        let dir = tmpdir("transfer-load");
+        let mut cars = 0;
+        for kind in CarKind::all() {
+            let mut s = sim();
+            s.set_car(0, kind);
+            if !s.cars[0].car.has_low_range() {
+                continue;
+            }
+            cars += 1;
+            for _ in 0..1000 {
+                s.tick(&Default::default());
+            }
+            let place = |s: &Sim| lever::key(s.cars[0].car.transfer_place());
+            assert_eq!(call(&mut s, &dir, json!({"cmd": "set_transfer", "place": "4wd_low"}))["ok"], true);
+            assert_eq!(call(&mut s, &dir, json!({"cmd": "save_setup", "name": "crawl"}))["ok"], true);
+            assert_eq!(call(&mut s, &dir, json!({"cmd": "set_transfer", "place": "2wd"}))["ok"], true);
+            let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "crawl"}));
+            assert_eq!((v["ok"].as_bool(), place(&s)), (Some(true), "4wd_low"), "{v}");
+            let old = json!({"car": kind.key(), "engine": v["setup"]["engine"], "values": {}});
+            crate::store::write(&car_setups_dir(&dir, kind).join("old.json"), &old.to_string()).unwrap();
+            let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "old"}));
+            assert_eq!((v["ok"].as_bool(), place(&s)), (Some(true), "2wd"), "{v}");
+            s.cars[0].car.set_motion(m7_physics::nalgebra::Vector3::new(9.0, 0.0, 0.0), m7_physics::nalgebra::Vector3::zeros());
+            let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "crawl"}));
+            assert!(v["ok"] == true && v["transfer_not_moved"].as_str().unwrap().contains("5 km/h"), "{v}");
+            assert_eq!(place(&s), "2wd");
+        }
+        assert!(cars > 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1570,9 +1605,15 @@ mod tests {
     /// `drift`.
     #[test]
     fn builtin_setups_parse_and_validate() {
-        let named: Vec<&str> = builtins(CarKind::Scheggia).iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(named, ["road", "drift"]);
-        assert!(CarKind::ALL[1..].iter().all(|k| builtins(*k).is_empty()));
+        let named = |k: CarKind| -> Vec<&str> { builtins(k).iter().map(|(n, _)| n.as_str()).collect() };
+        for k in CarKind::ALL {
+            let want: &[&str] = match k {
+                CarKind::Scheggia => &["road", "drift"],
+                CarKind::Gipippa => &["highway"],
+                _ => &[],
+            };
+            assert_eq!(named(k), want, "{k:?}");
+        }
         let dir = tmpdir("builtins");
         for (kind, (name, text)) in CarKind::ALL.into_iter().flat_map(|k| builtins(k).iter().map(move |b| (k, b))) {
             valid_setup_name(name).unwrap();

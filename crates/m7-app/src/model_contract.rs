@@ -191,11 +191,12 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
 
 /// The parts a car's file can ask of its model (`cars::game::Model::needs`), each moved or lit by
 /// the code.
-pub const PARTS: [&str; 11] = [
+pub const PARTS: [&str; 12] = [
     "steering_wheel",
     "needle_speed",
     "needle_revs",
     "gear_lever",
+    "transfer_lever",
     "wing_fl",
     "wing_fr",
     "shift_lamp_1",
@@ -219,6 +220,9 @@ pub fn driven(kind: CarKind) -> Contract {
     parts.push("camera_forward");
     parts.extend(kind.game().model.needs.iter().map(String::as_str));
     // (A rigid axle's housing is seen, and moves with its wheels.)
+    if matches!(kind.file().physics.front.suspension, Suspension::SteeredLeafAxle(_)) {
+        parts.push("axle_front");
+    }
     if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_)) {
         parts.push("axle_rear");
     }

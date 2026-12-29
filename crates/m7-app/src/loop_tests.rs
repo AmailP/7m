@@ -365,7 +365,7 @@ pub(crate) fn on_road_tyres(sim: &mut Sim) {
 }
 
 /// (name, car, the 4x4's lever in, road tyres)
-pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
+pub(crate) const LAPS: [(&str, CarKind, bool, bool); 10] = [
     (
         "il Camoscio, lever in",
         CarKind::Camoscio,
@@ -389,6 +389,8 @@ pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
     ),
     ("paciosa", CarKind::Paciosa, false, false),
     ("bus", CarKind::Bus, false, false),
+    ("la Gipippa, lever out", CarKind::Gipippa, false, false),
+    ("la Gipippa, lever in", CarKind::Gipippa, true, false),
 ];
 
 /// Every car round the Scrub Loop's own line once at the careful pace: a lap with a time
