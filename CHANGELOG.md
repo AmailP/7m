@@ -32,6 +32,12 @@
 - A G29 starts on settings of its own, those it was raced with: its whole travel for the car's full lock, a stronger
   force with a higher limit, curves for the throttle and the brake. What you have saved stays as it is: if you have used a G29 with an earlier
   version, the manual has the settings to set by hand. Other wheels and gamepads start as before.
+- A G29 plugged into a Mac steers, brakes and shifts at once: its rim, pedals and paddles are bound from the start, and the
+  handbrake (square), the camera (triangle) and reset (share). What you have
+  bound yourself stays. While it is plugged in it drives, not the gamepad; unplug it, or unbind its steering and pedals, to use the gamepad.
+- Force feedback is on as soon as the wheel steers, with nothing to answer first, on every wheel the game speaks to, and comes in
+  over a second. If you had switched it off, it stays off; the switch is the first line under "Force feedback" in the Controller tab. If your
+  wheel pulls the wrong way, "Test direction" there turns it round.
 - A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
   road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
   way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the

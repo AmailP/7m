@@ -3,7 +3,7 @@
 //! Wheels report their axes and buttons differently per OS and driver (on Linux the G29's
 //! hid-lg4ff driver gives ABS_X wheel, ABS_Y clutch, ABS_Z throttle, ABS_RZ brake with the
 //! pedals resting at one end, and buttons gilrs does not know, which arrive as `Other(n)`).
-//! So nothing here guesses from axis names: the Controller tab of the setup drawer captures
+//! So nothing here guesses from axis names, but for the wheels known by `default_profile`: the Controller tab of the setup drawer captures
 //! the axis that moves most (or the next button) for each function, with its rest and full
 //! positions, and the bindings are saved per device name in `controls.json` (see `paths`).
 //!
@@ -351,6 +351,12 @@ impl Profile {
         own.or_else(|| self.binds[followed?.idx()].as_ref().filter(|b| !taken(b.source)))
     }
 
+    /// Whether what `get` gives for `f` is the player's own, not built in.
+    fn chosen(&self, f: Func) -> bool {
+        let of = if self.binds[f.idx()].is_some() { Some(f) } else { f.follows() };
+        self.said[f.idx()] || of.is_some_and(|o| self.said[o.idx()])
+    }
+
     pub fn is_empty(&self) -> bool {
         self.binds.iter().all(|b| b.is_none())
     }
@@ -379,7 +385,14 @@ impl Profile {
         let mut m = Map::new();
         for f in Func::ALL {
             match self.binds[f.idx()] {
-                Some(b) => _ = m.insert(f.key().into(), b.to_json()),
+                Some(b) => {
+                    let mut b = b.to_json();
+                    // (So that it still gives way to the player's own on another device.)
+                    if !self.said[f.idx()] {
+                        b["built_in"] = json!(true);
+                    }
+                    m.insert(f.key().into(), b);
+                }
                 // (Unbound, where silence would give it a control again.)
                 None if self.said[f.idx()] && !Function::from(f).def().when.driving => {
                     _ = m.insert(f.key().into(), Value::Null)
@@ -394,7 +407,7 @@ impl Profile {
         let mut p = Profile::default();
         for f in Func::ALL {
             p.binds[f.idx()] = v.get(f.key()).and_then(Binding::from_json);
-            p.said[f.idx()] = v.get(f.key()).is_some();
+            p.said[f.idx()] = v.get(f.key()).is_some_and(|b| b["built_in"] != true);
         }
         p
     }
@@ -450,14 +463,58 @@ fn known_globe(name: &str) -> &'static [(Func, GamepadButton)] {
     }
 }
 
+/// What a wheel the game knows is bound to until the player binds it: a G29's rim, pedals,
+/// paddles, handbrake, camera and reset on macOS, a guess for the family on Linux. On Windows how the reader names a G29's
+/// controls is not known: it is bound by hand there. `key`: its USB id, "046d:c24f".
+pub fn default_profile(name: &str, key: Option<&str>) -> Option<Profile> {
+    if cfg!(target_os = "macos") {
+        (key == Some("046d:c24f")).then(g29_on_macos)
+    } else if cfg!(target_os = "linux") {
+        guess_on_linux(name)
+    } else {
+        None
+    }
+}
+
+/// A G29 on macOS. Basis: the bindings the owner made by hand on a Mac and has driven with (read
+/// 29 December 2026), the pedals' ends with them. By the USB id alone: before the switch to its
+/// native mode the wheel has another (046d:c294) and numbers its controls another way.
+///
+/// Reset is on share, the wheel's 9th button, as on Linux. The owner's file has it as `Other(589833)`,
+/// saved in a trial with another numbering (`controls-from-data` design note); gilrs-core 0.6.8
+/// names that button `LeftTrigger2`, and so it arrived when the owner tried it (29 December 2026).
+fn g29_on_macos() -> Profile {
+    let axis = |a: GamepadAxis, rest: f32, full: f32, f: Func| {
+        (f, Binding::new(Source::Axis(a), rest, full, f))
+    };
+    let button = |b: GamepadButton, f: Func| (f, Binding::new(Source::Button(b), 0.0, 1.0, f));
+    let mut p = Profile {
+        guessed: true,
+        ..Default::default()
+    };
+    for (f, b) in [
+        axis(GamepadAxis::LeftStickX, 0.0, 1.0, Func::Steer),
+        axis(GamepadAxis::RightStickX, 1.0, -0.9921875, Func::Throttle),
+        axis(GamepadAxis::RightStickY, -1.0, 0.9921875, Func::Brake),
+        axis(GamepadAxis::LeftStickY, -1.0, 0.9921875, Func::Clutch),
+        // (The wheel's 5th and 6th buttons.)
+        button(GamepadButton::North, Func::ShiftUp),
+        button(GamepadButton::Other(0x9_0006), Func::ShiftDown),
+        // (Square, triangle and share: its 2nd, 4th and 9th.)
+        button(GamepadButton::East, Func::Handbrake),
+        button(GamepadButton::West, Func::Camera),
+        button(GamepadButton::LeftTrigger2, Func::Reset),
+    ] {
+        p.binds[f.idx()] = Some(b);
+    }
+    p
+}
+
 /// Built-in best guess for a Logitech G29 / Driving Force on Linux (hid-lg4ff, no SDL
 /// mapping in gilrs): ABS_X wheel, ABS_Y clutch, ABS_Z throttle, ABS_RZ brake (pedal rest
 /// ends learnt from the first value), joystick buttons 0x120.. by their usual order:
 /// 4 right paddle, 5 left paddle, 0 cross, 8 share, 9 options. The wizard is the real path.
-pub fn default_profile(name: &str) -> Option<Profile> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
+fn guess_on_linux(name: &str) -> Option<Profile> {
     let lower = name.to_lowercase();
     if !(lower.contains("g29") || lower.contains("driving force")) {
         return None;
@@ -724,7 +781,7 @@ pub struct WheelState {
     pub active: String,
     /// Force-feedback settings per wheel ("046d:c24f"), saved with the bindings.
     pub ffb: BTreeMap<String, crate::ffb::FfbSettings>,
-    /// HUD suffix (" FFB on" / " FFB off", empty without an FFB wheel).
+    /// HUD suffix (" FFB on" / " FFB off", as the switch is; empty without an FFB wheel or while it does not steer).
     pub ffb_label: String,
     /// Response curves (gamepad and per bound device), saved with the bindings.
     pub response: crate::controls::shaping::curve::ResponseSet,
@@ -990,6 +1047,7 @@ impl WheelState {
             }
             _ => {}
         }
+        let built_in = default_profile(name, key.as_deref());
         match self.devices.iter_mut().find(|d| d.entity == e) {
             Some(d) => {
                 d.connected = true;
@@ -1006,9 +1064,9 @@ impl WheelState {
             }),
         }
         if !self.profiles.contains_key(name) {
-            if let Some(p) = default_profile(name) {
+            if let Some(p) = built_in {
                 let tab = crate::keymap::fixed_label(crate::controls::Function::ControllerTab);
-                info!("controller \"{name}\": using the built-in G29 guess (rebind in the drawer's Controller tab, {tab})");
+                info!("controller \"{name}\": using the built-in bindings (rebind in the drawer's Controller tab, {tab})");
                 self.profiles.insert(name.to_string(), p);
             }
         } else {
@@ -1022,6 +1080,13 @@ impl WheelState {
             for &(f, b) in known_globe(name) {
                 if !p.said[f.idx()] && p.binds[f.idx()].is_none() {
                     p.binds[f.idx()] = Some(Binding::new(Source::Button(b), 0.0, 1.0, f));
+                }
+            }
+        }
+        if let Some(p) = self.profile(name).filter(|_| self.debug) {
+            for f in Func::ALL {
+                if let Some(b) = p.get(f) {
+                    info!("pad-debug: \"{name}\" {} is on {}", f.key(), b.source.key());
                 }
             }
         }
@@ -1102,8 +1167,7 @@ impl WheelState {
         let Some(name) = self.device(dev).map(|d| d.name.clone()) else {
             return;
         };
-        let p = self.profiles.entry(name.clone()).or_default();
-        p.set(func, b);
+        self.profiles.entry(name.clone()).or_default().set(func, b);
         let range = if func.analog() {
             format!(" ({:+.2} -> {:+.2})", b.rest, b.full)
         } else {
@@ -1149,12 +1213,44 @@ impl WheelState {
         v
     }
 
-    /// The connected device that `f` is read from.
+    /// The connected device that `f` is read from, and its binding: the first that the player has
+    /// bound it on, else the first where it is built in.
+    pub fn bound(&self, f: Func) -> Option<(&Device, &Binding)> {
+        let on = |chosen: bool| {
+            self.devices.iter().filter(|d| d.connected).find_map(|d| {
+                let p = self.profile(&d.name).filter(|p| p.chosen(f) == chosen)?;
+                Some((d, p.get(f)?))
+            })
+        };
+        on(true).or_else(|| on(false))
+    }
+
     fn providing(&self, f: Func) -> Option<&Device> {
-        self.devices
-            .iter()
-            .filter(|d| d.connected)
-            .find(|d| self.profile(&d.name).is_some_and(|p| p.get(f).is_some()))
+        self.bound(f).map(|(d, _)| d)
+    }
+
+    /// Whether the wheel with the USB id `key` is the one that steers. It is not while another
+    /// device does: its motor would turn a rim that nobody holds. Only when that wheel is not
+    /// among the devices, a device that is not named like a wheel may be it, as a layer such as
+    /// Steam's shows it. (Whether such a layer can show both at once was not checked: the force
+    /// is then off, and the Controller tab says why.)
+    pub fn steers_with(&self, key: &str) -> bool {
+        let is_it = |d: &Device| d.key.as_deref() == Some(key);
+        let there = self.devices.iter().any(|d| d.connected && is_it(d));
+        self.providing(Func::Steer).is_some_and(|d| {
+            is_it(d) || (!there && (d.key.is_none() || !named_like_a_wheel(&d.name)))
+        })
+    }
+
+    /// Why the wheel with the USB id `key` gets no force though it is switched on, if so.
+    pub fn no_force_because(&self, key: &str) -> Option<&'static str> {
+        if self.steers_with(key) {
+            None
+        } else if self.providing(Func::Steer).is_some() {
+            Some("no force: another device steers")
+        } else {
+            Some("no force yet: bind this wheel's steering, above")
+        }
     }
 
     /// The device whose response the Controller tab edits: the user's pick while it is
@@ -1216,10 +1312,9 @@ impl WheelState {
             return out;
         }
         for f in Func::ALL {
-            let found = self.devices.iter().filter(|d| d.connected).find_map(|d| {
-                let b = self.profile(&d.name)?.get(f)?;
-                Some((d.name.clone(), b.value(d.value(b.source), f.bipolar())))
-            });
+            let found = self
+                .bound(f)
+                .map(|(d, b)| (d.name.clone(), b.value(d.value(b.source), f.bipolar())));
             let Some((name, v)) = found else { continue };
             // Travel before the response curve, and the control it shapes.
             let (x, ctl) = match f {
@@ -1396,7 +1491,7 @@ mod tests {
             assert_eq!(connected(&saved).get(f), None, "{f:?} unbound");
         }
         assert!(known_globe("Some Wheel").is_empty());
-        if default_profile(name).is_none() {
+        if default_profile(name, None).is_none() {
             let mut w = WheelState::default();
             w.connect(e, name, None, None);
             assert!(w.profile(name).is_none() && !w.is_bound(e));
@@ -1776,7 +1871,7 @@ mod tests {
     #[test]
     fn pad_role_prefers_real_pad_and_recent_use() {
         let mut w = WheelState::default();
-        // A wheel without built-in bindings: on Linux a G29 gets its built-in profile
+        // A wheel without built-in bindings: on Linux and macOS a G29 gets its own
         // (`default_profile`), so it would be bound and never offered the pad role.
         let g = dev(&mut w, 1, "Some Racing Wheel");
         let x = dev(&mut w, 2, "Xbox Series Controller");
@@ -1839,6 +1934,114 @@ mod tests {
         }
     }
 
+    /// A G29 plugged into a Mac for the first time drives with nothing bound by hand, and gets the
+    /// force; a player's own bindings go before it, and the wheel's other mode is not guessed.
+    #[test]
+    fn a_g29_drives_on_a_mac_with_nothing_bound() {
+        let name = "G29 Driving Force Racing Wheel";
+        let e = Entity::from_raw_u32(80).unwrap();
+        let mut w = unsaved();
+        w.profiles.insert(name.into(), g29_on_macos());
+        w.connect(e, name, Some(0x046d), Some(0xc24f));
+        let at_rest = w.poll();
+        assert_eq!((at_rest.throttle, at_rest.brake), (Some(0.0), Some(0.0)), "nothing reported");
+        let axes = |w: &mut WheelState, to: [f32; 4]| {
+            use GamepadAxis::{LeftStickX, LeftStickY, RightStickX, RightStickY};
+            for (a, v) in [LeftStickX, RightStickX, RightStickY, LeftStickY].into_iter().zip(to) {
+                w.raw(e, Source::Axis(a), v, 0.0);
+            }
+        };
+        axes(&mut w, [0.0, 1.0, -1.0, -1.0]);
+        let i = w.poll();
+        assert_eq!((i.steer, i.throttle, i.brake, i.clutch), (Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+        axes(&mut w, [1.0, -1.0, 1.0, 1.0]);
+        let i = w.poll();
+        assert_eq!((i.steer, i.throttle, i.brake, i.clutch), (Some(1.0), Some(1.0), Some(1.0), Some(1.0)));
+        for (b, f) in [
+            (GamepadButton::North, Func::ShiftUp),
+            (GamepadButton::Other(589830), Func::ShiftDown),
+            (GamepadButton::East, Func::Handbrake),
+            (GamepadButton::West, Func::Camera),
+            (GamepadButton::LeftTrigger2, Func::Reset),
+        ] {
+            w.raw(e, Source::Button(b), 1.0, 0.0);
+            assert!(w.poll().pressed[f.idx()], "{f:?}");
+        }
+        // One control, one function, but for those that never act at the same time.
+        let on = |f: Func| g29_on_macos().binds[f.idx()].map(|b| b.source);
+        for (i, a) in Func::ALL.into_iter().enumerate() {
+            for b in Func::ALL.into_iter().skip(i + 1) {
+                assert!(on(a).is_none() || on(a) != on(b), "{a:?} and {b:?}");
+            }
+            for g in [GamepadButton::South, GamepadButton::Other(589827)] {
+                assert_ne!(on(a), Some(Source::Button(g)), "the globe's");
+            }
+        }
+        assert!(w.steers_with("046d:c24f"));
+
+        let built_in = |key| default_profile(name, key);
+        if cfg!(target_os = "macos") {
+            assert_eq!(built_in(Some("046d:c24f")), Some(g29_on_macos()));
+            assert!(built_in(Some("046d:c294")).is_none() && built_in(None).is_none());
+        }
+        let mut own = Profile::default();
+        let x = Source::Axis(GamepadAxis::RightZ);
+        own.binds[Func::Steer.idx()] = Some(Binding::new(x, 0.0, 1.0, Func::Steer));
+        let mut w = unsaved();
+        w.profiles.insert(name.into(), own);
+        w.connect(e, name, Some(0x046d), Some(0xc24f));
+        let p = w.profile(name).unwrap();
+        assert_eq!(p.get(Func::Steer).map(|b| b.source), Some(x));
+        assert!(p.get(Func::Throttle).is_none());
+    }
+
+    /// The force goes to the wheel that steers, and to no other wheel beside it.
+    #[test]
+    fn the_force_is_for_the_wheel_that_steers() {
+        let steers = |name: &str, ids: Option<(u16, u16)>, bound: bool| {
+            let mut w = unsaved();
+            let e = Entity::from_raw_u32(77).unwrap();
+            w.connect(e, name, ids.map(|i| i.0), ids.map(|i| i.1));
+            if bound {
+                let x = Source::Axis(GamepadAxis::LeftStickX);
+                w.bind(e, Func::Steer, Binding::new(x, 0.0, 1.0, Func::Steer), 0.0);
+            }
+            w.steers_with("046d:c24f")
+        };
+        let g29 = Some((0x046d, 0xc24f));
+        assert!(steers("G29 Driving Force Racing Wheel", g29, true));
+        assert!(steers("G29 Driving Force Racing Wheel", None, true));
+        assert!(steers("Steam Virtual Gamepad", Some((0x28de, 0x11ff)), true));
+        assert!(!steers("Another Racing Wheel", Some((0x0eb7, 0x0001)), true));
+        assert_eq!(
+            steers("G29 Driving Force Racing Wheel", g29, false),
+            default_profile("G29 Driving Force Racing Wheel", Some("046d:c24f")).is_some(),
+            "not bound by hand: only where the game binds it itself"
+        );
+        // Both plugged in, and the car steered with the other: a pad, or a wheel by any name.
+        let x = Source::Axis(GamepadAxis::LeftStickX);
+        for (name, product) in [("Some Pad", Some(1)), ("Another Racing Wheel", Some(1)), ("A Rim", None)] {
+            for g29_first in [true, false] {
+                let mut w = unsaved();
+                let (other, wheel) = (Entity::from_raw_u32(78).unwrap(), Entity::from_raw_u32(79).unwrap());
+                let plug = |w: &mut WheelState, g29: bool| {
+                    if g29 {
+                        // (Built in, on every system.)
+                        w.profiles.insert("A G29".into(), g29_on_macos());
+                        w.connect(wheel, "A G29", Some(0x046d), Some(0xc24f));
+                    } else {
+                        w.profiles.entry(name.into()).or_default().set(Func::Steer, Binding::new(x, 0.0, 1.0, Func::Steer));
+                        w.connect(other, name, product.map(|_| 0x0eb7), product);
+                    }
+                };
+                plug(&mut w, g29_first);
+                plug(&mut w, !g29_first);
+                assert_eq!(w.no_force_because("046d:c24f"), Some("no force: another device steers"), "{name}");
+                assert_eq!(w.bound(Func::Throttle).map(|b| b.0.name.as_str()), Some("A G29"));
+            }
+        }
+    }
+
     /// The G29 drives on its own defaults and any other wheel on the general ones, also after it.
     /// The rotations, the gamma and the curves are not written as the player's; the force is, as
     /// every wheel's, once anything is saved.
@@ -1852,7 +2055,7 @@ mod tests {
         assert!((i.brake.unwrap() - 0.410).abs() < 0.002, "{:?}", i.brake);
         assert_eq!((w.settings.range_deg, w.settings.lock_deg), (900.0, 900.0));
         let force = *w.force_of("046d:c24f");
-        assert!(!force.enabled && !force.confirmed, "off until it is tried");
+        assert!(force.enabled && !force.invert, "on from the first start");
         assert_eq!((force.strength, force.limit), (0.46, 0.86));
         assert_eq!((force.damping, force.min_force), (0.0252, 0.07));
         assert_eq!((force.centring, force.slide_rumble), (0.084, 0.12));
@@ -1897,6 +2100,44 @@ mod tests {
             assert!((i.brake.unwrap() - asks).abs() < 0.002, "{:?}", i.brake);
             let lock = if steers == 1 { 612.0 } else { 900.0 };
             assert_eq!(w.settings.lock_deg, lock);
+        }
+    }
+
+    /// Another maker's pedals beside a G29 whose own are built in: bound by the player, they are
+    /// the ones, also after a restart and once the G29's bindings are in the file.
+    #[test]
+    fn what_the_player_binds_goes_before_what_is_built_in() {
+        let brake = Source::Axis(GamepadAxis::RightZ);
+        let plug = |w: &mut WheelState| {
+            if !w.profiles.contains_key("A G29") {
+                w.profiles.insert("A G29".into(), g29_on_macos());
+            }
+            w.connect(Entity::from_raw_u32(50).unwrap(), "A G29", Some(0x046d), Some(0xc24f));
+            w.connect(Entity::from_raw_u32(51).unwrap(), "Pedals", Some(1), Some(1));
+        };
+        let mut w = unsaved();
+        plug(&mut w);
+        let [g29, pedals] = [50, 51].map(|n| Entity::from_raw_u32(n).unwrap());
+        let restarted = |w: &WheelState| {
+            let mut again = unsaved();
+            again.apply_json(&w.to_json());
+            plug(&mut again);
+            again
+        };
+        let start = Source::Button(GamepadButton::Start);
+        w.bind(g29, Func::StartRun, Binding::new(start, 0.0, 1.0, Func::StartRun), 0.0);
+        // (The pedals bound at once, or only after the G29's bindings were saved and read.)
+        for mut w in [restarted(&w), w] {
+            w.bind(pedals, Func::Brake, Binding::new(brake, 0.0, 1.0, Func::Brake), 0.0);
+            for mut w in [restarted(&w), w] {
+                let on = |w: &WheelState, f| w.bound(f).map(|b| b.0.name.clone());
+                assert_eq!(on(&w, Func::Brake).as_deref(), Some("Pedals"));
+                for f in [Func::Steer, Func::Throttle, Func::StartRun] {
+                    assert_eq!(on(&w, f).as_deref(), Some("A G29"), "{f:?}");
+                }
+                w.disconnect(pedals);
+                assert_eq!(on(&w, Func::Brake).as_deref(), Some("A G29"), "its own again");
+            }
         }
     }
 
@@ -1957,6 +2198,8 @@ mod tests {
             if connected_first {
                 let e = Entity::from_raw_u32(29).unwrap();
                 w.connect(e, "A G29", Some(0x046d), Some(0xc24f));
+                // (Not bound yet, on any system.)
+                w.profiles.insert("A G29".into(), Profile::default());
             }
             w.poll();
             w.set_own_settings(own);
@@ -1968,6 +2211,13 @@ mod tests {
             assert_eq!(again.poll().brake, Some(0.5));
             assert_eq!(again.settings, own);
         }
+        // Bound, and only the lock changed from what it has: its gamma stays, with its curves.
+        let mut w = unsaved();
+        g29(&mut w);
+        w.poll();
+        let lock = WheelSettings { lock_deg: 540.0, ..w.settings };
+        w.set_own_settings(lock);
+        assert!((w.poll().brake.unwrap() - 0.410).abs() < 0.002);
     }
 
     /// The G29's defaults steer and damp as the figures the owner had saved: 1080 deg for both
@@ -2050,7 +2300,7 @@ mod tests {
 
     #[test]
     fn guessed_profile_learns_pedal_rest() {
-        let mut p = default_profile("Logitech G29 Driving Force Racing Wheel");
+        let mut p = default_profile("Logitech G29 Driving Force Racing Wheel", None);
         if !cfg!(target_os = "linux") {
             assert!(p.is_none());
             // Exercise the same logic with the Linux profile built by hand.

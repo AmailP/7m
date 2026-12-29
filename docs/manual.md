@@ -1936,8 +1936,12 @@ bind them. The rows named **Globe** work [the globe](#the-globe). After **bind**
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
-Each binding has an invert toggle and a deadzone. On Linux, a device whose name contains
-"G29" or "Driving Force" starts with a built-in guess you can rebind.
+Each binding has an invert toggle and a deadzone. A G29 on a Mac starts with its rim, pedals and paddles bound, the
+handbrake on square, the camera on triangle and reset on share; the other buttons are yours to bind. On Linux, a device whose name contains
+"G29" or "Driving Force" starts with a built-in guess, handbrake, reset and camera with it. Either can be rebound. On Windows
+nothing is bound at first: how a wheel's controls are named there is not known yet. A control you bind on another device,
+pedals of another maker say, takes the place of the built-in one while it is plugged in. A wheel that is bound, also from the start, steers instead of a
+gamepad while it is plugged in: to drive with the gamepad, unplug the wheel or unbind its steering and pedals.
 
 A wheel has no input shaping and no aids: the wheel angle maps 1:1 to the car's steering
 ("wheel range" 900 deg and "rotation for full lock" 612 deg by default, about 1.7 turns
@@ -1965,8 +1969,7 @@ of its own, those it was raced with; every other wheel starts on the general one
 With 900 deg for full lock the wheel's whole travel gives the car's full lock, in every car. La
 Scheggia's own steering wheel turns 612 deg, so your hands turn about 1.5 times as far as the
 driver's; set the rotation for full lock to 612 to turn as far. The brake's gamma and its curve act
-one after the other: half the pedal gives 0.41 of the brake. The force feedback is off until you have
-answered **Test direction**, as on any wheel. With a rim and pedals of two makers, the range
+one after the other: half the pedal gives 0.41 of the brake. The force feedback is on as soon as the wheel steers, as on any wheel. With a rim and pedals of two makers, the range
 and the rotation are those of the device that steers, the brake's gamma and curve those of the one that brakes.
 
 What you have saved goes before these: the range, the rotation and the gamma as one group (a wheel saved
@@ -2001,10 +2004,17 @@ Force feedback works with Logitech wheels that speak the classic Logitech protoc
 G27, G25, Driving Force GT and Driving Force Pro (G920 and G923 use a different protocol
 and are not supported). The force is the car's simulated steering-column torque (the
 tie-rod forces along the rack, as a rigid column without assistance would pass them on),
-shaped to what the wheel can give, plus two aids. To turn it on: Controller tab, **Force
-feedback**, **Test direction**. After a moment the wheel pulls left for a second, then
-right, at 20 % of its force: a free rim turns some 40 degrees each way, a held one tugs
-at the hands. When both pulls are over, answer **felt left then right** or **reversed**. Until confirmed it stays off. Everything below is
+shaped to what the wheel can give, plus two aids. It is on from the first start for the wheel you
+steer with. A G29 steers as soon as it is plugged into a Mac or a Linux computer; on Linux so does a wheel named "Driving Force". Any other
+wheel, and every wheel on Windows, does once you have bound its steering in the Controller tab. The switch is **force feedback on**, first under **Force feedback** in the Controller
+tab. The status line ends in **FFB on**, or in **FFB off** if you have switched it off.
+
+If the wheel pulls the wrong way (it turns itself further into a bend instead of back), press **Test direction** there. After
+a moment the wheel pulls left for a second, then right, at 20 % of its force: a free rim turns some
+40 degrees each way, a held one tugs at the hands. When both pulls are over, answer **felt left
+then right** or **reversed**; the second turns the force round at once. The direction the game starts with has been felt on a
+G29 on a Mac. Nobody has tried the G27, the G25, the Driving Force GT or the Driving Force Pro: for them it is assumed,
+as the Linux driver sends all five the same commands. Everything below is
 saved per wheel. The defaults named here are the general ones; [a G29 has its own](#what-a-g29-starts-on).
 
 **Strength.** The motor's force is the column torque x strength / the wheel's peak
@@ -2059,8 +2069,8 @@ the file takes its own defaults. Going back to an earlier version and forward ag
 earlier version saves only its own keys, so the new settings are mapped afresh from them
 and both aid switches return to on.
 
-The force is zeroed while paused, during a reset, when the window loses focus and if the
-frames stop. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
+The force is zeroed while paused, under the help card, during a reset, when the window loses focus and if the
+frames stop. Each time, and at the start or when the wheel is plugged in, it comes back over a second. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
 it is replugged.
 
 Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been

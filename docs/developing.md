@@ -537,7 +537,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
 | `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
-| `--pad-debug` | log controller connections, raw axis changes and buttons |
+| `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900); a window, also where full screen was the last choice |
@@ -1025,7 +1025,8 @@ keyboard's rates). The files are read through
 `controls/device_file.rs` (their common header, a number by its place) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
 curves are the player's saved settings in `controls.json` and stay in `curve.rs`; what a wheel the
-game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id. Left in
+game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id,
+and what it is bound to `wheel::default_profile`. Left in
 code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
 the powers of the flick's fades and of the keys' rates.
 
@@ -2250,7 +2251,7 @@ it: the replay takes its settings from the command line or the saved file.
 
 The replay runs each row through the feel stage, then the writer's step at 2 ms
 (as many steps as fit the row's time, the remainder carried to the next row), with the
-direction confirmed and force feedback on, the ramp included, and the G29's peak torque
+force feedback on, the ramp included, and the G29's peak torque
 of 2.3 Nm. It prints a line per row (time, torque, demand before the soft limit, target,
 the last force sent) and a summary: rows, duration, the largest force, the share of time
 in clipping, and `commands N hash XXXXXXXXXXXXXXXX`, the FNV-1a 64-bit hash of every
@@ -2263,9 +2264,9 @@ over the same drive, that the default settings give the force the earlier defaul
 settings gave.
 
 `--ffb-real` sends the replay to the first wheel of the family found, with that wheel's
-saved settings and its steering binding's invert from `controls.json`. It sleeps 2 ms a
+saved settings (its defaults if none are saved) and its steering binding's invert from `controls.json`. It sleeps 2 ms a
 step, so it runs at about the drive's own pace, slower where the system's sleep is
-coarser. It refuses unless the wheel's force feedback is confirmed and on in the game, and
+coarser. It refuses if the wheel's force feedback is switched off in the game, and
 must not be run while the game has the wheel. At the end, on Ctrl-C, on an error and
 after a panic it sends the stop and turns the wheel's own centring back on. Ended or
 held any other way (`kill`, closing the terminal, Ctrl-\, Ctrl-Z, a crash of the

@@ -1819,7 +1819,7 @@ fn controller_tab(
         let state = if !d.connected {
             " (disconnected)"
         } else if guessed {
-            " [built-in guess]"
+            " [built-in bindings]"
         } else if bound {
             " [bound]"
         } else {
@@ -2541,7 +2541,18 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     )));
     let mut s = *w.force_of(&key);
     let before = s;
+    let mut on = s.enabled;
+    if ui
+        .checkbox(&mut on, egui::RichText::new("force feedback on").size(14.0))
+        .changed()
+    {
+        s.switch(on);
+    }
+    if let Some(why) = w.no_force_because(&key).filter(|_| s.enabled && !ffb.demo) {
+        ui.label(small(why).color(YELLOW));
+    }
     ui.horizontal(|ui| {
+        ui.label(small("pulls the wrong way?").color(DIM));
         if ui
             .add(egui::Button::new(small("Test direction")).fill(WIDGET))
             .on_hover_text(format!(
@@ -2552,12 +2563,12 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         {
             ffb.play_test();
         }
-        ui.add_enabled(
-            s.confirmed,
-            egui::Checkbox::new(&mut s.enabled, small("enabled")),
-        )
-        .on_disabled_hover_text("Run the direction test and confirm it first");
-        ui.checkbox(&mut s.invert, small("invert"));
+        let mut invert = s.invert;
+        if ui.checkbox(&mut invert, small("invert")).changed() {
+            s.reverse();
+            // (The question was about the direction before.)
+            ffb.awaiting_confirm = false;
+        }
     });
     if ffb.awaiting_confirm && ffb.test_running() {
         ui.label(small("Testing: a pull LEFT, then a pull RIGHT ...").color(YELLOW));
@@ -2570,20 +2581,17 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
                 .clicked()
             {
                 s.confirmed = true;
-                s.enabled = true;
                 ffb.awaiting_confirm = false;
-                w.message = Some(("force feedback on (direction confirmed)".into(), false));
+                w.message = Some(("the direction is right".into(), false));
             }
             if ui
                 .add(egui::Button::new(small("reversed")).fill(WIDGET))
                 .clicked()
             {
-                s.invert = !s.invert;
-                s.confirmed = false;
-                s.enabled = false;
+                s.reverse();
                 ffb.awaiting_confirm = false;
                 w.message = Some((
-                    "direction flipped: press Test direction again to check".into(),
+                    "direction turned round and saved: Test direction again to check".into(),
                     false,
                 ));
             }
@@ -2595,8 +2603,6 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
                 ));
             }
         });
-    } else if !s.confirmed {
-        ui.label(small("Off until the direction test is confirmed.").color(DIM));
     }
     ui.spacing_mut().slider_width = 150.0;
     let peak = ffb.status.peak_nm;
@@ -2769,13 +2775,6 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         ui.label(small(&format!("{:+.2}", ffb.status.force)).monospace());
     });
     if s != before {
-        if s.invert != before.invert {
-            // A new direction must be confirmed again.
-            s.confirmed = s.confirmed && before.invert == s.invert;
-        }
-        if !s.confirmed {
-            s.enabled = false;
-        }
         w.ffb.insert(key, s);
         w.mark_dirty(now);
     }

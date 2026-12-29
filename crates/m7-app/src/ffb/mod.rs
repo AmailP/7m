@@ -268,16 +268,8 @@ fn ffb_system(
     let set = *wheel.force_of(&key);
     // Steering inverted in the binding: the car's right is the wheel's left.
     let flip = wheel
-        .devices
-        .iter()
-        .filter(|d| d.connected)
-        .find_map(|d| {
-            wheel
-                .profile(&d.name)
-                .and_then(|p| p.get(crate::wheel::Func::Steer))
-                .map(|b| b.invert)
-        })
-        .unwrap_or(false);
+        .bound(crate::wheel::Func::Steer)
+        .is_some_and(|(_, b)| b.invert);
     if hands.resets != res.last_resets {
         res.last_resets = hands.resets;
         res.hold_until = now + 0.5;
@@ -298,12 +290,15 @@ fn ffb_system(
         res.clip_share = res.clip.feed(dt, f.limited());
     }
     res.demand = f.demand;
-    res.clip_shown = set.enabled && set.confirmed;
-    let active = set.enabled
-        && set.confirmed
+    // (A wheel that does not steer gets nothing and keeps its own centring spring.)
+    let steers = wheel.steers_with(&key);
+    let on = set.enabled && steers;
+    res.clip_shown = on;
+    let active = on
         && focused
         && !flags.paused
         && !flags.frozen
+        && !flags.help
         && !flags.autodrive
         && seat.frame().from.steer == Some(DeviceKind::Wheel)
         && wheel.capture.is_none()
@@ -314,13 +309,17 @@ fn ffb_system(
         c.rumble_amp = rumble_amp;
         c.rumble_hz = rumble_hz;
         c.active = active;
-        c.enabled = set.enabled && set.confirmed;
+        c.enabled = on;
         c.invert = set.invert;
         c.range_deg = range;
     });
     res.target = target;
     res.status = status;
-    let label = if active { " FFB on" } else { " FFB off" };
+    let label = match (steers, set.enabled) {
+        (false, _) => "",
+        (true, true) => " FFB on",
+        (true, false) => " FFB off",
+    };
     if wheel.ffb_label != label {
         wheel.ffb_label = label.into();
     }
@@ -396,8 +395,8 @@ fn report(r: Result<trace::Summary, String>) -> bool {
 }
 
 /// `--ffb-trace FILE --ffb-real`: the same replay into the wheel, pacing each 2 ms step
-/// with a sleep, with its saved settings; only once its direction is confirmed and its
-/// force feedback is on. Ctrl-C, an error or a panic all end in the stop path.
+/// with a sleep, with its saved settings (its defaults if none are saved); not if the player
+/// has switched its force feedback off. Ctrl-C, an error or a panic all end in the stop path.
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
     use device::FfbDevice;
@@ -415,22 +414,17 @@ fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
     };
     let caps = dev.caps();
     let file = crate::paths::controls_file();
-    let wheel = crate::wheel::WheelState::load(file.clone());
-    let Some(mut settings) = wheel
-        .ffb
-        .get(&caps.key)
-        .copied()
-        .filter(|s| s.confirmed && s.enabled)
-    else {
+    let mut wheel = crate::wheel::WheelState::load(file.clone());
+    let mut settings = *wheel.force_of(&caps.key);
+    if !settings.enabled {
         println!(
-            "ffb-trace: force feedback for {} is not confirmed and on in {}: in the game, \
-             Controller tab, Force feedback, Test direction, answer, and leave it enabled. \
-             Nothing was sent.",
+            "ffb-trace: force feedback for {} is switched off in {}: switch it on in the game, \
+             Controller tab, Force feedback. Nothing was sent.",
             caps.description,
             file.display()
         );
         return false;
-    };
+    }
     let flip = match steer_flip(&wheel, &caps.description) {
         Ok(Some(f)) => f,
         Ok(None) => {
