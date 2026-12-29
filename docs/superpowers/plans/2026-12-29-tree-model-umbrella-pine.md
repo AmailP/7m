@@ -97,7 +97,7 @@ the message with the pictures says so in one line.
   views near, road and lane, and one close to a tall pine. "Without" is a scratch folder with the three models that are there, so a pair
   differs by the pine alone. The README's `docs/img/arco-cypress.png` has a pine's crown in a corner: it is rendered again only if
   it no longer shows the game.
-- [ ] **Step 2: Look at every picture**, then send them to the user through feat/overrides-coordination, with the line on the crown's depth.
+- [x] **Step 2: Look at every picture**, then send them to the user through feat/overrides-coordination, with the line on the crown's depth.
   The look is not called done before the user's answer.
 - [x] **Step 3: Triangles**: `low_keeps_its_budget_round_real_places` with `LOW_NEAR=Arco`, with and without (it fails either way): both counts.
   **No timing**: a brick's joining reads the overrides for one checksum alone, and the last two rounds measured nothing outside the
@@ -105,10 +105,11 @@ the message with the pictures says so in one line.
 - [x] **Step 4: Documents**, with those figures: four kinds where they say three, and the pine beside the round tree and the olive. The code's triangles
   for those two are corrected on the way (36 and 18 were worked out and wrong; counted, 40 and 22): design.md, the round tree's README, the last plan. **Commit.**
 - [x] **Step 5: The coordinator reviews the code.** Findings are fixed with targeted runs.
-- [ ] **Step 6:** Merge main once #196 is in it (until then, #196's head as it is), then `scripts/check.sh` once, last line `CHECK PASSED`, and its self-test's lines
+- [x] **Step 6:** Merge main once #196 is in it (until then, #196's head as it is), then `scripts/check.sh` once, last line `CHECK PASSED`, and its self-test's lines
   against main's, built apart: the same but for wall-clock times. The pull request's text in `~/.cache/7m-umbrella-pine/pull-request.md`. Report; no push.
 
 ## Review (feat/overrides-coordination, 29 December 2026)
 
 The plan: agreed, with the trunk exact at 12 m and no timings. Documents name the photograph by what it shows, not by its file.
 The code, up to b47041c1: nothing to fix.
+The look: the user saw the pairs and accepted them; the flat crown stays.
