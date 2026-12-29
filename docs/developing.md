@@ -532,7 +532,7 @@ used. Distances are in metres; `null` is no limit (for a sun's shadows: none).
 | `picture` | `pixels`, `samples` | the most pixels the 3D view is drawn at; samples a pixel (1, 2, 4) |
 | | `setts`, `smoke`, `skid_marks` | the stone setts' pattern; how many smoke puffs and skid-mark pieces |
 | `light` | `sky` | `real` or `painted` |
-| | `shadows` | the sun's shadows, under each of the two skies: cascades, map size, where the first cascade ends, how far they reach |
+| | `shadows` | the sun's shadows, under each of the two skies: cascades, map size, where the first cascade ends, how far they reach (`reach`, and `moon_reach` once the moon has the sun's place) |
 | | `casts` (in each sky's `shadows`) | what casts them, by kind: `true`, `false`, or within so many metres of the camera |
 | `reach` | `loaded`, `dropped` | how far round a car the scene is loaded, and beyond which it is dropped |
 | | `near` | how far from the car a view follows the near detail reaches, the mid one beyond; `null`: near everywhere |

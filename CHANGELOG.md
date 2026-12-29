@@ -21,7 +21,9 @@
   `--signal` start a run with them.
 - Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
   twilight. On `low`, where it was always midday, it is now midday until sunset, and the nights there take more of
-  the graphics unit than the days (how much is not measured).
+  the graphics unit than the days (how much is not measured). On `high` the moon's shadows are drawn to 140 m, the
+  sun's to 650 m. From dusk the lines at the top of the screen (car, tyres, frame rate) are light on a soft dark
+  ground, so they can be read.
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
 - The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.4 km in all, and cones

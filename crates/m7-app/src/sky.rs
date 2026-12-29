@@ -197,7 +197,7 @@ pub fn update_sun(
 ) {
     let p = sun_position(clock.shown((wall.0)()), place.lat, place.lon);
     // (By the same figure as the light's strength: the two change in one frame.)
-    let to = if dusk.sun_deg < crate::dusk::SUN_GONE_DEG {
+    let to = if dusk.moon() {
         crate::dusk::MOON_TO
     } else {
         -Vec3::from_array(sun_dir(p))

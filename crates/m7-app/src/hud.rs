@@ -18,7 +18,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_hud).add_systems(
             Update,
-            (respawn_dials, update_hud, update_control_hud)
+            (respawn_dials, update_hud, update_control_hud, ink_bar)
                 .chain()
                 .in_set(crate::Stage::Hud),
         );
@@ -70,6 +70,11 @@ enum PedalBar {
 }
 #[derive(Component)]
 struct SteerBar;
+/// The top bar's lines stand on the sky itself: dark by day, and from dusk light with a soft dark
+/// ground behind them, for the sky is then still bright in the west and dark in the east
+/// (`Dusk::dark_sky`).
+const INK: Color = Color::srgb(0.1, 0.12, 0.2);
+
 #[derive(Component)]
 struct FpsText;
 #[derive(Component)]
@@ -740,7 +745,8 @@ fn spawn_rest(
                     align_self: AlignSelf::FlexStart,
                     ..default()
                 },
-                text("", BAR_TEXT, Color::srgb(0.1, 0.12, 0.2)),
+                text("", BAR_TEXT, INK),
+                BoxShadow::default(),
                 StatusText,
                 view,
             ));
@@ -750,8 +756,9 @@ fn spawn_rest(
             })
             .with_children(|r| {
                 r.spawn((
-                    text("fps", BAR_TEXT, Color::srgb(0.1, 0.12, 0.2)),
+                    text("fps", BAR_TEXT, INK),
                     TextLayout::justify(Justify::Right),
+                    BoxShadow::default(),
                     FpsText,
                     view,
                 ));
@@ -1021,6 +1028,23 @@ impl RateShown {
             self.text = rate_line(fps, hz);
         }
         &self.text
+    }
+}
+
+/// The colour of the top bar's lines, and their ground.
+fn ink_bar(
+    // (Not there in a bare test app.)
+    dusk: Option<Res<crate::dusk::Dusk>>,
+    mut lines: Query<(&mut TextColor, &mut BoxShadow), Or<(With<FpsText>, With<StatusText>)>>,
+) {
+    let (ink, ground) = if dusk.is_some_and(|d| d.dark_sky()) {
+        (WHITE, BoxShadow::new(PANEL, px(0), px(0), px(4), px(5)))
+    } else {
+        (INK, BoxShadow::default())
+    };
+    for (mut c, mut g) in &mut lines {
+        c.set_if_neq(TextColor(ink));
+        g.set_if_neq(ground.clone());
     }
 }
 
@@ -1562,6 +1586,20 @@ fn update_control_hud(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The top bar's lines are dark by day, and light on a dark ground once the sun is down.
+    #[test]
+    fn the_top_bar_is_light_at_night() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        let line = w.spawn((TextColor(INK), BoxShadow::default(), StatusText)).id();
+        for (sun_deg, ink, ground) in [(40.0, INK, 0), (-1.9, INK, 0), (-2.1, WHITE, 1), (-40.0, WHITE, 1), (5.0, INK, 0)] {
+            w.insert_resource(crate::dusk::Dusk { sun_deg });
+            w.run_system_once(ink_bar).unwrap();
+            assert_eq!(w.get::<TextColor>(line).unwrap().0, ink, "{sun_deg}");
+            assert_eq!(w.get::<BoxShadow>(line).unwrap().len(), ground, "{sun_deg}");
+        }
+    }
 
     #[test]
     fn slide_tag() {

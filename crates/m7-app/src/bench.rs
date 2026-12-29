@@ -215,7 +215,7 @@ impl Plugin for BenchPlugin {
             .add_systems(First, frame_start)
             .add_systems(
                 Update,
-                (apply_off, switch_quality).in_set(crate::Stage::Hud),
+                (apply_off.after(crate::quality::fit_shadows), switch_quality).in_set(crate::Stage::Hud),
             )
             .add_systems(Last, (count_tris, frame_end).chain());
     }
