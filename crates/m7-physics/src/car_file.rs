@@ -574,6 +574,9 @@ impl CarFile {
                 bad.say(None, "drive: transfer: low_range: ratio is above 0, efficiency above 0 and at most 1".into());
             }
         }
+        if let Some(why) = p.drive.fault(p.gearbox.crash_box.is_some()) {
+            bad.say(None, format!("drive: {why}"));
+        }
         if p.steering.assist.is_some_and(|a| !(a.max >= 0.0 && a.full_at > 0.0)) {
             bad.say(None, "steering: assist: full_at is above 0, max is not below".into());
         }
@@ -630,7 +633,7 @@ impl CarFile {
     fn mounts(&self) -> Vec<(&'static str, &[String])> {
         let d = &self.physics.drive;
         let mut all = vec![("drive: engine_mounts", &d.engine_mounts[..])];
-        for (place, f) in [("drive: mount", Some(&d.drive)), ("drive: transfer: mount", d.transfer.as_ref().map(|t| &t.drive))] {
+        for (place, f) in [("drive: mount", Some(&d.drive)), ("drive: transfer: mount", d.transfer.as_ref().map(|t| &t.drive)), ("drive: centre: mount", d.centre.as_ref().map(|c| &c.drive))] {
             if let Some(DiffMount::Body(on)) = f.map(|f| &f.mount) {
                 all.push((place, on));
             }

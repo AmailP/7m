@@ -3,7 +3,7 @@
 
 use crate::axle::{side_name, Attach, StrutBuilt, UnitLaw};
 use crate::chassis::{quat_derivative, FlexTable, NodeSet, MAX_FLEX, MAX_PICKUPS};
-use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Forward, Gearbox, LowRange, RotInput, TransferPlace};
+use crate::driveline::{auto_clutch_fraction, solve_rotation, CentreInput, DiffMount, FinalDrive, Forward, Gearbox, LowRange, RotInput, TransferPlace};
 use crate::engine::RPM_TO_RADS;
 use crate::frame::{FrameModel, Tube};
 use crate::integrate::rk4_step;
@@ -144,8 +144,14 @@ pub struct Telemetry {
     pub lsd_torque: f64,
     /// Torque of the engaged part-time transfer on the driven axle's carrier [Nm] (the
     /// other axle's carrier gets −ratio times it): drive to the other axle is negative,
-    /// wind-up shows as torque at no drive. 0 with the lever out.
+    /// wind-up shows as torque at no drive. 0 with the lever out. With a centre differential
+    /// the torque on the other axle's carrier, negative while it is driven.
     pub transfer_torque: f64,
+    /// Torque of the centre differential's viscous coupling [Nm], given to the axle the
+    /// gearbox sits at and taken from the other (0 without one).
+    pub viscous_torque: f64,
+    /// Torque each half shaft gives its wheel [Nm] (0 on an axle that is not driven).
+    pub halfshaft: [f64; 4],
     /// Mean front road-wheel steer angle relative to the chassis [rad], positive left.
     pub road_wheel_angle: f64,
     /// Coil-over compression from its design length [m], positive = bump, per unit (FL,
@@ -782,6 +788,17 @@ impl Model {
         (sum > 0.0).then(|| Contact { pen: sum / N_ST as f64, normal: n, point: point / sum, through_face: true })
     }
 
+    /// Speed of what the gearbox's final drive turns [rad/s]: the driven axle's carrier, or a
+    /// centre differential's input, the mean of both carriers weighted by its shares.
+    fn carrier(&self, x: &State) -> f64 {
+        let of_axle = |axle: usize| 0.5 * (x[SPIN + 2 * axle] + x[SPIN + 2 * axle + 1]);
+        let driven = of_axle(self.driven_axle);
+        match &self.p.drive.centre {
+            None => driven,
+            Some(c) => c.driven_share * driven + (1.0 - c.driven_share) * of_axle(1 - self.driven_axle),
+        }
+    }
+
     fn tyre(&self, front: bool) -> &TyreParams {
         if front {
             &self.p.tyre_front
@@ -1273,8 +1290,7 @@ impl Model {
         let manifold = x[MAN];
         let t_eng = eng.torque_blown(w_e, manifold, inp.fuel, x[TURBO + 1]);
         let blown = eng.blow(w_e, manifold, inp.fuel, x[TURBO], x[TURBO + 1]);
-        let dw = self.driven_wheels;
-        let carrier = 0.5 * (x[SPIN + dw[0]] + x[SPIN + dw[1]]);
+        let carrier = self.carrier(x);
         let w_in = inp.ratio.map(|r| r * carrier).unwrap_or(0.0);
         let auto = if dl.auto_clutch { auto_clutch_fraction(dl, w_e, w_in, inp.clutch_locked) } else { 1.0 };
         let clutch_cap = dl.clutch_capacity * auto * (1.0 - inp.clutch_pedal).clamp(0.0, 1.0) * inp.shift_factor;
@@ -1298,8 +1314,10 @@ impl Model {
         // Lever out without free-wheeling hubs: the other axle's final drive and the
         // propeller shaft still turn with its wheels.
         let idle_final = transfer.is_none() && p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
-        // The shaft turns with the wheels when it is coupled or the hubs are locked.
-        let shaft_on = transfer.is_some() || idle_final;
+        let centre = p.drive.centre.as_ref();
+        // The shaft turns with the wheels when it is coupled or the hubs are locked, and
+        // always behind a centre differential.
+        let shaft_on = transfer.is_some() || idle_final || centre.is_some();
         let wi = |w: usize| self.wheels[w].spin_inertia(shaft_on);
         let rot_in = RotInput {
             omega: [w_e, x[SPIN], x[SPIN + 1], x[SPIN + 2], x[SPIN + 3]],
@@ -1310,6 +1328,7 @@ impl Model {
             driven_axle: self.driven_axle,
             diff: p.drive.drive.diff,
             coupled: transfer.map(|t| (t.drive.diff, t.ratio)),
+            centre: centre.map(|c| CentreInput { diff: c.drive.diff, driven_share: c.driven_share, viscous: c.viscous }),
             idle_final,
             lsd_preload: dl.lsd_preload,
             lsd_ramp: dl.lsd_ramp,
@@ -1330,22 +1349,29 @@ impl Model {
         let mut t_engine_unit = e_crank * (-t_eng + (1.0 - inp.gbox_ratio) * tau_in);
         // Input-shaft torques of the driven and the coupled final drive.
         let mut t_in = [inp.gbox_ratio * tau_in, 0.0];
-        if let Some(t) = transfer {
+        // What takes the other axle's torque: (ratio of its carrier's torque to `coupling`,
+        // its own final drive, the propeller shaft's axis).
+        let take_off = match (transfer, centre) {
+            (Some(t), _) => Some((t.ratio, t.final_drive, t.input_axis)),
+            (None, Some(c)) => Some((1.0, c.final_drive, c.input_axis)),
+            (None, None) => None,
+        };
+        if let Some((other_ratio, other_final, input_axis)) = take_off {
             // The take-off adds `coupling` to the driven carrier, through the driven final
             // drive from the gearbox output; the propeller shaft carries the coupled
             // carrier's torque (−ratio × coupling) divided by the coupled final drive's own
             // ratio. The take-off gearing between the two is in the engine unit.
             let tc_out = ro.coupling / dl.final_drive;
-            let tc_prop = t.ratio * ro.coupling / t.final_drive;
+            let tc_prop = other_ratio * ro.coupling / other_final;
             t_in[0] += tc_out;
             t_in[1] = -tc_prop;
-            t_engine_unit += t.input_axis * tc_prop - e_crank * tc_out;
+            t_engine_unit += input_axis * tc_prop - e_crank * tc_out;
         }
         let mut t_diff = [Vector3::zeros(); 2];
         let mut t_body = t_engine_unit;
         for (i, f) in self.finals.iter().enumerate() {
             let Some(f) = f else { continue };
-            if i == 1 && transfer.is_none() && !idle_final {
+            if i == 1 && !shaft_on {
                 continue;
             }
             let (wl, wr) = (2 * f.axle, 2 * f.axle + 1);
@@ -1376,7 +1402,7 @@ impl Model {
         self.engine_set.distribute(&Vector3::zeros(), &t_engine_unit, &r_cg, &mut node_f);
         for (i, f) in self.finals.iter().enumerate() {
             if let Some(FinalInst { reaction: Reaction::Body(set), .. }) = f {
-                if i == 0 || transfer.is_some() || idle_final {
+                if i == 0 || shaft_on {
                     set.distribute(&Vector3::zeros(), &t_diff[i], &r_cg, &mut node_f);
                 }
             }
@@ -1784,6 +1810,8 @@ impl Model {
                 o.rotating[w + 1] = wheel_axis_c[w] * ro.halfshaft[w];
             }
             o.tele.transfer_torque = ro.coupling;
+            o.tele.viscous_torque = ro.viscous;
+            o.tele.halfshaft = ro.halfshaft;
             let t = &mut o.tele;
             let spec = (a_cg - g_c) / g;
             t.speed = (rot_t * vel).x;
@@ -1926,6 +1954,9 @@ impl Car {
             let low = |l: LowRange| l.ratio > 0.0 && l.efficiency > 0.0 && l.efficiency <= 1.0;
             assert!(t.low_range.is_none_or(low), "a low range's ratio is above 0, its efficiency above 0 and at most 1");
         }
+        if let Some(why) = params.drive.fault(params.driveline.crash_box.is_some()) {
+            panic!("drive: {why}");
+        }
         let frame = FrameModel::new(params.body.frame.clone(), &params.frame_params, params.n_flex.min(MAX_FLEX), params.flex_cap_hz);
         let mut flex = FlexTable::new(&frame);
         let def = &frame.def;
@@ -1996,10 +2027,12 @@ impl Car {
                 * Rotation3::from_axis_angle(&Vector3::x_axis(), side * camber.to_radians()))
             .into_inner();
             let tyre = if front { &params.tyre_front } else { &params.tyre_rear };
-            // A transfer's propeller shaft and final drive turn with the other axle's
+            // The propeller shaft and the final drive it turns go with the other axle's
             // wheels (half each; see `Transfer::shaft_inertia`).
-            let shaft = match &params.drive.transfer {
-                Some(t) if w / 2 != params.drive.driven_axle => 0.5 * t.shaft_inertia,
+            let d = &params.drive;
+            let shaft_inertia = d.transfer.as_ref().map(|t| t.shaft_inertia).or(d.centre.as_ref().map(|c| c.shaft_inertia));
+            let shaft = match shaft_inertia {
+                Some(i) if w / 2 != d.driven_axle => 0.5 * i,
                 _ => 0.0,
             };
             let inertia = if front { params.driveline.wheel_inertia_front } else { params.driveline.wheel_inertia_rear };
@@ -2098,7 +2131,11 @@ impl Car {
         };
         let finals = [
             Some(final_inst(driven_axle, &params.drive.drive, params.drive.crank_axis, &mut flex)),
-            params.drive.transfer.as_ref().map(|t| final_inst(1 - driven_axle, &t.drive, t.input_axis, &mut flex)),
+            match (&params.drive.transfer, &params.drive.centre) {
+                (Some(t), _) => Some(final_inst(1 - driven_axle, &t.drive, t.input_axis, &mut flex)),
+                (None, Some(c)) => Some(final_inst(1 - driven_axle, &c.drive, c.input_axis, &mut flex)),
+                (None, None) => None,
+            },
         ];
         let arbs: [Option<ArbInst>; 2] = [0, 1].map(|axle| {
             params.axle(axle).suspension.anti_roll_nodes().map(|names| {
@@ -2625,8 +2662,7 @@ impl Car {
                 self.gearbox.update(&self.model.p.driveline, h, forward);
             }
             self.telemetry.shift_refusal = self.gearbox.refusal.code();
-            let dw = self.model.driven_wheels;
-            let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+            let carrier = self.model.carrier(&self.x);
             let w_in = self.engine_ratio(self.gearbox.gear).map(|r| r * carrier).unwrap_or(0.0);
             self.gearbox.update_clutch(&self.model.p.driveline, self.x[ENG], w_in, c.clutch);
             self.time += h;
@@ -2637,7 +2673,7 @@ impl Car {
 
     fn output_forward(&self) -> Forward {
         let dw = self.model.driven_wheels;
-        let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let carrier = self.model.carrier(&self.x);
         let ahead = self.chassis_pose().rotation * Vector3::x();
         let rolling = self.velocity().dot(&ahead) / self.model.tyre(self.model.wheels[dw[0]].front).radius;
         let ratio = self.model.p.driveline.final_drive * self.low_range().map_or(1.0, |l| l.ratio);
@@ -3154,8 +3190,7 @@ impl Car {
             self.x[SPIN + i] = vh.dot(&fwd) / radius;
         }
         if let Some(ratio) = self.engine_ratio(self.gearbox.gear) {
-            let dw = self.model.driven_wheels;
-            let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+            let carrier = self.model.carrier(&self.x);
             self.x[ENG] = (ratio * carrier).abs().max(self.model.p.engine.idle_rpm * RPM_TO_RADS);
             self.gearbox.clutch_locked = true;
         }
@@ -3207,7 +3242,7 @@ impl Car {
             e += 0.5 * a.mass * va.norm_squared() + 0.5 * wa.dot(&(a.inertia_at(k) * wa)) + a.mass * g * (cg + q * r).y;
         }
         for (w, wd) in m.wheels.iter().enumerate() {
-            let shaft_on = self.transfer_engaged() || m.p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
+            let shaft_on = self.transfer_engaged() || m.p.drive.centre.is_some() || m.p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
             e += 0.5 * wd.spin_inertia(shaft_on) * self.x[SPIN + w].powi(2);
         }
         e
@@ -3248,8 +3283,7 @@ impl Car {
     pub fn clutch_passes(&self, pedal: f64) -> f64 {
         let (dl, gb) = (&self.model.p.driveline, &self.gearbox);
         let Some(ratio) = self.engine_ratio(gb.gear) else { return 0.0 };
-        let dw = self.model.driven_wheels;
-        let w_in = ratio * 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let w_in = ratio * self.model.carrier(&self.x);
         let auto = if dl.auto_clutch { auto_clutch_fraction(dl, self.x[ENG], w_in, gb.clutch_locked) } else { 1.0 };
         auto * (1.0 - pedal).clamp(0.0, 1.0) * gb.clutch_factor()
     }
@@ -3393,6 +3427,7 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::driveline::{CentreDiff, DiffKind, ViscousCoupling};
     use crate::CarFile;
 
     /// Driveline reactions close: the torques the engine unit and the final drive
@@ -3400,16 +3435,30 @@ mod tests {
     /// the rotating parts (crank: combustion and clutch; each wheel's half shaft) sum to
     /// zero, as internal torques must (the gear trains between them are massless). Checked
     /// driving, for the front-drive hatchback with the lever out and in (rear final drive
-    /// in the axle) and for the roadster (final drive on the body). Tolerance 1e-9 Nm
-    /// relative to the largest term.
+    /// in the axle), for the roadster (final drive on the body) and for a car with a centre
+    /// differential. Tolerance 1e-9 Nm relative to the largest term.
     #[test]
     fn driveline_reaction_torques_close() {
-        let cases: [(&str, CarParams, bool); 4] = [
+        let mut four_wheel_drive = CarFile::of_the_repository("lepre").params();
+        four_wheel_drive.drive.centre = Some(CentreDiff {
+            drive: FinalDrive {
+                diff: DiffKind::TorqueSensing { bias: 5.0, bias_coast: 3.0 },
+                mount: DiffMount::Body(["XF_r", "XF_l", "XR_r", "XR_l"].map(String::from).to_vec()),
+            },
+            driven_share: 0.47,
+            final_drive: 2.263,
+            input_axis: -Vector3::x(),
+            shaft_inertia: 0.075,
+            viscous: Some(ViscousCoupling { torque: 98.0, at_rpm: 100.0, exponent: 0.75, newtonian_rpm: 5.0 }),
+        });
+        let cases: [(&str, CarParams, bool); 5] = [
             ("il Camoscio, lever out", CarFile::of_the_repository("camoscio").params(), false),
             ("il Camoscio, lever in", CarFile::of_the_repository("camoscio").params(), true),
             ("la Scheggia", CarFile::of_the_repository("scheggia").params(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
             ("la Piera", CarFile::of_the_repository("piera").params(), false),
+            // Engine across, a centre differential and a propeller shaft to the rear.
+            ("la Lepre with a centre differential", four_wheel_drive, false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);
@@ -3437,8 +3486,10 @@ mod tests {
                     scale
                 );
                 assert!(sum.norm() < 1e-9 * scale, "{name}: {sum:?}");
-                if lever {
-                    assert!(r[2].norm() > 1.0, "rear final drive carries no torque with the lever in");
+                let drive = &car.model.p.drive;
+                let other_final = drive.transfer.as_ref().filter(|_| lever).map(|t| t.final_drive).or(drive.centre.as_ref().map(|c| c.final_drive));
+                if let Some(other_final) = other_final {
+                    assert!(r[2].norm() > 1.0, "rear final drive carries no torque");
                     // The propeller shaft's sense: the power it delivers to the rear final
                     // drive (its input torque times its speed, final ratio times the
                     // carrier's) is positive while the rear wheels are driven and covers
@@ -3446,13 +3497,27 @@ mod tests {
                     // drive's spin loss. A shaft torque of the wrong sense (in the housing
                     // reaction and the engine unit alike, which the sum above would not
                     // see) fails this.
-                    let t = car.model.p.drive.transfer.as_ref().unwrap();
                     let spin = [2, 3].map(|w| car.x[SPIN + w]);
-                    let p_shaft = out.t_in[1] * t.final_drive * 0.5 * (spin[0] + spin[1]);
+                    let p_shaft = out.t_in[1] * other_final * 0.5 * (spin[0] + spin[1]);
                     let p_wheels = out.halfshaft[2] * spin[0] + out.halfshaft[3] * spin[1];
-                    println!("{name}: propeller shaft {p_shaft:.0} W, rear half shafts {p_wheels:.0} W");
+                    // (A torque-sensing differential gives the slower wheel more and turns the difference into heat.)
+                    let heat = 0.5 * (out.halfshaft[3] - out.halfshaft[2]) * (spin[0] - spin[1]);
+                    let lost = p_shaft - p_wheels - heat;
+                    println!("{name}: propeller shaft {p_shaft:.0} W, rear half shafts {p_wheels:.0} W, the differential's heat {heat:.0} W, lost {lost:.0} W");
+                    assert!(heat > -1e-6 * scale, "a differential that drives itself: {heat}");
                     if p_wheels > 100.0 {
-                        assert!(p_shaft >= p_wheels - 1e-6 && p_shaft - p_wheels < 0.1 * p_shaft, "{p_shaft} {p_wheels}");
+                        assert!(lost >= -1e-6 && (drive.centre.is_some() || lost < 0.1 * p_shaft), "{p_shaft} {p_wheels} {heat}");
+                    }
+                    if let Some(centre) = &drive.centre {
+                        // Behind a centre differential the gears' loss is taken at the wheels of both axles by their shares: the rear's share of it
+                        // and its final drive's spin loss are all that is lost here.
+                        // (To 1 % of the shaft's power: the solver's one correction step takes the loss of the torque passed without it.)
+                        let (line, turning) = (&car.model.p.driveline, 0.5 * (spin[0] + spin[1]));
+                        let geared = car.engine_ratio(car.gear()).unwrap_or(0.0) * out.tele.clutch_torque;
+                        let gears = (1.0 - line.efficiency(car.gear())) * (1.0 - centre.driven_share) * geared.abs() * turning.tanh();
+                        let want = (gears + line.spin_loss * turning) * turning;
+                        println!("{name}: lost {lost:.1} W, by the file's figures {want:.1} W");
+                        assert!((lost - want).abs() < 0.01 * p_shaft.abs() + 1.0, "{lost} {want}");
                     }
                 }
             }

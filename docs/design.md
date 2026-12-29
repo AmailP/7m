@@ -826,15 +826,16 @@ rubber is a law of its file too (`params::Rubber`, below). The parts:
   its own anti-roll coupling between two points of its left and right assemblies (the
   transverse leaf's), which then replaces the bar.
 - **Drive layout** (`DriveLayout`): crank axis and engine mount nodes; the axle the
-  gearbox drives and its final drive (`DiffKind::Open` or `ClutchLsd`, using the
-  driveline's `lsd_*` settings; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
+  gearbox drives and its final drive (`DiffKind::Open`; `ClutchLsd`, using the
+  driveline's `lsd_*` settings; or `TorqueSensing`, with its own bias; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
   `DiffMount::Axle` for a live axle, whose reaction then acts on the axle assembly); and an
   optional lever-selected `Transfer` that couples the other axle's final drive rigidly
   (ratio of the two carriers' speeds, input-shaft axis, its own final drive and the
   ratio of that final drive, the propeller shaft's inertia, whether the other axle has
   free-wheeling hubs, and a low range if the case has one; the lever's places are
-  `TransferPlace`, set by `Car::set_transfer_place`, or by `Car::set_transfer` in or out). The rotational solve handles rear, front and
-  coupled drive; the coupling is an unbounded constraint whose torque is the wind-up.
+  `TransferPlace`, set by `Car::set_transfer_place`, or by `Car::set_transfer` in or out); or, in place of a transfer, a
+  `CentreDiff` that drives both axles all the time. The rotational solve handles rear, front,
+  coupled and full-time drive; the coupling is an unbounded constraint whose torque is the wind-up.
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
@@ -904,6 +905,16 @@ rubber is a law of its file too (`params::Rubber`, below). The parts:
   Not modelled: cable stretch, fade, wear, a ratchet; and hand and foot brake simply
   add on the rear wheels (la Paciosa's rears reach 652 + 874 Nm with both), where in a
   drum the two work the same shoes and the larger would be nearer the truth.
+
+Centre differential (`DriveLayout::centre`). Epicyclic gears behind the gearbox's final drive: they share its torque between
+the axles in a fixed proportion whatever the speeds, so the input turns at the mean of the two carriers weighted by the
+shares, and no power is made or lost. A viscous coupling between the two outputs takes torque from the faster axle and gives
+it to the slower, by a law that is straight at small speed differences and a power of the difference above them. A
+torque-sensing differential (`DiffKind::TorqueSensing`) lets one wheel have up to `bias` times the other's torque; with one
+wheel unloaded the other gets nothing either. `Telemetry` has the coupling's torque and the four half shafts'. Not modelled:
+the coupling's heating, the centre gears' own inertia and friction, a gearbox without synchromesh ahead of it (refused).
+The laws and their figures: `docs/superpowers/specs/2026-12-29-grintosa-design.md`.
+The gears' loss is taken at the wheels, from both axles by their shares, so the propeller shaft's torque is the one before it: up to a tenth high.
 
 Part-time transfer details. The propeller-shaft torque is the coupled carrier's torque
 divided by the coupled final drive's own ratio (not the driven one's), and the engine unit

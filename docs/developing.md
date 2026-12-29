@@ -515,7 +515,10 @@ know is a fault.
   What a car has beyond the usual is said there too: a steered live axle is the front `suspension:
   SteeredLeafAxle(axle: (..), knuckles: (..))`, whose `axle` has a `LeafAxle`'s fields (the fixed eye may be
   ahead of the axle or behind it) and whose `knuckles` may have a stop (`stop_deg`, the lock; `rack_travel` is then the way to
-  it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
+  it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; full-time
+  drive of both axles is a `centre: (..)` in the `drive`, in place of a `transfer`: a centre differential's `driven_share` and
+  `final_drive`, the other axle's `drive`, and a `viscous` coupling if it has one (`docs/superpowers/specs/2026-12-29-grintosa-design.md`); a
+  torque-sensing differential is `diff: TorqueSensing(bias: .., bias_coast: ..)`; power
   assistance is `assist: (max: .., full_at: ..)` in the `steering`. `crates/m7-physics/tests/data/steered-axle.ron`
   has all three. An anti-roll bar on a De Dion axle or on semi-trailing arms is the axle's `anti_roll_bar:` with
   `bar_nodes: (mounts, second)` in `DeDion(..)` or `SemiTrailing(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off

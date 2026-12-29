@@ -88,6 +88,8 @@
   pedal la Gipippa's rear brakes do more than before, at full pedal less. A car's file says it with `rear_valve`.
 - A De Dion axle can have an anti-roll bar (`bar_nodes` in the car's file). A file with a bar that nothing takes hold of is now
   refused with the reason; before, the bar did nothing.
+- For developers: a car's file can give it full-time four-wheel drive (`drive: (centre: ...)`): an epicyclic centre differential with
+  a fixed split and, if it has one, a viscous coupling; and a torque-sensing differential (`TorqueSensing`) on either axle.
 - **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
   rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
   `highway`. The low range goes in and out below 5 km/h with the clutch open.
