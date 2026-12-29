@@ -2555,8 +2555,8 @@ and `--size` asks for a window. The screen's own resolution is not changed. In a
 while notes are being taken (their pins are places on the picture), nor by key over the course map.
 
 **The screen stays on** while the game is in front and you drive, with a wheel or a gamepad
-too, fly the course map or the globe, and while a replay plays. Paused, behind another window, or five minutes after the car
-was last driven or a control moved, the computer's own setting holds again. (macOS, Windows
+too, fly the course map or the globe with a gamepad, and while a replay plays. Paused,
+behind another window, or five minutes after the car was last driven or a control moved, the computer's own setting holds again. (macOS, Windows
 and Linux; on Linux where the desktop offers it to programs.)
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited

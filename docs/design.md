@@ -3140,9 +3140,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`camera::view_size`): the preset's, or the size the player chose (`screen::SceneSize`).
   `high` has a cap too since 28 December 2026, 3200x1800: over a screen of 6016x3384 a night
   drive ran at 30 to 40 frames a second, in a window of 3200x1800 at 60 (one Mac, that
-  day's drives; 60 over the whole screen with the cap: not measured yet). With the car lights
-  of 29 December 2026 on high beam the same window ran at 50 to 55 in a night drive (reported
-  by the session that drove it), so this cap alone does not hold 60 there.
+  day's drives; 60 over the whole screen with the cap: not measured yet). With the main beam
+  the same window drew 50 to 55 ("Frame rate, open"), so this cap alone does not hold 60 there.
   A full-size `ImageNode` under the Bevy UI shows the image (linear filtering). The HUD has its own 2D camera (`HudCamera`, the default UI camera, whose
   viewport ends above the telemetry panel), so it and egui stay at the window's
   resolution. With the view within the cap, `fit_view` points the 3D camera
