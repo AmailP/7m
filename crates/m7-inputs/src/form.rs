@@ -1,5 +1,8 @@
 //! What a file is, by its content: its name is never asked.
 
+/// How the first line of a file of outlines begins; the UTM zone of its coordinates follows.
+pub const OUTLINES: &str = "# outlines, UTM zone ";
+
 /// What a file's content is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
@@ -8,6 +11,8 @@ pub enum Form {
     /// Heights as a TIFF: whole numbers of 16 bits or more, or floating-point numbers, that are
     /// no colours.
     HeightTiff,
+    /// Outlines as text, whose first line says so ([`OUTLINES`]).
+    Outlines,
     /// A picture: JPEG, PNG, or a TIFF that is no grid of heights.
     Picture,
     /// A file this project compiled (a brick, a list, a scene file, a model: they all begin
@@ -29,6 +34,8 @@ impl Form {
                 Some(false) => Form::Picture,
                 None => Form::Other,
             }
+        } else if b.starts_with(OUTLINES.as_bytes()) {
+            Form::Outlines
         } else if map_extract(b) {
             Form::MapExtract
         } else {
@@ -40,6 +47,7 @@ impl Form {
         match self {
             Form::MapExtract => "an extract of the map",
             Form::HeightTiff => "a GeoTIFF of heights",
+            Form::Outlines => "a list of outlines",
             Form::Picture => "a picture",
             Form::Compiled => "a file compiled by this project",
             Form::Other => "a file of no known form",

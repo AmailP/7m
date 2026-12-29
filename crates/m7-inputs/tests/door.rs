@@ -159,6 +159,8 @@ fn a_tiff_of_heights_and_one_of_a_photo() {
         assert_eq!(of(&[(258, 1, 32), (339, 1, 3)]), Form::Picture, "nothing says that they are no colours");
         assert_eq!(Form::of(&tiff(le, big, &[(258, 1, 32), (262, 1, 1), (339, 1, 3)])[..34]), Form::Other, "cut short");
     }
+    assert_eq!(Form::of(b"# outlines, UTM zone 33\nH1\t1 2,3 4,5 6\n"), Form::Outlines);
+    assert_eq!(Form::of(b"H1\t1 2,3 4,5 6\n"), Form::Other, "outlines that do not say so");
     // The words that make an extract of the map come before its elements.
     assert_eq!(Form::of(MAP), Form::MapExtract);
     assert_eq!(Form::of(b"{\"elements\":[],\"osm3s\":{\"copyright\":\"www.openstreetmap.org\"}}"), Form::Other);

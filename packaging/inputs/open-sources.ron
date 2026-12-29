@@ -1,15 +1,18 @@
 // The sources of the CC Baker, by their names in the list beside (open.txt). A key to a line.
 //   licence   as the list gives it
 //   credit    every notice its licence asks to be passed on; it goes out in the licence file of the bricks
-//   folders   of GeoTIFFs, what each holds and where it is; the first part of a path is its region:
+//   folders   of GeoTIFFs and of outlines as text, what each holds and where it is; the first part of a path is its region:
 //     ground    the ground of a region
 //     surface   what the same survey saw first, coming from above: trees, roofs, the ground
 //     coarse    a model of the ground far round and in the holes, its posts on whole arc seconds
+//     outlines  the outlines of a technical map's buildings (tools/house-outlines.py)
 //   says      what else there is to say of its files:
 //     copied_cells_m, copied_cells_on
 //               the pixels are copies of the nearest cell of another grid: how far apart its cells
 //               are [m], and the map it lies on ("UTM": the zone of the region). That grid is found
 //               again under them. Without these the pixels are the survey's own.
+//     codes_of_houses
+//               the codes of the outlines that are houses, blanks between them
 //     and what a file leaves out (where a file says it too, both must say the same):
 //     heights   "metres above the sea"; for metres also feet or US feet, for the sea the ellipsoid
 //     heights_system
@@ -59,6 +62,18 @@
             // The geoid EGM2008, EPSG:3855: the product handbook, issue 5.0.
             ("heights", "metres above the sea"),
             ("nodata", "none"),
+        ],
+    ),
+    (
+        name: "Carta Tecnica Regionale 1:10.000, 2012-2013",
+        licence: "CC BY 4.0",
+        credit: "Carta Tecnica Regionale 1:10.000, 2012-2013: Regione Siciliana - SITR, CC BY 4.0.",
+        folders: [
+            ("outlines", "coast/outlines"),
+        ],
+        says: [
+            // B001: a building; B006: a hut.
+            ("codes_of_houses", "B001 B006"),
         ],
     ),
 ]

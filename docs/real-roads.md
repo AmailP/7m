@@ -209,6 +209,9 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
 - Terrain: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale,
   Piano Straordinario di Telerilevamento (lidar), CC BY 4.0. Modified: resampled to the
   scene grid, roads carved in.
+- Houses of the coast where OpenStreetMap has none: Regione Siciliana - SITR, Carta Tecnica Regionale 1:10.000, 2012-2013, CC BY 4.0.
+  Modified: the outlines of buildings and huts alone, without their courtyards; those in which the lidar shows nothing
+  standing, or of under 1 m², left out.
 - Roads, railway, coastline, buildings, land cover: © OpenStreetMap contributors (ODbL)
 - Road widths and ground types: measured on the AGEA orthophotos of 2019 (20 cm), shown by
   the map service of the Regione Siciliana (SITR). No part of the pictures is distributed.
@@ -317,13 +320,33 @@ nothing else; `docs/developing.md` says how a file gets into one.
   class, the edge of a junction or a lane line is worked out by the game, so changing such a rule bakes nothing
   again. Where two extracts hold the same element, the region named first on the list has the word.
 - The CC Baker, `m7-open`, writes `open/` from elevation files (GeoTIFF, folders of ground, surface and coarse model as
-  `packaging/inputs/open-sources.ron` describes them): the ground's heights on 2 m nodes where the terrain model has a value for them
+  `packaging/inputs/open-sources.ron` describes them) and outlines of houses from open technical maps (text): the ground's heights on 2 m nodes where the terrain model has a value for them
   (small holes, and the single lines of nodes the national lidar's own 2 m grid leaves empty, are closed from the
   ground round them), what stands on it and its highest points, the flat surfaces over it (decks and roofs), terrace walls,
   and the Copernicus model round the wide holes and round about. No road is cut into the ground and a wide hole stays
   marked: those take the map's roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and terms.
   Where two regions have a height at one node, the one named first has the word. The run names the
   degree squares it has no Copernicus tile of: sea, or a tile that is missing.
+
+**Houses from an open technical map.** The CC Baker writes every house of such a map into the brick that holds its middle: its
+outline and the middle (median) height of what the lidar shows in it. An outline in which less than 1 m stands is left out (chosen: the
+house is gone, or was not there yet when the lidar was flown), and so is one of under 1 m² (chosen: a slip of
+the drawing). The baker knows nothing of the other map, so what is in use is chosen by the game, in memory
+(`crates/m7-scene/src/join/houses.rs`), by one rule everywhere: an S2 cell of level 14, some 570 m a side, in which
+OpenStreetMap has no house takes the open ones; every other cell keeps OpenStreetMap's, also where its only houses went for a landmark
+of ours. An open house that a landmark stands on is left out, and so is one that a house of the next cell
+stands on. The streets are then laid out between the houses in use, whichever they are. An open house that still
+reaches more than 0.15 m onto the paving is cut at its edge or, where the street ends or goes into a tunnel or onto a
+bridge, across that end, whichever leaves more. It is left out when less than 12 m² is left or when sixteen cuts do not free it.
+
+The rule is a value the join is given: `join::Base::with_houses` asks a function whose houses each cell of level 14 has (`Source`: the
+common rule, the map's, or the open ones), and `Base::new` gives it the common rule. No file says otherwise today. A file of
+`assets/overrides/` that does would be read by the game with the other overrides (`crates/m7-scene/src/overrides.rs`) and handed over where the
+game joins a brick, `base` in `crates/m7-app/src/world_folders.rs`, the same for every brick: each draws the houses at its line with its neighbours.
+
+The file is text: `# outlines, UTM zone 33`, then a line to a house, its code in the source, a tab and its corners
+(`east north,east north,...`, metres). `tools/house-outlines.py` writes it from the publisher's shapefiles, copying the numbers. Which
+codes are houses is said in the source's description (`codes_of_houses`), whose folder has the role `outlines`.
 
 ## The Busa (in the making)
 

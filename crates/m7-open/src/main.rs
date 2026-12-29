@@ -17,6 +17,9 @@ fn main() {
         print!("{input}: every file on the reviewed list, its content as listed\n{}", sources.summary());
         let w = m7_open::write(&sources, &bricks, Path::new(out))?;
         println!("{out}/open: {} objects, {:.2} MB", w.objects, w.bytes as f64 / 1e6);
+        if w.houses != [0; 2] {
+            println!("{} houses; {} outlines left out, nothing stands in them", w.houses[0], w.houses[1]);
+        }
         for l in w.idle {
             println!("{rules}: {l}");
         }

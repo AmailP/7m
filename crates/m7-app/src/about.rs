@@ -34,7 +34,7 @@ pub const LICENCES: [&str; 3] = ["osm/LICENCE.txt", "open/LICENCE.txt", m7_scene
 /// file that has them in full, with what was changed.
 const HEADS: [&str; 3] = [
     "The map, a database under the ODbL 1.0 (osm/LICENCE.txt):",
-    "The ground, under the licences named (open/LICENCE.txt):",
+    "The ground and more houses, under the licences named (open/LICENCE.txt):",
     "What is put over them, under the licences named (overrides/LICENCE.txt):",
 ];
 /// The last line: what is the game's own and in no set of bricks.

@@ -23,7 +23,7 @@ mod form;
 mod sha256;
 
 pub use describe::{Folder, Source, Takes};
-pub use form::Form;
+pub use form::{Form, OUTLINES};
 pub use sha256::sha256;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
