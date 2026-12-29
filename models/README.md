@@ -173,7 +173,7 @@ its name: a part of more than 3,000 triangles, a model whose parts have more tha
 lighter version with no fewer triangles than its part, a node without a name, and any property
 `m7_...` that it does not read, wherever in the file it is: on a node, on its mesh, on a material, on the scene.
 
-The other landmarks are three buildings of the coast, an open canopy and a table.
+The other landmarks are on the coast of Sicily.
 [`landmarks/README.md`](landmarks/README.md) has the parts and the triangles of each and says what a file holds.
 
 ## Placed models

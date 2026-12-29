@@ -245,16 +245,17 @@ fn the_restaurant_and_the_canopy_stand_where_they_were_measured() {
     }
 }
 
-/// The castle and the tower stand where they were measured (E 434178.7, N 4207240.7 and
-/// E 430581.2, N 4207734.0), each turned with the grid's north at its place.
+/// The single landmarks stand where they were measured (EPSG:25833, east and north: the castle
+/// 434178.7, 4207240.7; the tower 430581.2, 4207734.0), each turned with the grid's north at its place.
 #[test]
-fn the_castle_and_the_tower_stand_where_they_were_measured() {
+fn the_single_landmarks_stand_where_they_were_measured() {
     let measured = [
-        ("tusa-castle", [38.0104595, 14.2502029], GRID),
-        ("selichente-tower", [38.0146358, 14.2091779], 359.51),
+        ("open/tusa-castle", [38.0104595, 14.2502029], GRID),
+        ("open/selichente-tower", [38.0146358, 14.2091779], 359.51),
     ];
-    for (key, at, north) in measured {
-        let parts = placed(&format!("open/{key}.ron"));
+    for (file, at, north) in measured {
+        let parts = placed(&format!("{file}.ron"));
+        let key = file.split_once('/').unwrap().1;
         let m = MODELS.iter().find(|m| m.key == key).unwrap();
         assert_eq!(parts.len(), 1, "{key}");
         let (model, part) = &parts[0];

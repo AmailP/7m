@@ -1922,12 +1922,12 @@ the shapes to the drawn walls; `landmark_drive_tests` scrapes a car along them, 
 not compiled in. Its tree and cliff TSVs
 are lidar survey outputs and lie beside its place's file.
 
-The three buildings of the coast, the open canopy and the table are built the same way, into
+The landmarks of the coast are built the same way, a folder with `build/001-build.py` each, into
 `assets/overrides/open/models/` and `assets/overrides/ours/models/`
 ([every placed model](../models/README.md#placed-models)). `placed_models_tests` reads them with `landmark_models` and holds
 their counts; a new one joins its list. It also reads every places' file of `assets/overrides/` and holds what each names to
-the files of its part. `models/landmarks/compare.py` lays the three
-buildings over the lidar.
+the files of its part. `models/landmarks/compare.py` lays those
+sized on the lidar over it.
 
 ### Figures
 

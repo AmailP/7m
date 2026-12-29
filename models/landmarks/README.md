@@ -3,7 +3,7 @@
 Models of what stands at a place of its own: buildings that are in a scene once, a canopy, and a table that stands many
 times. Each has a folder with its build script, its README with the source of every figure, and its `built.txt`.
 `models/build.sh KEY` builds one with Blender, without a starting file, into the part of `assets/overrides/` it belongs to:
-`open/models/` for the four buildings sized on a survey, `ours/models/` for the open canopy and the table.
+`open/models/` for what is sized on a survey or a public map, `ours/models/` for our own work (`- Group: ours` in its README).
 [One table](../README.md#placed-models) has every placed model with its folder, its licence group and its sources.
 The game's reader (`crates/m7-app/src/landmark_models.rs`) takes every one of them, and the game draws them,
 solid, where a set of scene bricks has them. From far away nothing is drawn of them yet.
@@ -62,6 +62,6 @@ Neither the survey nor any photo is in the repository. The licence and the credi
 python3 models/landmarks/compare.py LIDAR_DIR            # all; or name the keys
 ```
 
-It is for the three buildings of the coast, whose survey it reads. It lays each model over the survey's cells and prints
+It is for the landmarks of the coast that are sized on that survey (`PLACES`). It lays each model over the survey's cells and prints
 how far the heights and the outline differ. Most heights were read in the same survey, so it shows a faithful reading,
 not an independent check. It needs numpy and GDAL's Python module, and only reads the survey.
