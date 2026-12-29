@@ -123,10 +123,15 @@ fn less<'a>(s: &Solid, others: impl Iterator<Item = (usize, &'a Solid)>) -> Vec<
     left
 }
 
-/// Whether a shape is no thicker than the line of one side: four such lines round it would be hit
-/// up to three times as wide as it is drawn.
+/// The thickness up to which a shape is one line along its middle and not a side a face [m]. (Our choice: under
+/// 0.2 m, two lines' reach, four lines round a post would be hit up to three times as wide as it is drawn. At
+/// 0.4 m the faces are still where they are drawn, and what is lost is the corners, rounded by 0.08 m at the most;
+/// a side a face lies 0.1 m proud. And small things stand in numbers: with four lines a stool, a car among eight
+/// tables of four stools cost a step of the physics 372 us for 18, on 29 December 2026.)
+const THIN: f64 = 0.4;
+
 fn thin(s: &Solid) -> bool {
-    s.middle().0 <= 2.0 * SIDE + SAME
+    s.middle().0 <= THIN + SAME
 }
 
 /// What is hit of a thin shape: a line along its middle, or a point (its two ends one), with how far
@@ -170,7 +175,7 @@ fn along(solids: &[Solid], i: usize) -> Vec<Bar> {
 }
 
 /// What a car hits of it: the sides of its shapes that are the part's outside (`outside`), as a
-/// building's sides are taken, so 0.1 m proud of what is drawn; a shape no thicker than 0.2 m as one
+/// building's sides are taken, so 0.1 m proud of what is drawn; a shape no thicker than 0.4 m as one
 /// line of its own thickness (`along`). Heights are from the shape's foot there to its top.
 ///
 /// Those that lie under the ground where the part stands are dropped there (`over_ground`).
@@ -500,7 +505,13 @@ pub(crate) mod tests {
             assert_eq!(heights(&hit, ends[0], ends[1]), [[0.0, 3.0]], "{hit:?}");
             assert!(hit.len() == 1 && (hit[0].2 - ends[0][0]).abs() < 1e-9);
         }
-        let pier = block([0.0, 0.25], [0.0, 0.25]);
+        // A stool is a post too, as thick as it is; a pier of 45 cm has its four sides.
+        let stool = block([0.0, 0.34], [0.0, 0.34]);
+        let [(a, b, r, _)] = lines(&of_shapes(&[(&stool, 0.0, 0.45)]))[..] else {
+            panic!("not one post")
+        };
+        assert!(a == b && one(a, [0.17, 0.17]) && (r - 0.17).abs() < 1e-9);
+        let pier = block([0.0, 0.45], [0.0, 0.45]);
         assert_eq!(lines(&of_shapes(&[(&pier, 0.0, 3.0)])).len(), 4);
     }
 

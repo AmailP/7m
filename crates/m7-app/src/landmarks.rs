@@ -529,9 +529,9 @@ pub(crate) mod tests {
         }
         let of = |key: &str| count.get(key).copied().unwrap_or_default();
         assert_eq!((count.len(), of("arco-castle").0), (6, 5));
-        // A table is its top and four stools, each a box; the posts of the restaurant and the canopy are thinner than a
-        // wall's line is thick, and are points as thick as they are drawn.
-        assert_eq!(of("table"), (8, 160, 0));
+        // A table is its top, a box, and four stools, each a post as the restaurant's and the canopy's are: as thick as
+        // they are drawn.
+        assert_eq!(of("table"), (8, 64, 32));
         assert_eq!((of("lampare-restaurant").2, of("open-canopy").2), (5, 8));
     }
 

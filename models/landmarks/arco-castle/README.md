@@ -124,7 +124,7 @@ and a top.
 The shapes have 244 sides, and a car's obstacles are 209 of them in number: where two shapes of a part
 share a side, or one is built into the other, the side is no obstacle over the heights both have. What
 stands under the other's foot or over its top is still one, and most neighbouring stretches differ in
-both. All shapes are thicker than 20 cm, so none is taken as a single line, and a car meets each 10 cm
+both. All shapes are thicker than 40 cm, so none is taken as a single line, and a car meets each 10 cm
 outside its drawn face, as it does a house's.
 
 The build stops at a part without a solid shape and at an outline that is not convex. A test holds

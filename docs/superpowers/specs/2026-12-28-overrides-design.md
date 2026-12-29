@@ -206,7 +206,7 @@ properties `m7_*`):
   never drawn. Each is an upright convex prism: the game
   takes its outline seen from above, its foot and its top, as it takes a building's (my call). One less
   than 10 cm tall is refused. A part's solid shapes are placed with the part. A side that lies inside
-  another shape of the part is no obstacle, over the heights that shape has; a shape 20 cm thick or
+  another shape of the part is no obstacle, over the heights that shape has; a shape 40 cm thick or
   less is one line of its own thickness, so that a post is hit no wider than it is drawn. Owed
   by stage 2's second part: what the obstacles cost a step of the physics; a scripted car scraped
   along the long wall and along the ring; and the pieces of sides that lie under the ground, dropped.

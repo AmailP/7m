@@ -115,9 +115,9 @@ struct Model {
 }
 
 /// How long a file is asked for that an address does not answer for, each time a brick needs it, before the run
-/// goes on without it [s]. (Our choice: a brick waits so long for a landmark, and no longer: the ground matters
-/// more. The store asks for the brick again after 2, 5, 10 and 30 s.)
-const PATIENCE: Duration = Duration::from_secs(20);
+/// goes on without it [s]. (Our choice: the ground matters more than what stands on it. The store asks for a
+/// brick again 2, 7, 17 and 47 s after its first failure, so with this it is there without the landmark after 17.)
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What the text files of a set say of its places. They alone are read when the set is opened: over an
 /// address each file is a request, and a car may never come near most places. A place's model is read
