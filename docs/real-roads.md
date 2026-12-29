@@ -335,7 +335,9 @@ the drawing). The baker knows nothing of the other map, so what is in use is cho
 (`crates/m7-scene/src/join/houses.rs`), by one rule everywhere: an S2 cell of level 14, some 570 m a side, in which
 OpenStreetMap has no house takes the open ones; every other cell keeps OpenStreetMap's, also where its only houses went for a landmark
 of ours. An open house that a landmark stands on is left out, and so is one that a house of the next cell
-stands on. The streets are then laid out between the houses in use, whichever they are.
+stands on. The streets are then laid out between the houses in use, whichever they are. An open house that still
+reaches more than 0.15 m onto the paving is cut at its edge or, where the street ends or goes into a tunnel or onto a
+bridge, across that end, whichever leaves more. It is left out when less than 12 m² is left or when sixteen cuts do not free it.
 
 The rule is a value the join is given: `join::Base::with_houses` asks a function whose houses each cell of level 14 has (`Source`: the
 common rule, the map's, or the open ones), and `Base::new` gives it the common rule. No file says otherwise today. A file of

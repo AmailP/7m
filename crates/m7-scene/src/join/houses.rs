@@ -8,9 +8,12 @@
 //! **Beside what stands there of ours** ([`left_open`]) the open houses of a brick are thinned before that, as the map is
 //! ([`super::without`]), so that every join is given the same ones.
 
-use super::laid::{meet, Boxes};
-use super::plan::{bounds, inside, metres, P2};
+use super::laid::{meet, Boxes, Laid};
+use super::meets::Metre;
+use super::plan::{bounds, dist, inside, metres, split, P2};
 use super::round::{Maps, Rim};
+use super::things::area;
+use crate::world::grow;
 use m7_cells::s2cell::Cell;
 use m7_open_format::{Ground, House};
 use m7_osm_format::{key, middle, Brick, Line, Tags};
@@ -34,6 +37,11 @@ pub enum Source {
 
 /// The bit of an open house's number; the map's numbers are far below it.
 const OPEN: u64 = 1 << 63;
+/// A house stands on the paving when it reaches this far in [m] (chosen: less is within what an outline is good to).
+const IN: f64 = 0.15;
+/// The least that is left of a house cut at a road [m²] (chosen: less is a shed).
+const LEAST: f64 = 12.0;
+
 /// Whether a house is one of the open ground's.
 pub fn is_open(h: &Line) -> bool {
     h.id & OPEN != 0
@@ -125,4 +133,152 @@ fn overlap(a: &[P2], b: &[P2]) -> bool {
     let of_b = edges(b);
     let cross = |(p, q): (P2, P2), (r, s): (P2, P2)| side(p, q, r) * side(p, q, s) < 0.0 && side(r, s, p) * side(r, s, q) < 0.0;
     meet(bounds(a), bounds(b)) && (inside(a, b[0]) || inside(b, a[0]) || edges(a).iter().any(|e| of_b.iter().any(|g| cross(*e, *g))))
+}
+
+/// The part of an outline past the line through `o` across `n`, on the side `n` points to.
+fn past(ring: &[P2], o: P2, n: P2) -> Vec<P2> {
+    let up = |p: P2| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1];
+    let mut out = Vec::new();
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (u, v) = (up(a), up(b));
+        if u >= 0.0 {
+            out.push(a);
+        }
+        if (u >= 0.0) != (v >= 0.0) {
+            out.push([0, 1].map(|d| a[d] + u / (u - v) * (b[d] - a[d])));
+        }
+    }
+    out
+}
+
+/// The paving of the roads laid out round a brick, by place.
+struct Paving<'r> {
+    roads: &'r [Laid],
+    /// Road and the first of two points, on the ground.
+    metres: Vec<(usize, usize)>,
+    /// Of each road, where it leaves the ground (a tunnel's mouth, a bridge's end), and the way on from there.
+    mouths: Vec<Vec<(P2, P2)>>,
+    near: Boxes,
+}
+
+impl Paving<'_> {
+    fn new(roads: &[Laid]) -> Paving<'_> {
+        let mut out = Paving { roads, metres: Vec::new(), mouths: roads.iter().map(mouths).collect(), near: Boxes::new(16.0) };
+        for (n, r) in roads.iter().enumerate() {
+            for i in (0..r.pts.len() - 1).filter(|i| !(r.off_ground[*i] && r.off_ground[*i + 1])) {
+                out.near.add(out.metres.len(), grow(bounds(&r.pts[i..i + 2]), r.widest(i).max(r.widest(i + 1))));
+                out.metres.push((n, i));
+            }
+        }
+        out
+    }
+
+    /// The roads on whose paving `p` lies: road, point, how far in from its edge [m], and the way out over it.
+    fn on(&self, p: P2) -> impl Iterator<Item = (usize, usize, f64, P2)> + '_ {
+        self.near.find(bounds([&p])).into_iter().filter_map(move |m| {
+            let (n, i) = self.metres[m];
+            let r = &self.roads[n];
+            let metre = Metre::of(r, i);
+            let (along, (off, out)) = (metre.along(p), metre.from(p));
+            (off < 0.0 && !(along < 0.0 && past_the_ground(r, i, -1, p) || along > metre.l && past_the_ground(r, i + 1, 1, p))).then_some((n, i, -off, out))
+        })
+    }
+
+    /// Where a road's paving on the ground ends straight across it, and the way out over that end: where nothing comes
+    /// after it, and at its [`Paving::mouths`].
+    fn ends(&self, n: usize) -> impl Iterator<Item = (P2, P2)> + '_ {
+        let r = &self.roads[n];
+        let k = r.pts.len() - 1;
+        let of = [(r.pts[0], r.pts[1]), (r.pts[k], r.pts[k - 1])];
+        (0..2).filter(move |e| r.ends()[*e] && !r.meets[*e] && !self.on(of[*e].0).any(|q| q.0 != n)).map(move |e| {
+            let (d, l) = (less(of[e].0, of[e].1), dist(of[e].0, of[e].1).max(f64::MIN_POSITIVE));
+            (of[e].0, d.map(|v| v / l))
+        }).chain(self.mouths[n].iter().copied())
+    }
+}
+
+/// See [`Paving::mouths`].
+fn mouths(r: &Laid) -> Vec<(P2, P2)> {
+    let of = |on: usize, off: usize| (!r.off_ground[on] && r.off_ground[off]).then(|| {
+        let l = dist(r.pts[on], r.pts[off]).max(f64::MIN_POSITIVE);
+        (r.pts[off], less(r.pts[off], r.pts[on]).map(|v| v / l))
+    });
+    (1..r.pts.len()).flat_map(|i| [of(i - 1, i), of(i, i - 1)]).flatten().collect()
+}
+
+/// Whether `p`, near point `i` of a road and past it in direction `by`, lies past a tunnel's mouth or the end of a bridge
+/// there: the road's paving on the ground ends straight across it.
+fn past_the_ground(r: &Laid, i: usize, by: isize, p: P2) -> bool {
+    let next = |j: usize| j.checked_add_signed(by).filter(|j| *j < r.pts.len());
+    let near = |j: &usize| dist(r.pts[*j], r.pts[i]) <= r.widest(i);
+    let Some(end) = std::iter::successors(Some(i), |j| next(*j)).take_while(near).find(|j| r.off_ground[*j]) else { return false };
+    let before = end.checked_add_signed(-by).unwrap();
+    dot(less(p, r.pts[end]), less(r.pts[end], r.pts[before])) > 0.0
+}
+
+fn less(a: P2, b: P2) -> P2 {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn dot(a: P2, b: P2) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+/// Cuts the open houses of a map along the edges of the paving they reach onto: along the road or, where it ends at
+/// the house or goes into a tunnel or onto a bridge there, across its end, whichever leaves more. One of which too
+/// little is left goes. (The streets have made room for them before, as for the map's; the two sources differ by a
+/// metre or two.) `roads` are those laid out round the brick, not only what it holds of them: a long house at the line
+/// is cut alike in both bricks.
+pub fn off_the_paving(map: &mut Brick, roads: &[Laid]) {
+    if map.houses.iter().any(is_open) {
+        let paving = Paving::new(roads);
+        map.houses.retain_mut(|h| !is_open(h) || cut(h, &paving));
+    }
+}
+
+/// A place this near a line is on it: outlines are whole centimetres [m].
+const SAME: f64 = 0.01;
+
+/// Whether enough of a house is left.
+fn cut(h: &mut Line, paving: &Paving) -> bool {
+    let mut ring = metres(&h.pts);
+    if paving.near.find(bounds(&ring)).is_empty() {
+        return true;
+    }
+    // (a bend takes a cut for every few metres of it)
+    for turn in 0..16 {
+        // (of two as deep, the same one in every brick)
+        let mut most = (IN, (0, 0), None);
+        for p in split(&[&ring[..], &ring[..1]].concat(), 0.5) {
+            for (n, i, side, out) in paving.on(p) {
+                let r = &paving.roads[n];
+                // (an end farther off than that has no part in how deep `p` lies)
+                let ends = paving.ends(n).filter(|e| dist(p, e.0) <= 2.0 * r.widest(i));
+                let deep = ends.map(|(o, out)| -dot(less(p, o), out)).filter(|d| *d >= 0.0).fold(side, f64::min);
+                let by = (r.key, r.first + i);
+                if deep > most.0 || deep == most.0 && by > most.1 {
+                    most = (deep, by, Some((n, i, p, side, out)));
+                }
+            }
+        }
+        let Some((n, i, p, side, out)) = most.2 else {
+            if turn > 0 {
+                h.pts = ring.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect();
+            }
+            return true;
+        };
+        let r = &paving.roads[n];
+        let wide = r.half[0][i] + r.half[1][i];
+        let edges = [([0, 1].map(|d| p[d] + side * out[d]), out), ([0, 1].map(|d| p[d] - (wide - side) * out[d]), out.map(|v| -v))];
+        // (an end counts where it lies at the house and the cut takes the place that is on the paving: not again where
+        // the wall it made stands)
+        let at = grow(bounds(&ring), r.widest(i));
+        let over = paving.ends(n).filter(|(o, out)| meet(bounds([o]), at) && dot(less(p, *o), *out) < -SAME);
+        ring = edges.into_iter().chain(over).map(|(o, out)| past(&ring, o, out)).max_by(|a, b| area(a).total_cmp(&area(b))).unwrap();
+        if ring.len() < 3 || area(&ring) < LEAST {
+            return false;
+        }
+    }
+    false
 }

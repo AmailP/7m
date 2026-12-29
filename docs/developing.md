@@ -242,6 +242,9 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
   lakes (`every_lake_has_one_level_in_the_bricks`) and drives every main road, both ways
   where both are allowed (`main_roads_are_driven_both_ways_without_contact`; `M7_TILES=TOKEN,...` for some bricks).
+  `houses_on_the_paving_are_listed` of the same tests prints each brick's count of houses, its metres of retaining wall and the houses that
+  reach more than 0.15 m onto the paving (add `--exact --nocapture`). `M7_HOUSES=map` or `open` gives all these tests the map's houses
+  or the open ones everywhere, in place of the common rule.
   `what_the_map_does_not_have_is_listed` of the same tests writes to the file `$M7_UNMAPPED` what the
   lidar shows in the towns and the map does not have, a line each: latitude and longitude, area,
   height, and how even its surface is (a roof's is). In the game trees stand there.

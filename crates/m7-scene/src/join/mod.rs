@@ -234,9 +234,10 @@ impl Base {
         // (from here on a house is a house, whichever folder it is of)
         let maps = houses::in_use(c, r.maps, r.ground, r.rims, &r.past, source);
         let maps: Vec<(Cell, &Brick)> = maps.iter().map(|m| (m.0, &*m.1)).collect();
-        let map = round::map(c, &maps);
+        let mut map = round::map(c, &maps);
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
         let plan = Plan::new(c, &maps, r.bricks);
+        houses::off_the_paving(&mut map, &plan.roads);
         // (the main roads first: the terrain lets a road's bank lie on those after it)
         let mut laid: Vec<_> = held(&plan.roads, &near);
         laid.sort_by_key(|r| r.class);

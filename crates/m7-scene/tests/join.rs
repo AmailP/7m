@@ -2593,6 +2593,107 @@ fn an_open_house_is_as_high_as_its_middle() {
     assert!((told.height + 0.5 * told.roof_h - 8.0).abs() < 0.01, "{told:?}");
 }
 
+/// An open house drawn over a road keeps the larger part beside it, one on the road goes, and one over a tunnel stays
+/// whole, right up to both its mouths; one that reaches out of a mouth is cut across it, one before
+/// it along the road.
+#[test]
+fn an_open_house_stands_off_the_paving() {
+    let m = middle(cell());
+    let houses = vec![open_house([100.0, -8.0, 116.0, 20.0], 6.0), open_house([200.0, -2.0, 204.0, 2.0], 6.0), open_house([300.0, 30.0, 316.0, 40.0], 6.0)];
+    let g = Ground { houses, ..ground(cell(), |_| Some(5.0), |_| 0.0, |_| None) };
+    let s = joined(&Brick { roads: vec![road(m, 400)], ..Default::default() }, &g);
+    assert_eq!(s.buildings.len(), 2, "{:?}", corners(&s));
+    for b in &s.buildings {
+        for p in &b.pts {
+            let (off, half, _) = from_line(&s.roads[0].samples, *p);
+            assert!(off > half - 0.16, "{off:.2} m from the line of a road {half:.2} m wide");
+        }
+    }
+    let far = |b: &m7_scene::format::Building| b.pts.iter().map(|p| p[1] - m[1]).fold(f64::MIN, f64::max);
+    assert!(s.buildings.iter().any(|b| (far(b) - 20.0).abs() < 0.1), "the larger part");
+
+    let mut r = road(m, 400);
+    let way = r.ways[0].clone();
+    r.ways = vec![way.clone(), Stretch { from: 5, tags: tags(&[(key::WIDTH, 600), (key::OVER, over::TUNNEL)]), ..way.clone() }, Stretch { from: 15, ..way }];
+    let hill = |p: P2| if (m[0] + 102.0..m[0] + 298.0).contains(&p[0]) { 30.0 } else { 10.0 };
+    let g = Ground { houses: vec![open_house([101.0, -5.0, 121.0, 1.0], 6.0), open_house([190.0, -5.0, 210.0, 1.0], 6.0), open_house([279.0, -5.0, 300.6, 1.0], 6.0), open_house([301.0, -8.0, 307.0, 1.0], 6.0)], ..ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None) };
+    let s = joined(&Brick { roads: vec![r], ..Default::default() }, &g);
+    assert_eq!(corners(&s), [[101, -5], [190, -5], [279, -5], [301, -8]]);
+    // (0.6 m of the third reach out of the mouth; the middle line is on whole centimetres)
+    let end = |x: f64| s.buildings.iter().find(|b| b.pts.iter().any(|p| (p[0] - m[0] - x).abs() < 0.1)).map(far).unwrap();
+    assert!([101.0, 190.0, 300.0].iter().all(|x| (end(*x) - 1.0).abs() < 0.02), "whole over the tunnel");
+    assert!(end(301.0) < -2.8, "cut before the mouth: {:.2}", end(301.0));
+}
+
+/// A street that ends just inside a house's wall takes the strip it reaches, not all that lies beside its line; the wing
+/// of a house that no road touches stays.
+#[test]
+fn a_street_that_ends_at_an_open_house_takes_its_end_alone() {
+    let m = middle(cell());
+    let at = |x: f64, z: f64| [m[0] + x, m[1] + z].map(|v| (v * 100.0).round() as i32);
+    let street = through(3, &(0..=20).map(|i| [m[0] + 5.0 * i as f64, m[1]]).collect::<Vec<_>>());
+    let area = |pts: &[P2]| 0.5 * (0..pts.len()).map(|i| (pts[i], pts[(i + 1) % pts.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs();
+    let of = |house: House| {
+        let g = Ground { houses: vec![house], ..ground(cell(), |_| Some(5.0), |_| 0.0, |_| None) };
+        let s = joined(&Brick { roads: vec![street.clone()], ..Default::default() }, &g);
+        area(&s.buildings[0].pts)
+    };
+    let left = of(open_house([99.4, -6.0, 111.4, 6.0], 6.0));
+    assert!((135.0..139.0).contains(&left), "{left:.0} m² of 144");
+    // (an L, its foot at the end of the street, its long wing beyond it to the north)
+    let l = [at(99.4, -4.0), at(99.4, 4.0), at(120.0, 4.0), at(120.0, -30.0), at(110.0, -30.0), at(110.0, -4.0)];
+    let left = of(House { up: 60, outline: l.to_vec() });
+    assert!((418.0..422.0).contains(&left), "{left:.0} m² of 425");
+}
+
+/// Open houses at the line between two bricks: one across it, one the map's house beyond it stands on, and a long one a
+/// road touches farther from the line than a brick holds. Both bricks have the same.
+#[test]
+fn an_open_house_at_the_line_is_the_same_in_both_bricks() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let f = frame_of(a);
+    let house = |b: [f64; 4]| House { up: 60, outline: ring([x + b[0], z + b[1]], [x + b[2], z + b[3]]) };
+    // (the map's house has its middle in the next place, the open one beside it reaches onto it)
+    let mapped = Line { id: 1, tags: tags(&[(key::HEIGHT, 700)]), pts: house([2.0, 60.0, 22.0, 70.0]).outline, ..Default::default() };
+    let map = Brick { roads: vec![road([x - 300.0, z - 5.0], 200)], houses: vec![mapped], ..Default::default() };
+    let parts = shared(&[a, other], &map);
+    let maps = [(a, &parts[0]), (other, &parts[1])];
+    // (the long one: 40 m of it within the margin, on the road at its far end)
+    // (the next place beyond the line, where the map has none)
+    let place = |p: P2| f.cell(p[0], p[1], 14);
+    let next = (100..1500).map(|d| {
+        let z = z + d as f64;
+        let x = (-200..200).map(|d| x + d as f64).find(|x| f.cell(*x, z, 11) == other).unwrap();
+        [x + 10.0, z]
+    });
+    let next = next.clone().find(|p| place(*p) != place([x + 12.0, z + 65.0]) && f.cell(p[0], p[1], 11) == other && f.cell(p[0] + 7.0, p[1] + 5.0, 11) == other && place(*p) == place([p[0] + 14.0, p[1] + 10.0])).unwrap();
+    let next = [next[0] - x, next[1] - z, next[0] - x + 14.0, next[1] - z + 10.0];
+    let all = [next, [-30.0, 0.0, -16.0, 10.0], [-8.0, 0.0, 6.0, 10.0], [-10.0, 60.0, 4.0, 70.0], [-124.0, -8.0, -24.0, 24.0]].map(house);
+    let of = |h: &House| { let p = m7_osm_format::middle(&h.outline).map(|v| v as f64 / 100.0); f.cell(p[0], p[1], 11) };
+    let grounds = [a, other].map(|c| Ground { houses: all.iter().filter(|h| of(h) == c).cloned().collect(), ..ground(c, |_| Some(5.0), |_| 0.0, |_| None) });
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
+    let edges = [base(0).edge(), base(1).edge()];
+    let [one, two] = [0, 1].map(|n| {
+        let b = base(n);
+        let inner = b.inner();
+        let mut v = b.scene(inner, &[&edges[0], &edges[1]]).buildings;
+        v.sort_by(|a, b| a.pts[0][0].total_cmp(&b.pts[0][0]).then(a.pts[0][1].total_cmp(&b.pts[0][1])));
+        v
+    });
+    let least = |b: &m7_scene::format::Building, d: usize| b.pts.iter().map(|p| p[d] - [x, z][d]).fold(f64::MAX, f64::min);
+    let there = |b: [f64; 4]| one.iter().filter(|h| (least(h, 0) - b[0]).abs() < 0.02 && (least(h, 1) - b[1]).abs() < 0.02).count();
+    // (the map's own and all the open ones but the one it stands on; the long one off the road)
+    assert_eq!((one.len(), there(next), there([2.0, 60.0, 0.0, 0.0]), there([-10.0, 60.0, 0.0, 0.0])), (5, 1, 1, 0));
+    let long = |b: &m7_scene::format::Building| (least(b, 0) + 124.0).abs() < 0.02;
+    let cut = one.iter().find(|b| long(b)).unwrap();
+    assert!((-2.0..0.0).contains(&least(cut, 1)), "{cut:?}");
+    // (a house is seated by the roads a brick holds: one that reaches past them agrees in its outline alone)
+    let of = |v: &[m7_scene::format::Building]| v.iter().map(|b| if long(b) { format!("{:?}", b.pts) } else { format!("{b:?}") }).collect::<Vec<_>>();
+    assert_eq!(of(&one), of(&two));
+}
+
 /// Two roads at two heights with a bank between them, an open house beside the upper one: it stands at that one's level,
 /// and the bank stays as it is without the house.
 #[test]

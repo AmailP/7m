@@ -34,7 +34,7 @@ const STOREY: f64 = 3.0;
 /// A house of a tight row has four storeys at most: what stands higher is a block or a church, drawn whole [m].
 const IN_ROWS: f64 = 4.0 * STOREY + 0.5;
 
-fn area(p: &[P2]) -> f64 {
+pub fn area(p: &[P2]) -> f64 {
     0.5 * (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs()
 }
 
