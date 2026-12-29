@@ -25,7 +25,7 @@ flowchart LR
     sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: the parking lot with its practice areas,<br/>and the world, real roads), with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
     rel["GitHub releases<br/><i>the scene pack, listed in<br/>packaging/bricks.txt</i>"]
-    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), orthophotos</i>"]
+    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), a technical map's houses, orthophotos</i>"]
 
     driver -- "drives, runs against the clock,<br/>tunes setups, leaves notes" --> sim
     ai -- "setup commands (through m7-mcp)" --> sim
@@ -47,6 +47,7 @@ and `m7-open`), and the libraries under them. Dependencies go one way, game → 
 
 ```
 LiDAR -----------------\
+Houses' outlines (CC) --\
                         >--> CC Baker ----> open/ (CC)  --\
 Overrides of the lidar-/                                   >--> V12 Bricks --> Scene Packager --> ScenePacks
 Overrides of the map --\                                  /         \                                  /
@@ -54,7 +55,7 @@ Overrides of the map --\                                  /         \           
 OSM -------------------/
 ```
 
-The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar. What we measured or drew
+The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar and the outlines of houses of open technical maps. What we measured or drew
 ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
@@ -67,7 +68,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | Folder | What is in it | Written by | Licence |
 | --- | --- | --- | --- |
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
-| `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
+| `open/` | the measured ground, what stands on it and open technical maps' houses | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
 | `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws every kind of tree, ten, from its model, and the landmarks, which a car hits too | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
@@ -98,11 +99,12 @@ the join (`m7_scene::join`), in this order for one brick:
 
 | Module | From | Makes |
 | --- | --- | --- |
+| `houses` | both folders, of the brick and of those beside it | the houses in use: the map's, or the open technical map's where a cell of level 14 has none of the map's; every later step takes them as the map's. Once the streets are laid out, an open house is cut along the edge of the paving it reaches onto |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |
+| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between, nor, for an open house, across its street; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
@@ -134,7 +136,7 @@ flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
     rawosm[("sources/osm/<br/><i>the map's files,<br/>not in git</i>")]
-    rawopen[("sources/open/<br/><i>elevation files,<br/>not in git</i>")]
+    rawopen[("sources/open/<br/><i>elevation files and<br/>outlines of houses,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
@@ -469,7 +471,8 @@ Points that hold the design together:
   one level-5 cell. For a brick, `world_folders` first takes out of the map what `osm/<place>.json` names
   (`m7_scene::taken`, `join::without`) where a solid shape stands within 20 m of it and the landmark nearest to it did not fail, so houses, walls, roads' edges and trees are laid out
   as if it had never been there, and alike in the bricks beside it; the join then keeps the shapes' outlines and the place's `plan` clear of trees
-  (`Records::clear`). `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
+  (`Records::clear`). A house of an open technical map that a landmark stands on is left out of the ground the same way (`Region::shapes`,
+  `join::left_open`), and a place whose every house of the map went takes no open ones instead. `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
   `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws each part as
   an entity while the chunk under its foot is shown: not in the bricks' pictures, which keep one normal a triangle. The two parts of the folder never name each
   other: what goes for which landmark is worked out from where they lie ([the plan](superpowers/plans/2026-12-29-landmarks-in-the-world.md)).

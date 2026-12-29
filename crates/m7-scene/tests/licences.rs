@@ -44,6 +44,18 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
         true,
     ),
     (
+        "The outlines of houses in `open/`, on the coast:",
+        &[
+            "Regione Siciliana - SITR",
+            "Carta Tecnica Regionale 1:10.000, 2012-2013",
+            "CC BY 4.0",
+            "https://www.sitr.regione.sicilia.it",
+            "Modified:",
+        ],
+        false,
+        true,
+    ),
+    (
         "The ground far round and in the holes of the lidar:",
         &[
             "produced using Copernicus WorldDEM-30",

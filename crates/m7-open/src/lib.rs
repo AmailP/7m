@@ -3,7 +3,7 @@
 //!
 //! **Nothing of the map can come in.** The baker reads one input folder through one door
 //! ([`m7_inputs::Inputs`]), which stops on a file that is not on the reviewed list, whose source
-//! is under a licence it does not take or whose content is no heights ([`TAKES`]); its crate depends on no reader or format of the map
+//! is under a licence it does not take or whose content is not what its folder holds ([`TAKES`]); its crate depends on no reader or format of the map
 //! (`outside.rs`, `crates/m7-cells/tests/walls.rs`). What needs a line of the map is the game's.
 //!
 //! - **It knows no source.** Which there are, under which licence, and what each folder holds is
@@ -15,7 +15,8 @@
 //!   the map. A small hole in the ground is closed from the ground round it (`holes.rs`) before
 //!   anything else is made; a wide one is left a hole.
 //! - **What stands on the ground**, its tops and its flat parts are the surface model over the ground
-//!   (`canopy.rs`); terrace walls are the ground's own steps (`steps.rs`).
+//!   (`canopy.rs`); terrace walls are the ground's own steps (`steps.rs`). Houses are the outlines of an open technical
+//!   map (`houses.rs`), all it has: whether a place shows them is the game's to say, since that takes the map.
 //! - **Which bricks**: those with a height in their cell, or of them the ones asked for: a brick is
 //!   the same bytes either way. A cell of the far ground is there when its box meets a
 //!   brick's, grown by [`REACH`].
@@ -29,6 +30,7 @@ mod canopy;
 mod coarse;
 mod heights;
 mod holes;
+mod houses;
 mod lidar;
 mod mosaic;
 mod nodes;
@@ -52,14 +54,14 @@ use rules::Rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// What this baker takes: heights as GeoTIFFs, under a licence that asks for the credit alone. A
-/// folder of it holds the ground of a region, what stands on it as seen from above, or the coarse
+/// What this baker takes: heights as GeoTIFFs and outlines as text, under a licence that asks for the credit alone. A
+/// folder of it holds the ground of a region, what stands on it as seen from above, its houses, or the coarse
 /// model: ground seen from far, and posts in the lidar's holes. A source's name is the same in its
 /// description, in the input folder's list and in the bricks, and its credit goes out in the licence.
 pub const TAKES: Takes = Takes {
     licences: &["CC BY 4.0", "Copernicus DEM licence"],
-    roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff)],
-    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5], heights::KEYS[6]],
+    roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff), ("outlines", Form::Outlines)],
+    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5], heights::KEYS[6], houses::CODES],
 };
 /// How far round a brick the coarse model's far ground goes [m] (as far as the game's far
 /// view reaches past a region).
@@ -336,6 +338,8 @@ pub struct Compiled {
     pub empty: Vec<Cell>,
     /// A line for each rule that is about nothing in the bricks made.
     pub idle: Vec<String>,
+    /// How many houses the bricks made have, and how many outlines were left out: nothing stands in them.
+    pub houses: [usize; 2],
 }
 
 /// The baker's input folder, every file of it checked: [`m7_inputs::Inputs`] of what it
@@ -394,6 +398,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     }
     let (mut near, mut far): (BTreeMap<Cell, [Object; 2]>, BTreeMap<Cell, (u32, Nodes)>) = Default::default();
     let mut without = BTreeSet::new();
+    let mut count = [0; 2];
     // (of each area of the rules, whether it has measured ground, and something that stands on it)
     let mut met = vec![[false; 2]; sources.1.areas.len()];
     for group in groups(&regions) {
@@ -409,6 +414,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
         }
         let coarse = sources.coarse(&mine)?;
         let coarses = coarse.source.map_or(0, bit);
+        let drawn = houses::read(sources, &mine)?;
         // (a level-5 cell's side is 200 km and more: a corner of one that pokes into a window
         // reaches the outline of the window grown a little, or its middle lies in the window)
         let frames: BTreeSet<Cell> = mine.iter().flat_map(|r| [0.0, 2500.0, 5000.0].map(|by| outline(r, by))).flatten().map(|ll| Cell::of_latlon(ll[0], ll[1], FRAME_LEVEL)).collect();
@@ -436,8 +442,10 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                 let posts = posts_round(&f, c, &m, &coarse);
                 let mut steps: Vec<Step> = steps.iter().flat_map(|s| cut_step(s, &cut)).collect();
                 steps.sort();
+                let (houses, whose, gone) = houses::of_brick(&drawn, &f, c, &m);
+                count = [count[0] + houses.len(), count[1] + gone];
                 // (the coarse model is one of a brick's sources where posts of it stand in the brick)
-                let from = steps.iter().fold(m.of_nodes(&nodes, 1), |of, s| of | m.of_step(s)) | if posts.is_empty() { 0 } else { coarses };
+                let from = whose | steps.iter().fold(m.of_nodes(&nodes, 1), |of, s| of | m.of_step(s)) | if posts.is_empty() { 0 } else { coarses };
                 let mut tops = tops.remove(&c).unwrap_or_default();
                 tops.sort();
                 let every = (FAR_NODE / NODE) as i64;
@@ -453,7 +461,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                         areas.push(part);
                     }
                 }
-                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps, areas }.object(c), wide.object(c)]);
+                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps, areas, houses }.object(c), wide.object(c)]);
                 let b = f.bbox(c);
                 round.extend(f.cells_meeting([b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
             }
@@ -492,17 +500,18 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     };
     let mut idle: Vec<String> = sources.1.areas.iter().zip(&met).filter_map(nothing).collect();
     idle.extend(sources.1.platforms.iter().zip(&stood).filter(|(_, stood)| !**stood).map(|(p, _)| format!("{}: in none of the bricks baked here", p.label)));
-    Ok(Compiled { objects, without, empty, idle })
+    Ok(Compiled { objects, without, empty, idle, houses: count })
 }
 
 /// What [`write`] wrote.
 pub struct Written {
     pub objects: usize,
     pub bytes: usize,
-    /// [`Compiled::without`], [`Compiled::empty`] and [`Compiled::idle`].
+    /// [`Compiled::without`], [`Compiled::empty`], [`Compiled::idle`] and [`Compiled::houses`].
     pub without: BTreeSet<[i64; 2]>,
     pub empty: Vec<Cell>,
     pub idle: Vec<String>,
+    pub houses: [usize; 2],
 }
 
 /// Write the folder `open/` under `out`: the ground of these sources as bricks ([`compile`]),
@@ -514,5 +523,5 @@ pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, 
     }
     let made = compile(sources, bricks)?;
     let (objects, bytes) = write_set(&mut made.objects.into_iter(), &sources.0.licence(LICENCE), out)?;
-    Ok(Written { objects, bytes, without: made.without, empty: made.empty, idle: made.idle })
+    Ok(Written { objects, bytes, without: made.without, empty: made.empty, idle: made.idle, houses: made.houses })
 }

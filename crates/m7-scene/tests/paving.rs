@@ -12,8 +12,8 @@ mod solids;
 use m7_cells::s2cell::Cell;
 use m7_open_format::Ground;
 use m7_osm_format::{key, land, way, Brick};
-use m7_scene::format::{prop, wall};
-use m7_scene::join::{self, Base, Piece, Records, Rim};
+use m7_scene::format::{prop, wall, Wall};
+use m7_scene::join::{self, Base, Piece, Records, Rim, Source};
 use m7_scene::{RoadKind, Scene};
 use on_paving::{crossings, standing, Stands, P2};
 use std::sync::Arc;
@@ -57,7 +57,14 @@ impl Bricks {
         let past = join::leans_on(c, &maps).iter().filter_map(|n| self.grounds.get(n).cloned()).collect();
         let rims: Vec<&Rim> = beside.iter().filter_map(|n| self.rims.get(n)).collect();
         let bricks: BTreeSet<Cell> = beside.iter().copied().filter(|n| self.grounds.contains_key(n)).chain([c]).collect();
-        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, clear: &[] }))
+        // (`M7_HOUSES`: the map's houses or the open ones everywhere, in place of the common rule)
+        let source = match std::env::var("M7_HOUSES").as_deref() {
+            Ok("map") => Source::Map,
+            Ok("open") => Source::Open,
+            Ok(other) => panic!("M7_HOUSES={other}: map or open"),
+            Err(_) => Source::Common,
+        };
+        f(Base::with_houses(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, clear: &[] }, &|_| source))
     }
 
     fn scene(&self, c: Cell) -> Scene {
@@ -528,6 +535,36 @@ fn edge(ring: &[P2], p: P2) -> f64 {
         (p[0] - a[0] - t * v[0]).hypot(p[1] - a[1] - t * v[1])
     };
     (0..ring.len()).map(|i| to(ring[i], ring[(i + 1) % ring.len()])).fold(f64::MAX, f64::min)
+}
+
+/// The houses that reach more than 0.15 m onto the paving, for a person to read, with each brick's count of houses
+/// and its metres of wall. (A lane between two old houses may leave none of them room.)
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn houses_on_the_paving_are_listed() {
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let found = each(&b, |c, mut s| {
+        let long = |w: &Wall| w.pts.windows(2).map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1])).sum::<f64>();
+        let walls: f64 = s.walls.iter().filter(|w| w.kind == wall::RETAINING).map(long).sum();
+        // (each house's outline as a wall without thickness)
+        let of = |h: &m7_scene::format::Building| {
+            let pts = [&h.pts[..], &h.pts[..1]].concat();
+            Wall { kind: wall::FREE, thick: 0.0, foot: vec![h.foot; pts.len()], top: vec![h.floor + h.height; pts.len()], pts, behind: None }
+        };
+        s.walls = s.buildings.iter().map(of).collect();
+        s.rails.clear();
+        let mut deep: BTreeMap<usize, (f64, P2)> = BTreeMap::new();
+        for q in standing(&s).into_iter().filter(|q| q.deep > 0.15) {
+            let n = (0..s.buildings.len()).min_by(|a, b| edge(&s.buildings[*a].pts, q.at).total_cmp(&edge(&s.buildings[*b].pts, q.at))).unwrap();
+            let e = deep.entry(n).or_insert((q.deep, q.at));
+            if q.deep > e.0 {
+                *e = (q.deep, q.at);
+            }
+        }
+        let head = format!("{}: {} houses, {} on the paving, {} of them over 1 m, {walls:.0} m of retaining wall", c.token(), s.buildings.len(), deep.len(), deep.values().filter(|d| d.0 > 1.0).count());
+        [head].into_iter().chain(deep.values().map(|(d, at)| format!("  {} {d:.2} m in at {}", c.token(), place(c, *at)))).collect()
+    });
+    println!("{}", found.join("\n"));
 }
 
 /// What the lidar shows in the towns and the map does not have, for a person to read: written to the file

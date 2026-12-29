@@ -256,7 +256,7 @@ Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or th
 (`assets/metadata/`) and what goes over the scene bricks (`assets/overrides/`), but for
 `assets/overrides/osm/`, which is drawn on OpenStreetMap and under the ODbL 1.0
 ([its terms, part by part](assets/overrides/LICENCE.txt)). The scene bricks' map set is offered under the
-ODbL 1.0 and their heights under their sources' licences, with credits to OpenStreetMap contributors, the Italian Ministry of the
-Environment's lidar, the Autonomous Province of Trento's lidar
-and Copernicus: see
+ODbL 1.0 and their open set (heights, and houses of an open technical map) under its sources' licences, with credits to
+OpenStreetMap contributors, the Italian Ministry of the Environment's lidar, the Autonomous Province of Trento's lidar, the Regione
+Siciliana's technical map and Copernicus: see
 [SCENE-LICENCE.md](SCENE-LICENCE.md).

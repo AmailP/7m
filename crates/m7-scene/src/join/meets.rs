@@ -606,11 +606,11 @@ fn rectangle(m: &Meeting, roads: &[Laid]) -> Option<[f64; 4]> {
 }
 
 /// A metre of a road, from one of its points to the next.
-struct Metre {
+pub(super) struct Metre {
     at: P2,
     /// Its direction and length.
     t: P2,
-    l: f64,
+    pub(super) l: f64,
     /// The paved half widths left and right, at its start and at its end.
     half: [[f64; 2]; 2],
     /// Whether the road starts and ends with it.
@@ -618,20 +618,20 @@ struct Metre {
 }
 
 impl Metre {
-    fn of(r: &Laid, i: usize) -> Metre {
+    pub(super) fn of(r: &Laid, i: usize) -> Metre {
         let (a, b) = (r.pts[i], r.pts[i + 1]);
         let l = dist(a, b).max(1e-9);
         Metre { at: a, t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], l, half: [0, 1].map(|k| [r.half[k][i], r.half[k][i + 1]]), ends: [i == 0, i + 2 == r.pts.len()] }
     }
 
-    fn along(&self, p: P2) -> f64 {
+    pub(super) fn along(&self, p: P2) -> f64 {
         (p[0] - self.at[0]) * self.t[0] + (p[1] - self.at[1]) * self.t[1]
     }
 
     /// How far `p` lies from its paved edge (below 0: on it), and the way out over that edge
     /// ([`NO_CORNER`]: no corner is rounded there). Past a road's own end nothing of it is
     /// there: the distance is that to the end's own edge.
-    fn from(&self, p: P2) -> (f64, P2) {
+    pub(super) fn from(&self, p: P2) -> (f64, P2) {
         let (t, l) = (self.t, self.l);
         let along = self.along(p);
         let across = (p[1] - self.at[1]) * t[0] - (p[0] - self.at[0]) * t[1];
