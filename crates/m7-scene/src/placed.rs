@@ -189,7 +189,8 @@ pub struct Look {
 /// longer one is a digit too many.)
 pub const FADE_M: f64 = 40.0;
 pub const FADE_MOST_M: f64 = 2000.0;
-/// The most corners of a look's outline: each place inside its box is held against all of them. (Our choice.)
+/// The most corners of a look's outline. (Our choice: a coast or a ridge followed closely has fewer. What an outline of so many
+/// costs is in docs/design.md; the game counts its corners in 16 bits.)
 const CORNERS: usize = 4096;
 /// The most degrees of latitude or longitude it reaches over: a region has it on a plane that touches the earth in the
 /// region's middle, and from there a corner a quarter of the way round has no place on it. (Our choice, wider than
