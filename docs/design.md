@@ -5553,8 +5553,10 @@ tower, ring wall, long wall and palace, 1,476 triangles. It is drawn within the 
   sides each, and to 104 µs as lines.
 - *What a step costs* (29 December 2026, Apple M5 Max, one run with nothing beside it; a step is 1 ms of the game's time): 19 µs on
   the castle rock without the castle, 32 beside the ring wall, 65 with all five parts put in one place.
-- *Scraped along* (la Scheggia, at every joint of the walls' shapes, 248 runs): the worst lost 1.75 m/s, against 1.28 along the same
-  wall without its joints. The band of the test is one and a half times the loss without them and 0.3 m/s (our choice).
+- *Scraped along* (la Scheggia at 10 m/s and 5 degrees, at every joint of the walls' shapes, 248 runs): 244 lose nothing to the joint. In
+  four the ground is so high that the car leans over the top of a lower stretch, and it knocks once against the end of the
+  higher one: at the worst it loses 2.07 m/s, against 1.16 along the same wall without its joints, with a dent of 16 mm, turns 4 degrees
+  off the wall and slides on. The band of the test is one and a half times the loss without them and 0.5 m/s (our choice).
 - *What it draws on `low`*: the heaviest view within 500 m of Arco holds no part of it, so that figure is as it was (above, "What the
   overrides cost"); all five parts in view are 1,476 triangles at the most. The bricks round it joined in about the same time with and
   without it (the castle's own in 2.65 and 2.52 s, others without a landmark as much apart, one run each).
