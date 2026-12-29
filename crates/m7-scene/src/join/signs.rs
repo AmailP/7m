@@ -213,8 +213,10 @@ impl Signs<'_> {
             if self.roads.standing(me.pts[end], 1.0).any(|(r, i, _)| !self.roads.off_ground[r][i] && !ends_here(r)) {
                 continue;
             }
+            // (a street with no part at hand has its sign in another brick)
+            let Some(street) = self.roads.pieces.iter().position(|p| p.id == me.key) else { continue };
             if town(me.pts[mouth]) && plan.paving(me.pts[end]) > TURN && last > 2 * BACK / 3 {
-                self.stand(me, mouth, me.meets[0], 0..=(last / 2).min(BACK) as i64, prop::NO_EXIT, 0.0);
+                self.stand(me, mouth, me.meets[0], 0..=(last / 2).min(BACK) as i64, prop::NO_EXIT, street as f32);
             }
         }
     }
