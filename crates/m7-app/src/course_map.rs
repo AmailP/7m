@@ -278,13 +278,10 @@ struct Chart {
 
 impl Chart {
     fn of(course: Arc<Resolved>) -> Chart {
-        let key = crate::road_course::PLACE.key;
-        let list = crate::challenge_list::list();
-        let entry = list.iter().find(|e| e.id == key);
         let main = course.main_way();
         Chart {
-            id: key.to_string(),
-            name: entry.map_or(String::new(), |e| e.name.clone()),
+            id: course.place.key().to_string(),
+            name: course.place.label().to_string(),
             drawn: draw::Course::new(&course, &main),
             main,
             course,
@@ -450,6 +447,8 @@ pub struct CourseMap {
     used: BTreeSet<usize>,
     pins: usize,
     ids: u64,
+    /// The words each note had when it was told of over the control channel, by its id.
+    told: std::collections::HashMap<u64, String>,
     /// Files of no note any more, deleted once the set's text does not name them.
     gone: Vec<String>,
     /// Being left: the pictures to be taken again are, and then it closes; and then the game
@@ -507,6 +506,7 @@ impl Default for CourseMap {
             used: BTreeSet::new(),
             pins: 0,
             ids: 0,
+            told: default(),
             gone: Vec::new(),
             finishing: false,
             quitting: false,
@@ -702,7 +702,7 @@ impl CourseMap {
         let height = ask.and_then(|a| a.height).unwrap_or(HEIGHT);
         let at = [car[0], car[2]];
         let by_car = self.chart.as_ref().and_then(|c| {
-            let near = c.course.locate(at).filter(|n| n.1 <= c.course.off_route);
+            let near = c.course.locate(at).filter(|n| n.1 <= crate::road_course::OFF_ROUTE);
             near.map(|n| n.0)
         });
         let m = match ask {
@@ -971,20 +971,23 @@ fn apply_open(
         drawer.open = false;
         map.floor = car[1];
         map.fps = 0.0;
-        map.chart = crate::road_course::here(&sim.0).map(Chart::of);
+        crate::course_run::step_build(&mut runs, &sim.0);
+        map.chart = runs.race().cloned().map(Chart::of);
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
             ..Head::default()
         };
-        // (One set a visit.)
+        // (One set a visit. The last one's notes whose pictures did not come are told of first.)
+        map.pending.clear();
+        map.picture = None;
+        map.tell_new(&sim.0);
         map.notes.clear();
         map.pics.clear();
         map.used.clear();
         map.pins = 0;
+        map.told.clear();
         map.gone.clear();
-        map.pending.clear();
-        map.picture = None;
         map.problems.clear();
         map.set = None;
         map.saved = false;
@@ -1063,7 +1066,7 @@ fn fly(
     buttons: Res<ButtonInput<MouseButton>>,
     (motion, scroll): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
     time: Res<Time<Real>>,
-    sim: Res<crate::SimRes>,
+    (sim, runs): (Res<crate::SimRes>, Option<Res<crate::course_run::Runs>>),
     mut place: ResMut<crate::view_place::ViewPlace>,
     mut rate: ResMut<crate::PhysRate>,
     offscreen: Option<Res<OffscreenTarget>>,
@@ -1091,7 +1094,7 @@ fn fly(
     map.look += 1;
     if map.look >= 60 {
         map.look = 0;
-        let here = crate::road_course::here(sim);
+        let here = runs.and_then(|r| r.race().cloned());
         let same = match (&here, &map.chart) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, &b.course),
             (None, None) => true,
@@ -1423,6 +1426,46 @@ impl CourseMap {
         });
     }
 
+    /// Tells of the new notes over the control channel, with the car's state.
+    fn tell_new(&mut self, sim: &crate::sim::Sim) {
+        for mut note in self.untold() {
+            note["car"] = crate::control::status(sim);
+            notes::told(note);
+        }
+    }
+
+    /// The notes to tell of: those that are new or have new words, once no picture of theirs is
+    /// under way (a pin given words later has its own only when the flying is over: until then the
+    /// one it was in). As `notes` tells of a set, but for the car.
+    fn untold(&mut self) -> Vec<serde_json::Value> {
+        let Some((dir, base)) = self.set.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            let Some(pic) = n.pic else {
+                continue;
+            };
+            // (No picture is taken while the text cannot be written: that is among the problems.)
+            let coming = (self.saved && self.pending.contains(&pic))
+                || self.picture.as_ref().is_some_and(|p| p.pic == pic);
+            if coming || self.told.get(&n.id) == Some(&n.pin.text) {
+                continue;
+            }
+            let (lines, there) = text::alone(base, i, &self.notes, &self.pics);
+            let mut files = Vec::from_iter(self.saved.then(|| format!("{base}.txt")));
+            files.extend(there.map(|p| p.file(base)));
+            out.push(serde_json::json!({
+                "folder": dir.display().to_string(),
+                "files": files,
+                "notes": lines,
+                "problems": self.problems,
+            }));
+            self.told.insert(n.id, n.pin.text.clone());
+        }
+        out
+    }
+
     fn view_of(&self, pic: Pic) -> Option<&View> {
         self.pics.iter().find(|t| t.pic == pic).map(|t| &t.view)
     }
@@ -1661,6 +1704,7 @@ fn pictures(
             map.picture = Some(p);
         }
     }
+    map.tell_new(&sim.0);
     let busy = map.busy();
     if notes::MAP_BUSY.load(Ordering::SeqCst) != busy {
         notes::MAP_BUSY.store(busy, Ordering::SeqCst);
@@ -2214,17 +2258,10 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use m7_scene::geo::{Georef, Tangent};
-    use m7_scene::s2frame::S2Frame;
 
-    /// The game's own course from its file, in the metres of a world frame at its start.
+    /// The game's long race, on made-up streets.
     pub(crate) fn resolved() -> Resolved {
-        let key = crate::road_course::PLACE.key;
-        let text = crate::challenge_file::built_in(key).unwrap();
-        let v: serde_json::Value = serde_json::from_str(text).unwrap();
-        let at = |i: usize| v["start"]["box"]["at"][i].as_f64().unwrap();
-        let g = Georef::World(S2Frame::of(&Tangent::new(at(0), at(1))));
-        crate::road_course::place(&g, "its file", text, "test".into()).unwrap()
+        crate::road_course::made("coast")
     }
 
     #[test]
@@ -2884,6 +2921,40 @@ pub(crate) mod tests {
             m.land(*p, &view, text::marks(&m.notes, *p));
         }
         all
+    }
+
+    /// A note is told of once, when its picture is there, and again when it has new words.
+    #[test]
+    fn a_note_is_told_of_once() {
+        let dir = std::env::temp_dir().join(format!("m7-map-told-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut m = CourseMap { set: Some((dir.clone(), "shot-x".into())), ..default() };
+        m.add(pin_from([5.0, 100.0, 0.0], [5.0, 0.0, 0.0]));
+        assert!(m.untold().is_empty(), "its picture is still to come");
+        taken(&mut m);
+        let new = m.untold();
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0]["files"], serde_json::json!(["shot-x.txt", "shot-x-pins-1.png"]));
+        assert!(new[0]["notes"][0].as_str().unwrap().ends_with(text::BARE));
+        assert!(m.untold().is_empty());
+        m.keep(Ok(0), "a kerb is missing");
+        let new = m.untold();
+        assert_eq!(new[0]["files"][1], "shot-x-pins-1.png", "its own is taken at the end");
+        assert!(new[0]["notes"][0].as_str().unwrap().ends_with("a kerb is missing"));
+        assert!(m.untold().is_empty());
+        m.finish();
+        taken(&mut m);
+        assert!(m.untold().is_empty());
+
+        // The text cannot be written: told all the same, with no file and the problem.
+        m.set = Some((dir.join("shot-x.txt"), "shot-y".into()));
+        m.add(pin_from([5.0, 100.0, 0.0], [9.0, 0.0, 0.0]));
+        let new = m.untold();
+        assert!(!m.saved && new.len() == 1);
+        assert!(!new[0]["files"].to_string().contains(".txt"));
+        assert!(!new[0]["problems"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The set as its file has it: each note's picture, whether that file is there, and what its

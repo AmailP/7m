@@ -499,11 +499,7 @@ fn courses_on(at: Placement) {
     );
     assert!(!on_the_lot(&sim), "off the deck: not the lot");
     // The drawer's Go to the yard, from the sea: to its box on the deck, the run ready.
-    let list = crate::challenge_list::read(
-        "list.json",
-        include_str!("../../../assets/challenges/list.json"),
-    )
-    .unwrap();
+    let list = crate::challenge_list::games();
     let e = list.iter().find(|e| e.id == "yard").unwrap();
     course_run::go(&mut r, &mut sim, e).unwrap();
     assert_eq!(
@@ -538,15 +534,11 @@ fn deck_go_to_the_coast_is_refused_in_a_world_without_it() {
     );
     let mut r = Runs::for_tests();
     step(&mut r, &mut sim, false);
-    let list = crate::challenge_list::read(
-        "list.json",
-        include_str!("../../../assets/challenges/list.json"),
-    )
-    .unwrap();
+    let list = crate::challenge_list::games();
     let entry = |id: &str| list.iter().find(|e| e.id == id).unwrap();
     let (coast, yard) = (entry("coast"), entry("yard"));
     let want = course_run::no_run_text(coast);
-    assert_eq!(want, "LAMPARE - CEFALÙ: no run on this ground yet");
+    assert_eq!(want, format!("{}: no run on this ground yet", coast.name));
     let (scene, gen, before) = (sim.scene, sim.scene_gen, own(&sim, Some(at)));
     assert_eq!(course_run::go_refused(&r, &sim, coast), Some(want.clone()));
     assert_eq!(course_run::go(&mut r, &mut sim, coast), Err(want));
