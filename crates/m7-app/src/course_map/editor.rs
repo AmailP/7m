@@ -729,6 +729,7 @@ impl Editor {
     /// The map closed. A race to be tried is one like the others from now on, its box, its lines and its cones
     /// with it, and the car is put in its box; with none to be tried, the last one tried goes, unless a run
     /// or its result would go with it: a start box is again the one of the race that is there.
+    /// `Err`: what the player is told, of a try that is not to be or that is waited for.
     pub(super) fn closed(&mut self, runs: &mut crate::course_run::Runs, sim: &mut Sim, now: f64) -> Result<(), String> {
         let Some(l) = self.trying.take() else {
             if crate::course_run::scene_held(runs).is_none() {
@@ -742,7 +743,7 @@ impl Editor {
         // (The race of an earlier try may still stand on the road: this one is there once it was found itself.)
         if online(sim) && !stands(runs, sim) {
             self.waiting = Some(Waiting { e, until: now + WAIT_BOX, scene: sim.scene_gen, at: sim.ground_place() });
-            return Ok(());
+            return Err("the race is being put on the road: you are taken to its start in a moment".into());
         }
         crate::course_run::go(runs, sim, &e)
     }
