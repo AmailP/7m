@@ -261,8 +261,9 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   always lies the same way, north up in the frame. `--check-bricks` names a ground with no platform under it and a field that is not known. In the
   game such a file, and a name this game does not know, is one line in the log, and that ground is not shown. A set without a `lot` has none: G does not stop there and `--at lot` says so.
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
-  `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`). The game reads the files as they are; there is
-  no bake. So far there is one, the cypress's model. After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
+  `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
+  no bake. So far it takes the models of trees alone, and there is one, the cypress's; the landmarks and their places' files are carried and not drawn yet. After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
   other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
@@ -1483,8 +1484,8 @@ Peperina, la Paciosa and the bus with the driver's markers their `people` script
 car's writes the file as the game reads it today (la Piera's roof states joined, the two
 parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
 la Scatoletta are not in the game. A test (`cargo test -p m7-app --test model_sources`) holds
-`models/` and `assets/models/` free of `.blend` files and of paths of the machine a file was
-made on.
+`models/`, `assets/models/` and `assets/overrides/` free of `.blend` files and of paths of the
+machine a file was made on.
 
 ### The model files in the game
 
@@ -1506,9 +1507,9 @@ gave and where a parked car is not the size of its kind's figures or over its bu
 runs it with the one [mise](#building-from-source) installs):
 
 ```sh
-models/build.sh                 # every car, tree and landmark; exports in assets/models/, each with its built.txt
+models/build.sh                 # every car, tree and landmark; exports in assets/, each with its built.txt
 models/build.sh piera lepre     # these cars only
-models/build.sh --check         # build all into target/models/ and say which file of assets/models/ differs
+models/build.sh --check         # build all into target/models/ and say which file of assets/ differs
 models/build.sh --open paciosa  # build one and open its .blend
 ```
 
@@ -1538,8 +1539,9 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 
 A place's file says what of ours stands there (`m7_scene::placed`;
 [the note](superpowers/specs/2026-12-28-overrides-design.md)). **The game does not read one yet.**
-The example is Arco's draft,
-[`models/landmarks/arco-castle/place/arco-castle.ron`](../models/landmarks/arco-castle/place/arco-castle.ron):
+The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
+and name models and lists of their own part alone. The example is Arco's,
+[`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
 
 | Section | An entry | |
 |---|---|---|
@@ -1555,7 +1557,7 @@ entry, and what the RON parser refuses (an unknown field, say) with its line, al
 
 The far sheet (`<place>.far.json`) has `columns` by `rows` heights from the south-west node, row by
 row from the south, between four `corners` in latitude and longitude. A node's place is its share
-of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place-a-draft)).
+of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place)).
 Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
 refused.
 
@@ -1563,7 +1565,7 @@ refused.
 
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
 from `models/landmarks/arco-castle/`, writes its `built.txt`, and keeps its GLB in
-`assets/models/landmarks/`. `landmark_models` reads such a file with the cars' own reader: the root
+`assets/overrides/open/models/`. `landmark_models` reads such a file with the cars' own reader: the root
 by the key, `solid_<part>` or `solid_<part>_<n>` the upright convex shapes a car is to hit (one less
 than 10 cm tall is refused), the
 node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
@@ -1574,7 +1576,14 @@ own thickness (`placed::obstacles`). **Not measured or tried yet**, and owed by 
 the obstacles into the world: what they cost a step of the physics, a scripted car scraped along the
 long wall and along the ring, and the pieces of sides under the ground, to be dropped. Its tests read the castle from disk and hold
 the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
-are lidar survey outputs and stay beside their scripts, not in `assets/models/`.
+are lidar survey outputs and lie beside its place's file.
+
+The three buildings of the coast, the open canopy and the table are built the same way, into
+`assets/overrides/open/models/` and `assets/overrides/ours/models/`
+([every placed model](../models/README.md#placed-models)). `placed_models_tests` reads them with `landmark_models` and holds
+their counts; a new one joins its list. It also reads every places' file of `assets/overrides/` and holds what each names to
+the files of its part. `models/landmarks/compare.py` lays the three
+buildings over the lidar.
 
 ### Figures
 

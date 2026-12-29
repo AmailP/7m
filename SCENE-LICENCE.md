@@ -16,8 +16,10 @@ set of them has three folders, and may have a fourth, each with its own licence 
 - **`metadata/`**, what we chose for the game ourselves (where a car starts, where a ground of
   the game's own stands), under the licence of the game's code.
 - **`overrides/`**, what the game puts over the bricks when it draws them, in three parts with terms of their own:
-  `osm/` for what is drawn on the map (ODbL 1.0), `open/` for what is read in open data (its sources' licences) and
-  `ours/` for our own work (the licence of the game's code). So far it holds one model of ours, a cypress.
+  `osm/` for what is drawn on the map (ODbL 1.0), `open/` for work of ours with figures read in open data (the licence of
+  the game's code, with the credits of the two lidar surveys named below) and `ours/` for the rest of our own work (the
+  licence of the game's code). It holds models of trees and landmarks and says where the landmarks stand; so far the game
+  draws a cypress of it. [`models/LICENCE.md`](models/LICENCE.md) says which file was read in what.
 
 The game puts them together when it draws a place. Nothing it makes that way is stored
 or passed on.

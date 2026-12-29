@@ -130,9 +130,15 @@ fn each_set_credits_every_source_in_it() {
         }
     }
     for &(begins, credit, osm, open) in SOURCES {
-        let of: Vec<&String> = named.iter().filter(|e| e.starts_with(&plain(begins))).collect();
+        let of: Vec<&String> = named
+            .iter()
+            .filter(|e| e.starts_with(&plain(begins)))
+            .collect();
         if of.len() > 1 {
-            faults.push(format!("SCENE-LICENCE.md has {} entries of: {begins}", of.len()));
+            faults.push(format!(
+                "SCENE-LICENCE.md has {} entries of: {begins}",
+                of.len()
+            ));
         }
         let Some(&e) = of.first() else {
             faults.push(format!("SCENE-LICENCE.md no longer names: {begins}"));
@@ -150,4 +156,25 @@ fn each_set_credits_every_source_in_it() {
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// The files of `assets/overrides/open/` were read in these two surveys: whoever has the folder has
+/// their credits, after the text every set's begins with. (Which survey a file was read in is said in
+/// `models/LICENCE.md`; a new survey is added here by hand.)
+#[test]
+fn the_overrides_credit_the_surveys_they_were_read_in() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/overrides/LICENCE.txt"
+    );
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let credits = text
+        .strip_prefix(m7_scene::overrides::LICENCE)
+        .expect("it begins with packaging/world/v12/LICENCE-overrides.txt");
+    let entries = entries(credits);
+    for survey in ["The ground of the coast road", "The ground of the Busa"] {
+        let (_, credit, ..) = SOURCES.iter().find(|s| s.0.starts_with(survey)).unwrap();
+        let lacks = missing(&entries, credit);
+        assert!(lacks.is_empty(), "{survey}: lacks {lacks:?}");
+    }
 }

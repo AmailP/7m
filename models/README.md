@@ -88,7 +88,7 @@ writes such names into it; a test holds both
 
 [Arco's castle](landmarks/arco-castle/README.md) is built by `models/build.sh arco-castle` from
 `models/landmarks/arco-castle/`, with no starting GLB. The build records its inputs in `built.txt`
-and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
+and puts the export in `assets/overrides/open/models/`; default builds and `--check` include it.
 The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
 −Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
 `solid_<part>_<n>` are what a car is to hit: upright convex prisms at least 10 cm tall, never drawn, whose
@@ -100,7 +100,29 @@ and compiles none in. It takes from a surface its colour, its normals (so a bend
 smooth) and whether its material is seen from both sides, but not its roughness. It refuses, each by
 its name: a part of more than 3,000 triangles, a model whose parts have more than 6,000 together, a
 lighter version with no fewer triangles than its part, a node without a name, and any property
-`m7_...` that it does not read. Survey lists stay with their source scripts.
+`m7_...` that it does not read.
+
+The other landmarks are three buildings of the coast, an open canopy and a table.
+[`landmarks/README.md`](landmarks/README.md) has the parts and the triangles of each and says what a file holds.
+
+## Placed models
+
+What stands in a place of the world, or is to be drawn wherever the scene has its kind, lies in `assets/overrides/`,
+in the form of the [design note](../docs/superpowers/specs/2026-12-28-overrides-design.md): one part for each
+licence group, the models in its `models/`, the places' files beside that. From the folder, in a set of scene bricks or given with
+`--overrides`, the game draws the trees; the landmarks it does not draw yet.
+
+| Model | What | File | Its place | Licence group | Sources |
+|---|---|---|---|---|---|
+| [`arco-castle`](landmarks/arco-castle/README.md) | Arco's castle | `open/models/` | `open/arco-castle.ron` with its two lists and its far sheet | open data | lidar of the Province of Trento, CC BY 4.0; merlons, openings and colours by eye |
+| [`tusa-castle`](landmarks/tusa-castle/README.md) | the castle at Castel di Tusa | `open/models/` | `open/tusa-castle.ron` | open data | the Ministry's lidar, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
+| [`selichente-tower`](landmarks/selichente-tower/README.md) | Torre Selichente | `open/models/` | `open/selichente-tower.ron` | open data | the Ministry's lidar, CC BY 4.0; our own drawing |
+| [`lampare-restaurant`](landmarks/lampare-restaurant/README.md) | the restaurant on the beach | `open/models/` | `open/lampare-restaurant.ron` | open data | the Ministry's lidar, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
+| [`open-canopy`](landmarks/open-canopy/README.md) | the canopy beside it | `ours/models/` | `ours/open-canopy-and-tables.ron` | our own work | our measurements on the aerial photo of 2019; our own drawing |
+| [`table`](landmarks/table/README.md) | a table with four stools | `ours/models/` | `ours/open-canopy-and-tables.ron`, eight times | our own work | our own drawing |
+| [`cypress`](trees/cypress/README.md) | the slender cypress | `ours/models/` | none: a kind of tree | our own work | by eye from a photograph of ours |
+
+The licences and the credits: [`LICENCE.md`](LICENCE.md).
 
 ## What a car says to the game
 

@@ -363,8 +363,8 @@ entry and its course; none of them is edited for a new challenge.
   this format alone, and says so of an older one.
 - What we choose for the game ourselves (where a car starts in a place, where the lot stands) is in the third folder of a set, `metadata/`: from
   `assets/metadata/`, put there by `m7-metadata`, by no baker, with nothing of the map or the heights in it.
-- What the game puts over the bricks (models of trees so far) is in the fourth, `overrides/`: the source files of `assets/overrides/` as they are,
-  in three parts by licence group (`osm/`, `open/`, `ours/`); no file mixes two. After a change there:
+- What the game puts over the bricks (models, and what stands where in a place; it draws the trees' models so far) is in the fourth, `overrides/`: the source files of `assets/overrides/` as they are,
+  in three parts by licence group (`osm/`, `open/`, `ours/`); no file mixes two. A new survey is credited in its `LICENCE.txt`. After a change there:
   `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. `--overrides assets/overrides` drives with it. No baker reads it, and no program has a file of it compiled in.
 - A player drives in two scenes: the parking lot, and the world, read from scene bricks
   (format v12) alone. The game asks no host for anything before the player chooses the online

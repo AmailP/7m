@@ -1,18 +1,38 @@
 7m world scene: licence of the files in this folder (overrides/)
 
 These files are what the driving game 7m (https://github.com/baol/7m) puts over its scene
-bricks: models of single things, such as a tree, and what stands where in one place. They lie
-in three parts, by where they come from, and each part has terms of its own. A part is there
-only where this set has something in it:
+bricks: models of single things, such as a tree or a tower, and what stands where in one place.
+They lie in three parts, by where they come from, and each part has terms of its own. A part is
+there only where this set has something in it:
 
 - osm/: drawn on the map. (c) OpenStreetMap contributors.
   https://www.openstreetmap.org/copyright
   Licence: Open Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
-- open/: read in open data. Each file is under the terms of the source it was made from; each
-  source is credited below, with its terms.
+- open/: made by the authors of the game, under the same licence as ours/, with figures read in
+  open data. The sources are credited below, each with its terms. Whoever passes these files on
+  gives those credits too, and says that the figures were adapted.
 - ours/: chosen or made by the authors of the game. Copyright (c) 2026 the 7m authors. Under
   the licence of the game's own code: the MIT License (https://opensource.org/license/mit) or
   the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0), as you choose.
 
 No file holds anything of another part or names a file there. The game puts the parts and the
 bricks together when it draws, and stores nothing it makes that way.
+
+The figures in open/ were read in these sources:
+
+- For the coast (tusa-castle, selichente-tower, lampare-restaurant): Ministero dell'Ambiente e
+  della Sicurezza Energetica - Geoportale Nazionale, Piano Straordinario di Telerilevamento
+  (lidar), CC BY 4.0. https://gn.mase.gov.it
+  Modified: places, sizes and heights read from it and rounded to plain shapes.
+- For Arco's castle (arco-castle): Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018 (terrain
+  model and first-return surface model; Servizio Geologico), CC BY 4.0.
+  https://siat.provincia.tn.it/geonetwork/
+  Modified: places, sizes and heights read from it and rounded to plain shapes; the trees' and
+  the cliff's points found in it; a coarser sheet of heights made from it.
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Some sizes and places in open/ and in ours/ (of tusa-castle, lampare-restaurant and open-canopy)
+are the authors' own measurements on an aerial photo, which is not in these files: Ortofoto AGEA
+2019; AGEA; Regione Siciliana - S.I.T.R. (Sistema Informativo Territoriale Regionale),
+https://map.sitr.regione.sicilia.it

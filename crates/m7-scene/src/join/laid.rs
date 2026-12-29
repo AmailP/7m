@@ -415,10 +415,10 @@ impl Outlines {
     }
 }
 
-/// The mean over a bell of width `sigma` points; past its ends the row is taken to go on as
-/// its mirror image through the end point, so a straight row stays as it is and the ends
-/// stay where they are.
-fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
+/// The mean over a bell of width `sigma` points, of what `of` makes of a point's own value and
+/// another's; past its ends the row is taken to go on as its mirror image through the end
+/// point.
+fn mean(v: &[f64], sigma: f64, of: impl Fn(f64, f64) -> f64) -> Vec<f64> {
     let r = (3.0 * sigma).ceil() as i64;
     let bell: Vec<f64> = (-r..=r).map(|i| 1.0 / (1.0 + (i as f64 / sigma) * (i as f64 / sigma)).powi(4)).collect();
     let sum: f64 = bell.iter().sum();
@@ -428,7 +428,19 @@ fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
         i if i > last => 2.0 * v[last as usize] - v[(2 * last - i).max(0) as usize],
         i => v[i as usize],
     };
-    (0..=last).map(|i| bell.iter().zip(-r..=r).map(|(b, j)| b * at(i + j)).sum::<f64>() / sum).collect()
+    (0..=last).map(|i| bell.iter().zip(-r..=r).map(|(b, j)| b * of(v[i as usize], at(i + j))).sum::<f64>() / sum).collect()
+}
+
+/// A row smoothed: a straight one stays as it is, and the ends stay where they are.
+fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
+    mean(v, sigma, |_, other| other)
+}
+
+/// Widths smoothed: what is averaged is how far the others are from each, which is nothing where
+/// all are alike, so a road of one width keeps it to the last bit: the mean of 5 m itself is
+/// 4.999999999999998, and a rule that asks for 5 m turns that down.
+fn smooth_widths(v: &[f64], sigma: f64) -> Vec<f64> {
+    mean(v, sigma, |own, other| other - own).iter().zip(v).map(|(d, own)| own + d).collect()
 }
 
 /// A line smoothed so that a curve keeps its radius: what the bell takes off is worked out by
@@ -697,7 +709,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines, all: &[Run]) -> Laid {
     let of = |i: usize| begins.partition_point(|b| *b < (first + i) as f64 * ds).max(1) - 1;
     let of: Vec<usize> = (0..n).map(of).collect();
     let wide: Vec<f64> = r.ways.iter().map(|w| width(&w.1, class)).collect();
-    let wide = smooth(&of.iter().map(|w| wide[*w]).collect::<Vec<_>>(), 4.0f64.min(most));
+    let wide = smooth_widths(&of.iter().map(|w| wide[*w]).collect::<Vec<_>>(), 4.0f64.min(most));
     let verge = if street { VERGE_STREET } else { VERGE_ROAD };
     let room = WALK[2] + 12.0;
     // (the houses over a tunnel stand on the hill)
@@ -747,7 +759,7 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines, all: &[Run]) -> Laid {
     let open = open.map(|o| lowest(&o, 1));
     let half: [Vec<f64>; 2] = std::array::from_fn(|k| {
         let v: Vec<f64> = (0..n).map(|i| (0.5 * wide[i]).min(open[k][i] - HOUSE_GAP - verge).max(NARROWEST)).collect();
-        let s = smooth(&v, 2.0f64.min(most));
+        let s = smooth_widths(&v, 2.0f64.min(most));
         s.into_iter().zip(&v).map(|(a, b)| a.min(*b + 0.1).max(NARROWEST)).collect()
     });
     let walk: [Vec<f64>; 2] = std::array::from_fn(|k| {
@@ -811,5 +823,33 @@ fn laid(r: &Run, shared: [bool; 2], houses: &Outlines, all: &[Run]) -> Laid {
         walk,
         off_ground,
         spans,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bells a road's widths are smoothed with, the shortest road's among them.
+    const BELLS: [f64; 4] = [1.0 / 3.0, 1.0, 2.0, 4.0];
+
+    #[test]
+    fn a_road_of_one_width_keeps_it_to_the_last_bit() {
+        for w in (100..1500).map(|w| w as f64 * 0.01) {
+            for sigma in BELLS {
+                for n in [2, 3, 7, 40] {
+                    assert!(smooth_widths(&vec![w; n], sigma).iter().all(|s| *s == w), "{w} m over {n} points, bell {sigma}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn widths_that_change_are_smoothed_as_any_row_is() {
+        let row: Vec<f64> = (0..90).map(|i| [5.0, 3.5, 7.25][i / 30] + 0.2 * (i as f64 / 5.0).sin()).collect();
+        for sigma in BELLS {
+            let most = smooth_widths(&row, sigma).iter().zip(smooth(&row, sigma)).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            assert!(most < 1e-12, "bell {sigma}: {most} m");
+        }
     }
 }

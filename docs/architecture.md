@@ -69,7 +69,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
-| `overrides/` | source files the game puts over the bricks when it draws them: today the cypress's model | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` the sources', `ours/` the game's own code's |
+| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it takes the models of trees alone, and draws the cypress | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
@@ -86,7 +86,8 @@ assets/overrides/ --> m7-overrides put --> overrides/ --> the game (world_fetch,
 It has three parts, `osm/`, `open/` and `ours/`, one for each group of licences, so that no file mixes two. Nothing
 is baked: the game reads the source files themselves, and reads them again when they change in a folder on this disk.
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
-listed; the names, the lists and the checks are `m7_scene::overrides`. So far the folder holds one file,
+listed; the names, the lists and the checks are `m7_scene::overrides`. The folder holds the landmarks'
+models and places' files too, but so far the game takes from it the models of the kinds of tree alone, and there is one,
 `ours/models/cypress.glb`. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
@@ -222,7 +223,7 @@ flowchart TB
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cloth_roof (la Piera's cloth<br/>and the daylight through it)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (cars and people,<br/>compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
@@ -404,10 +405,11 @@ Points that hold the design together:
   the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
   its chunks anew. The bricks stay joined.
 - **Landmark sources do not feed the running game.** `models/build.sh` builds
-  `models/landmarks/<key>/` into `assets/models/landmarks/<key>.glb`. Its
-  file is in no program: the tests read it from disk. It is
+  `models/landmarks/<key>/` into `assets/overrides/open/models/` (sized on a survey) or
+  `assets/overrides/ours/models/` (our own work); the places' files lie beside `models/`. The
+  files are in no program: the tests read them from disk, and a set of bricks gets them with its `overrides/`. They are
   not part of `model_files`' built-in library. The trees and cliff traces surveyed for Arco
-  stay with the landmark's sources.
+  lie beside its place's file, their scripts with the landmark's sources.
 - **What stands in a place is read, and not yet used.** `m7-scene`'s `placed` reads a place's
   file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
@@ -709,6 +711,10 @@ sequenceDiagram
 
 The driver's input is held for the whole frame while its ticks run; the shaping layer ramps
 it, so this shows as up to one frame of latency, not as steps.
+
+After the views are drawn, `engine_fixes` empties the engine's own lists of drawing jobs
+(render world, `RenderSystems::Cleanup`), so that a view that stops drawing leaves none
+behind; it goes when the engine does this itself (`design.md`, "Two faults of the engine").
 
 Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
 a view in flat light (the minimap) sees the world on its layer (`views::FLAT_LAYER`, which

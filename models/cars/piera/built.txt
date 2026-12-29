@@ -1,5 +1,5 @@
 blender 5.3.1
-in   50d815bc03abc303b79b525fc8598e69f8efb32bf16c9cca0d358e3f657163e5  models/build.sh
+in   36c0adb2809a02e6d70d173079ed891fff2e26179017943a4acff6c18c892804  models/build.sh
 in   0237760f71379d18d4fd415a6866dad27671a7a527dd89b27a99254f3633cea5  models/cars/piera/build/001-rebuild-clean.py
 in   743efc5548f661531218d9bf36035b9470f50c9f336bc0fb11fa831dd393ff0e  models/cars/piera/build/002-folded-cloth.py
 in   a50b8b4b9e49b1f169fda31e317353c910fe831647c93eddb124583a018bb83b  models/cars/piera/build/003-trim.py

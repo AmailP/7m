@@ -221,9 +221,9 @@ clicked (here with `--control`, this computer only, and a made-up key):
 ## Licence
 
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
-[MIT licence](LICENSE-MIT), at your option. This covers the car models and their sources too
+[MIT licence](LICENSE-MIT), at your option. This covers the models and their sources too
 ([models/LICENCE.md](models/LICENCE.md)). So are the spots where a car starts
-(`assets/metadata/`) and the models of trees (`assets/overrides/ours/`). The scene bricks' map set is offered under the
+(`assets/metadata/`) and what goes over the scene bricks (`assets/overrides/`). The scene bricks' map set is offered under the
 ODbL 1.0 and their heights under their sources' licences, with credits to OpenStreetMap contributors, the Italian Ministry of the
 Environment's lidar, the Autonomous Province of Trento's lidar
 and Copernicus: see
