@@ -150,7 +150,8 @@ section says otherwise:
   material. It has a view of its own, and comes and goes with the chunk under its foot.
 - The text files are read when the first brick needs them, a model when a brick within its reach is joined.
 - What goes for which landmark is a matter of where they lie: a building's point, and every point of a wall's line, within
-  20 m of a solid shape that stands (our choice). Where none does, the map's thing stays and the log says so.
+  20 m of a solid shape that stands (our choice), and only if the landmark nearest to it, those that failed
+  included, is one that stands (the owner's answer). Where not, the map's thing stays and the log says so.
 - The solid shapes' outlines are kept clear of trees and of houses made from the lidar, and the `plan` beside them:
   the lidar sees the castle's walls, and with the map's houses gone nothing else would clear them.
 - A changed place or model is said in the log and read at the next start. Reading it again while the game runs is a change of its own.

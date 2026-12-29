@@ -88,7 +88,7 @@ is baked: the game reads the source files themselves, and reads them again when 
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
 listed; the names, the lists and the checks are `m7_scene::overrides`. The game takes from it the models of the kinds of
 tree, of which there are four, the cypress, the round tree, the olive and the umbrella pine in `ours/models/`, and the landmarks: their models, the places' files that say where they stand,
-and in `osm/` what of the map goes for them. A place's trees, ground and faces are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
+and in `osm/` what of the map goes for them. A place's trees, ground and faces, and a part's `shown: Always`, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
@@ -431,7 +431,7 @@ Points that hold the design together:
 - **A landmark goes through the join, the world and a view of its own.** `overrides::Places` has the text files of a set,
   read once, and each model when a brick within its reach asks for it. `landmarks::Region` says what of them concerns the bricks of
   one level-5 cell. For a brick, `world_folders` first takes out of the map what `osm/<place>.json` names
-  (`m7_scene::taken`, `join::without`) where a solid shape stands within 20 m of it, so houses, walls, roads' edges and trees are laid out
+  (`m7_scene::taken`, `join::without`) where a solid shape stands within 20 m of it and the landmark nearest to it did not fail, so houses, walls, roads' edges and trees are laid out
   as if it had never been there, and alike in the bricks beside it; the join then keeps the shapes' outlines and the place's `plan` clear of trees
   (`Records::clear`). `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
   `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws each part as

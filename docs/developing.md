@@ -1685,8 +1685,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`; `trees`, `ground` and `faces`
-are checked and not used yet, which is one line in the log.
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`; `trees`, `ground`, `faces`
+and a part's `shown: Always` are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
 [`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
@@ -1714,7 +1714,11 @@ map's own form, a point takes the building whose outline holds it, a line the fr
 [`arco-castle.json`](../assets/overrides/osm/arco-castle.json). Such a file may not name a landmark, nor a landmark's file the map's
 things, as the two are under different licences. So a building or a wall goes when every point drawn for it lies within 20 m of a solid shape that
 stands (our choice; Arco's farthest is 14.6 m), and stays, with a line in the log, when the model does not read, the point
-finds no building, or the landmark's foot has no ground in the set. Of a wall the part along the line goes, and with it a piece left over that is shorter than 6 m.
+finds no building, or the landmark's foot has no ground in the set. The landmark asked is the nearest one, those that failed too: where that one does
+not stand, another near by does not stand for it, and the log names it. At each place of a wall's line it is the same. How far a part is counts from its solid
+shapes and from its place's `plan` (where the place has that part alone); of one that failed there are no shapes, so its `plan` says it, or its foot. **So
+give a landmark of one part a `plan`**: of a wide one that fails, the foot alone says little. (Of Arco's five parts, which have none, the ring wall by itself failing would
+keep nothing, as the tower inside it is nearer; they are one model, and fail together where that does not read.) A places' file that does not read is not known at all. Of a wall the part along the line goes, and with it a piece left over that is shorter than 6 m.
 
 The log says how each part stands: its height, its obstacles, and how many pieces of them lay under the ground and were left out. A
 brick waits for the models it needs. Over an address, a file that does not answer is given up 10 s after the first failure

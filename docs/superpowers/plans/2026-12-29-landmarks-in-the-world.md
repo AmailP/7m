@@ -71,6 +71,8 @@ Nothing is asked of a set before a brick needs it, as over an address each file 
 - A model that does not answer is waited for 10 s, not 20.
 - Arco's ring and keep need no `plan`: only low bushes stand in them.
 - The help card shows the credits of `overrides/` (finding 8).
+- Finding 2 was not enough: a house could go for a landmark near by when its own had failed. The nearest one is asked now, those
+  that failed too (the owner's review of #201).
 - A piece whose ground is not known stays, and a landmark whose foot has no ground takes nothing away (the review).
 
 ## Findings: where the note cannot be built as written, or says too little
