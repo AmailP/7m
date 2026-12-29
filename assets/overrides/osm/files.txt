@@ -1,2 +1,4 @@
 # path, bytes, checksum (tabs between)
 arco-castle.json	3951	11306f5f1e9b0c3e
+lampare.json	493	385794a6f152feba
+tusa-castle.json	296	cb558d1da132103d

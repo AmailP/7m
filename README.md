@@ -95,7 +95,7 @@ up / down. Press **H** in the game for every key; the setup drawer's **Keyboard*
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
 Seven cars, switched with O (or start with `7m --car camoscio`,
-`7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car bus` or `7m --car gipippa`):
+`7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta` or `7m --car gipippa`):
 
 - **La Scheggia** (barchetta), the roadster: about 500 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -113,7 +113,7 @@ Seven cars, switched with O (or start with `7m --car camoscio`,
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints.
-- **Il Bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
+- **La Berta**: an early-1960s forward-control minibus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
@@ -134,9 +134,9 @@ Seven cars, switched with O (or start with `7m --car camoscio`,
 
 ![From la Paciosa's seat](docs/img/paciosa-cockpit.png)
 
-![The bus in the parking lot](docs/img/bus.png)
+![The minibus in the parking lot](docs/img/berta.png)
 
-![From the bus's seat](docs/img/bus-cockpit.png)
+![From the minibus's seat](docs/img/berta-cockpit.png)
 
 ![La Gipippa on the training area](docs/img/gipippa.png)
 
@@ -208,7 +208,7 @@ between them. T tries it, Cmd-S (Ctrl-S) saves it among your races, and the list
 ![The race editor over the coast road: the way found as a yellow line, a split across the road, three cones on a side road, and at the right the race's lines with their kilometres and the buttons to try and save it](docs/img/race-editor.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
-Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
+Peperina, la Paciosa and la Berta are in the packages from version 0.3.0.
 
 ![The help screen](docs/img/help.png)
 

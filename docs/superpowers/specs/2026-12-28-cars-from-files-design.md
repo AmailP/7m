@@ -27,9 +27,9 @@ assets/cars/
 ├─ piera/
 │  ├─ car.ron
 │  └─ piera.glb
-├─ bus/
+├─ berta/
 │  ├─ car.ron
-│  └─ bus.glb
+│  └─ berta.glb
 └─ ...
 ```
 
@@ -169,10 +169,10 @@ About 1 figure in 8 (466) is long, as `0.6668850000000001` is: the last digit is
 - **A parked car's place is a share in its file**: how often it is tried first at the roadside and in the lot, and which vehicle
   stands there instead where it does not fit. The order of the vehicles (`parked: (order: ...)`) is a figure too, for the draw
   at the roadside depends on it. A player's own folder with a `parked` block is parked as well, which shifts the mix.
-- **The van is a folder of its own** (`berta`) that names the bus as the car it is when driven, so its name and its place in the
+- **The van is a folder of its own** (`bus`) that names the minibus as the car it is when driven, so its name and its place in the
   recordings stay.
-- **The links' look and the cloth's figures are in the model files** (`m7_links`, `m7_cloth`). The cloth is a set of curves along
-  the car and a list of folds, not its shape in every position.
+- **The links' look and the cloth roof are in the model files** (`m7_links`; `m7_opens`, `m7_shown` and the cloth's shape keys, which
+  have its shape in every position).
 - **A model of the game's that is refused leaves that vehicle out** of the run, said on the terminal, as a car's does. Before, the
   run stopped. A file of one's own given with `--models` still stops it.
 - **The lot's bill of triangles is printed only with `--models`**, where a model can change it.

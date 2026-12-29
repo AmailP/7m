@@ -314,6 +314,30 @@ impl FrameModel {
         }
     }
 
+    /// The frame's nodes alone, nothing of it solved: what the axles are fixed to where only their
+    /// masses are asked for (`standing`).
+    pub(crate) fn bare(def: FrameDef) -> FrameModel {
+        FrameModel {
+            nodes: def.nodes.iter().map(|v| Point3::from(*v)).collect(),
+            def,
+            tubes: Vec::new(),
+            elements: Vec::new(),
+            tube_mass: 0.0,
+            panel_mass: 0.0,
+            mass: 0.0,
+            cg: Vector3::zeros(),
+            inertia: Matrix3::zeros(),
+            elastic_freqs_hz: Vec::new(),
+            rigid_modes: 0,
+            omega: Vec::new(),
+            phi_t: Vec::new(),
+            phi_r: Vec::new(),
+            strain: Vec::new(),
+            gravity_participation: Vec::new(),
+            torsional_stiffness: 0.0,
+        }
+    }
+
     pub fn n_flex(&self) -> usize {
         self.omega.len()
     }

@@ -35,12 +35,12 @@ Seven cars can be driven:
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
-- **il Bus**: a forward-control bus of the early 1960s with a row of side windows, 4.28 m
+- **la Berta**: a forward-control minibus of the early 1960s with a row of side windows, 4.28 m
   long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
   of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
   lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
-  corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
+  corners at about 0.55 g and rolls about 8 degrees per g (see [The minibus](#the-minibus)).
 - **la Gipippa** (4x4), the open one: a short, tall, doorless 4x4 of the early 1980s, about 1470 kg with its driver,
   a 4.2 litre pushrod six, five gears, rear drive with a lever for the front axle and a low range, two live
   axles on leaf springs, assisted steering, 235/75 R15 off-road tyres. Left-hand drive. It tops out at about
@@ -53,9 +53,9 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `bus` or `gipippa` (the web build:
+`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta` or `gipippa` (the web build:
 `?car=NAME`).
-O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, la Gipippa, and round.
+O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -269,7 +269,7 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
-- It leans: about 5.7 degrees per g, more than any car here but the bus and la Gipippa. Let it take its set
+- It leans: about 5.7 degrees per g, more than any car here but the minibus and la Gipippa. Let it take its set
   before asking for more; quick left-right changes (the slalom) make it sway.
 - At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
   per g of understeer). Lifting off in a corner tightens the line without spinning the
@@ -313,9 +313,9 @@ tail too. The ground is different: the rear axle itself has no contact point (as
 il Camoscio), and the body touches down at a few points only, so a rock or a kerb's
 edge that would catch the axle's housing between the wheels is not felt.
 
-### The bus
+### The minibus
 
-A small bus of the early 1960s: a tall box on a short wheelbase, the driver in front of
+La Berta, a minibus of the early 1960s: a tall box on a short wheelbase, the driver in front of
 everything, the engine under a lid at the very back. Two colours, the paint below and
 white above, with the white running down the front panel in a V between the round
 headlamps; a split windscreen with a pillar down its middle, four windows a side in
@@ -335,10 +335,10 @@ side, third and fourth beside them.
 
 The cockpit view is from a seated driver's eyes, on the left, just behind the front axle
 and 1.61 m over the road, with nothing ahead but the dashboard and the screen. On a
-level road you see the surface from about 4.5 m ahead of your eyes, which is 3.4 m ahead
+level road you see the surface from about 4.8 m ahead of your eyes, which is 3.7 m ahead
 of the front bumper: nearer than in any car here with a bonnet (la Paciosa: about 8 m).
 The speedometer stands in a pod on the dashboard's top edge and is read through the
-upper half of the wheel, clear of the HUD's panels; with the wheel turned a quarter turn
+upper half of the wheel, clear of the HUD's panels; with the wheel turned a fifth of a turn
 or more a spoke passes over it. The screen's pillars are close to your eyes and
 wide for it, and the roof is low over the screen: you look out under it. The chase camera
 stands further back and higher than the other cars', to see over the roof.
@@ -353,7 +353,7 @@ behind:
   and gently and let it take its set.
 - The rear wheels swing on half-axles pivoted at the gearbox. In a corner the outside
   wheel pushes the tail up (about 38 mm per g), the wheels lean out at the top and the
-  rear loses grip: up to about 0.3 g the bus understeers a little; past it, speeding up
+  rear loses grip: up to about 0.3 g the minibus understeers a little; past it, speeding up
   slowly round a corner, the tail starts to lead from about 0.35 g and you hold the
   corner with less steering than the corner needs. The limit is about 0.55 g. Brake
   before the corner, not in it, and keep the speed down: 45 km/h round a 30 m bend is
@@ -367,14 +367,14 @@ behind:
   stamped on at 60 km/h locks the fronts first, after about 0.2 s, and the rears after
   about half a second (0.47 and 0.59 s in the self-test). From
   80 km/h it takes about 32 m.
-- Fully laden (nine aboard and luggage, 2070 kg) the bus sits about 75 mm lower at the
+- Fully laden (nine aboard and luggage, 2070 kg) the minibus sits about 75 mm lower at the
   front and 85 mm at the back, the front on its bump rubbers. The game's runs are with
   the driver alone.
 
 **The Car row** has one thing for this car: **Paint**, one of the six period colours for
 the lower body (pastel blue, ivory, red, mint, yellow, sea blue; sea blue unless you
 choose another), the same six the parked vans along the road wear. The choice is
-remembered in `car.json`; `--paint mint` sets it for one run when the bus is the car
+remembered in `car.json`; `--paint mint` sets it for one run when the minibus is the car
 driven.
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.96 and 2.26 bar,
@@ -382,10 +382,11 @@ the maker's 2.0 and 2.3 in the old gauge unit; on this car the pressure changes 
 the tyre is as a spring and nothing else, as on la Paciosa). **Front torsion leaves** and
 **Rear torsion bar** are the springs' own torsion rates (1539 Nm/rad and about 10.2
 kNm/rad; 19.6 and 30 kN/m at the wheels). The rows for coil spring rates and spring
-perches are not there: the bus has neither. Dampers, the front anti-roll bar, brake
+perches are not there: the minibus has neither. Dampers, the front anti-roll bar, brake
 balance (65 % front), camber and toe, the gears and the final drive (5.51 with the hub
 gears) are as on the other cars. The car has only its default setup; the ones you save
-live in a `bus` folder inside the setups folder.
+live in a `berta` folder inside the setups folder. What you saved while her key was `bus` (times, ghosts,
+recordings, setups in the folder `bus`, her paint) is still hers; il Bus is now the van that is parked along the roads.
 
 The underbody: the sills are 0.30 m off the road, the engine behind the rear axle 0.25 m
 and the lowest part, the front axle's lower tube, 0.22 m. Over the lot's speed bump at 30
@@ -457,7 +458,7 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; il Camoscio and la Gipippa to 130, la Piera to 80, the bus
+them (checked at 30, 60, 100 and 140 km/h; il Camoscio and la Gipippa to 130, la Piera to 80, the minibus
 to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
@@ -465,21 +466,21 @@ there) and down when released.
 - With the rears locked the tail has almost no side grip: with any steering on, the car
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
   30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later
-  (the bus about 80).
+  (the minibus about 80).
   La Peperina in race trim has a longer handbrake lever than the road car: with
   the road car's lever its slicks grip too well, and the loaded outside rear would
   keep turning in a turn.
 - In a straight line the locked rears slow the car at 0.3 to 0.5 g (la Scheggia at
   0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
-  seconds (la Piera 45 to 70 at 80 km/h; the bus only a few degrees).
+  seconds (la Piera 45 to 70 at 80 km/h; the minibus only a few degrees).
 - How soon they lock: 0.1 to 0.25 s after the pull on la Piera, il Camoscio
   and la Peperina (0.1 to 0.55 s as the road car), later the faster
-  the car goes. La Paciosa, la Scheggia and the bus drive their rear wheels, and in
+  the car goes. La Paciosa, la Scheggia and the minibus drive their rear wheels, and in
   gear the engine holds them up until the clutch lets go: 0.25 to 0.8 s on la Paciosa,
-  about 0.55 s on la Scheggia and 0.35 to 0.5 s on the bus. With the clutch pedal down
+  about 0.55 s on la Scheggia and 0.35 to 0.5 s on the minibus. With the clutch pedal down
   it is 0.15 to 0.45 s on la Paciosa, 0.13 to 0.3 s on la Scheggia and 0.1 to 0.3 s on
-  the bus. The game lets the clutch go for you as the engine slows; with a clutch
+  the minibus. The game lets the clutch go for you as the engine slows; with a clutch
   pedal, press it first.
 - Il Camoscio with the lever **in** is another exception. Its rear axle is tied
   rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
@@ -488,7 +489,7 @@ there) and down when released.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
   lever. The defaults are 900 Nm on la Scheggia, 707 on il Camoscio, 650 on
   la Piera, 1017 on la Peperina (688 as the road car), 874 on la Paciosa and 956 on
-  the bus. A
+  the minibus. A
   saved setup holds only the values that were changed, so one that set this row keeps
   its own figure and every other setup gets the new default.
 
@@ -630,10 +631,10 @@ pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
 clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
 test: from rest only a 4x4 with the lever in gets going (the soil tables, in ten seconds: la Gipippa 58 m,
-il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the bus 4 m, the others under 2 m); with the short run-up from the yard la
-Scheggia, la Piera, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
+il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the minibus 4 m, the others under 2 m); with the short run-up from the yard la
+Scheggia, la Piera, the minibus and the 4x4 with the lever in get across, the 4x4 with the lever
 out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. Of the six cars driven over it, the mud pit lets only the 4x4
-with the lever in through, its floor dragging (the bus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
+with the lever in through, its floor dragging (the minibus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
 **Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
@@ -643,7 +644,7 @@ gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the mid
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
 at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia and
-la Paciosa get up touching their floors, la Peperina and the bus get up); at 50 % only la Scheggia, the bus
+la Paciosa get up touching their floors, la Peperina and the minibus get up); at 50 % only la Scheggia, the minibus
 (its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only a 4x4 with the lever in
 climbs 10 % (the soil tables, from rest: il Camoscio 10 %, la Gipippa 20 %); nothing climbs 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
@@ -657,16 +658,16 @@ Scheggia and la Paciosa touch their floors.
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the 4x4 with the lever out, la Peperina, la Paciosa and the bus stop with a driven wheel
+the 4x4 with the lever out, la Peperina, la Paciosa and la Berta stop with a driven wheel
 spinning in the air (an open differential sends the drive to the wheel that is free): on
 the 4x4, put the lever in. A little faster they roll through. La Gipippa gets through with the lever in or out.
 
-**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the bus get
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the minibus get
 through, their floors brushing the crown between the ruts; the lower cars beach on the
 crown and stop.
 
 **Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
-down. Every car gets up both; on the 25 cm step every car but the bus and the 4x4 with the lever in
+down. Every car gets up both; on the 25 cm step every car but the minibus and the 4x4 with the lever in
 hits its floor.
 
 **Ditch** (`ditch`): 0.5 m deep, 1 m wide at the bottom and 3 m at the top, crossing
@@ -674,7 +675,7 @@ the lane at 45° so the wheels drop in one at a time. Every car crosses; all but
 with the lever in touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
-straight down, for approach, departure and breakover angles. The 4x4, la Piera and the bus
+straight down, for approach, departure and breakover angles. The 4x4, la Piera and the minibus
 clear the 20 % crest, la Scheggia, la Peperina and la Paciosa ride over it on their floor;
 over the 40 % crest every car slides on its floor.
 
@@ -736,7 +737,7 @@ wanders (about 15 to 39 cm as the ground has them), and so does the land's loose
 on which a spinning wheel digs in: on one stretch several cars only got back at an angle
 on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
 lever), la Piera and la Scheggia drove off where it was tried (la Scheggia in
-27 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa, the bus and la Gipippa with
+27 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa, the minibus and la Gipippa with
 the lever out stayed beached. On a
 slightly lower stretch la Peperina on road tyres got off and la Scheggia did not.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
@@ -781,7 +782,7 @@ into the bog and up the climb:
 | la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
 | la Peperina, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
 | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
-| bus | 2:30.6 | 30.8 s | 20.2 s |
+| minibus | 2:30.6 | 30.8 s | 20.2 s |
 | la Gipippa, lever in | 2:26.0 | 28.0 s | 19.9 s |
 | la Gipippa, lever out | 2:27.6 | 28.3 s | 20.0 s |
 
@@ -1430,6 +1431,23 @@ a second hit in the same place pushes it further. Rails stay bent for the whole 
 through R, a reset, another car and the start of a run; they are straight again when you
 change scene. A replay shows them as they were at its moment: straight before the hit.
 
+## Parked cars
+
+A parked car moves when you hit it, as a car of its weight with the handbrake on does: the braked
+wheels slide, the others roll, and it turns if you catch it off its middle. It is heavier than
+it looks from the driver's seat, from the 520 kg of la Piera to the 1130 of la Paciosa, so your own car
+is slowed and dented as well. Pushed against a wall, a rail or another parked car it pushes back,
+and a row of them passes the push on. Its corners are square: leave it room as you pass, for
+catching a corner by a hand's width costs much of your speed, and a heavy car's stops you. It
+mounts a kerb only when it is pushed hard, and it stands where it stops, on a slope too. It keeps
+its shape (your own does as well), and it never tips over.
+
+A car you have moved stays there for the drive, solid where it stands now, through R and another
+car. It is back where it was parked when a timed run or a lap starts, when you go back to the
+start (Cmd-R, Ctrl-R) or change scene, and when your car is put down in the place it was pushed to.
+One whose own place is taken, by your car or by another one you moved, waits where it is.
+A replay shows it as it was at its moment. The cones pass through a parked car as it slides.
+
 ## Stone streets
 
 The old streets of Castel di Tusa and Cefalù, and some of their squares, are paved in
@@ -1466,10 +1484,10 @@ driven street.)
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on la Scheggia, 0-160 on
   il Camoscio, 0-120 on la Piera, 0-240 on la Peperina, 0-200 on la
-  Paciosa, 0-120 on the bus, with the speed in
+  Paciosa, 0-120 on the minibus, with the speed in
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on la
   Scheggia, 5700 on il Camoscio and on la Paciosa, 4700 on la Piera, 6900 on
-  la Peperina, 4300 on the bus) with
+  la Peperina, 4300 on the minibus) with
   the gear in its centre. Beside them, the dash's column (not on the iPad), each item with
   its name under it and each doing with a mouse click what its key does: the green
   **AIDS** lamp, lit while the input aids are on (left out with a wheel, which has none);
@@ -2455,7 +2473,7 @@ and changing it while reversing eases from one view to the other.
 
 In the cockpit the driver looks back over the shoulder towards the middle of the car,
 by the same rule, so you look out through the rear window (over the tail in la
-Scheggia, down the aisle in the bus), and turns forwards again with a forward gear.
+Scheggia, down the aisle in the minibus), and turns forwards again with a forward gear.
 The turn takes 1.6 s and is a seated body's: the eyes turn first, the neck turns the
 head, then the trunk twists, bends towards the middle and comes off the backrest, the
 hips staying in the seat. The view ends about 150 degrees round, the eyes about 9 cm
@@ -2840,7 +2858,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `bus`, `gipippa`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |

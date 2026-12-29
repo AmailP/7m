@@ -39,7 +39,7 @@ pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
 /// throttle the nearer the fastest rim is to 10 % plus 0.5 m/s ahead of the car, none
 /// past it (from the pull-away on the land's loose soil, where a spinning wheel digs and
 /// the car stands: the roadster moves off on 0.15 of throttle and not on a quarter; and
-/// from the bus, whose inner rear wheel spun its tail wide round the carousel at the
+/// from the minibus, whose inner rear wheel spun its tail wide round the carousel at the
 /// training tests' driver's 25 %), braking when too fast. State: (integral, feather).
 pub(crate) fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput {
     let v = sim.cars[0].car.telemetry().speed.max(0.0);
@@ -388,7 +388,7 @@ pub(crate) const LAPS: [(&str, CarKind, bool, bool); 10] = [
         true,
     ),
     ("paciosa", CarKind::Paciosa, false, false),
-    ("bus", CarKind::Bus, false, false),
+    ("berta", CarKind::Berta, false, false),
     ("la Gipippa, lever out", CarKind::Gipippa, false, false),
     ("la Gipippa, lever in", CarKind::Gipippa, true, false),
 ];

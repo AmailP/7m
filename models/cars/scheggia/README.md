@@ -1,5 +1,9 @@
 # La Scheggia, the roadster
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: a dimension drawing, read off; the physics' frame, wheels and tyres; our first model of her, built in code, for the tub, the sills, the roll hoop and the lamps' places; screen, seat and dash estimated
+
 `start.glb` gives no shape: it holds where the wheels, wings and the driver's eye stand, and the materials.
 
 ```sh

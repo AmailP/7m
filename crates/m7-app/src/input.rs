@@ -897,11 +897,12 @@ pub(crate) fn next_scene(
     choose_scene(sim, runs, next).map(|_| None)
 }
 
-/// The car back at the scene's start and the cones put back (the restart key, the touch
+/// The car back at the scene's start, the cones and the parked cars that were pushed put back (the restart key, the touch
 /// menu).
 pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
     sim.reset_to_start(0);
     sim.reset_cones();
+    sim.reset_parked();
 }
 
 /// The engine key: the next of the car's engines (the roadster's 2.0 l <-> 1.6 l, the cup

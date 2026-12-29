@@ -4,13 +4,13 @@
 //! others' unibody as its equivalent beam frame).
 //!
 //! Every car's body and cabin come from its model file (`Body::File`, `model_car`). In code are
-//! what the physics shows (the rods, the frame, the contact shadow) and the city car's cloth
-//! roof as it slides (`cloth_roof`).
+//! what the physics shows (the rods, the frame, the contact shadow).
 
 use crate::camera::{CamState, MainCamera};
 use crate::figure::LimbRule;
 use crate::meshes::{unit_rod, MeshBuilder};
 use crate::model_extras::LinkLook;
+use crate::opening_roof::{between, eased, When};
 use crate::rewind::{ch, Pose, View};
 use crate::sim::Sim;
 use crate::sim_car::SimCar;
@@ -414,61 +414,36 @@ pub(crate) struct DriversEye {
     pub(crate) at: Vec3,
 }
 
-/// The city car's fabric roof as drawn: how far open it is (0 closed, 1 folded right
-/// back; it follows the car's roof option, `cars::options::roof_open`, in
-/// `SUNROOF_SECONDS`), and the cloth's two meshes: the closed roof's own, and the one
-/// rebuilt while it moves and when open.
+/// A car's roof that opens, as drawn: how far open it is (0 closed, 1 right back). It follows the
+/// car's roof option (`cars::options::roof_open`) in the seconds its file says; the roof's parts
+/// (`opening_roof::When`) are its children.
 #[derive(Component)]
 pub(crate) struct Sunroof {
     /// The car whose roof it is (its `cars::options::Role::Roof` option).
     pub(crate) car: crate::cars::CarKind,
-    pub(crate) roof: crate::cloth_roof::ClothRoof,
+    pub(crate) seconds: f32,
     pub(crate) open: f32,
+}
+
+/// A part of the roof that moves: its shapes from closed to right back.
+#[derive(Component)]
+pub(crate) struct RoofCloth(pub(crate) Vec<crate::models::Shape>);
+
+/// A part of a cabin under a roof that opens: as it is under the closed roof, and with the daylight
+/// through the open one.
+#[derive(Component)]
+pub(crate) struct SkyLit {
     pub(crate) closed: Handle<Mesh>,
-    pub(crate) moving: Handle<Mesh>,
-    pub(crate) lining: Handle<Mesh>,
+    pub(crate) open: Handle<Mesh>,
 }
 
-/// A part that the roof's state shows or hides.
-#[derive(Component, Clone, Copy, PartialEq, Debug)]
-pub(crate) enum RoofPart {
-    /// The cloth, outside: always there, its mesh follows the roof.
-    Fabric,
-    /// The cloth's underside, seen from the cabin while it moves.
-    Lining,
-    /// The cabin with the roof closed (lined right across).
-    CabinClosed,
-    /// The cabin with the roof not closed (no lining over the opening, daylight in it)
-    /// and the opening's edge.
-    CabinOpen,
-}
-
-impl RoofPart {
-    fn shown(self, open: f32) -> bool {
-        match self {
-            RoofPart::Fabric => true,
-            RoofPart::Lining => open > 0.0 && open < 1.0,
-            RoofPart::CabinClosed => open <= 0.0,
-            RoofPart::CabinOpen => open > 0.0,
+impl SkyLit {
+    pub(crate) fn at(&self, open: f32) -> &Handle<Mesh> {
+        match open > 0.0 {
+            true => &self.open,
+            false => &self.closed,
         }
     }
-
-    pub(crate) fn visibility(self, open: f32) -> Visibility {
-        if self.shown(open) {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        }
-    }
-}
-
-/// How long the fabric roof takes to fold back or to be drawn forward [s].
-pub const SUNROOF_SECONDS: f32 = 0.6;
-
-/// Where the cloth is with the roof `open` (0..1) on its way: eased at both ends.
-fn sunroof_eased(open: f32) -> f32 {
-    let t = open.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// On a drawn car's root: what it was drawn from.
@@ -1075,57 +1050,49 @@ fn dial_transform(n: &DialNeedle, value: f32) -> Transform {
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
-/// The city car's fabric roof follows its roof option (`cars::options::roof_open`): the
-/// cloth slides back into its folds (or forward again) in `SUNROOF_SECONDS`, its mesh
-/// rebuilt as it goes; the lining over the opening goes with it, and the cabin is the open
-/// roof's as soon as the cloth leaves the screen's top.
+/// A roof that opens follows its option (`cars::options::roof_open`): the cloth goes from shape to
+/// shape back into its folds (or forward again), and the parts and the daylight are the open
+/// roof's as soon as it leaves the screen's top.
 fn update_sunroof(
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(), With<SimCarOf>>,
     mut q_roof: Query<(&mut Sunroof, &Children, &ChildOf)>,
-    mut q_parts: Query<(&RoofPart, &mut Visibility, &mut Mesh3d)>,
+    mut q_parts: Query<(&When, &mut Visibility)>,
+    q_cloth: Query<(&RoofCloth, &Mesh3d)>,
+    mut q_lit: Query<(Entity, &SkyLit, &ChildOf, &mut Mesh3d), Without<RoofCloth>>,
 ) {
     // (A ghost's roof stays as it was drawn: the option is the driver's car's.)
     for (mut roof, children, of) in &mut q_roof {
         if !cars.contains(of.parent()) {
             continue;
         }
-        let want = if crate::cars::options::roof_open(roof.car).unwrap_or(false) {
-            1.0
-        } else {
-            0.0
+        let want = match crate::cars::options::roof_open(roof.car) {
+            Some(true) => 1.0,
+            _ => 0.0,
         };
         if roof.open == want {
             continue;
         }
-        let step = time.delta_secs().min(0.1) / SUNROOF_SECONDS;
-        roof.open = if want > roof.open { (roof.open + step).min(1.0) } else { (roof.open - step).max(0.0) };
+        let step = time.delta_secs().min(0.1) / roof.seconds;
+        roof.open = if want > roof.open { (roof.open + step).min(want) } else { (roof.open - step).max(want) };
         let open = roof.open;
-        if open > 0.0 {
-            let at = sunroof_eased(open);
-            for (h, m) in [
-                (&roof.moving, roof.roof.moving(at)),
-                (&roof.lining, roof.roof.underside(at)),
-            ] {
-                if let Some(mut existing) = meshes.get_mut(h) {
-                    *existing = m.build();
-                }
-            }
-        }
         for &c in children {
-            let Ok((part, mut vis, mut mesh)) = q_parts.get_mut(c) else {
+            if let Ok((shown, mut vis)) = q_parts.get_mut(c) {
+                vis.set_if_neq(shown.visibility(open));
+            }
+            let Ok((cloth, mesh)) = q_cloth.get(c) else {
                 continue;
             };
-            let v = part.visibility(open);
-            if *vis != v {
-                *vis = v;
+            if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+                let now = between(&cloth.0, eased(open));
+                mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, now.pos);
+                mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, now.nor);
             }
-            if *part == RoofPart::Fabric {
-                let h = if open > 0.0 { &roof.moving } else { &roof.closed };
-                if mesh.0 != *h {
-                    mesh.0 = h.clone();
-                }
+        }
+        for (e, lit, on, mut mesh) in &mut q_lit {
+            if (on.parent() == of.parent() || children.contains(&e)) && mesh.0 != *lit.at(open) {
+                mesh.0 = lit.at(open).clone();
             }
         }
     }
@@ -1246,7 +1213,7 @@ mod tests {
     /// body's that stands a little into the cabin in front of a lining is crossed from
     /// behind too, and is no hole.) Every ray of a 1600 x 900 picture's 10 pixel grid, for
     /// il Camoscio, la Peperina, la Paciosa and la Piera under her closed roof, measured on
-    /// their files (the roadster is its frame and panels; the bus's cabin has its own test in every
+    /// their files (the roadster is its frame and panels; the minibus's cabin has its own test in every
     /// direction, the turned eye among its eyes).
     #[test]
     fn looking_back_no_cabin_is_see_through() {
@@ -1287,7 +1254,7 @@ mod tests {
             let bright = |m: usize| s.materials[m].name.starts_with("chrome");
             let metal = body.iter().filter(|(m, _)| !bright(*m)).map(|(_, t)| *t).collect();
             let glass = all(of(&|n| n.starts_with("glass")));
-            let cab = all(of(&|n| n.starts_with("cabin") && !n.starts_with("cabin_open")));
+            let cab = all(of(&|n| n.starts_with("cabin")));
             (kind, [all(body), metal, glass, cab], eye)
         };
         // (the car, its body, its metal, its glass and its cabin, the eyes in the model's frame)
@@ -1640,10 +1607,10 @@ mod tests {
     }
 
     /// The city car's fabric roof: closed until opened; the sunroof key does nothing on
-    /// the other cars; on the city car the cloth folds back in about `SUNROOF_SECONDS`
-    /// (never jumping forward again on the way), the cabin under it changes to the open
-    /// roof's, and it all comes back; a car put down with the roof open has it open at
-    /// once.
+    /// the other cars; on the city car the cloth folds back in about the time its file says
+    /// (never jumping forward again on the way), the parts its file has for the way and for the
+    /// open roof are shown, the daylight falls into the cabin, and it all comes back; a car put down
+    /// with the roof open has it open at once.
     #[test]
     fn piera_sunroof_opens_and_closes() {
         use crate::cars;
@@ -1656,55 +1623,57 @@ mod tests {
             app.update();
             app
         };
-        // (How far open; the cloth's mesh is the closed roof's; its vertices; the parts shown.)
+        // How far open; how many parts are shown of those for the closed, the open and the moving
+        // roof; how many parts of the cabin are in the daylight. (And the cloth's front edge, looked
+        // at here: it is where `open` has it.)
         let state = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query::<&Sunroof>();
-            let roof = q.single(w).unwrap();
-            let (open, closed) = (roof.open, roof.closed.clone());
-            let mut q = w.query::<(&RoofPart, &Visibility, &Mesh3d)>();
-            let mut shown = Vec::new();
-            let mut cloth = (false, 0);
-            for (part, vis, mesh) in q.iter(w) {
-                assert_eq!(*vis == Visibility::Inherited, part.shown(open), "{part:?} at {open}");
-                if *vis == Visibility::Inherited {
-                    shown.push(*part);
-                }
-                if *part == RoofPart::Fabric {
-                    cloth = (mesh.0 == closed, w.resource::<Assets<Mesh>>().get(&mesh.0).unwrap().count_vertices());
-                }
+            let open = q.single(w).unwrap().open;
+            let mut shown = [0; 3];
+            let mut q = w.query::<(&When, &Visibility, &Mesh3d, Option<&RoofCloth>)>();
+            for (when, vis, mesh, cloth) in q.iter(w) {
+                assert_eq!(*vis == Visibility::Inherited, when.at(open), "{when:?} at {open}");
+                let of = [When::Closed, When::Open, When::Moving].iter().position(|o| o == when);
+                shown[of.expect("no part of hers is always there")] += usize::from(when.at(open));
+                let Some(cloth) = cloth.filter(|_| when.at(open)) else { continue };
+                let mesh = w.resource::<Assets<Mesh>>().get(&mesh.0).unwrap();
+                let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+                assert_eq!(at, between(&cloth.0, eased(open)).pos, "at {open}");
             }
-            let count = |p: RoofPart| shown.iter().filter(|&&s| s == p).count();
-            (open, cloth.0, cloth.1, [RoofPart::Fabric, RoofPart::Lining, RoofPart::CabinClosed, RoofPart::CabinOpen].map(count))
+            let mut q = w.query::<(&SkyLit, &Mesh3d)>();
+            let lit = q.iter(w).filter(|(lit, m)| m.0 == lit.open).count();
+            (open, shown, lit)
         };
-        let cloth = crate::models::own_car(CarKind::Piera).cloth.as_ref().unwrap();
-        let (closed_n, open_n) = (cloth.closed().pos.len(), cloth.moving(1.0).pos.len());
+        let seconds = crate::models::own_car(CarKind::Piera).opens.as_ref().unwrap().seconds;
+        // (Closed: the closed cloth. Open: the folded one and the opening's rim. In the daylight: the two
+        // parts of the cabin and the rim.)
+        let closed = (0.0, [1, 0, 0], 0);
+        let open = (1.0, [0, 2, 0], 3);
         let mut app = new();
-        assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
+        assert_eq!(state(&mut app), closed);
         // The key on the other cars: nothing.
         assert!(!cars::toggle_sunroof(CarKind::Scheggia) && !cars::toggle_sunroof(CarKind::Camoscio));
         assert!(!cars::piera_sunroof_open());
         app.update();
-        assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
-        for (want, end) in [(1.0f32, (1.0, false, open_n, [1, 0, 0, 3])), (0.0, (0.0, true, closed_n, [1, 0, 2, 0]))] {
+        assert_eq!(state(&mut app), closed);
+        for (want, end) in [(1.0f32, open), (0.0, closed)] {
             assert!(cars::toggle_sunroof(CarKind::Piera));
             assert_eq!(cars::piera_sunroof_open(), want > 0.0);
             let (mut was, mut frames) = (1.0 - want, 0);
             while was != want {
                 app.update();
                 frames += 1;
-                let (open, closed_mesh, _, shown) = state(&mut app);
-                assert!((open - was) * (want - was) > 0.0, "frame {frames}: from {was} to {open} on the way to {want}");
-                assert!((open - was).abs() <= frame.as_secs_f32() / SUNROOF_SECONDS + 1e-4 || open == want);
-                if open > 0.0 && open < 1.0 {
-                    // On the way: the cloth's moving mesh, its underside, the open cabin.
-                    assert!(!closed_mesh);
-                    assert_eq!(shown, [1, 1, 0, 3]);
+                let (now, shown, lit) = state(&mut app);
+                assert!((now - was) * (want - was) > 0.0, "frame {frames}: from {was} to {now} on the way to {want}");
+                assert!((now - was).abs() <= frame.as_secs_f32() / seconds + 1e-4 || now == want);
+                if now > 0.0 && now < 1.0 {
+                    assert_eq!((shown, lit), ([0, 2, 1], 3));
                 }
-                was = open;
+                was = now;
                 assert!(frames < 40);
             }
-            assert!(frames >= 2 && frames as f32 * frame.as_secs_f32() < SUNROOF_SECONDS + 0.11, "{frames} frames");
+            assert!(frames >= 2 && frames as f32 * frame.as_secs_f32() < seconds + 0.11, "{frames} frames");
             assert_eq!(state(&mut app), end);
             app.update();
             assert_eq!(state(&mut app), end);
@@ -1712,7 +1681,7 @@ mod tests {
         // Put down with the roof open (a new run, another paint): open at once.
         cars::set_piera_sunroof(true);
         let mut app = new();
-        assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
+        assert_eq!(state(&mut app), open);
         // Another car has no roof to open; back in the city car it is still open.
         app.world_mut()
             .resource_mut::<SimRes>()
@@ -1721,13 +1690,12 @@ mod tests {
         app.update();
         app.update();
         assert!(app.world_mut().query::<&Sunroof>().iter(app.world()).next().is_none());
-        assert!(app.world_mut().query::<&RoofPart>().iter(app.world()).next().is_none());
+        assert!(app.world_mut().query::<&When>().iter(app.world()).next().is_none());
         app.world_mut().resource_mut::<SimRes>().0.set_car(0, CarKind::Piera);
         app.update();
         app.update();
-        assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
+        assert_eq!(state(&mut app), open);
         cars::set_piera_sunroof(false);
-        assert!(sunroof_eased(0.0) == 0.0 && sunroof_eased(1.0) == 1.0 && sunroof_eased(0.5) == 0.5);
     }
 
     /// The city car driven off screen (pull away, change up through its gearbox, steer,
@@ -2103,18 +2071,18 @@ mod tests {
         }
     }
 
-    /// The bus as drawn from its file: on the physics' four wheels (no axle
+    /// The minibus as drawn from its file: on the physics' four wheels (no axle
     /// part: the swing axles' wheels follow their own poses, camber and all), its model
     /// frame on the physics' wheel centres and its ground within 25 mm of the road under
-    /// the settled bus, the cockpit camera's eye where the file has it; one dial, the
+    /// the settled minibus, the cockpit camera's eye where the file has it; one dial, the
     /// speedometer to 120 km/h, and no rev counter; the wheel turns with the steering
     /// (2.8 turns lock to lock), the lever is there; driven off screen (up through three
     /// gears, a turn, a stop) the wheels are drawn where the physics puts them every
     /// frame and the needle shows the road speed; no more links than the replay keeps.
     #[test]
-    fn bus_drawn_where_physics_says() {
-        let mut app = app(CarKind::Bus);
-        let file = crate::glb::read(crate::model_files::car(CarKind::Bus));
+    fn berta_drawn_where_physics_says() {
+        let mut app = app(CarKind::Berta);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Berta));
         let place = |name: &str| {
             let n = file.nodes.iter().find(|n| n.name == name).unwrap();
             Vec3::from(crate::glb::axes::vector_back(n.translation))
@@ -2143,7 +2111,7 @@ mod tests {
                 })
                 .sum::<Vec3>()
                 / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Berta)
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Bus)
                 .wheel_centres()
                 .iter()
                 .sum::<Vec3>()
@@ -2159,7 +2127,7 @@ mod tests {
             let mut links = Vec::new();
             sim.cars[0].car.links(&mut links);
             println!(
-                "bus: model offset {o:?}, the model's ground {:.1} mm over the lot, {} links",
+                "berta: model offset {o:?}, the model's ground {:.1} mm over the lot, {} links",
                 ground * 1000.0,
                 links.len()
             );
@@ -2169,7 +2137,7 @@ mod tests {
             let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
             let eye = q.single(w).unwrap().at;
             assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
-            let table = Vec3::from_array(CarKind::Bus.camera().eye);
+            let table = Vec3::from_array(CarKind::Berta.camera().eye);
             assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut turned, mut max_kmh, mut camber) =
@@ -2266,8 +2234,8 @@ mod tests {
             gears.len() >= 3 && max_kmh > 45.0,
             "gears {gears:?}, {max_kmh} km/h"
         );
-        let p = CarKind::Bus.params();
-        let lock = CarKind::Bus.wheel_turn_deg(&p);
+        let p = CarKind::Berta.params();
+        let lock = CarKind::Berta.wheel_turn_deg(&p);
         assert!((lock - 2.8 * 360.0).abs() < 30.0, "{lock} deg lock to lock");
         let half = 0.25 * lock.to_radians() as f32;
         assert!(
@@ -2276,7 +2244,7 @@ mod tests {
         );
         // The swing axle's camber shows: the drawn rear wheel leans by different angles
         // as the tail rises and falls.
-        println!("bus: gears {gears:?}, up to {max_kmh:.0} km/h, the left rear wheel's lean as drawn from {:.1} to {:.1} deg", camber[0], camber[1]);
+        println!("berta: gears {gears:?}, up to {max_kmh:.0} km/h, the left rear wheel's lean as drawn from {:.1} to {:.1} deg", camber[0], camber[1]);
         assert!(camber[1] - camber[0] > 1.0, "{camber:?}");
     }
 

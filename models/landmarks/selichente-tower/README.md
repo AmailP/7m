@@ -1,5 +1,10 @@
 # The watch tower by the coast road
 
+- Licence: MIT OR Apache-2.0
+- Group: open
+- Credit: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0, https://gn.mase.gov.it
+- Measured from: the Ministry's lidar; our own drawing
+
 `models/build.sh selichente-tower` builds it. One part, `tower`: 185 triangles, 22 in the lighter version,
 two solid shapes (the leaning foot as a box of its widest size over the ground, the shaft).
 
@@ -24,7 +29,7 @@ For comparison, the tower measures 9.7 by 10.0 m on the photo.
 
 [`assets/overrides/open/selichente-tower.ron`](../../../assets/overrides/open/selichente-tower.ron) places it from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
-trees. The game does not read it yet.
+trees. The map has no building there that would have to go.
 
 ## Held against the lidar
 

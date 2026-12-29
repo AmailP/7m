@@ -29,7 +29,6 @@ mod choice;
 mod circuit;
 mod circuit_view;
 mod cli;
-mod cloth_roof;
 mod cones;
 mod contact;
 mod course_map;
@@ -154,6 +153,8 @@ mod lot_record;
 mod meshes;
 mod minimap;
 mod model_car;
+#[cfg(test)]
+mod model_cards_tests;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
 mod model_contract;
 #[cfg(test)]
@@ -175,6 +176,8 @@ mod overrides_watch;
 mod parking;
 mod paths;
 mod placed;
+mod pushed;
+mod pushed_view;
 mod qr;
 mod quality;
 mod results;
@@ -192,6 +195,7 @@ mod place;
 mod made;
 #[cfg(test)]
 mod made_run;
+mod opening_roof;
 mod road_board;
 mod race_draft;
 mod race_file;
@@ -931,6 +935,7 @@ fn run(args: Vec<String>) {
     .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_plugins(landmarks_view::LandmarksPlugin)
+    .add_plugins(pushed_view::PushedViewPlugin)
     .add_systems(
         Update,
         // (After the replay: the origin is kept near the car it shows, or the held place.)
@@ -1166,7 +1171,7 @@ fn run(args: Vec<String>) {
         .and_then(|v| cli::views_from_text(&v))
         .unwrap_or(1);
     app.insert_resource(views::StartViews::of_one_car(n, cam));
-    // `--show-vehicle piera|berta|paciosa|codamozza|lepre|camoscio|peperina`
+    // `--show-vehicle piera|bus|paciosa|codamozza|lepre|camoscio|peperina`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
     // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {

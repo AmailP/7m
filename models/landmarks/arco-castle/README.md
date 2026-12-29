@@ -1,5 +1,10 @@
 # Arco's castle
 
+- Licence: MIT OR Apache-2.0
+- Group: open
+- Credit: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018 (Servizio Geologico), under CC BY 4.0
+- Measured from: the Province's lidar; merlons, openings and colours by eye
+
 The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, a lighter version
 of each for far away, 312 in all, and the plain shapes a car is to hit. The game draws
 it and a car hits it where a set of scene bricks has it in its `overrides/`; it is not compiled in. The trees and cliff traces lie beside its

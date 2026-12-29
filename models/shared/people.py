@@ -1,10 +1,10 @@
 # Where the driver sits: markers without a mesh in a finished car, read by the game, which seats the figure of
 # assets/models/people/ at them. Read by a car's people script (exec) with the car's .blend open.
-#   seat_driver   the hip point, about 3 to 10 cm above the cushion's drawn top, turned as the trunk leans;
+#   seat_driver   the hip point, 3 to 12 cm above the cushion's drawn top, turned as the trunk leans;
 #                 `m7_outfit` names the figure's outfit
 #   foot_l, foot_r  on the floor ahead of the seat
 #   hand_l, hand_r  children of the steering wheel, on its rim, so they turn with it: both `hands` degrees up the
-#                 rim from its middle (0 for most; il Camoscio 22, il Bus -38, which is below it)
+#                 rim from its middle (0 for most; below it where negative)
 # Axes as the cars': nose to -Y, Z up, metres, +X the car's left.
 import bpy, math
 from mathutils import Vector as V, Matrix

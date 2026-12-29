@@ -350,6 +350,7 @@ pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
     match o.shape {
         Shape::Circle { c, r } => v.extend([0, c[0].to_bits(), c[1].to_bits(), r.to_bits()]),
         Shape::Aabb { c, half } => v.extend([1, c[0].to_bits(), c[1].to_bits(), half[0].to_bits(), half[1].to_bits()]),
+        Shape::Turned { c, half, turn } => v.extend([3, c[0].to_bits(), c[1].to_bits(), half[0].to_bits(), half[1].to_bits(), turn.to_bits()]),
         Shape::Segment { a, b, r, y } => v.extend([2, a[0].to_bits(), a[1].to_bits(), b[0].to_bits(), b[1].to_bits(), r.to_bits(), y[0].to_bits(), y[1].to_bits()]),
     }
     v

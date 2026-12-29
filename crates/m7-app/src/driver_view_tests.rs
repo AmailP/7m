@@ -1,6 +1,6 @@
 //! What the driver of a car sees from the seat, measured on the car's file: the road over the
 //! dashboard, the dial through the steering wheel and over the HUD, a cabin with no hole in it,
-//! no two faces fighting for the same pixels. Il Bus, la Paciosa, la Peperina and la Piera; the
+//! no two faces fighting for the same pixels. La Berta, la Paciosa, la Peperina and la Piera; the
 //! other cars' cabins are looked at in `car_view::tests`.
 //!
 //! All in the model's frame and the game's axes (X ahead, Y up, Z right).
@@ -237,16 +237,16 @@ const HUD: [(f32, f32, f32); 3] = [
     (1194.0, 684.0, 1584.0),
 ];
 
-/// The radius of the bus's speedometer, its bright ring included [m] (measured on the file).
-const BUS_DIAL_R: f32 = 0.057;
+/// The radius of the minibus's speedometer, its bright ring included [m] (measured on the file).
+const BERTA_DIAL_R: f32 = 0.057;
 
-/// The bus's road is in view from the seat: from the driver's eyes, straight ahead, a level road
-/// shows from 5.1 m ahead of the eyes on (4.0 m ahead of the front bumper), over the screen's
-/// lower frame; the speedometer and the steering wheel stay under that line. The test prints the
-/// figures.
+/// The minibus's road is in view from the seat: from the driver's eyes, straight ahead, a level road
+/// shows from 4.8 m ahead of the eyes on (3.7 m ahead of the front bumper), over the wiper, which
+/// lies on the foot of the screen's frame; the speedometer and the steering wheel stay under that
+/// line. The test prints the figures.
 #[test]
-fn the_buss_road_shows_over_the_dashboard() {
-    let seat = Seat::of(CarKind::Bus);
+fn the_bertas_road_shows_over_the_dashboard() {
+    let seat = Seat::of(CarKind::Berta);
     let body = seat.faces(&["body"]);
     let all = [
         "body",
@@ -258,42 +258,42 @@ fn the_buss_road_shows_over_the_dashboard() {
     let (d, p) = seat.road_first_seen(&seat.faces(&all));
     let nose = (body.iter().flat_map(|(_, t)| t)).fold(f32::MIN, |a, q| a.max(q.x));
     println!(
-        "bus: road first seen {d:.2} m ahead of the eyes ({:.2} m ahead of the front bumper), over {p:?}",
+        "berta: road first seen {d:.2} m ahead of the eyes ({:.2} m ahead of the front bumper), over {p:?}",
         d - (nose - seat.eye.x)
     );
-    assert!((4.8..5.3).contains(&d), "{d}");
-    assert!(p.x > 1.75 && (p.y - 1.375).abs() < 0.03, "{p:?}");
+    assert!((4.6..4.95).contains(&d), "{d}");
+    assert!(p.x > 1.75 && (p.y - 1.356).abs() < 0.01, "{p:?}");
     // The dial and the wheel alone would let the road show nearer.
     let dial = seat.pivot("needle_speed");
     let mut parts = seat.faces(&["cabin"]);
     parts.retain(|(_, t)| {
         t.iter().all(|p| {
             let (along, off) = dial.along_and_off(*p);
-            off < BUS_DIAL_R + 0.002 && along > -0.1
+            off < BERTA_DIAL_R + 0.002 && along > -0.1
         })
     });
     assert!(parts.len() > 80, "{} faces of the dial", parts.len());
     parts.extend(seat.faces(&["steering_wheel"]));
     let (d_parts, q) = seat.road_first_seen(&parts);
-    println!("bus: the dial and the wheel alone {d_parts:.2} m, over {q:?}");
+    println!("berta: the dial and the wheel alone {d_parts:.2} m, over {q:?}");
     assert!(d_parts < d - 0.10, "{d_parts} against {d}, at {q:?}");
 }
 
-/// The bus's driver sits where the physics has him: the eyes over the left of the bench, within
+/// The minibus's driver sits where the physics has him: the eyes over the left of the bench, within
 /// 0.10 m of over the seat node's place along the car, behind the front axle, under the roof with
 /// a head's height to spare; the wheel within reach, large and near flat, its rim's top under the
 /// eyes and its near edge a thigh's thickness over the cushion; the lever's knob within reach,
 /// right of the wheel.
 #[test]
-fn the_buss_driver_fits() {
-    let seat = Seat::of(CarKind::Bus);
+fn the_bertas_driver_fits() {
+    let seat = Seat::of(CarKind::Berta);
     let eye = seat.eye;
-    let axle = crate::vehicles::spec(crate::vehicles::VehicleKind::Berta).axle_x()[0];
+    let axle = crate::vehicles::spec(crate::vehicles::VehicleKind::Bus).axle_x()[0];
     assert!(eye.x < axle && eye.x > axle - 0.25, "over the front wheels");
     // (The physics' driver: 0.40 m left of the middle, the seat node 1.000 m ahead of
     // mid-wheelbase.)
     assert!((eye.z + 0.40).abs() < 1e-6, "{eye}");
-    let node = 1.000 - crate::models::own_car(CarKind::Bus).own_frame.x;
+    let node = 1.000 - crate::models::own_car(CarKind::Berta).own_frame.x;
     assert!((eye.x - node).abs() < 0.10, "{eye} against {node}");
     let roof = nearest(eye, Vec3::Y, &seat.faces(&["body"]), false);
     assert!((0.20..0.36).contains(&roof), "{roof}");
@@ -314,7 +314,7 @@ fn the_buss_driver_fits() {
             true,
         );
     let near = wheel.at.y - radius * (1.0 - wheel.axis.y * wheel.axis.y).sqrt();
-    println!("bus: roof {roof:.3} m over the eyes, rim {near:.3} m, cushion {cushion:.3} m up");
+    println!("berta: roof {roof:.3} m over the eyes, rim {near:.3} m, cushion {cushion:.3} m up");
     assert!(near - cushion > 0.12, "{near} over {cushion}");
 
     let knob = seat.knob();
@@ -324,38 +324,40 @@ fn the_buss_driver_fits() {
     );
 }
 
-/// The bus's speedometer is read from the seat with the HUD on. Seen from the eyes through the
+/// The minibus's speedometer is read from the seat with the HUD on. Seen from the eyes through the
 /// cockpit camera at 1600 x 900, every mark of its scale stands in the picture clear of the HUD's
 /// panels; with the wheel straight nothing is between the eyes and any mark, and the wheel's rim
 /// passes over the dial; turned, the rim stays off the marks at every angle. The dial faces the
 /// driver.
 ///
-/// Two known misses, held here so that they do not grow: the foot of the dial's housing, under
-/// the scale's open part, is 12 px behind the HUD's pedal panel (and behind the wheel's boss),
-/// and a spoke passes over a mark from 9 degrees of wheel on.
+/// The wheel's hub, whose corners turn with it, stays off the marks at every angle too; a spoke
+/// passes over one from 68 degrees of wheel on, as in any car with the dial behind the wheel.
+///
+/// A known miss, held here so that it does not grow: the foot of the dial's housing, under the
+/// scale's open part, is 12 px behind the HUD's pedal panel (and behind the wheel's hub).
 #[test]
-fn the_buss_dial_shows() {
+fn the_bertas_dial_shows() {
     use std::f32::consts::TAU;
-    let seat = Seat::of(CarKind::Bus);
+    let seat = Seat::of(CarKind::Berta);
     let dial = seat.pivot("needle_speed");
     assert!(dial.axis.dot((seat.eye - dial.at).normalize()) > 0.98);
     let marks: Vec<Vec3> = (seat.faces(&["cabin"]).into_iter())
         .filter(|(m, _)| *m == seat.material("c_EBEBE0"))
         .flat_map(|(_, t)| t)
-        .filter(|p| p.distance(dial.at) < BUS_DIAL_R)
+        .filter(|p| p.distance(dial.at) < BERTA_DIAL_R)
         .collect();
     assert_eq!(marks.len(), 13 * 6, "13 marks of two faces");
     let left = dial.axis.cross(dial.up);
     let ring: Vec<Vec3> = (0..24)
         .map(|k| (k as f32 / 24.0 * TAU).sin_cos())
-        .map(|(s, c)| dial.at + (left * s + dial.up * c) * BUS_DIAL_R - dial.axis * 0.002)
+        .map(|(s, c)| dial.at + (left * s + dial.up * c) * BERTA_DIAL_R - dial.axis * 0.002)
         .collect();
     let bounds = |all: &[Vec3]| {
         let px = all.iter().map(|p| seat.px(*p));
         px.fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)))
     };
     let ((lo, hi), (top, foot)) = (bounds(&marks), bounds(&ring));
-    println!("bus dial in the picture: marks {lo:.0} to {hi:.0}, housing {top:.0} to {foot:.0} px");
+    println!("berta dial in the picture: marks {lo:.0} to {hi:.0}, housing {top:.0} to {foot:.0} px");
     assert!(top.x > 0.0 && foot.x < 1600.0 && top.y > 0.0 && foot.y < 900.0);
     for (x0, y0, x1) in HUD {
         // (How far off the panel, beside it or over it.)
@@ -399,10 +401,10 @@ fn the_buss_dial_shows() {
         }
     }
     println!("  a spoke crosses a mark from {first} degrees of wheel on");
-    assert!(first >= 9, "{first}");
+    assert!(first >= 66, "{first}");
 }
 
-/// The bus's cabin is closed. The body is drawn from outside only, so from inside the cabin's
+/// The minibus's cabin is closed. The body is drawn from outside only, so from inside the cabin's
 /// faces stand between the driver and the outside. From the eyes in every direction (2 degree
 /// steps), the first thing drawn is a face of the cabin seen from its front, or a pane, or what of
 /// the body frames one (within 2 cm before it); never another face of the body, never nothing.
@@ -410,8 +412,8 @@ fn the_buss_dial_shows() {
 /// shows off the line, with the driver turned to look back (where `camera::cockpit_seat` takes the
 /// eyes), and from a passenger's eyes on the middle bench.
 #[test]
-fn the_buss_cabin_is_closed() {
-    let seat = Seat::of(CarKind::Bus);
+fn the_bertas_cabin_is_closed() {
+    let seat = Seat::of(CarKind::Berta);
     let cabin = seat.faces(&["cabin", "cabin_trim"]);
     let (body, glass) = (seat.faces(&["body"]), seat.faces(&["glass"]));
     let eyes = [
@@ -441,19 +443,18 @@ fn the_buss_cabin_is_closed() {
         }
     }
     for (eye, pitch, yaw, skin) in open.iter().take(100) {
-        println!("bus: open from {eye}, pitch {pitch} yaw {yaw}: the body {skin:.2} m off");
+        println!("berta: open from {eye}, pitch {pitch} yaw {yaw}: the body {skin:.2} m off");
     }
     assert_eq!(open.len(), 0);
 }
 
-/// Nothing flickers in the bus: two faces of different materials that look the same way, lie over
+/// Nothing flickers in the minibus: two faces of different materials that look the same way, lie over
 /// each other and are less than 1.5 mm apart fight for the same pixels. There is no such pair among
-/// the cabin's parts as they stand. Between the body's own faces and the glass there are eight, a
-/// known miss held here so that it does not grow: on each cab door a chrome strip lies in the plane
-/// of the white post behind the window, 6 mm over it. The pairs are printed.
+/// the cabin's parts as they stand, and none among the body's own faces and the glass. Any pair is
+/// printed.
 #[test]
-fn nothing_flickers_in_the_bus() {
-    let seat = Seat::of(CarKind::Bus);
+fn nothing_flickers_in_the_berta() {
+    let seat = Seat::of(CarKind::Berta);
     let inside = [
         "cabin",
         "cabin_trim",
@@ -461,22 +462,22 @@ fn nothing_flickers_in_the_bus() {
         "steering_wheel",
         "gear_lever",
     ];
-    for (names, known) in [(&inside[..], 0), (&["body", "glass"][..], 8)] {
+    for names in [&inside[..], &["body", "glass"][..]] {
         let found = fighting(&seat.faces(names), 0.0015);
-        println!("bus {names:?}: {} pairs of faces fighting", found.len());
+        println!("berta {names:?}: {} pairs of faces fighting", found.len());
         for (a, b, gap) in found.iter().take(40) {
             println!("  {gap:.5} m apart: {a:?} and {b:?}");
         }
-        assert!(found.len() <= known, "{names:?}: {}", found.len());
+        assert!(found.is_empty(), "{names:?}: {}", found.len());
     }
 }
 
-/// The bus's lever leans the right way in each of the four gears and in reverse: first and second
+/// The minibus's lever leans the right way in each of the four gears and in reverse: first and second
 /// on the driver's side, third and fourth beside them, the odd gears forwards; reverse out beyond
 /// second, back.
 #[test]
-fn the_buss_lever_leans_into_its_gears() {
-    let [reverse, first, second, third, fourth] = Seat::of(CarKind::Bus).gate();
+fn the_bertas_lever_leans_into_its_gears() {
+    let [reverse, first, second, third, fourth] = Seat::of(CarKind::Berta).gate();
     assert!(first.0 > 0.0 && second.0 < 0.0 && third.0 > 0.0 && fourth.0 < 0.0);
     assert!(first.1 < 0.0 && second.1 < 0.0 && third.1 > 0.0 && fourth.1 > 0.0);
     assert!(reverse.0 < 0.0 && reverse.1 < second.1);
@@ -638,8 +639,8 @@ fn la_pieras_road_shows_over_the_dashboard() {
     let seat = Seat::of(CarKind::Piera);
     let body = seat.faces(&["body"]);
     let cabin = seat.faces(&[
-        "cabin_closed",
-        "cabin_closed_trim",
+        "cabin",
+        "cabin_trim",
         "steering_wheel",
         "needle_speed",
     ]);
@@ -664,22 +665,19 @@ fn la_pieras_road_shows_over_the_dashboard() {
 /// spare, and nothing over them under the open one; the wheel, 400 mm across, within reach on a
 /// column that rises to the driver, its rim's top under the eyes; the lever's knob within reach,
 /// right of the wheel; the dial facing the eyes, over the wheel's hub and read under the top of
-/// its rim. And both cabins stay inside the body.
+/// its rim. And the cabin stays inside the body.
 #[test]
 fn la_pieras_driver_fits() {
     let seat = Seat::of(CarKind::Piera);
     let eye = seat.eye;
     assert!(eye.z < 0.0, "left-hand drive");
-    for part in ["roof_fabric", "cabin_closed"] {
-        let roof = nearest(eye, Vec3::Y, &seat.faces(&[part]), false);
-        println!("la Piera: {part} {roof:.3} m over the eyes");
-        assert!((0.17..0.30).contains(&roof), "{part}: {roof}");
-    }
-    let open = seat.faces(&["cabin_open", "cabin_open_2", "cabin_open_trim"]);
+    let roof = nearest(eye, Vec3::Y, &seat.faces(&["roof_fabric"]), false);
+    println!("la Piera: the closed cloth {roof:.3} m over the eyes");
+    assert!((0.17..0.30).contains(&roof), "{roof}");
+    let open = seat.faces(&["cabin", "cabin_trim", "roof_open_rim"]);
     let over = nearest(eye, Vec3::Y, &open, false);
     assert_eq!(over, f32::MAX, "over the eyes under the open roof");
-    let closed = seat.faces(&["cabin_closed", "cabin_closed_trim"]);
-    for p in open.iter().chain(&closed).flat_map(|(_, t)| t) {
+    for p in open.iter().flat_map(|(_, t)| t) {
         let along = (-1.07..0.94).contains(&p.x);
         let up = (0.18..1.33).contains(&p.y);
         assert!(along && up && p.z.abs() < 0.66, "{p:?}");

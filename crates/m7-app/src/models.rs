@@ -81,6 +81,17 @@ pub struct Triangles {
     pub own: Vec<[f32; 4]>,
     /// For each triangle, its material (`ModelFile::materials`).
     pub material: Vec<usize>,
+    /// The node's shape keys in the file's order: the same corners elsewhere.
+    pub shapes: Vec<Shape>,
+}
+
+/// Where a mesh's corners are and which way they face at a share of its way: 0 is the mesh as it is
+/// written, and a shape key's name is its share.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Shape {
+    pub at: f32,
+    pub pos: Vec<[f32; 3]>,
+    pub nor: Vec<[f32; 3]>,
 }
 
 #[derive(Clone)]
@@ -480,14 +491,70 @@ fn primitive(
     if order.iter().any(|&i| i >= count) {
         return Err("a triangle on a corner that is not there".into());
     }
+    // (A shape key says how far each corner goes from the mesh's own place.)
+    let mut shapes = Vec::new();
+    for key in p.morph_targets() {
+        let (Some(to), Some(turn)) = (key.positions(), key.normals()) else {
+            return Err("a shape key without positions or normals".into());
+        };
+        if to.count() != count || turn.count() != count {
+            return Err("a shape key with another number of corners than its mesh".into());
+        }
+        said("shape keys' positions", readable(&to, &floats, "Vec3 F32"))?;
+        said("shape keys' normals", readable(&turn, &floats, "Vec3 F32"))?;
+    }
+    // (Read once every one of them is known to be there.)
+    for (to, turn, _) in r.read_morph_targets() {
+        // (All of the mesh's corners are read, however few of them its faces use.)
+        *corners = corners.saturating_add(order.len().max(count));
+        if *corners > CORNERS {
+            return Err(format!("the file has more than {CORNERS} corners"));
+        }
+        let (Some(to), Some(turn)) = (to, turn) else {
+            return Err(unread("shape keys"));
+        };
+        let moved = |from: &[[f32; 3]], by: Vec<[f32; 3]>| -> Vec<Vec3> {
+            from.iter().zip(by).map(|(a, b)| Vec3::from(*a) + Vec3::from(b)).collect()
+        };
+        let (to, turn) = (moved(&pos, to.collect()), moved(&nor, turn.collect()));
+        if !to.iter().chain(&turn).all(|v| v.is_finite()) {
+            return Err("a shape key that is not numbers".into());
+        }
+        let put = |v: Vec3| axes::vector_back(v.into());
+        shapes.push(Shape {
+            at: 0.0,
+            pos: order.iter().map(|&i| put(to[i])).collect(),
+            nor: order.iter().map(|&i| put(turn[i].normalize_or_zero())).collect(),
+        });
+    }
     let base = materials[material].colour;
     Ok(Triangles {
+        shapes,
         pos: order.iter().map(|&i| axes::vector_back(pos[i])).collect(),
         nor: order.iter().map(|&i| axes::vector_back(nor[i])).collect(),
         col: order.iter().map(|&i| times(own[i], base)).collect(),
         own: order.iter().map(|&i| own[i]).collect(),
         material: vec![material; order.len() / 3],
     })
+}
+
+/// The shares of a mesh's shape keys, which are their names (the exporter writes them as the mesh's
+/// `targetNames`).
+fn shares(m: &gltf::Mesh) -> Result<Vec<f32>, &'static str> {
+    #[derive(Default, serde::Deserialize)]
+    struct Names {
+        #[serde(default, rename = "targetNames")]
+        names: Vec<String>,
+    }
+    let said = m.extras().as_ref().and_then(|e| serde_json::from_str::<Names>(e.get()).ok());
+    let at: Vec<f32> = (said.unwrap_or_default().names.iter())
+        .map(|n| n.parse().unwrap_or(f32::NAN))
+        .collect();
+    let goes_on = at.iter().scan(0.0, |was, &at| Some(at > std::mem::replace(was, at))).all(|on| on);
+    match goes_on && at.last().is_none_or(|&at| at == 1.0) {
+        true => Ok(at),
+        false => Err("a shape key's name is its share of the way, each above the one before and the last 1"),
+    }
 }
 
 /// A node's triangles; what is wrong with them goes to `bad`.
@@ -499,9 +566,36 @@ fn triangles(
     bad: &mut Vec<String>,
 ) -> Triangles {
     let mut out = Triangles::default();
+    let name = n.name().unwrap_or_default();
+    let moves = n.mesh().is_some_and(|m| m.primitives().any(|p| p.morph_targets().len() > 0));
+    if moves && !crate::model_contract::roof_part(name) {
+        bad.push(format!("node \"{name}\" has shape keys: only a part of the roof moves by them"));
+        return out;
+    }
+    let shares = n.mesh().map_or(Ok(Vec::new()), |m| shares(&m));
     for p in n.mesh().iter().flat_map(|m| m.primitives()) {
         match primitive(&p, bin, materials, corners) {
+            Ok(t) if !out.pos.is_empty() && t.shapes.len() != out.shapes.len() => bad.push(format!(
+                "node \"{}\": some of its faces have other shape keys than the rest",
+                n.name().unwrap_or_default()
+            )),
             Ok(t) => {
+                if out.shapes.is_empty() {
+                    match &shares {
+                        Ok(at) if at.len() == t.shapes.len() => {
+                            out.shapes = at.iter().map(|&at| Shape { at, ..default() }).collect();
+                        }
+                        _ => {
+                            let why = shares.as_ref().err().map_or("each shape key has a name", |e| e);
+                            bad.push(format!("node \"{}\": {why}", n.name().unwrap_or_default()));
+                            continue;
+                        }
+                    }
+                }
+                for (all, more) in out.shapes.iter_mut().zip(t.shapes) {
+                    all.pos.extend(more.pos);
+                    all.nor.extend(more.nor);
+                }
                 out.pos.extend(t.pos);
                 out.nor.extend(t.nor);
                 out.col.extend(t.col);
@@ -524,6 +618,13 @@ impl Triangles {
             nor: corners().map(|i| self.nor[i]).collect(),
             col: corners().map(|i| self.col[i]).collect(),
             own: corners().map(|i| self.own[i]).collect(),
+            shapes: (self.shapes.iter())
+                .map(|s| Shape {
+                    at: s.at,
+                    pos: corners().map(|i| s.pos[i]).collect(),
+                    nor: corners().map(|i| s.nor[i]).collect(),
+                })
+                .collect(),
             material: kept.iter().map(|&t| self.material[t]).collect(),
         }
     }
@@ -633,6 +734,8 @@ pub struct Painted {
     /// The painted corners: which, the share of the paint (sRGB) and the corner's own
     /// colour (linear).
     paint: Vec<(usize, f32, [f32; 4])>,
+    /// Its node's shape keys. (`join` leaves them out: what is joined does not move.)
+    shapes: Vec<Shape>,
 }
 
 impl Painted {
@@ -647,11 +750,16 @@ impl Painted {
             true => at.rotation * Vec3::from(*v),
             false => Vec3::from(*v),
         };
+        let put = |pos: &[[f32; 3]]| -> Vec<[f32; 3]> {
+            pos.iter().map(|p| (turn(p) + at.translation).to_array()).collect()
+        };
+        let face = |nor: &[[f32; 3]]| nor.iter().map(|v| turn(v).to_array()).collect();
         Painted {
-            pos: (mesh.pos.iter())
-                .map(|p| (turn(p) + at.translation).to_array())
+            pos: put(&mesh.pos),
+            nor: face(&mesh.nor),
+            shapes: (mesh.shapes.iter())
+                .map(|s| Shape { at: s.at, pos: put(&s.pos), nor: face(&s.nor) })
                 .collect(),
-            nor: mesh.nor.iter().map(|v| turn(v).to_array()).collect(),
             col: mesh.col.iter().map(|c| srgb(*c)).collect(),
             paint: (0..mesh.pos.len())
                 .filter_map(|i| Some((i, share(mesh.material[i / 3])?, mesh.own[i])))
@@ -659,8 +767,18 @@ impl Painted {
         }
     }
 
+    /// Its shapes, its own first; none: it has no shape keys.
+    pub(crate) fn shapes(&self) -> Vec<Shape> {
+        let own = Shape { at: 0.0, pos: self.pos.clone(), nor: self.nor.clone() };
+        match self.shapes.is_empty() {
+            true => Vec::new(),
+            false => std::iter::once(own).chain(self.shapes.iter().cloned()).collect(),
+        }
+    }
+
     /// More triangles after these.
     pub(crate) fn join(&mut self, more: Painted) {
+        self.shapes.clear();
         let first = self.pos.len();
         self.pos.extend(more.pos);
         self.nor.extend(more.nor);
@@ -1827,7 +1945,7 @@ pub(crate) mod tests {
                 let (front, first, _) = vehicles::peperina_livery(colour);
                 vec![front, first == PALETTE[colour].1]
             }
-            VehicleKind::Berta | VehicleKind::Lepre => Vec::new(),
+            VehicleKind::Bus | VehicleKind::Lepre => Vec::new(),
             _ => unreachable!("{kind:?} is none of the game's"),
         }
     }
@@ -2077,7 +2195,7 @@ pub(crate) mod tests {
     /// many places: read or refused, never a panic.
     #[test]
     fn spoilt_files_are_refused_not_a_panic() {
-        let kind = VehicleKind::Berta;
+        let kind = VehicleKind::Bus;
         let good = glb::write(&parked_scene(kind, 0));
         fn numbers(v: &Value, at: String, out: &mut Vec<String>) {
             match v {
@@ -2125,6 +2243,60 @@ pub(crate) mod tests {
         }
         println!("{} numbers, {tried} files", places.len());
         assert!(places.len() > 100);
+    }
+
+    /// A cloth's shape keys: each number of them spoilt, no panic; a name that is no share of the
+    /// way, a list that does not end at the end of it and a missing one are said.
+    #[test]
+    fn shape_keys_that_are_wrong_are_said() {
+        let kind = CarKind::Piera;
+        let good = crate::model_files::car(kind);
+        let tried = |to: &dyn Fn(&mut Value)| read("t.glb", &with_json(good, to), &contract::driven(kind));
+        let cloth = |v: &Value| -> (usize, usize) {
+            let node = v["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "roof_cloth").unwrap();
+            let mesh = node["mesh"].as_u64().unwrap() as usize;
+            let key = &v["meshes"][mesh]["primitives"][0]["targets"][0];
+            (mesh, key["POSITION"].as_u64().unwrap() as usize)
+        };
+        assert!(tried(&|_| ()).is_ok());
+        for x in [json!(0), json!(5123), json!(5126), json!(1_000_000_000u64), json!(-1), json!("VEC2")] {
+            for at in ["bufferView", "byteOffset", "componentType", "count", "type"] {
+                let file = tried(&|v| {
+                    let (_, key) = cloth(v);
+                    v["accessors"][key][at] = x.clone();
+                });
+                let same = (at == "byteOffset" && x == json!(0)) || (at == "componentType" && x == json!(5126));
+                assert!(file.is_err() || same || at == "bufferView", "{at}: {x}");
+            }
+        }
+        for names in [
+            json!(["0.2", "x", "0.4", "0.6", "0.8", "1"]),
+            json!(["0.2", "0.1", "0.4", "0.6", "0.8", "1"]),
+            json!(["0.1", "0.2", "0.4", "0.6", "0.8", "0.9"]),
+            json!(["1"]),
+            json!([]),
+        ] {
+            let file = tried(&|v| {
+                let (mesh, _) = cloth(v);
+                v["meshes"][mesh]["extras"]["targetNames"] = names.clone();
+            });
+            let said = file.err().expect("refused").to_string();
+            assert!(said.contains("roof_cloth") && said.contains("shape key"), "{names}: {said}");
+        }
+        // (On a part that no roof moves, joined to the body or not.)
+        for name in ["mirror_l", "cabin"] {
+            let file = tried(&|v| {
+                let of = v["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap();
+                let mesh = of["mesh"].as_u64().unwrap() as usize;
+                let own = v["meshes"][mesh]["primitives"][0]["attributes"].clone();
+                let key = json!({"POSITION": own["POSITION"], "NORMAL": own["NORMAL"]});
+                for p in v["meshes"][mesh]["primitives"].as_array_mut().unwrap() {
+                    p["targets"] = json!([key]);
+                }
+            });
+            let said = file.err().expect("refused").to_string();
+            assert!(said.contains(&format!("node \"{name}\" has shape keys")), "{said}");
+        }
     }
 
     /// Data that cannot be read as what it stands for: each its message.
@@ -2428,16 +2600,16 @@ pub(crate) mod tests {
         assert!(none.contains("no model in"), "{none}");
         std::fs::create_dir_all(&parked).unwrap();
         // (A van a little higher than the code's, to be told from it.)
-        let mut berta = parked_scene(VehicleKind::Berta, 1);
-        berta.nodes[0].translation[1] = 0.004;
-        let berta = glb::write(&berta);
-        std::fs::write(parked.join("berta.glb"), &berta).unwrap();
+        let mut bus = parked_scene(VehicleKind::Bus, 1);
+        bus.nodes[0].translation[1] = 0.004;
+        let bus = glb::write(&bus);
+        std::fs::write(parked.join("bus.glb"), &bus).unwrap();
         std::fs::write(parked.join("notes.txt"), "not a model").unwrap();
         let got = load(&dir).unwrap();
         for wheels in [true, false] {
             let with = |kind| vehicles::assemble_with(Some(&got), kind, 4, wheels);
             let code = |kind| vehicles::assemble_with(None, kind, 4, wheels);
-            let (a, b) = (with(VehicleKind::Berta), code(VehicleKind::Berta));
+            let (a, b) = (with(VehicleKind::Bus), code(VehicleKind::Bus));
             assert_eq!(a.wheels, wheels);
             assert_eq!(a.body.pos.len(), b.body.pos.len());
             let low = |vm: &VehicleMesh| vm.body.pos.iter().fold(9.0f32, |l, p| l.min(p[1]));
@@ -2460,7 +2632,7 @@ pub(crate) mod tests {
                 std::fs::remove_file(file).unwrap();
             }
         };
-        let put = |file: &Path| std::fs::write(file, &berta).unwrap();
+        let put = |file: &Path| std::fs::write(file, &bus).unwrap();
         let file = parked.join("paciosa.glb");
         put(&file);
         says(&file, &["no node \"paciosa\""]);
@@ -2706,9 +2878,9 @@ pub(crate) mod tests {
             "{said}"
         );
         // An unknown part is refused by its name, and the file's.
-        let mut s = driven_scene(CarKind::Bus);
+        let mut s = driven_scene(CarKind::Berta);
         node(&mut s, "cabin").name = "slot_band".into();
-        let said = as_parked(VehicleKind::Berta, &s)
+        let said = as_parked(VehicleKind::Bus, &s)
             .err()
             .expect("taken")
             .to_string();
@@ -2962,6 +3134,7 @@ pub(crate) mod tests {
             nor: vec![[0.0, 1.0, 0.0]; 6],
             col: vec![[1.0; 4]; 6],
             paint: Vec::new(),
+            shapes: Vec::new(),
         };
         let r = rim(&glass(0.51), &square(0.5));
         assert_eq!(r.pos.len(), 3 * 8);
@@ -2979,6 +3152,7 @@ pub(crate) mod tests {
             pos,
             nor,
             paint: Vec::new(),
+            shapes: Vec::new(),
         };
         assert!(rim(&solid, &[]).pos.is_empty(), "a closed pane");
         // Two sheets back to back, 5 mm apart and with the same corners: the rim of the outer
@@ -3043,9 +3217,9 @@ pub(crate) mod tests {
     fn glass_in_the_body_of_a_full_file_is_refused() {
         let _lock = cars_lock();
         let refused = |edit: &dyn Fn(&mut glb::Scene)| {
-            let mut s = driven_scene(CarKind::Bus);
+            let mut s = driven_scene(CarKind::Berta);
             edit(&mut s);
-            let e = as_parked(VehicleKind::Berta, &s).err().expect("taken");
+            let e = as_parked(VehicleKind::Bus, &s).err().expect("taken");
             e.to_string()
         };
         let said = refused(&|s| {
@@ -3079,23 +3253,23 @@ pub(crate) mod tests {
         for d in ["parked", "cars"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
-        let bus = glb::write(&driven_scene(CarKind::Bus));
-        std::fs::write(dir.join("cars/bus.glb"), &bus).unwrap();
-        let berta = |dir: &Path| {
+        let berta = glb::write(&driven_scene(CarKind::Berta));
+        std::fs::write(dir.join("cars/berta.glb"), &berta).unwrap();
+        let bus = |dir: &Path| {
             let got = load(dir).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(got.parked.len(), 1);
-            assert!(got.car(CarKind::Bus).is_some());
-            vehicles::assemble_with(Some(&got), VehicleKind::Berta, 2, true)
+            assert!(got.car(CarKind::Berta).is_some());
+            vehicles::assemble_with(Some(&got), VehicleKind::Bus, 2, true)
         };
-        let code = vehicles::build(VehicleKind::Berta, 2);
-        let from_car = berta(&dir);
+        let code = vehicles::build(VehicleKind::Bus, 2);
+        let from_car = bus(&dir);
         assert!(from_car.triangles() != code.triangles());
         // The full file, as the parked one: the same vehicle.
-        let own = dir.join("parked/berta.glb");
-        std::fs::write(&own, &bus).unwrap();
-        same_vehicle(&berta(&dir), &from_car, "the bus in parked/");
-        std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Berta, 0))).unwrap();
-        same_vehicle(&berta(&dir), &code, "its own");
+        let own = dir.join("parked/bus.glb");
+        std::fs::write(&own, &berta).unwrap();
+        same_vehicle(&bus(&dir), &from_car, "the minibus in parked/");
+        std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Bus, 0))).unwrap();
+        same_vehicle(&bus(&dir), &code, "its own");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3125,7 +3299,7 @@ pub(crate) mod tests {
             ("salon.glb", "not a name of a model here"),
             ("Paciosa.glb", "not a name of a model here"),
             // (A good file of another car.)
-            ("bus.glb", "no node \"bus\""),
+            ("berta.glb", "no node \"berta\""),
         ] {
             let file = cars.join(name);
             if file.exists() {

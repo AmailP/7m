@@ -4,6 +4,7 @@
 
 use crate::meshes::MeshBuilder;
 use crate::place::Place;
+use crate::pushed_view::Holds;
 use crate::road_view;
 use bevy::prelude::*;
 
@@ -22,6 +23,8 @@ pub(crate) struct Cut {
     pub parts: Vec<(Entity, Place)>,
     /// Built, not uploaded yet.
     pub waiting: Vec<(Place, u8, Mesh, usize)>,
+    /// The parked cars in each of them (none: not said).
+    pub holds: Vec<Holds>,
     pub shown: bool,
 }
 
@@ -35,8 +38,15 @@ impl Cut {
     pub fn advance(&mut self, commands: &mut Commands, budget: &mut usize, mut spawn: impl FnMut(&mut Commands, u8, Mesh, usize) -> Vec<Entity>) {
         while *budget > 0 {
             let Some((place, group, m, n)) = self.waiting.pop() else { break };
+            // (as long as `waiting` was, or empty)
+            let holds = self.holds.pop().filter(|h| !h.0.is_empty());
             *budget = budget.saturating_sub(n);
-            self.parts.extend(spawn(commands, group, m, n).into_iter().map(|e| (e, place.clone())));
+            for e in spawn(commands, group, m, n) {
+                if let Some(h) = &holds {
+                    commands.entity(e).insert(h.clone());
+                }
+                self.parts.push((e, place.clone()));
+            }
         }
         if self.waiting.is_empty() && !self.shown {
             self.shown = true;

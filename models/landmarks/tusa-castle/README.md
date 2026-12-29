@@ -1,5 +1,11 @@
 # The castle at Castel di Tusa
 
+- Licence: MIT OR Apache-2.0
+- Group: open
+- Credit: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0, https://gn.mase.gov.it
+- Credit: Ortofoto AGEA 2019; AGEA; Regione Siciliana - S.I.T.R. (Sistema Informativo Territoriale Regionale), https://map.sitr.regione.sicilia.it
+- Measured from: the Ministry's lidar; our measurements on the aerial photo of 2019; our own drawing
+
 `models/build.sh tusa-castle` builds it. One part, `castle`: 464 triangles, 124 in the lighter version, six
 solid shapes, one for each block.
 
@@ -50,7 +56,8 @@ their shapes.
 
 [`assets/overrides/open/tusa-castle.ron`](../../../assets/overrides/open/tusa-castle.ron) places it from the lidar, in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md), with the outline that is to be kept clear of
-trees, in one piece with a strip 1 m wide out to `bastion` (own). The game does not read it yet.
+trees, in one piece with a strip 1 m wide out to `bastion` (own). The map's building
+that goes for it is named in [`tusa-castle.json`](../../../assets/overrides/osm/tusa-castle.json).
 
 ## Held against the lidar
 

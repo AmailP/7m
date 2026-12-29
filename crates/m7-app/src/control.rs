@@ -389,7 +389,8 @@ pub fn builtin_setup_for(kind: CarKind, name: &str) -> Option<&'static str> {
 }
 
 /// A car's setups folder in the setups folder `base`: the roadster's is `base` itself,
-/// another car's its own folder in it (`CarKind::setups_subdir`), so setups are per car.
+/// another car's its own folder in it (`CarKind::setups_subdir`), so setups are per car. The one they are
+/// saved in.
 pub fn car_setups_dir(base: &Path, kind: CarKind) -> PathBuf {
     match kind.setups_subdir() {
         Some(d) => base.join(d),
@@ -397,11 +398,25 @@ pub fn car_setups_dir(base: &Path, kind: CarKind) -> PathBuf {
     }
 }
 
-/// Where setup `name` of car `kind` comes from: the user's file in the car's folder
-/// `dir`, else a built-in. (JSON text, source).
-fn setup_text(dir: &Path, kind: CarKind, name: &str) -> Result<(String, &'static str), String> {
+/// The folders its setups are read from: its own, then those named by a key it had earlier.
+fn setups_dirs(base: &Path, kind: CarKind) -> impl Iterator<Item = PathBuf> {
+    let earlier: Vec<PathBuf> = kind.earlier_keys().iter().map(|k| base.join(k)).collect();
+    std::iter::once(car_setups_dir(base, kind)).chain(earlier)
+}
+
+/// The user's file of setup `name`: the first there is in the folders it is read from; its place in the
+/// car's own where there is none.
+pub fn setup_file(base: &Path, kind: CarKind, name: &str) -> PathBuf {
+    let mut files = setups_dirs(base, kind).map(|d| d.join(format!("{name}.json")));
+    let there = files.find(|f| crate::store::exists(f));
+    there.unwrap_or_else(|| car_setups_dir(base, kind).join(format!("{name}.json")))
+}
+
+/// Where setup `name` of car `kind` comes from: the user's file (`setup_file`), else a
+/// built-in. (JSON text, source).
+fn setup_text(base: &Path, kind: CarKind, name: &str) -> Result<(String, &'static str), String> {
     valid_setup_name(name)?;
-    let path = dir.join(format!("{name}.json"));
+    let path = setup_file(base, kind, name);
     match crate::store::read_to_string(&path) {
         Ok(t) => Ok((t, "user")),
         Err(e) => match builtin_setup_for(kind, name) {
@@ -433,7 +448,7 @@ pub fn setup_from_json_for(
     let for_car = match doc.get("car").and_then(Value::as_str) {
         None => crate::cars::original()
             .ok_or_else(|| format!("setup '{name}' names no car: it is for a car that is not in this run"))?,
-        Some(c) => CarKind::parse(c)
+        Some(c) => CarKind::saved(c)
             .ok_or_else(|| format!("setup '{name}': unknown car '{c}'"))?,
     };
     if for_car != kind {
@@ -470,15 +485,11 @@ pub fn setup_from_json_for(
     Ok((p, doc))
 }
 
-/// Names of car `kind`'s setups: the user's in the setups folder `base` (in the car's own
-/// folder, `car_setups_dir`) and its built-ins (sorted, each once).
+/// Names of car `kind`'s setups: the user's in the setups folder `base` (in the car's
+/// folders, `setups_dirs`) and its built-ins (sorted, each once).
 pub fn setup_names_for(base: &Path, kind: CarKind) -> Vec<String> {
-    setup_names_in(&car_setups_dir(base, kind), kind)
-}
-
-fn setup_names_in(dir: &Path, kind: CarKind) -> Vec<String> {
     let mut names: Vec<String> = builtins(kind).iter().map(|(n, _)| n.to_string()).collect();
-    for path in crate::store::list(dir) {
+    for path in setups_dirs(base, kind).flat_map(|d| crate::store::list(&d)) {
         if path.extension().and_then(|x| x.to_str()) == Some("json") {
             if let Some(stem) = path.file_stem().and_then(|x| x.to_str()) {
                 names.push(stem.to_string());
@@ -492,12 +503,7 @@ fn setup_names_in(dir: &Path, kind: CarKind) -> Vec<String> {
 
 /// The same for car `kind`, its folder found in the setups folder `base`.
 pub fn is_builtin_only_for(base: &Path, kind: CarKind, name: &str) -> bool {
-    is_builtin_only_in(&car_setups_dir(base, kind), kind, name)
-}
-
-fn is_builtin_only_in(dir: &Path, kind: CarKind, name: &str) -> bool {
-    builtin_setup_for(kind, name).is_some()
-        && !crate::store::exists(&dir.join(format!("{name}.json")))
+    builtin_setup_for(kind, name).is_some() && !crate::store::exists(&setup_file(base, kind, name))
 }
 
 /// The one-line hint for a road scene driven on the default setup (None otherwise; the
@@ -539,7 +545,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         .ok_or("request needs a \"cmd\" string")?;
     // This car's setups.
     let kind = ctx.sim.cars[0].kind;
-    let dir = car_setups_dir(ctx.setups_dir, kind);
+    let base = ctx.setups_dir;
     match cmd {
         "status" => Ok(status(ctx.sim)),
 
@@ -702,6 +708,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                 doc["tyres"] = json!(set.key());
             }
             lever::save(&ctx.sim.cars[0], &mut doc);
+            let dir = car_setups_dir(base, kind);
             crate::store::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
             let path = dir.join(format!("{name}.json"));
             let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
@@ -712,7 +719,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
 
         "load_setup" => {
             let name = str_arg(req, "name")?;
-            let (text, source) = setup_text(&dir, kind, name)?;
+            let (text, source) = setup_text(base, kind, name)?;
             let (p, doc) = setup_from_json_for(kind, name, &text)?;
             if ctx.sim.cars[0].car.has_low_range() {
                 lever::saved(&doc).map_err(|e| format!("setup '{name}': {e}"))?;
@@ -730,13 +737,13 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         "list_setups" => {
-            let names = setup_names_in(&dir, kind);
-            let builtin: Vec<&String> = names.iter().filter(|n| is_builtin_only_in(&dir, kind, n)).collect();
+            let names = setup_names_for(base, kind);
+            let builtin: Vec<&String> = names.iter().filter(|n| is_builtin_only_for(base, kind, n)).collect();
             let is_one = |s: &&crate::cars::game::Setup| builtin.contains(&&s.name);
             let about: Map<String, Value> = (kind.game().setups.iter().filter(is_one))
                 .map(|s| (s.name.clone(), json!(s.about)))
                 .collect();
-            Ok(json!({"dir": dir.display().to_string(), "setups": names, "builtin": builtin, "about": about}))
+            Ok(json!({"dir": car_setups_dir(base, kind).display().to_string(), "setups": names, "builtin": builtin, "about": about}))
         }
 
         "reset_car" => {
@@ -748,6 +755,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "reset_to_start" => {
             ctx.sim.reset_to_start(0);
             ctx.sim.reset_cones();
+            ctx.sim.reset_parked();
             ctx.toasts.push("car back to start".into());
             Ok(json!({}))
         }

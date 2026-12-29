@@ -1,5 +1,9 @@
 # La Zeppa, the wedge saloon
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and a dimension drawing, by its proportions
+
 It takes materials from la Paciosa's `start.glb`, no shape.
 
 ```sh

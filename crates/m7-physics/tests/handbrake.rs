@@ -507,23 +507,23 @@ fn gipippa_handbrake_locks_the_rears_only() {
     );
 }
 
-/// The bus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
+/// The minibus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
 /// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
 /// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.
 /// Its top speed is about 113 km/h, so up to 100. In the turn the loaded outside rear stops
-/// late (0.84 s, inside the second allowed) and the bus turns about 80 degrees, less than
+/// late (0.84 s, inside the second allowed) and the minibus turns about 80 degrees, less than
 /// the 120 or more the other cars are held to. Its bands were set after the first run, a
 /// little outside what it printed (the turn's at 70 degrees).
 #[test]
-fn bus_handbrake_locks_the_rears_only() {
-    let p = car("bus");
+fn berta_handbrake_locks_the_rears_only() {
+    let p = car("berta");
     assert!(
         (p.brakes.handbrake_max - 955.5).abs() < 0.5,
         "{}",
         p.brakes.handbrake_max
     );
     check(
-        "bus",
+        "berta",
         &p,
         &[30.0, 60.0, 100.0],
         &Bands {
@@ -550,7 +550,7 @@ fn a_tenth_weaker_linkage_reported() {
         ("la Peperina (race)", car("peperina"), 140.0),
         ("la Peperina (road)", peperina_road(), 140.0),
         ("la Paciosa", car("paciosa"), 140.0),
-        ("bus", car("bus"), 100.0),
+        ("berta", car("berta"), 100.0),
     ];
     let cars = cars.map(|(name, mut p, top)| {
         p.brakes.handbrake_max *= 0.9;

@@ -17,6 +17,7 @@
 
 use crate::changes::{At, Changes, Id, RailId, What};
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape};
+use crate::pushed::Others;
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::Car;
 
@@ -92,6 +93,24 @@ impl CarShape {
             piece_y,
             reach,
             cut: None,
+        }
+    }
+
+    /// A car that is one box, `(x0, x1, z0, z1)` between two heights, its wheels in it: a parked one's.
+    /// (Its wheel corners are empty: `n_pieces`.)
+    pub fn whole((x0, x1, z0, z1): (f64, f64, f64, f64), y: (f64, f64)) -> CarShape {
+        let mut pieces = [(x0, x0, z0, z0, y.0); 5];
+        pieces[0] = (x0, x1, z0, z1, y.0);
+        CarShape::new(pieces, [y; 5])
+    }
+
+    /// How many of its five pieces there are: the body alone (`whole`), or all.
+    fn n_pieces(&self) -> usize {
+        let wheel = &self.pieces[1];
+        if wheel.1 > wheel.0 {
+            5
+        } else {
+            1
         }
     }
 
@@ -279,7 +298,7 @@ fn corner_strength(left: [f64; 3], soft: f64) -> f64 {
 /// would fall faster than the softest contact pushes back (`corner_strength`), and the crush would
 /// have more than one answer. A tyre that gives less, a low one on a player's car, counts as this.
 /// (The game's own cars' give more. The 5 % on top is a margin of ours.)
-const LEAST_SOFT: f64 = 1.05 * WHEEL.cap * (1.0 / K_CAR + 1.0 / K_RAIL);
+pub(crate) const LEAST_SOFT: f64 = 1.05 * WHEEL.cap * (1.0 / K_CAR + 1.0 / K_RAIL);
 
 /// Sliding friction against an obstacle (steel rail / pole on the body 0.4, concrete 0.5).
 pub fn friction(kind: ObstacleKind) -> f64 {
@@ -385,6 +404,11 @@ impl ContactState {
         self.tank = [[0.0; N_FACES]; N_BOXES];
     }
 
+    /// Whether a contact with obstacle `o` is in progress.
+    pub fn touches(&self, o: u32) -> bool {
+        self.sticks.iter().any(|s| s.0 .1 == o)
+    }
+
     /// Largest crush of any car piece face [m].
     pub fn max_crush(&self) -> f64 {
         self.crush.iter().flatten().cloned().fold(0.0, f64::max)
@@ -393,26 +417,26 @@ impl ContactState {
 
 /// Rigid-body snapshot of the car used by all contact code during one tick.
 #[derive(Clone, Copy)]
-pub struct CarKin {
+pub struct CarKin<'a> {
     pub pose: Isometry3<f64>,
     pub cg: Point3<f64>,
     pub v: Vector3<f64>,
     /// Angular velocity, world axes.
     pub w: Vector3<f64>,
     /// The car's outline.
-    pub shape: &'static CarShape,
+    pub shape: &'a CarShape,
     /// How far its tyres give before the rim bears [m] (`Rim::bottoming`), `LEAST_SOFT` at least.
     pub soft: f64,
 }
 
-impl CarKin {
+impl CarKin<'_> {
     /// The roadster's, for the tests.
     #[cfg(test)]
-    pub fn of(car: &Car) -> CarKin {
-        Self::with_shape(car, crate::cars::CarKind::Scheggia.shape())
+    pub fn of(car: &Car) -> CarKin<'static> {
+        CarKin::with_shape(car, crate::cars::CarKind::Scheggia.shape())
     }
 
-    pub fn with_shape(car: &Car, shape: &'static CarShape) -> CarKin {
+    pub fn with_shape(car: &Car, shape: &'static CarShape) -> CarKin<'static> {
         let pose = car.chassis_pose();
         CarKin {
             pose,
@@ -484,6 +508,8 @@ pub struct ContactForce {
     /// Car piece and face (`N_FACES`) taking it.
     pub piece: u8,
     pub face: u8,
+    /// The obstacle that pushes, by its number.
+    pub obstacle: u32,
 }
 
 /// Distance from `p` to the segment a-b and the parameter of the closest point.
@@ -504,8 +530,10 @@ struct Hit {
     n: Vector3<f64>,
     point: Point3<f64>,
     kind: ObstacleKind,
-    /// Guard rail: obstacle index and deflection node.
-    rail: Option<(u32, usize)>,
+    /// The obstacle's number.
+    obstacle: u32,
+    /// What of the obstacle gives way: a guard rail's node, a parked car's face (none: nothing).
+    gives: Option<usize>,
     /// How much of the box's height meets it [m] (`body_share`).
     tall: f64,
     /// A wheel corner's that nothing behind it takes over from (`Stick::low`).
@@ -515,7 +543,7 @@ struct Hit {
 /// Face of a car piece loaded by a push in the local direction (dx, dz): front / rear
 /// within 50 degrees of the car's axis (an oblique corner hit crushes the front or rear
 /// structure behind that corner, not the short side), else a side.
-fn face_of(dx: f64, dz: f64) -> usize {
+pub(crate) fn face_of(dx: f64, dz: f64) -> usize {
     if dx.abs() * 1.19 >= dz.abs() {
         if dx > 0.0 {
             0
@@ -800,6 +828,16 @@ fn face_line_depth(
         }
     }
     best.map(|(depth, q)| (depth, q, o))
+}
+
+/// The ends of a line obstacle with its round ends: a and b, each `r` farther out.
+fn beyond_the_ends(a: [f64; 2], b: [f64; 2], r: f64) -> ([f64; 2], [f64; 2]) {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let k = r / d[0].hypot(d[1]).max(1e-9);
+    (
+        [a[0] - k * d[0], a[1] - k * d[1]],
+        [b[0] + k * d[0], b[1] + k * d[1]],
+    )
 }
 
 /// Ground direction of a chassis-frame direction (None when it is nearly vertical).
@@ -1093,7 +1131,7 @@ impl CarGeom {
     fn of(kin: &CarKin) -> CarGeom {
         let mut boxes = std::array::from_fn(|i| piece_box(kin, structure(i)));
         let c = boxes[0].iter().fold(Vector3::zeros(), |s, p| s + p.coords) / 8.0;
-        let (mut count, mut whole) = (UPPER, None);
+        let (mut count, mut whole) = (kin.shape.n_pieces(), None);
         if let Some(cut) = &kin.shape.cut {
             let (lo, hi) = kin.shape.piece_y[0];
             whole = Some([cut.low, cut.high].map(|plan| box_at(kin, plan, (lo, hi))));
@@ -1138,6 +1176,10 @@ impl CarGeom {
 /// as one box's is, when it comes to the wall and on every new segment of it. While both touch, a
 /// face can only be pressed inwards: where the wall would push the upper part out of that face (its end may be
 /// nearest to the cabin's rear while the body slides along it), the lower part alone is pushed.
+/// Not where the lower part is pressed on its top: the bonnet and the roof are two surfaces, one above
+/// the other. A wall's end that slides along the bonnet of a car on her side comes to the cabin's
+/// windscreen or rear, and the cabin meets it with that, from its first touch on. (Not with its
+/// underside, which is inside the car.)
 /// Done when all of this tick's contacts are known, each with its stick at the same place in the
 /// two lists.
 fn faces_of_the_lower(
@@ -1159,6 +1201,10 @@ fn faces_of_the_lower(
         };
         let lower = sticks.iter().filter(|e| e.0 .0 == 0 && !e.1.top);
         if let Some((&(_, lead), _)) = other_part(layout, oi, sub, ab, lower) {
+            if lead.face == 4 {
+                keep[i] = st.face != 5;
+                continue;
+            }
             let n = kin.pose.rotation.inverse() * hits[i].n;
             let out = [n.x, -n.x, n.z, -n.z, n.y, -n.y][lead.face as usize];
             // (A push exactly along the face, as a box's corner often gives, does not press it.)
@@ -1209,6 +1255,17 @@ fn obstacle_hits(
             }
             caps[0] = (a, b, r);
             (1, y)
+        }
+        // (Its sides in the order of an axis-aligned box's, whose contacts go on in it when it is
+        // pushed.)
+        Shape::Turned { c, half, turn } => {
+            let d = crate::layout::turned_own(c, turn, car_pos);
+            if d[0].abs() > half[0] + within || d[1].abs() > half[1] + within {
+                return;
+            }
+            let q = crate::layout::turned_corners(c, half, turn);
+            caps = std::array::from_fn(|i| (q[i], q[(i + 1) % 4], 0.0));
+            (4, crate::layout::UNBOUNDED)
         }
         Shape::Aabb { c, half } => {
             if (car_pos[0] - c[0]).abs() > half[0] + within
@@ -1349,15 +1406,36 @@ fn obstacle_hits(
             if cut && stick.or(first).is_none() && own_side().is_none() {
                 continue;
             }
+            // (The top is as long as the thing: its ends are rounded, `r` beyond a and b. A car that
+            // runs into an end meets that round first, before the edges between a and b.)
+            let (ea, eb) = beyond_the_ends(a, b, r);
+            // (How deep the tops that she lies on already are in the same face: the next one, over a gap
+            // or round a bend, she lies on too if it is no deeper.)
+            let sunk = || {
+                (old.iter().chain(sticks.iter()))
+                    .filter(|((p, o, _), st)| {
+                        (*p as usize, st.face as usize) == under && st.top && *o != oi
+                    })
+                    .filter_map(|((_, o, _), _)| {
+                        let Shape::Segment { a, b, r, y } =
+                            layout.obstacles.get(*o as usize)?.shape
+                        else {
+                            return None;
+                        };
+                        let (a, b) = beyond_the_ends(a, b, r);
+                        face_line_depth(geo.lying(under.0, under.1), under.1, a, b, r, y[1])
+                    })
+                    .fold(0.0, |most: f64, (v, ..)| most.max(v))
+            };
             let top = match stick.or(first) {
                 Some(st) => st.top,
                 None => {
                     a != b
                         && y[1].is_finite()
                         && ycentre > y[1]
-                        && face_line_depth(geo.lying(under.0, under.1), under.1, a, b, r, y[1])
+                        && face_line_depth(geo.lying(under.0, under.1), under.1, ea, eb, r, y[1])
                             .is_none_or(|(v, ..)| {
-                                let v = v - memory.0[under.0][under.1];
+                                let v = v - memory.0[under.0][under.1].max(sunk());
                                 own_side().is_none_or(|(h, _, _, t, st)| {
                                     let q = match ob.kind {
                                         ObstacleKind::Rail => {
@@ -1385,7 +1463,13 @@ fn obstacle_hits(
                     continue;
                 }
                 let bx = geo.lying(pi, face);
-                let Some((depth, point, o)) = face_line_depth(bx, face, a, b, r, y[1]) else {
+                // (It bears her as far as its round end, once she touches that, where no other piece
+                // goes on from it.)
+                let round = stick.is_some() || own_side().is_some();
+                let on = |a, b| !round || continues_straight(layout, oi, (a, b));
+                let bears = (if on(a, b) { a } else { ea }, if on(b, a) { b } else { eb });
+                let Some((depth, point, o)) = face_line_depth(bx, face, bears.0, bears.1, r, y[1])
+                else {
                     continue;
                 };
                 sticks.push((
@@ -1406,7 +1490,8 @@ fn obstacle_hits(
                     n: -o,
                     point,
                     kind: ob.kind,
-                    rail: None,
+                    obstacle: oi,
+                    gives: None,
                     tall: (bx[2] - bx[0]).norm(),
                     low,
                 });
@@ -1433,10 +1518,10 @@ fn obstacle_hits(
             }
             st.low = low;
             sticks.push((key, st));
-            let rail = match (ob.kind, ob.shape) {
+            let gives = match (ob.kind, ob.shape) {
                 (ObstacleKind::Rail, Shape::Segment { a, b, .. }) => {
                     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-                    Some((oi, (t * len / RAIL_NODE).round() as usize))
+                    Some((t * len / RAIL_NODE).round() as usize)
                 }
                 _ => None,
             };
@@ -1447,7 +1532,8 @@ fn obstacle_hits(
                 n: Vector3::new(nl[0], 0.0, nl[1]),
                 point,
                 kind: ob.kind,
-                rail,
+                obstacle: oi,
+                gives,
                 tall,
                 low,
             });
@@ -1529,9 +1615,16 @@ fn solve_down(x0: f64, span: f64, g: impl Fn(f64) -> f64) -> f64 {
 /// (Gauss-Seidel over the rail nodes and the crush faces, each a monotone 1-D problem;
 /// the faces last, so every face ends on or under its plateau: the total elastic normal
 /// force of a face is at most its `Plateau::cap`, see `face_force_bound`).
-pub fn resolve(
+///
+/// A parked car (`others`) is pushed with what it pushes: its face is one more structure in series, as a
+/// rail's node is, with the plateau of a car's body there, and the speeds are those between the two.
+/// `skip`: obstacles left out (a parked car's own, and those that have the contact with it already).
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_among(
     kin: &CarKin,
     layout: &Layout,
+    skip: &[u32],
+    others: &mut Others,
     changes: &mut Changes,
     st: &mut ContactState,
     out: &mut Vec<ContactForce>,
@@ -1548,7 +1641,7 @@ pub fn resolve(
     let tank0 = std::mem::take(&mut st.tank);
     match &layout.grid {
         Some(g) => {
-            for &i in g.query(car_pos[0], car_pos[1]) {
+            for &i in g.query(car_pos[0], car_pos[1]).iter().filter(|i| !skip.contains(i)) {
                 obstacle_hits(
                     kin,
                     &geo,
@@ -1564,7 +1657,7 @@ pub fn resolve(
             }
         }
         None => {
-            for (i, ob) in layout.obstacles.iter().enumerate() {
+            for (i, ob) in layout.obstacles.iter().enumerate().filter(|(i, _)| !skip.contains(&(*i as u32))) {
                 obstacle_hits(
                     kin,
                     &geo,
@@ -1611,7 +1704,17 @@ pub fn resolve(
         .map(|h| h.0)
         .collect();
 
-    // Unknowns: crush per (piece, face), deflection per rail node.
+    // A parked car gives way with the face that is pushed.
+    let hits: Vec<Hit> = (hits.into_iter())
+        .map(|h| match h.kind {
+            ObstacleKind::ParkedCar if others.meet(layout, h.obstacle).is_some() => {
+                Hit { gives: Some(others.face(h.obstacle, [h.n.x, h.n.z])), ..h }
+            }
+            _ => h,
+        })
+        .collect();
+
+    // Unknowns: crush per (piece, face), deflection per rail node or parked car's face.
     let mut groups: Vec<(usize, usize)> = Vec::new();
     let mut nodes: Vec<(u32, usize)> = Vec::new();
     let mut gi = Vec::with_capacity(hits.len());
@@ -1620,12 +1723,13 @@ pub fn resolve(
     // contact beside it, if there is one. (Two parts that lean on the beam a hand's breadth apart
     // may be nearest to two nodes, and the beam would hold them with the strength of both.)
     let node = |h: &Hit| {
-        let (o, k) = h.rail?;
+        let k = h.gives?;
+        let rail = layout.obstacles[h.obstacle as usize].kind == ObstacleKind::Rail;
         let near = (hits.iter())
-            .filter(|l| h.piece == UPPER && (l.piece, l.face) == (0, h.face))
-            .filter_map(|l| l.rail.filter(|l| l.0 == o && l.1.abs_diff(k) <= 1))
-            .min_by_key(|l| l.1.abs_diff(k));
-        near.or(h.rail)
+            .filter(|l| rail && h.piece == UPPER && (l.piece, l.face, l.obstacle) == (0, h.face, h.obstacle))
+            .filter_map(|l| l.gives.filter(|l| l.abs_diff(k) <= 1))
+            .min_by_key(|l| l.abs_diff(k));
+        Some((h.obstacle, near.unwrap_or(k)))
     };
     for h in &hits {
         let g = (h.piece, h.face);
@@ -1641,14 +1745,26 @@ pub fn resolve(
         }));
     }
     let c0: Vec<f64> = groups.iter().map(|&(p, f)| st.crush[p][f]).collect();
+    let is_car = |o: u32| layout.obstacles[o as usize].kind == ObstacleKind::ParkedCar;
     let q0: Vec<f64> = nodes
         .iter()
-        .map(|&(o, k)| rail_deflection(changes, &layout.obstacles[o as usize], k))
+        .map(|&(o, k)| match is_car(o) {
+            true => others.crush(o, k),
+            false => rail_deflection(changes, &layout.obstacles[o as usize], k),
+        })
+        .collect();
+    let give: Vec<&Plateau> = nodes
+        .iter()
+        .map(|&(o, k)| if is_car(o) { car_plateau(0, k) } else { &RAIL })
         .collect();
     let k_rail = K_CAR * K_RAIL / (K_CAR + K_RAIL);
     let stiff: Vec<f64> = bi
         .iter()
-        .map(|b| if b.is_some() { k_rail } else { K_CAR })
+        .map(|b| match b {
+            Some(b) if is_car(nodes[*b].0) => 0.5 * K_CAR,
+            Some(_) => k_rail,
+            None => K_CAR,
+        })
         .collect();
     let (mut c, mut q) = (c0.clone(), q0.clone());
     // (What was left of a wheel corner as the tick began; its own face goes on from there.)
@@ -1678,7 +1794,7 @@ pub fn resolve(
                 mine.iter()
                     .map(|&i| share[gi[i]] * stiff[i] * (hits[i].depth - c[gi[i]] - x).max(0.0))
                     .sum::<f64>()
-                    - RAIL.force(x)
+                    - give[b].force(x)
             });
         }
         for g in 0..groups.len() {
@@ -1729,6 +1845,10 @@ pub fn resolve(
         }
     }
     for (b, &(o, k)) in nodes.iter().enumerate() {
+        if is_car(o) {
+            others.press(o, k, q[b]);
+            continue;
+        }
         // The side the node is pushed to: the way its deepest contact pushes the rail,
         // against the contact's normal (the first of the deepest; for the picture only).
         let side = (0..hits.len())
@@ -1755,7 +1875,10 @@ pub fn resolve(
             continue;
         }
         let f_el = stiff[i] * e;
-        let v = kin.point_velocity(&h.point);
+        let mut v = kin.point_velocity(&h.point);
+        if h.kind == ObstacleKind::ParkedCar {
+            v -= others.speed(h.obstacle, &h.point);
+        }
         let approach = -v.dot(&h.n);
         let fn_ = (f_el + C_CONTACT * approach).clamp(0.0, (1.0 + DAMP_CAP) * f_el);
         // Friction against the sliding over the obstacle's face (any direction in it).
@@ -1772,9 +1895,10 @@ pub fn resolve(
             force: h.n * fn_ + ft,
             depth: e,
             crush: c[gi[i]],
-            deflection: qof(&q, i),
+            deflection: if h.kind == ObstacleKind::Rail { qof(&q, i) } else { 0.0 },
             piece: h.piece as u8,
             face: h.face as u8,
+            obstacle: h.obstacle,
         });
         group_of.push((gi[i], 0.5 * stiff[i] * e * e, h.n * fn_, ft, v));
         pressed.push((gi[i], fn_, h.tall));
@@ -1856,8 +1980,35 @@ fn body_share(groups: &[(usize, usize)], pressed: &[(usize, f64, f64)]) -> Vec<f
     share
 }
 
+/// A parked car at `kin`, obstacle `me`, is pressed in by as much as it stands in the things round it,
+/// so that they do not push it as it is met.
+pub fn settle_into(kin: &CarKin, layout: &Layout, me: u32, st: &mut ContactState) {
+    let (geo, at) = (CarGeom::of(kin), [kin.pose.translation.x, kin.pose.translation.z]);
+    let near: Vec<u32> = match &layout.grid {
+        Some(g) => g.query(at[0], at[1]).to_vec(),
+        None => (0..layout.obstacles.len() as u32).collect(),
+    };
+    let (mut hits, none) = (Vec::new(), Changes::default());
+    for i in near.into_iter().filter(|i| *i != me) {
+        let ob = &layout.obstacles[i as usize];
+        obstacle_hits(kin, &geo, layout, i, ob, at, &[], (&st.crush, &none), &mut st.sticks, &mut hits);
+    }
+    for h in hits {
+        let c = &mut st.crush[h.piece][h.face];
+        *c = c.max(h.depth);
+    }
+}
+
 /// Simulation tick the contact forces are held over [s] (`sim::DT`).
 const TICK: f64 = crate::sim::DT;
+
+/// `resolve_among` where no parked car can be pushed.
+#[cfg(test)]
+pub fn resolve(kin: &CarKin, layout: &Layout, changes: &mut Changes, st: &mut ContactState, out: &mut Vec<ContactForce>) {
+    let terrain = m7_physics::Flat { height: 0.0, mu_scale: 1.0 };
+    let mut others = Others { pushed: &mut Default::default(), world: None, terrain: &terrain };
+    resolve_among(kin, layout, &[], &mut others, changes, st, out)
+}
 
 /// `resolve` for a new car against new rails (no memory): tests and one-off queries.
 #[cfg(test)]
@@ -1976,7 +2127,7 @@ mod tests {
     }
 
     /// The car `x` ahead, `z` to the right and leaning by `roll`, at rest.
-    fn standing(shape: &'static CarShape, x: f64, z: f64, roll: f64) -> CarKin {
+    fn standing(shape: &'static CarShape, x: f64, z: f64, roll: f64) -> CarKin<'static> {
         // (Built once: a car's frame is solved when it is made.)
         static CAR: std::sync::OnceLock<Car> = std::sync::OnceLock::new();
         let mut kin = CarKin::with_shape(CAR.get_or_init(car_at_origin), shape);
@@ -2355,9 +2506,9 @@ mod tests {
 
     /// Every car, whatever way she lies in the air or on the ground, comes to low walls and rails
     /// sideways or from above. Nothing should be found deep inside her that was not there a tick
-    /// before. With one box that happens in 21 to 39 of 1500 ways, most of them on a side or a
-    /// roof (a line that changes from one face to another); cut in two, a body does it in 7 to
-    /// 17 ways more, and no deeper. (The limits are bands round that.)
+    /// before. With one box that happens in 5 to 25 of 1500 ways, most of them on a side or a
+    /// roof (a line that changes from one face to another); cut in two, a body does it in up to
+    /// 19 ways more, and by at most 4 cm deeper. (The limits are bands round that.)
     #[test]
     fn nothing_begins_deep_in_a_body() {
         for kind in crate::cars::CarKind::ALL {
@@ -2736,6 +2887,109 @@ mod tests {
             }
         }
         most
+    }
+
+    /// Every car let down with only her nose over the round end of a wall or a rail: it bears her floor
+    /// from the first touch on.
+    #[test]
+    fn a_round_end_bears_a_nose() {
+        for kind in crate::cars::CarKind::ALL {
+            let shape = kind.shape();
+            let (front, under) = (shape.pieces[0].1, shape.piece_y[0].0);
+            for what in [ObstacleKind::Wall, ObstacleKind::Rail] {
+                let r = 0.2;
+                let layout = Layout {
+                    obstacles: vec![Obstacle {
+                        shape: Shape::Segment {
+                            a: [front - 0.15 + r, 0.0],
+                            b: [front + 9.0, 0.0],
+                            r,
+                            y: [0.4, 0.8],
+                        },
+                        kind: what,
+                    }],
+                    ..Default::default()
+                };
+                let mut kin = standing(shape, 0.0, 0.0, 0.0);
+                kin.v = Vector3::new(0.0, -0.001, 0.0) / TICK;
+                let (mut st, mut out) = (ContactState::default(), Vec::new());
+                let mut touched = None;
+                for k in 0..60 {
+                    // (2 cm above it, 1 mm down a tick.)
+                    let deep = 0.001 * f64::from(k) - 0.02;
+                    kin.pose.translation.y = 0.8 - under - deep;
+                    resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
+                    if let (None, Some(c)) = (touched, out.iter().find(|c| c.piece == 0)) {
+                        touched = Some((deep, c.face));
+                    }
+                }
+                let first = touched.map(|(deep, face)| (deep < 0.003, face));
+                assert_eq!(first, Some((true, 5)), "{kind:?} {what:?}: {touched:?}");
+            }
+        }
+    }
+
+    /// Every car lies on a wall and slides along it, slowly and faster, on to the next one, over a gap or
+    /// round a bend: she lies on that too, and it does not meet her front. A next one 5 cm higher
+    /// does, but for the bend under 30 degrees, where the two are one wall (`continues_straight`).
+    #[test]
+    fn a_car_on_a_wall_slides_on_to_the_next() {
+        let nexts = [
+            ([0.5, 0.0], [9.0, 0.0]),
+            ([0.0, 0.0], [6.9, 5.8]),
+            ([0.0, 0.0], [8.5, 3.1]),
+        ];
+        for kind in crate::cars::CarKind::ALL {
+            let shape = kind.shape();
+            let (front, under) = (shape.pieces[0].1, shape.piece_y[0].0);
+            for next in nexts {
+                let wall = |a, b, top| Obstacle {
+                    shape: Shape::Segment {
+                        a,
+                        b,
+                        r: 0.2,
+                        y: [0.4, top],
+                    },
+                    kind: ObstacleKind::Wall,
+                };
+                for (step, sunk, up) in [
+                    (0.001, 0.002, 0.0),
+                    (0.001, 0.02, 0.0),
+                    (0.01, 0.005, 0.0),
+                    (0.001, 0.005, 0.05),
+                ] {
+                    let layout = Layout {
+                        obstacles: vec![
+                            wall([-9.0, 0.0], [0.0, 0.0], 0.8),
+                            wall(next.0, next.1, 0.8 + up),
+                        ],
+                        ..Default::default()
+                    };
+                    let mut met = false;
+                    let mut kin = standing(shape, 0.0, 0.0, 0.0);
+                    kin.pose.translation.y = 0.8 - under - sunk;
+                    kin.v = Vector3::new(step, 0.0, 0.0) / TICK;
+                    let (mut st, mut out) = (ContactState::default(), Vec::new());
+                    for k in 0..(1.5 / step) as u32 {
+                        kin.pose.translation.x = -front - 0.3 + step * f64::from(k);
+                        resolve(&kin, &layout, &mut Changes::default(), &mut st, &mut out);
+                        let body = out.iter().filter(|c| structure(c.piece as usize) == 0);
+                        let faces: Vec<_> = body.map(|c| c.face).collect();
+                        met |= faces.iter().any(|f| *f != 5);
+                        assert!(
+                            !faces.is_empty() && (up > 0.0 || !met),
+                            "{kind:?} on to {next:?}, {step} m a tick, {sunk} m deep: {faces:?}"
+                        );
+                    }
+                    let end = next != nexts[2];
+                    assert_eq!(
+                        met,
+                        up > 0.0 && end,
+                        "{kind:?} on to {next:?}, {up} m higher"
+                    );
+                }
+            }
+        }
     }
 
     /// On her side on the top of a barrier along her, slid over it from her roof's side to her

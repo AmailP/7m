@@ -252,9 +252,10 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
      `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
      written by hand: add the new car to it.
    - Code holds no car's body and no cabin. It draws what moves without a node: the suspension
-     links, the strain-coloured frame and the contact shadow, from the physics, and a cloth roof as
-     it slides, with the daylight through it (`cloth_roof.rs`). How the links look where they are
-     not all alike (`m7_links`) and the cloth's figures (`m7_cloth`) are in the model file. For the
+     links, the strain-coloured frame and the contact shadow, from the physics. How the links look
+     where they are not all alike (`m7_links`) is in the model file, and so is a roof that opens:
+     its parts, when each is there (`m7_shown`), the cloth's shapes on its way (shape keys) and the
+     opening the daylight falls through (`m7_opens`); `opening_roof.rs` moves what is there. For the
      tests alone, `vehicles/in_code.rs` holds the builders of the bodies once made in code, whose
      meshes are asserted bit-identical by hash tests: their rows are not edited.
    - A car that is parked too says so in `parked:` of its `car.ron`: its size, how often it stands at

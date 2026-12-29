@@ -1,5 +1,9 @@
 # La Paciosa, the saloon
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: a dimension sheet; height and tyres from the physics; the rest estimated
+
 `start.glb` gives the rear axle (128 of 2,514 triangles), where the wheels, dials and lever stand, and the materials. La Lepre and la Zeppa take materials from it.
 
 ```sh
