@@ -2136,12 +2136,12 @@ pub(crate) fn map_ui(
     let corner = lens.rect.min + egui::vec2(12.0, 12.0);
     draw::plate(&painter, corner, egui::Align2::LEFT_TOP, &lines);
     let foot = lens.rect.center_bottom() - egui::vec2(0.0, 10.0);
-    let keys = [(keys_line(&wheel.keys), dim)];
-    if map.race.on {
-        editor::foot(&painter, foot, map);
+    let keys = if map.race.on {
+        editor::foot(&painter, foot, lens.rect.width() - 24.0, map)
     } else {
-        draw::plate(&painter, foot, egui::Align2::CENTER_BOTTOM, &keys);
-    }
+        let keys: Vec<_> = keys_line(&wheel.keys).into_iter().map(|k| (k, dim)).collect();
+        draw::row(&painter, foot, egui::Align2::CENTER_BOTTOM, lens.rect.width() - 24.0, &keys)
+    };
     let mut say = map.say.as_ref().filter(|_| !shooting).map(|s| s.0.clone());
     let asked = map.picture.as_ref().and_then(|p| p.asked);
     if map.finishing && asked.is_none() {
@@ -2156,7 +2156,7 @@ pub(crate) fn map_ui(
         say = Some(format!("{n} picture{s} being finished ({key} {does})"));
     }
     if let Some(s) = say {
-        let at = foot - egui::vec2(0.0, 40.0);
+        let at = keys.center_top() - egui::vec2(0.0, 8.0);
         draw::plate(&painter, at, egui::Align2::CENTER_BOTTOM, &[(s, light)]);
     }
     Ok(())
@@ -2254,8 +2254,8 @@ fn under_words(w: &text::Whereabouts) -> String {
     out.join("  |  ")
 }
 
-/// The keys, in one line.
-fn keys_line(map: &crate::keymap::KeyMap) -> String {
+/// The keys, each with its words.
+fn keys_line(map: &crate::keymap::KeyMap) -> Vec<String> {
     use crate::keymap::fixed_first as k;
     use Function as F;
     // (Four keys of one kind, the arrows, by the word they share.)
@@ -2269,7 +2269,7 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
     };
     let mut leave = map.caps(F::CourseMap);
     leave.push(k(F::Back));
-    [
+    vec![
         format!(
             "{} fly",
             all(&[F::MapForward, F::MapLeft, F::MapBack, F::MapRight])
@@ -2294,7 +2294,6 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
         format!("{} start / finish", all(&[F::MapFirst, F::MapLast])),
         format!("{} leave", leave.join(" ")),
     ]
-    .join("   ")
 }
 
 #[cfg(test)]

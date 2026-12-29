@@ -148,11 +148,11 @@ pub struct Editor {
 }
 
 /// The road under `p`: its middle there, and its way.
-fn road_at(sim: &Sim, p: P2) -> Option<(P2, P2, String)> {
+fn road_at(sim: &Sim, p: P2) -> Option<(P2, P2)> {
     let on = sim.roads()?.street_at(p[0], p[1], ON_ROAD, Which::Any)?;
     let dir = [on.yaw.cos(), -on.yaw.sin()];
     // (its offset is to the right)
-    Some(([p[0] + on.d * dir[1], p[1] - on.d * dir[0]], dir, on.road().name.clone()))
+    Some(([p[0] + on.d * dir[1], p[1] - on.d * dir[0]], dir))
 }
 
 impl Editor {
@@ -232,9 +232,9 @@ impl Editor {
         let by_hand = by_hand.map(|d| d.map(|v| v / d[0].hypot(d[1])));
         // On the road, the way nearest `like`; off it as it is.
         let lie = |p: P2, like: P2| match road_at(sim, p) {
-            Some((q, d, name)) if d[0] * like[0] + d[1] * like[1] < 0.0 => (q, d.map(|v| -v), name),
+            Some((q, d)) if d[0] * like[0] + d[1] * like[1] < 0.0 => (q, d.map(|v| -v)),
             Some(on) => on,
-            None => (p, like, String::new()),
+            None => (p, like),
         };
         match does {
             Does::Put(Tool::Cones) => {
@@ -242,15 +242,11 @@ impl Editor {
                 None
             }
             Does::Put(tool) => {
-                let (p, d, street) = lie(at, ahead);
+                let (p, d) = lie(at, ahead);
                 let (dir, turned) = (by_hand.unwrap_or(d), by_hand.is_some());
                 Some(match tool {
                     Tool::Start => {
-                        let new = !draft.start;
                         draft.put_start(e, p, dir, turned);
-                        if new && !street.is_empty() {
-                            draft.race.start = street;
-                        }
                         Mark::Start
                     }
                     Tool::Split => {
@@ -272,7 +268,7 @@ impl Editor {
             }
             Does::Move(m) => {
                 let Some(now) = now else { return Some(m) };
-                let (p, d, _) = lie(now, e.local(&draft.spot(m)).1);
+                let (p, d) = lie(now, e.local(&draft.spot(m)).1);
                 let turned = draft.is_turned(m);
                 match m {
                     Mark::Start => draft.put_start(e, p, d, turned),
@@ -917,7 +913,7 @@ pub(super) fn head(map: &CourseMap) -> [(String, Color32); 2] {
 }
 
 /// The tools, in a row at the foot of the view, and the keys.
-pub(super) fn foot(painter: &egui::Painter, at: Pos2, map: &CourseMap) {
+pub(super) fn foot(painter: &egui::Painter, at: Pos2, most: f32, map: &CourseMap) -> Rect {
     let mut words: Vec<(String, Color32)> = TOOLS
         .iter()
         .map(|(t, f, name)| (format!("{} {name}", fixed_first(*f)), if *t == map.race.tool { crate::run_hud::GOLD } else { LIGHT }))
@@ -926,7 +922,7 @@ pub(super) fn foot(painter: &egui::Painter, at: Pos2, map: &CourseMap) {
     words.push(("drag a thing: move it".into(), DIM));
     words.push(("fly: as in the map".into(), DIM));
     words.push((format!("{} leave", fixed_first(Function::MapRace)), DIM));
-    draw::row(painter, at, Align2::CENTER_BOTTOM, &words);
+    draw::row(painter, at, Align2::CENTER_BOTTOM, most, &words)
 }
 
 #[cfg(test)]
@@ -1064,7 +1060,7 @@ mod tests {
         let ids = || crate::races::races().iter().map(|l| l.race.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(), ["borgo-porto", "giro-d-epoca-try"]);
         assert!(r.draft.is_saved() && r.draft.own);
-        only_points_and_numbers(&text, &r.draft);
+        only_points_and_numbers(&text, 3 + 2, &["Giro d'Època (Try)", "Start", "Split 1", "Finish"]);
         // Changed, it is the same race of another version, which is driven again before it is saved.
         let version = |text: &str| crate::race_file::read("a", text).unwrap().version;
         r.change(|d| d.set_spot(Mark::Finish, e.spot(at(350.0, -600.0), [1.0, 0.0]), false));
@@ -1092,7 +1088,7 @@ mod tests {
 
     /// A race saved carries the points the player put down, the numbers of its streets and the player's own
     /// words: no line of the map, and none of its tags.
-    fn only_points_and_numbers(text: &str, d: &Draft) {
+    fn only_points_and_numbers(text: &str, points_put: usize, words_given: &[&str]) {
         fn walk(v: &serde_json::Value, keys: &mut Vec<String>, points: &mut usize, words: &mut Vec<String>) {
             match v {
                 serde_json::Value::Object(o) => o.iter().for_each(|(k, v)| {
@@ -1115,13 +1111,11 @@ mod tests {
             "cones", "costs", "cone_s", "missed_s", "never_came", "reset_s", "score", "size_m",
         ];
         assert!(keys.iter().all(|k| known.contains(&k.as_str())), "{keys:?}");
-        // (the box and its size, the clock's line, the splits and the finish, and the cones)
-        assert_eq!(points, 3 + d.race.steps.len() + d.race.cones.len(), "{text}");
+        // (the box, its size, the clock's line, the split and the finish)
+        assert_eq!(points, points_put, "{text}");
         assert!(root["ways"].as_array().unwrap().iter().all(serde_json::Value::is_u64));
-        let own = |w: &String| {
-            let given = [&d.race.name, &d.race.start, &d.race.ground].contains(&w) || d.race.steps.iter().any(|s| s.name == *w);
-            given || ["giro-d-epoca-try", "race", "earth", "time", "no result"].contains(&w.as_str())
-        };
+        let format = ["giro-d-epoca-try", "race", "earth", "on the road", "time", "no result"];
+        let own = |w: &String| format.contains(&w.as_str()) || words_given.contains(&w.as_str());
         assert!(words.iter().all(own), "{words:?}");
     }
 

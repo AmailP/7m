@@ -494,21 +494,35 @@ pub fn words(painter: &egui::Painter, lens: &Lens, line: &[[f64; 3]], text: &str
     }
 }
 
-/// Words in a row on one dark plate.
-pub fn row(painter: &egui::Painter, at: Pos2, anchor: Align2, words: &[(String, Color32)]) {
+/// Words in a row on one dark plate, in more rows where `most` is not wide enough for one; where the
+/// plate is.
+pub fn row(painter: &egui::Painter, at: Pos2, anchor: Align2, most: f32, words: &[(String, Color32)]) -> Rect {
     const GAP: f32 = 22.0;
-    let of = |(t, c): &(String, Color32)| (painter.layout_no_wrap(t.clone(), FontId::proportional(14.0), *c), *c);
-    let all: Vec<_> = words.iter().map(of).collect();
-    let w: f32 = all.iter().map(|g| g.0.size().x + GAP).sum();
-    let h = all.iter().map(|g| g.0.size().y).fold(0.0, f32::max);
-    let r = anchor.anchor_size(at, vec2(w, h + 14.0));
-    painter.rect_filled(r, 6.0, PLATE);
-    let mut x = r.min.x + 0.5 * GAP;
-    for (g, c) in all {
-        let wide = g.size().x;
-        painter.galley(pos2(x, r.min.y + 7.0), g, c);
-        x += wide + GAP;
+    let mut rows: Vec<(f32, Vec<_>)> = vec![(0.0, Vec::new())];
+    let mut h = 0.0f32;
+    for (t, c) in words {
+        let g = painter.layout_no_wrap(t.clone(), FontId::proportional(14.0), *c);
+        let wide = g.size().x + GAP;
+        h = h.max(g.size().y);
+        if rows.last().is_some_and(|r| r.0 > 0.0 && r.0 + wide > most) {
+            rows.push((0.0, Vec::new()));
+        }
+        let last = rows.last_mut().expect("one there is");
+        last.0 += wide;
+        last.1.push((g, *c));
     }
+    let w = rows.iter().map(|r| r.0).fold(0.0, f32::max);
+    let r = anchor.anchor_size(at, vec2(w, h * rows.len() as f32 + 14.0));
+    painter.rect_filled(r, 6.0, PLATE);
+    for (i, (wide, all)) in rows.into_iter().enumerate() {
+        let mut x = r.center().x - 0.5 * (wide - GAP);
+        for (g, c) in all {
+            let step = g.size().x + GAP;
+            painter.galley(pos2(x, r.min.y + 7.0 + h * i as f32), g, c);
+            x += step;
+        }
+    }
+    r
 }
 
 /// Lines of text on a dark plate whose corner `anchor` is at `at`.

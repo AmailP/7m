@@ -307,6 +307,10 @@ map" says what a player sees.
   (`text::Taken::late`). One ended in the middle of a save can leave a
   `shot-STAMP….part.png` or a `shot-STAMP.txt.part`: no text names them, the game neither
   reads nor deletes those of earlier visits, and they can be thrown away.
+- `M7_COURSE_MAP_RACE="LAT,LON;...;LAT,LON;LAT,LON,LAT,LON"` with `--course-map` opens the race editor and puts down
+  a start, the splits and a finish at those points, as clicks do, and a row of cones for each four numbers; a
+  `--screenshot` waits for the race's way. It takes the place of the draft kept in that home folder: use a scratch
+  `M7_HOME`. A value of another form stops 7m, exit status 2.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round
@@ -1945,7 +1949,18 @@ fingerprint of the file it was written for (`for`), so that a later change of th
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
 compared and lie within a fifth of a millimetre of the old ones.
 
-What this does not do yet: laps on the roads, tasks other than lines, and a new challenge on the lot from its file alone (its
+**The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
+its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines
+are there and which a hand turned, kept in `race-draft.json` in the data folder at every change. Its route is found on a
+thread beside the game at each change (`race_draft::lay`: the streets named stay while they lead from line to line, else the
+shortest way over all of them). A try takes it in under the id `draft`, which no file may have; the run notes where the car went
+(`course_run::Runs::tried`), and `race_draft::driven` finds the streets of that. A street's number is the whole street's: a way
+round between two crossings with the same street needs a split on it, and the editor says so. Saving (`races::save`) writes
+`challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file changed by hand since the
+game read it as `<id>.old`. A saved race has the points put down, the numbers of its streets and the player's words alone
+(`a_race_made_is_tried` holds it). No street's name is put in either: the start is "Start" until the player names it.
+
+What this does not do yet: laps on the roads (the file has no field for them; one would come beside `steps`), tasks other than lines, and a new challenge on the lot from its file alone (its
 ground, what stands on it and its walls are code: `AGENTS.md`, "Adding a challenge").
 
 Drafts are kept in

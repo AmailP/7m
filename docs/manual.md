@@ -1153,8 +1153,46 @@ one driven, also in the other's box: go back to the start (Cmd-R / Ctrl-R) to en
 
 ### Races of your own
 
+You make one in the game, on the [course map](#the-course-map), and drive it before you save it:
+
+1. Open the course map (Cmd-F / Ctrl-F) and press N. A list of the race opens at the right.
+2. Click the road where the race starts. The start box lies along the road, its line 6 m ahead of it. Drag as you click
+   to point it yourself.
+3. Click the splits, then press 3 and click the finish. The yellow line is the way the race goes: the shortest one along
+   the streets, with its kilometres. A split pulls it onto the streets you want. Lines turn with the way; **turn** in the list,
+   or a drag as you put one down, turns a line by hand, and it stays so.
+4. Cones (4) are the hints at the side streets: a click puts one, a drag a row of them, 1.8 m apart.
+5. Give it a name at the top of the list, and press T to **try it**. The map closes and the car stands in the start box: press the start and
+   drive. It is a run like any other, with its gates, splits and resets, but no record. The first time you finish it, the
+   streets you drove are the race's. A try you leave changes nothing.
+6. Back on the map, Cmd-S (Ctrl-S) **saves** it. It is at once in the records with **Go**, on the globe and on the road.
+
+| In the race editor | Keys and mouse |
+| --- | --- |
+| start, split, finish, cones | 1, 2, 3, 4, then click the road |
+| move a thing | drag it |
+| go to a line | click it in the list |
+| name the line chosen, take it (or a cone) away | Enter, Delete or Backspace |
+| undo | Cmd-Z (Ctrl-Z) |
+| try, save | T, Cmd-S (Ctrl-S) |
+| leave | N or Esc |
+
+The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time. **New race**
+begins another; Cmd-Z brings the one before back, until the game closes.
+
+To change a race of yours, stop in its start box, open the map and press N (or **Open** in the list, when another race is
+in hand). Move a line, the box or a cone and it is another version of the race: you try it to its finish again before you save, and
+its best times start afresh; the older times stay in the records under the version before. New names need no try. One of the game's races opens
+as a copy with a name and times of its own: the editor never changes the game's.
+
+If a try ends with "it does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
+put a split on that part.
+
+The editor makes races from one place to another. Laps, areas, stops, several ways to one finish, and races on the parking
+lot are not in it; it needs a keyboard and a mouse, and a browser does not have it.
+
 A race is one file. Put a file with a race into the `challenges` folder (see
-[Where your files live](#where-your-files-live)) and it is there at the next start of the game: in the records with
+[Where your files live](#where-your-files-live)) and it is there at the next start of the game (one saved in the editor at once): in the records with
 **Go**, on the globe, with its start box, gates, splits, cones, best times and course map. A file with the name of one of
 the game's races is driven in its place; take it away and the game's own is back. The file has the
 points of the start, the splits and the finish with the way they are crossed, the cones, and the numbers of the streets
@@ -2090,6 +2128,7 @@ latitude and longitude; then the camera's height and speed. The keys are along t
 | the start / the finish | Home / End | d-pad up / down |
 | go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
 | a note | left click | A, under the cross-hair |
+| make or change a race ([Races of your own](#races-of-your-own)) | N | |
 | leave | Cmd-F (Ctrl-F) or Esc | B |
 
 Flying goes over the ground along the camera's heading, whichever way it looks; E and Q

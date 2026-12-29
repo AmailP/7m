@@ -347,7 +347,8 @@ Points that hold the design together:
   and holds the simulation still, and the view place then asks the store
   for the ground round the held place and round the live car, and stands the scene's cones
   there as the simulation does while it runs. The course map
-  (`course_map`) is its first holder; a jump from the globe and a scene editor are to hold
+  (`course_map`, with the race editor, `course_map/editor.rs` and `race_draft.rs`, whose races go
+  back into the game as files by `races::save`) is its first holder; a jump from the globe and a scene editor are to hold
   it the same way.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
