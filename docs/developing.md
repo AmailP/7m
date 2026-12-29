@@ -106,8 +106,13 @@ Packages:
   10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
   longest ago are removed first.
   What it does not cover, and stays a local run before a push:
-  - the self-test's lines letter by letter: on Linux each figure may be one unit of its last
-    digit away (`crates/m7-app/tests/selftest_lines.rs`);
+  - the tests whose exact values are of a Mac with Apple silicon. On Linux they compare within
+    a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
+    `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
+    `one_cars_marks_are_the_same_to_the_bit`, `the_lot_is_the_lot_of_today_to_the_bit`,
+    `the_files_are_the_export` and `the_shaping_is_calibrated_on_this_cars_full_lock`; and
+    `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
+    test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 5;
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
@@ -115,7 +120,7 @@ Packages:
     they are 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
     same ground. They are plain tests, so the full round on the Mac runs them, and so
-    does the short check after a merge of main (`AGENTS.md`, "Running and checking", step 5).
+    does the list for a merge of main (`AGENTS.md`, "Running and checking", step 5).
     A test renamed here is renamed there and in the workflow too, or it runs on GitHub again:
 
     | Test | What it holds | Working time |
