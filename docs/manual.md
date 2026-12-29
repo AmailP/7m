@@ -1141,10 +1141,10 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
 
 ### The short race: Castel di Tusa to Milianni
 
-The first 4.9 km of the coast road, for when the whole of it is too long: from Via Nazionale, the SS113 in Castel di
-Tusa, west to the houses of Milianni, with splits at Camping Lo Scoglio (1.72 km) and Galleria Tonnara
-(3.18 km). Its start box is on the road itself: **Go** in the records, `--at tusa-milianni`, or its ring on the
-globe. Everything else is as on the long race: the start, the resets, the cones (26), the records and the ghost, kept
+6.7 km, for when the whole of the coast road is too long: from the bridge east of Castel di Tusa along the SS113, through
+the village and west to the houses of Milianni, with splits at Camping Lo Scoglio (3.65 km) and Galleria Tonnara
+(5.01 km). Its start box is on the road itself: **Go** in the records, `--at tusa-milianni`, or its ring on the
+globe. Everything else is as on the long race: the start, the resets, the cones (104), the records and the ghost, kept
 apart from the long one's.
 
 The two races share the road. The box you stop in decides which one you drive: the course that appears, the cones and
@@ -1266,7 +1266,7 @@ brought you to, wherever you have driven since. To leave the world scene, choose
 in the touch menu or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
 only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
-hold the coast road, the short race's in Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+hold the coast road, the short race's at the bridge east of Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
 scene, with the same start box, splits, finish, best times and ghosts; its marks and the
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,

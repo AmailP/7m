@@ -5,8 +5,8 @@
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.
-- A short race, TUSA - MILIANNI: the first 4.9 km of the coast road, with two splits. It has its own start box, on the
-  SS113 in Castel di Tusa, and its own best times.
+- A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
+  houses of Milianni, with two splits. It has its own start box and its own best times.
 - A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
   road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
   way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the
