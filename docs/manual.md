@@ -1290,6 +1290,10 @@ tight to get through yet). Where the scene bricks carry its model, Arco's castle
 with its towers and walls, which are solid. It is drawn from about 350 m away on `low`, 700 on `medium`
 and 900 on `high`, and not from farther.
 
+Where the scene bricks carry them, the hill villages of Tusa and Pettineo behind the coast road are places too
+(`--at Tusa`, `--at Pettineo`). No lidar was flown there: the ground is made from a surveyed map, less exact than
+on the coast, and the hillsides are bare but for the rows of the orchards.
+
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
 car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
 touch menu's) leaves the new car where the old one stood, and R puts the car back on its

@@ -1,0 +1,6 @@
+{
+ "note": "A point and a heading we chose for the game, in the lane of a street of the upper village.",
+ "starts": [
+  {"name": "Tusa", "near": [37.9844, 14.2377], "at": [37.9839, 14.2370], "heading_deg": 260}
+ ]
+}
