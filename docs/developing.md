@@ -782,11 +782,12 @@ compiled incrementally; like release it has no debug assertions and no overflow 
 A test that passes with it has not passed on the build that ships: the full round, in
 release, says that.
 
-It builds into `target/quick` (up to 10 GB; the first build there compiles Bevy once
-more, about 3 minutes). `--bin 7m` leaves out the game's own binary, and
-`target/release` stays as it was, so build the game before a self-test or a render;
-`--config profile.release.package.m7-app.codegen-units=16` makes that faster, as the
-compiler then works on `m7-app` on several cores.
+It builds into `target/quick` (about 4 GB; the first build there compiles Bevy once
+more, about 3 minutes). A changed dependency or profile builds beside the old one, which
+cargo leaves there: delete the folder when it has grown. `--bin 7m` leaves out the
+game's own binary, and `target/release` stays as it was, so build the game before a
+self-test or a render; `--config profile.release.package.m7-app.codegen-units=16` makes
+that faster, as the compiler then works on `m7-app` on several cores.
 
 | Compile of `m7-app`'s tests after an edit | Time |
 |---|---|
