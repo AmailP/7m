@@ -109,7 +109,8 @@ export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
 # A targeted run: what the change touches, at once.
 scripts/slot.py small cargo test --release -p m7-physics --test paciosa
 scripts/slot.py small cargo test --profile quick -p m7-app --bin 7m course_tests::
-# The game itself, before a self-test or a render: the tests above do not build it.
+# The game itself, before a self-test or a render: the tests above do not build it. (The units
+# let the compiler work on m7-app on several cores.)
 scripts/slot.py small cargo build --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app
 scripts/slot.py small ./target/release/7m --selftest      # ends with SELFTEST PASSED
 
@@ -133,11 +134,12 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   - `scripts/slot.py status` says what runs and what waits.
 - **Targeted tests of `m7-app` run with `--profile quick`** (`Cargo.toml`): it compiles again
   only what an edit reaches. It builds nothing into `target/release`, so the game there stays
-  as it was last built. Timings are not taken with it, and the full round keeps the
-  plain release profile, the one that ships.
+  as it was last built. Use it also where the docs show such a test with `--release`,
+  but not for timings. The full round keeps the plain release profile, the one that ships.
 - **Each checkout has its own `target` folder.** Never point `CARGO_TARGET_DIR` at another
-  checkout's, and never share one: cargo goes by the files' times, takes the other's code for
-  this one's without a word, and the tests then say nothing of the change.
+  checkout's, never share one and never copy one in: cargo goes by the files' times, takes
+  the other's code for this one's without a word, and the tests then say nothing of the
+  change.
 - **One full round per change, last.** It took 19 minutes on 28 December 2026; it heats the
   machine for everyone, and the same checks on GitHub are paid, so neither is a way to find
   out whether a change works. The order is:
