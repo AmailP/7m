@@ -4,10 +4,10 @@
 //! that do not count backwards or across a jump, and the run's rules. The game's own file is
 //! read here for itself; how it lies on the real roads is `road_bricks_tests`'.
 
-use crate::course_run::{self, coast_verdict, step, Runs};
-use crate::courses::{Course, Entrant, Event, Obs, Phase, Place, Run};
+use crate::course_run::{self, race_verdict, step, Runs};
+use crate::courses::{Course, Entrant, Event, Obs, Phase, Run};
 use crate::road_course::{self, Resolved};
-use crate::made_run::{road, HAMLET, START, TOWNS};
+use crate::made_run::{self, road, HAMLET, START, TOWNS};
 use crate::scene::{RoadScene, SceneId};
 use crate::sim::Sim;
 use m7_scene::SceneTerrain;
@@ -73,7 +73,9 @@ struct Fitted {
 
 /// A file's course on the roads of `road`, checked against them.
 fn placed(road: &Arc<RoadScene>, file: &str, text: &str) -> Result<Resolved, crate::data_file::FileError> {
-    let r = road_course::place(&m7_scene::world::georef(&road.scene), file, text, "made up".into())?;
+    let m7_scene::geo::Georef::World(f) = m7_scene::world::georef(&road.scene) else { panic!("a world's frame") };
+    let l = crate::races::Loaded::read(file, text)?;
+    let r = road_course::place(&f, &l, &made_run::streets(), "made up".into())?;
     r.fits(&road_course::street_of(road), None)?;
     Ok(r)
 }
@@ -106,39 +108,34 @@ impl Fitted {
     /// The course by its stations on the scene's roads.
     fn of_file(road: &Arc<RoadScene>) -> Fitted {
         let (scene, t) = (&road.scene, road.terrain.as_ref());
-        let (file, text) = crate::challenge_file::load(road_course::PLACE.key).unwrap();
-        let run = placed(road, &file, &text).expect("the course from its file");
-        let g = m7_scene::world::georef(scene);
-        let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
-        let c = crate::challenge_file::read(&file, &text, Some(&to)).unwrap();
-        let streets = |leg: &crate::challenge_file::Leg| -> Vec<usize> {
-            leg.streets
-                .iter()
-                .map(|st| 1 + scene.roads[1..].iter().position(|r| r.osm.contains(&st.way)).expect("the street in the scene"))
-                .collect()
+        let run = placed(road, "made up.json", made_run::text()).expect("the course from its file");
+        let streets = |ways: &[u64]| -> Vec<usize> {
+            let road = |w: &u64| 1 + scene.roads[1..].iter().position(|r| r.osm.contains(w)).expect("the street in the scene");
+            ways.iter().map(road).collect()
         };
         let on_route = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).unwrap().0;
-        let climb = streets(&c.legs[0]);
+        let climb = streets(&made_run::CLIMB);
         crossing(t, climb[0], run.start_line).expect("the start line crosses the first street");
+        let join = run.route.nearest(made_run::join()).unwrap().0;
+        let mut path = run.climb.pts.clone();
+        path.extend(run.route.part(0.0, join));
+        path.dedup();
         let lead = Lead {
             roads: climb,
-            path: run.climb.pts.clone(),
+            path,
             at_line: run.at_line,
-            len: run.climb_len,
-            join: on_route(*run.climb.pts.last().unwrap()),
+            len: join,
+            join: on_route(made_run::join()),
         };
-        let ins: Vec<InPath> = c
-            .ways_in
+        let ins: Vec<InPath> = made_run::INS
             .iter()
             .zip(&run.ins)
-            .map(|(w, i)| {
-                InPath {
-                    name: i.name.clone(),
-                    roads: streets(w),
-                    leave: on_route(i.path.pts[0]),
-                    len: i.path.len(),
-                    path: i.path.pts.clone(),
-                }
+            .map(|(w, i)| InPath {
+                name: i.name.clone(),
+                roads: streets(w),
+                leave: on_route(i.path.pts[0]),
+                len: i.path.len(),
+                path: i.path.pts.clone(),
             })
             .collect();
         let point = |p: &crate::road_course::Point, s: f64| Point {
@@ -335,7 +332,7 @@ fn a_drive_down_the_route_times_every_split_and_the_finish() {
     let c = resolved(&r);
     let course = road_course::course(&c);
     assert!(course.one_way);
-    assert_eq!(course.place, Place::Coast);
+    assert_eq!(course.place, made_run::place());
     let mut run = Run::armed(&course, Entrant::default());
     let v = 25.0;
     let up = climb(&c, v, 0.05, 0.0);
@@ -511,7 +508,7 @@ fn a_run_starts_from_the_box_and_none_without_a_start() {
     let mut g = Road::idle(&r);
     g.stand(&c);
     assert_eq!(g.phase(), Some(Phase::Ready));
-    assert_eq!(course_run::start_pressed(&g.runs), Some(Place::Coast));
+    assert_eq!(course_run::start_pressed(&g.runs), Some(made_run::place()));
     assert!(course_run::answer(&mut g.runs, Some("Mia".to_string())));
     assert_eq!(g.runs.driver, "Mia", "the records' name");
     for _ in 0..30 {
@@ -559,7 +556,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     let r = road();
     let mut g = Road::idle(&r);
     assert!(g.sim.start_names().iter().any(|n| n == START), "{:?}", g.sim.start_names());
-    let c = g.runs.coast.clone().expect("the coast course");
+    let c = g.runs.race().cloned().expect("the race");
     let box_ = road_course::course(&c);
     assert_eq!(box_.home, c.box_at);
     // The line's middle ahead of the box, within a degree.
@@ -585,7 +582,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
         assert!((m + c.at_line).abs() < 1.0 && d < 0.5, "{m} along, {d} off the climb's path");
     };
     let (k, run) = g.runs.run.as_ref().expect("a run waiting");
-    assert_eq!((g.runs.courses[*k].place, run.phase), (Place::Coast, Phase::Idle), "the first look");
+    assert_eq!((g.runs.courses[*k].place, run.phase), (made_run::place(), Phase::Idle), "the first look");
     tick(&mut g, false);
     assert_eq!(g.phase(), Some(Phase::Ready), "stopped in the start box");
     in_box(&g);
@@ -614,33 +611,32 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     // To the lot: the lot's courses, no coast run.
     g.sim.set_scene(SceneId::Lot).unwrap();
     tick(&mut g, false);
-    assert!(g.runs.coast.is_none());
-    assert!(g.runs.courses.iter().all(|c| c.place != Place::Coast));
+    assert!(g.runs.races.is_empty() && g.runs.courses.iter().all(|c| !c.place.is_race()));
 }
 
 #[test]
 fn the_fair_run_rules() {
-    assert_eq!(coast_verdict(0, false, true, 1300.0, 1302.0), None);
+    assert_eq!(race_verdict(0, false, true, 1300.0, 1302.0), None);
     // More than 3 s of real time lost in all, though under 2 %.
-    assert!(coast_verdict(0, false, true, 1300.0, 1305.0)
+    assert!(race_verdict(0, false, true, 1300.0, 1305.0)
         .unwrap()
         .contains("SLOWED"));
     assert_eq!(
-        coast_verdict(0, false, true, 1300.0, 0.0),
+        race_verdict(0, false, true, 1300.0, 0.0),
         None,
         "no real time counted"
     );
-    assert!(coast_verdict(2, false, true, 1300.0, 1300.0)
+    assert!(race_verdict(2, false, true, 1300.0, 1300.0)
         .unwrap()
         .contains("2 SPLITS MISSED"));
-    assert!(coast_verdict(0, true, true, 1300.0, 1300.0)
+    assert!(race_verdict(0, true, true, 1300.0, 1300.0)
         .unwrap()
         .contains("AUTODRIVE"));
-    assert!(coast_verdict(0, false, false, 1300.0, 1300.0)
+    assert!(race_verdict(0, false, false, 1300.0, 1300.0)
         .unwrap()
         .contains("SETUP"));
     // The clock at 90 % of real time (frames slower than the catch-up limit).
-    assert!(coast_verdict(0, false, true, 1170.0, 1300.0)
+    assert!(race_verdict(0, false, true, 1170.0, 1300.0)
         .unwrap()
         .contains("SLOWED"));
 }
@@ -974,7 +970,9 @@ fn a_cut_through_a_town_finishes_the_run() {
     let r = road();
     let c = resolved(&r);
     let t = &r.terrain;
-    let turn = c.along(c.ins[0].leave);
+    // (where the course leaves the main road for the finish's street)
+    let mouth = r.scene.roads[c.finish_road].samples[0].p;
+    let turn = c.along(t.nearest_on(0, mouth[0], mouth[1]).unwrap().0);
     let driven: Vec<usize> = c
         .lead
         .roads
@@ -1443,15 +1441,15 @@ fn the_coast_run_holds_the_scene() {
 /// each press counted.
 #[test]
 fn which_moves_are_resets_in_place() {
-    assert_eq!(course_run::coast_reset(1, 1, false), 1);
-    assert_eq!(course_run::coast_reset(3, 3, false), 3, "three presses");
-    assert_eq!(course_run::coast_reset(0, 0, false), 0);
+    assert_eq!(course_run::race_reset(1, 1, false), 1);
+    assert_eq!(course_run::race_reset(3, 3, false), 3, "three presses");
+    assert_eq!(course_run::race_reset(0, 0, false), 0);
     assert_eq!(
-        course_run::coast_reset(2, 1, false),
+        course_run::race_reset(2, 1, false),
         0,
         "a teleport besides"
     );
-    assert_eq!(course_run::coast_reset(1, 1, true), 0, "a new car");
+    assert_eq!(course_run::race_reset(1, 1, true), 0, "a new car");
 }
 
 /// The reset key pressed three times while paused (no physics step between): 10 s and a
@@ -1664,7 +1662,7 @@ fn a_hint_cone_on_the_road_is_hit() {
 }
 
 /// Going round a split on the coast road costs no penalty seconds (only a reset has
-/// them; a split missed makes the run no record, `coast_verdict`): the clock goes on
+/// them; a split missed makes the run no record, `race_verdict`): the clock goes on
 /// without a 10 s jump when the next split's line is crossed first, and after the
 /// finish the readout's clock is the FINISH line's time.
 #[test]
@@ -1699,50 +1697,31 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
     assert!(shown.contains("1 SPLIT MISSED"), "{shown}");
 }
 
-/// A file that does not fit the scene is refused at its field: splits out of order, a
-/// street's entry off its street, the finish moved off its street, a start box of another
-/// size. (The file as it is fits: every test here puts it there.)
+/// A file that does not fit the map is refused at its field: a split off every street, the finish on a street
+/// the file does not name, a second way in that does not lead there, a start box of another size. (The file as
+/// it is fits: every test here puts it there.)
 #[test]
 fn a_file_that_does_not_fit_is_refused_at_its_field() {
     let r = road();
-    let (_, text) = crate::challenge_file::load(road_course::PLACE.key).unwrap();
-    let base: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let edits: Vec<(&str, Box<dyn Fn(&mut serde_json::Value)>)> = vec![
-        (
-            "checkpoints[1].line",
-            Box::new(|v| v["checkpoints"].as_array_mut().unwrap().swap(0, 1)),
-        ),
-        (
-            "legs[0].streets[0].enter",
-            Box::new(|v| {
-                let e = &mut v["legs"][0]["streets"][0]["enter"];
-                e[0] = (e[0].as_f64().unwrap() + 0.001).into();
-            }),
-        ),
-        (
-            "finish.line",
-            Box::new(|v| {
-                for p in v["finish"]["line"].as_array_mut().unwrap() {
-                    p[0] = (p[0].as_f64().unwrap() + 0.01).into();
-                }
-            }),
-        ),
-        (
-            "start.box.size_m",
-            Box::new(|v| v["start"]["box"]["size_m"] = serde_json::json!([5.0, 6.0])),
-        ),
+    let base: serde_json::Value = serde_json::from_str(made_run::text()).unwrap();
+    type Edit = fn(&mut serde_json::Value);
+    let edits: [(&str, Edit); 6] = [
+        ("steps[1].cross", |v| {
+            let at = &mut v["steps"][1]["cross"]["at"];
+            at[0] = (at[0].as_f64().unwrap() + 0.001).into();
+        }),
+        ("steps[6].cross", |v| v["ways"] = serde_json::json!([1, 2, 3])),
+        ("ways_in[0].ways", |v| v["ways_in"][0]["ways"] = serde_json::json!([1, 5, 6])),
+        ("ways_in[0].ways", |v| v["ways_in"][0]["ways"] = serde_json::json!([1, 11, 4])),
+        ("steps[2].cross", |v| v["steps"][2]["cross"] = v["steps"][1]["cross"].clone()),
+        ("start.box.size_m", |v| v["start"]["box"]["size_m"] = serde_json::json!([5.0, 6.0])),
     ];
-    for (field, edit) in &edits {
+    for (field, edit) in edits {
         let mut v = base.clone();
         edit(&mut v);
-        let e = placed(&r, "edited.json", &crate::challenge_file::pretty(&v))
-        .expect_err(field)
-        .to_string();
+        let e = placed(&r, "edited.json", &crate::challenge_file::pretty(&v)).expect_err(field).to_string();
         println!("{e}");
-        assert!(
-            e.starts_with("edited.json:") && e.contains(&format!(" {field}:")),
-            "{e}"
-        );
+        assert!(e.starts_with("edited.json:") && e.contains(&format!(" {field}:")), "{e}");
     }
 }
 
@@ -1800,7 +1779,7 @@ fn a_checkpoint_lies_across_both_carriageways() {
     use m7_scene::format::RoadKind;
     let painted = |kind: RoadKind| {
         let roads = two_roads(kind, true, 7.6, None);
-        let m = Mark { line: [[10.0, 4.0], [10.0, -11.0]], way: Some(1), m: 0.0, kind: Kind::Split, posts: None };
+        let m = Mark { line: [[10.0, 4.0], [10.0, -11.0]], way: 1, m: 0.0, kind: Kind::Split, posts: None };
         let (mesh, foot, _) = mark_mesh(&roads, &m).expect("a street under it");
         let pos = mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         // (how far across the road the paint lies, in metres of z)
@@ -1866,59 +1845,53 @@ fn a_line_between_two_carriageways_is_on_the_divided_road_alone() {
     assert!(!holds(RoadKind::Main, true, 7.6, None, 3.8), "beside the road");
 }
 
-/// The game's own file, on the earth's grid at its place.
-fn own() -> Resolved {
-    let c = m7_scene::s2cell::Cell::of_latlon(38.02, 14.13, m7_scene::object::LIST_LEVEL);
-    let g = m7_scene::geo::Georef::World(m7_osm_format::frame_of(c));
-    let text = include_str!("../../../assets/challenges/coast.json");
-    road_course::place(&g, "coast.json", text, "made up".into()).unwrap()
-}
-
-/// In the game's own file every split comes before the first way in to the finish leaves the
+/// In every race of the game the splits come before the first way in to the finish leaves the
 /// route, so that a run by either way crosses them all, and none lies in a town, where any
-/// street will do. The first town begins at the start, the last goes to the finish.
+/// street will do. (On made-up streets: the real ones are `road_bricks_tests`'.)
 #[test]
 fn no_split_past_the_fork_or_in_a_town() {
-    let c = own();
-    let fork = c.ins.iter().map(|w| w.from).fold(f64::MAX, f64::min);
-    for p in &c.splits {
-        assert!(p.m < fork, "{} at km {:.2}", p.name, p.m / 1000.0);
-        for (n, m, _) in &c.towns {
-            assert!(!(m[0]..=m[1]).contains(&p.m), "{} in {n}", p.name);
+    for l in crate::races::races().iter() {
+        let c = road_course::made(&l.race.id);
+        let fork = c.ins.iter().map(|w| w.from).fold(f64::MAX, f64::min);
+        for p in &c.splits {
+            assert!(p.m < fork, "{} at km {:.2}", p.name, p.m / 1000.0);
+            for (n, m, _) in &c.towns {
+                assert!(!(m[0]..=m[1]).contains(&p.m), "{} in {n}", p.name);
+            }
+        }
+        if let [first, .., last] = &c.towns[..] {
+            assert_eq!((first.1[0], last.1[1]), (f64::NEG_INFINITY, f64::INFINITY));
         }
     }
-    assert_eq!(c.towns[0].1[0], f64::NEG_INFINITY);
-    let last = c.towns.last().unwrap().1;
-    // (The file's distances are measured along its own line, up to 1.5 m off the streets'.)
-    assert!((last[0] - fork).abs() <= 1.5 && last[1] == f64::INFINITY);
 }
 
 /// The course's version, under which its times are saved: another number is another course, whose best times
 /// start afresh. A run saved under it (a file of 24 December 2026's form, its driver and times made up) is the
 /// course's record: a slower one does not replace it, each of its splits is compared, and it is not listed as
 /// another version's. A run on the course before (102 cones, over Via Turrisi) is kept and listed as that
-/// version's, and is no record here. (The game's own file alone, on the earth's grid there: no scene is needed.)
+/// version's, and is no record here. (The file says `same_as` that version: its lines, box and cones were compared
+/// with those of the file before it, which held the roads' lines, when it was written: within a millimetre.)
 #[test]
 fn the_course_keeps_the_version_its_times_are_saved_under() {
     use crate::road_records::{split_gap, Record, Records, Split};
-    let r = own();
+    let r = road_course::made("coast");
     assert_eq!(r.version, "17d1d01d");
     let before = Records::from_json(SAVED);
     assert_eq!(before.runs.len(), 1);
     assert_eq!(before.best(&before.runs[0].class, &r.version), None);
-    assert_eq!(before.older(Some(&r.version)).len(), 1);
+    assert_eq!(before.older("tusa-cefalu", &r.version).len(), 1);
     let mut saved = Records::from_json(&SAVED.replace("a2c12348", &r.version));
     for (was, p) in saved.runs[0].splits.iter_mut().zip(&r.splits) {
         was.m = p.m;
     }
     let [run] = &saved.runs[..] else { panic!("{} runs", saved.runs.len()) };
     assert_eq!(saved.best(&run.class, &r.version), Some(run));
-    assert!(saved.older(Some(&r.version)).is_empty());
+    assert!(saved.older("tusa-cefalu", &r.version).is_empty());
     assert_eq!(saved.course(&r.version).map(|c| c.splits.len()), Some(r.splits.len()));
     assert_eq!(run.splits.len(), r.splits.len());
     for (was, p) in run.splits.iter().zip(&r.splits) {
         let now = Split { name: p.name.to_string(), m: p.m, t: was.t + 1.0 };
-        assert_eq!(split_gap(run, &run.start, &now), Some(1.0), "{}", p.name);
+        assert_eq!(split_gap(run, &r.version, &run.start, &now), Some(1.0), "{}", p.name);
     }
     let mut after = saved.clone();
     let slower = Record { version: r.version.clone(), time: run.time + 1.0, ..run.clone() };
@@ -1963,9 +1936,9 @@ fn the_course_is_placed_once_per_world() {
     let r = road();
     let g = Road::idle(&r);
     let w = g.sim.world.as_ref().unwrap();
-    let [a, b] = [0, 1].map(|_| road_course::for_world(w).expect("the coast run"));
-    assert!(Arc::ptr_eq(&a, &b));
-    assert_eq!(*a, road_course::from_file_in(w).unwrap());
+    let [a, b] = [0, 1].map(|_| road_course::for_world(w));
+    assert_eq!((a.len(), a[0].place), (1, made_run::place()));
+    assert!(Arc::ptr_eq(&a[0], &b[0]) && Arc::ptr_eq(&a[0], &g.runs.races[0]));
 }
 
 /// The marks and the route hints' cones each come when their own ground is in memory, none before, and stand on
@@ -1976,7 +1949,7 @@ fn the_marks_and_cones_come_with_their_ground() {
     use bevy::prelude::*;
     let r = road();
     let mut g = Road::idle(&r);
-    let c = g.runs.coast.clone().unwrap();
+    let c = g.runs.race().cloned().unwrap();
     let total = c.hints.len();
     let out = |sim: &Sim| (0..total).filter(|&i| sim.hint_is_out(i)).count();
     // (the ground is let go as the car goes away west of the start, more than 3 km from the cones)

@@ -398,9 +398,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Start,
-        about: "Read the list of challenges and the coast run's file again whenever your copies\n\
-                of them change (list.json and coast.json in the challenges folder of your data\n\
-                folder): the scene is rebuilt round the car with the boxes, flags and course\n\
+        about: "Read the list of challenges and the challenges' files again whenever one\n\
+                changes in the challenges folder of your data folder (list.json, and a file per\n\
+                challenge; a race's file put there is a new race): the scene is rebuilt round the car with the boxes, flags and course\n\
                 where the files now put them. A run under way is left as it is until it is\n\
                 over. Not in the browser.",
         values: none,

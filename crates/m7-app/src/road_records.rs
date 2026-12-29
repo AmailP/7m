@@ -177,13 +177,13 @@ impl Records {
     }
 
     /// The run a new one's splits are measured against: the class's best on this course
-    /// version, else its best on any version from the same start (whose splits may still
+    /// version, else its best on any version of the same race (`course`) from the same start (whose splits may still
     /// compare, `split_gap`).
-    pub fn reference(&self, class: &Class, version: &str, start: &str) -> Option<&Record> {
+    pub fn reference(&self, class: &Class, course: &str, version: &str, start: &str) -> Option<&Record> {
         self.best(class, version).or_else(|| {
             self.runs
                 .iter()
-                .filter(|r| r.class == *class && r.start == start)
+                .filter(|r| r.class == *class && r.course == course && r.start == start)
                 .min_by(|a, b| a.time.total_cmp(&b.time))
         })
     }
@@ -379,9 +379,9 @@ impl Records {
             .map_err(|e| format!("cannot save {}: {e}", path.display()))
     }
 
-    /// The older course versions than `version`: each one's note and its best run per
+    /// The older versions than `version` of the race whose times are kept under `course`: each one's note and its best run per
     /// car. (The version's own hall of fame is the records pane's, `road_board::fame`.)
-    pub fn older(&self, version: Option<&str>) -> Vec<(String, Vec<(String, Record)>)> {
+    pub fn older(&self, course: &str, version: &str) -> Vec<(String, Vec<(String, Record)>)> {
         let best_by = |runs: &mut dyn Iterator<Item = &Record>, key: &dyn Fn(&Record) -> String| {
             let mut m: std::collections::BTreeMap<String, &Record> = Default::default();
             for r in runs {
@@ -397,8 +397,8 @@ impl Records {
         let car = |r: &Record| r.class.car_label.clone();
         let mut older = Vec::new();
         let mut versions: Vec<&str> = Vec::new();
-        for r in &self.runs {
-            if Some(r.version.as_str()) != version && !versions.contains(&r.version.as_str()) {
+        for r in self.runs.iter().filter(|r| r.course == course) {
+            if r.version != version && !versions.contains(&r.version.as_str()) {
                 versions.push(&r.version);
             }
         }
@@ -414,16 +414,18 @@ impl Records {
     }
 }
 
-/// The split of `reference` comparable with this one (same start, same name, distance
-/// from the start within `SPLIT_TOL`): this time minus that one [s].
-pub fn split_gap(reference: &Record, start: &str, s: &Split) -> Option<f64> {
+/// The split of `reference` comparable with this one, in a run of the version `version` (same start,
+/// same name; on another version, the distance from the start within `SPLIT_TOL`: on one version the
+/// line is the same, and the distance along the road is as each set of bricks lays it): this time
+/// minus that one [s].
+pub fn split_gap(reference: &Record, version: &str, start: &str, s: &Split) -> Option<f64> {
     if reference.start != start {
         return None;
     }
     reference
         .splits
         .iter()
-        .find(|r| r.name == s.name && (r.m - s.m).abs() <= SPLIT_TOL)
+        .find(|r| r.name == s.name && (reference.version == version || (r.m - s.m).abs() <= SPLIT_TOL))
         .map(|r| s.t - r.t)
 }
 
@@ -670,11 +672,12 @@ mod tests {
         let c = class("piera");
         assert!(r.best(&c, "new").is_none(), "no total from another version");
         let reference = r
-            .reference(&c, "new", "Lampare")
+            .reference(&c, "tusa-cefalu", "new", "Lampare")
             .expect("the old best for splits");
         let at = |name: &str, m: f64, t: f64| {
             split_gap(
                 reference,
+                "new",
                 "Lampare",
                 &Split {
                     name: name.into(),
@@ -689,6 +692,10 @@ mod tests {
             "the same stretch"
         );
         assert_eq!(at("Fiume Carbone", 19072.0, 1090.0), None, "a moved split");
+        // (on the same version the line has not moved: only the road's length to it, by the bricks)
+        let far = Split { name: "Fiume Carbone".into(), m: 19072.0, t: 1090.0 };
+        assert_eq!(split_gap(reference, "old", "Lampare", &far), Some(-10.0));
+        assert!(r.reference(&c, "another-race", "new", "Lampare").is_none(), "another race's times");
         assert_eq!(
             at("Ponte Pollina", 7280.0, 500.0),
             None,
@@ -697,6 +704,7 @@ mod tests {
         assert_eq!(
             split_gap(
                 reference,
+                "new",
                 "Castel di Tusa",
                 &Split {
                     name: "Milianni".into(),
@@ -723,13 +731,13 @@ mod tests {
             }
         );
         assert_eq!(r.runs.len(), 2);
-        let older = r.older(Some("new"));
+        let older = r.older("tusa-cefalu", "new");
         assert_eq!(older.len(), 1);
         assert!(older[0].0.contains("course version old"), "{}", older[0].0);
         assert!(older[0].0.contains("22.62 km"), "{}", older[0].0);
         assert_eq!(older[0].1[0].1.time, 1300.0);
         // Now the new version's best is the reference.
-        assert_eq!(r.reference(&c, "new", "Lampare").unwrap().version, "new");
+        assert_eq!(r.reference(&c, "tusa-cefalu", "new", "Lampare").unwrap().version, "new");
     }
 
     #[test]

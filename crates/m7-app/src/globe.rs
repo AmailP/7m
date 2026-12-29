@@ -2613,11 +2613,7 @@ mod tests {
     /// none; where no course is built none has, and the world the dive lands in builds it.
     #[test]
     fn a_click_on_a_challenge_s_ring_picks_it() {
-        let list = crate::challenge_list::read(
-            "list.json",
-            include_str!("../../../assets/challenges/list.json"),
-        )
-        .unwrap();
+        let list = crate::challenge_list::games();
         let coast = list.iter().position(|e| e.id == "coast").unwrap();
         let at = list[coast].start.at;
         let v = View {
@@ -2628,7 +2624,7 @@ mod tests {
         let (w, h) = (1600.0, 900.0);
         let all: Built = &|_| true;
         let rings = challenge_rings(v, w, h, &list, all);
-        assert_eq!(rings.len(), 1, "only the coast run lies on the earth: {rings:?}");
+        assert_eq!(rings.len(), list.iter().filter(|e| e.on_earth()).count(), "the races alone lie on the earth: {rings:?}");
         assert_eq!(rings[0].0, coast);
         assert!((rings[0].1 - w / 2.0).abs() < 0.5 && (rings[0].2 - h / 2.0).abs() < 0.5);
         assert_eq!(

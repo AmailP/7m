@@ -225,7 +225,7 @@ impl Course {
         };
         for side in [-1.0, 1.0] {
             // (In a town no street is off the route, `Resolved::town_at`: no limit there.)
-            for run in limit(main, side * r.off_route, |p| r.town_at(p).is_some()) {
+            for run in limit(main, side * crate::road_course::OFF_ROUTE, |p| r.town_at(p).is_some()) {
                 add(Kind::Limit, String::new(), &run);
             }
         }

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A short race, TUSA - MILIANNI: the first 4.9 km of the coast road, with two splits. It has its own start box, on the
+  SS113 in Castel di Tusa, and its own best times.
+- A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
+  road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
+  way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the
+  long race stay valid. A copy of `coast.json` or of `list.json` from an earlier version: the first is not read any more (the log says so) and
+  the game's own is driven; what the second says of the coast run is left out.
 - The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on

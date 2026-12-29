@@ -9,6 +9,11 @@ The machinery that runs, judges, shows and saves a run (`courses::Run`, `course_
 the HUD, the cards) keeps reading a `courses::Course`; what changes is where the course
 comes from and when.
 
+**Changed on 28 December 2026: a race on the roads is one file.** It is not in the list below; it holds gates as a point and a
+heading, cones and the numbers of its streets, no centre lines and no legs, and the game finds the way. A file in the folder is enough. The
+form is in `docs/developing.md`, "The races' files"; the race file shown below is the form before. The lot's challenges
+and their list are as below.
+
 ## The two files
 
 ### The list: `assets/challenges/list.json`

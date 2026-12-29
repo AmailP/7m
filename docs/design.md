@@ -2470,15 +2470,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   middle. Its START board stands level with the box's far side, 1 m or more beyond its
   side, on the right for the run's way, or on the left where a road, a house or a wall is
   within 1.5 m of it. From the line the run climbs the
-  streets of the file's first leg, each named by its OpenStreetMap way with the points where it is
-  entered and left: the loop, Via Cesare Battisti and Via Stazione, 459 m, at
-  most 11 % steep on the bricks baked on 28 December 2026, to the SS113 at Castel di Tusa. Distances along the course count from
-  the start line along the climb's path and then along the route; where the car is is
-  read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
-  the climb and does not call it off the route. The climb has no splits. The finish is
+  village's streets (the loop, Via Cesare Battisti and Via Stazione, 459 m, at
+  most 11 % steep on the bricks baked on 28 December 2026) to the SS113 at Castel di Tusa. Distances along the course count from
+  the start line along the race's way, which the game finds over the streets the file names (`race_route.rs`: the
+  shortest way over them from line to line, one-way streets as they run, laid smooth). The climb has no splits. The finish is
   off the route too (the file's `finish`): a line across Via Vittorio Emanuele's
   centre line (OpenStreetMap way 1419142552, 45 m from its south end), and the ways in
-  from the route (the file's `ways_in`), each a list of streets as the first leg's: the main road (Via Gibilmanna, Viale
+  from the route (the file's `ways_in`), each a list of streets: the main road (Via Gibilmanna, Viale
   Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 925 m
   from km 23.51) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
   Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2344 m from
@@ -2486,11 +2484,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   from the north the way it runs). The finish line counts crossed either way: its
   `Step::alt` is the same line the other way round, so a one-way course's rule (a line
   counts from the side before it) passes both. The course is measured along the main
-  road: 24.44 km. The game measures along the centre lines the run's file carries,
-  placed by latitude and longitude, so a scene file and scene bricks give the same metres;
-  the ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
-  climb, the route between the climb's join and the main road's way in (past it, the
-  distance to that point), and the ways in; on the main road along it, on another way
+  road: 24.46 km. Until 28 December 2026 the file carried the roads' own centre lines; the way found lies on that line within
+  0.03 m in the middle of the distances, 0.28 m in 95 of 100 places and 4.7 m at most, at a corner, and is 27 m (0.11 %)
+  longer. The clock runs from line to line, and the lines are the same within a fifth of a millimetre, so times stay comparable.
+  The ground's roads are asked only near the car, for its lane and its level. Where the car is (`Resolved::locate`) is read from the nearest of the
+  route up to the first way in's fork and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
   the way's own. No split lies past the fork, where the first way in leaves the route
   (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 902 cones stand where the notes of a test drive on the course

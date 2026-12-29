@@ -184,6 +184,9 @@ mod made;
 #[cfg(test)]
 mod made_run;
 mod road_board;
+mod race_file;
+mod race_route;
+mod races;
 mod road_course;
 #[cfg(test)]
 mod place_names_tests;
@@ -787,7 +790,7 @@ fn run(args: Vec<String>) {
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
-    // The timed runs (circuit, yard, coast road): best times and records loaded and saved
+    // The timed runs (circuit, yard, the races): best times and records loaded and saved
     // in game runs, only read in picture runs (`--screenshot`, `--shots`).
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
@@ -989,7 +992,7 @@ fn run(args: Vec<String>) {
         }
     }
 
-    // `--watch-challenges`: read the list of challenges and the coast run's file again when
+    // `--watch-challenges`: read the list of challenges and the challenges' files again when
     // the user's copies change.
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--watch-challenges") {

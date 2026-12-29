@@ -1,51 +1,38 @@
-//! The coast road's timed run: from the restaurant on the Lampare (the fishing beach
-//! below the castle at Castel di Tusa), up the village's streets to the SS113, west along
-//! it to Cefalù and through the town to its finish line, with splits at named places on
-//! the way (plain data, no Bevy; timed by `courses::Run`, kept by `road_records`).
+//! A race on the roads as a ground has it: a start box, a line that starts the clock, the route
+//! from there over the splits to the finish line, and the ways in (plain data, no Bevy; timed by
+//! `courses::Run`, kept by `road_records`).
 //!
-//! The course is its file's (`assets/challenges/coast.json`, `challenge_file`), where every
-//! point is on the earth: its lines, its start box and the centre lines it is driven along,
-//! put into the metres of the ground open now (`place`). It is timed and measured along the
-//! file's own lines, so it is the same whatever ground is in memory. The roads
+//! The course is made of two things (`place`). The race's file (`race_file`) says where the box
+//! and the lines are, on the earth, and which streets are driven, by their numbers in the map.
+//! The bricks' map has those streets: the route is found along them from line to line
+//! (`race_route`) and laid as the join lays the roads. No line of a road is in the file. The
+//! route is found once for a region of a set of bricks (`Found`), from the map of the bricks
+//! round the lines, whatever ground is in memory. The roads
 //! (`m7_scene::roads::Roads`) are asked for what only they know: the street the car is on
-//! (`Resolved::on_course`) and whether the file fits them (`Resolved::fits`), both where there
-//! is ground. Nothing is searched by name here.
+//! (`Resolved::on_course`) and whether a line lies across its street (`Resolved::fits`), both
+//! where there is ground. Nothing is searched by name here.
 //! A line that lies off its street is refused with the file, the line and the field,
 //! and drawn without its band (`course_view`).
 //!
-//! The start stands off the route: its box, its line and the streets climbed from there to
-//! the route (`Resolved::climb`). The finish stands off the route in the same way, with the
-//! ways in to it from the route (`WayIn`), any of which the run may take; the course is
-//! measured along the first. In the towns it passes through any street will do.
+//! The start box stands off the route: the way from its middle to the start line is
+//! `Resolved::climb`. The finish is reached by the ways in to it (`WayIn`), any of which the
+//! run may take; the course is measured along the first. In the towns it passes through any
+//! street will do.
 //!
-//! The course's version is the file's (`challenge_file`: a fingerprint of its course), or
-//! the earlier version the file names as the same course (`same_as`), so times saved
-//! under it stay current (`road_records`).
+//! A race's version is its file's (`race_file`), so times saved under it stay current
+//! (`road_records`) on any set of bricks: the clock runs from line to line, whatever the map
+//! makes of the road between them.
 
 use crate::data_file::FileError;
+use crate::race_route::{self, Stop, Streets};
+use crate::races::{Loaded, Races};
+use crate::world_store::{AreaFrame, World};
 use m7_scene::format::{RoadKind, RoadSample};
 use m7_scene::roads::{Roads, Spot, Stretch, Which};
 use m7_scene::SceneTerrain;
-use std::any::Any;
-use std::sync::{Arc, Mutex, Weak};
-
-/// What the runs of this course are saved under (never renamed). It is this one race's:
-/// its place is the race's own file, which does not hold it yet.
-pub const RUNS_KEY: &str = "tusa-cefalu";
-
-/// The coast road's run in the table of timed places (`challenges`): one way, on its
-/// ground, its course built when the ground is opened (`course`); no challenge of the lot.
-/// (It has no cards: its finish is a line of its readout; the record word and what is
-/// missed are a card's.)
-pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
-    place: crate::challenges::Place::Coast,
-    key: "coast",
-    label: "LAMPARE - CEFALÙ",
-    record_word: "COAST",
-    missed: ["SPLIT", "SPLITS"],
-    armed: "go when ready",
-    lot: None,
-};
+use std::collections::HashSet;
+use std::path::{Path as File, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Every gate's posts (start and finish): their half side [m]. (Estimate: a light
 /// banner's gantry stands on 100 to 150 mm square steel posts; 120 mm here.)
@@ -61,13 +48,11 @@ pub const OFF_ROUTE: f64 = 60.0;
 /// loop's own ground).
 pub const SHOW_NEAR: f64 = 40.0;
 
-/// A named point of the course: how far along it from the start line [m], and where its
-/// name comes from.
+/// A named point of the course: how far along it from the start line [m].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point {
     pub name: String,
     pub m: f64,
-    pub from: String,
 }
 
 /// A line of points (x, z) and the distance along it: the nearest place on it is found by
@@ -97,11 +82,7 @@ impl Path {
         let boxes = (0..pts.len().saturating_sub(1))
             .step_by(Path::RUN)
             .map(|i| {
-                let none = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
-                let run = &pts[i..(i + Path::RUN + 1).min(pts.len())];
-                run.iter().fold(none, |b, p| {
-                    [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]
-                })
+                bounds(&pts[i..(i + Path::RUN + 1).min(pts.len())])
             })
             .collect();
         Path { pts, at, boxes }
@@ -179,27 +160,10 @@ impl Path {
         [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
     }
 
-    /// Where the line `l` crosses it, along it [m]: the crossing nearest `l`'s middle.
-    fn cross(&self, l: [[f64; 2]; 2]) -> Option<f64> {
-        let (ex, ez) = (l[1][0] - l[0][0], l[1][1] - l[0][1]);
-        let mut best: Option<(f64, f64)> = None;
-        for (i, w) in self.pts.windows(2).enumerate() {
-            let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-            let k = dx * ez - dz * ex;
-            if k == 0.0 {
-                continue;
-            }
-            let (qx, qz) = (l[0][0] - w[0][0], l[0][1] - w[0][1]);
-            // (Along the piece, and along the line, as shares of each.)
-            let (f, g) = ((qx * ez - qz * ex) / k, (qx * dz - qz * dx) / k);
-            if (0.0..=1.0).contains(&f)
-                && (0.0..=1.0).contains(&g)
-                && best.is_none_or(|b| (g - 0.5).abs() < b.1)
-            {
-                best = Some((self.at[i] + f * (self.at[i + 1] - self.at[i]), (g - 0.5).abs()));
-            }
-        }
-        best.map(|b| b.0)
+    /// Its points from `a` to `b` [m] along it.
+    pub fn part(&self, a: f64, b: f64) -> Vec<[f64; 2]> {
+        let inner = self.pts.iter().zip(&self.at).filter(|(_, &u)| u > a + 1e-6 && u < b - 1e-6).map(|(p, _)| *p);
+        self.spot(a).into_iter().chain(inner).chain(self.spot(b)).collect()
     }
 }
 
@@ -215,74 +179,71 @@ pub struct WayIn {
 /// Which of the course's lines a street of it is driven along.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Of {
-    Climb,
     Route,
     WayIn(usize),
 }
 
-/// A street of the course as driven: its OpenStreetMap way (none: the route) and its part
-/// of the line, from and to [m] along it.
+/// A street of the course as driven: its number in the map, its part of the line, from and to
+/// [m] along it, and the box round that part (x0, x1, z0, z1).
 #[derive(Clone, Debug, PartialEq)]
 struct Driven {
-    way: Option<u64>,
+    way: u64,
     of: Of,
     span: [f64; 2],
+    bounds: [f64; 4],
 }
 
-/// What must be so for the file to fit the ground: a point on its street's centre line, or
-/// a line across it (`way` none: the route's), and the error at its field if it is not.
+/// What must be so for the course to fit the ground: a line across its street, and the error at
+/// its field if it is not.
 #[derive(Clone, Debug, PartialEq)]
 struct Fit {
-    way: Option<u64>,
-    line: Vec<[f64; 2]>,
+    way: u64,
+    line: [[f64; 2]; 2],
     refused: FileError,
 }
 
 /// The course in the metres of one ground.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {
+    /// Which race it is, and what its times are kept under (`race_file::Race::runs_key`).
+    pub place: crate::challenges::Place,
+    pub runs_key: String,
     pub start: Point,
     pub splits: Vec<Point>,
     pub finish: Point,
-    /// From the start box's middle over the start line, along the streets' centre lines to
-    /// the route's; the line's distance along it, and from the line to the route [m].
+    /// From the start box's middle to the start line, and that line's distance along it [m].
     pub climb: Path,
     pub at_line: f64,
-    pub climb_len: f64,
-    /// The route, the way the run goes: from the climb's end to where the course's own way
-    /// in leaves it.
+    /// The route, the way the run goes: from the start line to where the last of the ways in to
+    /// leave it does.
     pub route: Path,
     /// The ways in from the route to the finish, the course's own first.
     pub ins: Vec<WayIn>,
     streets: Vec<Driven>,
     fits: Vec<Fit>,
     /// The towns' stretches of the course: name, along the course from and to [m], and
-    /// their reach (`challenge_file::Town`).
+    /// their reach (`race_file::Town`).
     pub towns: Vec<(String, [f64; 2], f64)>,
     /// The lines as timed: the start's, each split's (as `splits`), the finish's (oriented
     /// for a run by the course's own way in).
     pub start_line: [[f64; 2]; 2],
     pub split_lines: Vec<[[f64; 2]; 2]>,
     pub finish_line: [[f64; 2]; 2],
-    /// The OpenStreetMap ways of the streets the start's and the finish's lines cross.
-    pub line_ways: [u64; 2],
+    /// The streets the lines cross, by their numbers in the map: the start's, the splits', the
+    /// finish's.
+    pub line_ways: Vec<u64>,
     /// The start box's middle (x, z) and its turn (a car's yaw: facing the start line).
     pub box_at: ([f64; 2], f64),
-    /// The START board's foot (x, z), if a clear spot was found for it.
+    /// The START board's foot (x, z), if the file has one.
     pub board: Option<[f64; 2]>,
-    /// The gates' posts' middles (x, z), left and right: the start's, the finish's.
-    pub posts: [[[f64; 2]; 2]; 2],
+    /// The gates' posts' middles (x, z), left and right, where the file gives them: the start's,
+    /// the finish's.
+    pub posts: [Option<[[f64; 2]; 2]>; 2],
     /// The route hint's cones, across the side roads meeting the run, along the ways in too.
     pub hints: Vec<[f64; 2]>,
-    /// How far from the course the readout says the car is off it [m] (the file's
-    /// `rules.off_route_m`, else `OFF_ROUTE`).
-    pub off_route: f64,
-    /// Whether the finish counts crossed either way (the file's `finish.either_way`).
+    /// Whether the finish counts crossed either way (the file's `either_way`).
     pub finish_either_way: bool,
-    /// Each split's band and flags drawn (the file's `visible`), as `splits`.
-    pub split_shown: Vec<bool>,
-    /// The course's version: the fingerprint of the file's course, or the earlier version
-    /// it names as the same course (`challenge_file::Challenge::version`, `same_as`).
+    /// The race's version (`race_file::Race::version`).
     pub version: String,
     /// The ground's identity, kept with a time (the bricks' region).
     pub scene: String,
@@ -317,10 +278,10 @@ impl Resolved {
     /// own way in. Past an end, that end. What `locate` finds again.
     pub fn point_at(&self, m: f64) -> Option<([f64; 2], [f64; 2])> {
         let own = self.ins.first()?;
-        let (path, u) = if m < self.climb_len {
+        let (path, u) = if m < 0.0 {
             (&self.climb, m + self.at_line)
         } else if m < own.from {
-            (&self.route, m - self.climb_len)
+            (&self.route, m)
         } else {
             (&own.path, m - own.from)
         };
@@ -360,12 +321,12 @@ impl Resolved {
                 w.from + f * (self.finish.m - w.from),
             ))
         });
-        on(&self.route, self.climb_len)
+        on(&self.route, 0.0)
             .into_iter()
             .chain(on(&self.climb, -self.at_line))
             .chain(ins)
-            // (Where a way leaves the route both lie at the point, each within 5 cm of its
-            // street's centre line: the route, unless another is nearer by more than both.)
+            // (Where a way leaves the route both lie at the point, the corner of each smoothed by
+            // itself: the route, unless another is nearer by more than 10 cm, a choice.)
             .enumerate()
             .min_by(|(i, a), (j, b)| {
                 let key = |i: usize, d: f64| if i == 0 { d - 0.1 } else { d };
@@ -389,35 +350,35 @@ impl Resolved {
     /// another street, on a one-way road against its way, or no ground in memory there).
     pub fn on_course(&self, roads: &dyn Roads, p: [f64; 2]) -> Option<OnCourse> {
         let on = |st: &Driven| {
+            // (the race's streets are many: those far off are not asked)
+            let far = |v: f64, a: f64, b: f64| (a - v).max(v - b);
+            let b = st.bounds;
+            if far(p[0], b[0], b[1]).max(far(p[1], b[2], b[3])) > STREET_REACH {
+                return None;
+            }
             let path = match st.of {
-                Of::Climb => &self.climb,
                 Of::Route => &self.route,
                 Of::WayIn(k) => &self.ins[k].path,
             };
             if path.nearest(p)?.1 > STREET_REACH {
                 return None;
             }
-            let on = street_beside(roads, p, st.way)?;
+            // (not past the street's end: beside the car runs another, where the road divides the carriageway
+            // against the run, and it would be put far ahead, where the two are one again)
+            let on = street_beside(roads, p, Some(st.way)).filter(|on| beside(on, p))?;
             // (The street's centre beside the car lies on the part of the line driven
             // along it, a metre past either end at most.)
             let n = on.at.n;
             let c = [p[0] - on.d * n[0], p[1] - on.d * n[1]];
             let (u, off) = path.nearest_from(st.span[0] - ON_LINE, c)?;
             let q = path.point(u);
-            if u > st.span[1] + ON_LINE || !(off <= ON_LINE || bears(&on, q) || other_carriageway(roads, &on, q).is_some()) {
+            if u > st.span[1] + ON_LINE || !(off <= ON_LINE || bears(&on, q)) {
                 return None;
             }
             let w = path.way(u);
             let dir = if w[0] * n[1] - w[1] * n[0] >= 0.0 { 1.0 } else { -1.0 };
-            if dir > 0.0 || !on.road().oneway {
-                return Some((on, dir));
-            }
-            // The carriageway that comes against the run is not the course's (a car put there would face its
-            // traffic): the other is, where it holds the car too, as at the fork where the two part.
-            let mut other = other_carriageway(roads, &on, path.point(u))?;
-            let (c, n) = (other.at.p, other.at.n);
-            other.d = (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1];
-            holds(&other).then_some((other, 1.0))
+            // (against a one-way street: a car put there would face its traffic)
+            (dir > 0.0 || !on.road().oneway).then_some((on, dir))
         };
         self.streets
             .iter()
@@ -439,9 +400,9 @@ impl Resolved {
         self.nearest(p).map(|(_, _, m)| m)
     }
 
-    /// Whether the file fits the ground: every street's points on its centre line, every
-    /// line across its street, as `street` finds them (`Street`); `near`: only what lies
-    /// within `ON_LINE` of this point (a line's middle), where the rest has no ground yet.
+    /// Whether the course fits the ground: every line across its street, as `street` finds it
+    /// (`Street`); `near`: only the line whose middle lies within `ON_LINE` of this point,
+    /// where the rest has no ground yet.
     /// `Err` is the first that does not fit, at its field.
     pub fn fits(&self, street: Street, near: Option<[f64; 2]>) -> Result<(), FileError> {
         for f in &self.fits {
@@ -449,7 +410,7 @@ impl Resolved {
             if near.is_some_and(|p| (p[0] - at[0]).hypot(p[1] - at[1]) > ON_LINE) {
                 continue;
             }
-            let (m, fits) = lies_on(street, f.way, &f.line);
+            let (m, fits) = lies_on(street, Some(f.way), &f.line);
             if !fits {
                 let what = match m {
                     Some(m) => format!("{:.0} m off its street: not this ground's", m.abs()),
@@ -529,9 +490,9 @@ pub(crate) fn bears(on: &Stretch, q: [f64; 2]) -> bool {
     d.abs() <= on.at.hw[usize::from(d > 0.0)] && beside(on, q)
 }
 
-/// The other carriageway, where the point `q` of the course's line lies between the two of a divided main road, `on`
+/// The other carriageway, where the middle `q` of a line of the race lies between the two of a divided main road, `on`
 /// one of them: a one-way main road, and across the line from it another of the same name, one way against it.
-/// (The course has one line for both; the map draws each carriageway on its own.)
+/// (Such a line is painted across both.)
 pub(crate) fn other_carriageway(roads: &dyn Roads, on: &Stretch, q: [f64; 2]) -> Option<Stretch> {
     let c = on.at.p;
     let across = [2.0 * q[0] - c[0], 2.0 * q[1] - c[1]];
@@ -639,10 +600,10 @@ impl Fnv {
     }
 }
 
-/// The run's course for the timer (`courses::Course`): the start line, a line per split
+/// A race's course for the timer (`courses::Course`): the start line, a line per split
 /// and the finish line, one way (the finish either way).
 pub fn course(r: &Resolved) -> crate::courses::Course {
-    use crate::courses::{Course, Lie, Place, Start, Step};
+    use crate::courses::{Course, Lie, Start, Step};
     use crate::test_yard::Check;
     let mut steps = Vec::new();
     let mut stations = vec![r.start.name.clone()];
@@ -672,7 +633,7 @@ pub fn course(r: &Resolved) -> crate::courses::Course {
     let (bc, box_yaw) = r.box_at;
     let h = 0.5 * BOX_SIDE;
     Course {
-        place: Place::Coast,
+        place: r.place,
         bounds: [f64::MIN, f64::MAX, f64::MIN, f64::MAX],
         start: Start::Line(r.start_line),
         steps,
@@ -727,342 +688,333 @@ pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> boo
     inside
 }
 
-/// The course's start as its file names it.
-pub fn start_name() -> Option<String> {
-    let (_, text) = crate::challenge_file::load(PLACE.key)?;
-    let v = serde_json::from_str::<serde_json::Value>(&text).ok()?;
-    v["start"]["name"].as_str().map(str::to_string)
+/// The races on the ground open now (`for_world`); none on the lot.
+pub fn here(sim: &crate::sim::Sim) -> Vec<Arc<Resolved>> {
+    sim.world.as_ref().map_or(Vec::new(), |w| for_world(w))
 }
 
-/// The coast run on the ground open now (`for_world`); none on the lot.
-pub fn here(sim: &crate::sim::Sim) -> Option<Arc<Resolved>> {
-    for_world(sim.world.as_ref()?)
-}
-
-/// The run as placed on a ground, and the region of the world of bricks that holds it whole.
-#[derive(Clone, Default)]
-struct Placed {
-    run: Option<Arc<Resolved>>,
-    region: Option<String>,
-}
-
-/// The run placed on a ground once (its file read and parsed once) and handed to every part
-/// that needs it: the run (`course_run`), the marks on the road (`course_view`), the scene's
-/// first spawn (`layout`) and `--at`. A file that does not fit is reported here, once, and
-/// then no part has the run: none can show a run another has not got. (Kept while the
-/// ground's terrain lives; a rebuilt scene, as `--watch-challenges` makes, is placed again, and
-/// so is the file read again by `--watch-challenges`.)
-fn once(
-    terrain: Arc<dyn Any + Send + Sync>,
-    place: impl FnOnce() -> Result<Placed, String>,
-) -> Placed {
-    type Done = Vec<(Weak<dyn Any + Send + Sync>, u64, Placed)>;
-    static DONE: Mutex<Done> = Mutex::new(Vec::new());
-    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
-    // (Placed again after the file was read again, `challenge_list::file_generation`.)
-    let generation = crate::challenge_list::file_generation();
-    done.retain(|(w, g, _)| w.strong_count() > 0 && *g == generation);
-    let this = Arc::as_ptr(&terrain);
-    if let Some((_, _, r)) = done.iter().find(|(w, _, _)| std::ptr::addr_eq(w.as_ptr(), this)) {
-        return r.clone();
-    }
-    let placed = place().unwrap_or_else(|e| {
-        bevy::log::warn!("no timed run on this ground: {e}");
-        Placed::default()
-    });
-    if let Some(r) = &placed.run {
-        bevy::log::info!("timed run: {}", r.describe());
-    }
-    done.push((Arc::downgrade(&terrain), generation, placed.clone()));
-    placed
-}
-
-/// The coast run in the region of a world of bricks open now, when that is the one that
-/// holds it (`region`). Its ground need not be in memory: what is there is checked as it
-/// comes (`course_view::course_marks`).
-pub fn for_world(w: &Arc<crate::world_store::World>) -> Option<Arc<Resolved>> {
-    in_world(w).run
-}
-
-/// The region of a world of bricks that holds the coast run: a brick under its start box
-/// and under every line of it, so that a run started there can be finished. The open region
-/// before the others.
-pub fn region(w: &crate::world_store::World) -> Option<String> {
-    in_world(w).region
-}
-
-/// The same of a folder's `areas`, no world of it open (the globe's other side).
-pub fn region_of(areas: &[crate::world_store::AreaFrame]) -> Option<String> {
-    placed_in(areas, "").ok()?.1
-}
-
-fn in_world(w: &crate::world_store::World) -> Placed {
-    let placed = || {
-        let (r, region) = placed_in(&w.areas, &w.area)?;
-        let run = (region.as_ref() == Some(&w.area)).then(|| Arc::new(r));
-        Ok(Placed { run, region })
-    };
-    once(w.terrain.clone(), placed)
-}
-
-/// The coast run's course from its file in the metres of the region that holds it, with that
-/// region's name; with none that does, in the first region's its file fits. Each region is
-/// tried in its own metres (a frame is flat: hundreds of km from its middle its metres are no
-/// longer the ground's, and the file's lengths do not fit them), the `open` one first.
-fn placed_in(areas: &[crate::world_store::AreaFrame], open: &str) -> Result<(Resolved, Option<String>), String> {
-    let (file, text) = crate::challenge_file::load(PLACE.key).ok_or("no coast.json")?;
+/// The region of a world of bricks that holds the race `l` whole: a brick under its start box and
+/// under every line of it, so that a run started there can be finished. The `open` region before
+/// the others. (Its route is not asked for: the bricks may not be read yet.)
+pub fn region_of(areas: &[AreaFrame], open: &str, l: &Loaded) -> Option<String> {
     let mut areas: Vec<_> = areas.iter().collect();
     areas.sort_by_key(|a| a.name != open);
-    let (mut placed, mut refused) = (None, None);
-    for a in areas {
-        let g = m7_scene::geo::Georef::World(a.frame);
-        // (Its identity is the region a time is driven on.)
-        let r = match place(&g, &file, &text, format!("bricks {}", a.name)) {
-            Ok(r) => r,
-            Err(e) => {
-                refused.get_or_insert(e);
-                continue;
-            }
-        };
-        let holds = |p: [f64; 2]| a.holds(a.frame.xyz(p[0], p[1])).is_some();
-        let lines = [r.start_line, r.finish_line];
-        let whole = r.split_lines.iter().chain(&lines).all(|l| holds(middle(l)));
-        match (holds(r.box_at.0), whole) {
-            (true, true) => return Ok((r, Some(a.name.clone()))),
-            (true, false) => bevy::log::warn!(
-                "the coast run is not offered: the bricks of {} hold its start box and not all \
-                 of its lines",
-                a.name
-            ),
-            _ => {}
+    areas.into_iter().find(|a| has(a, l)).map(|a| a.name.clone())
+}
+
+fn has(a: &AreaFrame, l: &Loaded) -> bool {
+    let on = |p: [f64; 2]| a.holds(m7_scene::s2cell::xyz_of_latlon(p[0], p[1])).is_some();
+    if !on(l.race.box_at.at) {
+        return false;
+    }
+    let whole = l.race.lines().all(|c| on(c.spot.at));
+    if !whole {
+        bevy::log::warn_once!("the race {} is not offered: the bricks of {} hold its start box and not all of its lines", l.race.id, a.name);
+    }
+    whole
+}
+
+/// `region_of` in the world `w`.
+pub fn region(w: &World, l: &Loaded) -> Option<String> {
+    region_of(&w.areas, &w.area, l)
+}
+
+/// The start box of the race `l` in the open region of `w`, where that holds the race.
+pub fn box_in(w: &World, l: &Loaded) -> Option<([f64; 2], f64)> {
+    (region(w, l)? == w.area).then(|| local(&w.frame, &l.race.box_at))
+}
+
+/// The races found on a region of a set of bricks, and the reading of the files they were found for.
+struct Found {
+    root: PathBuf,
+    area: String,
+    races: Races,
+    runs: Vec<Arc<Resolved>>,
+}
+
+/// So many regions' races are kept found (a choice: those gone back and forth between).
+const KEPT: usize = 8;
+
+static FOUND: Mutex<Vec<Found>> = Mutex::new(Vec::new());
+
+/// How many times a download's races have been found (`for_world`): the timer builds its courses
+/// again when it moves.
+static TIMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn times_found() -> u64 {
+    TIMES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The races whose region is the one open in `w`, on its ground: found once, from the files and the
+/// bricks' map. One that cannot be found is said in the log, once, and no part of the game has it.
+/// Of bricks that come over the network the races are found beside the game: none here until then,
+/// and then `times_found` moves.
+pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
+    let races = crate::races::races();
+    let same = |f: &Found| f.root == w.root && f.area == w.area && Arc::ptr_eq(&f.races, &races);
+    if let Some(f) = FOUND.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| same(f)) {
+        return f.runs.clone();
+    }
+    let (root, areas, area) = (w.root.clone(), w.areas.to_vec(), w.area.clone());
+    let find = move || {
+        let runs = find_all(&root, &areas, &area, &races)?;
+        let mut all = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+        all.push(Found { root, area, races, runs: runs.clone() });
+        if all.len() > KEPT {
+            all.remove(0);
         }
-        placed.get_or_insert(r);
+        Ok::<_, String>(runs)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::world_fetch::is_fetched(&w.root) {
+        find_beside(w, find);
+        return Vec::new();
     }
-    match (placed, refused) {
-        (Some(r), _) => Ok((r, None)),
-        (None, Some(e)) => Err(e.to_string()),
-        (None, None) => Err("a world of no region".into()),
-    }
+    find().unwrap_or_else(|e| {
+        bevy::log::warn!("no race on this ground: {e}");
+        Vec::new()
+    })
 }
 
-/// The coast run's course in a world of bricks' metres, from its file (its roads are not
-/// asked: their ground may not be in memory).
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub fn from_file_in(w: &crate::world_store::World) -> Result<Resolved, String> {
-    placed_in(&w.areas, &w.area).map(|r| r.0)
+/// Runs `find` for the region open in `w` on a thread of its own, one at a time for a region; after a
+/// failure (no network) it may be asked for again half a minute later (a choice).
+#[cfg(not(target_arch = "wasm32"))]
+fn find_beside(w: &World, find: impl FnOnce() -> Result<Vec<Arc<Resolved>>, String> + Send + 'static) {
+    static BUSY: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+    let this = (w.root.clone(), w.area.clone());
+    let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    if busy.contains(&this) {
+        return;
+    }
+    busy.push(this.clone());
+    std::thread::spawn(move || {
+        if let Err(e) = find() {
+            bevy::log::warn!("the races on this ground are not found yet: {e}");
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        }
+        BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| *b != this);
+        TIMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
 }
 
-/// A file's point on a street's centre line is this near it [m] (a choice: the file's
-/// points are written to the millimetre from the same centre line; a metre takes in a
-/// rebake's small moves and nothing of a neighbouring street).
+fn find_all(root: &File, areas: &[AreaFrame], open: &str, races: &Races) -> Result<Vec<Arc<Resolved>>, String> {
+    let mut out = Vec::new();
+    for l in races.iter() {
+        if region_of(areas, open, l).as_deref() != Some(open) {
+            continue;
+        }
+        match find(root, open, l)? {
+            Ok(r) => {
+                bevy::log::info!("race {}: {}", l.race.id, r.describe());
+                out.push(Arc::new(r));
+            }
+            Err(e) => bevy::log::warn!("the race {} is not offered on this ground: {e}", l.race.id),
+        }
+    }
+    Ok(out)
+}
+
+/// How far round a race's lines its streets are looked for [m]: first near by, then farther out for a
+/// road that goes a long way round between two lines (choices).
+const ROUND: [f64; 2] = [3_000.0, 12_000.0];
+
+/// The race `l` on the bricks of `area` at `root`: `Err` where they cannot be read, else the course,
+/// or why its file gives none there.
+fn find(root: &File, area: &str, l: &Loaded) -> Result<Result<Resolved, FileError>, String> {
+    let bricks = crate::world_bricks::area(root, area).ok_or_else(|| format!("no bricks of {area}"))?;
+    let at: Vec<[f64; 2]> = l.race.lines().map(|c| local(&bricks.frame, &c.spot).0).collect();
+    let ways: HashSet<u64> = l.race.ways.iter().chain(l.race.ways_in.iter().flat_map(|w| &w.ways)).copied().collect();
+    let mut out = None;
+    for by in ROUND {
+        let mut streets = Streets::default();
+        bricks.two.maps_in(m7_scene::world::grow(bounds(&at), by), |m| streets.add(m, &ways))?;
+        // (its identity is the region a time is driven on)
+        let r = place(&bricks.frame, l, &streets, format!("bricks {area}"));
+        if r.is_ok() {
+            return Ok(r);
+        }
+        out.get_or_insert(r);
+    }
+    Ok(out.expect("looked for once"))
+}
+
+/// Whether the race `l`, as read again, can be driven on the ground open in `w`: `Err` says why not.
+/// (Not asked of another region, nor of bricks that come over the network.)
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
+pub fn check(w: &World, l: &Loaded) -> Result<(), String> {
+    if crate::world_fetch::is_fetched(&w.root) || region(w, l).as_ref() != Some(&w.area) {
+        return Ok(());
+    }
+    find(&w.root, &w.area, l)?.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A line's middle is this near the point asked for [m] (`Resolved::fits`), and a car beside a street
+/// this near the course's line (a choice: past what the smoothing moves a corner, short of a
+/// neighbouring street).
 const ON_LINE: f64 = 1.0;
 
-/// The file's course in the metres of a ground, `scene` its identity: checked for itself
-/// (against the roads: `Resolved::fits`).
-pub fn place(
-    g: &m7_scene::geo::Georef,
-    file: &str,
-    text: &str,
-    scene: String,
-) -> Result<Resolved, FileError> {
+/// A point and a bearing in the metres of `f`: (x, z), and the yaw (`[cos, -sin]` forward).
+fn local(f: &m7_scene::s2frame::S2Frame, s: &crate::race_file::Spot) -> ([f64; 2], f64) {
+    let g = m7_scene::geo::Georef::World(*f);
     let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
-    let c = crate::challenge_file::read(file, text, Some(&to))?;
-    let at = crate::data_file::Reader { file, text };
-    let (Some(finish), [climb_leg, route_leg], false) =
-        (&c.finish, &c.legs[..], c.ways_in.is_empty())
-    else {
-        return Err(at.at(
-            "legs",
-            "the coast run has two legs (the climb, the route), ways in and a finish".into(),
-        ));
-    };
-    let mut fits = Vec::new();
-    let mut fit = |way: Option<u64>, line: &[[f64; 2]], field: String| {
-        fits.push(Fit {
-            way,
-            line: line.to_vec(),
-            refused: at.at(&field, String::new()),
-        })
-    };
-    let climb = Path::new(climb_leg.line.clone());
-    let at_line = climb.nearest(middle(&c.start.line)).map_or(0.0, |(u, _)| u);
-    let climb_len = climb.len() - at_line;
-    let ins: Vec<Path> = c.ways_in.iter().map(|w| Path::new(w.line.clone())).collect();
-    // The route the way the run goes, whichever way the file writes it: from the climb's end
-    // to the course's own way in.
-    let route = {
-        let whole = Path::new(route_leg.line.clone());
-        let (end, turn) = (climb.pts[climb.pts.len() - 1], ins[0].pts[0]);
-        let near = |p: [f64; 2]| whole.nearest(p).filter(|n| n.1 <= ON_LINE).map(|n| n.0);
-        let (Some(a), Some(b)) = (near(end), near(turn)) else {
-            return Err(at.at(
-                "legs[1].line",
-                "does not run from the climb's end to where the first way in leaves it".into(),
-            ));
-        };
-        let between = |&(i, _): &(usize, &[f64; 2])| {
-            whole.at[i] > a.min(b) + 1e-6 && whole.at[i] < a.max(b) - 1e-6
-        };
-        let mut pts: Vec<_> = whole.pts.iter().enumerate().filter(between).map(|q| *q.1).collect();
-        if b < a {
-            pts.reverse();
-        }
-        pts.insert(0, end);
-        pts.push(turn);
-        Path::new(pts)
-    };
-    let along = |p: [f64; 2]| route.nearest(p).map(|(u, _)| climb_len + u);
+    (to(s.at[0], s.at[1]), crate::challenge_file::bearing_yaw(&to, s.at[0], s.at[1], s.deg))
+}
 
-    // The streets as driven, each on from where the one before it was left.
-    let mut streets = vec![Driven {
-        way: None,
-        of: Of::Route,
-        span: [0.0, route.len()],
-    }];
-    let legs = std::iter::once((Of::Climb, climb_leg, &climb, "legs[0]".to_string())).chain(
-        c.ways_in
-            .iter()
-            .zip(&ins)
-            .enumerate()
-            .map(|(k, (w, p))| (Of::WayIn(k), w, p, format!("ways_in[{k}]"))),
-    );
-    for (of, leg, path, field) in legs {
-        if leg.streets.is_empty() {
-            return Err(at.at(&format!("{field}.streets"), "has no streets".into()));
-        }
-        let mut from = 0.0;
-        for (k, st) in leg.streets.iter().enumerate() {
-            let f = format!("{field}.streets[{k}]");
-            let near = path.nearest_from(from, st.enter).filter(|n| n.1 <= ON_LINE);
-            let Some((a, _)) = near else {
-                return Err(at.at(&format!("{f}.enter"), format!("not on {field}.line")));
-            };
-            let b = path.nearest_from(a + st.length - ON_LINE, st.leave);
-            let Some((b, _)) = b.filter(|n| n.1 <= ON_LINE && n.0 <= a + st.length + ON_LINE) else {
-                return Err(at.at(
-                    &format!("{f}.leave"),
-                    format!("not on {field}.line, `length_m` from its entry"),
-                ));
-            };
-            fit(Some(st.way), &[st.enter], format!("{f}.enter"));
-            fit(Some(*st.goes_on_as.last().unwrap_or(&st.way)), &[st.leave], format!("{f}.leave"));
-            let ways = std::iter::once(&st.way).chain(&st.goes_on_as);
-            streets.extend(ways.map(|w| Driven { way: Some(*w), of, span: [a, b] }));
-            from = b - ON_LINE;
-        }
-    }
-    let line_ways = [
-        climb_leg.streets[0].way,
-        c.ways_in[0].streets[c.ways_in[0].streets.len() - 1].way,
-    ];
-    fit(Some(line_ways[0]), &c.start.line, "start.line".into());
-    fit(Some(line_ways[1]), &finish.line, "finish.line".into());
+/// The race `l` in the metres of the ground whose frame is `f`, driven along `streets` (the map's, those
+/// its file names among them), `scene` the ground's identity.
+pub fn place(f: &m7_scene::s2frame::S2Frame, l: &Loaded, streets: &Streets, scene: String) -> Result<Resolved, FileError> {
+    let r = &l.race;
+    let at = crate::data_file::Reader { file: &l.file, text: &l.text };
+    let field = crate::race_file::Race::field_of;
+    let point = |p: [f64; 2]| local(f, &crate::race_file::Spot { at: p, deg: 0.0 }).0;
 
-    let ins: Vec<WayIn> = c
-        .ways_in
-        .iter()
-        .zip(ins)
-        .enumerate()
-        .map(|(k, (w, path))| {
-            let on = route.nearest(path.pts[0]).filter(|n| n.1 <= ON_LINE);
-            let Some((u, _)) = on else {
-                let f = format!("ways_in[{k}].line");
-                return Err(at.at(&f, "does not leave the route".into()));
-            };
-            Ok(WayIn {
-                name: w.name.clone(),
-                path,
-                from: climb_len + u,
-            })
-        })
-        .collect::<Result<_, FileError>>()?;
-    // The splits, in order along the route between the climb's end and the first way in
-    // to leave it (a split past it is not on every way in).
-    let fork = ins.iter().map(|w| w.from).fold(f64::INFINITY, f64::min);
-    let mut splits = Vec::new();
-    let mut split_lines = Vec::new();
-    for (k, cp) in c.checkpoints.iter().enumerate() {
-        let f = format!("checkpoints[{k}].line");
-        let crate::test_yard::Check::Gate { a, b } = cp.check else {
-            return Err(at.at(
-                &format!("checkpoints[{k}].kind"),
-                "a split on the road is a gate".into(),
-            ));
-        };
-        let m = climb_len
-            + route.cross([a, b]).ok_or_else(|| at.at(&f, "does not cross the route".into()))?;
-        let before = splits.last().map_or(climb_len, |p: &Point| p.m);
-        if m <= before || m >= fork {
-            return Err(at.at(
-                &f,
-                format!(
-                    "{:.2} km along the course: out of order, or not on the route between \
-                     the climb's end and the first way in ({:.2} to {:.2} km)",
-                    m / 1000.0,
-                    climb_len / 1000.0,
-                    fork / 1000.0
-                ),
-            ));
+    // The lines: each its middle, the way it is crossed, and its two ends, left first.
+    let mut stops = Vec::new();
+    let mut lines = Vec::new();
+    for c in r.lines() {
+        let (m, yaw) = local(f, &c.spot);
+        let dir = [yaw.cos(), -yaw.sin()];
+        let off = |d: f64| [m[0] - d * dir[1], m[1] + d * dir[0]];
+        stops.push(Stop { at: m, dir, either: c.either_way });
+        let posts = c.posts.map(|[left, right]| [off(-left), off(right)]);
+        lines.push(([off(-0.5 * c.width), off(0.5 * c.width)], posts));
+    }
+
+    // The route from line to line, and the other ways from the last split to the finish.
+    let no = |f: String| move |e: race_route::NoRoute| at.at(&f, e.what);
+    let own = race_route::find(&streets.of(&r.ways), &stops).map_err(|e| at.at(&field(e.stop), e.what))?;
+    if let Some(k) = own.stops.windows(2).position(|w| w[1] - w[0] < ON_LINE) {
+        return Err(at.at(&field(k + 1), "it lies on the line before it".into()));
+    }
+    for (k, (c, u)) in r.lines().zip(&own.stops).enumerate() {
+        let q = own.pts[own.at.partition_point(|a| *a < u - 1e-9)];
+        let d = (q[0] - stops[k].at[0]).hypot(q[1] - stops[k].at[1]);
+        if d >= 0.5 * c.width {
+            return Err(at.at(&field(k), format!("its street is {d:.1} m from the middle of the line, which reaches {:.1} m to each side", 0.5 * c.width)));
         }
-        fit(None, &[a, b], f);
-        splits.push(Point {
-            name: cp.name.clone(),
-            m,
-            from: cp.from.clone(),
-        });
-        split_lines.push([a, b]);
     }
-    let end = |p: Option<[f64; 2]>, open: f64| p.and_then(along).unwrap_or(open);
-    let towns = c
-        .towns
-        .iter()
-        .map(|tw| {
-            let r = [end(tw.from, f64::NEG_INFINITY), end(tw.to, f64::INFINITY)];
-            (tw.name.clone(), r, tw.reach)
-        })
-        .collect();
-    if c.box_size != [BOX_SIDE, BOX_SIDE] {
-        return Err(at.at(
-            "start.box.size_m",
-            format!("a start box on the road is {BOX_SIDE} m by {BOX_SIDE} m"),
-        ));
+    let n = stops.len();
+    let (split, end) = (own.stops[n - 2], own.stops[n - 1]);
+    let others = r.ways_in.iter().enumerate().map(|(k, w)| {
+        let way = race_route::find(&streets.of(&w.ways), &stops[n - 2..]).map_err(no(format!("ways_in[{k}].ways")))?;
+        let parts = own.parts_from(split, &way);
+        if way.stops[1] - parts.1 < ON_LINE {
+            return Err(at.at(&format!("ways_in[{k}].ways"), "they lead to the finish the race's own way".into()));
+        }
+        Ok((w, way, parts))
+    });
+    let others: Vec<_> = others.collect::<Result<_, FileError>>()?;
+
+    // It laid whole, and cut where the last of the others leaves it (with none: between the last split
+    // and the finish).
+    let laid = own.laid(0.0);
+    let main = Path::new(laid.pts.clone());
+    let along = |u: f64| laid_at(&main, &laid.found_at, u);
+    let fork = along(others.iter().map(|o| o.2 .0).reduce(f64::max).unwrap_or(0.5 * (split + end)));
+    let mut driven = Vec::new();
+    for (way, span) in own.stretches() {
+        let [a, b] = span.map(along);
+        for (of, from, to, off) in [(Of::Route, a, b.min(fork), 0.0), (Of::WayIn(0), a.max(fork), b, fork)] {
+            if from < to {
+                driven.push(Driven { way, of, span: [from - off, to - off], bounds: bounds(&main.part(from, to)) });
+            }
+        }
     }
-    let posts = |g: &crate::challenge_file::Gate, f: &str| {
-        g.posts
-            .ok_or_else(|| at.at(f, "a gate's posts are missing".into()))
-    };
+    let mut ins = vec![WayIn { name: r.steps[n - 2].name.clone(), path: Path::new(main.part(fork, main.len())), from: fork }];
+    for (k, (w, way, (u, v))) in others.iter().enumerate() {
+        let mut laid = way.laid(*v);
+        let from = along(*u);
+        if let (Some(p), Some(q)) = (laid.pts.first_mut(), main.spot(from)) {
+            *p = q;
+        }
+        let path = Path::new(laid.pts.clone());
+        for (street, [a, b]) in way.stretches() {
+            let [a, b] = [a, b].map(|u| laid_at(&path, &laid.found_at, u));
+            if a < b {
+                driven.push(Driven { way: street, of: Of::WayIn(k + 1), span: [a, b], bounds: bounds(&path.part(a, b)) });
+            }
+        }
+        ins.push(WayIn { name: w.name.clone(), path, from });
+    }
+
+    let way_at = |u: f64| own.ways[own.at.partition_point(|a| *a < u - 1e-9).clamp(1, own.ways.len()) - 1];
+    let line_ways: Vec<u64> = own.stops.iter().map(|u| way_at(*u)).collect();
+    let fits = (0..n).map(|k| Fit { way: line_ways[k], line: lines[k].0, refused: at.at(&field(k), String::new()) }).collect();
+    let towns = r.towns.iter().map(|t| {
+        let end = |p: Option<[f64; 2]>, open: f64| p.and_then(|p| main.nearest(point(p))).map_or(open, |n| n.0);
+        (t.name.clone(), [end(t.from, f64::NEG_INFINITY), end(t.to, f64::INFINITY)], t.reach)
+    });
+    let box_at = local(f, &r.box_at);
+    let climb = Path::new(vec![box_at.0, main.pts[0]]);
+    let named = |k: usize| Point { name: r.steps[k].name.clone(), m: along(own.stops[k + 1]) };
     Ok(Resolved {
-        start: Point {
-            name: c.start.name.clone(),
-            m: 0.0,
-            from: c.start.from.clone(),
-        },
-        finish: Point {
-            name: finish.name.clone(),
-            m: ins[0].from + ins[0].path.len(),
-            from: finish.from.clone(),
-        },
-        posts: [posts(&c.start, "start")?, posts(finish, "finish")?],
-        start_line: c.start.line,
-        finish_line: finish.line,
-        split_shown: c.checkpoints.iter().map(|cp| cp.visible).collect(),
-        splits,
+        place: l.place,
+        runs_key: r.runs_key().into(),
+        start: Point { name: r.start.clone(), m: 0.0 },
+        splits: (0..n - 2).map(named).collect(),
+        finish: named(n - 2),
+        at_line: climb.len(),
         climb,
-        at_line,
-        climb_len,
-        route,
+        route: Path::new(main.part(0.0, fork)),
         ins,
-        streets,
+        streets: driven,
         fits,
-        towns,
-        split_lines,
+        towns: towns.collect(),
+        start_line: lines[0].0,
+        split_lines: lines[1..n - 1].iter().map(|l| l.0).collect(),
+        finish_line: lines[n - 1].0,
         line_ways,
-        box_at: (c.box_at, c.box_yaw),
-        board: c.board.map(|b| b.0),
-        hints: c.cones,
-        off_route: c.off_route.unwrap_or(OFF_ROUTE),
-        finish_either_way: c.finish_either_way,
-        version: c.same_as.first().cloned().unwrap_or(c.version),
+        box_at,
+        board: r.board.map(point),
+        posts: [lines[0].1, lines[n - 1].1],
+        hints: r.cones.iter().map(|c| point(*c)).collect(),
+        finish_either_way: r.steps[n - 2].cross.either_way,
+        version: r.version.clone(),
         scene,
     })
+}
+
+/// Along the line `p` as laid, where the route as found is at `u` [m] (`race_route::Laid`).
+fn laid_at(p: &Path, found_at: &[f64], u: f64) -> f64 {
+    let i = found_at.partition_point(|&a| a <= u).clamp(1, found_at.len() - 1);
+    let (a, b) = (found_at[i - 1], found_at[i]);
+    p.at[i - 1] + ((u - a) / (b - a).max(1e-9)).clamp(0.0, 1.0) * (p.at[i] - p.at[i - 1])
+}
+
+fn bounds(pts: &[[f64; 2]]) -> [f64; 4] {
+    let none = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+    pts.iter().fold(none, |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
+}
+
+/// The race `id` of the game's own on a made-up ground, for tests with no bricks: straight streets from
+/// line to line, and to the finish another way in for each its file has.
+#[cfg(test)]
+pub(crate) fn made(id: &str) -> Resolved {
+    use m7_scene::geo::Tangent;
+    let l = crate::races::races().iter().find(|l| l.race.id == id).cloned().expect("the game's race");
+    let mut race = l.race.clone();
+    let [lat, lon] = race.box_at.at;
+    let f = m7_scene::s2frame::S2Frame::of(&Tangent::new(lat, lon));
+    let mut pts = Vec::new();
+    for c in race.lines() {
+        let (p, yaw) = local(&f, &c.spot);
+        // (over each line its own way)
+        pts.extend([-50.0, 0.0, 50.0].map(|u| [p[0] + u * yaw.cos(), p[1] - u * yaw.sin()]));
+    }
+    let n = pts.len();
+    let (leave, meet) = (pts[n - 4], pts[n - 3]);
+    // (they leave the route 50 m past the last split and come back to it 50 m before the finish)
+    let mut all: Vec<(u64, Vec<[f64; 2]>)> = vec![(1, pts[..n - 3].to_vec()), (2, vec![leave, meet]), (3, pts[n - 3..].to_vec())];
+    for (k, w) in race.ways_in.iter_mut().enumerate() {
+        let way = 4 + k as u64;
+        let to = [meet[0] - leave[0], meet[1] - leave[1]];
+        let by = 0.4 / (1.0 + k as f64);
+        let mid = [leave[0] + 0.5 * to[0] - by * to[1], leave[1] + 0.5 * to[1] + by * to[0]];
+        all.push((way, vec![leave, mid, meet]));
+        w.ways = vec![1, way, 3];
+    }
+    race.ways = vec![1, 2, 3];
+    let all: Vec<_> = all.iter().map(|(n, p)| (*n, p.as_slice(), false)).collect();
+    let l = Loaded { place: l.place, file: l.file.clone(), text: l.text.clone(), race };
+    place(&f, &l, &Streets::made(&all), "made up".into()).expect("the race on made-up streets")
 }

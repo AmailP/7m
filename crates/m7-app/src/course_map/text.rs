@@ -41,7 +41,7 @@ pub fn way_at(r: &Resolved, main: &Path, p: [f64; 2]) -> String {
             best = (&w.name, d);
         }
     }
-    if best.1 > r.off_route {
+    if best.1 > crate::road_course::OFF_ROUTE {
         return NONE.into();
     }
     field(best.0)

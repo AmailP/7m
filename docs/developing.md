@@ -472,12 +472,12 @@ macOS may add when Finder opens the app, is ignored.
 | `--bench [S]` | frame-rate measurement, then exit (at the clock's hour: give `--time 12:00` to compare two runs, since a night draws more, on `low` above all); with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
-| `--watch-challenges` | read your copies of the list of challenges and of the challenges' files (`challenges/list.json`, `coast.json`, `circuit.json` and `yard.json` in the data folder) again whenever they change: the boxes, flags, boards and courses stand where the files now put them. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--watch-challenges` | read your copy of the list of challenges and every challenge's file in the data folder's `challenges/` again whenever one changes: the boxes, flags, boards and courses stand where the files now put them, and a race's file saved there is a new race. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The races' files](#the-races-files)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
-| `--at lampare` | in the world scene, where its bricks hold the coast run: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
+| `--at RACE` | in the world scene, where its bricks hold the race: in the middle of its start box, facing the start line; a race's id or its start's name (`coast` or `lampare`, `tusa-milianni` or `"via nazionale"`) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the records pane does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
@@ -1800,10 +1800,11 @@ people/tall.glb: thigh_l is 0.520 m long, the contract allows 0.366 to 0.494
 
 ## Challenges
 
-Every place with a timed run is one entry of the table in
-`crates/m7-app/src/challenges.rs`: its `Place` (the key the best times are saved under)
+A **race** on the real roads is a file and nothing else ("The races' files", below). Every
+challenge on the lot is one entry of the table in
+`crates/m7-app/src/challenges.rs`, for its ground is built in code: its `Place` (the key the best times are saved under)
 and its `PlaceDef`, written in the place's own module (`circuit::PLACE`,
-`test_yard::PLACE`, `road_course::PLACE`): its name, the words of its cards and readout,
+`test_yard::PLACE`): its name, the words of its cards and readout,
 and, for a challenge on the lot's ground (one challenge per ground), its ground, its
 course, its `--at` points and its START board. What a run does (laps or one finish, a
 line or a box to start, the checks, the cones, where R and the restart key put the car)
@@ -1816,7 +1817,8 @@ inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
 ## The list of challenges
 
 `assets/challenges/list.json`, built into the game (`crates/m7-app/src/challenge_list.rs`),
-lists every challenge: its id (the key of its saved times and its file, `<id>.json`), its
+lists the lot's challenges; the races stand before them, each as its own file says (`races::Loaded::entry`), and need no
+line here. An entry gives its id (the key of its saved times and its file, `<id>.json`), its
 name, type, ground (`lot` or a baked scene's key), length and description, and the two
 marks that stand at its start before it is accepted: the start box (`start`: its middle
 and the run's way) and the flag (`flag`: its pole and the way its cloth flies). On the
@@ -1826,7 +1828,7 @@ challenge is baked into a scene: an entry's box and flag stand only where its co
 built on the ground (`course_run::built`, the courses the run reads; an entry with no
 course file has none), drawn by one path on every ground (`world::spawn_start`): on the
 lot and its deck at sea the loop's and the yard's box stands where the list's `start`
-puts it, of the size its file gives (`circuit.json`, `yard.json`), and the coast run's
+puts it, of the size its file gives (`circuit.json`, `yard.json`), and a race's
 where its file's `box` does. Every
 run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
@@ -1834,8 +1836,8 @@ log and the file's drawn instead. A copy in the user's folder, `challenges/list.
 read instead at the next launch; a copy that does not read is named in the log with its
 line and field, and the game's own list is used. With `7m --watch-challenges` the game
 reads the copies of the list and of the challenges' files again a second after they are
-saved (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
-is checked against the ground the car is on, and the painted
+saved (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), a race's file
+(`races::take_in`) is checked against the ground the car is on, and the painted
 boxes, the flags and the course's marks move to where the files now put them; a lot file
 is checked against its ground (`challenge_file::reload_lot`) and the lot's starts are
 drawn again, on the lot and on its deck in the bricks (`world::redraw_lot_starts`). What is
@@ -1849,7 +1851,7 @@ pane (one table of every challenge; Go to any one's box, on its scene: `course_r
 ## The Scrub Loop's and the Test Yard's files
 
 The lot's two courses are data files, `assets/challenges/circuit.json` and `yard.json`,
-built into the game, in the shape every challenge file has (`challenge_file.rs`) on the
+built into the game (`challenge_file.rs`) on the
 lot's frame (`"frame": "lot"`): a point is the lot's metres and a way a car's yaw
 (`yaw_rad`), written so that it reads back to the bit. Each gives the name and the
 readout's words (the readout and the cards still take theirs from the table of timed
@@ -1882,42 +1884,69 @@ against the ground drawn in code (the loop's gates and posts, the yard's tasks, 
 box), and the lot's hashes (`lot_guard_tests`) that the courses are the ones driven
 before.
 
-## The coast road's timed run
+## The races' files
 
-The course is a data file, `assets/challenges/coast.json`, built into the game. Its shape
-is the one every challenge file has (`crates/m7-app/src/challenge_file.rs`, the design
-note `docs/superpowers/specs/2026-12-21-challenge-files-design.md`): its type and rules,
-the start box, the start line and its gate's posts, the START board, the route as legs
-(out of Castel di Tusa, the coast road), each with its streets' OpenStreetMap way numbers and its
-centre line, the ways in to the finish, the splits as checkpoints (a gate line each), the
-finish, the towns, and the route hint's cones. Every point is a latitude and longitude
-(8 decimals, about a millimetre). When the scene loads the game puts the file on the
-scene's roads (`road_course::from_file`): each street found by its way numbers (`osm_way`, and
-`goes_on_as`, a list, where the map draws the street on as other ways: it is entered on the first and
-left on the last), each line taken to its station. A leg of the coast road has no numbers: it is the main road.
-Where that is two carriageways, one way against each other, the file has one line for both: a gate's band lies across
-both, and the car is on the course on the one that goes the run's way (`Resolved::on_course`). A line that does not cross its street is refused, and so is a file that
-is not JSON or misses a field: the log names the file (the built-in copy or the user's,
-by its path), the line and the field, and the scene has no timed run.
+A race on the real roads is one file, `assets/challenges/<id>.json`, and the file is all there is of it: `build.rs`
+builds every file of that folder into the game, and one with `"type": "race"` is a race (`races.rs`; the reader is
+`race_file.rs`). Its row in the records with Go, its ring on the globe, its `--at` names, its start box, flag and board,
+its gates, splits, cones, best times, ghosts and its course map come from it. No code names a race.
 
-A copy in the user's folder, `challenges/coast.json` in the data folder (`M7_HOME` when
-set), is read before the built-in one: edit a copy there and start the game again to try
-a change, or run `7m --scene world --watch-challenges` and see it a second after
-each save. A split moved, added or taken away shows in the split list and on the road;
-the finish line moved changes the length (its gate's `posts` and the `board` are points
-of their own: move them with it). The file's rules are read too (`off_route_m`, the
-finish's `either_way`, each split's `visible`); the start box on the road is 6 m by 6 m,
-and the words on the readout and the cards are still the game's own (`road_course::PLACE`)
-until challenges are listed from their files. A split must lie on the route between the
-climb's end and the first way in to leave it; each street's `enter` and `leave` on its
-centre line, within a metre. The course's version is a fingerprint of the file's course; `same_as`
-names an earlier version that drives the same course (with the file's version it was
-written for), so times saved under it stay current while the file is as written.
+A file dropped into the player's folder, `challenges/<id>.json` in the data folder (`M7_HOME` when set), is a new race
+at the next start; one with the id of a race of the game is driven in its place. With `--watch-challenges` a file saved
+there is read a second later. The smallest race:
 
-`M7_COURSE=draft.json` has the brick tests read a draft of the course in place of the game's file. Drafts are kept in
-`assets/challenges/drafts/`, which the game does not read; when one is taken over it becomes `coast.json` without a
-`same_as` (it is another course: old times are not its), and the length and the words in
-`list.json` change with it. Two more, run by name, help to make one:
+```json
+{
+  "id": "a-to-b", "type": "race", "frame": "earth", "name": "A - B",
+  "start": {
+    "box": {"at": [38.0, 14.0], "heading_deg": 90.0},
+    "clock": {"at": [38.0, 14.0001], "heading_deg": 90.0}
+  },
+  "steps": [
+    {"name": "Half", "cross": {"at": [38.0, 14.005], "heading_deg": 90.0}},
+    {"name": "B", "cross": {"at": [38.0, 14.01], "heading_deg": 90.0}}
+  ],
+  "ways": [101, 102]
+}
+```
+
+| field | what it says |
+| --- | --- |
+| `id` | small letters, digits and `-`; the file's name; the key of its `--at` and, without `saved_as`, of its times: never renamed |
+| `name`, `description`, `ground`, `length_m` | shown only |
+| `start` | `box` (middle and the way out; 6 m by 6 m), `clock` (the start line), and if given `name` (its `--at` word), `flag`, `board` |
+| `steps` | the lines in order; the last is the finish. Each has a `name` and `cross` |
+| `cross`, `clock` | the line's middle `at`, the way it is driven (`heading_deg`), and if given `width_m` (else the street's), `either_way` (the finish counts both ways), `posts_m` (how far left and right the gate's posts stand; else beside the road) |
+| `ways` | the OpenStreetMap numbers of the streets the race drives, in any order; more than it needs do no harm |
+| `ways_in` | other ways to the finish: a `name` and `ways` each |
+| `towns` | stretches where any street will do: `name`, `from`, `to` (a point, `"start"` or `"finish"`), `reach_m` |
+| `cones` | the route hints, a point each |
+| `costs`, `score` | what the game does today and nothing else: resets 10 s, cones 0 s, a missed split no result, score `"time"` |
+| `saved_as` | the key its times are saved under, where that is not the id |
+| `same_as` | an earlier version whose times stay current (below) |
+
+Points are a latitude and a longitude, headings compass degrees. The file has numbers of streets and points of ours: no
+line of the map is copied into it. The game finds the route when the race's ground opens (`race_route.rs`): it reads the
+streets named in `ways` from the bricks' maps, joins them where they meet, goes the shortest way over them from line to
+line, one-way streets as they run, and lays it smooth. A line lies across its street at its point; a line whose point is
+off every street of the race, a street the bricks do not have, a gap between two of them or another start box is refused:
+the log names the file, its line and the field, and that race is not offered. The others are.
+
+Several races may share a road. The start box the car stops in decides which one is on: its course is drawn, its cones
+stand, its readout shows (`course_run::here_of`).
+
+The **version** is a fingerprint of what is driven and judged (lines, box, streets, cones, costs), not of names or words.
+Times belong to a version. `same_as` names an earlier version that drives the same course, with the
+fingerprint of the file it was written for (`for`), so that a later change of the file ends it by itself. The coast
+race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
+compared and lie within a fifth of a millimetre of the old ones.
+
+What this does not do yet: laps on the roads, tasks other than lines, and a new challenge on the lot from its file alone (its
+ground, what stands on it and its walls are code: `AGENTS.md`, "Adding a challenge").
+
+Drafts are kept in
+`assets/challenges/drafts/`, which the game does not read; try one from the player's folder. When one is taken over it
+becomes the race's file without a `same_as` (it is another course: old times are not its). Two tests, run by name, help to make one:
 `a_script_drives_the_whole_run_and_touches_no_cone` drives the course with the car's physics and the cones out (seven
 minutes; `M7_FROM=24000` starts there and `M7_TO=24300` ends there, in metres; `M7_CAR=camoscio` takes that car, its
 4x4 lever in, which gets out of the box by itself: `M7_FROM=0`; `M7_WAY=1` goes into the town by the second way), and
@@ -1928,10 +1957,10 @@ street it cannot tell is named, with the reason; `--street` and `--also` say whi
 the head of the script.
 
 A rebake from the same map data needs no new
-file: a line that does not reach across its street on the bricks is refused as the file is read, and named in the log.
+file: the route is found again on the new bricks.
 Only new map data (way numbers that
 change) or a moved building beside a gate can make the file stale: with `M7_WORLD` set, `road_bricks_tests.rs` checks on
-that set that the board, the gates and the cones fit it, that every line is drawn, and (a known fault today, so ignored)
+that set that the board, the gates and the cones fit it, that every line is drawn (each for every race), and (a known fault today, so ignored)
 that the start box is on asphalt. `road_course_tests.rs` drives a made-up course: each split and the finish timed, the
 rules of a reset, a wrong turn and a line crossed backwards:
 

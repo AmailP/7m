@@ -1,7 +1,10 @@
 //! The places with a timed run, each described once, as each car is one entry of the car
 //! table (`cars`): its `Place` (the small key the saved files use) and its `PlaceDef`,
-//! written in the place's own module (`circuit::PLACE`, `test_yard::PLACE`,
-//! `road_course::PLACE`) and listed here in `TABLE`, in `Place::ALL`'s order.
+//! for a challenge of the lot written in its own module (`circuit::PLACE`,
+//! `test_yard::PLACE`) and listed here in `TABLE`, in `Place::LOT`'s order.
+//!
+//! A race on the roads is a place too, made from its file (`races`): `Place::race` gives each
+//! id its place the first time it is met, and the same one ever after. No race is named here.
 //!
 //! What every timed place has: the key its best times are saved under
 //! (`best_times.json`), the name the readout and the cards show, the word of its record
@@ -12,37 +15,36 @@
 //! Everything else about a run (laps or one finish, how the clock starts, the stations,
 //! the cones, the penalties, where the restart key and R put the car) is in the
 //! `courses::Course` its builder makes, and the
-//! code that runs, shows and saves a run reads it from there. The coast road's run is a
-//! place of the table with no `Challenge`: its course is the scene's, built by
-//! `road_course` when that scene is loaded.
+//! code that runs, shows and saves a run reads it from there. A race is a place with no
+//! `Challenge`: its course is built from its file by `road_course` where the ground has its roads.
 //!
 //! Adding a challenge: AGENTS.md, "Adding a challenge".
 
 use crate::courses::Course;
 use crate::training::Area;
+use std::sync::RwLock;
 
-/// A place with a timed run: the key of its row in `TABLE`. Its `key()` is what the saved
-/// best times use; a new place goes at the end, in the enum, `ALL` and `TABLE` alike.
+/// A place with a timed run. Its `key()` is what the saved best times use; a new challenge of the
+/// lot goes after those there, in the enum, `LOT` and `TABLE` alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     /// The Scrub Loop (`circuit`).
     Circuit,
     /// The Test Yard (`test_yard`).
     Yard,
-    /// The coast road's timed run (`road_course`).
-    Coast,
+    /// A race on the roads, by its number in `RACES`.
+    Race(u16),
 }
 
-/// The table, in `Place::ALL`'s order.
-static TABLE: [&PlaceDef; Place::ALL.len()] = [
-    &crate::circuit::PLACE,
-    &crate::test_yard::PLACE,
-    &crate::road_course::PLACE,
-];
+/// The lot's challenges, in `Place::LOT`'s order.
+static TABLE: [&PlaceDef; Place::LOT.len()] = [&crate::circuit::PLACE, &crate::test_yard::PLACE];
+
+/// The races met so far (`Place::race`). None is ever taken out: a place stays what it is.
+static RACES: RwLock<Vec<&'static PlaceDef>> = RwLock::new(Vec::new());
 
 /// Everything the game knows about one timed place beyond its course.
 pub struct PlaceDef {
-    /// The place this row is (`TABLE[i]` is `Place::ALL[i]`'s: a test checks it).
+    /// The place this row is (`TABLE[i]` is `Place::LOT[i]`'s: a test checks it).
     pub place: Place,
     /// Its key in the best times (`best_times.json`): never changed, or the saved times
     /// are lost.
@@ -56,7 +58,7 @@ pub struct PlaceDef {
     /// What the readout says after the driver's name once the run is started and the
     /// clock waits ("Anna: go when ready").
     pub armed: &'static str,
-    /// A challenge on the lot's ground; `None` for a scene's run (the coast road).
+    /// A challenge on the lot's ground; `None` for a race on the roads.
     pub lot: Option<Challenge>,
 }
 
@@ -107,11 +109,64 @@ pub fn lot_start(name: &str) -> Option<([f64; 2], f64)> {
 }
 
 impl Place {
-    pub const ALL: [Place; 3] = [Place::Circuit, Place::Yard, Place::Coast];
+    /// The lot's challenges, in the table's order (the order of the lot's courses, of their
+    /// cones in the lot's list and of their ground's areas).
+    pub const LOT: [Place; 2] = [Place::Circuit, Place::Yard];
+
+    /// The race `id`, shown under the name `label`: the place it was given when first met.
+    pub fn race(id: &str, label: &str) -> Place {
+        let mut all = RACES.write().unwrap_or_else(|e| e.into_inner());
+        let k = all.iter().position(|d| d.key == id).unwrap_or(all.len());
+        let place = Place::Race(k as u16);
+        if all.get(k).is_none_or(|d| d.label != label) {
+            // (Kept for the program's life: a few words for each race, and for each new name a
+            // file under `--watch-challenges` is given.)
+            let keep = |s: &str| -> &'static str { String::from(s).leak() };
+            let def = PlaceDef {
+                place,
+                key: keep(id),
+                label: keep(label),
+                // (A race has no cards: its finish is a line of its readout.)
+                record_word: "RACE",
+                missed: ["SPLIT", "SPLITS"],
+                armed: "go when ready",
+                lot: None,
+            };
+            let def: &'static PlaceDef = Box::leak(Box::new(def));
+            match all.get_mut(k) {
+                Some(d) => *d = def,
+                None => all.push(def),
+            }
+        }
+        place
+    }
+
+    /// Whether it is a race on the roads.
+    pub fn is_race(self) -> bool {
+        matches!(self, Place::Race(_))
+    }
+
+    /// Its number among all the places there are.
+    pub fn index(self) -> usize {
+        match self {
+            Place::Circuit => 0,
+            Place::Yard => 1,
+            Place::Race(k) => Place::LOT.len() + usize::from(k),
+        }
+    }
+
+    /// Every place there is so far, each at its `index`.
+    pub fn all() -> Vec<Place> {
+        let races = RACES.read().unwrap_or_else(|e| e.into_inner()).len() as u16;
+        Place::LOT.into_iter().chain((0..races).map(Place::Race)).collect()
+    }
 
     /// The place's descriptor.
     pub fn def(self) -> &'static PlaceDef {
-        let d = TABLE[self as usize];
+        let d = match self {
+            Place::Race(k) => RACES.read().unwrap_or_else(|e| e.into_inner())[usize::from(k)],
+            _ => TABLE[self.index()],
+        };
         debug_assert_eq!(d.place, self, "the table's row of {self:?}");
         d
     }
@@ -126,10 +181,9 @@ impl Place {
         self.def().label
     }
 
-    /// The challenges on the lot's ground, in the table's order (the order of the lot's
-    /// courses, of their cones in the lot's list and of their ground's areas).
+    /// The lot's challenges with what the lot builds of each, in the table's order.
     pub fn lot() -> impl Iterator<Item = (Place, &'static Challenge)> {
-        Place::ALL
+        Place::LOT
             .into_iter()
             .filter_map(|p| p.def().lot.as_ref().map(|c| (p, c)))
     }
@@ -146,49 +200,46 @@ mod tests {
         (bx - ax) * (p[1] - az) - (bz - az) * (p[0] - ax)
     }
 
-    /// The keys of the places written before the table are the saved files' and never
-    /// change: the best times written before load as they did.
+    /// The keys of the lot's places are the saved files' and never change: the best times
+    /// written before load as they did. (The races' are their files' ids: `races`.)
     #[test]
     fn todays_keys_are_unchanged() {
         for (p, key, label) in [
             (Place::Circuit, "circuit", "SCRUB LOOP"),
             (Place::Yard, "yard", "TEST YARD"),
-            (Place::Coast, "coast", "LAMPARE - CEFALÙ"),
         ] {
             assert_eq!(p.key(), key);
             assert_eq!(p.label(), label);
         }
-        assert!(
-            Place::Coast.def().lot.is_none(),
-            "the coast road is a scene's"
-        );
     }
 
-    /// Each row of the table is its own place's (`TABLE[i]` is `Place::ALL[i]`'s), `ALL`
-    /// is in the enum's order, and `lot` is the rows with a challenge, in that order.
+    /// Each row of the table is its own place's (`TABLE[i]` is `Place::LOT[i]`'s) with a
+    /// challenge of the lot; keys, names and record words are each one row's.
     #[test]
     fn each_row_is_its_place() {
-        for (i, p) in Place::ALL.into_iter().enumerate() {
-            assert_eq!(p as usize, i, "ALL in the enum's order");
+        for (i, p) in Place::LOT.into_iter().enumerate() {
+            assert_eq!(p.index(), i, "LOT in the enum's order");
             assert_eq!(p.def().place, p, "TABLE[{i}]");
+            assert!(p.def().lot.is_some() && !p.is_race());
+            for q in &Place::LOT[i + 1..] {
+                assert_ne!(p.key(), q.key());
+                assert_ne!(p.label(), q.label());
+                assert_ne!(p.def().record_word, q.def().record_word);
+            }
         }
-        let lot: Vec<Place> = Place::lot().map(|(p, _)| p).collect();
-        let with: Vec<Place> = Place::ALL
-            .into_iter()
-            .filter(|p| p.def().lot.is_some())
-            .collect();
-        assert_eq!(lot, with);
     }
 
-    /// Keys, names and record words are unique: one row each.
+    /// A race keeps the place it was first given, under a new name too; another id is another.
     #[test]
-    fn the_keys_are_unique() {
-        for (i, a) in Place::ALL.iter().enumerate() {
-            for b in &Place::ALL[i + 1..] {
-                assert_ne!(a.key(), b.key());
-                assert_ne!(a.label(), b.label());
-                assert_ne!(a.def().record_word, b.def().record_word);
-            }
+    fn a_race_keeps_its_place() {
+        let a = Place::race("a-test-race", "FIRST");
+        assert!(a.is_race() && a.def().lot.is_none());
+        let b = Place::race("another-test-race", "OTHER");
+        assert_ne!(a, b);
+        assert_eq!((Place::race("a-test-race", "SECOND"), a.key(), a.label()), (a, "a-test-race", "SECOND"));
+        for p in [a, b] {
+            assert_eq!(p.def().place, p);
+            assert_eq!(Place::all()[p.index()], p);
         }
     }
 
