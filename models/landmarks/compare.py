@@ -26,6 +26,7 @@ PLACES = {  # key: (part, east, north, height of its zero, reach of the comparis
     "lampare-restaurant": [("restaurant", 434228.7, 4207264.1, 3.6, 3)],
     "riverbed-sculpture": [("slabs", 436017.3, 4205946.0, 24.0, 3)],
     "selichente-yard": [("yard", 430556.0, 4207722.0, 19.0, 3)],
+    "club-block": [("houses", 414008.0, 4210522.5, 5.9, 3)],
 }
 
 

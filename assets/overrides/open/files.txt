@@ -3,8 +3,10 @@ arco-castle.cliff.tsv	2176	940203e711c128ef
 arco-castle.far.json	13613	9c8fef03a13e6257
 arco-castle.ron	2355	863e056d3e3c6788
 arco-castle.trees.tsv	48640	b20d3862a5ad41a6
+club-block.ron	1260	df6718f730422c71
 lampare-restaurant.ron	1265	4af637f3d0bc476a
 models/arco-castle.glb	179376	58e4108fdd2567c3
+models/club-block.glb	91660	674d9a74a29935f6
 models/lampare-restaurant.glb	42476	c35f208a3f043586
 models/riverbed-sculpture.glb	82088	3d5e74137b603d18
 models/selichente-tower.glb	18808	3f96f0809047e965

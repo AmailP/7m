@@ -13,14 +13,17 @@ const PHOTO: &str = "Ortofoto AGEA 2019; AGEA; Regione Siciliana - S.I.T.R. (Sis
     Territoriale Regionale), https://map.sitr.regione.sicilia.it";
 const MAP_10: &str =
     "Regione Siciliana - SITR, Carta Tecnica Regionale 1:10.000, 2012-2013, CC BY 4.0, https://www.sitr.regione.sicilia.it";
+const MAP_2: &str =
+    "Regione Siciliana - SITR, Carta Tecnica 1:2000, CC BY 4.0, https://www.sitr.regione.sicilia.it";
 
 /// The models that owe a credit, and to whom. Every other one owes none.
-const OWED: [(&str, &[&str]); 7] = [
+const OWED: [(&str, &[&str]); 8] = [
     ("arco-castle", &[PROVINCE]),
     ("tusa-castle", &[MINISTRY, PHOTO]),
     ("selichente-tower", &[MINISTRY]),
     ("lampare-restaurant", &[MINISTRY, PHOTO]),
     ("open-canopy", &[PHOTO]),
+    ("club-block", &[MAP_2, MINISTRY]),
     ("selichente-yard", &[MINISTRY, MAP_10, PHOTO]),
     ("riverbed-sculpture", &[MINISTRY]),
 ];
@@ -155,7 +158,7 @@ fn every_model_has_its_card() {
     }
     let licence = licence.replace(['[', '<', '>'], "");
     let licence = licence.split_whitespace().collect::<Vec<_>>().join(" ");
-    for credit in [PROVINCE, MINISTRY, PHOTO, MAP_10] {
+    for credit in [PROVINCE, MINISTRY, PHOTO, MAP_10, MAP_2] {
         assert!(licence.contains(credit), "not as in LICENCE.md: {credit}");
     }
     let mut keys: Vec<&str> = cards.iter().map(|c| c.key.as_str()).collect();

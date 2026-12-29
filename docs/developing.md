@@ -2185,7 +2185,8 @@ The **version** is a fingerprint of what is driven and judged (the box, the line
 Times belong to a race (its `id`, or `saved_as`) and a version. `same_as` names an earlier version that drives the same course, with the
 fingerprint of the file it was written for (`for`), so that a later change of the file ends it by itself. The coast
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
-compared and lie within a fifth of a millimetre of the old ones.
+compared and lie within a fifth of a millimetre of the old ones. In its rows of cones the wall of the club block
+stands for four, and two moved by 0.06 and 0.23 m; lines, ways and costs are the same and the way left open is too, so the times stay.
 
 **The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
 its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines

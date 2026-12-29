@@ -183,7 +183,7 @@ fn the_overrides_credit_the_surveys_they_were_read_in() {
         let lacks = missing(&entries, credit);
         assert!(lacks.is_empty(), "{survey}: lacks {lacks:?}");
     }
-    for map in ["Carta Tecnica Regionale 1:10.000, 2012-2013"] {
+    for map in ["Carta Tecnica Regionale 1:10.000, 2012-2013", "Carta Tecnica 1:2000"] {
         let credit = ["Regione Siciliana - SITR", map, "CC BY 4.0", "https://www.sitr.regione.sicilia.it", "Modified:"];
         let lacks = missing(&entries, &credit);
         assert!(lacks.is_empty(), "{map}: lacks {lacks:?}");

@@ -17,7 +17,7 @@ set of them has three folders, and may have a fourth, each with its own licence 
   the game's own stands), under the licence of the game's code.
 - **`overrides/`**, what the game puts over the bricks when it draws them, in three parts with terms of their own:
   `osm/` for what is drawn on the map (ODbL 1.0), `open/` for work of ours with figures read in open data (the licence of
-  the game's code, with the credits of the two lidar surveys named below and of a map of the Region, named in `overrides/LICENCE.txt`) and `ours/` for the rest of our own work (the
+  the game's code, with the credits of the two lidar surveys named below and of two maps of the Region, named in `overrides/LICENCE.txt`) and `ours/` for the rest of our own work (the
   licence of the game's code). It holds models of trees and landmarks and says where the landmarks stand and which of the
   map's buildings and walls each stands for. [`models/LICENCE.md`](models/LICENCE.md) says which file was read in what.
 

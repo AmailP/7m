@@ -20,6 +20,7 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
 | [`lampare-restaurant`](lampare-restaurant/README.md) | `restaurant` | 359 / 88 | 6 |
 | [`riverbed-sculpture`](riverbed-sculpture/README.md) | `slabs` | 708 / 352 | 7 |
 | [`selichente-yard`](selichente-yard/README.md) | `yard` | 182 / 42 | 7 |
+| [`club-block`](club-block/README.md) | `houses` | 1,092 / 71 | 7 |
 | [`open-canopy`](open-canopy/README.md) | `canopy` | 212 / 52 | 10 |
 | [`table`](table/README.md) | `set` | 62 / 18 | 5 |
 
@@ -37,7 +38,7 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
 
 Where each stands is said by the places' files, `assets/overrides/open/*.ron` and `assets/overrides/ours/*.ron`.
 The game reads them through `m7_scene::placed`. What of the map each takes the place of is said in `assets/overrides/osm/`:
-for Arco's castle, the castle of Castel di Tusa, the restaurant and the canopy. The map has nothing where Torre Selichente stands.
+for Arco's castle, the castle of Castel di Tusa, the restaurant, the canopy and the block at the fork. The map has nothing where Torre Selichente stands.
 
 `landmark.py` has what the scripts share beside `models/shared/helpers.py`, all but the one of Arco's castle: walls,
 roofs, battlements, broken wall tops, openings, the solid shapes and the export.
