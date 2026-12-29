@@ -2109,8 +2109,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 - **Where each is described** (`challenges.rs`). Each is one entry of the table of timed
   places, as each car is one entry of the car table: its `Place` (the key the best times
-  are saved under: `circuit`, `yard`; the coast road's `coast` is the table's third
-  entry, with no ground of the lot) and its `PlaceDef` in its own module
+  are saved under: `circuit`, `yard`; the races on the roads have no entry here, each is
+  its file, `races.rs`) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
   its `Challenge` on the lot's ground: its area, its course (which carries its cones), its `--at` points and where its START board
   stands, read from its file (`challenges::lot_course`, `challenges::lot_board`). One challenge per ground: the run goes to the first course whose bounds hold
@@ -2505,8 +2505,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   both lie within it) the car is never off the route and may take any street; no split
   stands in a town; the cones there show the way and close nothing by rule. Along a way other than the course's own, the town
   reads the course's distance in proportion to the way, so it has no jump where the way
-  leaves. The towns' stretches and reaches and the ways' paths are part of the course's
-  version. The start's
+  leaves. What is driven is the course's version (its box, its lines, its cones, the cost of a reset); the towns and the
+  streets' numbers are not. The start's
   and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
   estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
   asphalt and its verge (a choice: on the pavement just behind the kerb, or

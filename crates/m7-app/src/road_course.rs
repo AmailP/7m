@@ -709,7 +709,14 @@ fn has(a: &AreaFrame, l: &Loaded) -> bool {
     }
     let whole = l.race.lines().all(|c| on(c.spot.at));
     if !whole {
-        bevy::log::warn_once!("the race {} is not offered: the bricks of {} hold its start box and not all of its lines", l.race.id, a.name);
+        // (asked again and again: said once for each race and region)
+        static SAID: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+        let this = (l.race.id.clone(), a.name.clone());
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if !said.contains(&this) {
+            bevy::log::warn!("the race {} is not offered: the bricks of {} hold its start box and not all of its lines", this.0, this.1);
+            said.push(this);
+        }
     }
     whole
 }
@@ -756,8 +763,10 @@ pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
         return f.runs.clone();
     }
     let (root, areas, area) = (w.root.clone(), w.areas.to_vec(), w.area.clone());
+    // (bricks on this machine that cannot be read are not read again at every frame: no race on them)
+    let fetched = crate::world_fetch::is_fetched(&w.root);
     let find = move || {
-        let runs = find_all(&root, &areas, &area, &races)?;
+        let runs = find_all(&root, &areas, &area, &races, fetched)?;
         let mut all = FOUND.lock().unwrap_or_else(|e| e.into_inner());
         all.push(Found { root, area, races, runs: runs.clone() });
         if all.len() > KEPT {
@@ -766,7 +775,7 @@ pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
         Ok::<_, String>(runs)
     };
     #[cfg(not(target_arch = "wasm32"))]
-    if crate::world_fetch::is_fetched(&w.root) {
+    if fetched {
         find_beside(w, find);
         return Vec::new();
     }
@@ -797,13 +806,21 @@ fn find_beside(w: &World, find: impl FnOnce() -> Result<Vec<Arc<Resolved>>, Stri
     });
 }
 
-fn find_all(root: &File, areas: &[AreaFrame], open: &str, races: &Races) -> Result<Vec<Arc<Resolved>>, String> {
+///
+/// Bricks that cannot be read: `fetched`, all are asked for again later; on this machine, the race that
+/// needs them is not there, and the others are.
+fn find_all(root: &File, areas: &[AreaFrame], open: &str, races: &Races, fetched: bool) -> Result<Vec<Arc<Resolved>>, String> {
     let mut out = Vec::new();
     for l in races.iter() {
         if region_of(areas, open, l).as_deref() != Some(open) {
             continue;
         }
-        match find(root, open, l)? {
+        let found = match find(root, open, l) {
+            Err(e) if fetched => return Err(e),
+            Err(e) => Err(e),
+            Ok(r) => r.map_err(|e| e.to_string()),
+        };
+        match found {
             Ok(r) => {
                 bevy::log::info!("race {}: {}", l.race.id, r.describe());
                 out.push(Arc::new(r));
@@ -853,6 +870,10 @@ pub fn check(w: &World, l: &Loaded) -> Result<(), String> {
 /// neighbouring street).
 const ON_LINE: f64 = 1.0;
 
+/// A line's heading is no further off its street's than this [cosine] (a choice: 60 degrees; a line that lies
+/// along its street is never crossed).
+const ACROSS: f64 = 0.5;
+
 /// A point and a bearing in the metres of `f`: (x, z), and the yaw (`[cos, -sin]` forward).
 fn local(f: &m7_scene::s2frame::S2Frame, s: &crate::race_file::Spot) -> ([f64; 2], f64) {
     let g = m7_scene::geo::Georef::World(*f);
@@ -887,10 +908,21 @@ pub fn place(f: &m7_scene::s2frame::S2Frame, l: &Loaded, streets: &Streets, scen
         return Err(at.at(&field(k + 1), "it lies on the line before it".into()));
     }
     for (k, (c, u)) in r.lines().zip(&own.stops).enumerate() {
-        let q = own.pts[own.at.partition_point(|a| *a < u - 1e-9)];
+        let i = own.at.partition_point(|a| *a < u - 1e-9);
+        let q = own.pts[i];
         let d = (q[0] - stops[k].at[0]).hypot(q[1] - stops[k].at[1]);
         if d >= 0.5 * c.width {
             return Err(at.at(&field(k), format!("its street is {d:.1} m from the middle of the line, which reaches {:.1} m to each side", 0.5 * c.width)));
+        }
+        // (the street over the line's middle, or the piece that ends there)
+        let over = |i: usize| {
+            let (a, b) = (own.pts.get(i.checked_sub(1)?)?, own.pts.get(i)?);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            Some((d[0] * stops[k].dir[0] + d[1] * stops[k].dir[1]).abs() / d[0].hypot(d[1]))
+        };
+        let across = over(i).into_iter().chain(over(i + 1)).fold(0.0, f64::max);
+        if across < ACROSS {
+            return Err(at.at(&field(k), "its heading is not the street's: the line lies along it, not across it".into()));
         }
     }
     let n = stops.len();

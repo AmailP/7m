@@ -39,8 +39,8 @@ fn race_of(e: &Entry) -> Option<std::sync::Arc<Loaded>> {
 pub fn row(e: &Entry, runs: &Runs, car: &str) -> Row {
     let place = crate::course_run::place_of(e);
     let best = match (race_of(e), place) {
-        (Some(l), _) => (runs.records.runs.iter())
-            .filter(|r| r.version == l.race.version && r.class.car == car)
+        (Some(l), _) => (runs.records.on(l.race.runs_key(), &l.race.version))
+            .filter(|r| r.class.car == car)
             .map(|r| r.time)
             .min_by(f64::total_cmp),
         (None, Some(p)) => runs.bests.get(p, car).total,
@@ -107,8 +107,7 @@ pub fn setup_words(c: &road_records::Class) -> String {
 pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
     let lines: Vec<Line> = match (race_of(e), crate::course_run::place_of(e)) {
         (Some(l), _) => {
-            (runs.records.runs.iter())
-                .filter(|r| r.version == l.race.version)
+            (runs.records.on(l.race.runs_key(), &l.race.version))
                 .map(|r| Line {
                     setup: setup_words(&r.class),
                     penalties: if r.resets > 0 {

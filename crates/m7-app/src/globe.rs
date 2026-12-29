@@ -2134,17 +2134,24 @@ const NAMED_UNDER: [f64; 5] = [3.0, 0.35, 0.05, 0.05, 0.02];
 /// The gap between a name's dot and its text [points].
 const LABEL_GAP: f64 = 5.0;
 
+/// Whether two rectangles (left, right, top, bottom) lie over each other.
+fn over(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]
+}
+
 /// The places named in a view `w` by `h` points, and where: (the place's index, x, y of
 /// its dot, the gap between the dot and the text). The more important kinds first, each
 /// in the list's order; a name that would lie over one already taken, or not wholly in
 /// the view, is left out; `max` at most. `marks`: the middles of the areas' rings in the
-/// view: a name whose text would cross a ring starts after it (a wider gap).
+/// view: a name whose text would cross a ring starts after it (a wider gap). `plates`: the
+/// challenges' names, taken before any place's.
 fn labels_for(
     view: View,
     w: f64,
     h: f64,
     places: &[Place],
     marks: &[(f64, f64)],
+    plates: &[[f64; 4]],
     max: usize,
 ) -> Vec<(usize, f64, f64, f64)> {
     let km = view.km_per_point(h);
@@ -2152,7 +2159,7 @@ fn labels_for(
         .filter(|&i| km < NAMED_UNDER[place_rank(&places[i].kind)])
         .collect();
     order.sort_by_key(|&i| (place_rank(&places[i].kind), i));
-    let mut taken: Vec<[f64; 4]> = Vec::new();
+    let mut taken = plates.to_vec();
     let mut out = Vec::new();
     let ring = MARK as f64 / 2.0;
     for i in order {
@@ -2187,8 +2194,7 @@ fn labels_for(
         if r[0] < 0.0 || r[1] > w || r[2] < 0.0 || r[3] > h {
             continue;
         }
-        let over = |t: &[f64; 4]| r[0] < t[1] && t[0] < r[1] && r[2] < t[3] && t[2] < r[3];
-        if taken.iter().any(over) {
+        if taken.iter().any(|t| over(&r, t)) {
             continue;
         }
         taken.push(r);
@@ -2249,18 +2255,16 @@ fn labels(
         .collect();
     // (The names keep clear of the challenges' rings and the car's mark as of the areas'.)
     let list = crate::challenge_list::list();
+    let starts = challenge_rings(globe.view, w, h, &list, &|e| world.builds(e));
+    let plates: Vec<_> = challenge_plates(globe.view, h, &list, &starts).into_iter().flatten().collect();
     let seen: Vec<(f64, f64)> = rings
         .iter()
         .flatten()
         .copied()
-        .chain(
-            challenge_rings(globe.view, w, h, &list, &|e| world.builds(e))
-                .iter()
-                .map(|r| (r.1, r.2)),
-        )
+        .chain(starts.iter().map(|r| (r.1, r.2)))
         .chain(globe.car.and_then(|p| globe.view.project(p, w, h)))
         .collect();
-    let shown = labels_for(globe.view, w, h, &world.places, &seen, LABELS);
+    let shown = labels_for(globe.view, w, h, &world.places, &seen, &plates, LABELS);
     for (label, mut node) in &mut names {
         match shown.get(label.0) {
             Some(&(_, x, y, gap)) => {
@@ -2321,6 +2325,20 @@ fn challenge_rings(
         .collect()
 }
 
+/// Where the name of each of `rings` stands (left, right, top, bottom), beside its ring, close in
+/// (`CHALLENGE_NAMED_UNDER`); None: farther off, or it would lie over the name of one before it.
+fn challenge_plates(view: View, h: f64, list: &[crate::challenge_list::Entry], rings: &[(usize, f64, f64)]) -> Vec<Option<[f64; 4]>> {
+    let mut out: Vec<Option<[f64; 4]>> = Vec::new();
+    for &(i, x, y) in rings.iter().take(CHALLENGES) {
+        let left = x + CHALLENGE_MARK as f64 / 2.0 + 3.0;
+        let wide = LABEL_LETTER * list[i].name.chars().count() as f64 + 2.0 * LABEL_PAD as f64;
+        let r = [left, left + wide, y - LABEL_HIGH / 2.0, y + LABEL_HIGH / 2.0];
+        let free = view.km_per_point(h) < CHALLENGE_NAMED_UNDER && !out.iter().flatten().any(|t| over(&r, t));
+        out.push(free.then_some(r));
+    }
+    out
+}
+
 /// The challenge whose ring a click at `c` (points) is within, the nearest if several:
 /// its index in the list.
 fn challenge_at(
@@ -2362,7 +2380,7 @@ fn challenge_labels(
     let (w, h) = (size.x as f64, size.y as f64);
     let list = crate::challenge_list::list();
     let rings = challenge_rings(globe.view, w, h, &list, &|e| world.builds(e));
-    let named = globe.view.km_per_point(h) < CHALLENGE_NAMED_UNDER;
+    let names = challenge_plates(globe.view, h, &list, &rings);
     let half = CHALLENGE_MARK / 2.0;
     for (mark, mut node) in &mut marks {
         match rings.get(mark.0) {
@@ -2375,11 +2393,11 @@ fn challenge_labels(
         }
     }
     for (plate, mut node) in &mut plates {
-        match rings.get(plate.0).filter(|_| named) {
-            Some(&(_, x, y)) => {
+        match names.get(plate.0).copied().flatten() {
+            Some([left, _, top, _]) => {
                 node.display = Display::Flex;
-                node.left = Val::Px(x as f32 + half + 3.0);
-                node.top = Val::Px((y - LABEL_HIGH / 2.0) as f32);
+                node.left = Val::Px(left as f32);
+                node.top = Val::Px(top as f32);
             }
             None => node.display = Display::None,
         }
@@ -2631,6 +2649,10 @@ mod tests {
             challenge_at(v, w, h, &list, all, (w / 2.0 + 4.0, h / 2.0 - 4.0)),
             Some(coast)
         );
+        // (two names that would lie on each other: the first alone; from far off none)
+        let twice = [rings[0], rings[0]];
+        let plates = |v: View, r: &[_]| challenge_plates(v, h, &list, r).iter().flatten().count();
+        assert_eq!((plates(v, &twice), plates(View { height: 3000.0, ..v }, &twice)), (1, 0));
         let off = CHALLENGE_MARK as f64;
         assert_eq!(
             challenge_at(v, w, h, &list, all, (w / 2.0 + off, h / 2.0)),
@@ -2894,7 +2916,7 @@ mod tests {
                 lon: 10.842,
                 height,
             };
-            labels_for(v, w, h, &places, &[], LABELS)
+            labels_for(v, w, h, &places, &[], &[], LABELS)
                 .into_iter()
                 .map(|(i, _, _, _)| places[i].name.as_str())
                 .collect::<Vec<_>>()
@@ -2911,21 +2933,23 @@ mod tests {
             lon: 10.842,
             height: 12.0,
         };
-        let l = labels_for(v, w, h, &places, &[], 1);
+        let l = labels_for(v, w, h, &places, &[], &[], 1);
         assert_eq!(l.len(), 1);
         assert!((l[0].1 - 800.0).abs() < 1e-6 && (l[0].2 - 450.0).abs() < 1e-6);
         assert_eq!(l[0].3, LABEL_GAP);
         // An area's ring on the name's text: the text starts 3 points after the ring. One
         // above the name, or left of its dot, changes nothing.
-        let l = labels_for(v, w, h, &places, &[(820.0, 455.0)], 1);
+        let l = labels_for(v, w, h, &places, &[(820.0, 455.0)], &[], 1);
         assert!(
             (800.0 + 2.5 + l[0].3 - (820.0 + 8.0 + 3.0)).abs() < 1e-9,
             "{}",
             l[0].3
         );
         for off in [(820.0, 420.0), (780.0, 450.0)] {
-            assert_eq!(labels_for(v, w, h, &places, &[off], 1)[0].3, LABEL_GAP);
+            assert_eq!(labels_for(v, w, h, &places, &[off], &[], 1)[0].3, LABEL_GAP);
         }
+        // A challenge's name where the town's would be: the town is not named.
+        assert!(labels_for(v, w, h, &places, &[], &[[790.0, 900.0, 440.0, 458.0]], 1).iter().all(|l| places[l.0].name != "Town"));
     }
 
     #[test]

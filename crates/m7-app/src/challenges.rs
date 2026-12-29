@@ -113,6 +113,12 @@ impl Place {
     /// cones in the lot's list and of their ground's areas).
     pub const LOT: [Place; 2] = [Place::Circuit, Place::Yard];
 
+    /// The place of the race `id`, where one was met.
+    pub fn of_race(id: &str) -> Option<Place> {
+        let all = RACES.read().unwrap_or_else(|e| e.into_inner());
+        all.iter().find(|d| d.key == id).map(|d| d.place)
+    }
+
     /// The race `id`, shown under the name `label`: the place it was given when first met.
     pub fn race(id: &str, label: &str) -> Place {
         let mut all = RACES.write().unwrap_or_else(|e| e.into_inner());

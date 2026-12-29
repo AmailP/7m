@@ -990,7 +990,7 @@ to the lot's wall.
 On the coast road, in the world scene (`--scene world --at lampare`, or **Go** in the records), there is a timed run from the restaurant on
 the Lampare, the fishing beach below the castle at Castel di Tusa, through the village
 to the SS113, west along it to Cefalù and through the town to Via Vittorio
-Emanuele by the shore: 24.4 km with ten splits on the way.
+Emanuele by the shore: 24.5 km with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
@@ -1082,7 +1082,7 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   | 22.01 | Contrada San Cosimo | the scene's hamlet |
   | 22.40 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
   | 23.51 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
-  | 24.44 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
+  | 24.46 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
   The splits are about 2 km apart (1.45 to 2.77 km; 2.42 km from the last to the
   finish). Other named places were left out
@@ -1146,7 +1146,8 @@ globe. Everything else is as on the long race: the start, the resets, the cones 
 apart from the long one's.
 
 The two races share the road. The box you stop in decides which one you drive: the course that appears, the cones and
-the readout are that race's, and the lines of the other count for nothing.
+the readout are that race's, and the lines of the other count for nothing. A race under way stays the
+one driven, also in the other's box: go back to the start (Cmd-R / Ctrl-R) to end it, then start the other.
 
 ### Races of your own
 

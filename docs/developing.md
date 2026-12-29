@@ -1912,17 +1912,17 @@ there is read a second later. The smallest race:
 
 | field | what it says |
 | --- | --- |
-| `id` | small letters, digits and `-`; the file's name; the key of its `--at` and, without `saved_as`, of its times: never renamed |
+| `id` | small letters, digits and `-`; the file's name; the key of its `--at` and, without `saved_as`, of its times: never renamed. Not `circuit`, `yard` or `list`, the other files of the folder |
 | `name`, `description`, `ground`, `length_m` | shown only |
 | `start` | `box` (middle and the way out; 6 m by 6 m), `clock` (the start line), and if given `name` (its `--at` word), `flag`, `board` |
-| `steps` | the lines in order; the last is the finish. Each has a `name` and `cross` |
-| `cross`, `clock` | the line's middle `at`, the way it is driven (`heading_deg`), and if given `width_m` (else 28 m), `either_way` (the finish counts both ways), `posts_m` (how far left and right the gate's posts stand; else beside the road) |
+| `steps` | the lines in order; the last is the finish. Each has a `name`, no two the same, and `cross` |
+| `cross`, `clock` | the line's middle `at`, the way it is driven (`heading_deg`), and if given `width_m` (else 28 m, at most 60), `either_way` (the finish counts both ways), `posts_m` (how far left and right the gate's posts stand, at most 30 m each; else beside the road). The heading is within 60 degrees of the street's |
 | `ways` | the OpenStreetMap numbers of the streets the race drives, in any order; more than it needs do no harm |
 | `ways_in` | other ways to the finish: a `name` and `ways` each |
 | `towns` | stretches where any street will do: `name`, `from`, `to` (a point, `"start"` or `"finish"`), `reach_m` |
 | `cones` | the route hints, a point each |
 | `costs`, `score` | what the game does today and nothing else: resets 10 s, cones 0 s, a missed split no result, score `"time"` |
-| `saved_as` | the key its times are saved under, where that is not the id |
+| `saved_as` | the key its times are saved under, where that is not the id; a copy of one of the game's races under another id has it left out, and its times to itself |
 | `same_as` | an earlier version whose times stay current (below) |
 
 Points are a latitude and a longitude, headings compass degrees. The file has numbers of streets and points of ours: no
@@ -1936,7 +1936,7 @@ Several races may share a road. The start box the car stops in decides which one
 stand, its readout shows (`course_run::here_of`).
 
 The **version** is a fingerprint of what is driven and judged (the box, the lines, the cones, the cost of a reset), not of names, words or the list of streets.
-Times belong to a version. `same_as` names an earlier version that drives the same course, with the
+Times belong to a race (its `id`, or `saved_as`) and a version. `same_as` names an earlier version that drives the same course, with the
 fingerprint of the file it was written for (`for`), so that a later change of the file ends it by itself. The coast
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
 compared and lie within a fifth of a millimetre of the old ones.

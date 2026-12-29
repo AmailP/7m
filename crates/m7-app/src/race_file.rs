@@ -20,6 +20,8 @@ use serde_json::Value;
 /// A gate's width where the file does not say [m]: about 14 m to each side of the point (a choice:
 /// both carriageways of a divided main road and its verges).
 pub const GATE_WIDTH: f64 = 28.0;
+/// The widest line [m], and its posts half of it to each side (a choice: a road of any width with its verges).
+const WIDEST: f64 = 60.0;
 
 /// The `type` of a race's file.
 const TYPE: &str = "race";
@@ -134,6 +136,11 @@ impl Race {
     }
 }
 
+/// Whether `id` names one of the other files of the `challenges` folder: the lot's challenges, the list.
+pub fn taken(id: &str) -> bool {
+    id == "list" || crate::challenges::Place::LOT.iter().any(|p| p.key() == id)
+}
+
 /// Whether a challenge's file is a race's of this form (else `challenge_file` reads it).
 pub fn is_race(root: &Value) -> bool {
     root["type"].as_str() == Some(TYPE)
@@ -194,10 +201,18 @@ impl Reader<'_> {
         })
     }
 
+    /// A width across a road, `most` at the most [m].
+    fn across(&self, v: &Value, path: &[Seg], most: f64) -> Result<f64, FileError> {
+        match self.positive(v, path)? {
+            x if x > most => Err(self.err(path, format!("{x} m: at most {most} m"))),
+            x => Ok(x),
+        }
+    }
+
     fn cross(&self, v: &Value, path: &[Seg]) -> Result<Cross, FileError> {
         self.only(v, path, &["at", "heading_deg", "width_m", "either_way", "posts_m"])?;
         let width = match self.opt(v, "width_m") {
-            Some(w) => self.positive(w, &join(path, key("width_m")))?,
+            Some(w) => self.across(w, &join(path, key("width_m")), WIDEST)?,
             None => GATE_WIDTH,
         };
         let posts = match self.opt(v, "posts_m") {
@@ -208,7 +223,8 @@ impl Reader<'_> {
                 let [l, r] = &a[..] else {
                     return Err(self.err(&at, "should be 2 numbers, to the left and to the right".into()));
                 };
-                Some([self.positive(l, &join(&at, Seg::Idx(0)))?, self.positive(r, &join(&at, Seg::Idx(1)))?])
+                let half = 0.5 * WIDEST;
+                Some([self.across(l, &join(&at, Seg::Idx(0)), half)?, self.across(r, &join(&at, Seg::Idx(1)), half)?])
             }
         };
         Ok(Cross { spot: self.spot(v, path)?, width, either_way: self.bool_or(v, path, "either_way", false)?, posts })
@@ -282,6 +298,9 @@ impl Reader<'_> {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
             return Err(self.err(&[key("id")], "should be of small letters, digits and \"-\"".into()));
         }
+        if taken(&id) {
+            return Err(self.err(&[key("id")], format!("\"{id}\" is the name of a file of the game's that is no race")));
+        }
 
         let sp = [key("start")];
         let start = self.get(root, top, "start")?;
@@ -305,6 +324,11 @@ impl Reader<'_> {
         })?;
         if steps.is_empty() {
             return Err(self.err(top, "field \"steps\" is missing or empty: its last is the finish".into()));
+        }
+        // (a split's time is kept by its name)
+        let name = |k: usize| steps[k].name.as_str();
+        if let Some(k) = (1..steps.len()).find(|&k| (0..k).any(|j| name(j) == name(k))) {
+            return Err(self.err(&[key("steps"), Seg::Idx(k), key("name")], format!("a line before it is \"{}\" too", name(k))));
         }
         let mut race = Race {
             name: self.str(root, top, "name")?.to_string(),
@@ -441,6 +465,10 @@ mod tests {
             ("[6, 6]", "[5, 6]", "start.box.size_m"),
             ("\"id\": \"a-to-b\"", "\"id\": \"../b\"", "id"),
             ("\"earth\"", "\"lot\"", "frame"),
+            ("\"id\": \"a-to-b\"", "\"id\": \"yard\"", "id"),
+            ("\"id\": \"a-to-b\"", "\"id\": \"list\"", "id"),
+            ("\"width_m\": 9", "\"width_m\": 900", "steps[1].cross.width_m"),
+            ("\"width_m\": 9", "\"posts_m\": [1e9, 1]", "steps[1].cross.posts_m[0]"),
         ] {
             assert!(RACE.contains(from), "{from}");
             let text = RACE.replacen(from, to, 1);

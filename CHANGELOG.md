@@ -22,7 +22,7 @@
   the graphics unit than the days (how much is not measured).
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
-- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.4 km in all, and cones
+- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.5 km in all, and cones
   close the side streets all along, in the towns too, 902 of them (there were 102). The way into Cefalù by Via
   Giovanni Meli stays open through a gap of 3.3 m. Best times start afresh; those of the course before stay in the records.
 - The course map (Cmd-F, or Ctrl-F on Windows and Linux, and the setup drawer's **Course map** entry): the game holds still and a camera flies free over the scene, with

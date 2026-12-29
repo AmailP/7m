@@ -29,7 +29,15 @@ pub struct Loaded {
 impl Loaded {
     pub fn read(file: &str, text: &str) -> Result<Loaded, FileError> {
         let race = race_file::read(file, text)?;
-        Ok(Loaded { place: Place::race(&race.id, &race.name), file: file.into(), text: text.into(), race })
+        // (its place alone: what is shown of a race there is stays, should this file be refused, `accept`)
+        let place = Place::of_race(&race.id).unwrap_or_else(|| Place::race(&race.id, &race.name));
+        Ok(Loaded { place, file: file.into(), text: text.into(), race })
+    }
+
+    /// The race as one of those there are, shown under its name.
+    fn accept(self) -> Arc<Loaded> {
+        Place::race(&self.race.id, &self.race.name);
+        Arc::new(self)
     }
 
     /// The race as the list of challenges shows it.
@@ -67,6 +75,11 @@ fn own(id: &str) -> Option<Result<Loaded, String>> {
     race_file::is_race(&root).then(|| Loaded::read(&format!("{id}.json (built in)"), text).map_err(|e| e.to_string()))
 }
 
+/// Whether a race of the game's other than `id` keeps its times under `key`.
+fn games_key(key: &str, id: &str) -> bool {
+    BUILT_IN.iter().filter(|(k, _)| *k != id).filter_map(|(k, _)| own(k)?.ok()).any(|l| l.race.runs_key() == key)
+}
+
 /// The player's file of the race `id`; None: no such file, or it is no race's.
 fn players(id: &str) -> Option<Result<Loaded, String>> {
     let path = crate::challenge_file::user_file(id);
@@ -76,10 +89,20 @@ fn players(id: &str) -> Option<Result<Loaded, String>> {
         // (a file of the lot's: `challenge_file::load`, `challenge_list`)
         Ok(root) if !race_file::is_race(&root) => return None,
         Ok(_) => Loaded::read(&file, &text).map_err(|e| e.to_string()),
+        Err(_) if race_file::taken(id) => return None,
         Err(e) => Err(e.to_string()),
     };
-    Some(l.and_then(|l| match l.race.id == id {
-        true => Ok(l),
+    Some(l.and_then(|mut l| match l.race.id == id {
+        true => {
+            // (a copy of a race of the game's under another id is another race, with times of its own)
+            if l.race.saved_as.is_some() && games_key(l.race.runs_key(), id) {
+                l.race.saved_as = None;
+            }
+            match games_key(l.race.runs_key(), id) {
+                true => Err(format!("{file}: the times of a race of the game's are kept under \"{id}\": another id")),
+                false => Ok(l),
+            }
+        }
         false => Err(format!("{file}: its id is \"{}\": a race's file has its id for a name", l.race.id)),
     }))
 }
@@ -88,8 +111,15 @@ fn players(id: &str) -> Option<Result<Loaded, String>> {
 pub fn players_ids() -> Vec<String> {
     let folder = crate::paths::dirs().data.join("challenges");
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut ids: Vec<String> = files.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".json")?.to_string())).collect();
+    let id = |f: std::fs::DirEntry| {
+        let id = f.file_name().to_str()?.strip_suffix(".json")?.to_string();
+        // (on a disk that takes "A.json" for "a.json" it is the file of the race "a")
+        let small = id.to_lowercase();
+        Some(if crate::challenge_file::user_file(&small).exists() { small } else { id })
+    };
+    let mut ids: Vec<String> = files.filter_map(id).collect();
     ids.sort();
+    ids.dedup();
     ids
 }
 
@@ -110,7 +140,7 @@ fn read_all() -> Races {
             own
         }
     };
-    Arc::new(ids.iter().filter_map(read).map(Arc::new).collect())
+    Arc::new(ids.iter().filter_map(read).map(Loaded::accept).collect())
 }
 
 /// The races there are.
@@ -141,7 +171,7 @@ pub fn named(name: &str) -> Option<Arc<Loaded>> {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
 pub fn take_in(id: &str, new: Option<Loaded>) {
     let mut all: Vec<Arc<Loaded>> = races().iter().filter(|l| l.race.id != id).cloned().collect();
-    all.extend(new.map(Arc::new));
+    all.extend(new.map(Loaded::accept));
     all.sort_by(|a, b| a.race.id.cmp(&b.race.id));
     *RACES.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(all));
 }
@@ -186,18 +216,30 @@ mod tests {
         let made = [
             file("a-players-race", &named("a-players-race", "OURS")),
             file("a-wrong-name", &named("another-id", "WRONG")),
-            file(first, &named(first, "EDITED")),
+            // (its description: its name is shown in the other tests too)
+            file(first, &own_text.replacen(&format!("\"description\": \"{}\"", before[0].race.description), "\"description\": \"EDITED\"", 1)),
             file("not-read", "{\"type\": \"race\""),
+            // (read after the race whose id it still has)
+            file("zz-copy", &named(&before[before.len() - 1].race.id, "COPIED")),
+            file("yard", &named("yard", "NO YARD")),
         ];
         let now = read_all();
+        let shown = before[before.len() - 1].place.label();
         std::fs::write(&made[2], "{").unwrap();
         let broken = read_all();
         made.iter().for_each(|p| std::fs::remove_file(p).unwrap());
+        assert_ne!(shown, "COPIED", "a file refused names no race");
         let name = |r: &Races, id: &str| r.iter().find(|l| l.race.id == id).map(|l| l.race.name.clone());
         assert_eq!(now.len(), before.len() + 1, "{:?}", now.iter().map(|l| &l.race.id).collect::<Vec<_>>());
         assert_eq!(name(&now, "a-players-race").as_deref(), Some("OURS"));
-        assert_eq!(name(&now, first).as_deref(), Some("EDITED"));
-        assert_eq!(name(&broken, first), Some(before[0].race.name.clone()), "the game's own");
+        // (a copy of a race that keeps its times under a name of its own: under the copy's id)
+        let key = |id: &str| now.iter().find(|l| l.race.id == id).unwrap().race.runs_key().to_string();
+        assert_ne!(before[0].race.runs_key(), first.as_str());
+        assert_eq!((key("a-players-race").as_str(), key(first).as_str()), ("a-players-race", before[0].race.runs_key()));
+        assert!(!before[0].race.description.is_empty());
+        let said = |r: &Races| r.iter().find(|l| l.race.id == *first).map(|l| l.race.description.clone());
+        assert_eq!(said(&now).as_deref(), Some("EDITED"));
+        assert_eq!(said(&broken), Some(before[0].race.description.clone()), "the game's own");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The coast road's records (`road_course`): the best run of each driver with each car
+//! The records of the races on the roads (`road_course`): the best run of each driver with each car
 //! set-up on each version of the course, with its split times and its version notes, kept
 //! in `road_records.json` next to `best_times.json` (`paths`; under `M7_HOME` when set;
 //! in the web build one entry of the browser's storage, `store`). Plain data, no Bevy.
@@ -10,8 +10,8 @@
 //! than 1, wet ground). Runs of different classes are listed side by side and never
 //! compared.
 //!
-//! Like for like only: a total is compared with totals of the same course version
-//! (`road_course::Resolved::version`); a split with splits of the same name and start
+//! Like for like only: a total is compared with totals of the same race (`race_file::Race::runs_key`) and course
+//! version (`road_course::Resolved::version`); a split with splits of the same name and start
 //! whose distance from the start differs by no more than `SPLIT_TOL`. Records of an older
 //! course version are kept and listed under that version's notes.
 //!
@@ -73,7 +73,7 @@ impl Class {
 /// A run kept.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
-    /// The course's scene and start (splits compare only from the same start).
+    /// The name the race's times are kept under, and its start (splits compare only from the same start).
     pub course: String,
     pub start: String,
     /// The course version and the scene's identity it was set on.
@@ -168,11 +168,16 @@ impl Records {
         self.courses.iter().find(|c| c.version == version)
     }
 
-    /// Best time of a class on a version (any driver).
-    pub fn best(&self, class: &Class, version: &str) -> Option<&Record> {
-        self.runs
-            .iter()
-            .filter(|r| r.version == version && r.class == *class)
+    /// The runs of the race whose times are kept under `course`, on its version `version`: two races with
+    /// the same lines have times of their own.
+    pub fn on<'r, 'k>(&'r self, course: &'k str, version: &'k str) -> impl Iterator<Item = &'r Record> + use<'r, 'k> {
+        self.runs.iter().filter(move |r| r.course == course && r.version == version)
+    }
+
+    /// Best time of a class on a race's version (any driver).
+    pub fn best(&self, class: &Class, course: &str, version: &str) -> Option<&Record> {
+        self.on(course, version)
+            .filter(|r| r.class == *class)
             .min_by(|a, b| a.time.total_cmp(&b.time))
     }
 
@@ -180,7 +185,7 @@ impl Records {
     /// version, else its best on any version of the same race (`course`) from the same start (whose splits may still
     /// compare, `split_gap`).
     pub fn reference(&self, class: &Class, course: &str, version: &str, start: &str) -> Option<&Record> {
-        self.best(class, version).or_else(|| {
+        self.best(class, course, version).or_else(|| {
             self.runs
                 .iter()
                 .filter(|r| r.class == *class && r.course == course && r.start == start)
@@ -191,9 +196,9 @@ impl Records {
     /// A finished run: kept when it is the best of its driver and class on its version
     /// (the slower one it beats goes).
     pub fn note_run(&mut self, run: Record) -> Noted {
-        let class_best = self.best(&run.class, &run.version).map(|r| r.time);
+        let class_best = self.best(&run.class, &run.course, &run.version).map(|r| r.time);
         let same =
-            |r: &Record| r.version == run.version && r.class == run.class && r.driver == run.driver;
+            |r: &Record| (&r.course, &r.version) == (&run.course, &run.version) && r.class == run.class && r.driver == run.driver;
         let kept = match self.runs.iter().position(same) {
             Some(i) if self.runs[i].time <= run.time => false,
             Some(i) => {
@@ -407,7 +412,7 @@ impl Records {
                 Some(c) => format!("course version {v}: {}", c.summary()),
                 None => format!("course version {v}"),
             };
-            let rows = best_by(&mut self.runs.iter().filter(|r| r.version == v), &car);
+            let rows = best_by(&mut self.on(course, v), &car);
             older.push((note, rows));
         }
         older
@@ -425,7 +430,8 @@ pub fn split_gap(reference: &Record, version: &str, start: &str, s: &Split) -> O
     reference
         .splits
         .iter()
-        .find(|r| r.name == s.name && (reference.version == version || (r.m - s.m).abs() <= SPLIT_TOL))
+        .filter(|r| r.name == s.name && (reference.version == version || (r.m - s.m).abs() <= SPLIT_TOL))
+        .min_by(|a, b| (a.m - s.m).abs().total_cmp(&(b.m - s.m).abs()))
         .map(|r| s.t - r.t)
 }
 
@@ -647,7 +653,18 @@ mod tests {
                 class_best: None
             }
         );
-        assert_eq!(r.best(&class("piera"), "v1").unwrap().time, 1290.0);
+        assert_eq!(r.best(&class("piera"), "tusa-cefalu", "v1").unwrap().time, 1290.0);
+    }
+
+    /// A race copied under another name, its lines the same: its times and the first one's stay apart.
+    #[test]
+    fn two_races_with_the_same_lines_have_times_of_their_own() {
+        let mut r = Records::default();
+        r.note_run(run("v1", "Ann", "piera", 1300.0, &[]));
+        let copy = Record { course: "a-copy".into(), ..run("v1", "Ann", "piera", 1200.0, &[]) };
+        assert_eq!(r.note_run(copy), Noted { kept: true, class_best: None });
+        let best = |c: &str| r.best(&class("piera"), c, "v1").unwrap().time;
+        assert_eq!((best("tusa-cefalu"), best("a-copy")), (1300.0, 1200.0));
     }
 
     /// The finish moved (a new course version): the old records stay, under their
@@ -670,7 +687,7 @@ mod tests {
         // The new version: the finish 300 m farther, Fiume Carbone's point moved 12 m.
         r.courses.push(note("new", 22920.0));
         let c = class("piera");
-        assert!(r.best(&c, "new").is_none(), "no total from another version");
+        assert!(r.best(&c, "tusa-cefalu", "new").is_none(), "no total from another version");
         let reference = r
             .reference(&c, "tusa-cefalu", "new", "Lampare")
             .expect("the old best for splits");

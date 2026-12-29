@@ -1697,7 +1697,7 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
     assert!(shown.contains("1 SPLIT MISSED"), "{shown}");
 }
 
-/// A file that does not fit the map is refused at its field: a split off every street, the finish on a street
+/// A file that does not fit the map is refused at its field: a split off every street or along its own, the finish on a street
 /// the file does not name, a second way in that does not lead there, a start box of another size. (The file as
 /// it is fits: every test here puts it there.)
 #[test]
@@ -1705,7 +1705,7 @@ fn a_file_that_does_not_fit_is_refused_at_its_field() {
     let r = road();
     let base: serde_json::Value = serde_json::from_str(made_run::text()).unwrap();
     type Edit = fn(&mut serde_json::Value);
-    let edits: [(&str, Edit); 6] = [
+    let edits: [(&str, Edit); 7] = [
         ("steps[1].cross", |v| {
             let at = &mut v["steps"][1]["cross"]["at"];
             at[0] = (at[0].as_f64().unwrap() + 0.001).into();
@@ -1714,6 +1714,11 @@ fn a_file_that_does_not_fit_is_refused_at_its_field() {
         ("ways_in[0].ways", |v| v["ways_in"][0]["ways"] = serde_json::json!([1, 5, 6])),
         ("ways_in[0].ways", |v| v["ways_in"][0]["ways"] = serde_json::json!([1, 11, 4])),
         ("steps[2].cross", |v| v["steps"][2]["cross"] = v["steps"][1]["cross"].clone()),
+        // (80 degrees off the street's: the line lies along it)
+        ("steps[1].cross", |v| {
+            let deg = &mut v["steps"][1]["cross"]["heading_deg"];
+            *deg = (deg.as_f64().unwrap() + 80.0).rem_euclid(360.0).into();
+        }),
         ("start.box.size_m", |v| v["start"]["box"]["size_m"] = serde_json::json!([5.0, 6.0])),
     ];
     for (field, edit) in edits {
@@ -1878,14 +1883,14 @@ fn the_course_keeps_the_version_its_times_are_saved_under() {
     assert_eq!(r.version, "17d1d01d");
     let before = Records::from_json(SAVED);
     assert_eq!(before.runs.len(), 1);
-    assert_eq!(before.best(&before.runs[0].class, &r.version), None);
+    assert_eq!(before.best(&before.runs[0].class, &r.runs_key, &r.version), None);
     assert_eq!(before.older("tusa-cefalu", &r.version).len(), 1);
     let mut saved = Records::from_json(&SAVED.replace("a2c12348", &r.version));
     for (was, p) in saved.runs[0].splits.iter_mut().zip(&r.splits) {
         was.m = p.m;
     }
     let [run] = &saved.runs[..] else { panic!("{} runs", saved.runs.len()) };
-    assert_eq!(saved.best(&run.class, &r.version), Some(run));
+    assert_eq!(saved.best(&run.class, &r.runs_key, &r.version), Some(run));
     assert!(saved.older("tusa-cefalu", &r.version).is_empty());
     assert_eq!(saved.course(&r.version).map(|c| c.splits.len()), Some(r.splits.len()));
     assert_eq!(run.splits.len(), r.splits.len());

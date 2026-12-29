@@ -461,7 +461,7 @@ Points that hold the design together:
   `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
   courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
-  scene, the lot's deck in a world) and `course_run::earth_courses` (the races of the world's region that
+  scene, the lot's deck in a world) and `road_course::here` (the races of the world's region that
   holds them: `races` reads their files, `race_route` finds each one's way over the streets it names in the bricks, `road_course` places its
   lines by latitude and longitude, measures along the way, and asks `m7_scene::roads::Roads`
   only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a

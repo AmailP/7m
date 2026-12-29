@@ -1839,12 +1839,10 @@ fn note_race_bests(runs: &mut Runs, sim: &crate::sim::Sim) {
         runs.race_record = None;
         return;
     };
-    runs.race_best = runs.records.best(&class_of(sim), &c.version).cloned();
+    runs.race_best = runs.records.best(&class_of(sim), &c.runs_key, &c.version).cloned();
     runs.race_record = runs
         .records
-        .runs
-        .iter()
-        .filter(|r| r.version == c.version)
+        .on(&c.runs_key, &c.version)
         .min_by(|a, b| a.time.total_cmp(&b.time))
         .cloned();
 }
