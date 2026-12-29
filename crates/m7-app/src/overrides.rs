@@ -265,6 +265,7 @@ pub fn generation() -> u32 {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
+    use bevy::prelude::{Color, ColorToComponents};
 
     /// The repository's folder `assets/`, whose `overrides/` a set takes: a root as a set's is.
     pub(crate) fn assets() -> PathBuf {
@@ -279,6 +280,51 @@ pub(crate) mod tests {
             glb::read(&std::fs::read(assets().join("overrides/ours").join(CYPRESS)).unwrap());
         change(&mut s);
         glb::write(&s)
+    }
+
+    /// Makes the cypress `s` the model of the kind `key`: its root's name and its foliage's.
+    fn rename(s: &mut glb::Scene, key: &str) {
+        s.nodes
+            .iter_mut()
+            .filter(|n| n.name == "cypress")
+            .for_each(|n| n.name = key.into());
+        s.materials[0].name = format!("foliage_{key}");
+    }
+
+    /// What `trunked` colours the foliage and the trunk (sRGB): the code's cypress, its trunks.
+    pub(crate) const FOLIAGE: [f32; 4] = [0.15, 0.29, 0.15, 1.0];
+    const TRUNK: [f32; 4] = [0.40, 0.30, 0.20, 1.0];
+
+    /// The cypress's shape as the model of the kind `key`, the first triangle of either node a trunk's.
+    pub(crate) fn trunked(key: &str) -> Vec<u8> {
+        cypress(|s| {
+            rename(s, key);
+            let mut trunk = s.materials[0].clone();
+            trunk.name = "trunk".into();
+            trunk.colour = Color::srgba(TRUNK[0], TRUNK[1], TRUNK[2], TRUNK[3])
+                .to_linear()
+                .to_f32_array();
+            s.materials.push(trunk);
+            for m in &mut s.meshes {
+                let p = &mut m.primitives[0];
+                let rest = glb::Primitive {
+                    material: 0,
+                    pos: p.pos.split_off(3),
+                    nor: p.nor.split_off(3),
+                    col: None,
+                };
+                p.material = 1;
+                m.primitives.push(rest);
+            }
+        })
+    }
+
+    /// A set's overrides that have one model, of this kind.
+    pub(crate) fn one_of(kind: u8, model: Vec<u8>) -> Overrides {
+        let key = KINDS.iter().find(|k| k.1 == kind).unwrap().0;
+        let (o, faults) = read_of(&[(Part::Ours, &format!("models/{key}.glb"), model)]);
+        assert!(faults.is_empty(), "{faults:?}");
+        o
     }
 
     /// The made-up open country as a set of its own, with its villages, and a round tree every 24 m from
@@ -307,10 +353,7 @@ pub(crate) mod tests {
         let to = root.join("overrides/ours/models");
         std::fs::create_dir_all(&to).unwrap();
         let model = cypress(|s| {
-            s.nodes
-                .iter_mut()
-                .filter(|n| n.name == "cypress")
-                .for_each(|n| n.name = "round".into());
+            rename(s, "round");
             s.materials[0].colour = colour;
         });
         std::fs::write(to.join("round.glb"), model).unwrap();
@@ -340,15 +383,34 @@ pub(crate) mod tests {
         })
     }
 
+    fn close(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+    }
+
+    #[test]
+    fn a_trunk_has_a_colour_of_its_own() {
+        let o = one_of(2, trunked("cypress"));
+        for shape in [&o.trees[&2].near, &o.trees[&2].lighter] {
+            for (n, f) in shape.iter().enumerate() {
+                let want = if n == 0 { TRUNK } else { FOLIAGE };
+                assert!(
+                    f.shaded == (n > 0) && close(f.colour, want),
+                    "{n}: {:?}",
+                    f.colour
+                );
+            }
+        }
+    }
+
     #[test]
     fn our_own_cypress_is_read() {
         let o = of(&assets());
-        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&2]);
+        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&0, &2, &6]);
         let t = &o.trees[&2];
         assert_eq!((t.near.len(), t.lighter.len()), (30, 5));
         // (the code's own dark green, before a tree's shade)
-        for (c, want) in t.colour.into_iter().zip([0.15, 0.29, 0.15, 1.0]) {
-            assert!((c - want).abs() < 1e-4, "{:?}", t.colour);
+        for f in t.near.iter().chain(&t.lighter) {
+            assert!(f.shaded && close(f.colour, FOLIAGE), "{:?}", f.colour);
         }
         assert_ne!(o.sum, 0);
         assert!(Arc::ptr_eq(&o, &of(&assets())), "read twice");
@@ -392,8 +454,16 @@ pub(crate) mod tests {
                 "no triangles",
             ),
             (
-                cypress(|s| s.materials.push(s.materials[0].clone())),
-                "one material",
+                cypress(|s| s.materials[0].name = "bark".into()),
+                "material \"bark\"",
+            ),
+            (
+                cypress(|s| s.materials[0].name = "foliage_round".into()),
+                "material \"foliage_round\"",
+            ),
+            (
+                cypress(|s| s.materials[0].name = "trunk".into()),
+                "no material \"foliage_cypress\"",
             ),
         ] {
             let (o, faults) = read_of(&[(Part::Ours, CYPRESS, bytes)]);
@@ -483,12 +553,7 @@ pub(crate) mod tests {
         );
         assert_ne!(a, b);
         assert_eq!(a, one(cypress(|_| {})));
-        let pine = |s: &mut glb::Scene| {
-            s.nodes
-                .iter_mut()
-                .filter(|n| n.name == "cypress")
-                .for_each(|n| n.name = "umbrella-pine".into())
-        };
+        let pine = |s: &mut glb::Scene| rename(s, "umbrella-pine");
         let (two, faults) = read_of(&[
             (Part::Ours, CYPRESS, cypress(|_| {})),
             (Part::Ours, "models/umbrella-pine.glb", cypress(pine)),
@@ -502,7 +567,7 @@ pub(crate) mod tests {
 
     /// The colours of the kinds that have a model, by the kind.
     fn colours(o: &Overrides) -> Vec<(u8, [f32; 4])> {
-        o.trees.iter().map(|t| (*t.0, t.1.colour)).collect()
+        o.trees.iter().map(|t| (*t.0, t.1.near[0].colour)).collect()
     }
 
     #[test]
@@ -542,12 +607,7 @@ pub(crate) mod tests {
             assert_eq!(colours(&of(&root)), [(2, [0.0, 0.0, 0.0, 1.0])]);
         }
         // Beside a broken file another is taken in all the same.
-        let palm = cypress(|s| {
-            s.nodes
-                .iter_mut()
-                .filter(|n| n.name == "cypress")
-                .for_each(|n| n.name = "palm".into())
-        });
+        let palm = cypress(|s| rename(s, "palm"));
         let (said, more) = next(&|| std::fs::write(models.join("palm.glb"), &palm).unwrap());
         assert!(said.is_err() && more);
         assert_eq!(of(&root).trees.keys().collect::<Vec<_>>(), [&2, &8]);
@@ -579,7 +639,7 @@ pub(crate) mod tests {
         let mine = assets().join("overrides");
         for set in [&root, &pack] {
             assert_eq!(folder_for(Some(&mine), set), Some(mine.clone()));
-            assert_eq!(read_for(Some(&mine), set).0.trees.len(), 1);
+            assert_eq!(read_for(Some(&mine), set).0.trees.len(), 3);
             assert!(read_for(None, set).0.trees.is_empty());
         }
         assert!(usable(&mine).is_ok());

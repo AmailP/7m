@@ -1,5 +1,5 @@
 blender 5.3.1
-in   9918c00a3c3fffabb18e8ccf58893ddb3aa80ec276358cf69674f3681310133d  models/build.sh
+in   3184c2151b4239f56c17ed4928f3fe420a23fc5c28b9d728ba02af6a0555ae68  models/build.sh
 in   4118b836a8b050434b6eb7123701e9489ba1dcd334c7053533625eb871872b12  models/cars/camoscio/build/001-build.py
 in   e7c689e606b36db9eedbd260bda41997a2c7a7ff92978a4ab662a83cddbb9ce5  models/cars/camoscio/build/002-gear-lever.py
 in   99a719748dbf951fdbceedf3ed0cd2c275bcdee1538a7d3f6584dcb37f8b4ba1  models/cars/camoscio/build/003-people.py
