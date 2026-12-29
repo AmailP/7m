@@ -17,10 +17,12 @@
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
   the made-up area's files again. Its three height files are written once with that GDAL: the same heights, compressed otherwise.
 - Cypresses along the real roads are slender, tapering spindles instead of wide cones, where the scene bricks have their model.
+- Round trees along the real roads look as they did, but the lowest (up to 2.5 m) stand on a trunk instead of hanging over the ground, where the
+  scene bricks have their model.
 - For developers: a set of scene bricks may have a fourth folder, `overrides/`: source files the game puts over the bricks when it draws them, in three parts by
   licence group (`osm/`, `open/`, `ours/`), with no bake. It is written from `assets/overrides/` by `m7-overrides`, known to `--check-bricks`, the zip, the download and
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
-  the folder has of it. The first is the slender cypress, built by `models/build.sh`; the bricks published so far do not have the folder.
+  the folder has of it. The first are the slender cypress, the round tree and the olive, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.

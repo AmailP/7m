@@ -69,7 +69,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
-| `overrides/` | source files the game puts over the bricks when it draws them: today the cypress's model | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` the sources', `ours/` the game's own code's |
+| `overrides/` | source files the game puts over the bricks when it draws them: today the models of three kinds of tree | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` the sources', `ours/` the game's own code's |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
@@ -86,8 +86,8 @@ assets/overrides/ --> m7-overrides put --> overrides/ --> the game (world_fetch,
 It has three parts, `osm/`, `open/` and `ours/`, one for each group of licences, so that no file mixes two. Nothing
 is baked: the game reads the source files themselves, and reads them again when they change in a folder on this disk.
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
-listed; the names, the lists and the checks are `m7_scene::overrides`. So far the folder holds one file,
-`ours/models/cypress.glb`. A set without the folder is whole and is drawn from code. No baker names the folder and no
+listed; the names, the lists and the checks are `m7_scene::overrides`. So far the folder holds three files,
+the models of the cypress, the round tree and the olive in `ours/models/`. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.

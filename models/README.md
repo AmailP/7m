@@ -28,6 +28,8 @@ says which. The plan is in
 | Tree | Folder |
 |---|---|
 | the slender cypress | [`trees/cypress`](trees/cypress/README.md) |
+| the round tree | [`trees/round`](trees/round/README.md) |
+| the olive | [`trees/olive`](trees/olive/README.md) |
 
 ## Building a car
 
@@ -65,7 +67,11 @@ The same script builds the trees from `trees/<key>/build/`, without a starting f
 keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; the lists of that folder are then
 written again by the command the script prints. The GLB has an empty root
 named by the key, which is one of the game's kinds of tree, with the mesh nodes `near` and `lighter` at the root's
-origin. The `m7_lighter` property on `near` names the lighter node. The game draws every tree of that kind from the
+origin. The `m7_lighter` property on `near` names the lighter node. Its materials are `foliage_<key>`, whose colour the
+game shades from tree to tree, and, where the tree has one, `trunk`, which is the same in all; the game refuses a file
+with any other. A new tree is a new folder: the script finds the trees by their folders, and no other
+model's `built.txt` changes. `trees/tree.py` holds the round crown, the trunk and the export for the trees whose script reads it.
+The game draws every tree of that kind from the
 file where the scene bricks have it in their `overrides/` ("A kind of tree gets a model" in
 [docs/developing.md](../docs/developing.md)).
 

@@ -17,7 +17,7 @@ set of them has three folders, and may have a fourth, each with its own licence 
   the game's own stands), under the licence of the game's code.
 - **`overrides/`**, what the game puts over the bricks when it draws them, in three parts with terms of their own:
   `osm/` for what is drawn on the map (ODbL 1.0), `open/` for what is read in open data (its sources' licences) and
-  `ours/` for our own work (the licence of the game's code). So far it holds one model of ours, a cypress.
+  `ours/` for our own work (the licence of the game's code). So far it holds three models of ours: a cypress, a round tree and an olive.
 
 The game puts them together when it draws a place. Nothing it makes that way is stored
 or passed on.

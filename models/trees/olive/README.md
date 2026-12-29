@@ -14,8 +14,8 @@ In shares of the height: the crown is a ball of radius 0.46 about 0.58, flattene
 trunk goes from the foot to 0.34 with a radius of 0.0494. Faces are flat. The trunk has no ends: one is under
 the ground, the other inside the crown. `m7_lighter` on `near` names `lighter`.
 
-**The drawn tree ends at 0.902 of its recorded height**, a tenth under it, as the olive in code does: the look is kept, not
-corrected.
+**The drawn tree ends at 0.902 of its recorded height**, a tenth under it, as the olive in code does. It is kept so by
+choice, with the pictures looked at (29 December 2026).
 
 ## Where the figures come from
 
@@ -31,6 +31,8 @@ corrected.
   0.05 / 5.3, exact at the survey's median height of 5.3 m. A tree of 3 m gets 0.15 m for the code's 0.17, one of 15 m
   would get 0.74 m for 0.65.
 - **The trunk's top** is at 0.34 of the height and at 0.30 in code: without an end to close it, it goes further into the crown.
+- **The turn.** The game turns each tree by its own angle, trunk and all, and the other way round than it turns the crown built in
+  code, as it does the cypress: the same tree stands turned otherwise with the model than without.
 
 The materials are `foliage_olive`, sRGB (0.40, 0.46, 0.33), which the game shades from tree to tree, and `trunk`, sRGB (0.40, 0.30, 0.20), which
 it does not. Both are written as linear RGB, not metallic and fully rough.

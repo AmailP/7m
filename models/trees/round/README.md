@@ -30,6 +30,8 @@ the ground, the other inside the crown. `m7_lighter` on `near` names `lighter`.
   gets 0.55 m for 0.50.
 - **Trees up to 2.5 m** have a trunk here and none in code, where the crown of one of 2 m hangs 0.39 m over the ground. It costs
   them 32 triangles for 24 near and 16 for 10 far; the taller ones save, 32 for 36 and 16 for 18.
+- **The turn.** The game turns each tree by its own angle, trunk and all, and the other way round than it turns the crown built in
+  code, as it does the cypress: the same tree stands turned otherwise with the model than without.
 
 The materials are `foliage_round`, sRGB (0.26, 0.40, 0.18), which the game shades from tree to tree, and `trunk`, sRGB (0.40, 0.30, 0.20), which
 it does not. Both are written as linear RGB, not metallic and fully rough.
