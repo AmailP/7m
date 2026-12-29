@@ -2,9 +2,9 @@
 //!
 //! The day's systems (`sky.rs`, `world.rs`) set the day; `dress` lays the night over it, in
 //! PostUpdate, by one figure, the sun's true height (`Dusk`). Under the real sky nothing here
-//! acts until the end of civil twilight, 6 degrees down: from there the sunlight dies, at 9
-//! degrees the scene's one sun becomes a moon that comes up to its strength, and at 12, the
-//! end of nautical twilight, it is night. The painted sky (`low`) is midday until the sun
+//! acts until the end of civil twilight, 6 degrees down: from there the sunlight dies and the
+//! exposure opens, at 9 degrees the scene's one sun becomes the moon, and at 12, the end of
+//! nautical twilight, the last of the twilight's own light is gone and it is night. The painted sky (`low`) is midday until the sun
 //! sets and goes to the same night over the 12 degrees after it.
 //!
 //! The moon is a stand-in: always up, always in one place. No stars.
@@ -31,6 +31,11 @@ pub const MOON_TO: Vec3 = Vec3::new(0.5, -0.62, 0.6);
 /// The night sky's glow on the scene [cd/m2]: a fifth of the moon's light, spread over the
 /// sky, as a clear day's sky gives about a fifth of the sun's (estimate).
 const NIGHT_AMBIENT: f32 = 0.2 * MOON_LUX / std::f32::consts::PI;
+/// The sky's glow on the scene at the end of civil twilight [cd/m2]: about 0.3 foot-candle, 3.2
+/// lux, on open ground (National Academies, nap.edu/read/1037, chapter 3; under 0.003 at the end
+/// of nautical twilight, where `NIGHT_AMBIENT` stands for 0.002). It stands in for the light of the
+/// real sky, which goes with the sun's.
+const TWILIGHT_AMBIENT: f32 = 3.2 / std::f32::consts::PI;
 /// The night's exposure [EV100], fixed, one for the whole picture. Exposure tables (ANSI
 /// PH2.7) give 5 for traffic at night and -3 to -2 for a land under the full moon; between
 /// them, it is where a halogen low beam at its real strength looks as in the picture chosen by
@@ -39,9 +44,11 @@ const NIGHT_EV100: f32 = -0.4;
 /// The painted sky's share of its midday colours at night, and its fog (by eye).
 const DOME_NIGHT: LinearRgba = LinearRgba::rgb(0.004, 0.005, 0.009);
 const FOG_NIGHT: LinearRgba = LinearRgba::rgb(0.0015, 0.0022, 0.0045);
-/// How much of its strength the sun has lost where the moon takes its place (assumed: by then
-/// the sky it lights is darker than the moon's).
-const SUN_FADED: f32 = 1e-4;
+/// What is left of the sun's strength where the moon takes its place: under the real sky, where
+/// the sky it lights is about as bright as the moon's (measured in pictures); under the painted
+/// one, next to nothing (assumed).
+const SUN_FADED: f32 = 4e-3;
+const FILL_FADED: f32 = 1e-4;
 
 /// How far down the sun is at the shown time and place.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
@@ -70,12 +77,27 @@ impl Dusk {
     /// The light of the scene's one sun under the real sky [lux] and its colour.
     fn sun(self) -> (f32, LinearRgba) {
         if self.sun_deg >= SUN_GONE_DEG {
-            let t = ((DUSK_DEG - self.sun_deg) / (DUSK_DEG - SUN_GONE_DEG)).max(0.0);
             let lux = bevy::light::light_consts::lux::RAW_SUNLIGHT;
-            return (lux * SUN_FADED.powf(t), LinearRgba::WHITE);
+            return (lux * SUN_FADED.powf(self.sun_gone()), LinearRgba::WHITE);
         }
-        let t = ((SUN_GONE_DEG - self.sun_deg) / (SUN_GONE_DEG - NIGHT_DEG)).min(1.0);
-        (MOON_LUX * t, MOON_COLOUR)
+        (MOON_LUX, MOON_COLOUR)
+    }
+
+    /// How far the real sky's sun is on its way out: 0 at the end of civil twilight, 1 where the
+    /// moon takes its place.
+    fn sun_gone(self) -> f32 {
+        ((DUSK_DEG - self.sun_deg) / (DUSK_DEG - SUN_GONE_DEG)).clamp(0.0, 1.0)
+    }
+
+    /// How far the exposure has opened by then: slowly at first, or the picture would get brighter
+    /// as the sun goes, and all the way when the moon comes.
+    fn opened(self) -> f32 {
+        self.sun_gone().powf(1.5)
+    }
+
+    /// The sky's glow on the scene under the real sky [cd/m2].
+    fn glow(self) -> f32 {
+        fade(TWILIGHT_AMBIENT, NIGHT_AMBIENT, self.night_under(false)) * self.sun_gone()
     }
 
     /// How many stops the meter opens the picture past the camera's base exposure now, about.
@@ -87,21 +109,20 @@ impl Dusk {
             return 0.0;
         }
         let limit = crate::sky::metered(0.0).0 - crate::sky::METER_STOPS;
-        let at = [
-            (NIGHT_DEG, NIGHT_EV100),
-            (DUSK_DEG, limit),
-            (0.0, 10.0),
-            (10.0, 14.0),
-        ];
-        let e = self.sun_deg.clamp(NIGHT_DEG, 10.0);
-        let k = (1..3).find(|&k| e <= at[k].0).unwrap_or(3);
-        let ((a, x), (b, y)) = (at[k - 1], at[k]);
-        self.base_ev100() - (x + (y - x) * (e - a) / (b - a))
+        let e = self.sun_deg;
+        let stands = if e <= DUSK_DEG {
+            lerp(limit, NIGHT_EV100, self.opened())
+        } else if e <= 0.0 {
+            lerp(10.0, limit, e / DUSK_DEG)
+        } else {
+            lerp(10.0, 14.0, (e / 10.0).min(1.0))
+        };
+        self.base_ev100() - stands
     }
 
     /// The camera's base exposure under the real sky [EV100].
     fn base_ev100(self) -> f32 {
-        lerp(crate::sky::BASE_EV100, NIGHT_EV100, self.night_under(false))
+        lerp(crate::sky::BASE_EV100, NIGHT_EV100, self.opened())
     }
 }
 
@@ -221,9 +242,10 @@ fn dress(
             let (lo, hi) = crate::sky::metered(0.0);
             // (Where the meter asks for no change of the night's exposure.)
             let still = NIGHT_EV100 + crate::sky::METER_STOPS;
+            let open = if painted { n } else { dusk.opened() };
             // (A range has to have a width: a twentieth of a stop.)
-            let hi = lerp(hi, still + 0.05, n) - ev100;
-            m.range = (lerp(lo, still, n) - ev100)..=hi;
+            let hi = lerp(hi, still + 0.05, open) - ev100;
+            m.range = (lerp(lo, still, open) - ev100)..=hi;
         }
         if let Some(mut f) = fog {
             f.color = fade_colour(day::srgb(day::HORIZON).to_linear(), FOG_NIGHT, n);
@@ -239,11 +261,11 @@ fn dress(
         }
     }
     if !painted {
-        ambient.brightness = NIGHT_AMBIENT * n;
+        ambient.brightness = dusk.glow();
         return;
     }
     for mut light in &mut fills {
-        light.illuminance = day::FILL_LUX * SUN_FADED.powf(n) * (1.0 - n);
+        light.illuminance = day::FILL_LUX * FILL_FADED.powf(n) * (1.0 - n);
     }
     ambient.brightness = fade(day::PAINTED_AMBIENT, NIGHT_AMBIENT, n);
     clear.0 = fade_colour(day::srgb(day::HORIZON).to_linear(), FOG_NIGHT, n);
@@ -265,8 +287,9 @@ mod tests {
         Dusk { sun_deg }
     }
 
-    /// The day is the day's own to the end of civil twilight, and the way from there to the
-    /// night has no jump: over a hundredth of a degree nothing changes by more than a tenth.
+    /// The day is the day's own to the end of civil twilight, and the way from there to where the
+    /// moon comes has no jump: over a fiftieth of a degree the light changes by no more than a
+    /// tenth and the exposure by no more than a fifth of a stop.
     #[test]
     fn the_night_comes_without_a_jump() {
         let day = bevy::light::light_consts::lux::RAW_SUNLIGHT;
@@ -274,6 +297,7 @@ mod tests {
             assert_eq!(at(e).night_under(false), 0.0, "{e}");
             assert_eq!(at(e).sun(), (day, LinearRgba::WHITE), "{e}");
             assert_eq!(at(e).base_ev100(), crate::sky::BASE_EV100);
+            assert_eq!(at(e).glow(), 0.0);
         }
         assert_eq!(at(1.0).night_under(true), 0.0);
         for painted in [false, true] {
@@ -284,14 +308,25 @@ mod tests {
         assert!((at(NIGHT_DEG).base_ev100() - NIGHT_EV100).abs() < 1e-5);
         for k in 0..700 {
             let (a, b) = (at(-k as f32 * 0.02), at(-(k + 1) as f32 * 0.02));
-            assert!((a.base_ev100() - b.base_ev100()).abs() < 0.1);
+            assert!((a.base_ev100() - b.base_ev100()).abs() < 0.21);
             if a.sun_deg >= SUN_GONE_DEG && b.sun_deg >= SUN_GONE_DEG {
                 assert!(b.sun().0 > 0.9 * a.sun().0, "{a:?}");
             }
         }
-        // Where the sun gives way there is next to nothing left of it, and no moon yet.
         assert!(at(SUN_GONE_DEG).sun().0 <= day * SUN_FADED * 1.001);
-        assert!(at(SUN_GONE_DEG - 0.001).sun().0 < 0.001);
+    }
+
+    /// No hour of the dusk is darker than the night: from where the sun gives way on, the moon,
+    /// the sky's glow and the exposure are the night's or brighter.
+    #[test]
+    fn no_dusk_is_darker_than_the_night() {
+        for k in 1..=300 {
+            let d = at(SUN_GONE_DEG - k as f32 * 0.01);
+            assert_eq!(d.sun(), (MOON_LUX, MOON_COLOUR), "{d:?}");
+            assert!((d.base_ev100() - NIGHT_EV100).abs() < 1e-5, "{d:?}");
+            assert!(d.glow() >= NIGHT_AMBIENT * 0.999, "{d:?}");
+        }
+        assert!((at(NIGHT_DEG).glow() / NIGHT_AMBIENT - 1.0).abs() < 1e-3);
     }
 
     /// What is drawn unlit is held back as far as the meter opens: not at all at night, when it

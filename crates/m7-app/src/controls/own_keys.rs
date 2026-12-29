@@ -436,24 +436,33 @@ mod tests {
         assert_eq!(added, all);
     }
 
-    /// A file of the second revision, from before the course map: its keys stay the player's, the
-    /// map has Cmd-F, unless the player gave that to something else, and the file is of today's revision.
+    /// A file of the second revision, from before the course map and the lights: its keys stay the
+    /// player's, the map has Cmd-F and the lights F, each unless the player gave it to something
+    /// else, and the file is of today's revision.
     #[test]
     fn a_file_from_before_the_course_map_gets_its_key() {
         let game = game(KEYBOARD.text, None);
-        for (minimap, has) in [("KeyU", 1), ("KeyF", 1), ("Mod+KeyF", 0)] {
+        for (minimap, map, lights) in [("KeyU", 1, 1), ("KeyF", 1, 0), ("Mod+KeyF", 0, 1)] {
             let mut v = game.file.clone();
             v["revision"] = json!(2);
-            v["layouts"]["arrows"].as_object_mut().unwrap().remove("course_map").unwrap();
+            let new = ["lights", "signal_left", "signal_right", "course_map"];
+            let arrows = v["layouts"]["arrows"].as_object_mut().unwrap();
+            for f in new {
+                arrows.remove(f).unwrap();
+            }
             v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]);
             v["layouts"]["arrows"]["minimap"] = json!([minimap]);
             let maps = |k: &String| k.starts_with("map_");
             v["fixed"].as_object_mut().unwrap().retain(|k, _| !maps(k));
             let changes = game.bring_up(&mut v);
-            assert_eq!((changes.added.len(), changes.left_out.len()), (1, 0), "{changes:?}");
-            assert!(changes.added[0].starts_with("layouts.arrows.course_map"));
+            assert_eq!((changes.added.len(), changes.left_out.len()), (4, 0), "{changes:?}");
+            for f in new {
+                let of = format!("layouts.arrows.{f}");
+                assert!(changes.added.iter().any(|a| a.starts_with(&of)), "{changes:?}");
+            }
             let keys = read(&v, &game);
-            assert_eq!(keys.count(Function::CourseMap), has);
+            assert_eq!(keys.count(Function::CourseMap), map);
+            assert_eq!(keys.count(Function::Lights), lights);
             assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
             assert_eq!((&v["revision"], &v["fixed"]), (&json!(4), &game.file["fixed"]));
         }
