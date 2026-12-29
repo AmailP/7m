@@ -2258,8 +2258,8 @@ A replay shows the stop lamps as they were and the lights and signals as they ar
 By day the lamps glow and light next to nothing. In the web build and on the iPad only the
 glow is drawn; the iPad has no dash, so there the lights need a keyboard.
 
-The lights cost frame rate: on `high`, drawn at 3200x1800, a measured night drive with the high beam
-kept above 60 pictures a second on an M5 Pro, with little to spare. If it is not smooth on yours,
+The lights cost frame rate: on `high`, drawn at 3200x1800, nine pictures in ten of a measured night
+drive with the high beam came in time for 60 a second on an M5 Pro, with little to spare. If it is not smooth on yours,
 choose a smaller size for the scene or `medium` (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
