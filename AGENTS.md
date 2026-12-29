@@ -156,8 +156,8 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
      it in. If nothing but docs and the CHANGELOG had a conflict, the round stands, and two
      things are run on the merge instead: the change's targeted tests, and this list. It
      holds the long tests GitHub's jobs skip and the ones they compare only roughly, because
-     the exact values are of a Mac with Apple silicon. It takes about 7 minutes, in release,
-     not `quick`:
+     the exact values are of a Mac with Apple silicon. It is built in release, not `quick`,
+     and its tests take about 3 minutes:
 
      ```sh
      export CARGO_BUILD_WARNINGS=deny
@@ -170,17 +170,18 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
          the_files_are_the_export the_shaping_is_calibrated_on_this_cars_full_lock old_jobs_are_forgotten
      ```
 
-     - GitHub's jobs run all other tests on the same merge. The pull request is merged only
+     - GitHub's jobs run the other tests on the same merge. The pull request is merged only
        when they and this list have passed.
      - Run the list before the push. After "Update branch" on GitHub the merge is there
        first: fetch it, run the list on it, and say in the pull request that it is still to
        pass, then that it did.
      - Left to the next full round, knowingly: that the web build links (GitHub only checks
-       that it compiles). The street drives are run again when the change and what main
-       brought both touch the scene or the road view.
+       that it compiles).
      - The full round is run again when anything but docs and the CHANGELOG had a conflict,
-       when the change itself was altered after the round, or when a check here or on
-       GitHub fails.
+       when the change itself was altered after the round in more than docs or comments, or
+       when a check here or on GitHub fails; and, with `M7_WORLD` and `VILLAGE_NEAR`, when
+       the change and what main brought both touch the scene or the road view: the tests
+       that read real bricks pass on GitHub without running.
   A failure in the full round is fixed with targeted runs, then the full round is run
   once more. Do not run it earlier "to see", do not run it again after a fix that only
   touched docs or comments, and do not leave it to GitHub's jobs, but for step 5. A timing
