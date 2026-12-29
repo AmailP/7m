@@ -32,6 +32,8 @@ says which. The plan is in
 | the round tree | [`trees/round`](trees/round/README.md) |
 | the olive | [`trees/olive`](trees/olive/README.md) |
 | the umbrella pine | [`trees/umbrella-pine`](trees/umbrella-pine/README.md) |
+| the orchard tree | [`trees/orchard`](trees/orchard/README.md) |
+| the citrus tree | [`trees/citrus`](trees/citrus/README.md) |
 | the flowering broom | [`trees/broom`](trees/broom/README.md) |
 | the scrub | [`trees/scrub`](trees/scrub/README.md) |
 
@@ -191,6 +193,8 @@ licence group, the models in its `models/`, the places' files beside that. From 
 | [`round`](trees/round/README.md) | the round tree | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`olive`](trees/olive/README.md) | the olive | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`umbrella-pine`](trees/umbrella-pine/README.md) | the umbrella pine | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`orchard`](trees/orchard/README.md) | the orchard tree | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
+| [`citrus`](trees/citrus/README.md) | the citrus tree | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`broom`](trees/broom/README.md) | the flowering broom | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 | [`scrub`](trees/scrub/README.md) | the scrub | `ours/models/` | none: a kind of tree | our own work | the shape the game's code draws, by eye |
 

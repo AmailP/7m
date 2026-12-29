@@ -5578,7 +5578,7 @@ mod tree_model_tests {
         b
     }
 
-    /// At the height their trunks are made for, 7.5 m, 5 m and 12 m, they are the code's own to 1 mm, crown and trunk, in
+    /// At the height their trunks are made for, 7.5 m, 5 m, 12 m, 4 m and 3 m, they are the code's own to 1 mm, crown and trunk, in
     /// its colours, at either detail. (At the castle rock's medians, 7.6 m and 5.3 m, the trunk's radius is off by 0.7 mm
     /// and 3 mm: it is scaled by the height, where the code adds 5 cm to any, and 6 cm to a pine's. A model is turned the other way round than the code turns its crown: the
     /// turn is taken back here. The code's trunk does not turn, so of a trunk the radius is held.)
@@ -5588,7 +5588,7 @@ mod tree_model_tests {
         let base = Vec3::new(12.0, 3.0, -6.0);
         // (the triangles near and lighter: the code's, whose trunk has two ends, and the model's)
         let six = [(40, 32), (22, 16)];
-        for (kind, height, tris) in [(0, 7.5, six), (6, 5.0, six), (1, 12.0, [(44, 36), (24, 18)])] {
+        for (kind, height, tris) in [(0, 7.5, six), (6, 5.0, six), (1, 12.0, [(44, 36), (24, 18)]), (4, 4.0, six), (7, 3.0, six)] {
             for (low, (had, tris)) in [false, true].into_iter().zip(tris) {
                 let what = format!("kind {kind}, low {low}");
                 let (code, model) = (tall(&None, low, kind, height), tall(&o, low, kind, height));

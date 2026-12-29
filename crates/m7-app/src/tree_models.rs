@@ -7,11 +7,13 @@ use crate::models::{self, ModelFile, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
-pub(crate) const TREES: [&str; 6] = [
+pub(crate) const TREES: [&str; 8] = [
     "cypress",
     "round",
     "olive",
     "umbrella-pine",
+    "orchard",
+    "citrus",
     "broom",
     "scrub",
 ];
@@ -202,10 +204,14 @@ mod tests {
         let round = [0.054972, 0.132868, 0.027212, 1.0];
         let olive = [0.132868, 0.178868, 0.088982, 1.0];
         let pine = [0.039682, 0.119280, 0.030074, 1.0];
+        let orchard = [0.024515, 0.078288, 0.017389, 1.0];
+        let citrus = [0.011645, 0.054972, 0.010023, 1.0];
         for (key, foliage, middle, top, tris) in [
             ("round", round, 0.60, 0.40, six),
             ("olive", olive, 0.58, 0.34, six),
             ("umbrella-pine", pine, 0.84, 0.78, seven),
+            ("orchard", orchard, 0.62, 0.35, six),
+            ("citrus", citrus, 0.55, 0.25, six),
         ] {
             let f = file(key);
             let mut has: Vec<_> = f.materials.iter().map(|m| m.name.as_str()).collect();
