@@ -50,7 +50,7 @@ models/build.sh --open paciosa  # build one and open its .blend, the driver's ma
 What is built goes to `target/models/<car>/`, which git ignores. For a car the game has, a
 build also puts the file the game reads into `assets/models/` and writes the car's `built.txt`:
 the Blender that ran, every file the build read and the game's file, each with its SHA-256. A
-test holds those lines to the files (`cargo test -p m7-app built_txt`), so the game's file and
+test holds those lines to the files (`cargo test --profile quick -p m7-app built_txt`), so the game's file and
 the scripts cannot drift apart. Each car's README lists its steps one by one. La Codamozza
 and la Scatoletta read il Camoscio's finished file, which the script builds first in the same
 run.
@@ -167,7 +167,7 @@ driver's places):
 
 The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
 [docs/developing.md](../docs/developing.md) has every check. A test compares the needles' scales in
-the game's files with the HUD and the engines' limiters (`cargo test -p m7-app
+the game's files with the HUD and the engines' limiters (`cargo test --profile quick -p m7-app
 the_games_files_have`).
 
 ## The driver's place
@@ -207,7 +207,7 @@ The figure's file is kept as it was built; its script comes into `models/` with 
   `foot_l_passenger`, `hand_l_passenger`. The game reads and checks them, and leaves the seat
   empty for now.
 
-A test holds the game's own files to this (`cargo test -p m7-app every_car_seats_its_driver`),
+A test holds the game's own files to this (`cargo test --profile quick -p m7-app every_car_seats_its_driver`),
 and to a seat behind the wheel, limbs that reach, soles on the floor and legs clear of the
 wheel; "Figures" in [docs/developing.md](../docs/developing.md) has the rest.
 

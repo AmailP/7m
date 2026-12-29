@@ -533,7 +533,7 @@ driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at 
 4 frames a second: two minutes a picture.
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_OVERRIDES=DIR` (as `--overrides DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_OVERRIDES=DIR` (as `--overrides DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test --profile quick -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
 (the quality levels' settings from this file instead of the built-in one, below),
@@ -613,7 +613,7 @@ rules' limits (`say_lamps` names them). Estimates of ours, from no source: the r
 lamps' cones (share, angles, dip, reach), their colours, the lit faces' colours, the brake pedal's
 travel, the stalk's angles, and how far the game follows a headlamp's beam. `eye` says its own.
 
-`cargo test -p m7-app a_lamp_gives_what_its_table_says -- --ignored` runs the beams' shader lines
+`cargo test --release -p m7-app a_lamp_gives_what_its_table_says -- --ignored` runs the beams' shader lines
 on the graphics card and compares them with the tables.
 
 The game sorts the lights into the camera's clusters on the processor, on every system
@@ -774,14 +774,41 @@ all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run giv
 slot back by itself, and stopping the script stops all that its command started.
 `tools/test-slot.py` tests both scripts without building anything.
 
-For a targeted test of the game add `--config
-profile.release.package.m7-app.codegen-units=16`: the compiler then works on `m7-app` on
-several cores instead of one, and no other crate is built differently. With `--bin 7m` the
-unit tests are built without the game's own binary, so `target/release/7m` stays as it was:
-build it before a self-test or a render. After a small edit to `m7-app` the compile took 236
-s without the two, 207 s with `--bin 7m` alone and 75 s with both (Apple M5 Max, 18 cores,
-28 December 2026, each timed once with no other build running). 256 units were no faster
-than 16. The full round's build is kept beside it: going back to it built nothing again.
+For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo test
+--profile quick -p m7-app --bin 7m course_tests::`), also where this document shows such
+a test with `--release`, but not for one that measures time. The profile (`Cargo.toml`)
+is release without optimising across crates, with `m7-app` lightly optimised and
+compiled incrementally; like release it has no debug assertions and no overflow checks.
+A test that passes with it has not passed on the build that ships: the full round, in
+release, says that.
+
+It builds into `target/quick` (about 4 GB; the first build there compiles Bevy once
+more, about 3 minutes). A changed dependency or profile builds beside the old one, which
+cargo leaves there: delete the folder when it has grown. `--bin 7m` leaves out the
+game's own binary, and `target/release` stays as it was, so build the game before a
+self-test or a render; `--config profile.release.package.m7-app.codegen-units=16` makes
+that faster, as the compiler then works on `m7-app` on several cores.
+
+| Compile of `m7-app`'s tests after an edit | Time |
+|---|---|
+| `cargo test --release -p m7-app` | 236 s |
+| the same with `--bin 7m` | 207 s |
+| and with `--config profile.release.package.m7-app.codegen-units=16` | 71 to 73 s |
+| `cargo test --profile quick -p m7-app --bin 7m` | 19 to 27 s |
+
+Apple M5 Max, 18 cores, 28 and 29 December 2026, each timed once. The first two rows are
+of a changed line in one function; the last two of three edits: a new test, a new method
+on `CarKind`, a new field in `RawInput`. An edit in `m7-physics` or `m7-scene` was not
+timed. The tests themselves take as long with each (`course_tests::`, 47 tests: 82 to 90
+s). With `quick` la Scheggia's regression trace is the same and the self-test prints its
+saved lines. The dev profile (no `--release`, no `--profile`) is no way to run the
+game's tests: 33 of them fail in it, on debug assertions and overflow checks that
+release does not have.
+
+Two checkouts must not share a target folder, and one checkout's folder must not be
+copied into another. Cargo names what it builds by the crate's place in the workspace,
+not by the checkout's path, and tells old from new by the files' times: a checkout whose
+files are older than the other's build is given the other's program, with no message.
 
 The tests do not depend on the machine's speed or load: the throughput checks (physics
 steps per second, nearest-section lookups) only print their figures unless
@@ -1603,7 +1630,7 @@ Peperina, la Paciosa and the bus with the driver's markers their `people` script
 (`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
 car's writes the file as the game reads it today (la Piera's roof states joined, the two
 parked cars their outside only); these go when the reader takes the whole files. La Zeppa and
-la Scatoletta are not in the game. A test (`cargo test -p m7-app --test model_sources`) holds
+la Scatoletta are not in the game. A test (`cargo test --profile quick -p m7-app --test model_sources`) holds
 `models/`, `assets/models/` and `assets/overrides/` free of `.blend` files and of paths of the
 machine a file was made on.
 
@@ -1636,7 +1663,7 @@ models/build.sh --open paciosa  # build one and open its .blend
 `models/cars/<car>/built.txt` is written by a build: the Blender that ran, every file the
 build depends on (`models/build.sh`, the car's scripts, all the shared steps, its starting
 file, and for la Codamozza il Camoscio's sources) and the file the game reads, each with its SHA-256. A test
-(`cargo test -p m7-app built_txt`) holds its lines to the files, so a script changed without a
+(`cargo test --profile quick -p m7-app built_txt`) holds its lines to the files, so a script changed without a
 new build fails, and so does a file changed by hand. `packaging/models.txt` lists the
 checksums of all the files compiled in, and a test holds it to them:
 
