@@ -7,7 +7,7 @@
 mod made;
 
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls, Terrain};
+use m7_physics::{Car, CarFile, Controls, Terrain};
 use m7_scene::shapes::DeckFrame;
 use m7_scene::shapes::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
@@ -678,7 +678,7 @@ fn scheggia_rides_on_the_track() {
     let p0 = pts[back];
     let p1 = pts[(back as i64 + step) as usize];
     let yaw = (-(p1[2] - p0[2])).atan2(p1[0] - p0[0]);
-    let mut car = Car::new(CarParams::scheggia());
+    let mut car = Car::new(CarFile::of_the_repository("scheggia").params());
     car.set_terrain(t.clone());
     car.reset(Vector3::new(p0[0], 0.05, p0[2]), yaw);
     for _ in 0..2000 {
@@ -1119,7 +1119,7 @@ fn a_scheggia_settles_on_a_platform() {
         let q = platform_at(p, k, 0.0, 0.5 * (e + b));
         let r = platform_at(p, k, 1.0, 0.5 * (e + b));
         let yaw = (-(r[1] - q[1])).atan2(r[0] - q[0]);
-        let mut car = Car::new(CarParams::scheggia());
+        let mut car = Car::new(CarFile::of_the_repository("scheggia").params());
         car.set_terrain(t.clone());
         car.reset(Vector3::new(q[0], 0.05, q[1]), yaw);
         for _ in 0..2000 {

@@ -54,6 +54,14 @@ const VALUES_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_val
 /// 25 December 2026); this is thirty times that (assumed margin). One tick of the longest
 /// case off by 5e-10 of full steer is seen.
 const TOLERANCE: f64 = 1e-14;
+/// How many of its last digits a car's full lock may be away on another system: `Car::new` works
+/// it out of the steering's geometry with the system's own sines. On the keys at 10 m/s the
+/// steering turns in at 1.1 and returns at 2.5 a second, so 25 ticks out take 11 back (400 and
+/// 176 in the case) and meet in the centre, and the last digit says on which side: the rate
+/// changes one tick sooner or later, and the average moves by 1e-5. GitHub's Linux machine gave
+/// la Gipippa's trace of a lock 2 or 3 digits smaller, to the last bit of the averages
+/// (29 December 2026); 4 is a choice above that.
+const LOCK_DIGITS: i64 = 4;
 
 /// Ticks [ms] whose values are kept beside the hash; every case is longer.
 const SAMPLES: [usize; 5] = [100, 500, 1000, 2000, 3000];
@@ -108,7 +116,7 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), Settings::fixture());
+    let mut s = Scripted::new(crate::controls::shaping::BASE_LOCK_DEG, Settings::fixture());
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();
@@ -1084,8 +1092,18 @@ fn values_text(all: &Traces) -> String {
     s
 }
 
-/// What is beyond the tolerance between the averages' file and these traces.
-fn beyond_tolerance(recorded: &str, all: &Traces) -> Vec<String> {
+/// `figures` with the full lock `n` of its last digits away.
+fn lock_moved(figures: &Figures, n: i64) -> Figures {
+    let bits = figures.full_lock_deg.to_bits() as i64 + n;
+    Figures {
+        full_lock_deg: f64::from_bits(bits as u64),
+        ..*figures
+    }
+}
+
+/// What is beyond the tolerance between the averages' file and these traces of `cars`, for the
+/// full lock as it is and within `LOCK_DIGITS` of it.
+fn beyond_tolerance(recorded: &str, all: &Traces, cars: &[(String, Figures)]) -> Vec<String> {
     let line = |l: &str| -> (Kept, String) {
         let v: Vec<&str> = l.splitn(4, ' ').collect();
         let n = |k: usize| v[k].parse::<f64>().unwrap();
@@ -1096,17 +1114,59 @@ fn beyond_tolerance(recorded: &str, all: &Traces) -> Vec<String> {
     if was.len() != all.len() {
         return vec![format!("{} traces, recorded {}", all.len(), was.len())];
     }
-    let of = |((car, case, t), (was, name)): (&(String, String, Trace), &(Kept, String))| {
+    let cases = cases();
+    let near_the_lock = |i: usize, was: Kept| {
+        let Some((_, figures)) = cars.get(i / cases.len()) else {
+            return false;
+        };
+        let case = &cases[i % cases.len()];
+        (-LOCK_DIGITS..=LOCK_DIGITS).any(|n| {
+            let t = run_case(case, today(&lock_moved(figures, n)));
+            differs(t.near.kept(), was, TOLERANCE).is_none()
+        })
+    };
+    let of = |(i, ((car, case, t), (was, name))): (
+        usize,
+        (&(String, String, Trace), &(Kept, String)),
+    )| {
         let here = format!("{car} | {case}");
         if here != *name {
             return Some(format!("{here}: recorded in its place: {name}"));
         }
-        differs(t.near.kept(), *was, TOLERANCE).map(|e| format!("{here}: {e}"))
+        differs(t.near.kept(), *was, TOLERANCE)
+            .filter(|_| !near_the_lock(i, *was))
+            .map(|e| format!("{here}: {e}"))
     };
-    all.iter().zip(&was).filter_map(of).collect()
+    all.iter().zip(&was).enumerate().filter_map(of).collect()
 }
 
-/// To the last bit where it was recorded, within `TOLERANCE` on every system.
+/// A lock a last digit away is another system's and passes; one a millionth away, or a
+/// wheelbase a thousandth longer, is a change and does not.
+#[test]
+fn a_locks_last_digits_are_no_change() {
+    let cars: Vec<_> = cars().into_iter().filter(|(k, _)| k == "gipippa").collect();
+    let recorded = values_text(&traces(&cars, today));
+    let moved = |f: &dyn Fn(&Figures) -> Figures| -> Vec<String> {
+        let there: Vec<_> = cars.iter().map(|(k, c)| (k.clone(), f(c))).collect();
+        beyond_tolerance(&recorded, &traces(&there, today), &there)
+    };
+    for n in [-3, -2, -1, 1, 2, 3] {
+        assert_eq!(moved(&|f| lock_moved(f, n)), Vec::<String>::new(), "{n}");
+    }
+    let wider = moved(&|f| Figures {
+        full_lock_deg: f.full_lock_deg * (1.0 + 1e-6),
+        ..*f
+    });
+    assert!(wider.len() > 10, "{wider:?}");
+    let longer = moved(&|f| Figures {
+        wheelbase: f.wheelbase * 1.001,
+        ..*f
+    });
+    assert!(!longer.is_empty());
+}
+
+/// To the last bit where it was recorded, within `TOLERANCE` on every system (a full lock some
+/// last digits away counts as the same car: `LOCK_DIGITS`).
 #[test]
 fn todays_shaping_is_reproduced() {
     let (all, wheel) = everything();
@@ -1125,7 +1185,7 @@ fn todays_shaping_is_reproduced() {
         }
         return;
     }
-    let mut bad = beyond_tolerance(VALUES, &all);
+    let mut bad = beyond_tolerance(VALUES, &all, &cars());
     if EXACT_HERE {
         bad.extend(differences(RECORDED, &all, wheel));
     }
@@ -1153,7 +1213,7 @@ fn the_sim_fills_the_cars_side_as_the_cases_do() {
             wheel_turn_deg: kind.wheel_turn_deg(sc.car.params()),
             wheelbase: sc.car.params().wheelbase,
         });
-        let driven = kind.def().traction_axle.wheels();
+        let driven = kind.traction_axle().wheels();
         for i in 0..2000 {
             let (hands, feet) = match i / 500 {
                 0 | 2 => (Hands::Stick, Feet::Keys),

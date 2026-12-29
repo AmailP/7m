@@ -27,8 +27,14 @@
 //!   has two coordinates). The leaves' vertical rate is a spring unit with inter-leaf
 //!   Coulomb friction, reacted at the eye and the shackle; the dampers are separate.
 //!   With [`crate::driveline::DiffMount::Axle`] the drive reaction acts on the axle and
-//!   goes into the body through these rows.
-//!
+//!   goes into the body through these rows. The fixed eye may be ahead of the axle (a rear
+//!   axle's usual place) or behind it, with the shackle at the other end: every formula takes
+//!   the eye's and the shackle's distance from the seat with its sign, so "front" above reads
+//!   "the fixed eye's" on such an axle.
+//! * [`SteeredLeafAxle`]: the same axle with a steering knuckle at each end ([`Knuckles`]):
+//!   the wheels turn about inclined pins by the angles a drag link and a track rod give
+//!   them (see [`crate::knuckle`]). Same rows and coordinates; a coordinate is then the
+//!   height of the wheel's centre as it stands straight ahead, a point of the axle.
 //! * [`TransverseLeaf`]: a transverse leaf spring that is also the lower locating member of
 //!   both front wheels, with upper wishbones; 5 rows, 1 coordinate per corner. Each half
 //!   of the leaf is its kinematic equivalent: a lower "wishbone" of two links from an
@@ -72,13 +78,16 @@
 //!   shaft enters the gear case above the wheel centre and the case reacts the gears'
 //!   torque on the axle (see `Axle::hub_reduction`).
 
+use serde::{Deserialize, Serialize};
 use crate::chassis::FlexTable;
 use crate::frame::FrameModel;
+use crate::knuckle::{KnucklePair, Knuckles};
 use crate::suspension::{build_assembly, AssemblyDef, LinkDef, LineRow, MAX_COORDS, MAX_LINKS};
 use nalgebra::{Matrix3, Vector3};
 
 /// Double-wishbone corner (right-hand side given; the left is the mirror image).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DoubleWishbone {
     pub wheel_centre: Vector3<f64>,
     pub lower_ball_joint: Vector3<f64>,
@@ -108,7 +117,8 @@ pub struct DoubleWishbone {
 
 /// de Dion axle: a tube joining the two hub carriers, the final drive on the body (right-
 /// hand points given; mirrored where paired).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeDion {
     pub wheel_centre: Vector3<f64>,
     /// Lower A-frame apex on the tube centre.
@@ -131,7 +141,8 @@ pub struct DeDion {
 /// the stroke). The friction is `mu` times the sum, opposing the sliding speed
 /// (regularised over `v0`, so it only ever dissipates). The damper's own seal drag is in
 /// its damping.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StrutFriction {
     pub mu: f64,
     /// Top mount to rod guide and rod guide to piston at design ride height [m].
@@ -144,7 +155,8 @@ pub struct StrutFriction {
 /// MacPherson strut corner (right-hand side given; the left is the mirror image). The
 /// strut tube is rigid with the hub carrier; its axis runs from `strut_lower` through
 /// the top mount (frame node `top_node`), about which it steers.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MacPherson {
     pub wheel_centre: Vector3<f64>,
     pub lower_ball_joint: Vector3<f64>,
@@ -169,13 +181,14 @@ pub struct MacPherson {
 
 /// Rigid axle on longitudinal leaf springs, overslung or underslung (right-hand points
 /// given; mirrored where paired). See the module header for the kinematic equivalent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LeafAxle {
     pub wheel_centre: Vector3<f64>,
     /// Centre of the right leaf's seat on the axle (clamp plate).
     pub seat: Vector3<f64>,
-    /// Frame nodes (without side suffix) of the front eye's hanger and the shackle's
-    /// hanger. The leaf runs from the eye to the shackle through the seat.
+    /// Frame nodes (without side suffix) of the fixed eye's hanger (ahead of the axle or
+    /// behind it) and the shackle's hanger, at the other end. The leaf runs from the eye to the shackle through the seat.
     pub eye_node: String,
     pub shackle_node: String,
     /// Centre frame node that takes the windup row, and the windup row's depth below the
@@ -188,12 +201,26 @@ pub struct LeafAxle {
     /// regularisation speed [m/s].
     pub interleaf_friction: f64,
     pub friction_v0: f64,
+    /// Moment with which the axle's two leaves resist its tilt against the frame by their own
+    /// twist, clamped flat to the axle and held level at their eyes [Nm/rad], beside what their
+    /// rates give over their distance. Zero, or left out: the leaves twist freely.
+    #[serde(default, skip_serializing_if = "crate::car_file::is_zero")]
+    pub leaf_twist: f64,
     /// Damper: lower mount on the axle and top frame node (base name).
     pub damper_body: Vector3<f64>,
     pub damper_node: String,
     pub mass: f64,
     pub cg: Vector3<f64>,
     pub inertia: Vector3<f64>,
+}
+
+/// Rigid axle on longitudinal leaf springs that steers: a [`LeafAxle`] with a knuckle at each
+/// end. Its mass, mass centre and inertia are with the knuckles and wheels straight ahead.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SteeredLeafAxle {
+    pub axle: LeafAxle,
+    pub knuckles: Knuckles,
 }
 
 /// Transverse leaf front suspension (right-hand side given; the left is the mirror image).
@@ -205,7 +232,7 @@ pub struct LeafAxle {
 ///
 /// Kinematics: the leaf outboard of a mount bends as a cantilever plus the rotation of the
 /// part between the mounts; its eye moves on an arc about a point a fraction
-/// `pivot_fraction` of the way from the mount to the eye (see `cars::piera`). The eye is
+/// `pivot_fraction` of the way from the mount to the eye (la Piera's file works one out). The eye is
 /// located fore and aft by the leaf's width (taken as rigid): two links from points
 /// `link_spread` ahead and behind that pivot to the eye.
 ///
@@ -215,7 +242,8 @@ pub struct LeafAxle {
 /// `½ k_h (y_l² + y_r²) + ½ k_c (y_l − y_r)²`: `leaf_rate` = k_h at each eye (a spring
 /// unit at the eye, reacted at the two mounts), `leaf_coupling` = k_c (an anti-roll
 /// coupling between the eyes, reacted at the mounts). Roll rate per eye k_h + 2 k_c.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TransverseLeaf {
     pub wheel_centre: Vector3<f64>,
     /// Leaf eye on the kingpin carrier (lower pivot of the carrier).
@@ -254,7 +282,8 @@ pub struct TransverseLeaf {
 /// hub turn about the axis through two pivots on the body (`inner_node`, `outer_node`),
 /// swept against the car's transverse axis. Coil spring and separate damper between the
 /// arm and the body.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SemiTrailing {
     pub wheel_centre: Vector3<f64>,
     pub inner_node: String,
@@ -275,7 +304,8 @@ pub struct SemiTrailing {
 /// Twist-beam axle (right-hand side given; the left is the mirror image): two trailing
 /// arms pivoting on body bushes, welded to a cross beam that is stiff in bending and soft
 /// in torsion. See [`crate::twist`] for the kinematics and the force solve.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TwistBeam {
     pub wheel_centre: Vector3<f64>,
     /// Frame node (without side suffix) at the arm's pivot bush centre.
@@ -295,11 +325,42 @@ pub struct TwistBeam {
     /// Damper: lower mount on the arm and top frame node (base name).
     pub damper_body: Vector3<f64>,
     pub damper_node: String,
+    /// On a beam that can have a round anti-roll bar welded inside it: what the bar's
+    /// diameter is worked out from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner_bar: Option<InnerBar>,
     /// One half: arm, half the beam, stub axle, hub, brake, wheel and tyre, shares of
     /// spring and damper.
     pub mass: f64,
     pub cg: Vector3<f64>,
     pub inertia: Vector3<f64>,
+}
+
+/// A solid round bar inside a twist beam, twisting with it: the beam's torsion rate is the
+/// beam's own plus the bar's.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InnerBar {
+    /// Torsion rate of the beam without a bar [Nm/rad].
+    pub beam_rate: f64,
+    /// Length of the bar that twists [m].
+    pub length: f64,
+}
+
+impl TwistBeam {
+    /// Diameter of the bar inside the beam [m] (0: none), if the beam can have one.
+    pub fn bar_diameter(&self) -> Option<f64> {
+        let b = self.inner_bar.as_ref()?;
+        let extra = (self.torsion_rate - b.beam_rate).max(0.0);
+        Some((extra / crate::springs::bar_rate(1.0, b.length)).powf(0.25))
+    }
+
+    /// Weld in a bar of this diameter [m].
+    pub fn set_bar_diameter(&mut self, d: f64) {
+        if let Some(b) = &self.inner_bar {
+            self.torsion_rate = b.beam_rate + crate::springs::bar_rate(d, b.length);
+        }
+    }
 }
 
 /// Four-link rigid (live) axle (right-hand points given; mirrored where paired): two lower
@@ -318,7 +379,8 @@ pub struct TwistBeam {
 /// spring's referred there, k f² (`CoilOver::rate` of this axle). The reactions are the
 /// spring's own force at its top and −(1 − f)/f of it at the pivot. Damping and stops are
 /// in the separate dampers.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FourLink {
     pub wheel_centre: Vector3<f64>,
     /// Lower arm: its bush on the axle and the frame node (base name) of its front pivot.
@@ -347,7 +409,8 @@ pub struct FourLink {
 /// arm turns about a transverse (chassis Z) axis through its frame node; the arm's
 /// vector from its axis to its joint must be the same for both arms (equal and parallel
 /// arms: a parallelogram).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TwinTrailingArm {
     pub wheel_centre: Vector3<f64>,
     pub upper_joint: Vector3<f64>,
@@ -378,7 +441,8 @@ pub struct TwinTrailingArm {
 /// Swing half-axle with a trailing spring plate (right-hand side given; the left is the
 /// mirror image). The assembly is the axle tube with the half shaft, the hub (and its
 /// reduction gear case), the brake, the wheel and the spring plate bolted to it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SwingAxle {
     pub wheel_centre: Vector3<f64>,
     /// Frame node (base name) at the axle tube's inner joint on the gearbox casing.
@@ -401,12 +465,13 @@ pub struct SwingAxle {
 }
 
 /// The kinds of suspension an axle can have.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Suspension {
     DoubleWishbone(DoubleWishbone),
     DeDion(DeDion),
     MacPherson(MacPherson),
     LeafAxle(LeafAxle),
+    SteeredLeafAxle(SteeredLeafAxle),
     TransverseLeaf(TransverseLeaf),
     SemiTrailing(SemiTrailing),
     TwistBeam(TwistBeam),
@@ -424,9 +489,65 @@ pub struct Axle {
     pub static_camber_deg: f64,
     pub static_toe_in_deg: f64,
     /// Caster adjustment [deg] added to the base geometry (double wishbone: the upper ball
-    /// joint moved fore/aft by wishbone shims); positive = more caster. Kinds without a
+    /// joint moved fore/aft by wishbone shims; a steered rigid axle: the pins tilted in it);
+    /// positive = more caster. Kinds without a
     /// steering axis ignore it.
     pub caster_adjust_deg: f64,
+}
+
+impl LeafAxle {
+    fn node_names(&self) -> Vec<(&'static str, &str)> {
+        vec![
+            ("eye_node", self.eye_node.as_str()),
+            ("shackle_node", self.shackle_node.as_str()),
+            ("windup_node", self.windup_node.as_str()),
+            ("damper_node", self.damper_node.as_str()),
+        ]
+    }
+}
+
+impl Suspension {
+    /// The right-hand wheel's centre in the design [m].
+    pub fn wheel_centre(&self) -> Vector3<f64> {
+        match self {
+            Suspension::DoubleWishbone(s) => s.wheel_centre,
+            Suspension::DeDion(s) => s.wheel_centre,
+            Suspension::MacPherson(s) => s.wheel_centre,
+            Suspension::LeafAxle(s) => s.wheel_centre,
+            Suspension::SteeredLeafAxle(s) => s.axle.wheel_centre,
+            Suspension::TransverseLeaf(s) => s.wheel_centre,
+            Suspension::SemiTrailing(s) => s.wheel_centre,
+            Suspension::TwistBeam(s) => s.wheel_centre,
+            Suspension::FourLink(s) => s.wheel_centre,
+            Suspension::TwinTrailingArm(s) => s.wheel_centre,
+            Suspension::SwingAxle(s) => s.wheel_centre,
+        }
+    }
+
+    /// The frame nodes it is fixed to: the field and the node's name.
+    pub fn node_names(&self) -> Vec<(&'static str, &str)> {
+        match self {
+            Suspension::DoubleWishbone(s) => {
+                let mut all = vec![("lower_front_node", s.lower_front_node.as_str()), ("lower_rear_node", s.lower_rear_node.as_str()), ("upper_front_node", s.upper_front_node.as_str()), ("upper_rear_node", s.upper_rear_node.as_str()), ("rack_node", s.rack_node.as_str()), ("coilover_node", s.coilover_node.as_str())];
+                all.extend(s.coilover_second.as_deref().map(|n| ("coilover_second", n)));
+                all
+            }
+            Suspension::DeDion(s) => vec![("a_frame_node", s.a_frame_node.as_str()), ("radius_arm_node", s.radius_arm_node.as_str()), ("coilover_node", s.coilover_node.as_str())],
+            Suspension::MacPherson(s) => vec![("lower_front_node", s.lower_front_node.as_str()), ("lower_rear_node", s.lower_rear_node.as_str()), ("rack_node", s.rack_node.as_str()), ("top_node", s.top_node.as_str())],
+            Suspension::LeafAxle(s) => s.node_names(),
+            Suspension::SteeredLeafAxle(s) => {
+                let mut all = s.axle.node_names();
+                all.push(("box_node", s.knuckles.box_node.as_str()));
+                all
+            }
+            Suspension::TransverseLeaf(s) => vec![("clamp_node", s.clamp_node.as_str()), ("rail_node", s.rail_node.as_str()), ("upper_front_node", s.upper_front_node.as_str()), ("upper_rear_node", s.upper_rear_node.as_str()), ("rack_node", s.rack_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::SemiTrailing(s) => vec![("inner_node", s.inner_node.as_str()), ("outer_node", s.outer_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::TwistBeam(s) => vec![("bush_node", s.bush_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::FourLink(s) => vec![("lower_node", s.lower_node.as_str()), ("upper_node", s.upper_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::TwinTrailingArm(s) => vec![("upper_pivot_node", s.upper_pivot_node.as_str()), ("lower_pivot_node", s.lower_pivot_node.as_str()), ("rack_node", s.rack_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::SwingAxle(s) => vec![("inner_node", s.inner_node.as_str()), ("plate_node", s.plate_node.as_str()), ("damper_node", s.damper_node.as_str())],
+        }
+    }
 }
 
 impl Axle {
@@ -465,9 +586,19 @@ impl Axle {
         }
     }
 
+    /// The rigid axle on leaf springs, steered or not.
     pub fn leaf_axle(&self) -> Option<&LeafAxle> {
         match &self.suspension {
             Suspension::LeafAxle(d) => Some(d),
+            Suspension::SteeredLeafAxle(d) => Some(&d.axle),
+            _ => None,
+        }
+    }
+
+    /// The steering knuckles of a rigid axle that has them.
+    pub fn knuckles(&self) -> Option<&Knuckles> {
+        match &self.suspension {
+            Suspension::SteeredLeafAxle(d) => Some(&d.knuckles),
             _ => None,
         }
     }
@@ -532,6 +663,7 @@ impl Axle {
             Suspension::DeDion(d) => d.mass,
             Suspension::MacPherson(d) => 2.0 * d.mass,
             Suspension::LeafAxle(d) => d.mass,
+            Suspension::SteeredLeafAxle(d) => d.axle.mass,
             Suspension::TransverseLeaf(d) => 2.0 * d.mass,
             Suspension::SemiTrailing(d) => 2.0 * d.mass,
             Suspension::TwistBeam(d) => 2.0 * d.mass,
@@ -753,10 +885,10 @@ impl Axle {
                 }
                 out
             }
-            Suspension::LeafAxle(la) => {
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) => {
                 let eye = [false, true].map(|r| at.pickup(&side_name(&la.eye_node, r)));
                 let wu = at.pickup(&la.windup_node);
-                // Front link of each leaf: from 1/4 of the way from the eye to the seat.
+                // Link of each leaf's fixed half: from 1/4 of the way from the eye to the seat.
                 let pivot = |r: bool| {
                     let s = mirror(la.seat, r);
                     s + (eye[r as usize].1 - s) * 0.75
@@ -766,7 +898,7 @@ impl Axle {
                 let wu_end = Vector3::new(0.5 * (pl.x + pr.x), 0.5 * (pl.y + pr.y), 0.0) + drop;
                 let wu_body = Vector3::new(la.seat.x, la.seat.y, 0.0) + drop;
                 // Lateral row at the axle: each leaf takes the side load at its seat to
-                // its front eye and its shackle (whose pin bushes hold it sideways) in
+                // its fixed eye and its shackle (whose pin bushes hold it sideways) in
                 // inverse proportion to their distance from the seat, half to each leaf.
                 // The row's chassis point moves with that weighted mean of the four
                 // hangers.
@@ -1012,6 +1144,14 @@ impl Axle {
         }
     }
 
+    /// The steering knuckles, if the kind has them, on the axle's assembly `asm` as built. The
+    /// box's node is a pickup of its own: call it after `build_assemblies`.
+    pub(crate) fn build_knuckles(&self, front: bool, asm: usize, def: &AssemblyDef, at: &mut Attach) -> Option<KnucklePair> {
+        let Suspension::SteeredLeafAxle(s) = &self.suspension else { return None };
+        let node = at.pickup(&s.knuckles.box_node);
+        Some(KnucklePair::new(&s.knuckles, asm, def.cg0, s.axle.wheel_centre, node, self.caster_adjust_deg.to_radians(), front))
+    }
+
     /// The spring/damper units: the load-carrying unit of each wheel (left then right),
     /// then any separate dampers.
     pub(crate) fn spring_mounts(&self) -> Vec<SpringMount> {
@@ -1047,7 +1187,7 @@ impl Axle {
             Suspension::MacPherson(fc) => {
                 [false, true].map(|right| coil(right as usize, right, mirror(fc.spring_seat, right), side_name(&fc.top_node, right))).into()
             }
-            Suspension::LeafAxle(la) => {
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) => {
                 let law = UnitLaw::Leaf { rate: la.leaf_rate, friction: la.interleaf_friction, v0: la.friction_v0 };
                 let mut v: Vec<SpringMount> = Vec::new();
                 for right in [false, true] {
@@ -1226,13 +1366,17 @@ impl Axle {
         }
     }
 
-    /// An anti-roll coupling the kind has of its own (a transverse leaf on two mounts): the
+    /// An anti-roll coupling the kind has of its own (a transverse leaf on two mounts, or the
+    /// twist of longitudinal leaves, as a pair of forces at their seats): the
     /// points on the left and right assemblies whose vertical travel difference it acts on
     /// (design positions, chassis frame) and its rate [N/m]. None: the axle's bar, if any,
     /// acts on the wheel centres at `CarParams::arb`.
     pub(crate) fn own_anti_roll(&self) -> Option<([Vector3<f64>; 2], f64)> {
         match &self.suspension {
             Suspension::TransverseLeaf(tl) => Some(([mirror(tl.lower_joint, false), tl.lower_joint], tl.leaf_coupling)),
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) if la.leaf_twist != 0.0 => {
+                Some(([mirror(la.seat, false), la.seat], la.leaf_twist / (2.0 * la.seat.z).powi(2)))
+            }
             _ => None,
         }
     }
@@ -1256,8 +1400,12 @@ impl Axle {
                 side_name(&tl.rail_node, true),
                 side_name(&tl.rail_node, false),
             ]),
+            // The leaves' twist is reacted where they are held.
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) if la.leaf_twist != 0.0 => {
+                lower(&la.eye_node, &la.shackle_node)
+            }
             // The twist beam's torsion is internal to the axle (see `crate::twist`).
-            Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
+            Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
             // No rear bar on the four-link axle as built (a bar would need its own mounts).
             Suspension::FourLink(_) => None,
             // A bar between the lower arms: reacted at the torsion tubes' ends.

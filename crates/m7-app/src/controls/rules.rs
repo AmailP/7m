@@ -116,7 +116,7 @@ fn nothing_under_controls_knows_a_car() {
         }) || l.contains("m7_physics::Car")
             || listed("m7_physics", &["Car"])
             || words(l)
-                .any(|w| ["sim_car", "SimCar", "CarParams", "CarKind", "CarDef"].contains(&w))
+                .any(|w| ["sim_car", "SimCar", "CarParams", "CarKind", "CarFolder"].contains(&w))
     });
     assert!(found.is_empty(), "{found:#?}");
 }

@@ -17,6 +17,11 @@ for side, x in (("l", .50), ("r", -.50)):
     say_rod("leaf_front_" + side, body=(x, .575, .31), end=(x, 0, .045), radius=.018)
     say_rod("leaf_rear_" + side, body=(x, 1.595, .33), end=(x, 0, .045), radius=.018)
 say_rod("shaft", body=(.06, -.80, .30), end=(.09, -.10, 0), radius=.022)
+# What gives way, or only lies on the body, is a node of its own and does not count where the car touches things.
+apart("mirror_l", "none", (.723, -.580, .995)); apart("mirror_r", "none", (-.723, -.580, .995))
+apart("plate_front", "none", (0, -1.637, .400)); apart("plate_rear", "none", (0, 1.717, .617))
+apart("mudflap_fl", "none", (.540, -.702, .215)); apart("mudflap_fr", "none", (-.540, -.702, .215))
+apart("mudflap_rl", "none", (.610, 1.468, .320)); apart("mudflap_rr", "none", (-.610, 1.468, .320))
 # A tungsten bulb of two filaments, 45/40 W, as an owners' forum's list of bulbs for such cars says (weak): the
 # 1980s' derived beam.
 say_lamps("tungsten-1985")

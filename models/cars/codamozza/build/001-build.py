@@ -297,7 +297,7 @@ def wheel(side):
 # instruments, the switches and the vents let into its face, a band of cloth panels under it), the steering wheel's
 # four spokes and square pad, the cloth of the door panels, the dark carpet; lining and seats are one colour.
 # ASSUMED: the heights of the dashboard's bands, the dials' scales (160 km/h, 7,000 rev/min: the car has no
-# `CarDef`), the pedals' places, the eye (0.61 above the hip point, 0.15 behind it, a head's depth ahead of the
+# physics), the pedals' places, the eye (0.61 above the hip point, 0.15 behind it, a head's depth ahead of the
 # headrest).
 CLOTH = "c_A09B93"; HARD = "c_141416"; DASH = "c_232325"; INSET = "c_0C0C0E"; CARPET = "c_29292B"
 ZFLOOR = .25

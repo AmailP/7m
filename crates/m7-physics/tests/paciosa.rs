@@ -1,22 +1,22 @@
-//! The saloon (`CarParams::paciosa()`): rest state, masses, the engine, the front geometry,
-//! the four-link rear axle's kinematics, springs, dampers and brakes at the wheel,
-//! performance against the published figures, braking, handling, power out of a slow
-//! corner, squat and axle wind-up, energy and the step cost. Every test prints its
-//! numbers (`-- --nocapture`); the bands are stated at each check, with the period figure
-//! beside them where one was found.
+//! The saloon (`assets/cars/paciosa/car.ron`): the file's worked-out figures, rest state,
+//! masses, the engine, the front geometry, the four-link rear axle's kinematics, springs,
+//! dampers and brakes at the wheel, performance against the published figures, braking,
+//! handling, power out of a slow corner, squat and axle wind-up, energy and the step cost.
+//! Every test prints its numbers (`-- --nocapture`); the bands are stated at each check,
+//! with the period figure beside them where one was found.
 //!
-//! Published figures (see the module header for their sources): kerb mass 1110 kg, top
-//! speed 173 km/h and 0-100 km/h 11.5 s (the maker's), 79 kW at 5000 rpm and 177 Nm at
-//! 3000 rpm, turning circle 10.6 m. No braking distance, standing quarter, weight
+//! Published figures (their sources are in the file's head and in `workings`): kerb mass
+//! 1130 kg, top speed 173 km/h and 0-100 km/h 11.5 s (the maker's), 79 kW at 5000 rpm and
+//! 177 Nm at 3000 rpm, turning circle 10.6 m. No braking distance, standing quarter, weight
 //! distribution, cornering, roll or ride figures were found: those checks are plausibility
 //! bands from the physics, set before the first run, and say so.
 
-use m7_physics::cars::paciosa as sa;
+use m7_physics::car_file::{self, Mass};
 use m7_physics::driveline::ShiftPhase;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::params::Suspension;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{Car, CarFile, CarParams, Controls};
 
 mod built;
 mod once;
@@ -26,10 +26,200 @@ use once::once;
 use par::par_map;
 
 const DT: f64 = 0.001;
-const WB: f64 = sa::WHEELBASE;
+const WB: f64 = workings::WHEELBASE;
+
+fn file() -> CarFile {
+    CarFile::of_the_repository("paciosa")
+}
+
+fn saloon() -> CarParams {
+    file().params()
+}
 
 fn car() -> Car {
-    Car::new(CarParams::paciosa())
+    Car::new(saloon())
+}
+
+/// Height of an axle's wheel centres at the design ride height [m].
+fn wheel_centre(p: &CarParams, axle: usize) -> f64 {
+    match axle {
+        0 => {
+            p.front
+                .double_wishbone()
+                .expect("double wishbones")
+                .wheel_centre
+                .y
+        }
+        _ => p.rear.four_link().expect("a four-link axle").wheel_centre.y,
+    }
+}
+
+/// The sprung masses of the file by what they are, in its order: label, mass [kg].
+fn sprung_masses(file: &CarFile) -> Vec<(String, f64)> {
+    let c = &file.physics.chassis;
+    let mut all: Vec<(String, f64)> = Vec::new();
+    for m in &c.masses {
+        let (label, kg) = match m {
+            Mass::Both(_, kg, label) | Mass::At(_, kg, label) | Mass::WithDriver(_, kg, label) => {
+                (label, *kg)
+            }
+            Mass::Driver => (
+                &c.driver.label,
+                c.driver
+                    .on
+                    .iter()
+                    .map(|(car_file::Load::Both(_, kg) | car_file::Load::At(_, kg))| kg)
+                    .sum(),
+            ),
+        };
+        match all.iter_mut().find(|(l, _)| l == label) {
+            Some((_, sum)) => *sum += kg,
+            None => all.push((label.clone(), kg)),
+        }
+    }
+    all
+}
+
+/// The figures of the file that are worked out from others, worked out again from the
+/// published dimensions and the parts' sizes (`workings`).
+#[test]
+fn the_files_figures_are_worked_out_again() {
+    use workings as w;
+    let file = file();
+    let (ph, p) = (&file.physics, file.params());
+    let set = file.tyre_set("radial").expect("the radials");
+    let (df, dr) = (
+        p.front.double_wishbone().unwrap(),
+        p.rear.four_link().unwrap(),
+    );
+    let node = |name: &str| {
+        ph.chassis
+            .nodes
+            .iter()
+            .find(|n| n.0 == name)
+            .unwrap_or_else(|| panic!("node {name}"))
+            .1
+    };
+    let coef = 0.20f64.to_degrees();
+    let (li, ra) = (node("LI"), node("RA"));
+    let mut rows = vec![
+        ("wheelbase", p.wheelbase, w::WHEELBASE),
+        ("track front", p.track_front, w::TRACK),
+        ("track rear", p.track_rear, w::TRACK),
+        ("roof height", node("RM").1, w::HEIGHT),
+        (
+            "front spring's top",
+            node("CT").2,
+            li.2 + w::FRONT_SPRING_LEVER * (df.lower_ball_joint.z - li.2),
+        ),
+        (
+            "front wheel centre height",
+            df.wheel_centre.y,
+            w::wheel_centre_front(),
+        ),
+        (
+            "rear wheel centre height",
+            dr.wheel_centre.y,
+            w::wheel_centre_rear(),
+        ),
+        (
+            "front wheel centre x",
+            df.wheel_centre.x,
+            w::WHEELBASE / 2.0,
+        ),
+        (
+            "rear wheel centre x",
+            dr.wheel_centre.x,
+            -w::WHEELBASE / 2.0,
+        ),
+        ("front wheel centre z", df.wheel_centre.z, w::TRACK / 2.0),
+        ("rear wheel centre z", dr.wheel_centre.z, w::TRACK / 2.0),
+        (
+            "front spring",
+            p.front_coilover.rate,
+            w::FRONT_SPRING * w::FRONT_SPRING_LEVER.powi(2),
+        ),
+        (
+            "front spring on its arm",
+            p.front_coilover.spring_rate(),
+            w::FRONT_SPRING,
+        ),
+        (
+            "rear spring lever",
+            p.rear_coilover.lever.unwrap(),
+            (node("SP").0 - ra.0) / (dr.lower_axle.x - ra.0),
+        ),
+        (
+            "rear spring on its arm",
+            p.rear_coilover.spring_rate(),
+            w::REAR_SPRING,
+        ),
+        ("front anti-roll bar", p.front_arb, w::front_arb_rate()),
+        (
+            "front brake",
+            p.brakes.front_max,
+            w::brake_hw::front_torque(),
+        ),
+        ("rear brake", p.brakes.rear_max, w::brake_hw::rear_torque()),
+        (
+            "handbrake",
+            p.brakes.handbrake_max,
+            m7_physics::driveline::handbrake_hw::drum_torque(
+                w::brake_hw::SHOE_FACTOR,
+                w::brake_hw::DRUM_RADIUS,
+            ),
+        ),
+        (
+            "drag area",
+            p.aero.cda,
+            w::DRAG_COEFFICIENT * w::frontal_area(),
+        ),
+        (
+            "rack per turn",
+            p.steering.rack_per_rad,
+            2.0 * p.steering.rack_travel / (4.0 * std::f64::consts::TAU),
+        ),
+        (
+            "rear wheel inertia",
+            p.driveline.wheel_inertia_rear,
+            0.72 + 0.5 * (0.004 * p.driveline.final_drive.powi(2) + 0.03),
+        ),
+    ];
+    for (tyre, bar) in [
+        (&set.front, w::PRESSURE_FRONT),
+        (&set.rear, w::PRESSURE_REAR),
+    ] {
+        rows.extend([
+            ("tyre radius", tyre.radius, w::TYRE_RADIUS),
+            ("tyre pressure", tyre.pressure().unwrap(), bar),
+            ("tyre radial rate", tyre.k_radial, w::k_radial(bar)),
+            (
+                "tyre cornering",
+                tyre.ky1,
+                coef / (2.0 * (1.0 / tyre.ky2).atan()).sin(),
+            ),
+            (
+                "tyre carcass, lateral",
+                tyre.carcass_ky,
+                coef * tyre.fz0 / 0.55,
+            ),
+            (
+                "tyre carcass, longitudinal",
+                tyre.carcass_kx,
+                tyre.kx * tyre.fz0 / 0.22,
+            ),
+        ]);
+    }
+    for (what, has, worked) in rows {
+        println!("  {what:<28} {has:.6}  worked out {worked:.6}");
+        assert!(
+            (has / worked - 1.0).abs() < 1e-12,
+            "{what}: the file has {has}, worked out {worked}"
+        );
+    }
+    // The unloaded radius from the size on the tyre is 294.6 mm; the file has 0.1 mm more.
+    let from_size = 13.0 * 0.0254 / 2.0 + 0.70 * w::TYRE_WIDTH;
+    assert!((w::TYRE_RADIUS - from_size).abs() < 0.00015, "{from_size}");
 }
 
 /// Roll (positive right side down) and pitch (positive nose up) of the body [rad].
@@ -103,19 +293,19 @@ fn rest_corner_weights_ride_height_and_frequencies() {
     let mr = 0.5 * (i.design_loads[2] + i.design_loads[3]);
     println!(
         "  mean corner loads front {mf:.0} N (set {:.0}), rear {mr:.0} N (set {:.0})",
-        sa::FRONT_CORNER_LOAD,
-        sa::REAR_CORNER_LOAD
+        workings::FRONT_CORNER_LOAD,
+        workings::REAR_CORNER_LOAD
     );
     assert!(
-        (mf / sa::FRONT_CORNER_LOAD - 1.0).abs() < 0.02
-            && (mr / sa::REAR_CORNER_LOAD - 1.0).abs() < 0.02
+        (mf / workings::FRONT_CORNER_LOAD - 1.0).abs() < 0.02
+            && (mr / workings::REAR_CORNER_LOAD - 1.0).abs() < 0.02
     );
     for w in [0, 2] {
         let y = car.wheel_pose(w).translation.vector.y;
         println!(
             "  wheel {w}: centre {:.1} mm, tyre deflection {:.1} mm",
             1e3 * y,
-            1e3 * (sa::TYRE_RADIUS - y)
+            1e3 * (workings::TYRE_RADIUS - y)
         );
     }
     let oy = car.chassis_pose().translation.vector.y;
@@ -141,7 +331,7 @@ fn rest_corner_weights_ride_height_and_frequencies() {
     // distribution found: plausibility band 52-57 % front (front-engined rear-drive
     // saloons of the time with a six or a large four, with the driver).
     assert!(
-        (i.total_mass / (sa::KERB_MASS + sa::DRIVER) - 1.0).abs() < 0.01,
+        (i.total_mass / (workings::KERB_MASS + workings::DRIVER) - 1.0).abs() < 0.01,
         "{}",
         i.total_mass
     );
@@ -222,31 +412,48 @@ fn mass_items_within_independent_bounds() {
             "steel bumpers of the time, front and rear, with mounts",
         ),
     ];
+    // What is not an item: the shell's share and the remainder.
+    let (spread, items): (Vec<_>, Vec<_>) = sprung_masses(&file())
+        .into_iter()
+        .partition(|(label, _)| label.starts_with("body shell") || label.starts_with("remainder"));
+    let [(_, shell), (_, remainder)] = spread[..] else {
+        panic!("{spread:?}")
+    };
     println!("item, kg, band, basis:");
     for &(name, lo, hi, basis) in bands {
-        let it = sa::MASS_ITEMS
+        let (label, kg) = items
             .iter()
-            .find(|it| it.label.contains(name))
+            .find(|(label, _)| label.contains(name))
             .unwrap_or_else(|| panic!("no item {name}"));
-        println!("  {:<70} {:5.1}  {lo:.0}-{hi:.0}  {basis}", it.label, it.kg);
-        assert!((lo..=hi).contains(&it.kg), "{name}: {}", it.kg);
+        println!("  {label:<70} {kg:5.1}  {lo:.0}-{hi:.0}  {basis}");
+        assert!((lo..=hi).contains(kg), "{name}: {kg}");
     }
-    let items: f64 = sa::MASS_ITEMS.iter().map(|it| it.kg).sum();
-    let steel = sa::structure_mass(&sa::frame(), &sa::frame_params());
-    let rest = sa::remainder();
+    let items: f64 = items.iter().map(|(_, kg)| kg).sum();
+    let car = car();
+    let (p, i) = (car.params(), car.info());
+    let steel = i.frame_tube_mass + i.frame_panel_mass;
+    let unsprung = p.front.unsprung_mass() + p.rear.unsprung_mass();
+    let rest = workings::KERB_MASS + workings::DRIVER - items - workings::BODY_IN_WHITE - unsprung;
     println!(
         "items {items:.0} kg (with the driver), body in white {:.0} kg (of it the beam model's steel {steel:.0}), unsprung {:.0} kg; remainder to the published kerb mass {rest:.1} kg",
-        sa::BODY_IN_WHITE,
-        2.0 * sa::FRONT_CORNER_MASS + sa::REAR_AXLE_MASS
+        workings::BODY_IN_WHITE,
+        unsprung
     );
+    // The file's shell masses are the body in white less the beam model's steel, and its
+    // remainder is the one worked out here.
+    assert!(
+        (shell + steel - workings::BODY_IN_WHITE).abs() < 1e-6,
+        "{shell} {steel}"
+    );
+    assert!((remainder - rest).abs() < 1e-6, "{remainder} {rest}");
     // The itemisation finds most of the car: the remainder within ±5 % of the kerb mass.
-    assert!(rest.abs() < 0.05 * sa::KERB_MASS, "{rest}");
-    assert!(steel < sa::BODY_IN_WHITE);
+    assert!(rest.abs() < 0.05 * workings::KERB_MASS, "{rest}");
+    assert!(steel < workings::BODY_IN_WHITE);
 }
 
 #[test]
 fn engine_from_published_figures() {
-    let e = sa::engine();
+    let e = saloon().engine;
     let mut best = (0.0, 0.0);
     let mut tq = (0.0, 0.0);
     println!("rpm  torque Nm  power kW (PS)");
@@ -266,7 +473,7 @@ fn engine_from_published_figures() {
         }
     }
     let bmep = tq.0 * 4.0 * std::f64::consts::PI
-        / (6.0 * std::f64::consts::PI / 4.0 * sa::BORE * sa::BORE * sa::STROKE);
+        / (6.0 * std::f64::consts::PI / 4.0 * workings::BORE * workings::BORE * workings::STROKE);
     println!(
         "peak power {:.1} kW ({:.0} PS) at {:.0} rpm, peak torque {:.1} Nm at {:.0} rpm (BMEP {:.1} bar); limit {:.0} rpm (mean piston speed {:.1} m/s); {} cylinders firing at {:?} deg",
         best.0,
@@ -276,17 +483,19 @@ fn engine_from_published_figures() {
         tq.1,
         bmep / 1e5,
         e.limiter_rpm,
-        2.0 * sa::STROKE * e.limiter_rpm / 60.0,
+        2.0 * workings::STROKE * e.limiter_rpm / 60.0,
         e.cylinders,
         e.firing_deg
     );
     // Published 79 kW (108 PS) at 5000 rpm and 177 Nm at 3000 rpm: within 2 % and 300 rpm.
     assert!(
-        (best.0 / sa::POWER_KW - 1.0).abs() < 0.02 && (best.1 - sa::POWER_RPM).abs() <= 300.0,
+        (best.0 / workings::POWER_KW - 1.0).abs() < 0.02
+            && (best.1 - workings::POWER_RPM).abs() <= 300.0,
         "{best:?}"
     );
     assert!(
-        (tq.0 / sa::TORQUE_NM - 1.0).abs() < 0.02 && (tq.1 - sa::TORQUE_RPM).abs() <= 300.0,
+        (tq.0 / workings::TORQUE_NM - 1.0).abs() < 0.02
+            && (tq.1 - workings::TORQUE_RPM).abs() <= 300.0,
         "{tq:?}"
     );
     // Six cylinders firing evenly every 120 degrees over the 720-degree cycle.
@@ -358,7 +567,7 @@ fn front_double_wishbone_geometry() {
     let caster = (-a.x).atan2(a.y).to_degrees();
     let pose = poses(&car, [0.0; 4])[1];
     let wc = pose.translation.vector;
-    let r = sa::wheel_centre_front();
+    let r = wheel_centre(car.params(), 0);
     let c = contact(&pose, r);
     let at = |y: f64| d.lower_ball_joint + a * ((y - d.lower_ball_joint.y) / a.y);
     let scrub = c.z - at(0.0).z;
@@ -394,7 +603,7 @@ fn front_double_wishbone_geometry() {
         100.0 * anti_dive,
         br
     );
-    // Both axes level (estimate, see the module): no anti-dive, no pro-dive.
+    // Both axes level (estimate, see the file): no anti-dive, no pro-dive.
     assert!(anti_dive.abs() < 0.05, "{anti_dive}");
     println!(
         "front, heave: travel mm, camber deg, toe-in deg, half-track change mm, roll centre mm"
@@ -469,7 +678,7 @@ fn four_link_axle_kinematic_curves() {
     };
     let node = |n: &str| car.frame_nodes()[car.frame_model().def.index(n)].coords;
     let (ra, ua) = (node("RA_r"), node("UA_r"));
-    let r = sa::wheel_centre_rear();
+    let r = wheel_centre(car.params(), 1);
     let wc0 = fl.wheel_centre;
     let h_cg = i.cg.y;
     // ---- What the geometry says (design position) ----
@@ -543,7 +752,7 @@ fn four_link_axle_kinematic_curves() {
         let (rel, p) = axle_at(&car, -s, s);
         let fwd = rel.rotation * Vector3::x();
         let yaw = fwd.z.atan2(fwd.x);
-        let roll = (2.0 * s / sa::TRACK_REAR).atan();
+        let roll = (2.0 * s / workings::TRACK).atan();
         let centre = rel * Point3::from(Vector3::new(wc0.x, wc0.y, 0.0));
         println!(
             "  {:+4.0}  {:+6.3}  {:+6.3}  {:+6.2}",
@@ -556,7 +765,7 @@ fn four_link_axle_kinematic_curves() {
         let _ = p;
     }
     let rows = kin_curve(&car, 1, true, r);
-    let rc_roll = rows[4].5 * sa::TRACK_REAR / 2.0;
+    let rc_roll = rows[4].5 * workings::TRACK / 2.0;
     let (ra1, ya1) = steer[5];
     let (ra0, ya0) = steer[3];
     let roll_steer = (ya1 - ya0) / (ra1 - ra0);
@@ -649,7 +858,7 @@ fn hand_roll_for(car: &Car, load: Load, front_share: Option<f64>) -> HandRoll {
     let Suspension::FourLink(fl) = &p.rear.suspension else {
         panic!()
     };
-    let t = [sa::TRACK_FRONT, sa::TRACK_REAR];
+    let t = [p.track_front, p.track_rear];
     let ts = 2.0 * fl.lower_axle.z;
     let springs = [
         i.wheel_rate[0] * t[0] * t[0] / 2.0,
@@ -658,8 +867,8 @@ fn hand_roll_for(car: &Car, load: Load, front_share: Option<f64>) -> HandRoll {
     let bar = p.front_arb * t[0] * t[0];
     let k = [springs[0] + bar, springs[1]];
     let rc = [
-        kin_curve(car, 0, false, sa::wheel_centre_front())[4].4,
-        kin_curve(car, 1, true, sa::wheel_centre_rear())[4].5 * t[1] / 2.0,
+        kin_curve(car, 0, false, wheel_centre(p, 0))[4].4,
+        kin_curve(car, 1, true, wheel_centre(p, 1))[4].5 * t[1] / 2.0,
     ];
     let share_f = (WB / 2.0 + i.sprung_cg.x) / WB;
     let h_axis = rc[0] * share_f + rc[1] * (1.0 - share_f);
@@ -677,8 +886,8 @@ fn hand_roll_for(car: &Car, load: Load, front_share: Option<f64>) -> HandRoll {
         ms
     };
     let fy_s = [f_s * force_f, f_s * (1.0 - force_f)];
-    let mu = [2.0 * sa::FRONT_CORNER_MASS, sa::REAR_AXLE_MASS];
-    let hu = [sa::wheel_centre_front(), sa::wheel_centre_rear()];
+    let mu = [p.front.unsprung_mass(), p.rear.unsprung_mass()];
+    let hu = [wheel_centre(p, 0), wheel_centre(p, 1)];
     let mut gg = [0.0; 2];
     let mut c = [0.0; 2];
     let mut k_eff = [0.0; 2];
@@ -730,7 +939,7 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
         ((rel * Point3::from(fl.damper_body)).coords - dt).norm() - (fl.damper_body - dt).norm();
     let mr_dr = mr_dr.abs() / 0.001;
     let mr = [i.motion_ratio[0], mr_dr];
-    let unsprung = [sa::FRONT_CORNER_MASS, sa::REAR_AXLE_MASS / 2.0];
+    let unsprung = [p.front.unsprung_mass() / 2.0, p.rear.unsprung_mass() / 2.0];
     let mut zeta = Vec::new();
     for (axle, name) in ["front", "rear"].iter().enumerate() {
         let co = if axle == 0 {
@@ -749,7 +958,7 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
         println!(
             "{name}: unit rate {:.1} kN/m (spring {:.1} kN/m on its arm), motion ratio {:.3}, wheel rate {:.1} kN/m, with the tyre {:.1}; sprung corner {m:.0} kg: ride {:.2} Hz ({:.2} with the tyre); damper motion ratio {:.3}, damping bump {zb:.2} rebound {zr:.2} of critical",
             co.rate / 1e3,
-            if axle == 0 { sa::FRONT_SPRING } else { sa::REAR_SPRING } / 1e3,
+            co.spring_rate() / 1e3,
             i.motion_ratio[2 * axle],
             kw / 1e3,
             k / 1e3,
@@ -766,7 +975,7 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
         h.springs[0] * deg,
         h.bar * deg,
         p.front_arb / 1e3,
-        1e3 * sa::FRONT_BAR,
+        1e3 * workings::FRONT_BAR,
         h.springs[1] * deg,
         1e3 * 2.0 * fl.lower_axle.z,
         h.k_eff[0] * deg,
@@ -786,8 +995,8 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
         h.phi.to_degrees(),
         h.simple.to_degrees(),
         left_behind.phi.to_degrees(),
-        h.d[0] / sa::TRACK_FRONT,
-        h.d[1] / sa::TRACK_REAR,
+        h.d[0] / workings::TRACK,
+        h.d[1] / workings::TRACK,
         100.0 * h.d[0] / (h.d[0] + h.d[1])
     );
     // Brakes from the hardware.
@@ -797,7 +1006,7 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
     let ideal = (WB / 2.0 + i.cg.x + i.cg.y * acc) / WB;
     println!(
         "brakes at {:.0} bar: front {pf:.0} Nm, rear {pr:.0} Nm per wheel; {:.1} % front (ideal at 0.8 g {:.1} %, at 1.0 g {:.1} %)",
-        sa::brake_hw::LINE_PRESSURE / 1e5,
+        workings::brake_hw::LINE_PRESSURE / 1e5,
         100.0 * share,
         100.0 * (WB / 2.0 + i.cg.x + i.cg.y * 0.8) / WB,
         100.0 * ideal
@@ -860,7 +1069,7 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
 fn quasi_static_roll_under_a_lateral_force() {
     let h = hand_roll_for(&car(), Load::Probe, None);
     for (rigid, brake) in [(false, 1.0), (true, 1.0), (true, 0.0)] {
-        let mut p = CarParams::paciosa();
+        let mut p = saloon();
         if rigid {
             p.n_flex = 0;
         }
@@ -889,13 +1098,11 @@ fn quasi_static_roll_under_a_lateral_force() {
             0.5 * ((tl.wheels[2 * ax + 1].fz - t0.wheels[2 * ax + 1].fz)
                 - (tl.wheels[2 * ax].fz - t0.wheels[2 * ax].fz))
                 .abs()
-                * [sa::TRACK_FRONT, sa::TRACK_REAR][ax]
+                * workings::TRACK
                 / a
         });
         let susp = [0, 1].map(|ax| {
-            (tl.wheels[2 * ax + 1].travel - tl.wheels[2 * ax].travel).abs()
-                / [sa::TRACK_FRONT, sa::TRACK_REAR][ax]
-                / a
+            (tl.wheels[2 * ax + 1].travel - tl.wheels[2 * ax].travel).abs() / workings::TRACK / a
         });
         println!(
             "{} frame, {}, 0.3 g at rest: roll {:.2} deg/g (by hand {:.2}); transfer as moments front {:.0}, rear {:.0} Nm per g (by hand {:.0}, {:.0}); {:.0} % front (by hand {:.0} %); suspension roll front {:.2}, rear {:.2} deg/g",
@@ -923,7 +1130,7 @@ fn quasi_static_roll_under_a_lateral_force() {
         let fx: [f64; 4] = std::array::from_fn(|w| tl.wheels[w].fx);
         let i = car.info().clone();
         let rc_roll_front =
-            kin_curve(&car, 0, true, sa::wheel_centre_front())[4].5 * sa::TRACK_FRONT / 2.0;
+            kin_curve(&car, 0, true, wheel_centre(car.params(), 0))[4].5 * workings::TRACK / 2.0;
         println!(
             "  front roll centre from the contact path in roll {:.0} mm (in heave {:.0})",
             1e3 * rc_roll_front,
@@ -1035,7 +1242,7 @@ fn roll_and_transfer_in_steady_cornering() {
         roll += roll_pitch(&car).0.abs() / n as f64;
     }
     assert_eq!(car.fault(), None);
-    let t = [sa::TRACK_FRONT, sa::TRACK_REAR];
+    let t = [p.track_front, p.track_rear];
     let d = [0, 1].map(|ax| {
         0.5 * ((fz[2 * ax + 1] - t0.wheels[2 * ax + 1].fz) - (fz[2 * ax] - t0.wheels[2 * ax].fz))
             .abs()
@@ -1044,8 +1251,8 @@ fn roll_and_transfer_in_steady_cornering() {
     });
     let susp = [0, 1].map(|ax| (travel[2 * ax + 1] - travel[2 * ax]).abs() / t[ax] / a);
     let side = [0, 1].map(|ax| (fy[2 * ax] + fy[2 * ax + 1]).abs() / a);
-    let mu = [2.0 * sa::FRONT_CORNER_MASS, sa::REAR_AXLE_MASS];
-    let hu = [sa::wheel_centre_front(), sa::wheel_centre_rear()];
+    let mu = [p.front.unsprung_mass(), p.rear.unsprung_mass()];
+    let hu = [wheel_centre(&p, 0), wheel_centre(&p, 1)];
     // (Without a term for the axle's load times the tyres' lateral
     // deflection: the model puts each tyre's forces at the contact point under the wheel,
     // the carcass deflection being a state of the force, not a shift of the patch. With
@@ -1249,20 +1456,20 @@ fn acceleration_top_speed_and_gears() {
     };
     println!(
         "0-100 km/h {t100:.1} s against the maker's {:.1} s{}",
-        sa::ZERO_100,
-        miss(t100, sa::ZERO_100, 0.10)
+        workings::ZERO_100,
+        miss(t100, workings::ZERO_100, 0.10)
     );
     println!(
         "top speed {:.1} km/h against the maker's {:.0} km/h{}",
         best.0,
-        sa::TOP_SPEED_KMH,
-        miss(best.0, sa::TOP_SPEED_KMH, 0.05)
+        workings::TOP_SPEED_KMH,
+        miss(best.0, workings::TOP_SPEED_KMH, 0.05)
     );
     println!("standing quarter mile {t400:.1} s at {v400:.0} km/h (no published figure found)");
     // What the maker's top speed would need with the model's power at the wheels: the
     // drag area (drag power ∝ v³; rolling resistance and the torque curve's slope left out).
-    let need = p.aero.cda * (best.0 / sa::TOP_SPEED_KMH).powi(3);
-    println!("the maker's top speed would need a drag area of about {need:.2} m² (Cd {:.2} on {:.2} m²) against the estimate's {:.2}", need / sa::frontal_area(), sa::frontal_area(), p.aero.cda);
+    let need = p.aero.cda * (best.0 / workings::TOP_SPEED_KMH).powi(3);
+    println!("the maker's top speed would need a drag area of about {need:.2} m² (Cd {:.2} on {:.2} m²) against the estimate's {:.2}", need / workings::frontal_area(), workings::frontal_area(), p.aero.cda);
     // Regression bands round the model's results (set from the physics, the period figures
     // beside them): 0-100 km/h 10.0-12.5 s (maker 11.5 s); top speed 165-190 km/h (maker 173
     // km/h); quarter mile 16.5-19.0 s.
@@ -1432,7 +1639,7 @@ fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
 
 #[test]
 fn steady_state_cornering_on_a_constant_radius() {
-    let (pts, ay_max) = on_40m(&CarParams::paciosa());
+    let (pts, ay_max) = on_40m(&saloon());
     println!(
         "40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, loads FL FR RL RR N"
     );
@@ -1591,7 +1798,7 @@ fn lift_run(
 /// dab of brake: yaw rate against the speed-matched reference.
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit) = on_40m(&CarParams::paciosa());
+    let (_, limit) = on_40m(&saloon());
     println!("limit on the 40 m circle {limit:.3} g");
     // (Each lift-off with its reference in its own thread: the runs are independent.
     // `Car` is not `Clone`: the steady state is driven again for each run, deterministic,
@@ -1852,8 +2059,8 @@ fn squat_and_axle_windup_under_power_and_braking() {
         // The propeller shaft's torque from the rear wheels' drive forces through the final
         // drive (at the loaded radius; the half shafts' and wheels' spin-up left out).
         if i >= 900 && idle(&car) {
-            sum_tp += (tl.wheels[2].fx + tl.wheels[3].fx) * sa::wheel_centre_rear()
-                / p.driveline.final_drive;
+            sum_tp +=
+                (tl.wheels[2].fx + tl.wheels[3].fx) * wheel_centre(&p, 1) / p.driveline.final_drive;
             sum_pitch += pitch - p0;
             sum_g += tl.long_g;
             sum_d += (tl.wheels[2].fz - tl.wheels[3].fz) - rest_d;
@@ -1899,7 +2106,7 @@ fn squat_and_axle_windup_under_power_and_braking() {
     let drop = (1.0 - anti_squat) * 0.5 * dw / i.wheel_rate[1] + 0.5 * dw / kt[1];
     let pitch_hand = (rise + drop) / WB;
     let h = hand_roll(&car);
-    let dfz_hand = 2.0 * tp * h.k_eff[0] / (h.k_eff[0] + h.k_eff[1]) / sa::TRACK_REAR;
+    let dfz_hand = 2.0 * tp * h.k_eff[0] / (h.k_eff[0] + h.k_eff[1]) / workings::TRACK;
     println!(
         "  steady over 0.9-1.5 s: {g_long:.2} g, body pitch {:+.2} deg (by hand {:+.2}); shaft torque {tp:.0} Nm, rear loads left minus right {dfz:+.0} N from rest (by hand {dfz_hand:+.0})",
         pitch.to_degrees(),
@@ -1970,7 +2177,7 @@ fn steering_sign_and_turning_circle() {
     let r = car.telemetry().yaw_rate;
     println!("steer +0.3 for 2 s at 8 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
     assert!(r < -0.05 && dz > 1.0);
-    let car = Car::new(CarParams::paciosa());
+    let car = Car::new(saloon());
     let p = car.params();
     let rack = p.steering.rack_travel * p.steering.rack_per_rad.signum();
     let lock = car.wheel_poses_at([0.0; 4], rack).expect("full lock pose");
@@ -1980,18 +2187,21 @@ fn steering_sign_and_turning_circle() {
     };
     let (sl, sr) = (steer(&lock[0]), steer(&lock[1]));
     let outer = sl.abs().min(sr.abs()).to_radians();
-    let circle = 2.0 * (WB / outer.sin() + 0.5 * sa::TYRE_WIDTH);
+    let circle = 2.0 * (WB / outer.sin() + 0.5 * workings::TYRE_WIDTH);
     let turns =
         2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs() / std::f64::consts::TAU;
     println!("full lock: road wheels {sl:+.1} / {sr:+.1} deg, turning circle {circle:.2} m (published 10.6 m), {turns:.2} turns lock to lock");
     // Within 5 % (the rack travel was set from it: a consistency check).
-    assert!((circle / sa::TURNING_CIRCLE - 1.0).abs() < 0.05, "{circle}");
+    assert!(
+        (circle / workings::TURNING_CIRCLE - 1.0).abs() < 0.05,
+        "{circle}"
+    );
 }
 
 /// No damping or friction anywhere it can be switched off, in free fall, spinning so the
 /// axle moves in heave and roll; the body rigid or flexing (its modes undamped).
 fn conservative(flex: bool) -> Car {
-    let mut p = CarParams::paciosa();
+    let mut p = saloon();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -2081,7 +2291,11 @@ fn step_cost_against_the_other_cars() {
             ..Default::default()
         };
         // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
+        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() {
+            20_000
+        } else {
+            2_000
+        };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
             car.step(DT, &c);
@@ -2089,10 +2303,11 @@ fn step_cost_against_the_other_cars() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let scheggia = run(Car::new(CarParams::scheggia()));
-    let camoscio = run(Car::new(CarParams::camoscio()));
-    let piera = run(Car::new(CarParams::piera()));
-    let peperina = run(Car::new(CarParams::peperina()));
+    let other = |key: &str| Car::new(CarFile::of_the_repository(key).params());
+    let scheggia = run(other("scheggia"));
+    let camoscio = run(other("camoscio"));
+    let piera = run(other("piera"));
+    let peperina = run(other("peperina"));
     let this = run(car());
     println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
@@ -2121,8 +2336,12 @@ fn rough_driving_stays_finite() {
 /// The tyre's force curves at half, nominal and twice the nominal load.
 #[test]
 fn tyre_curves() {
-    let t = sa::tyre(sa::PRESSURE_FRONT);
-    println!("185/70 R13 at {:.1} bar: radial rate {:.0} kN/m ({:.0} at {:.1} bar), rolling resistance {:.4}", sa::PRESSURE_FRONT, t.k_radial / 1e3, sa::k_radial(sa::PRESSURE_REAR) / 1e3, sa::PRESSURE_REAR, t.rolling_resistance);
+    let p = saloon();
+    let (t, bar) = (
+        &p.tyre_front,
+        [&p.tyre_front, &p.tyre_rear].map(|t| t.pressure().unwrap()),
+    );
+    println!("185/70 R13 at {:.1} bar: radial rate {:.0} kN/m ({:.0} at {:.1} bar), rolling resistance {:.4}", bar[0], t.k_radial / 1e3, p.tyre_rear.k_radial / 1e3, bar[1], t.rolling_resistance);
     let mut peaks = Vec::new();
     for r in [0.5, 1.0, 2.0] {
         let fz = r * t.fz0;
@@ -2142,4 +2361,113 @@ fn tyre_curves() {
         "{peaks:?}"
     );
     assert!((8.0..12.0).contains(&peaks[1].0), "{peaks:?}");
+}
+
+/// Published figures and the sizes the file's figures were worked out from. Kinds of
+/// source as in the file's head.
+mod workings {
+    use m7_physics::springs;
+
+    /// Wheelbase, track (front and rear alike), width and height [m] (database, reference).
+    pub const WHEELBASE: f64 = 2.579;
+    pub const TRACK: f64 = 1.422;
+    const WIDTH: f64 = 1.700;
+    pub const HEIGHT: f64 = 1.362;
+    /// Kerb mass, four-door, full tank, no driver [kg] (database; the definition assumed)
+    /// and the driver [kg], counted once (as a mass, not in the kerb mass).
+    pub const KERB_MASS: f64 = 1130.0;
+    pub const DRIVER: f64 = 75.0;
+    /// Body in white [kg]: assumed, the middle of the 250-310 kg usual for a four-door
+    /// steel saloon of this size and period.
+    pub const BODY_IN_WHITE: f64 = 280.0;
+
+    /// The maker's top speed and 0-100 km/h, the turning circle (database).
+    pub const TOP_SPEED_KMH: f64 = 173.0;
+    pub const ZERO_100: f64 = 11.5;
+    pub const TURNING_CIRCLE: f64 = 10.6;
+    /// Published engine figures (database): 79 kW (108 PS) at 5000 rpm, 177 Nm at 3000 rpm.
+    pub const POWER_KW: f64 = 79.4;
+    pub const POWER_RPM: f64 = 5000.0;
+    pub const TORQUE_NM: f64 = 177.0;
+    pub const TORQUE_RPM: f64 = 3000.0;
+    /// Bore and stroke [m] (reference).
+    pub const BORE: f64 = 0.0900;
+    pub const STROKE: f64 = 0.06014;
+
+    /// 185/70 R13: unloaded radius (13 × 25.4 / 2 + 0.70 × 185 = 294.6 mm, taken as 294.7),
+    /// section width [m].
+    pub const TYRE_RADIUS: f64 = 0.2947;
+    pub const TYRE_WIDTH: f64 = 0.185;
+    /// Inflation pressures [bar] (assumed: usual placard values of the time for this size
+    /// on a car of this weight).
+    pub const PRESSURE_FRONT: f64 = 1.8;
+    pub const PRESSURE_REAR: f64 = 2.0;
+    /// Radial rate at a pressure [N/m]: in proportion to the pressure and to √(width ×
+    /// outside diameter), from a 145/80 R13 radial at 1.8 bar, whose 2260 N corner load
+    /// takes it from 281.1 mm unloaded to 262 mm loaded (secondary source, unverified).
+    pub fn k_radial(bar: f64) -> f64 {
+        let size = TYRE_WIDTH * 2.0 * TYRE_RADIUS / (0.145 * 2.0 * 0.2811);
+        2260.0 / (0.2811 - 0.262) * bar / 1.8 * size.sqrt()
+    }
+
+    /// Mean static corner loads with the driver [N], from the file's masses. They set the
+    /// design wheel-centre heights: the unloaded radius less the tyre's deflection.
+    pub const FRONT_CORNER_LOAD: f64 = 3269.0;
+    pub const REAR_CORNER_LOAD: f64 = 2642.0;
+    pub fn wheel_centre_front() -> f64 {
+        TYRE_RADIUS - FRONT_CORNER_LOAD / k_radial(PRESSURE_FRONT)
+    }
+    pub fn wheel_centre_rear() -> f64 {
+        TYRE_RADIUS - REAR_CORNER_LOAD / k_radial(PRESSURE_REAR)
+    }
+
+    /// Front coil spring [N/m]: 275 lb/in (parts; weak), seated 0.20 m out along the lower
+    /// arm's 0.326 m (estimate).
+    pub const FRONT_SPRING: f64 = 275.0 * 175.127;
+    pub const FRONT_SPRING_LEVER: f64 = 0.200 / 0.326;
+    /// Rear coil spring [N/m]: assumed, sized for about 1.3 Hz at the rear.
+    pub const REAR_SPRING: f64 = 25_000.0;
+    /// Front anti-roll bar [m]: 18 mm (parts: the bar's bushes); 0.95 m active, levers
+    /// 0.22 m, drop links at 0.80 of the wheel's travel (estimate).
+    pub const FRONT_BAR: f64 = 0.018;
+    pub fn front_arb_rate() -> f64 {
+        springs::bar_rate(FRONT_BAR, 0.95) * (0.80f64 / 0.22).powi(2)
+    }
+
+    /// Drag coefficient (estimate: three-box saloons of the time measured 0.42-0.48) and
+    /// frontal area [m²], 0.81 of width × height (estimate).
+    pub const DRAG_COEFFICIENT: f64 = 0.45;
+    pub fn frontal_area() -> f64 {
+        0.81 * WIDTH * HEIGHT
+    }
+
+    /// Brake hardware: front disc 247.5 mm and rear drum 228.6 mm (reference); the rest
+    /// assumed.
+    pub mod brake_hw {
+        /// Line pressure at full pedal with the vacuum servo [Pa] (assumed).
+        pub const LINE_PRESSURE: f64 = 100.0e5;
+        /// Front disc, pads 45 mm high, two 54 mm pistons [m] (pads and pistons assumed).
+        const DISC_RADIUS: f64 = 0.12375;
+        const PAD_HEIGHT: f64 = 0.045;
+        const FRONT_PISTON: f64 = 0.054;
+        /// Rear drum (9 in), 3/4 in wheel cylinder [m] (cylinder assumed).
+        pub const DRUM_RADIUS: f64 = 0.1143;
+        const WHEEL_CYLINDER: f64 = 0.01905;
+        /// Lining friction and the leading-trailing drum's shoe factor at it (assumed).
+        const MU: f64 = 0.38;
+        pub const SHOE_FACTOR: f64 = 2.0;
+
+        fn area(d: f64) -> f64 {
+            std::f64::consts::PI / 4.0 * d * d
+        }
+        /// Front brake torque per wheel at full pedal [Nm]: two pistons pressing two pads,
+        /// 2 μ p A r_eff.
+        pub fn front_torque() -> f64 {
+            2.0 * MU * LINE_PRESSURE * area(FRONT_PISTON) * (DISC_RADIUS - PAD_HEIGHT / 2.0)
+        }
+        /// Rear brake torque per wheel at full pedal [Nm]: shoe factor × p A × r.
+        pub fn rear_torque() -> f64 {
+            SHOE_FACTOR * LINE_PRESSURE * area(WHEEL_CYLINDER) * DRUM_RADIUS
+        }
+    }
 }

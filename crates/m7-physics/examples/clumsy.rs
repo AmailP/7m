@@ -1,15 +1,14 @@
 //! Clumsy-human scenario grid (tests/common/clumsy.rs).
-//! Run: `cargo run -p m7-physics --release --example clumsy [-- "knob=v,..."]`
+//! Run: `CAR=<name> cargo run -p m7-physics --release --example clumsy [-- "knob=v,..."]`
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use common::clumsy::*;
-use m7_physics::CarParams;
 use std::time::Instant;
 
 fn main() {
     let spec = std::env::args().nth(1).unwrap_or_default();
-    let p = common::knobs::apply(&CarParams::scheggia(), &spec);
+    let p = common::knobs::apply(&common::the_car(), &spec);
     let t = Instant::now();
     let g = grid(&p);
     println!("== {spec} ==");

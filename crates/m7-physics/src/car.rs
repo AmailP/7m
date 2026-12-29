@@ -3,11 +3,12 @@
 
 use crate::axle::{side_name, Attach, StrutBuilt, UnitLaw};
 use crate::chassis::{quat_derivative, FlexTable, NodeSet, MAX_FLEX, MAX_PICKUPS};
-use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Gearbox, RotInput};
+use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Gearbox, LowRange, RotInput, TransferPlace};
 use crate::engine::RPM_TO_RADS;
 use crate::frame::{FrameModel, Tube};
 use crate::integrate::rk4_step;
-use crate::params::CarParams;
+use crate::knuckle::{KnuckleMotion, KnucklePair};
+use crate::params::{CarParams, CoilOver};
 use crate::suspension::{
     assembly_dynamics, static_spring_forces, AssemblyDef, ChassisEnds, ChassisMotion, Kinematics, Pose, MAX_COORDS,
 };
@@ -24,7 +25,7 @@ use nalgebra::{
 /// Most unsprung assemblies a car can have (one per wheel).
 pub const MAX_ASM: usize = 4;
 /// Most spring/damper units a car can have.
-const MAX_SPRINGS: usize = 8;
+const MAX_SPRINGS: usize = 12;
 
 // ---- State layout ----------------------------------------------------------------------
 const P: usize = 0; // sprung CG position, world (3)
@@ -77,7 +78,8 @@ pub struct WheelTelemetry {
     pub alpha: f64,
     /// Camber [rad], negative = top leaning inboard.
     pub camber: f64,
-    /// Wheel travel from design ride height [m], positive = bump.
+    /// Wheel travel from design ride height [m], positive = bump (on an axle with steering
+    /// knuckles that of the axle's end: where the wheel's centre stands straight ahead).
     pub travel: f64,
     /// Spin speed [rad/s], positive rolling forward.
     pub spin_speed: f64,
@@ -114,10 +116,14 @@ pub struct Telemetry {
     /// Yaw rate about chassis Y [rad/s], positive turning left.
     pub yaw_rate: f64,
     pub wheels: [WheelTelemetry; 4],
-    /// Steering-wheel torque from the tie-rod forces [Nm].
+    /// Steering-wheel torque from the tie-rod forces [Nm]: in the driver's hands, after the
+    /// power assistance if the car has it (`Steering::assist`).
     pub rack_torque: f64,
-    /// Rack displacement [m].
+    /// Rack displacement [m] (with steering knuckles: the drop arm's ball along its arc).
     pub rack: f64,
+    /// How far past the knuckles' stops the driver asks the rack to go [m], signed as `rack`: 0
+    /// between the stops and on a car without them. The steering wheel of a real car is stopped there.
+    pub rack_past_stop: f64,
     /// Modal amplitudes (first `n_modes` valid).
     pub modal: [f64; MAX_FLEX],
     pub n_modes: usize,
@@ -510,6 +516,8 @@ struct Model {
     twist_coef: [f64; MAX_FLEX],
     /// A twist-beam axle: its two halves are solved together (`crate::twist`).
     twist: Option<TwistPair>,
+    /// Steering knuckles of the front and rear axle, on a rigid axle that has them.
+    knuckles: [Option<KnucklePair>; 2],
 }
 
 /// One wheel on soil at the start of a step.
@@ -839,6 +847,25 @@ impl Model {
         (kins, ends, ppos, pvel)
     }
 
+    /// The steering knuckles of each axle that has them, with its assembly as in `kins` and
+    /// the pickups as in `ppos`, `pvel`. Err (the assembly's name) where a rod does not reach.
+    fn knuckles(
+        &self,
+        kins: &[Kinematics; MAX_ASM],
+        ppos: &[Vector3<f64>; MAX_PICKUPS],
+        pvel: &[Vector3<f64>; MAX_PICKUPS],
+        rack: (f64, f64),
+    ) -> Result<[Option<KnuckleMotion>; 2], &'static str> {
+        let mut out = [None; 2];
+        for (o, pair) in out.iter_mut().zip(&self.knuckles) {
+            if let Some(n) = pair {
+                let m = n.motion(&kins[n.asm], ppos[n.pickup], pvel[n.pickup], rack);
+                *o = Some(m.ok_or(self.asm_names[n.asm])?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Whether assembly `a` is a half of the twist-beam axle.
     fn twist_half(&self, a: usize) -> bool {
         self.twist.as_ref().is_some_and(|t| t.asm.contains(&a))
@@ -959,6 +986,13 @@ impl Model {
             dx.fill(0.0);
             return Err(Fault::Linkage(self.asm_names[a]));
         }
+        let knuckles = match self.knuckles(&kins, &ppos, &pvel, (rack.0, rack.1)) {
+            Ok(n) => n,
+            Err(name) => {
+                dx.fill(0.0);
+                return Err(Fault::Linkage(name));
+            }
+        };
 
         // Chassis wrench accumulators (about sprung CG, chassis axes) and pickup forces.
         let mut fc = g_c * self.m_s;
@@ -982,6 +1016,7 @@ impl Model {
         let mut t_spin = [0.0; 4];
         let mut rr_cap = [0.0; 4];
         let mut wheel_axis_c = [Vector3::zeros(); 4];
+        let mut carrier_w = [Vector3::zeros(); 4];
         let mut tyre_f_c = [Vector3::zeros(); 4];
         let mut tyre_m_c = [Vector3::zeros(); 4];
         let mut tyre_p_c = [Vector3::zeros(); 4];
@@ -1004,17 +1039,27 @@ impl Model {
             }
             let k = &kins[wd.asm];
             let tyre = self.tyre(wd.front);
-            let rw = k.rw[wd.coord];
+            // The wheel in its carrier: fixed in the assembly, or in a knuckle that turns in it.
+            let (rw, v_rel, mut a_c, w_k) = match &knuckles[w / 2] {
+                None => {
+                    let rw = k.rw[wd.coord];
+                    (rw, k.v + k.w.cross(&rw), k.rot * wd.axis, k.w)
+                }
+                Some(n) => {
+                    let i = w % 2;
+                    let (rw, turn) = (n.wheel[i], n.axis[i] * n.rate[i]);
+                    (rw, k.v + k.w.cross(&rw) + turn.cross(&(rw - n.pin[i])), n.rot[i] * wd.axis, k.w + turn)
+                }
+            };
+            carrier_w[w] = w_k;
             let c_c = k.pose.p + rw;
-            let v_rel = k.v + k.w.cross(&rw);
-            let mut a_c = k.rot * wd.axis;
             if on_axle && pass == 1 {
                 a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
             }
             wheel_axis_c[w] = a_c;
             let c_w = pos + rot * (c_c - r_cg);
             let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
-            let w_abs_w = rot * (om + k.w);
+            let w_abs_w = rot * (om + w_k);
             let a_w = rot * a_c;
             let spin = x[SPIN + w];
             let down = -up;
@@ -1319,12 +1364,13 @@ impl Model {
         }
 
         // ---- Tyre, brake and spin reactions on the assemblies --------------------------
+        let mut pin_moment = [0.0; 4];
         for w in 0..4 {
             let wd = &self.wheels[w];
             let k = &kins[wd.asm];
             let a_c = wheel_axis_c[w];
             let arm = tyre_p_c[w] - k.pose.p;
-            let wa = om + k.w;
+            let wa = om + carrier_w[w];
             let m = arm.cross(&tyre_f_c[w]) + tyre_m_c[w] - a_c * (t_spin[w] + ro.brake[w])
                 - wa.cross(&a_c) * (wd.spin_inertia(shaft_on) * x[SPIN + w]);
             let aw = &mut asm_w[wd.asm];
@@ -1332,6 +1378,16 @@ impl Model {
             let m0 = aw.fixed_rows::<3>(3) + m;
             aw.fixed_rows_mut::<3>(0).copy_from(&f0);
             aw.fixed_rows_mut::<3>(3).copy_from(&m0);
+            if let Some(n) = &knuckles[w / 2] {
+                // What the same loads turn the knuckle with about its pin, and the half
+                // shaft's joint if the axle is driven.
+                let i = w % 2;
+                let mut about = n.axis[i].dot(&(m - n.pin[i].cross(&tyre_f_c[w])));
+                if self.finals.iter().flatten().any(|f| f.axle == w / 2) {
+                    about += n.shaft_moment(i, &a_c, &(k.rot * -Vector3::z()), ro.halfshaft[w]);
+                }
+                pin_moment[w] = about;
+            }
         }
 
         // ---- Coil-overs ---------------------------------------------------------------
@@ -1342,6 +1398,19 @@ impl Model {
                 w[3 + i] += m[i];
             }
         };
+        // ---- Steering knuckles: the drag link between the axle and the frame -------------
+        let mut rack_force = 0.0;
+        for (axle, (pair, n)) in self.knuckles.iter().zip(&knuckles).enumerate() {
+            let (Some(pair), Some(n)) = (pair, n) else { continue };
+            let (f, on_arm) = pair.drag_link(n, [pin_moment[2 * axle], pin_moment[2 * axle + 1]]);
+            add_asm(&mut asm_w[pair.asm], f, n.drag);
+            fc -= f;
+            mc += (n.ball - r_cg).cross(&-f);
+            node_f[pair.pickup] -= f;
+            if axle == 0 {
+                rack_force += on_arm;
+            }
+        }
         let mut coil_len = [0.0; MAX_SPRINGS];
         for (i, sp) in self.springs[..self.n_springs].iter().enumerate() {
             let k = &kins[sp.asm];
@@ -1629,7 +1698,6 @@ impl Model {
         let alpha = Vector3::new(acc[3], acc[4], acc[5]);
 
         let mut sdd = [0.0; 4];
-        let mut rack_force = 0.0;
         for a in 0..self.n_asm {
             let def = &self.asm[a];
             let xs = dyns[a].x0 + dyns[a].x1 * acc;
@@ -1707,8 +1775,9 @@ impl Model {
             t.lat_g = spec.z;
             t.yaw_rate = om.y;
             t.wheels = wt;
-            t.rack_torque = rack_force * p.steering.rack_per_rad;
-            t.rack = x[RACK];
+            t.rack_torque = p.steering.felt_torque(rack_force * p.steering.rack_per_rad);
+            t.rack = knuckles[0].map_or(x[RACK], |n| n.way);
+            t.rack_past_stop = x[RACK] - t.rack;
             t.n_modes = self.flex.n_modes;
             let mut twist = 0.0;
             for m in 0..MAX_FLEX {
@@ -1734,6 +1803,15 @@ impl Model {
             return Err(Fault::NonFinite);
         }
         Ok(())
+    }
+}
+
+/// Wheel `w`'s centre (chassis frame) and what carries it, turned from design: its assembly,
+/// or the knuckle that turns in it.
+fn carrier_pose(k: &Kinematics, wd: &WheelDef, w: usize, knuckles: &[Option<KnuckleMotion>; 2]) -> (Vector3<f64>, UnitQuaternion<f64>) {
+    match &knuckles[w / 2] {
+        None => (k.pose.p + k.rw[wd.coord], k.pose.q),
+        Some(n) => (k.pose.p + n.wheel[w % 2], UnitQuaternion::from_matrix(&n.rot[w % 2])),
     }
 }
 
@@ -1784,7 +1862,7 @@ pub struct Car {
     /// Each wheel's rut on soil [m] (see `soil`).
     soil_rut: [f64; 4],
     /// Lever of the part-time transfer (if the car has one).
-    transfer_engaged: bool,
+    transfer: TransferPlace,
 }
 
 /// How long a car with someone put aboard (`FrameDef::aboard`) settles with its brakes off,
@@ -1816,6 +1894,8 @@ impl Car {
         assert!(params.brakes.handbrake_axle <= 1, "handbrake_axle must be 0 (front) or 1 (rear), not {}", params.brakes.handbrake_axle);
         if let Some(t) = &params.drive.transfer {
             assert!(t.ratio > 0.0 && t.final_drive > 0.0 && t.shaft_inertia >= 0.0, "transfer ratios must be positive");
+            let low = |l: LowRange| l.ratio > 0.0 && l.efficiency > 0.0 && l.efficiency <= 1.0;
+            assert!(t.low_range.is_none_or(low), "a low range's ratio is above 0, its efficiency above 0 and at most 1");
         }
         let frame = FrameModel::new(params.body.frame.clone(), &params.frame_params, params.n_flex.min(MAX_FLEX), params.flex_cap_hz);
         let mut flex = FlexTable::new(&frame);
@@ -1867,6 +1947,12 @@ impl Car {
                 let k_yaw = 2.0 * tb.bush_radial_rate * half * half;
                 TwistPair { asm: pair, bush0, axis_h, axis_r, c, k_t: tb.torsion_rate, k_yaw }
             })
+        });
+
+        // Steering knuckles of a rigid axle; their pickups follow the assemblies'.
+        let knuckles = [0, 1].map(|axle| {
+            let a = axle_first[axle];
+            params.axle(axle).build_knuckles(axle == 0, a, &asm[a], &mut Attach { frame: &frame, flex: &mut flex })
         });
 
         // Wheels.
@@ -2169,7 +2255,13 @@ impl Car {
             let mut sv = [0.0; 2];
             sv[c1] = s;
             let k = a.kinematics(&e, &sv, &[0.0; 2], &mut pose);
-            let axis = k.rot * wheels[1].axis;
+            let axis = match &knuckles[0] {
+                None => k.rot * wheels[1].axis,
+                Some(n) => {
+                    let m = n.motion(&k, ppos[n.pickup], Vector3::zeros(), (rack, 0.0)).unwrap_or_else(|| panic!("the steering's rods do not reach at full lock"));
+                    m.rot[1] * wheels[1].axis
+                }
+            };
             let f = axis.cross(&Vector3::y());
             let toe_in = -(f.z.atan2(f.x)).to_degrees();
             let camber = axis.y.clamp(-1.0, 1.0).asin().to_degrees();
@@ -2243,7 +2335,7 @@ impl Car {
         }
         let env = [EnvTable::new(params.tyre_front.radius), EnvTable::new(params.tyre_rear.radius)];
 
-        let transfer_engaged = params.drive.transfer.as_ref().is_some_and(|t| t.engaged);
+        let transfer = if params.drive.transfer.as_ref().is_some_and(|t| t.engaged) { TransferPlace::High4 } else { TransferPlace::High2 };
         let driven_wheels = [2 * driven_axle, 2 * driven_axle + 1];
         let model = Box::new(Model {
             terrain: Arc::new(Flat::default()),
@@ -2271,6 +2363,7 @@ impl Car {
             r_cg,
             twist_coef,
             twist,
+            knuckles,
         });
 
         // ---- Initial state at design ride height, then settle -------------------------
@@ -2298,8 +2391,9 @@ impl Car {
             collapse: [0.0; 4],
             under_set: [0.0; MAX_UNDER],
             soil_rut: [0.0; 4],
-            transfer_engaged,
+            transfer,
         };
+        assert!(car.steering_reaches(), "the steering's rods do not reach at full lock, both ways, over the axle's travel");
         let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
         let dt = car.model.p.max_step;
         let n = (car.model.p.settle_time / dt).round() as usize;
@@ -2336,27 +2430,44 @@ impl Car {
         let p = &self.model.p;
         let gb = &self.gearbox;
         let gear = gb.gear;
-        let blip_ratio = if p.driveline.auto_blip { gb.blip_gear().and_then(|g| p.driveline.overall_ratio(g)) } else { None };
+        let blip_ratio = if p.driveline.auto_blip { gb.blip_gear().and_then(|g| self.engine_ratio(g)) } else { None };
+        let low = self.low_range();
+        let gbox_ratio = p.driveline.gearbox_ratio(gear);
+        let efficiency = p.driveline.efficiency(gear);
         Inputs {
             rack_cmd: c.steer.clamp(-1.0, 1.0) * p.steering.rack_travel * p.steering.rack_per_rad.signum(),
             throttle: c.throttle.clamp(0.0, 1.0),
             brake: c.brake.clamp(0.0, 1.0),
             handbrake: c.handbrake.clamp(0.0, 1.0),
             clutch_pedal: c.clutch.clamp(0.0, 1.0),
-            ratio: p.driveline.overall_ratio(gear),
-            gbox_ratio: p.driveline.gearbox_ratio(gear),
-            efficiency: p.driveline.efficiency(gear),
+            ratio: self.engine_ratio(gear),
+            gbox_ratio: low.map_or(gbox_ratio, |l| gbox_ratio * l.ratio),
+            efficiency: low.map_or(efficiency, |l| efficiency * l.efficiency),
             shift_factor: gb.clutch_factor(),
             clutch_locked: gb.clutch_locked,
             fuel: gb.fuel(),
             blip_ratio,
-            transfer: self.transfer_engaged && p.drive.transfer.is_some(),
+            transfer: self.transfer_engaged(),
             ext_force: self.ext_force,
             ext_moment: self.ext_moment,
             collapse: self.collapse,
             under_set: self.under_set,
             soil_rut: self.soil_rut,
         }
+    }
+
+    /// The low range's gears, while they are in.
+    fn low_range(&self) -> Option<LowRange> {
+        if self.transfer != TransferPlace::Low4 {
+            return None;
+        }
+        self.model.p.drive.transfer.as_ref()?.low_range
+    }
+
+    /// Engine speed over the driven carrier's in a gear, the low range included if it is in.
+    fn engine_ratio(&self, gear: i32) -> Option<f64> {
+        let high = self.model.p.driveline.overall_ratio(gear)?;
+        Some(self.low_range().map_or(high, |l| high * l.ratio))
     }
 
     fn step_inputs_telemetry(&mut self) {
@@ -2463,11 +2574,10 @@ impl Car {
             } else {
                 self.gearbox.update(&self.model.p.driveline, h);
             }
-            let dl = &self.model.p.driveline;
             let dw = self.model.driven_wheels;
             let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
-            let w_in = dl.overall_ratio(self.gearbox.gear).map(|r| r * carrier).unwrap_or(0.0);
-            self.gearbox.update_clutch(dl, self.x[ENG], w_in, c.clutch);
+            let w_in = self.engine_ratio(self.gearbox.gear).map(|r| r * carrier).unwrap_or(0.0);
+            self.gearbox.update_clutch(&self.model.p.driveline, self.x[ENG], w_in, c.clutch);
             self.time += h;
         }
         self.ext_force = Vector3::zeros();
@@ -2477,10 +2587,16 @@ impl Car {
     /// A gearbox without synchromesh: its own step (input shaft, dogs, assisted change)
     /// and the angular momentum it exchanges with the engine and the driven wheels.
     fn step_crash_box(&mut self, h: f64, pedal: f64) {
+        let low = self.low_range().map(|l| l.ratio);
         let p = &self.model.p;
         let dw = self.model.driven_wheels;
-        let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
-        let i_c = self.model.wheels[dw[0]].inertia + self.model.wheels[dw[1]].inertia;
+        let mut carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let mut i_c = self.model.wheels[dw[0]].inertia + self.model.wheels[dw[1]].inertia;
+        if let Some(l) = low {
+            // The box sees the wheels through the low range.
+            carrier *= l;
+            i_c /= l * l;
+        }
         let e = &p.engine;
         let out = self.gearbox.update_crash(
             &p.driveline,
@@ -2495,7 +2611,7 @@ impl Car {
         );
         self.x[ENG] = out.engine_omega;
         for w in dw {
-            self.x[SPIN + w] += out.carrier_delta;
+            self.x[SPIN + w] += low.map_or(out.carrier_delta, |l| out.carrier_delta / l);
         }
         self.telemetry.gearbox_input_rpm = self.gearbox.input_omega / RPM_TO_RADS;
         self.telemetry.grind_rpm = self.gearbox.grind_speed / RPM_TO_RADS;
@@ -2651,25 +2767,28 @@ impl Car {
         }
     }
 
-    fn current_kinematics(&self) -> ([Kinematics; MAX_ASM], [ChassisEnds; MAX_ASM], [Vector3<f64>; MAX_PICKUPS]) {
+    #[allow(clippy::type_complexity)]
+    fn current_kinematics(&self) -> ([Kinematics; MAX_ASM], [ChassisEnds; MAX_ASM], [Vector3<f64>; MAX_PICKUPS], [Option<KnuckleMotion>; 2]) {
         let mut cache = self.cache;
         let rack = (self.x[RACK], 0.0, 0.0);
-        let (k, e, ppos, _) = self.model.kinematics(&self.x, rack, &mut cache);
-        (k, e, ppos)
+        let (k, e, ppos, pvel) = self.model.kinematics(&self.x, rack, &mut cache);
+        // (a state whose rods do not reach is one `step` refused: drawn as if unsteered)
+        let n = self.model.knuckles(&k, &ppos, &pvel, (self.x[RACK], 0.0)).unwrap_or([None; 2]);
+        (k, e, ppos, n)
     }
 
     /// World pose of wheel `i` (0 FL, 1 FR, 2 RL, 3 RR): origin at the wheel centre, axes
     /// X forward, Y up, Z right in the wheel's own frame (spin is about −Z, positive
     /// rolling forward), including steer, camber and spin angle.
     pub fn wheel_pose(&self, i: usize) -> Isometry3<f64> {
-        let (k, _, _) = self.current_kinematics();
+        let (k, _, _, n) = self.current_kinematics();
         let wd = &self.model.wheels[i];
         let kin = &k[wd.asm];
         let chassis = self.chassis_pose();
-        let c = kin.pose.p + kin.rw[wd.coord];
         let r_static = UnitQuaternion::from_matrix(&wd.rot_static);
         let spin = UnitQuaternion::from_axis_angle(&-Vector3::z_axis(), self.x[ANG + i]);
-        let rot = chassis.rotation * kin.pose.q * r_static * spin;
+        let (c, carrier) = carrier_pose(kin, wd, i, &n);
+        let rot = chassis.rotation * carrier * r_static * spin;
         Isometry3::from_parts(Translation3::from(chassis * Point3::from(c)).into(), rot)
     }
 
@@ -2679,9 +2798,10 @@ impl Car {
     /// links (A-frame left, A-frame right, radius arm left, radius arm right)), then the
     /// spring/damper units (each wheel's load-carrying unit FL, FR, RL, RR, then separate
     /// dampers; top first). The stops on a leaf's line are not drawn: they share the
-    /// leaf's.
+    /// leaf's. Last, for an axle with steering knuckles: the drag link (from the drop arm's
+    /// ball) and the track rod (left to right).
     pub fn links(&self, out: &mut Vec<(Point3<f64>, Point3<f64>)>) {
-        let (k, e, ppos) = self.current_kinematics();
+        let (k, e, ppos, n) = self.current_kinematics();
         let pose = self.chassis_pose();
         out.clear();
         for a in 0..self.model.n_asm {
@@ -2707,6 +2827,12 @@ impl Car {
             };
             let bot = Point3::from(kin.pose.p + kin.rot * sp.body);
             out.push((pose * top, pose * bot));
+        }
+        for (pair, n) in self.model.knuckles.iter().zip(&n) {
+            let (Some(pair), Some(n)) = (pair, n) else { continue };
+            let at = |r: Vector3<f64>| pose * Point3::from(k[pair.asm].pose.p + r);
+            out.push((pose * Point3::from(n.ball), at(n.drag)));
+            out.push((at(n.track[0]), at(n.track[1])));
         }
     }
 
@@ -2788,6 +2914,7 @@ impl Car {
     pub fn needs_rebuild(&self, p: &CarParams) -> bool {
         let mut probe = p.clone();
         let old = &self.model.p;
+        probe.tyres = old.tyres.clone();
         probe.tyre_front = old.tyre_front.clone();
         probe.tyre_rear = old.tyre_rear.clone();
         probe.front_arb = old.front_arb;
@@ -2810,6 +2937,22 @@ impl Car {
         format!("{probe:?}") != format!("{old:?}")
     }
 
+    /// Whether the rods of the steering knuckles, if the car has any, reach at full lock both
+    /// ways, with the axles at design height and with each wheel where it meets its bump stop or
+    /// its droop limit.
+    fn steering_reaches(&self) -> bool {
+        let m = &self.model;
+        if m.knuckles.iter().all(|k| k.is_none()) {
+            return true;
+        }
+        let stops = |c: &CoilOver| [c.bump_gap, -c.droop_gap];
+        let (f, r) = (stops(&m.p.front_coilover), stops(&m.p.rear_coilover));
+        [1.0, -1.0].iter().all(|way| {
+            let reaches = |s: [f64; 4]| self.wheel_poses_at(s, way * m.p.steering.rack_travel).is_some();
+            reaches([0.0; 4]) && (0..4).all(|k| reaches([f[k % 2], f[k / 2], r[k % 2], r[k / 2]]))
+        })
+    }
+
     /// Swap in a new parameter set while driving. Parameters read every step (tyres,
     /// damper and bump-stop rates, ARB, engine, driveline/LSD, brakes, aero, steering) are
     /// swapped in place. Anything else (geometry, masses, springs and perches, cross weight,
@@ -2818,16 +2961,22 @@ impl Car {
     /// speeds, gear and clutch latch, time; suspension, carcass and modal states are kept as
     /// deviations from the new rest state. On error the car is left unchanged.
     pub fn apply_params(&mut self, p: CarParams) -> Result<(), String> {
-        let dbg = format!("{p:?}");
-        if dbg.contains("NaN") || dbg.contains("inf") {
+        if crate::car_file::has_non_finite(&format!("{p:?}")) {
             return Err("parameters contain a non-finite number".into());
         }
         if p.max_step <= 0.0 || p.gravity <= 0.0 {
             return Err("max_step and gravity must be positive".into());
         }
+        if p.steering.assist.is_some_and(|a| !(a.max >= 0.0 && a.full_at > 0.0)) {
+            return Err("the steering's assist: full_at is above 0, max is not below".into());
+        }
         // Cheap path: only fields that the per-step evaluation reads directly changed.
         if !self.needs_rebuild(&p) {
             let saved = std::mem::replace(&mut self.model.p, p);
+            if !self.steering_reaches() {
+                self.model.p = saved;
+                return Err("the steering's rods do not reach at full lock".into());
+            }
             if self.check_finite() {
                 self.step_inputs_telemetry();
                 return Ok(());
@@ -2879,7 +3028,7 @@ impl Car {
         }
         new.x = x;
         new.gearbox = self.gearbox;
-        new.transfer_engaged = self.transfer_engaged;
+        new.set_transfer_place(self.transfer);
         // The wheels stay in their ruts and holes on soil (the dug-out ground is carried
         // over with the state above).
         new.soil_rut = self.soil_rut;
@@ -2929,8 +3078,7 @@ impl Car {
             let radius = if i < 2 { self.model.p.tyre_front.radius } else { self.model.p.tyre_rear.radius };
             self.x[SPIN + i] = vh.dot(&fwd) / radius;
         }
-        let dl = &self.model.p.driveline;
-        if let Some(ratio) = dl.overall_ratio(self.gearbox.gear) {
+        if let Some(ratio) = self.engine_ratio(self.gearbox.gear) {
             let dw = self.model.driven_wheels;
             let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
             self.x[ENG] = (ratio * carrier).abs().max(self.model.p.engine.idle_rpm * RPM_TO_RADS);
@@ -2976,7 +3124,7 @@ impl Car {
         let om = Vector3::new(self.x[W], self.x[W + 1], self.x[W + 2]);
         let cg = Vector3::new(self.x[P], self.x[P + 1], self.x[P + 2]);
         let mut e = 0.5 * m.m_s * v.norm_squared() + 0.5 * om.dot(&(m.i_s * om)) + m.m_s * g * cg.y;
-        let (k, _, _) = self.current_kinematics();
+        let (k, _, _, _) = self.current_kinematics();
         for (a, k) in m.asm[..m.n_asm].iter().zip(&k) {
             let r = k.pose.p - m.r_cg;
             let va = v + q * (om.cross(&r) + k.v);
@@ -3002,19 +3150,53 @@ impl Car {
 
     /// Lever of the part-time transfer (false if the car has none).
     pub fn transfer_engaged(&self) -> bool {
-        self.transfer_engaged && self.model.p.drive.transfer.is_some()
+        self.transfer_place() != TransferPlace::High2
     }
 
-    /// Move the transfer lever: couple the other axle rigidly to the driven one (no
-    /// effect on a car without a transfer). Takes effect from the next step.
+    /// Move the transfer lever: couple the other axle rigidly to the driven one, in the high
+    /// range (no effect on a car without a transfer). Takes effect from the next step.
     pub fn set_transfer(&mut self, engaged: bool) {
-        self.transfer_engaged = engaged;
+        self.transfer = if engaged { TransferPlace::High4 } else { TransferPlace::High2 };
+    }
+
+    /// Where the transfer lever is (`High2` on a car without one).
+    pub fn transfer_place(&self) -> TransferPlace {
+        if self.model.p.drive.transfer.is_some() {
+            self.transfer
+        } else {
+            TransferPlace::High2
+        }
+    }
+
+    /// What part of its torque the clutch can pass now with the pedal at `pedal` (0 up, 1 down):
+    /// none in neutral, while a gear changes, and while an automatic clutch is open.
+    pub fn clutch_passes(&self, pedal: f64) -> f64 {
+        let (dl, gb) = (&self.model.p.driveline, &self.gearbox);
+        let Some(ratio) = self.engine_ratio(gb.gear) else { return 0.0 };
+        let dw = self.model.driven_wheels;
+        let w_in = ratio * 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let auto = if dl.auto_clutch { auto_clutch_fraction(dl, self.x[ENG], w_in, gb.clutch_locked) } else { 1.0 };
+        auto * (1.0 - pedal).clamp(0.0, 1.0) * gb.clutch_factor()
+    }
+
+    /// Whether the transfer has a low range.
+    pub fn has_low_range(&self) -> bool {
+        self.model.p.drive.transfer.as_ref().is_some_and(|t| t.low_range.is_some())
+    }
+
+    /// Move the transfer lever to a place of its own: `Low4` is `High4` on a car without a low
+    /// range. Takes effect from the next step, at any speed and with the clutch as it is: the
+    /// caller says when a driver may (the clutch takes up the difference in speed).
+    pub fn set_transfer_place(&mut self, place: TransferPlace) {
+        let low = place == TransferPlace::Low4;
+        self.transfer = if low && !self.has_low_range() { TransferPlace::High4 } else { place };
     }
 
     /// Wheel poses (chassis frame, undeformed frame) at wheel travels `s` (FL, FR, RL, RR;
     /// a beam axle's two wheels together) and rack displacement `rack`, as the kinematics
     /// give them: origin at the wheel centre, axes as in `wheel_pose` without spin. None
-    /// where a linkage has no pose (geometry curves, roll centres).
+    /// where a linkage has no pose (geometry curves, roll centres). A stop on the steering
+    /// knuckles holds the rack short of `rack`.
     pub fn wheel_poses_at(&self, s: [f64; 4], rack: f64) -> Option<[Isometry3<f64>; 4]> {
         let m = &self.model;
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
@@ -3045,10 +3227,16 @@ impl Car {
             if !k.ok {
                 return None;
             }
+            let mut n = [None; 2];
+            for (o, pair) in n.iter_mut().zip(&m.knuckles) {
+                if let Some(pair) = pair.as_ref().filter(|p| p.asm == a) {
+                    *o = Some(pair.motion(&k, ppos[pair.pickup], Vector3::zeros(), (rack, 0.0))?);
+                }
+            }
             for c in 0..m.asm[a].n_coords {
                 let wd = &m.wheels[w[c]];
-                let centre = k.pose.p + k.rw[c];
-                let rot = k.pose.q * UnitQuaternion::from_matrix(&wd.rot_static);
+                let (centre, carrier) = carrier_pose(&k, wd, w[c], &n);
+                let rot = carrier * UnitQuaternion::from_matrix(&wd.rot_static);
                 out[w[c]] = Isometry3::from_parts(Translation3::from(centre), rot);
             }
         }
@@ -3131,6 +3319,7 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CarFile;
 
     /// Driveline reactions close: the torques the engine unit and the final drive
     /// housings put on the body (or, for a live axle, on the axle) plus the torques on
@@ -3142,11 +3331,11 @@ mod tests {
     #[test]
     fn driveline_reaction_torques_close() {
         let cases: [(&str, CarParams, bool); 4] = [
-            ("il Camoscio, lever out", CarParams::camoscio(), false),
-            ("il Camoscio, lever in", CarParams::camoscio(), true),
-            ("la Scheggia", CarParams::scheggia(), false),
+            ("il Camoscio, lever out", CarFile::of_the_repository("camoscio").params(), false),
+            ("il Camoscio, lever in", CarFile::of_the_repository("camoscio").params(), true),
+            ("la Scheggia", CarFile::of_the_repository("scheggia").params(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
-            ("la Piera", CarParams::piera(), false),
+            ("la Piera", CarFile::of_the_repository("piera").params(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);
@@ -3196,6 +3385,53 @@ mod tests {
         }
     }
 
+    /// The low range reaches every part of the driveline. With the steered live axle's test car in
+    /// first and its front wheels turned, the four half shafts together carry the overall ratio
+    /// times the clutch's torque, less the final drives' spin loss: exactly, with lossless
+    /// gears, in high and in low. With the file's efficiencies they carry less by those, to
+    /// 1.5 % (the mesh loss is a fraction of the torque the clutch would pass without it:
+    /// `solve_rotation`'s one correction step). The reactions of the engine unit and of both
+    /// live axles' housings close.
+    #[test]
+    fn low_range_reaches_every_part_of_the_driveline() {
+        let text = include_str!("../tests/data/steered-axle.ron");
+        let from_file = CarFile::read("steered-axle.ron", text).unwrap_or_else(|e| panic!("{e}")).params();
+        let c = Controls { throttle: 0.5, steer: 0.6, ..Default::default() };
+        for lossless in [true, false] {
+            let mut p = from_file.clone();
+            if lossless {
+                p.driveline.efficiency_indirect = 1.0;
+                p.drive.transfer.as_mut().unwrap().low_range.as_mut().unwrap().efficiency = 1.0;
+            }
+            for (place, low, loss) in [(TransferPlace::High4, 1.0, 0.92), (TransferPlace::Low4, 2.6, 0.92 * 0.97)] {
+                let overall = 4.03 * 3.31 * low;
+                let mut car = Car::new(p.clone());
+                car.set_transfer_place(place);
+                car.set_motion(Vector3::new(150.0 / overall * 0.36, 0.0, 0.0), Vector3::zeros());
+                for _ in 0..500 {
+                    car.step(0.001, &c);
+                }
+                let out = car.drive_reactions(&c);
+                let sum: Vector3<f64> = out.reactions.iter().chain(out.rotating.iter()).sum();
+                let scale = out.reactions.iter().chain(out.rotating.iter()).map(|v| v.norm()).fold(1.0, f64::max);
+                assert!(sum.norm() < 1e-9 * scale, "{place:?}: {sum:?}");
+                let clutch = out.tele.clutch_torque;
+                let shafts: f64 = out.halfshaft.iter().sum();
+                let drag = p.driveline.spin_loss * 0.5 * car.x[SPIN..SPIN + 4].iter().sum::<f64>();
+                let got = (shafts + drag) / (overall * clutch);
+                println!("{place:?}, lossless {lossless}: clutch {clutch:.1} Nm, half shafts {shafts:.1} Nm, {got:.6} of the ratio times it");
+                assert!(clutch > 20.0);
+                let input = overall * 0.5 * (car.x[SPIN + 2] + car.x[SPIN + 3]);
+                assert!((car.x[ENG] - input).abs() < 0.5, "the clutch is not closed at this ratio: {} {input}", car.x[ENG]);
+                if lossless {
+                    assert!((got - 1.0).abs() < 1e-9, "{place:?}: {got}");
+                } else {
+                    assert!((got / loss - 1.0).abs() < 0.015, "{place:?}: {got} {loss}");
+                }
+            }
+        }
+    }
+
     /// Every wheel must be stopped by its coil-over's droop stop well before the linkage
     /// reaches its kinematic limit, where the wheel-height coordinate is singular and the
     /// pose solve has no solution (a car that crossed it integrated to NaN: rolled off a
@@ -3205,7 +3441,7 @@ mod tests {
     /// stop it was ~10 kJ per wheel.
     #[test]
     fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
-        let car = Car::new(CarParams::scheggia());
+        let car = Car::new(CarFile::of_the_repository("scheggia").params());
         let m = &car.model;
         let x = [0.0; N_X];
         let mut cache = car.cache;

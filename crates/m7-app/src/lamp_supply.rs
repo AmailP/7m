@@ -147,7 +147,7 @@ pub enum Bulb {
 
 /// The engine as it turns now.
 #[derive(Clone, Copy, Debug)]
-pub struct Turning {
+pub struct Turning<'a> {
     pub rpm: f32,
     /// What it gives at the clutch [Nm].
     pub torque: f32,
@@ -157,11 +157,11 @@ pub struct Turning {
     /// What it takes to turn [Nm]: `[0] + [1] w + [2] w^2` (`EngineParams::friction`).
     pub friction: [f32; 3],
     /// When its cylinders fire in two turns [deg].
-    pub firing: &'static [f64],
+    pub firing: &'a [f64],
 }
 
-impl Turning {
-    pub fn of(e: &m7_physics::engine::EngineParams, rpm: f32, open: f32, free: bool) -> Turning {
+impl<'a> Turning<'a> {
+    pub fn of(e: &'a m7_physics::engine::EngineParams, rpm: f32, open: f32, free: bool) -> Self {
         // (By the throttle that acts, as the replay has it too.)
         let w = rpm as f64 * m7_physics::engine::RPM_TO_RADS;
         let torque = e.torque(w, open as f64, 1.0) as f32;
@@ -171,7 +171,7 @@ impl Turning {
             free,
             inertia: e.inertia as f32,
             friction: e.friction.map(|x| x as f32),
-            firing: e.firing_deg,
+            firing: &e.firing_deg,
         }
     }
 
@@ -192,7 +192,7 @@ impl Turning {
 /// the pistons.
 struct Swing<'a> {
     c: Crank,
-    e: &'a Turning,
+    e: &'a Turning<'a>,
     /// The mean torque on the pistons [Nm].
     torque: f32,
     inlet: f32,
@@ -205,7 +205,7 @@ struct Swing<'a> {
 }
 
 impl<'a> Swing<'a> {
-    fn new(c: Crank, e: &'a Turning) -> Self {
+    fn new(c: Crank, e: &'a Turning<'a>) -> Self {
         let (w, n) = (e.w(), e.firing.len() as f32);
         let torque = (e.torque + e.drag()).max(0.0);
         let four_pi = 2.0 * std::f32::consts::TAU;
@@ -555,18 +555,23 @@ mod tests {
         }
     }
 
+    fn engine() -> &'static m7_physics::engine::EngineParams {
+        static ENGINE: std::sync::LazyLock<m7_physics::engine::EngineParams> =
+            std::sync::LazyLock::new(|| CarKind::Piera.params().engine);
+        &ENGINE
+    }
+
     /// Her engine out of gear, the throttle holding that speed.
-    fn turning(rpm: f32) -> Turning {
-        let e = CarKind::Piera.params().engine;
+    fn turning(rpm: f32) -> Turning<'static> {
         Turning {
             torque: 0.0,
-            ..Turning::of(&e, rpm, 0.0, true)
+            ..Turning::of(engine(), rpm, 0.0, true)
         }
     }
 
     /// Her engine pulling in gear at full throttle.
-    fn pulling(rpm: f32) -> Turning {
-        Turning::of(&CarKind::Piera.params().engine, rpm, 1.0, false)
+    fn pulling(rpm: f32) -> Turning<'static> {
+        Turning::of(engine(), rpm, 1.0, false)
     }
 
     fn at(s: &Supply, rpm: f32) -> f32 {

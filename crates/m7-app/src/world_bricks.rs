@@ -1153,7 +1153,7 @@ pub(crate) mod tests {
             let (fh, rel) = ([f.x / fl, f.z / fl], [tp[0] - cg.x, tp[1] - cg.z]);
             let alpha = (rel[0] * -fh[1] + rel[1] * fh[0]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
             let delta = (2.0 * sim.cars[0].car.params().wheelbase * alpha.sin() / look).atan();
-            let full = sim.cars[0].kind.def().autodrive_full_lock.map_or_else(|| sim.cars[0].car.info().full_lock_deg.abs().to_radians(), |f| f(sim.cars[0].car.params()));
+            let full = sim.cars[0].kind.autodrive_full_lock(&sim.cars[0].car);
             // (every 2 m: a street's corner is over in 3)
             let bend = (1..34).map(|k| {
                 let q = s + way * 2.0 * k as f64;

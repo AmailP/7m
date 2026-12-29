@@ -61,8 +61,8 @@ pub struct ObstacleGrid {
 
 impl ObstacleGrid {
     pub const CELL: f64 = 16.0;
-    /// At least the largest narrow-phase reach beyond an obstacle's own extent (the car
-    /// footprint fits in 2.5 m around its origin; circles use 3 m).
+    /// How far from an obstacle the car's origin may be with the obstacle still listed [m]: what
+    /// the largest outline a car's file may have needs (`contact::MAX_REACH`).
     pub const MARGIN: f64 = 3.5;
 
     /// (x0, x1, z0, z1) of an obstacle grown by `MARGIN`.
@@ -200,42 +200,24 @@ pub struct ParkedCar {
 /// that drive into them) do not change. The kinds parked here fit it (`lot_vehicle`).
 pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 
-/// The vehicle kinds parked in the lot and their shares: the real-road scenes' parked
-/// kinds whose footprint fits the collider box (`PARKED_HALF`, 1.84 x 4.24 m): the van
-/// (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) flush with the box's aisle end and 3
-/// to 4 cm past its far end, the sports saloon (1.59 x 3.86 m) flush at the aisle end and
-/// 0.38 m short of the far end; the far end lies against the kerb or wall (0.24 m and
-/// more away from the longest body), where nothing can drive. The
-/// hatchback and the city car are left out: 0.85 m and more short of the box. The box's
-/// sides stand 6 to 12 cm beyond the bodies (the mirrors). Shares as the scenes' parked
-/// mix of these three kinds: the outcome stated at `parking::KIND_TRY` (of all parked
+/// The kind and colour of the `n`-th parked car of the lot, from its own hash (the lot's random
+/// sequence is left as it was). None: no kind is parked here.
+///
+/// Which kinds and how often is in their files (`cars::game::Parked::lot`): the game's are the
+/// real-road scenes' parked kinds whose footprint fits the collider box (`PARKED_HALF`, 1.84 x
+/// 4.24 m), the van (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) flush with the box's aisle end and
+/// 3 to 4 cm past its far end, the sports saloon (1.59 x 3.86 m) flush at the aisle end and 0.38 m
+/// short of the far end; the far end lies against the kerb or wall (0.24 m and more away from the
+/// longest body), where nothing can drive. The hatchback and the city car are left out: 0.85 m and
+/// more short of the box. The box's sides stand 6 to 12 cm beyond the bodies (the mirrors). Their
+/// shares are the scenes' parked mix of these three kinds (`parking::Ctx::pick`: of all parked
 /// vehicles 20 % saloons, 15 % vans, 10 % sports saloons), scaled to sum to one.
-pub const LOT_KINDS: [(crate::vehicles::VehicleKind, f64); 3] = [
-    (crate::vehicles::VehicleKind::Paciosa, 0.45),
-    (crate::vehicles::VehicleKind::Berta, 0.33),
-    (crate::vehicles::VehicleKind::Lepre, 0.22),
-];
-
-/// The kind and colour of the `n`-th parked car of the lot, from its own hash (the lot's
-/// random sequence is left as it was): the van in the classic colours, the others in any.
-pub fn lot_vehicle(n: usize) -> (crate::vehicles::VehicleKind, usize) {
-    use crate::vehicles::{VehicleKind, CLASSIC_COLOURS, PALETTE};
+pub fn lot_vehicle(n: usize) -> Option<(crate::vehicles::VehicleKind, usize)> {
     let u = crate::road_view::hash(n as i64, 0x107) as f64;
-    let mut acc = 0.0;
-    let kind = LOT_KINDS
-        .iter()
-        .find(|(_, share)| {
-            acc += share;
-            u < acc
-        })
-        .map_or(VehicleKind::Paciosa, |k| k.0);
-    let colours = if kind == VehicleKind::Berta {
-        CLASSIC_COLOURS
-    } else {
-        PALETTE.len()
-    };
+    let kind = crate::vehicles::drawn(&crate::vehicles::in_the_lot(), u)?;
+    let colours = kind.colours();
     let v = crate::road_view::hash(n as i64, 0x2c1);
-    (kind, ((v * colours as f32) as usize).min(colours - 1))
+    Some((kind, ((v * colours as f32) as usize).min(colours - 1)))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -428,11 +410,14 @@ impl Layout {
                     // (The stand-in's colour draw, kept so the sequence after it does
                     // not change; the kind and colour come from `lot_vehicle`.)
                     let _ = rnd();
-                    let (kind, colour) = lot_vehicle(l.parked.len());
+                    let off = (rnd() - 0.5) * 0.3;
+                    let Some((kind, colour)) = lot_vehicle(l.parked.len()) else {
+                        continue;
+                    };
                     let len = crate::vehicles::spec(kind).length as f64;
                     let tail = zc - dir * PARKED_HALF[1];
                     l.parked.push(ParkedCar {
-                        c: [x + (rnd() - 0.5) * 0.3, zc],
+                        c: [x + off, zc],
                         yaw,
                         kind,
                         colour,
@@ -643,7 +628,9 @@ impl Layout {
         for &(c, yaw) in &yard.parked {
             // As the lot's: kind and colour from `lot_vehicle`, the tail on the box's
             // end towards the aisle (the nose's other end), the box the stand-in's.
-            let (kind, colour) = lot_vehicle(l.parked.len());
+            let Some((kind, colour)) = lot_vehicle(l.parked.len()) else {
+                break;
+            };
             let len = crate::vehicles::spec(kind).length as f64;
             let fwd = [yaw.cos(), -yaw.sin()];
             let off = 0.5 * len - PARKED_HALF[1];

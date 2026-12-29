@@ -12,7 +12,7 @@
 #   wheels at y -1.310 and +1.140. A driven car wants its origin where its physics puts it; that is decided with its physics.
 #
 # Figures and their basis
-#   the parked kind's VehicleSpec in crates/m7-app/src/vehicles.rs (no basis stated there): length 3.86, width 1.59,
+#   `parked` in assets/cars/lepre/car.ron (no basis stated there): length 3.86, width 1.59,
 #     height 1.42, wheelbase 2.45, track 1.31 both ends, wheel 0.56 across.
 #   measured on the code-built model: wheel centres x +-0.655, y -1.310 / +1.140, z 0.280;
 #     bonnet 0.79 at the nose to 0.84 at the scuttle, screen foot y -0.88, roof y -0.47 to +0.85, rear window foot y +1.10.

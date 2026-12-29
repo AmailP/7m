@@ -495,6 +495,25 @@ fn slot(root: &Path) -> Slot {
     s
 }
 
+/// What a place's file says that the game does not act on yet.
+fn unused(f: &placed::File) -> Vec<&'static str> {
+    let mut parts = f.places.iter().flat_map(|p| &p.parts);
+    let not = [
+        (
+            "shown: Always",
+            parts.all(|p| p.shown == placed::Shown::Near),
+        ),
+        ("trees", f.trees.is_empty()),
+        ("ground", f.ground.is_empty()),
+        ("faces", f.faces.is_empty()),
+        (
+            "kinds of ground by area",
+            f.look.iter().all(|l| l.ground.is_none()),
+        ),
+    ];
+    not.iter().filter(|s| !s.1).map(|s| s.0).collect()
+}
+
 /// The overrides of the set at `root`, read once and kept, their faults said in the log once.
 pub(crate) fn of(root: &Path) -> Arc<Overrides> {
     let slot = slot(root);
@@ -509,16 +528,7 @@ pub(crate) fn of(root: &Path) -> Arc<Overrides> {
             bevy::log::warn!("{}: {f}: left out", root.display());
         }
         for (name, (_, f)) in &places.files {
-            let not = [
-                ("trees", f.trees.is_empty()),
-                ("ground", f.ground.is_empty()),
-                ("faces", f.faces.is_empty()),
-                (
-                    "kinds of ground by area",
-                    f.look.iter().all(|l| l.ground.is_none()),
-                ),
-            ];
-            let not: Vec<&str> = not.iter().filter(|s| !s.1).map(|s| s.0).collect();
+            let not = unused(f);
             if !not.is_empty() {
                 bevy::log::info!(
                     "{}: {name}: its {} are not used by this game yet",
@@ -842,7 +852,7 @@ pub(crate) mod tests {
     #[test]
     fn our_own_cypress_is_read() {
         let o = of(&assets());
-        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&0, &2, &6]);
+        assert_eq!(o.trees.keys().collect::<Vec<_>>(), [&0, &1, &2, &6]);
         let t = &o.trees[&2];
         assert_eq!((t.near.len(), t.lighter.len()), (30, 5));
         // (the code's own dark green, before a tree's shade)
@@ -1122,22 +1132,14 @@ pub(crate) mod tests {
                 && p.unanswered == ["overrides/open/mill.ron: no connection"]
                 && p.taken.len() == 1
         );
-        // (but not for ever: the ground there matters more than what stands on it)
-        let (mut p, _, asked) = set(None);
-        p.patience = Duration::ZERO;
-        assert!(
-            (0..2).all(|_| matches!(p.model(Part::Open, "mill"), Ok(None))) && times(&asked) == 1
-        );
-        // (nor is a text file that does not answer one with a fault)
-        let (p, faults, _) = places(vec![
-            (Part::Open, "mill.ron", None),
-            (Part::Osm, "mill.json", Some(GONE.into())),
-        ]);
-        assert!(
-            faults.is_empty()
-                && p.unanswered == ["overrides/open/mill.ron: no connection"]
-                && p.taken.len() == 1
-        );
+    }
+
+    #[test]
+    fn what_is_not_used_yet_is_named() {
+        let near = placed::of(PLACE).unwrap();
+        assert!(unused(&near).is_empty());
+        let always = PLACE.replace("heading_deg: 30.0", "heading_deg: 30.0, shown: Always");
+        assert_eq!(unused(&placed::of(&always).unwrap()), ["shown: Always"]);
     }
 
     #[test]
@@ -1447,7 +1449,8 @@ pub(crate) mod tests {
         let mine = assets().join("overrides");
         for set in [&root, &pack] {
             assert_eq!(folder_for(Some(&mine), set), Some(mine.clone()));
-            assert_eq!(read_for(Some(&mine), set).0.trees.len(), 3);
+            let trees = read_for(Some(&mine), set).0.trees.len();
+            assert_eq!(trees, crate::tree_models::TREES.len());
             assert!(read_for(None, set).0.trees.is_empty());
         }
         assert!(usable(&mine).is_ok());

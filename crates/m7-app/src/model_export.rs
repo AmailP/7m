@@ -1,8 +1,6 @@
-//! Car models written as GLB files (`glb`), for Blender: `7m --export-vehicle`,
-//! `--export-car` and `--export-models`. No window.
-//!
-//! A parked vehicle is taken from its builder (`vehicles`). A driven car is its file
-//! (`model_files`), which is written byte for byte.
+//! Car models as scenes to write to GLB files (`glb::write`), for the tests alone: a parked
+//! vehicle from its builder (`vehicles::in_code`), a driven car from its file (`model_files`).
+//! (What `7m --export-car` and `--export-models` write is the game's own file, `model_files`.)
 //!
 //! The files are in the model frame: on the ground (y = 0), metres, in glTF's axes. The
 //! names of nodes, materials and cameras are a contract with whoever edits the files
@@ -16,7 +14,6 @@ use crate::models::Pieces;
 use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 
 /// How the game's material draws a part, beside the colours of its corners.
 #[derive(Clone, Copy, Debug)]
@@ -483,6 +480,7 @@ fn attachments(kind: VehicleKind) -> Vec<Cut> {
             one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
         }
         VehicleKind::Berta | VehicleKind::Lepre => {}
+        _ => unreachable!("{kind:?} is none of the game's"),
     }
     out
 }
@@ -526,109 +524,14 @@ fn split(model: &mut Model, cuts: &[Cut]) {
     model.parts[b] = model.parts[b].only("body", |t| !taken[t]);
 }
 
-// ---- Commands ----------------------------------------------------------------------------
-
-/// Write a file, its folder made if needed.
-fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).map_err(fail)?;
-    }
-    std::fs::write(path, bytes).map_err(fail)
-}
-
-/// Write `model` to `path` and print its line.
-fn save(model: &Model, path: &Path) -> Result<(), String> {
-    let (scene, s) = scene(model);
-    let bytes = glb::write(&scene);
-    put(path, &bytes)?;
-    let mut notes = model.notes.clone();
-    if s.blended > 0 {
-        notes.insert(
-            0,
-            format!("{} triangles with a colour per corner", s.blended),
-        );
-    }
-    println!(
-        "{}: {} nodes, {} materials, {} triangles, {} bytes; forward {:.3}..{:.3}, up {:.3}..{:.3}, \
-         right {:.3}..{:.3} m{}",
-        path.display(),
-        s.nodes,
-        s.materials,
-        s.triangles,
-        bytes.len(),
-        s.lo.x,
-        s.hi.x,
-        s.lo.y,
-        s.hi.y,
-        s.lo.z,
-        s.hi.z,
-        notes.iter().map(|n| format!("; {n}")).collect::<String>()
-    );
-    Ok(())
-}
-
-/// Write the file of `kind`: the game's own, byte for byte.
-fn save_car(kind: CarKind, path: &Path) -> Result<(), String> {
-    let bytes = crate::model_files::car(kind);
-    put(path, bytes)?;
-    println!(
-        "{}: {} bytes, the game's own file",
-        path.display(),
-        bytes.len()
-    );
-    Ok(())
-}
-
 /// The file's content of a parked kind, for the tests that read it back.
-#[cfg(test)]
 pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
     scene(&parked(kind, colour)).0
 }
 
 /// A driven car's file as a scene that a test may edit.
-#[cfg(test)]
 pub(crate) fn driven_scene(kind: CarKind) -> glb::Scene {
     glb::read(crate::model_files::car(kind))
-}
-
-/// Every model: `DIR/parked/KIND.glb` in the first palette colour, `DIR/cars/NAME.glb`.
-fn save_all(dir: &Path) -> Result<(), String> {
-    for k in VehicleKind::ALL {
-        save(
-            &parked(k, 0),
-            &dir.join("parked").join(format!("{}.glb", k.name())),
-        )?;
-    }
-    for k in CarKind::ALL {
-        save_car(k, &dir.join("cars").join(format!("{}.glb", k.key())))?;
-    }
-    Ok(())
-}
-
-/// The export options of a checked command line, carried out (None: none given).
-pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
-    let vehicle = crate::cli::value_and_file(args, "--export-vehicle");
-    let car = crate::cli::value_and_file(args, "--export-car");
-    let all = crate::cli::value(args, "--export-models");
-    if vehicle.is_none() && car.is_none() && all.is_none() {
-        return None;
-    }
-    let run = || {
-        if let Some((what, out)) = vehicle {
-            let (kind, colour) = vehicles::parse_show(&what)?;
-            save(&parked(kind, colour), &PathBuf::from(out))?;
-        }
-        if let Some((what, out)) = car {
-            let kind = CarKind::parse(&what).ok_or_else(|| format!("unknown car '{what}'"))?;
-            save_car(kind, &PathBuf::from(out))?;
-        }
-        if let Some(dir) = all {
-            save_all(&PathBuf::from(dir))?;
-        }
-        Ok(())
-    };
-    Some(run())
 }
 
 #[cfg(test)]

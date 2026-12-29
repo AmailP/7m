@@ -360,12 +360,12 @@ pub fn drive_on(
 /// The cup hatchback on road tyres (its other set; slicks are its default).
 pub(crate) fn on_road_tyres(sim: &mut Sim) {
     let mut p = sim.cars[0].car.params().clone();
-    (sim.cars[0].kind.def().tyre_sets.as_ref().unwrap().fit)(&mut p, 1);
+    sim.cars[0].kind.file().fit_tyres(&mut p, 1);
     sim.cars[0].apply_params(p).unwrap();
 }
 
 /// (name, car, the 4x4's lever in, road tyres)
-pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
+pub(crate) const LAPS: [(&str, CarKind, bool, bool); 10] = [
     (
         "il Camoscio, lever in",
         CarKind::Camoscio,
@@ -389,6 +389,8 @@ pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
     ),
     ("paciosa", CarKind::Paciosa, false, false),
     ("bus", CarKind::Bus, false, false),
+    ("la Gipippa, lever out", CarKind::Gipippa, false, false),
+    ("la Gipippa, lever in", CarKind::Gipippa, true, false),
 ];
 
 /// Every car round the Scrub Loop's own line once at the careful pace: a lap with a time

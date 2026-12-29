@@ -7,7 +7,7 @@ use crate::models::{self, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
-pub(crate) const TREES: [&str; 3] = ["cypress", "round", "olive"];
+pub(crate) const TREES: [&str; 4] = ["cypress", "round", "olive", "umbrella-pine"];
 
 /// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
 pub(crate) const KINDS: [(&str, u8); 10] = [
@@ -46,6 +46,7 @@ pub(crate) struct TreeModel {
 pub(crate) fn contract(key: &'static str) -> Contract {
     Contract {
         root: key,
+        any_root: false,
         parts: vec!["near", "lighter"],
         may: vec![],
         repeats: vec![],
@@ -129,15 +130,22 @@ mod tests {
         all
     }
 
-    /// Of the round tree and the olive: both shapes, the code's in its colours, are a crown that closes and a
+    /// Of the trees with a trunk: both shapes, the code's in its colours, are a crown that closes and a
     /// trunk that is open at both ends, the upper one inside the crown.
     #[test]
     fn a_round_crown_stands_on_a_trunk_that_ends_inside_it() {
-        // (linear, of the code's sRGB; the height of the crown's middle)
+        // (linear, of the code's sRGB; the heights of the crown's middle and the trunk's top; the triangles near
+        // and lighter, all and the trunk's)
         let trunk = ([0.132868, 0.073239, 0.033105, 1.0], "trunk");
-        for (key, foliage, middle, top) in [
-            ("round", [0.054972, 0.132868, 0.027212, 1.0], 0.60, 0.40),
-            ("olive", [0.132868, 0.178868, 0.088982, 1.0], 0.58, 0.34),
+        let six = [(32, 8), (16, 6)];
+        let seven = [(36, 8), (18, 6)];
+        let round = [0.054972, 0.132868, 0.027212, 1.0];
+        let olive = [0.132868, 0.178868, 0.088982, 1.0];
+        let pine = [0.039682, 0.119280, 0.030074, 1.0];
+        for (key, foliage, middle, top, tris) in [
+            ("round", round, 0.60, 0.40, six),
+            ("olive", olive, 0.58, 0.34, six),
+            ("umbrella-pine", pine, 0.84, 0.78, seven),
         ] {
             let f = file(key);
             let mut has: Vec<_> = f.materials.iter().map(|m| m.name.as_str()).collect();
@@ -153,7 +161,7 @@ mod tests {
                     m.colour
                 );
             }
-            for (name, all, stem) in [("near", 32, 8), ("lighter", 16, 6)] {
+            for (name, (all, stem)) in ["near", "lighter"].into_iter().zip(tris) {
                 let n = f.node(name).unwrap();
                 let what = format!("{key}, {name}");
                 assert_eq!(

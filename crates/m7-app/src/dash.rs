@@ -54,7 +54,7 @@ const AMBER_OFF: Color = Color::srgb(0.16, 0.09, 0.02);
 pub enum Knob {
     /// The aids lamp.
     Aids,
-    /// The 4x4 lamp: four-wheel drive engaged (the hatchback 4x4's lever).
+    /// The 4x4 lamp: four-wheel drive engaged; 4X4 LOW under it in the low range.
     FourWd,
     Help,
     Camera,
@@ -488,6 +488,7 @@ fn knob_input(
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     mut hover: ResMut<KnobHover>,
     (mut flick, real, mut press): (ResMut<Flick>, Res<Time<Real>>, Local<Press>),
+    (mut ui, time): (ResMut<crate::control::ControlUi>, Res<Time>),
 ) {
     // (A press on a knob keeps the mouse until it is let go, and one begun elsewhere, an
     // orbit, keeps the view's while it crosses the column.)
@@ -550,7 +551,9 @@ fn knob_input(
         Knob::Aids => sim.0.aids.traction = !sim.0.aids.traction,
         // (Paused, the 4x4 lever stays, as with its key; a roof still opens and closes.)
         Knob::FourWd if !flags.paused => {
-            sim.0.cars[i].toggle_transfer();
+            if let Some(said) = crate::transfer_lever::step(&mut sim.0.cars[i]) {
+                ui.toast(said, time.elapsed_secs_f64() + 4.0);
+            }
         }
         Knob::Own => {
             crate::input::open_close_sunroof(&sim.0, choice.persist);
@@ -592,7 +595,7 @@ fn update_dash(
         ),
     >,
     mut arrows: Query<(&ViewId, &Arrow, &mut ImageNode)>,
-    (flags, flick, real): (Res<crate::UiFlags>, Res<Flick>, Res<Time<Real>>),
+    (flags, flick, real, rewind): (Res<crate::UiFlags>, Res<Flick>, Res<Time<Real>>, Res<crate::telemetry::Rewind>),
 ) {
     let on_touch = touch.is_some_and(|t| t.enabled);
     let shown = if on_touch {
@@ -609,6 +612,11 @@ fn update_dash(
     for (view, i) in views.iter() {
         let car = &sim.0.cars[i];
         let kind = car.kind;
+        // (Replaying: the lever's place then.)
+        let place = match rewind.shown_of(i) {
+            Some(r) => crate::transfer_lever::recorded(r.ch[crate::rewind::ch::TRANSFER]),
+            None => car.car.transfer_place(),
+        };
         for (_, l, mut n, kids) in levers.iter_mut().filter(|l| *l.0 == view) {
             let up = match l.0 {
                 Knob::Help => flags.help,
@@ -643,7 +651,7 @@ fn update_dash(
         for (_, g, mut bg, mut sh) in glass.iter_mut().filter(|g| *g.0 == view) {
             let on = match g.0 {
                 Knob::Aids => sim.0.aids.traction && !with_wheel,
-                _ => kind.has_transfer() && car.car.transfer_engaged(),
+                _ => kind.has_transfer() && place != m7_physics::TransferPlace::High2,
             };
             let Some((lit, dark)) = g.0.lamp() else {
                 continue;
@@ -680,6 +688,7 @@ fn update_dash(
             }
             let w = match k.0 {
                 Knob::Beam if car.lamps.high => "HIGH",
+                Knob::FourWd if k.0.name(kind).is_some() => crate::transfer_lever::lamp_word(place),
                 k => k.name(kind).unwrap_or(""),
             };
             if words.0 != w {

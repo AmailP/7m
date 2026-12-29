@@ -371,6 +371,7 @@ pub const PARENT: &str = "m7_parent";
 /// name their own. `figure::Figure::new` holds the nodes to `CONTRACT`.
 pub fn file() -> model_contract::Contract {
     model_contract::Contract {
+        any_root: false,
         root: CONTRACT.root,
         parts: Vec::new(),
         may: Vec::new(),

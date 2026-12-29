@@ -117,11 +117,11 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
             .insert((place.key().to_string(), car.to_string()), b);
     };
     // Another car holds the record, so both lines show.
-    let other = if car == "camoscio" {
-        "piera"
-    } else {
-        "camoscio"
-    };
+    let other = crate::cars::CarKind::all()
+        .filter(|k| !k.is_original())
+        .map(|k| k.key())
+        .find(|k| *k != car)
+        .unwrap_or("another");
     let mut elapsed = 0.0;
     runs.run = Some((k, Run::armed(&runs.courses[k], anna())));
     match demo {

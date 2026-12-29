@@ -9,7 +9,7 @@
 #   dimension drawing (read off, not traced): length 3.100, width 1.575,
 #     front overhang 0.450, rear overhang 0.425, wheelbase 2.225, front track 1.336,
 #     scuttle top 0.745 (the drawing's "745": ASSUMED to be the scuttle, the highest fixed panel).
-#   physics (crates/m7-physics/src/cars/scheggia.rs): wheelbase, tracks, frame nodes the skin covers
+#   physics (assets/cars/scheggia/car.ron): wheelbase, tracks, frame nodes the skin covers
 #     (scuttle hoop 0.711, cockpit rails 0.571, rear tops 0.611, nose 0.411, roll hoop 1.061 above ground),
 #     tyre 185/55 R13, radius 0.2725 as drawn, widths 0.19 front and 0.215 rear.
 #   the code-built model (sections every 10 cm): widths of the tub (0.286 at the front axle to 0.52 at the
@@ -439,12 +439,27 @@ def main():
     # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.08 opaque, by eye, where the body
     # is seen through.
     say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.08)
+    # Her suspension stands in the open: each of its links has its own colour and thickness (by eye). The links by the physics'
+    # places: four of a wishbone pair and a tie rod for each front wheel, the De Dion axle's arms, the coils.
+    dedion = (.25, .25, .28)
+    say_links(
+        wishbones=look(.012, (.08, .08, .09), .5, links=(0, 1, 2, 3, 5, 6, 7, 8)),
+        tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)),
+        de_dion_arms=look(.012, dedion, .5, links=(10, 11, 12, 13)),
+        de_dion_tube=look(.035, dedion, .5, between="wheel_rl wheel_rr"),
+        coils=look(.032, (1, .45, .05), .4, links=(14, 15, 16, 17)))
     # Halogen headlamps, as the parts sold for such cars show (which years is assumed): the 1980s' measured beam.
     say_lamps("halogen-1985")
     bpy.data.materials["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = GLASS
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))
+    # The wings stand off the tub beside the wheels: for what the car touches things with, each is of its wheel's corner. The
+    # rear ones stand still, in the body's frame.
+    say_contact("corner", "wing_fl", "wing_fr")
+    apart("wing_rl", "corner", (.644, 1.113, .426)); apart("wing_rr", "corner", (-.644, 1.113, .426))
+    # The exhaust, the silencer and its pipe, hangs beside the tub on the left alone and gives way: the outline is the tub's.
+    apart("tailpipe", "none", (.585, .050, .270), (.4575, -.645, .315))
     # Where the people sit: markers without a mesh, read by the game, which seats the figure of assets/models/people/
     # at the driver's (models/README.md, "The driver's place"). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
     # back, turned as the trunk leans; `m7_outfit` names the figure's outfit. The hand markers are children of the

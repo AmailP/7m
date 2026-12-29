@@ -17,7 +17,7 @@ use crate::test_yard::{TestYard, WET_BAND, WET_MU};
 use crate::training::Look;
 use m7_physics::nalgebra::{Point3, Vector3};
 
-const CARS: [(&str, CarKind, bool); 7] = [
+const CARS: [(&str, CarKind, bool); 9] = [
     ("scheggia", CarKind::Scheggia, false),
     ("il Camoscio, lever out", CarKind::Camoscio, false),
     ("il Camoscio, lever in", CarKind::Camoscio, true),
@@ -25,6 +25,8 @@ const CARS: [(&str, CarKind, bool); 7] = [
     ("la Peperina", CarKind::Peperina, false),
     ("paciosa", CarKind::Paciosa, false),
     ("bus", CarKind::Bus, false),
+    ("la Gipippa, lever out", CarKind::Gipippa, false),
+    ("la Gipippa, lever in", CarKind::Gipippa, true),
 ];
 
 /// A frame with the reset key (R) pressed on a place or not.
@@ -1527,15 +1529,16 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 /// unloaded driven wheel spinning or the floor carrying the car). It goes by the place:
 /// the windrows' height wanders along the way (`circuit::ROW_VARY`, and the field's 1 m
 /// cells), and where the test stands, at 629 m of the lap (0.33 m there), it is these
-/// four, the roadster getting off in 27 s; on a 0.31 m stretch at 901 m, measured before
+/// five, the roadster getting off in 27 s; on a 0.31 m stretch at 901 m, measured before
 /// the trees were moved back from the ways, it was the roadster, the cup hatchback on
-/// slicks and the saloon. The 4x4 and the city car got off both. The owner's call on the
+/// slicks and the saloon. The hatchback 4x4 and the city car got off both; the open one needs its lever in. The owner's call on the
 /// lap before: it stands, R brings them back.
-const BEACHED_ASTRIDE: [&str; 4] = [
+const BEACHED_ASTRIDE: [&str; 5] = [
     "la Peperina, slicks",
     "la Peperina, road tyres",
     "paciosa",
     "bus",
+    "la Gipippa, lever out",
 ];
 
 #[test]

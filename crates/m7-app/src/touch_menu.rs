@@ -33,7 +33,7 @@ pub enum MenuItem {
     Replay,
     /// The records pane (`records_pane`): the challenges and their halls of fame.
     Records,
-    /// The hatchback 4x4's lever: the rear axle in or out (no low range in the model).
+    /// The 4x4 lever's next place (`transfer_lever::step`).
     FourByFour,
     TractionAid,
     /// The next engine (only on a car with two), as the engine key.
@@ -57,7 +57,7 @@ pub fn menu_items(
     available: impl Fn(SceneId) -> bool,
     can_start: bool,
 ) -> Vec<MenuItem> {
-    let mut v: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
+    let mut v: Vec<MenuItem> = CarKind::all().map(MenuItem::Car).collect();
     v.extend(
         SceneId::ALL
             .into_iter()
@@ -132,7 +132,9 @@ pub fn activate(
         // (The pane is opened by the menu's system and makes its own pause.)
         MenuItem::Records => MenuOutcome::Records,
         MenuItem::FourByFour => {
-            sim.cars[0].toggle_transfer();
+            if let Some(said) = crate::transfer_lever::step(&mut sim.cars[0]) {
+                return Err(said);
+            }
             MenuOutcome::Stay
         }
         MenuItem::TractionAid => {
@@ -183,14 +185,14 @@ pub fn pick(
 
 /// The name of the engine fitted, as the car's engine list gives it (`CarKind::engines`;
 /// the engine's own name if it is not in the list).
-pub fn engine_label(sim: &Sim) -> &'static str {
+pub fn engine_label(sim: &Sim) -> &str {
     let e = &sim.cars[0].car.params().engine;
     sim.cars[0]
         .kind
         .engines()
         .iter()
         .find(|(code, _)| *code == e.id)
-        .map_or(e.name, |(_, label)| *label)
+        .map_or(e.name.as_str(), |(_, label)| *label)
 }
 
 /// The menu: open or not, the row a controller has selected, and whether the pause is the
@@ -603,10 +605,7 @@ fn menu_rows(
             MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
             MenuItem::Records => "Records".to_string(),
-            MenuItem::FourByFour => format!(
-                "4x4 lever (rear drive): {}",
-                on_off(sim.cars[0].car.transfer_engaged())
-            ),
+            MenuItem::FourByFour => crate::transfer_lever::menu_line(&sim.cars[0]),
             MenuItem::TractionAid => {
                 format!("Traction aid: {}", on_off(sim.aids.traction))
             }
@@ -814,7 +813,7 @@ pub fn help_labels(l: &TouchLayout, kind: CarKind) -> Vec<(Rect, &'static str)> 
             Button::Reset => "reset the car",
             Button::Pause => "pause / replay",
             Button::Roof if crate::cars::has_sunroof(kind) => "roof open / close",
-            Button::Roof => "4x4 lever in / out",
+            Button::Roof => "4x4 lever",
         };
         (r, t)
     }));
@@ -1523,7 +1522,7 @@ mod tests {
         assert!(labels.contains(&(l.roof.unwrap(), "roof open / close")));
         // The hatchback 4x4's ROOF button is its lever.
         let lever = help_labels(&l, CarKind::Camoscio);
-        assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever in / out")));
+        assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever")));
         // Without its own control, no ROOF label.
         let no_roof = help_labels(
             &layout(IPAD, IPAD_LANDSCAPE_INSETS, false),
@@ -1688,6 +1687,19 @@ mod tests {
             Ok(MenuOutcome::Stay)
         );
         assert_eq!(sim.aids.traction, !was);
+    }
+
+    /// With a low range: its three places, and at speed the reason in place of the menu's outcome.
+    #[test]
+    fn four_by_four_steps_a_low_range_and_tells() {
+        let mut sim = crate::transfer_lever::tests::low_range_sim();
+        for _ in 0..3 {
+            assert_eq!(activate(MenuItem::FourByFour, &mut sim, false, None), Ok(MenuOutcome::Stay));
+        }
+        sim.cars[0].car.set_transfer(true);
+        sim.cars[0].car.set_motion(m7_physics::nalgebra::Vector3::new(5.0, 0.0, 0.0), m7_physics::nalgebra::Vector3::zeros());
+        assert!(activate(MenuItem::FourByFour, &mut sim, false, None).unwrap_err().contains("back to 2WD"));
+        assert!(!sim.cars[0].car.transfer_engaged());
     }
 
     #[test]

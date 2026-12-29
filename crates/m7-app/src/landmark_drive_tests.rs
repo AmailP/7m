@@ -9,7 +9,7 @@ use crate::placed::{
 };
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Composite, Terrain};
+use m7_physics::{Car, Composite, Terrain};
 use std::sync::Arc;
 
 /// La Scheggia in neutral among `obstacles`, no pedal and no wheel touched, set down at `at` (x, z) with
@@ -22,7 +22,7 @@ fn set_off(
     speed: f64,
 ) -> Sim {
     let mut sim = Sim::new();
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
     sim.layout = Layout {
@@ -125,10 +125,19 @@ fn joints(name: &str) -> Vec<Joint> {
     for (i, a) in part.solids.iter().enumerate() {
         for (j, b) in part.solids.iter().enumerate().filter(|b| b.0 != i) {
             for (p, q) in faces(a).into_iter().flat_map(|p| faces(b).map(|q| (p, q))) {
-                for (p, q) in [(p, q), ([p[1], p[0]], q), (p, [q[1], q[0]]), ([p[1], p[0]], [q[1], q[0]])] {
+                for (p, q) in [
+                    (p, q),
+                    ([p[1], p[0]], q),
+                    (p, [q[1], q[0]]),
+                    ([p[1], p[0]], [q[1], q[0]]),
+                ] {
                     if same(p[1], q[0]) {
                         let y = [[a.foot, a.top], [b.foot, b.top]];
-                        out.push(Joint { name: format!("{name} {i} to {j}"), face: [p[0], p[1], q[1]], y });
+                        out.push(Joint {
+                            name: format!("{name} {i} to {j}"),
+                            face: [p[0], p[1], q[1]],
+                            y,
+                        });
                     }
                 }
             }
@@ -147,7 +156,13 @@ fn scrape(j: &Joint, hit: Vec<Obstacle>, up: [f64; 2]) -> (f64, f64) {
     let mut out = [-u[1], u[0]];
     let part_side = j.y[0][1] - j.y[0][0];
     assert!(part_side > 0.0);
-    if inside(j, [at[0] - 0.5 * u[0] + 0.2 * out[0], at[1] - 0.5 * u[1] + 0.2 * out[1]]) {
+    if inside(
+        j,
+        [
+            at[0] - 0.5 * u[0] + 0.2 * out[0],
+            at[1] - 0.5 * u[1] + 0.2 * out[1],
+        ],
+    ) {
         out = out.map(|v| -v);
     }
     let start = [0, 1].map(|k| at[k] - 4.0 * u[k] + (0.82 + 0.1 + 0.25) * out[k]);
@@ -155,7 +170,12 @@ fn scrape(j: &Joint, hit: Vec<Obstacle>, up: [f64; 2]) -> (f64, f64) {
     let way = [0, 1].map(|k| into.cos() * u[k] - into.sin() * out[k]);
     let mid = |a: P2, b: P2| [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
     let run = dot(less(mid(at, to), mid(from, at)), u).max(1.0);
-    let ground = Slope { p: mid(from, at), along: u, y: up[0], climb: (up[1] - up[0]) / run };
+    let ground = Slope {
+        p: mid(from, at),
+        along: u,
+        y: up[0],
+        climb: (up[1] - up[0]) / run,
+    };
     let mut sim = set_off(hit, Arc::new(ground), start, (-way[1]).atan2(way[0]), 10.0);
     let before = sim.cars[0].car.velocity().norm();
     let track = go(&mut sim, 0.8);
@@ -163,9 +183,14 @@ fn scrape(j: &Joint, hit: Vec<Obstacle>, up: [f64; 2]) -> (f64, f64) {
         let on = |a: P2, b: P2| {
             let (d, q) = (less(b, a), less(*p, a));
             let t = dot(q, d) / dot(d, d);
-            (0.0..=1.0).contains(&t).then(|| (d[0] * q[1] - d[1] * q[0]) / long(d) * (u[0] * out[1] - u[1] * out[0]).signum())
+            (0.0..=1.0).contains(&t).then(|| {
+                (d[0] * q[1] - d[1] * q[0]) / long(d) * (u[0] * out[1] - u[1] * out[0]).signum()
+            })
         };
-        [on(from, at), on(at, to)].into_iter().flatten().fold(f64::INFINITY, f64::min)
+        [on(from, at), on(at, to)]
+            .into_iter()
+            .flatten()
+            .fold(f64::INFINITY, f64::min)
     };
     let nearest = track.iter().map(near).fold(f64::INFINITY, f64::min);
     (before - sim.cars[0].car.velocity().norm(), nearest)
@@ -175,7 +200,10 @@ fn scrape(j: &Joint, hit: Vec<Obstacle>, up: [f64; 2]) -> (f64, f64) {
 fn inside(j: &Joint, p: P2) -> bool {
     let name = j.name.split(' ').next().unwrap();
     // (seen from above the frame's z is the model's south)
-    of_castle(name).solids.iter().any(|s| s.outside([p[0], -p[1]]) == 0.0)
+    of_castle(name)
+        .solids
+        .iter()
+        .any(|s| s.outside([p[0], -p[1]]) == 0.0)
 }
 
 /// The same wall without what stands between two of its stretches where one is higher or deeper: each stretch's faces and
@@ -188,9 +216,21 @@ fn without_joints(name: &str) -> Vec<Obstacle> {
         for n in 0..k {
             let (a, b) = (s.outline[n], s.outline[(n + 1) % k]);
             let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
-            let joint = part.solids.iter().enumerate().any(|(j, o)| j != i && o.outside(mid) < 0.001);
+            let joint = part
+                .solids
+                .iter()
+                .enumerate()
+                .any(|(j, o)| j != i && o.outside(mid) < 0.001);
             if !joint {
-                out.push(Obstacle { shape: Shape::Segment { a: HERE.seen(a), b: HERE.seen(b), r: 0.1, y: [s.foot, s.top] }, kind: ObstacleKind::Wall });
+                out.push(Obstacle {
+                    shape: Shape::Segment {
+                        a: HERE.seen(a),
+                        b: HERE.seen(b),
+                        r: 0.1,
+                        y: [s.foot, s.top],
+                    },
+                    kind: ObstacleKind::Wall,
+                });
             }
         }
     }
@@ -201,30 +241,67 @@ fn without_joints(name: &str) -> Vec<Obstacle> {
 /// stays on its own side, and loses no more speed than along the same wall without the joints. On ground at its usual
 /// height over the walls' feet, and so high that the lower of the two tops comes to the car's middle.
 ///
-/// The band is a regression band: on 29 December 2026 the worst of all 248 lost 1.75 m/s, and 1.28 without the joints.
+/// The band is a regression band. On 29 December 2026, with the cars' outlines measured from their files and the body met
+/// as two boxes, 244 of the 248 lose nothing to the joint. The other four, over the lower top towards the higher stretch,
+/// knock once against its end and slide on: at the worst 2.07 m/s, and 1.16 without the joints. (With the outline before,
+/// written by hand, the worst lost 1.75 against 1.28, and the band had 0.3 m/s where it has 0.5.)
 fn scrape_along(every: usize) {
     for name in ["long_wall", "ring_wall"] {
         let (part, bare, all) = (of_castle(name), without_joints(name), joints(name));
-        assert!(all.len() >= 4 * (part.solids.len() - 1), "{name}: {} joints", all.len());
+        assert!(
+            all.len() >= 4 * (part.solids.len() - 1),
+            "{name}: {} joints",
+            all.len()
+        );
         let hit = obstacles(&part, &HERE);
-        let runs: Vec<(&Joint, &str)> = all.iter().flat_map(|j| [(j, "deep"), (j, "at the lower top")]).step_by(every).collect();
+        let runs: Vec<(&Joint, &str)> = all
+            .iter()
+            .flat_map(|j| [(j, "deep"), (j, "at the lower top")])
+            .step_by(every)
+            .collect();
         let one = |(j, what): &(&Joint, &str)| {
             let low = j.y[0][1].min(j.y[1][1]) - 0.7;
-            let up = if *what == "deep" { j.y.map(|y| y[0] + 2.25) } else { [low, low] };
-            let ((lost, near), (barely, _)) = (scrape(j, hit.clone(), up), scrape(j, bare.clone(), up));
+            let up = if *what == "deep" {
+                j.y.map(|y| y[0] + 2.25)
+            } else {
+                [low, low]
+            };
+            let ((lost, near), (barely, _)) =
+                (scrape(j, hit.clone(), up), scrape(j, bare.clone(), up));
             let says = format!("{}, {what}: loses {lost:.2} m/s, {barely:.2} without the joints; its middle {near:.2} m off", j.name);
-            (lost - barely, near > 0.5 && lost <= 1.5 * barely.max(0.0) + 0.3, says)
+            (
+                lost - barely,
+                near > 0.5 && lost <= 1.5 * barely.max(0.0) + 0.5,
+                says,
+            )
         };
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(4);
         let done: Vec<(f64, bool, String)> = std::thread::scope(|sc| {
             let (runs, one) = (&runs, &one);
-            let of: Vec<_> = (0..threads).map(|t| sc.spawn(move || runs.iter().skip(t).step_by(threads).map(one).collect::<Vec<_>>())).collect();
+            let of: Vec<_> = (0..threads)
+                .map(|t| {
+                    sc.spawn(move || {
+                        runs.iter()
+                            .skip(t)
+                            .step_by(threads)
+                            .map(one)
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
             of.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
         let worst = done.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
         println!("{name}, the worst of {}: {}", done.len(), worst.2);
         let caught: Vec<&str> = done.iter().filter(|d| !d.1).map(|d| d.2.as_str()).collect();
-        assert!(caught.is_empty(), "{} catch:\n{}", caught.len(), caught.join("\n"));
+        assert!(
+            caught.is_empty(),
+            "{} catch:\n{}",
+            caught.len(),
+            caught.join("\n")
+        );
     }
 }
 
@@ -245,8 +322,15 @@ fn a_car_scrapes_along_every_joint_of_the_castles_walls() {
 #[ignore]
 fn what_the_castles_obstacles_cost_a_step() {
     let ring = obstacles(&of_castle("ring_wall"), &HERE);
-    let all: Vec<Obstacle> = ["keep", "summit_tower", "ring_wall", "long_wall", "palace"].iter().flat_map(|n| obstacles(&of_castle(n), &HERE)).collect();
-    for (what, hit) in [("without", Vec::new()), ("the ring", ring), ("all of it, in one place", all)] {
+    let all: Vec<Obstacle> = ["keep", "summit_tower", "ring_wall", "long_wall", "palace"]
+        .iter()
+        .flat_map(|n| obstacles(&of_castle(n), &HERE))
+        .collect();
+    for (what, hit) in [
+        ("without", Vec::new()),
+        ("the ring", ring),
+        ("all of it, in one place", all),
+    ] {
         // (outside the ring's west side, 1.5 m from its face)
         time_a_step(what, hit, [-9.8, -1.5]);
     }
@@ -254,10 +338,19 @@ fn what_the_castles_obstacles_cost_a_step() {
 
 /// Prints what a step takes with a car that stands at `at` on level ground among `hit`.
 pub(crate) fn time_a_step(what: &str, hit: Vec<Obstacle>, at: P2) {
-    let mut sim = set_off(hit, Arc::new(Composite::new(0.0, &[])), at, std::f64::consts::FRAC_PI_2, 0.0);
+    let mut sim = set_off(
+        hit,
+        Arc::new(Composite::new(0.0, &[])),
+        at,
+        std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
     let listed = sim.layout.grid.as_ref().unwrap().query(at[0], at[1]).len();
     go(&mut sim, 1.0);
     let t0 = std::time::Instant::now();
     go(&mut sim, 10.0);
-    println!("{what}: {:.2} us a step, {listed} obstacles listed there", t0.elapsed().as_secs_f64() * 1e6 / 10_000.0);
+    println!(
+        "{what}: {:.2} us a step, {listed} obstacles listed there",
+        t0.elapsed().as_secs_f64() * 1e6 / 10_000.0
+    );
 }

@@ -11,4 +11,4 @@ blender -b --python-exit-code 1 $T/before-lever.blend --python models/cars/camos
 
 `001` makes the car, with `trim.py` and `offroad-wheels.py`; `002` takes the gear lever out of the cabin as a part of its own. La Codamozza's and la Scatoletta's builds read the finished `camoscio.glb`, so build this car first. The game reads the finished file as `cars/camoscio.glb`, with `camoscio` on its root.
 
-`build/003-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh camoscio` runs it before the game's file is written.
+`build/003-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh camoscio` runs it before the game's file is written. It also gives the mirrors, the number plates and the mudflaps nodes of their own, which touch nothing.

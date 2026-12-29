@@ -2,7 +2,7 @@
 //! hill (tunnel, s 100-200 m) and over a 15 m deep valley (bridge, s 300-350 m).
 
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls, Terrain};
+use m7_physics::{Car, CarFile, Controls, Terrain};
 use m7_scene::format::*;
 use m7_scene::SceneTerrain;
 use std::sync::Arc;
@@ -116,7 +116,7 @@ fn setts_run_on_through_a_tunnel() {
 #[test]
 fn drive_through_tunnel_and_over_bridge() {
     let t = terrain();
-    let mut car = Car::new(CarParams::scheggia());
+    let mut car = Car::new(CarFile::of_the_repository("scheggia").params());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
     car.reset_near(Vector3::new(5.0, 0.0, 1.8), 0.0, 0.3);
@@ -144,7 +144,7 @@ fn drive_through_tunnel_and_over_bridge() {
 #[test]
 fn falling_off_the_bridge() {
     let t = terrain();
-    let mut car = Car::new(CarParams::scheggia());
+    let mut car = Car::new(CarFile::of_the_repository("scheggia").params());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
     // On the deck, facing across it (+z), rolling towards the edge.
@@ -190,7 +190,7 @@ fn no_nan_anywhere() {
 #[test]
 fn hard_landing_after_falling_off_the_bridge() {
     let t = terrain();
-    let mut car = Car::new(CarParams::scheggia());
+    let mut car = Car::new(CarFile::of_the_repository("scheggia").params());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
     car.reset_near(Vector3::new(325.0, 0.0, 0.0), -std::f64::consts::FRAC_PI_2, 0.3);

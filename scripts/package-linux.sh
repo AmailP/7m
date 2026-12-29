@@ -91,6 +91,9 @@ cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md packaging/
 scripts/fetch-bricks.sh
 mkdir -p "$APPDIR/usr/share/7m/world"
 cp -R assets/world/v12 "$APPDIR/usr/share/7m/world/"
+
+# The cars (assets/cars), read by the game from usr/share/7m/cars/.
+cp -R assets/cars "$APPDIR/usr/share/7m/"
 rm -f "$OUT/7m" "$OUT/m7-mcp"
 
 if [ -n "$NATIVE" ]; then

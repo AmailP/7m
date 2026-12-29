@@ -18,7 +18,7 @@ except ImportError:
     sys.exit("numpy is needed: run this with a Python that has it, or name Blender's in BLENDER_PYTHON")
 import json, math, struct
 ROOT = os.environ.get("M7_MODELS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "models")
-CARS = "scheggia camoscio piera peperina paciosa bus".split()
+CARS = "scheggia camoscio piera peperina paciosa bus gipippa".split()
 g = lambda p: np.stack([np.asarray(p)[..., 2], np.asarray(p)[..., 1], -np.asarray(p)[..., 0]], -1)   # glTF to game
 bl = lambda p: (-p[2], -p[0], p[1])                                                                 # game to Blender
 nz = lambda v: v / np.linalg.norm(v)
@@ -93,6 +93,9 @@ def ray(U, o, d, up=None):
     if not ok.any(): return None, None
     t = np.where(ok, t, 9e9); return float(t.min()), int(t.argmin())
 
+def model_of(name):
+    # A folder that is tried (M7_MODELS_DIR) has cars/<key>.glb, the game a folder for each car.
+    tried = f"{ROOT}/cars/{name}.glb"; return tried if os.path.exists(tried) else os.path.join(ROOT, "..", "cars", name, name + ".glb")
 F = load(ROOT + "/people/figure.glb"); HIP = F["torso"]["at"]; EX = F["figure"]["ex"]
 OUTFITS = json.loads(EX["m7_outfits"]) if isinstance(EX["m7_outfits"], str) else EX["m7_outfits"]
 FIXED = float(EX["m7_hands_fixed_deg"])
@@ -111,7 +114,7 @@ def about(ax, deg):
 
 class Car:
     def __init__(s, name):
-        s.name = name; C = s.C = load(f"{ROOT}/cars/{name}.glb"); s.outfit = OUTFITS[C["seat_driver"]["ex"]["m7_outfit"]]
+        s.name = name; C = s.C = load(model_of(name)); s.outfit = OUTFITS[C["seat_driver"]["ex"]["m7_outfit"]]
         s.wheel = C["steering_wheel"]; s.wc = s.wheel["at"]; ax = nz(g(s.wheel["M"][:3, 2])); s.ax = -ax if ax[0] > 0 else ax
         s.hand = {q: C["hand_" + q]["at"] for q in "lr"}
         up = g(C["seat_driver"]["M"][:3, 1]); s.today = dict(hip=C["seat_driver"]["at"], lean=math.degrees(math.atan2(-up[0], up[1])), l=C["foot_l"]["at"], r=C["foot_r"]["at"])

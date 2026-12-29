@@ -1,7 +1,7 @@
-//! A car's options (`CarDef::options`): the choices the driver makes about the car itself
-//! (who changes gear, its tyres, its engine, its paint, its roof), each described once
-//! (`CarOption`: its drawer row, its command-line flag, its key in `car.json`, what it
-//! does), read, written and set here for every car alike.
+//! A car's options: the choices the driver makes about the car itself (who changes gear, its
+//! tyres, its engine, its paint, its roof), each described once in the car's file
+//! (`game::CarOption`: what it does, its drawer row, its command-line flag, its key in
+//! `car.json`), read, written and set here for every car alike.
 //!
 //! An option's value is the index of its choice. Where it lives for the run is its
 //! `Holder`, and the holder alone decides how it behaves: a setting held by this run's
@@ -10,51 +10,14 @@
 //! changes; a part only fitted is the parameters' and is never saved.
 
 use super::CarKind;
+use crate::vehicles::PALETTE;
 use crate::sim::{Sim, SimCar};
 use m7_physics::CarParams;
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-/// One option of a car.
-pub struct CarOption {
-    /// The drawer row's name.
-    pub label: &'static str,
-    /// What it does.
-    pub role: Role,
-    /// What can be chosen.
-    pub choices: Choices,
-    /// The drawer's hover text over each choice (`Choices::Fixed` carry their own).
-    pub hover: Option<&'static str>,
-    /// The drawer row wraps (a long list).
-    pub wrap: bool,
-    /// The value unless another is chosen.
-    pub default: usize,
-    /// Where the value lives for the run.
-    pub holder: Holder,
-    /// How it is kept in `car.json` (None: not kept there).
-    pub saved: Option<Saved>,
-    /// The command-line flag that sets it for one run (None: none).
-    pub flag: Option<Flag>,
-}
-
-/// What an option does (a car has at most one option of each).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    /// Who changes gear on a gearbox without synchromesh (`SimCar::shift_assist`): choice 0
-    /// the car (assisted), 1 the driver.
-    ShiftAssist,
-    /// The tyre set fitted (`CarDef::tyre_sets`): a part (`Holder::Kept` or
-    /// `Holder::Fitted`).
-    Tyres,
-    /// The engine fitted (`CarDef::engines`): a part (`Holder::Kept` or `Holder::Fitted`).
-    Engine,
-    /// The body's paint, a `vehicles::PALETTE` index (`CarKind::paint`).
-    Paint,
-    /// A roof that opens: choice 0 closed, 1 open (`car_view` draws it, the sunroof key
-    /// moves it).
-    Roof,
-}
+pub use super::game::{CarOption, Flag, Role};
 
 impl Role {
     /// The word naming the option on the HUD's status line, for an option that matters
@@ -70,30 +33,14 @@ impl Role {
     }
 }
 
-/// What an option offers.
-#[derive(Clone, Copy, Debug)]
-pub enum Choices {
-    /// These, by label (and hover text).
-    Fixed(&'static [(&'static str, Option<&'static str>)]),
-    /// The first `n` colours of `vehicles::PALETTE`, by name.
-    Palette(usize),
-    /// The car's tyre sets (`CarDef::tyre_sets`).
-    TyreSets,
-    /// The car's engines (`CarDef::engines`).
-    Engines,
-}
-
 /// Where an option's value lives for the run, which decides how it behaves.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holder {
     /// This run's option store (`stored`; the drawn car follows it). Saved when chosen.
     Store,
-    /// The car in the sim (`sim::SimCar`): its value read and set through these. Saved
-    /// when chosen.
-    Sim {
-        get: fn(&SimCar) -> usize,
-        put: fn(&mut SimCar, usize),
-    },
+    /// The sim, who changes the car's gears: held for each car, `SimCar::shift_assist` for the
+    /// one driven. Saved when chosen.
+    Sim,
     /// A part the car keeps from one choice of it to the next (`KeptParts`, held by the
     /// sim): fitted whenever the car is chosen, following what is fitted while it is
     /// driven however that changes (drawer, keys, control channel, setups), and saved
@@ -111,121 +58,138 @@ impl Holder {
     }
 }
 
-/// How an option is kept in `car.json`.
-#[derive(Clone, Copy)]
-pub struct Saved {
-    pub key: &'static str,
-    pub write: fn(usize) -> Value,
-    /// None: missing or not one of its choices (the default stays).
-    pub read: fn(&Value) -> Option<usize>,
-}
-
-/// An option's command-line flag. A flag belongs to the car being driven when it has an
-/// option with that flag, else to the first car in the table's order that has one
-/// (`flag_owner`): two cars may share a flag name. The command line's table (`cli`) lists
-/// and checks every flag from here: nothing about a car's flag is written there.
-#[derive(Clone, Copy)]
-pub enum Flag {
-    /// `--name VALUE`: `value` names the value in `--help` (`NAME`, `STATE`), `parse`
-    /// reads it (None: not one of its choices) and `names` lists what it takes, for
-    /// `--help` and for the message for a bad one.
-    Value {
-        name: &'static str,
-        value: &'static str,
-        parse: fn(&str) -> Option<usize>,
-        names: fn(CarKind) -> Vec<String>,
-        help: FlagHelp,
-    },
-    /// `--name` alone sets this choice.
-    Switch {
-        name: &'static str,
-        choice: usize,
-        help: FlagHelp,
-    },
-}
-
-/// A flag's entry in `--help`.
-#[derive(Clone, Copy)]
-pub struct FlagHelp {
-    /// What it does (lines of the help).
-    pub about: &'static str,
-    /// What holds when the flag is not given.
-    pub default: &'static str,
-    /// A whole example command line, without the leading `7m`.
-    pub example: &'static str,
-}
-
-impl Flag {
-    pub fn name(self) -> &'static str {
-        match self {
-            Flag::Value { name, .. } | Flag::Switch { name, .. } => name,
+impl CarOption {
+    pub fn holder(&self) -> Holder {
+        match self.does {
+            Role::ShiftAssist => Holder::Sim,
+            Role::Tyres | Role::Engine if self.kept => Holder::Kept,
+            Role::Tyres | Role::Engine => Holder::Fitted,
+            Role::Paint | Role::Roof => Holder::Store,
         }
     }
 
-    pub fn help(self) -> FlagHelp {
-        match self {
-            Flag::Value { help, .. } | Flag::Switch { help, .. } => help,
+    /// How many choices it has on the car.
+    pub fn count(&self, kind: CarKind) -> usize {
+        match self.does {
+            Role::ShiftAssist | Role::Roof => self.choices.len(),
+            Role::Paint => self.colours.unwrap_or(PALETTE.len()),
+            Role::Tyres => crate::tuning::tyre_choices(kind).len(),
+            Role::Engine => kind.engines().len(),
         }
     }
+
+    /// The value unless another is chosen: the first choice, a paint's own.
+    pub fn default(&self) -> usize {
+        self.colour.unwrap_or(0)
+    }
+
+    /// A value as `car.json` has it.
+    fn write(&self, kind: CarKind, v: usize) -> Value {
+        match self.does {
+            Role::ShiftAssist => serde_json::json!(v == 0),
+            Role::Roof => serde_json::json!(ROOF[v % 2]),
+            Role::Paint => serde_json::json!(PALETTE[v % PALETTE.len()].0),
+            Role::Tyres | Role::Engine => {
+                let names = self.values(kind);
+                serde_json::json!(names[v % names.len()])
+            }
+        }
+    }
+
+    /// A value read from `car.json` (None: missing or not one of its choices; the default
+    /// stays).
+    fn read(&self, kind: CarKind, v: &Value) -> Option<usize> {
+        match self.does {
+            Role::ShiftAssist => v.as_bool().map(|on| usize::from(!on)),
+            Role::Paint => super::game::colour_named(v.as_str()?).filter(|c| *c < self.count(kind)),
+            _ => self.named(kind, v.as_str()?),
+        }
+    }
+
+    /// Its choices' names, as its flag and `car.json` have them, by choice.
+    fn values(&self, kind: CarKind) -> Vec<String> {
+        match self.does {
+            Role::ShiftAssist => vec![],
+            Role::Roof => ROOF.map(String::from).to_vec(),
+            Role::Paint => palette_names(self.count(kind)),
+            Role::Tyres => crate::tuning::tyre_choices(kind).iter().map(|s| s.key().to_string()).collect(),
+            Role::Engine => kind.engines().iter().map(|(c, _)| c.to_string()).collect(),
+        }
+    }
+
+    fn named(&self, kind: CarKind, name: &str) -> Option<usize> {
+        self.values(kind).iter().position(|n| n == name.trim())
+    }
+
+    /// The choice that its flag's value `a` names (None: none of them).
+    pub fn parse(&self, kind: CarKind, a: &str) -> Option<usize> {
+        if self.does != Role::Paint {
+            return self.named(kind, a);
+        }
+        let by_number = self.flag.as_ref().is_some_and(|f| f.by_number);
+        match a.trim().parse::<usize>() {
+            // (A larger number goes round again.)
+            Ok(n) if by_number => Some(n % self.count(kind)),
+            _ => super::game::colour_named(a).filter(|c| *c < self.count(kind)),
+        }
+    }
+
+    /// What its flag takes, for `--help` and for the message for a bad value.
+    pub fn flag_values(&self, kind: CarKind) -> Vec<String> {
+        let mut names = self.values(kind);
+        if self.does == Role::Roof {
+            // (open, then closed)
+            names.reverse();
+        }
+        names
+    }
+
+    /// Whether a choice in the drawer is saved there and then: a setting's is; a kept
+    /// part's is saved as it changes on the car (`save_on_change`), a fitted part's never.
+    fn saved_when_chosen(&self) -> bool {
+        self.saved.is_some() && !self.holder().is_part()
+    }
 }
+
+/// The states of a roof that opens, by choice.
+const ROOF: [&str; 2] = ["closed", "open"];
 
 /// A palette option's colour names as its flag takes them: the first `n` colours of
 /// `vehicles::PALETTE`, `-` for `_`.
 pub fn palette_names(n: usize) -> Vec<String> {
-    crate::vehicles::PALETTE[..n]
+    PALETTE[..n]
         .iter()
         .map(|(name, _)| name.replace('_', "-"))
         .collect()
 }
 
-/// A car's tyre sets by key, as a tyres flag takes them.
-pub fn tyre_set_keys(kind: CarKind) -> Vec<String> {
-    crate::tuning::tyre_choices(kind)
-        .iter()
-        .map(|s| s.key().to_string())
-        .collect()
+/// A car's options that have a flag, each with its place, in the order the command line lists
+/// and reads them: the paint first, then the rest in the options' order.
+pub fn flags(kind: CarKind) -> Vec<(usize, &'static CarOption, &'static Flag)> {
+    let mut all: Vec<_> = (kind.options().iter().enumerate())
+        .filter_map(|(i, o)| Some((i, o, o.flag.as_ref()?)))
+        .collect();
+    all.sort_by_key(|(_, o, _)| o.does != Role::Paint);
+    all
 }
 
-/// A car's engines by code, as an engine flag takes them.
-pub fn engine_codes(kind: CarKind) -> Vec<String> {
-    kind.engines().iter().map(|(c, _)| c.to_string()).collect()
-}
-
-/// A car's options that have a flag, in the order the command line lists and reads them:
-/// the paint first, then the rest in the options' order.
-pub fn flags(kind: CarKind) -> Vec<(usize, Flag)> {
-    let options = kind.def().options;
-    let mut order: Vec<usize> = (0..options.len()).collect();
-    order.sort_by_key(|&i| options[i].role != Role::Paint);
-    order
-        .into_iter()
-        .filter_map(|i| options[i].flag.map(|f| (i, f)))
-        .collect()
-}
-
-/// The cars that have an option with flag `name`, in the table's order, each with that
-/// flag.
-pub fn flag_owners(name: &str) -> Vec<(CarKind, Flag)> {
-    CarKind::ALL
-        .into_iter()
+/// The cars that have an option with flag `name`, in their order, each with that option.
+pub fn flag_owners(name: &str) -> Vec<(CarKind, &'static CarOption, &'static Flag)> {
+    CarKind::all()
         .filter_map(|k| {
-            flags(k)
-                .into_iter()
-                .find(|(_, f)| f.name() == name)
-                .map(|(_, f)| (k, f))
+            let (_, o, f) = flags(k).into_iter().find(|(_, _, f)| f.name == name)?;
+            Some((k, o, f))
         })
         .collect()
 }
 
-/// Every flag name the cars' options have, once each, in the table's order (each car's
+/// Every flag name the cars' options have, once each, in the cars' order (each car's
 /// as `flags` lists them).
 pub fn flag_names() -> Vec<&'static str> {
-    let mut names = Vec::new();
-    for k in CarKind::ALL {
-        for (_, f) in flags(k) {
-            if !names.contains(&f.name()) {
-                names.push(f.name());
-            }
+    let mut names: Vec<&str> = Vec::new();
+    for (_, _, f) in CarKind::all().flat_map(flags) {
+        if !names.contains(&f.name.as_str()) {
+            names.push(&f.name);
         }
     }
     names
@@ -244,66 +208,49 @@ pub fn check_args(args: &[String], driving: CarKind) -> Result<(), String> {
             .iter()
             .position(|a| a == name)
             .and_then(|i| args.get(i + 1));
-        for (_, f) in flags(owner) {
-            if let (Flag::Value { parse, names, .. }, Some(a)) = (f, given) {
-                if f.name() == name && parse(a).is_none() {
-                    return Err(format!(
-                        "{name} {a}: '{a}' is not one of {}'s: {}",
-                        owner.label(),
-                        names(owner).join(", ")
-                    ));
-                }
+        for (_, o, f) in flags(owner) {
+            let Some(a) = given.filter(|_| f.name == name && f.value.is_some()) else {
+                continue;
+            };
+            if o.parse(owner, a).is_none() {
+                return Err(format!(
+                    "{name} {a}: '{a}' is not one of {}'s: {}",
+                    owner.label(),
+                    o.flag_values(owner).join(", ")
+                ));
             }
         }
     }
     Ok(())
 }
 
-impl CarOption {
-    /// How many choices it has on the car.
-    pub fn count(&self, kind: CarKind) -> usize {
-        match self.choices {
-            Choices::Fixed(c) => c.len(),
-            Choices::Palette(n) => n,
-            Choices::TyreSets => crate::tuning::tyre_choices(kind).len(),
-            Choices::Engines => kind.engines().len(),
-        }
-    }
-
-    /// Whether a choice in the drawer is saved there and then: a setting's is; a kept
-    /// part's is saved as it changes on the car (`save_on_change`), a fitted part's never.
-    fn saved_when_chosen(&self) -> bool {
-        self.saved.is_some() && !self.holder.is_part()
-    }
-}
-
 /// The choice of part option `o` fitted to car `kind`'s parameters `p` (None: not one of
 /// its choices).
 fn part_on(kind: CarKind, o: &CarOption, p: &CarParams) -> Option<usize> {
-    match o.choices {
-        Choices::TyreSets => crate::tuning::tyres_of(kind, p).map(|s| s.index),
-        Choices::Engines => {
+    match o.does {
+        Role::Tyres => crate::tuning::tyres_of(kind, p).map(|s| s.index),
+        Role::Engine => {
             let cur = crate::control::engine_code(&p.engine);
             kind.engines().iter().position(|(c, _)| *c == cur)
         }
-        Choices::Fixed(_) | Choices::Palette(_) => None,
+        _ => None,
     }
 }
 
 /// Fit choice `v` of part option `o` to car `kind`'s parameters.
 fn fit_part(kind: CarKind, o: &CarOption, p: &mut CarParams, v: usize) {
-    match o.choices {
-        Choices::TyreSets => {
+    match o.does {
+        Role::Tyres => {
             if let Some(&set) = crate::tuning::tyre_choices(kind).get(v) {
                 crate::tuning::fit_tyres(p, set);
             }
         }
-        Choices::Engines => {
+        Role::Engine => {
             if let Some(e) = kind.engines().get(v).and_then(|(c, _)| kind.engine(c).ok()) {
                 p.engine = e;
             }
         }
-        Choices::Fixed(_) | Choices::Palette(_) => {}
+        _ => {}
     }
 }
 
@@ -311,9 +258,9 @@ fn fit_part(kind: CarKind, o: &CarOption, p: &mut CarParams, v: usize) {
 /// swapped, a tyre set fitted through `SimCar::apply_params`).
 fn fit_part_now(sim: &mut SimCar, i: usize, v: usize) -> Result<(), String> {
     let kind = sim.kind;
-    let o = &kind.def().options[i];
-    match o.choices {
-        Choices::Engines => match kind.engines().get(v) {
+    let o = &kind.options()[i];
+    match o.does {
+        Role::Engine => match kind.engines().get(v) {
             Some(&(code, _)) => sim.set_engine(code),
             None => Ok(()),
         },
@@ -329,33 +276,26 @@ fn fit_part_now(sim: &mut SimCar, i: usize, v: usize) -> Result<(), String> {
 fn store() -> &'static [Vec<AtomicUsize>] {
     static STORE: OnceLock<Vec<Vec<AtomicUsize>>> = OnceLock::new();
     STORE.get_or_init(|| {
-        CarKind::ALL
-            .iter()
-            .map(|k| {
-                k.def()
-                    .options
-                    .iter()
-                    .map(|o| AtomicUsize::new(o.default))
-                    .collect()
-            })
+        CarKind::read()
+            .map(|k| k.options().iter().map(|o| AtomicUsize::new(o.default())).collect())
             .collect()
     })
 }
 
 /// Option `i` of car `kind` in this run's store.
 pub fn stored(kind: CarKind, i: usize) -> usize {
-    store()[kind as usize][i].load(Ordering::Relaxed)
+    store()[kind.index()][i].load(Ordering::Relaxed)
 }
 
 /// Set option `i` of car `kind` in this run's store (wrapped to its choices).
 pub fn set_stored(kind: CarKind, i: usize, v: usize) {
-    let n = kind.def().options[i].count(kind).max(1);
-    store()[kind as usize][i].store(v % n, Ordering::Relaxed);
+    let n = kind.options()[i].count(kind).max(1);
+    store()[kind.index()][i].store(v % n, Ordering::Relaxed);
 }
 
 /// The car's option of this role, by index.
 pub fn find(kind: CarKind, role: Role) -> Option<usize> {
-    kind.def().options.iter().position(|o| o.role == role)
+    kind.options().iter().position(|o| o.does == role)
 }
 
 /// The car's paint for this run, if it has a paint option.
@@ -381,15 +321,15 @@ pub fn toggle_roof(kind: CarKind) -> bool {
 pub type Values = Vec<usize>;
 
 pub fn defaults(kind: CarKind) -> Values {
-    kind.def().options.iter().map(|o| o.default).collect()
+    kind.options().iter().map(|o| o.default()).collect()
 }
 
 /// The parts every car keeps (`Holder::Kept`), held by the sim (`SimCar::kept`): their values
 /// for the car's next choice and for saving, and a mark per car that they changed.
 #[derive(Clone, Debug)]
 pub struct KeptParts {
-    /// Per car (`CarKind::ALL`'s order), one value per option (only the kept parts' are
-    /// read).
+    /// Per car (`CarKind::index`), one value per option (only the kept parts' and who
+    /// changes gear are read).
     values: Vec<Values>,
     changed: Vec<bool>,
 }
@@ -397,8 +337,8 @@ pub struct KeptParts {
 impl Default for KeptParts {
     fn default() -> Self {
         KeptParts {
-            values: CarKind::ALL.iter().map(|&k| defaults(k)).collect(),
-            changed: vec![false; CarKind::ALL.len()],
+            values: CarKind::read().map(defaults).collect(),
+            changed: CarKind::read().map(|_| false).collect(),
         }
     }
 }
@@ -407,28 +347,46 @@ impl KeptParts {
     /// Whether car `kind`'s kept parts changed since the mark was last taken.
     #[cfg(test)]
     pub fn changed(&self, kind: CarKind) -> bool {
-        self.changed[kind as usize]
+        self.changed[kind.index()]
     }
 }
 
 /// Whether the car keeps parts from one choice of it to the next (`Holder::Kept`).
 pub fn keeps_parts(kind: CarKind) -> bool {
-    kind.def()
-        .options
+    kind.options()
         .iter()
-        .any(|o| matches!(o.holder, Holder::Kept))
+        .any(|o| o.holder() == Holder::Kept)
 }
 
 /// Car `kind`'s parameters as it comes when chosen: its default setup with the parts it
 /// keeps fitted, in the options' order.
 pub fn kept_params(kind: CarKind, sim: &SimCar) -> CarParams {
     let mut p = kind.params();
-    for (i, o) in kind.def().options.iter().enumerate() {
-        if let Holder::Kept = o.holder {
-            fit_part(kind, o, &mut p, sim.kept.values[kind as usize][i]);
+    for (i, o) in kind.options().iter().enumerate() {
+        if o.holder() == Holder::Kept {
+            fit_part(kind, o, &mut p, sim.kept.values[kind.index()][i]);
         }
     }
     p
+}
+
+/// Who changes the gears of car `kind`: as it was last chosen for it; for one that does not ask,
+/// as its file has it (with synchromesh: no matter, so as it stands).
+pub fn assist_of(kind: CarKind, sim: &SimCar) -> bool {
+    match find(kind, Role::ShiftAssist) {
+        Some(i) => sim.kept.values[kind.index()][i] == 0,
+        None => kind.file().params().driveline.crash_box.map_or(sim.shift_assist, |c| c.assist),
+    }
+}
+
+/// Hold who changes gear now for the car driven; one that does not ask holds it for all that do.
+pub fn hold_assist(sim: &mut SimCar) {
+    let its = find(sim.kind, Role::ShiftAssist).is_some();
+    for kind in CarKind::all().filter(|k| !its || *k == sim.kind) {
+        if let Some(i) = find(kind, Role::ShiftAssist) {
+            sim.kept.values[kind.index()][i] = usize::from(!sim.shift_assist);
+        }
+    }
 }
 
 /// While a car that keeps parts is driven: they take what is fitted now, and a change is
@@ -437,15 +395,15 @@ pub fn kept_params(kind: CarKind, sim: &SimCar) -> CarParams {
 /// setups) keeps them in step.
 pub fn follow(sim: &mut SimCar) {
     let kind = sim.kind;
-    for (i, o) in kind.def().options.iter().enumerate() {
-        if let Holder::Kept = o.holder {
+    for (i, o) in kind.options().iter().enumerate() {
+        if o.holder() == Holder::Kept {
             let Some(v) = part_on(kind, o, sim.car.params()) else {
                 continue;
             };
-            let held = &mut sim.kept.values[kind as usize][i];
+            let held = &mut sim.kept.values[kind.index()][i];
             if *held != v {
                 *held = v;
-                sim.kept.changed[kind as usize] = true;
+                sim.kept.changed[kind.index()] = true;
             }
         }
     }
@@ -453,7 +411,7 @@ pub fn follow(sim: &mut SimCar) {
 
 /// Whether car `kind`'s kept parts changed since this was last asked (the mark cleared).
 fn take_changed(sim: &mut SimCar, kind: CarKind) -> bool {
-    std::mem::take(&mut sim.kept.changed[kind as usize])
+    std::mem::take(&mut sim.kept.changed[kind.index()])
 }
 
 /// The car's options as saved (the defaults for anything missing or unreadable).
@@ -465,8 +423,8 @@ pub fn load_from(path: &std::path::Path, kind: CarKind) -> Values {
     else {
         return v;
     };
-    for (o, x) in kind.def().options.iter().zip(&mut v) {
-        if let Some(i) = o.saved.and_then(|s| (s.read)(&doc[s.key])) {
+    for (o, x) in kind.options().iter().zip(&mut v) {
+        if let Some(i) = o.saved.as_ref().and_then(|key| o.read(kind, &doc[key])) {
             *x = i;
         }
     }
@@ -475,27 +433,26 @@ pub fn load_from(path: &std::path::Path, kind: CarKind) -> Values {
 
 /// Save the car's options kept in `car.json`; the file's other entries are kept.
 pub fn save_to(path: &std::path::Path, kind: CarKind, v: &[usize]) -> Result<(), String> {
-    for (o, &x) in kind.def().options.iter().zip(v) {
-        if let Some(s) = o.saved {
-            super::save_entry(path, s.key, (s.write)(x))?;
+    for (o, &x) in kind.options().iter().zip(v) {
+        if let Some(key) = &o.saved {
+            super::save_entry(path, key, o.write(kind, x))?;
         }
     }
     Ok(())
 }
 
 /// The car whose option flag `name` is in a run driving `driving`: the driven car's if
-/// it has an option with that flag, else the first car in the table's order that has one.
+/// it has an option with that flag, else the first car in the cars' order that has one.
 fn flag_owner(name: &str, driving: CarKind) -> Option<CarKind> {
     let has = |k: CarKind| {
-        k.def()
-            .options
+        k.options()
             .iter()
-            .any(|o| o.flag.is_some_and(|f| f.name() == name))
+            .any(|o| o.flag.as_ref().is_some_and(|f| f.name == name))
     };
     if has(driving) {
         Some(driving)
     } else {
-        CarKind::ALL.into_iter().find(|&k| has(k))
+        CarKind::all().find(|&k| has(k))
     }
 }
 
@@ -513,57 +470,50 @@ pub fn from_args(args: &[String], tool_run: bool, kind: CarKind, driving: CarKin
             .position(|a| a == name)
             .and_then(|i| args.get(i + 1))
     };
-    for (i, flag) in flags(kind) {
-        if flag_owner(flag.name(), driving) != Some(kind) {
+    for (i, o, f) in flags(kind) {
+        if flag_owner(&f.name, driving) != Some(kind) {
             continue;
         }
-        match flag {
-            Flag::Switch { name, choice, .. } => {
-                if args.iter().any(|a| a == name) {
-                    v[i] = choice;
-                }
-            }
-            Flag::Value { name, parse, .. } => {
-                if let Some(x) = arg(name).and_then(|a| parse(a)) {
-                    v[i] = x;
-                }
-            }
+        let set = match f.value {
+            None => args.contains(&f.name).then_some(1),
+            Some(_) => arg(&f.name).and_then(|a| o.parse(kind, a)),
+        };
+        if let Some(x) = set {
+            v[i] = x;
         }
     }
     v
 }
 
-/// Every car's options for this run (`from_args`), in `CarKind::ALL`'s order.
+/// Every car's options for this run (`from_args`), in `CarKind::all`'s order.
 pub fn all_from_args(args: &[String], tool_run: bool, driving: CarKind) -> Vec<Values> {
-    CarKind::ALL
-        .iter()
-        .map(|&k| from_args(args, tool_run, k, driving))
+    CarKind::all()
+        .map(|k| from_args(args, tool_run, k, driving))
         .collect()
 }
 
 /// The car's options as they stand in this run (to save them): the store's, the sim's,
 /// the kept parts' and, while it is driven, the parts fitted (else their defaults).
 pub fn now(kind: CarKind, sim: &SimCar) -> Values {
-    kind.def()
-        .options
+    kind.options()
         .iter()
         .enumerate()
-        .map(|(i, o)| match o.holder {
+        .map(|(i, o)| match o.holder() {
             Holder::Store => stored(kind, i),
-            Holder::Sim { get, .. } => get(sim),
-            Holder::Kept => sim.kept.values[kind as usize][i],
+            Holder::Sim => sim.kept.values[kind.index()][i],
+            Holder::Kept => sim.kept.values[kind.index()][i],
             Holder::Fitted => (sim.kind == kind)
                 .then(|| part_on(kind, o, sim.car.params()))
                 .flatten()
-                .unwrap_or(o.default),
+                .unwrap_or(o.default()),
         })
         .collect()
 }
 
 /// Take values for the car's options at the start of a run: into the store ...
 pub fn put_stored(kind: CarKind, v: &[usize]) {
-    for (i, o) in kind.def().options.iter().enumerate() {
-        if let Holder::Store = o.holder {
+    for (i, o) in kind.options().iter().enumerate() {
+        if o.holder() == Holder::Store {
             set_stored(kind, i, v[i]);
         }
     }
@@ -572,25 +522,26 @@ pub fn put_stored(kind: CarKind, v: &[usize]) {
 /// ... and into the sim (its own settings and the parts the car keeps; fitted now if it
 /// is the car).
 pub fn put_held(kind: CarKind, sim: &mut SimCar, v: &[usize]) {
-    for (i, o) in kind.def().options.iter().enumerate() {
-        match o.holder {
-            Holder::Sim { put, .. } => put(sim, v[i]),
+    for (i, o) in kind.options().iter().enumerate() {
+        match o.holder() {
+            Holder::Sim if sim.kind == kind => sim.set_shift_assist(v[i] == 0),
+            Holder::Sim => sim.kept.values[kind.index()][i] = v[i],
             Holder::Kept if sim.kind == kind => {
                 if let Err(e) = fit_part_now(sim, i, v[i]) {
                     bevy::log::warn!("{e}");
                 }
             }
-            Holder::Kept => sim.kept.values[kind as usize][i] = v[i] % o.count(kind).max(1),
+            Holder::Kept => sim.kept.values[kind.index()][i] = v[i] % o.count(kind).max(1),
             Holder::Store | Holder::Fitted => {}
         }
     }
 }
 
 /// The start of a game run once the sim is made: every car's options the sim holds from
-/// `values` (`all_from_args`, in `CarKind::ALL`'s order), then the car of the run chosen
+/// `values` (`all_from_args`, in `CarKind::all`'s order), then the car of the run chosen
 /// with the parts it keeps.
 pub fn start(sim: &mut Sim, car: CarKind, values: &[Values]) {
-    for (kind, v) in CarKind::ALL.into_iter().zip(values) {
+    for (kind, v) in CarKind::all().zip(values) {
         put_held(kind, &mut sim.cars[0], v);
     }
     // (Nothing happens for the start car.)
@@ -604,22 +555,22 @@ pub fn save_now(kind: CarKind, sim: &SimCar) -> Result<(), String> {
 
 /// The drawer's choices for option `i` of the car being driven: (label, hover text).
 pub fn choices(sim: &SimCar, i: usize) -> Vec<(String, Option<&'static str>)> {
-    let o = &sim.kind.def().options[i];
-    match o.choices {
-        Choices::Fixed(c) => c.iter().map(|&(l, h)| (l.to_string(), h)).collect(),
-        Choices::Palette(n) => crate::vehicles::PALETTE[..n]
-            .iter()
-            .map(|(name, _)| (name.replace('_', " "), o.hover))
+    let o = &sim.kind.options()[i];
+    let hover = o.hover.as_deref();
+    match o.does {
+        Role::ShiftAssist | Role::Roof => (o.choices.iter())
+            .map(|(label, hover)| (label.clone(), Some(hover.as_str())))
             .collect(),
-        Choices::TyreSets => crate::tuning::tyre_choices(sim.kind)
+        Role::Paint => PALETTE[..o.count(sim.kind)]
             .iter()
-            .map(|s| (s.name().to_string(), o.hover))
+            .map(|(name, _)| (name.replace('_', " "), hover))
             .collect(),
-        Choices::Engines => sim
-            .kind
-            .engines()
+        Role::Tyres => crate::tuning::tyre_choices(sim.kind)
             .iter()
-            .map(|&(_, l)| (l.to_string(), o.hover))
+            .map(|s| (s.name().to_string(), hover))
+            .collect(),
+        Role::Engine => (sim.kind.engines().iter())
+            .map(|&(_, l)| (l.to_string(), hover))
             .collect(),
     }
 }
@@ -628,8 +579,8 @@ pub fn choices(sim: &SimCar, i: usize) -> Vec<(String, Option<&'static str>)> {
 /// else the option's value.
 pub fn current(sim: &SimCar, i: usize) -> Option<usize> {
     let kind = sim.kind;
-    let o = &kind.def().options[i];
-    if o.holder.is_part() {
+    let o = &kind.options()[i];
+    if o.holder().is_part() {
         part_on(kind, o, sim.car.params())
     } else {
         Some(now(kind, sim)[i])
@@ -640,13 +591,13 @@ pub fn current(sim: &SimCar, i: usize) -> Option<usize> {
 /// the car now, a setting set. Returns whether to save the car's options now.
 pub fn choose(sim: &mut SimCar, i: usize, choice: usize) -> Result<bool, String> {
     let kind = sim.kind;
-    let o = &kind.def().options[i];
+    let o = &kind.options()[i];
     if choice >= o.count(kind) {
         return Ok(false);
     }
-    match o.holder {
+    match o.holder() {
         Holder::Store => set_stored(kind, i, choice),
-        Holder::Sim { put, .. } => put(sim, choice),
+        Holder::Sim => sim.set_shift_assist(choice == 0),
         Holder::Kept | Holder::Fitted => fit_part_now(sim, i, choice)?,
     }
     Ok(o.saved_when_chosen())
@@ -670,7 +621,7 @@ pub fn save_on_change(
     mut sim: bevy::prelude::ResMut<crate::SimRes>,
     choice: Option<bevy::prelude::Res<super::CarChoice>>,
 ) {
-    for kind in CarKind::ALL {
+    for kind in CarKind::all() {
         if !take_changed(&mut sim.0.cars[0], kind) {
             continue;
         }
@@ -685,22 +636,15 @@ pub fn save_on_change(
 /// Drop the marks of kept parts changed (options set from the command line are for the
 /// run, not saved).
 pub fn clear_changed(sim: &mut SimCar) {
-    for kind in CarKind::ALL {
+    for kind in CarKind::all() {
         take_changed(sim, kind);
     }
-}
-
-// Helpers for the cars' option descriptions.
-
-/// A palette colour kept by name.
-pub fn write_palette_name(v: usize) -> Value {
-    serde_json::json!(crate::vehicles::PALETTE[v % crate::vehicles::PALETTE.len()].0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
+    use crate::cars::PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
     /// choices, each saved key used once and each flag once on a car, a saved value read
@@ -715,68 +659,50 @@ mod tests {
         // usize`.)
         for (i, kind) in CarKind::ALL.into_iter().enumerate() {
             assert_eq!(
-                kind as usize, i,
+                kind.index(), i,
                 "{kind:?} not at its own place in CarKind::ALL"
             );
         }
         for kind in CarKind::ALL {
-            let def = kind.def();
-            assert_eq!(def.kind, kind, "the table is in CarKind::ALL's order");
             let mut roles = Vec::new();
             let mut flags = Vec::new();
-            for o in def.options {
+            for o in kind.options() {
                 let what = format!("{kind:?} {}", o.label);
                 let n = o.count(kind);
-                assert!(o.default < n, "{what}");
+                assert!(o.default() < n, "{what}");
                 assert!(
-                    !roles.contains(&o.role),
+                    !roles.contains(&o.does),
                     "{what}: a second {:?} option",
-                    o.role
+                    o.does
                 );
-                roles.push(o.role);
-                if let Some(f) = o.flag {
-                    assert!(!flags.contains(&f.name()), "{what}: {} twice", f.name());
-                    flags.push(f.name());
-                    assert_eq!(flag_owner(f.name(), kind), Some(kind), "{what}");
+                roles.push(o.does);
+                if let Some(f) = &o.flag {
+                    assert!(!flags.contains(&&f.name), "{what}: {} twice", f.name);
+                    flags.push(&f.name);
+                    assert_eq!(flag_owner(&f.name, kind), Some(kind), "{what}");
                 }
-                if let Some(s) = o.saved {
-                    assert!(!keys.contains(&s.key), "{} saved twice", s.key);
-                    keys.push(s.key);
+                if let Some(key) = &o.saved {
+                    assert!(!keys.contains(&key), "{key} saved twice");
+                    keys.push(key);
                     for x in 0..n {
-                        assert_eq!((s.read)(&(s.write)(x)), Some(x), "{kind:?} {} {x}", s.key);
+                        assert_eq!(o.read(kind, &o.write(kind, x)), Some(x), "{kind:?} {key} {x}");
                     }
                 }
                 // What it offers fits what it does.
-                match o.role {
-                    Role::Tyres => assert!(
-                        matches!(o.choices, Choices::TyreSets) && def.tyre_sets.is_some(),
-                        "{what}"
-                    ),
-                    Role::Engine => assert!(
-                        matches!(o.choices, Choices::Engines) && kind.engine_swap(),
-                        "{what}"
-                    ),
-                    Role::Paint => match o.choices {
-                        Choices::Palette(n) => {
-                            assert!(n <= crate::vehicles::PALETTE.len(), "{what}")
-                        }
-                        _ => panic!("{what}: a paint is a palette colour"),
-                    },
-                    Role::Roof | Role::ShiftAssist => {
-                        assert!(
-                            matches!(o.choices, Choices::Fixed(c) if c.len() == 2),
-                            "{what}: two choices"
-                        )
-                    }
+                match o.does {
+                    Role::Tyres => assert!(kind.file().physics.tyres.len() > 1, "{what}"),
+                    Role::Engine => assert!(kind.engine_swap(), "{what}"),
+                    Role::Paint => assert!(n <= PALETTE.len(), "{what}"),
+                    Role::Roof | Role::ShiftAssist => assert_eq!(n, 2, "{what}"),
                 }
                 // How it behaves follows from its holder.
-                let part = matches!(o.role, Role::Tyres | Role::Engine);
+                let part = matches!(o.does, Role::Tyres | Role::Engine);
                 assert_eq!(
-                    o.holder.is_part(),
+                    o.holder().is_part(),
                     part,
                     "{what}: a part is kept or fitted, a setting neither"
                 );
-                if let Holder::Fitted = o.holder {
+                if o.holder() == Holder::Fitted {
                     assert!(
                         o.saved.is_none() && o.flag.is_none(),
                         "{what}: a fitted part is the parameters' alone"
@@ -786,9 +712,9 @@ mod tests {
             }
             // A car with a paint option is painted by it; one drawn from a vehicle model
             // without one has a colour of its own.
-            let vehicle = def.body.vehicle().is_some();
+            let vehicle = crate::vehicles::VehicleKind::ALL.iter().any(|k| k.car() == Some(kind));
             assert_eq!(
-                def.paint.is_some(),
+                kind.game().paint.is_some(),
                 vehicle && paint(kind).is_none(),
                 "{kind:?}"
             );
@@ -817,7 +743,7 @@ mod tests {
     fn drawer_rows_as_before() {
         let palette =
             |n: usize, hover: Option<&'static str>| -> Vec<(String, Option<&'static str>)> {
-                crate::vehicles::PALETTE[..n]
+                PALETTE[..n]
                     .iter()
                     .map(|(name, _)| (name.replace('_', " "), hover))
                     .collect()
@@ -867,15 +793,14 @@ mod tests {
         for (kind, rows) in want {
             let mut sim = Sim::new();
             sim.set_car(0, kind);
-            let def = kind.def();
-            let labels: Vec<&str> = def.options.iter().map(|o| o.label).collect();
+            let labels: Vec<&str> = kind.options().iter().map(|o| o.label.as_str()).collect();
             assert_eq!(
                 labels,
                 rows.iter().map(|r| r.0).collect::<Vec<_>>(),
                 "{kind:?}"
             );
             for (i, (label, wrap, choices_want)) in rows.into_iter().enumerate() {
-                assert_eq!(def.options[i].wrap, wrap, "{kind:?} {label}");
+                assert_eq!(kind.options()[i].does == Role::Paint, wrap, "{kind:?} {label}");
                 assert_eq!(choices(&sim.cars[0], i), choices_want, "{kind:?} {label}");
             }
         }
@@ -1004,6 +929,24 @@ mod tests {
         // (An engine not among them: the first.)
         assert_eq!(next_engine(CarKind::Peperina, "1.6r"), "1.6c");
         assert_eq!(next_engine(CarKind::Piera, "0.5"), "0.5");
+    }
+
+    /// Who changes gear is each car's own: what is put for a car that is not driven waits for it.
+    #[test]
+    fn who_changes_gear_is_held_for_each_car() {
+        let piera = CarKind::Piera;
+        let row = find(piera, Role::ShiftAssist).unwrap();
+        let mut s = Sim::new();
+        let mut v = defaults(piera);
+        v[row] = 1;
+        put_held(piera, &mut s.cars[0], &v);
+        assert!(s.cars[0].shift_assist, "the car driven does not ask");
+        assert_eq!(now(piera, &s.cars[0])[row], 1);
+        s.set_car(0, piera);
+        assert!(!s.cars[0].shift_assist);
+        assert!(!s.cars[0].car.params().driveline.crash_box.as_ref().unwrap().assist);
+        s.set_car(0, CarKind::Camoscio);
+        assert_eq!(now(piera, &s.cars[0])[row], 1, "it waits for her");
     }
 
     /// The city car's options as they stand: who changes gear read from the sim, the tyres

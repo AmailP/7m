@@ -5624,19 +5624,21 @@ mod tree_model_tests {
         b
     }
 
-    /// At the height their trunks are made for, 7.5 m and 5 m, the two are the code's own to 1 mm, crown and trunk, in
+    /// At the height their trunks are made for, 7.5 m, 5 m and 12 m, they are the code's own to 1 mm, crown and trunk, in
     /// its colours, at either detail. (At the castle rock's medians, 7.6 m and 5.3 m, the trunk's radius is off by 0.7 mm
-    /// and 3 mm: it is scaled by the height, where the code adds 5 cm to any. A model is turned the other way round than the code turns its crown: the
+    /// and 3 mm: it is scaled by the height, where the code adds 5 cm to any, and 6 cm to a pine's. A model is turned the other way round than the code turns its crown: the
     /// turn is taken back here. The code's trunk does not turn, so of a trunk the radius is held.)
     #[test]
-    fn the_round_tree_and_the_olive_are_the_codes_shape() {
+    fn each_tree_with_a_trunk_is_the_codes_shape() {
         let o = Some(overrides::of(&overrides::tests::assets()));
         let base = Vec3::new(12.0, 3.0, -6.0);
-        for (kind, height, near, lighter) in [(0, 7.5, 32, 16), (6, 5.0, 32, 16)] {
-            for (low, tris) in [(false, near), (true, lighter)] {
+        // (the triangles near and lighter: the code's, whose trunk has two ends, and the model's)
+        let six = [(40, 32), (22, 16)];
+        for (kind, height, tris) in [(0, 7.5, six), (6, 5.0, six), (1, 12.0, [(44, 36), (24, 18)])] {
+            for (low, (had, tris)) in [false, true].into_iter().zip(tris) {
                 let what = format!("kind {kind}, low {low}");
                 let (code, model) = (tall(&None, low, kind, height), tall(&o, low, kind, height));
-                assert_eq!(model.pos.len(), 3 * tris, "{what}");
+                assert_eq!((code.pos.len(), model.pos.len()), (3 * had, 3 * tris), "{what}");
                 let of_trunk = |c: &[f32; 4]| (c[0] - 0.40).abs() + (c[1] - 0.30).abs() + (c[2] - 0.20).abs() < 1e-3;
                 let part = |b: &MeshBuilder, trunk: bool, turn: f32| -> Vec<Vec3> {
                     let turn = Quat::from_rotation_y(turn);
@@ -5719,7 +5721,8 @@ mod tree_model_tests {
     /// The trunk is of one colour in every tree; the foliage goes from tree to tree, as far as the code's.
     #[test]
     fn only_the_foliage_is_shaded_from_tree_to_tree() {
-        for (kind, key, least, most) in [(0, "round", 0.88, 1.12), (4, "orchard", 0.88, 1.12), (6, "olive", 0.9, 1.1)] {
+        let far = [(0, "round", 0.88, 1.12), (4, "orchard", 0.88, 1.12), (6, "olive", 0.9, 1.1), (1, "umbrella-pine", 0.9, 1.1)];
+        for (kind, key, least, most) in far {
             let o = Some(Arc::new(overrides::tests::one_of(kind, overrides::tests::trunked(key))));
             let trees = [1, 2, 3].map(|k| {
                 let mut b = MeshBuilder::new();
@@ -5741,15 +5744,16 @@ mod tree_model_tests {
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
     #[test]
     fn every_other_tree_is_the_codes() {
+        use crate::tree_models::{KINDS, TREES};
         let o = overrides::of(&overrides::tests::assets());
         let same = |a: &MeshBuilder, b: &MeshBuilder| a.pos == b.pos && a.nor == b.nor && a.col == b.col;
         for low in [false, true] {
-            for kind in (0..=9).filter(|k| ![0, 2, 6].contains(k)) {
+            for (_, kind) in KINDS.into_iter().filter(|k| !TREES.contains(&k.0)) {
                 assert!(same(&drawn(Some(o.clone()), low, kind), &drawn(None, low, kind)), "kind {kind}");
             }
             // (nor do the others need a file, where one is there)
             let one = Arc::new(overrides::tests::one_of(2, overrides::tests::cypress(|_| {})));
-            for kind in [0, 6] {
+            for kind in [0, 1, 6] {
                 assert!(same(&drawn(Some(one.clone()), low, kind), &drawn(None, low, kind)), "kind {kind}");
             }
             assert_eq!(drawn(None, low, 2).pos.len(), 3 * 6);

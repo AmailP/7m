@@ -5,4 +5,5 @@ models/olive.glb	6420	17188d35a4f749a3
 models/open-canopy.glb	31344	c5f33e8c88f29012
 models/round.glb	6432	1ab93569f3a2fb78
 models/table.glb	12460	d305fc8bf42eb13a
+models/umbrella-pine.glb	6904	340d6018d71531b4
 open-canopy-and-tables.ron	2777	5286f04557760876

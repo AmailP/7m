@@ -328,7 +328,7 @@ holds from the stage named.
 | The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | built |
 | | No key is named outside `controls/` and `keymap.rs` (key names): the game asks by function. | built |
 | | No button, axis or touch type is named outside `controls/` and `ios_pad.rs`. | 5 |
-| No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's lock, on which the keys' and the stick's rates are calibrated, is computed by the game from the car's geometry at load (`cars::keys_base_lock_deg`) and handed to each car's controller. | built |
+| No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's lock, on which the keys' and the stick's rates are calibrated, is a constant of the shaping (`BASE_LOCK_DEG`) that a test holds to the car's file. | built |
 | Shaping is written once. | `shaping.rs`, `response.rs` and the key-feel trial module are gone; each piece's name is defined once in the sources. That a kind's file holds only its own laws is the reviewer's read. | built |
 | Every parameter is in a file, with a default. | For each kind, the settings its shaping reads equal the keys of `settings` in the game's file for it, both ways (`controls/figures.rs`). | built |
 | A saved file is complete. | A player's file written by the game has every section and every figure of the game's, and is read back before it is written (`controls/settings.rs`). | built |
