@@ -260,3 +260,20 @@ fn the_list_and_the_description_are_files_outside_the_folder() {
     let e = Inputs::open(&p, &GRID, &by.join("none.txt"), &by.join("sources.ron")).unwrap_err();
     assert!(e.contains("none.txt"), "{e}");
 }
+
+#[test]
+fn a_shapefile_is_told_by_the_length_it_gives() {
+    let mut shp = vec![0u8; 100];
+    shp[..4].copy_from_slice(&9994u32.to_be_bytes());
+    shp[24..28].copy_from_slice(&50u32.to_be_bytes());
+    // (one field of 4 letters, two rows)
+    let mut dbf = vec![0u8; 65 + 2 * 5];
+    (dbf[0], dbf[4], dbf[8], dbf[10]) = (3, 2, 65, 5);
+    for mut f in [shp, dbf] {
+        assert_eq!(Form::of(&f), Form::Shapes);
+        f.extend([26, 26]);
+        assert_eq!(Form::of(&f), Form::Other, "longer than it says");
+        f.truncate(60);
+        assert_eq!(Form::of(&f), Form::Other, "cut short");
+    }
+}
