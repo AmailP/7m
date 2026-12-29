@@ -127,6 +127,22 @@ fn by_cell(maps: &[(Cell, Arc<Map>)]) -> Vec<(Cell, &Map)> {
     maps.iter().map(|m| (m.0, &*m.1)).collect()
 }
 
+/// The measured heights of a brick, on its nodes.
+pub(crate) struct Measured(m7_open_format::Nodes);
+
+impl Measured {
+    /// The height at a place of the frame [m above the sea], between the four nodes round it; NaN where one is missing.
+    pub fn at(&self, p: [f64; 2]) -> f64 {
+        let q = p.map(|v| v / m7_open_format::NODE);
+        let [i, k] = q.map(f64::floor);
+        let (s, t) = (q[0] - i, q[1] - k);
+        let four = [(0, 0, (1.0 - s) * (1.0 - t)), (1, 0, s * (1.0 - t)), (0, 1, (1.0 - s) * t), (1, 1, s * t)];
+        // (a node that has no share need not be there)
+        let node = |(a, b, share): (i64, i64, f64)| if share == 0.0 { 0.0 } else { self.0.get(i as i64 + a, k as i64 + b).map_or(f64::NAN, |v| share * v as f64 / 100.0) };
+        four.map(node).iter().sum()
+    }
+}
+
 impl Folders {
     /// The objects of level-5 cell `c`. A cell the map's folder does not list has a map with
     /// nothing in it.
@@ -184,6 +200,11 @@ impl Folders {
             join::left_open(&mut g.houses, c, &self.landmarks()?.shapes(c)?, &*self.raw(c)?, &*self.map(c)?);
         }
         Ok(ground)
+    }
+
+    /// The heights of brick `c` as they were measured; None where it has no ground. Read anew each time.
+    pub(crate) fn measured(&self, c: Cell) -> Result<Option<Measured>, String> {
+        Ok(self.ground(c)?.map(|g| Measured(g.nodes)))
     }
 
     /// The level platforms that come near brick `c`, its own and those of the bricks beside it.

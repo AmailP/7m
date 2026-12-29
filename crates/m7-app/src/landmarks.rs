@@ -95,8 +95,20 @@ pub(crate) struct Standing {
 
 impl Standing {
     pub fn part(&self) -> &LandmarkPart {
-        &self.plan.model.parts[self.plan.part]
+        self.plan.part()
     }
+}
+
+impl Planned {
+    pub fn part(&self) -> &LandmarkPart {
+        &self.model.parts[self.part]
+    }
+}
+
+/// The chunk that a part comes and goes with, by its foot: near by it is drawn while that one is shown, and from far with
+/// that one's patch of the middle view, which is left out while it is. So it is drawn once.
+pub(crate) fn chunk_of(frame: &S2Frame, at: &Stand) -> Cell {
+    frame.cell(at.foot[0], at.foot[2], crate::world_bake::CHUNK_LEVEL)
 }
 
 /// What goes of a brick's map.
@@ -141,7 +153,7 @@ fn dist(a: P2, b: P2) -> f64 {
 }
 
 /// How far a place is from an outline (0: in it).
-fn off(p: P2, ring: &[P2]) -> f64 {
+pub(crate) fn off(p: P2, ring: &[P2]) -> f64 {
     let sides = || (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()]));
     let crossed = |(a, b): &(P2, P2)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
     if sides().filter(crossed).count() % 2 == 1 {
@@ -281,6 +293,17 @@ impl Region {
             Arc::new(Standing { name, at, obstacles, plan: p })
         };
         Ok(self.near(b)?.into_iter().filter(|p| self.told[p.told].home == b).map(one).collect())
+    }
+
+    /// The parts that are seen from far and can reach brick `c` or its margin.
+    pub fn from_far(&self, c: Cell) -> Result<Vec<Arc<Planned>>, String> {
+        let far = |p: &Arc<Planned>| self.told[p.told].part.shown == placed::Shown::Always;
+        Ok(self.near(c)?.into_iter().filter(far).collect())
+    }
+
+    /// A part with its foot on this ground.
+    pub fn on(&self, p: &Planned, ground: &dyn Fn(P2) -> f64) -> Stand {
+        stand(&self.frame, &self.told[p.told].part, ground)
     }
 
     /// The outlines kept clear of trees in and round brick `c` (`join::Records::clear`).
@@ -637,6 +660,102 @@ pub(crate) mod tests {
         let root = crate::world_folders::set_of(name, crate::world_folders::with_villages(map), ground);
         put_mill(&root, d, seat, elements);
         root
+    }
+
+    /// The triangles of a distant object's ground patches, by the patch, in the frame: a height is the middle number.
+    fn patches(o: &m7_scene::picture::MeshObject) -> std::collections::BTreeMap<u64, Vec<[[f64; 3]; 3]>> {
+        let p = &o.parts[0];
+        let at = |i: usize| [0, 1, 2].map(|k| o.reference[k] + p.pos[i][k] as f64);
+        p.ranges.iter().map(|r| (r.2, (r.0 as usize..(r.0 + r.1) as usize).map(|t| [0, 1, 2].map(|k| at(3 * t + k))).collect())).collect()
+    }
+
+    /// The height of the ground drawn by these triangles at a place, if it is in one (skirts, which stand upright, apart).
+    fn drawn_at(tris: &[[[f64; 3]; 3]], p: P2) -> Option<f64> {
+        tris.iter().find_map(|t| {
+            let d = |a: [f64; 3], b: [f64; 3], q: P2| (b[0] - a[0]) * (q[1] - a[2]) - (b[2] - a[2]) * (q[0] - a[0]);
+            let all = d(t[0], t[1], [t[2][0], t[2][2]]);
+            let w = [d(t[1], t[2], p) / all, d(t[2], t[0], p) / all, d(t[0], t[1], p) / all];
+            (all.abs() > 0.5 && w.iter().all(|w| *w > -1e-6)).then(|| (0..3).map(|k| w[k] * t[k][1]).sum())
+        })
+    }
+
+    /// A landmark called to be seen from far is in the middle view's ground, in the patch of the chunk under its foot, on the
+    /// brick's measured heights; the patches round it are on finer cells, which go over into the coarse ground beside them.
+    /// The rest is the same to the bit, as all of it is without such a landmark.
+    #[test]
+    fn what_is_seen_from_far_stands_in_the_distant_ground() {
+        use crate::world_bake::{CHUNK_LEVEL, FINE_CELL, FINE_ROUND};
+        use crate::world_bricks::Bricks;
+        // (on the ridge, 40 m over the ground beside it, 22 m from where that falls)
+        let d = [230.0, 400.0];
+        let c = cell();
+        let open = |name: &str, seat: &str| {
+            let root = country_with_mill(name, d, seat, &[]);
+            (Bricks::open_uncached(&root).unwrap(), root)
+        };
+        let (near, r0) = open("far-near", "Ground");
+        assert_eq!(near.carries(c), Ok(0));
+        assert!(near.carried(c).unwrap().is_none() && near.distant(c).unwrap() == near.distant_in(c, &None, None).unwrap());
+        let (b, r1) = open("far-always", "Ground, shown: Always");
+        assert_ne!(b.carries(c), Ok(0));
+        let carried = b.carried(c).unwrap().unwrap();
+        let (all, bare) = (patches(&b.distant(c).unwrap()), patches(&b.distant_in(c, &None, None).unwrap()));
+        let m = middle(c);
+        let foot = [m[0] + d[0], m[1] + d[1]];
+        // The part: whole, in its chunk's patch alone, its foot on the measured ground.
+        let own = b.frame.cell(foot[0], foot[1], CHUNK_LEVEL).id();
+        let ground = b.two.measured(c).unwrap().unwrap();
+        assert!((ground.at(foot) - 70.0).abs() < 0.01);
+        let [(at, s)] = &carried.parts[..] else { panic!("{} parts", carried.parts.len()) };
+        assert_eq!((*at, s.corners.len()), (own, 36));
+        let same = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 0.02);
+        let has = |tris: &[[[f64; 3]; 3]], t: &[[f64; 3]]| tris.iter().any(|q| (0..3).all(|k| same(&q[k], &t[k])));
+        for (id, tris) in &all {
+            assert!(s.corners.chunks_exact(3).all(|t| has(tris, t) == (*id == own)), "in patch {id:x}");
+        }
+        let top = s.corners.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+        assert!((top - 79.0).abs() < 0.05, "{top}");
+        // The patches: finer ones round it, of the measured heights, and no other is touched.
+        let (mut nodes, mut most, mut border) = (0, 0.0f64, 0);
+        for (id, tris) in &all {
+            let here = Cell::from_id(*id).unwrap();
+            let ring = b.frame.corners(here);
+            let fine = carried.fine.contains(id);
+            assert!(fine || off(foot, &ring) > FINE_ROUND, "a coarse patch {:.0} m from it", off(foot, &ring));
+            if !fine {
+                assert_eq!(tris, &bare[id]);
+                continue;
+            }
+            let beside: Vec<_> = here.neighbours().into_iter().flatten().filter(|n| !carried.fine.contains(&n.id())).map(|n| b.frame.corners(n)).collect();
+            let far = |p: P2| beside.iter().map(|k| off(p, k)).fold(f64::INFINITY, f64::min);
+            for p in tris.iter().flatten() {
+                let q = [p[0], p[2]];
+                if q.iter().all(|v| (v / FINE_CELL).fract() == 0.0) && far(q) > FINE_ROUND && p[1] > 0.0 {
+                    let want = ground.at(q);
+                    if (p[1] - want).abs() < 0.02 {
+                        nodes += 1;
+                    } else {
+                        // (a corner of the mill's or of a skirt's foot)
+                        assert!(p[1] < want, "{:.2} for {want:.2}", p[1]);
+                    }
+                }
+            }
+            // Along the border with a coarse patch: the coarse ground's height, but for its folds.
+            for k in &beside {
+                for (a, e) in (0..4).map(|n| (k[n], k[(n + 1) % 4])) {
+                    for n in 0..=40 {
+                        let p = [0, 1].map(|j| a[j] + (e[j] - a[j]) * n as f64 / 40.0);
+                        if let (true, Some(y), Some(want)) = (off(p, &ring) < 1e-3, drawn_at(tris, p), drawn_at(&bare[id], p)) {
+                            most = most.max((y - want).abs());
+                            border += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!("{} patches on finer cells, {nodes} corners on measured nodes; {border} places along the border, {most:.2} m off at the most", carried.fine.len());
+        assert!(nodes > 1000 && border > 50 && most < 3.0, "{nodes}, {border}, {most}");
+        [r0, r1].iter().for_each(|r| std::fs::remove_dir_all(r).unwrap());
     }
 
     /// The brick that holds the foot has the part, on its own ground; the one beside it knows of it in plan alone.

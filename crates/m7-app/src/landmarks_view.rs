@@ -78,7 +78,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, world: Res<W
     }
     let Some(w) = &sim.0.world else { return };
     let all = w.landmarks();
-    let there = |s: &Arc<Standing>| world.chunk_shown(w.frame.cell(s.at.foot[0], s.at.foot[2], crate::world_bake::CHUNK_LEVEL));
+    let there = |s: &Arc<Standing>| world.chunk_shown(crate::landmarks::chunk_of(&w.frame, &s.at));
     let now: HashMap<Key, &Arc<Standing>> = all.iter().filter(|s| there(s)).map(|s| (Arc::as_ptr(s) as Key, s)).collect();
     view.shown.retain(|k, es| {
         let stays = now.contains_key(k);

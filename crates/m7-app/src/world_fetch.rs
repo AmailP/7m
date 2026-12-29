@@ -1244,6 +1244,21 @@ mod tests {
             assert!(two.brick(c).unwrap().is_some());
             assert_eq!(two.landmarks().unwrap().near(c).unwrap().len(), 1, "{late}");
         }
+        // The ground from far does not wait: it is there without what is to be seen in it, which comes with the model.
+        let far = country_with_mill("mill-served-far", [150.0, 90.0], "Ground, shown: Always", &[]);
+        let late = scratch("mill-far-base");
+        std::fs::rename(&far, late.join(FOLDER)).unwrap();
+        let server = Server::serving(Some(late.clone()));
+        server.put("overrides/open/models/mill.glb", &[Reply::Status(503)]);
+        let f = fetcher(&server, &scratch("mill-far"), BIG);
+        let home = f.home();
+        beside(f);
+        let b = crate::world_bricks::Bricks::open_uncached(&home).unwrap();
+        assert!(b.distant_in(c, &None, None).is_ok());
+        assert!(b.carries(c).unwrap_err().contains("503") && b.carried(c).is_err());
+        server.routes.lock().unwrap().clear();
+        assert!(b.carries(c).unwrap() != 0 && b.carried(c).unwrap().unwrap().parts.len() == 1);
+        let _ = std::fs::remove_dir_all(late);
         // The bricks in the cache, the overrides not, and nobody answers.
         let mut server = Server::serving(Some(base.clone()));
         let cache = scratch("mill-cache");

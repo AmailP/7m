@@ -87,6 +87,9 @@ pub struct Distant {
     pub object: Arc<MeshObject>,
     /// The look its ground was coloured with (`world_bricks::stamp`).
     look: u64,
+    /// What it carries that is seen from far (`Bricks::carries`); None while that has not been asked. No object waits for it:
+    /// the near ground is known by the middle objects, and a model may be long in coming.
+    carries: Option<u64>,
     /// The overrides it is known to be of (`overrides::generation`, taken before they were asked): where that has moved,
     /// whether its look still is the set's is to be found out (`World::renew`).
     of: u32,
@@ -102,8 +105,8 @@ enum Done {
 
 enum Found {
     Another(Distant),
-    /// The look it has, still the set's, and the overrides it was looked for in.
-    Same(u64, u32),
+    /// The look it has and what it carries, still the set's, and the overrides they were looked for in.
+    Same(u64, u64, u32),
 }
 
 /// What is known and asked for.
@@ -309,17 +312,25 @@ pub fn read_override(root: &Path, part: Part, file: &Listed) -> Result<Vec<u8>, 
     read_object(root, &rel)
 }
 
-/// The mid or far object of cell `c`, built from its coarse cells.
+/// The mid or far object of cell `c`, built from its coarse cells, without what is seen from far in it (`look_at_again`).
 fn read_distant(b: &Bricks, c: Cell) -> Result<Distant, String> {
     let of = crate::overrides::generation();
     let look = b.look();
-    Ok(Distant { object: Arc::new(b.distant_in(c, &look)?), look: crate::world_bricks::stamp(&look), of })
+    let carries = (c.level != crate::world_bake::MID_LEVEL).then_some(0);
+    Ok(Distant { object: Arc::new(b.distant_in(c, &look, None)?), look: crate::world_bricks::stamp(&look), carries, of })
 }
 
-/// The object of cell `c` again, unless the set's look is still `had`, the one it was built with.
-fn look_at_again(b: &Bricks, c: Cell, had: u64) -> Result<Found, String> {
+/// The object of cell `c` again, unless the set's look and what is seen from far in it still are what it `had`. (One that
+/// nobody has asked for that yet has nothing.)
+fn look_at_again(b: &Bricks, c: Cell, had: (u64, Option<u64>)) -> Result<Found, String> {
     let of = crate::overrides::generation();
-    if crate::world_bricks::stamp(&b.look()) == had { Ok(Found::Same(had, of)) } else { read_distant(b, c).map(Found::Another) }
+    let (look, carries) = (b.look(), b.carries(c)?);
+    let stamp = crate::world_bricks::stamp(&look);
+    if (stamp, carries) == (had.0, had.1.unwrap_or(0)) {
+        return Ok(Found::Same(stamp, carries, of));
+    }
+    let object = Arc::new(b.distant_in(c, &look, b.carried(c)?.as_ref())?);
+    Ok(Found::Another(Distant { object, look: stamp, carries: Some(carries), of }))
 }
 
 /// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
@@ -769,13 +780,13 @@ impl World {
                             *d = o;
                         }
                     }),
-                    Done::Renewed(c, Ok(Found::Same(look, of))) => self.put_again(c, |d| {
-                        if d.look == look {
-                            d.of = of;
+                    Done::Renewed(c, Ok(Found::Same(look, carries, of))) => self.put_again(c, |d| {
+                        if (d.look, d.carries.unwrap_or(0)) == (look, carries) {
+                            (d.carries, d.of) = (Some(carries), of);
                         }
                     }),
                     Done::Renewed(c, Err(e)) => {
-                        bevy::log::warn!("world: {e}: the ground from far of cell {} keeps its colours for now", c.token());
+                        bevy::log::warn!("world: {e}: the ground from far of cell {} stays as it is for now", c.token());
                         idx.renew_from = now + RETRY_EVERY;
                     }
                     Done::Tile(c, r) => {
@@ -841,21 +852,24 @@ impl World {
         }
     }
 
-    /// Whether some of the distant ground in memory may be of overrides that are no longer the set's.
+    /// Whether some of the distant ground in memory may be of overrides that are no longer the set's, or lack what is seen
+    /// from far in it.
     pub fn renewing(&self) -> bool {
         let now = crate::overrides::generation();
-        self.mids.read().unwrap().values().any(|d| d.of != now) || self.fars.read().unwrap().iter().any(|d| d.of != now)
+        let old = |d: &Distant| d.of != now || d.carries.is_none();
+        self.mids.read().unwrap().values().any(old) || self.fars.read().unwrap().iter().any(old)
     }
 
-    /// After the overrides changed, the mid and far objects in memory are looked at again, the nearest first, by a thread of
-    /// their own, so that no tile waits for them; those whose ground has another look by now are built anew, and each takes
+    /// A new mid object, and after the overrides changed every mid and far object in memory, is looked at again, the nearest
+    /// first, by a thread of their own, so that no tile waits for them; those that have another look by now, or something in
+    /// them that is seen from far, are built anew, and each takes
     /// the place of the one there when it comes (`pump_round`). Here nothing is asked but whether the overrides moved: to
     /// ask them can take as long as an address takes to answer. (Not reached in the browser, where no thread can be started:
     /// no world opens there; `browser_tests` lists it.)
     fn renew(&self, ps: &[[f64; 2]], now: f64) {
         let moved = crate::overrides::generation();
-        let old = |d: &Distant| (d.of != moved).then_some((d.object.cell, d.look));
-        let mut all: Vec<(Cell, u64)> = self.mids.read().unwrap().values().filter_map(old).collect();
+        let old = |d: &Distant| (d.of != moved || d.carries.is_none()).then_some((d.object.cell, (d.look, d.carries)));
+        let mut all: Vec<(Cell, (u64, Option<u64>))> = self.mids.read().unwrap().values().filter_map(old).collect();
         all.extend(self.fars.read().unwrap().iter().filter_map(old));
         if all.is_empty() || now < self.index.lock().unwrap().renew_from {
             return;

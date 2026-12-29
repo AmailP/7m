@@ -384,7 +384,9 @@ fn looks_again(given: Option<&Path>, root: &Path, before: &Looks) -> (Looks, Vec
     for (part, file) in files.iter().filter(|f| place_file(f.0, &f.1.path)) {
         let name = rel(*part, &file.path);
         let bytes = match given {
-            Some(d) => std::fs::read(d.join(part.name()).join(&file.path)).map_err(|e| e.to_string()),
+            Some(d) => {
+                std::fs::read(d.join(part.name()).join(&file.path)).map_err(|e| e.to_string())
+            }
             None => read_override(root, *part, file),
         };
         let text = bytes.and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
@@ -497,12 +499,7 @@ fn slot(root: &Path) -> Slot {
 
 /// What a place's file says that the game does not act on yet.
 fn unused(f: &placed::File) -> Vec<&'static str> {
-    let mut parts = f.places.iter().flat_map(|p| &p.parts);
     let not = [
-        (
-            "shown: Always",
-            parts.all(|p| p.shown == placed::Shown::Near),
-        ),
         ("trees", f.trees.is_empty()),
         ("ground", f.ground.is_empty()),
         ("faces", f.faces.is_empty()),
@@ -1204,15 +1201,18 @@ pub(crate) mod tests {
 
     #[test]
     fn what_is_not_used_yet_is_named() {
-        let near = placed::of(PLACE).unwrap();
-        assert!(unused(&near).is_empty());
         let always = PLACE.replace("heading_deg: 30.0", "heading_deg: 30.0, shown: Always");
-        assert_eq!(unused(&placed::of(&always).unwrap()), ["shown: Always"]);
+        for text in [PLACE, &always] {
+            assert!(unused(&placed::of(text).unwrap()).is_empty());
+        }
         // (of a look the colours are used, and a kind of ground is not)
         let look = hill("B9B4A8", 100.0);
         assert!(unused(&placed::of(&look).unwrap()).is_empty());
         let yard = look.replace("fade_m", "ground: Rock, fade_m");
-        assert_eq!(unused(&placed::of(&yard).unwrap()), ["kinds of ground by area"]);
+        assert_eq!(
+            unused(&placed::of(&yard).unwrap()),
+            ["kinds of ground by area"]
+        );
     }
 
     #[test]
@@ -1370,19 +1370,33 @@ pub(crate) mod tests {
     #[test]
     fn a_sets_look_comes_with_its_places() {
         let good = hill("B9B4A8", 100.0);
-        let root = folder("look-set", &[("ours/hill.ron", &good), ("open/mill.ron", PLACE)]);
+        let root = folder(
+            "look-set",
+            &[("ours/hill.ron", &good), ("open/mill.ron", PLACE)],
+        );
         let o = of(&root);
         assert!(!o.look.is_empty() && o.look.stamp() != 0 && o.places.files.len() == 2);
         assert_eq!(o.sum, 0, "the trees' alone");
         // A fault in it is named once, and what is right beside it is taken.
         save(&root, "ours/pale.ron", &good.replace("B9B4A8", "B9B4A"));
         let (read, faults) = read_set(&root);
-        let of_it: Vec<_> = faults.iter().filter(|f| f.contains("overrides/ours/pale.ron")).collect();
-        assert!(of_it.len() == 1 && of_it[0].contains("\"B9B4A\" is no colour"), "{faults:?}");
+        let of_it: Vec<_> = faults
+            .iter()
+            .filter(|f| f.contains("overrides/ours/pale.ron"))
+            .collect();
+        assert!(
+            of_it.len() == 1 && of_it[0].contains("\"B9B4A\" is no colour"),
+            "{faults:?}"
+        );
         assert_eq!(read.look.stamp(), o.look.stamp());
         let none = folder("look-set-none", &[("open/mill.ron", PLACE)]);
-        assert_eq!((of(&none).look.is_empty(), of(&none).look.stamp()), (true, 0));
-        [root, none].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+        assert_eq!(
+            (of(&none).look.is_empty(), of(&none).look.stamp()),
+            (true, 0)
+        );
+        [root, none]
+            .iter()
+            .for_each(|d| std::fs::remove_dir_all(d).unwrap());
     }
 
     /// While the game runs a colour is taken in, its area moved or a new one too, and is not said to wait for the next
@@ -1390,7 +1404,10 @@ pub(crate) mod tests {
     #[test]
     fn a_changed_colour_is_taken_in_and_a_changed_place_is_not() {
         let first = hill("B9B4A8", 100.0);
-        let root = folder("look-colour", &[("ours/hill.ron", &first), ("open/mill.ron", PLACE)]);
+        let root = folder(
+            "look-colour",
+            &[("ours/hill.ron", &first), ("open/mill.ron", PLACE)],
+        );
         of(&root);
         // (as the watch does it: what is late is asked before the folder is read again)
         let next = |what: &dyn Fn()| {
@@ -1408,44 +1425,88 @@ pub(crate) mod tests {
         let two = {
             use crate::area_look::tests::{entry, square, text};
             let of = |rgb: &str, half: f64| entry("a hill", rgb, 40.0, &square([0.0; 2], half));
-            text(&[of("\"rock\": \"B9B4A8\"", 100.0), of("\"hill\": \"112233\"", 20.0)])
+            text(&[
+                of("\"rock\": \"B9B4A8\"", 100.0),
+                of("\"hill\": \"112233\"", 20.0),
+            ])
         };
-        for text in [hill("000000", 100.0), hill("000000", 120.0), two, first.replace("a test", "another test").replace("B9B4A8", "B9B4A7")] {
-            assert_eq!(next(&|| save(&root, "ours/hill.ron", &text)), taken, "{text}");
+        for text in [
+            hill("000000", 100.0),
+            hill("000000", 120.0),
+            two,
+            first
+                .replace("a test", "another test")
+                .replace("B9B4A8", "B9B4A7"),
+        ] {
+            assert_eq!(
+                next(&|| save(&root, "ours/hill.ron", &text)),
+                taken,
+                "{text}"
+            );
         }
         // A file of colours alone that comes, and goes again.
-        assert_eq!(next(&|| save(&root, "open/pale.ron", &hill("FFFFFF", 50.0))), taken);
-        assert_eq!(next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()), taken);
+        assert_eq!(
+            next(&|| save(&root, "open/pale.ron", &hill("FFFFFF", 50.0))),
+            taken
+        );
+        assert_eq!(
+            next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()),
+            taken
+        );
         // What waits: a place turned, a kind of ground, a place's file that goes.
         let waits = |name: &str| (vec![format!("overrides/{name}")], Ok(false), false);
-        assert_eq!(next(&|| save(&root, "open/mill.ron", &PLACE.replace("30.0", "31.0"))), waits("open/mill.ron"));
+        assert_eq!(
+            next(&|| save(&root, "open/mill.ron", &PLACE.replace("30.0", "31.0"))),
+            waits("open/mill.ron")
+        );
         let yard = "(drawn_from: \"a test\", look: [(label: \"a yard\", ground: Rock, outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])";
-        assert_eq!(next(&|| save(&root, "ours/yard.ron", yard)), waits("ours/yard.ron"));
-        assert_eq!(next(&|| std::fs::remove_file(root.join("overrides/open/mill.ron")).unwrap()), waits("open/mill.ron"));
+        assert_eq!(
+            next(&|| save(&root, "ours/yard.ron", yard)),
+            waits("ours/yard.ron")
+        );
+        assert_eq!(
+            next(&|| std::fs::remove_file(root.join("overrides/open/mill.ron")).unwrap()),
+            waits("open/mill.ron")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_look_that_does_not_read_keeps_the_one_before() {
         let (one, other) = (hill("B9B4A8", 100.0), hill("112233", 50.0));
-        let root = folder("look-broken", &[("ours/hill.ron", &one), ("ours/other.ron", &other)]);
+        let root = folder(
+            "look-broken",
+            &[("ours/hill.ron", &one), ("ours/other.ron", &other)],
+        );
         let first = of(&root).look.stamp();
         save(&root, "ours/hill.ron", &one[..one.len() / 2]);
-        assert_eq!(late(&root), Vec::<String>::new(), "it does not read: nobody knows what it will say");
+        assert_eq!(
+            late(&root),
+            Vec::<String>::new(),
+            "it does not read: nobody knows what it will say"
+        );
         let said = look_again(&root).unwrap_err();
-        assert!(said.contains("overrides/ours/hill.ron") && !said.contains("other.ron"), "{said}");
+        assert!(
+            said.contains("overrides/ours/hill.ron") && !said.contains("other.ron"),
+            "{said}"
+        );
         assert_eq!(of(&root).look.stamp(), first);
         // The other file's colour changes meanwhile: taken in, the broken one's still there.
         let dark = hill("000000", 50.0);
         save(&root, "ours/other.ron", &dark);
         assert!(look_again(&root).is_err());
-        let both = folder("look-broken-both", &[("ours/hill.ron", &one), ("ours/other.ron", &dark)]);
+        let both = folder(
+            "look-broken-both",
+            &[("ours/hill.ron", &one), ("ours/other.ron", &dark)],
+        );
         assert_eq!(of(&root).look.stamp(), of(&both).look.stamp());
         // Whole again, with another colour.
         save(&root, "ours/hill.ron", &hill("B9B4A7", 100.0));
         assert_eq!(look_again(&root), Ok(true));
         assert_ne!(of(&root).look.stamp(), of(&both).look.stamp());
-        [root, both].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+        [root, both]
+            .iter()
+            .for_each(|d| std::fs::remove_dir_all(d).unwrap());
     }
 
     /// The colours of the kinds that have a model, by the kind.

@@ -570,10 +570,48 @@ impl Bricks {
         out
     }
 
-    /// `distant_in` in the set's look.
+    /// `distant_in` in the set's look, with what is seen from far.
     #[cfg(test)]
     pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
-        self.distant_in(c, &self.look())
+        self.distant_in(c, &self.look(), self.carried(c)?.as_ref())
+    }
+
+    /// Tells what middle object `c` carries that is seen from far from what another does; 0 where it carries nothing. It asks
+    /// for the models. An error where one did not answer yet.
+    pub(crate) fn carries(&self, c: Cell) -> Result<u64, String> {
+        use std::hash::{Hash, Hasher};
+        if c.level != MID_LEVEL || self.identity(c) == 0 {
+            return Ok(0);
+        }
+        let region = self.two.landmarks()?;
+        let all = region.from_far(c)?;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        all.iter().for_each(|p| (p.told, p.part).hash(&mut h));
+        Ok(if all.is_empty() { 0 } else { h.finish().max(1) })
+    }
+
+    /// What middle object `c` carries that is seen from far: the parts whose foot is in it, and finer ground round those that
+    /// come near it. Its measured heights are read for it.
+    pub(crate) fn carried(&self, c: Cell) -> Result<Option<world_bake::Carried>, String> {
+        if self.carries(c)? == 0 {
+            return Ok(None);
+        }
+        let region = self.two.landmarks()?;
+        let Some(ground) = self.two.measured(c)? else { return Ok(None) };
+        let (mut parts, mut fine) = (Vec::new(), std::collections::BTreeSet::new());
+        for p in region.from_far(c)? {
+            let at = region.on(&p, &|q| ground.at(q));
+            let s = crate::placed::triangles(p.part(), &at, true);
+            let over = |k: usize| s.corners.iter().map(|q| q[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            let ((x0, x1), (z0, z1)) = (over(0), over(2));
+            let round = world::grow([x0, x1, z0, z1], world_bake::FINE_ROUND);
+            let meets = |b: [f64; 4]| b[0] <= round[1] && b[1] >= round[0] && b[2] <= round[3] && b[3] >= round[2];
+            fine.extend(c.children(CHUNK_LEVEL - MID_LEVEL).filter(|k| meets(self.frame.bbox(*k))).map(|k| k.id()));
+            if region.told[p.told].home == c {
+                parts.push((crate::landmarks::chunk_of(&self.frame, &at).id(), s));
+            }
+        }
+        Ok(Some(world_bake::Carried { ground, fine, parts }))
     }
 
     #[cfg(test)]
@@ -681,13 +719,14 @@ impl Bricks {
     /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells
     /// (`world_bake::distant_object`): its ground
     /// from the 16 m far field and the panorama, in the colours of `look`, its children listed by identity.
-    pub(crate) fn distant_in(&self, c: Cell, look: &Option<Arc<AreaLook>>) -> Result<MeshObject, String> {
+    /// `carried`: what is seen from far in it (`carried`).
+    pub(crate) fn distant_in(&self, c: Cell, look: &Option<Arc<AreaLook>>, carried: Option<&world_bake::Carried>) -> Result<MeshObject, String> {
         let (kind, cell, patch, kid) = if c.level == MID_LEVEL { (Kind::Mid, MID_CELL, CHUNK_LEVEL, TILE_LEVEL) } else { (Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL) };
         let road = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * cell))?;
-        let land = world_bake::Land { road: &road, cell, gaps: true };
+        let land = world_bake::Land::new(&road, cell, true);
         let lakes = (kind == Kind::Far).then(|| world_bake::lakes_from(&road, world_bake::build_origin(&self.frame, c)));
         let kids = c.children(kid - c.level).map(|k| self.identity(k)).collect();
-        Ok(road_view::with_area_look(look.clone(), || world_bake::distant_object(&land, &self.frame, c, kind, patch, lakes.as_ref(), kids)))
+        Ok(road_view::with_area_look(look.clone(), || world_bake::distant_object(&land, &self.frame, c, kind, patch, lakes.as_ref(), kids, carried)))
     }
 
     /// The level-11 cells of the folder's bricks (where its 2 m ground is).
