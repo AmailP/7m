@@ -57,7 +57,7 @@ impl Bricks {
         let past = join::leans_on(c, &maps).iter().filter_map(|n| self.grounds.get(n).cloned()).collect();
         let rims: Vec<&Rim> = beside.iter().filter_map(|n| self.rims.get(n)).collect();
         let bricks: BTreeSet<Cell> = beside.iter().copied().filter(|n| self.grounds.contains_key(n)).chain([c]).collect();
-        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks }))
+        f(Base::new(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, clear: &[] }))
     }
 
     fn scene(&self, c: Cell) -> Scene {

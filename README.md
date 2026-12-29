@@ -23,6 +23,8 @@ stop lamps and turn signals.
 
 ![Slender cypresses in Arco, drawn from the model that goes over the scene bricks](docs/img/arco-cypress.png)
 
+![Arco's castle on its rock: the keep, the palace at the edge and the long wall up to the summit, drawn from a model that goes over the scene bricks](docs/img/arco-castle.png)
+
 ![Sunset on the coast road, under the sky of the real day](docs/img/tusa-sunset.png)
 
 ![The low sun over the hills by the coast road at half past three in December](docs/img/tusa-sun.png)
@@ -251,7 +253,9 @@ clicked (here with `--control`, this computer only, and a made-up key):
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT licence](LICENSE-MIT), at your option. This covers the models and their sources too
 ([models/LICENCE.md](models/LICENCE.md)). So are the spots where a car starts
-(`assets/metadata/`) and what goes over the scene bricks (`assets/overrides/`). The scene bricks' map set is offered under the
+(`assets/metadata/`) and what goes over the scene bricks (`assets/overrides/`), but for
+`assets/overrides/osm/`, which is drawn on OpenStreetMap and under the ODbL 1.0
+([its terms, part by part](assets/overrides/LICENCE.txt)). The scene bricks' map set is offered under the
 ODbL 1.0 and their heights under their sources' licences, with credits to OpenStreetMap contributors, the Italian Ministry of the
 Environment's lidar, the Autonomous Province of Trento's lidar
 and Copernicus: see

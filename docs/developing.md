@@ -273,12 +273,12 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. So far it takes the models of trees alone, and there are four, of the cypress, the round tree, the olive and the umbrella pine; the landmarks and their places' files are carried and not drawn yet. After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. It takes the models of trees, of which there are four, of the cypress, the round tree, the olive and the umbrella pine, and the landmarks with their places' files ("What stands in a place"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
   other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
   To see a change without copying: `7m --scene world --overrides assets/overrides`. In a folder on this disk (that one, or the set's own) a changed file is read again within a
-  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. A zip and an
+  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models: a changed landmark, places' file or file of `osm/` is said once in the log and read at the next start. A zip and an
   address are read once a run.
 - **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
   `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
@@ -1821,7 +1821,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). **The game does not read one yet.**
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`; `trees`, `ground`, `faces`
+and a part's `shown: Always` are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
 [`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
@@ -1844,6 +1845,23 @@ of the way between them ([how, step by step](../models/landmarks/arco-castle/REA
 Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
 refused.
 
+**What of the map goes for it** is said in `assets/overrides/osm/<place>.json` (`m7_scene::taken`), since it is drawn on the map: in the
+map's own form, a point takes the building whose outline holds it, a line the free-standing walls that run along it. The example is
+[`arco-castle.json`](../assets/overrides/osm/arco-castle.json). Such a file may not name a landmark, nor a landmark's file the map's
+things, as the two are under different licences. So a building or a wall goes when every point drawn for it lies within 20 m of a solid shape that
+stands (our choice; Arco's farthest is 14.6 m), and stays, with a line in the log, when the model does not read, the point
+finds no building, or the landmark's foot has no ground in the set. The landmark asked is the nearest one, those that failed too: where that one does
+not stand, another near by does not stand for it, and the log names it. At each place of a wall's line it is the same. How far a part is counts from its solid
+shapes and from its place's `plan` (where the place has that part alone); of one that failed there are no shapes, so its `plan` says it, or its foot. **So
+give a landmark of one part a `plan`**: of a wide one that fails, the foot alone says little. (Of Arco's five parts, which have none, the ring wall by itself failing would
+keep nothing, as the tower inside it is nearer; they are one model, and fail together where that does not read.) A places' file that does not read is not known at all. Of a wall the part along the line goes, and with it a piece left over that is shorter than 6 m.
+
+The log says how each part stands: its height, its obstacles, and how many pieces of them lay under the ground and were left out. A
+brick waits for the models it needs. Over an address, a file that does not answer is given up 10 s after the first failure
+(about 17 s with the pauses between two tries) and left out for that run. To hold a set against the files:
+`M7_WORLD=<bricks> M7_LANDMARKS=$PWD/assets/overrides cargo test --release -p m7-app -- --ignored every_selector_of_a_set`
+tells every point and line that finds nothing.
+
 ### Landmark model sources
 
 `models/build.sh arco-castle` builds [Arco's castle](../models/landmarks/arco-castle/README.md)
@@ -1854,11 +1872,10 @@ than 10 cm tall is refused), the
 node a part names as `m7_lighter` what is drawn of it from far, every other node a part, none of
 them by the key's own name. What else it refuses, and what it takes from a surface, is in
 [models/README.md](../models/README.md#landmarks). A shape's sides are a car's obstacles, but not
-where they lie inside another shape of the part, and a shape 20 cm thick or less is one line of its
-own thickness (`placed::obstacles`). **Not measured or tried yet**, and owed by the change that puts
-the obstacles into the world: what they cost a step of the physics, a scripted car scraped along the
-long wall and along the ring, and the pieces of sides under the ground, to be dropped. Its tests read the castle from disk and hold
-the shapes to the drawn walls; the landmark is neither compiled in nor drawn. Its tree and cliff TSVs
+where they lie inside another shape of the part, and a shape 40 cm thick or less is one line of its
+own thickness (`placed::obstacles`; [why, and what they cost](design.md#landmarks-from-files)). Its tests read the castle from disk and hold
+the shapes to the drawn walls; `landmark_drive_tests` scrapes a car along them, each ninth joint in the suite and all of them with `--ignored`. The landmark is
+not compiled in. Its tree and cliff TSVs
 are lidar survey outputs and lie beside its place's file.
 
 The three buildings of the coast, the open canopy and the table are built the same way, into

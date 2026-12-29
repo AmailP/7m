@@ -1,12 +1,12 @@
 # path, bytes, checksum (tabs between)
 arco-castle.cliff.tsv	2176	940203e711c128ef
 arco-castle.far.json	13613	9c8fef03a13e6257
-arco-castle.ron	2339	8a5d9cb979cbb155
+arco-castle.ron	2355	863e056d3e3c6788
 arco-castle.trees.tsv	48640	b20d3862a5ad41a6
-lampare-restaurant.ron	1249	329e4e1befed6d3b
+lampare-restaurant.ron	1265	4af637f3d0bc476a
 models/arco-castle.glb	179044	eafb19420bbb0bc4
 models/lampare-restaurant.glb	41924	7acbca9b88093b93
 models/selichente-tower.glb	18404	56d67404ffab63c5
 models/tusa-castle.glb	46720	e3ad02629d0720a8
-selichente-tower.ron	1022	496d812f3445d2d9
-tusa-castle.ron	1744	2d2598ed635eef72
+selichente-tower.ron	1038	4561272e131ca3d6
+tusa-castle.ron	1760	05ad7cbf1ba71be9

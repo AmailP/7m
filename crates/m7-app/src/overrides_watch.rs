@@ -4,7 +4,8 @@
 //!
 //! Once a second the names, the sizes and the modification times of the folder's files are compared
 //! with those of the last reading. What reads is taken in, and the chunks shown are read again
-//! (`world_view`, by `overrides::generation`). A file that does not read keeps what is there and is said
+//! (`world_view`, by `overrides::generation`). That holds for the trees' models: a place, its model or what
+//! goes for it is read at the next start (`overrides::late`). A file that does not read keeps what is there and is said
 //! once: it is tried again when the folder changes again.
 
 use crate::{overrides, SimRes};
@@ -30,6 +31,9 @@ fn watch(mut w: ResMut<Watch>, sim: Res<SimRes>, time: Res<Time<Real>>) {
     };
     if !overrides::changed(&world.root) {
         return;
+    }
+    for f in overrides::late(&world.root) {
+        info!("overrides: {f} changed: read at the next start");
     }
     match overrides::look_again(&world.root) {
         Ok(true) => info!("overrides: {} changed: read again", folder.display()),

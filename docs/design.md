@@ -5550,6 +5550,43 @@ blend of the ribbons' design heights rises more than 0.5 m per metre between nei
 cells, the patch smooths it over that distance (`junction::JUMP`), except on and within
 2 m of a main road's asphalt, whose surface stays as designed.
 
+### Landmarks from files
+
+A set's `overrides/` may say that a building of ours stands in a place (`landmarks.rs`, `landmarks_view.rs`; the files' form is in
+[developing.md](developing.md#what-stands-in-a-place)). The first is [Arco's castle](../models/landmarks/arco-castle/README.md): keep, summit
+tower, ring wall, long wall and palace, 1,476 triangles. It is drawn within the reach of the near ground (900 m on `high`, 350 m on `low`) and not from farther.
+
+- *What a car hits* is the upright shapes of its file: the sides that are the part's outside, and not what lies wholly under the
+  ground. Of the castle's 209 pieces 181 stand (the walls' feet reach 2 m and more down). Where the ground is not known, more than 64 m
+  outside the brick of a part's foot, a piece stays: better hit than driven through.
+- *A shape 40 cm thick or less is one line of its own thickness* (our choice). A post is hit no wider than it is drawn, and at its corners up to 8 cm
+  inside. The reason is the cost: eight tables with their stools, 40 cm wide, took a step from 18 to 372 µs while they were four
+  sides each, and to 104 µs as lines.
+- *What a step costs* (29 December 2026, Apple M5 Max, one run with nothing beside it; a step is 1 ms of the game's time): 19 µs on
+  the castle rock without the castle, 32 beside the ring wall, 65 with all five parts put in one place.
+- *Scraped along* (la Scheggia at 10 m/s and 5 degrees, at every joint of the walls' shapes, 248 runs): 244 lose nothing to the joint. In
+  four the ground is so high that the car leans over the top of a lower stretch, and it knocks once against the end of the
+  higher one: at the worst it loses 2.07 m/s, against 1.16 along the same wall without its joints, with a dent of 16 mm, turns 4 degrees
+  off the wall and slides on. The band of the test is one and a half times the loss without them and 0.5 m/s (our choice).
+- *What it draws on `low`*: the heaviest view within 500 m of Arco holds no part of it, so that figure is as it was (above, "What the
+  overrides cost"); all five parts in view are 1,476 triangles at the most. The bricks round it joined in about the same time with and
+  without it (the castle's own in 2.65 and 2.52 s, others without a landmark as much apart, one run each).
+- *Frame rate* (29 December 2026, Apple M5 Max, macOS 27.2.1, nothing beside it but the load of a test round dying away, load average
+  21 at the start and 9 at the end; `--bench 20 --bench-speed 30` down Via del Calvario towards the rock at noon, a 1600x900 window on a
+  screen of scale 2, one run each; without: the same set and cypresses, no castle):
+
+  | | `low` without | `low` with | `high` without | `high` with |
+  |---|---:|---:|---:|---:|
+  | mean [frames/s] | 349 | 347 | 234 | 238 |
+  | slowest 1 % [frames/s] | 224 | 225 | 151 | 155 |
+  | slowest frame [ms] | 6.8 | 7.2 | 10.5 | 10.9 |
+  | mesh draws, the most in a frame, with shadows | 147 | 151 | 451 | 463 |
+
+  The castle does not show in the frame rate. Of the 16.7 ms a frame may take at 60 a second the slowest left 9.5 on `low` and 5.8 on `high`. But each part is a
+  mesh of its own, and its four more draws take `low` past its budget of 150 in this view, which is over the limit of triangles
+  with or without it (890,000 of 450,000, this set's own).
+- *Trees*: the castle keeps its shapes' outlines clear. A few low bushes stand inside the ring, no tree, so its file has no `plan`.
+
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)
 
 The real roads get static parked vehicles without a new bake: `parking::place`

@@ -16,6 +16,7 @@
 //! - [`bricks`]: the folder of a set of scene bricks and the levels of its cells.
 //! - [`brick_zip`]: a scene pack as one file, a zip of its bricks.
 //! - [`placed`]: what a file of ours says stands in a place: a landmark's parts, trees, ground kept from far.
+//! - [`taken`]: what of the map a file of ours takes away: a building, the walls along a line.
 //! - [`places`]: a place of the world scene (G, `--at NAME`) and the order G goes in.
 //! - [`overrides`]: the source files put over a set's bricks, its folder `overrides/`.
 //! - [`picture`]: the world scene's picture objects (finished triangles of an S2 cell).
@@ -47,6 +48,7 @@ pub mod roads;
 pub mod rough;
 pub mod setts;
 pub mod shapes;
+pub mod taken;
 pub mod terrain;
 pub mod world;
 

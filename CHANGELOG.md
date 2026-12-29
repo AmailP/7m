@@ -122,20 +122,24 @@
   licence group (`osm/`, `open/`, `ours/`), with no bake. It is written from `assets/overrides/` by `m7-overrides`, known to `--check-bricks`, the zip, the download and
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
   the folder has of it. The first are the slender cypress, the round tree, the olive and the umbrella pine, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
+- Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
+  has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
+- For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
+  read at the next start. The coast's three buildings have no such file yet, so a set of the coast would show the map's own houses with them.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.
 - For developers: a build profile `quick` for targeted tests of the game: 19 to 27 s from an edit to its tests, against
   about 72 s.
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
-  car is to hit and a lighter version of each part for far away; the game does not draw it yet.
+  car is to hit and a lighter version of each part for far away.
 - For developers: `models/build.sh` builds the castle at Castel di Tusa, Torre Selichente, the beach restaurant, an
   open canopy and a table as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
-  is to hit; the game does not draw them yet.
+  is to hit.
 - For developers: every placed model lies in `assets/overrides/`, in the part of its licence group, with the files that
-  say where it stands; Arco's castle and the cypress moved there. Of the folder the game reads the models of trees alone so far.
+  say where it stands; Arco's castle and the cypress moved there.
 - For developers: the code can read what stands in a place (`m7_scene::placed`) and turn a landmark's part there into
-  triangles and obstacles (`placed` in the game). Nothing in the game calls it yet.
+  triangles and obstacles (`placed` in the game).
 - For developers: a landmark's model keeps its normals and its two-sided surfaces when it is read, and is refused when it
   is too heavy or says something the game does not read; the sides its shapes share are no obstacles.
 - La Scheggia has round rear lamps in chrome rings, two a side with the turn light inside, a filler cap on

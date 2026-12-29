@@ -38,6 +38,9 @@ use m7_scene::object::{Named, INDEX};
 use m7_scene::overrides;
 use m7_scene::world::is_version_folder;
 
+/// What is said of an object whose bytes are not its own.
+pub const DAMAGED: &str = "damaged or not the object named";
+
 /// `packaging/world.txt`: the bucket's base, when there is one.
 const LIST: &str = include_str!("../../../packaging/world.txt");
 
@@ -609,7 +612,7 @@ mod reading {
                         }
                         return Ok(b);
                     }
-                    Ok(_) => last = "damaged or not the object named".into(),
+                    Ok(_) => last = DAMAGED.into(),
                     Err(Fail::Final(e)) => {
                         last = e;
                         break;
@@ -637,6 +640,12 @@ mod reading {
             let rel = overrides::list_rel(part);
             let all = overrides::list_of(&self.get(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
             all.into_iter().find(|l| l.path == path).ok_or_else(|| format!("{}: not in {rel}", overrides::rel(part, path)))
+        }
+
+        /// Whether the address has given its lists in this run: else the cache's are read, and what is not in it
+        /// is not to be had.
+        pub fn answers(&self) -> bool {
+            !self.state.lock().unwrap_or_else(|e| e.into_inner()).out_of_date
         }
 
         pub fn source(&self) -> &Source {
@@ -1167,7 +1176,7 @@ mod tests {
         assert_eq!(std::fs::read(home.join(tree)).unwrap(), b"a tree", "kept");
         // Names that no list has are asked of no one.
         let f = fetcher(&server, &cache, BIG);
-        for no in ["overrides/ours/../x.ron", "overrides/ours/other.ron", "overrides/LICENCE.txt", "overrides/x.ron", "overrides/theirs/files.txt"] {
+        for no in ["overrides/ours/../x.ron", "overrides/ours/other.ron", "overrides/x.ron", "overrides/theirs/files.txt"] {
             assert!(f.get(no).is_err(), "{no}");
             assert_eq!(hits(no), 0, "{no}");
         }
@@ -1206,6 +1215,60 @@ mod tests {
         assert_eq!(server.log.lock().unwrap().hits.values().sum::<usize>(), 3, "the three lists and nothing else");
         for d in [base, bare, cache] {
             let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// A brick waits for what stands in it as for a part of its own: while the address does not give a place's file, or
+    /// its model, it is not joined, and what the landmark stands for is not drawn in the meantime. With an address
+    /// that is not there at all the set is read from its cache, and the brick is there without the landmark.
+    #[test]
+    fn a_brick_waits_for_its_landmark() {
+        use crate::landmarks::tests::{building, country_with_mill};
+        use crate::world_folders::Folders;
+        let set = country_with_mill("mill-served", [150.0, 90.0], "Ground", &[building([150.0, 90.0])]);
+        let base = scratch("mill-base");
+        std::fs::rename(&set, base.join(FOLDER)).unwrap();
+        let (c, five) = (crate::made::cell(), crate::made::cell().parent(5));
+        for late in ["overrides/open/mill.ron", "overrides/open/models/mill.glb"] {
+            let server = Server::serving(Some(base.clone()));
+            server.put(late, &[Reply::Status(503)]);
+            let f = fetcher(&server, &scratch(&format!("mill-{}", late.len())), BIG);
+            let home = f.home();
+            beside(f);
+            let two = Folders::read(&home, five).unwrap();
+            for _ in 0..2 {
+                let e = two.brick(c).err().expect("joined without it");
+                assert!(e.contains(late) && e.contains("503"), "{e}");
+            }
+            server.routes.lock().unwrap().clear();
+            assert!(two.brick(c).unwrap().is_some());
+            assert_eq!(two.landmarks().unwrap().near(c).unwrap().len(), 1, "{late}");
+        }
+        // The bricks in the cache, the overrides not, and nobody answers.
+        let mut server = Server::serving(Some(base.clone()));
+        let cache = scratch("mill-cache");
+        let bare = fetcher(&server, &cache, BIG);
+        let home = bare.home();
+        beside(bare);
+        for rel in files(&base.join(FOLDER)).iter().filter(|f| !f.starts_with("overrides/")) {
+            crate::world_store::read_object(&home, rel).unwrap();
+        }
+        server.stop();
+        // (another folder, as a set's overrides are read once a run)
+        let other = scratch("mill-offline");
+        copy(&cache, &other);
+        let gone = fetcher(&server, &other, BIG);
+        let home = gone.home();
+        beside(gone);
+        let two = Folders::read(&home, five).unwrap();
+        assert!(two.brick(c).unwrap().is_some() && two.landmarks().unwrap().told.is_empty());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        for f in files(from) {
+            std::fs::create_dir_all(to.join(&f).parent().unwrap()).unwrap();
+            std::fs::copy(from.join(&f), to.join(&f)).unwrap();
         }
     }
 

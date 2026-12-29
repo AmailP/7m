@@ -1,9 +1,8 @@
 # Arco's castle
 
 The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, a lighter version
-of each for far away, 312 in all, and the plain shapes a car is to hit. This is a repository model,
-not part of the running game. It is not compiled in, and what can read it (`landmark_models`,
-`placed`) is not called by the game yet. The trees and cliff traces lie beside its
+of each for far away, 312 in all, and the plain shapes a car is to hit. The game draws
+it and a car hits it where a set of scene bricks has it in its `overrides/`; it is not compiled in. The trees and cliff traces lie beside its
 place's file, separate from the model.
 
 ## Building and placing the parts
@@ -26,7 +25,7 @@ convergence at the keep's longitude.
 
 Each mesh is relative to its own foot. Its vertical zero is the height, rounded to the nearest
 decimetre, of the 0.5 m lidar terrain cell that holds that foot. The translations on the nodes
-arrange the castle around the keep for inspection. A future placement uses the part's local
+arrange the castle around the keep for inspection. The game uses the part's local
 geometry and the placement's own position and heading, **not** these translations as well.
 
 | Node | Triangles | UTM east, north | Ground (m a.s.l.) | Latitude, longitude |
@@ -58,7 +57,7 @@ sheet, so any future near or far ground comes from the ground data, not from thi
 ## From far away
 
 Each part names a node `lighter_<part>` (its custom property `m7_lighter`), which stands where the
-part stands and is to be drawn in its place in the far view, once the game reads landmarks: from
+part stands and is to be drawn in its place in the far view, once the game draws landmarks from far: from
 350 m on `low`, 700 on `medium`, 900 on `high` (`loaded` in `assets/quality.json`). At a lens of 60 degrees (assumed) a pixel there is 0.56,
 0.75 and, on 1,440 lines, 0.72 m.
 
@@ -124,7 +123,7 @@ and a top.
 The shapes have 244 sides, and a car's obstacles are 209 of them in number: where two shapes of a part
 share a side, or one is built into the other, the side is no obstacle over the heights both have. What
 stands under the other's foot or over its top is still one, and most neighbouring stretches differ in
-both. All shapes are thicker than 20 cm, so none is taken as a single line, and a car meets each 10 cm
+both. All shapes are thicker than 40 cm, so none is taken as a single line, and a car meets each 10 cm
 outside its drawn face, as it does a house's.
 
 The build stops at a part without a solid shape and at an outline that is not convex. A test holds
@@ -135,7 +134,8 @@ and panes stand up to 6 cm proud) and between its foot and its top.
 
 Its files lie in [`assets/overrides/open/`](../../../assets/overrides/open/), in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
-`m7_scene::placed` can read them, the game does not yet.
+The game reads the five parts' places through `m7_scene::placed`; the trees, the ground from far and the cliff it does not use yet.
+What of the map the castle takes the place of is [`assets/overrides/osm/arco-castle.json`](../../../assets/overrides/osm/arco-castle.json).
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
   the trees' list with its outline; the ground kept from far, by its sheet alone, whose corners are

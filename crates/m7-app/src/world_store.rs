@@ -20,9 +20,11 @@
 //! Contact: each tile read adds its obstacles (walls, buildings, rails, barriers, parked
 //! vehicles) to the scene's layout, once (the same wall is whole in several tiles: equal
 //! obstacles are added once). The list only grows while the scene is driven, so the
-//! obstacles keep their indexes (the contacts in progress are kept by them). *Flagged: a long drive
+//! obstacles keep their indexes (the contacts in progress are kept by them). A landmark's come with the brick that
+//! holds its foot (`landmarks`), once, whichever of the brick's tiles is read first. *Flagged: a long drive
 //! keeps every obstacle it passed.*
 
+use crate::landmarks::Standing;
 use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
 use crate::world_bricks::Bricks;
 use m7_scene::overrides::{self, Listed, Part};
@@ -71,9 +73,9 @@ enum Job {
     Tile(Cell),
 }
 
-/// A tile read, with its obstacles and their bits (made on the loader thread), and its
-/// brick's exact ground and fixed obstacles (`lot_brick`) when it carries them.
-type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>);
+/// A tile read, with its obstacles and their bits (made on the loader thread), its
+/// brick's exact ground and fixed obstacles (`lot_brick`) when it carries them, and its brick's landmarks.
+type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>, Vec<Arc<Standing>>);
 
 /// A brick's exact ground and fixed obstacles, by its cell's id.
 pub type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
@@ -93,6 +95,8 @@ struct Index {
     failed: HashMap<(u8, u32, u32), Failed>,
     /// Obstacles added so far (their bits), so a wall whole in several tiles is added once.
     obstacles: HashSet<Vec<u64>>,
+    /// The bricks whose landmarks' obstacles are in the layout.
+    landmarks_added: HashSet<u64>,
     /// The bricks whose own obstacles (`lot_brick`) are in the layout.
     placed_added: HashSet<u64>,
     /// The names of the pieces whose props are in the layout (`lot_brick::LOT`): each
@@ -187,6 +191,10 @@ pub struct World {
     /// once read (their pieces are in `terrain`; their obstacles, and the props placed on
     /// their pieces, stay in the layout, so their indexes hold).
     placed: Mutex<std::collections::BTreeMap<u64, Arc<crate::lot_brick::Placed>>>,
+    /// The region it is of.
+    region: Arc<Bricks>,
+    /// The landmarks of the bricks read, by the brick: kept once read, as their obstacles stay in the layout.
+    landmarks: Mutex<std::collections::BTreeMap<u64, Vec<Arc<Standing>>>>,
 }
 
 /// A part per felt tile in memory; the places and the routes' outlines are
@@ -282,12 +290,12 @@ fn read_distant(b: &Bricks, c: Cell) -> Result<Arc<MeshObject>, String> {
 /// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
 /// carries them, from the same reading of the brick (an error in them is logged, and the
 /// tile kept; said once per brick, not for each of its tiles).
-fn read_tile(b: &Bricks, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
+fn read_tile(b: &Bricks, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>, Vec<Arc<Standing>>), String> {
     let t = b.tile(c)?;
     let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
-    let mut placed = None;
+    let (mut placed, mut landmarks) = (None, Vec::new());
     match b.full(brick) {
-        Ok(f) => placed = f.placed.clone(),
+        Ok(f) => (placed, landmarks) = (f.placed.clone(), f.landmarks.clone()),
         Err(e) => {
             static SAID: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
             if SAID.lock().unwrap().insert(brick.id()) {
@@ -298,7 +306,7 @@ fn read_tile(b: &Bricks, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>), Stri
     if let Some(&k) = ROUGHNESS.get() {
         t.terrain.set_roughness(k);
     }
-    Ok((Arc::new(t), placed))
+    Ok((Arc::new(t), placed, landmarks))
 }
 
 /// An obstacle's bits (equal obstacles from two tiles are one).
@@ -416,9 +424,9 @@ impl World {
                 }
                 let d = match job {
                     Job::Mid(c) => Done::Mid(c, read_distant(&b, c)),
-                    Job::Tile(c) => Done::Tile(c, read_tile(&b, c).map(|(t, b)| {
+                    Job::Tile(c) => Done::Tile(c, read_tile(&b, c).map(|(t, b, l)| {
                         let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
-                        (t, o, b)
+                        (t, o, b, l)
                     })),
                 };
                 if dtx.send(d).is_err() {
@@ -444,6 +452,8 @@ impl World {
             opened: std::time::Instant::now(),
             retry,
             placed: Mutex::new(Default::default()),
+            region: region.clone(),
+            landmarks: Mutex::default(),
         };
         // The ground round the start (or the place asked for), read now (in parallel).
         let s = round.unwrap_or([start[0], start[1]]);
@@ -468,7 +478,8 @@ impl World {
         let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&c| sc.spawn(move || (c, read_tile(b, c)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
         for (c, r) in got {
             match r {
-                Ok((t, b)) => {
+                Ok((t, b, l)) => {
+                    w.keep_landmarks(c, l);
                     w.terrain.insert(t);
                     b.into_iter().for_each(|b| w.keep_placed(b));
                 }
@@ -580,6 +591,28 @@ impl World {
         kept.insert(id, p);
     }
 
+    /// The landmarks of the brick that tile `c` is of, read with it: kept (once).
+    fn keep_landmarks(&self, c: Cell, l: Vec<Arc<Standing>>) {
+        if !l.is_empty() {
+            self.landmarks.lock().unwrap().entry(c.parent(crate::world_bricks::BRICK_LEVEL).id()).or_insert(l);
+        }
+    }
+
+    /// The parts of landmarks read so far, each on its ground.
+    pub(crate) fn landmarks(&self) -> Vec<Arc<Standing>> {
+        self.landmarks.lock().unwrap().values().flatten().cloned().collect()
+    }
+
+    /// The obstacles of the landmarks kept that are not yet in `layout`, each brick's once.
+    fn add_landmarks(&self, layout: &mut Layout) -> usize {
+        let new: Vec<(Vec<u64>, Obstacle)> = {
+            let (kept, mut idx) = (self.landmarks.lock().unwrap(), self.index.lock().unwrap());
+            let of = kept.iter().filter(|b| idx.landmarks_added.insert(*b.0)).flat_map(|b| b.1);
+            of.flat_map(|l| &l.obstacles).map(|o| (bits(o), *o)).collect()
+        };
+        if new.is_empty() { 0 } else { self.add_obstacles(layout, new) }
+    }
+
     /// The obstacles of the bricks kept (`keep_placed`) not yet in `layout`, appended: each
     /// brick's once, in one block in their written order (kept out of the tiles' matching
     /// by bits: a brick's own are its own), then the props of each of its pieces named
@@ -634,12 +667,14 @@ impl World {
             let mut idx = self.index.lock().unwrap();
             idx.obstacles.clear();
             idx.placed_added.clear();
+            idx.landmarks_added.clear();
             idx.props_on.clear();
         }
         let mut l = Layout::default();
         let obstacles = self.terrain.loaded().into_iter().filter_map(|c| self.tile(c)).flat_map(|t| tile_obstacles(&t)).map(|o| (bits(&o), o)).collect();
         self.add_obstacles(&mut l, obstacles);
         self.add_placed(&mut l);
+        self.add_landmarks(&mut l);
         let s = self.directory.start;
         // (a start that is a place's own point, which is all a header of `osm/` gives, is taken to the
         // road, as G and `--at` take that place: the ground round it is in memory by now)
@@ -692,7 +727,8 @@ impl World {
                         self.dropped.lock().unwrap().remove(&(c.level, c.i, c.j));
                         idx.tile_pending.remove(&(c.i, c.j));
                         match r {
-                            Ok((t, o, b)) => {
+                            Ok((t, o, b, l)) => {
+                                self.keep_landmarks(c, l);
                                 self.terrain.insert(t);
                                 idx.failed.remove(&(c.level, c.i, c.j));
                                 new_obstacles.extend(o);
@@ -713,7 +749,7 @@ impl World {
             for b in new_placed {
                 self.keep_placed(b);
             }
-            let n = self.add_obstacles(layout, new_obstacles) + self.add_placed(layout);
+            let n = self.add_obstacles(layout, new_obstacles) + self.add_placed(layout) + self.add_landmarks(layout);
             bevy::log::info!("world: {} tiles in memory; {n} obstacles added ({} in all) in {:.1} ms", self.terrain.loaded().len(), layout.obstacles.len(), t0.elapsed().as_secs_f64() * 1e3);
         }
         // A look round every 25 m.
@@ -873,10 +909,14 @@ impl World {
     }
 
     /// Whether every tile within `reach` of `p` is in memory or known not to exist (as
-    /// `ready_near`; the store asks for the tiles within `TILE_WANT`).
+    /// `ready_near`; the store asks for the tiles within `TILE_WANT`). And the tile under the foot of each landmark that
+    /// may reach in from further off: a wall comes with the brick that seats it.
     pub fn ready_within(&self, p: [f64; 2], reach: f64) -> bool {
         let mids = self.mids.read().unwrap();
-        self.terrain.cells_near(p[0], p[1], reach).into_iter().all(|c| {
+        let feet = self.region.two.known().into_iter().flat_map(|r| &r.told).map(|t| t.foot());
+        let feet = feet.filter(|f| (f[0] - p[0]).hypot(f[1] - p[1]) <= reach + crate::landmark_models::REACH);
+        let under = feet.map(|f| self.frame.cell(f[0], f[1], TILE_LEVEL));
+        self.terrain.cells_near(p[0], p[1], reach).into_iter().chain(under).all(|c| {
             if self.terrain.has(c) {
                 return true;
             }
@@ -1031,6 +1071,57 @@ pub(crate) mod tests {
         for (k, c) in p.children(2).enumerate() {
             assert_eq!(child_index(p, c), k);
         }
+    }
+
+    /// A landmark's obstacles come with the first tile of its brick, once, however many of its tiles are read; and they
+    /// are at the landmark.
+    #[test]
+    fn a_landmarks_obstacles_are_added_once() {
+        let root = crate::landmarks::tests::country_with_mill("mill-felt", [150.0, 90.0], "Ground", &[]);
+        let w = World::open(&root, None).unwrap();
+        let m = crate::made::middle(crate::made::cell());
+        let foot = [m[0] + 150.0, m[1] + 90.0];
+        let mut l = w.layout();
+        assert!(w.read_round(foot, &mut l));
+        let round = |l: &Layout| l.obstacles.iter().filter(|o| matches!(o.shape, Shape::Segment { a, .. } if (a[0] - foot[0]).hypot(a[1] - foot[1]) < 4.0)).count();
+        assert_eq!((w.landmarks().len(), round(&l)), (1, 4));
+        assert!(w.terrain.loaded().len() > 1);
+        // (every tile there is let go and read again)
+        for c in w.terrain.loaded() {
+            w.terrain.remove(c);
+        }
+        w.index.lock().unwrap().last.clear();
+        assert!(w.read_round(foot, &mut l));
+        assert_eq!((w.landmarks().len(), round(&l)), (1, 4));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The ground near a landmark that may reach in is not there before the tile under its foot is: a car would drive
+    /// through the wall's far end.
+    #[test]
+    fn the_world_waits_for_a_wall_that_may_reach_in() {
+        let root = crate::landmarks::tests::country_with_mill("mill-far", [150.0, 90.0], "Ground", &[]);
+        let w = World::open(&root, None).unwrap();
+        let m = crate::made::middle(crate::made::cell());
+        let foot = [m[0] + 150.0, m[1] + 90.0];
+        assert!(w.read_round(foot, &mut w.layout()));
+        let under = w.frame.cell(foot[0], foot[1], TILE_LEVEL);
+        w.terrain.remove(under);
+        // Places whose own tiles are all there, by how far they are from the foot.
+        let ready = |far: f64| {
+            let p = |k: i32| (k as f64 * 0.1).sin_cos();
+            let p = (0..63).map(|k| [foot[0] + far * p(k).1, foot[1] + far * p(k).0]);
+            let p = p.filter(|p| w.terrain.cells_near(p[0], p[1], HOLD_REACH).iter().all(|c| w.terrain.has(*c)));
+            p.map(|p| w.ready_near(p)).collect::<Vec<_>>()
+        };
+        // (as far as the tile's edge is off, else none has its own tiles)
+        let b = w.frame.bbox(under);
+        let edge = [foot[0] - b[0], b[1] - foot[0], foot[1] - b[2], b[3] - foot[1]].into_iter().fold(f64::INFINITY, f64::min);
+        println!("the tile's edge is {edge:.0} m from the foot");
+        let (near, far) = (ready(150.0), ready(170.0));
+        assert!(!near.is_empty() && !far.is_empty(), "{} and {} places, the edge {edge:.0} m off", near.len(), far.len());
+        assert!(near.iter().all(|r| !r) && far.iter().all(|r| *r), "{near:?} {far:?}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// The overrides of a set on this disk: the files that lie in a folder, whatever its lists say, and

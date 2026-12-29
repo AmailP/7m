@@ -1,26 +1,32 @@
 //! What is put over a set's bricks when they are drawn, read from the source files of its folder
 //! `overrides/` (`m7_scene::overrides`; docs/superpowers/specs/2026-12-28-overrides-design.md). In
-//! this stage: the models of the kinds of tree, `models/<kind>.glb`. A file that does not read is
+//! this stage: the models of the kinds of tree, `models/<kind>.glb`; and what stands in a place, with
+//! what of the map goes for it ([`Places`]). A file that does not read is
 //! left out and named in the log, and what it is for is drawn as the code draws it. A folder on this disk
 //! is read again when a file of it changes (`overrides_watch`), and one given for the run
 //! (`--overrides DIR`) stands for every set's own.
 
+use crate::landmark_models::{landmark, Landmark};
 use crate::tree_models::{tree_model, TreeModel, KINDS};
 use crate::world_store::{overrides_files, overrides_in, read_override};
+use bevy::platform::time::Instant;
 use m7_scene::overrides::{checksum, rel, Listed, Part, FOLDER};
+use m7_scene::{placed, taken};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 /// What a set's overrides say, in memory.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Overrides {
     /// The models of the kinds of tree, by the kind (`m7_scene::format::Tree::kind`).
     pub trees: BTreeMap<u8, Arc<TreeModel>>,
     /// Of the files that were taken in, their names and their bytes; 0 where there is none.
     pub sum: u64,
+    /// What stands where, and what goes for it: one reading for the whole run (`look_again`).
+    pub places: Arc<Places>,
     /// The file each kind's model was read from: its name and its checksum.
     taken: BTreeMap<u8, String>,
 }
@@ -78,9 +84,240 @@ fn read_over(
     (out, faults)
 }
 
-/// The set's own overrides, read now, and their faults (`--check-bricks`).
+/// The set's own overrides, read now, and their faults, those of the places' models too
+/// (`--check-bricks`).
 pub(crate) fn read_set(root: &Path) -> (Overrides, Vec<String>) {
-    read_for(None, root)
+    let (mut out, mut faults) = read_for(None, root);
+    let (places, wrong) = places_for(None, root);
+    faults.extend(wrong);
+    faults.extend(places.check());
+    out.places = Arc::new(places);
+    (out, faults)
+}
+
+// ---- What stands in a place --------------------------------------------------------------
+
+/// Why a file is not there to be read.
+pub(crate) enum Unread {
+    /// It is not in the set, or what is there is not it.
+    Gone(String),
+    /// An address did not answer: it may do so later.
+    Silent(String),
+}
+
+type Get = Box<dyn Fn(Part, &Listed) -> Result<Vec<u8>, Unread> + Send + Sync>;
+/// A model once it is asked for; locked while it is read.
+#[derive(Default)]
+struct Model {
+    made: Option<Option<Arc<Landmark>>>,
+    /// Since when it does not answer.
+    silent: Option<Instant>,
+}
+
+/// How long a file is asked for that an address does not answer for, each time a brick needs it, before the run
+/// goes on without it [s]. (Our choice: the ground matters more than what stands on it. The store asks for a
+/// brick again 2, 7, 17 and 47 s after its first failure, so with this it is there without the landmark after 17.)
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// What the text files of a set say of its places. They alone are read when the set is opened: over an
+/// address each file is a request, and a car may never come near most places. A place's model is read
+/// when a brick that it can reach is joined (`model`).
+#[derive(Default)]
+pub(crate) struct Places {
+    /// The places' files, by their names in the set: `<place>.ron` of `open/` or `ours/`.
+    pub files: BTreeMap<String, (Part, placed::File)>,
+    /// What of the map goes: `osm/<place>.json`.
+    pub taken: BTreeMap<String, Vec<taken::Taken>>,
+    /// The models the places name that are there.
+    models: BTreeMap<(Part, String), (Listed, Mutex<Model>)>,
+    /// The text files that did not answer (`places`).
+    unanswered: Vec<String>,
+    get: Option<Get>,
+    patience: Duration,
+}
+
+/// The rules for trees by area, which a later stage reads.
+const TREES: &str = "trees.ron";
+
+/// Whether the file `path` of `part` is a place's, and whether it is one of the map's part.
+fn place_file(part: Part, path: &str) -> bool {
+    !path.contains('/') && part != Part::Osm && path != TREES && path.ends_with(".ron")
+}
+
+fn taken_file(part: Part, path: &str) -> bool {
+    !path.contains('/') && part == Part::Osm && path.ends_with(".json")
+}
+
+fn model_path(key: &str) -> String {
+    format!("models/{key}.glb")
+}
+
+impl Places {
+    /// The text files among `files` read, and every fault in them as a line; what has one is left out.
+    pub(crate) fn of(files: &[(Part, Listed)], get: Get) -> (Places, Vec<String>) {
+        let (mut out, mut faults) = (
+            Places {
+                patience: PATIENCE,
+                ..Default::default()
+            },
+            Vec::new(),
+        );
+        for (part, file) in files {
+            let (place, gone) = (place_file(*part, &file.path), taken_file(*part, &file.path));
+            if !place && !gone {
+                continue;
+            }
+            let name = rel(*part, &file.path);
+            let text = match get(*part, file) {
+                Ok(b) => String::from_utf8(b).map_err(|e| e.to_string()),
+                Err(Unread::Gone(e)) => Err(e),
+                Err(Unread::Silent(e)) => {
+                    out.unanswered.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            let read = text.and_then(|t| {
+                if gone {
+                    out.taken.insert(name.clone(), taken::of(&t)?);
+                } else {
+                    out.files.insert(name.clone(), (*part, placed::of(&t)?));
+                }
+                Ok(())
+            });
+            faults.extend(read.err().map(|e| format!("{name}: {e}")));
+        }
+        for (name, (part, file)) in &out.files {
+            for p in &file.places {
+                if KINDS.iter().any(|k| k.0 == p.model) {
+                    faults.push(format!(
+                        "{name}: {}: {} is a kind of tree, and no landmark",
+                        p.label, p.model
+                    ));
+                    continue;
+                }
+                // (of its own part alone: no file names one of another part)
+                match files
+                    .iter()
+                    .find(|(q, l)| q == part && l.path == model_path(&p.model))
+                {
+                    Some((_, l)) => {
+                        _ = out
+                            .models
+                            .entry((*part, p.model.clone()))
+                            .or_insert_with(|| (l.clone(), Mutex::default()))
+                    }
+                    None => faults.push(format!(
+                        "{name}: no model {}",
+                        rel(*part, &model_path(&p.model))
+                    )),
+                }
+            }
+        }
+        out.get = Some(get);
+        (out, faults)
+    }
+
+    /// The model `key` of a part, read when it is first asked for and kept. `Ok(None)`: it is not there or
+    /// has a fault, which is said once. An error: it did not answer, and is asked for again next time, for a
+    /// while (`PATIENCE`).
+    pub(crate) fn model(&self, part: Part, key: &str) -> Result<Option<Arc<Landmark>>, String> {
+        self.read(part, key, &|e| {
+            bevy::log::warn!("{e}: left out, and what it would stand for stays")
+        })
+    }
+
+    fn read(
+        &self,
+        part: Part,
+        key: &str,
+        say: &dyn Fn(String),
+    ) -> Result<Option<Arc<Landmark>>, String> {
+        let (Some((file, model)), Some(get)) =
+            (self.models.get(&(part, key.to_string())), &self.get)
+        else {
+            return Ok(None);
+        };
+        let mut model = model.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = &model.made {
+            return Ok(m.clone());
+        }
+        let name = rel(part, &file.path);
+        let read = match get(part, file) {
+            Ok(b) => landmark(key, &b).map_err(|e| e.replacen(&format!("{key}.glb"), &name, 1)),
+            Err(Unread::Gone(e)) => Err(format!("{name}: {e}")),
+            Err(Unread::Silent(e))
+                if model.silent.get_or_insert_with(Instant::now).elapsed() < self.patience =>
+            {
+                return Err(format!("{name}: {e}"))
+            }
+            Err(Unread::Silent(e)) => Err(format!("{name}: {e}")),
+        };
+        let made = read.map_err(say).ok().map(Arc::new);
+        model.made = Some(made.clone());
+        Ok(made)
+    }
+
+    /// Reads every model the places name: a line for each that has a fault, and for each part a place
+    /// names that its model does not have. (To be asked before `model`: a fault is said once.)
+    pub(crate) fn check(&self) -> Vec<String> {
+        let faults = std::cell::RefCell::new(Vec::new());
+        for (name, (part, file)) in &self.files {
+            for p in &file.places {
+                match self.read(*part, &p.model, &|e| faults.borrow_mut().push(e)) {
+                    Err(e) => faults.borrow_mut().push(e),
+                    Ok(None) => {}
+                    Ok(Some(m)) => {
+                        let not = p
+                            .parts
+                            .iter()
+                            .filter(|q| m.parts.iter().all(|h| h.name != q.node));
+                        faults.borrow_mut().extend(not.map(|q| {
+                            format!(
+                                "{name}: {}: \"{}\" is no part of {}",
+                                p.label,
+                                q.node,
+                                rel(*part, &model_path(&p.model))
+                            )
+                        }));
+                    }
+                }
+            }
+        }
+        faults.into_inner()
+    }
+}
+
+/// What the set at `root` says of its places, read now: of the folder `given`, else of its own.
+pub(crate) fn places_for(given: Option<&Path>, root: &Path) -> (Places, Vec<String>) {
+    // (a list that does not read is said with the trees' models, which ask for it too)
+    let (files, list) = match given.map_or_else(|| overrides_files(root), |d| Ok(overrides_in(d))) {
+        Ok(f) => (f, None),
+        Err(e) => (Vec::new(), Some(e).filter(|_| may_answer(root))),
+    };
+    let (dir, root) = (given.map(Path::to_path_buf), root.to_path_buf());
+    let get = move |part: Part, file: &Listed| match &dir {
+        Some(dir) => std::fs::read(dir.join(part.name()).join(&file.path))
+            .map_err(|e| Unread::Gone(e.to_string())),
+        None => read_override(&root, part, file).map_err(|e| {
+            // (what an address has not, and what it has in the file's place, is not there; the rest is)
+            let answered =
+                crate::world_bricks::is_absent(&e) || e.contains(crate::world_fetch::DAMAGED);
+            if answered || !may_answer(&root) {
+                Unread::Gone(e)
+            } else {
+                Unread::Silent(e)
+            }
+        }),
+    };
+    let (mut out, faults) = Places::of(&files, Box::new(get));
+    out.unanswered.extend(list);
+    (out, faults)
+}
+
+/// Whether what the set at `root` did not give may come later: it is read from an address, and that has answered in
+/// this run. (With the network down a set is read from its cache: a file that is not there will not come.)
+fn may_answer(root: &Path) -> bool {
+    crate::world_fetch::fetched_at(root).is_some_and(|f| f.answers())
 }
 
 /// What the set at `root` is drawn with, read now: of the folder `given`, else of its own.
@@ -185,6 +422,8 @@ fn stamps(root: &Path) -> Stamps {
 struct Kept {
     seen: Stamps,
     made: Arc<Overrides>,
+    /// Since when a text file of its places does not answer.
+    silent: Option<Instant>,
 }
 
 /// Locked while they are read.
@@ -201,22 +440,88 @@ fn slot(root: &Path) -> Slot {
     s
 }
 
+/// What a place's file says that the game does not act on yet.
+fn unused(f: &placed::File) -> Vec<&'static str> {
+    let mut parts = f.places.iter().flat_map(|p| &p.parts);
+    let not = [
+        (
+            "shown: Always",
+            parts.all(|p| p.shown == placed::Shown::Near),
+        ),
+        ("trees", f.trees.is_empty()),
+        ("ground", f.ground.is_empty()),
+        ("faces", f.faces.is_empty()),
+    ];
+    not.iter().filter(|s| !s.1).map(|s| s.0).collect()
+}
+
 /// The overrides of the set at `root`, read once and kept, their faults said in the log once.
 pub(crate) fn of(root: &Path) -> Arc<Overrides> {
     let slot = slot(root);
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     let kept = slot.get_or_insert_with(|| {
         let seen = stamps(root);
-        let (made, faults) = read_for(GIVEN.get().map(PathBuf::as_path), root);
+        let given = GIVEN.get().map(PathBuf::as_path);
+        let (mut made, mut faults) = read_for(given, root);
+        let (places, wrong) = places_for(given, root);
+        faults.extend(wrong);
         for f in faults {
             bevy::log::warn!("{}: {f}: left out", root.display());
         }
+        for (name, (_, f)) in &places.files {
+            let not = unused(f);
+            if !not.is_empty() {
+                bevy::log::info!(
+                    "{}: {name}: its {} are not used by this game yet",
+                    root.display(),
+                    not.join(", ")
+                );
+            }
+        }
+        made.places = Arc::new(places);
         Kept {
             seen,
             made: Arc::new(made),
+            silent: None,
         }
     });
     kept.made.clone()
+}
+
+/// What stands in the places of the set at `root`, for a brick that is joined. Where a text file did not answer it is
+/// asked for again, for a while (`PATIENCE`): until then this is an error, and the brick waits as for a part of its own.
+pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
+    let now = of(root).places.clone();
+    if now.unanswered.is_empty() {
+        return Ok(now);
+    }
+    let slot = slot(root);
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(kept) = slot.as_mut() else {
+        return Ok(now);
+    };
+    if kept.made.places.unanswered.is_empty() {
+        return Ok(kept.made.places.clone());
+    }
+    // (those that answered come from the fetcher's cache: the network is asked for the others alone)
+    let (mut places, faults) = places_for(GIVEN.get().map(PathBuf::as_path), root);
+    if !places.unanswered.is_empty()
+        && kept.silent.get_or_insert_with(Instant::now).elapsed() < now.patience
+    {
+        return Err(places.unanswered.join("; "));
+    }
+    for f in faults
+        .into_iter()
+        .chain(std::mem::take(&mut places.unanswered))
+    {
+        bevy::log::warn!("{}: {f}: left out", root.display());
+    }
+    let places = Arc::new(places);
+    kept.made = Arc::new(Overrides {
+        places: places.clone(),
+        ..(*kept.made).clone()
+    });
+    Ok(places)
 }
 
 /// Whether the folder the set's overrides were read from has changed since (never before they are read
@@ -228,7 +533,42 @@ pub fn changed(root: &Path) -> bool {
     slot.as_ref().is_some_and(|k| k.seen != stamps(root))
 }
 
-/// Reads the folder again. `Ok(true)`: what it says changed and was taken in; `Ok(false)`: the same;
+/// Those of the changed files that a place is made of. They are not taken in while the game runs: what is
+/// joined later would not agree with what was joined before. The next start reads them.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the watch is native)
+pub fn late(root: &Path) -> Vec<String> {
+    let slot = slot(root);
+    let slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(k) = slot.as_ref() else {
+        return Vec::new();
+    };
+    let now = stamps(root);
+    let other = |a: &Stamps, b: &Stamps| -> Vec<String> {
+        a.iter()
+            .filter(|f| !b.contains(f))
+            .map(|f| f.0.clone())
+            .collect()
+    };
+    let mut names = [other(&k.seen, &now), other(&now, &k.seen)].concat();
+    names.sort();
+    names.dedup();
+    let model = |part: Part, path: &str| {
+        k.made
+            .places
+            .models
+            .keys()
+            .any(|m| m.0 == part && model_path(&m.1) == path)
+    };
+    let is = |n: &String| {
+        m7_scene::overrides::known(n).is_some_and(|(part, path)| {
+            place_file(part, &path) || taken_file(part, &path) || model(part, &path)
+        })
+    };
+    names.retain(is);
+    names
+}
+
+/// Reads the folder's models of trees again. `Ok(true)`: what it says changed and was taken in; `Ok(false)`: the same;
 /// `Err`: a file does not read, and what was read of it before stays (the others are taken in all the
 /// same: `generation` says whether anything was).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the watch is native)
@@ -238,11 +578,13 @@ pub fn look_again(root: &Path) -> Result<bool, String> {
     // (the files as they are before the reading: one that is still being written is seen again)
     let seen = stamps(root);
     let before = slot.as_ref().map(|k| k.made.clone()).unwrap_or_default();
-    let (made, faults) = read_for_over(GIVEN.get().map(PathBuf::as_path), root, &before);
+    let (mut made, faults) = read_for_over(GIVEN.get().map(PathBuf::as_path), root, &before);
+    made.places = before.places.clone();
     let other = made.sum != before.sum;
     *slot = Some(Kept {
         seen,
         made: if other { Arc::new(made) } else { before },
+        silent: None,
     });
     if other {
         GENERATION.fetch_add(1, Ordering::Release);
@@ -563,6 +905,268 @@ pub(crate) mod tests {
             (vec![1, 2], Vec::new())
         );
         assert!(two.sum != a && two.sum != b);
+    }
+
+    const PLACE: &str = r#"(drawn_from: "a test", places: [(label: "a mill", model: "mill", parts: [(node: "walls", at: (47.0, 9.0), heading_deg: 30.0)])])"#;
+    const GONE: &str = r#"{"drawn_from": "a test", "elements": [{"type": "node", "id": -1, "lat": 47.0, "lon": 9.0, "tags": {"7m:replaced": "building"}}]}"#;
+
+    /// The made-up area's tower, by another key.
+    pub(crate) fn mill() -> Vec<u8> {
+        let tower = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/made-up-area/overrides/open/models/tower.glb"
+        );
+        let mut s = glb::read(&std::fs::read(tower).unwrap());
+        s.nodes
+            .iter_mut()
+            .filter(|n| n.name == "tower")
+            .for_each(|n| n.name = "mill".into());
+        glb::write(&s)
+    }
+
+    /// The places of a set with these files, what is wrong with them, and the files asked for so far. A file
+    /// whose bytes are None does not answer.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn places(
+        files: Vec<(Part, &'static str, Option<Vec<u8>>)>,
+    ) -> (Places, Vec<String>, Arc<Mutex<Vec<String>>>) {
+        let listed: Vec<(Part, Listed)> = files
+            .iter()
+            .map(|f| {
+                (
+                    f.0,
+                    Listed {
+                        path: f.1.into(),
+                        bytes: 0,
+                        sum: 0,
+                    },
+                )
+            })
+            .collect();
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let said = asked.clone();
+        let get = move |part: Part, l: &Listed| {
+            said.lock().unwrap().push(rel(part, &l.path));
+            let f = files
+                .iter()
+                .find(|f| f.0 == part && f.1 == l.path)
+                .ok_or(Unread::Gone("not there".into()))?;
+            f.2.clone().ok_or(Unread::Silent("no connection".into()))
+        };
+        let (p, faults) = Places::of(&listed, Box::new(get));
+        (p, faults, asked)
+    }
+
+    /// The text files alone are read when a set is opened: no model, and nothing of a later stage.
+    #[test]
+    fn opening_reads_no_model() {
+        let (p, faults, asked) = places(vec![
+            (Part::Osm, "mill.json", Some(GONE.into())),
+            (Part::Open, "mill.ron", Some(PLACE.into())),
+            (Part::Open, "mill.far.json", None),
+            (Part::Open, "mill.trees.tsv", None),
+            (Part::Open, "models/mill.glb", Some(mill())),
+            (Part::Open, "models/other.glb", None),
+            (Part::Ours, "trees.ron", None),
+        ]);
+        assert_eq!(faults, Vec::<String>::new());
+        assert_eq!(
+            *asked.lock().unwrap(),
+            ["overrides/osm/mill.json", "overrides/open/mill.ron"]
+        );
+        assert_eq!(p.files["overrides/open/mill.ron"].1.places[0].model, "mill");
+        assert_eq!(p.taken["overrides/osm/mill.json"].len(), 1);
+    }
+
+    #[test]
+    fn a_model_is_read_once_and_one_that_does_not_answer_is_asked_again() {
+        let set = |model| {
+            places(vec![
+                (Part::Open, "mill.ron", Some(PLACE.into())),
+                (Part::Open, "models/mill.glb", model),
+            ])
+        };
+        let model = "overrides/open/models/mill.glb";
+        let times = |asked: &Mutex<Vec<String>>| {
+            asked.lock().unwrap().iter().filter(|a| *a == model).count()
+        };
+        let (p, _, asked) = set(Some(mill()));
+        let (a, b) = (
+            p.model(Part::Open, "mill").unwrap().unwrap(),
+            p.model(Part::Open, "mill").unwrap().unwrap(),
+        );
+        assert!(Arc::ptr_eq(&a, &b) && a.parts[0].name == "walls" && times(&asked) == 1);
+        // (one with a fault is left out, and not read again)
+        let (p, _, asked) = set(Some(b"no model".to_vec()));
+        assert!(
+            (0..2).all(|_| matches!(p.model(Part::Open, "mill"), Ok(None))) && times(&asked) == 1
+        );
+        // (one that does not answer is no model that is not there: whoever needs it asks again)
+        let (p, _, asked) = set(None);
+        assert!(
+            (0..2).all(|_| p
+                .model(Part::Open, "mill")
+                .err()
+                .unwrap()
+                .contains("no connection"))
+                && times(&asked) == 2
+        );
+        // (but not for ever: the ground there matters more than what stands on it)
+        let (mut p, _, asked) = set(None);
+        p.patience = Duration::ZERO;
+        assert!(
+            (0..2).all(|_| matches!(p.model(Part::Open, "mill"), Ok(None))) && times(&asked) == 1
+        );
+        // (nor is a text file that does not answer one with a fault)
+        let (p, faults, _) = places(vec![
+            (Part::Open, "mill.ron", None),
+            (Part::Osm, "mill.json", Some(GONE.into())),
+        ]);
+        assert!(
+            faults.is_empty()
+                && p.unanswered == ["overrides/open/mill.ron: no connection"]
+                && p.taken.len() == 1
+        );
+    }
+
+    #[test]
+    fn what_is_not_used_yet_is_named() {
+        let near = placed::of(PLACE).unwrap();
+        assert!(unused(&near).is_empty());
+        let always = PLACE.replace("heading_deg: 30.0", "heading_deg: 30.0, shown: Always");
+        assert_eq!(unused(&placed::of(&always).unwrap()), ["shown: Always"]);
+    }
+
+    #[test]
+    fn what_a_place_cannot_have_is_said() {
+        // A model of another part, whose terms are others; none at all; a kind of tree's.
+        for (part, path) in [
+            (Part::Ours, "models/mill.glb"),
+            (Part::Open, "models/other.glb"),
+        ] {
+            let (p, faults, asked) = places(vec![
+                (Part::Open, "mill.ron", Some(PLACE.into())),
+                (part, path, Some(mill())),
+            ]);
+            assert!(
+                faults.len() == 1
+                    && faults[0].contains(
+                        "overrides/open/mill.ron: no model overrides/open/models/mill.glb"
+                    ),
+                "{faults:?}"
+            );
+            assert!(
+                matches!(p.model(Part::Open, "mill"), Ok(None)) && asked.lock().unwrap().len() == 1
+            );
+        }
+        let palm = PLACE.replace("\"mill\"", "\"palm\"");
+        let (_, faults, _) = places(vec![
+            (Part::Open, "mill.ron", Some(palm.into())),
+            (Part::Open, "models/palm.glb", Some(mill())),
+        ]);
+        assert!(
+            faults.len() == 1 && faults[0].contains("palm is a kind of tree"),
+            "{faults:?}"
+        );
+        // A file with a fault is left out, the others stand.
+        let (p, faults, _) = places(vec![
+            (Part::Osm, "a.json", Some(b"{}".to_vec())),
+            (Part::Osm, "mill.json", Some(GONE.into())),
+            (Part::Ours, "a.ron", Some(b"()".to_vec())),
+            (Part::Ours, "mill.ron", Some(PLACE.into())),
+            (Part::Ours, "models/mill.glb", Some(mill())),
+        ]);
+        assert!(
+            faults.len() == 2
+                && faults[0].starts_with("overrides/osm/a.json: ")
+                && faults[1].starts_with("overrides/ours/a.ron: "),
+            "{faults:?}"
+        );
+        assert!(
+            p.files.len() == 1
+                && p.taken.len() == 1
+                && p.model(Part::Ours, "mill").unwrap().is_some()
+        );
+        // The set's check reads the models too, and the parts the places name in them.
+        let node = PLACE.replace("walls", "wheel");
+        let (p, faults, _) = places(vec![
+            (Part::Open, "mill.ron", Some(node.into())),
+            (Part::Open, "models/mill.glb", Some(mill())),
+        ]);
+        assert_eq!((faults, p.check()), (Vec::new(), vec!["overrides/open/mill.ron: a mill: \"wheel\" is no part of overrides/open/models/mill.glb".to_string()]));
+        let (p, _, _) = places(vec![
+            (Part::Open, "mill.ron", Some(PLACE.into())),
+            (Part::Open, "models/mill.glb", Some(b"no model".to_vec())),
+        ]);
+        let said = p.check();
+        assert!(
+            said.len() == 1 && said[0].contains("overrides/open/models/mill.glb: not a GLB"),
+            "{said:?}"
+        );
+    }
+
+    /// While the game runs a changed place is not taken in: what is joined later would not agree with what
+    /// was joined before. It is said once. A tree's model beside it is taken in.
+    #[test]
+    fn a_changed_place_is_said_once_and_not_taken_in() {
+        let root = crate::world_bricks::tests::scratch("places-again");
+        let put = |rel: &str, b: &[u8]| {
+            let at = root.join("overrides").join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, b).unwrap();
+        };
+        put("open/mill.ron", PLACE.as_bytes());
+        put("open/models/mill.glb", &mill());
+        put("osm/mill.json", GONE.as_bytes());
+        put("open/mill.trees.tsv", b"1");
+        let first = of(&root);
+        assert_eq!(
+            (
+                first.places.files.len(),
+                first.places.taken.len(),
+                first.sum
+            ),
+            (1, 1, 0)
+        );
+        let looked = |what: &dyn Fn()| {
+            what();
+            assert!(changed(&root), "not seen");
+            let late = late(&root);
+            let said = look_again(&root);
+            assert!(
+                !changed(&root) && super::late(&root).is_empty(),
+                "said twice"
+            );
+            assert!(Arc::ptr_eq(&of(&root).places, &first.places), "taken in");
+            (late, said)
+        };
+        let moved = PLACE.replace("9.0", "9.01") + " ";
+        assert_eq!(
+            looked(&|| put("open/mill.ron", moved.as_bytes())),
+            (vec!["overrides/open/mill.ron".to_string()], Ok(false))
+        );
+        assert_eq!(
+            looked(&|| put("open/models/mill.glb", b"no model")),
+            (
+                vec!["overrides/open/models/mill.glb".to_string()],
+                Ok(false)
+            )
+        );
+        assert_eq!(
+            looked(&|| std::fs::remove_file(root.join("overrides/osm/mill.json")).unwrap()),
+            (vec!["overrides/osm/mill.json".to_string()], Ok(false))
+        );
+        // (a file nothing here reads is not named; a tree's model is read again as before)
+        assert_eq!(
+            looked(&|| put("open/mill.trees.tsv", b"12")),
+            (vec![], Ok(false))
+        );
+        assert_eq!(
+            looked(&|| put("ours/models/cypress.glb", &cypress(|_| {}))),
+            (vec![], Ok(true))
+        );
+        assert_eq!(of(&root).trees.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// The colours of the kinds that have a model, by the kind.

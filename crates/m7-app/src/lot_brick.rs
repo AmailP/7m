@@ -278,7 +278,7 @@ pub fn region(w: &crate::world_store::World) -> Option<String> {
 pub(crate) use tests::{elsewhere, here, open, placement, settle, world_sim};
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::layout::Layout;
     use crate::world_folders::area;

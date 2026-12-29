@@ -1,7 +1,8 @@
 //! What a set of scene bricks says of itself in its small files, read when the game runs: where
 //! the parking lot stands on the earth (`metadata/grounds/`, `m7_scene::metadata`), for the scenes
 //! and views that are not in the set's own world: the lot built in, the globe over it; and whom
-//! its data is from, for the help card (`osm/LICENCE.txt`, `open/LICENCE.txt`: each folder's own
+//! its data is from, for the help card (`osm/LICENCE.txt`, `open/LICENCE.txt`, and
+//! `overrides/LICENCE.txt` where the set has one: each folder's own
 //! text, read apart and shown apart). A set with another area has that area's sources in those
 //! texts, so its credits need no other game.
 //!
@@ -22,22 +23,24 @@ use bevy::platform::time::Instant;
 pub struct About {
     /// Where the lot's middle lies: latitude, longitude [deg].
     pub lot: Option<[f64; 2]>,
-    /// The credits of its map and those of its ground ([`LICENCES`]), one a source.
-    pub credits: [Vec<String>; 2],
+    /// The credits of its map, those of its ground and those of what is put over them ([`LICENCES`]),
+    /// one a source.
+    pub credits: [Vec<String>; 3],
 }
 
-/// The licence texts of a set's two folders.
-pub const LICENCES: [&str; 2] = ["osm/LICENCE.txt", "open/LICENCE.txt"];
+/// The licence texts of a set's two folders, and that of its overrides, which most need not have.
+pub const LICENCES: [&str; 3] = ["osm/LICENCE.txt", "open/LICENCE.txt", m7_scene::overrides::LICENCE_FILE];
 /// What stands before each folder's credits: what it is and its licence, by the format, and the
 /// file that has them in full, with what was changed.
-const HEADS: [&str; 2] = [
+const HEADS: [&str; 3] = [
     "The map, a database under the ODbL 1.0 (osm/LICENCE.txt):",
     "The ground, under the licences named (open/LICENCE.txt):",
+    "What is put over them, under the licences named (overrides/LICENCE.txt):",
 ];
 /// The last line: what is the game's own and in no set of bricks.
 const OWN: &str = "The game's own colours, and what else was checked or measured: SCENE-LICENCE.md";
 /// The texts every set of this format begins with (a baker only adds to them).
-const FORMAT: [&str; 2] = [m7_osm_format::LICENCE, m7_open_format::LICENCE];
+const FORMAT: [&str; 3] = [m7_osm_format::LICENCE, m7_open_format::LICENCE, ""];
 
 /// The credits a folder's licence text gives: its entries (`- ...`), or its one line `(c) ...`,
 /// each up to what it says was changed, which stays as a word. As the bakers write them
@@ -144,10 +147,20 @@ fn read(root: &Path) -> (About, bool) {
 
 /// The credits of the two folders. Where a text cannot be read, those the format begins with (the
 /// set's bricks are shown all the same, never without them), and false.
-fn texts(root: &Path) -> ([Vec<String>; 2], bool) {
+fn texts(root: &Path) -> ([Vec<String>; 3], bool) {
     let mut whole = true;
-    let credits = [0, 1].map(|k| {
+    let credits = [0, 1, 2].map(|k| {
         let text = crate::world_store::read_object(root, LICENCES[k]).map(|b| String::from_utf8_lossy(&b).into_owned());
+        if k == 2 {
+            // (its own text says what its parts are, in the form of credits; those of the surveys follow it)
+            return match text {
+                Ok(t) => credits_of(t.strip_prefix(m7_scene::overrides::LICENCE).unwrap_or_default()),
+                Err(e) => {
+                    whole &= crate::world_bricks::is_absent(&e);
+                    Vec::new()
+                }
+            };
+        }
         let credits = text.and_then(|t| Some(credits_of(&t)).filter(|c| !c.is_empty()).ok_or("it credits nobody".into()));
         credits.unwrap_or_else(|e| {
             bevy::log::warn!("{}: {}: {e}; the credits shown are those of the format's own text", root.display(), LICENCES[k]);
@@ -203,7 +216,7 @@ fn text_of(sets: &[Arc<About>]) -> String {
         }
         (!all.is_empty()).then(|| format!("{} {}", HEADS[k], all.join(" ")))
     };
-    [0, 1].into_iter().filter_map(line).chain([OWN.to_string()]).collect::<Vec<_>>().join("\n")
+    [0, 1, 2].into_iter().filter_map(line).chain([OWN.to_string()]).collect::<Vec<_>>().join("\n")
 }
 
 /// What a set as today's bakers write it says on the help card.
@@ -240,7 +253,8 @@ mod tests {
     #[test]
     fn the_credits_are_the_set_s_own() {
         let a = of(crate::lot_brick::here());
-        let [map, ground] = &a.credits;
+        let [map, ground, over] = &a.credits;
+        assert!(over.is_empty(), "a set without overrides");
         assert_eq!(*map, ["© OpenStreetMap contributors. https://www.openstreetmap.org/copyright (Modified.)"]);
         // (as many as the text has, each with its licence or its notice, none cut)
         let open = m7_open_format::LICENCE;
@@ -263,7 +277,7 @@ mod tests {
         opened(&root, None);
         let b = of(&root);
         let new = "Survey of Valfinta © Some People Licence: CC BY 4.0. (Modified.)";
-        assert_eq!(b.credits, [map.clone(), [&ground[..], &[new.to_string()]].concat()]);
+        assert_eq!(b.credits, [map.clone(), [&ground[..], &[new.to_string()]].concat(), Vec::new()]);
         // On the card: the two folders apart, each source once, then the game's own; with no set that alone.
         let text = text_of(&[a.clone(), b.clone()]);
         let [m, g, own] = text.lines().collect::<Vec<_>>()[..] else {
@@ -279,7 +293,7 @@ mod tests {
         std::fs::remove_file(root.join(LICENCES[0])).unwrap();
         std::fs::write(root.join(LICENCES[1]), "nothing").unwrap();
         assert_eq!(texts(&root), (a.credits.clone(), false));
-        let soon = |credits: &[Vec<String>; 2], again: bool| {
+        let soon = |credits: &[Vec<String>; 3], again: bool| {
             ask(root.clone());
             let is = || {
                 known()
@@ -299,5 +313,25 @@ mod tests {
         assert!(soon(&b.credits, false));
         known().retain(|k| k.root != root);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The credits of what is put over the bricks: those that follow the folder's own text, a line of their own on the
+    /// card. (`m7-scene`'s licence tests hold the repository's text to `models/LICENCE.md`.)
+    #[test]
+    fn the_credits_of_the_overrides_are_shown() {
+        let ours = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/overrides/LICENCE.txt")).unwrap();
+        let root = std::env::temp_dir().join(format!("7m-about-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("overrides")).unwrap();
+        std::fs::write(root.join(LICENCES[2]), &ours).unwrap();
+        let [_, _, over] = texts(&root).0;
+        for who in ["Geoportale Nazionale", "Provincia Autonoma di Trento"] {
+            let one: Vec<&String> = over.iter().filter(|c| c.contains(who)).collect();
+            assert!(one.len() == 1 && one[0].contains("CC BY 4.0") && one[0].ends_with("(Modified.)"), "{who}: {over:?}");
+        }
+        assert_eq!(over.len(), ours.strip_prefix(m7_scene::overrides::LICENCE).expect("the text as it is").lines().filter(|l| l.starts_with("- ")).count());
+        let text = text_of(&[Arc::new(About { lot: None, credits: [Vec::new(), Vec::new(), over.clone()] })]);
+        assert_eq!(text.lines().next().unwrap(), format!("{} {}", HEADS[2], over.join(" ")));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

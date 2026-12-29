@@ -5,8 +5,8 @@ times. Each has a folder with its build script, its README with the source of ev
 `models/build.sh KEY` builds one with Blender, without a starting file, into the part of `assets/overrides/` it belongs to:
 `open/models/` for the four buildings sized on a survey, `ours/models/` for the open canopy and the table.
 [One table](../README.md#placed-models) has every placed model with its folder, its licence group and its sources.
-The game's reader (`crates/m7-app/src/landmark_models.rs`) takes every one of them in its tests; the game does not draw
-them yet.
+The game's reader (`crates/m7-app/src/landmark_models.rs`) takes every one of them, and the game draws them,
+solid, where a set of scene bricks has them. From far away nothing is drawn of them yet.
 
 | Model | Parts | Triangles near / far | Solid shapes |
 |---|---|---:|---:|
@@ -34,7 +34,8 @@ them yet.
   convex prism of the material `solid`, never drawn.
 
 Where each stands is said by the places' files, `assets/overrides/open/*.ron` and `assets/overrides/ours/*.ron`.
-`m7_scene::placed` can read them, the game does not yet.
+The game reads them through `m7_scene::placed`. What of the map each takes the place of is said in `assets/overrides/osm/`: so far
+for Arco's castle alone, so the coast's three buildings would stand inside the map's own in a set of the coast.
 
 `landmark.py` has what the scripts share beside `models/shared/helpers.py`, all but the one of Arco's castle: walls,
 roofs, battlements, broken wall tops, openings, the solid shapes and the export.

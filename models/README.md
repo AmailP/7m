@@ -104,12 +104,12 @@ The root is named by the key. Each child mesh is relative to its own foot, with 
 material is not read. A part's property `m7_lighter` names the node drawn in its place from far, which
 stands where the part stands and has no solid shape of its own. No part may have the key's own
 name, which is the root's: a landmark of one part still names the part for what it is (`tower`,
-and in it `walls`). `landmark_models` reads such a file; the running game does not call it yet,
-and compiles none in. It takes from a surface its colour, its normals (so a bend shaded smooth stays
+and in it `walls`). `landmark_models` reads such a file from a set's `overrides/`; the game
+compiles none in. It takes from a surface its colour, its normals (so a bend shaded smooth stays
 smooth) and whether its material is seen from both sides, but not its roughness. It refuses, each by
 its name: a part of more than 3,000 triangles, a model whose parts have more than 6,000 together, a
 lighter version with no fewer triangles than its part, a node without a name, and any property
-`m7_...` that it does not read.
+`m7_...` that it does not read, wherever in the file it is: on a node, on its mesh, on a material, on the scene.
 
 The other landmarks are three buildings of the coast, an open canopy and a table.
 [`landmarks/README.md`](landmarks/README.md) has the parts and the triangles of each and says what a file holds.
@@ -119,7 +119,7 @@ The other landmarks are three buildings of the coast, an open canopy and a table
 What stands in a place of the world, or is to be drawn wherever the scene has its kind, lies in `assets/overrides/`,
 in the form of the [design note](../docs/superpowers/specs/2026-12-28-overrides-design.md): one part for each
 licence group, the models in its `models/`, the places' files beside that. From the folder, in a set of scene bricks or given with
-`--overrides`, the game draws the trees; the landmarks it does not draw yet.
+`--overrides`, the game draws the trees and, with the chunks round the car, the landmarks.
 
 | Model | What | File | Its place | Licence group | Sources |
 |---|---|---|---|---|---|

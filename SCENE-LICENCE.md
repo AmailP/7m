@@ -18,8 +18,8 @@ set of them has three folders, and may have a fourth, each with its own licence 
 - **`overrides/`**, what the game puts over the bricks when it draws them, in three parts with terms of their own:
   `osm/` for what is drawn on the map (ODbL 1.0), `open/` for work of ours with figures read in open data (the licence of
   the game's code, with the credits of the two lidar surveys named below) and `ours/` for the rest of our own work (the
-  licence of the game's code). It holds models of trees and landmarks and says where the landmarks stand; so far the game
-  draws four kinds of tree of it. [`models/LICENCE.md`](models/LICENCE.md) says which file was read in what.
+  licence of the game's code). It holds models of trees and landmarks and says where the landmarks stand and which of the
+  map's buildings and walls each stands for. [`models/LICENCE.md`](models/LICENCE.md) says which file was read in what.
 
 The game puts them together when it draws a place. Nothing it makes that way is stored
 or passed on.
@@ -36,7 +36,7 @@ or passed on.
   (terrain model and first-return surface model; Servizio Geologico), CC BY 4.0.
   <https://siat.provincia.tn.it/geonetwork/> Modified: averaged from 0.5 m onto a 2 m grid,
   small holes filled; the steps in the ground, the heights over it and the flat surfaces
-  found in it.
+  found in it. And the walls and towers of Arco's castle measured in it, for its model and its place.
 - **The ground far round and in the holes of the lidar:** produced using Copernicus WorldDEM-30
   © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
   by the European Union and ESA; all rights reserved. The organisations in charge of the

@@ -232,11 +232,19 @@ def middle(ring):
     return tuple((min(p[k] for p in ring) + max(p[k] for p in ring)) / 2 for k in (0, 1))
 
 
+# A landmark of the area's own, over the bricks (docs/superpowers/specs/2026-12-28-overrides-design.md): a plain tower in the
+# place of the easternmost house of the main street. Where it stands and where the map has that house are said apart, as
+# they are where the one comes from a survey and the other from the map.
+TOWER_AT, TOWER_HEADING, TOWER_SIDE, TOWER_HIGH = (146, -17), 30, 4, 9
+TOWER_FOR = 900109
+
+
 text("expected.json", json.dumps({
     "houses": {str(k): {t: v for _, area, tags in AREAS if inside(middle(ring), area) for t, v in tags.items()} for k, ring in HOUSES.items()},
     "blocks": [{"what": what, "middle": latlon(middle(ring)), "houses": inside(middle(ring), FROM_LIDAR)} for what, ring in BLOCKS.items()],
     "start": {"place": "Borgo Inventato", "point": latlon(PLACE_AT), "at": latlon(START), "bearing": BEARING},
     "hamlet": {"place": "Casale Inventato", "at": latlon(HAMLET_START), "bearing": HAMLET_BEARING},
+    "landmark": {"node": "walls", "at": latlon(TOWER_AT), "side": TOWER_SIDE, "high": TOWER_HIGH, "for": str(TOWER_FOR)},
 }, ensure_ascii=False, indent=1) + "\n")
 # Where the car starts in the village and in the hamlet: chosen for the game, of neither the map nor the heights.
 starts = [
@@ -244,13 +252,6 @@ starts = [
     {"name": "Casale Inventato", "near": latlon(HAMLET_AT), "at": latlon(HAMLET_START), "heading_deg": HAMLET_BEARING},
 ]
 text("metadata/starts/borgo.json", '{\n "note": "Made up for a test: beside the main street.",\n "starts": [\n  ' + ",\n  ".join(json.dumps(s, ensure_ascii=False) for s in starts) + "\n ]\n}\n")
-
-
-# A landmark of the area's own, over the bricks (docs/superpowers/specs/2026-12-28-overrides-design.md): a plain tower in the
-# place of the easternmost house of the main street. Where it stands and where the map has that house are said apart, as
-# they are where the one comes from a survey and the other from the map.
-TOWER_AT, TOWER_HEADING, TOWER_SIDE, TOWER_HIGH = (146, -17), 30, 4, 9
-TOWER_FOR = 900109
 
 
 def model(path, key, part, side, high):
