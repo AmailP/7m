@@ -191,7 +191,7 @@ mod tests {
     use m7_scene::placed::Shown;
     use m7_scene::s2cell::Cell;
 
-    /// The long wall's foot, by the draft of the castle's place.
+    /// The long wall's foot, by the file of the castle's place.
     const WALL: [f64; 2] = [45.922108, 10.887968];
 
     /// The frame of the region that holds Arco. (No brick is read.)

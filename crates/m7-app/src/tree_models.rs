@@ -1,4 +1,4 @@
-//! The trees' model files (`assets/models/trees/<key>.glb`, built by `models/build.sh` from
+//! The trees' model files (`assets/overrides/ours/models/<key>.glb`, built by `models/build.sh` from
 //! `models/trees/<key>/`): what such a file must hold. The game does not draw them yet
 //! (the overrides design note, https://github.com/baol/7m/pull/174).
 
@@ -26,9 +26,9 @@ mod tests {
     use bevy::prelude::Transform;
 
     fn file(key: &'static str) -> ModelFile {
-        let name = format!("trees/{key}.glb");
+        let name = format!("{key}.glb");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/models")
+            .join("../../assets/overrides/ours/models")
             .join(&name);
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         models::read(&name, &bytes, &contract(key)).unwrap_or_else(|e| panic!("{e}"))

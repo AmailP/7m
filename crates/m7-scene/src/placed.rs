@@ -296,7 +296,7 @@ mod tests {
 
     /// A file of Arco's castle, which no program holds.
     fn arco(name: &str) -> Vec<u8> {
-        let path = format!("{}/../../models/landmarks/arco-castle/place/{name}", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../assets/overrides/open/{name}", env!("CARGO_MANIFEST_DIR"));
         std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
     }
 
