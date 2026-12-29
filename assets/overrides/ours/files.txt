@@ -1,9 +1,15 @@
 # path, bytes, checksum (tabs between)
 busa.ron	687	c16d96efb1d9479f
+models/broom.glb	3760	0b0d4a4af67210b4
+models/citrus.glb	6552	4469d0c90efce665
 models/cypress.glb	4028	fff561af67a4a0ab
-models/olive.glb	6572	871a620c19028dba
+models/olive.glb	6572	b92c8db7b3d8b2cd
 models/open-canopy.glb	31648	1d0c881484120332
-models/round.glb	6584	e103369d7e607c19
+models/orchard.glb	6588	27fc893b83f9796d
+models/palm.glb	9536	6596a7f322464188
+models/reeds.glb	2896	2641c7b5cedd8f95
+models/round.glb	6584	2a5bfc2f8c85e528
+models/scrub.glb	3932	e1a947b7765bc7c3
 models/table.glb	12612	c347af52f9c3db89
-models/umbrella-pine.glb	7064	15e4f23ccaeb1f89
+models/umbrella-pine.glb	7064	526d7fd7f206a34e
 open-canopy-and-tables.ron	2777	5286f04557760876

@@ -20,8 +20,9 @@ read from it and rounded to plain shapes. Each landmark's README lists what was 
 
 The open canopy and the table (`landmarks/open-canopy/`, `landmarks/table/`, and their files in
 `assets/overrides/ours/`) are our own work and take nothing from a survey. So are the trees: the cypress
-(`trees/cypress/`), drawn by eye from a photograph of ours, and the round tree, the olive and the umbrella pine (`trees/round/`,
-`trees/olive/`, `trees/umbrella-pine/`), the shapes the game's code draws; their READMEs say what they were held against.
+(`trees/cypress/`), drawn by eye from a photograph of ours, and the nine others
+(`trees/round/`, `trees/olive/`, `trees/umbrella-pine/`, `trees/orchard/`, `trees/citrus/`, `trees/broom/`, `trees/scrub/`, `trees/reeds/`, `trees/palm/`),
+the shapes the game's code draws; their READMEs say what they were held against, if anything.
 
 The sizes the READMEs mark "photo" are our own measurements, licensed as our own work above. They were made
 on the aerial photo of 2019, which is not in the files. Credit for that photo: Ortofoto AGEA 2019; AGEA;

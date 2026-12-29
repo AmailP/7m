@@ -5209,7 +5209,11 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
         // (as far as the kind's own below)
         let by = if matches!(tr.kind, 0 | 4) { 0.88 + 0.24 * jit } else { 0.9 + 0.2 * jit };
         for f in if low_geometry() { &m.lighter } else { &m.near } {
-            b.colour = if f.shaded { shade(f.colour, by) } else { f.colour };
+            b.colour = match m.tones.len() {
+                _ if !f.shaded => f.colour,
+                0 => shade(f.colour, by),
+                n => shade(m.tones[k % n], by),
+            };
             let [p, q, r] = f.at.map(|p| base + turn * (Vec3::from(p) * h));
             b.tri(p, q, r, None);
         }
@@ -5618,13 +5622,18 @@ mod tree_model_tests {
 
     /// A tree 7 of this kind and height, 0.1 m of it under a ground 3.1 m high.
     fn tall(o: &Option<Arc<Overrides>>, low: bool, kind: u8, height: f32) -> MeshBuilder {
+        drawn_as(o, low, kind, height, 7)
+    }
+
+    /// `tall`, the tree of this key.
+    fn drawn_as(o: &Option<Arc<Overrides>>, low: bool, kind: u8, height: f32, k: u32) -> MeshBuilder {
         let mut b = MeshBuilder::new();
         let tr = Tree { p: [12.0, 3.1, -6.0], height, kind };
-        with_overrides(o.clone(), || with_low(low, || Call::Tree { tr, k: 7 }.draw(&mut b)));
+        with_overrides(o.clone(), || with_low(low, || Call::Tree { tr, k }.draw(&mut b)));
         b
     }
 
-    /// At the height their trunks are made for, 7.5 m, 5 m and 12 m, they are the code's own to 1 mm, crown and trunk, in
+    /// At the height their trunks are made for, 7.5 m, 5 m, 12 m, 4 m and 3 m, they are the code's own to 1 mm, crown and trunk, in
     /// its colours, at either detail. (At the castle rock's medians, 7.6 m and 5.3 m, the trunk's radius is off by 0.7 mm
     /// and 3 mm: it is scaled by the height, where the code adds 5 cm to any, and 6 cm to a pine's. A model is turned the other way round than the code turns its crown: the
     /// turn is taken back here. The code's trunk does not turn, so of a trunk the radius is held.)
@@ -5634,7 +5643,7 @@ mod tree_model_tests {
         let base = Vec3::new(12.0, 3.0, -6.0);
         // (the triangles near and lighter: the code's, whose trunk has two ends, and the model's)
         let six = [(40, 32), (22, 16)];
-        for (kind, height, tris) in [(0, 7.5, six), (6, 5.0, six), (1, 12.0, [(44, 36), (24, 18)])] {
+        for (kind, height, tris) in [(0, 7.5, six), (6, 5.0, six), (1, 12.0, [(44, 36), (24, 18)]), (4, 4.0, six), (7, 3.0, six)] {
             for (low, (had, tris)) in [false, true].into_iter().zip(tris) {
                 let what = format!("kind {kind}, low {low}");
                 let (code, model) = (tall(&None, low, kind, height), tall(&o, low, kind, height));
@@ -5709,20 +5718,27 @@ mod tree_model_tests {
         words.fold(0xcbf2_9ce4_8422_2325, |h: u64, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x0000_0100_0000_01b3))
     }
 
-    /// The cypress's mesh as it was when a tree's file had one material alone (29 December 2026),
-    /// to the bit where it was recorded; elsewhere `a_cypress_is_drawn_from_its_model` holds it to 2 mm.
+    /// The meshes of the first four kinds as they were before a kind's foliage could have several tones (the cypress's
+    /// before a file could have a trunk), 29 December 2026: to the bit where they were recorded; elsewhere the tests of their
+    /// shapes hold them to millimetres.
     #[test]
-    fn the_cypress_is_drawn_as_before() {
+    fn the_cypress_is_drawn_as_before_and_so_are_the_next_three() {
         let o = overrides::of(&overrides::tests::assets());
-        let now = [false, true].map(|low| fold(&drawn(Some(o.clone()), low, 2)));
-        assert!(!crate::near::EXACT_HERE || now == [0x6463_ca0d_9721_1af5, 0x80c9_2953_8c3c_ac13], "{now:#x?}");
+        let before: [(u8, [u64; 2]); 4] = [
+            (0, [0x95d3_100a_9234_b1f9, 0xab49_64bf_d80b_9329]),
+            (1, [0xce95_c5c0_9137_dc4e, 0x243d_7d9c_ebf0_890d]),
+            (2, [0x6463_ca0d_9721_1af5, 0x80c9_2953_8c3c_ac13]),
+            (6, [0xe3cf_1c97_047a_5c94, 0xba4f_306d_bd00_d73d]),
+        ];
+        let now = before.map(|(kind, _)| (kind, [false, true].map(|low| fold(&drawn(Some(o.clone()), low, kind)))));
+        assert!(!crate::near::EXACT_HERE || now == before, "{now:#x?}");
     }
 
     /// The trunk is of one colour in every tree; the foliage goes from tree to tree, as far as the code's.
     #[test]
     fn only_the_foliage_is_shaded_from_tree_to_tree() {
-        let far = [(0, "round", 0.88, 1.12), (4, "orchard", 0.88, 1.12), (6, "olive", 0.9, 1.1), (1, "umbrella-pine", 0.9, 1.1)];
-        for (kind, key, least, most) in far {
+        for (key, kind) in crate::tree_models::KINDS {
+            let (least, most) = if ["round", "orchard"].contains(&key) { (0.88, 1.12) } else { (0.9, 1.1) };
             let o = Some(Arc::new(overrides::tests::one_of(kind, overrides::tests::trunked(key))));
             let trees = [1, 2, 3].map(|k| {
                 let mut b = MeshBuilder::new();
@@ -5741,6 +5757,141 @@ mod tree_model_tests {
         }
     }
 
+    /// A foliage of several tones has the one the tree's key says, shaded as any; the trunk is as it was.
+    #[test]
+    fn a_kinds_foliage_takes_its_tone_by_the_trees_key() {
+        let own = overrides::tests::FOLIAGE;
+        let more = [[0.2, 0.5, 0.1], [0.6, 0.3, 0.4]];
+        let o = Some(Arc::new(overrides::tests::one_of(3, overrides::tests::toned("scrub", &more))));
+        let tones = [own, crate::models::srgb([0.2, 0.5, 0.1, 1.0]), crate::models::srgb([0.6, 0.3, 0.4, 1.0])];
+        for low in [false, true] {
+            for k in 0..7 {
+                let b = drawn_as(&o, low, 3, 2.0, k);
+                let want = shade(tones[k as usize % 3], 0.9 + 0.2 * hash(k as i64, 77));
+                assert!(b.col[..3].iter().all(|c| c[0] == b.col[0][0]) && (b.col[0][0] - 0.40).abs() < 1e-3, "the trunk's {:?}", b.col[0]);
+                assert!(b.col[3..].iter().all(|c| c.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)), "key {k}: {:?} for {want:?}", b.col[3]);
+            }
+        }
+    }
+
+    /// Triangles about the tree's base, each with its normal, turned by `turn`.
+    fn triangles(b: &MeshBuilder, turn: f32) -> Vec<([Vec3; 3], Vec3)> {
+        let (turn, base) = (Quat::from_rotation_y(turn), Vec3::new(12.0, 3.0, -6.0));
+        let at = |p: &[f32; 3]| turn * (Vec3::from(*p) - base);
+        let all = b.pos.chunks_exact(3).zip(b.nor.chunks_exact(3));
+        all.map(|(t, n)| ([at(&t[0]), at(&t[1]), at(&t[2])], turn * Vec3::from(n[0]))).collect()
+    }
+
+    /// The two are the same triangles that look the same way, each corner within 1 mm, in whatever order.
+    fn are_the_same(code: &[([Vec3; 3], Vec3)], model: &[([Vec3; 3], Vec3)], what: &str) {
+        assert_eq!(code.len(), model.len(), "{what}");
+        for (t, n) in code {
+            let on = |u: &[Vec3; 3]| t.iter().all(|p| u.iter().any(|q| p.distance(*q) < 1e-3));
+            assert!(model.iter().any(|(u, m)| on(u) && n.dot(*m) > 0.999), "{what}: no triangle at {t:?} that looks to {n}");
+        }
+    }
+
+    /// At 1 m, the height its foot under the ground is made for, a bush from its model is the code's own to 1 mm, in the
+    /// code's colour whatever the tree's key. (A model is turned the other way round: the turn is taken back.)
+    #[test]
+    fn a_bush_is_the_codes_shape() {
+        let o = Some(overrides::of(&overrides::tests::assets()));
+        for (kind, name) in [(9, "broom"), (3, "scrub")] {
+            for (low, tris) in [(false, 18), (true, 6)] {
+                for k in 0..6 {
+                    let what = format!("{name}, low {low}, key {k}");
+                    let (code, model) = (drawn_as(&None, low, kind, 1.0, k), drawn_as(&o, low, kind, 1.0, k));
+                    assert_eq!(code.pos.len(), 3 * tris, "{what}");
+                    are_the_same(&triangles(&code, 0.0), &triangles(&model, -6.0 * hash(k as i64, 77)), &what);
+                    assert!(code.col[0].iter().zip(model.col[0]).all(|(a, b)| (a - b).abs() < 1e-3), "{what}: {:?} and {:?}", code.col[0], model.col[0]);
+                    assert!(model.col.iter().all(|c| *c == model.col[0]), "{what}");
+                }
+            }
+        }
+    }
+
+    /// The triangles of a tree's foliage (or of its trunk, of this colour), as `triangles`.
+    fn of_colour(b: &MeshBuilder, trunk: [f32; 3], foliage: bool, turn: f32) -> Vec<([Vec3; 3], Vec3)> {
+        let is = |c: &[f32; 4]| c.iter().zip(trunk).all(|(a, b)| (a - b).abs() < 1e-3);
+        let all = triangles(b, turn).into_iter().zip(b.col.chunks_exact(3));
+        all.filter(|(_, c)| is(&c[0]) != foliage).map(|(t, _)| t).collect()
+    }
+
+    /// At 2 m the reeds' blades stand on the code's feet and lean as its own do; each has a length of its own in the
+    /// range of the code's, which draws one by chance for every blade.
+    #[test]
+    fn the_reeds_are_the_codes_but_for_the_blades_lengths() {
+        let o = Some(overrides::of(&overrides::tests::assets()));
+        for low in [false, true] {
+            for k in 0..6 {
+                let what = format!("low {low}, key {k}");
+                let (code, model) = (drawn_as(&None, low, 5, 2.0, k), drawn_as(&o, low, 5, 2.0, k));
+                assert!(code.col[0].iter().zip(model.col[0]).all(|(a, b)| (a - b).abs() < 1e-3), "{what}");
+                let (code, model) = (triangles(&code, 0.0), triangles(&model, -6.0 * hash(k as i64, 77)));
+                assert_eq!((code.len(), model.len()), (8, 8), "{what}");
+                // (a blade's highest corner is its tip)
+                let split = |t: &[Vec3; 3]| {
+                    let mut t = *t;
+                    t.sort_by(|a, b| a.y.total_cmp(&b.y));
+                    t
+                };
+                for (t, _) in &code {
+                    let [a, b, tip] = split(t);
+                    let same = |u: &&[Vec3; 3]| [a, b].iter().all(|p| u[..2].iter().any(|q| p.distance(*q) < 1e-3));
+                    let model: Vec<[Vec3; 3]> = model.iter().map(|m| split(&m.0)).collect();
+                    let on: Vec<&[Vec3; 3]> = model.iter().filter(same).collect();
+                    assert_eq!(on.len(), 2, "{what}: a blade's two sides on {a} and {b}");
+                    for u in on {
+                        assert!((u[2].x - tip.x).hypot(u[2].z - tip.z) < 1e-3, "{what}: the tip at {} for {tip}", u[2]);
+                        assert!([u[2].y, tip.y].iter().all(|y| (1.6 - 1e-3..=2.0 + 1e-3).contains(y)), "{what}: {} and {}", u[2].y, tip.y);
+                    }
+                }
+            }
+        }
+    }
+
+    /// At 8 m the palm's fronds are the code's own to 1 mm, and its trunk goes through the same three points, as thick.
+    /// (Its three sides turn with the tree, which the code's do not, so the trunk's corners are held by their distance from
+    /// the points.) Of a trunk's ends the model has the two that can be seen.
+    #[test]
+    fn the_palm_is_the_codes_shape_at_8_m() {
+        let o = Some(overrides::of(&overrides::tests::assets()));
+        let bark = [0.50, 0.42, 0.32];
+        for low in [false, true] {
+            for k in 0..6 {
+                let what = format!("low {low}, key {k}");
+                let (code, model) = (drawn_as(&None, low, 8, 8.0, k), drawn_as(&o, low, 8, 8.0, k));
+                assert_eq!((code.pos.len(), model.pos.len()), (3 * 66, 3 * 56), "{what}");
+                let back = -6.0 * hash(k as i64, 77);
+                are_the_same(&of_colour(&code, bark, true, 0.0), &of_colour(&model, bark, true, back), &what);
+                let green = |b: &MeshBuilder| *b.col.last().unwrap();
+                let green = [green(&code), *model.col.iter().find(|c| (c[0] - bark[0]).abs() > 1e-3).unwrap()];
+                assert!(green[0].iter().zip(green[1]).all(|(a, b)| (a - b).abs() < 1e-3), "{what}: {green:?}");
+                let twist = 3.0 * hash(k as i64, 77);
+                let lean = Vec3::new(twist.cos(), 0.0, twist.sin()) * 0.48;
+                let (mid, top) = (Vec3::Y * 4.0 + lean * 0.3, Vec3::Y * 8.0 + lean);
+                let on = [(Vec3::ZERO, 0.17), (mid, 0.17), (mid, 0.13), (top, 0.13)];
+                for (b, turn) in [(&code, 0.0), (&model, back)] {
+                    let mut met = [false; 4];
+                    for (t, nor) in of_colour(b, bark, false, turn) {
+                        // (an end looks along the trunk, a side away from its middle)
+                        let of = (t[0] + t[1] + t[2]) / 3.0;
+                        let axis = lean * if of.y < 4.0 { 0.6 * of.y / 8.0 } else { 0.3 + 1.4 * (of.y / 8.0 - 0.5) } + Vec3::Y * of.y;
+                        assert!(nor.y.abs() > 0.9 || nor.dot(of - axis) > 0.0, "{what}: a face of the trunk looks inward at {of}");
+                        for p in t {
+                            let at = on.iter().position(|(c, r)| (p.distance(*c) - r).abs() < 1e-3);
+                            // (the code's ends have a corner in their middle)
+                            let middle = on.iter().any(|(c, _)| p.distance(*c) < 1e-3);
+                            assert!(at.is_some() || middle, "{what}: a corner of the trunk at {p}");
+                            at.into_iter().for_each(|n| met[n] = true);
+                        }
+                    }
+                    assert_eq!(met, [true; 4], "{what}");
+                }
+            }
+        }
+    }
+
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
     #[test]
     fn every_other_tree_is_the_codes() {
@@ -5753,7 +5904,7 @@ mod tree_model_tests {
             }
             // (nor do the others need a file, where one is there)
             let one = Arc::new(overrides::tests::one_of(2, overrides::tests::cypress(|_| {})));
-            for kind in [0, 1, 6] {
+            for kind in (0..=9).filter(|k| *k != 2) {
                 assert!(same(&drawn(Some(one.clone()), low, kind), &drawn(None, low, kind)), "kind {kind}");
             }
             assert_eq!(drawn(None, low, 2).pos.len(), 3 * 6);

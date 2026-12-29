@@ -277,7 +277,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. It takes the models of trees, of which there are four, of the cypress, the round tree, the olive and the umbrella pine, and of the places' files the landmarks ("What stands in a place") and the ground's colours by area ("How the ground looks in an area"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. It takes the models of trees, one for each of the ten kinds, and of the places' files the landmarks ("What stands in a place") and the ground's colours by area ("How the ground looks in an area"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
   other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
@@ -286,7 +286,8 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   address are read once a run.
 - **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
   `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
-  tree is 1 m tall with its foot at the origin. Its materials are `foliage_KIND`, whose colour is shaded from tree to tree as in code, and, where it has one, `trunk`, which is not shaded; a file with any other is refused. Every tree of that kind in the set is drawn from it. (The olive
+  tree is 1 m tall with its foot at the origin. Its materials are `foliage_KIND`, whose colour is shaded from tree to tree as in code, and, where it has one, `trunk`, which is not shaded; a file with any other is refused. A kind whose foliage is not of one colour in every tree says its tones in `m7_tones` on `near`: red, green and blue of one after
+  the other, linear, the material's own first; the game takes the one at the tree's key modulo their number, as the code does. Any other word `m7_...`, or one of these two on anything but `near`, is refused too. Every tree of that kind in the set is drawn from it. (The olive
   and scrub clumps that dress a hillside, `road_view::hill_cover`, are no trees of the set and stay in code.)
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR` (or of its `v12/`) as a zip, and `M7_WORLD=coast.zip` or
