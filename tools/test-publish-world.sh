@@ -34,7 +34,7 @@ bricks() { # FOLDER CELL:KIND:SUM... of the level-5 cell 4784
   python3 -I - "$@" <<'PY'
 import os, struct, sys
 root, rows = sys.argv[1], {"osm": [], "open": []}
-kinds = {"map": ("osm", 5), "mapfar": ("osm", 8), "ground": ("open", 6), "far": ("open", 7)}
+kinds = {"map": ("osm", 5), "mapfar": ("osm", 8), "ground": ("open", 6), "far": ("open", 7), "platforms": ("open", 9)}
 for a in sys.argv[2:]:
     t, kind, s = a.split(":")
     home, code = kinds[kind]
@@ -112,6 +112,13 @@ publish || { cat "$tmp/out"; fail "the third publication"; }
 [ "$(tail -n +13 "$store/put.log" | tr '\n' ' ')" = "$VF/osm/11/4782134.0000000000000016.map.m7z $VF/osm/5/4784.list " ] ||
   fail "third: $(tail -n +13 "$store/put.log" | tr '\n' ' ')"
 pass "a new brick and the changed list: uploaded, the brick first"
+n=$(puts)
+rows+=(4782134:platforms:24)
+bricks "$world/$VF" "${rows[@]}"
+publish || { cat "$tmp/out"; fail "a brick's level platforms"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/open/11/4782134.0000000000000018.platforms.m7z $VF/open/5/4784.list " ] ||
+  fail "platforms: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+pass "a brick's level platforms go up with the ground's list"
 
 # 4. A read-back that differs: the run stops before the lists.
 rows+=(478213c:map:23)
