@@ -99,7 +99,6 @@ fn guarded(text: &str) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
 
     /// A file of one of the engine's crates, from cargo's copy. (The lamps' test reads one too:
     /// it stays when this module goes.)
@@ -223,6 +222,7 @@ pub(crate) mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn old_jobs_are_forgotten() {
+        use bevy::ecs::system::RunSystemOnce;
         use bevy::render::batching::gpu_preprocessing::{
             BinUnpackingMetadataIndex, SceneUnpackingBuffersKey, SceneUnpackingJob,
             UniformAllocationMetadataIndex, ViewPhaseSceneUnpackingBuffers,
