@@ -99,11 +99,12 @@ the join (`m7_scene::join`), in this order for one brick:
 
 | Module | From | Makes |
 | --- | --- | --- |
+| `houses` | both folders, of the brick and of those beside it | the houses in use: the map's, or the open technical map's where a cell of level 14 has none of the map's; every later step takes them as the map's. |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
 | `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
-| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between; last, every house's walls go down to the lowest ground beside it |
+| `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between, nor, for an open house, across its street; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
@@ -470,7 +471,8 @@ Points that hold the design together:
   one level-5 cell. For a brick, `world_folders` first takes out of the map what `osm/<place>.json` names
   (`m7_scene::taken`, `join::without`) where a solid shape stands within 20 m of it and the landmark nearest to it did not fail, so houses, walls, roads' edges and trees are laid out
   as if it had never been there, and alike in the bricks beside it; the join then keeps the shapes' outlines and the place's `plan` clear of trees
-  (`Records::clear`). `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
+  (`Records::clear`). A house of an open technical map that a landmark stands on is left out of the ground the same way (`Region::shapes`,
+  `join::left_open`), and a place whose every house of the map went takes no open ones instead. `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
   `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws each part as
   an entity while the chunk under its foot is shown: not in the bricks' pictures, which keep one normal a triangle. The two parts of the folder never name each
   other: what goes for which landmark is worked out from where they lie ([the plan](superpowers/plans/2026-12-29-landmarks-in-the-world.md)).

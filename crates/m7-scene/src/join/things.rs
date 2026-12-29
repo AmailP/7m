@@ -2,6 +2,7 @@
 //! and signs, and the land's cover.
 
 use super::held;
+use super::houses;
 use super::land::{Land, DRY};
 use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
@@ -66,8 +67,9 @@ fn colour(h: &Line, k: u8) -> Option<[u8; 3]> {
 /// How high the battlements of a castle, a fort or a tower stand over its wall [m] (an estimate).
 const MERLON: f64 = 0.6;
 
-/// A house on its ground: as the map describes it, as high as the lidar shows it.
-fn building(h: &Line, land: &Land) -> Option<Building> {
+/// A house on its ground: as the map describes it, as high as the lidar shows it. That is the 90th percentile over it;
+/// an open house (`open`) has its middle there, since one outline may hold roofs at several heights.
+fn building(h: &Line, land: &Land, open: bool) -> Option<Building> {
     let pts = metres(&h.pts);
     let foots: Vec<f64> = split(&[&pts[..], &pts[..1]].concat(), 4.0).iter().map(|p| land.at(*p)).filter(|y| y.is_finite()).collect();
     if foots.is_empty() {
@@ -126,19 +128,22 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     };
     let shown = of(1, 0.9).zip(of(0, 0.9)).filter(|(up, t)| (2.5..=60.0).contains(up) && (2.2..=60.0).contains(t)).map(|x| x.1);
     let low = of(0, 0.1).unwrap_or(0.0);
+    let amid = if open { of(0, 0.5) } else { None };
     match shown {
         Some(t) if house => {
             if top == roof::FLAT || (t - low < 0.4 && size >= LARGE && h.tags.get(key::ROOF).is_none()) {
-                (top, rise, height) = (roof::FLAT, 0.0, t);
+                (top, rise, height) = (roof::FLAT, 0.0, amid.map_or(t, |m| m.max(2.2)));
             } else {
                 rise = ((t - low) / 0.8).clamp(0.5, 3.0).min(0.5 * t);
-                height = (t - rise).max(2.2);
+                // (half a pitched roof lies under the middle of its rise)
+                height = amid.map_or(t - rise, |m| m - 0.5 * rise).max(2.2);
             }
         }
         Some(t) if top == roof::BASTION => height = t.max(3.0),
         _ => {
             if let Some(t) = tagged {
-                height = (t - rise).max(2.2);
+                // (an open house's own figure is a middle too)
+                height = (t - if open { 0.5 * rise } else { rise }).max(2.2);
             }
         }
     }
@@ -163,15 +168,19 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     Some(Building { pts, foot, floor, height, roof: top, roof_h: rise, ridge, wall_rgb: colour(h, key::WALL_COLOUR).unwrap_or(wall), roof_rgb: colour(h, key::ROOF_COLOUR).unwrap_or(cover), marks: Marks::default() })
 }
 
-/// The houses: the map's, each with the look its tags give it. What the lidar shows where the map has none
-/// is vegetation ([`trees`]), and is listed by [`unmapped`]; in the ground's areas that say so
-/// ([`m7_open_format::Area`]) a town's blocks get houses there ([`lots`]), but not on what is kept `clear`.
-pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, clear: &[Vec<P2>]) -> Vec<Building> {
+/// The houses: the map's, each with the look its tags give it, and the open ones in use ([`houses`]).
+/// What the lidar shows where neither has one is vegetation ([`trees`]), and is listed by [`unmapped`]; in the ground's areas that say so
+/// ([`m7_open_format::Area`]) a town's blocks get houses there ([`lots`]), but not on what is kept `clear`. With each, whether it is an open one.
+pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, clear: &[Vec<P2>]) -> Vec<(Building, bool)> {
     let marked = |h: &Line, b: Building| {
         let in_rows = h.tags.is(key::IN_ROWS, 1) && b.height < IN_ROWS && h.kind != house::STATION;
         Building { marks: Marks { in_rows, ..Marks::default() }, ..b }
     };
-    let mut out: Vec<Building> = super::side::each(&map.houses, |h| building(h, land).map(|b| marked(h, b))).into_iter().flatten().collect();
+    let one = |h: &Line| match houses::is_open(h) {
+        true => building(h, land, true).map(|b| (b, true)),
+        false => building(h, land, false).map(|b| (marked(h, b), false)),
+    };
+    let mut out: Vec<(Building, bool)> = super::side::each(&map.houses, one).into_iter().flatten().collect();
     let areas: Vec<Vec<P2>> = land.ground.areas.iter().filter(|a| a.houses_from_lidar).map(|a| metres(&a.outline)).collect();
     if !areas.is_empty() {
         // (one that lies across an area's outline goes by its middle, in every brick that has a part of it)
@@ -180,7 +189,7 @@ pub fn buildings(map: &Brick, paved: &[Paved], land: &Land, roads: &Roads, clear
             areas.iter().any(|a| inside(a, p))
         };
         let more = lots(map, paved, land, roads, clear);
-        out.extend(more.iter().filter(|(h, _)| within(h)).filter_map(|(h, ridge)| Some(Building { ridge: *ridge, ..building(h, land)? })));
+        out.extend(more.iter().filter(|(h, _)| within(h)).filter_map(|(h, ridge)| Some((Building { ridge: *ridge, ..building(h, land, false)? }, false))));
     }
     out
 }

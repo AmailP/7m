@@ -10,7 +10,7 @@ mod solids;
 
 use made::*;
 use on_paving::{crossings, standing};
-use m7_open_format::{frame_of, Area, Far, Ground, Nodes, Step, Top, NODE};
+use m7_open_format::{frame_of, Area, Far, Ground, House, Nodes, Step, Top, NODE};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Wall, NO_SEA};
@@ -2513,4 +2513,102 @@ fn what_is_kept_clear_has_no_tree_and_no_house_of_the_lidar() {
     assert_eq!(trees(&s, [-7.0, 32.0], [36.0, 44.0]), 0);
     assert_eq!(trees(&s, [-7.0, 80.0], [55.0, 65.0]), trees(&bare, [-7.0, 80.0], [55.0, 65.0]));
     assert!(trees(&s, [-7.0, 80.0], [55.0, 65.0]) >= 8);
+}
+
+/// An open house, a box from and to [m from the brick's middle], and how high it stands [m].
+fn open_house(b: [f64; 4], up: f64) -> House {
+    let m = middle(cell());
+    House { up: (up * 10.0) as u32, outline: ring([m[0] + b[0], m[1] + b[1]], [m[0] + b[2], m[1] + b[3]]) }
+}
+
+/// The least corner of each house, from the brick's middle, in order.
+fn corners(s: &Scene) -> Vec<[i64; 2]> {
+    let m = middle(cell());
+    let least = |b: &m7_scene::format::Building, d: usize| b.pts.iter().map(|p| (p[d] - m[d]).round() as i64).min().unwrap();
+    let mut v: Vec<_> = s.buildings.iter().map(|b| [least(b, 0), least(b, 1)]).collect();
+    v.sort();
+    v
+}
+
+/// The open houses stand where the map has none: a place, an S2 cell of level 14, has the houses of one source, and an
+/// open one that a house of the next place stands on is left out.
+#[test]
+fn a_place_has_the_maps_houses_or_the_open_ones() {
+    let m = middle(cell());
+    let f = frame_of(cell());
+    let place = |x: f64| f.cell(m[0] + x, m[1] + 8.0, 14);
+    let side = (1..).map(f64::from).find(|x| place(*x) != place(0.0)).unwrap();
+    assert!(f.cell(m[0] + side + 80.0, m[1] + 8.0, 11) == cell() && side > 40.0);
+    let map = |b: [f64; 4]| Line { id: 1, tags: tags(&[(key::HEIGHT, 700)]), pts: open_house(b, 0.0).outline, ..Default::default() };
+    let g = Ground {
+        houses: vec![open_house([0.0, 0.0, 20.0, 16.0], 6.0), open_house([side - 4.0, 0.0, side + 30.0, 16.0], 6.0), open_house([side + 50.0, 0.0, side + 70.0, 16.0], 6.0)],
+        ..ground(cell(), |_| Some(5.0), |_| 0.0, |_| None)
+    };
+    let s = side as i64;
+    let of = |houses| corners(&joined(&Brick { houses, ..Default::default() }, &g));
+    assert_eq!(of(vec![]), [[0, 0], [s - 4, 0], [s + 50, 0]]);
+    assert_eq!(of(vec![map([side - 30.0, 0.0, side + 8.0, 16.0])]), [[s - 30, 0], [s + 50, 0]]);
+    assert_eq!(of(vec![map([side + 90.0, 0.0, side + 100.0, 16.0])]), [[0, 0], [s + 90, 0]]);
+}
+
+/// A place can be told whose houses it has; the open ones only where there are any.
+#[test]
+fn a_place_can_be_given_the_source_of_its_houses() {
+    use m7_scene::join::Source;
+    let map = Line { id: 1, tags: tags(&[(key::HEIGHT, 700)]), pts: open_house([0.0, 0.0, 10.0, 10.0], 0.0).outline, ..Default::default() };
+    let map = Brick { houses: vec![map], ..Default::default() };
+    let bare = ground(cell(), |_| Some(5.0), |_| 0.0, |_| None);
+    let of = |map: &Brick, houses: Vec<House>, source: Source| {
+        let g = Ground { houses, ..bare.clone() };
+        let b = join::Base::with_houses(cell(), Records { maps: &[(cell(), map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] }, &|_| source);
+        let edge = b.edge();
+        let inner = b.inner();
+        corners(&b.scene(inner, &[&edge]))
+    };
+    let open = || vec![open_house([20.0, 0.0, 30.0, 10.0], 6.0)];
+    assert_eq!(of(&map, open(), Source::Common), [[0, 0]]);
+    assert_eq!(of(&map, open(), Source::Open), [[20, 0]]);
+    assert_eq!(of(&map, vec![], Source::Open), [[0, 0]]);
+    assert_eq!(of(&Brick::default(), open(), Source::Common), [[20, 0]]);
+    assert!(of(&Brick::default(), open(), Source::Map).is_empty());
+}
+
+/// One outline over roofs at two heights is as high as the most of it; a house of the map goes by its highest.
+#[test]
+fn an_open_house_is_as_high_as_its_middle() {
+    let m = middle(cell());
+    let b = [0.0, 0.0, 30.0, 16.0];
+    let over = |p: P2| match [p[0] - m[0], p[1] - m[1]] {
+        [x, z] if (0.0..=30.0).contains(&x) && (0.0..=16.0).contains(&z) => if x < 10.0 { 12.0 } else { 6.0 },
+        _ => 0.0,
+    };
+    let bare = || ground(cell(), |_| Some(5.0), over, |_| None);
+    let map = Brick { houses: vec![Line { id: 1, pts: open_house(b, 0.0).outline, ..Default::default() }], ..Default::default() };
+    let mapped = joined(&map, &bare()).buildings[0].clone();
+    assert!((mapped.height + mapped.roof_h - 12.0).abs() < 0.3, "{mapped:?}");
+    let open = joined(&Brick::default(), &Ground { houses: vec![open_house(b, 6.0)], ..bare() }).buildings[0].clone();
+    assert!((open.height + 0.5 * open.roof_h - 6.0).abs() < 0.3, "{open:?}");
+    // (where the surface shows nothing, the baker's own figure)
+    let told = joined(&Brick::default(), &Ground { houses: vec![open_house(b, 8.0)], ..ground(cell(), |_| Some(5.0), |_| 0.0, |_| None) }).buildings[0].clone();
+    assert!((told.height + 0.5 * told.roof_h - 8.0).abs() < 0.01, "{told:?}");
+}
+
+/// Two roads at two heights with a bank between them, an open house beside the upper one: it stands at that one's level,
+/// and the bank stays as it is without the house.
+#[test]
+fn an_open_house_across_the_street_does_not_dig_away_the_bank_below_it() {
+    let m = middle(cell());
+    // (a narrow street 3 m from the edge of the road below it, the house 6 m from that edge)
+    let bank = beside(m, 3.0, 1.0, |_| true);
+    let mut upper = through(8, &(0..=20).map(|i| [m[0] + 20.0 * i as f64, m[1] + 8.4]).collect::<Vec<_>>());
+    upper.ways[0].kind = way::RESIDENTIAL;
+    upper.ways[0].tags = tags(&[(key::WIDTH, 240)]);
+    let house = open_house([200.0, 10.2, 212.0, 19.0], 6.0);
+    let of = |houses| joined(&Brick { roads: vec![road(m, 400), upper.clone()], ..Default::default() }, &Ground { houses, ..ground(cell(), bank, |_| 0.0, |_| None) });
+    let (with, without) = (of(vec![house]), of(vec![]));
+    assert!((with.buildings[0].floor - 23.0).abs() < 0.4, "{:?}", with.buildings[0]);
+    let [a, b] = [&with, &without].map(|s| SceneTerrain::new(s));
+    for (x, z) in (190..=222).flat_map(|x| [3.0, 4.5, 5.0, 6.0, 7.0, 8.4].map(|z| (m[0] + x as f64, m[1] + z))) {
+        assert!((a.ground_at(x, z) - b.ground_at(x, z)).abs() < 0.01, "{:.0}, {:.1}: {} and {} without the house", x - m[0], z - m[1], a.ground_at(x, z), b.ground_at(x, z));
+    }
 }

@@ -8,7 +8,7 @@
 use super::near::Near;
 use super::plan::{bounds, metres, P2};
 use m7_cells::s2cell::Cell;
-use m7_open_format::{Area, Ground, Nodes, Step, Top, NODE, NONE};
+use m7_open_format::{Area, Ground, House, Nodes, Step, Top, NODE, NONE};
 use m7_osm_format::{key, land, Brick, Land, Line, Water};
 use std::collections::BTreeMap;
 
@@ -150,6 +150,8 @@ pub struct Rim {
     steps: Vec<Step>,
     /// All of them, whole: a block of houses is held against an outline, not against its part in the margin.
     areas: Vec<Area>,
+    /// All of them: the streets are laid out from the houses farther off too.
+    pub houses: Vec<House>,
 }
 
 /// A cell's parts of the areas, a little over its sides ([`over`]): no place is between two parts of one.
@@ -190,6 +192,7 @@ impl Rim {
             tops: g.tops.iter().filter(|t| rim(place(t))).copied().collect(),
             steps: g.steps.iter().filter(|s| metres(&s.pts).iter().any(|p| rim(*p))).cloned().collect(),
             areas: areas_over(&near, &g.areas),
+            houses: g.houses.clone(),
         }
     }
 }
@@ -231,6 +234,7 @@ pub fn ground(c: Cell, own: &Ground, rims: &[&Rim]) -> Ground {
         tops: own.tops.iter().chain(rims.iter().flat_map(|r| &r.tops).filter(|t| near.holds(place(t)))).copied().collect(),
         steps: own.steps.iter().chain(rims.iter().flat_map(|r| &r.steps).filter(|s| near.meets(&metres(&s.pts)))).cloned().collect(),
         areas: areas_over(&near, &own.areas).into_iter().chain(rims.iter().flat_map(|r| r.areas.iter().cloned())).collect(),
+        // (those in use are with the map's: `houses.rs`)
         houses: Vec::new(),
     }
 }

@@ -1843,7 +1843,7 @@ and name models and lists of their own part alone. The example is Arco's,
 | Section | An entry | |
 |---|---|---|
 | `drawn_from` | a sentence | what the file was drawn from; always there |
-| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees (an outline, may be left out) |
+| `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees and of an open map's houses (an outline, may be left out) |
 | `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
 | `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |

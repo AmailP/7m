@@ -26,6 +26,7 @@ mod clear;
 mod far;
 mod gone;
 mod held;
+mod houses;
 mod laid;
 mod land;
 mod meets;
@@ -39,6 +40,7 @@ mod side;
 mod signs;
 mod things;
 
+pub use houses::{left_open, Source, PLACE};
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use gone::{houses_at, without};
 pub use meets::Square;
@@ -220,20 +222,30 @@ pub struct Base {
 }
 
 impl Base {
+    /// With the houses each place has by the common rule ([`Source::Common`]).
     pub fn new(c: Cell, r: Records) -> Base {
+        Base::with_houses(c, r, &|_| Source::Common)
+    }
+
+    /// The same where `source` says whose houses a place has, a cell of level [`PLACE`]. Bricks that meet are to be
+    /// given the same one: each draws the houses at their line.
+    pub fn with_houses(c: Cell, r: Records, source: &dyn Fn(Cell) -> Source) -> Base {
         let near = Near::of(c);
-        let map = round::map(c, r.maps);
+        // (from here on a house is a house, whichever folder it is of)
+        let maps = houses::in_use(c, r.maps, r.ground, r.rims, &r.past, source);
+        let maps: Vec<(Cell, &Brick)> = maps.iter().map(|m| (m.0, &*m.1)).collect();
+        let map = round::map(c, &maps);
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
-        let plan = Plan::new(c, r.maps, r.bricks);
+        let plan = Plan::new(c, &maps, r.bricks);
         // (the main roads first: the terrain lets a road's bank lie on those after it)
         let mut laid: Vec<_> = held(&plan.roads, &near);
         laid.sort_by_key(|r| r.class);
         let roads = Roads::new(&laid, things::rail_decks(&map), &land);
         // (measured over the ground before it is cut for them)
-        let mut houses = things::buildings(&map, &plan.paved, &land, &roads, r.clear);
+        let (mut houses, open): (Vec<Building>, Vec<bool>) = things::buildings(&map, &plan.paved, &land, &roads, r.clear).into_iter().unzip();
         // (which walls stand is said on the ground as measured: a house behind one is not seated past it)
         let standing = things::standing(&map, &land, &roads);
-        seat::seat(&mut houses, &mut land, &roads, &standing);
+        seat::seat(&mut houses, &open, &mut land, &roads, &standing);
         let mouths = things::mouths(&map, &mut land, &roads);
         let town = things::town(&map, plan.houses(), &land);
         let kept = things::walls(&map, &standing, &mut land, &roads, town);

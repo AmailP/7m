@@ -331,7 +331,16 @@ nothing else; `docs/developing.md` says how a file gets into one.
 **Houses from an open technical map.** The CC Baker writes every house of such a map into the brick that holds its middle: its
 outline and the middle (median) height of what the lidar shows in it. An outline in which less than 1 m stands is left out (chosen: the
 house is gone, or was not there yet when the lidar was flown), and so is one of under 1 m² (chosen: a slip of
-the drawing).
+the drawing). The baker knows nothing of the other map, so what is in use is chosen by the game, in memory
+(`crates/m7-scene/src/join/houses.rs`), by one rule everywhere: an S2 cell of level 14, some 570 m a side, in which
+OpenStreetMap has no house takes the open ones; every other cell keeps OpenStreetMap's, also where its only houses went for a landmark
+of ours. An open house that a landmark stands on is left out, and so is one that a house of the next cell
+stands on. The streets are then laid out between the houses in use, whichever they are.
+
+The rule is a value the join is given: `join::Base::with_houses` asks a function whose houses each cell of level 14 has (`Source`: the
+common rule, the map's, or the open ones), and `Base::new` gives it the common rule. No file says otherwise today. A file of
+`assets/overrides/` that does would be read by the game with the other overrides (`crates/m7-scene/src/overrides.rs`) and handed over where the
+game joins a brick, `base` in `crates/m7-app/src/world_folders.rs`, the same for every brick: each draws the houses at its line with its neighbours.
 
 The file is text: `# outlines, UTM zone 33`, then a line to a house, its code in the source, a tab and its corners
 (`east north,east north,...`, metres). `tools/house-outlines.py` writes it from the publisher's shapefiles, copying the numbers. Which
