@@ -20,7 +20,7 @@
 //! | | low | medium | high |
 //! |---|---|---|---|
 //! | MSAA | off | 2x | 4x |
-//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 4096, 650 m (painted sky: 2048, 140 m) |
+//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 4096, 650 m, the moon's 140 m (painted sky: 2048, 140 m) |
 //! | streamed chunks loaded within | 500 m | 700 m | 900 m |
 //! | detail ranges (trees, buildings, props) | x 0.45 | x 0.7 | x 1 |
 //! | masonry wall faces, verge grass and posts | none | x 0.7 | 220 m, 160 m |
@@ -541,7 +541,7 @@ impl Plugin for QualityPlugin {
         // (the sky the startup systems spawn: `world::switch_sky` follows later changes)
         crate::sky::set_painted(g.preset.painted_sky());
         app.insert_resource(g)
-            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud))
+            .add_systems(Update, (govern, apply, fit_shadows).chain().in_set(crate::Stage::Hud))
             .add_systems(
                 PostUpdate,
                 shadow_views_3d_only
@@ -688,8 +688,7 @@ fn apply(
     mut commands: Commands,
     mut g: ResMut<Graphics>,
     cams: Query<Entity, With<crate::camera::MainCamera>>,
-    mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
-    mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
+    suns: Query<(), (With<DirectionalLight>, Without<crate::world::SkyFill>)>,
     chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
 ) {
     let p = g.preset;
@@ -706,6 +705,27 @@ fn apply(
     for cam in &cams {
         commands.entity(cam).insert(p.msaa());
     }
+    for (e, grp) in &chunks {
+        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
+    }
+    g.applied = Some(p);
+}
+
+/// The shadows of the scene's one sun: the preset's, and once the moon has its place the
+/// nearer ones (`moon_reach` in `assets/quality.json`). They change in the frame in which the light does.
+pub(crate) fn fit_shadows(
+    mut commands: Commands,
+    g: Res<Graphics>,
+    dusk: Res<crate::dusk::Dusk>,
+    mut fitted: Local<Option<(Preset, bool)>>,
+    mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
+    mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
+) {
+    let Some(p) = g.applied else { return };
+    let moon = dusk.moon();
+    if *fitted == Some((p, moon)) || suns.is_empty() {
+        return;
+    }
     for (e, mut sun) in &mut suns {
         match p.shadow() {
             Some(s) => {
@@ -716,7 +736,7 @@ fn apply(
                         // (WebGL2 has one cascade)
                         num_cascades: if cfg!(target_arch = "wasm32") { 1 } else { s.cascades },
                         first_cascade_far_bound: s.first,
-                        maximum_distance: s.distance,
+                        maximum_distance: s.reach(*dusk),
                         ..default()
                     }
                     .build(),
@@ -725,10 +745,7 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
-    for (e, grp) in &chunks {
-        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
-    }
-    g.applied = Some(p);
+    *fitted = Some((p, moon));
 }
 
 #[cfg(test)]
@@ -767,6 +784,31 @@ mod tests {
             (h.cascades, h.size, h.first, h.distance),
             (3, 2048, 14.0, 140.0)
         );
+    }
+
+    /// Once the moon has the sun's place the shadows on `high` are the nearer ones, and with the
+    /// sun they are the far ones again; `medium` keeps its own.
+    #[test]
+    fn the_moon_has_the_nearer_shadows() {
+        use crate::dusk::{Dusk, SUN_GONE_DEG};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::light::{CascadeShadowConfig, DirectionalLightShadowMap};
+        let mut w = World::new();
+        w.insert_resource(Graphics {
+            applied: Some(Preset::High),
+            ..from_args(&["--quality".into(), "high".into()], true, true)
+        });
+        w.init_resource::<DirectionalLightShadowMap>();
+        let sun = w.spawn(DirectionalLight::default()).id();
+        for (sun_deg, reach) in [(40.0, 650.0), (SUN_GONE_DEG, 650.0), (SUN_GONE_DEG - 0.01, 140.0), (-40.0, 140.0)] {
+            w.insert_resource(Dusk { sun_deg });
+            w.run_system_once(fit_shadows).unwrap();
+            let far = *w.get::<CascadeShadowConfig>(sun).unwrap().bounds.last().unwrap();
+            assert_eq!(w.resource::<DirectionalLightShadowMap>().size, 4096, "{sun_deg}");
+            assert!((far - reach).abs() < 0.1, "{sun_deg}: {far}");
+        }
+        let m = Preset::Medium.shadow_under(true).unwrap();
+        assert_eq!(m.by_moon, m.distance);
     }
 
     /// `low` draws buildings and walls, and the minor roads' strips, to 200 m; the others draw

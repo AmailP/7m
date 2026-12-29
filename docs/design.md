@@ -2818,15 +2818,20 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
   rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
   estimates.
-- **Frame rate, open.** On one night drive on an M5 Pro at `high` (28 December 2026, other
+- **Frame rate at full screen, open.** On one night drive on an M5 Pro at `high` (28 December 2026, other
   programs loading the computer) the game drew 30 to 40 pictures a second at full screen on a
   6016x3384 screen with the lamps lit, under the floor of 60. In three spells of a second or less
   with the lamps off it drew 36 to 40, against 31 to 35 just before and after: the lamps, with
   their shadows, take some 3 to 7 ms a picture, and full screen is under the floor at night
   without them too. In a window of 3200x1800 it drew 50 to 55 with the main beam. These are read
-  from the drive's log, not from a measurement of its own: what takes how much, and the remedy
-  (drawing fewer pixels and enlarging them under the sharp HUD, as `medium` does, is one), are
-  still to be found.
+  from the drive's log. Measured on its own (29 December 2026, offscreen, il Camoscio standing at
+  one place of the coast road, main beam, the median of five rounds, the load not written down):
+  15.1 ms a picture at 3200x1800, of which the lamps take 2.9, their shadows being 2.2 of it, the
+  moon's shadows 1.4, the air and the sky's light 2.9; and 30.0 ms at 6016x3384, 23.6 with the
+  lamps off. So no part left out brings that size to 60: drawing fewer pixels and enlarging them
+  under the sharp HUD, as `medium` does, is the remedy, still to be made. At 3200x1800 a night drive
+  holds 60 (the moon's reach, under "The sky of the real day"); why the window of 28 December was slower
+  is not known.
 - **`low` at night, not measured.** By day `low` draws flat colours with no tone mapping, the
   savings an old computer needs (some 3.5 ms, and 1.5 with debanding, there, "What each part costs
   on integrated graphics"). From sunset on the light and the tone mapping come back (debanding
@@ -2930,6 +2935,17 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     other view 0. The longer reach costs about 1.1 ms a frame in both. Tried and not taken, in runs of the same
     kind: four cascades of 2048 texels to 400 m, about 98 fps, the cost of the three of
     4096 to 650 m for a reach of 400 m only (texels 1.7, 5.1, 15.7 and 48 cm).
+  - The moon's reach (29 December 2026). At night `high` shades to 140 m (`moon_reach` in
+    `assets/quality.json`), on the same maps of 4096 texels, from the frame in which the moon
+    takes the sun's place. It loses the shadows of what stands further off, the trees on the
+    hills above all: on the coast road under a wooded hill 0.3 % of the picture's pixels change by
+    more than 4 steps of 255 and 0.02 % by more than 8; in a bay, in a town street and near Cefalù
+    0.1 % or less by more than 4 (3200x1800, lamps on high beam and off). At the moment of the
+    change, the sun 9 degrees down, no pixel differs by more than a step on the coast road, and a few
+    dozen do in the bay and the street. A recorded 33 s drive on the coast road at 3200x1800, il
+    Camoscio on the high beam, offscreen on an M5 Pro at a load average of 5 to 6: 14.1 ms a picture
+    before, the slowest tenth from 16.2 ms, and 12.9 and 14.8 ms after. Maps of 2048 as well: 12.7
+    and 14.5 ms; not taken, for the headlamps' shadow maps have the same size.
   - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
     when it is hidden). Bevy's atmosphere takes the sky's light from the same light's
     colour and strength, so the sky would go dark with it, and one sample for the whole

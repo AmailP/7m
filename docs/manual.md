@@ -1421,6 +1421,7 @@ driven street.)
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
+  From dusk to dawn this line and the lines at the top right are light on a soft dark ground.
 - Top right: frame rate and physics rate; on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
   folder**, **from a zip**) and their format. On a road also its name in a town and the kilometre along
@@ -2218,7 +2219,8 @@ the road shades the road, and a ridge kilometres away shades the whole stretch. 
 are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
 ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
 drawn only within 100 m, so trees and slopes further off stay in the sun even where the
-hills hide it; on `low` there are no shadows at all. The towns' paving (streets, squares,
+hills hide it; on `low` there are no shadows at all. At night the moon's shadows reach 140 m on
+`high`. The towns' paving (streets, squares,
 kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
 the thin lines along kerbs would show.
 
@@ -2516,7 +2518,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
 | sky and light | painted sky and haze, flat colours (web, iPhone and iPad: painted sky, lit) | the real day's sky (web, iPhone and iPad: painted) | the real day's sky (web, iPhone and iPad: painted) |
-| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
+| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m, the moon's 140 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
 | road scene loaded around the car | 350 m | 700 m | 900 m |
