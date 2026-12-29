@@ -244,16 +244,20 @@ fn a_car_scrapes_along_every_joint_of_the_castles_walls() {
 #[test]
 #[ignore]
 fn what_the_castles_obstacles_cost_a_step() {
-    let flat: Arc<dyn Terrain> = Arc::new(Composite::new(0.0, &[]));
     let ring = obstacles(&of_castle("ring_wall"), &HERE);
     let all: Vec<Obstacle> = ["keep", "summit_tower", "ring_wall", "long_wall", "palace"].iter().flat_map(|n| obstacles(&of_castle(n), &HERE)).collect();
     for (what, hit) in [("without", Vec::new()), ("the ring", ring), ("all of it, in one place", all)] {
         // (outside the ring's west side, 1.5 m from its face)
-        let mut sim = set_off(hit, flat.clone(), [-9.8, -1.5], std::f64::consts::FRAC_PI_2, 0.0);
-        let listed = sim.layout.grid.as_ref().unwrap().query(-9.8, -1.5).len();
-        go(&mut sim, 1.0);
-        let t0 = std::time::Instant::now();
-        go(&mut sim, 10.0);
-        println!("{what}: {:.2} us a step, {listed} obstacles listed there", t0.elapsed().as_secs_f64() * 1e6 / 10_000.0);
+        time_a_step(what, hit, [-9.8, -1.5]);
     }
+}
+
+/// Prints what a step takes with a car that stands at `at` on level ground among `hit`.
+pub(crate) fn time_a_step(what: &str, hit: Vec<Obstacle>, at: P2) {
+    let mut sim = set_off(hit, Arc::new(Composite::new(0.0, &[])), at, std::f64::consts::FRAC_PI_2, 0.0);
+    let listed = sim.layout.grid.as_ref().unwrap().query(at[0], at[1]).len();
+    go(&mut sim, 1.0);
+    let t0 = std::time::Instant::now();
+    go(&mut sim, 10.0);
+    println!("{what}: {:.2} us a step, {listed} obstacles listed there", t0.elapsed().as_secs_f64() * 1e6 / 10_000.0);
 }

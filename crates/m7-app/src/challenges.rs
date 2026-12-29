@@ -75,9 +75,35 @@ pub struct Challenge {
     /// Its named start points for `--at` (name, position, yaw), the first named as the
     /// place's key.
     pub starts: fn() -> Vec<(String, [f64; 2], f64)>,
-    /// The START board by the start box `(x0, x1, z0, z1)`: its x on the box's far edge
-    /// (z1) and its turn about the vertical [rad].
-    pub board: fn(start_box: [f64; 4]) -> (f64, f32),
+    /// The START board by the start box: its x on the box's far edge and its turn about the
+    /// vertical [rad].
+    pub board: fn() -> (f64, f32),
+}
+
+/// The course of the lot challenge `place`, from its file (`challenge_file::lot`), its
+/// cones from `cone_offset` on in the lot's list, its spots on its ground's ways
+/// (`courses::place_ground`).
+pub fn lot_course(place: Place, cone_offset: usize) -> Course {
+    let ground = crate::courses::place_ground(place);
+    crate::challenge_file::lot(place).course(place, cone_offset, &ground)
+}
+
+/// The START board of the lot challenge `place`, from its file: its x (on the start box's
+/// far edge) and its turn [rad].
+pub fn lot_board(place: Place) -> (f64, f32) {
+    let c = crate::challenge_file::lot(place);
+    let (at, yaw) = c.board.expect("a lot challenge's file has its board");
+    (at[0], yaw as f32)
+}
+
+/// A named start point of the lot's challenges (`--at circuit`, `--at yard-park`), from
+/// their files: position and yaw.
+#[cfg(test)]
+pub fn lot_start(name: &str) -> Option<([f64; 2], f64)> {
+    Place::lot()
+        .flat_map(|(_, c)| (c.starts)())
+        .find(|(n, ..)| n == name)
+        .map(|(_, p, yaw)| (p, yaw))
 }
 
 impl Place {
@@ -273,7 +299,7 @@ mod tests {
     fn each_board_stands_beside_its_box() {
         for ((p, c), course) in Place::lot().zip(crate::courses::courses(0)) {
             let b = course.start_box;
-            let (x, _) = (c.board)(b);
+            let (x, _) = (c.board)();
             assert!(
                 x < b[0] || x > b[1],
                 "{p:?}: the board at x {x} over the box {b:?}"

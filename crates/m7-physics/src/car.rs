@@ -472,6 +472,8 @@ struct Contact {
     pen: f64,
     normal: Vector3<f64>,
     point: Vector3<f64>,
+    /// The wheel is behind a steep face and pushed back out through it (`Model::behind_face`).
+    through_face: bool,
 }
 
 struct Model {
@@ -621,7 +623,8 @@ impl Model {
     /// curve, an equivalent deflection; the stations' effective contact points span the
     /// effective road plane. On flat ground this reproduces the single-point radial spring
     /// exactly (penetration = vertical penetration under the wheel centre, normal = up).
-    fn contact(&self, front: bool, c: &Vector3<f64>, a: &Vector3<f64>, d: &Vector3<f64>) -> Contact {
+    /// `set` is the wheel's permanent set (`Car::collapse`), taken off its depth behind a face.
+    fn contact(&self, front: bool, c: &Vector3<f64>, a: &Vector3<f64>, d: &Vector3<f64>, set: f64) -> Contact {
         let tyre = self.tyre(front);
         let env = &self.env[if front { 0 } else { 1 }];
         let r = tyre.radius;
@@ -632,9 +635,20 @@ impl Model {
         let mut dj = [0.0; N_ST];
         let mut psi = [Vector3::zeros(); N_ST];
         let mut pj = [Vector3::zeros(); N_ST];
+        let hubs: [Vector3<f64>; N_ST] = std::array::from_fn(|j| c + a * ((j as f64 - 1.0) * tyre.width / 3.0));
+        // Each station's hub height over the ground straight below it.
+        let mut g0 = [0.0; N_ST];
+        let mut face = None;
+        if flat.is_none() {
+            g0 = hubs.map(|h| h.y - self.terrain.height_near(h.x, h.z, h.y));
+            face = self.behind_face(&hubs, &g0, a, r);
+        }
         for j in 0..N_ST {
-            let off = (j as f64 - 1.0) * tyre.width / 3.0;
-            let hub = c + a * off;
+            if face.is_some() && g0[j] <= 0.0 {
+                // (behind the face: the ground over it is not ground under it)
+                continue;
+            }
+            let hub = hubs[j];
             match flat {
                 Some(h) => {
                     if d.y < -1e-3 {
@@ -643,11 +657,10 @@ impl Model {
                     psi[j] = -d;
                 }
                 None => {
-                    let g0 = hub.y - self.terrain.height_near(hub.x, hub.z, hub.y);
                     let mut f = Vector3::zeros();
                     for i in 0..N_EL {
                         let u = d * env.cos[i] + ef * env.sin[i];
-                        let del = self.ray(&hub, &u, r, g0);
+                        let del = self.ray(&hub, &u, r, g0[j]);
                         if del > 0.0 {
                             f -= u * del;
                         }
@@ -662,8 +675,16 @@ impl Model {
             pj[j] = hub - psi[j] * (r - dj[j]);
         }
         let sum: f64 = dj.iter().sum();
+        // One contact per wheel: a wheel partly behind a face (a tyre scraping along a wall)
+        // has the deeper of the two, the face's (past the set, which gives no push) or the
+        // ground's under its other stations.
+        if let Some(ct) = face {
+            if sum <= 0.0 || ct.pen - set > sum / N_ST as f64 {
+                return ct;
+            }
+        }
         if sum <= 0.0 {
-            return Contact { pen: 0.0, normal: up, point: c + d * r };
+            return Contact { pen: 0.0, normal: up, point: c + d * r, through_face: false };
         }
         let mut ps = Vector3::zeros();
         let mut point = Vector3::zeros();
@@ -674,7 +695,7 @@ impl Model {
         let ps = ps.normalize();
         let mut t = a.cross(&ps);
         if t.norm() < 1e-9 {
-            return Contact { pen: 0.0, normal: up, point: c + d * r };
+            return Contact { pen: 0.0, normal: up, point: c + d * r, through_face: false };
         }
         t = t.normalize();
         let first = (0..N_ST).find(|&j| dj[j] > 0.0).unwrap();
@@ -689,7 +710,51 @@ impl Model {
             n = -n;
         }
         let pen = (0..N_ST).map(|j| dj[j] * psi[j].dot(&n)).sum::<f64>() / N_ST as f64;
-        Contact { pen, normal: n, point }
+        Contact { pen, normal: n, point, through_face: false }
+    }
+
+    /// A wheel with its hub under the ground straight above it, beside a steep face (a wall
+    /// whose top is felt as ground, a cut bank): it has gone in through the face, not down
+    /// through the top, so the top is not ground under it and it is pushed back out as the
+    /// body's points are (the underbody contact in `eval`). The same plane as theirs: through
+    /// the ground straight above the hub and the face found beside it (`Model::face`), its
+    /// normal nearly level behind a tall wall and nearly upright just under an edge. Against
+    /// that plane the wheel is the radial spring it is on flat ground, with the plane in
+    /// place of the ground: its reach towards the face is its radius times the cosine between
+    /// its own plane and the normal, and its depth that reach and the hub's own depth. One
+    /// plane, from the station deepest under the ground, for the stations under it (a mean
+    /// over all three, as on the ground). The push acts at the hub: the part of the wheel
+    /// between the hub and the face is what has been pressed in, and a point on the face,
+    /// behind the hub, would turn the friction's lever round.
+    ///
+    /// `None` with every station's hub over the ground (any kerb, step, ramp or wall top the
+    /// wheel stands or rolls on), with no face near (a hub driven into level ground, or just
+    /// under an edge, where the face is over `FACE_REACH` depths away) and for a wheel
+    /// exactly flat against the face, whose plane gives no direction for the tread. In a wall
+    /// thinner than twice the hub's depth in it the nearest way out is the far side, as for
+    /// the body's points.
+    fn behind_face(&self, hubs: &[Vector3<f64>; N_ST], g0: &[f64; N_ST], a: &Vector3<f64>, r: f64) -> Option<Contact> {
+        let deepest = (0..N_ST).min_by(|&i, &j| g0[i].total_cmp(&g0[j]))?;
+        let pen = -g0[deepest];
+        // (written so that a height that is not a number is no face either)
+        if !(pen > 0.0 && pen.is_finite()) {
+            return None;
+        }
+        let (s, u) = self.face(&hubs[deepest], pen)?;
+        let l = pen.hypot(s);
+        let n = Vector3::new(pen * u[0] / l, s / l, pen * u[1] / l);
+        let cos = a.cross(&n).norm();
+        if cos < 1e-9 {
+            return None;
+        }
+        let (mut sum, mut point) = (0.0, Vector3::zeros());
+        for (hub, _) in hubs.iter().zip(g0).filter(|(_, g)| **g <= 0.0) {
+            let depth = pen * s / l - (hub - hubs[deepest]).dot(&n);
+            let d = (r * cos + depth).max(0.0);
+            sum += d;
+            point += hub * d;
+        }
+        (sum > 0.0).then(|| Contact { pen: sum / N_ST as f64, normal: n, point: point / sum, through_face: true })
     }
 
     fn tyre(&self, front: bool) -> &TyreParams {
@@ -809,9 +874,9 @@ impl Model {
         Some(hi)
     }
 
-    /// A steep face beside body contact point `pw`, which is `pen` under the ground straight
-    /// above it: the horizontal distance from the point to the face and the face's
-    /// horizontal normal (x, z, pointing out of the ground). `None` on level ground or a
+    /// A steep face beside `pw`, a body contact point or a wheel's hub, which is `pen` under
+    /// the ground straight above it: the horizontal distance from the point to the face and
+    /// the face's horizontal normal (x, z, pointing out of the ground). `None` on level ground or a
     /// gentle slope (no crossing within `FACE_REACH * pen`). The nearest crossing over
     /// `FACE_DIRS` directions (`Model::crossing`; each later direction only out to the
     /// nearest found so far), then the crossing in the nearer of the two directions beside
@@ -821,7 +886,7 @@ impl Model {
     /// directions do not both reach (a corner, a short face), or whose line lies further
     /// than a straight face could, is taken square to the nearest direction.
     /// Deterministic and allocation-free; 56 to about 140 height queries, asked only for a
-    /// point pressed in past its crush load.
+    /// point pressed in past its crush load and for a hub under the ground.
     fn face(&self, pw: &Vector3<f64>, pen: f64) -> Option<(f64, [f64; 2])> {
         let dir = |k: usize| {
             let a = (k % FACE_DIRS) as f64 * (std::f64::consts::TAU / FACE_DIRS as f64);
@@ -964,7 +1029,7 @@ impl Model {
             let mut normal = up;
             if dn > 1e-6 && a_w.cross(&up).norm() > 1e-6 {
                 let d = dproj / dn;
-                let ct = self.contact(wd.front, &c_w, &a_w, &d);
+                let ct = self.contact(wd.front, &c_w, &a_w, &d, inp.collapse[w]);
                 let n = ct.normal;
                 normal = n;
                 pg = ct.point;
@@ -975,7 +1040,9 @@ impl Model {
                 // penetration of the undeformed tyre (see `soil`); the tyre's own
                 // deflection takes the place of the penetration below.
                 let soil_w = match ground.soil {
-                    Some(soil) if pen > 0.0 => {
+                    // (Behind a face there is no sinkage, as for the body's points: the
+                    // soil's law is for a wheel standing on it.)
+                    Some(soil) if pen > 0.0 && !ct.through_face => {
                         let fd = a_w.cross(&n).normalize();
                         let vx = v_p.dot(&fd);
                         // Drive slip, (ω r − v) / ω r, of a wheel turning faster than it
@@ -1021,7 +1088,17 @@ impl Model {
                 // The carcass bottoms out (rim on the ground through the sidewall) at
                 // `rim.bottoming`; deeper, the rim itself bears, as a stiff sliding contact.
                 let rim = &p.rim;
-                let pen_t = pen_d.min(rim.bottoming);
+                // (Behind a face the wheel goes in as deep as the car does, and what bent it
+                // back, `Car::collapse`, is not given back by the tyre either: left on, the
+                // bottomed tyre would push with its full force all the way out, a spring over
+                // the whole depth, and return the energy the suspension took in bending.
+                // One set for every direction, and no spring force until the wheel is deeper
+                // than it again: both as for the body's points. The stiffness, the damping, the
+                // greatest force and the friction are the tyre's and the rim's, not the
+                // body's crush figures: the wheel's own way of giving in, as each body
+                // point has the body's.)
+                let set = if ct.through_face { inp.collapse[w] } else { 0.0 };
+                let pen_t = (pen_d - set).clamp(0.0, rim.bottoming);
                 let mut f_rim = 0.0;
                 if pen > 0.0 {
                     fz = (tyre.k_radial * pen_t - tyre.c_radial * vn_d).max(0.0);
@@ -1040,7 +1117,12 @@ impl Model {
                 let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
                 let (o, mu) = match soil_w {
                     None => {
-                        let mu = ground.mu_scale;
+                        // (Soil without a sinkage is a bank's face or no contact: there the
+                        // bottomed wheel slides as the body does, steel on that soil.)
+                        let mu = match ground.soil {
+                            Some(soil) if ct.through_face => soil.steel_mu,
+                            _ => ground.mu_scale,
+                        };
                         (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu }), mu)
                     }
                     Some((_, sw)) => {
@@ -1059,8 +1141,10 @@ impl Model {
                 // aligning moment, the latter then nearly about the wheel's own axis,
                 // would spin the wheel up out of nothing). There the tread forces fade
                 // out into plain sliding friction against the hub's motion at the
-                // contact point, which does no work on the wheel spin.
-                let side = side_weight(gamma);
+                // contact point, which does not drive the wheel's spin. So does a wheel
+                // pushed out through a face, all of it: its tread is not where the push
+                // acts, at the hub, and the body's points slide there in the same way.
+                let side = if ct.through_face { 1.0 } else { side_weight(gamma) };
                 let vt = v_p - n * v_p.dot(&n);
                 let f_slide = -vt * ((mu * side * fz + rim.mu * f_rim) / (vt.norm_squared() + SIDE_V0 * SIDE_V0).sqrt());
                 dex[w] = (1.0 - side) * o.dex - side * tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;

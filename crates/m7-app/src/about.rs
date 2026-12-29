@@ -209,10 +209,8 @@ pub fn credits() -> String {
 fn text_of(sets: &[Arc<About>]) -> String {
     let line = |k: usize| {
         let mut all: Vec<&str> = Vec::new();
-        // (a survey the ground is from too stands there)
-        let there = |c: &String| k == 2 && sets.iter().any(|a| a.credits[1].contains(c));
         for c in sets.iter().flat_map(|a| &a.credits[k]) {
-            if !all.contains(&c.as_str()) && !there(c) {
+            if !all.contains(&c.as_str()) {
                 all.push(c);
             }
         }
@@ -317,27 +315,23 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// The credits of what is put over the bricks: those that follow the folder's own text, and on the card only where
-    /// the ground is not from the same survey. The repository's are in `SCENE-LICENCE.md` too.
+    /// The credits of what is put over the bricks: those that follow the folder's own text, a line of their own on the
+    /// card. (`m7-scene`'s licence tests hold the repository's text to `models/LICENCE.md`.)
     #[test]
     fn the_credits_of_the_overrides_are_shown() {
         let ours = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/overrides/LICENCE.txt")).unwrap();
         let root = std::env::temp_dir().join(format!("7m-about-over-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("overrides")).unwrap();
-        std::fs::write(root.join(LICENCES[2]), format!("{ours}\n- Survey of Montefinto (c) Others, CC BY 4.0.\n")).unwrap();
-        let [_, ground, over] = texts(&root).0;
-        assert_eq!(over.len(), 2, "{over:?}");
-        let text = text_of(&[Arc::new(About { lot: None, credits: [Vec::new(), ground.clone(), over.clone()] })]);
-        let line = text.lines().find(|l| l.starts_with(HEADS[2])).expect("a line of its own");
-        assert_eq!(line, format!("{} Survey of Montefinto © Others, CC BY 4.0.", HEADS[2]));
-        assert!(ground.contains(&over[0]), "the same words as the ground's: {}", over[0]);
-        // (each source by the name that stands before its colon)
-        let notice = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../SCENE-LICENCE.md")).unwrap();
-        for c in credits_of(ours.strip_prefix(m7_scene::overrides::LICENCE).expect("the text as it is")) {
-            let name = c.split([':', '(']).next().unwrap().trim();
-            assert!(notice.contains(name), "SCENE-LICENCE.md does not name {name}");
+        std::fs::write(root.join(LICENCES[2]), &ours).unwrap();
+        let [_, _, over] = texts(&root).0;
+        for who in ["Geoportale Nazionale", "Provincia Autonoma di Trento"] {
+            let one: Vec<&String> = over.iter().filter(|c| c.contains(who)).collect();
+            assert!(one.len() == 1 && one[0].contains("CC BY 4.0") && one[0].ends_with("(Modified.)"), "{who}: {over:?}");
         }
+        assert_eq!(over.len(), ours.strip_prefix(m7_scene::overrides::LICENCE).expect("the text as it is").lines().filter(|l| l.starts_with("- ")).count());
+        let text = text_of(&[Arc::new(About { lot: None, credits: [Vec::new(), Vec::new(), over.clone()] })]);
+        assert_eq!(text.lines().next().unwrap(), format!("{} {}", HEADS[2], over.join(" ")));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

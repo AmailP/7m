@@ -1,0 +1,27 @@
+// Read by the game (m7_scene::placed): what is in it is drawn and solid there. Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Credit: models/LICENCE.md. Where the figures come from: models/landmarks/tusa-castle/README.md.
+(
+    drawn_from: "The Ministry's lidar; the plan's margin and its strip our own. The model's basis: its README.",
+    places: [
+        (
+            label: "the castle above the beach",
+            model: "tusa-castle",
+            // The model's north is the grid's (EPSG:25833), 0.46 degrees west of true north here.
+            parts: [
+                (node: "castle", at: (38.010459, 14.250203), heading_deg: 359.54, seat: Ground, shown: Near),
+            ],
+            // Kept clear of trees: the walls and 0.3 m round them, with a strip 1 m wide out to the
+            // bastion, as a place has one outline (own).
+            plan: [
+                (38.0104170, 14.2502863), (38.0103991, 14.2502837), (38.0104156, 14.2501016), (38.0104738, 14.2501100),
+                (38.0104810, 14.2500308), (38.0105490, 14.2500407), (38.0105439, 14.2500972), (38.0105849, 14.2501032),
+                (38.0105881, 14.2500866), (38.0107685, 14.2501415), (38.0107563, 14.2502056), (38.0109507, 14.2503109),
+                (38.0109504, 14.2503002), (38.0110368, 14.2502955), (38.0110397, 14.2503819), (38.0109533, 14.2503866),
+                (38.0109512, 14.2503235), (38.0107541, 14.2502169), (38.0107493, 14.2502423), (38.0105895, 14.2501936),
+                (38.0105877, 14.2502136), (38.0105072, 14.2502020), (38.0104984, 14.2502981), (38.0104940, 14.2502975),
+                (38.0104863, 14.2503823), (38.0104093, 14.2503712),
+            ],
+        ),
+    ],
+)

@@ -486,6 +486,71 @@ pub(crate) mod tests {
         assert_eq!(r.told[0].home, cell());
     }
 
+    /// The regions that the repository's own places stand in, each with its parts (a part beside a region's side is in
+    /// both, and counted where it stands).
+    fn ours() -> Vec<Region> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/overrides");
+        let (places, faults) = crate::overrides::places_for(Some(&dir), std::path::Path::new("no set"));
+        assert_eq!((faults, places.check()), (Vec::new(), Vec::new()));
+        let places = Arc::new(places);
+        let parts = places.files.values().flat_map(|f| &f.1.places).flat_map(|p| &p.parts);
+        let cells: BTreeSet<Cell> = parts.map(|p| Cell::of_latlon(p.at[0], p.at[1], m7_scene::geo::FRAME_LEVEL)).collect();
+        cells.into_iter().map(|c| Region::of(c, m7_open_format::frame_of(c), places.clone())).collect()
+    }
+
+    /// The parts of a region that stand in it, on level ground at `y`: the model's key and the part there.
+    fn on_level_ground(r: &Region, y: f64) -> Vec<(String, Arc<Standing>)> {
+        let homes: BTreeSet<Cell> = r.told.iter().map(|t| t.home).filter(|h| r.frame == m7_open_format::frame_of(*h)).collect();
+        let all = homes.into_iter().flat_map(|h| r.stood(h, &|_| y).unwrap());
+        all.map(|s| (r.told[s.plan.told].model.1.clone(), s)).collect()
+    }
+
+    /// Every place of the repository without a brick: its model is found and has the part, it stands on its ground, and
+    /// what a car hits of it is there. On level ground, so what of the castle climbs its rock is not counted right.
+    #[test]
+    fn the_repositorys_places_stand() {
+        let mut count = std::collections::BTreeMap::<String, (usize, usize, usize)>::new();
+        for r in ours() {
+            for (key, s) in on_level_ground(&r, 100.0) {
+                assert!(s.at.foot[1] == 100.0 && !s.plan.solids.is_empty(), "{}", s.name);
+                let points = s.obstacles.iter().filter(|o| matches!(o.shape, crate::layout::Shape::Segment { a, b, .. } if a == b)).count();
+                // (nothing of it that is hit lies out of the reach by which its bricks are known)
+                for o in &s.obstacles {
+                    let crate::layout::Shape::Segment { a, b, y, .. } = o.shape else { panic!("{}", s.name) };
+                    let foot = [s.at.foot[0], s.at.foot[2]];
+                    assert!(dist(a, foot) <= REACH && dist(b, foot) <= REACH && y[1] > 100.0, "{}", s.name);
+                }
+                let c = count.entry(key).or_default();
+                *c = (c.0 + 1, c.1 + s.obstacles.len(), c.2 + points);
+            }
+        }
+        for (key, (parts, hit, points)) in &count {
+            println!("{key}: {parts} part(s), {hit} obstacles, {points} of them posts");
+        }
+        let of = |key: &str| count.get(key).copied().unwrap_or_default();
+        assert_eq!((count.len(), of("arco-castle").0), (6, 5));
+        // A table is its top and four stools, each a box; the posts of the restaurant and the canopy are thinner than a
+        // wall's line is thick, and are points as thick as they are drawn.
+        assert_eq!(of("table"), (8, 160, 0));
+        assert_eq!((of("lampare-restaurant").2, of("open-canopy").2), (5, 8));
+    }
+
+    /// What the canopy and its eight tables cost a step of the physics, a car standing among them: printed, on a quiet
+    /// machine.
+    #[test]
+    #[ignore]
+    fn what_the_tables_cost_a_step() {
+        let r = ours().into_iter().find(|r| r.told.iter().any(|t| t.model.1 == "table")).unwrap();
+        let all = on_level_ground(&r, 0.0);
+        let (canopy, tables): (Vec<_>, Vec<_>) = all.into_iter().filter(|s| ["table", "open-canopy"].contains(&s.0.as_str())).partition(|s| s.0 == "open-canopy");
+        // (beside the second table of a row)
+        let at = &tables[1].1.at.foot;
+        let hit = |of: &[(String, Arc<Standing>)]| of.iter().flat_map(|s| s.1.obstacles.clone()).collect::<Vec<_>>();
+        for (what, hit) in [("without", Vec::new()), ("the tables", hit(&tables)), ("the tables and the canopy", [hit(&tables), hit(&canopy)].concat())] {
+            crate::landmark_drive_tests::time_a_step(what, hit, [at[0] + 1.6, at[2]]);
+        }
+    }
+
     /// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): with its overrides the tower stands in the
     /// place of the house it was made for, on the ground, with no tree and no parked car on it, and a car that runs into it
     /// is stopped; without them the house is there.

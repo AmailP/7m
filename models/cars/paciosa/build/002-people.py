@@ -17,4 +17,7 @@ say_gate([-9, 14.4, 9, -6, -9, -6, 9, 6, -9, 6])
 say_unshadowed("cabin", "cabin_trim")
 say_rod("shaft", body=(0, .355, .27), end=(0, -.22, 0), radius=.028)
 say_springs_hidden("wheel_fl", "wheel_fr")
+# Halogen headlamps, assumed for the dearest engine of the range (both kinds of lamp are sold for such saloons):
+# the 1980s' measured beam, of lamps some years younger than hers.
+say_lamps("halogen-1985")
 write(sys.argv[sys.argv.index("--") + 1:])

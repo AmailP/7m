@@ -18,10 +18,12 @@
 //! - `OBST`: the obstacles in their written order (the contact model keys its memory by
 //!   index): kind and shape with every figure (a segment's height range, infinities
 //!   kept), and whether the layout has a broad phase;
-//! - `CONE`: the cones, the slalom's and the lot's counts;
+//! - `CONE`: the lot's own cones, the slalom's and the lot's counts (the challenges'
+//!   come from their files, `Layout::with_challenges`);
 //! - `PARK`: the parked cars: kind by name (`VehicleKind::name`), colour, the collider's
 //!   spot, the drawn spot, turn;
-//! - `STRT`: the spawn, then the named starts in order;
+//! - `STRT`: the spawn, then the training area's named starts in order (the
+//!   challenges' from their files);
 //! - `PANT`: the painted lines and arrows;
 //! - `GRND`: the islands, the raised ground (kind and the physics' `Feature`), poles,
 //!   shrubs, the circle, the walls' thickness;
@@ -44,8 +46,9 @@ use m7_physics::{BumpProfile, Edge, Feature, Ground, Soil};
 
 /// The record's first bytes.
 pub const MAGIC: [u8; 8] = *b"M7LOT\0\0\0";
-/// The record's format version.
-pub const VERSION: u32 = 1;
+/// The record's format version: 2 since `STRT` and `CONE` hold the lot's own only (the
+/// challenges' come from their files).
+pub const VERSION: u32 = 2;
 
 /// The sections, in their written order.
 const TAGS: [[u8; 4]; 7] = [
@@ -1047,6 +1050,9 @@ mod tests {
         use crate::lot_guard_tests as g;
         let built = Layout::built_lot();
         let bt = built.terrain_built();
+        // (The record holds the lot's own cones and starts; the challenges' are added from
+        // their files on both sides.)
+        let built = built.with_challenges();
         let read = Layout::parking_lot();
         let rt = read.terrain();
         let parts = [
@@ -1104,9 +1110,9 @@ mod tests {
         assert!(e.contains("magic"), "{e}");
 
         let mut b = good.to_vec();
-        b[8..12].copy_from_slice(&2u32.to_le_bytes());
+        b[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
         let e = read(&b).unwrap_err();
-        assert!(e.contains("version 2"), "{e}");
+        assert!(e.contains(&format!("version {}", VERSION + 1)), "{e}");
 
         let mut b = good.to_vec();
         b[12..16].copy_from_slice(b"XXXX");

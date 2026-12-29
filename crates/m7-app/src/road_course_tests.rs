@@ -1580,6 +1580,41 @@ fn hint_cones_only_while_the_clock_goes() {
     g.place(HAMLET);
     g.put(st(4_700.0), LANE, c.dir);
     assert!(g.sim.hint_cones.is_empty(), "taken in when the run ends");
+    // Looked at from the course map with no run: out, and in again at once on leaving. A run's
+    // own stay as they are.
+    crate::course_run::look_at(&mut g.runs, &mut g.sim, true);
+    assert_eq!(g.sim.hint_cones.len(), n);
+    crate::course_run::look_at(&mut g.runs, &mut g.sim, false);
+    assert!(g.sim.hint_cones.is_empty());
+    let mut g = Road::armed(&r);
+    g.climb(&c, -c.lead.at_line, 50.0, 20.0);
+    g.sim.hint_cones[0].x.y += 0.25;
+    let y = g.sim.hint_cones[0].x.y;
+    for on in [true, false] {
+        crate::course_run::look_at(&mut g.runs, &mut g.sim, on);
+        assert_eq!((g.sim.hint_cones.len(), g.sim.hint_cones[0].x.y), (n, y));
+    }
+}
+
+/// The road's start box, as the lot's (`course_run`'s test of the rule): a gamepad opens the
+/// course map there before the start, not once it is pressed, nor down the road.
+#[test]
+fn a_gamepad_opens_the_map_in_the_roads_box() {
+    use crate::course_run::before_the_start;
+    let r = road();
+    let mut g = Road::idle(&r);
+    for _ in 0..400 {
+        g.sim.tick(&Default::default());
+        step(&mut g.runs, &mut g.sim, false);
+    }
+    assert_eq!(g.phase(), Some(Phase::Ready));
+    assert!(before_the_start(&g.runs));
+    course_run::arm_here(&mut g.runs, &mut g.sim);
+    assert!(!before_the_start(&g.runs));
+    let c = resolved(&r);
+    let mut g = Road::idle(&r);
+    g.put(c.station(4_700.0), -1.8, c.dir);
+    assert!(!before_the_start(&g.runs));
 }
 
 /// A hint cone is a real cone on the road too: the car, rolling at 40 km/h out of the
@@ -1858,16 +1893,24 @@ fn no_split_past_the_fork_or_in_a_town() {
     assert!((last[0] - fork).abs() <= 1.5 && last[1] == f64::INFINITY);
 }
 
-/// The way numbers of the course's streets do not touch its version: a run saved before they changed (a file
-/// of that day's form, its driver and times made up) is still the course's record. A slower run does not
-/// replace it, each of its splits is compared, and it is not listed as another version's. (The
-/// game's own file alone, on the earth's grid there: no scene is needed.)
+/// The course's version, under which its times are saved: another number is another course, whose best times
+/// start afresh. A run saved under it (a file of 24 December 2026's form, its driver and times made up) is the
+/// course's record: a slower one does not replace it, each of its splits is compared, and it is not listed as
+/// another version's. A run on the course before (102 cones, over Via Turrisi) is kept and listed as that
+/// version's, and is no record here. (The game's own file alone, on the earth's grid there: no scene is needed.)
 #[test]
 fn the_course_keeps_the_version_its_times_are_saved_under() {
     use crate::road_records::{split_gap, Record, Records, Split};
     let r = own();
-    assert_eq!(r.version, "a2c12348");
-    let saved = Records::from_json(SAVED);
+    assert_eq!(r.version, "17d1d01d");
+    let before = Records::from_json(SAVED);
+    assert_eq!(before.runs.len(), 1);
+    assert_eq!(before.best(&before.runs[0].class, &r.version), None);
+    assert_eq!(before.older(Some(&r.version)).len(), 1);
+    let mut saved = Records::from_json(&SAVED.replace("a2c12348", &r.version));
+    for (was, p) in saved.runs[0].splits.iter_mut().zip(&r.splits) {
+        was.m = p.m;
+    }
     let [run] = &saved.runs[..] else { panic!("{} runs", saved.runs.len()) };
     assert_eq!(saved.best(&run.class, &r.version), Some(run));
     assert!(saved.older(Some(&r.version)).is_empty());

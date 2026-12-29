@@ -1,8 +1,7 @@
-//! The models' sources (`models/`), the files the game reads (`assets/models/`) and those a set of
-//! scene bricks gets (`assets/overrides/`) are public: none of them names a folder of the machine
-//! it was made on, as a measurement's report easily does. Blender writes such names into every
-//! `.blend`, compressed, where a search does not find them: so no `.blend` is kept at all, as the
-//! scripts make it again.
+//! The models' sources (`models/`) and their files (`assets/models/`, `assets/overrides/`) are public:
+//! none of them names a folder of the machine it was made on, as a measurement's report easily
+//! does. Blender writes such names into every `.blend`, compressed, where a search does not
+//! find them: so no `.blend` is kept at all, as the scripts make it again.
 
 use std::path::{Path, PathBuf};
 

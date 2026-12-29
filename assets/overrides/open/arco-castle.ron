@@ -1,8 +1,7 @@
-// DRAFT: the game does not read this file yet (m7_scene::placed can). Its form is that of
-// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example"). It is to lie in
-// assets/overrides/open/, with the files it names beside it and the model in models/; here they are in ../survey/
-// and in this folder.
-// Credit: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0. What was made of it: ../README.md.
+// Read by the game (m7_scene::placed): what is in it is drawn and solid there. Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example"): the files it names lie
+// beside it, the model in models/.
+// Credit: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0. What was made of it: models/landmarks/arco-castle/README.md.
 (
     drawn_from: "The Province of Trento's lidar alone (0.5 m). The model's basis: its README.",
     places: [

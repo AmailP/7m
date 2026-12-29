@@ -1015,7 +1015,7 @@ mod tests {
         app.register_required_components::<Mesh3d, Visibility>();
         let mut sim = crate::sim::Sim::new();
         let mut runs = Runs::for_tests();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         crate::course_run::arm_here(&mut runs, &mut sim);
         app.insert_resource(SimRes(sim)).insert_resource(runs);
@@ -1105,7 +1105,7 @@ mod tests {
     fn the_places_best_is_another_cars_ghost() {
         let mut sim = crate::sim::Sim::new();
         let mut runs = Runs::for_tests();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         crate::course_run::arm_here(&mut runs, &mut sim);
         let best = |total| crate::courses::Best {
@@ -1172,7 +1172,9 @@ mod tests {
         let mut runs = Runs::for_tests();
         crate::course_run::step(&mut runs, &mut { sim }, false);
         let circuit = runs.courses.iter().find(|c| c.place == Place::Circuit).unwrap().version();
-        assert_eq!((coast.as_str(), circuit.as_str()), ("a2c12348", "ced83083"));
+        assert_eq!((coast.as_str(), circuit.as_str()), ("17d1d01d", "ced83083"));
+        // (the coast road's course before today's: its ghosts are still found under their old names)
+        let before = "a2c12348".to_string();
 
         let dir = std::env::temp_dir().join(format!("m7-older-files-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1191,8 +1193,8 @@ mod tests {
             json!({"version": version, "scene": "tusa-cefalu 1a2b3c4d", "start": "Lampare", "finish": "Cefalù",
                 "length_m": 24129.0, "splits": [{"name": "Milianni", "m": 4750.0}], "first_seen": "2026-12-20"})
         };
-        let records = json!({"about": "", "format": 1, "courses": [note("0ld0ld00"), note("a2c12348")], "runs": [
-            run("a2c12348", "piera", "la Piera", 1300.0), run("a2c12348", "city-car", "City car", 1250.0),
+        let records = json!({"about": "", "format": 1, "courses": [note("0ld0ld00"), note(&coast)], "runs": [
+            run(&coast, "piera", "la Piera", 1300.0), run(&coast, "city-car", "City car", 1250.0),
             run("0ld0ld00", "piera", "la Piera", 1100.0)]});
         runs.records = crate::road_records::Records::load(&file("road_records.json", &records.to_string()));
         // (each car's old key, and today's beside it for one of them)
@@ -1230,7 +1232,7 @@ mod tests {
             course: course.into(),
         };
         let mut names = Vec::new();
-        for (place, car, course) in [("coast", "piera", &coast), ("coast", "city-car", &coast), ("coast", "piera", &"0ld0ld00".to_string()),
+        for (place, car, course) in [("coast", "piera", &before), ("coast", "city-car", &before), ("coast", "piera", &"0ld0ld00".to_string()),
             ("circuit", "camoscio", &circuit), ("circuit", "hatchback-4x4", &circuit)] {
             let k = key(place, car, course);
             crate::store::create_dir_all(k.file().parent().unwrap()).unwrap();

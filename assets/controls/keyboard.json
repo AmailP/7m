@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 3,
+  "revision": 4,
   "kind": "keyboard",
   "name": "Keyboard",
   "layouts": {
@@ -15,6 +15,9 @@
       "neutral": ["KeyN"],
       "engine": ["KeyL"],
       "car_control": ["KeyX"],
+      "lights": ["KeyF"],
+      "signal_left": ["Comma"],
+      "signal_right": ["Period"],
       "input_aids": ["KeyT"],
       "car": ["KeyO"],
       "start_run": ["KeyY"],
@@ -27,6 +30,7 @@
       "body": ["KeyB"],
       "engine_sound": ["KeyV"],
       "minimap": ["KeyU"],
+      "course_map": ["Mod+KeyF"],
       "pause": ["KeyP"],
       "screenshot": ["KeyI"]
     },
@@ -71,7 +75,26 @@
     "globe_out": ["PageDown"],
     "globe_next_area": ["Home"],
     "globe_drive": ["Enter", "NumpadEnter"],
-    "globe_source": ["Space"]
+    "globe_source": ["Space"],
+    "map_forward": ["KeyW"],
+    "map_back": ["KeyS"],
+    "map_left": ["KeyA"],
+    "map_right": ["KeyD"],
+    "map_up": ["KeyE"],
+    "map_down": ["KeyQ"],
+    "map_turn_left": ["ArrowLeft"],
+    "map_turn_right": ["ArrowRight"],
+    "map_pitch_up": ["ArrowUp"],
+    "map_pitch_down": ["ArrowDown"],
+    "map_roll_left": ["KeyZ"],
+    "map_roll_right": ["KeyC"],
+    "map_level": ["KeyX"],
+    "map_fast": ["ShiftLeft", "ShiftRight"],
+    "map_prev_line": ["BracketLeft"],
+    "map_next_line": ["BracketRight"],
+    "map_first": ["Home"],
+    "map_last": ["End"],
+    "map_go_to": ["KeyG"]
   },
   "reserved": ["F4-F11", "F13-F35"],
   "settings": {
@@ -105,7 +128,8 @@
     "web": {
       "layouts": {
         "arrows": {
-          "globe": []
+          "globe": [],
+          "course_map": []
         },
         "letters": {
           "back_to_start": ["Backspace"],

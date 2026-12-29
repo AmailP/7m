@@ -1275,6 +1275,41 @@ mod tests {
         }
     }
 
+    /// The repository's own folder (models, places' files, lists of trees, sheets) goes into a set, passes
+    /// its check, and comes out of a zip and of an address with every file as it is.
+    #[test]
+    fn our_own_overrides_come_through_every_way() {
+        use crate::world_store::{overrides_files, read_override};
+        let base = scratch("over-ours");
+        let root = base.join(FOLDER);
+        crate::world_folders::made_up(&root);
+        let ours = crate::overrides::tests::assets().join("overrides");
+        m7_scene::overrides::put(&ours, &root).unwrap();
+        crate::world_folders::check_whole(&root).unwrap();
+        let pack = base.join("pack.zip");
+        m7_scene::brick_zip::pack(&root, &pack).unwrap();
+        let server = Server::serving(Some(base.clone()));
+        let cache = scratch("over-ours-cache");
+        let f = fetcher(&server, &cache, BIG);
+        let home = f.home();
+        beside(f);
+        let names = |set: &std::path::Path| overrides_files(set).unwrap().into_iter().map(|f| (f.0, f.1.path)).collect::<Vec<_>>();
+        let all = names(ours.parent().unwrap());
+        for ending in [".glb", ".ron", ".tsv", ".json"] {
+            assert!(all.iter().any(|f| f.1.ends_with(ending)), "no {ending} among {all:?}");
+        }
+        for set in [&root, &pack, &home] {
+            assert_eq!(names(set), all, "{}", set.display());
+            for (part, file) in overrides_files(set).unwrap() {
+                let want = std::fs::read(ours.join(part.name()).join(&file.path)).unwrap();
+                assert!(read_override(set, part, &file).unwrap() == want, "{}: {}", set.display(), file.path);
+            }
+        }
+        for d in [base, cache] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
     fn fetcher(server: &Server, cache: &std::path::Path, limit: u64) -> Fetcher {
         let mut f = Fetcher::new(
             Source::Http(format!("{}/{FOLDER}", server.base)),

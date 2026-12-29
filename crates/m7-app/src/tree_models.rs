@@ -32,12 +32,6 @@ pub(crate) struct TreeModel {
     pub colour: [f32; 4],
 }
 
-/// A tree's file in the repository: in the folder a set of scene bricks gets as its `overrides/`.
-#[cfg(test)]
-pub(crate) fn path(key: &str) -> String {
-    format!("assets/overrides/ours/models/{key}.glb")
-}
-
 /// What a tree's file must hold: its root by the kind's key, the shape drawn near and the lighter one.
 pub(crate) fn contract(key: &'static str) -> Contract {
     Contract {
@@ -88,9 +82,11 @@ mod tests {
     use bevy::prelude::Transform;
 
     fn file(key: &'static str) -> ModelFile {
-        let name = path(key);
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let bytes = std::fs::read(root.join(&name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let name = format!("{key}.glb");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/overrides/ours/models")
+            .join(&name);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         models::read(&name, &bytes, &contract(key)).unwrap_or_else(|e| panic!("{e}"))
     }
 

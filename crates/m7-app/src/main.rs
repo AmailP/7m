@@ -28,6 +28,7 @@ mod cli;
 mod cloth_roof;
 mod cones;
 mod contact;
+mod course_map;
 mod course_run;
 mod course_view;
 #[cfg(test)]
@@ -55,9 +56,11 @@ mod driver_view_tests;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
+mod dusk;
 #[cfg(not(target_arch = "wasm32"))]
 mod egui_copy;
 mod effects;
+mod engine_fixes;
 mod feel;
 mod field;
 mod figure;
@@ -136,6 +139,9 @@ mod landmarks;
 mod landmarks_view;
 #[cfg(test)]
 mod landmark_drive_tests;
+mod lamp_file;
+mod lamp_supply;
+mod lamps;
 mod laps;
 mod layout;
 mod levels;
@@ -186,6 +192,8 @@ mod road_course;
 #[cfg(test)]
 mod place_names_tests;
 #[cfg(test)]
+mod placed_models_tests;
+#[cfg(test)]
 mod qa_tests;
 #[cfg(test)]
 mod road_bricks_tests;
@@ -228,6 +236,7 @@ mod touch_view;
 mod try_card;
 mod tuning;
 mod vehicles;
+mod view_place;
 mod views;
 #[cfg(test)]
 mod village;
@@ -351,6 +360,8 @@ struct ShotList {
     wait: u32,
     phase: u8,
     flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// A picture was not captured: the run ends with an error.
+    failed: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -374,7 +385,10 @@ fn shot_list_driver(
     if list.i >= list.shots.len() {
         // (not before a set of notes is written)
         if !notes::busy() {
-            exit.write(AppExit::Success);
+            exit.write(match list.failed {
+                true => AppExit::error(),
+                false => AppExit::Success,
+            });
         }
         return;
     }
@@ -452,6 +466,7 @@ fn shot_list_driver(
             if list.flag.load(Ordering::SeqCst) || list.frame > 600 {
                 if list.frame > 600 {
                     error!("shot {} was not captured", shot[0]);
+                    list.failed = true;
                 }
                 info!("shot {}/{}: {}", list.i + 1, list.shots.len(), shot[0]);
                 list.i += 1;
@@ -712,6 +727,8 @@ fn run(args: Vec<String>) {
         try_card::TryCard::build(file.as_deref(), arg_value(&args, "--try").as_deref(), show)
     };
 
+    let lamps = arg_value(&args, "--lights").and_then(|v| lamps::Switches::parse(&v));
+    let signal = arg_value(&args, "--signal").and_then(|v| lamps::Side::parse(&v));
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -800,6 +817,13 @@ fn run(args: Vec<String>) {
     .add_plugins(records_pane::RecordsPanePlugin)
     // Esc: what is open on top closes; with nothing open, the quit card.
     .add_plugins(esc::EscPlugin)
+    // The course map (Cmd-F, the drawer): the scene and the course from a camera that flies free, and notes.
+    .add_plugins(course_map::CourseMapPlugin {
+        open: args
+            .iter()
+            .any(|a| a == "--course-map")
+            .then(|| arg_value(&args, "--course-map").and_then(|v| course_map::parse_option(&v).ok()).unwrap_or_default()),
+    })
     // The run's readout, pop-ups and cards.
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
@@ -822,7 +846,15 @@ fn run(args: Vec<String>) {
     })
     .add_plugins((
         world::WorldPlugin,
-        sky::SkyPlugin,
+        (
+            sky::SkyPlugin,
+            engine_fixes::EngineFixesPlugin,
+            dusk::DuskPlugin,
+            lamps::LampsPlugin {
+                start: lamps,
+                signal,
+            },
+        ),
         car_view::CarViewPlugin,
         camera::CameraPlugin,
         effects::EffectsPlugin,
@@ -865,14 +897,16 @@ fn run(args: Vec<String>) {
     .add_systems(Update, hold_window)
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
+    .init_resource::<view_place::ViewPlace>()
     .add_plugins(stream::StreamPlugin)
     .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_plugins(landmarks_view::LandmarksPlugin)
     .add_systems(
         Update,
-        // (After the replay: the origin is kept near the car it shows.)
-        origin::rebase
+        // (After the replay: the origin is kept near the car it shows, or the held place.)
+        (view_place::follow, origin::rebase)
+            .chain()
             .in_set(Stage::Physics)
             .after(step_physics)
             .after(telemetry::record_and_replay),
@@ -1153,6 +1187,7 @@ fn run(args: Vec<String>) {
             wait: 0,
             phase: 0,
             flag: Default::default(),
+            failed: false,
         })
         .add_systems(Last, shot_list_driver);
     } else if let Some(path) = screenshot {
@@ -1177,7 +1212,11 @@ fn run(args: Vec<String>) {
     }
     #[cfg(target_arch = "wasm32")]
     web::install(&mut app);
-    app.run();
+    // (What the run ends with is the program's exit code: a picture not captured, a bench over
+    // its budget.)
+    if let AppExit::Error(code) = app.run() {
+        std::process::exit(code.get().into());
+    }
 }
 
 /// The game's one window, held to the very end on the main thread.
@@ -1304,7 +1343,8 @@ fn screenshot_driver(
     mut exit: MessageWriter<AppExit>,
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
-    if !plan.taken && !world_view::settled() && plan.wait < 2000 {
+    // (With `--course-map`, the ground under the map's view.)
+    if !plan.taken && (!world_view::settled() || course_map::coming()) && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }
@@ -1335,15 +1375,20 @@ fn screenshot_driver(
     if notes::busy() {
         return;
     }
-    if let Some(f) = plan.done_at {
-        if plan.frame > f + 2 {
-            exit.write(AppExit::Success);
+    match plan.done_at {
+        Some(f) if plan.frame > f + 2 => {
+            // (A run whose scripted notes had problems says so by its exit code too.)
+            exit.write(match course_map::failed() {
+                true => AppExit::error(),
+                false => AppExit::Success,
+            });
         }
-    }
-    // Safety net: never hang if capture fails.
-    if plan.frame > plan.frames + 600 {
-        error!("screenshot was not captured; exiting");
-        exit.write(AppExit::error());
+        // Safety net: never hang if capture fails.
+        None if plan.frame > plan.frames + 600 => {
+            error!("screenshot was not captured; exiting");
+            exit.write(AppExit::error());
+        }
+        _ => {}
     }
 }
 

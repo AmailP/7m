@@ -1,15 +1,15 @@
 blender 5.3.1
-in   50d815bc03abc303b79b525fc8598e69f8efb32bf16c9cca0d358e3f657163e5  models/build.sh
+in   9918c00a3c3fffabb18e8ccf58893ddb3aa80ec276358cf69674f3681310133d  models/build.sh
 in   4118b836a8b050434b6eb7123701e9489ba1dcd334c7053533625eb871872b12  models/cars/camoscio/build/001-build.py
 in   e7c689e606b36db9eedbd260bda41997a2c7a7ff92978a4ab662a83cddbb9ce5  models/cars/camoscio/build/002-gear-lever.py
-in   85b7a1271c005b48201b30f4fd97309a7b8bb5ceec7e0d22bdabb581f7d15a14  models/cars/camoscio/build/003-people.py
+in   99a719748dbf951fdbceedf3ed0cd2c275bcdee1538a7d3f6584dcb37f8b4ba1  models/cars/camoscio/build/003-people.py
 in   97c532924a08bbda0a94eb12c7d7906ec57d9b0339036e9942493b8981425b5a  models/cars/camoscio/build/offroad-wheels.py
 in   54716310f66007cf0ade782900f9d969755d8e45bc0e5f8707a2f6629a03bc04  models/cars/camoscio/build/trim.py
 in   6c4c392200b2bc9fef048acb6ffb9770b578dd4e3ded126f351381eb1e2c22d6  models/cars/camoscio/start.glb
 in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
-in   b51497cb6bf29540619786b38d6c85259effa2592f62043e81376837b99b6f89  models/shared/game.py
+in   73ff0f1a1f70b72a79760da1bc8bea1ae4cec9c179670a6b6894e840421bd68a  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  d129e366b0cd3368816d6bf6f3e1ee0252cf59a44eae5f0f568b8238f192d5a5  assets/models/cars/camoscio.glb
+out  905cd8c1d7c20a7c4d16eeedd1c9ec3327d114a82eb54f47cdb5fb9e692ba9f7  assets/models/cars/camoscio.glb

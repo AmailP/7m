@@ -348,8 +348,9 @@ impl Layout {
         static LOT: std::sync::OnceLock<(Layout, Vec<crate::training::Area>)> =
             std::sync::OnceLock::new();
         let (layout, areas) = LOT.get_or_init(|| {
-            crate::lot_record::read(crate::lot_record::of_today())
-                .unwrap_or_else(|e| panic!("the lot's record: {e}"))
+            let (l, areas) = crate::lot_record::read(crate::lot_record::of_today())
+                .unwrap_or_else(|e| panic!("the lot's record: {e}"));
+            (l.with_challenges(), areas)
         });
         Layout {
             lot_areas: areas.clone(),
@@ -636,12 +637,8 @@ impl Layout {
                 kind: ObstacleKind::Pole,
             });
         }
-        // The challenges' cones after the lot's: their courses' own, in the table's order
-        // (`challenges`; `courses::courses` gives each its offset in this list).
+        // (The challenges' cones come after the lot's, from their files: `with_challenges`.)
         l.lot_cones = l.cones.len();
-        for course in crate::courses::courses(l.lot_cones) {
-            l.cones.extend(course.cones.iter().copied());
-        }
         let yard = crate::test_yard::TestYard::shared();
         for &(c, yaw) in &yard.parked {
             // As the lot's: kind and colour from `lot_vehicle`, the tail on the box's
@@ -686,10 +683,22 @@ impl Layout {
             .into_iter()
             .filter_map(|n| area.start(n).map(|(p, yaw)| (n.to_string(), p, yaw)))
             .collect();
-        for (_, ch) in crate::challenges::Place::lot() {
-            l.starts.extend((ch.starts)());
-        }
         l
+    }
+
+    /// The lot with its challenges' cones and named starts added from their files
+    /// (`challenge_file::lot`): the cones after the lot's own, the starts after the training
+    /// area's, each challenge's in the table's order (`challenges`; `courses::courses` gives
+    /// each course its cones' offset in this list). The lot's record holds the lot's own
+    /// only.
+    pub(crate) fn with_challenges(mut self) -> Layout {
+        for course in crate::courses::courses(self.lot_cones) {
+            self.cones.extend(course.cones.iter().copied());
+        }
+        for (_, ch) in crate::challenges::Place::lot() {
+            self.starts.extend((ch.starts)());
+        }
+        self
     }
 
     fn add_island(&mut self, c: [f64; 2], half: [f64; 2], h: f64) {

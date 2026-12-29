@@ -351,7 +351,7 @@ mod tests {
             assert!(!e.on_earth(), "{} on the lot", e.id);
             let sb = course.start_box;
             let mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
-            let (side, turn) = (ch.board)(sb);
+            let (side, turn) = (ch.board)();
             let (p, fly) = crate::world::flag_choices(mid, [side, sb[3]], turn)[0];
             let m = e.marks(None).expect("lot marks");
             let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
