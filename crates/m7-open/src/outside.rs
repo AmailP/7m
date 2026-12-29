@@ -8,7 +8,7 @@ use m7_cells::object::{index_of, INDEX, LEVEL};
 use m7_cells::s2cell::{latlon_of_xyz, Cell};
 use m7_cells::s2frame::S2Frame;
 use m7_inputs::{sha256, Form, Inputs, LIST};
-use m7_open_format::{frame_of, Area, Far, Ground, House, Kind, List, Nodes, Object, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE};
+use m7_open_format::{frame_of, Area, Far, Ground, House, Kind, List, Nodes, Object, Platform, FAR_LEVEL, FAR_NODE, LICENCE, NODE, NONE, POSTS};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -147,7 +147,7 @@ fn described(all: &[File]) -> String {
     for (p, _, s) in all {
         by.entry(s.name).or_insert((*s, Default::default())).1.insert(p.rsplit_once('/').unwrap().0);
     }
-    let role = |f: &str| ["ground", "surface", "outlines"].into_iter().find(|r| f.ends_with(&format!("/{r}"))).unwrap_or("coarse");
+    let role = |f: &str| ["ground", "surface", "outlines", "surveyed"].into_iter().find(|r| f.ends_with(&format!("/{r}"))).unwrap_or("coarse");
     by.values().map(|(s, folders)| s.described(&folders.iter().map(|f| (role(f), *f)).collect::<Vec<_>>(), s.says)).collect()
 }
 
@@ -475,7 +475,12 @@ fn the_reviewed_list_is_of_the_sources_described() {
     // No folder is described that the list has no file of.
     assert!(own.iter().flat_map(|s| &s.folders).all(|f| used.contains(f.path.as_str())));
     // Heights and outlines and nothing else, whatever source is added, under licences that ask for the credit.
-    assert!(TAKES.roles.iter().all(|r| r.1 == if r.0 == "outlines" { Form::Outlines } else { Form::HeightTiff }));
+    let form = |role| match role {
+        "outlines" => Form::Outlines,
+        "surveyed" => Form::Shapes,
+        _ => Form::HeightTiff,
+    };
+    assert!(TAKES.roles.iter().all(|r| r.1 == form(r.0)));
     assert_eq!(TAKES.licences, ["CC BY 4.0", "Copernicus DEM licence"]);
 }
 
@@ -764,7 +769,7 @@ fn a_brick_names_the_sources_it_has() {
     let s = sources(&together(&[&a, &b]));
     let r = s.regions().unwrap();
     let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
-    let [one, two] = [&[&r[0]][..], &[&r[0], &r[1]]].map(|r| super::joined(r, c5).unwrap());
+    let [one, two] = [&[&r[0]][..], &[&r[0], &r[1]]].map(|r| super::joined(r, c5, &s.coarse(&[]).unwrap(), &s.1.surveyed).unwrap());
     let bits = |d: &crate::lidar::Dem| d.h.iter().map(|h| h.to_bits()).collect::<Vec<_>>();
     assert!(bits(&one.dtm) == bits(&two.dtm) && bits(&one.dsm) == bits(&two.dsm) && one.whose == two.whose);
     let (alone, both) = (made(&[&a]), made(&[&a, &b]));
@@ -1073,4 +1078,395 @@ fn outlines_that_are_not_understood_stop_the_bake() {
     assert!(of("# outlines, UTM zone 33\nT9\tanything\nH1\t1 2,3 x\n", DRAWN).contains("line 3: a corner"));
     assert!(of("# outlines, UTM zone 33\nH1\t1 2,3 NaN\n", DRAWN).contains("line 2: a corner"));
     assert!(of("# outlines, UTM zone 33\n", Made { says: &[], ..DRAWN }).contains("does not say which codes"));
+}
+
+/// A surveyed map: contours, a spot height, a road, a bridge and a house, by codes of its own.
+const SURVEYED: Made = Made {
+    name: "A surveyed map",
+    licence: "CC BY 4.0",
+    says: &[SEA, ("system", "25832"), ("nodata", "0"), ("codes_in", "code"), ("contours", "H1 H2"), ("spots", "S"), ("built", "R W"), ("streams", "T"), ("houses", "B"), ("bridges", "D")],
+};
+
+/// The files of shapes (their code, and corners from the corner of the slope's window), each of one kind.
+fn map(region: &str, all: &[(i32, &str, Vec<[f64; 3]>)]) -> Vec<File> {
+    let [e0, n0] = corner();
+    let mut out = Vec::new();
+    for kind in [11, 13, 15] {
+        let mine: Vec<_> = all.iter().filter(|s| s.0 == kind).collect();
+        let at: Vec<Vec<[f64; 3]>> = mine.iter().map(|s| s.2.iter().map(|p| [e0 + p[0], n0 + p[1], p[2]]).collect()).collect();
+        if !mine.is_empty() {
+            out.push((format!("{region}/surveyed/{kind}.shp"), crate::shapes::tests::shp(kind, &at), SURVEYED));
+            out.push((format!("{region}/surveyed/{kind}.dbf"), crate::shapes::tests::dbf(&mine.iter().map(|s| s.1).collect::<Vec<_>>()), SURVEYED));
+        }
+    }
+    out
+}
+
+/// A coarse model that lies 10 m over the slope (within what land can be, far from it).
+fn slope_tile() -> File {
+    slope_tile_of(1080)
+}
+
+/// The same, as many posts wide.
+fn slope_tile_of(wide: usize) -> File {
+    let (px, m, c) = (1.0 / 3600.0, wide, corner());
+    let at = |n: usize| geo::latlon_to_utm(38.2 - (n / m) as f64 * px, 13.9 + (n % m) as f64 * px, OFF_ZONE);
+    let h: Vec<f32> = (0..m * 1080).map(at).map(|u| (slope(u[0] - c[0], u[1] - c[1]) + 10.0).clamp(-400.0, 8000.0) as f32).collect();
+    ("far/a.tif".into(), geotiff(m, 1080, &h, [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px], 4326), COARSE)
+}
+
+/// Contours at every metre of the slope moved by `plus`, straight from its west edge to `long` east of it.
+fn contours(long: f64, up: [i32; 2], plus: f64) -> Vec<(i32, &'static str, Vec<[f64; 3]>)> {
+    let line = |h: i32| {
+        // (80 + 0.05 e - 0.03 n + plus = h)
+        let n = |e: f64| (80.0 + 0.05 * e + plus - h as f64) / 0.03;
+        (13, if h % 50 == 0 { "H2" } else { "H1" }, (0..=20).map(|k| long * k as f64 / 20.0).map(|e| [e, n(e), h as f64]).collect())
+    };
+    (up[0]..=up[1]).map(line).collect()
+}
+
+/// The bake of these files, with these rules, if any.
+fn with(all: &[File], rules: &str) -> Result<super::Compiled, String> {
+    let mut s = sources(all);
+    s.1 = crate::rules::Rules::of(&format!("(drawn_from: \"a test\", areas: [], platforms: [], {rules})"))?;
+    super::compile(&s, &[])
+}
+
+/// The height of every node of a bake, by its frame and number.
+fn nodes_of(o: &[Object]) -> BTreeMap<(Cell, i64, i64), f64> {
+    let mut out = BTreeMap::new();
+    for (c, g) in ground(o) {
+        for (n, h) in g.nodes.v.iter().enumerate().filter(|(_, h)| **h != NONE) {
+            out.insert((c.parent(FRAME_LEVEL), g.nodes.i0 + (n % g.nodes.ni) as i64, g.nodes.k0 + (n / g.nodes.ni) as i64), *h as f64 / 100.0);
+        }
+    }
+    out
+}
+
+/// Where a node lies from the window's corner [m].
+fn from_corner(n: &(Cell, i64, i64)) -> [f64; 2] {
+    let ll = geo::Tangent::of_cell(n.0).local_to_latlon(n.1 as f64 * NODE, n.2 as f64 * NODE);
+    let (u, c) = (geo::latlon_to_utm(ll[0], ll[1], OFF_ZONE), corner());
+    [u[0] - c[0], u[1] - c[1]]
+}
+
+#[test]
+fn a_map_makes_ground_on_its_contours() {
+    // (all of the move, so that the ground is the map's own slope; the coarse model lies elsewhere)
+    let all: Vec<File> = map("m", &contours(900.0, [70, 90], 0.0)).into_iter().chain([coarse_tile()]).collect();
+    let made = with(&all, "surveyed: (open_share: 1.0)").unwrap().objects;
+    let mut many = 0;
+    for (n, h) in nodes_of(&made) {
+        let [e, m] = from_corner(&n);
+        if (20.0..880.0).contains(&e) && (71.0..89.0).contains(&slope(e, m)) {
+            assert!((h - slope(e, m)).abs() < 0.6, "{h} for {} at {e} {m}", slope(e, m));
+            many += 1;
+        }
+    }
+    assert!(many > 100_000, "{many}");
+    // Both that it is made of are named, by each brick and by the licence.
+    assert!(ground(&made).iter().all(|(_, g)| g.from == [COARSE.name, SURVEYED.name] && g.tops.is_empty()));
+    let out = folder("map");
+    write(&sources(&all), &[], &out).unwrap();
+    let text = std::fs::read_to_string(out.join("open/LICENCE.txt")).unwrap();
+    assert!(text.contains(SURVEYED.name) && text.contains("do not incur"), "{text}");
+}
+
+/// On ground made from a map nothing says how high a house is: its outline is there without a height, and a map that
+/// gives both the ground and the outlines is named once.
+#[test]
+fn a_house_on_made_ground_is_there_without_a_height() {
+    let both = Made { says: Box::leak([SURVEYED.says, DRAWN.says].concat().into_boxed_slice()), ..SURVEYED };
+    // (on the slope at 82 m, among the contours; the outlines lie in the map's own region)
+    let mut drawn = outlines(&[("H1", [400.0, 600.0, 412.0, 610.0])]);
+    drawn.0 = "m/outlines/a.txt".into();
+    let mut all: Vec<File> = map("m", &contours(900.0, [70, 90], 0.0)).into_iter().chain([drawn]).collect();
+    all.iter_mut().for_each(|f| f.2 = both);
+    all.push(coarse_tile());
+    let made = with(&all, "surveyed: (open_share: 1.0)").unwrap();
+    assert_eq!(made.houses, [1, 0]);
+    let g = ground(&made.objects);
+    assert_eq!(g.iter().flat_map(|(_, g)| &g.houses).map(|h| h.up).collect::<Vec<_>>(), [0]);
+    assert!(g.iter().all(|(_, g)| g.from == [COARSE.name, both.name]), "{:?}", g.iter().map(|(_, g)| &g.from).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_slip_and_a_bridge_are_left_out_and_away_from_the_map_there_is_no_ground() {
+    let road = |code, n: f64, h: &dyn Fn(f64) -> f64| (13, code, (0..=9).map(|k| 100.0 * k as f64).map(|e| [e, n, h(e)]).collect::<Vec<_>>());
+    let good = contours(900.0, [70, 110], 0.0);
+    // A road 40 m up, a spot of 0 (no height), a spot on a bridge that is 5 m up.
+    let slips = [road("R", 100.0, &|e| slope(e, 100.0) + 40.0), (11, "S", vec![[500.0, 300.0, 0.0]]), (11, "S", vec![[300.0, 300.0, slope(300.0, 300.0) + 5.0]]), road("D", 300.0, &|_| 0.0)];
+    let bake = |more: &[(i32, &'static str, Vec<[f64; 3]>)], rules: &str| {
+        let all: Vec<File> = map("m", &[&good[..], more].concat()).into_iter().chain([slope_tile()]).collect();
+        nodes_of(&with(&all, rules).unwrap().objects)
+    };
+    let all = "surveyed: (open_share: 1.0)";
+    let (bare, slipped) = (bake(&[], all), bake(&slips, all));
+    assert!(bare == slipped);
+    // Let in by the rules, they move the ground.
+    let let_in = bake(&slips, "surveyed: (open_share: 1.0, wrong_m: 900.0, bridge_m: 0.0)");
+    assert!(let_in.iter().any(|(n, h)| bare.get(n).is_some_and(|b| h - b > 30.0)));
+    // Past 90 m of the last contour there is none, and the rule moves that line.
+    let far = |all: &BTreeMap<(Cell, i64, i64), f64>| all.keys().map(from_corner).map(|p| -p[0]).fold(0.0, f64::max);
+    assert!((86.0..92.0).contains(&far(&bare)), "{}", far(&bare));
+    assert!((46.0..52.0).contains(&far(&bake(&[], "surveyed: (gone_m: 50.0)"))));
+    // Off what was built half the move, on it the whole.
+    let half = bake(&[], "surveyed: ()");
+    let built = bake(&[road("R", 200.0, &|e| slope(e, 200.0))], "surveyed: ()");
+    let on = |all: &BTreeMap<_, f64>, e: f64, m: f64| all.iter().map(|(n, h)| (from_corner(n), h)).min_by(|a, b| (a.0[0] - e).hypot(a.0[1] - m).total_cmp(&(b.0[0] - e).hypot(b.0[1] - m))).map(|b| *b.1).unwrap();
+    let (whole, half, near) = (on(&bare, 450.0, 200.0), on(&half, 450.0, 200.0), on(&built, 450.0, 200.0));
+    assert!((near - whole).abs() < 0.3 && (4.0..6.0).contains(&(half - whole)), "{whole} {half} {near}");
+}
+
+#[test]
+fn measured_ground_keeps_every_bit_beside_a_map() {
+    let lidar = scene(600, 0.0, 0.0);
+    let mut before = together(&[&lidar]);
+    *before.last_mut().unwrap() = slope_tile();
+    // The map lies 3 m over the lidar and goes on past it, named first or last.
+    let survey = map("m", &contours(1400.0, [60, 150], 3.0));
+    let (last, first) = ([before.clone(), survey.clone()].concat(), [survey, before.clone()].concat());
+    let (a, b) = (super::compile(&sources(&before), &[]).unwrap().objects, super::compile(&sources(&last), &[]).unwrap().objects);
+    assert_eq!(b.iter().map(|o| o.to_bytes()).collect::<Vec<_>>(), super::compile(&sources(&first), &[]).unwrap().objects.iter().map(|o| o.to_bytes()).collect::<Vec<_>>());
+    let (was, is) = (nodes_of(&a), nodes_of(&b));
+    assert!(was.iter().all(|(n, h)| is[n] == *h) && is.len() > was.len() + 50_000, "{} {}", was.len(), is.len());
+    let (was_g, is_g): (BTreeMap<_, _>, BTreeMap<_, _>) = (ground(&a).into_iter().collect(), ground(&b).into_iter().collect());
+    for (c, g) in &was_g {
+        let h = &is_g[c];
+        assert_eq!((&g.tops, &g.stands, &g.flat), (&h.tops, &h.stands, &h.flat));
+        assert!(g.steps.iter().all(|s| h.steps.contains(s)));
+    }
+    // At its edge the made ground meets it: the 3 m are gone there, and back past 60 m.
+    let (mut at_edge, mut past) = (Vec::new(), Vec::new());
+    for (n, h) in is.iter().filter(|(n, _)| !was.contains_key(n)) {
+        let [e, m] = from_corner(n);
+        if (100.0..500.0).contains(&m) {
+            let over = h - slope(e, m);
+            match e {
+                600.0..603.0 => at_edge.push(over.abs()),
+                665.0..700.0 => past.push(over.abs()),
+                _ => {}
+            }
+        }
+    }
+    let worst = at_edge.iter().fold(0.0, |a: f64, b| a.max(*b));
+    assert!(at_edge.len() > 100 && worst < 0.5, "{} {worst}", at_edge.len());
+    assert!(past.len() > 1000 && past.iter().sum::<f64>() / past.len() as f64 > 1.0);
+}
+
+#[test]
+fn a_brick_the_made_ground_does_not_reach_is_as_without_the_map() {
+    // (two lidars 9 km apart, a map beside the first)
+    let far = scene(600, 9000.0, 0.0);
+    let before = together(&[&scene(600, 0.0, 0.0), &far]);
+    let after = [before.clone(), map("m", &contours(1400.0, [60, 150], 3.0))].concat();
+    let of = |all: &[File]| super::compile(&sources(all), &[]).unwrap().objects.into_iter().map(|o| ((o.cell, o.kind), o.to_bytes())).collect::<BTreeMap<_, _>>();
+    let (a, b) = (of(&before), of(&after));
+    let same = a.iter().filter(|(k, o)| b[*k] == **o).map(|(k, _)| k.0).collect::<std::collections::BTreeSet<_>>();
+    let reached: Vec<Cell> = ground(&super::compile(&sources(&after), &[]).unwrap().objects).into_iter().filter(|(_, g)| g.from.iter().any(|n| n == SURVEYED.name)).map(|g| g.0).collect();
+    assert!(!reached.is_empty());
+    for (c, _) in ground(&super::compile(&sources(&before), &[]).unwrap().objects) {
+        assert_eq!(same.contains(&c), !reached.contains(&c), "{c:?}");
+    }
+    // And every brick asked for alone is the one of the whole.
+    for c in reached {
+        let one = super::compile(&sources(&after), &[c]).unwrap().objects;
+        assert!(one.iter().filter(|o| o.cell == c).all(|o| b[&(c, o.kind)] == o.to_bytes()));
+    }
+}
+
+#[test]
+fn no_ground_is_made_on_the_coarse_models_sea() {
+    // A coarse model that lies at 0 but for the posts north of a line through the map.
+    let sea = |row: usize| if row < 620 { 10.0 } else { 0.0 };
+    let h: Vec<f32> = (0..1080 * 1080).map(|n| sea(n / 1080)).collect();
+    let px = 1.0 / 3600.0;
+    let flat: File = ("far/a.tif".into(), geotiff(1080, 1080, &h, [px, px], [13.9 - 0.5 * px, 38.2 + 0.5 * px], 4326), COARSE);
+    let all: Vec<File> = map("m", &contours(900.0, [70, 90], 0.0)).into_iter().chain([flat]).collect();
+    let line = 38.2 - 620.0 * px;
+    let made = nodes_of(&with(&all, "surveyed: (open_share: 1.0)").unwrap().objects);
+    assert!(made.len() > 10_000);
+    for n in made.keys() {
+        assert!(geo::Tangent::of_cell(n.0).local_to_latlon(n.1 as f64 * NODE, n.2 as f64 * NODE)[0] >= line - 1e-9);
+    }
+}
+
+#[test]
+fn a_map_that_does_not_say_what_it_is_stops_the_bake() {
+    let all: Vec<File> = map("m", &contours(900.0, [70, 90], 0.0)).into_iter().chain([coarse_tile()]).collect();
+    let good = described(&all);
+    let bake = |all: &[File], text: &str| super::compile(&described_as(all, text), &[]).err().unwrap_or_default();
+    assert_eq!(bake(&all, &good), "");
+    for (was, is, what) in [
+        ("(\"system\", \"25832\"), ", "", "does not say system"),
+        ("(\"nodata\", \"0\"), ", "", "does not say nodata"),
+        ("(\"codes_in\", \"code\"), ", "", "does not say codes_in"),
+        ("\"code\"", "\"kind\"", "no field 'kind'"),
+        ("(\"contours\", \"H1 H2\"), ", "", "which codes are contours"),
+        ("H1 H2", "X", "no contour with a height"),
+        ("\"S\"", "\"S H1\"", "code H1 is said to be two things"),
+        ("metres above the sea", "feet above the sea", "feet above the sea"),
+        ("(\"nodata\", \"0\")", "(\"nodata\", \"0\"), (\"scale\", \"0.1\")", "scale: a surveyed map's heights are taken as they are"),
+    ] {
+        // (the map's own words alone: the coarse model says some of them too)
+        let (a, b) = good.split_at(good.find(SURVEYED.name).unwrap() - 8);
+        assert!(b.contains(was), "{was}");
+        let e = bake(&all, &format!("{a}{}", b.replace(was, is)));
+        assert!(e.contains(what), "{what}: {e}");
+    }
+    let without = |end: &str| all.iter().filter(|f| !f.0.ends_with(end)).cloned().collect::<Vec<_>>();
+    assert!(bake(&without(".dbf"), &good).contains("no table (m/surveyed/13.dbf)"));
+    assert!(bake(&without(".shp"), &good).contains("neither shapes"));
+    // A height no land has is one the description leaves out, or one in another unit; of a house none is read.
+    let with_one = |s: (i32, &'static str, Vec<[f64; 3]>)| [map("m", &[&contours(900.0, [70, 90], 0.0)[..], &[s]].concat()), vec![coarse_tile()]].concat();
+    let e = bake(&with_one((11, "S", vec![[450.0, 300.0, -9999.0]])), &good);
+    assert!(e.contains("m/surveyed/11.shp") && e.contains("-9999"), "{e}");
+    assert_eq!(bake(&with_one((11, "B", vec![[450.0, 300.0, -9999.0]])), &good), "");
+    // A corner in a wrong place: the file is named.
+    let track = (15, "R", vec![[450.0, 300.0, 90.0], [460.0, 300.0, 90.0], [460.0, 310.0, 90.0], [450.0, 300.0, 90.0]]);
+    let off = [&contours(900.0, [70, 90], 0.0)[..], &[track, (11, "S", vec![[450_000.0, 300.0, 90.0]])]].concat();
+    let e = bake(&[map("m", &off), vec![coarse_tile()]].concat(), &good);
+    assert!(e.contains("more than is in memory at once; m/surveyed/11.shp lies farthest"), "{e}");
+    // A region is a lidar's or a map's.
+    let both: Vec<File> = [together(&[&scene(100, 0.0, 0.0)]), map("r0", &contours(900.0, [70, 90], 0.0))].concat();
+    assert!(bake(&both, &described(&both)).contains("a region of its own"));
+}
+
+/// The most that two nodes side by side differ [m], among those these hold for (from the corner).
+fn rough(all: &BTreeMap<(Cell, i64, i64), f64>, of: impl Fn([f64; 2]) -> bool) -> f64 {
+    let mine = all.iter().filter(|(n, _)| of(from_corner(n)));
+    mine.flat_map(|(n, h)| [(1, 0), (0, 1)].map(|d| all.get(&(n.0, n.1 + d.0, n.2 + d.1)).map_or(0.0, |o| (o - h).abs()))).fold(0.0, f64::max)
+}
+
+const ANOTHER: Made = Made { name: "Another map", ..SURVEYED };
+
+/// The files of a map as another's.
+fn another(files: Vec<File>) -> Vec<File> {
+    files.into_iter().map(|f| (f.0, f.1, ANOTHER)).collect()
+}
+
+#[test]
+fn maps_that_meet_make_one_ground_in_any_order() {
+    // One map cut into two at 500 m, and the whole.
+    let part = |a: f64, b: f64| {
+        let line = |(k, c, p): (i32, &'static str, Vec<[f64; 3]>)| {
+            let on = |q: &[f64; 3]| [a + q[0] * (b - a) / 1000.0, 0.0, q[2]];
+            (k, c, p.iter().map(on).map(|q| [q[0], (80.0 + 0.05 * q[0] - q[2]) / 0.03, q[2]]).collect())
+        };
+        contours(1000.0, [70, 110], 0.0).into_iter().map(line).collect::<Vec<_>>()
+    };
+    let bake = |all: Vec<File>| super::compile(&sources(&all), &[]).unwrap().objects;
+    let (west, east) = (map("a", &part(0.0, 500.0)), map("b", &part(500.0, 1000.0)));
+    let one = nodes_of(&bake([map("a", &part(0.0, 1000.0)), vec![slope_tile()]].concat()));
+    let two = bake([west.clone(), another(east.clone()), vec![slope_tile()]].concat());
+    let swapped = bake([another(east), west, vec![slope_tile()]].concat());
+    assert!(two.iter().map(|o| o.to_bytes()).eq(swapped.iter().map(|o| o.to_bytes())));
+    assert!(ground(&two).iter().all(|(_, g)| g.from.iter().any(|n| n == ANOTHER.name) && g.from.iter().any(|n| n == SURVEYED.name)));
+    let two = nodes_of(&two);
+    assert!(rough(&two, |p| (100.0..900.0).contains(&p[0]) && (100.0..500.0).contains(&p[1])) < 0.3);
+    let off = one.iter().filter_map(|(n, h)| Some((h - two.get(n)?).abs())).fold(0.0, f64::max);
+    // (the places its heights are read at along a line are others where the line is cut)
+    assert!(one.len().abs_diff(two.len()) < 100 && off < 0.2, "{} {} {off}", one.len(), two.len());
+}
+
+#[test]
+fn a_wall_of_a_map_is_a_step_and_names_what_it_is_of() {
+    // Two lines 2 m apart, one 2.5 m under the other, along the slope.
+    let wall = [0.0, 2.0].map(|d| (13, "W", (0..=40).map(|k| 200.0 + 10.0 * k as f64).map(|e| [e, 300.0 + d, slope(e, 300.0) + 1.25 * d]).collect::<Vec<_>>()));
+    let all = [&contours(900.0, [70, 110], 0.0)[..], &wall].concat();
+    let steps = |all: &[File]| ground(&super::compile(&sources(all), &[]).unwrap().objects).iter().map(|(_, g)| g.steps.len()).sum::<usize>();
+    let files = [map("m", &all), vec![slope_tile()]].concat();
+    assert!(steps(&files) > 0);
+    assert_eq!(steps(&[map("m", &contours(900.0, [70, 110], 0.0)), vec![slope_tile()]].concat()), 0);
+    let s = sources(&files);
+    let r = s.regions().unwrap();
+    let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
+    let m = super::joined(&[&r[0]], c5, &s.coarse(&[&r[0]]).unwrap(), &s.1.surveyed).unwrap();
+    let g = &m.made[0];
+    let found = crate::steps::steps(&g.dem, (m.i0 + g.i as i64, m.k0 + g.k as i64));
+    assert!(!found.is_empty() && found.iter().all(|s| m.of_step(s, Some(0)) == 0b11 && m.of_step(s, None) == 0));
+}
+
+#[test]
+fn between_two_lidars_the_made_ground_goes_from_the_one_to_the_other() {
+    // They lie 100 m apart, the second 5 m higher and of another source.
+    let (a, b) = (scene(600, 0.0, 0.0), scene(600, 700.0, 5.0));
+    let mut all = together(&[&a, &b]);
+    let theirs = if a[0].2 == OWN { COPIED } else { OWN };
+    all.iter_mut().filter(|f| f.0.starts_with("r1/")).for_each(|f| f.2 = Made { says: a[0].2.says, ..theirs });
+    *all.last_mut().unwrap() = slope_tile();
+    all.extend(map("m", &contours(1400.0, [60, 150], 0.0)));
+    let s = sources(&all);
+    let made = nodes_of(&super::compile(&s, &[]).unwrap().objects);
+    let gap = |p: [f64; 2]| (598.0..702.0).contains(&p[0]) && (100.0..500.0).contains(&p[1]);
+    let worst = rough(&made, gap);
+    assert!(made.keys().filter(|n| gap(from_corner(n))).count() > 9000 && worst < 0.6, "{worst}");
+    // Both are named for it, the map and the coarse model too; far from both lidars they are not.
+    let r = s.regions().unwrap();
+    let regions: Vec<&Region> = r.iter().collect();
+    let c5 = Cell::of_latlon(38.03, 14.13, geo::FRAME_LEVEL);
+    let m = super::joined(&regions, c5, &s.coarse(&regions).unwrap(), &s.1.surveyed).unwrap();
+    let at = |e: f64, n: f64| {
+        let ll = geo::utm_to_latlon(corner()[0] + e, corner()[1] + n, OFF_ZONE);
+        let p = geo::Tangent::of_cell(c5).latlon_to_local(ll[0], ll[1]);
+        s.names(m.from(m.at((p[0] / NODE).round() as i64, (p[1] / NODE).round() as i64).unwrap()))
+    };
+    assert_eq!(at(650.0, 300.0).len(), 4, "{:?}", at(650.0, 300.0));
+    assert_eq!(at(650.0, 900.0), [COARSE.name, SURVEYED.name]);
+    // No post of the coarse model stands where ground was made.
+    let g = ground(&super::compile(&s, &[]).unwrap().objects);
+    let filled = |all: &[(Cell, Ground)]| {
+        let posts = all.iter().flat_map(|(_, g)| g.posts.v.iter().enumerate().filter(|(_, h)| **h != NONE).map(|(n, _)| (g.posts.i0 + (n % g.posts.ni) as i64, g.posts.k0 + (n / g.posts.ni) as i64)));
+        let place = posts.map(|(i, k)| geo::latlon_to_utm(-k as f64 / POSTS, i as f64 / POSTS, OFF_ZONE));
+        place.filter(|u| (610.0..690.0).contains(&(u[0] - corner()[0])) && (150.0..450.0).contains(&(u[1] - corner()[1]))).count()
+    };
+    let without: Vec<File> = all.iter().filter(|f| !f.0.starts_with("m/")).cloned().collect();
+    assert_eq!(filled(&g), 0);
+    assert!(filled(&ground(&super::compile(&sources(&without), &[]).unwrap().objects)) > 0);
+}
+
+#[test]
+fn a_house_and_a_deck_count_as_far_as_they_reach() {
+    let square = |code, e: f64, n: f64, by: f64| (15, code, [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]].map(|p| [e + (p[0] - 0.5) * by, n + (p[1] - 0.5) * by, 0.0]).to_vec());
+    let good = contours(900.0, [70, 110], 0.0);
+    let bake = |more: &[(i32, &'static str, Vec<[f64; 3]>)]| nodes_of(&super::compile(&sources(&[map("m", &[&good[..], more].concat()), vec![slope_tile()]].concat()), &[]).unwrap().objects);
+    let over = |all: &BTreeMap<(Cell, i64, i64), f64>, e: f64, n: f64| all.iter().map(|(k, h)| (from_corner(k), h)).filter(|(p, _)| (p[0] - e).hypot(p[1] - n) < 3.0).map(|(p, h)| h - slope(p[0], p[1])).fold(0.0, f64::max);
+    // On open ground half of the 10 m stay, in the middle of a house 300 m wide none.
+    let (open, house) = (bake(&[]), bake(&[square("B", 450.0, 300.0, 300.0)]));
+    assert!((4.0..6.0).contains(&over(&open, 450.0, 300.0)) && over(&house, 450.0, 300.0) < 0.5);
+    // A stream 8 m up moves the ground as open ground is moved.
+    let stream = (13, "T", (0..=20).map(|k| 350.0 + 10.0 * k as f64).map(|e| [e, 300.0, slope(e, 300.0) + 8.0]).collect::<Vec<_>>());
+    assert!((8.0..9.5).contains(&over(&bake(&[stream]), 450.0, 300.0)));
+    // A road 8 m up, down the middle of a deck 40 m wide.
+    let road = (13, "R", (0..=4).map(|k| 440.0 + 5.0 * k as f64).map(|e| [e, 300.0, slope(e, 300.0) + 8.0]).collect::<Vec<_>>());
+    assert!(over(&bake(std::slice::from_ref(&road)), 450.0, 300.0) > 6.0);
+    assert!(over(&bake(&[road, square("D", 450.0, 300.0, 40.0)]), 450.0, 300.0) < 6.0);
+}
+
+/// A code of the description that no shape has is named, by one map's files or another's.
+#[test]
+fn a_code_that_no_shape_has_is_named() {
+    let road = (13, "R", vec![[100.0, 300.0, slope(100.0, 300.0)], [200.0, 300.0, slope(200.0, 300.0)]]);
+    let good = contours(900.0, [70, 90], 0.0);
+    let unused = |all: Vec<File>| super::compile(&sources(&[all, vec![slope_tile()]].concat()), &[]).unwrap().unused;
+    let of = |codes: &[&str]| codes.iter().map(|c| format!("'{}': no shape has the code {c}", SURVEYED.name)).collect::<Vec<_>>();
+    assert_eq!(unused(map("m", &good)), of(&["H2 (contours)", "S (spots)", "R (built)", "W (built)", "T (streams)", "B (houses)", "D (bridges)"]));
+    // (H2 is every 50th metre's; two regions of one source are asked together)
+    let east = contours(900.0, [91, 105], 0.0).into_iter().map(|(k, c, p)| (k, c, p.iter().map(|q| [q[0] + 950.0, q[1], q[2]]).collect())).collect::<Vec<_>>();
+    assert_eq!(unused([map("m", &[&good[..], &[road]].concat()), map("n", &east)].concat()), of(&["S (spots)", "W (built)", "T (streams)", "B (houses)", "D (bridges)"]));
+}
+
+#[test]
+fn a_corner_far_off_costs_nothing_and_a_map_without_the_coarse_model_is_refused() {
+    let good = contours(900.0, [70, 90], 0.0);
+    let far = (13, "B", vec![[450.0, 300.0, 0.0], [9.0e6, 300.0, 0.0], [450.0, 350.0, 0.0]]);
+    let all = [map("m", &[&good[..], &[far]].concat()), vec![slope_tile()]].concat();
+    assert!(!super::compile(&sources(&all), &[]).unwrap().objects.is_empty());
+    let e = super::compile(&sources(&map("m", &good)), &[]).err().unwrap();
+    assert!(e.contains("m: a surveyed map, and no land of the coarse model"), "{e}");
+    // Beside one that has it too: a coarse tile that ends within the first map, 700 m in.
+    let east = good.iter().map(|(k, c, p)| (*k, *c, p.iter().map(|q| [q[0] + 950.0, q[1], q[2]]).collect())).collect::<Vec<_>>();
+    let all = [map("a", &good), another(map("b", &east)), vec![slope_tile_of(858)]].concat();
+    let e = super::compile(&sources(&all), &[]).err().unwrap();
+    assert!(e.starts_with("b: a surveyed map, and no land"), "{e}");
 }

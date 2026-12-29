@@ -6,6 +6,7 @@ use crate::geo::{latlon_to_utm, utm_to_latlon, Tangent};
 use crate::heights::{zone_of, Tile};
 use crate::mosaic::Mosaic;
 use crate::nodes::{each, Grid, Sums, BAND, MOST};
+use crate::survey::Survey;
 use m7_inputs::{Entry, Inputs, Source};
 use m7_open_format::NODE;
 
@@ -40,6 +41,8 @@ pub struct Region<'a> {
     copies: Option<f64>,
     /// The file that lies farthest from the others.
     last: &'a str,
+    /// What a surveyed map says of its ground, in place of the files above: such a region has no lidar.
+    pub survey: Option<Survey>,
     /// The UTM zone its middle lies in.
     pub zone: u32,
     /// The box round its terrain files [xmin, ymin, xmax, ymax], UTM, on whole even metres.
@@ -47,7 +50,7 @@ pub struct Region<'a> {
 }
 
 /// The box [x0, y0, x1, y1] round points.
-fn hull(all: impl IntoIterator<Item = [f64; 2]>) -> [f64; 4] {
+pub fn hull(all: impl IntoIterator<Item = [f64; 2]>) -> [f64; 4] {
     all.into_iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[0]), a[3].max(b[1])])
 }
 
@@ -55,6 +58,16 @@ fn hull(all: impl IntoIterator<Item = [f64; 2]>) -> [f64; 4] {
 fn middle(all: &[[f64; 2]]) -> [f64; 2] {
     let b = hull(all.iter().copied());
     [0.5 * (b[0] + b[2]), 0.5 * (b[1] + b[3])]
+}
+
+/// The UTM zone the middle of these latitudes and longitudes lies in, and the box round them there on
+/// whole nodes.
+fn placed(round: &[[f64; 2]]) -> (u32, [f64; 4]) {
+    let b = hull(round.iter().copied());
+    let zone = zone_of(0.5 * (b[1] + b[3]));
+    let [a, b, c, d] = hull(round.iter().map(|p| latlon_to_utm(p[0], p[1], zone))).map(|v| v / NODE);
+    // (a side that lies on a whole one but for the last digits is there)
+    (zone, [(a + 1e-6).floor(), (b + 1e-6).floor(), (c - 1e-6).ceil(), (d - 1e-6).ceil()].map(|v| v * NODE))
 }
 
 /// The spacing a source's description gives the grid its pixels are copies of [m]; the map that
@@ -68,17 +81,45 @@ fn copies(s: &Source) -> Result<Option<f64>, String> {
     size.map(Some).ok_or(format!("'{}': pixels that are copies of cells of {cell} m on {on}: this baker finds cells of {NODE} m or less on UTM", s.name))
 }
 
+/// The path of the file that lies farthest from the others of its region, by where each lies (latitudes and
+/// longitudes). One file with a wrong place would make the region's box as large as the earth: that is refused.
+fn farthest<'a>(name: &str, outlines: &[(&'a str, Vec<[f64; 2]>)]) -> Result<&'a str, String> {
+    let mut middles: Vec<[f64; 2]> = outlines.iter().map(|o| middle(&o.1)).collect();
+    let usual = [0, 1].map(|d| {
+        middles.sort_by(|a, b| a[d].total_cmp(&b[d]));
+        middles[middles.len() / 2][d]
+    });
+    let off = |o: &[[f64; 2]]| {
+        let m = middle(o);
+        (m[0] - usual[0]).hypot((m[1] - usual[1]) * usual[0].to_radians().cos())
+    };
+    let last = outlines.iter().max_by(|a, b| off(&a.1).total_cmp(&off(&b.1))).map_or("", |o| o.0);
+    let all = hull(outlines.iter().flat_map(|o| o.1.iter().copied()));
+    let sides = [(all[2] - all[0]) * 111_320.0, (all[3] - all[1]) * 111_320.0 * all[0].abs().min(all[2].abs()).to_radians().cos()];
+    if sides[0].max(sides[1]) > LONG || sides[0] * sides[1] > MOST as f64 * NODE * NODE {
+        return Err(format!("{name}: a grid of {:.0} km by {:.0} km, more than is in memory at once; {last} lies farthest from the others", sides[0] / 1000.0, sides[1] / 1000.0));
+    }
+    Ok(last)
+}
+
 impl<'a> Region<'a> {
     /// The region of this name; None where it has no lidar.
     pub fn of(inputs: &'a Inputs, name: &'a str) -> Result<Option<Region<'a>>, String> {
         let files = |role: &str| Files { inputs, entries: inputs.entries().iter().filter(|e| e.region() == name && e.role == role).collect() };
         let (ground, surface) = (files("ground"), files("surface"));
         let Some(first) = ground.entries.first() else {
+            let surveyed = files("surveyed");
+            if surface.entries.is_empty() && !surveyed.entries.is_empty() {
+                return Region::surveyed(name, surveyed).map(Some);
+            }
             return if surface.entries.is_empty() { Ok(None) } else { Err(format!("{name}: a surface model and no terrain model")) };
         };
         let source = &inputs.sources()[first.source];
         if let Some(e) = ground.entries.iter().chain(&surface.entries).find(|e| e.source != first.source) {
             return Err(format!("{}: a region is one lidar's, '{}' beside '{}'", e.path, inputs.sources()[e.source].name, source.name));
+        }
+        if let Some(e) = files("surveyed").entries.first() {
+            return Err(format!("{}: a surveyed map in a lidar's region: it is a region of its own", e.path));
         }
         let copies = copies(source)?;
         let mut outlines = Vec::new();
@@ -91,31 +132,39 @@ impl<'a> Region<'a> {
             }
             outlines.push((e, t.outline()));
         }
-        // One file with a wrong place would make the region's box as large as the earth.
-        let mut middles: Vec<[f64; 2]> = outlines.iter().map(|o| middle(&o.1)).collect();
-        let usual = [0, 1].map(|d| {
-            middles.sort_by(|a, b| a[d].total_cmp(&b[d]));
-            middles[middles.len() / 2][d]
-        });
-        let off = |o: &[[f64; 2]]| {
-            let m = middle(o);
-            (m[0] - usual[0]).hypot((m[1] - usual[1]) * usual[0].to_radians().cos())
-        };
-        let last = outlines.iter().max_by(|a, b| off(&a.1).total_cmp(&off(&b.1))).map_or("", |o| o.0.path.as_str());
-        let all = hull(outlines.iter().flat_map(|o| o.1.iter().copied()));
-        let sides = [(all[2] - all[0]) * 111_320.0, (all[3] - all[1]) * 111_320.0 * all[0].abs().min(all[2].abs()).to_radians().cos()];
-        if sides[0].max(sides[1]) > LONG || sides[0] * sides[1] > MOST as f64 * NODE * NODE {
-            return Err(format!("{name}: a grid of {:.0} km by {:.0} km, more than is in memory at once; {last} lies farthest from the others", sides[0] / 1000.0, sides[1] / 1000.0));
-        }
+        let last = farthest(name, &outlines.iter().map(|(e, o)| (e.path.as_str(), o.clone())).collect::<Vec<_>>())?;
         let round: Vec<[f64; 2]> = outlines.iter().filter(|o| o.0.role == "ground").flat_map(|o| o.1.iter().copied()).collect();
         // The zone its middle lies in: a wrong one stops the bake, no grid being found in it
         // (`Mosaic::lattice`).
-        let b = hull(round.iter().copied());
-        let zone = zone_of(0.5 * (b[1] + b[3]));
-        let [a, b, c, d] = hull(round.iter().map(|p| latlon_to_utm(p[0], p[1], zone))).map(|v| v / NODE);
-        // (a side that lies on a whole one but for the last digits is there)
-        let bbox = [(a + 1e-6).floor(), (b + 1e-6).floor(), (c - 1e-6).ceil(), (d - 1e-6).ceil()].map(|v| v * NODE);
-        Ok(Some(Region { name, last, source: first.source, ground, surface, copies, zone, bbox }))
+        let (zone, bbox) = placed(&round);
+        Ok(Some(Region { name, last, source: first.source, ground, surface, copies, survey: None, zone, bbox }))
+    }
+
+    /// The region of a surveyed map, of one source.
+    fn surveyed(name: &'a str, files: Files<'a>) -> Result<Region<'a>, String> {
+        let first = files.entries[0];
+        if let Some(e) = files.entries.iter().find(|e| e.source != first.source) {
+            return Err(format!("{}: a region is one map's, '{}' beside '{}'", e.path, files.inputs.sources()[e.source].name, files.inputs.sources()[first.source].name));
+        }
+        let (survey, boxes) = Survey::of(&files)?;
+        let outlines: Vec<_> = boxes.into_iter().map(|(path, b)| (path, vec![[b[0], b[1]], [b[2], b[3]]])).collect();
+        let last = farthest(name, &outlines)?;
+        let (zone, bbox) = placed(&survey.places());
+        let none = || Files { inputs: files.inputs, entries: Vec::new() };
+        Ok(Region { name, last, source: first.source, ground: none(), surface: none(), copies: None, survey: Some(survey), zone, bbox })
+    }
+
+    /// The box round the region in a frame.
+    pub fn bounds(&self, frame: &Tangent) -> [f64; 4] {
+        let b = self.bbox;
+        let sides = (0..=100).map(|n| n as f64 / 100.0).flat_map(|f| {
+            let (e, n) = (b[0] + (b[2] - b[0]) * f, b[1] + (b[3] - b[1]) * f);
+            [[e, b[1]], [e, b[3]], [b[0], n], [b[2], n]]
+        });
+        hull(sides.map(|u| {
+            let ll = utm_to_latlon(u[0], u[1], self.zone);
+            frame.latlon_to_local(ll[0], ll[1])
+        }))
     }
 
     /// The region's two models on the nodes of a frame, at whole multiples of [`NODE`] there: the
@@ -130,12 +179,7 @@ impl<'a> Region<'a> {
             let ll = utm_to_latlon(u[0], u[1], self.zone);
             frame.latlon_to_local(ll[0], ll[1])
         };
-        let b = self.bbox;
-        let sides = (0..=100).map(|n| n as f64 / 100.0).flat_map(|f| {
-            let (e, n) = (b[0] + (b[2] - b[0]) * f, b[1] + (b[3] - b[1]) * f);
-            [[e, b[1]], [e, b[3]], [b[0], n], [b[2], n]]
-        });
-        let bounds = hull(sides.map(of_utm));
+        let bounds = self.bounds(frame);
         let model = |files: &Files| -> Result<(Dem, Option<[f64; 2]>), String> {
             let mut sums = Sums::new(bounds, NODE).map_err(|x| format!("{}: {x}; {} lies farthest from the others", self.name, self.last))?;
             if let Some(cell) = self.copies {

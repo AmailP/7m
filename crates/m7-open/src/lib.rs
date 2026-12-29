@@ -13,7 +13,7 @@
 //!   ground by their coordinates and what is switched on there. A brick has the part in its cell.
 //! - **As measured.** No road is cut into the ground and no lake or sea has a bed: both take
 //!   the map. A small hole in the ground is closed from the ground round it (`holes.rs`) before
-//!   anything else is made; a wide one is left a hole.
+//!   anything else is made; a wide one is left a hole, but for what a surveyed map near it gives.
 //! - **What stands on the ground**, its tops and its flat parts are the surface model over the ground
 //!   (`canopy.rs`); terrace walls are the ground's own steps (`steps.rs`). Houses are the outlines of an open technical
 //!   map (`houses.rs`), all it has: whether a place shows them is the game's to say, since that takes the map.
@@ -24,6 +24,8 @@
 //!   is there also where nothing was measured: its ground is one wide hole.
 //! - **Regions that meet are one ground**: at each node the region named first on the list has
 //!   the word, for the ground and for what stands on it, and the rest is found on that.
+//! - **Where no lidar was flown** the ground can be made from a surveyed map's heights and the coarse model
+//!   ([`survey`]). It has no word where there is a measured height, and changes nothing found on those.
 //! - **What the tops are** (a tree, a roof, a bridge) takes the map too.
 
 mod canopy;
@@ -37,7 +39,9 @@ mod nodes;
 #[cfg(test)]
 mod outside;
 pub mod rules;
+mod shapes;
 mod steps;
+mod survey;
 mod system;
 mod tiff;
 
@@ -54,14 +58,15 @@ use rules::Rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// What this baker takes: heights as GeoTIFFs and outlines as text, under a licence that asks for the credit alone. A
-/// folder of it holds the ground of a region, what stands on it as seen from above, its houses, or the coarse
-/// model: ground seen from far, and posts in the lidar's holes. A source's name is the same in its
+/// What this baker takes: heights as GeoTIFFs and as a map's, and outlines as text, under a licence that asks for the credit alone. A
+/// folder of it holds the ground of a region, what stands on it as seen from above, its houses, the coarse
+/// model (ground seen from far, and posts in the lidar's holes), or a surveyed map with heights, as shapefiles,
+/// from which ground is made where no lidar is (`survey.rs`). A source's name is the same in its
 /// description, in the input folder's list and in the bricks, and its credit goes out in the licence.
 pub const TAKES: Takes = Takes {
     licences: &["CC BY 4.0", "Copernicus DEM licence"],
-    roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff), ("outlines", Form::Outlines)],
-    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5], heights::KEYS[6], houses::CODES],
+    roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff), ("outlines", Form::Outlines), ("surveyed", Form::Shapes)],
+    keys: &["copied_cells_m", "copied_cells_on", heights::KEYS[0], heights::KEYS[1], heights::KEYS[2], heights::KEYS[3], heights::KEYS[4], heights::KEYS[5], heights::KEYS[6], houses::CODES, survey::KEYS[0], survey::KEYS[1], survey::KEYS[2], survey::KEYS[3], survey::KEYS[4], survey::KEYS[5], survey::KEYS[6]],
 };
 /// How far round a brick the coarse model's far ground goes [m] (as far as the game's far
 /// view reaches past a region).
@@ -87,7 +92,7 @@ fn posts_round(f: &S2Frame, c: Cell, m: &Models, coarse: &Coarse) -> Nodes {
     let mut last = None;
     for k in k0..=k1 {
         for i in i0..=i1 {
-            if m.at(i, k).is_some_and(|a| m.dtm.h[a].is_finite()) {
+            if m.at(i, k).is_some_and(|a| m.height(a).is_finite()) {
                 continue;
             }
             let ll = t.local_to_latlon(i as f64 * NODE, k as f64 * NODE);
@@ -233,7 +238,8 @@ fn groups(windows: &[Region]) -> Vec<Vec<usize>> {
     out
 }
 
-/// The ground and the surface of some regions on the nodes of one frame.
+/// The ground and the surface of some regions on the nodes of one frame, as measured, and beside them the
+/// ground made where none was. What is found on the measured ground is found on it alone.
 struct Models {
     /// The first node's numbers in the frame.
     i0: i64,
@@ -242,6 +248,8 @@ struct Models {
     dsm: Dem,
     /// The sources of each node's height, and of what stands there: a bit for each of the inputs'.
     whose: Vec<u32>,
+    /// Of the surveyed maps, those that meet as one: no two of these have ground at one node.
+    made: Vec<survey::Made>,
 }
 
 /// Empty nodes round the joined grids: more than the 4 that the search for steps leaves out along
@@ -259,23 +267,35 @@ fn bit(source: usize) -> u32 {
 /// for the surface too. Small holes in the ground are closed ([`holes::close`]); what stands in them
 /// is the first surface there. The grids are the box round all of them and [`RIM`] nodes more, so two
 /// regions far apart along a slanting coast hold much empty ground in memory.
-fn joined(regions: &[&Region], c5: Cell) -> Result<Models, String> {
+///
+/// Then the nodes without a height get the ground of the surveyed maps, wherever on the list they are
+/// ([`survey::made`]).
+fn joined(regions: &[&Region], c5: Cell, coarse: &Coarse, rules: &rules::Survey) -> Result<Models, String> {
     let node = |v: f64| (v / NODE).round() as i64;
-    let mut all = Vec::new();
+    let frame = geo::Tangent::of_cell(c5);
+    // (each region's box in nodes: the first, and past the last)
+    let (mut all, mut boxes) = (Vec::new(), Vec::new());
     for r in regions {
-        let l = r.read(&geo::Tangent::of_cell(c5))?;
-        all.push((node(l.dtm.x0), node(l.dtm.z0), l));
+        if r.survey.is_some() {
+            let b = r.bounds(&frame).map(node);
+            boxes.push([b[0] - 1, b[1] - 1, b[2] + 2, b[3] + 2]);
+            continue;
+        }
+        let l = r.read(&frame)?;
+        let (i, k) = (node(l.dtm.x0), node(l.dtm.z0));
+        boxes.push([i, k, i + l.dtm.nx as i64, k + l.dtm.nz as i64]);
+        all.push((*r, i, k, l));
     }
-    let i0 = all.iter().map(|a| a.0).min().unwrap_or(0) - RIM;
-    let k0 = all.iter().map(|a| a.1).min().unwrap_or(0) - RIM;
-    let nx = all.iter().map(|a| (a.0 - i0 + RIM) as usize + a.2.dtm.nx).max().unwrap_or(0);
-    let nz = all.iter().map(|a| (a.1 - k0 + RIM) as usize + a.2.dtm.nz).max().unwrap_or(0);
+    let i0 = boxes.iter().map(|b| b[0]).min().unwrap_or(0) - RIM;
+    let k0 = boxes.iter().map(|b| b[1]).min().unwrap_or(0) - RIM;
+    let nx = boxes.iter().map(|b| (b[2] - i0 + RIM) as usize).max().unwrap_or(0);
+    let nz = boxes.iter().map(|b| (b[3] - k0 + RIM) as usize).max().unwrap_or(0);
     if nx * nz > nodes::MOST {
         return Err(format!("{}: together a grid of {:.0} km by {:.0} km, more than is in memory at once", regions.iter().map(|r| r.name).collect::<Vec<_>>().join(", "), nx as f64 * NODE / 1000.0, nz as f64 * NODE / 1000.0));
     }
     let empty = || Dem { x0: i0 as f64 * NODE, z0: k0 as f64 * NODE, nx, nz, h: vec![f64::NAN; nx * nz] };
-    let mut out = Models { i0, k0, dtm: empty(), dsm: empty(), whose: vec![0; nx * nz] };
-    for (r, (i, k, l)) in regions.iter().zip(all) {
+    let mut out = Models { i0, k0, dtm: empty(), dsm: empty(), whose: vec![0; nx * nz], made: Vec::new() };
+    for (r, i, k, l) in all {
         let (di, dk) = ((i - i0) as usize, (k - k0) as usize);
         for (m, h) in l.dtm.h.iter().enumerate() {
             let to = (m / l.dtm.nx + dk) * nx + m % l.dtm.nx + di;
@@ -293,6 +313,19 @@ fn joined(regions: &[&Region], c5: Cell) -> Result<Models, String> {
         out.dsm.h[n] = f64::NAN;
         out.whose[n] = 0;
     }
+    // (maps whose ground can meet make it together; one farther off has no say in it)
+    let mut together: Vec<Vec<usize>> = Vec::new();
+    for n in (0..regions.len()).filter(|&n| regions[n].survey.is_some()) {
+        let meet = |m: usize| (0..2).all(|d| boxes[m][d] < boxes[n][d + 2] && boxes[n][d] < boxes[m][d + 2]);
+        let (mine, rest): (Vec<_>, Vec<_>) = together.into_iter().partition(|g| g.iter().any(|&m| meet(m)));
+        together = rest;
+        together.push(mine.into_iter().flatten().chain([n]).collect());
+    }
+    for g in together {
+        let maps: Vec<survey::Map> = g.iter().filter_map(|&n| Some((regions[n].name, regions[n].survey.as_ref()?, bit(regions[n].source)))).collect();
+        let made = survey::made(&maps, rules, &out.dtm, &out.whose, (i0, k0), &frame, coarse, coarse.source.map_or(0, bit))?;
+        out.made.push(made);
+    }
     Ok(out)
 }
 
@@ -304,14 +337,34 @@ impl Models {
         inside.then(|| b as usize * self.dtm.nx + a as usize)
     }
 
+    /// The ground at a place in the grids: as measured, else as made; NaN where there is neither.
+    fn height(&self, a: usize) -> f64 {
+        let h = self.dtm.h[a];
+        if h.is_nan() { self.of_made(a).map_or(h, |m| m.0) } else { h }
+    }
+
+    /// What gave it.
+    fn from(&self, a: usize) -> u32 {
+        if self.dtm.h[a].is_nan() { self.of_made(a).map_or(0, |m| m.1) } else { self.whose[a] }
+    }
+
+    fn of_made(&self, a: usize) -> Option<(f64, u32)> {
+        self.made.iter().find_map(|m| m.at(a, self.dtm.nx))
+    }
+
     /// The sources of these heights, every `n`th node of the frame, as bits.
     fn of_nodes(&self, nodes: &Nodes, n: i64) -> u32 {
         let has = nodes.v.iter().enumerate().filter(|(_, h)| **h != NONE);
-        has.filter_map(|(m, _)| self.at((nodes.i0 + (m % nodes.ni) as i64) * n, (nodes.k0 + (m / nodes.ni) as i64) * n)).fold(0, |of, a| of | self.whose[a])
+        has.filter_map(|(m, _)| self.at((nodes.i0 + (m % nodes.ni) as i64) * n, (nodes.k0 + (m / nodes.ni) as i64) * n)).fold(0, |of, a| of | self.from(a))
     }
 
-    /// The sources of a step, as bits: of the nodes its foot and its top were read from.
-    fn of_step(&self, s: &Step) -> u32 {
+    /// The sources of a step, as bits: of the nodes its foot and its top were read from, on the measured
+    /// ground or on one of the made ones.
+    fn of_step(&self, s: &Step, on: Option<usize>) -> u32 {
+        let whose = |a: usize| match on {
+            None => self.whose[a],
+            Some(n) => self.made[n].at(a, self.dtm.nx).map_or(0, |m| m.1),
+        };
         let mut of = 0;
         for w in s.pts.windows(2) {
             let [a, b] = [w[0], w[1]].map(|p| p.map(|v| v as f64 / 100.0 / NODE));
@@ -319,7 +372,7 @@ impl Models {
             for m in 0..=many as i64 {
                 let p = [0, 1].map(|d| (a[d] + (b[d] - a[d]) * m as f64 / many).round() as i64);
                 for (i, k) in (-2..=2).flat_map(|b| (-2..=2).map(move |a| (p[0] + a, p[1] + b))) {
-                    of |= self.at(i, k).map_or(0, |a| self.whose[a]);
+                    of |= self.at(i, k).map_or(0, whose);
                 }
             }
         }
@@ -334,10 +387,12 @@ pub struct Compiled {
     /// The degree squares (south, west) round the bricks that the coarse model has no tile
     /// of: sea, or a tile the input folder lacks.
     pub without: BTreeSet<[i64; 2]>,
-    /// The bricks asked for that no height was measured in.
+    /// The bricks asked for that have no ground: no height was measured in them, and none made.
     pub empty: Vec<Cell>,
     /// A line for each rule that is about nothing in the bricks made.
     pub idle: Vec<String>,
+    /// A line for each code of a surveyed map's description that no shape of its files has.
+    pub unused: Vec<String>,
     /// How many houses the bricks made have, and how many outlines were left out: nothing stands in them.
     pub houses: [usize; 2],
 }
@@ -370,7 +425,13 @@ impl Sources {
     }
 
     fn regions(&self) -> Result<Vec<Region<'_>>, String> {
-        self.0.regions().into_iter().filter_map(|r| Region::of(&self.0, r).transpose()).collect()
+        let mut all = self.0.regions().into_iter().filter_map(|r| Region::of(&self.0, r).transpose()).collect::<Result<Vec<_>, _>>()?;
+        // (a map's region goes as far as ground is made round its heights)
+        let by = survey::reach(&self.1.surveyed) as f64 * NODE;
+        for r in all.iter_mut().filter(|r| r.survey.is_some()) {
+            r.bbox = [r.bbox[0] - by, r.bbox[1] - by, r.bbox[2] + by, r.bbox[3] + by];
+        }
+        Ok(all)
     }
 
     /// The coarse model for these regions and what lies round them.
@@ -394,7 +455,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     let asked = |c: &Cell| bricks.is_empty() || bricks.contains(c);
     let (platforms, stood) = platforms(&sources.1.platforms, asked);
     if regions.is_empty() && platforms.is_empty() {
-        return Err("0 regions of lidar and no platform: nothing to bake".into());
+        return Err("0 regions of lidar or a surveyed map and no platform: nothing to bake".into());
     }
     let (mut near, mut far): (BTreeMap<Cell, [Object; 2]>, BTreeMap<Cell, (u32, Nodes)>) = Default::default();
     let mut without = BTreeSet::new();
@@ -420,7 +481,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
         let frames: BTreeSet<Cell> = mine.iter().flat_map(|r| [0.0, 2500.0, 5000.0].map(|by| outline(r, by))).flatten().map(|ll| Cell::of_latlon(ll[0], ll[1], FRAME_LEVEL)).collect();
         let mut round = BTreeSet::new();
         for c5 in frames {
-            let m = joined(&mine, c5)?;
+            let m = joined(&mine, c5, &coarse, &sources.1.surveyed)?;
             let f = frame_of(c5);
             let mut tops: BTreeMap<Cell, Vec<Top>> = BTreeMap::new();
             for t in canopy::tops(&m.dtm, &m.dsm, (m.i0, m.k0)) {
@@ -428,28 +489,30 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                 tops.entry(f.cell(i as f64 * NODE, k as f64 * NODE, LEVEL)).or_default().push(Top { k, i, dm: (t.h * 10.0).round() as u32, low: t.low });
             }
             let flat = canopy::flat(&m.dtm, &m.dsm);
-            let steps = steps::steps(&m.dtm, (m.i0, m.k0));
+            // (the measured ground's steps, then each made one's: none runs from one into the other)
+            let mut steps = vec![(steps::steps(&m.dtm, (m.i0, m.k0)), None)];
+            steps.extend(m.made.iter().enumerate().map(|(n, g)| (steps::steps(&g.dem, (m.i0 + g.i as i64, m.k0 + g.k as i64)), Some(n))));
             let d = &m.dtm;
             let whole = [d.x0, d.x0 + d.nx as f64 * NODE, d.z0, d.z0 + d.nz as f64 * NODE];
             for c in f.cells_meeting(whole, LEVEL, 1000.0).into_iter().filter(|c| c.parent(FRAME_LEVEL) == c5 && asked(c)) {
                 let (cut, all) = (Cutter::new(&f, c), window(f.bbox(c), NODE));
                 let has: Vec<Option<usize>> = (all[1]..=all[3]).flat_map(|k| (all[0]..=all[2]).map(move |i| (i, k))).map(|(i, k)| m.at(i, k).filter(|_| cut.holds([i as f64 * NODE, k as f64 * NODE]))).collect();
                 let layer = |height: &dyn Fn(usize) -> Option<i32>| Nodes::of(all, |i, k| has[((k - all[1]) * (all[2] - all[0] + 1) + i - all[0]) as usize].and_then(height));
-                let nodes = layer(&|a| cm(m.dtm.h[a]));
+                let nodes = layer(&|a| cm(m.height(a)));
                 if nodes.is_empty() {
                     continue;
                 }
                 let posts = posts_round(&f, c, &m, &coarse);
-                let mut steps: Vec<Step> = steps.iter().flat_map(|s| cut_step(s, &cut)).collect();
+                let mut steps: Vec<(Step, u32)> = steps.iter().flat_map(|(all, on)| all.iter().flat_map(|s| cut_step(s, &cut)).map(|s| (m.of_step(&s, *on), s)).map(|(of, s)| (s, of))).collect();
                 steps.sort();
                 let (houses, whose, gone) = houses::of_brick(&drawn, &f, c, &m);
                 count = [count[0] + houses.len(), count[1] + gone];
                 // (the coarse model is one of a brick's sources where posts of it stand in the brick)
-                let from = whose | steps.iter().fold(m.of_nodes(&nodes, 1), |of, s| of | m.of_step(s)) | if posts.is_empty() { 0 } else { coarses };
+                let from = whose | steps.iter().fold(m.of_nodes(&nodes, 1), |of, s| of | s.1) | if posts.is_empty() { 0 } else { coarses };
                 let mut tops = tops.remove(&c).unwrap_or_default();
                 tops.sort();
                 let every = (FAR_NODE / NODE) as i64;
-                let wide = Nodes::of(window(f.bbox(c), FAR_NODE), |i, k| m.at(i * every, k * every).filter(|_| cut.holds([i as f64 * FAR_NODE, k as f64 * FAR_NODE])).and_then(|a| cm(m.dtm.h[a])));
+                let wide = Nodes::of(window(f.bbox(c), FAR_NODE), |i, k| m.at(i * every, k * every).filter(|_| cut.holds([i as f64 * FAR_NODE, k as f64 * FAR_NODE])).and_then(|a| cm(m.height(a))));
                 let wide = Far { from: sources.names(m.of_nodes(&wide, every)), nodes: wide };
                 let stands = layer(&|a| canopy::stands(m.dtm.h[a], m.dsm.h[a]));
                 let flat = layer(&|a| if flat[a] { cm(m.dsm.h[a]) } else { None });
@@ -461,7 +524,7 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
                         areas.push(part);
                     }
                 }
-                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps, areas, houses }.object(c), wide.object(c)]);
+                near.insert(c, [Ground { from: sources.names(from), nodes, posts, stands, tops, flat, steps: steps.into_iter().map(|s| s.0).collect(), areas, houses }.object(c), wide.object(c)]);
                 let b = f.bbox(c);
                 round.extend(f.cells_meeting([b[0] - REACH, b[1] + REACH, b[2] - REACH, b[3] + REACH], FAR_LEVEL, 4000.0));
             }
@@ -500,17 +563,29 @@ pub fn compile(sources: &Sources, bricks: &[Cell]) -> Result<Compiled, String> {
     };
     let mut idle: Vec<String> = sources.1.areas.iter().zip(&met).filter_map(nothing).collect();
     idle.extend(sources.1.platforms.iter().zip(&stood).filter(|(_, stood)| !**stood).map(|(p, _)| format!("{}: in none of the bricks baked here", p.label)));
-    Ok(Compiled { objects, without, empty, idle, houses: count })
+    Ok(Compiled { objects, without, empty, idle, unused: unused(sources, &regions), houses: count })
+}
+
+/// [`Compiled::unused`]: a code is used where a shape of any region of its source has it.
+fn unused(sources: &Sources, regions: &[Region]) -> Vec<String> {
+    let maps: Vec<_> = regions.iter().filter_map(|r| Some((r.source, &r.survey.as_ref()?.unused))).collect();
+    let mut out = Vec::new();
+    for (n, (source, codes)) in maps.iter().enumerate().filter(|(n, m)| maps[..*n].iter().all(|o| o.0 != m.0)) {
+        let in_none = |c: &&(String, &str)| maps[n..].iter().filter(|m| m.0 == *source).all(|m| m.1.contains(c));
+        out.extend(codes.iter().filter(in_none).map(|(code, key)| format!("'{}': no shape has the code {code} ({key})", sources.0.sources()[*source].name)));
+    }
+    out
 }
 
 /// What [`write`] wrote.
 pub struct Written {
     pub objects: usize,
     pub bytes: usize,
-    /// [`Compiled::without`], [`Compiled::empty`], [`Compiled::idle`] and [`Compiled::houses`].
+    /// [`Compiled::without`], [`Compiled::empty`], [`Compiled::idle`], [`Compiled::unused`] and [`Compiled::houses`].
     pub without: BTreeSet<[i64; 2]>,
     pub empty: Vec<Cell>,
     pub idle: Vec<String>,
+    pub unused: Vec<String>,
     pub houses: [usize; 2],
 }
 
@@ -523,5 +598,5 @@ pub fn write(sources: &Sources, bricks: &[Cell], out: &Path) -> Result<Written, 
     }
     let made = compile(sources, bricks)?;
     let (objects, bytes) = write_set(&mut made.objects.into_iter(), &sources.0.licence(LICENCE), out)?;
-    Ok(Written { objects, bytes, without: made.without, empty: made.empty, idle: made.idle, houses: made.houses })
+    Ok(Written { objects, bytes, without: made.without, empty: made.empty, idle: made.idle, unused: made.unused, houses: made.houses })
 }

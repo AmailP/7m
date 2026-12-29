@@ -7,13 +7,74 @@ use m7_open_format::platform::Surface;
 use serde::Deserialize;
 
 /// A rule file as it is written. (A field left out, one that is not here and one given twice are
-/// the parser's to refuse.)
+/// the parser's to refuse; [`Survey`]'s have defaults.)
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
     drawn_from: String,
     areas: Vec<Place>,
     platforms: Vec<Deck>,
+    #[serde(default)]
+    surveyed: Survey,
+}
+
+/// How ground is made from a surveyed map and the coarse model (`survey.rs`), everywhere. What a rule
+/// file leaves out is as here.
+///
+/// The defaults were chosen by measuring on 12 square km of hilly coast whose ground a lidar has too
+/// (`docs/real-roads.md`, "Ground from a surveyed map", says where): a map 1:10,000 with contours every 10 m,
+/// over a coarse model of posts 30 m apart. Each says what it was compared with; the errors are heights
+/// less the lidar's.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Survey {
+    /// A height of a line or a point farther than this from the ground the contours alone make is a slip
+    /// of the map's, or on a bridge the map does not say, and is left out [m]. (One step of that map's
+    /// contours. With every height kept the worst error was 42 m, so 19 m.)
+    pub wrong_m: f64,
+    /// Heights this near a bridge are the bridge's [m]. (Not compared: a road's half width and a node.)
+    pub bridge_m: f64,
+    /// The coarse model is moved onto the map's heights: in full as far as the first from the nearest one,
+    /// less and less to the second, past which no ground is made [m]. (Not compared: 95 % of that ground
+    /// lies within 30 m of a height.)
+    pub full_m: f64,
+    pub gone_m: f64,
+    /// The share of that move on open ground; it is whole on what was built (roads, paths, walls,
+    /// houses). (95 % within 3.6 m, where the whole move everywhere gave 4.2 m, none 4.2 m.)
+    pub open_share: f64,
+    /// As far as the first from what was built the move is whole, from the second on ground is open [m].
+    /// (Not compared.)
+    pub built_m: f64,
+    pub open_m: f64,
+    /// Beside measured ground the made one starts at the measured height, and is its own after this [m].
+    /// (Compared on two tiles of the lidar cut away, half of the first 100 m within: 0.94 m; with 1 m 1.11, 30 m
+    /// 1.00, 100 m 0.89, 200 m 0.85 m. Wider gains little and goes farther from the map's own heights.)
+    pub blend_m: f64,
+}
+
+impl Default for Survey {
+    fn default() -> Survey {
+        Survey { wrong_m: 10.0, bridge_m: 6.0, full_m: 30.0, gone_m: 90.0, open_share: 0.5, built_m: 10.0, open_m: 60.0, blend_m: 60.0 }
+    }
+}
+
+impl Survey {
+    /// The farthest one of them may reach [m] (chosen: past it the ground is the coarse model's).
+    const FAR: f64 = 1000.0;
+
+    fn faults(&self) -> Vec<String> {
+        let metres = [("wrong_m", self.wrong_m), ("bridge_m", self.bridge_m), ("full_m", self.full_m), ("gone_m", self.gone_m), ("built_m", self.built_m), ("open_m", self.open_m), ("blend_m", self.blend_m)];
+        let mut out: Vec<String> = metres.iter().filter(|m| !(0.0..=Survey::FAR).contains(&m.1)).map(|m| format!("surveyed: {}: {} m", m.0, m.1)).collect();
+        if !(0.0..=1.0).contains(&self.open_share) {
+            out.push(format!("surveyed: open_share: {}: a share is from 0 to 1", self.open_share));
+        }
+        for (a, b, near, far) in [("full_m", "gone_m", self.full_m, self.gone_m), ("built_m", "open_m", self.built_m, self.open_m)] {
+            if near >= far {
+                out.push(format!("surveyed: {a} is {near} m, not less than {b}, {far} m"));
+            }
+        }
+        out
+    }
 }
 
 #[derive(Deserialize)]
@@ -74,6 +135,7 @@ pub struct Rules {
     pub drawn_from: String,
     pub areas: Vec<Area>,
     pub platforms: Vec<Platform>,
+    pub surveyed: Survey,
 }
 
 /// Degrees as whole steps of 1e-7 degree, a hundredth of a metre; far too large where it is none.
@@ -89,6 +151,7 @@ impl Rules {
         if w.drawn_from.trim().is_empty() {
             faults.push("drawn_from: what were its lines and values drawn from?".to_string());
         }
+        faults.extend(w.surveyed.faults());
         let mut areas = Vec::new();
         for (n, a) in w.areas.into_iter().enumerate() {
             let name = format!("area {} ({})", n + 1, a.label);
@@ -118,7 +181,7 @@ impl Rules {
             platforms.push(Platform { label: p.label, outline, top: cm(p.top_m) as i32, thick: cm(p.thick_m) as u32, surface });
         }
         if faults.is_empty() {
-            Ok(Rules { drawn_from: w.drawn_from, areas, platforms })
+            Ok(Rules { drawn_from: w.drawn_from, areas, platforms, surveyed: w.surveyed })
         } else {
             Err(format!("{} fault(s), nothing baked\n  {}", faults.len(), faults.join("\n  ")))
         }
@@ -179,6 +242,17 @@ mod tests {
             ("label", "legs: 4, label", "legs"),
         ] {
             let e = of(&good.replace(was, is)).unwrap_err();
+            assert!(e.contains(what), "{what}: {e}");
+        }
+    }
+
+    #[test]
+    fn what_a_file_leaves_out_of_the_made_ground_is_the_default() {
+        let of = |t: &str| Rules::of(&format!("(drawn_from: \"a test\", areas: [], platforms: [], surveyed: ({t}))"));
+        assert_eq!(Rules::of(&file("")).unwrap().surveyed, Survey::default());
+        assert_eq!(of("blend_m: 80.0").unwrap().surveyed, Survey { blend_m: 80.0, ..Survey::default() });
+        for (text, what) in [("blend: 80.0", "blend"), ("wrong_m: -1.0", "wrong_m: -1 m"), ("gone_m: NaN", "gone_m"), ("gone_m: 5000.0", "gone_m: 5000 m"), ("open_share: 1.5", "from 0 to 1"), ("full_m: 90.0", "not less than gone_m"), ("built_m: 70.0", "not less than open_m")] {
+            let e = of(text).unwrap_err();
             assert!(e.contains(what), "{what}: {e}");
         }
     }
