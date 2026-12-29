@@ -112,7 +112,11 @@ impl<'a> Region<'a> {
             if surface.entries.is_empty() && !surveyed.entries.is_empty() {
                 return Region::surveyed(name, surveyed).map(Some);
             }
-            return if surface.entries.is_empty() { Ok(None) } else { Err(format!("{name}: a surface model and no terrain model")) };
+            if !surface.entries.is_empty() {
+                return Err(format!("{name}: a surface model and no terrain model"));
+            }
+            // (outlines are read with their region: without ground these would be left out without a word)
+            return files("outlines").entries.first().map_or(Ok(None), |e| Err(format!("{}: outlines of houses in a region without ground", e.path)));
         };
         let source = &inputs.sources()[first.source];
         if let Some(e) = ground.entries.iter().chain(&surface.entries).find(|e| e.source != first.source) {

@@ -1078,6 +1078,11 @@ fn outlines_that_are_not_understood_stop_the_bake() {
     assert!(of("# outlines, UTM zone 33\nT9\tanything\nH1\t1 2,3 x\n", DRAWN).contains("line 3: a corner"));
     assert!(of("# outlines, UTM zone 33\nH1\t1 2,3 NaN\n", DRAWN).contains("line 2: a corner"));
     assert!(of("# outlines, UTM zone 33\n", Made { says: &[], ..DRAWN }).contains("does not say which codes"));
+    // (in a region of their own no ground is there for them)
+    let mut alone = outlines(&[("H1", [10.0, 10.0, 20.0, 20.0])]);
+    alone.0 = "elsewhere/outlines/a.txt".into();
+    let stops = super::compile(&sources(&[good.clone(), vec![alone]].concat()), &[]).err();
+    assert!(stops.is_some_and(|e| e.contains("elsewhere/outlines/a.txt: outlines of houses in a region without ground")));
 }
 
 /// A surveyed map: contours, a spot height, a road, a bridge and a house, by codes of its own.
