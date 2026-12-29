@@ -1292,18 +1292,18 @@ mod tests {
         }
     }
 
-    /// The bus: its tyre pressures are the maker's (2.0 and 2.3 in the old gauge unit:
+    /// The minibus: its tyre pressures are the maker's (2.0 and 2.3 in the old gauge unit:
     /// 1.96 and 2.26 bar), a pressure sets the tyre's radial rate and nothing else (as its
     /// text says); its springs are listed by their torsion rates (the common coil spring
     /// rates, zero on it, and the perch offsets are not), they round-trip and the car
     /// still validates; the figures the texts give hold; its own come last and are on no
     /// other car.
     #[test]
-    fn bus_tunables() {
+    fn berta_tunables() {
         use crate::cars::CarKind;
         // The maker's 2.0 and 2.3 atmospheres of the old gauge unit (0.981 bar) and the springs' rates.
         let (front, rear) = (2.0 * 0.981, 2.3 * 0.981);
-        let k = CarKind::Bus;
+        let k = CarKind::Berta;
         let p0 = k.params();
         let mut p = p0.clone();
         let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();
@@ -1365,7 +1365,7 @@ mod tests {
             ]
         );
         let names: Vec<&str> = for_car(k, &p0).map(|(_, t)| t.name).collect();
-        println!("bus: {} tunables: {names:?}", names.len());
+        println!("berta: {} tunables: {names:?}", names.len());
         assert_eq!(names[names.len() - 4..], own[..], "its own come last");
         assert_eq!(names.len(), 102);
         for n in [
@@ -1376,7 +1376,7 @@ mod tests {
             "tyre.front.radial_stiffness",
             "driveline.ratio_5",
         ] {
-            assert!(!names.contains(&n), "{n} listed on the bus");
+            assert!(!names.contains(&n), "{n} listed on the berta");
         }
         for n in [
             "front.bump_damping",
@@ -1385,7 +1385,7 @@ mod tests {
             "driveline.ratio_4",
             "driveline.final_drive",
         ] {
-            assert!(names.contains(&n), "{n} missing on the bus: {names:?}");
+            assert!(names.contains(&n), "{n} missing on the minibus: {names:?}");
         }
         for other in CarKind::ALL {
             if other != k {

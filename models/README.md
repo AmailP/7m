@@ -12,7 +12,7 @@ next build starts again from the scripts.
 | la Piera, the city car | [`cars/piera`](cars/piera/README.md) |
 | la Peperina, the cup hatchback | [`cars/peperina`](cars/peperina/README.md) |
 | la Paciosa, the saloon | [`cars/paciosa`](cars/paciosa/README.md) |
-| il Bus | [`cars/bus`](cars/bus/README.md) |
+| la Berta | [`cars/berta`](cars/berta/README.md) |
 | la Codamozza | [`cars/codamozza`](cars/codamozza/README.md) |
 | la Lepre, the sports saloon | [`cars/lepre`](cars/lepre/README.md) |
 | la Zeppa, the wedge saloon | [`cars/zeppa`](cars/zeppa/README.md) |
@@ -59,7 +59,7 @@ A finished file says inside itself what it is, in the glTF `asset` block, writte
 |---|---|
 | `copyright` | the card's licence and its credits; a source under CC BY with its licence's address and the words that figures were adapted from it |
 | `extras.m7_model` | the model's key, the name of its folder here; no two models share one |
-| `extras.m7_sources` | the fingerprint of its sources: SHA-256 over the paths and checksums of its own scripts, the files they read and its card. `none` for a file that is its own source (the driver's figure, la Berta) |
+| `extras.m7_sources` | the fingerprint of its sources: SHA-256 over the paths and checksums of its own scripts, the files they read and its card. `none` for a file that is its own source (the driver's figure, il Bus) |
 
 The build script and `shared/` are not in the fingerprint, so a change to those alone leaves a file the same, but
 for what it changes in the shape. `built.txt` lists them all, the card too (`card`).
@@ -116,7 +116,7 @@ and `parked/<key>.glb`), and asks a `--models` file for the key on its root (in 
 copied one keeps its model's). The game draws
 the cars from these files ("Car models as GLB files" in
 [docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
-Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
+Camoscio, la Peperina, la Paciosa and the minibus, with the driver's markers in it; for la Piera,
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
 
@@ -134,7 +134,7 @@ file where the scene bricks have it in their `overrides/` ("A kind of tree gets 
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the
-car says to the game (both below), `clean.py` finishes the meshes of the bus, la Peperina,
+car says to the game (both below), `clean.py` finishes the meshes of the minibus, la Peperina,
 la Paciosa and la Codamozza, and `check.py` ends a build by looking at the car from outside, where every
 pane must meet its frame and no face may be seen from behind. La Scheggia, la Lepre,
 la Zeppa and la Scatoletta do not run it in their build yet; on a finished file it runs as
@@ -250,7 +250,7 @@ figure itself is `assets/models/people/figure.glb`, the same for every car.
 
 `shared/people.py` places them in a finished car: each car's `people` script in its `build/`
 holds its figures (the hip point, the feet, the outfit, the lean and `hands`), the hands are
-put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, il Bus
+put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, la Berta
 -37.5, which is below the middle), and `build.sh` runs it as the car's last step before the
 game's file is written, and leaves the car with its markers in `target/models/<car>/people.blend`,
 which is what `--open` shows. La Scheggia's own script places hers, in her own .blend.
@@ -294,7 +294,7 @@ python3 models/check-seating.py paciosa  # this one
 
 It needs numpy, and takes Blender's own Python where the system's has none. It prints every gap
 and ends with 1 if one is out of bounds. Three small ones are accepted and still said as `FAIL`:
-il Camoscio's upper arm in the jacket (0.7 cm) and forearm on the thigh (0.1 cm), and il Bus's
+il Camoscio's upper arm in the jacket (0.7 cm) and forearm on the thigh (0.1 cm), and la Berta's
 upper arm in the jacket (1 cm), all near the end of the hands' way.
 
 ## Licence

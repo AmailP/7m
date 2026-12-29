@@ -24,7 +24,7 @@ const CARS: [(&str, CarKind, bool); 9] = [
     ("la Piera", CarKind::Piera, false),
     ("la Peperina", CarKind::Peperina, false),
     ("paciosa", CarKind::Paciosa, false),
-    ("bus", CarKind::Bus, false),
+    ("berta", CarKind::Berta, false),
     ("la Gipippa, lever out", CarKind::Gipippa, false),
     ("la Gipippa, lever in", CarKind::Gipippa, true),
 ];
@@ -802,7 +802,7 @@ const FAR_BACK: [f64; 2] = [13.0, 32.5];
 /// accepts on the Scrub Loop, facing up and facing down, and every car stood on each
 /// with the handbrake on and its foot off the brake: held (it moves less than 10 cm in
 /// the 10 s after the first 2; a car whose handbrake lets go slides metres, while a tyre
-/// held at rest creeps a little in the model: the bus 1 to 2 cm in 10 s on its foot
+/// held at rest creeps a little in the model: the minibus 1 to 2 cm in 10 s on its foot
 /// brake on 9 %). Printed: how far each car moved.
 #[test]
 fn the_handbrake_holds_every_car_where_r_puts_it() {
@@ -1537,7 +1537,7 @@ const BEACHED_ASTRIDE: [&str; 5] = [
     "la Peperina, slicks",
     "la Peperina, road tyres",
     "paciosa",
-    "bus",
+    "berta",
     "la Gipippa, lever out",
 ];
 

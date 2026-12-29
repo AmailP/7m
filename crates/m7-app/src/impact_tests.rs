@@ -516,7 +516,7 @@ fn impact_walls_ends_for_every_car() {
     assert!(worst.0 < 0.1, "{:.3} m: {}", worst.0, worst.1);
 }
 
-/// La Scheggia and il Bus into walls about as high as the underside of their bodies, which pass under the body or
+/// La Scheggia and la Berta into walls about as high as the underside of their bodies, which pass under the body or
 /// which it slides up on to: from the road, and from the high side of one that holds the ground they are on, 1.5 m
 /// over what lies beyond. However far a wheel corner is crushed there, nothing stands behind it to take over, so it
 /// goes on holding: a fast car may still go over the wall, but only with a small part of her energy left. (Once a
@@ -529,10 +529,10 @@ fn impact_low_wall_holds_the_wheels() {
     /// What a retaining wall holds at least [m] (`held::RISE` in `m7_scene::join`).
     const HELD: f64 = 1.5;
     // (With each car the most of her energy of motion she may still have as she crosses the wall, a band: la Scheggia
-    // has 0.05 at most and il Bus 0.29, at 130 km/h, and had it before a corner could be used up. Where corners let
+    // has 0.05 at most and la Berta 0.29, at 130 km/h, and had it before a corner could be used up. Where corners let
     // go it was 0.64 and more.)
     let mut past = Vec::new();
-    for (kind, left) in [(CarKind::Scheggia, 0.25), (CarKind::Bus, 0.5)] {
+    for (kind, left) in [(CarKind::Scheggia, 0.25), (CarKind::Berta, 0.5)] {
         let under = kind.shape().piece_y[0].0;
         for (high, top) in [0.0, HELD].into_iter().flat_map(|h| {
             // (In pieces of 2 m, as a map's walls have them: each is an obstacle of its own.)
@@ -593,8 +593,8 @@ fn impact_low_wall_holds_the_wheels() {
 
 /// Every car into the free end of a wall or a guard rail that runs on along her way, before her middle and before a
 /// front wheel. Their ends are round and meet her before their top edges do: that first touch is one of the front.
-/// (Once it was taken for lying on top, and then the side of the wall, already deep inside her, pushed her aside: il
-/// Bus went on at 88 of 90 km/h along a wall 1 m high, and along a rail.)
+/// (Once it was taken for lying on top, and then the side of the wall, already deep inside her, pushed her aside: la
+/// Berta went on at 88 of 90 km/h along a wall 1 m high, and along a rail.)
 #[test]
 fn impact_free_ends_hold_or_slow_every_car() {
     /// The most of her energy of motion a car may still have as her centre passes the end of a wall before a wheel, of

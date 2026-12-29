@@ -138,7 +138,7 @@ impl Columns {
         }
         let q = Quaternion::new(n[3], n[4], n[5], n[6]);
         Some(Pose {
-            car: CarKind::parse(c.get(self.car)?)?,
+            car: CarKind::saved(c.get(self.car)?)?,
             scene: SceneId::parse(c.get(self.scene)?)?,
             area: c.get(self.area)?.to_string(),
             puts: c.get(self.puts)?.parse().ok()?,

@@ -1,10 +1,10 @@
-# The bus, modelled again in Blender as one model for the driven and the parked car.
-# Run:  blender -b --python-exit-code 1 --python models/cars/bus/build/001-build.py -- models/cars/bus/start.glb target/models/bus/bus.blend   (writes the .glb beside it)
+# The minibus, modelled again in Blender as one model for the driven and the parked car.
+# Run:  blender -b --python-exit-code 1 --python models/cars/berta/build/001-build.py -- models/cars/berta/start.glb target/models/berta/berta.blend   (writes the .glb beside it)
 # full=1 after that builds the richer first form; nodoor=1, nolid=1, nogroove=1, nolouvre=1, louvre=1, arch=N and ch=M try single features.
 # Axes: nose to -Y, Z up, metres, +X the car's left (the driver's side). The origin and the nodes of the
 # wheels, the steering wheel, the needle, the lever and the camera stay exactly where the starting file has them.
 #
-# Lengths (the car's handbook, as in assets/cars/bus/car.ron): length 4.280, width 1.750, height 1.925,
+# Lengths (the car's handbook, as in assets/cars/berta/car.ron): length 4.280, width 1.750, height 1.925,
 # wheelbase 2.400, tracks 1.375 / 1.360, overhangs 1.00 / 0.88, tyres 7.00-14.
 # Shape (measured on a dimension drawing, read as proportions of its own dimension lines;
 # look checked against two photographs): the centreline profile of nose, roof and tail, the plan of the nose

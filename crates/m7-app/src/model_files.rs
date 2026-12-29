@@ -107,7 +107,7 @@ pub(crate) mod tests {
     }
 
     /// The files here that are still the model built in code: the van's.
-    const FROM_CODE: [VehicleKind; 1] = [VehicleKind::Berta];
+    const FROM_CODE: [VehicleKind; 1] = [VehicleKind::Bus];
 
     /// The files of `FROM_CODE` are the models built in code, as the export writes them now: the same to the
     /// bit where they were made (macOS on ARM), but for what the card writes into the kept file (`model_cards_tests`). Elsewhere the system's maths library may round
@@ -250,14 +250,14 @@ pub(crate) mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         type Edit = fn(&mut glb::Scene);
-        let berta = |edit: Edit| {
-            let mut s = parked_scene(VehicleKind::Berta, 0);
+        let bus = |edit: Edit| {
+            let mut s = parked_scene(VehicleKind::Bus, 0);
             edit(&mut s);
             glb::write(&s)
         };
-        let here = berta(|_| ());
-        let rounded = berta(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
-        assert!(alike("parked/berta.glb", &here, &rounded));
+        let here = bus(|_| ());
+        let rounded = bus(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
+        assert!(alike("parked/bus.glb", &here, &rounded));
         /// The first material of the van's body that is a colour of its own.
         fn fixed(s: &glb::Scene) -> usize {
             let is = |p: &glb::Primitive| contract::material(&s.materials[p.material].name);
@@ -295,7 +295,7 @@ pub(crate) mod tests {
             }),
         ];
         for (what, edit) in edits {
-            assert!(!alike("parked/berta.glb", &here, &berta(edit)), "{what}");
+            assert!(!alike("parked/bus.glb", &here, &bus(edit)), "{what}");
         }
 
         let paciosa = |edit: Edit| {

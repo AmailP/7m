@@ -1,5 +1,5 @@
 blender 5.3.1
-in   251033f47390a5425c4a543487470ef34e54fa56a5ac21881ee1081a7ad0af38  models/build.sh
+in   6d20b4dd1cc92788ee5a92cd8e34a9a391924bb0692fa15e96a203291332ac7c  models/build.sh
 in   7e6abf062376f4fea6a49522fb41a7b32ed2e95fe8f949bc28a0e61e6c743e2a  models/cars/paciosa/build/001-build.py
 in   fdd0d49c8914b92aba29a5f1f71efdce9ee60011e92b2258184af6a8c463f574  models/cars/paciosa/build/002-people.py
 in   8dd23173a54bc3dc634a70de48724a5da9bec7d1582514ef20697e0b91a7254a  models/cars/paciosa/start.glb

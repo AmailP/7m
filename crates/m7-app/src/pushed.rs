@@ -712,7 +712,7 @@ mod tests {
     fn on_a_slope_it_stops_and_stays() {
         let slope = 10f64.to_radians().tan();
         for yaw in [0.0, std::f64::consts::FRAC_PI_2, 2.5] {
-            let mut sim = on_a_plane(Plane(slope, 1.0), &[("lepre", [0.0, 0.0], yaw), ("berta", [0.0, 12.0], yaw)], &[]);
+            let mut sim = on_a_plane(Plane(slope, 1.0), &[("lepre", [0.0, 0.0], yaw), ("bus", [0.0, 12.0], yaw)], &[]);
             // (down the slope into it, from above)
             go(&mut sim, [5.0, 0.0], std::f64::consts::PI, 6.0);
             let brake = RawInput { clutch: 1.0, brake: 1.0, ..Default::default() };

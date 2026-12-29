@@ -17,7 +17,7 @@ use m7_scene::Surface;
 /// `world`), in the world the road's number
 /// (`m7_scene::format::RoadPiece::number`; its place in the scene's list in recordings of 0.7 and before), station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
-/// force since the previous row [N] and the car (`scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `bus`, `gipippa`).
+/// force since the previous row [N] and the car (`scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`).
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 
 /// The appended fields for one row (same order as [`HEADER`]).
@@ -126,7 +126,7 @@ pub fn parse(text: &str) -> Result<Recording, String> {
     // (Of before there was a choice of car: the car of the files that name none.)
     let first = lines.clone().next().and_then(|l| l.split(',').nth(icar?)).map(str::trim).filter(|v| !v.is_empty());
     let car = match first {
-        Some(key) => CarKind::parse(key).ok_or_else(|| format!("driven in the car \"{key}\", which this run does not have (the changelog has the names of older files)"))?,
+        Some(key) => CarKind::saved(key).ok_or_else(|| format!("driven in the car \"{key}\", which this run does not have (the changelog has the names of older files)"))?,
         None => crate::cars::original().ok_or("it names no car: it was driven in one that is not in this run")?,
     };
     let mut rec = Recording {

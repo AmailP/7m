@@ -1,4 +1,4 @@
-//! The bus (`assets/cars/bus/car.ron`): rest state, masses, springs and their stresses, the
+//! The minibus (`assets/cars/berta/car.ron`): rest state, masses, springs and their stresses, the
 //! engine, the twin-trailing-arm front's and the swing-axle rear's kinematic curves
 //! against their geometry, the hub gears' lift under power, performance and climbing
 //! against the published figures, braking, handling (constant radius, the rear's
@@ -35,32 +35,32 @@ use par::par_map;
 const DT: f64 = 0.001;
 const WB: f64 = wk::WHEELBASE;
 
-/// The bus's file, read once.
+/// The minibus's file, read once.
 fn file() -> &'static CarFile {
     static FILE: OnceLock<CarFile> = OnceLock::new();
-    FILE.get_or_init(|| CarFile::of_the_repository("bus"))
+    FILE.get_or_init(|| CarFile::of_the_repository("berta"))
 }
 
-fn bus() -> CarParams {
+fn berta() -> CarParams {
     file().params()
 }
 
 fn car() -> Car {
-    Car::new(bus())
+    Car::new(berta())
 }
 
-/// The bus's front and rear suspension.
+/// The minibus's front and rear suspension.
 fn front_of(p: &CarParams) -> &TwinTrailingArm {
     match &p.front.suspension {
         Suspension::TwinTrailingArm(t) => t,
-        _ => panic!("the bus's front is a twin trailing arm"),
+        _ => panic!("the minibus's front is a twin trailing arm"),
     }
 }
 
 fn rear_of(p: &CarParams) -> &SwingAxle {
     match &p.rear.suspension {
         Suspension::SwingAxle(s) => s,
-        _ => panic!("the bus's rear is a swing axle"),
+        _ => panic!("the minibus's rear is a swing axle"),
     }
 }
 
@@ -81,7 +81,7 @@ const REMAINDER: &str = "remainder to the published unladen mass";
 /// each the file's own, to rounding.
 #[test]
 fn the_files_figures_follow_from_their_workings() {
-    let p = bus();
+    let p = berta();
     let same = |what: &str, file: f64, worked: f64| {
         println!("{what}: {file} (worked out {worked})");
         assert!((file - worked).abs() <= 1e-9 * worked.abs().max(1e-3), "{what}: {file}, worked out {worked}");
@@ -272,7 +272,7 @@ fn rest_corner_weights_ride_height_and_frequencies() {
         i.total_mass
     );
     // No published weight distribution: plausibility band 40-50 % front (a rear-engined
-    // forward-control bus with its driver over the front axle; estimate).
+    // forward-control minibus with its driver over the front axle; estimate).
     assert!((0.40..0.50).contains(&front), "{front}");
     // Ground clearance: the published 225 mm within 10 mm.
     assert!((0.215..0.235).contains(&low), "{low}");
@@ -280,7 +280,7 @@ fn rest_corner_weights_ride_height_and_frequencies() {
     // the front's rule starts from (`wk::REAR_RIDE_HZ`), within 2 %; the front's is set by
     // the flat-ride rule (`wk::front_wheel_rate`, an estimate), so the model's ratio holds by
     // construction within the 1.13-1.17 checked here (a check of the rates' arithmetic
-    // and of the arms' motion ratio, not of the bus).
+    // and of the arms' motion ratio, not of the minibus).
     assert!(
         (i.ride_freq_hz[1] / wk::REAR_RIDE_HZ - 1.0).abs() < 0.02,
         "{:?}",
@@ -394,7 +394,7 @@ fn roll_centre(car: &Car, axle: usize, r: f64) -> f64 {
 #[test]
 fn front_twin_trailing_arm_kinematics() {
     let car = car();
-    let p = bus();
+    let p = berta();
     let r = p.tyre_front.radius;
     let arms = front_of(&p);
     let (uj, lj) = (arms.upper_joint, arms.lower_joint);
@@ -495,7 +495,7 @@ fn rotate(p: Vector3<f64>, o: Vector3<f64>, a: Vector3<f64>, phi: f64) -> Vector
 #[test]
 fn rear_swing_axle_kinematics() {
     let car = car();
-    let p = bus();
+    let p = berta();
     let r = p.tyre_rear.radius;
     let (o, root) = (node(&p, "SI_r"), node(&p, "TH_r"));
     let a = (root - o).normalize();
@@ -657,12 +657,12 @@ fn power_run(p: CarParams, gear: i32, v: f64) -> (f64, f64, f64, f64) {
 /// The spur gears in the hubs turn the half shaft the other way: the gear case reacts the
 /// wheel's torque times (1 + 1/ratio) against the wheel's sense, on the half-axle, which
 /// the spring plate turns about the swing line: the rear lifts under power. Measured
-/// against the same bus with the hub gears' reaction taken out (the same overall ratio,
+/// against the same minibus with the hub gears' reaction taken out (the same overall ratio,
 /// the drive torque all from the half shaft), and against the hand figure: (1 + 1/ratio)
 /// × wheel torque × the case's pitch per unit travel / the wheel rate.
 #[test]
 fn rear_lifts_under_power_from_the_hub_gears() {
-    let with = bus();
+    let with = berta();
     let mut without = with.clone();
     if let Suspension::SwingAxle(s) = &mut without.rear.suspension {
         s.hub_ratio = None;
@@ -714,7 +714,7 @@ fn heading(car: &Car) -> f64 {
 }
 
 /// Full throttle (eased against rear wheelspin), changing up at `shift_rpm` up to `top`;
-/// the driver holds the heading the run started on (the bus wanders off it with the
+/// the driver holds the heading the run started on (the minibus wanders off it with the
 /// steering held still near its top speed: see `straight_line_with_the_steering_held`).
 fn drive_flat_out(
     car: &mut Car,
@@ -857,12 +857,12 @@ fn acceleration_top_speed_and_gears() {
 /// rad/s): the yaw rate every 2 s over 20 s at full throttle near the top speed and at two
 /// part throttles, with and without the hub gears' reaction. Under full power the gears
 /// lift the rear (the wheels droop and lean out at the top). With the first, soft front
-/// springs the bus then wandered off in a slowly growing curve at full throttle (the yaw
+/// springs the minibus then wandered off in a slowly growing curve at full throttle (the yaw
 /// rate doubling in about 12 s); with the front rate of the flat-ride rule it holds its
 /// line in every run (the yaw rate does not grow).
 #[test]
 fn straight_line_with_the_steering_held() {
-    let with = bus();
+    let with = berta();
     let mut without = with.clone();
     if let Suspension::SwingAxle(s) = &mut without.rear.suspension {
         s.hub_ratio = None;
@@ -926,18 +926,18 @@ impl Terrain for Slope {
     }
 }
 
-/// The bus at its gross mass: the manual's 920 kg of payload as eight passengers of 75 kg
+/// The minibus at its gross mass: the manual's 920 kg of payload as eight passengers of 75 kg
 /// beside the driver (two more on the cab's bench, three on each of the two benches
 /// behind, carried by the floor under them) and 320 kg of luggage: 120 kg on the deck over
 /// the engine, 200 kg on the floor of the cab and between the benches, placed so both axle
 /// loads keep within the manual's limits (950 kg front, 1150 kg rear; with half the
 /// luggage on the deck the rear carried 1166 kg); the rear tyres at the manual's full-load
 /// 2.8 atü. The model trims its springs to the design ride height for any load (as for
-/// every car), so the bus sits at its design height here: the climbing check needs the
+/// every car), so the minibus sits at its design height here: the climbing check needs the
 /// mass and the axle loads, not the sag (`gross_load_on_the_unladen_springs` shows the
 /// sag).
 fn gross() -> CarParams {
-    let mut p = bus();
+    let mut p = berta();
     let f = &mut p.body.frame;
     let items: [(&str, f64); 12] = [
         ("SE_r", 112.5),
@@ -966,7 +966,7 @@ fn gross() -> CarParams {
     p
 }
 
-/// Whether the bus holds or gains speed on `grade` in `gear`, full throttle from the speed
+/// Whether the minibus holds or gains speed on `grade` in `gear`, full throttle from the speed
 /// of the torque peak. `car` is put back as built first.
 fn climbs(car: &mut Car, gear: i32, grade: f64) -> (bool, f64) {
     as_built(car);
@@ -1018,7 +1018,7 @@ fn climbs(car: &mut Car, gear: i32, grade: f64) -> (bool, f64) {
 }
 
 /// Climbing ability at the gross mass in each gear (manual: 28 %, 14.5 %, 7.5-8 %, 4-4.5
-/// %): the steepest grade on which the bus holds its speed at full throttle from the
+/// %): the steepest grade on which the minibus holds its speed at full throttle from the
 /// torque peak's speed.
 #[test]
 fn climbing_ability_at_the_gross_mass() {
@@ -1126,7 +1126,7 @@ fn braking_from_80() {
         }
     }
     let a = (80.0f64 / 3.6).powi(2) / (2.0 * best.0 * 9.81);
-    let p = bus();
+    let p = berta();
     println!(
         "best stop from 80 km/h {:.1} m at pedal {:.1} (mean {a:.2} g); front share of the brakes {:.0} %; lining pressure at full pedal {:.1} MPa front, {:.1} MPa rear",
         best.0,
@@ -1178,7 +1178,7 @@ fn on_radius(car: &Car, radius: f64, steer: f64) -> f64 {
 /// Constant radius (left), speed rising slowly; the steering held on the radius. Returns
 /// samples and the limit: the highest lateral g held on the radius with neither rear
 /// wheel spinning (slip below 0.15). Past it the inner rear wheel, lightly loaded, spins
-/// up (open differential), the bus drifts wide and the yaw rate swings.
+/// up (open differential), the minibus drifts wide and the yaw rate swings.
 fn constant_radius(mut car: Car, radius: f64) -> (Vec<Sample>, f64) {
     car.set_motion(Vector3::new(5.0, 0.0, 0.0), Vector3::zeros());
     let mut out = Vec::new();
@@ -1238,7 +1238,7 @@ fn constant_radius(mut car: Car, radius: f64) -> (Vec<Sample>, f64) {
 }
 
 /// `constant_radius` on 40 m of a car built from `p`. Several tests ask for the
-/// bus's run: it is made once (`once`).
+/// minibus's run: it is made once (`once`).
 fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
     once(&format!("constant radius 40 m, {p:?}"), || {
         constant_radius(Car::new(p.clone()), 40.0)
@@ -1249,7 +1249,7 @@ fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
 /// limit, and the swing axles' jacking (the rear's heave against lateral g).
 #[test]
 fn steady_state_cornering_and_jacking() {
-    let (pts, ay_max) = on_40m(&bus());
+    let (pts, ay_max) = on_40m(&berta());
     println!("40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, heave front/rear mm, loads FL FR RL RR N");
     for p in pts.iter().step_by(200) {
         println!(
@@ -1265,7 +1265,7 @@ fn steady_state_cornering_and_jacking() {
             p.fz[3]
         );
     }
-    // The linear range: up to 0.3 g (in 2nd gear on this circle; past it the bus turns
+    // The linear range: up to 0.3 g (in 2nd gear on this circle; past it the minibus turns
     // neutral and then oversteers, see below).
     let lin: Vec<_> = pts
         .iter()
@@ -1315,7 +1315,7 @@ fn steady_state_cornering_and_jacking() {
         1e3 * jack_f
     );
     // Past the linear range: the first sample at each level of lateral g, up to the
-    // highest (after it the bus is losing the circle).
+    // highest (after it the minibus is losing the circle).
     let top = pts
         .iter()
         .enumerate()
@@ -1368,7 +1368,7 @@ fn steady_state_cornering_and_jacking() {
     // lower edge. The limit is set by the inner rear wheel: the swing axles' high roll
     // centre puts most of the rear's load transfer straight onto the outer wheel, the
     // inner one keeps little of its load, and the open differential gives the outer no
-    // more torque than the inner can take; past it the inner wheel spins up and the bus
+    // more torque than the inner can take; past it the inner wheel spins up and the minibus
     // drifts wide. The rear's jacking, 38 mm/g, is now a miss against its 40-100 mm/g
     // band (the stiffer front takes more of the roll moment, so the rear lifts less).
     // Regression bands round the results: roll 7.5-9 deg/g, limit 0.52-0.58 g, jacking
@@ -1388,7 +1388,7 @@ fn steady_state_cornering_and_jacking() {
     // body's sideways acceleration as an accelerometer in the body reads it, including g
     // times the sine of the roll): by this test's method (the centripetal acceleration,
     // the rear slip under 0.15), printed.
-    let (_, ay16) = constant_radius(Car::new(bus()), 16.0);
+    let (_, ay16) = constant_radius(Car::new(berta()), 16.0);
     println!("limit on the 16 m circle by the same method {ay16:.3} g");
     assert!((-1.0..3.0).contains(&k), "understeer {k}");
     assert!((7.5..9.0).contains(&roll), "roll {roll}");
@@ -1396,7 +1396,7 @@ fn steady_state_cornering_and_jacking() {
     assert!((-0.046..-0.030).contains(&jack), "jacking {jack}");
 }
 
-/// The flat-ride rule asks the rear to ride 10 to 20 % above the front; the bus takes the
+/// The flat-ride rule asks the rear to ride 10 to 20 % above the front; the minibus takes the
 /// middle, 1.15 (`wk::FLAT_RIDE_RATIO`). The front rate from 1.10 and 1.20 beside it, with
 /// the cornering figures of `steady_state_cornering_and_jacking` for each (the same
 /// circle, the same linear range). Printed, not asserted: the chosen ratio does not
@@ -1407,11 +1407,11 @@ fn flat_ride_ratio_sensitivity() {
     // (Each ratio in its own thread: the runs are independent.)
     let ratios = [1.10, 1.15, 1.20];
     let runs = par_map(&ratios, |&ratio| {
-        let mut p = bus();
+        let mut p = berta();
         // The rate goes with the square of the frequency; the frequency with 1 / ratio.
         let scale = (wk::FLAT_RIDE_RATIO / ratio).powi(2);
         let Suspension::TwinTrailingArm(t) = &mut p.front.suspension else {
-            panic!("the bus's front is a twin trailing arm");
+            panic!("the minibus's front is a twin trailing arm");
         };
         t.torsion_rate *= scale;
         let rate = t.torsion_rate;
@@ -1447,7 +1447,7 @@ fn sideslip(car: &Car) -> f64 {
 fn steady_on_circle(frac: f64, limit: f64) -> (Car, f64, f64) {
     let radius = 40.0;
     let v_target = (frac * limit * 9.81 * radius).sqrt();
-    let mut car = rolling_in(bus(), 3, 8.0);
+    let mut car = rolling_in(berta(), 3, 8.0);
     let mut steer = -0.08;
     let mut ie = 0.0;
     let mut thr = 0.0;
@@ -1482,7 +1482,7 @@ fn steady_on_circle(frac: f64, limit: f64) -> (Car, f64, f64) {
 /// the drive goes and the load moves forward).
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit) = on_40m(&bus());
+    let (_, limit) = on_40m(&berta());
     println!("limit on the 40 m circle {limit:.3} g");
     let mut res = Vec::new();
     // (Each run in its own thread: the runs are independent.)
@@ -1535,7 +1535,7 @@ fn lift_off_near_the_limit() {
         res.push(r);
     }
     // Band set before running: lifting off at 0.90 of the limit, the load moves forward and
-    // the drive goes (and with it the hub gears' lift: the rear settles), and the bus
+    // the drive goes (and with it the hub gears' lift: the rear settles), and the minibus
     // tightens its line without spinning: peak sideslip below 8 degrees. The rest is
     // reported. The steady state must be near the fraction asked for (within 0.05).
     for &(frac, brake, got, beta) in &res {
@@ -1555,7 +1555,7 @@ fn lift_off_near_the_limit() {
 #[test]
 fn trail_braking_into_a_corner() {
     for pedal in [0.3, 0.45, 0.6] {
-        let mut car = rolling_in(bus(), 3, 60.0 / 3.6);
+        let mut car = rolling_in(berta(), 3, 60.0 / 3.6);
         let mut beta_max: f64 = 0.0;
         let mut ratio_max: f64 = 0.0;
         for i in 0..4500 {
@@ -1613,7 +1613,7 @@ fn steering_sign_and_turning_circle() {
     let r = car.telemetry().yaw_rate;
     println!("steer +0.3 for 2 s at 6 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
     assert!(r < -0.05 && dz > 1.0);
-    let car = Car::new(bus());
+    let car = Car::new(berta());
     let p = car.params();
     let rack = p.steering.rack_travel * p.steering.rack_per_rad.signum();
     let lock = car.wheel_poses_at([0.0; 4], rack).expect("full lock pose");
@@ -1637,7 +1637,7 @@ fn steering_sign_and_turning_circle() {
 /// moves; the body rigid or flexing (its modes undamped). The torsion units' energy is in
 /// `stored_energy`.
 fn conservative(flex: bool) -> Car {
-    let mut p = bus();
+    let mut p = berta();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -1728,7 +1728,7 @@ fn step_cost_against_the_other_cars() {
     let peperina = run(of("peperina"));
     let paciosa = run(of("paciosa"));
     let this = run(car());
-    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {paciosa:.1} µs, bus {this:.1} µs; 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {paciosa:.1} µs, berta {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 
@@ -1844,8 +1844,8 @@ fn front_stays_off_its_bump_rubbers_in_a_half_g_stop() {
     assert!(travel < bump, "{travel} against {bump}");
 }
 
-/// What the gross load does to the ride height on the springs as they are: the gross bus
-/// with each spring's free angle kept at the unladen bus's (the model otherwise trims its
+/// What the gross load does to the ride height on the springs as they are: the gross minibus
+/// with each spring's free angle kept at the unladen minibus's (the model otherwise trims its
 /// springs to the design height for any load, see `gross`), settled. Printed: no laden
 /// ride height or clearance of this model was found (the manual's 200 mm loaded clearance
 /// is the heavier one-ton model's, on other springs and tyres). Hand calculation before
@@ -1905,7 +1905,7 @@ fn gross_load_on_the_unladen_springs() {
     assert!(fz[0] + fz[1] < 950.0 && fz[2] + fz[3] < 1150.0, "{fz:?}");
     // Regression bands round the first run (front 74.5 mm, on its bump rubbers; rear 84
     // mm): a consequence of the rule's front rate and the estimated bump gap, a
-    // limitation (no laden figure to compare with), not a check of the bus.
+    // limitation (no laden figure to compare with), not a check of the minibus.
     let tf = 0.5 * (tl.wheels[0].travel + tl.wheels[1].travel);
     let tr = 0.5 * (tl.wheels[2].travel + tl.wheels[3].travel);
     assert!(
@@ -1952,7 +1952,7 @@ fn full_throttle_start_in_first_keeps_the_front_wheels_down() {
 /// The brake pedal pressed progressively, from nothing to full in 4 s, from 80 km/h: which
 /// wheels lock, and in what order. Two readings, as the self-test and the braking test
 /// each use one: a wheel past 50 % slip, and a wheel stopped (under 0.5 rad/s) while the
-/// bus still moves.
+/// minibus still moves.
 #[test]
 fn progressive_pedal_which_wheels_lock_first() {
     let mut car = car();
@@ -1991,7 +1991,7 @@ fn progressive_pedal_which_wheels_lock_first() {
     println!("pedal from 0 to full in 4 s from 80 km/h:");
     println!("  past 50 % slip: {}", show(&slip));
     println!("  stopped: {}", show(&stopped));
-    // The game's guide (docs/manual.md, the bus) says a progressively pressed pedal
+    // The game's guide (docs/manual.md, the minibus) says a progressively pressed pedal
     // locks a rear wheel first; this run is what that sentence rests on (no period
     // figure).
     assert!(
@@ -2029,7 +2029,7 @@ fn body_points(car: &Car) -> Vec<(String, Vector3<f64>)> {
 
 /// The skin points stand at the places measured on the drawn body (its vertices in the
 /// chassis frame on the physics' wheel centres at rest; see `skin` in the car's file),
-/// within 2 mm on the settled bus; and the frame and skin pairs fit the contact list. The
+/// within 2 mm on the settled minibus; and the frame and skin pairs fit the contact list. The
 /// measured places are typed in here: a change to the mesh does not fail this test; the
 /// points are then to be measured again.
 #[test]
@@ -2063,7 +2063,7 @@ fn skin_points_at_their_measured_places() {
     }
 }
 
-/// Upside down on flat ground: the bus comes to rest on its roof, on the roof's crown and
+/// Upside down on flat ground: the minibus comes to rest on its roof, on the roof's crown and
 /// edges, without sinking into the ground past what the points' stiffness takes (11.3 kN
 /// over the roof's points at 300 kN/m each: a few mm) and without a fault.
 #[test]
@@ -2098,7 +2098,7 @@ fn on_its_roof_it_rests_on_the_crown() {
 }
 
 /// What the file's figures were worked out from, and the published figures the tests
-/// compare the bus with, as far as the tests need them. Bases: manual (the maker's owner's
+/// compare the minibus with, as far as the tests need them. Bases: manual (the maker's owner's
 /// manuals), reference (a general reference work), parts (parts listings), an enthusiasts'
 /// site, estimate, assumed: at each figure here and in the car's file.
 mod workings {
@@ -2153,7 +2153,7 @@ mod workings {
         TYRE_RADIUS - REAR_CORNER_LOAD / k_radial(PRESSURE_REAR)
     }
 
-    /// Kingpin inclination and caster [deg] (an enthusiasts' site, the earlier bus: weak); its
+    /// Kingpin inclination and caster [deg] (an enthusiasts' site, the earlier minibus: weak); its
     /// distance inboard of the wheel's centre plane at wheel-centre height [m] (estimate).
     pub const KINGPIN_INCLINATION_DEG: f64 = 4.0 + 20.0 / 60.0;
     pub const CASTER_DEG: f64 = 2.5;
@@ -2234,7 +2234,7 @@ mod workings {
     pub const FRONT_CORNER_MASS: f64 = 36.0;
     pub const REAR_HALF_AXLE_MASS: f64 = 50.0;
     /// What the shell's nodes carry of the body shell and of the remainder: their shares add up
-    /// to 0.99, so the bus is about 2 kg lighter than its published mass.
+    /// to 0.99, so the minibus is about 2 kg lighter than its published mass.
     pub const SPREAD: f64 = 0.99;
     /// The mass the items do not account for [kg]: the published unladen mass less the items
     /// (the driver among them), the body in white and the unsprung masses.

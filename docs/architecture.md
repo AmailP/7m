@@ -437,7 +437,7 @@ Points that hold the design together:
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
   game does not read the folder: `models/build.sh` puts what it reads into the cars' folders in `assets/cars/`,
-  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
+  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the minibus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
   into tracked GLBs under `assets/overrides/ours/models/`, which is no part of `model_files`' library: they

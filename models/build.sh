@@ -21,7 +21,7 @@ FROM=$PWD
 cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
-ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta gipippa"
+ALL="scheggia camoscio piera peperina paciosa berta codamozza lepre zeppa scatoletta gipippa"
 TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
 LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-canopy table"
 MODELS="$ALL $TREES $LANDMARKS"
@@ -130,9 +130,9 @@ build() {
         paciosa)
             b --python $K/build/001-build.py -- $K/start.glb $T
             b $T/paciosa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
-        bus)
-            b --python $K/build/001-build.py -- $K/start.glb $T/bus.blend
-            b $T/bus.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
+        berta)
+            b --python $K/build/001-build.py -- $K/start.glb $T/berta.blend
+            b $T/berta.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
         codamozza)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/codamozza.blend --python $K/build/002-parked-export.py -- $T/game.glb ;;

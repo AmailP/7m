@@ -19,7 +19,7 @@ say_see_through(.12)
 apart("mirror_l", "none", (.655, -.500, .925), (.615, -.500, .887))
 apart("plate_rear", "none", (0, 1.403, .519))
 # The headlamps are the 1960s', with a tungsten bulb (assumed): a derived beam, as its file says.
-# Her glass is 0.59 of il Bus's by area, measured in the two models, and a smaller mirror gathers less of the same bulb's light;
+# Her glass is 0.59 of la Berta's by area, measured in the two models, and a smaller mirror gathers less of the same bulb's light;
 # that the light goes with the area is assumed.
 say_lamps("tungsten-1960", strength=.59)
 # Her dynamo and a tired battery (our choice). From a workshop manual of such cars: the charge lamp goes out at 1100 rpm of

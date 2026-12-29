@@ -28,6 +28,10 @@ pub struct Game {
     /// `CarFolder::extra`.)
     #[serde(default)]
     pub files_without_a_car: bool,
+    /// The keys it had in earlier versions. What the game saved under them is its own
+    /// (`CarKind::saved`); a player who types one is told that there is no such car.
+    #[serde(default)]
+    pub earlier_keys: Vec<String>,
     /// What the player reads for an engine, by its id, where that is not the engine's name.
     #[serde(default)]
     pub engine_labels: BTreeMap<String, String>,
@@ -508,6 +512,9 @@ pub struct CarOption {
     /// Its key in `car.json` (none: not kept there).
     #[serde(default)]
     pub saved: Option<String>,
+    /// The keys it was saved under in earlier versions, read where today's is not there.
+    #[serde(default)]
+    pub saved_earlier: Vec<String>,
     /// The command-line flag that sets it for one run.
     #[serde(default)]
     pub flag: Option<Flag>,

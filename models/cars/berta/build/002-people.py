@@ -1,5 +1,5 @@
-# Il Bus's driver: where the figure sits, as markers in the car's file (models/shared/people.py).
-# Run:  blender -b --python-exit-code 1 target/models/bus/bus.blend --python models/cars/bus/build/002-people.py -- OUT.glb OUT.blend   (OUT.blend is for looking: models/build.sh --open)
+# La Berta's driver: where the figure sits, as markers in the car's file (models/shared/people.py).
+# Run:  blender -b --python-exit-code 1 target/models/berta/berta.blend --python models/cars/berta/build/002-people.py -- OUT.glb OUT.blend   (OUT.blend is for looking: models/build.sh --open)
 # Seat, feet and hands found on 29 December 2026 by seating the figure's own shape in the built car by the game's rule: legs clear
 # of the steering wheel and the body, arms reaching over the 35 degrees the hands go with the wheel, soles 4 mm
 # over the floor (models/check-seating.py). Estimate, flagged: nothing but that geometry sets where along the floor the feet stand.

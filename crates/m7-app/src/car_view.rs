@@ -1213,7 +1213,7 @@ mod tests {
     /// body's that stands a little into the cabin in front of a lining is crossed from
     /// behind too, and is no hole.) Every ray of a 1600 x 900 picture's 10 pixel grid, for
     /// il Camoscio, la Peperina, la Paciosa and la Piera under her closed roof, measured on
-    /// their files (the roadster is its frame and panels; the bus's cabin has its own test in every
+    /// their files (the roadster is its frame and panels; the minibus's cabin has its own test in every
     /// direction, the turned eye among its eyes).
     #[test]
     fn looking_back_no_cabin_is_see_through() {
@@ -2071,18 +2071,18 @@ mod tests {
         }
     }
 
-    /// The bus as drawn from its file: on the physics' four wheels (no axle
+    /// The minibus as drawn from its file: on the physics' four wheels (no axle
     /// part: the swing axles' wheels follow their own poses, camber and all), its model
     /// frame on the physics' wheel centres and its ground within 25 mm of the road under
-    /// the settled bus, the cockpit camera's eye where the file has it; one dial, the
+    /// the settled minibus, the cockpit camera's eye where the file has it; one dial, the
     /// speedometer to 120 km/h, and no rev counter; the wheel turns with the steering
     /// (2.8 turns lock to lock), the lever is there; driven off screen (up through three
     /// gears, a turn, a stop) the wheels are drawn where the physics puts them every
     /// frame and the needle shows the road speed; no more links than the replay keeps.
     #[test]
-    fn bus_drawn_where_physics_says() {
-        let mut app = app(CarKind::Bus);
-        let file = crate::glb::read(crate::model_files::car(CarKind::Bus));
+    fn berta_drawn_where_physics_says() {
+        let mut app = app(CarKind::Berta);
+        let file = crate::glb::read(crate::model_files::car(CarKind::Berta));
         let place = |name: &str| {
             let n = file.nodes.iter().find(|n| n.name == name).unwrap();
             Vec3::from(crate::glb::axes::vector_back(n.translation))
@@ -2111,7 +2111,7 @@ mod tests {
                 })
                 .sum::<Vec3>()
                 / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Berta)
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Bus)
                 .wheel_centres()
                 .iter()
                 .sum::<Vec3>()
@@ -2127,7 +2127,7 @@ mod tests {
             let mut links = Vec::new();
             sim.cars[0].car.links(&mut links);
             println!(
-                "bus: model offset {o:?}, the model's ground {:.1} mm over the lot, {} links",
+                "berta: model offset {o:?}, the model's ground {:.1} mm over the lot, {} links",
                 ground * 1000.0,
                 links.len()
             );
@@ -2137,7 +2137,7 @@ mod tests {
             let mut q = w.query_filtered::<&DriversEye, With<CarRoot>>();
             let eye = q.single(w).unwrap().at;
             assert!(eye.distance(place("camera_forward") + o) < 1e-5, "{eye}");
-            let table = Vec3::from_array(CarKind::Bus.camera().eye);
+            let table = Vec3::from_array(CarKind::Berta.camera().eye);
             assert!(eye.distance(table) < 1e-5, "{eye}");
         }
         let (mut turned, mut max_kmh, mut camber) =
@@ -2234,8 +2234,8 @@ mod tests {
             gears.len() >= 3 && max_kmh > 45.0,
             "gears {gears:?}, {max_kmh} km/h"
         );
-        let p = CarKind::Bus.params();
-        let lock = CarKind::Bus.wheel_turn_deg(&p);
+        let p = CarKind::Berta.params();
+        let lock = CarKind::Berta.wheel_turn_deg(&p);
         assert!((lock - 2.8 * 360.0).abs() < 30.0, "{lock} deg lock to lock");
         let half = 0.25 * lock.to_radians() as f32;
         assert!(
@@ -2244,7 +2244,7 @@ mod tests {
         );
         // The swing axle's camber shows: the drawn rear wheel leans by different angles
         // as the tail rises and falls.
-        println!("bus: gears {gears:?}, up to {max_kmh:.0} km/h, the left rear wheel's lean as drawn from {:.1} to {:.1} deg", camber[0], camber[1]);
+        println!("berta: gears {gears:?}, up to {max_kmh:.0} km/h, the left rear wheel's lean as drawn from {:.1} to {:.1} deg", camber[0], camber[1]);
         assert!(camber[1] - camber[0] > 1.0, "{camber:?}");
     }
 

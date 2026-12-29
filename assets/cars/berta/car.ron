@@ -1,42 +1,898 @@
-// La Berta, the forward-control van of the 1950s and 60s. It is parked and nobody drives it: a folder without `physics`.
-// Its sizes are its period figures.
+// The minibus: a forward-control, rear-engined minibus of the 1960s with a row of side windows, an original
+// design inspired by the window buses of its period. Steel body welded to a floor reinforced by two
+// longitudinal rails and crossmembers (a unibody with a ladder in its floor); the cab over the
+// front axle, a passenger compartment with three benches behind it, the engine under the rear deck.
+// An air-cooled 1.5 litre flat four behind the rear axle with a transaxle ahead of it: four forward
+// speeds, all with synchromesh, the final drive and an open differential in one casing bolted to
+// the body.
+// Rear: swing half-axles (each tube pivoting at the casing) with spur reduction gears in the hubs,
+// located fore and aft by trailing spring plates on transverse round torsion bars.
+// Front: two transverse tubes, one above the other, each carrying a pack of laminated torsion
+// leaves; on each tube's ends a trailing arm, the arms carrying the kingpin carrier on pins (a
+// parallelogram); an anti-roll bar between the lower arms.
+// Hydraulic drums on all four wheels without a servo; a steering box with a drop arm, a drag link
+// and a swing lever to the track rods. Telescopic dampers all round.
+//
+// Coordinates: X forward, Y up, Z right [m]; origin on the ground, mid-wheelbase, on the
+// centreline; right-hand points, mirrored to the left.
+//
+// Where the figures come from, by the word beside them:
+// - manual: the maker's owner's manuals for the 1964 and 1966 model years (technical data pages;
+//   three editions, read as scans);
+// - database: a published specification database (period factory figures as listed there);
+// - reference: a general reference work;
+// - parts: a parts catalogue or listing (aftermarket);
+// - forum: an owners' forum post or enthusiasts' site (weak);
+// - derived: computed (working beside the figure);
+// - estimate: from geometry, component masses or physics (basis beside the figure);
+// - assumed: no source found, a typical value for the kind of part.
+// The model year is 1966 (the 1965 change to the 44 PS engine, the 4.375 final drive and 7.00-14
+// tyres).
+//
+// Published figures that are no figure of this file (the tests compare the minibus with most of them):
+// - length, width, height 4280, 1750, 1925 mm (unladen; 1940 mm in the 1964 manual): manual,
+//   database;
+// - ground clearance 225 mm unladen: manual. (Its 200 mm loaded is the heavier one-ton model's, on
+//   other springs.)
+// - turning circle about 12 m: manual, database;
+// - unladen mass 1150 kg ready to drive with the driver (the 9-seat window minibus): manual, database.
+//   That the manual's figure includes the driver is relayed second-hand: weak;
+// - gross mass 2070 kg, payload 920 kg, axle limits 950 kg front, 1150 kg rear: manual;
+// - top speed 105 km/h: manual (110 km/h in a database);
+// - climbing ability at the gross mass, 1st to 4th gear: 28 %, 14.5 %, 7.5-8 %, 4-4.5 %: manual;
+// - acceleration: no period road test with times found for this engine;
+// - weight distribution and height of the mass centre: no published axle load found; they follow
+//   from the component masses (estimate).
+//
+// Simplifications:
+// - Front: the arms' pins and needle bearings are ideal joints; the two leaf packs (one per tube)
+//   act as one linear torsion spring on the lower arm (exact for equal and parallel arms, which
+//   turn through the same angle); the leaves' rubbing on each other is left out. The steering box,
+//   drop arm, drag link and swing lever are a rack moving the track rods' inner ends sideways at
+//   the swing lever (the box's own ratio curve and the hydraulic steering damper are left out).
+// - Rear: the spring plate is free sideways (its root a ball joint) and rigid otherwise; the tube's
+//   inner joint is a ball. The torsion bar's reaction reaches the body as a force at its housing's
+//   node; the couple it also puts on the floor (a twist of the frame) is left out; the same holds
+//   for the front leaf packs' reaction at the lower tube's end (the rigid body takes the full
+//   moment). The hub gears' reaction is applied on the assembly as a pure torque about the wheel's
+//   axis; the rotating parts' share of energy as the assembly swings is left out (as for the other
+//   kinds of suspension).
+// - Body: a coarse equivalent beam frame mirrored left to right: the side doors' opening on the
+//   right is not cut (the panel below the windows is kept on both sides).
+// - Tyres: one set of force laws; only the radial rate follows the pressure.
+//
+// Occupants: the driver sits on the left of the cab's bench; its right can take a passenger, who is
+// not among the masses below. Worked out for the driver alone, and kept for any others: the static
+// corner loads (2560 N front, 3071 N rear), the design wheel-centre heights from them, the front
+// spring rate (from the sprung mass the front corner load gives) and the tyres' reference load.
 (
     format: 1,
+    physics: (
+        wheelbase: 2.4, // manual, database, reference
+        track_front: 1.375, // manual
+        track_rear: 1.36, // manual
+        chassis: (
+            // The body as a coarse equivalent beam frame. Places from the layout of a forward-control rear-engined
+            // minibus and the published dimensions (estimate); overhangs 1.00 m front, 0.88 m rear (estimate: the game's
+            // parked model of the same size).
+            nodes: [
+                // Front panel.
+                ("FB", (2.18, 0.4, 0.7)), // front panel foot, bumper mount: 20 mm inside the front overhang's end
+                ("FX", (2.18, 0.4, 0.0)),
+                ("FW", (2.1500000000000004, 1.15, 0.8)), // front panel at the waist
+                ("FY", (2.1500000000000004, 1.15, 0.0)),
+                // Front beam: the tubes' ends (the arms' pivots), the damper brackets, the swing lever. The pivots
+                // are 0.28 m (the arms' length) ahead of the kingpin's ends and 0.50 m out from the centreline
+                // (estimate).
+                ("UT", (1.474169910724957, 0.455, 0.5)), // upper tube's end: 0.20 m above the lower tube (estimate)
+                ("LT", (1.4829020993066595, 0.255, 0.5)), // lower tube's end: its underside (a 60 mm tube) at the published 225 mm (estimate)
+                ("DF", (1.3199999999999998, 0.62, 0.55)), // front damper top
+                ("RK", (1.06, 0.33, 0.03)), // steering swing lever (track rods' inner ends, at the steering arms' height; estimate)
+                // Floor: the two rails, the cab floor over the beam, the floor's centre line.
+                ("L0", (1.48, 0.36, 0.42)), // rail front, the beam bolted to it
+                ("CF", (1.3, 0.62, 0.42)), // cab floor on the rails' risers
+                ("SE", (1.0, 1.05, 0.4)), // cab bench (the driver sits here)
+                ("L1", (0.78, 0.32, 0.42)),
+                ("L2", (-0.1, 0.32, 0.42)),
+                ("L3", (-0.75, 0.36, 0.42)), // rail at the torsion bar housing
+                ("F1", (0.78, 0.32, 0.0)),
+                ("F2", (-0.1, 0.32, 0.0)),
+                ("F3", (-0.75, 0.36, 0.0)),
+                // Rear: the torsion bar housing's ends (the spring plates' roots), the swing axles' joints on the
+                // transaxle and its mounts, the engine, the dampers' tops.
+                ("TH", (-0.75, 0.39576364317403706, 0.55)), // spring plate's root: 0.45 m ahead of the axle, 0.55 m out (estimate)
+                ("SI", (-1.2, 0.39576364317403706, 0.1)), // swing axle's joint: 0.10 m out (estimate: the side gears' centres), wheel centre + 75 mm
+                ("GF", (-0.85, 0.4, 0.12)), // transaxle nose mount
+                ("GM", (-1.2, 0.44, 0.28)), // transaxle mounts on the rails' fork
+                ("EM", (-1.5499999999999998, 0.45, 0.3)), // engine at the bell housing
+                ("EC", (-1.9500000000000002, 0.55, 0.0)), // engine carrier, rear
+                ("RD", (-1.3, 0.75, 0.5)), // rear damper top
+                ("L4", (-1.5499999999999998, 0.42, 0.42)), // rail end behind the axle
+                ("RB", (-2.06, 0.4, 0.7)), // rear panel foot, bumper mount: 20 mm inside the rear overhang's end
+                ("RX", (-2.06, 0.4, 0.0)),
+                ("RT", (-2.0500000000000003, 1.15, 0.8)), // rear panel at the waist
+                ("RY", (-2.0500000000000003, 1.15, 0.0)),
+                // Sides: at each post the sill (or the arch's end), the waist and the roof's edge. A the windscreen
+                // pillar, B the cab door's rear post, C and D two posts between the side windows, E the rear corner.
+                ("A0", (1.87, 0.4, 0.84)),
+                ("A1", (1.87, 1.15, 0.86)),
+                ("A2", (1.7400000000000002, 1.88, 0.8)),
+                ("B0", (0.78, 0.3, 0.84)),
+                ("B1", (0.78, 1.15, 0.86)),
+                ("B2", (0.78, 1.88, 0.8)),
+                ("C0", (-0.1, 0.3, 0.84)),
+                ("C1", (-0.1, 1.15, 0.86)),
+                ("C2", (-0.1, 1.88, 0.8)),
+                ("D0", (-0.88, 0.3, 0.84)),
+                ("D1", (-0.88, 1.15, 0.86)),
+                ("D2", (-0.88, 1.88, 0.8)),
+                ("E0", (-1.95, 0.4, 0.84)),
+                ("E1", (-1.95, 1.15, 0.86)),
+                ("E2", (-1.8699999999999999, 1.88, 0.8)),
+                ("WF", (1.2, 0.76, 0.84)), // front arch top
+                ("WR", (-1.2, 0.76, 0.84)), // rear arch top
+                // Roof's centre line, at the published height of 1.925 m (manual).
+                ("R0", (1.7400000000000002, 1.925, 0.0)),
+                ("R1", (0.78, 1.925, 0.0)),
+                ("R2", (-0.1, 1.925, 0.0)),
+                ("R3", (-0.88, 1.925, 0.0)),
+                ("R4", (-1.8699999999999999, 1.925, 0.0)),
+            ],
+            members: [
+                // Floor: the rails from the beam to the engine, crossmembers.
+                Pair("L0", "L1", Main),
+                Pair("L1", "L2", Main),
+                Pair("L2", "L3", Main),
+                Pair("L3", "L4", Main),
+                Cross("L0", "L0", Main),
+                Pair("L1", "F1", Main),
+                Pair("L2", "F2", Main),
+                Pair("L3", "F3", Main),
+                Pair("F1", "F2", Secondary),
+                Pair("F2", "F3", Secondary),
+                // Front beam: its tubes across, the side plates bolting them to the rails, the damper brackets, the
+                // swing lever's mount.
+                Cross("UT", "UT", Main),
+                Cross("LT", "LT", Main),
+                Pair("UT", "LT", Main),
+                Pair("LT", "L0", Main),
+                Pair("UT", "L0", Main),
+                Pair("UT", "DF", Secondary),
+                Pair("DF", "CF", Secondary),
+                Pair("DF", "WF", Secondary),
+                Pair("RK", "L0", Secondary),
+                Pair("RK", "LT", Secondary),
+                Cross("RK", "RK", Secondary),
+                // Cab: the floor on its risers, the bench, the front panel, the windscreen pillars.
+                Pair("L0", "CF", Main),
+                Pair("CF", "L1", Main),
+                Cross("CF", "CF", Secondary),
+                Pair("CF", "SE", Secondary),
+                Pair("SE", "B1", Secondary),
+                Pair("SE", "L1", Secondary),
+                Pair("CF", "WF", Secondary),
+                Pair("FB", "L0", Main),
+                Pair("FB", "LT", Secondary),
+                Pair("FB", "A0", Main),
+                Pair("FB", "FX", Main),
+                Pair("FB", "FW", Secondary),
+                Pair("FX", "FY", Secondary),
+                Pair("FW", "FY", Secondary),
+                Pair("FW", "A1", Main),
+                Pair("A0", "A1", Secondary),
+                Pair("A1", "A2", Secondary), // windscreen pillar
+                Pair("A0", "WF", Main),
+                Pair("WF", "B0", Main),
+                Pair("WF", "A1", Secondary),
+                Pair("A0", "L0", Secondary),
+                // Sides: sills, waist rails, roof rails, posts.
+                Pair("B0", "C0", Main),
+                Pair("C0", "D0", Main),
+                Pair("D0", "WR", Main),
+                Pair("WR", "E0", Main),
+                Pair("A1", "B1", Secondary),
+                Pair("B1", "C1", Secondary),
+                Pair("C1", "D1", Secondary),
+                Pair("D1", "E1", Secondary),
+                Pair("A2", "B2", Secondary),
+                Pair("B2", "C2", Secondary),
+                Pair("C2", "D2", Secondary),
+                Pair("D2", "E2", Secondary),
+                Pair("B0", "B1", Secondary),
+                Pair("B1", "B2", Secondary),
+                Pair("C0", "C1", Secondary),
+                Pair("C1", "C2", Secondary),
+                Pair("D0", "D1", Secondary),
+                Pair("D1", "D2", Secondary),
+                Pair("E0", "E1", Secondary),
+                Pair("E1", "E2", Secondary),
+                Pair("WR", "D1", Secondary),
+                Pair("WR", "E1", Secondary),
+                // Floor to sills.
+                Pair("L1", "B0", Main),
+                Pair("L2", "C0", Main),
+                Pair("L3", "D0", Main),
+                Pair("L4", "E0", Secondary),
+                // Roof bows and the roof's centre line.
+                Pair("A2", "R0", Secondary),
+                Pair("B2", "R1", Secondary),
+                Pair("C2", "R2", Secondary),
+                Pair("D2", "R3", Secondary),
+                Pair("E2", "R4", Secondary),
+                Pair("R0", "R1", Secondary),
+                Pair("R1", "R2", Secondary),
+                Pair("R2", "R3", Secondary),
+                Pair("R3", "R4", Secondary),
+                // Rear: the torsion bar housing across, the transaxle's mounts, the engine's, the rails' fork, the
+                // rear panel.
+                Cross("TH", "TH", Main),
+                Pair("TH", "L3", Main),
+                Pair("TH", "D0", Secondary),
+                Pair("TH", "WR", Secondary),
+                Pair("L3", "GF", Secondary),
+                Pair("GF", "SI", Main),
+                Pair("GM", "SI", Main),
+                Pair("GF", "GM", Secondary),
+                Cross("GF", "GF", Secondary),
+                Cross("SI", "SI", Main),
+                Pair("GM", "L4", Main),
+                Pair("GM", "L3", Secondary),
+                Pair("L4", "EM", Main),
+                Pair("EM", "GM", Main),
+                Pair("EM", "EC", Main),
+                Pair("EC", "RX", Secondary),
+                Pair("RD", "WR", Secondary),
+                Pair("RD", "L4", Secondary),
+                Pair("RD", "E1", Secondary),
+                Pair("RD", "D1", Secondary),
+                Cross("RD", "RD", Secondary),
+                Pair("E0", "RB", Main),
+                Pair("L4", "RB", Main),
+                Pair("RB", "RX", Main),
+                Pair("RB", "RT", Secondary),
+                Pair("RT", "RY", Secondary),
+                Pair("RX", "RY", Secondary),
+                Pair("RT", "E1", Main),
+                Pair("RT", "E2", Secondary),
+            ],
+            // Steel panels (shear).
+            panels: [
+                ("L1", "L2", "F2", "F1"), // floor, middle
+                ("L2", "L3", "F3", "F2"), // floor, rear
+                ("B0", "C0", "L2", "L1"), // floor, outer middle
+                ("C0", "D0", "L3", "L2"), // floor, outer rear
+                ("B0", "C0", "C1", "B1"), // side below the windows (the side doors' opening is left out)
+                ("C0", "D0", "D1", "C1"),
+                ("D0", "E0", "E1", "D1"), // rear quarter over the arch
+                ("A2", "B2", "R1", "R0"), // roof
+                ("B2", "C2", "R2", "R1"),
+                ("C2", "D2", "R3", "R2"),
+                ("D2", "E2", "R4", "R3"),
+                ("FB", "FW", "FY", "FX"), // front panel
+                ("RB", "RT", "RY", "RX"), // rear panel
+                ("E0", "RB", "RT", "E1"), // rear corner
+                ("FB", "A0", "A1", "FW"), // front corner
+            ],
+            // Sections of the equivalent beam frame, as the other unibody cars'. Sized to a torsional stiffness of
+            // about 6000 Nm/deg (assumed, no figure found) between the front beam's lower tube ends and the rear
+            // torsion bar housing's ends and the swing axles' joints.
+            sections: (
+                steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                main_size: 0.055, // main: the floor's rails and crossmembers, the sills, the front beam's side plates
+                main_wall: 0.0011,
+                secondary_size: 0.033, // secondary: pillars, roof bows and window frames
+                secondary_wall: 0.0007,
+                panel_thickness: 0.00017, // floor, roof, sides below the windows, front and rear panels as steel shear panels
+            ),
+            // The sprung masses [kg], item by item: estimates from typical component masses of the kind, places from
+            // the layout (estimate). Each item is shared over the nodes of its lines.
+            masses: [
+                // engine: 110 kg
+                Both("EM", 77.0, "engine (air-cooled flat four) dressed: fan and shroud, carburettor, dynamo, flywheel, clutch, oil"),
+                Both("EC", 33.0, "engine (air-cooled flat four) dressed: fan and shroud, carburettor, dynamo, flywheel, clutch, oil"),
+                // transaxle: 38 kg
+                Both("GM", 22.8, "transaxle: gearbox, final drive, oil"),
+                Both("GF", 15.200000000000001, "transaxle: gearbox, final drive, oil"),
+                // exhaust: 14 kg
+                Both("EC", 7.0, "exhaust, heat exchangers, silencer"),
+                Both("EM", 7.0, "exhaust, heat exchangers, silencer"),
+                // fuel tank: 8 kg; its place, above the gearbox in the engine bay, assumed
+                Both("RD", 6.4, "fuel tank (empty), above the gearbox"),
+                Both("GM", 1.6, "fuel tank (empty), above the gearbox"),
+                Both("RD", 23.680000000000003, "fuel, full 40 l"), // 40 l (manual) at 0.74 kg/l: 29.6 kg
+                Both("GM", 5.920000000000001, "fuel, full 40 l"),
+                At("EM_r", 10.0, "battery, 6 V 77 Ah"), // rating: manual; place, in the engine bay, assumed; 20 kg
+                At("RD_r", 10.0, "battery, 6 V 77 Ah"),
+                // spare wheel, jack, tools: 22 kg
+                Both("B1", 11.0, "spare wheel, jack, tools (behind the cab\'s bench)"),
+                Both("F1", 11.0, "spare wheel, jack, tools (behind the cab\'s bench)"),
+                Both("SE", 20.0, "cab bench"),
+                // middle bench: 18 kg
+                Both("C0", 7.2, "middle bench"),
+                Both("F2", 5.3999999999999995, "middle bench"),
+                Both("C1", 5.3999999999999995, "middle bench"),
+                // rear bench: 20 kg
+                Both("D0", 8.0, "rear bench"),
+                Both("F3", 6.0, "rear bench"),
+                Both("D1", 6.0, "rear bench"),
+                // glass: 35 kg
+                Both("A1", 5.25, "glass: split windscreen, side windows, rear window"),
+                Both("A2", 3.5, "glass: split windscreen, side windows, rear window"),
+                Both("B2", 5.25, "glass: split windscreen, side windows, rear window"),
+                Both("C2", 5.25, "glass: split windscreen, side windows, rear window"),
+                Both("D2", 5.25, "glass: split windscreen, side windows, rear window"),
+                Both("C1", 3.5, "glass: split windscreen, side windows, rear window"),
+                Both("D1", 3.5, "glass: split windscreen, side windows, rear window"),
+                Both("E2", 3.5, "glass: split windscreen, side windows, rear window"),
+                // doors: 55 kg
+                Both("A1", 16.5, "doors: two cab doors, the side doors"),
+                Both("A0", 11.0, "doors: two cab doors, the side doors"),
+                Both("B1", 16.5, "doors: two cab doors, the side doors"),
+                Both("C1", 11.0, "doors: two cab doors, the side doors"),
+                // lid and hatch: 18 kg
+                Both("RT", 9.0, "engine lid, rear hatch"),
+                Both("E1", 5.3999999999999995, "engine lid, rear hatch"),
+                Both("E2", 3.6, "engine lid, rear hatch"),
+                // bumpers: 20 kg
+                Both("FB", 10.0, "bumpers and their mounts"),
+                Both("RB", 10.0, "bumpers and their mounts"),
+                Both("FW", 12.0, "dashboard, instruments, heater ducts"),
+                // steering: 14 kg
+                Both("RK", 7.0, "steering box, column, drag link, swing lever"),
+                Both("FW", 7.0, "steering box, column, drag link, swing lever"),
+                // front axle beam: 38 kg
+                Both("UT", 19.0, "front axle beam: tubes, torsion leaves, side plates, anti-roll bar"),
+                Both("LT", 19.0, "front axle beam: tubes, torsion leaves, side plates, anti-roll bar"),
+                Both("TH", 16.0, "rear torsion bar housing, bars"),
+                // headlining, floor covering, trims: 25 kg
+                Both("F1", 5.0, "headlining, floor covering, trims"),
+                Both("F2", 5.0, "headlining, floor covering, trims"),
+                Both("F3", 5.0, "headlining, floor covering, trims"),
+                Both("B2", 5.0, "headlining, floor covering, trims"),
+                Both("D2", 5.0, "headlining, floor covering, trims"),
+                // loom, lamps, horn: 10 kg
+                Both("FW", 4.0, "loom, lamps, horn"),
+                Both("RT", 3.0, "loom, lamps, horn"),
+                Both("F2", 3.0, "loom, lamps, horn"),
+                Both("CF", 6.0, "pedals, master cylinder, brake pipes"),
+                Driver,
+                // Body shell: the body in white (the welded shell with its floor rails and crossmembers, sealer and
+                // paint; not the doors, lids or glass) 330 kg (assumed, no figure found), less the 141.1 kg of steel
+                // in the beam frame above: 188.9 kg spread over the shell's nodes.
+                // Remainder: the mass the items do not account for: 1150 kg (published, with the driver) - 623.6 (the
+                // items and the driver) - 330 (body in white) - 2 x 36 - 2 x 50 (unsprung) = 24.4 kg, spread like the
+                // shell.
+                // The nodes' shares, 0.02 to 0.06 each, add up to 0.99, so the minibus carries 187.0 kg of shell and 24.2
+                // kg of remainder: about 2 kg under its published mass.
+                Both("FB", 9.444135721383386, "body shell (non-structural share)"),
+                Both("FB", 1.2199999999999989, "remainder to the published unladen mass"),
+                Both("FW", 9.444135721383386, "body shell (non-structural share)"),
+                Both("FW", 1.2199999999999989, "remainder to the published unladen mass"),
+                Both("A0", 7.555308577106708, "body shell (non-structural share)"),
+                Both("A0", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("A1", 7.555308577106708, "body shell (non-structural share)"),
+                Both("A1", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("A2", 7.555308577106708, "body shell (non-structural share)"),
+                Both("A2", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("B0", 11.332962865660061, "body shell (non-structural share)"),
+                Both("B0", 1.4639999999999986, "remainder to the published unladen mass"),
+                Both("B1", 7.555308577106708, "body shell (non-structural share)"),
+                Both("B1", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("B2", 7.555308577106708, "body shell (non-structural share)"),
+                Both("B2", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("C0", 11.332962865660061, "body shell (non-structural share)"),
+                Both("C0", 1.4639999999999986, "remainder to the published unladen mass"),
+                Both("C1", 7.555308577106708, "body shell (non-structural share)"),
+                Both("C1", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("C2", 7.555308577106708, "body shell (non-structural share)"),
+                Both("C2", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("D0", 11.332962865660061, "body shell (non-structural share)"),
+                Both("D0", 1.4639999999999986, "remainder to the published unladen mass"),
+                Both("D1", 7.555308577106708, "body shell (non-structural share)"),
+                Both("D1", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("D2", 7.555308577106708, "body shell (non-structural share)"),
+                Both("D2", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("E0", 9.444135721383386, "body shell (non-structural share)"),
+                Both("E0", 1.2199999999999989, "remainder to the published unladen mass"),
+                Both("E1", 7.555308577106708, "body shell (non-structural share)"),
+                Both("E1", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("E2", 7.555308577106708, "body shell (non-structural share)"),
+                Both("E2", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("L1", 7.555308577106708, "body shell (non-structural share)"),
+                Both("L1", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("L2", 7.555308577106708, "body shell (non-structural share)"),
+                Both("L2", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("L3", 7.555308577106708, "body shell (non-structural share)"),
+                Both("L3", 0.9759999999999991, "remainder to the published unladen mass"),
+                Both("WF", 3.777654288553354, "body shell (non-structural share)"),
+                Both("WF", 0.48799999999999955, "remainder to the published unladen mass"),
+                Both("WR", 3.777654288553354, "body shell (non-structural share)"),
+                Both("WR", 0.48799999999999955, "remainder to the published unladen mass"),
+                Both("RB", 5.666481432830031, "body shell (non-structural share)"),
+                Both("RB", 0.7319999999999993, "remainder to the published unladen mass"),
+                Both("RT", 5.666481432830031, "body shell (non-structural share)"),
+                Both("RT", 0.7319999999999993, "remainder to the published unladen mass"),
+            ],
+            driver: (seat: Left, label: "driver (on the cab\'s bench)", on: [At("SE_l", 75.0)]), // 75 kg, in the published unladen mass
+            seats: [Left, Right], // places on the cab's bench
+            torsion_nodes: ("LT", ("TH", "SI")),
+            twist_nodes: ("LT", "TH"),
+            contact: (
+                // Underbody, then the upper body: node and height of the point against it [m].
+                points: [
+                    ("FB", 0.0), // the front panel's foot
+                    ("LT", -0.03), // the front beam's lower tube, its underside 30 mm below its axis: the lowest point, at the published 225 mm
+                    ("L1", 0.0), // the floor's rails and sills
+                    ("B0", 0.0),
+                    ("C0", 0.0),
+                    ("D0", 0.0),
+                    ("TH", 0.0), // the rear torsion bar housing
+                    ("SI", -0.06), // the transaxle, its underside 60 mm below the swing joints
+                    ("EM", -0.2), // the engine, its sump 0.20 m below its mounts
+                    ("RB", 0.0), // the rear panel's foot
+                    ("FW", 0.0), // the front panel at the waist
+                    ("A2", 0.0), // the roof's corners and middle
+                    ("C2", 0.0),
+                    ("E2", 0.0),
+                    ("E1", 0.0), // the waist at the rear
+                    ("A1", 0.0),
+                ],
+                // Outer skin where it stands out past the frame, measured from the driven minibus's mesh on the wheel
+                // centres at rest, the mirrors left out: over 3000 directions the skin vertex furthest past the
+                // points above and the tyres, taken in turn (how far past, beside each). Furthest left out: 3.9 cm
+                // (the roof's front corner, low). The roof's front edge and the crown's two ends are on the
+                // centreline (A2 and E2 are at z = 0.800), so each pair's two points share one place: twice the
+                // stiffness and twice the load limit of any other point there, as the saloon's bonnet edge.
+                skin: [
+                    ("A2", (0.25, -0.049, -0.8)), // the roof's front edge over the windscreen (18.2 cm)
+                    ("FB", (-0.112, -0.014, 0.148)), // the front bumper's end (12.6 cm)
+                    ("E0", (0.002, -0.014, 0.008)), // the rear bumper's end at the corner (11.8 cm)
+                    ("RB", (-0.014, -0.131, -0.317)), // the valance under the tail (11.3 cm)
+                    ("A2", (0.188, -0.043, -0.139)), // the roof's front corner (10.0 cm)
+                    ("RT", (-0.035, -0.194, -0.18)), // the rear panel at the engine lid (8.5 cm)
+                    // The roof's crown, flat at 1.926 m from x -1.64 to +1.66 m and 4.6 cm over the roof's edge
+                    // points, by its two ends.
+                    ("A2", (-0.08, 0.046, -0.8)),
+                    ("E2", (0.23, 0.046, -0.8)),
+                ],
+                k: 300000.0,
+                c: 3000.0,
+                mu: 0.5,
+                v0: 0.05,
+                max: 20000.0,
+            ),
+        ),
+        front: (
+            // Kingpin: inclination 4 deg 20', caster 2 deg 30' (forum: an enthusiast site's figures for the earlier
+            // minibus of the same layout; weak, none for these years found), 95 mm inboard of the wheel's centre plane at
+            // wheel-centre height (estimate: the drum, its backing plate and the carrier's pins between them); with
+            // the inclination a scrub radius of about 70 mm (positive, usual for period vans).
+            // Arms: 0.28 m from the tube's axis to the carrier's pin, level at rest; the tubes 0.20 m apart
+            // (estimate, no drawing found).
+            suspension: TwinTrailingArm(
+                wheel_centre: (1.2, 0.3214690021179958, 0.6875), // height: tyre radius - 2560 N (mean corner load, from the masses) / k_radial
+                upper_joint: (1.194169910724957, 0.455, 0.5823816260222273), // carrier's pins: the kingpin's axis at the tubes' heights
+                lower_joint: (1.2029020993066595, 0.255, 0.5975367198030944),
+                // Steering arm behind the kingpin, 0.14 m long (estimate), its end inboard for Ackermann towards the
+                // rear axle's centre.
+                tie_rod_outer: (1.0596275285885213, 0.33, 0.5573287686565452),
+                upper_pivot_node: "UT",
+                lower_pivot_node: "LT",
+                axis_span: 0.45,
+                rack_node: "RK",
+                tie_rod_inner_offset: (0.0, 0.0, 0.03), // with the node: the inner joints 0.12 m apart (estimate)
+                // Two packs of 9 leaves, one in each tube, anchored at the tube's centre by a screw (parts); each
+                // half works one arm, 0.50 m from the anchor to the arm (the tube's half length, estimate). No leaf
+                // dimensions, front wheel rate, ride frequency or laden ride height of this minibus were found, so the
+                // rate is set by a design rule, not measured: the car's weakest figure. The rule (estimate, textbook:
+                // the "flat ride" guideline of vehicle dynamics texts after Olley, a rear ride frequency 10 to 20 %
+                // above the front's) at the middle of its range, 1.15, on the rear's 1.71 Hz from its bars: 1.487 Hz
+                // unladen.
+                // On a sprung corner of 2560 N / 9.81 - 36 kg = 225.0 kg: (2 pi 1.487)^2 x 225.0 = 19.6 kN/m at the
+                // wheel, times the arm's 0.28 m squared.
+                // The leaves' thickness that gives it (derived; n G b t^3 (1 - 0.63 t/b) / (3 l) a pack, G 79.3 GPa),
+                // at an assumed width of 25 mm, is about 4.2 mm: a consequence, not a measurement.
+                torsion_rate: 1539.480453949958, // [Nm/rad], both packs on one wheel
+                damper_body: (1.22, 0.27, 0.6), // from the carrier (at the lower arm's end) to a bracket on the beam's side plate (estimate)
+                damper_node: "DF",
+                // Estimate: 14 in steel wheel 8.5, 7.00-14 tyre 10, 250 mm drum 7, hub, stub axle and kingpin carrier
+                // 6, shoes and backing plate 2.5, the arms' rear halves 1.5, half the damper 0.5.
+                mass: 36.0,
+                cg: (1.2, 0.3214690021179958, 0.64),
+                // Wheel, tyre and drum (about 26 kg about the wheel centre, 0.05 m out from the corner's mass centre)
+                // and the carrier (estimate).
+                inertia: (0.65, 0.65, 0.3),
+            ),
+            static_camber_deg: 0.6666666666666666, // 0 deg 40' (forum: the enthusiast site's figure for the earlier minibus; weak)
+            static_toe_in_deg: 0.0, // 0 unladen (manual)
+            springs: (
+                rate: 0.0, // the leaves are the spring; this is the damper and its stops
+                // Telescopic, double-acting (manual); rates assumed: about 0.25 / 0.55 of critical, at about the
+                // wheel's travel.
+                bump_damping: 650.0,
+                rebound_damping: 1400.0,
+                bump_gap: 0.07,
+                bump_rate: 100000.0,
+                droop_gap: 0.08,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+            // Fitted, on the lower arms (manual); 15 mm, 1.0 m between its clamps on the two lower arms, its ends
+            // turning with the arms (assumed): G pi d^4 / (32 L) with G 79.3 GPa, over the arm's 0.28 m squared.
+            anti_roll_bar: 5027.152446339712, // [N/m] of left/right wheel travel difference
+        ),
+        rear: (
+            // The hub gears' centre distance is 75 mm: the half shaft enters the hub's gear case that far above the
+            // wheel centre (assumed, no figure found; 19/24 teeth would give 1.263, with a 3.5 mm module 75 mm:
+            // arithmetic, not a source). The tube is level at rest.
+            suspension: SwingAxle(
+                wheel_centre: (-1.2, 0.32076364317403705, 0.68), // height: tyre radius - 3071 N (mean corner load, from the masses) / k_radial
+                inner_node: "SI",
+                plate_node: "TH",
+                // Spring plate to the hub's gear case: 0.45 m long (estimate, no figure found), 0.55 m out from the
+                // centreline (just inboard of the brake), level with the tube at rest (estimate).
+                plate_end: (-1.2, 0.39576364317403706, 0.55),
+                // Bars 590 mm long (parts), 29 mm (parts, one retailer: weak); splined ends of 25 mm each (assumed)
+                // leave 0.54 m active: G pi d^4 / (32 L) with G 79.3 GPa. The rear rides at 1.71 Hz on them.
+                torsion_rate: 10196.974035552947, // [Nm/rad]
+                damper_body: (-1.26, 0.32076364317403705, 0.56), // from the gear case behind the axle up to the body (estimate)
+                damper_node: "RD",
+                hub_ratio: 1.26, // spur reduction gears in the hubs (manual)
+                // Estimate: wheel and tyre 18.5, drum 7, gear case with its gears and oil 12, tube and half shaft 9,
+                // shoes and backing plate 2, half the spring plate 1, half the damper 0.5.
+                mass: 50.0,
+                cg: (-1.2, 0.34076364317403707, 0.52), // wheel, drum and gear case outboard, the tube inboard (estimate)
+                inertia: (1.6, 1.6, 0.6), // estimate
+            ),
+            static_camber_deg: 0.0, // no figure found: the wheels upright at rest (assumed)
+            static_toe_in_deg: 0.0,
+            springs: (
+                rate: 0.0, // the bars are the spring; this is the damper and the axle's stops
+                // Telescopic, double-acting (manual); rates assumed: about 0.2 / 0.45 of critical.
+                bump_damping: 1200.0,
+                rebound_damping: 2700.0,
+                bump_gap: 0.08,
+                bump_rate: 150000.0,
+                droop_gap: 0.1,
+                droop_rate: 400000.0,
+                perch_offset: 0.0,
+            ),
+        ),
+        // 7.00-14 cross-ply (bias-ply), 8 ply rating, on 5 J x 14 rims (manual). No force data was found for it:
+        // estimates on the city car's cross-ply basis (period bias-ply passenger tyres), moved to this size and load.
+        // Only the radial rate follows the pressure; the rest are taken at the placard pressures: 2.0 at front, 2.3
+        // at rear over atmospheric, up to three quarters of the payload (2.8 at full load) (manual); 1 at = 0.981
+        // bar. The figures without a note are common to the road tyres here, no source stated.
+        tyres: [
+            (
+                key: "cross-ply",
+                name: "7.00-14 cross-ply",
+                section: 0.17779999999999999,
+                front: (
+                    radius: 0.33782, // (14 in rim + 2 section heights) / 2; height 0.90 of the 7.00 in width (period cross-plies 0.88-0.95; assumed)
+                    k_radial: 156565.3679655549, // at 1.962 bar (2.0 at), by the law under inflation
+                    c_radial: 200.0,
+                    fz0: 3500.0, // the static corner loads are 2.5-3.2 kN unladen, up to 5.6 kN at the gross mass
+                    cx: 1.35, // shape factor: a gentle fall-off past the peak
+                    mux: 0.85, // with muy: period cross-plies on dry tarmac, as the city car's
+                    mux_load: -0.1, // per unit of load above the reference
+                    ex: -1.0,
+                    kx: 12.0, // per unit slip, of the load
+                    kx_load: -0.1,
+                    cy: 1.35,
+                    muy: 0.8,
+                    muy_load: -0.1,
+                    ey: -1.0,
+                    // Cornering coefficient 0.13 per degree at the reference load (bias-ply 0.11-0.15, as the city
+                    // car's), its peak against load at 1.7 times the reference: 0.13 x 180/pi / sin(2 atan(1 / 1.7)).
+                    ky1: 8.521904617578157,
+                    ky2: 1.7,
+                    camber_thrust: 1.0499999999999998, // 1.5 times a radial's 0.70
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.035, // a longer contact than the saloon's 30 mm
+                    trail_b: 7.0,
+                    rolling_resistance: 0.015, // period cross-plies at 2-2.3 bar 0.012-0.018
+                    // Relaxation lengths of one radius (0.34 m) longitudinal and 2.75 radii (0.93 m) lateral, the
+                    // city car's cross-ply's ratios: the slip stiffness 12 x fz0 and the cornering stiffness 0.13 x
+                    // 180/pi x fz0 over them.
+                    carcass_kx: 124326.56444260257,
+                    carcass_ky: 28061.82924575482,
+                    carcass_dx: 1100.0,
+                    carcass_dy: 500.0,
+                    v_low: 0.01,
+                    width: 0.14224, // contact about 0.8 of the section's 177.8 mm (as the other cars' road tyres)
+                    tread_soil: 0.3, // a rib pattern, about 30 % void (passenger and light-truck road tyres 25-35 %; estimate)
+                    // The rate of a 145/80 R13 radial at 1.8 bar (2260 N over the 19.1 mm between its unloaded and
+                    // its loaded static radius, the latter from a secondary source, unverified), in proportion to the
+                    // pressure and to the root of width x outside diameter: size = sqrt(177.8 x 675.64 / (145 x
+                    // 562.2)). A radial's law used for a cross-ply with an 8 ply rating, whose stiffer carcass
+                    // carries more of the load itself: likely a little soft (assumed).
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.2139313664618412)),
+                ),
+                // As the front, but for the pressure.
+                rear: (
+                    radius: 0.33782,
+                    k_radial: 180050.17316038813, // at 2.2563 bar (2.3 at)
+                    c_radial: 200.0,
+                    fz0: 3500.0,
+                    cx: 1.35,
+                    mux: 0.85,
+                    mux_load: -0.1,
+                    ex: -1.0,
+                    kx: 12.0,
+                    kx_load: -0.1,
+                    cy: 1.35,
+                    muy: 0.8,
+                    muy_load: -0.1,
+                    ey: -1.0,
+                    ky1: 8.521904617578157,
+                    ky2: 1.7,
+                    camber_thrust: 1.0499999999999998,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.035,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.015,
+                    carcass_kx: 124326.56444260257,
+                    carcass_ky: 28061.82924575482,
+                    carcass_dx: 1100.0,
+                    carcass_dy: 500.0,
+                    v_low: 0.01,
+                    width: 0.14224,
+                    tread_soil: 0.3,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.2139313664618412)),
+                ),
+                // Section height about 160 mm, the carcass bottoms at about 85 % of it.
+                rim: (bottoming: 0.136017, k: 1000000.0, c: 3000.0, mu: 0.5, max: 50000.0),
+            ),
+        ],
+        // 1493 cc flat four, bore x stroke 83 x 69 mm, compression 7.5; 44 PS DIN (32.4 kW) at 4000 rpm (manual), 102
+        // Nm (10.4 mkp) at 2000 rpm (reference; a database gives 100 Nm at 2000).
+        // The rest of the curve is an estimate in the shape of period curves of small two-valve pushrod engines with
+        // one carburettor: broad below the torque peak; past the power peak power falls to about 93 % at 1.125 and 80
+        // % at 1.25 times its speed (the same fall as the city car's and the saloon's, the estimate used here for
+        // such engines). Derived from that shape alone, not from the top speed.
+        engines: [
+            (
+                id: "1.5",
+                name: "1.5 flat four / 44 PS",
+                wot: [
+                    (0.0, 60.0), // extrapolated (below idle)
+                    (500.0, 72.0), // extrapolated (below idle)
+                    (1000.0, 88.0), // estimate
+                    (1500.0, 97.0), // estimate
+                    (2000.0, 102.0), // published peak torque
+                    (2500.0, 100.5), // estimate
+                    (3000.0, 96.5), // estimate
+                    // Estimate, 98 % of peak power: the curve no steeper here than the peak's own power line, so the
+                    // peak stays at 4000 rpm.
+                    (3500.0, 86.5),
+                    (4000.0, 77.4), // published peak power (32.4 kW)
+                    (4500.0, 63.9), // extrapolated: 93 % of peak power
+                    (5000.0, 49.5), // extrapolated: 80 %
+                    (5500.0, 32.1), // extrapolated: 57 %
+                ],
+                // The roadster's closed-throttle friction and pumping scaled by displacement (the same motoring mean
+                // effective pressure, as the other cars). The cooling fan's power is inside the DIN rating, so it is
+                // not added here.
+                friction: (8.96, 0.0187, 1.49e-5),
+                inertia: 0.1, // crank, flywheel (about 8 kg, 280 mm) and clutch (estimate)
+                idle_rpm: 850.0,
+                idle_base: 0.12,
+                idle_gain: 0.6,
+                idle_max: 0.4,
+                // No limiter was fitted and no factory maximum found (one period magazine calls the engine governed,
+                // with no speed): the valve train's limit taken as from 4600 rpm (assumed), the fuel cut over a band
+                // standing in for the engine running out of breath there.
+                limiter_rpm: 4600.0,
+                limiter_band: 400.0,
+                manifold_tau: 0.05,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0], // evenly every 180 deg, order 1-4-3-2 (manual)
+            ),
+        ],
+        gearbox: (
+            ratios: [3.8, 2.06, 1.22, 0.82], // manual; synchromesh on all of them assumed (general knowledge, not checked)
+            reverse: 3.88, // manual
+            final_drive: 5.5125, // 4.375 crown wheel and pinion x 1.26 hub gears (manual); 4.52 overall in top
+            // From the clutch to the wheels at full load, stage by stage (estimate: the middle of the usual ranges
+            // for a gear stage with its shafts' rolling bearings in transmission textbooks, recalled, not re-read; a
+            // bare spur mesh alone is 0.99 or better): the gearbox 0.985 (0.98-0.99), a two-shaft box, the input
+            // shaft's gears meshing with the pinion shaft's, so every forward gear is one spur (helical) mesh and
+            // none is direct (the layout of the transaxles of the kind; general knowledge, not checked in a
+            // document); the final drive, a spiral-bevel crown wheel and pinion, 0.965 (0.95-0.98); the hubs' spur
+            // reduction gears 0.985 (0.98-0.99). The product: 0.936.
+            // The oil's churning is spin_loss (speed-dependent), apart; the seals are left out. The city car, with a
+            // transaxle of the same kind, has a whole-driveline textbook figure of 0.87 instead (its own basis): the
+            // two methods differ by about 8 %, and which is nearer is not settled.
+            efficiency_indirect: 0.936267125,
+            efficiency_direct: 0.936267125,
+            direct_gear: None,
+            spin_loss: 0.03,
+            clutch_capacity: 200.0, // about twice the engine's peak torque (assumed)
+            auto_clutch: true,
+            launch_bite_rpm: 1000.0,
+            launch_full_rpm: 2200.0,
+            drive_lo_rpm: 800.0,
+            drive_hi_rpm: 1200.0,
+            sync_rpm: 100.0,
+            takeup_slip_rpm: 1000.0,
+            lsd_preload: 0.0,
+            lsd_ramp: 0.0,
+            lsd_ramp_coast: 0.0,
+            lsd_viscous: 0.0,
+            lsd_viscous_max: 0.0,
+            constraint_tau: 0.004,
+            upshift_cut: 0.3, // H-pattern change by hand, a long lever
+            downshift_neutral: 0.2,
+            engage_time: 0.3,
+            auto_blip: true,
+            upshift_sync_cut: 0.5,
+            // 14 in steel wheel (about 0.13 kg m2), 7.00-14 tyre (about 0.85), 250 mm drum and hub (0.08); the rear
+            // with the half shaft and the gears referred through the hub ratio (about 0.03) (estimate).
+            wheel_inertia_front: 1.06,
+            wheel_inertia_rear: 1.09,
+            crash_box: None,
+        ),
+        drive: (
+            // Longitudinal engine behind the axle, its pulley end facing rearwards, turning clockwise seen from that
+            // end (assumed, as the city car's): the crank's rotation vector points forwards.
+            crank_axis: (1.0, 0.0, 0.0),
+            engine_mounts: ["EM_r", "EM_l", "EC", "GM_r", "GM_l", "GF_r", "GF_l"],
+            driven_axle: Rear,
+            // Final drive in the transaxle casing bolted to the body; the hub gears' reaction is on the half-axles
+            // (the rear suspension's hub_ratio).
+            drive: (
+                diff: Open,
+                mount: Body([
+                    "GM_r",
+                    "GM_l",
+                    "GF_r",
+                    "GF_l",
+                ]),
+            ),
+            transfer: None,
+        ),
+        // Hydraulic drums all round, no servo, the front with two wheel cylinders each (two leading shoes): manual
+        // (kind), parts (two cylinders). No pressure limiting valve found: one line pressure front and rear.
+        // Torque per wheel at full pedal [Nm] = shoe factor x line pressure x wheel cylinder's area x drum radius:
+        // - line pressure: 500 N on the pedal (a hard stop, unassisted; assumed, as the city car's) x pedal ratio 5.0
+        //   (assumed: unassisted drums on a heavy vehicle, a long pedal) over a master cylinder of 7/8 in, 22.22 mm
+        //   (assumed);
+        // - wheel cylinders 25.4 mm front (parts), 7/8 in rear (assumed);
+        // - drums 250 mm front and rear (parts, weak: a 1967 listing gives 249.9 mm, a reference gives 230 mm without
+        //   a year; the rear assumed equal);
+        // - shoe factors (drum torque over one shoe's actuating force times the drum radius) at lining friction 0.38
+        //   (assumed, textbook values): 2.8 front, two leading shoes each with its own cylinder, about 2 x 1.4; 2.0
+        //   rear, a leading and a trailing shoe (as the other cars).
+        // The shoes are 55 mm wide front, 45 mm rear (parts), the lining's arc 110 deg a shoe (assumed, the usual
+        // 100-120).
+        // Handbrake: lever and cables to the rear drums (manual: kind), through the linkage estimated alike for every
+        // car with such a handbrake: 400 N at the grip x lever 7 x cables 0.7, halved between the drums, x 3.9 in the
+        // drum = 3822 N a shoe; with the rear's shoe factor and drum radius about 956 Nm per wheel. The rear drum is
+        // on the wheel's side of the hub gears (the wheel's bolts go through the drum to the hub on the gears' output
+        // shaft: the layout of such hubs, general knowledge, not checked in a document), so its torque is the
+        // wheel's: no hub ratio between them.
+        brakes: (front_max: 1143.371537873859, rear_max: 625.0, handbrake_max: 955.4999999999999, handbrake_axle: Rear),
+        // Drag coefficient 0.44 (reference: a 1949 wind-tunnel test of a 1:10 model of the production shape; another
+        // edition says 0.45) x frontal area 2.98 m2 (estimate from the front view's sections, no drawing measured):
+        // the body 1.72 m wide (the panels inside the 1.75 m over the bumpers) from 0.30 m to the 1.925 m roof, less
+        // its four rounded corners (0.15 m radius); the tyres below the body (2 x 0.18 x 0.30 m) and the front beam
+        // and underbody between them (1.0 x 0.10 m).
+        // Lift: no data, a small lift on both axles (assumed).
+        aero: (rho: 1.225, cda: 1.3128217672705391, cla_front: 0.1, cla_rear: 0.1, centre_of_pressure: (0.3, 1.0, 0.0)),
+        // Cam-and-lever box (a rolling stud on a worm), 2.8 turns lock to lock (manual). Box, drop arm, drag link and
+        // swing lever are taken as their kinematic equivalent over the small travel of the track rods' inner ends, a
+        // rack. The steering arms are behind the axle: the inner ends move left for a right turn (negative).
+        // rack_travel: each way at full lock, set so the outer wheel's lock (about 24 deg) gives the published 12 m
+        // turning circle, kerb to kerb, 2 (wheelbase / sin(outer) + half the tyre width). rack_per_rad: -2 x 0.06 /
+        // (2.8 x 2 pi).
+        steering: (rack_travel: 0.06, rack_per_rad: -0.0068209261325098, tau: 0.03),
+    ),
+
+    // What the game is told of it: its name, how it is seen and heard, its rows in the drawer, its paint and its drives in the
+    // self-test. The drawn body is 4.28 m long, 1.75 m wide over the bumpers and 1.925 m high, as the physics.
     game: (
         label: "la Berta",
-        parked: (
-            order: 1,
-            // It is the bus's shell: a file of the bus's that is tried (`--models`) is parked as it.
-            car: "bus",
-            size: (4.28, 1.72, 1.94),
-            wheelbase: 2.40,
-            track: (1.37, 1.36),
-            tyre: (0.67, 0.15),
-            front_overhang: 1.00,
-            ground_clearance: 0.24,
-            // What it is as a body when it is hit, with nobody aboard. It is the bus's shell and running gear, so these are
-            // the bus's own (`cars/bus/car.ron`, by `m7_physics::standing`), whose published mass of 1150 kg holds a driver
-            // of 75 kg: the mass is that less the driver, and less 2 kg that its physics comes out under it. A bare van without the bus's benches is lighter by an amount not
-            // found; the rest are the bus's estimates.
-            standing: (
-                mass: 1073.0,
-                front: 0.42,
-                cg_height: 0.70,
-                yaw_inertia: 2390.0,
-                handbrake: (0.0, 955.0),
-                tyre: (
-                    radius: 0.335, // half the diameter above
-                    patch: (0.19, 0.14),
-                    slide: (0.78, 0.73),
-                    stiffness: (124000.0, 28000.0),
-                    relaxation: 0.70,
-                    rolling: 0.015,
+        // Up to and including version 0.3.0 her key was `bus`: what was saved then is hers.
+        earlier_keys: ["bus"],
+        order: 6,
+        // A tall box, 1.94 m to the roof: the chase camera further back and higher than the other cars', looking at the waist, so the
+        // road ahead shows over the roof. The driver sits on the left over the front axle, the eyes 1.62 m over the model's ground,
+        // 0.8 m behind the screen: the model's `camera_forward`, (1.02, 1.62, -0.40) in the model's frame, on the minibus at rest (the
+        // model's `m7_chassis_origin`).
+        camera: (chase_back: 8.4, chase_up: 3.5, chase_look: 1.3, chase_ahead: 2.0, eye: (1.079961, 1.606147, -0.40)),
+        // Top speed about 113 km/h in the physics (the maker's figure 105).
+        speedometer: (to: 120, step: 20),
+        // An air-cooled flat four firing evenly every 180 degrees: a four's firing frequency (two firings a revolution). The pipes
+        // from the two banks to the one silencer are of unequal length, which gives the note a share at half the firing frequency and a
+        // soft beat; the cooling fan and the valve gear behind thin sheet metal are heard over it (more hiss than the water-cooled
+        // fours). The weights are chosen by analogy with the other cars' (between the hatchback's four and the city car's air-cooled
+        // twin); assumed: no recording was used and nobody has listened to it yet.
+        voice: (orders: (0.54, 0.30, 0.16, 0.16), edge: 1.9, hiss: 0.26, volume: 0.16, pulse: 0.22),
+        model: (needs: ["steering_wheel", "needle_speed", "gear_lever"]),
+        // Its springs are torsion bars inside the axles (its own rows below): the common coil spring rates are zero on it. The common
+        // perch offset's text speaks of a spring perch; on a torsion bar the same figure would be an arc at the arm's end set by
+        // turning the bar in its splines, which no test has tried on these two axles: left out.
+        hidden_rows: ["front.spring_rate", "rear.spring_rate", "front.perch_offset", "rear.perch_offset"],
+        // (Its final drive is the ring and pinion times the reduction gears in the hubs, 5.51 together: past the common range's 5.5.)
+        ranges: [("driveline.final_drive", 3.5, 7.0)],
+        // Its tyre pressures (which set the tyres' radial rates and, in this car's tyres, nothing else) and its torsion springs by
+        // their rates at the bars.
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 1.4,
+                max: 3.0,
+                text: "Inflation pressure (the maker's 2.0 front / 2.3 rear in the old gauge unit, 1.96 / 2.26 bar, up to three quarters of the payload; 2.75 bar at the rear fully laden). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the minibus sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the maker's pressures and do not follow it.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 1.4,
+                max: 3.0,
+                text: "Inflation pressure (the maker's 2.0 front / 2.3 rear in the old gauge unit, 1.96 / 2.26 bar, up to three quarters of the payload; 2.75 bar at the rear fully laden). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the minibus sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the maker's pressures and do not follow it.",
+            ),
+            // The ends as front ride frequencies unladen (the frequency goes with the square root of the rate; 1539 Nm/rad is 1.49 Hz):
+            // 500 Nm/rad is 0.85 Hz, just under the first estimate of these leaves (an assumed leaf section, 538 Nm/rad, 0.88 Hz), so
+            // that setup can still be tried; 3000 Nm/rad is 2.08 Hz, the front riding 1.2 times the rear's 1.71 Hz, the flat-ride
+            // guideline's far end turned round.
+            (
+                sets: TorsionRate(Front),
+                label: "Front torsion leaves",
+                min: 500,
+                max: 3000,
+                text: "Torsion rate of the two packs of leaves working one front wheel (1539 Nm/rad as fitted: no figure for the leaves was found, so it is set from a ride guideline, the front riding at the rear's frequency over 1.15). The arms are 0.28 m long, so at the wheel this is its rate over 0.078: 19.6 kN/m as fitted. Stiffer: less roll and dive, more load transfer at the front (more understeer). Geometry change: brief hitch.",
+            ),
+            (
+                sets: TorsionRate(Rear),
+                label: "Rear torsion bar",
+                min: 5000,
+                max: 20000,
+                text: "Torsion rate of one rear bar (about 10.2 kNm/rad as fitted: 29 mm, 0.54 m working length). The spring plate is 0.45 m long and the wheel moves 1.28 times as far as the plate's end, so at the wheel this comes to 30 kN/m as fitted. Stiffer: less squat, more load transfer at the rear (the tail lets go sooner), and the swing axles jack the tail up less far. Geometry change: brief hitch.",
+            ),
+        ],
+        options: [
+            // The period colours the parked vans wear, under the white upper half.
+            (
+                does: Paint,
+                label: "Paint",
+                hover: "the lower body's colour; the upper half, the roof and the V on the front are white",
+                colours: 6,
+                colour: "sea_blue",
+                saved: "berta_paint",
+                saved_earlier: ["bus_paint"],
+                flag: (
+                    name: "--paint",
+                    value: "NAME",
+                    about: "The minibus's paint this run, when the minibus is the car driven (--car berta, or the car\nlast chosen): the lower body's colour under the white upper half.",
+                    default: "the paint last chosen in the drawer",
+                    example: "--car berta --paint mint",
                 ),
             ),
-            roadside: (share: 0.24, instead: ["piera"]),
-            lot: 0.33,
-            // (The palette's first six are the 1950s and 60s pastels: the colour below its white upper half.)
-            colours: 6,
+        ],
+        self_test: (
+            launch: (twice: TractionAid, least: 4.0),
+            gears: (up_at: 3000, throttle: 1.0, top_kmh: 60),
+            slalom: (offset: 1.55, speed: 4.4, run_up: 30, within: 60, most_g: 0.5),
+            brake: (from_x: -85, kmh: 60, within: 25, stop: (10, 40), locking: InOrder),
+            circle: (speed: (5.0, 0.15, 12.0), top_gear: 2, watch: Tail, least_g: 0.35),
+            bump: (-50, 14),
+            kerb_note: "front wheels",
         ),
     ),
 )

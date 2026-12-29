@@ -1,5 +1,5 @@
 blender 5.3.1
-in   251033f47390a5425c4a543487470ef34e54fa56a5ac21881ee1081a7ad0af38  models/build.sh
+in   6d20b4dd1cc92788ee5a92cd8e34a9a391924bb0692fa15e96a203291332ac7c  models/build.sh
 in   a8944a50ac1698986fd89844f06287deeadcc6a9858c4230404d8382dc88cb61  models/landmarks/landmark.py
 in   7bf561199de29e2cedfa37f4a1c60744d7cc4aab3f1f45fff551fb979ee77bee  models/landmarks/selichente-tower/build/001-build.py
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py

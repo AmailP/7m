@@ -1455,7 +1455,7 @@ mod tests {
         ("la Piera", CarKind::Piera, false),
         ("la Peperina", CarKind::Peperina, false),
         ("paciosa", CarKind::Paciosa, false),
-        ("bus", CarKind::Bus, false),
+        ("berta", CarKind::Berta, false),
         ("la Gipippa, lever out", CarKind::Gipippa, false),
         ("la Gipippa, lever in", CarKind::Gipippa, true),
     ];

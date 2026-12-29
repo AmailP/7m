@@ -2224,14 +2224,14 @@ mod tests {
         }
     }
 
-    /// The physics' sill contact points of the bus and the four-door (the undersides under their
+    /// The physics' sill contact points of the minibus and the four-door (the undersides under their
     /// sill nodes, three a side) against the sills their files draw, on the settled car: within
-    /// 3 mm of the bus's. A known miss, held here so that it does not grow: the four-door's stand
+    /// 3 mm of the minibus's. A known miss, held here so that it does not grow: the four-door's stand
     /// 55 mm under the drawn ones.
     #[test]
     fn the_physics_sills_are_the_drawn_ones() {
         for (kind, points, over) in [
-            (CarKind::Bus, ["B0", "C0", "D0"], 0.0),
+            (CarKind::Berta, ["B0", "C0", "D0"], 0.0),
             (CarKind::Paciosa, ["BB", "SB", "SR"], 0.055),
         ] {
             let s = driven_scene(kind);

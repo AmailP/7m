@@ -177,7 +177,7 @@ pub fn parked(kind: VehicleKind) -> Contract {
 /// the kind is tied to (`VehicleKind::car`), or of any car for a kind without one, of which
 /// it needs only the parked ones. None: a parked vehicle's own file. A full one has a part
 /// that only a driven car has, or the car's name on its root where that is not the kind's
-/// own word (the bus, whose parked kind is la Berta).
+/// own word (the minibus, whose parked kind is il Bus).
 pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     let own = parked(kind);
     let cars: Vec<CarKind> = match kind.car() {
@@ -540,12 +540,12 @@ mod tests {
     }
 
     /// The cars that the parked kinds are when driven: the kind of the same folder, and the van the
-    /// bus, as its file says.
+    /// minibus, as its file says.
     #[test]
     fn a_kind_is_the_car_drawn_from_it() {
         for kind in VehicleKind::ALL {
             let want = match kind {
-                VehicleKind::Berta => Some(CarKind::Bus),
+                VehicleKind::Bus => Some(CarKind::Berta),
                 _ => CarKind::parse(kind.name()),
             };
             assert_eq!(kind.car(), want, "{kind:?}");
@@ -583,28 +583,28 @@ mod tests {
             names.extend(more.iter().map(|n| n.to_string()));
             full(kind, &names)
         };
-        let berta = VehicleKind::Berta;
-        assert!(of(berta, &["berta"]).is_none());
-        assert!(of(berta, &["berta", "Cube.001"]).is_none(), "read as before");
-        assert_eq!(of(berta, &["bus"]).unwrap().root, "bus");
-        assert_eq!(of(berta, &["berta", "cabin_2"]).unwrap().root, "berta");
+        let bus = VehicleKind::Bus;
+        assert!(of(bus, &["bus"]).is_none());
+        assert!(of(bus, &["bus", "Cube.001"]).is_none(), "read as before");
+        assert_eq!(of(bus, &["berta"]).unwrap().root, "berta");
+        assert_eq!(of(bus, &["bus", "cabin_2"]).unwrap().root, "bus");
         assert!(
-            of(berta, &["berta", "body_2"]).is_none(),
+            of(bus, &["bus", "body_2"]).is_none(),
             "nothing of a driven car's"
         );
-        assert!(of(berta, &["berta", "mirror_l"]).is_none(), "on any model");
+        assert!(of(bus, &["bus", "mirror_l"]).is_none(), "on any model");
         let piera = of(VehicleKind::Piera, &["piera", "roof_fabric"]);
         let piera = piera.unwrap();
         assert!(piera.knows("roof_fabric") && piera.knows("roof_cloth"), "a driven car's part");
         // (A roof's parts are those of a car whose roof opens: on another kind the name is not known.)
         assert!(of(VehicleKind::Codamozza, &["codamozza", "roof_rack"]).is_none());
         assert!(of(VehicleKind::Camoscio, &["camoscio", "roof_rack"]).is_none());
-        let c = of(berta, &["berta", "seat_driver"]).unwrap();
+        let c = of(bus, &["bus", "seat_driver"]).unwrap();
         assert!(
-            c.root == "berta" && c.knows("foot_l"),
+            c.root == "bus" && c.knows("foot_l"),
             "a driven car's marker"
         );
-        let c = of(berta, &["bus", "cabin"]).unwrap();
+        let c = of(bus, &["berta", "cabin"]).unwrap();
         assert!(c.knows("camera_back") && c.knows("gear_lever") && !c.knows("wing_fl"));
         assert_eq!(c.parts, parked_parts());
         // (A kind without a car: what any car has.)

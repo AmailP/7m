@@ -1406,7 +1406,7 @@ pub(crate) mod tests {
         /// How high over the road they run [m] (the last under the vault, whose crown is 5 m up).
         const EYES: [f64; 4] = [0.7, 1.5, 2.6, 3.9];
         /// Half a car's width and the heights of its body over the road [m] (the widest
-        /// driven car is 1.7 m; the bus is let through by the sight lines).
+        /// driven car is 1.7 m; the minibus is let through by the sight lines).
         const CAR: f64 = 0.85;
         const BODY: [f64; 2] = [0.25, 1.3];
         /// The buckets the triangles are kept in [m].

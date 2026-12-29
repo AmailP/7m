@@ -8,7 +8,7 @@ use m7_physics::{Car, CarFile, Flat, Terrain};
 
 const DT: f64 = 0.001;
 const FLAT: Flat = Flat { height: 0.0, mu_scale: 1.0 };
-const CARS: [&str; 5] = ["piera", "paciosa", "camoscio", "peperina", "bus"];
+const CARS: [&str; 5] = ["piera", "paciosa", "camoscio", "peperina", "berta"];
 
 fn standing(key: &str) -> Standing {
     Standing::of(&CarFile::of_the_repository(key))
@@ -196,7 +196,7 @@ fn a_kerb_takes_the_lift_of_its_wheels() {
 /// push less their grip makes it, and it comes to rest.
 #[test]
 fn pushed_hard_at_the_roof_it_slides_and_stops() {
-    let s = standing("bus");
+    let s = standing("berta");
     let mut b = Slider::new(&s, [0.0; 2], 0.0, 0.0, &FLAT);
     let mut top = 0.0;
     for i in 0..6000 {

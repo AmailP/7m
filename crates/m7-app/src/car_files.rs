@@ -417,8 +417,8 @@ mod tests {
     }
 
     /// Its vehicles that are only parked.
-    const PARKED: [&str; 3] = ["berta", "lepre", "codamozza"];
-    const GAMES: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "bus", "gipippa"];
+    const PARKED: [&str; 3] = ["bus", "lepre", "codamozza"];
+    const GAMES: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "berta", "gipippa"];
 
     /// A car in the player's own folder is taken before the game's; the others are the game's,
     /// and so is the model the player's folder does not have.
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(keys(&cars), GAMES);
         assert_eq!(cars[2].file.physics.wheelbase, 1.85);
         assert_eq!(cars[2].model, CarKind::Piera.folder().model);
-        assert_eq!(cars[5].file.physics.wheelbase, CarKind::Bus.file().physics.wheelbase);
+        assert_eq!(cars[5].file.physics.wheelbase, CarKind::Berta.file().physics.wheelbase);
         let _ = std::fs::remove_dir_all(&own);
     }
 
@@ -448,7 +448,7 @@ mod tests {
         std::fs::create_dir_all(own.join("Big Car")).unwrap();
         std::fs::create_dir_all(own.join("big_car")).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-        assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "bus", "gipippa"]);
+        assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "berta", "gipippa"]);
         assert_eq!(faults.len(), 4, "{faults:?}");
         assert!(faults[0].contains("Big Car") && faults[0].contains("small letters"), "{faults:?}");
         assert!(faults[1].contains("big_car") && faults[1].contains("small letters"), "{faults:?}");
@@ -584,13 +584,13 @@ mod tests {
             assert!((f + r - p.figures.wheelbase).abs() < 0.02, "{}: {} m", p.key, f + r);
             assert!((500.0..1200.0).contains(&b.mass) && (0.9..1.7).contains(&radii), "{}", p.key);
         }
-        // La Berta is the bus's shell and running gear: what her file says is the bus's physics.
-        let berta = parked().iter().find(|p| p.key == "berta").unwrap().body();
-        let bus = Standing::of(&read().iter().find(|c| c.key == "bus").unwrap().file);
-        for (own, its) in [(berta.mass, bus.mass), (berta.yaw_inertia, bus.yaw_inertia), (berta.cg[1], bus.cg[1])] {
+        // Il Bus is the minibus's shell and running gear: what its file says is the minibus's physics.
+        let bus = parked().iter().find(|p| p.key == "bus").unwrap().body();
+        let berta = Standing::of(&read().iter().find(|c| c.key == "berta").unwrap().file);
+        for (own, its) in [(bus.mass, berta.mass), (bus.yaw_inertia, berta.yaw_inertia), (bus.cg[1], berta.cg[1])] {
             assert!((own / its - 1.0).abs() < 0.01, "{own} against {its}");
         }
-        assert!((berta.cg[0] - bus.cg[0]).abs() < 0.02, "{} against {}", berta.cg[0], bus.cg[0]);
+        assert!((bus.cg[0] - berta.cg[0]).abs() < 0.02, "{} against {}", bus.cg[0], berta.cg[0]);
         // One that is short of it is refused.
         let lepre = std::fs::read_to_string(game().join("lepre").join(NAME)).unwrap();
         for (from, to, why) in [("standing:", "sitting:", "sitting"), ("mass: 820.0", "mass: 0.0", "above 0"), ("front: 0.62", "front: 1.2", "share")] {

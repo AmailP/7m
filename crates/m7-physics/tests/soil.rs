@@ -76,7 +76,7 @@ fn cars() -> Vec<Entry> {
         Entry { name: "la Peperina, slicks", params: car("peperina"), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Peperina, road tyres", params: peperina_on_road_tyres(), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Paciosa", params: car("paciosa"), lever: false, driven: [false, false, true, true] },
-        Entry { name: "bus", params: car("bus"), lever: false, driven: [false, false, true, true] },
+        Entry { name: "berta", params: car("berta"), lever: false, driven: [false, false, true, true] },
         Entry { name: "la Gipippa, lever out", params: car("gipippa"), lever: false, driven: [false, false, true, true] },
         Entry { name: "la Gipippa, lever in", params: car("gipippa"), lever: true, driven: [true; 4] },
     ]
@@ -756,7 +756,7 @@ fn spinning_up_in_sand_moves_the_ground_smoothly() {
     //   of the static load. Basis: the wheel-hop mode (about 12-15 Hz) swinging through
     //   the whole static load gives (2 pi f h)^2, 0.6-0.9 %, of it per step squared; a
     //   numerical jump gives far more (the old update: about 10-35 %).
-    // The bus's hub gears put the clutch's step of torque on its rear wheels' assemblies
+    // The minibus's hub gears put the clutch's step of torque on its rear wheels' assemblies
     // directly (the other cars' drive reaction goes to the body): in the first 30 ms the
     // rear loads ramp from 3.1 to 5.4 kN and the sand under them yields to follow (up to
     // 0.8 mm a step), the load's slope turning once as the sand starts to yield (a 3 %
@@ -764,7 +764,7 @@ fn spinning_up_in_sand_moves_the_ground_smoothly() {
     // (they are: a known miss, see the design notes); the bounds hold from 30 ms on.
     // (Each car in its own thread: the runs are independent.)
     let all = cars();
-    let onset_of = |e: &Entry| if e.name == "bus" { 30 } else { 0 };
+    let onset_of = |e: &Entry| if e.name == "berta" { 30 } else { 0 };
     let runs = par_map(&all, |e| {
         let mut car = Car::new(e.params.clone());
         let loads = corner_loads(&mut car);

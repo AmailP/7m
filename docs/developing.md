@@ -477,6 +477,7 @@ know is a fault.
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
 | `standing` | only for a vehicle that is only parked: its mass, how much of it lies on the front axle, the height of its middle of mass, its yaw inertia, its handbrake and its tyre, for when it is hit. A car with `physics` has them there and is refused with this block |
 | `model` | the nodes its model must have |
+| `earlier_keys` | the keys it had in earlier versions: what the game saved under them (`car.json`, best times, race records, ghosts, setups, recordings) is read as its own, and `--car` refuses them. A copy in the player's own cars has none of it. An option has the same for its key in `car.json`, `saved_earlier` |
 | `setups` | its built-in setups: the file name in `setups/` and what each is for (`--help` and the tuning server say it) |
 | `rows`, `hidden_rows`, `ranges` | drawer rows it adds (each names a law: `TyrePressure`, `CoilRate`, `TorsionRate`, `BeamBar`), common ones it lacks, other ranges |
 | `options` | what the driver chooses about the car: what it does (`ShiftAssist`, `Tyres`, `Engine`, `Paint`, `Roof`), its row, its flag with its `--help` lines, its key in `car.json` |
@@ -491,7 +492,7 @@ with the car it was copied from until its `saved` keys are changed.
 
 A vehicle that is only parked is a folder too: `car.ron` with `game:` alone, its `label` and `parked`, and its model
 with body, glass and wheels. `car` in `parked` names the car it is when driven, where that has another folder (the van
-`berta` is the bus). A new folder in the player's own cars whose file has a `parked` block is parked as well, by its shares.
+`bus` is the minibus). A new folder in the player's own cars whose file has a `parked` block is parked as well, by its shares.
 
 A copy says of itself what the car it was copied from says, so the setups and recordings that name no car
 (`files_without_a_car`) stay the game's own car's.
@@ -557,7 +558,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit (at the clock's hour: give `--time 12:00` to compare two runs, since a night draws more, on `low` above all); with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
-| `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus\|gipippa` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
+| `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|berta\|gipippa` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
 | `--watch-challenges` | read your copy of the list of challenges and every challenge's file in the data folder's `challenges/` again whenever one changes: the boxes, flags, boards and courses stand where the files now put them, and a race's file saved there is a new race. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The races' files](#the-races-files)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
@@ -583,7 +584,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
-| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body, and with `--car gipippa` la Gipippa's: any palette colour (tool runs: orange). A colour the run's car does not have stops the run with that car's list |
+| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car berta` it is the minibus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body, and with `--car gipippa` la Gipippa's: any palette colour (tool runs: orange). A colour the run's car does not have stops the run with that car's list |
 | `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
@@ -648,7 +649,7 @@ candela by angle, for the low and the high beam, on angles of the file's own. Wi
 | --- | --- | --- |
 | `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa |
 | `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
-| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, il Bus |
+| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, la Berta |
 | `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio, la Gipippa (assumed) |
 
 Each file says in words where its figures come from and what is assumed.
@@ -710,7 +711,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Stick steering", "Traction aid (throttle key)") |
 | `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
 | `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
-| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the bus's `"1.5"`) |
+| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
 | `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"` |
 | `set_transfer` | the 4x4 lever: `place` is `"2wd"`, `"4wd"` or, with a low range, `"4wd_low"` (`true` and `false` are 4wd and 2wd); an error says why the low range does not go in or out. `car_status` gives `transfer`, `transfer_places` and, as before, `four_wheel_drive` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above; of a car with a low range they keep the lever's place, and `transfer_not_moved` in the reply to `load_setup` says why it could not go there yet |
@@ -929,7 +930,7 @@ cargo test --release -p m7-app -- course_tests --nocapture
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
 of `loop_tests::LAPS` (0 il Camoscio with the lever in, 1 lever out, 2 la Scheggia, 3
 la Piera, the default, 4 and 5 la Peperina on slicks and on road tyres, 6 la
-Paciosa, 7 the bus, 8 la Gipippa with the lever out, 9 lever in) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+Paciosa, 7 the minibus, 8 la Gipippa with the lever out, 9 lever in) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
 quarter second between those distances along the lap [m]:
 
 ```sh
@@ -1248,7 +1249,7 @@ Car conventions:
   it.
 - A driven car's wheels carry the pose they stand in, from the physics: camber and toe are
   in the node's rotation, not in the mesh.
-- One root node, named as the kind or the car (`piera`: a parked kind and its car share the word; the van is `berta`, the bus `bus`); every part is its
+- One root node, named as the kind or the car (`piera`: a parked kind and its car share the word; the van is `bus`, the minibus `berta`); every part is its
   child. A part that moves has its pivot at its node's origin; the needles and the lever
   are written at the place their motion is measured from (needles straight up the dial, the
   lever in neutral).
@@ -1262,7 +1263,7 @@ Car conventions:
 | `axle_front`, `axle_rear` | driven, a rigid axle there | origin midway between its wheels' centres |
 | `wing_fl`, `wing_fr` | la Scheggia | the front wings that turn with the wheels, origin at the wheel's centre |
 | `wing_rl`, `wing_rr` | la Scheggia | the rear wings, which stand still on the body, in the body's frame |
-| `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Piera, la Peperina, la Paciosa, il Bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
+| `cabin`, `cabin_trim` | la Scheggia and il Camoscio (`cabin` alone), la Piera, la Peperina, la Paciosa, la Berta; read on every car, needed on none | the cabin's glossy and dull parts; the minibus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven; read on every car, needed on all but la Scheggia | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver; its scale in `m7_dial_values` and `m7_dial_deg` |
 | `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` |
@@ -1287,7 +1288,7 @@ Car conventions:
 | `light_head`, `light_rear`, `light_turn_front`, `light_turn_rear` | driven; where one is missing, the game's lamp at the largest glass of its kind | a place without faces at a lamp's glass, pointing where it lights; its extras say how |
 | `rod_shaft`, ... (`rod_` and a word) | driven, where rods are tied to the axle: il Camoscio's leaf springs and propeller shaft, la Paciosa's shaft, la Gipippa's four leaf springs and two shafts | a place without faces: where a round rod meets the body. Its extras say what it is tied to, where, and how thick it is; the game draws it between the two on every frame |
 
-A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the bus's cabin).
+A name that comes again takes `_2`, `_3` (`cabin_2`: the second glossy part of the minibus's cabin).
 
 **Markers** say where figures go in a car. Each is a node without faces, and left and right are
 the figure's own. The file of a driven car must have `seat_driver` with `foot_l` and `foot_r`,
@@ -1339,7 +1340,7 @@ each must find. What the models have:
 | la Paciosa parked | two mirrors (from her file, which has the one she has: `mirror_l`, `plate_front`, `plate_rear`) |
 | la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` (il Camoscio's file: two mirrors, two plates, four mudflaps) |
 | la Peperina parked | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` (from her file: the two mirrors) |
-| bus | two mirrors, two plates (la Berta parked, built in code, has none) |
+| minibus | two mirrors, two plates (il Bus parked, built in code, has none) |
 | la Scheggia | `tailpipe`, its exhaust along the side (its hoop is in the `body`) |
 | la Lepre | none |
 
@@ -1520,12 +1521,12 @@ when it is parked. A kind is the car of its own folder, or the one that `car` in
 | `peperina` | `peperina` | `cars/peperina.glb` |
 | `camoscio` | `camoscio` | `cars/camoscio.glb` |
 | `paciosa` | `paciosa` | `cars/paciosa.glb` |
-| `berta` | `bus` | `cars/bus.glb` (one model: la Berta is the bus parked) |
+| `bus` | `berta` | `cars/berta.glb` (one model: il Bus is the minibus parked) |
 | `lepre`, `codamozza` | none yet | only `parked/KIND.glb` |
 
 `DIR/parked/KIND.glb` wins over the car's file. It may itself be a full file: it is read as
 one when it has a node that only a driven car has (a cabin, a needle, a camera), or the
-car's name on its root (`bus` in `parked/berta.glb`). A kind without a car may have any car's
+car's name on its root (`berta` in `parked/bus.glb`). A kind without a car may have any car's
 parts in it.
 
 The parked car takes `body`, `glass` (and their `_2`, `_3`, ...), the attachments, the four
@@ -1578,7 +1579,7 @@ Said in the file's line as `WARNING`, and the run goes on:
 | more triangles than the kind's budget | `WARNING: 2040 triangles parked, the kind's budget is 1500` |
 
 So that the lot and the roadsides keep their budget on `low`, a file is to park with no more
-than 1,500 triangles as `paciosa`, `berta`, `lepre`, `codamozza` or `camoscio`,
+than 1,500 triangles as `paciosa`, `bus`, `lepre`, `codamozza` or `camoscio`,
 3,000 as `piera` and 1,880 as `peperina` (1,500 and its spoked wheels):
 `vehicles::budget`.
 
@@ -1738,7 +1739,7 @@ plates, il Camoscio's mudflaps and la Scheggia's exhaust (`tailpipe`) are `"none
   roll hoop stands on it: a lower one, and an upper one that is as long and as wide as what is
   above the cut. The height is the one at which the two boxes take up the least room together,
   looked for in steps of 1 cm. A cut that saves less than a tenth of the one box is not made
-  (`CUT_SAVES`): a body straight from its sills to its roof, as il Bus's, stays one box. The
+  (`CUT_SAVES`): a body straight from its sills to its roof, as la Berta's, stays one box. The
   file says nothing about it. The cones know the one box only. The start line says where a
   car is cut.
 - **A wheel corner's box** is the wheel's, joined with the nodes marked for it. A car whose wheels
@@ -1772,7 +1773,7 @@ the contact, the cones, the timing's nose and the Test Yard's stops read it ther
 start from and the style rules. `models/build.sh` builds them (below) and each car's README
 lists its steps; the results go to `target/models/`, as `KEY/KEY.glb` with the car's
 key on the root node. The game reads the whole file of la Scheggia, and of il Camoscio, la
-Peperina, la Paciosa and the bus with the driver's markers their `people` script adds
+Peperina, la Paciosa and the minibus with the driver's markers their `people` script adds
 (`models/shared/people.py`). For la Piera, la Codamozza and la Lepre a last script of the
 car's writes the file as the game reads it today (one of la Piera's variants joined, the two
 parked cars their outside only); these go when the reader takes the whole files. La Zeppa and

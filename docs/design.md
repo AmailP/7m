@@ -492,19 +492,19 @@ propeller shaft's torque reaction loads the left rear wheel 490 N more than the 
 (430 by hand: the shaft torque times the front's share of the roll stiffness, over the
 track).
 
-## Vehicle data (the bus: `assets/cars/bus/car.ron`)
+## Vehicle data (the minibus: `assets/cars/berta/car.ron`)
 
-A forward-control bus of the mid 1960s with a row of side windows, an original design
+A forward-control minibus of the mid 1960s with a row of side windows, an original design
 inspired by the window buses of its period: the cab over the front axle, three benches,
 an air-cooled 1.5 litre flat four behind the rear axle with a four-speed transaxle ahead
 of it (final drive and open differential bolted to the body), swing half-axles with spur
 reduction gears in the hubs, located by trailing spring plates on transverse torsion
 bars, and at the front two transverse tubes with torsion leaf packs, each carrying a
-trailing arm per side (the twin trailing arms). The file is the bus with a 75 kg
+trailing arm per side (the twin trailing arms). The file is the minibus with a 75 kg
 driver, every figure with the kind of source (owner's manuals of
 two model years, specification database, reference, parts listing, forum, derived,
 estimate, assumed) and the simplifications. Its game side is described under
-[The bus as drawn](#the-bus-as-drawn).
+[The minibus as drawn](#the-minibus-as-drawn).
 
 - Published (manual unless said): length 4.280 m, width 1.750 m, height 1.925 m,
   wheelbase 2.400 m, tracks 1.375 / 1.360 m, ground clearance 225 mm unladen; unladen
@@ -527,9 +527,9 @@ estimate, assumed) and the simplifications. Its game side is described under
   model gives 5885).
 - Front, twin trailing arms (`TwinTrailingArm`): arms 0.28 m long, level at rest, the
   tubes 0.20 m apart (estimates, no drawing found); kingpin inclination 4°20' and caster
-  2°30' (an enthusiast site's figures for the earlier bus, weak), scrub +71 mm, kingpin
+  2°30' (an enthusiast site's figures for the earlier minibus, weak), scrub +71 mm, kingpin
   offset 95 mm at the hub. Two packs of 9 leaves (parts), 0.50 m active (estimate). No
-  leaf dimensions, front wheel rate, ride frequency or laden ride height of this bus were
+  leaf dimensions, front wheel rate, ride frequency or laden ride height of this minibus were
   found (the manual's 200 mm loaded clearance is the heavier one-ton model's, on other
   springs), so the front rate is set by a design rule and is the car's weakest figure:
   the flat-ride guideline of vehicle dynamics texts (after Olley: the rear's ride
@@ -623,7 +623,7 @@ at each level it stays 0.2-1.4 deg over Ackermann but for one level near neutral
 g; the limit, 0.554 g, inside the 0.55-0.80 g band at the rule's middle, 0.004 g from
 its lower edge: the high rear roll centre
 leaves the inner rear wheel little of its load, and the open differential gives the outer
-no more drive than the inner can take, so the inner wheel spins up and the bus drifts
+no more drive than the inner can take, so the inner wheel spins up and the minibus drifts
 wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 4 %, sideslip at
 most 5.2 deg, no spin, the rear settling as the gears' lift goes. Trail braking does not
 spin. With the first front springs (6.9 kN/m) the roll was 10.6 deg/g and the limit 0.49
@@ -636,14 +636,14 @@ by only 0.0002 g, on its lower edge, so the limit's hit rests on the rule's midd
 stiffer. Understeer hardly moves.
 
 At the gross load the model trims its springs to the design height, as for every car; on
-the unladen bus's springs (`gross_load_on_the_unladen_springs`) the gross load settles the
+the unladen minibus's springs (`gross_load_on_the_unladen_springs`) the gross load settles the
 front 75 mm, onto its bump rubbers (2000 N more a wheel would take 102 mm on the springs
 alone), and the rear 84 mm; the front axle's tube then clears the road by 139 mm against
-224 unladen. No laden height of this model was found to compare with; a bus fully laden on
+224 unladen. No laden height of this model was found to compare with; a minibus fully laden on
 its bump rubbers is a limitation of the rule's front rate and of the estimated bump gap,
 not a checked result.
 
-Straight ahead with the steering held still the bus holds its line at full and at part
+Straight ahead with the steering held still the minibus holds its line at full and at part
 throttle, with and without the hub gears' reaction (the yaw rate does not grow in 20 s).
 With the first, soft front springs it wandered off at full throttle near the top speed in
 a slowly growing curve (the yaw rate doubling in about 12 s).
@@ -766,7 +766,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   about 5 in the drum, the strut just below the wheel cylinder; the mean of the two
   shoes): 3822 N a shoe, against the 1560 to 2850 N the wheel cylinders give at full
   pedal. Times the car's shoe factor and drum radius: 707 Nm on il Camoscio, 650
-  on la Piera, 688 on la Peperina's road trim, 874 on la Paciosa, 955 on the bus
+  on la Piera, 688 on la Peperina's road trim, 874 on la Paciosa, 955 on the minibus
   (its drums sit on the wheel side of the hub gears, so no gear ratio multiplies it). The race-trim
   la Peperina has a lever of its own, 9 to 1 (an assumed part of its spec: an upright
   competition lever, grip about 400 mm from the pivot, pin about 45 mm, on the
@@ -792,17 +792,17 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   what a rear wheel holds off at its rest load, and a full pull in a straight line
   locked neither rear wheel on la Piera, la Peperina and la Paciosa and one
   on il Camoscio. Now it locks both on every car in a straight line from 30 to
-  140 km/h (130 on the 4x4, 80 on la Piera, 100 on the bus), in gear and with the
+  140 km/h (130 on the 4x4, 80 on la Piera, 100 on the minibus), in gear and with the
   clutch pedal down. At
   the rest loads the torque is 1.39 of the need on la Piera, 1.38 on the 4x4, 1.28
-  on la Scheggia, 1.12 on the race-trim la Peperina on slicks, 1.04 on the bus, 0.99 on
+  on la Scheggia, 1.12 on the race-trim la Peperina on slicks, 1.04 on the minibus, 0.99 on
   la Paciosa and 0.92 on la Peperina's road trim: on the last two the wheels lock as the car slows and
   the weight leaves them. With 10 % less torque all of them still lock both rears in a
   straight line in gear at 60, 100 and 130 to 140 km/h (80 on la Piera, 100 on the
-  bus), la Paciosa after up to 1.1 s, the bus after 0.55 to 0.68 s at 860 Nm (the
+  minibus), la Paciosa after up to 1.1 s, the minibus after 0.55 to 0.68 s at 860 Nm (the
   handbrake test prints it; the turn was rerun for the race-trim la Peperina only).
   In a turn (60 km/h, 30 % of the lock) every car locks both. The other cars turn about
-  135 to 200 degrees in two seconds; the bus turns 83 (one rear stops after 0.30 s, the
+  135 to 200 degrees in two seconds; the minibus turns 83 (one rear stops after 0.30 s, the
   other after 0.84 s; why it turns less has not been measured). With the production lever (791 Nm, 0.87 of the rest-load
   need) the race-trim la Peperina locked only its inside rear there: the slick on
   the loaded outside wheel held the torque off and the car turned about 70 degrees
@@ -862,10 +862,10 @@ where its driver sits (`driver`: alone by default, on the side the car was model
 - Simplification: the passenger sits where the driver's shares put the driver, mirrored, and
   the shares put an occupant's mass centre further outboard than a seat's middle: 0.439 m
   from the centreline in la Piera (0.27 m intended), 0.491 m in il Camoscio
-  (0.35 m intended), 0.533 m in la Paciosa, 0.519 m in la Peperina, 0.40 m in the bus,
+  (0.35 m intended), 0.533 m in la Paciosa, 0.519 m in la Peperina, 0.40 m in the minibus,
   0.356 m in la Scheggia. The lean with a passenger goes with this distance: by the two
   stated intents it is overstated about 1.6 times in la Piera and 1.4 times in il
-  Camoscio, likely overstated in la Paciosa and la Peperina, and the bus's and
+  Camoscio, likely overstated in la Paciosa and la Peperina, and the minibus's and
   la Scheggia's distances are those of a seat (no intended figure stated for these four). The
   passenger's shares are to be set from the seat's own point when the seats get one (the
   next stage, before a player can choose a passenger).
@@ -1405,7 +1405,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   degrees (204 runs, the six cars): from about 20 m/s on cars were thrown up to 6.3 m, 66 ended
   tilted by more than 26 degrees (50 of them on their side or roof, over 70) and la Piera's
   physics failed in all 11 head-on runs from 26 m/s; now none fails, none ends tilted by 26
-  degrees and the largest rise of the centre of mass is 0.75 m (il Bus).
+  degrees and the largest rise of the centre of mass is 0.75 m (la Berta).
   Left as it was: before the hub reaches the face the radial elements that meet it (70
   degrees either side of straight down, so from 0.94 of a radius off) push partly upward,
   and just under an edge (the face more than 3 times as far off as the hub is under the
@@ -1486,7 +1486,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   vertex furthest past the contact points and the tyres' centre planes), and points added
   in turn at the worst (a node pair and an offset to the skin, `BodyContact::skin`; no
   new frame nodes, so masses and modes are as before; 24 pairs in all at most, 20 before
-  the bus): il
+  the minibus): il
   Camoscio, 23.5 cm before, 7.2 cm left (front wing's top front corner, the front corner low,
   rear quarter's top rear corner, front panel); la Peperina 17.7 cm, 10.1 left (front
   wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
@@ -1495,16 +1495,16 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   rear wing's top rear corner, rear valance's lower edge, both bumpers' ends, the
   bonnet's front edge; to make room four of its frame points that lie 13 to 29 cm
   inside the others were given up: spring tower tops, scuttle ends, rear arch tops, C
-  pillar feet); bus 18.2 cm, 3.9 left (the roof's front edge over the windscreen, both
+  pillar feet); minibus 18.2 cm, 3.9 left (the roof's front edge over the windscreen, both
   bumpers' ends, the valance under the tail, the roof's front corner, the rear panel at
   the engine lid, the roof's crown by its two ends: 8 pairs). Il Camoscio and la
   Paciosa use 40 points (16 frame pairs and 4 skin pairs; la Paciosa 14 and 6), the most
-  `MAX_UNDER` allowed before the bus; it is 48 since, for the bus's 16 and 8 (a bigger
+  `MAX_UNDER` allowed before the minibus; it is 48 since, for the minibus's 16 and 8 (a bigger
   fixed array; only the points a car lists are visited, so the other cars' results are
   unchanged, la Scheggia's to the bit). La Paciosa's
   bonnet-edge pair is on the centreline, so its two points share one place: that spot is
   twice as stiff and carries twice the load of any other (40 kN), accepted as the bonnet
-  edge's one point; the bus's roof front edge and the two ends of its crown are the
+  edge's one point; the minibus's roof front edge and the two ends of its crown are the
   same. A skin point's force is applied at the skin to the body as a whole
   (its moment about the centre of mass is the skin's), but to the flexing frame at its
   node only, as a force without the moment of its offset (a simplification: the node's
@@ -1758,12 +1758,12 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   the cone off and a hard one folds it and carries it along. Measured
   (`sim::tests::cone_hit_square_figures`, hit square, every car with the outline of its file): at
   20 km/h the cone leaves at 1.16-1.38 times the car's speed (a restitution of 0.16-0.38), at
-  40 km/h 0.92-1.20 times, at 60 km/h 0.76-1.02 times (the bus: 0.53). It rises at most 0.07 m.
+  40 km/h 0.92-1.20 times, at 60 km/h 0.76-1.02 times (the minibus: 0.53). It rises at most 0.07 m.
   Fast hits, measured the same way at 90 and 120 km/h: the cone crosses the car's way at no
   more than 0.10 times its speed (no sideways pop), rises at most 0.24 m, reaches 0.51-1.08
   times the car's speed at 90 km/h and only 0.45-0.58 times at 120, and ends behind the stopped
   car (at 90 km/h la Scheggia's 20 m and la Piera's 4 m ahead of it). One hit is out of line:
-  ahead of the bus at 120 km/h the cone tumbles, strikes the ground 0.28 s after the hit and its
+  ahead of the minibus at 120 km/h the cone tumbles, strikes the ground 0.28 s after the hit and its
   spin throws it 2.2 m up. Limits: the rear of the box still reaches down to the sills; the
   fold is plastic only during one contact and has no shape (the cone keeps its own); and the wall's load stays 819 N however far it has folded. A
   real cone folded flat is solid against the bumper, but here the overlap a hit needs to bring
@@ -1777,16 +1777,16 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   and measured, with the outlines as they were before they came from the models: it brought the
   120 km/h cone to 0.51-0.84 times the car's speed but left 0.12-0.31 m of overlap (a deep
   overlap pushes the rim points out through the nearest face of the box, which can be its
-  underside or its rear) and changed la Paciosa's and the bus's hits at 20-40 km/h, so it is not in.
+  underside or its rear) and changed la Paciosa's and the minibus's hits at 20-40 km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
   the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
   them do not change. Only the kinds that fit that box are parked here (`lot` in their `car.ron`):
-  la Berta (1.72 × 4.28 m) and la Paciosa (1.70 × 4.27 m) and la Lepre
+  il Bus (1.72 × 4.28 m) and la Paciosa (1.70 × 4.27 m) and la Lepre
   (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
   can reach, so a hit from the aisle lands where the body is. At the far end, against
-  the kerb or wall, la Berta's and la Paciosa's noses reach 3 to 4 cm past the box and la
+  the kerb or wall, il Bus's and la Paciosa's noses reach 3 to 4 cm past the box and la
   Lepre's stops 0.38 m short of it; the
   box's sides are 6 to 12 cm beyond the bodies (about the mirrors). Il Camoscio and
   la Piera, 0.85 m and more shorter than the box, are left out. Kind and colour come
@@ -2328,7 +2328,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     la Peperina on road tyres stayed beached astride the crest
     (`windrows_are_crossed_and_climbed`, `a_car_left_on_a_windrow_gets_off`);
   - the carousel's way in eased and widened (half width 4.2 m at its narrowest point,
-    `LAP`): the bus ran wide of a tighter one;
+    `LAP`): the minibus ran wide of a tighter one;
   - the Trial's landing: with the bog running to the climb's foot, R from a car stopped
     on the climb went back 50.4 m, to before the bog; with the bog ending 8 m before the
     climb, at most 12.5 m.
@@ -2338,7 +2338,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   over the whoops, 7 on the bowl's sand) holds its speed feathering the throttle against
   wheelspin (`drive`: no more throttle once the fastest rim runs 10 % plus 0.5 m/s ahead
   of the car; from the pull-away on the land, where la Scheggia moves off on 0.15 of
-  throttle and not on a quarter, and from the bus, whose inner rear wheel spun its tail
+  throttle and not on a quarter, and from the minibus, whose inner rear wheel spun its tail
   wide round the carousel at the training tests' 25 %). Every car's lap
   (`a_fair_lap_for_every_car`, all of it asserted): no station missed, no penalty,
   never off the way, the floor never touching, never all four wheels off the ground;
@@ -2354,7 +2354,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   | la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
   | la Peperina, road tyres | 2:26.5 | 28.1 s (+8.3 s) | 19.9 s |
   | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
-  | il Bus | 2:30.6 | 30.8 s (+10.7 s) | 20.2 s |
+  | la Berta | 2:30.6 | 30.8 s (+10.7 s) | 20.2 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
@@ -2363,7 +2363,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10 and
   12 m/s): at 10 m/s no car goes more than 2.3 m off its line or off the way; at 12 m/s
   every car slides 4.0 to 5.5 m wide onto the berm, off the way for up to 1.9 s (the
-  bus), and comes back; none is left on it.
+  minibus), and comes back; none is left on it.
 - **Windrows driven** (`course_tests.rs`, all eight rows, beside the first straight of
   the lap that is lined both sides, level within 3 %, clear of the ford, the whoops and
   the ruts and with open land beside it: at 629 m, the windrow 0.33 m there; the place
@@ -2378,7 +2378,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   floor square on). Left astride a windrow's crest, its floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
   la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa, the bus and la Gipippa with the lever out stay beached. It goes by the place: before the
+  either tyres, la Paciosa, the minibus and la Gipippa with the lever out stay beached. It goes by the place: before the
   trees were moved back from the ways the test stood at 901 m (0.31 m), where la
   Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
   on road tyres got off, and several cars only climbed back at 45° on a light throttle,
@@ -2428,7 +2428,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   trough), where water would stand. The 10 % is measured: the steepest grade on the
   loop's gravel on which the handbrake holds every car, facing up and facing down, the
   foot off the brake (`the_handbrake_holds_every_car_where_r_puts_it`); facing down the
-  weakest is the bus, holding at 10.8 % and sliding at 11.9 %, then the 4x4 with the
+  weakest is the minibus, holding at 10.8 % and sliding at 11.9 %, then the 4x4 with the
   lever out and la Peperina on road tyres, sliding from about 14.6 % (a rear
   handbrake, its wheels unloaded facing downhill; the period's braking directive asks a
   parking brake to hold the laden car on 18 %, which the model's handbrakes, their
@@ -2481,7 +2481,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   lap, so the way out runs inside the way in (entered and left on tangents); a lemniscate on
   the eight's two cones (its loops reach twice the cones' half spacing out); the stops placed
   for the nose: the longest nose of any car (the largest forward reach of the cars' own
-  contact outlines, as the timing finds the nose: the bus's, 2.19 m ahead of the reference
+  contact outlines, as the timing finds the nose: the minibus's, 2.19 m ahead of the reference
   point) at the stop box's middle and a third of the allowed 1.5 m short of the hill start's
   line (the shortest nose, la Piera's 1.42 m, is then about 1.3 m short, inside); then past
   the parking gap on a lane 9 m out from the bay's middle (clear of the "PARK" paint) to 7 m
@@ -2876,7 +2876,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   derived, the other table's by the share of light the two dipped beams have (0.78). La Scheggia and
   la Paciosa have it. The tungsten tables are derived, one from each: the same light by the share
   that the approval rules ask of a tungsten lamp against a halogen one, two thirds on main beam,
-  half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and il Bus have the one
+  half at the dipped beam's bright spot and up to 0.74 beside it; la Piera and la Berta have the one
   built on the lamps of 2000, il Camoscio and la Gipippa that of the 1980s; the rules do not tell a small lamp from
   a large one. Which lamp a car has rests on little: la Scheggia's halogen on the parts sold for
   such cars, il Camoscio's tungsten on an owners' forum's list of bulbs (weak), la Gipippa's on nothing
@@ -3049,32 +3049,32 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     120 (best 188 and 141), the minimap shown (its own cascades, redrawn 20 times a
     second, then drew the ground too; since it sees the flat light's render layer it has none,
     "Performance"). The figures are rough; they stay well above 60.
-### The bus as drawn
+### The minibus as drawn
 
-`game:` in `assets/cars/bus/car.ron` is the bus's game side; its limits:
+`game:` in `assets/cars/berta/car.ron` is the minibus's game side; its limits:
 
-- It is drawn from its file alone (`assets/cars/bus/bus.glb`):
+- It is drawn from its file alone (`assets/cars/berta/berta.glb`):
   4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
   width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
   on published outside dimensions, its proportions measured on a dimension drawing
-  (which ones: `models/cars/bus/build/001-build.py`). Its sills
-  are at the physics' 0.300 m. The parked vans are la Berta's own file (1477 triangles
+  (which ones: `models/cars/berta/build/001-build.py`). Its sills
+  are at the physics' 0.300 m. The parked vans are il Bus's own file (1477 triangles
   with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
 - It is 2460 triangles: 1146 the body, 22 the glass, 392 the four wheels and 900 the
   cabin with its steering wheel, lever and needle.
-- The lowest point of the bus is the front axle's lower tube (0.22 m, the published 225
+- The lowest point of the minibus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's
   suspension.
 - The wheels are parts on the physics' wheel poses, so the swing axles' camber shows: the
-  drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says` prints
+  drawn rear wheels lean as the tail rises and falls (`berta_drawn_where_physics_says` prints
   the range over a short drive). The physics' wheel centres at rest sit 14 mm lower than the
   model's 0.335 m (the tyres' deflection), so the driven body stands 14 mm lower than a parked
   one. The wheels are drawn at the physics' tyre size (7.00-14).
 - The glass is the driven cars' one-sided blended glass, in the colour and opacity of the
   file's material `glass` (about a fifth opaque, by eye).
-- The contact outline (`contact::CarShape`) is measured from the bus's file. The physics'
+- The contact outline (`contact::CarShape`) is measured from the minibus's file. The physics'
   `skin` points (the outer skin's points for the body's own contact) are measured from the
-  bus's body in code (`vehicles::build_driven_bus`), not from the file, by the method of the
+  minibus's body in code (`vehicles::build_driven_berta`), not from the file, by the method of the
   other cars' (see the body contact notes): eight pairs, three of them on the centreline; the
   skin stands at most 3.9 cm past the contact points and tyres (it was 18.2 cm). If the mesh
   changes they are to be measured again (`skin_points_at_their_measured_places` holds the
@@ -3086,20 +3086,20 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   `driver_view_tests` measures on the file what the driver sees. Level road first shows 4.8 m
   ahead of the eyes, 3.7 m ahead of the front bumper, limited by the wiper on the foot of the
   screen's frame
-  (`the_buss_road_shows_over_the_dashboard`). At 1600 x 900 with the HUD on, every mark of the
+  (`the_bertas_road_shows_over_the_dashboard`). At 1600 x 900 with the HUD on, every mark of the
   dial is in view with the wheel straight, 4 px over the HUD's pedal panel; the foot of the
   dial's housing, under the scale's open part, is 12 px behind that panel, and with the wheel
-  turned 68 degrees or more a spoke can pass over a mark (`the_buss_dial_shows`). The HUD's
+  turned 68 degrees or more a spoke can pass over a mark (`the_bertas_dial_shows`). The HUD's
   panels in that test are measured on a picture, so another window size or HUD layout is not
   covered by it. The body and the glass are drawn from outside only, so the cabin closes
-  itself: `the_buss_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them,
+  itself: `the_bertas_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them,
   from where they turn to look back and from a passenger's in every direction, and finds a
-  face of the cabin, a pane or a pane's frame first. `nothing_flickers_in_the_bus` finds no
+  face of the cabin, a pane or a pane's frame first. `nothing_flickers_in_the_berta` finds no
   two faces of different colours in one plane, in the cabin or on the body. One dial, the
   speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev counter in the
   cabin, as in buses of the period, while the HUD's rev counter is the game's own and stays,
   as for la Piera.
-- Tunables: `bus::k_radial` is the only thing in this car's tyre data that follows the
+- Tunables: `berta::k_radial` is the only thing in this car's tyre data that follows the
   pressure, and the tunable says so. The springs are listed by their torsion rates. The
   common coil spring rates (zero on this car) and the perch offsets are hidden: on a
   torsion unit the perch offset would be an arc at the arm's end, set by turning the bar
@@ -5155,11 +5155,11 @@ reach of the side roads).
     the end of a low retaining wall, nothing stands behind the corner to take over: there it has no
     end, and is crushed on by more than its own size (`contact::Stick::low`; once so, it stays so
     while the two touch, since the body dips as the corner goes). Measured on 80 hits of la Scheggia
-    and il Bus against such walls (50 to 130 km/h, from the road and from 1.5 m above what lies beyond),
+    and la Berta against such walls (50 to 130 km/h, from the road and from 1.5 m above what lies beyond),
     beside the game before the two boxes: a car that crosses does so at the same speed within 3 km/h, or
     slower, but for six hits, at tops 1 to 3 cm above the underside, where she was held and now goes over
     at 14 to 29 km/h: la Scheggia at 130 km/h and 15 degrees, 1 cm, at 23 from the road and at 20 from
-    above, and 3 cm, at 20 from above; il Bus at 90 km/h square on, 1 cm, at 20 from the road and at 14
+    above, and 3 cm, at 20 from above; la Berta at 90 km/h square on, 1 cm, at 20 from the road and at 14
     from above, and at 130 km/h and 15 degrees, 3 cm, at 29 from above. Five of the six are the same if
     no corner is ever used up. Until 29
     December 2026 it had no end: at the end of a wall a corner 0.60 m long was crushed by up to 1.94 m
@@ -5169,7 +5169,7 @@ reach of the side roads).
     end counted in, as it is asked of its long side. Until 29 December 2026 it was not. A car whose
     middle stood higher than the top was taken, as she touched the round end, to be lying on top of it, so
     nothing pushed; and as the line itself came into her, already deep, its side pushed her aside. At
-    90 km/h il Bus went on at 88 along a wall 1 m high or a guard rail that met her middle; now the wall
+    90 km/h la Berta went on at 88 along a wall 1 m high or a guard rail that met her middle; now the wall
     holds her and she passes the rail's end at 10. The end of a guard rail still lets some cars by, slower:
     before her middle or a front wheel la Gipippa passes it at 61 to 62 km/h of 90, il Camoscio, la Peperina
     and la Paciosa at 53 to 56. La Scheggia's wheel stands outside her body and meets the rail alone: she
@@ -5629,7 +5629,7 @@ does in the bakes for scene pack 6, which a test counts.)
   3.0 m one-way / 5.0 m two-way; not within a structure (bridge, tunnel) or 15 m of one, no
   tight bend (0.2 rad over the length plus 12 m on a street, 0.3 on a road). Noses with the
   traffic on their side (right-hand traffic; a one-way street's direction), 15 % (10 %)
-  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn by the shares in the cars' files (`parked: (roadside: (share: ...))`; la Berta 0.24, la Paciosa 0.26, la Lepre
+  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn by the shares in the cars' files (`parked: (roadside: (share: ...))`; il Bus 0.24, la Paciosa 0.26, la Lepre
   0.17, la Codamozza 0.16, il Camoscio 0.05,
   la Piera 0.12) and gives way to shorter kinds where it does not
   fit (`instead`); a longer vehicle keeps la Piera's rear end and reaches forward; all
@@ -5695,7 +5695,7 @@ A parked vehicle is an obstacle until a car touches it, then a body that the con
   pitch by itself, so it never tips over (a choice: at the heights a car hits, a parked car slides
   before it lifts a wheel; a hit high on a van is where this is least true).
 - *Its figures.* La Piera, la Paciosa, il Camoscio and la Peperina: mass, middle of mass, yaw inertia,
-  handbrake and tyres of their own `physics`, without the driver. La Berta, la Lepre and la Codamozza
+  handbrake and tyres of their own `physics`, without the driver. Il Bus, la Lepre and la Codamozza
   have none and say theirs in `standing` in their `car.ron`: the kerb mass is published, how it
   lies on the axles, the yaw inertia, the handbrake's torque and the tyre are estimates, each with its basis
   beside it.
@@ -5707,7 +5707,7 @@ A parked vehicle is an obstacle until a car touches it, then a body that the con
   | il Camoscio | 741 | 0.58 | 938 | 1.10 |
   | la Lepre | 820 | 0.62 | 1275 | 1.10 |
   | la Peperina | 931 | 0.62 | 1334 | 1.02 |
-  | la Berta | 1073 | 0.42 | 2390 | 1.59 |
+  | il Bus | 1073 | 0.42 | 2390 | 1.59 |
   | la Paciosa | 1130 | 0.56 | 1935 | 1.04 |
 
 - *The tyres.* Each wheel's force comes from its own load (with the shift under the body's
@@ -5726,10 +5726,10 @@ A parked vehicle is an obstacle until a car touches it, then a body that the con
   other, at the same point. Against walls, rails and other parked cars it runs the same code with
   its own crush and its own energy account; two parked cars that touch are one contact, not two.
   A street's parked car is met as the box of its length and width, turned to its heading, as the lot's are. Until now it had
-  round ends of half its width, so a corner stands out 0.27 m (la Piera) to 0.36 m (la Berta) further, nearer the drawn
+  round ends of half its width, so a corner stands out 0.27 m (la Piera) to 0.36 m (il Bus) further, nearer the drawn
   body: 5 cm in from the side that ends up to 0.20 m short of the box, and the round end was 0.41 to 0.57 m short.
   A graze costs more for it. Worked out with la Scheggia coasting past at 10 m/s, the parked car parallel to her, on
-  flat ground, both shapes with today's contact: overlapping la Berta's side by 5 cm she went on at 7.8 m/s, and is
+  flat ground, both shapes with today's contact: overlapping il Bus's side by 5 cm she went on at 7.8 m/s, and is
   stopped now; la Piera's, 7.6 and now 4.5 m/s. Overlapping by 30 cm the round end stopped her too; now la Piera is pushed
   along and she keeps 5.1 m/s. Not driven on a real street.
   What stops her is the front of her wheel corner: a face pushes back with its whole strength however little of its width
