@@ -281,7 +281,7 @@ refused.
 | `osm/index.m7i`, `open/index.m7i` | the level-5 cells that have a list |
 | `osm/LICENCE.txt`, `open/LICENCE.txt` | each folder's credits (`packaging/world/v12/`); a test holds them to `SCENE-LICENCE.md`'s list; the game shows them on the help card (`about.rs`) |
 | `metadata/starts/<token>.json`, `metadata/grounds/<token>.json`, `metadata/LICENCE.txt` | what we chose for the game: where a car starts in a place, where the lot stands |
-| `overrides/LICENCE.txt`, `overrides/{osm,open,ours}/files.txt` and the files they name | what the game puts over the bricks when it draws them (`m7_scene::overrides`): models, and what stands where in a place. So far it asks for the models of trees alone, three in `ours/models/` |
+| `overrides/LICENCE.txt`, `overrides/{osm,open,ours}/files.txt` and the files they name | what the game puts over the bricks when it draws them (`m7_scene::overrides`): models, what stands where in a place, and the ground's colours by area. It asks for the models of trees and the places' files when a set is opened, and for a landmark's model when a brick near it is joined |
 
 Every object (`m7_cells::object::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. `7m --check-bricks DIR` reads the indexes,

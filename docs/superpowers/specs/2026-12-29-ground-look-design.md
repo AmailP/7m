@@ -182,9 +182,11 @@ Pictures at Arco, with and without, go to the user before the look is called don
 
 - How a paved square without a road running into it is drawn and felt today: read only as far as
   `meets.rs` makes them.
-- Which of the fourteen places that ask for a ground colour are reached from the far view.
-- What a look-up by position costs for each corner of the ground: to be measured in 4a.
-- Any colour of Arco: none was taken from a photograph yet.
+- ~~Which of the fourteen places that ask for a ground colour are reached from the far view.~~ Read in 4a: the middle and the far
+  objects' nodes (`world_bake::node`, `stream::far_base`); the others are the near ground's and the islands' between ribbons.
+- ~~What a look-up by position costs for each corner of the ground.~~ Measured in 4a: some 2 to 3 % of a brick's pictures, once a grid lies over
+  each area (`docs/design.md`, "The ground's colours by area").
+- ~~Any colour of Arco.~~ Three were chosen by eye in 4a: the rock, the steep ground, the paving.
 
 ## Non-goals
 

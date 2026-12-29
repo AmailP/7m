@@ -83,6 +83,10 @@
   the folder has of it. The first are the slender cypress, the round tree and the olive, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
+- The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
+  set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.
+- For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
+  of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
   read at the next start. The coast's three buildings have no such file yet, so a set of the coast would show the map's own houses with them.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and

@@ -69,7 +69,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
 | `open/` | the measured ground and what stands on it | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
-| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws three kinds of tree from their models, and the landmarks, which a car hits too | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
+| `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws three kinds of tree from their models, the landmarks, which a car hits too, and the ground's colours by area | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys it was read in |
 
 The first two are apart because their licences do not mix. The third is apart because of what it is: a choice of ours,
 of neither the map nor the heights, which can change without a bake. The map's content (lines, outlines, tags) stays out of
@@ -88,7 +88,7 @@ is baked: the game reads the source files themselves, and reads them again when 
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
 listed; the names, the lists and the checks are `m7_scene::overrides`. The game takes from it the models of the kinds of
 tree, of which there are three, the cypress, the round tree and the olive in `ours/models/`, and the landmarks: their models, the places' files that say where they stand,
-and in `osm/` what of the map goes for them. A place's trees, ground and faces are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
+and in `osm/` what of the map goes for them. Of the same files it takes the ground's colours by area. A place's trees, ground and faces, and a kind of ground by area, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
@@ -413,7 +413,12 @@ Points that hold the design together:
   (`road_view::with_overrides`), and `road_view::tree` takes the model of the tree's kind or, without one, builds the
   shape in code. The lot and every picture that is not of a set's bricks never enter that scope. `overrides_watch` looks at
   the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
-  its chunks anew. The bricks stay joined.
+  its chunks anew, each staying until its successor is there. The bricks stay joined.
+- **The ground's colours by area reach the shading by the thread that builds.** `area_look` takes them from the places' files `overrides::Places` has
+  read (`Areas`, the same for every region) and lays them in a region's metres (`AreaLook`). `Bricks::drawing` and `World`'s distant objects are built with it in force for
+  their thread (`road_view::with_area_look`); there a place is asked once (`tint_at`), and `ground_colour` takes the code's colour, which decides, and the one shown. The lot and a scene of no set never enter that scope.
+  Whatever keeps ground that is drawn has the look's stamp: `Bricks`' pictures in their keys, the world's middle and far objects beside them. When
+  `overrides::generation` moves, `WorldView` asks for its chunks again, and `World::renew` has a thread of its own look at the distant ground again, so that no tile waits for it. The main thread asks for that number alone.
 - **Landmark sources are no part of the program.** `models/build.sh` builds
   `models/landmarks/<key>/` into `assets/overrides/open/models/` (sized on a survey) or
   `assets/overrides/ours/models/` (our own work); the places' files lie beside `models/`. The

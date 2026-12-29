@@ -339,6 +339,7 @@ SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Na
 and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
 bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
 club on the lake shore, facing north. `7m --scene world --at arco` starts in it.
+Its rock and its paving have colours of their own, chosen by eye (`assets/overrides/ours/busa.ron`; [design.md](design.md#the-grounds-colours-by-area)).
 
 **Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
 
