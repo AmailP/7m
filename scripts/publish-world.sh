@@ -234,7 +234,7 @@ rows() { # SET FILE
     function swap(h,  k, o) { o = ""; for (k = 15; k >= 1; k -= 2) o = o substr(h, k, 2); return o }
     BEGIN {
       if (set == "osm") { kind["05"] = "map"; kind["08"] = "mapfar" }
-      else { kind["06"] = "ground"; kind["07"] = "far" }
+      else { kind["06"] = "ground"; kind["07"] = "far"; kind["09"] = "platforms" }
     }
     length($0) == 34 {
       t = swap(substr($0, 1, 16)); sub(/0+$/, "", t)
