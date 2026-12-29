@@ -3,8 +3,8 @@
 The castle on the rock over Arco, in the Busa: five drawn parts, 1,476 triangles, a lighter version
 of each for far away, 312 in all, and the plain shapes a car is to hit. This is a repository model,
 not part of the running game. It is not compiled in, and what can read it (`landmark_models`,
-`placed`) is not called by the game yet. The trees and cliff traces beside the survey scripts are
-separate from the model.
+`placed`) is not called by the game yet. The trees and cliff traces lie beside its
+place's file, separate from the model.
 
 ## Building and placing the parts
 
@@ -12,7 +12,7 @@ separate from the model.
 models/build.sh arco-castle
 ```
 
-Blender 5.3.1 builds `assets/models/landmarks/arco-castle.glb` from `build/001-build.py`,
+Blender 5.3.1 builds `assets/overrides/open/models/arco-castle.glb` from `build/001-build.py`,
 `rock.json` and the shared helpers. The intermediate `.blend` stays in `target/models/arco-castle/`.
 The tracked `built.txt` records the inputs and output. The app tests filtered by
 `landmark_models::` and `built_txt` read the GLB with the shared reader and check its form and
@@ -131,15 +131,16 @@ The build stops at a part without a solid shape and at an outline that is not co
 every corner of the drawn masonry to a shape: within 0.3 m of it seen from above (a choice; frames
 and panes stand up to 6 cm proud) and between its foot and its top.
 
-## The place, a draft
+## The place
 
-`place/` holds stage 2's data as **drafts**: `m7_scene::placed` can read them, the game does not
-yet, and their form may change. They are to lie in `assets/overrides/open/` with the lists of `survey/`, by the
+Its files lie in [`assets/overrides/open/`](../../../assets/overrides/open/), in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
+`m7_scene::placed` can read them, the game does not yet.
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
   the trees' list with its outline; the ground kept from far, by its sheet alone, whose corners are
   its outline; the cliff's list.
+- `arco-castle.trees.tsv` and `arco-castle.cliff.tsv`: the two lists, written by `survey/trees.py` and `survey/cliff.py`.
 - `arco-castle.far.json`: the rock's sheet (`rock.json`) for the view from far, written by
   `survey/far.py`. The sheet is a grid on UTM 32N, so on the map it is
   turned by 1.36 degrees and its rows run along no parallel. The file gives its four corners in
@@ -163,10 +164,11 @@ metre heights to a decimetre. That is output precision, not an accuracy claim.
 
 ```sh
 cd models/landmarks/arco-castle
+PLACE=../../../assets/overrides/open
 python3 -IB survey/rock.py  "$LIDAR_DIR" rock.json
-python3 -IB survey/trees.py "$LIDAR_DIR" survey/arco-castle.trees.tsv
-python3 -IB survey/cliff.py "$LIDAR_DIR" survey/arco-castle.cliff.tsv
-python3 -IB survey/far.py   rock.json place/arco-castle.far.json
+python3 -IB survey/trees.py "$LIDAR_DIR" "$PLACE/arco-castle.trees.tsv"
+python3 -IB survey/cliff.py "$LIDAR_DIR" "$PLACE/arco-castle.cliff.tsv"
+python3 -IB survey/far.py   rock.json    "$PLACE/arco-castle.far.json"
 python3 -IB survey/test_survey.py
 ```
 

@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 CASTLE = Path(__file__).resolve().parents[1]
+PLACE = CASTLE.parents[2] / "assets/overrides/open/arco-castle.ron"
 
 
 class SurveyTests(unittest.TestCase):
@@ -118,10 +119,10 @@ class SurveyTests(unittest.TestCase):
                 off = math.hypot((got[0] - want[0]) * 111_200, (got[1] - want[1]) * 77_400)  # metres a degree here
                 self.assertLessEqual(off, 0.02)
 
-    def test_the_drafts_places_are_the_parts_feet(self):
+    def test_the_places_are_the_parts_feet(self):
         from lidar import latlon_of_utm32
 
-        text = (CASTLE / "place" / "arco-castle.ron").read_text()
+        text = PLACE.read_text()
         number = r"(-?[0-9.]+)"
         found = re.findall(rf'node: "(\w+)", at: \({number}, {number}\)', text)
         feet = {"keep": (646394.1, 5087086.1), "summit_tower": (646451.0, 5087186.2), "ring_wall": (646447.5, 5087189.0),

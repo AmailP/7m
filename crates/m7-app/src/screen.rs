@@ -152,7 +152,7 @@ impl Plugin for ScreenPlugin {
 }
 
 /// The full-screen key. (Not in note mode, whose pins are places on the picture taken, nor
-/// while a field or a card has the keys; on the globe too.)
+/// while a field, a card or the course map has the keys; on the globe too.)
 fn key(
     keys: Res<ButtonInput<KeyCode>>,
     capture: Res<crate::UiCapture>,

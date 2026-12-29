@@ -62,7 +62,7 @@ la Codamozza and la Lepre the car's last script writes the file as the reader ta
 and la Scatoletta yet.
 
 The same script builds the trees from `trees/<key>/build/`, without a starting file, and
-keeps `assets/models/trees/<key>.glb` and the tree's `built.txt`. The GLB has an empty root
+keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`. The GLB has an empty root
 named by the key, with the mesh nodes `near` and `lighter` at the root's origin. The
 `m7_lighter` property on `near` names the lighter node. Tests read this file; the game does not yet.
 
@@ -85,7 +85,7 @@ writes such names into it; a test holds both
 
 [Arco's castle](landmarks/arco-castle/README.md) is built by `models/build.sh arco-castle` from
 `models/landmarks/arco-castle/`, with no starting GLB. The build records its inputs in `built.txt`
-and puts the export in `assets/models/landmarks/`; default builds and `--check` include it.
+and puts the export in `assets/overrides/open/models/`; default builds and `--check` include it.
 The root is named by the key. Each child mesh is relative to its own foot, with +X east, +Y up,
 −Z north; the node translations arrange an assembled preview only. Nodes named `solid_<part>` or
 `solid_<part>_<n>` are what a car is to hit: upright convex prisms at least 10 cm tall, never drawn, whose
@@ -97,7 +97,28 @@ and compiles none in. It takes from a surface its colour, its normals (so a bend
 smooth) and whether its material is seen from both sides, but not its roughness. It refuses, each by
 its name: a part of more than 3,000 triangles, a model whose parts have more than 6,000 together, a
 lighter version with no fewer triangles than its part, a node without a name, and any property
-`m7_...` that it does not read. Survey lists stay with their source scripts.
+`m7_...` that it does not read.
+
+The other landmarks are three buildings of the coast, an open canopy and a table.
+[`landmarks/README.md`](landmarks/README.md) has the parts and the triangles of each and says what a file holds.
+
+## Placed models
+
+What stands in a place of the world, or is to be drawn wherever the scene has its kind, lies in `assets/overrides/`,
+in the form of the [design note](../docs/superpowers/specs/2026-12-28-overrides-design.md): one part for each
+licence group, the models in its `models/`, the places' files beside that. The game does not read the folder yet.
+
+| Model | What | File | Its place | Licence group | Sources |
+|---|---|---|---|---|---|
+| [`arco-castle`](landmarks/arco-castle/README.md) | Arco's castle | `open/models/` | `open/arco-castle.ron` with its two lists and its far sheet | open data | lidar of the Province of Trento, CC BY 4.0; merlons, openings and colours by eye |
+| [`tusa-castle`](landmarks/tusa-castle/README.md) | the castle at Castel di Tusa | `open/models/` | `open/tusa-castle.ron` | open data | the Ministry's lidar, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
+| [`selichente-tower`](landmarks/selichente-tower/README.md) | Torre Selichente | `open/models/` | `open/selichente-tower.ron` | open data | the Ministry's lidar, CC BY 4.0; our own drawing |
+| [`lampare-restaurant`](landmarks/lampare-restaurant/README.md) | the restaurant on the beach | `open/models/` | `open/lampare-restaurant.ron` | open data | the Ministry's lidar, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
+| [`open-canopy`](landmarks/open-canopy/README.md) | the canopy beside it | `ours/models/` | `ours/open-canopy-and-tables.ron` | our own work | our measurements on the aerial photo of 2019; our own drawing |
+| [`table`](landmarks/table/README.md) | a table with four stools | `ours/models/` | `ours/open-canopy-and-tables.ron`, eight times | our own work | our own drawing |
+| [`cypress`](trees/cypress/README.md) | the slender cypress | `ours/models/` | none: a kind of tree | our own work | by eye from a photograph of ours |
+
+The licences and the credits: [`LICENCE.md`](LICENCE.md).
 
 ## What a car says to the game
 
@@ -113,6 +134,8 @@ driver's places):
 | `say_rod("shaft", body, end, radius)` | an empty `rod_shaft` where a round rod meets the body, with `m7_tied_to` (`axle_rear`), `m7_tied_at` (the rod's end in that node's frame) and `m7_radius`: a leaf spring, a propeller shaft. The game draws it from one to the other as the axle moves | where the car has one |
 | `say_unshadowed("cabin", "cabin_trim")` | `m7_unshadowed`: the cabin is lit as if the roof cast no shadow into it. A shell whose faces look outwards only would leave it black | under a closed roof |
 | `say_see_through(.12)` | `m7_see_through` on the material `glass`: its opacity where the game draws the body see-through | where the game's own share (0.15 of 0.62) does not suit |
+| `say_lamps("halogen-2000")` | places without faces at the lamps' glass (`light_head`, `light_rear`, `light_turn_front`, `light_turn_rear`), found from the body's largest pieces in `lamp`, `red` and `amber` on the left, each pointing where the lamp lights, with its light: the headlamps' beam by the name of a file of `assets/beams/`, the others' strengths in candela, the flashes a minute | for a car whose lamps are not the game's |
+| `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
 
 - A shift lamp (`shift_lamp_1`, ...) has the custom property `m7_lit_below_limiter`: how far below

@@ -19,7 +19,8 @@ const LEFT_ALONE_S: f64 = 300.0;
 struct Now {
     /// The window has the keys.
     in_front: bool,
-    /// The pause, a card or note mode holds the game.
+    /// The pause holds the game. (Not the course map, the globe or note mode: a gamepad works
+    /// them too, and five minutes without a control let the screen sleep there as well.)
     held: bool,
     /// A replay is running.
     replaying: bool,
@@ -79,9 +80,10 @@ fn update(
     let raw = seat.frame().raw;
     let now = Now {
         in_front: window.iter().any(|w| w.focused),
-        held: flags.paused || flags.frozen,
+        held: flags.paused,
         replaying: rewind.active && rewind.head.playing && !flags.frozen,
-        driven: touched(&raw, &last) || sim.0.cars[0].car.velocity().norm() > 0.1,
+        driven: touched(&raw, &last)
+            || (!flags.frozen && sim.0.cars[0].car.velocity().norm() > 0.1),
     };
     *last = raw;
     let on = wanted(now, &mut alone, time.delta_secs_f64());

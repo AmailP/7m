@@ -436,8 +436,40 @@ mod tests {
         assert_eq!(added, all);
     }
 
+    /// A file of the second revision, from before the course map and the lights: its keys stay the
+    /// player's, the map has Cmd-F and the lights F, each unless the player gave it to something
+    /// else, and the file is of today's revision.
+    #[test]
+    fn a_file_from_before_the_course_map_gets_its_key() {
+        let game = game(KEYBOARD.text, None);
+        for (minimap, map, lights) in [("KeyU", 1, 1), ("KeyF", 1, 0), ("Mod+KeyF", 0, 1)] {
+            let mut v = game.file.clone();
+            v["revision"] = json!(2);
+            let new = ["lights", "signal_left", "signal_right", "course_map"];
+            let arrows = v["layouts"]["arrows"].as_object_mut().unwrap();
+            for f in new {
+                arrows.remove(f).unwrap();
+            }
+            v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]);
+            v["layouts"]["arrows"]["minimap"] = json!([minimap]);
+            let maps = |k: &String| k.starts_with("map_");
+            v["fixed"].as_object_mut().unwrap().retain(|k, _| !maps(k));
+            let changes = game.bring_up(&mut v);
+            assert_eq!((changes.added.len(), changes.left_out.len()), (4, 0), "{changes:?}");
+            for f in new {
+                let of = format!("layouts.arrows.{f}");
+                assert!(changes.added.iter().any(|a| a.starts_with(&of)), "{changes:?}");
+            }
+            let keys = read(&v, &game);
+            assert_eq!(keys.count(Function::CourseMap), map);
+            assert_eq!(keys.count(Function::Lights), lights);
+            assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
+            assert_eq!((&v["revision"], &v["fixed"]), (&json!(4), &game.file["fixed"]));
+        }
+    }
+
     /// A file saved while the game had the frame flex view: its entry is left out, wherever it
-    /// is and with or without a key, and every other key stays the player's; F is free.
+    /// is and with or without a key, and every other key stays the player's.
     #[test]
     fn a_function_the_game_no_longer_has_is_left_out() {
         let game = game(KEYBOARD.text, None);
@@ -530,19 +562,19 @@ mod tests {
     fn a_key_left_out_is_out_of_the_variants_too() {
         let later = edited(KEYBOARD.text, |v| {
             v["revision"] = json!(5);
-            v["reserved"] = json!(["F4-F10", "F13-F35", "KeyZ"]);
+            v["reserved"] = json!(["F4-F10", "F13-F35", "Semicolon"]);
         });
         for variant in [None, Some("web")] {
             let today = game(KEYBOARD.text, variant);
             let mut keys = KeyMap::of(&today.bindings);
-            keys.take_over(Function::BackToStart, 1, K::KeyZ).unwrap();
+            keys.take_over(Function::BackToStart, 1, K::Semicolon).unwrap();
             let mut v = today.file.clone();
             today.write(&mut v, &keys);
             let later = game(&later, variant);
             let changes = later.bring_up(&mut v);
             assert!(!changes.left_out.is_empty());
             let own = read(&v, &later).binds(Function::BackToStart)[1];
-            assert_ne!(own, Some(K::KeyZ.into()));
+            assert_ne!(own, Some(K::Semicolon.into()));
         }
     }
 

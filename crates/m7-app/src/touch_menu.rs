@@ -1660,7 +1660,7 @@ mod tests {
     fn scene_from_menu_waits_for_a_timed_run() {
         use crate::course_run::{arm_here, held_text, step, Held};
         let mut sim = Sim::new();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         let mut runs = crate::course_run::Runs::for_tests();

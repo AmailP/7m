@@ -990,9 +990,9 @@ to the lot's wall.
 ### The coast road: Lampare to Cefalù
 
 On the coast road, in the world scene (`--scene world --at lampare`, or **Go** in the records), there is a timed run from the restaurant on
-the Lampare, the fishing beach below the castle at Castel di Tusa, up the village's
-streets to the SS113, west along it to Cefalù and through the town to Via Vittorio
-Emanuele by the shore: 24.1 km with ten splits on the way.
+the Lampare, the fishing beach below the castle at Castel di Tusa, through the village
+to the SS113, west along it to Cefalù and through the town to Via Vittorio
+Emanuele by the shore: 24.4 km with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
@@ -1019,29 +1019,30 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   kept under the name you give, the game's one driver's name (also set in the Records
   tab, below). The restart key puts the car back in the box with the run armed again
   under the same name.
-- **The climb**: from the line the run follows the loop the way it runs, up Via Cesare
-  Battisti to the junction under the railway, west along the street above the beach, up
-  Via Turrisi's one-way upper piece and down Via Turrisi to the SS113: about 540 m, at
-  most 18 % steep, then west along the coast road. There are no splits and no cones on the
-  climb; the readout counts the distance from the start line along it.
+- **Out of Castel di Tusa**: from the line the run follows the loop the way it runs, up Via Cesare
+  Battisti to the junction under the railway, then Via Stazione to the SS113, which is Via
+  Nazionale in the village: 459 m, at
+  most 11 % steep, then west along the coast road. There are no splits on
+  this stretch; the readout counts the distance from the start line along it.
 - **Into Cefalù**: the finish line crosses Via Vittorio Emanuele, the narrow one-way
   street along the shore in the old town, between the houses, 45 m north of its corner
   with Piazza Garibaldi. Two ways lead there from the SS113, and the line counts
   whichever way you cross it:
-  - **the main road** (the course's own, 940 m): off the SS113 at km 23.18 into Via
+  - **the main road** (the course's own, 925 m): off the SS113 at km 23.51 into Via
     Gibilmanna, down Viale Mazzini, round Piazza A. Diaz and Piazza Garibaldi and north
     up Via Vittorio Emanuele to the line. The course's length and the readout's distances
     are measured this way.
-  - **Via Giovanni Meli** (2.34 km, 1.1 km earlier off the SS113, at km 22.07): down Via
+  - **Via Giovanni Meli** (2.34 km, 1.1 km earlier off the SS113, at km 22.40): down Via
     Giovanni Meli where the main road bends, Via Prof. Domenico Portera, Via Giudecca,
     Via Candeloro, Via Veterani and Via Vittorio Emanuele from the north, the last 17 m
-    against the street's one-way, to the line. On this way the readout's distance to the
+    against the street's one-way, to the line. Where it leaves the SS113 the cones leave a
+    gap of 3.3 m. On this way the readout's distance to the
     finish is this way's.
 - **In the towns any street will do**: in Castel di Tusa, from the start to where its
-  houses along the coast road end (1.1 km from the start), and in Cefalù, from the fork
+  houses along the coast road end (1.4 km from the start), and in Cefalù, from the fork
   at Via Giovanni Meli to the finish, you may take any of the town's streets: the run is
-  not called off the route anywhere within 400 m of the course there, no split stands
-  in either town, and no cones close a street that stays in the town.
+  not called off the route anywhere within 400 m of the course there, and no split stands
+  in either town. Cones close the side streets there too, but they only show the way.
 - **On the road**: the start line and the finish line are chequered bands painted across
   the carriageway under a gate over the road (two slim grey posts on the pavements, or
   just past the verges where there is none, or against a house at the road's edge, and
@@ -1049,16 +1050,13 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   start, chequered at the finish); each split is a
   yellow band across the carriageway (across both, where the road is divided). The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
-- **Route hints**: during a run, every side road that meets the route on the
-  way out of the towns (17 of them on this scene; in the towns every side road that meets
-  the route stays in its town, so none there) has a row of cones across it, about 4 m
-  in from the edge of the main road, across its verges and pavements too, no more than
-  1.6 m apart, so the way on is the
+- **Route hints**: during a run, rows of cones close the side roads that meet the run, on
+  the coast road, in the towns and along both ways into Cefalù: 902 cones, in straight rows from edge to
+  edge, no more than about 1.8 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
   a hint, not a rule. They come out when the run is started in the box, stand up
-  afresh at the start line, and are taken in at the finish and when the run is left. The side roads are found from the scene's own roads, so a new scene
-  file moves them; one that runs beside the main road for its first 80 m (a lay-by, a
-  frontage lane) gets none.
+  afresh at the start line, and are taken in at the finish and when the run is left.
+  Each stands where the course's file has it.
 - **Splits**: at each one the readout shows its time and, when this car has a record on
   this course, the difference to that record's time at the same split (minus: ahead);
   the difference then stays beside the clock until the next split, green when ahead,
@@ -1073,22 +1071,22 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   | km | split | where the name comes from |
   | --- | --- | --- |
   | 0.00 | start: Lampare | the forecourt of the restaurant on the beach "Lampare" |
-  | 0.54 | (the SS113) | where Via Turrisi meets the coast road; no split |
-  | 2.13 | Camping Lo Scoglio | the scene's campsite |
-  | 3.59 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
-  | 5.30 | Milianni | the scene's hamlet |
-  | 7.83 | Ponte Pollina | the scene's bridge over the Pollina |
-  | 10.60 | Spiaggia Rais Gerbi | the beach of that name on the map |
-  | 13.20 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
-  | 15.29 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
-  | 17.52 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
-  | 19.62 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
-  | 21.69 | Contrada San Cosimo | the scene's hamlet |
-  | 22.07 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
-  | 23.18 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
-  | 24.13 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
+  | 0.46 | (the SS113) | where Via Stazione meets the coast road; no split |
+  | 2.46 | Camping Lo Scoglio | the scene's campsite |
+  | 3.91 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
+  | 5.62 | Milianni | the scene's hamlet |
+  | 8.15 | Ponte Pollina | the scene's bridge over the Pollina |
+  | 10.92 | Spiaggia Rais Gerbi | the beach of that name on the map |
+  | 13.52 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
+  | 15.61 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
+  | 17.84 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
+  | 19.94 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
+  | 22.01 | Contrada San Cosimo | the scene's hamlet |
+  | 22.40 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
+  | 23.51 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
+  | 24.44 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
-  The splits are about 2 km apart (1.45 to 2.77 km; 2.44 km from the last to the
+  The splits are about 2 km apart (1.45 to 2.77 km; 2.42 km from the last to the
   finish). Other named places were left out
   where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
   Milianni), Finale and the beaches of Costa Turchina, Torre Conca, Ai Pini, Santa Maria
@@ -1110,8 +1108,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
-  notes. Times set on scene pack 6 stay current with the course read from its file: the
-  file names pack 6's course as its own. A copy you have edited is a new course, with its
+  notes. The course through Via Stazione with its 902 cones is a new one again: times set on the course before it
+  stay in the pane under that one. A copy you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
@@ -1365,7 +1363,11 @@ driven street.)
   move while the game is paused, as the key); then toggle switches, a round base with a
   short lever: **HELP** (the lever up while the help card shows), **CAMERA** (the next
   camera; its lever flicks up and springs back) and, on la Piera, **ROOF** (up while
-  the roof is open). The pointer over one lights its name orange.
+  the roof is open). Between the two dials stand the switches of the [lights](#lights):
+  **LIGHTS** at the top (up while they are on) and the beam at the bottom, named **HIGH**
+  with the lever up and **LOW** with it down. The green arrows in the dials' outer top
+  corners flash with the turn signals, and a click on one is the turn signal's key. The
+  pointer over one lights its name orange.
 - Top centre on the Scrub Loop, in the Test Yard and on the coast road: the timed run
   (place, the clock as a total, the penalty counts, the next station, the car's best and
   the record, or how to start; the penalty pop-ups float under it, and on the loop the
@@ -1495,11 +1497,14 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
+| the course map ("The course map" below; in a browser the drawer's **Course map** entry, or a key of your choice) | Cmd-F (Ctrl-F on Windows and Linux) |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next place (from the parking lot: the world's start; not during a timed run) | G |
 | open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
 | camera / body view | C / B |
 | pause and replay | P |
+| lights: off / low / high | F |
+| turn signal left / right | , / . |
 | input aids on / off | T |
 | engine: 2.0 l / 1.6 l (la Scheggia), cup / free intake (la Peperina) | L |
 | car's own control: la Piera's roof, il Camoscio's lever | X / J |
@@ -1516,7 +1521,7 @@ Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
 **Esc** closes what is open on top, one thing a press: the globe, the records pane, the touch
-menu, the help card, the setup drawer, in that order. With nothing open it asks
+menu, the help card, the setup drawer, the course map, in that order. With nothing open it asks
 "Quit 7m?": Enter quits, Esc stays. Where Esc already means something on the card
 in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
 "Who's driving?" (keeps the last name), the notes screen,
@@ -2028,11 +2033,113 @@ with the location line instead. Notes can be taken over the records pane too (I 
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
 
+### The course map
+
+Cmd-F (Ctrl-F on Windows and Linux), or the **Course map** entry of the [setup drawer](#setup-drawer), opens the course map: the game holds still and the view becomes a camera that flies free
+over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
+click opens it while the car stands in a challenge's start box and its start has not been
+pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
+nothing. The map is for looking at a course and leaving notes on it without driving there:
+the coast run's 24 km are crossed in about ten seconds. The same key, Esc or a gamepad's B leaves;
+the car, its run and its clock are as they were. What you held before opening it and never
+let go acts at once, as if the map had not been there: a brake is still a brake. A key, a
+button (a wheel's too), a stick or a trigger pressed while the map was open, to fly or to
+leave, does nothing to the car until you let it go once: the stick back to its middle, the
+trigger up. A wheel's rim and pedals always count where they are. It is the same after
+notes on a screenshot and after the globe. A browser keeps Cmd-F for its own search: there the drawer's entry
+opens the map, or a key of your own (the drawer's Keyboard tab). On a touch screen the drawer
+stays shut, and nothing on the screen opens the map.
+
+What is drawn, always on top so the course is found behind hills and houses:
+
+- the main way, a thick yellow line, with a number each kilometre;
+- the other ways in to the finish, cyan, each with its name along it;
+- the route's cones, orange triangles; the cones themselves stand on the road under them, as
+  they do once a run is started, so one that is missing is seen missing;
+- the off-route limit, two thin pale lines beside the way outside the towns;
+- the start's box and line in green, the finish's line in white, and every split's line
+  with its name and its kilometres;
+- the notes' pins.
+
+The plate at the top left says, for the ground under the middle of the picture, how far
+along the course it is, how far off it, which way it is nearest to, the street, and its
+latitude and longitude; then the camera's height and speed. The keys are along the bottom.
+
+| Action | Keys and mouse | Gamepad |
+| --- | --- | --- |
+| fly forward / back / left / right | W / S / A / D | left stick |
+| up / down | E / Q | RT / LT |
+| turn and pitch | right mouse button and drag, or the arrow keys | right stick |
+| roll left / right, level the horizon | Z / C, X | LB / RB, right stick's click |
+| faster / slower | mouse wheel; Shift held is five times | how far the stick is pushed |
+| previous / next line of the course | [ / ] | d-pad left / right |
+| the start / the finish | Home / End | d-pad up / down |
+| go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
+| a note | left click | A, under the cross-hair |
+| leave | Cmd-F (Ctrl-F) or Esc | B |
+
+Flying goes over the ground along the camera's heading, whichever way it looks; E and Q
+change the height. The speed follows the height above the ground: two heights a second,
+never under 5 m/s nor over 3 km/s, so the camera is quick up high and slow by a kerb. A
+jump to a line puts the camera 120 m over the course and as far behind it.
+
+G opens a line to type in. A number is a kilometre of the course (`12.3`); words are looked
+for in the names of the start, the splits, the finish, the other ways in, the course's towns,
+its streets and the scene's places, whatever their capitals and accents. Up to six that match
+are listed, those that begin with the words first; the up and down arrows choose, Enter or a
+click goes, Esc closes the line. A street is found once its ground has been read: near the
+camera or the car when G is pressed, or where G was pressed before on this visit.
+
+A left click drops a numbered pin on the ground under the pointer and opens its text:
+Enter keeps it, a click on a pin edits it, an empty note removes the pin and the others
+renumber. A on a gamepad keeps a pin under the cross-hair at once, without words: it shows
+its number alone, and a click on it opens its text. Pressed twice on the same spot, one
+bare pin after another, it keeps one ("already pinned"). A bare pin stays when its text is
+left empty: to delete one, click it and give it any text, then click it again and empty
+the text.
+
+Each note kept is written at once to `7m-notes` (the folder of "Screenshots and notes"):
+one `shot-DATE-TIME.txt` for the visit, written again at every change, and the pictures,
+with the pins and the course on them. A note with words has a picture of its own,
+`shot-DATE-TIME-note-N.png`, N the number the note had then (the name stays when a deleted
+note renumbers the others). Bare pins, "(pin)" in the text, share pictures,
+`shot-DATE-TIME-pins-N.png`: a pin that the last of them shows (well inside its edges and
+within 300 m) is in that one, and one it does not show starts a new one from where the
+camera is. The note's `view` line names its picture.
+
+When a picture has gained pins, or its pins' words or numbers have changed, it is taken
+again from its own view when you leave the map: the map stays open for it, saying how many
+are left, and the same key, Esc or B once more leaves them unfinished. Each takes under a second
+where the ground was seen on this visit, and waits for its ground, up to 20 s, where it
+has to be read again. Closing the window does the same and then quits; closing it again
+quits at once. The old picture stays until the new one is saved, and until then the note
+says what is wrong with it in a line of its own, so the text is true at any moment, also
+when the game is ended from the system's menu: `note 5 picture: not taken yet`, or `out of
+date: taken before pins 4 to 9 came in`. A note without such a line has its picture as it
+is.
+
+What cannot be written is said on the screen, and as a `problem:` line in the text. For
+each note the text holds the ground point, the course and the kilometres along it, the
+metres off it, the way it is nearest to (`main`, a way in by its name, or `none` beyond
+the off-route limit), the street, the latitude and longitude, and a `--shots` line that
+draws the same view again. The ground point is where the ray through the pointer meets the
+terrain: a click on a roof gives the ground behind the house, and the note then carries a
+line saying the ray passed through a building. Where the fine ground is still being read
+(just after a long flight) a click says "ground still loading" and drops nothing: it comes
+within a second or so when flying slowly, later after a jump to ground that was not read
+before. Ground more than 2 km from the camera is not read at all: there a click says "too
+far: fly closer".
+
+The fine ground and the houses are drawn round the camera as far as when driving; beyond,
+the picture is the coarse far ground. In the browser, which has no folder to write to,
+each note kept sends the text of all of them to the clipboard, without pictures; the
+browser does not say whether it took it, so paste it somewhere before closing the page.
+
 ## Setup drawer
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (every challenge, and the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)), **Records** (every challenge, and the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)) and **Course map**, which opens [the course map](#the-course-map). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -2095,8 +2202,8 @@ and violet at sunset. The exposure adapts to the light as an eye does, so the pi
 brightens over a few seconds after the sun has gone. The parking lot has the sun of the
 place where the scene bricks have it stand, in the northern Adriatic. Without scene bricks, and until online ones are first read, nothing says where
 it is: the sun then stands as over latitude 0, longitude 0, and the drawer gives no sunrise.
-On `low` the painted sky is drawn instead and the time does not change the picture, and
-the web and iPad versions draw the painted midday sky (see
+On `low` the painted sky is drawn instead: midday until sunset, then the night comes as on the
+others. The web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 The clock moves the time up to 12 hours either way in 5-minute steps, and the date up
@@ -2119,11 +2226,39 @@ hills hide it; on `low` there are no shadows at all. The towns' paving (streets,
 kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
 the thin lines along kerbs would show.
 
-There is no night yet: after dusk the light goes no darker than at the end of civil
-twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
-with the glow on the side of the sky where the sun is. Street lamps and headlights would
-come first. In the web build and on the iPad the sky stays the old painted midday and the
-row is not there; nor are there clouds yet.
+After sunset the dusk deepens for about an hour into a real night: the sunlight is gone when
+the sun is 9 degrees below the horizon, and from 12 degrees down only a weak moonlight is
+left, enough to read the hills by. The road then is what your [lights](#lights) show of it.
+On `low` it is midday until sunset, and the same night after it. The moon always stands in
+the same place; there are no stars, no clouds and no street lamps yet. In the web build and
+on the iPad the sky stays the painted midday and the row is not there.
+
+### Lights
+
+Every car has its lamps: low and high beam, tail and stop lamps, turn signals.
+
+- **Low and high beam.** F goes round off, low, high; on the dash LIGHTS turns them on and
+  off and the switch under it picks the beam. The low beam has the European shape: a flat
+  cut-off that rises to the right, over the verge, and leaves the oncoming side dark. It
+  meets a level road some 60 m ahead. The high beam reaches several hundred metres.
+- **Tail and stop lamps.** The tail lamps are lit with the lights; the stop lamps whenever
+  the brake is pressed, day or night, in the replay too.
+- **Turn signals.** The comma key signals left, the full stop right; the same key again
+  stops it. A signal stops by itself once the steering wheel has been turned at least 45
+  degrees into the bend and comes back to straight. The green arrows on the dash flash with
+  the lamps.
+
+La Piera's lamps follow her engine: at idle they are dimmer and yellower and flicker with its beat,
+and they brighten and steady as the engine turns faster. The flicker is drawn larger than the
+calculated one, by eye, so that it can be seen.
+
+A replay shows the stop lamps as they were and the lights and signals as they are switched now.
+By day the lamps glow and light next to nothing. In the web build and on the iPad only the
+glow is drawn; the iPad has no dash, so there the lights need a keyboard.
+
+The lights cost frame rate: on `high` a night drive with the high beam lit ran at 50 to 55 pictures
+a second on an M5 Pro, drawn at 3200x1800. If it is not smooth, choose a smaller size for the
+scene or `medium` (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 ### Reverse view
 
@@ -2413,30 +2548,28 @@ preset, also when `auto` quality steps down. On a large screen it is the setting
 most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
 `--resolution 1440` sets it for one run.
 
-A night drive with the high beam on is below 60 frames a second on `high`: 50 to 55 were seen
-at 3200x1800 on one Mac. A smaller size, or `medium`, draws less.
-
 **Full screen**: F11, or the drawer's "Window" row, or the window's own button. (A Mac usually
 keeps F11 for showing its desktop: there use the row or the button.) The game
 opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
 and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
-while notes are being taken: their pins are places on the picture.
+while notes are being taken (their pins are places on the picture), nor by key over the course map.
 
 **The screen stays on** while the game is in front and you drive, with a wheel or a gamepad
-too, and while a replay plays. Paused, behind another window, or five minutes after the car
+too, fly the course map or the globe, and while a replay plays. Paused, behind another window, or five minutes after the car
 was last driven or a control moved, the computer's own setting holds again. (macOS, Windows
 and Linux; on Linux where the desktop offers it to programs.)
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited
 by the work done for every pixel (on such a computer of about 2017 the game as released drew 18
-frames a second on `low`, and about 95 in a test build with these savings). It draws the painted sky of the web and
+frames a second on `low`, and about 95 in a test build with these savings, by day). It draws the painted sky of the web and
 iPad versions and a distant haze in place of the real day's sky, with its atmosphere,
 light that adapts to the brightness, glow and tone mapping, and it draws every solid
 surface in its own colour, without light and shade: a wall facing the sun and one in its
 shade look alike. Glass, smoke and tyre prints in loose ground keep their light; a see-through car body
-too. There is no time of day on
-`low`: it is always a bright day, and the HUD's clock and `--time` only
-take effect on the other presets. A soft shade lies on the ground under the car, so it
+too. On `low` it is a bright
+midday until sunset; then the same night falls as on the other presets, and by night the solid
+surfaces are lit there too, which costs some of these savings (not measured on such a computer; on
+the HUD's clock you can choose an hour of the day). A soft shade lies on the ground under the car, so it
 stands on the road. Picking `medium` or `high` brings the real sky and the light back at
 once, and the governor's steps do the same. The web, iPhone and iPad versions keep their
 lit painted sky on every preset.
@@ -2543,6 +2676,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |

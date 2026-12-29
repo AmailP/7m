@@ -541,7 +541,7 @@ mod tests {
             "not doubled"
         );
         // The timing line the run uses is the one painted.
-        let course = crate::courses::Course::circuit(c, 0);
+        let course = crate::courses::Course::lot(crate::challenges::Place::Circuit, 0);
         let crate::courses::Start::Line(l) = course.start else {
             panic!("the loop starts at a line")
         };

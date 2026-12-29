@@ -58,8 +58,10 @@ pub struct Record {
     pub replay: Option<f64>,
     /// Window size (logical pixels), for `--size`.
     pub size: [u32; 2],
-    /// The sky's time [Unix s] (`sky.rs`; `None` where the painted sky is used).
+    /// The sky's time [Unix s] (`None` where it is always midday).
     pub sky_time: Option<f64>,
+    /// The car's lamps, as switched.
+    pub lamps: crate::lamps::Switches,
 }
 
 /// A sky time as Rome date and time: `(YYYY-MM-DD HH:MM, YYYY-MM-DDTHH:MM)`.
@@ -72,11 +74,11 @@ fn sky_stamp(t: f64) -> (String, String) {
     )
 }
 
-fn f2(v: f64) -> String {
+pub(crate) fn f2(v: f64) -> String {
     format!("{v:.2}")
 }
 
-fn xyz(v: [f64; 3]) -> String {
+pub(crate) fn xyz(v: [f64; 3]) -> String {
     format!("{},{},{}", f2(v[0]), f2(v[1]), f2(v[2]))
 }
 
@@ -117,8 +119,15 @@ impl Record {
             .sky_time
             .map(|t| format!(" --time {}", sky_stamp(t).1))
             .unwrap_or_default();
+        let mut lamps = String::new();
+        if self.lamps.on {
+            lamps += &format!(" --lights {}", self.lamps.name());
+        }
+        if let Some(side) = self.lamps.signalling() {
+            lamps += &format!(" --signal {side}");
+        }
         format!(
-            "echo '{}' > {file} && 7m --scene {} --size {}x{}{time} --shots {file}",
+            "echo '{}' > {file} && 7m --scene {} --size {}x{}{time}{lamps} --shots {file}",
             self.shots_line(),
             self.scene,
             self.size[0],
@@ -167,6 +176,9 @@ impl Record {
         if let Some(t) = self.sky_time {
             l.push(("sky time", format!("{} (Rome)", sky_stamp(t).0)));
         }
+        let signal = self.lamps.signalling();
+        let signal = signal.map_or(String::new(), |s| format!(", signalling {s}"));
+        l.push(("lights", self.lamps.name().to_string() + &signal));
         l.push((
             "replay",
             match self.replay {
@@ -363,8 +375,9 @@ pub(crate) fn snapshot_system(
         replay: rewind.active.then(|| rewind.cursor_rel()),
         size,
         sky_time: sky_clock
-            .filter(|_| crate::sky::enabled())
+            .filter(|_| crate::sky::supported())
             .map(|c| c.shown(crate::sky_clock::now_unix())),
+        lamps: s.cars[0].lamps,
     };
     let captured = Arc::new(AtomicBool::new(false));
     let saved = save(&mut commands, &mut rec, offscreen.as_deref(), &captured);
@@ -607,6 +620,7 @@ mod tests {
             replay: None,
             size: [1600, 900],
             sky_time: Some(crate::solar::unix_from_local(2026, 12, 17, 16, 46)),
+            lamps: Default::default(),
         }
     }
 
@@ -652,6 +666,17 @@ mod tests {
         };
         assert!(!none.sidecar().contains("sky time"));
         assert!(!none.command().contains("--time"));
+    }
+
+    /// So are the car's lamps, when they are on: a view at night is black without them.
+    #[test]
+    fn the_lamps_travel() {
+        let mut r = rec();
+        assert!(r.sidecar().contains("\nlights: off\n") && !r.command().contains("--lights"));
+        r.lamps = crate::lamps::Switches::parse("low").unwrap();
+        r.lamps.push(crate::lamps::Side::Left);
+        assert!(r.sidecar().contains("\nlights: low, signalling left\n"));
+        assert!(r.command().contains(" --lights low --signal left --shots "));
     }
 
     #[test]

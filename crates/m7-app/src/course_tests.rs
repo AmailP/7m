@@ -312,7 +312,6 @@ fn step_cost_on_the_courses() {
     // yard's (printed; one thread): the physics tick and the timed run's step, the
     // driver's sums apart.
     let c = Circuit::shared();
-    let y = TestYard::new();
     // (name, place, heading, the way it follows: the lap 0, the Trial 1)
     let mut spots: Vec<(String, [f64; 2], f64, Option<usize>)> =
         vec![("lot asphalt".into(), [-80.0, 0.0], 0.0, None)];
@@ -324,13 +323,13 @@ fn step_cost_on_the_courses() {
         "circuit-ruts",
         "circuit-knoll",
     ] {
-        let (p, yaw) = c.start(k).unwrap();
+        let (p, yaw) = crate::challenges::lot_start(k).unwrap();
         spots.push((k.into(), p, yaw, Some(0)));
     }
     let bog = c.geo.ways[1].at(c.geo.bog.c - c.geo.bog.half);
     spots.push(("the Trial's bog".into(), bog.p, yaw_of(bog.t), Some(1)));
     for k in ["yard-slalom", "yard-wet-pad"] {
-        let (p, yaw) = y.start(k).unwrap();
+        let (p, yaw) = crate::challenges::lot_start(k).unwrap();
         spots.push((k.into(), p, yaw, None));
     }
     for (name, p, yaw, way) in spots {
@@ -494,8 +493,7 @@ fn reset_elsewhere() {
     }
 
     // In the test yard, R puts the car on its way through the challenges.
-    let y = TestYard::shared();
-    let course = Course::yard(y, 0);
+    let course = Course::lot(crate::challenges::Place::Yard, 0);
     let mut sim = sim_for(CarKind::Piera, false);
     let mut r = runs();
     let q = course.spots[course.spots.len() / 2].p;
@@ -808,7 +806,7 @@ const FAR_BACK: [f64; 2] = [13.0, 32.5];
 fn the_handbrake_holds_every_car_where_r_puts_it() {
     use crate::courses::{firm_and_level, Lie, LEVEL_HALF};
     let c = Circuit::shared();
-    let course = Course::circuit(c, 0);
+    let course = Course::lot(crate::challenges::Place::Circuit, 0);
     let grade = |p: [f64; 2], yaw: f64| {
         let f = [yaw.cos(), -yaw.sin()];
         let h = |u: f64| c.area.height(p[0] + u * f[0], p[1] + u * f[1]);
@@ -883,8 +881,8 @@ fn a_car_stuck_in_the_bog_gets_out_with_r() {
                 let plan = &plan;
                 sc.spawn(move || {
                     let mut sim = lt::car(n);
-                    let s0 = &c.stations[0];
-                    sim.teleport(0, s0.start, s0.yaw);
+                    let (p0, yaw0) = crate::challenges::lot_start("circuit").unwrap();
+                    sim.teleport(0, p0, yaw0);
                     settle(&mut sim);
                     let mut r = runs();
                     let l = lt::drive_on(&mut sim, &mut r, plan, 0, Some(mark[1]), &[]);
@@ -1573,7 +1571,7 @@ fn a_car_left_on_a_windrow_gets_off() {
 #[test]
 fn r_from_beyond_a_windrow_is_back_on_the_way() {
     let c = Circuit::shared();
-    let course = Course::circuit(c, 0);
+    let course = Course::lot(crate::challenges::Place::Circuit, 0);
     let field = c.area.field.as_ref().unwrap();
     let is_row = |q: [f64; 2]| field.surface(q[0], q[1]).look == Look::Windrow;
     let sim = Sim::new();
@@ -1715,8 +1713,8 @@ fn r_off_the_track_with_a_run_going() {
         .min_by(|&a, &b| d2(plan[a].0, m).total_cmp(&d2(plan[b].0, m)))
         .unwrap();
     let mut sim = sim_for(CarKind::Camoscio, true);
-    let s0 = &c.stations[0];
-    sim.teleport(0, s0.start, s0.yaw);
+    let (p0, yaw0) = crate::challenges::lot_start("circuit").unwrap();
+    sim.teleport(0, p0, yaw0);
     settle(&mut sim);
     let mut r = runs();
     let l = lt::drive_on(&mut sim, &mut r, &plan, 0, Some(target), &[]);
@@ -1760,7 +1758,7 @@ fn r_off_the_track_with_a_run_going() {
 fn a_lap_driven_is_a_ghost() {
     let lap = &Circuit::shared().geo.ways[0];
     let mut sim = sim_for(CarKind::Camoscio, true);
-    let (p, yaw) = Circuit::shared().start("circuit").unwrap();
+    let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
     sim.teleport(0, p, yaw);
     settle(&mut sim);
     let mut r = runs();

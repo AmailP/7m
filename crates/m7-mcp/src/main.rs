@@ -181,7 +181,7 @@ fn tools() -> Value {
         },
         {
             "name": "wait_for_note",
-            "description": "Wait for the driver's next note (a screenshot with notes: I or F12). Answers at once with the notes taken since the last call (the last 20 at most), else as soon as one is written, else after `seconds` with none: call again to go on waiting. Each has folder and files (.txt, .png, -pins.png with numbered pins, .csv with the last minute driven, for 7m --replay), one line per note with its pixel, ground point and text, the car's state (as car_status) when it was taken, and what could not be written. The other tools wait while this one does.",
+            "description": "Wait for the driver's next note (a screenshot with notes, I or F12, or a note dropped on the course map). Answers at once with the notes taken since the last call (the last 20 at most), else as soon as one is written, else after `seconds` with none: call again to go on waiting. Each has folder and files (.txt, .png, -pins.png with numbered pins, .csv with the last minute driven, for 7m --replay), one line per note with its pixel, ground point and text (a course map note has its .txt, its one picture and lines with its place on the course, street, latitude and longitude, and comes again when its words change), the car's state (as car_status) when it was taken, and the problems of writing its set, those of earlier notes of the visit too. The other tools wait while this one does.",
             "inputSchema": {"type": "object", "properties": {
                 "seconds": {"type": "number", "minimum": 0, "maximum": 50, "default": 25}
             }, "additionalProperties": false},

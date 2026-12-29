@@ -87,7 +87,15 @@ When asked to look for comments or notes, list that folder newest first, read th
 and look at the `-pins.png` of every set newer than the last one handled. A note is
 anchored to its pin: work out which part is under the pixel before answering, and say what
 you took it to mean. The `.txt` carries a `--shots` line that re-renders the same view, to
-check a fix from the same spot. Never edit or delete the owner's notes. Comments may also
+check a fix from the same spot. A set whose `.txt` begins `kind: course map` was taken on
+the course map (Cmd-F): a note with words has a picture of its own
+(`shot-DATE-TIME-note-N.png`), bare pins (`(pin)`) share pictures
+(`shot-DATE-TIME-pins-N.png`), and the note's `view` line names its picture. A `picture:`
+line says that the picture is not taken yet or out of date (`taken before pins 4 to 9 came
+in`); without one it is as the note is. For each note there is a `place` line (course,
+kilometres along it, metres off, the way it is nearest to, street, latitude and longitude),
+that `view` line with a `--shots` line, and a `building` line when the ray passed through a
+house on its way to the ground. Never edit or delete the owner's notes. Comments may also
 be on GitHub (pull requests and issues of the repository).
 
 ## Running and checking
@@ -97,39 +105,59 @@ on their screen:
 
 ```sh
 export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
-cargo build --release --workspace          # no warnings allowed
-cargo test --release --workspace --no-fail-fast
-M7_WORLD=<bricks> VILLAGE_NEAR=<place> cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
-./target/release/7m --selftest             # ends with SELFTEST PASSED
-cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
+
+# A targeted run: what the change touches, at once.
+scripts/slot.py small cargo test --release -p m7-physics --test paciosa
+scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 \
+    -p m7-app --bin 7m course_tests::
+# The game itself, before a self-test or a render: the tests above do not build it.
+scripts/slot.py small cargo build --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app
+scripts/slot.py small ./target/release/7m --selftest      # ends with SELFTEST PASSED
+
+# The full round, once and last: the workspace's build and its tests, the self-test (ends with
+# SELFTEST PASSED) and the web build, no warnings allowed. Its last line is CHECK PASSED.
+scripts/check.sh
+M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives too: slow; after scene or road-view changes
 ```
 
-- **One full round per change, last.** The list above takes 12 minutes on a quiet machine
-  and 25–35 when other sessions are checking too; it heats the machine for everyone, and
-  the same checks on GitHub are paid, so neither is a way to find out whether a change
-  works. The order is:
+- **Every build, test, render and bake goes through `scripts/slot.py`**, also those of the
+  agents you started and the ones the docs show without it. No wait loops of your own:
+  `pgrep` for cargo or Blender keeps no order among those who wait.
+  - `small`: whatever is neither of the two below: a targeted test, one build, the self-test,
+    a render, a model build, a bake, a package. It starts at once, so start no more side by
+    side than the work needs.
+  - `full`: a full round (`scripts/check.sh` asks for it by itself) or all of `m7-app`'s
+    tests, which use every core. Two run at a time on a machine, the rest in the order they
+    asked.
+  - `alone`: a timing (`--bench`, `M7_PERF_ASSERT=1`, a comparison of build times). It has
+    the machine to itself, so it is for timings only, one command at a time.
+  - `scripts/slot.py status` says what runs and what waits.
+- **Targeted tests of `m7-app` take the `codegen-units=16` above**: it lets the compiler work
+  on that one crate on several cores, and touches no other. With `--bin 7m` a test run
+  leaves `target/release/7m` as it was last built. The full round keeps the plain release
+  profile, the one that ships.
+- **One full round per change, last.** It took 19 minutes on 28 December 2026; it heats the
+  machine for everyone, and the same checks on GitHub are paid, so neither is a way to find
+  out whether a change works. The order is:
   1. While working, build and run only what the change touches: the test files or
-     modules it affects (`cargo test --release -p m7-physics --test paciosa`,
-     `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render
-     when the change shows there.
+     modules it affects, as above, and the self-test or a render when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
      little margin (budgets, bands, speed floors), anything that failed before. Fix until
      they are green.
   3. Then the separate reviewer reads the change. Its findings are fixed with targeted
      runs again, until the reviewer has nothing left that must or should be fixed.
-  4. Only then, with the latest main merged, run the whole list once, on the final code.
+  4. Only then, with the latest main merged, run the full round once, on the final code.
      A change to docs alone does not need it.
   A failure in the full round is fixed with targeted runs, then the full round is run
   once more. Do not run it earlier "to see", do not run it again after a fix that only
   touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
-  made once, at a moment of low load, not repeated in alternation; one build or test run
-  at a time, also across the agents you started.
+  made once, in an `alone` slot, not repeated in alternation.
 - **A change is what goes up for review**, not each step of the work. A plan whose steps
   land in one pull request ends each step with the targeted runs above (the step's own
   tests, the self-test against its saved copy when the step shows there) and runs the
-  whole list once, after the last step. Only a stage that merges on its own (its own pull
+  full round once, after the last step. Only a stage that merges on its own (its own pull
   request) is a change and gets its own full round. A plan says so: "each step ends with
-  targeted checks; the full list runs once before review", not "each step ends with the
+  targeted checks; the full round runs once before review", not "each step ends with the
   project's checks".
 - The self-test and the tests' scripted drivers drive on the frozen figures in
   `assets/controls/fixtures/`, whose values never change: a feel is tuned in the game's own
@@ -174,8 +202,8 @@ tests first and follow them.
      can move them.
    - The file says how its parts work: the driver's eye, the needles' scales, the lever's gate,
      how clear the glass is, the rods tied to the axle, the cabin's light, the springs that do not
-     show ("What a car says to the game" in `models/README.md`, written with
-     `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
+     show, its lamps' places and beams (`say_lamps`) ("What a car says to the game" in
+     `models/README.md`, written with `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
      place", same page); the figure that sits there is one file, shared by every car.
      `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
      written by hand: add the new car to it.
@@ -257,19 +285,23 @@ entry and its course; none of them is edited for a new challenge.
      `missed`, what is missed whole, one and more ("NO TIME: 1 CHALLENGE MISSED");
      `armed`, the readout's words once the run is started and the clock waits.
    - `lot: Some(Challenge { .. })` for a challenge on the lot's ground: `area` (its
-     ground), `course` (its `Course` from the cone offset it is given; the lot takes
-     its cones from it), `starts` (its `--at` points, the key first, then
-     `<key>-<part>`), `board` (the START board's x on the start box's far edge and its
-     turn). A scene's run (the coast road) has `lot: None` and builds its course when
-     the scene loads.
-2. **Its course** (`courses::Course`, built by a `Course::<name>` beside `Course::yard`
-   and `Course::circuit`): what the run does comes from it, not from the place. `laps`
-   (the last step is the line, the next lap starts there, lap cards and a visit's
-   summary) or one finish (a finish card); `start`: `Start::Line` (the clock starts at
-   the line) or `Start::Box` (leaving the box); `steps` and `stations` (the checks of
-   `test_yard::Check`, in order, each station's `near` line for a shortcut); `cones`;
-   `home` (where the restart key puts the car: in the start box, facing out); `spots`,
-   `ways`, `obstacles` and `lie` (where R may put the car). Penalties are the same
+     ground), and `course`, `starts` and `board`, which read its file
+     (`challenges::lot_course`, `challenge_file::lot`, `challenges::lot_board`). A
+     scene's run (the coast road) has `lot: None` and builds its course when the scene
+     loads.
+2. **Its file** (`assets/challenges/<key>.json`, built in by `challenge_file::built_in`,
+   frame `lot`, and its entry in `list.json`): the course is data, read into a
+   `courses::Course` (`challenge_file::Challenge::course`); what the run does comes from
+   it, not from the place. Its rules give `laps` (the last step is the line, the next lap
+   starts there, lap cards and a visit's summary) or one finish (a finish card), and the
+   start by the line or by leaving the box; its checkpoints the checks of
+   `test_yard::Check`, in order, with the lines that judge a shortcut (`entry`, `near`,
+   `alt`); `cones`; `home` (where the restart key puts the car: in the start box, facing
+   out); `starts` (its `--at` points, the key first, then `<key>-<part>`); `r_ways`,
+   `lie` and `keep_clear` (where R may put the car). What is the ground's comes from the
+   ground, `courses::place_ground`: R's ways by key and what stands on the land. The
+   loop's and the yard's files are the models ("The Scrub Loop's and the Test Yard's
+   files" in `docs/developing.md`). Penalties are the same
    everywhere (`courses::CONE_S`, `MISSED_S`, `OVER_S`, `RESET_S`); a check kind that
    does not exist yet is a new variant of `Check` (defined in `test_yard.rs`), judged in
    `courses::Run::update` with its test in `courses.rs`.
