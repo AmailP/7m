@@ -249,6 +249,9 @@ pub struct Runs {
     pub run: Option<(usize, Run)>,
     pub bests: courses::Bests,
     pub persist: bool,
+    /// The car's model is one on trial (`models::Registry::tried`), which may touch other things
+    /// than the game's own: its runs are shown and not kept.
+    pub trial: bool,
     /// The last physics tick seen: ticks, resets, car and scene generations, resets in
     /// place.
     last_tick: Option<(u64, u32, u32, u32, u32)>,
@@ -379,6 +382,7 @@ impl Runs {
             courses: Vec::new(),
             run: None,
             bests: courses::Bests::default(),
+            trial: false,
             persist: false,
             last_tick: None,
             last_pos: None,
@@ -1585,7 +1589,7 @@ fn advance(
         // (As in a race, a car changed on the way is no one car's run.)
         let now = class_of(sim);
         let driven = runs.driven.as_ref().filter(|d| {
-            (&d.car, &d.fit, &d.road) == (&now.car, &now.fit, &now.road)
+            !runs.trial && (&d.car, &d.fit, &d.road) == (&now.car, &now.fit, &now.road)
         });
         runs.finished = driven.zip(runs.ghost_key(sim)).map(|(class, k)| {
             let entry = Runs::result(&k, driver, class, times, splits);
@@ -1699,7 +1703,9 @@ fn race_events(
                     continue;
                 };
                 let same = !live.changed;
-                let text = match race_verdict(*skipped, live.autodrive, same, driving, live.wall) {
+                let trial = runs.trial.then(|| results::ON_TRIAL.to_string());
+                let why = race_verdict(*skipped, live.autodrive, same, driving, live.wall);
+                let text = match why.or(trial) {
                     Some(why) => {
                         format!(
                             "FINISH {}{pen}  NOT A RECORD: {why}",
@@ -1938,6 +1944,7 @@ pub fn take_events(runs: &mut Runs, events: Vec<Event>, car: &str) -> bool {
             Event::Penalty(p) => runs.hud.push(HudEvent::Penalty(p)),
             // (A race's splits: `race_events`.)
             Event::Passed { .. } => {}
+            Event::Reached(_) if runs.trial => {}
             Event::Reached(st) => save |= runs.bests.note_reached(place, car, st),
             Event::Finished {
                 time,
@@ -1954,8 +1961,13 @@ pub fn take_events(runs: &mut Runs, events: Vec<Event>, car: &str) -> bool {
                 };
                 let car_before = runs.bests.get(place, car);
                 let record_before = runs.bests.record(place);
-                let v = results::verdict(&car_before, record_before.as_ref(), &finish);
-                save |= runs.bests.note_finish(place, car, &finish, run.furthest);
+                let v = match runs.trial && skipped == 0 {
+                    true => results::Verdict::OnTrial,
+                    false => results::verdict(&car_before, record_before.as_ref(), &finish),
+                };
+                if !runs.trial {
+                    save |= runs.bests.note_finish(place, car, &finish, run.furthest);
+                }
                 if laps {
                     let session = runs.session.get_or_insert_with(|| Session::new(place, car));
                     let visit_best = session.best().map(|l| l.total());
@@ -2051,6 +2063,8 @@ pub(crate) fn update_runs(
         // no R: `input`.)
         reset: std::mem::take(&mut reset_ask.0) && !flags.frozen,
     };
+    let kind = sim.0.cars[0].kind;
+    runs.trial = crate::models::in_use().is_some_and(|m| m.tried(kind));
     step_with(&mut runs, &mut sim.0, restart, frame);
     // The start: "Who's driving?" for the place whose box the car stands still in (the
     // run is armed when it is answered).
@@ -3469,6 +3483,36 @@ mod tests {
 
     fn count(r: &Runs, what: fn(&HudEvent) -> bool) -> usize {
         r.hud.iter().filter(|e| what(e)).count()
+    }
+
+    /// A car model on trial: the yard's finish and the loop's laps are shown with their times,
+    /// the card says why nothing is kept, and the bests stay as they were.
+    #[test]
+    fn a_model_on_trial_sets_no_best() {
+        let mut r = runs();
+        r.courses = courses::courses(0);
+        r.trial = true;
+        let before = r.bests.clone();
+        let done = || Event::Finished {
+            time: 40.0,
+            penalties: 0.0,
+            skipped: 0,
+            counts: Counts::default(),
+        };
+        for (place, title) in [(Place::Yard, "TEST YARD — FINISHED"), (Place::Circuit, "LAP 1")] {
+            let k = r.courses.iter().position(|c| c.place == place).unwrap();
+            r.run = Some((k, Run::armed(&r.courses[k], Entrant { name: None })));
+            r.hud.clear();
+            let events = vec![Event::Started, Event::Reached(3), done()];
+            assert!(!take_events(&mut r, events, "piera"), "nothing to save");
+            let (HudEvent::Finish(card) | HudEvent::Lap(card)) = &r.hud[0] else {
+                panic!("{:?}", r.hud)
+            };
+            assert_eq!(card[0].left, title);
+            assert!(card.iter().any(|l| l.left == "NOT SAVED: MODEL ON TRIAL"), "{card:?}");
+            assert!(!card.iter().any(|l| l.left.contains("BEST!") || l.left.contains("FIRST")));
+        }
+        assert_eq!(r.bests, before);
     }
 
     #[test]

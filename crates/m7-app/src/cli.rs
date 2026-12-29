@@ -171,6 +171,10 @@ fn numbers(v: &str, n: &[usize]) -> Result<Vec<f64>, String> {
 
 // --- the names each option accepts, from the code that reads them -----------------------
 
+fn scene_sizes() -> Vec<String> {
+    crate::screen::SceneSize::ALL.iter().map(|s| s.name()).collect()
+}
+
 pub fn car_names() -> Vec<String> {
     CarKind::ALL.iter().map(|k| k.key().to_string()).collect()
 }
@@ -502,6 +506,33 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| size_from(v).map(|_| ()).ok_or_else(|| format!("'{v}' is not WIDTHxHEIGHT, as 1600x900")),
         example: "--size 1280x720",
+    },
+    Opt {
+        name: "--full-screen",
+        short: None,
+        takes: Takes::Value("on|off"),
+        group: Group::Window,
+        about: "The game over the whole screen, or in a window, this run. --size alone asks\n\
+                for a window.",
+        values: || "on, off".into(),
+        default: "as last left; screenshot and bench runs: off",
+        needs: None,
+        check: |v| one_of(v, &["on".into(), "off".into()], crate::screen::on_off(v).is_some()),
+        example: "--full-screen on",
+    },
+    Opt {
+        name: "--resolution",
+        short: None,
+        takes: Takes::Value("LINES"),
+        group: Group::Window,
+        about: "How large the scene is drawn at most, this run: as many pixels as a 16:9\n\
+                picture of so many lines (1800: 3200x1800), enlarged to a larger window\n\
+                under sharp instruments. full: the window's own size.",
+        values: || scene_sizes().join(", "),
+        default: "the size last chosen in the drawer, else auto (the quality's own); screenshot and bench runs: auto",
+        needs: None,
+        check: |v| one_of(v, &scene_sizes(), crate::screen::SceneSize::parse(v).is_some()),
+        example: "--resolution 1440",
     },
     Opt {
         name: "--time",
@@ -1255,7 +1286,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("FILE"),
         group: Group::Tools,
-        about: "Headless open-loop replay of a recorded drive's inputs; prints how far the tail got out.",
+        about: "Headless open-loop replay of a recorded drive's inputs, from where its first row has\n\
+                the car (telemetry.csv, or the .csv beside a note); prints how far the tail got out.",
         values: none,
         default: "the last drive's telemetry.csv",
         needs: None,

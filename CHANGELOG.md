@@ -9,6 +9,15 @@
   way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the
   long race stay valid. A copy of `coast.json` or of `list.json` from an earlier version: the first is not read any more (the log says so) and
   the game's own is driven; what the second says of the coast run is left out.
+- Full screen: F11, the drawer's "Window" row or `--full-screen on`. The game opens
+  as you left it.
+- A note taken on a screenshot keeps the last minute you drove, a `.csv` beside its picture; `7m --replay` drives it again from where it began,
+  in the car it was driven in. A connected assistant hears of a new note at once (`wait_for_note`).
+- A timed run in a car model on trial (`--models`) is shown and not saved; the card says why.
+- The screen stays on while you drive or watch a replay (macOS, Windows and Linux).
+- The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
+  quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most
+  3200x1800, enlarged on a larger window or screen.
 - The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
@@ -19,7 +28,9 @@
   `--signal` start a run with them.
 - Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
   twilight. On `low`, where it was always midday, it is now midday until sunset, and the nights there take more of
-  the graphics unit than the days (how much is not measured).
+  the graphics unit than the days (how much is not measured). On `high` the moon's shadows are drawn to 140 m, the
+  sun's to 650 m. From dusk the lines at the top of the screen (car, tyres, frame rate) are light on a soft dark
+  ground, so they can be read.
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
 - The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.5 km in all, and cones

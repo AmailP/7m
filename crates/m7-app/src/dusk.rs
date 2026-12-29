@@ -22,6 +22,11 @@ pub const DUSK_DEG: f32 = -6.0;
 pub const SUN_GONE_DEG: f32 = -9.0;
 pub const NIGHT_DEG: f32 = -12.0;
 
+/// The sun's height [deg] below which writing on the sky is light on a dark ground. In pictures
+/// the darkest part of either sky still gave the dark writing a contrast of 3.5 there, and 1.8 at
+/// nearly 6 degrees down.
+const INK_DEG: f32 = -2.0;
+
 /// The moon's light [lux]: a typical full moon gives 0.05 to 0.1, the brightest 0.32 (Kyba,
 /// Mohar and Posch 2017, "How bright is moonlight?"); its colour and where its light goes,
 /// assumed.
@@ -74,9 +79,19 @@ impl Dusk {
         ((from - self.sun_deg) / (from - NIGHT_DEG)).clamp(0.0, 1.0)
     }
 
+    /// The moon has the sun's place.
+    pub fn moon(self) -> bool {
+        self.sun_deg < SUN_GONE_DEG
+    }
+
+    /// Dark writing on the sky begins to fade into it.
+    pub fn dark_sky(self) -> bool {
+        self.sun_deg < INK_DEG
+    }
+
     /// The light of the scene's one sun under the real sky [lux] and its colour.
     fn sun(self) -> (f32, LinearRgba) {
-        if self.sun_deg >= SUN_GONE_DEG {
+        if !self.moon() {
             let lux = bevy::light::light_consts::lux::RAW_SUNLIGHT;
             return (lux * SUN_FADED.powf(self.sun_gone()), LinearRgba::WHITE);
         }
@@ -154,8 +169,10 @@ impl Plugin for DuskPlugin {
         }
         app.add_systems(
             Update,
+            // (Before the HUD's stage, where the shadows and the top bar go by it.)
             find.after(crate::sky::follow_place)
-                .before(crate::sky::update_sun),
+                .before(crate::sky::update_sun)
+                .before(crate::Stage::Hud),
         )
         .add_systems(
             PostUpdate,

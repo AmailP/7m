@@ -50,6 +50,7 @@
     "drawer": ["Tab"],
     "controller_tab": ["F2"],
     "telemetry": ["F3"],
+    "full_screen": ["F11"],
     "quit": ["Escape"],
     "accept": ["Enter", "NumpadEnter"],
     "back": ["Escape"],
@@ -96,7 +97,7 @@
     "map_last": ["End"],
     "map_go_to": ["KeyG"]
   },
-  "reserved": ["F4-F11", "F13-F35"],
+  "reserved": ["F4-F10", "F13-F35"],
   "settings": {
     "steer": {
       "turn_in_speed": 2.2,

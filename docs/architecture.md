@@ -167,8 +167,8 @@ flowchart TB
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
-| `m7-mcp` | binary | `serde_json` | about 300 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 183 000 |
+| `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
 writes no files and keeps no state of its own.
@@ -189,9 +189,9 @@ flowchart TB
 
     subgraph svc["Services"]
         direction LR
-        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
+        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · last_drive · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -219,7 +219,8 @@ flowchart TB
         ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
         web["web<br/>(wasm32 only)"]
-        qual["quality governor<br/>levels (assets/quality.json)"]
+        awake["awake: the screen stays on<br/>while played (keepawake;<br/>macOS, Windows, Linux)"]
+        qual["quality governor<br/>levels (assets/quality.json)<br/>screen (scene size, full screen)"]
     end
 
     phys[["m7-physics"]]
@@ -334,7 +335,7 @@ Points that hold the design together:
 - **What else is a player's.** Their HUD camera, whose viewport is their rectangle
   (`views::rect`, laid out each frame in what the telemetry panel leaves), their painted
   sky and every written part of their HUD carry their `ViewId`; systems go over the views
-  and show each the car it follows. The quality's pixel cap is shared among the road's
+  and show each the car it follows. The pixel cap, the quality's or the player's, is shared among the road's
   views by area. The window's own parts stay single and take the first view where they need
   one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
@@ -498,7 +499,8 @@ Points that hold the design together:
 - **One rendering pipeline, set by rules.** `low`, `medium` and `high` are three sets of
   settings in `assets/quality.json` (`levels.rs`): picture, sky, shadows and what casts
   them, how far each kind of thing is drawn, how far the near detail reaches. No drawing
-  code asks which level it is. A chunk near a car is cut in 64 m bricks, each built in the
+  code asks which level it is. One of them the player may set over the level's: the size the
+  scene is drawn at (`screen.rs`, which has the full screen too; `camera::fit_view` reads it). A chunk near a car is cut in 64 m bricks, each built in the
   near and the mid detail (`place.rs`); the meshes are shared by all
   views. For each view `choice.rs` then takes, from what Bevy found in its picture and in
   its shadow maps, the bricks in the other detail, those the ground hides from the eye

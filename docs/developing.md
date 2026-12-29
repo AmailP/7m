@@ -460,8 +460,10 @@ macOS may add when Finder opens the app, is ignored.
 | `--pad-debug` | log controller connections, raw axis changes and buttons |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
-| `--size WxH` | window size (default 1600x900) |
-| `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The quality's pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
+| `--size WxH` | window size (default 1600x900); a window, also where full screen was the last choice |
+| `--full-screen on\|off` | the game over the whole screen or in a window, this run (with `--bench` too; not for pictures) |
+| `--resolution auto\|720\|1080\|1440\|1800\|2160\|full` | how large the scene is drawn at most, this run, in lines of a 16:9 picture (`auto`: the quality level's `picture.pixels`); `full` for a picture above 3200x1800 drawn pixel for pixel |
+| `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it, as it does the lamps, and puts both in its `command:` line |
@@ -483,7 +485,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
 | `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`), or on a group of figures in one, unfolded and in view (`keyboard_feel`, `controller_feel`, `wheel_feel`, `aids`); `records` opens the records pane (a picture run reads the saved records, best times, driver's name and ghost choice, and never writes them) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
-| `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
+| `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in, from the first row's place, car and speed; `telemetry.csv` or a note's `shot-....csv` |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v12/` is read in its `v12/`, an address ending in `/v12` or a folder holding `osm/` and `open/` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
@@ -530,7 +532,7 @@ used. Distances are in metres; `null` is no limit (for a sun's shadows: none).
 | `picture` | `pixels`, `samples` | the most pixels the 3D view is drawn at; samples a pixel (1, 2, 4) |
 | | `setts`, `smoke`, `skid_marks` | the stone setts' pattern; how many smoke puffs and skid-mark pieces |
 | `light` | `sky` | `real` or `painted` |
-| | `shadows` | the sun's shadows, under each of the two skies: cascades, map size, where the first cascade ends, how far they reach |
+| | `shadows` | the sun's shadows, under each of the two skies: cascades, map size, where the first cascade ends, how far they reach (`reach`, and `moon_reach` once the moon has the sun's place) |
 | | `casts` (in each sky's `shadows`) | what casts them, by kind: `true`, `false`, or within so many metres of the camera |
 | `reach` | `loaded`, `dropped` | how far round a car the scene is loaded, and beyond which it is dropped |
 | | `near` | how far from the car a view follows the near detail reaches, the mid one beyond; `null`: near everywhere |
@@ -626,6 +628,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
 | `show_toast` | one short line (`text`; longer text is cut at 120 characters) on the driver's screen for `seconds` (1 to 30, default 4), as the game's own messages show; up to six lines at once |
+| `wait_for_note` | the driver's next note, as soon as it is written, a set of the note mode or a single note of the course map (again when its words change): its files, its lines (text, pixel, place) and the car's state then; those taken since the last call at once (20 at most), none after `seconds` (25; at most 50). It asks the game's `notes` twice a second, and the other tools wait meanwhile |
 | `show_try_card` | the "Try this" card (`subtitle`, up to 8 `lines`) over the game until the driver closes it |
 
 La Peperina's tyres and engine are one state in the game (parts it keeps,
@@ -951,7 +954,7 @@ and checked by `controls/bindings.rs`:
 | --- | --- |
 | `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `controls/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
 | `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
-| `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F11"`) |
+| `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F10"`) |
 | `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `globe` and `course_map` have no key: a browser keeps Cmd-G and Cmd-F |
 
 A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
@@ -971,7 +974,7 @@ game's own fixed and reserved keys, whatever its own lists say, since the game a
 The game's default keys (`Function::defaults`), the keys it keeps (`keymap::is_fixed`) and the
 replay's (`keymap::is_replay_key`) come from this file. So do the keys of the places that act on a
 fixed key: `input.rs` (help, quit), `esc.rs`, `drawer.rs`, `telemetry.rs`, `globe.rs`,
-`snapshot.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
+`snapshot.rs`, `screen.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
 the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and `try_card.rs`, with
 `keymap::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
 help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a
@@ -1309,7 +1312,8 @@ environment; the option wins) is for trying a file of one's own: a parked kind i
 from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car it is,
 `DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)), everywhere
 the kind is parked: the lot and the roadsides, the merged mesh of `low`, `--show-vehicle`.
-What the folder does not have is the game's own. A folder that is not there, or has no model
+What the folder does not have is the game's own. A timed run in a car whose file is the folder's is
+shown and not saved, its ghost neither, and the card says so (`course_run::Runs::trial`). A folder that is not there, or has no model
 in it, stops the run, as a file that breaks the rules does: no run builds a model in code in
 a file's place:
 
@@ -1922,7 +1926,7 @@ there is read a second later. The smallest race:
 | `towns` | stretches where any street will do: `name`, `from`, `to` (a point, `"start"` or `"finish"`), `reach_m` |
 | `cones` | the route hints, a point each |
 | `costs`, `score` | what the game does today and nothing else: resets 10 s, cones 0 s, a missed split no result, score `"time"` |
-| `saved_as` | the key its times are saved under, where that is not the id; a copy of one of the game's races under another id has it left out, and its times to itself |
+| `saved_as` | the key its times are saved under, where that is not the id: keep it in a file that stands in for one of the game's; a copy of one of the game's races under another id has it left out, and its times to itself |
 | `same_as` | an earlier version whose times stay current (below) |
 
 Points are a latitude and a longitude, headings compass degrees. The file has numbers of streets and points of ours: no

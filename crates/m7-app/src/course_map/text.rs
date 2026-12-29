@@ -330,17 +330,38 @@ pub fn set_text(base: &str, head: &Head, notes: &[Dropped], pics: &[Taken]) -> S
     let late: Vec<Option<String>> = pics.iter().map(|t| t.late(&marks(notes, t.pic))).collect();
     let block = |(i, n): (usize, &Dropped)| {
         let at = find(n.pic);
-        let mut why = at.and_then(|a| late[a].clone());
-        // (Until its own is taken, the picture it was in has it.)
-        let was = find(n.was).map(|a| &pics[a]);
-        let had = was.and_then(|t| Some((t.pic, t.shows.as_ref()?.iter().find(|m| m.id == n.id)?)));
-        if let (Some(why), Some((pic, m))) = (why.as_mut(), had) {
-            *why += &format!(": it is pin {} of {}", m.k, pic.file(base));
-        }
-        note_lines(base, i + 1, n, at.map(|a| &pics[a]), why.as_deref()).join("\n")
+        let why = at.and_then(|a| late[a].clone());
+        lines_of(base, i, n, pics, why).join("\n")
     };
     let blocks: Vec<String> = notes.iter().enumerate().map(block).collect();
     crate::notes::notes_text(&s, &blocks)
+}
+
+/// The picture note `n` was in before the one it is to have, with its pin there.
+fn had<'a>(n: &Dropped, pics: &'a [Taken]) -> Option<(Pic, &'a Mark)> {
+    let was = pics.iter().find(|t| Some(t.pic) == n.was)?;
+    Some((was.pic, was.shows.as_ref()?.iter().find(|m| m.id == n.id)?))
+}
+
+/// The lines of note `n`, the `i`th from 0, whose picture is `late`.
+fn lines_of(base: &str, i: usize, n: &Dropped, pics: &[Taken], mut late: Option<String>) -> Vec<String> {
+    // (Until its own is taken, the picture it was in has it.)
+    if let (Some(why), Some((pic, m))) = (late.as_mut(), had(n, pics)) {
+        *why += &format!(": it is pin {} of {}", m.k, pic.file(base));
+    }
+    let of = pics.iter().find(|t| Some(t.pic) == n.pic);
+    note_lines(base, i + 1, n, of, late.as_deref())
+}
+
+/// Note `i` (from 0) alone, to be told of: its lines as the set's file has them, and the picture
+/// there is of it, its own or until then the one it was in.
+pub fn alone(base: &str, i: usize, notes: &[Dropped], pics: &[Taken]) -> (Vec<String>, Option<Pic>) {
+    let n = &notes[i];
+    let own = pics.iter().find(|t| Some(t.pic) == n.pic);
+    let late = own.and_then(|t| t.late(&marks(notes, t.pic)));
+    let there = own.filter(|t| t.shows.is_some()).map(|t| t.pic);
+    let there = there.or_else(|| had(n, pics).map(|h| h.0));
+    (lines_of(base, i, n, pics, late), there)
 }
 
 /// A note as its set's file has it.

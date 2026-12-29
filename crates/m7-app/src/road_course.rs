@@ -763,7 +763,7 @@ pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
         return f.runs.clone();
     }
     let (root, areas, area) = (w.root.clone(), w.areas.to_vec(), w.area.clone());
-    // (bricks on this machine that cannot be read are not read again at every frame: no race on them)
+    // (bricks on this machine that cannot be read are not read again at every frame: a race that needs them is not there)
     let fetched = crate::world_fetch::is_fetched(&w.root);
     let find = move || {
         let runs = find_all(&root, &areas, &area, &races, fetched)?;
@@ -806,8 +806,7 @@ fn find_beside(w: &World, find: impl FnOnce() -> Result<Vec<Arc<Resolved>>, Stri
     });
 }
 
-///
-/// Bricks that cannot be read: `fetched`, all are asked for again later; on this machine, the race that
+/// The races of the region `open`, found. Bricks that cannot be read: `fetched`, all are asked for again later; on this machine, the race that
 /// needs them is not there, and the others are.
 fn find_all(root: &File, areas: &[AreaFrame], open: &str, races: &Races, fetched: bool) -> Result<Vec<Arc<Resolved>>, String> {
     let mut out = Vec::new();

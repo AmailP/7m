@@ -961,6 +961,7 @@ mod tests {
             (F::Drawer, &[K::Tab]),
             (F::ControllerTab, &[K::F2]),
             (F::Telemetry, &[K::F3]),
+            (F::FullScreen, &[K::F11]),
             (F::Quit, &[K::Escape]),
             (F::Accept, &[K::Enter, K::NumpadEnter]),
             (F::Back, &[K::Escape]),
@@ -1015,7 +1016,7 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(4), &["F4-F11", "F13-F35"][..]),
+                (&json!(4), &["F4-F10", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {

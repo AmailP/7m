@@ -216,7 +216,7 @@ fn apply(ctx: &mut Ctx, p: CarParams) -> Result<bool, String> {
     ctx.sim.cars[0].apply_params(p)
 }
 
-fn status(sim: &Sim) -> Value {
+pub(crate) fn status(sim: &Sim) -> Value {
     let t = sim.cars[0].car.telemetry();
     let s = sim.sample(0, &Default::default());
     let c = &sim.cars[0].controls;
@@ -737,6 +737,9 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             Ok(json!({"shown": true, "truncated": text.chars().count() > MAX_TOAST_CHARS}))
         }
 
+        // The sets of notes this run has written after the `since`th (`notes`).
+        "notes" => Ok(crate::notes::since(req.get("since").and_then(Value::as_u64).unwrap_or(0))),
+
         // The "Try this" card (`try_card`): applied by `control_system` from this reply.
         "try_card" => {
             let lines: Vec<String> = req
@@ -757,7 +760,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         other => Err(format!(
-            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, try_card"
+            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, notes, try_card"
         )),
     }
 }

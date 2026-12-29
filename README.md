@@ -25,7 +25,7 @@ stop lamps and turn signals.
 
 ![The low sun over the hills by the coast road at half past three in December](docs/img/tusa-sun.png)
 
-![Night in Cefalù on the low beam: la Paciosa's headlamps light the road, a zebra crossing and the house fronts, her tail lamps the asphalt behind her](docs/img/night-low.png)
+![Night in Riva del Garda on the low beam: la Paciosa's headlamps light the road, a zebra crossing and the house fronts, her tail lamps the asphalt behind her](docs/img/night-low.png)
 
 ![The high beam on the coast road: la Peperina lights the bend and the hillside above it](docs/img/night-high.png)
 

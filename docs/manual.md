@@ -974,6 +974,8 @@ to the lot's wall.
   and `record    1:39.0 · Anna · il Camoscio · 12 Dec`, the record being the best of
   all cars' bests in that place. A file from an earlier version loads; its bests show a
   dash for the name and the date until they are beaten.
+  A run in a car model on trial (`7m --models`) shows its time and is not kept, nor is its
+  ghost: the card says `NOT SAVED: MODEL ON TRIAL`.
 - **The ghost.** The best run is recorded, and drives along on your next one: the same car,
   see-through, from the moment your clock starts, on every lap again. It is a picture only:
   no contact, no sound, no shadow, and it fades out where it comes within 6 m of your car.
@@ -1434,6 +1436,7 @@ driven street.)
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
+  From dusk to dawn this line and the lines at the top right are light on a soft dark ground.
 - Top right: frame rate and physics rate; on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
   folder**, **from a zip**) and their format. On a road also its name in a town and the kilometre along
@@ -1527,7 +1530,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
+(telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -2037,7 +2040,9 @@ replay) goes on exactly where it was. With at least one note, the picture, a cop
 pins and their texts, and a `.txt` (the screenshot's, plus each note with its pixel and the
 ground point under it: where the camera ray meets the terrain, buildings and walls not
 counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
-data folder when there is no Desktop); a toast says where. The web build copies the notes
+data folder when there is no Desktop); a toast says where. Beside them a `.csv` keeps the last minute you drove
+(about 1.5 MB): `7m --replay` drives it again (see [Telemetry and replay](#telemetry-and-replay)), with
+the command in the `.txt`. The web build copies the notes
 with the location line instead. Notes can be taken over the records pane too (I or F12,
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
@@ -2231,7 +2236,8 @@ the road shades the road, and a ridge kilometres away shades the whole stretch. 
 are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
 ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
 drawn only within 100 m, so trees and slopes further off stay in the sun even where the
-hills hide it; on `low` there are no shadows at all. The towns' paving (streets, squares,
+hills hide it; on `low` there are no shadows at all. At night the moon's shadows reach 140 m on
+`high`. The towns' paving (streets, squares,
 kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
 the thin lines along kerbs would show.
 
@@ -2265,9 +2271,9 @@ A replay shows the stop lamps as they were and the lights and signals as they ar
 By day the lamps glow and light next to nothing. In the web build and on the iPad only the
 glow is drawn; the iPad has no dash, so there the lights need a keyboard.
 
-The lights cost frame rate. At full screen on a very large screen (6016x3384) a night drive
-on `high` ran at 30 to 40 pictures a second on an M5 Pro; the lights are a part of that, not
-the whole. If it is not smooth, choose `medium`, which draws fewer pixels (see
+The lights cost frame rate: on `high`, drawn at 3200x1800, nine pictures in ten of a measured night
+drive with the high beam came in time for 60 a second on an M5 Pro, with little to spare. If it is not smooth on yours,
+choose a smaller size for the scene or `medium` (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 ### Reverse view
@@ -2483,10 +2489,18 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N) and `car` (`scheggia` or `camoscio`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (`scheggia` or `camoscio`). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
-a slow spot can be found by position afterwards. Older recordings without these columns
-still replay.
+a slow spot can be found by position afterwards. After them come the car's attitude (`qw` to `qz`), its
+speed upwards (`vy`), its turning (`wx`, `wy`, `wz`), how often it had been put somewhere (`puts`) and the `area` of the world: with them
+`7m --replay` starts the recorded car where, and as fast as, the first row has it, and puts it
+again wherever it was put in the drive. Older recordings without these columns
+still replay, from the scene's start with la Scheggia.
+
+A replay from a file drives the inputs again and draws nothing: the car is on its standard
+setup, and it parts slowly from the recorded way, sooner where the tyres slide or where the
+recording begins with the clutch slipping (the engine starts at its wheels' speed). The last line
+says how far apart the two ended.
 
 `7m --where [file.csv]` lists where a recorded drive (default: the last one) left the
 asphalt and what it hit:
@@ -2529,9 +2543,9 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
 | sky and light | painted sky and haze, flat colours (web, iPhone and iPad: painted sky, lit) | the real day's sky (web, iPhone and iPad: painted) | the real day's sky (web, iPhone and iPad: painted) |
-| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
+| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m, the moon's 140 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
-| 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
+| 3D view drawn at most at, where you choose no size (scaled up under the HUD) | 1280x720 | 1920x1080 | 3200x1800 |
 | road scene loaded around the car | 350 m | 700 m | 900 m |
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
@@ -2540,8 +2554,26 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
 window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.
-When the window is within the cap (and always on `high`) the view is drawn straight into
-the window as before.
+When the window is within the cap the view is drawn straight into the window.
+
+**The size the scene is drawn at** is the row under it, "Scene drawn at most at (lines)":
+`auto` (the default) is the preset's own size in the table; 720, 1080, 1440, 1800 and 2160
+are as many pixels as a 16:9 picture of so many lines has (1800: 3200x1800), whatever the
+window's shape; `full` is every pixel of the window. A size you choose holds on every
+preset, also when `auto` quality steps down. On a large screen it is the setting that weighs
+most: a screen of 6016x3384 has three and a half times the pixels of 3200x1800. It is saved;
+`--resolution 1440` sets it for one run.
+
+**Full screen**: F11, or the drawer's "Window" row, or the window's own button. (A Mac usually
+keeps F11 for showing its desktop: there use the row or the button.) The game
+opens as you left it, the first time in a window; `--full-screen on` or `off` is for one run,
+and `--size` asks for a window. The screen's own resolution is not changed. In a browser use the browser's full screen. Not
+while notes are being taken (their pins are places on the picture), nor by key over the course map.
+
+**The screen stays on** while the game is in front and you drive, with a wheel or a gamepad
+too, fly the course map or the globe with a gamepad, and while a replay plays. Paused,
+behind another window, or five minutes after the car was last driven or a control moved, the computer's own setting holds again. (macOS, Windows
+and Linux; on Linux where the desktop offers it to programs.)
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited
 by the work done for every pixel (on such a computer of about 2017 the game as released drew 18
@@ -2651,7 +2683,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the gamepad's figures as you set them (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the driving aids' figures as you set them (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the wheel's figures as you set them (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
-| graphics quality, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| graphics quality, the size the scene is drawn at, full screen, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
