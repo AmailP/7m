@@ -72,6 +72,10 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   them is deleted or overwritten. Ask the owner before downloading anything.
 - **Outward steps need the owner's word**: push, pull request, merge, tag, release,
   uploading scene bricks. Commit locally and say what is ready.
+- **A commit is one change that makes sense by itself**, with its tests and its docs, and a
+  message that says what changes and why. Work in progress, corrections and a reviewer's
+  findings are folded into the commit they belong to before the branch goes up. A branch's name
+  says in plain words what the change does.
 - Scripts and lists keep LF line endings. No new dependencies without a reason given.
   `cargo fmt` only on code you changed.
 
