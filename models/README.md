@@ -124,7 +124,9 @@ The same script builds the trees from `trees/<key>/build/`, without a starting f
 keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; after a change, write the lists of
 that folder again: `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. The GLB has an empty root
 named by the key, which is one of the game's kinds of tree, with the mesh nodes `near` and `lighter` at the root's
-origin. The `m7_lighter` property on `near` names the lighter node. Its materials are `foliage_<key>`, whose colour the
+origin. The `m7_lighter` property on `near` names the lighter node. A kind whose foliage is not of one colour in every tree
+says its tones in `m7_tones`, on `near` too: red, green and blue of one after the other, linear, the material's own first; a tree has the
+one its place gives it. Any other word `m7_...`, or one of these elsewhere, is refused. Its materials are `foliage_<key>`, whose colour the
 game shades from tree to tree, and, where the tree has one, `trunk`, which is the same in all; the game refuses a file
 with any other. A new tree is a new folder: the script finds the trees by their folders, and no other
 model's `built.txt` changes. `trees/tree.py` holds the round crown, the trunk and the export for the trees whose script reads it.

@@ -5154,7 +5154,11 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
         // (as far as the kind's own below)
         let by = if matches!(tr.kind, 0 | 4) { 0.88 + 0.24 * jit } else { 0.9 + 0.2 * jit };
         for f in if low_geometry() { &m.lighter } else { &m.near } {
-            b.colour = if f.shaded { shade(f.colour, by) } else { f.colour };
+            b.colour = match m.tones.len() {
+                _ if !f.shaded => f.colour,
+                0 => shade(f.colour, by),
+                n => shade(m.tones[k % n], by),
+            };
             let [p, q, r] = f.at.map(|p| base + turn * (Vec3::from(p) * h));
             b.tri(p, q, r, None);
         }
@@ -5563,9 +5567,14 @@ mod tree_model_tests {
 
     /// A tree 7 of this kind and height, 0.1 m of it under a ground 3.1 m high.
     fn tall(o: &Option<Arc<Overrides>>, low: bool, kind: u8, height: f32) -> MeshBuilder {
+        drawn_as(o, low, kind, height, 7)
+    }
+
+    /// `tall`, the tree of this key.
+    fn drawn_as(o: &Option<Arc<Overrides>>, low: bool, kind: u8, height: f32, k: u32) -> MeshBuilder {
         let mut b = MeshBuilder::new();
         let tr = Tree { p: [12.0, 3.1, -6.0], height, kind };
-        with_overrides(o.clone(), || with_low(low, || Call::Tree { tr, k: 7 }.draw(&mut b)));
+        with_overrides(o.clone(), || with_low(low, || Call::Tree { tr, k }.draw(&mut b)));
         b
     }
 
@@ -5654,20 +5663,27 @@ mod tree_model_tests {
         words.fold(0xcbf2_9ce4_8422_2325, |h: u64, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x0000_0100_0000_01b3))
     }
 
-    /// The cypress's mesh as it was when a tree's file had one material alone (29 December 2026),
-    /// to the bit where it was recorded; elsewhere `a_cypress_is_drawn_from_its_model` holds it to 2 mm.
+    /// The meshes of the first four kinds as they were before a kind's foliage could have several tones (the cypress's
+    /// before a file could have a trunk), 29 December 2026: to the bit where they were recorded; elsewhere the tests of their
+    /// shapes hold them to millimetres.
     #[test]
-    fn the_cypress_is_drawn_as_before() {
+    fn the_cypress_is_drawn_as_before_and_so_are_the_next_three() {
         let o = overrides::of(&overrides::tests::assets());
-        let now = [false, true].map(|low| fold(&drawn(Some(o.clone()), low, 2)));
-        assert!(!crate::near::EXACT_HERE || now == [0x6463_ca0d_9721_1af5, 0x80c9_2953_8c3c_ac13], "{now:#x?}");
+        let before: [(u8, [u64; 2]); 4] = [
+            (0, [0x95d3_100a_9234_b1f9, 0xab49_64bf_d80b_9329]),
+            (1, [0xce95_c5c0_9137_dc4e, 0x243d_7d9c_ebf0_890d]),
+            (2, [0x6463_ca0d_9721_1af5, 0x80c9_2953_8c3c_ac13]),
+            (6, [0xe3cf_1c97_047a_5c94, 0xba4f_306d_bd00_d73d]),
+        ];
+        let now = before.map(|(kind, _)| (kind, [false, true].map(|low| fold(&drawn(Some(o.clone()), low, kind)))));
+        assert!(!crate::near::EXACT_HERE || now == before, "{now:#x?}");
     }
 
     /// The trunk is of one colour in every tree; the foliage goes from tree to tree, as far as the code's.
     #[test]
     fn only_the_foliage_is_shaded_from_tree_to_tree() {
-        let far = [(0, "round", 0.88, 1.12), (4, "orchard", 0.88, 1.12), (6, "olive", 0.9, 1.1), (1, "umbrella-pine", 0.9, 1.1)];
-        for (kind, key, least, most) in far {
+        for (key, kind) in crate::tree_models::KINDS {
+            let (least, most) = if ["round", "orchard"].contains(&key) { (0.88, 1.12) } else { (0.9, 1.1) };
             let o = Some(Arc::new(overrides::tests::one_of(kind, overrides::tests::trunked(key))));
             let trees = [1, 2, 3].map(|k| {
                 let mut b = MeshBuilder::new();
@@ -5686,6 +5702,23 @@ mod tree_model_tests {
         }
     }
 
+    /// A foliage of several tones has the one the tree's key says, shaded as any; the trunk is as it was.
+    #[test]
+    fn a_kinds_foliage_takes_its_tone_by_the_trees_key() {
+        let own = overrides::tests::FOLIAGE;
+        let more = [[0.2, 0.5, 0.1], [0.6, 0.3, 0.4]];
+        let o = Some(Arc::new(overrides::tests::one_of(3, overrides::tests::toned("scrub", &more))));
+        let tones = [own, crate::models::srgb([0.2, 0.5, 0.1, 1.0]), crate::models::srgb([0.6, 0.3, 0.4, 1.0])];
+        for low in [false, true] {
+            for k in 0..7 {
+                let b = drawn_as(&o, low, 3, 2.0, k);
+                let want = shade(tones[k as usize % 3], 0.9 + 0.2 * hash(k as i64, 77));
+                assert!(b.col[..3].iter().all(|c| c[0] == b.col[0][0]) && (b.col[0][0] - 0.40).abs() < 1e-3, "the trunk's {:?}", b.col[0]);
+                assert!(b.col[3..].iter().all(|c| c.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)), "key {k}: {:?} for {want:?}", b.col[3]);
+            }
+        }
+    }
+
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
     #[test]
     fn every_other_tree_is_the_codes() {
@@ -5698,7 +5731,7 @@ mod tree_model_tests {
             }
             // (nor do the others need a file, where one is there)
             let one = Arc::new(overrides::tests::one_of(2, overrides::tests::cypress(|_| {})));
-            for kind in [0, 1, 6] {
+            for kind in (0..=9).filter(|k| *k != 2) {
                 assert!(same(&drawn(Some(one.clone()), low, kind), &drawn(None, low, kind)), "kind {kind}");
             }
             assert_eq!(drawn(None, low, 2).pos.len(), 3 * 6);

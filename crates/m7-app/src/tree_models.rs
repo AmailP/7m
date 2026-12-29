@@ -3,7 +3,7 @@
 //! file must hold, and the shapes the game draws from it (`road_view::tree`).
 
 use crate::model_contract::{Contract, MaterialIs};
-use crate::models::{self, Node};
+use crate::models::{self, ModelFile, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
@@ -40,6 +40,8 @@ pub(crate) struct TreeModel {
     pub near: Vec<Face>,
     /// Drawn in its place at the mid detail.
     pub lighter: Vec<Face>,
+    /// The foliage's tones (sRGB), of which a tree has the one its key says; none: its faces' own colour.
+    pub tones: Vec<[f32; 4]>,
 }
 
 /// What a tree's file must hold: its root by the kind's key, the shape drawn near and the lighter one.
@@ -63,6 +65,9 @@ pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<
     let (Some(near), Some(lighter)) = (f.node("near"), f.node("lighter")) else {
         return fail("no node \"near\" or \"lighter\"");
     };
+    if let Some(e) = unread(&f) {
+        return fail(&e);
+    }
     let says = near.extras.as_ref().and_then(|e| e.get("m7_lighter"));
     if says.and_then(|v| v.as_str()) != Some("lighter") {
         return fail("node \"near\": its m7_lighter does not name \"lighter\"");
@@ -81,6 +86,12 @@ pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<
     if !f.materials.iter().any(|m| m.name == foliage) {
         return fail(&format!("no material \"{foliage}\""));
     }
+    let own = f.materials.iter().find(|m| m.name == foliage);
+    let Some(tones) = own.and_then(|m| tones_of(near, m.colour)) else {
+        return fail(
+            "node \"near\": its m7_tones are not colours of three figures from 0 to 1, the foliage's own first",
+        );
+    };
     let shape = |n: &Node| -> Vec<Face> {
         let at = |p: &[f32; 3]| n.at.transform_point((*p).into()).to_array();
         let corners = n.mesh.pos.chunks_exact(3).zip(&n.mesh.material);
@@ -98,13 +109,55 @@ pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<
     if near.is_empty() || lighter.is_empty() {
         return fail("a shape with no triangles");
     }
-    Ok(TreeModel { near, lighter })
+    Ok(TreeModel {
+        near,
+        lighter,
+        tones,
+    })
+}
+
+/// The first property `m7_...`, which is said to the game, where none such is read: `near` has two, and nothing
+/// else has any. It would be lost without a word (a misspelt `m7_tones`, and all scrub is of one green).
+fn unread(f: &ModelFile) -> Option<String> {
+    let nodes = f
+        .nodes
+        .iter()
+        .map(|n| (format!("node \"{}\"", n.name), &n.extras));
+    let materials = f
+        .materials
+        .iter()
+        .map(|m| (format!("material \"{}\"", m.name), &m.extras));
+    let all = std::iter::once(("the root".to_string(), &f.extras));
+    all.chain(nodes).chain(materials).find_map(|(whose, says)| {
+        let known: &[&str] = match whose.as_str() {
+            "node \"near\"" => &["m7_lighter", "m7_tones"],
+            _ => &[],
+        };
+        let mut keys = says.as_ref()?.as_object()?.keys();
+        let key = keys.find(|k| k.starts_with("m7_") && !known.contains(&k.as_str()))?;
+        Some(format!("{whose}: its property \"{key}\" is not read"))
+    })
+}
+
+/// What `near` says in its `m7_tones` of a foliage of this colour (linear, as the file has both): red, green and
+/// blue of one tone after the other. No word of it: no tones. None: it is not that.
+fn tones_of(near: &Node, foliage: [f32; 4]) -> Option<Vec<[f32; 4]>> {
+    let Some(says) = near.extras.as_ref().and_then(|e| e.get("m7_tones")) else {
+        return Some(Vec::new());
+    };
+    let figure = |v: &serde_json::Value| v.as_f64().filter(|v| (0.0..=1.0).contains(v));
+    let all: Vec<f64> = says.as_array()?.iter().map(figure).collect::<Option<_>>()?;
+    let near_enough = |(a, b): (&f64, &f32)| (*a as f32 - b).abs() < 1e-4;
+    if all.len() < 3 || all.len() % 3 != 0 || !all.iter().zip(&foliage[..3]).all(near_enough) {
+        return None;
+    }
+    let tone = |c: &[f64]| models::srgb([c[0] as f32, c[1] as f32, c[2] as f32, 1.0]);
+    Some(all.chunks_exact(3).map(tone).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::ModelFile;
     use bevy::prelude::{Transform, Vec3};
 
     fn file(key: &'static str) -> ModelFile {
