@@ -4,7 +4,7 @@
 use m7_physics::car_file::{notation, CarFile};
 use m7_physics::Car;
 
-const CARS: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "bus", "gipippa"];
+const CARS: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "berta", "gipippa"];
 
 fn text(key: &str) -> String {
     let path = format!("{}/../../assets/cars/{key}/car.ron", env!("CARGO_MANIFEST_DIR"));

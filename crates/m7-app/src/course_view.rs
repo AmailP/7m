@@ -87,7 +87,7 @@ pub const SQUARE: f64 = 0.5;
 /// choice: clear of a kerb, on most pavements).
 const POST_CLEAR: f64 = 0.3;
 /// The banner's lowest edge above the highest point of the carriageway and verges under
-/// it [m] (a choice: the usual headroom of a gantry over a road; the tallest car, the bus,
+/// it [m] (a choice: the usual headroom of a gantry over a road; the tallest car, the minibus,
 /// stands 1.94 m, so 3 m clear of it, and of a car over a crest).
 pub const HEADROOM: f64 = 5.0;
 /// The banner's height and thickness [m] (a choice).

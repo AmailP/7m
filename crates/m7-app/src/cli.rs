@@ -2047,7 +2047,7 @@ mod tests {
         }
     }
 
-    /// A flag cars share (`--paint`: the city car's, the saloon's and the bus's): the
+    /// A flag cars share (`--paint`: the city car's, the saloon's and the minibus's): the
     /// help has each car's lines and values under the one entry, a value none takes is
     /// refused with every list, and a value only another car takes is refused once the
     /// run's car is known, with that car's list.
@@ -2058,11 +2058,11 @@ mod tests {
         let values = paint.values();
         assert!(values.contains("piera: pastel-blue") && values.contains("\npaciosa: "));
         assert!(help_text().contains("        paciosa: pastel-blue, ivory"));
-        assert!(paint.about.contains("bus") && values.contains("\nbus: pastel-blue"));
-        assert_eq!(check(&args(&["--car", "bus", "--paint", "mint"])), Ok(()));
-        let e = options::check_args(&args(&["--paint", "bronze"]), CarKind::Bus).unwrap_err();
+        assert!(paint.about.contains("minibus") && values.contains("\nberta: pastel-blue"));
+        assert_eq!(check(&args(&["--car", "berta", "--paint", "mint"])), Ok(()));
+        let e = options::check_args(&args(&["--paint", "bronze"]), CarKind::Berta).unwrap_err();
         assert!(
-            e.starts_with("--paint bronze: 'bronze' is not one of il Bus's: pastel-blue"),
+            e.starts_with("--paint bronze: 'bronze' is not one of la Berta's: pastel-blue"),
             "{e}"
         );
         for ok in [
@@ -2255,25 +2255,25 @@ mod tests {
         assert!(m.contains("'fog' is not one of: msaa"), "{m}");
         let m = wrong(&["--control-port", "99999"]);
         assert!(m.contains("not a port number"), "{m}");
-        let m = wrong(&["--show-vehicle", "bus"]);
-        assert!(m.contains("unknown vehicle 'bus'"), "{m}");
+        let m = wrong(&["--show-vehicle", "berta"]);
+        assert!(m.contains("unknown vehicle 'berta'"), "{m}");
         let m = wrong(&["--export-car", "tram", "tram.glb"]);
         assert!(m.contains("'tram' is not one of: scheggia"), "{m}");
         let m = wrong(&["--export-car"]);
         assert!(m.contains("--export-car needs a value"), "{m}");
-        for a in [&["--export-car", "bus"][..], &["--export-car", "bus", "--selftest"]] {
+        for a in [&["--export-car", "berta"][..], &["--export-car", "berta", "--selftest"]] {
             let m = wrong(a);
-            assert!(m.contains("--export-car needs a file after bus"), "{m}");
+            assert!(m.contains("--export-car needs a file after berta"), "{m}");
         }
         for flag in [&["--paint", "red"][..], &["--no-shift-assist"], &["--tyres", "road"]] {
-            for export in [&["--export-car", "bus", "b.glb"][..], &["--export-models", "d"]] {
+            for export in [&["--export-car", "berta", "b.glb"][..], &["--export-models", "d"]] {
                 let m = wrong(&[export, flag].concat());
                 assert!(m.contains(&format!("{} does not work with {}", flag[0], export[0])), "{m}");
             }
         }
         let m = wrong(&["--models", "m", "--export-models", "d"]);
         assert!(m.contains("--models does not work with --export-models"), "{m}");
-        let m = wrong(&["--export-car", "bus", "bus.obj"]);
+        let m = wrong(&["--export-car", "berta", "berta.obj"]);
         assert!(m.contains("must end in .glb"), "{m}");
         let m = wrong(&["--overrides"]);
         assert!(m.contains("--overrides needs a value"), "{m}");
@@ -2331,13 +2331,13 @@ mod tests {
         assert_eq!(value(&a, "--at").as_deref(), Some("-5,3"));
         assert_eq!(value(&a, "--replay").as_deref(), Some("x.csv"));
         assert_eq!(value(&a, "--car"), None);
-        let e = args(&["--export-car", "bus", "out/bus.glb"]);
+        let e = args(&["--export-car", "berta", "out/berta.glb"]);
         assert_eq!(check(&e), Ok(()));
         assert_eq!(
             value_and_file(&e, "--export-car"),
-            Some(("bus".into(), "out/bus.glb".into()))
+            Some(("berta".into(), "out/berta.glb".into()))
         );
-        assert_eq!(check(&args(&["--export-car", "berta", "berta.glb"])), Ok(()));
+        assert_eq!(check(&args(&["--export-car", "bus", "bus.glb"])), Ok(()));
         assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, None, Where::Lane))));
         assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, Some(90.0), Where::Free))));
         assert_eq!(at_coords("1,2,through"), Some(Ok((1.0, 2.0, None, Where::Through))));

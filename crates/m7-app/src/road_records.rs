@@ -302,15 +302,18 @@ impl Records {
             let Some(time) = f(r, "time_s").filter(|t| t.is_finite() && *t > 0.0) else {
                 continue;
             };
-            out.runs.push(Record {
+            // (As a run driven now: of two saved under a car's two keys, the faster.)
+            out.note_run(Record {
                 course: s(r, "course"),
                 start: s(r, "start"),
                 version: s(r, "version"),
                 scene: s(r, "scene"),
                 driver: s(r, "driver"),
                 class: Class {
-                    car: s(r, "car"),
-                    car_label: s(r, "car_name"),
+                    car: crate::cars::key_today(&s(r, "car")).to_string(),
+                    // (The name of today: a car renamed since keeps its records. That of a car not in
+                    // this run is the file's.)
+                    car_label: crate::cars::CarKind::saved(&s(r, "car")).map_or_else(|| s(r, "car_name"), |k| k.label().to_string()),
                     fit: s(r, "fitted"),
                     aids: r["input_aid"].as_bool().unwrap_or(false),
                     road: s(r, "road"),

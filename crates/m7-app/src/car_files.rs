@@ -13,6 +13,7 @@ use crate::cars::game::{Game, OnlyParked, Parked};
 use crate::cars::CarKind;
 use crate::vehicles::VehicleKind;
 use m7_physics::car_file::CarFile;
+use m7_physics::standing::Standing;
 #[cfg(not(target_arch = "wasm32"))]
 use m7_physics::car_file::NAME;
 #[cfg(not(target_arch = "wasm32"))]
@@ -59,11 +60,22 @@ pub struct ParkedFolder {
     /// As `CarFolder::extra`.
     pub extra: bool,
     out: AtomicBool,
+    body: OnceLock<Standing>,
 }
 
 impl ParkedFolder {
     pub fn new(key: &str, game: OnlyParked, model: (String, Vec<u8>)) -> ParkedFolder {
-        ParkedFolder { key: key.into(), figures: game.parked, car: None, model: Some(model), extra: false, out: AtomicBool::new(false) }
+        ParkedFolder { key: key.into(), figures: game.parked, car: None, model: Some(model), extra: false, out: AtomicBool::new(false), body: OnceLock::new() }
+    }
+
+    /// It as a body that is hit: by its file, or by the physics of the car it is. Worked out when it is
+    /// first asked for.
+    pub fn body(&self) -> &Standing {
+        self.body.get_or_init(|| match (self.figures.body(), self.car) {
+            (Some(own), _) => own,
+            (None, Some(i)) => Standing::of(&read()[i].file),
+            (None, None) => unreachable!("a folder without physics has its own `standing` (`OnlyParked::read`)"),
+        })
     }
 
     /// Whether it is left out of the run: its own file is refused, or its car's is and it has none.
@@ -109,7 +121,7 @@ impl Read {
         }
         parked.extend(self.cars.iter().enumerate().filter_map(|(i, c)| {
             let figures = c.game.parked.clone()?;
-            Some(ParkedFolder { key: c.key.clone(), figures, car: Some(i), model: None, extra: c.extra, out: AtomicBool::new(false) })
+            Some(ParkedFolder { key: c.key.clone(), figures, car: Some(i), model: None, extra: c.extra, out: AtomicBool::new(false), body: OnceLock::new() })
         }));
         parked.sort_by(|a, b| {
             let at = |p: &ParkedFolder| p.figures.order.unwrap_or(u32::MAX);
@@ -405,8 +417,8 @@ mod tests {
     }
 
     /// Its vehicles that are only parked.
-    const PARKED: [&str; 3] = ["berta", "lepre", "codamozza"];
-    const GAMES: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "bus", "gipippa"];
+    const PARKED: [&str; 3] = ["bus", "lepre", "codamozza"];
+    const GAMES: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "berta", "gipippa"];
 
     /// A car in the player's own folder is taken before the game's; the others are the game's,
     /// and so is the model the player's folder does not have.
@@ -422,7 +434,7 @@ mod tests {
         assert_eq!(keys(&cars), GAMES);
         assert_eq!(cars[2].file.physics.wheelbase, 1.85);
         assert_eq!(cars[2].model, CarKind::Piera.folder().model);
-        assert_eq!(cars[5].file.physics.wheelbase, CarKind::Bus.file().physics.wheelbase);
+        assert_eq!(cars[5].file.physics.wheelbase, CarKind::Berta.file().physics.wheelbase);
         let _ = std::fs::remove_dir_all(&own);
     }
 
@@ -436,7 +448,7 @@ mod tests {
         std::fs::create_dir_all(own.join("Big Car")).unwrap();
         std::fs::create_dir_all(own.join("big_car")).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-        assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "bus", "gipippa"]);
+        assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "berta", "gipippa"]);
         assert_eq!(faults.len(), 4, "{faults:?}");
         assert!(faults[0].contains("Big Car") && faults[0].contains("small letters"), "{faults:?}");
         assert!(faults[1].contains("big_car") && faults[1].contains("small letters"), "{faults:?}");
@@ -530,6 +542,7 @@ mod tests {
             ("colour: \"red\"", "colour: \"tartan\"", "\"tartan\" is no colour of the palette"),
             ("colours: 6,", "colours: 60,", "parked: colours: 1 to 16"),
             ("roadside: (share: 0.12)", "roadside: (share: 0.0)", "parked: a share is above 0"),
+            ("            roadside: (share: 0.12)", "            standing: (mass: 1.0, front: 0.5, cg_height: 0.5, yaw_inertia: 1.0, handbrake: (0.0, 1.0), tyre: (radius: 0.3, patch: (0.1, 0.1), slide: (0.8, 0.8), stiffness: (1.0, 1.0), relaxation: 0.5, rolling: 0.01)),\n            roadside: (share: 0.12)", "parked: standing is of a folder without physics"),
             ("(\"driveline.clutch_capacity\"", "(\"driveline.clutch\"", "\"driveline.clutch\" is no common row"),
             ("sets: TyrePressure(Front)", "sets: BeamBar", "needs a twist beam at the rear"),
             ("speedometer: (to: 120, step: 20)", "speedometer: (to: 120, step: 0.0001)", "to is 1 to 40 of them"),
@@ -558,6 +571,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&own);
     }
 
+    /// Every kind that stands parked is a body that can be hit, and one its file says is near those the
+    /// physics gives.
+    #[test]
+    fn every_parked_kind_is_a_body() {
+        for p in parked() {
+            let started = std::time::Instant::now();
+            let b = *p.body();
+            let (f, r) = (b.wheels[0][0] - b.cg[0], b.cg[0] - b.wheels[2][0]);
+            let radii = b.yaw_inertia / (b.mass * f * r);
+            println!("{:10} {:6.1} kg, front {:.3}, yaw {:6.0} ({radii:.2} m a b), {:?}", p.key, b.mass, r / (f + r), b.yaw_inertia, started.elapsed());
+            assert!((f + r - p.figures.wheelbase).abs() < 0.02, "{}: {} m", p.key, f + r);
+            assert!((500.0..1200.0).contains(&b.mass) && (0.9..1.7).contains(&radii), "{}", p.key);
+        }
+        // Il Bus is the minibus's shell and running gear: what its file says is the minibus's physics.
+        let bus = parked().iter().find(|p| p.key == "bus").unwrap().body();
+        let berta = Standing::of(&read().iter().find(|c| c.key == "berta").unwrap().file);
+        for (own, its) in [(bus.mass, berta.mass), (bus.yaw_inertia, berta.yaw_inertia), (bus.cg[1], berta.cg[1])] {
+            assert!((own / its - 1.0).abs() < 0.01, "{own} against {its}");
+        }
+        assert!((bus.cg[0] - berta.cg[0]).abs() < 0.02, "{} against {}", bus.cg[0], berta.cg[0]);
+        // One that is short of it is refused.
+        let lepre = std::fs::read_to_string(game().join("lepre").join(NAME)).unwrap();
+        for (from, to, why) in [("standing:", "sitting:", "sitting"), ("mass: 820.0", "mass: 0.0", "above 0"), ("front: 0.62", "front: 1.2", "share")] {
+            let e = OnlyParked::read("lepre", &lepre.replacen(from, to, 1)).map(|_| ()).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
     /// A file of any size may lie in a player's folder: one that is too large is not read, and its car is left out.
     #[test]
     fn a_file_too_large_is_not_read() {
@@ -582,7 +623,7 @@ mod tests {
             let mut read = Read::default();
             read.add(OnlyParked::read("lepre", &changed).map(|o| {
                 let (key, figures) = ("lepre".to_string(), o.parked);
-                Folder::Parked(ParkedFolder { key, figures, car: None, model: None, extra: false, out: AtomicBool::new(false) })
+                Folder::Parked(ParkedFolder { key, figures, car: None, model: None, extra: false, out: AtomicBool::new(false), body: OnceLock::new() })
             }));
             (read.faults.clone(), read.kept().no_such_names())
         };

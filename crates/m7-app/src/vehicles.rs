@@ -423,20 +423,14 @@ fn spawn_mesh(
 }
 
 /// The collider of a vehicle parked at world `c` = [x, z] with its nose at `yaw` (radians
-/// about Y, 0 = +X), in the layout's terms: a parked-car obstacle shaped as a capsule
-/// along the length (round ends of the vehicle's half width), right for any heading
-/// (`Shape::Aabb` only fits a heading along an axis).
+/// about Y, 0 = +X), in the layout's terms: a parked-car obstacle, the box of its footprint.
 pub fn obstacle(kind: VehicleKind, c: [f64; 2], yaw: f64) -> Obstacle {
     let d = kind.dims();
-    let r = 0.5 * d.z as f64;
-    let half = (0.5 * d.x as f64 - r).max(0.0);
-    let (fx, fz) = (yaw.cos(), -yaw.sin());
     Obstacle {
-        shape: Shape::Segment {
-            a: [c[0] - fx * half, c[1] - fz * half],
-            b: [c[0] + fx * half, c[1] + fz * half],
-            r,
-            y: crate::layout::UNBOUNDED,
+        shape: Shape::Turned {
+            c,
+            half: [0.5 * d.x as f64, 0.5 * d.z as f64],
+            turn: yaw,
         },
         kind: ObstacleKind::ParkedCar,
     }
@@ -561,10 +555,12 @@ pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
     ("white", WHITE),
 ];
 
+#[cfg(test)]
 pub(crate) fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, c[3]]
 }
 
+#[cfg(test)]
 /// Smooth (area-weighted, welded by position) normals over the triangles in `range` of `b`:
 /// each corner takes the mean of the faces round it that are within `crease_deg` of its
 /// own face, so real creases stay sharp and the rest shades as one soft surface.
@@ -572,6 +568,7 @@ pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>,
     smooth_normals_grouped(b, range, crease_deg, &|_| Some(0));
 }
 
+#[cfg(test)]
 /// [`smooth_normals`] with the triangles sorted into groups by their corners: a corner
 /// takes only faces of its own group, and a triangle with no group (`None`) keeps its
 /// flat normal and lends it to none (a lip under a panel that must shade clean to its

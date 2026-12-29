@@ -6,7 +6,8 @@ use crate::cli::Where;
 use crate::cars::CarKind;
 use crate::changes::{At, Changes, Id, Rest, What};
 use crate::cones::Cone;
-use crate::contact::{resolve, CarKin, ContactState};
+use crate::contact::{resolve_among, CarKin, ContactState};
+use crate::pushed::{Others, Pushed};
 use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
@@ -104,6 +105,8 @@ pub struct Sim {
     /// What the drive has changed in this scene, by any car: bent rails, tyre marks, cones
     /// come to rest (`changes`).
     pub changes: Changes,
+    /// The parked cars that were touched.
+    pub pushed: Pushed,
     /// The driver's aids that are on: one pair, the player's, handed to every car's
     /// controller each tick, as `raw` is (`tick`).
     pub aids: Aids,
@@ -212,6 +215,7 @@ impl Sim {
             hint_out: Vec::new(),
             hint_gen: 0,
             changes: Changes::default(),
+            pushed: Pushed::default(),
             aids: Aids::default(),
             ticks: 0,
             accumulator: 0.0,
@@ -298,6 +302,7 @@ impl Sim {
         self.world_said = None;
         self.take_in_hint_cones();
         self.changes.clear();
+        self.pushed = Pushed::default();
         for c in &mut self.cars {
             c.contact_state = ContactState::default();
         }
@@ -334,6 +339,7 @@ impl Sim {
             return;
         }
         self.reset_cones();
+        self.reset_parked();
         self.reset_to_start(i);
     }
 
@@ -800,6 +806,26 @@ impl Sim {
         c.car.reset_near(Vector3::new(p[0], lift, p[1]), yaw, level);
         // A fresh car: no crush (bent rails stay bent), no fault.
         c.after_reset();
+        // (A parked car that was pushed to where the car is put goes back to its place.)
+        let corners = self.outline_corners(i);
+        self.pushed.make_room(&corners, &mut self.layout, &mut self.changes);
+    }
+
+    /// The corners over the ground of the rectangle round car `i`'s outline.
+    fn outline_corners(&self, i: usize) -> [[f64; 2]; 4] {
+        let c = &self.cars[i];
+        let (kin, shape) = (CarKin::with_shape(&c.car, c.outline()), c.outline());
+        let ends = |of: fn(&(f64, f64, f64, f64, f64)) -> f64| shape.pieces.iter().map(of).fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+        let ((x0, _), (_, x1), (z0, _), (_, z1)) = (ends(|p| p.0), ends(|p| p.1), ends(|p| p.2), ends(|p| p.3));
+        [(x0, z0), (x1, z0), (x1, z1), (x0, z1)].map(|(x, z)| {
+            let p = kin.to_world(x, 0.0, z);
+            [p.x, p.z]
+        })
+    }
+
+    /// `outline_corners` of every driven car.
+    pub(crate) fn driven_corners(&self) -> Vec<[[f64; 2]; 4]> {
+        (0..self.cars.len()).map(|i| self.outline_corners(i)).collect()
     }
 
     /// Put out the route hints' cones, upright on their spots (`hint_cones`).
@@ -850,6 +876,20 @@ impl Sim {
             self.hint_spots.clear();
             self.hint_out.clear();
             self.hint_gen = self.hint_gen.wrapping_add(1);
+        }
+    }
+
+    /// The parked cars that were pushed stand where they were parked again.
+    pub fn reset_parked(&mut self) {
+        self.pushed.reset(&mut self.layout, &mut self.changes);
+    }
+
+    /// The same with the cars left where they are, as a run starts: a parked car whose place is taken
+    /// stays where it was pushed.
+    pub fn reset_parked_free(&mut self) {
+        if !self.pushed.cars.is_empty() {
+            let driven = self.driven_corners();
+            self.pushed.reset_free(&driven, &mut self.layout, &mut self.changes);
         }
     }
 
@@ -1004,16 +1044,21 @@ impl Sim {
             let sc = &mut self.cars[i];
             controls.push(sc.shape_input(raw, self.aids));
             let kin = CarKin::with_shape(&sc.car, sc.outline());
-            resolve(
+            resolve_among(
                 &kin,
                 &self.layout,
+                &[],
+                &mut Others { pushed: &mut self.pushed, world: self.world.as_deref(), terrain: self.terrain.as_ref() },
                 &mut self.changes,
                 &mut sc.contact_state,
                 &mut sc.contacts,
             );
             sc.apply_contacts();
+            self.pushed.push_back(&sc.contacts);
             kins.push(kin);
         }
+        // The parked cars they push, and what those push in turn.
+        self.pushed.step(&mut self.layout, &mut self.changes, self.world.as_deref(), self.terrain.as_ref(), self.ticks, DT);
 
         // Cones (they also push back on the cars).
         let mut cone_forces: Vec<_> = live
@@ -1763,11 +1808,17 @@ mod tests {
     }
 
     /// A made-up country's bricks opened (`world_folders`), the car put down at its first village.
-    fn to_the_country(sim: &mut Sim) {
+    /// The guard is held for as long as the test drives there: a region open twice is one world, and what
+    /// stands about goes to the simulation that asks first.
+    #[must_use]
+    fn to_the_country(sim: &mut Sim) -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = crate::world_folders::country();
         let region = area_named(root, crate::world_folders::VILLAGES[0]).expect("the region with the village");
         sim.set_world_at(root, &region).unwrap();
         crate::lot_brick::settle(sim);
+        one
     }
 
     /// The lot, a world of bricks, the lot again. A folder that is not there is refused, and
@@ -1779,7 +1830,7 @@ mod tests {
         assert!(cones > 0);
         assert!(sim.set_world_at(std::path::Path::new("/no/such/folder"), "nowhere").is_err());
         assert_eq!((sim.scene, sim.cones.len()), (SceneId::Lot, cones));
-        to_the_country(&mut sim);
+        let _one = to_the_country(&mut sim);
         assert_eq!(sim.scene, SceneId::World);
         assert!(sim.cones.is_empty(), "no cones on the road");
         assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
@@ -1910,7 +1961,7 @@ mod tests {
     #[test]
     fn a_car_change_in_place_in_a_world() {
         let mut sim = Sim::new();
-        to_the_country(&mut sim);
+        let _one = to_the_country(&mut sim);
         let hold = RawInput {
             brake: 1.0,
             direct_pedals: true,
@@ -2054,7 +2105,7 @@ mod tests {
     #[test]
     fn the_chosen_start_in_a_world() {
         let mut sim = Sim::new();
-        to_the_country(&mut sim);
+        let _one = to_the_country(&mut sim);
         let place = crate::world_folders::VILLAGES[1].to_string();
         let mut names = sim.start_names();
         names.sort();

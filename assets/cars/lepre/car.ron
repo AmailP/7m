@@ -12,6 +12,26 @@
             tyre: (0.56, 0.145),
             front_overhang: 0.62,
             ground_clearance: 0.14,
+            // What it is as a body when it is hit, with nobody aboard.
+            standing: (
+                mass: 820.0, // kerb mass of the two-door sports version: a specification database and a reference work agree
+                front: 0.62, // estimate: engine and gearbox across the front axle, driving it; no axle load found
+                cg_height: 0.50, // estimate: il Camoscio's and la Paciosa's, 0.50 and 0.49 m
+                // Estimate: 1.1 x mass x (axle to mass centre, front) x (rear), 820 x 0.93 x 1.52. The front-engined cars whose
+                // masses are known item by item have 1.02 (la Peperina), 1.04 (la Paciosa) and 1.10 (il Camoscio).
+                yaw_inertia: 1275.0,
+                handbrake: (0.0, 700.0), // estimate: il Camoscio's 707 Nm, drums of the same kind
+                // Estimates, all: a period radial of its size. What it holds when it slides is la Piera's, another narrow
+                // radial; the patch's length and the stiffnesses lie between hers and il Camoscio's.
+                tyre: (
+                    radius: 0.28, // half the diameter above
+                    patch: (0.17, 0.115),
+                    slide: (0.82, 0.78),
+                    stiffness: (200000.0, 50000.0),
+                    relaxation: 0.45,
+                    rolling: 0.015,
+                ),
+            ),
             roadside: (share: 0.17, instead: ["codamozza", "piera"]),
             lot: 0.22,
         ),

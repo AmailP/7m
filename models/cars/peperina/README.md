@@ -1,5 +1,9 @@
 # La Peperina, the cup hatchback
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and a line drawing; the widths of the roof, the nose and the tail are assumed
+
 `start.glb` gives the steering wheel, the lever, the rev counter's needle, the five shift lamps and the cabin trim (724 of 2,841 triangles), where the wheels and the driver's eye stand, and the materials.
 
 ```sh

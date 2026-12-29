@@ -1,5 +1,9 @@
 # The olive
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: by eye, the shape the game draws in code; the trunk set exact at 5 m
+
 `models/build.sh olive` builds [`build/001-build.py`](build/001-build.py) with Blender, without a starting file, and keeps
 `assets/overrides/ours/models/olive.glb` and [`built.txt`](built.txt). The crown, the trunk and the export are
 [`../tree.py`](../tree.py)'s, shared with the round tree. The model is 1 m tall by the tree's recorded height, to be

@@ -99,13 +99,13 @@ fn a_seventh_car_is_drawn() {
 #[test]
 fn the_self_test_misses_a_car_that_is_left_out() {
     let home = Home::new("missing", "camoscio", "il Camoscio");
-    let bus = home.0.join("cars/bus");
-    std::fs::create_dir_all(&bus).unwrap();
-    std::fs::write(bus.join("car.ron"), "(format: 1, physics: (wheelbas: 1.0))").unwrap();
+    let berta = home.0.join("cars/berta");
+    std::fs::create_dir_all(&berta).unwrap();
+    std::fs::write(berta.join("car.ron"), "(format: 1, physics: (wheelbas: 1.0))").unwrap();
     let out = home.run(&["--selftest"]);
     let text = said(&out);
     assert!(!out.status.success(), "{text}");
-    assert!(text.contains("wheelbas") && text.contains("missing or left out: bus"), "{text}");
+    assert!(text.contains("wheelbas") && text.contains("missing or left out: berta"), "{text}");
 }
 
 /// A player's folder in which la Scheggia's `car.ron` and il Camoscio's model are wrong: the first
@@ -153,12 +153,12 @@ fn a_car_is_drawn_without_the_cars_left_out() {
 #[test]
 fn a_car_with_a_wrong_model_is_left_out() {
     let home = Home::new("model", "camoscio", "il Camoscio");
-    for (key, file, text) in [("bus", "bus.glb", "no model"), ("scheggia", "car.ron", "no car")] {
+    for (key, file, text) in [("berta", "berta.glb", "no model"), ("scheggia", "car.ron", "no car")] {
         std::fs::create_dir_all(home.0.join("cars").join(key)).unwrap();
         std::fs::write(home.0.join("cars").join(key).join(file), text).unwrap();
     }
     let text = said(&home.run(&["--selftest"]));
-    assert!(text.contains("bus.glb") && text.contains("missing or left out: bus, scheggia"), "{text}");
+    assert!(text.contains("berta.glb") && text.contains("missing or left out: berta, scheggia"), "{text}");
     let old = home.0.join("old.csv");
     std::fs::write(&old, "t,speed_kmh,long_g,lat_g,x,z\n0,0,0,0,0,0\n").unwrap();
     let out = home.run(&["--where", old.to_str().unwrap()]);

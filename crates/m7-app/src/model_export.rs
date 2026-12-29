@@ -479,7 +479,7 @@ fn attachments(kind: VehicleKind) -> Vec<Cut> {
             );
             one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
         }
-        VehicleKind::Berta | VehicleKind::Lepre => {}
+        VehicleKind::Bus | VehicleKind::Lepre => {}
         _ => unreachable!("{kind:?} is none of the game's"),
     }
     out
@@ -832,7 +832,7 @@ mod tests {
         };
         for (kind, want) in [
             (VehicleKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
-            (VehicleKind::Berta, ""),
+            (VehicleKind::Bus, ""),
             (VehicleKind::Paciosa, "mirror_l 12, mirror_r 12"),
             (
                 VehicleKind::Codamozza,

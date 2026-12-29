@@ -35,7 +35,7 @@ const CT_GROUND: f64 = 40.0;
 /// the damping is kept, not set from a target. A harder hit folds the wall: that work
 /// is lost and the restitution falls towards nothing (measured, square hits: the cone
 /// leaves at 1.16-1.38 x the car's speed at 20 km/h, 0.92-1.20 x at 40, 0.76-1.02 x at
-/// 60 km/h, the bus's there at 0.53 x).
+/// 60 km/h, the minibus's there at 0.53 x).
 const K_CAR: f64 = 3.0e4;
 const C_CAR: f64 = 150.0;
 /// PVC on painted steel or plastic (estimate: dry polymer-on-paint friction, 0.3-0.4).

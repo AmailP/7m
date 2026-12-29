@@ -12,7 +12,7 @@ next build starts again from the scripts.
 | la Piera, the city car | [`cars/piera`](cars/piera/README.md) |
 | la Peperina, the cup hatchback | [`cars/peperina`](cars/peperina/README.md) |
 | la Paciosa, the saloon | [`cars/paciosa`](cars/paciosa/README.md) |
-| il Bus | [`cars/bus`](cars/bus/README.md) |
+| la Berta | [`cars/berta`](cars/berta/README.md) |
 | la Codamozza | [`cars/codamozza`](cars/codamozza/README.md) |
 | la Lepre, the sports saloon | [`cars/lepre`](cars/lepre/README.md) |
 | la Zeppa, the wedge saloon | [`cars/zeppa`](cars/zeppa/README.md) |
@@ -32,6 +32,60 @@ says which. The plan is in
 | the round tree | [`trees/round`](trees/round/README.md) |
 | the olive | [`trees/olive`](trees/olive/README.md) |
 | the umbrella pine | [`trees/umbrella-pine`](trees/umbrella-pine/README.md) |
+
+## Card
+
+Every model's README opens, right under its title, with its card: a list, one line each, in this order.
+
+| Word | Says |
+|---|---|
+| `Licence` | `MIT OR Apache-2.0`, as the rest of the repository |
+| `Group` | `ours` or `open`: the licence group of what it was drawn from, which is also its folder in `assets/overrides/` for a tree or a landmark. One file holds one group |
+| `Credit` | a source whose licence or whose picture asks for a credit, in that source's own wording as [LICENCE.md](LICENCE.md) has it, a line each. `open` needs at least one |
+| `Measured from` | what its sizes come from, in a few words; the README below has the detail |
+
+```
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and a dimension drawing
+```
+
+## Identity
+
+A finished file says inside itself what it is, in the glTF `asset` block, written by the build's last step
+([shared/identity.py](shared/identity.py)):
+
+| Entry | Holds |
+|---|---|
+| `copyright` | the card's licence and its credits; a source under CC BY with its licence's address and the words that figures were adapted from it |
+| `extras.m7_model` | the model's key, the name of its folder here; no two models share one |
+| `extras.m7_sources` | the fingerprint of its sources: SHA-256 over the paths and checksums of its own scripts, the files they read and its card. `none` for a file that is its own source (the driver's figure, il Bus) |
+
+The build script and `shared/` are not in the fingerprint, so a change to those alone leaves a file the same, but
+for what it changes in the shape. `built.txt` lists them all, the card too (`card`).
+
+```sh
+models/build.sh --identify FILE
+```
+
+names the model of any `.glb`, its licence and its state. It takes no Blender:
+
+| State | Means |
+|---|---|
+| `current` | the file kept now, and a build would read today what its list says. A file that is its own source: the one kept |
+| `same sources, other shared tools` | the model's own sources and card are as they were; the build script or a shared step changed since, and which |
+| `same sources and tools, another build` | an older kept file whose sources are all as they are now |
+| `old` | kept now or once, in the commit it names, and its own sources changed since, and which; or its sources are those of a commit |
+| `same sources, but not the kept file` | the bytes are in no list, the fingerprint is today's: another build, other shared tools, or a file changed by hand; it does not say which |
+| `old or changed` | neither the bytes nor the fingerprint are known |
+| `built only` | a model whose finished file is not kept (la Zeppa, la Scatoletta) |
+| `not known` | the file says nothing of its sources and the history never kept it |
+
+A file from before the cards says no key: its root's name gives the model, and its bytes, looked for in the lists and in
+every `.glb` of the branch's history, say whether it is really that one. Where they are not found it says "perhaps",
+and gives no licence. It also says when there is no git history to look in, or only a part.
+`cargo test -p m7-app model_cards` holds every card to its form, its credits to LICENCE.md and every
+finished file to its card.
 
 ## Building a car
 
@@ -62,7 +116,7 @@ and `parked/<key>.glb`), and asks a `--models` file for the key on its root (in 
 copied one keeps its model's). The game draws
 the cars from these files ("Car models as GLB files" in
 [docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
-Camoscio, la Peperina, la Paciosa and the bus, with the driver's markers in it; for la Piera,
+Camoscio, la Peperina, la Paciosa and the minibus, with the driver's markers in it; for la Piera,
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
 
@@ -80,7 +134,7 @@ file where the scene bricks have it in their `overrides/` ("A kind of tree gets 
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the
-car says to the game (both below), `clean.py` finishes the meshes of the bus, la Peperina,
+car says to the game (both below), `clean.py` finishes the meshes of the minibus, la Peperina,
 la Paciosa and la Codamozza, and `check.py` ends a build by looking at the car from outside, where every
 pane must meet its frame and no face may be seen from behind. La Scheggia, la Lepre,
 la Zeppa and la Scatoletta do not run it in their build yet; on a finished file it runs as
@@ -155,7 +209,8 @@ driver's places):
 | `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
 | `say_links(tie_rods=look(.010, (.85, .85, .9), .3, metallic=.6, links=(4, 9)))` | `m7_links` on the root: how the links of the suspension look, group by group, and a tube between two wheels (`between="wheel_rl wheel_rr"`) | where they stand in the open and are not all alike |
-| `say_cloth(crown=[...], opening=(.34, -.42), ...)` | `m7_cloth` on `roof_fabric`: the roof's surface round the opening, the folds and the colours, from which the game draws the cloth as it slides | for a roof that opens |
+| `say_opens(seconds=.6, opening=[...], sky=3)` | `m7_opens` on `roof_fabric`: how long the roof takes, the four corners round the opening that the daylight falls through, and how much a full sky brightens the cabin | for a roof that opens |
+| `say_shown("open", "roof_cloth")` | `m7_shown` on a part of the roof: when it is there ("always", "closed", "open", "moving"), with `m7_hidden` where the closed roof has it not, and `m7_unshadowed` if asked. The cloth's shapes on its way are its shape keys, each named by its share of the way, the last `1` | for its parts |
 | `apart("mirror_l", "none", (.80, -.66, .93))` | a loose piece of `body`, told by the middle of the box round it, as a node of its own (several places: several pieces), with its `m7_contact`. The faces and normals stay as they are, and a piece that is not there stops the build | for mirrors, number plates, mudflaps, wings |
 | `say_contact("corner", "wing_fl")` | `m7_contact` on nodes that are there already | for what is not `body` and counts |
 
@@ -195,8 +250,8 @@ figure itself is `assets/models/people/figure.glb`, the same for every car.
 
 `shared/people.py` places them in a finished car: each car's `people` script in its `build/`
 holds its figures (the hip point, the feet, the outfit, the lean and `hands`), the hands are
-put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, il Bus
--38, which is below the middle), and `build.sh` runs it as the car's last step before the
+put on the rim, both `hands` degrees up it from its middle (0 for most, il Camoscio 22, la Berta
+-37.5, which is below the middle), and `build.sh` runs it as the car's last step before the
 game's file is written, and leaves the car with its markers in `target/models/<car>/people.blend`,
 which is what `--open` shows. La Scheggia's own script places hers, in her own .blend.
 The figure's file is kept as it was built; its script comes into `models/` with stage 4 of
@@ -204,7 +259,7 @@ The figure's file is kept as it was built; its script comes into `models/` with 
 
 | Node | Parent | Where |
 |---|---|---|
-| `seat_driver` | the root | the hip point, about 3 to 10 cm above the cushion's drawn top |
+| `seat_driver` | the root | the hip point, 3 to 12 cm above the cushion's drawn top |
 | `foot_l`, `foot_r` | the root | where the soles rest, at the pedals |
 | `hand_l`, `hand_r` | `steering_wheel` | on the rim, the wheel straight ahead; at most 2 cm from it |
 
@@ -239,7 +294,7 @@ python3 models/check-seating.py paciosa  # this one
 
 It needs numpy, and takes Blender's own Python where the system's has none. It prints every gap
 and ends with 1 if one is out of bounds. Three small ones are accepted and still said as `FAIL`:
-il Camoscio's upper arm in the jacket (0.7 cm) and forearm on the thigh (0.1 cm), and il Bus's
+il Camoscio's upper arm in the jacket (0.7 cm) and forearm on the thigh (0.1 cm), and la Berta's
 upper arm in the jacket (1 cm), all near the end of the hands' way.
 
 ## Licence

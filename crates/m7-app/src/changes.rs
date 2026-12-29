@@ -41,6 +41,8 @@ pub enum Id {
     Node(RailId, u32),
     /// The cone of a spot (the bits of its x, z).
     Cone([u64; 2]),
+    /// A parked car, by the middle of its footprint where it was parked (the bits of its x, z).
+    Car([u64; 2]),
     /// A tyre mark, numbered as they are laid.
     Mark(u64),
 }
@@ -51,7 +53,7 @@ impl Id {
     }
 }
 
-/// How a cone lies or stands: the middle of its base, and its turn (x, y, z, w).
+/// How a cone lies or a parked car stands: the middle of its base, and its turn (x, y, z, w).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rest {
     pub base: [f64; 3],
@@ -65,6 +67,8 @@ pub enum What {
     /// pushed it further. The contact reads how far, the picture also which way.
     Bend(f64),
     Rest(Rest),
+    /// As the scene has it: a parked car put back.
+    Home,
     Mark(Mark),
 }
 

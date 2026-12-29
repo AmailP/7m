@@ -18,14 +18,13 @@
 //! leaves them out.
 
 use super::*;
-use crate::cloth_roof::curve as piera_curve;
 use crate::meshes::cylinder;
 
 /// The kinds of the game's own folders, by their places (`order`).
 #[allow(non_upper_case_globals)]
 impl VehicleKind {
     pub const Camoscio: VehicleKind = VehicleKind(0);
-    pub const Berta: VehicleKind = VehicleKind(1);
+    pub const Bus: VehicleKind = VehicleKind(1);
     pub const Paciosa: VehicleKind = VehicleKind(2);
     pub const Lepre: VehicleKind = VehicleKind(3);
     pub const Codamozza: VehicleKind = VehicleKind(4);
@@ -33,7 +32,7 @@ impl VehicleKind {
     pub const Peperina: VehicleKind = VehicleKind(6);
     pub const ALL: [VehicleKind; 7] = [
         VehicleKind::Piera,
-        VehicleKind::Berta,
+        VehicleKind::Bus,
         VehicleKind::Paciosa,
         VehicleKind::Codamozza,
         VehicleKind::Lepre,
@@ -270,7 +269,7 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
             let (fabric, guard, slots) = piera_variant(colour);
             piera(vm, paint, fabric, guard, slots)
         }
-        VehicleKind::Berta => berta(vm, paint),
+        VehicleKind::Bus => bus(vm, paint),
         VehicleKind::Paciosa => paciosa(vm, paint, vinyl_roof(kind, colour)),
         VehicleKind::Codamozza => codamozza(vm, paint, colour),
         VehicleKind::Lepre => lepre(vm, paint),
@@ -868,6 +867,36 @@ fn overrider(b: &mut MeshBuilder, base: Vec3, h: f32) {
 // tables below are the curves read off them: each a list of (x, value) knots from the tail
 // to the nose, joined by monotone cubics (`piera_curve`).
 
+/// Monotone cubic (Fritsch-Carlson) through `knots` (x ascending), held at the ends.
+fn piera_curve(knots: &[(f32, f32)], x: f32) -> f32 {
+    let n = knots.len();
+    let x = x.clamp(knots[0].0, knots[n - 1].0);
+    let i = knots.partition_point(|k| k.0 < x).clamp(1, n - 1) - 1;
+    let h = |j: usize| knots[j + 1].0 - knots[j].0;
+    let d = |j: usize| (knots[j + 1].1 - knots[j].1) / h(j);
+    let m = |j: usize| {
+        if j == 0 {
+            d(0)
+        } else if j == n - 1 {
+            d(n - 2)
+        } else {
+            let (d0, d1) = (d(j - 1), d(j));
+            if d0 * d1 <= 0.0 {
+                0.0
+            } else {
+                let (w1, w2) = (2.0 * h(j) + h(j - 1), h(j) + 2.0 * h(j - 1));
+                (w1 + w2) / (w1 / d0 + w2 / d1)
+            }
+        }
+    };
+    let t = (x - knots[i].0) / h(i);
+    let (t2, t3) = (t * t, t * t * t);
+    (2.0 * t3 - 3.0 * t2 + 1.0) * knots[i].1
+        + (t3 - 2.0 * t2 + t) * h(i) * m(i)
+        + (-2.0 * t3 + 3.0 * t2) * knots[i + 1].1
+        + (t3 - t2) * h(i) * m(i + 1)
+}
+
 /// Top profile on the centre line: nose face, front lid, screen, roof, rear window, engine
 /// lid, tail (heights above the ground).
 const PIERA_YT: &[(f32, f32)] = &[
@@ -1187,20 +1216,12 @@ impl PieraBody {
 
 // ---- The driven city car's fabric roof, a part of its own: it opens ---------------------
 
-/// The roof opening under the fabric: its front and rear edges (stations along X), as in her file.
+/// The roof opening under the fabric: its front and rear edges (stations along X).
 /// Across, it runs between the roof's corners (`piera`'s top bands).
 const PIERA_ROOF_OPENING: (f32, f32) = (0.34, -0.42);
 
-/// The cloth of her model file.
-fn her_cloth() -> &'static crate::cloth_roof::ClothRoof {
-    crate::models::own_car(crate::cars::CarKind::Piera).cloth.as_ref().expect("a roof that opens")
-}
-
-/// Ring indices of the opening's right and left edges.
-const PIERA_ROOF_EDGES: (usize, usize) = (PIERA_CROWN - 2, PIERA_CROWN + 2);
-
 /// The driven city car as built in code, for the tests alone: the game draws her
-/// from her model file, with the cloth of `cloth_roof`. It goes with the other builders and their hashes (stage 4 of the cars from
+/// from her model file. It goes with the other builders and their hashes (stage 4 of the cars from
 /// files), and with it `cut_piera_windows` and what only that asks for.
 ///
 /// Her fabric roof is taken out of the body as a part of its own:
@@ -1319,7 +1340,7 @@ mod sunroof_tests {
         }
     }
 
-    /// Whether a point is at the roof opening: over it or on the folds at its rear edge.
+    /// Whether a point is at the roof opening: over it or on the roll at its rear edge.
     fn at_roof(p: &[f32; 3]) -> bool {
         let (front, rear) = PIERA_ROOF_OPENING;
         p[0] <= front + 1e-4 && p[0] >= rear - 0.06 && p[1] > 1.2 && p[1] < 1.42 && p[2].abs() <= 0.43
@@ -1328,8 +1349,8 @@ mod sunroof_tests {
     /// The driven city car in two parts is the driven city car: the body without its
     /// fabric and the closed fabric are `build_driven`'s body, its windows cut open,
     /// triangle for triangle, in every paint; the glass the same but clear, the rest
-    /// untouched. Open and closed differ only at the roof: the same body, and every point
-    /// of the fabric (closed, opening, open) at the opening.
+    /// untouched. Without the fabric it differs only at the roof: every point of the fabric is
+    /// at the opening.
     #[test]
     fn piera_roof_open_and_closed_differ_only_at_the_roof() {
         for colour in 0..PALETTE.len() {
@@ -1359,8 +1380,6 @@ mod sunroof_tests {
             // roof; nothing dark is left over the opening, and no paint is the cloth's.
             assert_eq!(cloth.len(), 20 * 2 + 4 * 4 * 2, "colour {colour}");
             assert!(closed.pos.iter().all(at_roof), "colour {colour}");
-            // The game's closed cloth, built alone, is this one.
-            assert!(tris(&her_cloth().closed()) == cloth, "colour {colour}");
             assert!(closed.col.iter().all(|c| *c == FABRIC || *c == shade(FABRIC, 0.8)));
             assert!(PALETTE[colour].1 != FABRIC && PALETTE[colour].1 != shade(FABRIC, 0.8));
             // The body without it has a hole there: no triangle left inside the opening.
@@ -1373,38 +1392,6 @@ mod sunroof_tests {
                 );
             }
         }
-        // The parked ones are not built from any of this (`piera_prop_is_unchanged`).
-        let (front, rear) = PIERA_ROOF_OPENING;
-        let mut last = 0.0f32;
-        for k in 1..=20 {
-            let open = k as f32 / 20.0;
-            let m = her_cloth().moving(open);
-            assert!(m.pos.iter().all(at_roof), "open {open}");
-            assert!(m.pos.iter().flatten().chain(m.nor.iter().flatten()).all(|v| v.is_finite()));
-            // The cloth reaches forward to its front edge (the bar along it) or, at the
-            // end, to the folds' face; the folds grow all the way.
-            let edge = her_cloth().front(open);
-            let ahead = m.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
-            assert!(ahead >= edge - 1e-4 && ahead <= (edge + 0.012).max(rear + 0.1), "open {open}: cloth to {ahead}, edge {edge}");
-            let top = m.pos.iter().map(|p| p[1]).fold(0.0f32, f32::max);
-            assert!(top >= last, "open {open}");
-            last = top;
-        }
-        // Folded right back: the opening is clear but for its last tenth, under a stack
-        // some 7 cm thick and as wide as the opening.
-        let m = her_cloth().moving(1.0);
-        let ahead = m.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
-        assert!(ahead < rear + 0.12 * (front - rear), "the folds reach {ahead}");
-        let body = piera_body();
-        let thick = m.pos.iter().map(|p| p[1] - body.top_pt(rear - 0.02, p[2]).y).fold(0.0f32, f32::max);
-        assert!((0.06..0.08).contains(&thick), "folds {thick} m thick");
-        let wide = m.pos.iter().map(|p| p[2].abs()).fold(0.0f32, f32::max);
-        assert!((wide - body.ring(rear)[PIERA_ROOF_EDGES.0].z).abs() < 0.002, "folds {wide} m to a side");
-        assert_eq!(her_cloth().opening, PIERA_ROOF_OPENING);
-        assert_eq!(her_cloth().front(0.0), front);
-        assert_eq!(her_cloth().front(1.0), rear);
-        assert_eq!(her_cloth().stations(front), [0.34, 0.2, 0.03, -0.14, -0.3, -0.42]);
-        assert_eq!(her_cloth().stations(rear), [rear]);
     }
 
     /// The parked city cars know nothing of the roof that opens (their meshes are held to
@@ -2243,8 +2230,8 @@ fn piera(
 /// rounded front with the V sweep, split windscreen, round lamps, a row of side windows,
 /// white upper / coloured lower, louvred intakes on the rear quarters, engine lid at the
 /// back.
-fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
-    let sp = spec(VehicleKind::Berta);
+fn bus(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::Bus);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let ra = 0.39;
     let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, ct: f32| Sec {
@@ -2315,7 +2302,7 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
-    wheels_and_wells(b, VehicleKind::Berta, paint, ra, 0.22, wheels);
+    wheels_and_wells(b, VehicleKind::Bus, paint, ra, 0.22, wheels);
 
     // The V: white above a V from the front corners (at the two-tone line) down to the
     // middle of the front panel.
@@ -2466,9 +2453,9 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
     }
 }
 
-// ---- The driven bus --------------------------------------------------------------------
+// ---- The driven minibus --------------------------------------------------------------------
 //
-// The bus a player drives is drawn from its model file; this is the body it has
+// The minibus a player drives is drawn from its model file; this is the body it has
 // in code, for the tests alone: the hash of its mesh is recorded, and the physics' skin points
 // were measured on it. It goes with the other builders and their hashes (stage 4 of the cars
 // from files).
@@ -2479,61 +2466,61 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 // the cab doors' and the side doors' shut lines, mirrors, wipers, and what shows under it: the
 // floor, the engine and its silencer behind the rear axle.
 
-/// The driven bus's sills' underside over the model's ground [m]: 0.300 m over the road
+/// The driven minibus's sills' underside over the model's ground [m]: 0.300 m over the road
 /// on the physics' wheels, which stand 14 mm lower than the model's (the tyres'
 /// deflection under the car). Basis: the physics' sill contact points
-/// (`assets/cars/bus/car.ron`: its sill nodes at 0.300 m, an estimate there); the parked
+/// (`assets/cars/berta/car.ron`: its sill nodes at 0.300 m, an estimate there); the parked
 /// van's sills are drawn at 0.24 m.
-const BUS_SILL: f32 = 0.314;
-/// The bus's wheel arch radius [m] (the parked van's).
-const BUS_ARCH: f32 = 0.39;
+const BERTA_SILL: f32 = 0.314;
+/// The minibus's wheel arch radius [m] (the parked van's).
+const BERTA_ARCH: f32 = 0.39;
 /// The side windows along the length (front edge, back edge) [m]: the cab door's, the two
 /// side doors' (the right side's; the left side has the same panes in a plain panel), the
 /// last one. The parked van's.
-const BUS_WINDOWS: [(f32, f32); 4] = [(1.82, 1.00), (0.80, 0.02), (-0.10, -0.80), (-0.90, -1.32)];
+const BERTA_WINDOWS: [(f32, f32); 4] = [(1.82, 1.00), (0.80, 0.02), (-0.10, -0.80), (-0.90, -1.32)];
 /// The screen's foot and top, the rear window's top and foot, along the length [m].
-const BUS_SCREEN: (f32, f32) = (2.0, 1.87);
-const BUS_REAR_WINDOW: (f32, f32) = (-1.99, -2.04);
+const BERTA_SCREEN: (f32, f32) = (2.0, 1.87);
+const BERTA_REAR_WINDOW: (f32, f32) = (-1.99, -2.04);
 /// The side panes' lower and upper edges, and the height of the two-tone line [m].
-const BUS_PANE: (f32, f32) = (1.20, 1.70);
-const BUS_SPLIT: f32 = 1.02;
+const BERTA_PANE: (f32, f32) = (1.20, 1.70);
+const BERTA_SPLIT: f32 = 1.02;
 /// The window sills' height (the shell's belt) [m].
-const BUS_BELT: f32 = 1.15;
+const BERTA_BELT: f32 = 1.15;
 /// The front panel: where its outline stands along the length, how far its middle
 /// stands out ahead of that (a rounded panel, an estimate by eye: no drawing was
 /// measured), and the height of the V's tip [m].
-const BUS_NOSE: f32 = 2.09;
-const BUS_NOSE_BULGE: f32 = 0.045;
-const BUS_V_TIP: f32 = 0.58;
+const BERTA_NOSE: f32 = 2.09;
+const BERTA_NOSE_BULGE: f32 = 0.045;
+const BERTA_V_TIP: f32 = 0.58;
 /// The rear window's half width [m] (the shell's top band there is wider).
-const BUS_REAR_PANE: f32 = 0.50;
+const BERTA_REAR_PANE: f32 = 0.50;
 /// The split screen's centre pillar's half width [m].
-const BUS_SCREEN_PILLAR: f32 = 0.028;
-/// The panes' rubber surrounds on the driven bus.
-const BUS_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
+const BERTA_SCREEN_PILLAR: f32 = 0.028;
+/// The panes' rubber surrounds on the driven minibus.
+const BERTA_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
 /// The bumpers' paint (the parked van's).
-const BUS_BUMPER: [f32; 4] = [0.78, 0.79, 0.80, 1.0];
+const BERTA_BUMPER: [f32; 4] = [0.78, 0.79, 0.80, 1.0];
 
-/// The driven bus's glass: clear in the model (`PIERA_CLEAR_GLASS`) with a faint grey-green
+/// The driven minibus's glass: clear in the model (`PIERA_CLEAR_GLASS`) with a faint grey-green
 /// tint in the material, about a fifth opaque (an estimate by eye, a little clearer than
 /// the saloon's: plain flat panes of the early 1960s), so the cabin, the benches and the
 /// far windows show through.
-pub const BUS_GLASS_TINT: GlassTint = GlassTint {
+pub const BERTA_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.62),
     see_through: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.15),
 };
 
-/// The driven bus's shell: the parked van's sections with the sills at `BUS_SILL`, the
+/// The driven minibus's shell: the parked van's sections with the sills at `BERTA_SILL`, the
 /// valances under the bumpers at the physics' panel feet (0.40 m), and a front that
 /// rounds in more gently to the front panel's outline.
-fn bus_shell() -> Body {
-    let sp = spec(VehicleKind::Berta);
+fn berta_shell() -> Body {
+    let sp = spec(VehicleKind::Bus);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, ct: f32| Sec {
         x,
         yb,
-        ysplit: BUS_SPLIT,
-        ybelt: BUS_BELT,
+        ysplit: BERTA_SPLIT,
+        ybelt: BERTA_BELT,
         ytop,
         hwb: hw - 0.03,
         hw,
@@ -2546,19 +2533,19 @@ fn bus_shell() -> Body {
     };
     Body {
         keys: vec![
-            k(BUS_NOSE, 0.40, 1.15, 0.70, 0.66, 0.05),
+            k(BERTA_NOSE, 0.40, 1.15, 0.70, 0.66, 0.05),
             k(2.060, 0.37, 1.20, 0.80, 0.75, 0.06),
-            k(BUS_SCREEN.0, 0.34, 1.23, 0.84, 0.79, 0.06),
-            k(BUS_SCREEN.1, BUS_SILL, 1.79, 0.848, 0.79, 0.11),
-            k(1.760, BUS_SILL, 1.915, 0.848, 0.79, 0.14),
-            k(1.600, BUS_SILL, 1.93, 0.848, 0.79, 0.14),
-            k(-1.700, BUS_SILL, 1.93, 0.848, 0.79, 0.14),
-            k(-1.880, BUS_SILL, 1.88, 0.848, 0.79, 0.14),
-            k(BUS_REAR_WINDOW.0, 0.34, 1.70, 0.848, 0.79, 0.12),
-            k(BUS_REAR_WINDOW.1, 0.37, 1.30, 0.83, 0.78, 0.06),
+            k(BERTA_SCREEN.0, 0.34, 1.23, 0.84, 0.79, 0.06),
+            k(BERTA_SCREEN.1, BERTA_SILL, 1.79, 0.848, 0.79, 0.11),
+            k(1.760, BERTA_SILL, 1.915, 0.848, 0.79, 0.14),
+            k(1.600, BERTA_SILL, 1.93, 0.848, 0.79, 0.14),
+            k(-1.700, BERTA_SILL, 1.93, 0.848, 0.79, 0.14),
+            k(-1.880, BERTA_SILL, 1.88, 0.848, 0.79, 0.14),
+            k(BERTA_REAR_WINDOW.0, 0.34, 1.70, 0.848, 0.79, 0.12),
+            k(BERTA_REAR_WINDOW.1, 0.37, 1.30, 0.83, 0.78, 0.06),
             k(-2.100, 0.40, 1.18, 0.74, 0.70, 0.05),
         ],
-        arches: vec![(xf, BUS_ARCH, rw), (xr, BUS_ARCH, rw)],
+        arches: vec![(xf, BERTA_ARCH, rw), (xr, BERTA_ARCH, rw)],
     }
 }
 
@@ -2590,10 +2577,10 @@ fn ring_span(r: &[Vec3; RING], z: f32) -> (f32, f32) {
     (lo, hi.max(lo))
 }
 
-/// The bus's front panel: a point of it at height `y` and lateral `z`, on the rounded
-/// surface that stands out from the front section's outline (`BUS_NOSE_BULGE` in the
+/// The minibus's front panel: a point of it at height `y` and lateral `z`, on the rounded
+/// surface that stands out from the front section's outline (`BERTA_NOSE_BULGE` in the
 /// middle, nothing at the outline).
-fn bus_nose_pt(front: &[Vec3; RING], y: f32, z: f32) -> Vec3 {
+fn berta_nose_pt(front: &[Vec3; RING], y: f32, z: f32) -> Vec3 {
     let (lo, hi) = ring_span(front, z);
     let y = y.clamp(lo, hi);
     let t = if hi - lo > 1e-4 {
@@ -2602,42 +2589,42 @@ fn bus_nose_pt(front: &[Vec3; RING], y: f32, z: f32) -> Vec3 {
         0.0
     };
     let across = 1.0 - (z / front[2].z).powi(2);
-    let x = BUS_NOSE + BUS_NOSE_BULGE * across.max(0.0) * (1.0 - (2.0 * t - 1.0).powi(2));
+    let x = BERTA_NOSE + BERTA_NOSE_BULGE * across.max(0.0) * (1.0 - (2.0 * t - 1.0).powi(2));
     Vec3::new(x, y, z)
 }
 
 /// The V's height on the front panel at lateral `z` [m]: from its tip on the centre line
 /// up to the two-tone line at the panel's corners.
-fn bus_v(front: &[Vec3; RING], z: f32) -> f32 {
+fn berta_v(front: &[Vec3; RING], z: f32) -> f32 {
     let u = (z.abs() / front[2].z).min(1.0);
-    BUS_V_TIP + (BUS_SPLIT - BUS_V_TIP) * u.powf(0.85)
+    BERTA_V_TIP + (BERTA_SPLIT - BERTA_V_TIP) * u.powf(0.85)
 }
 
-/// The driven bus's body (`build_driven_bus`).
-fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
-    let sp = spec(VehicleKind::Berta);
+/// The driven minibus's body (`build_driven_berta`).
+fn berta_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::Bus);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = BUS_ARCH;
-    let body = bus_shell();
+    let ra = BERTA_ARCH;
+    let body = berta_shell();
     let under = shade(paint, 0.55);
     let fill = move |band: Band, x: f32, _y: f32| match band {
-        Band::Green if in_any(x, &BUS_WINDOWS) => Fill::Glass,
-        Band::Top if in_any(x, &[BUS_SCREEN, BUS_REAR_WINDOW]) => Fill::Glass,
+        Band::Green if in_any(x, &BERTA_WINDOWS) => Fill::Glass,
+        Band::Top if in_any(x, &[BERTA_SCREEN, BERTA_REAR_WINDOW]) => Fill::Glass,
         Band::Lower => Fill::Paint(paint),
         Band::Under => Fill::Paint(under),
         Band::Bottom => Fill::Skip,
         _ => Fill::Paint(WHITE),
     };
-    let stations: Vec<f32> = BUS_WINDOWS.iter().flat_map(|w| [w.0, w.1]).collect();
+    let stations: Vec<f32> = BERTA_WINDOWS.iter().flat_map(|w| [w.0, w.1]).collect();
     let n0 = vm.body.pos.len();
     body.loft(vm, &stations, &fill, Fill::Skip, Fill::Paint(paint));
     let n1 = vm.body.pos.len();
     smooth_panels(&mut vm.body, &body, n0..n1, 38.0, [xf, xr], ra);
-    bus_underside(vm, &body, xf, xr, rw, ra);
+    berta_underside(vm, &body, xf, xr, rw, ra);
     let b = &mut vm.body;
 
     // ---- The front panel: rounded, the paint below the V and white above it. ----------
-    let front = ring(&body.at(BUS_NOSE));
+    let front = ring(&body.at(BERTA_NOSE));
     // (Columns at the outline's own corners and two between; in each, the outline's
     // foot, the V and the outline's top: the panel stands out most along the V.)
     let mut zs: Vec<f32> = [0.0f32, 0.30]
@@ -2648,8 +2635,8 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     zs.dedup_by(|a, b| (*a - *b).abs() < 0.02);
     let column = |z: f32| -> [Vec3; 3] {
         let (lo, hi) = ring_span(&front, z);
-        let v = bus_v(&front, z).clamp(lo, hi);
-        [lo, v, hi].map(|y| bus_nose_pt(&front, y, z))
+        let v = berta_v(&front, z).clamp(lo, hi);
+        [lo, v, hi].map(|y| berta_nose_pt(&front, y, z))
     };
     let c0 = b.pos.len();
     let inside = Vec3::new(1.0, 0.8, 0.0);
@@ -2665,7 +2652,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     let c1 = b.pos.len();
     smooth_normals_grouped(b, c0..c1, 50.0, &|p| {
         // (The paint and the white apart, so the V stays a crisp line.)
-        let v = p.iter().map(|q| q.y - bus_v(&front, q.z)).sum::<f32>();
+        let v = p.iter().map(|q| q.y - berta_v(&front, q.z)).sum::<f32>();
         Some(u8::from(v > 0.0))
     });
     // The V's pressed edge.
@@ -2673,17 +2660,17 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     for s in [-1.0f32, 1.0] {
         let pts: Vec<Vec3> = zs
             .iter()
-            .map(|&z| bus_nose_pt(&front, bus_v(&front, z), s * z))
+            .map(|&z| berta_nose_pt(&front, berta_v(&front, z), s * z))
             .collect();
         line_lifted(b, &pts, Vec3::X, 0.012, 0.003);
     }
     // Round headlamps in bright rims under the V's arms, amber indicators over them; a
     // blank plate on the bumper.
     for s in [-1.0f32, 1.0] {
-        let p = bus_nose_pt(&front, 0.83, s * 0.56);
+        let p = berta_nose_pt(&front, 0.83, s * 0.56);
         // (Set a little into the panel, so that the bumper stays the foremost part.)
         lamp(b, p - Vec3::X * 0.012, Vec3::X, 0.08, LAMP, true, 8);
-        let p = bus_nose_pt(&front, 1.085, s * 0.60);
+        let p = berta_nose_pt(&front, 1.085, s * 0.60);
         lamp_rimmed(
             b,
             p - Vec3::X * 0.02,
@@ -2697,11 +2684,11 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
     // ---- The side windows: each pane in its frame (the sill below, the rail above, the
     // corners filled) and its rubber surround; the cab doors' quarter lights. -----------
-    let (py0, py1) = BUS_PANE;
+    let (py0, py1) = BERTA_PANE;
     let c = 0.055;
     for s in [-1.0f32, 1.0] {
         let out = Vec3::Z * s;
-        for (i, &(x0, x1)) in BUS_WINDOWS.iter().enumerate() {
+        for (i, &(x0, x1)) in BERTA_WINDOWS.iter().enumerate() {
             let top = |x: f32| {
                 let r = ring(&body.at(x));
                 Vec3::new(x, r[BELT + 1].y, r[BELT + 1].z * s)
@@ -2712,8 +2699,8 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
             b.colour = WHITE;
             let o = Some(Vec3::new(0.5 * (x0 + x1), 1.4, 0.0));
             b.quad(
-                at(x0, BUS_BELT),
-                at(x1, BUS_BELT),
+                at(x0, BERTA_BELT),
+                at(x1, BERTA_BELT),
                 at(x1, py0),
                 at(x0, py0),
                 o,
@@ -2726,7 +2713,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
                 o,
             );
             // (The rubber: a strip round the pane, filled in at the corners.)
-            b.colour = BUS_RUBBER;
+            b.colour = BERTA_RUBBER;
             for (x, dx) in [(x0, -c), (x1, c)] {
                 for (y, dy) in [(py0, c), (py1, -c)] {
                     b.tri(at(x, y), at(x + dx, y), at(x, y + dy), o);
@@ -2752,18 +2739,18 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
     // ---- The split screen: the centre pillar, the panes' rubber, the wipers; the roof's
     // front edge standing out over it. ---------------------------------------------------
-    let (sx0, sx1) = BUS_SCREEN;
+    let (sx0, sx1) = BERTA_SCREEN;
     let (foot, head) = (ring(&body.at(sx0)), ring(&body.at(sx1)));
     let n = (head[CROWN] - foot[CROWN]).cross(Vec3::Z).normalize();
     let n = if n.x < 0.0 { -n } else { n };
     b.colour = WHITE;
-    let hp = BUS_SCREEN_PILLAR;
+    let hp = BERTA_SCREEN_PILLAR;
     b.cuboid(
         0.5 * (foot[CROWN] + head[CROWN]) + n * 0.004,
         Vec3::new(0.5 * (head[CROWN] - foot[CROWN]).length() + 0.01, 0.012, hp),
         Quat::from_rotation_arc(Vec3::X, (head[CROWN] - foot[CROWN]).normalize()),
     );
-    b.colour = BUS_RUBBER;
+    b.colour = BERTA_RUBBER;
     for s in [-1.0f32, 1.0] {
         let (f, h) = (foot[CROWN - 1], head[CROWN - 1]);
         let (f, h) = (Vec3::new(f.x, f.y, f.z * s), Vec3::new(h.x, h.y, h.z * s));
@@ -2822,12 +2809,12 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
         if s > 0.0 {
             cuts.extend([
                 (0.86, 0.70),
-                (-0.04, BUS_SILL + 0.03),
-                (-0.85, BUS_SILL + 0.03),
+                (-0.04, BERTA_SILL + 0.03),
+                (-0.85, BERTA_SILL + 0.03),
             ]);
         }
         for (x, y0) in cuts {
-            let pts: Vec<Vec3> = [y0, BUS_SPLIT, BUS_BELT, roof_y(x)]
+            let pts: Vec<Vec3> = [y0, BERTA_SPLIT, BERTA_BELT, roof_y(x)]
                 .iter()
                 .map(|&y| body.side_pt(x, y, s))
                 .collect();
@@ -2836,7 +2823,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
         // (The cab door's lower edge ahead of the arch, the side doors' along the sill.)
         let mut sills = vec![(1.865f32, 1.55f32, 0.44f32)];
         if s > 0.0 {
-            sills.push((0.72, -0.85, BUS_SILL + 0.04));
+            sills.push((0.72, -0.85, BERTA_SILL + 0.04));
         }
         for (x0, x1, y) in sills {
             line(
@@ -2898,7 +2885,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     let mut upper: Vec<Vec3> = (2..RING - 2).map(|i| back[i]).collect();
     upper.dedup();
     patch(b, &upper, -Vec3::X, 0.003);
-    let (rx0, rx1) = BUS_REAR_WINDOW;
+    let (rx0, rx1) = BERTA_REAR_WINDOW;
     let rn = (body.top_pt(rx0, 0.0) - body.top_pt(rx1, 0.0))
         .cross(Vec3::Z)
         .normalize();
@@ -2908,7 +2895,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
             let r = ring(&body.at(x));
             Vec3::new(x, r[CROWN - 1].y, r[CROWN - 1].z * s)
         };
-        let pane = |x: f32| body.top_pt(x, s * BUS_REAR_PANE);
+        let pane = |x: f32| body.top_pt(x, s * BERTA_REAR_PANE);
         b.colour = WHITE;
         b.quad(
             pane(rx0) + rn * 0.002,
@@ -2918,7 +2905,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
             Some(Vec3::new(-1.0, 1.4, 0.0)),
         );
     }
-    b.colour = BUS_RUBBER;
+    b.colour = BERTA_RUBBER;
     let pane: Vec<Vec3> = [
         (rx0, 1.0f32),
         (rx1, 1.0),
@@ -2927,7 +2914,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
         (rx0, 1.0),
     ]
     .iter()
-    .map(|&(x, s)| body.top_pt(x, s * BUS_REAR_PANE))
+    .map(|&(x, s)| body.top_pt(x, s * BERTA_REAR_PANE))
     .collect();
     line(b, &pane, rn, 0.016);
     b.colour = shade(paint, 0.6);
@@ -2996,7 +2983,7 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
                 Vec3::new(xc, 0.44, 0.82),
             ],
             h,
-            BUS_BUMPER,
+            BERTA_BUMPER,
         );
         // (Their ends closed.)
         for s in [-1.0f32, 1.0] {
@@ -3021,25 +3008,25 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     );
 }
 
-/// The top of the bus's engine and gearbox as drawn under the tail, over the model's
+/// The top of the minibus's engine and gearbox as drawn under the tail, over the model's
 /// ground [m]: the rear well's dark box and the deck in the cabin begin above it.
-const BUS_ENGINE_TOP: f32 = 0.60;
+const BERTA_ENGINE_TOP: f32 = 0.60;
 
-/// Under the driven bus: the dark wells between the wheels (the rear one above the swing
+/// Under the driven minibus: the dark wells between the wheels (the rear one above the swing
 /// axles' travel; open at the top, under the cabin's floor), the floor from the front
 /// panel's foot to the rear axle, and behind the
 /// axle what hangs under the tail: the gearbox between the wheels and the flat engine
 /// behind it, their undersides where the physics has its contact points for them (0.34
-/// and 0.25 m over the road: `assets/cars/bus/car.ron`), the silencer across under the
+/// and 0.25 m over the road: `assets/cars/berta/car.ron`), the silencer across under the
 /// rear panel and its tailpipe on the right.
-fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
-    let sp = spec(VehicleKind::Berta);
+fn berta_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
+    let sp = spec(VehicleKind::Bus);
     let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.02;
     let b = &mut vm.body;
     // (The dark box between each pair of wheels without its top: the cabin's floor is
     // lower than the arches' tops, and the box's top would stand in the cabin.)
     b.colour = DARK;
-    for (xa, y0) in [(xf, BUS_SILL + 0.01), (xr, BUS_ENGINE_TOP)] {
+    for (xa, y0) in [(xf, BERTA_SILL + 0.01), (xr, BERTA_ENGINE_TOP)] {
         let (x0, x1, y1) = (xa - 0.95 * ra, xa + 0.95 * ra, rw + ra - 0.01);
         let mid = Vec3::new(xa, 0.5 * (y0 + y1), 0.0);
         let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
@@ -3070,7 +3057,7 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
         }
     }
     let below = Vec3::new(0.0, 5.0, 0.0);
-    let y = BUS_SILL + 0.006;
+    let y = BERTA_SILL + 0.006;
     // The panel under the cab, the floor between the arches, the bay's roof behind.
     b.quad(
         Vec3::new(2.06, 0.385, -0.70),
@@ -3081,7 +3068,7 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
     );
     for (x0, x1, y) in [
         (xf - 0.95 * ra, xr + 0.95 * ra, y),
-        (xr - 0.95 * ra, -2.05, BUS_ENGINE_TOP),
+        (xr - 0.95 * ra, -2.05, BERTA_ENGINE_TOP),
     ] {
         b.quad(
             Vec3::new(x0, y, -0.80),
@@ -3120,16 +3107,16 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
         b.quad(
             Vec3::new(xr - 0.95 * ra, y, s * hz),
             Vec3::new(xr + 0.95 * ra, y, s * hz),
-            Vec3::new(xr + 0.95 * ra, BUS_ENGINE_TOP, s * hz),
-            Vec3::new(xr - 0.95 * ra, BUS_ENGINE_TOP, s * hz),
+            Vec3::new(xr + 0.95 * ra, BERTA_ENGINE_TOP, s * hz),
+            Vec3::new(xr - 0.95 * ra, BERTA_ENGINE_TOP, s * hz),
             Some(Vec3::new(xr, 0.45, 0.0)),
         );
         for x in [xr + 0.95 * ra, xr - 0.95 * ra] {
             b.quad(
                 Vec3::new(x, y, s * 0.32),
                 Vec3::new(x, y, s * hz),
-                Vec3::new(x, BUS_ENGINE_TOP, s * hz),
-                Vec3::new(x, BUS_ENGINE_TOP, s * 0.32),
+                Vec3::new(x, BERTA_ENGINE_TOP, s * hz),
+                Vec3::new(x, BERTA_ENGINE_TOP, s * 0.32),
                 Some(Vec3::new(xr, 0.4, 0.0)),
             );
         }
@@ -3159,14 +3146,14 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
     );
 }
 
-/// The driven bus: the parked van's shape as a body of its own on the
+/// The driven minibus: the parked van's shape as a body of its own on the
 /// physics' wheels, with clear glass all round (see the notes above). The parked vans are
 /// untouched.
-pub fn build_driven_bus(colour: usize) -> VehicleMesh {
+pub fn build_driven_berta(colour: usize) -> VehicleMesh {
     let mut vm = new_mesh();
     vm.glass.colour = PIERA_CLEAR_GLASS;
-    vm.tint = BUS_GLASS_TINT;
-    bus_body(&mut vm, PALETTE[colour % PALETTE.len()].1);
+    vm.tint = BERTA_GLASS_TINT;
+    berta_body(&mut vm, PALETTE[colour % PALETTE.len()].1);
     vm
 }
 
@@ -3182,7 +3169,7 @@ const TAILGATE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
 fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
     match kind {
         VehicleKind::Piera => (0.15, [0.90, 0.88, 0.80, 1.0]),
-        VehicleKind::Berta => (0.19, shade(paint, 0.85)),
+        VehicleKind::Bus => (0.19, shade(paint, 0.85)),
         VehicleKind::Paciosa => (0.17, shade(paint, 0.85)),
         VehicleKind::Codamozza => (0.165, [0.80, 0.80, 0.78, 1.0]),
         VehicleKind::Lepre => (0.17, [0.82, 0.82, 0.80, 1.0]),
@@ -5692,7 +5679,7 @@ mod tests {
 
     #[test]
     fn show_spec_parses() {
-        assert_eq!(parse_show("berta").unwrap(), (VehicleKind::Berta, 0));
+        assert_eq!(parse_show("bus").unwrap(), (VehicleKind::Bus, 0));
         assert_eq!(parse_show("piera,2").unwrap(), (VehicleKind::Piera, 2));
         assert_eq!(
             parse_show("piera,mint").unwrap(),
@@ -5718,8 +5705,8 @@ mod tests {
             parse_show("peperina,sea_blue").unwrap(),
             (VehicleKind::Peperina, 5)
         );
-        assert!(parse_show("bus").is_err());
-        assert!(parse_show("berta,plaid").is_err());
+        assert!(parse_show("berta").is_err());
+        assert!(parse_show("bus,plaid").is_err());
     }
 
     /// Every kind's four tyres touch the ground under the contacts `axles` gives, and the
@@ -5751,7 +5738,7 @@ mod tests {
             }
             let want = match kind {
                 VehicleKind::Piera => 1.84,
-                VehicleKind::Berta => 2.40,
+                VehicleKind::Bus => 2.40,
                 VehicleKind::Paciosa => 2.58,
                 VehicleKind::Codamozza => 2.16,
                 VehicleKind::Lepre => 2.45,
@@ -5780,7 +5767,7 @@ mod tests {
     fn spec(kind: VehicleKind) -> (f32, [f32; 2], f32, f32, [f32; 2], f32) {
         match kind {
             VehicleKind::Piera => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
-            VehicleKind::Berta => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
+            VehicleKind::Bus => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
             VehicleKind::Paciosa => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
             VehicleKind::Codamozza => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
             VehicleKind::Lepre => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
@@ -6383,12 +6370,12 @@ mod tests {
         }
     }
 
-    /// The parked van is the shape it was before the bus became a car to drive: every
+    /// The parked van is the shape it was before the minibus became a car to drive: every
     /// colour's mesh (positions, normals, colours, body then glass) hashes as it did
     /// then, bit for bit (FNV-1a, recorded from the code before the driven body was
     /// added).
     #[test]
-    fn berta_prop_is_unchanged() {
+    fn bus_prop_is_unchanged() {
         let was: [(usize, u64); 16] = [
             (1477, 0xc86bb91ff86ddb25),
             (1477, 0x80b98bdcbefb8c8d),
@@ -6408,7 +6395,7 @@ mod tests {
             (1477, 0xd6ad4495a67a66fd),
         ];
         for (colour, (triangles, hash)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Berta, colour);
+            let vm = build(VehicleKind::Bus, colour);
             assert_eq!(
                 (vm.triangles(), fnv_of(&[&vm.body, &vm.glass])),
                 (triangles, hash),
@@ -6432,7 +6419,7 @@ mod tests {
         h
     }
 
-    /// The driven bus: the parked van's size (between the same bumpers, under the same
+    /// The driven minibus: the parked van's size (between the same bumpers, under the same
     /// roof, as wide over the panels), without wheels (they are parts of their own, as on
     /// every driven body) and with no part tied to an axle; clear glass in every pane,
     /// both sides, the screen's two panes and the rear window; within the triangle
@@ -6440,7 +6427,7 @@ mod tests {
     /// than the physics' contact point there; each paint's mesh as recorded (FNV-1a,
     /// body then glass), so a change to it is a change made on purpose.
     #[test]
-    fn driven_bus_body() {
+    fn driven_berta_body() {
         let was: [(usize, u64); CLASSIC_COLOURS] = [
             (1666, 0x9cf3ff35b7e8d330),
             (1666, 0x1c06439e09263e0f),
@@ -6457,14 +6444,14 @@ mod tests {
         };
         let mut mismatch = false;
         for (colour, recorded) in was.into_iter().enumerate() {
-            let vm = build_driven_bus(colour);
-            let prop = build(VehicleKind::Berta, colour);
+            let vm = build_driven_berta(colour);
+            let prop = build(VehicleKind::Bus, colour);
             assert!(
                 !vm.wheels && vm.axle.is_none() && vm.tied.is_empty() && vm.hidden_links.is_empty()
             );
-            assert!(vm.tint == BUS_GLASS_TINT && vm.glass.colour == PIERA_CLEAR_GLASS);
+            assert!(vm.tint == BERTA_GLASS_TINT && vm.glass.colour == PIERA_CLEAR_GLASS);
             let now = (vm.triangles(), fnv_of(&[&vm.body, &vm.glass]));
-            println!("driven bus colour {colour}: ({}, {:#018x}) (parked, with its wheels: {} triangles)", now.0, now.1, prop.triangles());
+            println!("driven minibus colour {colour}: ({}, {:#018x}) (parked, with its wheels: {} triangles)", now.0, now.1, prop.triangles());
             assert!(now.0 <= 1700, "{}", now.0);
             mismatch |= now != recorded;
             let all = |_: &[f32; 3]| true;
@@ -6485,13 +6472,13 @@ mod tests {
             );
             // The sills, and the lowest point: the engine under the tail.
             let sill = ext(&vm.body, 1, &|p| p[0].abs() < 0.6 && p[2].abs() > 0.5).0;
-            assert!((sill - BUS_SILL).abs() < 1e-4, "{sill}");
-            let low = vm.body.pos.iter().filter(|p| p[1] < BUS_SILL - 0.02).fold(
+            assert!((sill - BERTA_SILL).abs() < 1e-4, "{sill}");
+            let low = vm.body.pos.iter().filter(|p| p[1] < BERTA_SILL - 0.02).fold(
                 (f32::MAX, 0.0f32),
                 |a, p| if p[1] < a.0 { (p[1], p[0]) } else { a },
             );
             assert!(
-                low.1 < super::spec(VehicleKind::Berta).axle_x()[1] && (low.0 - 0.264).abs() < 1e-3,
+                low.1 < super::spec(VehicleKind::Bus).axle_x()[1] && (low.0 - 0.264).abs() < 1e-3,
                 "{low:?}"
             );
             // Glass in every pane.
@@ -6501,16 +6488,16 @@ mod tests {
                         .iter()
                         .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
                     t.iter()
-                        .all(|p| p[2] * side > 0.6 && p[1] > BUS_BELT - 0.01)
+                        .all(|p| p[2] * side > 0.6 && p[1] > BERTA_BELT - 0.01)
                         && lo <= x
                         && x <= hi
                 })
             };
             for side in [-1.0, 1.0] {
-                for (a, b) in BUS_WINDOWS {
+                for (a, b) in BERTA_WINDOWS {
                     assert!(glazed(0.5 * (a + b), side), "{a} {b} {side}");
                 }
-                for w in BUS_WINDOWS.windows(2) {
+                for w in BERTA_WINDOWS.windows(2) {
                     assert!(!glazed(0.5 * (w[0].1 + w[1].0), side));
                 }
             }
@@ -6524,8 +6511,8 @@ mod tests {
                     .count()
             };
             assert!(
-                top_glass(BUS_SCREEN.0, BUS_SCREEN.1) > 0
-                    && top_glass(BUS_REAR_WINDOW.0, BUS_REAR_WINDOW.1) > 0
+                top_glass(BERTA_SCREEN.0, BERTA_SCREEN.1) > 0
+                    && top_glass(BERTA_REAR_WINDOW.0, BERTA_REAR_WINDOW.1) > 0
             );
             // Two-tone: the paint below, white above.
             let paint = PALETTE[colour].1;
@@ -6538,14 +6525,14 @@ mod tests {
                     .any(|(p, k)| *k == c && p[0] > -2.05 && p[1] > lo && p[1] < hi)
             };
             assert!(
-                has(paint, 0.4, BUS_SPLIT + 0.01)
-                    && has(WHITE, BUS_SPLIT, 2.0)
-                    && !has(paint, BUS_SPLIT + 0.02, 2.0)
+                has(paint, 0.4, BERTA_SPLIT + 0.01)
+                    && has(WHITE, BERTA_SPLIT, 2.0)
+                    && !has(paint, BERTA_SPLIT + 0.02, 2.0)
             );
         }
         assert!(
             !mismatch,
-            "the driven bus is not the mesh recorded: see the lines printed"
+            "the driven minibus is not the mesh recorded: see the lines printed"
         );
     }
 
@@ -6739,11 +6726,12 @@ mod tests {
     fn collider_covers_the_footprint() {
         for kind in VehicleKind::ALL {
             let d = kind.dims();
-            let Shape::Segment { a, b, r, .. } = obstacle(kind, [10.0, -5.0], 0.0).shape else {
+            let Shape::Turned { c, half, turn } = obstacle(kind, [10.0, -5.0], 0.3).shape else {
                 panic!()
             };
-            assert!(((b[0] - a[0]) + 2.0 * r - d.x as f64).abs() < 1e-6);
-            assert!((2.0 * r - d.z as f64).abs() < 1e-6);
+            assert!((2.0 * half[0] - d.x as f64).abs() < 1e-6);
+            assert!((2.0 * half[1] - d.z as f64).abs() < 1e-6);
+            assert_eq!((c, turn), ([10.0, -5.0], 0.3));
         }
     }
 }

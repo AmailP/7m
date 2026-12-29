@@ -242,17 +242,17 @@ flowchart TB
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
-        contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
+        contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
+        changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["car_files · cars: the folders found<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (two faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
-        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>cloth_roof (a cloth that slides<br/>and the daylight through it)<br/>parking"]
+        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
@@ -437,7 +437,7 @@ Points that hold the design together:
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
   game does not read the folder: `models/build.sh` puts what it reads into the cars' folders in `assets/cars/`,
-  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the bus, with the
+  the whole file of la Scheggia, il Camoscio, la Peperina, la Paciosa and the minibus, with the
   driver's markers in it, and for la Piera, la Codamozza and la Lepre the file a last script
   of the car's writes for the reader. The same script builds tree sources in `models/trees/`
   into tracked GLBs under `assets/overrides/ours/models/`, which is no part of `model_files`' library: they
@@ -506,9 +506,9 @@ Points that hold the design together:
   `camera_forward`; the spawn leaves it on the car's root (`car_view::DriversEye`), where
   `camera` finds it. The HUD's dials take their tops from the same scales (`CarKind::dials`).
   Code draws the links, the frame and the contact shadow from the physics, the links as the
-  file's `m7_links` says where they are not all alike, and a cloth roof with the daylight through
-  it (`cloth_roof`) from the figures of `m7_cloth`, for a file that has a cabin under a closed roof
-  and one under an open roof.
+  file's `m7_links` says where they are not all alike. A roof that opens is the file's
+  (`opening_roof`): each part says when it is there, the cloth's shapes from closed to folded are
+  the node's shape keys, and the one cabin gets the daylight through the opening the file states.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
   outline from the car's file as it is read (the body's box, the height that it is cut in two at
   where a cabin stands on it, a box for each wheel corner, the front lower edge; the marks
@@ -602,11 +602,11 @@ Points that hold the design together:
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
   contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as
   drawn: the one thing a view writes into the simulation), the cones come to rest (by the
-  tick). A change is named by its place: a rail by its two ends and heights, a cone by its
-  spot, a mark by its number, never by an obstacle's number, which depends on the order the
+  tick), the parked cars that were pushed (by `pushed`, as they move). A change is named by its place: a rail by its two ends and heights, a cone by its
+  spot, a parked car by where it was parked, a mark by its number, never by an obstacle's number, which depends on the order the
   ground was read in. A reader keeps the count it has read up to and asks for what is new. What
   a thing was before is kept as long as the replay reaches back, and a view asks for the moment
-  it shows (`At::shown`), so a replay shows rails, marks and cones as they were. The list is
+  it shows (`At::shown`), so a replay shows rails, marks, cones and parked cars as they were. The list is
   cleared with the scene. The contact reads bends from it by name.
 - **One rail, bent and drawn.** A guard rail's bend is the world's, for any number of cars
   (in the list of changes, above): per piece of rail, how far each node (every 0.5 m) is
@@ -619,6 +619,15 @@ Points that hold the design together:
   once whatever details the views draw the place in, and the bricks never change. The world
   scene's chunks have the same mesh (`rails_view::Ground`), its pieces read from the rail
   lines of the world tile in memory, the ones its obstacles are made of.
+- **A parked car is an obstacle that can be pushed.** It is one of the layout's obstacles, like a
+  wall. When a car touches it, `Sim::pushed` (`pushed.rs`) finds which vehicle it is and makes it
+  a body (`m7_physics::standing`: it slides and turns on its tyres, with the figures of its
+  car file). Its obstacle keeps its number and moves with it (`Layout::moved`). One contact code
+  serves both: `contact::resolve_among` takes a body's outline and speed, a driven car's or a parked
+  one's, and hands back forces that `pushed` turns round on whom they met. `pushed_view`
+  draws it from the list of changes. The meshes of the places stay as they were built: each says where
+  its parked cars' corners lie (`pushed_view::Holds`), and those of a car that moved are blanked on the
+  graphics card.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, station platforms, the rules' level platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of

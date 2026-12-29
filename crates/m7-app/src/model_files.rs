@@ -82,7 +82,7 @@ pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::glb;
     use crate::model_contract as contract;
@@ -107,10 +107,10 @@ mod tests {
     }
 
     /// The files here that are still the model built in code: the van's.
-    const FROM_CODE: [VehicleKind; 1] = [VehicleKind::Berta];
+    const FROM_CODE: [VehicleKind; 1] = [VehicleKind::Bus];
 
-    /// The files of `FROM_CODE` are the models built in code, as the export writes them now: byte for byte
-    /// where they were made (macOS on ARM). Elsewhere the system's maths library may round
+    /// The files of `FROM_CODE` are the models built in code, as the export writes them now: the same to the
+    /// bit where they were made (macOS on ARM), but for what the card writes into the kept file (`model_cards_tests`). Elsewhere the system's maths library may round
     /// the last digit of a sine another way, so there the same model, a rounding apart, is asked
     /// for (`alike`).
     #[test]
@@ -124,7 +124,7 @@ mod tests {
             let name = format!("parked/{}.glb", kind.name());
             let here = parked(kind).expect("a kind built in code has its own file");
             let fresh = glb::write(&parked_scene(kind, 0));
-            if here != fresh && (made_here || !alike(&name, here, &fresh)) {
+            if apart(here) != apart(&fresh) && (made_here || !alike(&name, here, &fresh)) {
                 old.push(name);
             }
         }
@@ -133,6 +133,17 @@ mod tests {
             "not what the export writes now: {old:?} (the van's body in \
              vehicles/in_code.rs is held by its hash: it is not edited)"
         );
+    }
+
+    /// A file's text without what the card writes into it, and its numbers.
+    fn apart(file: &[u8]) -> (Value, &[u8]) {
+        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let (text, numbers) = file[20..].split_at(length);
+        let mut text: Value = serde_json::from_slice(text).unwrap();
+        let asset = text["asset"].as_object_mut().unwrap();
+        asset.remove("copyright");
+        asset.remove("extras");
+        (text, numbers)
     }
 
     /// The same model, a rounding apart. Compared, in the files' order:
@@ -239,14 +250,14 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         type Edit = fn(&mut glb::Scene);
-        let berta = |edit: Edit| {
-            let mut s = parked_scene(VehicleKind::Berta, 0);
+        let bus = |edit: Edit| {
+            let mut s = parked_scene(VehicleKind::Bus, 0);
             edit(&mut s);
             glb::write(&s)
         };
-        let here = berta(|_| ());
-        let rounded = berta(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
-        assert!(alike("parked/berta.glb", &here, &rounded));
+        let here = bus(|_| ());
+        let rounded = bus(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
+        assert!(alike("parked/bus.glb", &here, &rounded));
         /// The first material of the van's body that is a colour of its own.
         fn fixed(s: &glb::Scene) -> usize {
             let is = |p: &glb::Primitive| contract::material(&s.materials[p.material].name);
@@ -284,7 +295,7 @@ mod tests {
             }),
         ];
         for (what, edit) in edits {
-            assert!(!alike("parked/berta.glb", &here, &berta(edit)), "{what}");
+            assert!(!alike("parked/bus.glb", &here, &bus(edit)), "{what}");
         }
 
         let paciosa = |edit: Edit| {
@@ -566,12 +577,14 @@ mod tests {
                 else {
                     panic!("{list}: {line:?}");
                 };
-                if sha256(&read(path)) != sum {
+                // (A card's line is of the README's list alone: `model_cards_tests`.)
+                if what != "card" && sha256(&read(path)) != sum {
                     wrong.push(format!("{list}: {path} is not the file of this line"));
                 }
                 match what {
                     "in" => ins.push(path.to_string()),
                     "out" => out.push(path.to_string()),
+                    "card" => assert_eq!(path, format!("{folder}/README.md"), "{list}"),
                     _ => panic!("{list}: {line:?}"),
                 }
             }
@@ -646,8 +659,8 @@ mod tests {
         }
     }
 
-    /// SHA-256 (FIPS 180-4), for the lists alone.
-    fn sha256(bytes: &[u8]) -> String {
+    /// SHA-256 (FIPS 180-4), for the lists and the cards.
+    pub(crate) fn sha256(bytes: &[u8]) -> String {
         // The first 32 bits of the fractional parts of the cube roots (and, for the start,
         // the square roots) of the first primes.
         let primes = (2u64..).filter(|n| (2..*n).all(|d| n % d != 0));

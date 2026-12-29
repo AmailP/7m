@@ -1,5 +1,9 @@
 # La Codamozza
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions, and dimension sheets whose views the outline was read off; lamps, grille, bumpers and mirrors by eye from photographs
+
 The small hatchback with the cut-off black tail. `start.glb` gives no shape: it holds where the wheels stand, and materials. La Scatoletta starts from the same file.
 
 ```sh

@@ -1,5 +1,11 @@
 # The castle at Castel di Tusa
 
+- Licence: MIT OR Apache-2.0
+- Group: open
+- Credit: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0, https://gn.mase.gov.it
+- Credit: Ortofoto AGEA 2019; AGEA; Regione Siciliana - S.I.T.R. (Sistema Informativo Territoriale Regionale), https://map.sitr.regione.sicilia.it
+- Measured from: the Ministry's lidar; our measurements on the aerial photo of 2019; our own drawing
+
 `models/build.sh tusa-castle` builds it. One part, `castle`: 464 triangles, 124 in the lighter version, six
 solid shapes, one for each block.
 

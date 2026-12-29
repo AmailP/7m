@@ -17,6 +17,7 @@ pub mod occupants;
 pub mod params;
 pub mod soil;
 pub mod springs;
+pub mod standing;
 pub mod suspension;
 pub mod terrain;
 pub mod twist;

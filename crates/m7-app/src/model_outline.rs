@@ -1026,10 +1026,10 @@ mod tests {
                     // (The body's edge ahead lies between its underside and its top.)
                     assert!(b.4 >= y.0 && b.4 < y.1, "{on} {i}: {}", b.4);
                 }
-                // (The bus is one box from its sills to its roof; the others have a cabin or a
+                // (The minibus is one box from its sills to its roof; the others have a cabin or a
                 // hoop that stands on the body.)
                 eprintln!("{on:18} cut  {:?}", s.cut);
-                assert_eq!(s.cut.is_some(), k != CarKind::Bus, "{on}");
+                assert_eq!(s.cut.is_some(), k != CarKind::Berta, "{on}");
                 if let Some(c) = &s.cut {
                     for p in &again.body {
                         let on_this = |b: (f64, f64, f64, f64)| {

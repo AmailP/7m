@@ -22,11 +22,10 @@
 
 use crate::car_view::{
     self, iso_to_transform, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle, DialScale,
-    DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofPart,
-    ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
+    DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofCloth,
+    ShiftLamp, SkyLit, SteeringWheelVis, Sunroof, WheelVis,
 };
 use crate::cars::{CarCamera, CarKind};
-use crate::cloth_roof::ClothRoof;
 use crate::contact::CarShape;
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
@@ -35,6 +34,7 @@ use crate::model_contract::{self as contract, MaterialIs, WHEELS};
 use crate::model_extras::{self as extras, Glass};
 use crate::model_outline::{self, Tyre};
 use crate::models::{srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
+use crate::opening_roof::{between, eased, Opens, When};
 use crate::sim_car::SimCar;
 use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
@@ -43,7 +43,7 @@ use m7_physics::CarParams;
 
 /// Printed when a driven car comes from a file.
 pub const STAYS_CODE: &str = "driven cars from files: code draws the suspension \
-    links, the strain-coloured frame, the contact shadow and a cloth roof that opens";
+    links, the strain-coloured frame and the contact shadow";
 
 // ---- The parts of a file ---------------------------------------------------------------------
 
@@ -54,10 +54,9 @@ enum Is {
     Body,
     Glass,
     Cabin,
-    /// A cabin that the roof's state shows or hides.
-    Roof(RoofPart),
-    /// The cloth roof: read and checked, not drawn (`cloth_roof` has it as it moves).
-    Cloth,
+    /// A part of a roof that opens (`contract::roof_part`): the roof's state shows it, and the
+    /// cloth, which has shape keys, moves.
+    Roof,
     SteeringWheel,
     Needle(DialSource),
     Lever,
@@ -92,7 +91,6 @@ fn what_is(name: &str) -> Option<Is> {
         "wing_fr" => Some(Is::Wing(1)),
         // (The rear wings are fixed: they stand still on the body.)
         "wing_rl" | "wing_rr" => Some(Is::Body),
-        "roof_fabric" | "roof_lining" => Some(Is::Cloth),
         "camera_forward" | "camera_back" => Some(Is::View),
         _ => None,
     };
@@ -106,8 +104,7 @@ fn what_is(name: &str) -> Option<Is> {
         _ if contract::attachment(name) => Some(Is::Body),
         "glass" => Some(Is::Glass),
         "cabin" | "cabin_trim" => Some(Is::Cabin),
-        "cabin_closed" | "cabin_closed_trim" => Some(Is::Roof(RoofPart::CabinClosed)),
-        "cabin_open" | "cabin_open_trim" => Some(Is::Roof(RoofPart::CabinOpen)),
+        _ if contract::roof_part(name) => Some(Is::Roof),
         _ => None,
     };
     let marker = || figures::is_mark(name).then_some(Is::Marker);
@@ -127,6 +124,8 @@ struct Part {
     at: Transform,
     mesh: Painted,
     roughness: f32,
+    /// Of the roof: when it is there, and whether it is lit without the roof's shadow.
+    roof: (When, bool),
 }
 
 /// The moving parts a file may leave out, and what then stands still if its cabin shows it
@@ -201,8 +200,8 @@ pub struct DrivenCar {
     springs_hidden: Vec<usize>,
     /// How its links look, where they are not all alike.
     links: Vec<extras::LinkLook>,
-    /// Its cloth roof, for a roof that opens.
-    pub(crate) cloth: Option<ClothRoof>,
+    /// How its roof opens, for a car whose roof does.
+    pub(crate) opens: Option<Opens>,
     /// Where figures go in it, in the file's order.
     pub markers: Vec<Marker>,
     /// What is drawn of the figures in it (`seat`).
@@ -640,8 +639,14 @@ impl DrivenCar {
                 attached.push((n, rough[0]));
                 continue;
             }
+            let roof = match is {
+                Is::Roof => extras::roof_part(n).unwrap_or_else(|e| {
+                    bad.push(e);
+                    Default::default()
+                }),
+                _ => Default::default(),
+            };
             let mesh = match is {
-                Is::Cloth => continue,
                 // (Its centre is the physics': only how it is turned counts.)
                 Is::Wheel(i) => carried(
                     f,
@@ -660,17 +665,18 @@ impl DrivenCar {
                     Painted::new(&mesh, &f.materials, Transform::IDENTITY)
                 }
                 // (In the model's frame, where the daylight falls on it.)
-                Is::Roof(_) => Painted::new(&n.mesh, &f.materials, n.at),
+                Is::Roof | Is::Cabin => Painted::new(&n.mesh, &f.materials, n.at),
                 _ => Painted::new(&n.mesh, &f.materials, Transform::IDENTITY),
             };
             parts.push(Part {
                 is,
                 at: match is {
-                    Is::Roof(_) => Transform::IDENTITY,
+                    Is::Roof | Is::Cabin => Transform::IDENTITY,
                     _ => n.at,
                 },
                 mesh,
                 roughness: rough[0],
+                roof,
             });
         }
         // What stands on the body, in one mesh with it: one draw for the car, not six. (With
@@ -695,6 +701,7 @@ impl DrivenCar {
                     at: n.at,
                     mesh: Painted::new(&n.mesh, &f.materials, Transform::IDENTITY),
                     roughness,
+                    roof: Default::default(),
                 });
             }
         }
@@ -743,9 +750,13 @@ impl DrivenCar {
         if let Some(l) = links.iter().flatten().flat_map(|g| &g.links).find(|l| **l >= count) {
             note(format!("the root's `{}`: link {l}, and the car has {count}", extras::LINKS));
         }
-        let opens = f.nodes.iter().any(|n| matches!(what_is(&n.name), Some(Is::Roof(_))));
-        let cloth = match f.node("roof_fabric").filter(|_| opens) {
-            Some(n) => extras::cloth(n).map(Some).map_err(&mut note),
+        let opens = match f.node("roof_fabric") {
+            Some(n) => {
+                if !parts.iter().any(|p| p.is == Is::Roof && p.roof.0.at(1.0)) {
+                    note(format!("no part of the roof is there when it is open (`{}`)", extras::SHOWN));
+                }
+                extras::opens(n).map(Some).map_err(&mut note)
+            }
             None => Ok(None),
         };
         let paint = match kind.palette_paint() {
@@ -760,8 +771,8 @@ impl DrivenCar {
         };
         let body = |n: &crate::models::Node| what_is(&n.name) == Some(Is::Body);
         let lamps_lit = crate::lamps::CarLamps::of(f, body).map_err(|e| bad.extend(e));
-        let (Ok(unshadowed), Ok(springs_hidden), Ok(links), Ok(cloth), Ok(glass), Ok(lamps_lit), true) =
-            (unshadowed, springs_hidden, links, cloth, glass, lamps_lit, bad.is_empty())
+        let (Ok(unshadowed), Ok(springs_hidden), Ok(links), Ok(opens), Ok(glass), Ok(lamps_lit), true) =
+            (unshadowed, springs_hidden, links, opens, glass, lamps_lit, bad.is_empty())
         else {
             return Err(ModelError {
                 file: f.file.clone(),
@@ -785,7 +796,7 @@ impl DrivenCar {
             rods,
             springs_hidden,
             links,
-            cloth,
+            opens,
             markers,
             sitting: Vec::new(),
             own_frame: offset,
@@ -996,8 +1007,8 @@ fn hidden_said(f: &ModelFile) -> Vec<String> {
     if f.nodes.iter().any(|n| hidden(n).is_some()) {
         for n in &f.nodes {
             let want = match what_is(&n.name) {
-                Some(Is::Lamp(_) | Is::Roof(RoofPart::CabinOpen)) => true,
-                Some(Is::Cloth) => n.name == "roof_lining",
+                Some(Is::Lamp(_)) => true,
+                Some(Is::Roof) => extras::roof_part(n).is_ok_and(|(shown, _)| !shown.at(0.0)),
                 _ => false,
             };
             if hidden(n).unwrap_or(false) != want {
@@ -1071,12 +1082,9 @@ impl DrivenCar {
         // ones before the dull; the body modes see through them all (`CarAssets::cabin_mat`).
         // What has the body's roughness shares the body's, but for a cabin drawn with
         // materials of its own.
-        let inside = |p: &Part| {
-            self.unshadowed
-                && matches!(
-                    p.is,
-                    Is::Cabin | Is::Roof(_) | Is::SteeringWheel | Is::Needle(_) | Is::Lever | Is::TransferLever
-                )
+        let inside = |p: &Part| match p.is {
+            Is::Cabin | Is::SteeringWheel | Is::Needle(_) | Is::Lever | Is::TransferLever => self.unshadowed,
+            _ => p.roof.1,
         };
         let mut other_mats: Vec<(bool, f32, Handle<StandardMaterial>)> = Vec::new();
         for p in &self.parts {
@@ -1097,6 +1105,17 @@ impl DrivenCar {
             own.map_or(&body_mat, |(_, _, h)| h).clone()
         };
         let frame_mat = materials.add(plain(0.6));
+        // A roof that opens: how far it is, and a part of the cabin with the daylight through it.
+        let open = match crate::cars::options::roof_open(kind) {
+            Some(true) => 1.0,
+            _ => 0.0,
+        };
+        let sky_lit = |meshes: &mut Assets<Mesh>, opens: &Opens, mut b: MeshBuilder| {
+            let closed = meshes.add(b.clone().build());
+            opens.daylight(&mut b);
+            let lit = SkyLit { closed, open: meshes.add(b.build()) };
+            (Mesh3d(lit.at(open).clone()), lit)
+        };
 
         let limiter = car.params().engine.limiter_rpm as f32;
         commands.entity(root).insert((
@@ -1118,8 +1137,8 @@ impl DrivenCar {
             let (centre, base) = (at.translation, at.rotation);
             let axis = base * Vec3::X;
             let mat = match p.is {
-                Is::Roof(_) | Is::Wheel(_) | Is::Wing(_) | Is::Axle(_) => continue,
-                Is::Cloth | Is::View | Is::Marker | Is::Rod | Is::Light => continue,
+                Is::Roof | Is::Wheel(_) | Is::Wing(_) | Is::Axle(_) => continue,
+                Is::View | Is::Marker | Is::Rod | Is::Light => continue,
                 Is::Glass => glass_mat.clone(),
                 // (Lit: glowing over the dark lamps in the cabin.)
                 Is::Lamp(_) => materials.add(StandardMaterial {
@@ -1137,13 +1156,11 @@ impl DrivenCar {
                     c[3] = 1.0;
                 }
             }
-            let mut e = commands.spawn((
-                BodyPart,
-                Mesh3d(meshes.add(b.build())),
-                MeshMaterial3d(mat),
-                at,
-                ChildOf(root),
-            ));
+            let mut e = commands.spawn((BodyPart, MeshMaterial3d(mat), at, ChildOf(root)));
+            match &self.opens {
+                Some(opens) if p.is == Is::Cabin => e.insert(sky_lit(meshes, opens, b)),
+                _ => e.insert(Mesh3d(meshes.add(b.build()))),
+            };
             if self.unshadowed && !matches!(p.is, Is::Body | Is::Glass | Is::Lamp(_)) {
                 e.insert(NotShadowReceiver);
             }
@@ -1233,57 +1250,39 @@ impl DrivenCar {
             ChildOf(root),
         ));
 
-        // What the roof's state shows and hides: the cloth, which is the code's (`cloth_roof`),
-        // and the file's cabins under it closed and open.
-        if let Some(cloth_roof) = &self.cloth {
-            let open = match crate::cars::options::roof_open(kind) {
-                Some(true) => 1.0,
-                _ => 0.0,
-            };
-            let closed = meshes.add(cloth_roof.closed().build());
-            let moving = meshes.add(cloth_roof.moving(1.0).build());
-            let lining = meshes.add(cloth_roof.underside(0.5).build());
-            let cloth = if open > 0.0 { &moving } else { &closed }.clone();
-            let shown = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
-            let glossy = other_mats.first().map_or(&body_mat, |(_, _, h)| h).clone();
+        // What the roof's state shows and hides, and its cloth, which moves.
+        if let Some(opens) = &self.opens {
+            let roof = Sunroof { car: kind, seconds: opens.seconds, open };
             let mut parent = commands.spawn((
                 BodyPart,
-                Sunroof {
-                    car: kind,
-                    roof: cloth_roof.clone(),
-                    open,
-                    closed,
-                    moving,
-                    lining: lining.clone(),
-                },
+                roof,
                 Transform::from_translation(offset),
                 Visibility::default(),
                 ChildOf(root),
             ));
             parent.with_children(|r| {
-                r.spawn((
-                    shown(RoofPart::Fabric),
-                    Mesh3d(cloth),
-                    MeshMaterial3d(body_mat.clone()),
-                ));
-                r.spawn((
-                    shown(RoofPart::Lining),
-                    NotShadowReceiver,
-                    Mesh3d(lining),
-                    MeshMaterial3d(glossy),
-                ));
-                for p in &self.parts {
-                    let Is::Roof(part) = p.is else { continue };
+                for p in self.parts.iter().filter(|p| p.is == Is::Roof) {
+                    let (shown, unshadowed) = p.roof;
                     let mut b = build(p);
-                    if part == RoofPart::CabinOpen {
-                        crate::cloth_roof::daylight(cloth_roof, &mut b);
-                    }
-                    r.spawn((
-                        shown(part),
-                        NotShadowReceiver,
-                        Mesh3d(meshes.add(b.build())),
+                    let mut e = r.spawn((
+                        shown,
+                        shown.visibility(open),
                         MeshMaterial3d(mat_of(p)),
+                        Transform::IDENTITY,
                     ));
+                    if unshadowed {
+                        e.insert(NotShadowReceiver);
+                    }
+                    let shapes = p.mesh.shapes();
+                    if !shapes.is_empty() {
+                        let now = between(&shapes, eased(open));
+                        (b.pos, b.nor) = (now.pos, now.nor);
+                        e.insert((Mesh3d(meshes.add(b.build())), RoofCloth(shapes)));
+                    } else if unshadowed {
+                        e.insert(sky_lit(meshes, opens, b));
+                    } else {
+                        e.insert(Mesh3d(meshes.add(b.build())));
+                    }
                 }
             });
         }
@@ -1462,7 +1461,7 @@ mod tests {
         let mut q = w.query_filtered::<Entity, Or<(
             With<CarVisual>,
             With<BodyPart>,
-            With<RoofPart>,
+            With<When>,
             With<FrameVis>,
         )>>();
         let all: Vec<Entity> = q.iter(w).collect();
@@ -1527,7 +1526,7 @@ mod tests {
             if let Some(x) = e.get::<Sunroof>() {
                 key.push(format!("roof of {:?} open {}", x.car, x.open));
             }
-            if let Some(x) = e.get::<RoofPart>() {
+            if let Some(x) = e.get::<When>() {
                 key.push(format!("{x:?}"));
             }
             key.push(match e.get::<ChildOf>() {
@@ -1646,9 +1645,9 @@ mod tests {
     /// shift lamps and the glass is drawn once, where the file has it on the chassis and in its
     /// material's colour, and nothing else stands still in it. (Of a closed pane the inner faces
     /// are left out, `panes`. A material of the paint is its share of the palette's, or the
-    /// file's own where the car has none of the palette. La Piera's cabin under the open roof is
-    /// in its materials' colours and no darker, for the daylight in it; her cloth is
-    /// `cloth_roof`'s. What moves is looked at in `car_view::tests::*_drawn_where_physics_says`.)
+    /// file's own where the car has none of the palette. The roof's parts are there whether they are
+    /// shown or not, the cloth as it is closed; the daylight in the cabin is looked at in
+    /// `opening_roof`. What moves is looked at in `car_view::tests::*_drawn_where_physics_says`.)
     #[test]
     fn a_files_faces_are_what_is_drawn() {
         let _lock = lock();
@@ -1676,29 +1675,21 @@ mod tests {
             );
             let mut q = w.query_filtered::<(&Mesh3d, &Transform), Still>();
             // (On the roof's own entity, which stands in the model's frame.)
-            let mut under = w.query::<(&Mesh3d, &Transform, &RoofPart)>();
+            let mut under = w.query_filtered::<(&Mesh3d, &Transform), With<When>>();
             let meshes = w.resource::<Assets<Mesh>>();
             let mut got: Vec<Face> = Vec::new();
             for (m, at) in q.iter(w) {
                 let place = |p: [f32; 3]| at.transform_point(p.into()) - offset;
                 got.extend(faces(meshes.get(&m.0).unwrap(), &place));
             }
-            let mut lit: Vec<Face> = Vec::new();
-            for (m, at, part) in under.iter(w) {
-                let to = match part {
-                    RoofPart::Fabric | RoofPart::Lining => continue,
-                    RoofPart::CabinClosed => &mut got,
-                    RoofPart::CabinOpen => &mut lit,
-                };
+            for (m, at) in under.iter(w) {
                 let place = |p: [f32; 3]| at.transform_point(p.into());
-                to.extend(faces(meshes.get(&m.0).unwrap(), &place));
+                got.extend(faces(meshes.get(&m.0).unwrap(), &place));
             }
-            let open = |n: &str| n.starts_with("cabin_open");
             let still = |n: &str| {
                 let starts = |with: &str| n == with || n.starts_with(&format!("{with}_"));
                 let parts = ["body", "glass", "cabin", "shift_lamp"];
-                let on_body = what_is(n) == Some(Is::Body);
-                !open(n) && (parts.into_iter().any(starts) || on_body)
+                parts.into_iter().any(starts) || matches!(what_is(n), Some(Is::Body | Is::Roof))
             };
             // The colour of a material as drawn: the paint's share of the paint.
             let colour_of = |m: &glb::Material| match contract::material(&m.name) {
@@ -1713,30 +1704,22 @@ mod tests {
             };
             let mut inner = 0;
             let mut held = 0;
-            for (which, mut got, daylight) in [
-                (&still as &dyn Fn(&str) -> bool, got, false),
-                (&open as &dyn Fn(&str) -> bool, lit, true),
-            ] {
-                let want = glb::faces(&s, which);
-                held += want.len();
-                for (m, t) in &want {
-                    let m = &s.materials[*m];
-                    let near = |g: &[Vec3; 3]| (0..3).all(|k| g[k].distance(t[k]) < 1e-5);
-                    let Some(i) = got.iter().position(|(g, _)| near(g)) else {
-                        assert!(m.name.starts_with("glass"), "{n}: {} at {t:?}", m.name);
-                        inner += 1;
-                        continue;
-                    };
-                    let (_, colour) = got.swap_remove(i);
-                    let own = colour_of(m);
-                    let same = (0..3).all(|k| {
-                        let more = colour[k] - own[k];
-                        more > -2e-3 && (daylight || more < 2e-3)
-                    });
-                    assert!(same, "{n} in {paint:?}: {} {colour:?}, {own:?}", m.name);
-                }
-                assert!(got.is_empty(), "{n}: {} more faces", got.len());
+            let want = glb::faces(&s, &still);
+            held += want.len();
+            for (m, t) in &want {
+                let m = &s.materials[*m];
+                let own = colour_of(m);
+                // (By its colour too: a cloth's two sides, and its folds while it is closed, lie together.)
+                let near = |g: &[Vec3; 3]| (0..3).all(|k| g[k].distance(t[k]) < 1e-5);
+                let same = |c: &[f32; 4]| (0..3).all(|k| (c[k] - own[k]).abs() < 2e-3);
+                let Some(i) = got.iter().position(|(g, c)| near(g) && same(c)) else {
+                    assert!(m.name.starts_with("glass"), "{n} in {paint:?}: {} at {t:?}", m.name);
+                    inner += 1;
+                    continue;
+                };
+                got.swap_remove(i);
             }
+            assert!(got.is_empty(), "{n}: {} more faces", got.len());
             assert!(held > 1000, "{n}: {held}");
             let said = made(kind, &s).unwrap().1;
             println!("{n} in {paint:?}: {held} faces, {inner} of closed panes");
@@ -2241,14 +2224,14 @@ mod tests {
         }
     }
 
-    /// The physics' sill contact points of the bus and the four-door (the undersides under their
+    /// The physics' sill contact points of the minibus and the four-door (the undersides under their
     /// sill nodes, three a side) against the sills their files draw, on the settled car: within
-    /// 3 mm of the bus's. A known miss, held here so that it does not grow: the four-door's stand
+    /// 3 mm of the minibus's. A known miss, held here so that it does not grow: the four-door's stand
     /// 55 mm under the drawn ones.
     #[test]
     fn the_physics_sills_are_the_drawn_ones() {
         for (kind, points, over) in [
-            (CarKind::Bus, ["B0", "C0", "D0"], 0.0),
+            (CarKind::Berta, ["B0", "C0", "D0"], 0.0),
             (CarKind::Paciosa, ["BB", "SB", "SR"], 0.055),
         ] {
             let s = driven_scene(kind);
@@ -3799,9 +3782,9 @@ mod tests {
         s.nodes[0].extras.as_mut().unwrap()["other"] = serde_json::json!(1);
         let said = made(kind, &s).unwrap().1;
         assert!(!said.contains("m7_"), "{said}");
-        node(&mut s, "cabin_open").extras = None;
+        node(&mut s, "roof_lining").extras.as_mut().unwrap().as_object_mut().unwrap().remove("m7_hidden");
         let said = made(kind, &s).unwrap().1;
         println!("{said}");
-        assert!(said.contains("m7_hidden on \"cabin_open\""), "{said}");
+        assert!(said.contains("m7_hidden on \"roof_lining\""), "{said}");
     }
 }

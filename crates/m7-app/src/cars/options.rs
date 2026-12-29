@@ -424,7 +424,8 @@ pub fn load_from(path: &std::path::Path, kind: CarKind) -> Values {
         return v;
     };
     for (o, x) in kind.options().iter().zip(&mut v) {
-        if let Some(i) = o.saved.as_ref().and_then(|key| o.read(kind, &doc[key])) {
+        let keys = o.saved.iter().chain(&o.saved_earlier);
+        if let Some(i) = keys.map(|key| &doc[key]).find(|v| !v.is_null()).and_then(|v| o.read(kind, v)) {
             *x = i;
         }
     }

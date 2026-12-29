@@ -1413,7 +1413,7 @@ mod tests {
         ctx.begin_pass(egui::RawInput::default());
         let pen = Pen { ctx: &ctx, s: 1.0 };
         let wide = |t: &str| pen.text(t, TYPE_STEPS[0], TEXT, f32::INFINITY).size().x;
-        let what = "car: la Scheggia / il Camoscio / la Piera / la Peperina / la Paciosa / il Bus";
+        let what = "car: la Scheggia / il Camoscio / la Piera / la Peperina / la Paciosa / la Berta";
         for chars in [20.0, 24.0, 33.0, 41.0, 50.0] {
             // (Half a point over a whole number of characters: no tie at the edge.)
             let room = chars * wide("x") + 0.5;
