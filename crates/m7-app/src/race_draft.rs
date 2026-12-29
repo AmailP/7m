@@ -74,6 +74,11 @@ pub struct Draft {
     pub finish: bool,
     /// Which lines a hand turned: the start's, then each step's. The others turn with the route.
     turned: Vec<bool>,
+    /// The version of it whose streets were driven, or come from a race's file: that one can be saved.
+    pub driven: Option<String>,
+    /// The race it was opened from or saved as, and whether it is saved as that one (else as a new one).
+    pub from: Option<String>,
+    pub own: bool,
 }
 
 fn cross(spot: Spot) -> Cross {
@@ -106,6 +111,9 @@ impl Default for Draft {
             start: false,
             finish: false,
             turned: vec![false; 2],
+            driven: None,
+            from: None,
+            own: false,
         }
     }
 }
@@ -117,7 +125,43 @@ impl Draft {
 
     /// Nothing was put down and no name given.
     pub fn is_empty(&self) -> bool {
-        *self == Draft::default()
+        self.lines().is_empty() && self.race.cones.is_empty() && self.race.name.is_empty()
+    }
+
+    /// A race there is, to be changed: `own`, saved as itself again; else a copy of it, another race with
+    /// times of its own.
+    pub fn of(race: &Race, own: bool) -> Draft {
+        let mut race = race.clone();
+        let from = Some(std::mem::replace(&mut race.id, ID.into()));
+        if !own {
+            race.name += " COPY";
+            race.saved_as = None;
+        }
+        let turned = vec![true; race.steps.len() + 1];
+        let driven = Some(race.fingerprint());
+        race.version.clear();
+        Draft { race, start: true, finish: true, turned, driven, from, own }
+    }
+
+    /// Whether the streets of the race as it is were driven.
+    pub fn is_driven(&self) -> bool {
+        self.start && self.finish && self.driven.as_ref() == Some(&self.race.fingerprint())
+    }
+
+    /// The race as one of those there are, to be tried or saved as `id`: its file `length` metres long, read
+    /// as any other.
+    pub fn whole(&self, file: &str, id: &str, length: f64) -> Result<Loaded, String> {
+        if !self.start || !self.finish {
+            return Err("a race needs a start and a finish".into());
+        }
+        let mut race = self.race.clone();
+        race.id = id.into();
+        race.length = Some(length.round());
+        if race.name.is_empty() {
+            race.name = "NEW RACE".into();
+        }
+        let text = crate::challenge_file::pretty(&race_file::written(&race));
+        Loaded::read_made(file, &text).map_err(|e| e.to_string())
     }
 
     /// Its lines that are there, in the order they are crossed.
@@ -288,6 +332,9 @@ impl Draft {
         crate::challenge_file::pretty(&json!({
             "placed": {"start": self.start, "finish": self.finish},
             "turned": self.turned,
+            "driven": self.driven,
+            "from": self.from,
+            "own": self.own,
             "race": race_file::written(&race),
         }))
     }
@@ -302,8 +349,32 @@ impl Draft {
         let turned = root["turned"].as_array().into_iter().flatten().map(|v| v.as_bool().unwrap_or(false));
         let mut turned: Vec<bool> = turned.collect();
         turned.resize(race.steps.len() + 1, false);
-        Ok(Draft { start: is("start"), finish: is("finish"), turned, race })
+        let word = |k: &str| root[k].as_str().map(str::to_string);
+        let own = root["own"].as_bool().unwrap_or(false);
+        Ok(Draft { start: is("start"), finish: is("finish"), turned, race, driven: word("driven"), from: word("from"), own })
     }
+}
+
+/// The streets of `trace`, a car's drive through the lines of `m`: the race's numbers of them, no more than
+/// its route needs; and whether the drive went another way than that route does (a street has one number on
+/// both sides of a way round it). `Err`: they do not lead from line to line.
+pub fn driven(f: &S2Frame, mut m: Making, streets: &Streets, trace: &[P2]) -> Result<(Vec<u64>, bool), Stuck> {
+    let own = streets.of(&streets.driven(trace));
+    // (found over those alone, so that a street passed by and not needed is not named)
+    m.race.ways.clear();
+    let (race, course) = lay(f, m, &own)?;
+    let off = |p: &P2| course.locate(*p).is_some_and(|(_, d)| d > road_course::OFF_ROUTE);
+    Ok((race.ways, trace.iter().any(off)))
+}
+
+fn once(ways: &[u64]) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::new();
+    for w in ways {
+        if !out.contains(w) {
+            out.push(*w);
+        }
+    }
+    out
 }
 
 /// What of a draft its route is found for.
@@ -360,19 +431,13 @@ pub fn lay(f: &S2Frame, mut m: Making, streets: &Streets) -> Result<(Race, Resol
         return lay(f, m, streets);
     }
     if !kept {
-        m.race.ways.clear();
-        for w in &found.ways {
-            if !m.race.ways.contains(w) {
-                m.race.ways.push(*w);
-            }
-        }
+        m.race.ways = once(&found.ways);
         // (they led to the finish from streets the race no longer goes by)
         m.race.ways_in.clear();
     }
 
     let text = crate::challenge_file::pretty(&race_file::written(&m.race));
-    let place = crate::challenges::Place::race(ID, "NEW RACE");
-    let l = Loaded { place, file: "the race being made".into(), text, race: m.race };
+    let l = Loaded::of("the race being made", &text, m.race);
     let course = road_course::place(f, &l, streets, String::new());
     course.map(|c| (l.race, c)).map_err(|e| Stuck { line: line_of(&e.field), what: e.what })
 }
@@ -466,6 +531,29 @@ mod tests {
         assert_eq!(lay(&e.0, d.so_far().unwrap(), &all).unwrap_err().line, 3);
         d.put_finish(d.spot(Mark::Finish), false);
         assert_eq!(lay(&e.0, d.so_far().unwrap(), &all).unwrap().0.ways, [2, 3, 1, 11, 4]);
+    }
+
+    /// The streets driven are the race's, not the shortest way's; where the shortest is of the same numbers, the
+    /// drive is said to have gone another way.
+    #[test]
+    fn the_streets_driven_are_the_race_s() {
+        let (e, mut d) = (earth(), Draft::default());
+        let all = crate::made_run::every_street();
+        d.put_start(&e, p(-300.0, 200.0), [-1.0, 0.0], true);
+        d.put_split(0, e.spot(p(-900.0, 460.0), [-1.0, 0.0]), true);
+        d.put_finish(e.spot(p(-1300.0, 200.0), [-1.0, 0.0]), true);
+        let round = [[-300.0, 200.0], [-700.0, 200.0], [-700.0, 460.0], [-1100.0, 460.0], [-1100.0, 200.0], [-1320.0, 200.0]];
+        let trace = |pts: &[P2]| -> Vec<P2> {
+            let leg = |w: &[P2]| (0..100).map(|i| [0, 1].map(|k| w[0][k] + (w[1][k] - w[0][k]) * f64::from(i) / 100.0)).collect::<Vec<_>>();
+            // (in its lane)
+            pts.windows(2).flat_map(leg).map(|q| p(q[0], q[1] - 2.0)).collect()
+        };
+        let (ways, off) = driven(&e.0, d.so_far().unwrap(), &all, &trace(&round)).unwrap();
+        assert_eq!((ways, off), (vec![1, 5, 6, 4, 11], false));
+        d.remove(Mark::Split(0));
+        assert_eq!(driven(&e.0, d.so_far().unwrap(), &all, &trace(&round)).unwrap(), (vec![1, 11], true));
+        // A drive that went nowhere near the finish.
+        assert!(driven(&e.0, d.so_far().unwrap(), &all, &trace(&round[..2])).is_err());
     }
 
     /// The draft is read as it was written, at every step of its making.

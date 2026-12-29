@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 102;
+pub const NFUNCTION: usize = 104;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -124,6 +124,8 @@ pub enum Function {
     MapCones,
     MapRemove,
     MapUndo,
+    MapTry,
+    MapSave,
     MapNote,
 }
 
@@ -516,6 +518,10 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "map: take away", "race editor: take away what is chosen"),
         row(F::MapUndo, "map_undo", Press, Shared, MAP,
             "map: undo", "race editor: undo the last step"),
+        row(F::MapTry, "map_try", Press, Shared, MAP,
+            "map: try it", "race editor: try the race"),
+        row(F::MapSave, "map_save", Press, Shared, MAP,
+            "map: save", "race editor: save the race"),
         // (The mouse's is a click on the ground.)
         row(F::MapNote, "map_note", Press, Shared, MAP,
             "map: note", "a pin under the cross-hair"),
@@ -739,8 +745,8 @@ mod tests {
     }
 
     #[test]
-    fn a_hundred_and_two_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 102);
+    fn a_hundred_and_four_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 104);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -800,8 +806,8 @@ mod tests {
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 9);
-        assert_eq!(count(map), 27);
-        assert_eq!(count(|d| d.scope == Scope::Shared), 61);
+        assert_eq!(count(map), 29);
+        assert_eq!(count(|d| d.scope == Scope::Shared), 63);
         let rest = |d: &FunctionDef| d.scope == Scope::Shared && !replay(d) && !globe(d) && !map(d);
         assert_eq!(count(rest), 14);
     }

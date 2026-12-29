@@ -10,12 +10,13 @@ use super::{draw, meets, surface, Chart, CourseMap, Meets};
 use crate::controls::{bindings, Function};
 use crate::keymap::{cmd_held, fixed_first};
 use crate::notes::View;
-use crate::race_draft::{lay, Draft, Earth, Making, Mark, Stuck};
+use crate::race_draft::{driven, lay, Draft, Earth, Making, Mark, Stuck, ID};
 use crate::race_file::Race;
 use crate::race_route::Streets;
+use crate::races::Loaded;
 use crate::road_course::Resolved;
 use crate::sim::Sim;
-use bevy::prelude::{ButtonInput, KeyCode};
+use bevy::prelude::{ButtonInput, KeyCode, Res, ResMut, Time};
 use bevy_egui::egui;
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect};
 use m7_scene::roads::Which;
@@ -101,6 +102,7 @@ struct Net {
 }
 
 type Laid = Result<(Race, Resolved), Stuck>;
+type Matched = Result<(Vec<u64>, bool), Stuck>;
 
 /// A route being found, for the draft of this serial number.
 struct Finding {
@@ -127,6 +129,10 @@ pub struct Editor {
     stuck: Option<Stuck>,
     finding: Option<Finding>,
     net: Arc<Mutex<Option<Net>>>,
+    /// The race to be tried, once the map is closed.
+    pub(super) trying: Option<Loaded>,
+    /// The streets of a try being found, for the race of this version.
+    matching: Option<(String, Arc<Mutex<Option<Matched>>>)>,
     /// A text box has the keys.
     pub typing: bool,
     /// What is to be put down by itself (`M7_COURSE_MAP_RACE`): points, and rows from one to another.
@@ -187,7 +193,12 @@ impl Editor {
     }
 
     fn undo(&mut self) {
-        if let Some(d) = self.undo.pop() {
+        if let Some(mut d) = self.undo.pop() {
+            // (the race whose streets were driven since is still that race)
+            if self.draft.driven == Some(d.race.fingerprint()) {
+                d.driven.clone_from(&self.draft.driven);
+                d.race.ways.clone_from(&self.draft.race.ways);
+            }
             self.draft = d;
             self.chosen = None;
             self.naming = None;
@@ -309,7 +320,7 @@ impl Editor {
         let done = Arc::new(Mutex::new(None));
         self.finding = Some(Finding { serial: self.serial, done: done.clone() });
         let (net, of, f) = (self.net.clone(), (w.root.clone(), w.area.clone()), w.frame);
-        let find = move || {
+        beside(move || {
             let mut net = net.lock().unwrap_or_else(|e| e.into_inner());
             #[cfg(not(target_arch = "wasm32"))]
             let begun = std::time::Instant::now();
@@ -317,11 +328,62 @@ impl Editor {
             #[cfg(not(target_arch = "wasm32"))]
             bevy::log::debug!("the race's way in {:.0} ms", 1000.0 * begun.elapsed().as_secs_f64());
             *done.lock().unwrap_or_else(|e| e.into_inner()) = Some(laid);
+        });
+    }
+
+    /// The race as it is, to be tried or saved as `id`, or why it cannot be yet.
+    fn whole(&self, chart: Option<&Chart>, file: &str, id: &str) -> Result<Loaded, String> {
+        if !self.draft.start || !self.draft.finish {
+            return Err("a race needs a start and a finish".into());
+        }
+        if !self.settled() {
+            return Err("its way is still being found".into());
+        }
+        if let Some(s) = &self.stuck {
+            return Err(format!("no way: {}", s.what));
+        }
+        let long = chart.ok_or("it has no way yet")?.course.length();
+        self.draft.whole(file, id, long)
+    }
+
+    /// A try of the race of version `version` was finished, its drive left `trace`: the streets of it are
+    /// found beside the game.
+    fn match_streets(&mut self, w: &crate::world_store::World, version: String, trace: Vec<P2>) {
+        let Some(m) = self.draft.so_far().filter(|_| self.draft.race.fingerprint() == version) else {
+            bevy::log::info!("the race was changed since this try began: the streets driven are not taken");
+            return;
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(find);
-        #[cfg(target_arch = "wasm32")]
-        find();
+        let done = Arc::new(Mutex::new(None));
+        self.matching = Some((version, done.clone()));
+        let (net, of, f) = (self.net.clone(), (w.root.clone(), w.area.clone()), w.frame);
+        beside(move || {
+            let mut net = net.lock().unwrap_or_else(|e| e.into_inner());
+            let streets = read_streets(&mut net, &of, crate::road_course::bounds(&trace), ROUND[0]);
+            let ways = streets.map_or_else(|what| Err(Stuck { line: 0, what }), |s| driven(&f, m, s, &trace));
+            *done.lock().unwrap_or_else(|e| e.into_inner()) = Some(ways);
+        });
+    }
+
+    /// The streets of a try are in, or why they are not: what the player is told.
+    fn take_streets(&mut self) -> Option<String> {
+        let ways = self.matching.as_ref()?.1.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        let (version, _) = self.matching.take()?;
+        if self.draft.race.fingerprint() != version {
+            return None;
+        }
+        Some(match ways {
+            Ok((ways, other)) => {
+                self.draft.race.ways = ways;
+                self.draft.driven = Some(version);
+                self.changed();
+                self.keep();
+                match other {
+                    true => "the race can be saved now, but it does not go all the way you went: a split there holds it".into(),
+                    false => "the streets you drove are the race's now: it can be saved, in the course map".into(),
+                }
+            }
+            Err(s) => format!("this try is not taken: the streets you drove do not lead from line to line ({})", s.what),
+        })
     }
 
     /// Whether the route of the draft as it is was found, or that there is none.
@@ -330,21 +392,35 @@ impl Editor {
     }
 }
 
+/// Runs `job` on a thread of its own (a browser has none).
+fn beside(job: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(job);
+    #[cfg(target_arch = "wasm32")]
+    job();
+}
+
+/// The streets of the region `of` round the box `b`, `by` metres and more: those of `net`, read again where it
+/// has not all of them.
+fn read_streets<'n>(net: &'n mut Option<Net>, of: &(PathBuf, String), b: [f64; 4], by: f64) -> Result<&'n Streets, String> {
+    let near = m7_scene::world::grow(b, EDGE.min(by));
+    let has = |n: &Net| n.of == *of && n.round >= by && n.bounds[0] <= near[0] && n.bounds[1] >= near[1] && n.bounds[2] <= near[2] && n.bounds[3] >= near[3];
+    if !net.as_ref().is_some_and(has) {
+        let bricks = crate::world_bricks::area(&of.0, &of.1).ok_or_else(|| format!("no bricks of {}", of.1))?;
+        let mut n = Net { of: of.clone(), bounds: m7_scene::world::grow(b, by), round: by, streets: Streets::default() };
+        bricks.two.maps_in(n.bounds, |map| n.streets.add_all(map))?;
+        *net = Some(n);
+    }
+    Ok(&net.as_ref().expect("read").streets)
+}
+
 /// The route of `m` on the streets of the region `of`, read as far round its lines as is needed.
 fn route(net: &mut Option<Net>, of: (PathBuf, String), f: &S2Frame, m: Making) -> Result<Laid, String> {
     let at: Vec<P2> = m.race.lines().map(|c| Earth(*f).place(c.spot.at)).collect();
     let b = crate::road_course::bounds(&at);
     let mut laid = None;
     for by in ROUND {
-        let near = m7_scene::world::grow(b, EDGE.min(by));
-        let has = |n: &Net| n.of == of && n.round >= by && n.bounds[0] <= near[0] && n.bounds[1] >= near[1] && n.bounds[2] <= near[2] && n.bounds[3] >= near[3];
-        if !net.as_ref().is_some_and(has) {
-            let bricks = crate::world_bricks::area(&of.0, &of.1).ok_or_else(|| format!("no bricks of {}", of.1))?;
-            let mut n = Net { of: of.clone(), bounds: m7_scene::world::grow(b, by), round: by, streets: Streets::default() };
-            bricks.two.maps_in(n.bounds, |map| n.streets.add_all(map))?;
-            *net = Some(n);
-        }
-        let now = lay(f, m.clone(), &net.as_ref().unwrap().streets);
+        let now = lay(f, m.clone(), read_streets(net, &of, b, by)?);
         if now.is_ok() {
             return Ok(now);
         }
@@ -363,15 +439,40 @@ impl CourseMap {
     }
 
     fn leave_race(&mut self) {
+        self.drop_race();
+        self.race.on = false;
+        // (the ground's own race again, at the next look)
+        self.chart = None;
+        self.look = u32::MAX - 1;
+    }
+
+    /// The map is opened, the editor with it if it was on: the course drawn is the race's.
+    pub(super) fn reopen_race(&mut self) {
+        if self.race.on {
+            self.chart = None;
+            self.race.found = u64::MAX;
+        }
+    }
+
+    /// The map closes: a thing in the hand goes back to where it was.
+    pub(super) fn drop_race(&mut self) {
         let r = &mut self.race;
         if let Some(h) = r.hold.take() {
             r.draft = h.base;
             r.changed();
         }
-        (r.on, r.naming, r.typing) = (false, None, false);
-        // (the ground's own race again, at the next look)
-        self.chart = None;
-        self.look = u32::MAX - 1;
+        (r.naming, r.typing) = (None, false);
+    }
+
+    /// Closes the map to try the race (`apply_open` puts the car in its box).
+    fn try_race(&mut self) {
+        match self.race.whole(self.chart.as_ref(), "the race being made", ID) {
+            Ok(l) => {
+                self.race.trying = Some(l);
+                self.open = false;
+            }
+            Err(why) => self.tell(why),
+        }
     }
 
     /// Opens the editor with the race kept, or leaves it.
@@ -437,8 +538,12 @@ impl CourseMap {
                 r.naming = Some((r.draft.name(m).to_string(), true));
             }
         }
+        let tries = r.hold.is_none() && pressed(Function::MapTry);
         if let Some(chart) = r.find_route(w) {
             self.chart = chart;
+        }
+        if tries {
+            self.try_race();
         }
     }
 
@@ -480,6 +585,29 @@ impl CourseMap {
         };
         self.race.script = v.split(';').map(point).collect::<Result<_, _>>()?;
         Ok(())
+    }
+}
+
+/// The race `l` is one like the others from now on, its box, its lines and its cones with it, and the car is
+/// put in its box.
+pub(super) fn put_in_box(l: Loaded, runs: &mut crate::course_run::Runs, sim: &mut crate::sim::Sim) -> Result<(), String> {
+    let e = l.entry();
+    crate::races::take_in(&e.id, Some(l));
+    crate::challenge_list::file_moved();
+    crate::course_run::go(runs, sim, &e)
+}
+
+/// A try finished on the road, and its streets found: also with the map closed.
+pub(super) fn note_try(mut map: ResMut<CourseMap>, mut runs: ResMut<crate::course_run::Runs>, sim: Res<crate::SimRes>, mut ui: ResMut<crate::control::ControlUi>, time: Res<Time>) {
+    if runs.tried.is_none() && map.race.matching.is_none() {
+        return;
+    }
+    if let (Some((version, trace)), Some(w)) = (runs.tried.take(), &sim.0.world) {
+        map.race.match_streets(w, version, trace);
+    }
+    if let Some(said) = map.race.take_streets() {
+        bevy::log::info!("race editor: {said}");
+        ui.toast(said, time.elapsed_secs_f64() + super::PROBLEM_S);
     }
 }
 
@@ -591,7 +719,7 @@ fn row_button(ui: &mut egui::Ui, on: bool, name: &str) -> bool {
 fn panel(ui: &mut egui::Ui, map: &mut CourseMap, e: &Earth, view: Rect) {
     let frame = Rect::from_min_size(pos2(view.right() - WIDE - 12.0, view.top() + 12.0), vec2(WIDE, view.height() - 90.0));
     let stops = map.chart.as_ref().map(Chart::stops);
-    let (mut go, mut rename, mut round) = (None, None, None);
+    let (mut go, mut rename, mut round, mut tries) = (None, None, None, false);
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(frame).layout(egui::Layout::top_down(egui::Align::Min)));
     let shown = egui::Frame::new().fill(crate::help::PANEL).corner_radius(6.0).inner_margin(12.0).show(&mut ui, |ui| {
         ui.set_width(WIDE - 24.0);
@@ -645,15 +773,30 @@ fn panel(ui: &mut egui::Ui, map: &mut CourseMap, e: &Earth, view: Rect) {
             }
         });
         ui.add_space(4.0);
-        ui.colored_label(DIM, format!("Cones   {}", r.draft.race.cones.len()));
+        ui.colored_label(DIM, format!("Cones     {}", r.draft.race.cones.len()));
+        let (streets, color) = match r.draft.is_driven() {
+            true => ("driven", LIGHT),
+            false => ("after your first finish", crate::run_hud::GOLD),
+        };
+        ui.horizontal(|ui| {
+            ui.colored_label(DIM, "Streets  ");
+            ui.colored_label(color, streets);
+        });
         if let Some(s) = &r.stuck {
             let line = lines.get(s.line).map_or("the race", |m| r.draft.name(*m));
             ui.colored_label(WARN, format!("{line}: {}", s.what));
         }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            tries = ui.button(format!("{}  Try it", fixed_first(Function::MapTry))).clicked();
+        });
         ui.add_space(4.0);
         ui.colored_label(DIM, format!("click a line: go there\n{}: its name\n{}: take it away", fixed_first(Function::Accept), fixed_first(Function::MapRemove)));
     });
     map.race.panel = Some(shown.response.rect);
+    if tries {
+        map.try_race();
+    }
     if let Some(m) = round {
         map.race.change(|d| d.turn_round(e, m));
     }
@@ -745,5 +888,84 @@ mod tests {
         assert!(r.draft.is_empty());
         r.undo();
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    /// Waits for what the editor finds beside the game.
+    fn wait<T>(mut what: impl FnMut() -> Option<T>) -> T {
+        for _ in 0..2000 {
+            if let Some(t) = what() {
+                return t;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("not found in ten seconds");
+    }
+
+    /// A race made is tried like any other: from its box over its lines to its finish. Its time is no record,
+    /// and the streets driven are the race's from then on, until a line of it moves.
+    #[test]
+    fn a_race_made_is_tried() {
+        use crate::course_run::{self, Runs};
+        let _ = crate::made_run::road();
+        let mut sim = crate::road_bricks_tests::in_world(crate::made_run::set(), None);
+        let mut runs = Runs::for_tests();
+        let w = sim.world.clone().unwrap();
+        let e = Earth(w.frame);
+        let m = crate::made::middle(crate::made::cell());
+        let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
+        let dir = std::env::temp_dir().join(format!("m7-race-try-{}", std::process::id()));
+        let mut r = Editor { file: Some(dir.join("race-draft.json")), ..Editor::default() };
+        assert!(r.whole(None, "a", ID).is_err());
+        r.change(|d| {
+            d.put_start(&e, at(-300.0, -600.0), [1.0, 0.0], false);
+            d.put_split(0, e.spot(at(0.0, -600.0), [1.0, 0.0]), false);
+            d.put_finish(e.spot(at(300.0, -600.0), [1.0, 0.0]), false);
+        });
+        assert!(r.whole(None, "a", ID).unwrap_err().contains("being found"));
+        let chart = wait(|| r.find_route(&w)).expect("a way");
+        let l = r.whole(Some(&chart), "the race being made", ID).unwrap();
+        assert!(!r.draft.is_driven());
+        put_in_box(l, &mut runs, &mut sim).unwrap();
+        crate::lot_brick::settle(&mut sim);
+        let mut t = sim.ticks as f64 * crate::sim::DT;
+        let mut drive = |runs: &mut Runs, sim: &mut crate::sim::Sim, to: f64| {
+            // (the run in the box is seen at a tick of its own)
+            t += 0.05;
+            sim.ticks = (t / crate::sim::DT).round() as u64;
+            course_run::step(runs, sim, false);
+            course_run::arm_here(runs, sim);
+            let mut x = -300.0;
+            while x < to {
+                let p = at(x, -598.0);
+                if (x as i64) % 100 == 0 {
+                    assert!(w.read_round(p, &mut sim.layout));
+                }
+                sim.cars[0].car.set_pose(m7_physics::nalgebra::Vector3::new(p[0], 30.5, p[1]), m7_physics::nalgebra::UnitQuaternion::identity());
+                t += 0.05;
+                sim.ticks = (t / crate::sim::DT).round() as u64;
+                course_run::step(runs, sim, false);
+                x += 1.0;
+            }
+        };
+        drive(&mut runs, &mut sim, 200.0);
+        assert_eq!(runs.race().unwrap().place.key(), ID);
+        assert_eq!(runs.run.as_ref().map(|r| r.1.phase), Some(crate::courses::Phase::Running));
+        assert!(runs.tried.is_none(), "not finished yet");
+        course_run::go(&mut runs, &mut sim, &crate::races::races().iter().find(|l| l.race.id == ID).unwrap().entry()).unwrap();
+        crate::lot_brick::settle(&mut sim);
+        assert!(runs.tried.is_none(), "a try left changes nothing");
+        drive(&mut runs, &mut sim, 330.0);
+        let (version, trace) = runs.tried.take().expect("a finished try");
+        assert!(runs.records.runs.is_empty(), "a try is no record");
+        assert!(runs.finished.is_none(), "nor a ghost");
+        r.match_streets(&w, version, trace);
+        let said = wait(|| r.take_streets());
+        assert!(said.contains("can be saved") && r.draft.is_driven() && r.draft.race.ways == [1], "{said} {:?}", r.draft.race.ways);
+        // (what the undone race had is as it was; the one driven stays driven)
+        r.change(|d| d.set_spot(Mark::Finish, e.spot(at(400.0, -600.0), [1.0, 0.0]), false));
+        assert!(!r.draft.is_driven());
+        r.undo();
+        assert!(r.draft.is_driven());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -876,6 +876,7 @@ impl Plugin for CourseMapPlugin {
                     .after(crate::Stage::Camera)
                     .before(crate::snapshot::snapshot_system),
             )
+            .add_systems(Update, editor::note_try.after(crate::Stage::Physics))
             .add_systems(
                 EguiPrimaryContextPass,
                 // (After the "Try this" card: the keys are not the map's yet when it looks
@@ -991,6 +992,7 @@ fn apply_open(
         map.fps = 0.0;
         crate::course_run::step_build(&mut runs, &sim.0);
         map.chart = runs.race().cloned().map(Chart::of);
+        map.reopen_race();
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
@@ -1025,6 +1027,7 @@ fn apply_open(
         flags.frozen = frozen;
         flags.help = help;
         drawer.open = open;
+        map.drop_race();
         map.edit = None;
         map.go = None;
         map.drag = false;
@@ -1055,6 +1058,11 @@ fn apply_open(
         }
     }
     crate::course_run::look_at(&mut runs, &mut sim.0, map.open);
+    if let Some(l) = map.race.trying.take().filter(|_| !map.open) {
+        if let Err(why) = editor::put_in_box(l, &mut runs, &mut sim.0) {
+            ui.toast(why, time.elapsed_secs_f64() + PROBLEM_S);
+        }
+    }
     // (The engine takes the ranges of what casts from one camera of its choice for all of them,
     // and that may be one by the car, the minimap's: far from it no house had a shadow.)
     for (e, _) in cams.iter().filter(|c| *c.1 == ViewId::FIRST) {

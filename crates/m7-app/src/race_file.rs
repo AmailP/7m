@@ -447,7 +447,7 @@ impl Reader<'_> {
 impl Race {
     /// What is driven and how it is counted, in figures: the same race gives the same however its
     /// file writes them.
-    fn fingerprint(&self) -> String {
+    pub fn fingerprint(&self) -> String {
         let mut h = crate::road_course::Fnv::default();
         let mut say = |v: &[f64]| v.iter().for_each(|x| h.str(&format!("{x}")));
         let spot = |s: &Spot| [s.at[0], s.at[1], s.deg];

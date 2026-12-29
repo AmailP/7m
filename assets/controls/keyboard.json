@@ -102,7 +102,9 @@
     "map_finish": ["Digit3"],
     "map_cones": ["Digit4"],
     "map_remove": ["Delete", "Backspace"],
-    "map_undo": ["Mod+KeyZ"]
+    "map_undo": ["Mod+KeyZ"],
+    "map_try": ["KeyT"],
+    "map_save": ["Mod+KeyS"]
   },
   "reserved": ["F4-F10", "F13-F35"],
   "settings": {

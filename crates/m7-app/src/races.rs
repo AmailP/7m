@@ -28,10 +28,19 @@ pub struct Loaded {
 
 impl Loaded {
     pub fn read(file: &str, text: &str) -> Result<Loaded, FileError> {
-        let race = race_file::read(file, text)?;
+        Ok(Loaded::of(file, text, race_file::read(file, text)?))
+    }
+
+    /// As `read`, a race that is being made too.
+    pub fn read_made(file: &str, text: &str) -> Result<Loaded, FileError> {
+        Ok(Loaded::of(file, text, race_file::read_draft(file, text)?))
+    }
+
+    /// The race `race`, read from `text`.
+    pub fn of(file: &str, text: &str, race: Race) -> Loaded {
         // (its place alone: what is shown of a race there is stays, should this file be refused, `accept`)
         let place = Place::of_race(&race.id).unwrap_or_else(|| Place::race(&race.id, &race.name));
-        Ok(Loaded { place, file: file.into(), text: text.into(), race })
+        Loaded { place, file: file.into(), text: text.into(), race }
     }
 
     /// The race as one of those there are, shown under its name.
@@ -173,6 +182,10 @@ pub fn take_in(id: &str, new: Option<Loaded>) {
     let mut all: Vec<Arc<Loaded>> = races().iter().filter(|l| l.race.id != id).cloned().collect();
     all.extend(new.map(Loaded::accept));
     all.sort_by(|a, b| a.race.id.cmp(&b.race.id));
+    #[cfg(test)]
+    if crate::made_run::races().is_some() {
+        return crate::made_run::put(Arc::new(all));
+    }
     *RACES.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(all));
 }
 
