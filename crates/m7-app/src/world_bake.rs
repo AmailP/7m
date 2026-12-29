@@ -421,8 +421,9 @@ pub(crate) struct Land<'a> {
 /// The cells of the middle view's ground under what is seen from far [m]. (Chosen from pictures of a castle on a crag, beside
 /// 16 m cells and a sheet of its own: on 64 m the crag is a hill, and the castle hangs in the air.)
 pub(crate) const FINE_CELL: f64 = 8.0;
-/// How far round such a part the patches are on finer cells [m]. (Our choice: 100 looked the same.)
-pub(crate) const FINE_ROUND: f64 = 30.0;
+/// How far round such a part the patches are on finer cells [m]: one cell of the coarse ground, which smears a crag that far.
+/// (With 30 m a coarse patch beside the crag drew what it smeared as a cone at its foot.)
+pub(crate) const FINE_ROUND: f64 = MID_CELL;
 /// Within this of a patch on coarse cells a finer one goes over into the coarse ground [m]: less than `FINE_ROUND`, so that
 /// no part stands on the way there.
 const SOFT: f64 = 28.0;

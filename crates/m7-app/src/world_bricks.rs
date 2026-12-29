@@ -576,15 +576,33 @@ impl Bricks {
         self.distant_in(c, &self.look(), self.carried(c)?.as_ref())
     }
 
-    /// Tells what middle object `c` carries that is seen from far from what another does; 0 where it carries nothing. It asks
-    /// for the models. An error where one did not answer yet.
-    pub(crate) fn carries(&self, c: Cell) -> Result<u64, String> {
-        use std::hash::{Hash, Hasher};
+    /// What is seen from far in middle object `c` or comes near it: the parts, and which of its patches are on finer cells
+    /// round them. It asks for the models. An error where one did not answer yet.
+    fn from_far(&self, c: Cell) -> Result<(Vec<Arc<crate::landmarks::Planned>>, std::collections::BTreeSet<u64>), String> {
+        let mut fine = std::collections::BTreeSet::new();
         if c.level != MID_LEVEL || self.identity(c) == 0 {
-            return Ok(0);
+            return Ok((Vec::new(), fine));
         }
         let region = self.two.landmarks()?;
-        let all = region.from_far(c)?;
+        let mut all = region.from_far(c)?;
+        all.retain(|p| {
+            let s = crate::placed::triangles(p.part(), &region.told[p.told].at, true);
+            let over = |k: usize| s.corners.iter().map(|q| q[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            let ((x0, x1), (z0, z1)) = (over(0), over(2));
+            let round = world::grow([x0, x1, z0, z1], world_bake::FINE_ROUND);
+            let meets = |b: [f64; 4]| b[0] <= round[1] && b[1] >= round[0] && b[2] <= round[3] && b[3] >= round[2];
+            let near: Vec<u64> = c.children(CHUNK_LEVEL - MID_LEVEL).filter(|k| meets(self.frame.bbox(*k))).map(|k| k.id()).collect();
+            fine.extend(&near);
+            !near.is_empty()
+        });
+        Ok((all, fine))
+    }
+
+    /// Tells what middle object `c` carries that is seen from far from what another does; 0 where it carries nothing. An error
+    /// where a model did not answer yet.
+    pub(crate) fn carries(&self, c: Cell) -> Result<u64, String> {
+        use std::hash::{Hash, Hasher};
+        let (all, _) = self.from_far(c)?;
         let mut h = std::collections::hash_map::DefaultHasher::new();
         all.iter().for_each(|p| (p.told, p.part).hash(&mut h));
         Ok(if all.is_empty() { 0 } else { h.finish().max(1) })
@@ -593,24 +611,18 @@ impl Bricks {
     /// What middle object `c` carries that is seen from far: the parts whose foot is in it, and finer ground round those that
     /// come near it. Its measured heights are read for it.
     pub(crate) fn carried(&self, c: Cell) -> Result<Option<world_bake::Carried>, String> {
-        if self.carries(c)? == 0 {
+        let (all, fine) = self.from_far(c)?;
+        if all.is_empty() {
             return Ok(None);
         }
-        let region = self.two.landmarks()?;
         let Some(ground) = self.two.measured(c)? else { return Ok(None) };
-        let (mut parts, mut fine) = (Vec::new(), std::collections::BTreeSet::new());
-        for p in region.from_far(c)? {
-            let at = region.on(&p, &|q| ground.at(q));
-            let s = crate::placed::triangles(p.part(), &at, true);
-            let over = |k: usize| s.corners.iter().map(|q| q[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-            let ((x0, x1), (z0, z1)) = (over(0), over(2));
-            let round = world::grow([x0, x1, z0, z1], world_bake::FINE_ROUND);
-            let meets = |b: [f64; 4]| b[0] <= round[1] && b[1] >= round[0] && b[2] <= round[3] && b[3] >= round[2];
-            fine.extend(c.children(CHUNK_LEVEL - MID_LEVEL).filter(|k| meets(self.frame.bbox(*k))).map(|k| k.id()));
-            if region.told[p.told].home == c {
-                parts.push((crate::landmarks::chunk_of(&self.frame, &at).id(), s));
-            }
-        }
+        let region = self.two.landmarks()?;
+        let own = all.iter().filter(|p| region.told[p.told].home == c);
+        let parts = own.map(|p| {
+            let at = region.on(p, &|q| ground.at(q));
+            (crate::landmarks::chunk_of(&self.frame, &at).id(), crate::placed::triangles(p.part(), &at, true))
+        });
+        let parts = parts.collect();
         Ok(Some(world_bake::Carried { ground, fine, parts }))
     }
 

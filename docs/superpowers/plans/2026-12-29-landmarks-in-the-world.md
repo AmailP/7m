@@ -513,7 +513,7 @@ and puts it in the place of the one there.
   chunk is left out exactly then. So the lighter triangles in that patch are drawn once at every distance, with no entity and no
   draw of their own. A patch holds one normal a triangle and one culled material: no lighter version has a surface seen
   from both sides, and Arco's smooth ones (70 triangles) are shaded flat.
-- **The ground is the brick's own, on 8 m cells** in every patch within 30 m of such a part (the user's choice of 29 December,
+- **The ground is the brick's own, on 8 m cells** in every patch within 64 m of such a part, one cell of the coarse ground (the user's choice of 29 December,
   from pictures at 510, 850, 1,600 and 2,900 m, beside the surveyed sheet and 16 m cells). The heights are the measured ones of the
   brick, so a place needs no file and no survey. `kept_from_far` is read and checked as before, and not built.
 - **Ground and parts are one step**: on the 64 m ground alone the castle hangs in the air by tens of metres.
@@ -521,7 +521,8 @@ and puts it in the place of the one there.
   Each is made as today, and looked at again by the renewal's thread. A model that never answers costs nothing: the object of before stays.
 - **Nothing else changes.** Without a part `Always` every distant object is the same to the bit. No obstacle is added.
 
-**Measured on the throwaway build** (Arco's middle object, M5 Max): 36,770 triangles today, 44,892 so; the mesh made again on the main
+**Measured on the throwaway build** (Arco's middle object, M5 Max): 36,770 triangles today, 50,122 so (44,892 with 30 m round the parts, which
+left a cone of smeared crag at its foot); the mesh made again on the main
 thread in 0.9 ms (median) both ways; 20 to 40 ms to make, and 57 to 71 ms to read the brick's heights, on another thread.
 
 ### Task 10: The brick's measured heights, and a patch on finer cells
@@ -533,7 +534,7 @@ NaN where one is missing. `Land` gains `fine: Option<&Measured>`, asked before t
 
 - A patch on finer cells has its skirts reach below the coarse ground beside it, so no gap shows between the two.
 - **Its border is softened.** In the pictures from 2.9 km a straight edge shows where the fine patches end. Towards a coarse patch the last
-  32 m go over into the coarse lattice's heights and colours (our choice). If that spoils a crag that is cut there, it is reported and shown.
+  28 m go over into the coarse lattice's heights and colours (our choice). If that spoils a crag that is cut there, it is reported and shown.
 
 - [ ] Tests, seen to fail: `measured_is_the_bricks_own_height`; `a_fine_patch_leaves_no_gap_beside_a_coarse_one`, on a made-up cliff;
   `distant_ground_without_a_far_part_is_as_before`, to the bit.
