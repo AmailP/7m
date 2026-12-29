@@ -632,7 +632,6 @@ fn draw(
     drawn_as: Res<car_view::DrawnAs>,
     mut drawn: Query<(Entity, &mut Drawn, &mut Shown)>,
     parts: Query<(Entity, &CarVisual)>,
-    own: Query<(&car_view::SimCarOf, &car_view::CarAssets)>,
     mut visible: Query<(&CarVisual, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -709,14 +708,9 @@ fn draw(
         &other
     };
     let (look, files) = (ghost.look, drawn_as.files);
-    let place = own
-        .iter()
-        .find(|(of, a)| of.0 == 0 && a.car_gen == like.car_gen && like.kind == sim.0.cars[0].kind)
-        .map(|(_, a)| a.offset);
     let root = car_view::spawn_kind(
         &mut commands,
         like,
-        place,
         look,
         files,
         &mut meshes,

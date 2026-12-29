@@ -61,8 +61,8 @@ pub struct ObstacleGrid {
 
 impl ObstacleGrid {
     pub const CELL: f64 = 16.0;
-    /// At least the largest narrow-phase reach beyond an obstacle's own extent (the car
-    /// footprint fits in 2.5 m around its origin; circles use 3 m).
+    /// How far from an obstacle the car's origin may be with the obstacle still listed [m]: what
+    /// the largest outline a car's file may have needs (`contact::MAX_REACH`).
     pub const MARGIN: f64 = 3.5;
 
     /// (x0, x1, z0, z1) of an obstacle grown by `MARGIN`.

@@ -151,6 +151,8 @@ driver's places):
 | `say_lamps("halogen-2000")` | places without faces at the lamps' glass (`light_head`, `light_rear`, `light_turn_front`, `light_turn_rear`), found from the body's largest pieces in `lamp`, `red` and `amber` on the left, each pointing where the lamp lights, with its light: the headlamps' beam by the name of a file of `assets/beams/`, the others' strengths in candela, the flashes a minute | for a car whose lamps are not the game's |
 | `say_supply(starts=1100, ...)` | `m7_supply` on `light_head`: the generator, battery, wires and ignition coil that feed the lamps (the function's text names every figure with its unit) | for a car whose lamps follow its engine; without it they are always the same |
 | `say_springs_hidden("wheel_fl", "wheel_fr")` | `m7_springs_hidden` on the root: the wheels whose springs the game draws no rod for | where they do not show |
+| `apart("mirror_l", "none", (.80, -.66, .93))` | a loose piece of `body`, told by the middle of the box round it, as a node of its own (several places: several pieces), with its `m7_contact`. The faces and normals stay as they are, and a piece that is not there stops the build | for mirrors, number plates, mudflaps, wings |
+| `say_contact("corner", "wing_fl")` | `m7_contact` on nodes that are there already | for what is not `body` and counts |
 
 - A shift lamp (`shift_lamp_1`, ...) has the custom property `m7_lit_below_limiter`: how far below
   the engine's limiter it lights, in rpm. La Peperina's `people` script writes it on her five.
@@ -160,10 +162,20 @@ driver's places):
   counter goes to the engine's limiter plus 400 rpm, rounded up to a thousand; a speedometer's
   top is the drawn dial's own.
 - A car without a colour of the game's palette (la Scheggia) is painted in the colour of its
-  material `paint`, and `m7_chassis_origin` on its root says where it sits on the physics' chassis.
-- Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game
-  refuses a needle without a scale, a lever without a gate, a shift lamp that does not say where
-  it lights, and a rod tied to nothing.
+  material `paint`.
+- `m7_chassis_origin` on a car's root says where it sits on the physics' chassis; without it the
+  file is refused. The model and the origin move together or not at all: the wheels must stand
+  where the physics has them.
+- What the car touches walls, poles and cones with is measured from the file: the box round
+  `body`, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
+  on a node says what the name does not: `"body"` (counts as the body), `"corner"` (belongs to the
+  wheel beside it: a wing that stands off the body) or `"none"` (does not count: a mirror, a number
+  plate, a mudflap). What hangs lowest in `body` is the underside of the whole box, so what gives way
+  is a node of its own. "The contact outline" in [docs/developing.md](../docs/developing.md) has
+  the rule.
+- Export with Custom Properties on (`export_extras=True`), or all of this is lost. The game refuses
+  a car without its origin, a needle without a scale, a lever without a gate, a shift lamp that does
+  not say where it lights, and a rod tied to nothing.
 
 The names are read in `crates/m7-app/src/model_extras.rs`; "Car models as GLB files" in
 [docs/developing.md](../docs/developing.md) has every check. A test compares the needles' scales in

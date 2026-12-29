@@ -5,6 +5,9 @@
 - Each car's physics is a file the game reads at its start, `cars/<key>/car.ron`, with what every figure is based on
   beside it. A copy of it in your own folder of cars, with your figures, is driven instead of the game's at the next
   launch. The six cars drive as before.
+- What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
+  little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
+  do not count.
 - For developers: the code that built the cars' physics is gone; `m7-physics` reads the files (`car_file`), and the packages
   and the browser version carry them. The game's program no longer starts without its `cars` folder.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
@@ -206,6 +209,12 @@
   colour with a white panel on each door. For developers: `--models DIR` now tries a
   folder's files over the game's own, `--models builtin` and `?models=builtin` are gone, and
   a parked car of a kind the game drives comes from its car's file.
+- What a car touches walls, poles, guard rails, parked cars and cones with is now measured from
+  its model: the bumpers, the sides and the nose's lower edge are where they are drawn, on
+  every car, and a car on its side or its roof meets a wall as far out as it reaches. For car modellers: a mark on a node (`m7_contact`) says whether a part counts as
+  the body, belongs to a wheel's corner or gives way, and a car's file must say where the
+  chassis' origin is (`m7_chassis_origin`). Mirrors, number plates and mudflaps are nodes of their
+  own and touch nothing; la Scheggia's rear wings are nodes too and belong to their wheels.
 - Every car has a driver: someone in racing overalls and a helmet in la Scheggia and la
   Peperina, someone in a suit in the others, seated on the car's own seat, hands on the
   steering wheel: they go with it for the first 35 degrees each way and hold there beyond.

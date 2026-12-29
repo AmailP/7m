@@ -106,6 +106,11 @@ impl SimCar {
         }
     }
 
+    /// Its contact outline as it is fitted now.
+    pub fn outline(&self) -> &'static crate::contact::CarShape {
+        self.kind.shape_on(self.car.params())
+    }
+
     pub fn queue_shift(&mut self, up: bool) {
         if up {
             self.pending_up += 1;

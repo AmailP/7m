@@ -474,10 +474,19 @@ Points that hold the design together:
   Code draws the links, the frame and the contact shadow from the physics, and la Piera's
   cloth roof with the daylight through it (`cloth_roof`), which `model_car` spawns for a file
   that has a cabin under a closed roof and one under an open roof.
+- **What a car touches things with is what is drawn.** `model_outline` measures the contact
+  outline from the car's file as it is read (the body's box, a box for each wheel corner, the
+  front lower edge; the marks `m7_contact` say what a node's name does not) and `DrivenCar`
+  keeps it, one for each tyre set where the wheels are drawn as fitted. The contact, the cones,
+  the timing's nose and the yard's stops ask `CarKind::shape_on`, which takes this run's file
+  or, where the run has read none (the self-test, the tests), the game's own. So the data goes
+  file → outline → contact, and no car's dimensions are written in code for it. The rule knows
+  node names and marks, never a car, and rounds to the millimetre, so that a file gives the
+  same outline on every machine.
 - **A car's body in the table says where its drawing is.** `CarDef::body` is `Body::File` for
-  every car: the file has all that is drawn, and the table has the car's `VehicleKind`, for
-  its dimensions and its parked self. La Scheggia is no parked kind (`None`): her file says
-  where her model sits on the chassis (`m7_chassis_origin`), and what colour her paint is.
+  every car: the file has all that is drawn and says where the model sits on the chassis
+  (`m7_chassis_origin`), and the table has the car's `VehicleKind`, for its parked self. La
+  Scheggia is no parked kind (`None`): her file also says what colour her paint is.
   Where a run has no files installed (the tests) `car_view::spawn_kind` draws a car from the
   game's own file (`models::own_car`), and a test holds what is drawn to the file's faces,
   read by a second reader (`glb::read`).

@@ -9,4 +9,4 @@ blender -b --python-exit-code 1 --python models/cars/paciosa/build/001-build.py 
 
 The faces it is known to leave open are listed as `KNOWN` in the script. The game reads the finished file as `cars/paciosa.glb`, with `paciosa` on its root.
 
-`build/002-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh paciosa` runs it before the game's file is written.
+`build/002-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh paciosa` runs it before the game's file is written. It also gives the mirror and the number plates nodes of their own, which touch nothing.

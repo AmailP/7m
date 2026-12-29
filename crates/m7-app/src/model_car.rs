@@ -9,10 +9,11 @@
 //! springs that do not show). From code: what turns what, the body modes, and what `STAYS_CODE`
 //! says.
 //!
-//! The file is in the model's frame, on the ground and in the middle of the wheels: where that
-//! lies on the chassis is worked out from the physics (`frame`) and does not come from the
-//! file. Its wheels must stand where the physics' do, which is how a file whose frame has moved
-//! is found.
+//! The file is in the model's frame, on the ground and in the middle of the wheels, and says
+//! where the physics' chassis origin is in it (`m7_chassis_origin`): that is where the car sits
+//! on its chassis. Its wheels must then stand where the physics' do, which is how a wrong origin,
+//! or a model that has moved from under it, is found. The contact outline is measured from the
+//! same file (`model_outline`) and kept with the car (`DrivenCar::outline`).
 //!
 //! The file also says where figures sit, rest their feet and hold the wheel (`Marker`): read
 //! and checked here. `DrivenCar::seat` puts a figure (`figure`) in each seat that is occupied
@@ -20,23 +21,24 @@
 //! the steering wheel (`car_view::ArmVis`).
 
 use crate::car_view::{
-    self, iso_to_transform, p3, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
-    DialScale, DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look,
-    RoofPart, ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
+    self, iso_to_transform, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle, DialScale,
+    DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofPart,
+    ShiftLamp, SteeringWheelVis, Sunroof, WheelVis,
 };
 use crate::cars::{CarCamera, CarKind};
+use crate::contact::CarShape;
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
-use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
 use crate::model_extras::{self as extras, Glass};
+use crate::model_outline::{self, Tyre};
 use crate::models::{srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
 use crate::sim_car::SimCar;
 use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
 use bevy::prelude::*;
-use m7_physics::nalgebra::Point3;
+use m7_physics::CarParams;
 
 /// Printed when a driven car comes from a file.
 pub const STAYS_CODE: &str = "driven cars from files: code draws the suspension \
@@ -82,6 +84,8 @@ fn what_is(name: &str) -> Option<Is> {
         "axle_rear" => Some(Is::Axle),
         "wing_fl" => Some(Is::Wing(0)),
         "wing_fr" => Some(Is::Wing(1)),
+        // (The rear wings are fixed: they stand still on the body.)
+        "wing_rl" | "wing_rr" => Some(Is::Body),
         "roof_fabric" | "roof_lining" => Some(Is::Cloth),
         "camera_forward" | "camera_back" => Some(Is::View),
         _ => None,
@@ -191,8 +195,10 @@ pub struct DrivenCar {
     pub markers: Vec<Marker>,
     /// What is drawn of the figures in it (`seat`).
     sitting: Vec<Sitting>,
-    /// The file's frame in the chassis' for a car whose model has no other (`frame`).
+    /// The file's frame in the chassis', from its `m7_chassis_origin`.
     pub(crate) own_frame: Vec3,
+    /// Its contact outline for each of its tyre sets, or the one (`outlines`).
+    outlines: Vec<CarShape>,
     /// Where its wheels stand in the file's frame, from the physics.
     pub wheels: [Vec3; 4],
     /// The tyre the file's wheels are drawn as (`cars::CarDef::drawn_tyre`): the one the car has
@@ -244,54 +250,48 @@ fn rest(kind: CarKind) -> Rest {
         wheels,
         axle,
         wings,
-        tyre: kind.def().drawn_tyre.map(|f| f(car.params())),
+        tyre: kind.tyre_drawn(car.params()),
     }
 }
 
-/// Where the model's frame lies in the chassis' frame, from the physics' wheel centres there: the
-/// middle of the kind's wheels (`vehicles::spec`) on the middle of the physics'. None: a car that
-/// is no kind of parked vehicle, whose file says it (`own_files_frame`).
-fn frame(kind: CarKind, wheels: [Vec3; 4]) -> Option<Vec3> {
-    let vehicle = kind.def().body.vehicle()?;
-    let mean = |v: [Vec3; 4]| v.into_iter().sum::<Vec3>() / 4.0;
-    let (phys, model) = (
-        mean(wheels),
-        mean(crate::vehicles::spec(vehicle).wheel_centres()),
-    );
-    Some(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0))
-}
-
-/// The physics' chassis origin in the model's frame, as a file says it (`m7_chassis_origin`).
-fn chassis_origin(f: &ModelFile) -> Option<Vec3> {
-    let o = f.extras.as_ref()?.get("m7_chassis_origin")?;
-    let o: [f32; 3] = std::array::from_fn(|k| o[k].as_f64().unwrap_or(f64::NAN) as f32);
-    Some(Vec3::from(axes::vector_back(o)))
-}
-
-/// The frame of a car that is no kind of parked vehicle, in the chassis' frame: where the game's
-/// own file of it says that the chassis' origin is, whichever file is drawn. So a file whose
-/// frame has moved, the game's own too, is found by its wheels (`wheels_off`). The game's own
-/// files are good or no run starts: one that does not say it ends the run.
-fn own_files_frame(kind: CarKind) -> Vec3 {
-    let bytes = crate::model_files::car(kind);
-    let own = crate::models::read(kind.key(), bytes, &contract::driven(kind));
-    let own = own.unwrap_or_else(|e| panic!("{e}"));
-    let origin = chassis_origin(&own);
-    -origin.unwrap_or_else(|| panic!("{}: the game's file has no m7_chassis_origin", own.file))
-}
-
-/// Where a car's wheels stand at rest in the frame of its file, and that frame in the
-/// chassis'.
-fn places(kind: CarKind, rest: &Rest) -> ([Vec3; 4], Vec3) {
-    let centres = rest.wheels.map(|w| w.translation);
-    let offset = frame(kind, centres).unwrap_or_else(|| own_files_frame(kind));
-    (centres.map(|c| c - offset), offset)
+/// Where a car's wheels stand at rest in the frame of its file `f`, and that frame in the
+/// chassis', from where the file says the chassis' origin is. None: it does not say.
+fn places(f: &ModelFile, rest: &Rest) -> Option<([Vec3; 4], Vec3)> {
+    let offset = -Vec3::from(model_outline::origin(f)?.map(|x| x as f32));
+    Some((rest.wheels.map(|w| w.translation - offset), offset))
 }
 
 /// Where a car's wheels stand at rest in the frame of its file. (Builds the car: 0.1 s or
 /// more.)
-pub fn wheel_places(kind: CarKind) -> [Vec3; 4] {
-    places(kind, &rest(kind)).0
+pub fn wheel_places(kind: CarKind, f: &ModelFile) -> Result<[Vec3; 4], ModelError> {
+    let at = places(f, &rest(kind)).ok_or_else(|| ModelError {
+        file: f.file.clone(),
+        problems: vec![model_outline::no_origin()],
+    })?;
+    Ok(at.0)
+}
+
+/// The contact outlines of a car from its file (`model_outline`): one, or one for each of its
+/// tyre sets where its wheels are drawn at the size of the tyres fitted
+/// (`cars::CarDef::drawn_tyre`, whose width is the section's).
+fn outlines(kind: CarKind, f: &ModelFile) -> Result<Vec<CarShape>, ModelError> {
+    let sets = &kind.file().physics.tyres;
+    let (true, Some(tyre)) = (sets.len() > 1, kind.def().drawn_tyre) else {
+        return Ok(vec![model_outline::outline(f, None)?]);
+    };
+    let fitted = |set: usize| {
+        let mut p = kind.params();
+        kind.file().fit_tyres(&mut p, set);
+        let (radius, width) = tyre(&p);
+        [p.track_front, p.track_rear].map(|track| Tyre {
+            radius,
+            width,
+            track,
+        })
+    };
+    (0..sets.len())
+        .map(|set| model_outline::outline(f, Some(fitted(set))))
+        .collect()
 }
 
 /// Below these a node that the physics moves stands where the export put it, and its mesh is
@@ -504,18 +504,22 @@ fn all_links_drawn(kind: CarKind) -> bool {
     kind == CarKind::Scheggia
 }
 
-/// How far a file's extras may be from what the game finds before it is said [m]: as a wheel's
-/// centre.
-const EXTRAS_OFF: f32 = WHEEL_OFF;
-
 impl DrivenCar {
     /// The car in a file, against the physics and what the game can draw; and what to print
     /// of it.
     pub fn new(kind: CarKind, f: &ModelFile) -> Result<(DrivenCar, String), ModelError> {
         let mut bad = Vec::new();
         let rest = rest(kind);
-        let (wheels, offset) = places(kind, &rest);
-        bad.extend(wheels_off(f, wheels));
+        let at = places(f, &rest);
+        if let Some((wheels, _)) = at {
+            bad.extend(wheels_off(f, wheels));
+        }
+        // (A file that does not say where the origin is: `outlines` says so.)
+        let (wheels, offset) = at.unwrap_or_default();
+        let outlines = outlines(kind, f).unwrap_or_else(|e| {
+            bad.extend(e.problems);
+            Vec::new()
+        });
 
         let mut parts: Vec<Part> = Vec::new();
         let mut attached: Vec<(&crate::models::Node, f32)> = Vec::new();
@@ -617,7 +621,8 @@ impl DrivenCar {
                     list.join(", ")
                 ));
             }
-            if contract::attachment(name) {
+            // (All of the body but `body` itself, and its `_2`: joined to it below.)
+            if is == Is::Body && contract::without_count(name) != "body" {
                 attached.push((n, rough[0]));
                 continue;
             }
@@ -694,7 +699,9 @@ impl DrivenCar {
                 "{inner} triangles of closed panes that face the driver are not drawn"
             ));
         }
-        said.extend(extras_said(f, offset));
+        said.extend(hidden_said(f));
+        // (None when the file gives none: it is refused below.)
+        said.extend(outlines.iter().take(1).flat_map(|s| contact_said(f, s)));
         // (A part the car must have is refused above when it is missing.)
         let needed = contract::driven(kind).parts;
         for (name, what) in STILL {
@@ -754,10 +761,21 @@ impl DrivenCar {
             markers,
             sitting: Vec::new(),
             own_frame: offset,
+            outlines,
             wheels,
             tyre: rest.tyre,
         };
         Ok((made, said.join("; ")))
+    }
+
+    /// Its contact outline in the chassis' frame with the parameters `p` fitted.
+    pub fn outline(&self, p: &CarParams) -> &CarShape {
+        // (Asked every tick: which set is fitted only matters to a car with an outline for each.)
+        let set = match self.outlines.len() {
+            2.. => self.kind.file().fitted_tyres(p),
+            _ => 0,
+        };
+        self.outlines.get(set).unwrap_or(&self.outlines[0])
     }
 
     /// The scale of the dial that shows `source`, where the car has one.
@@ -864,21 +882,31 @@ impl DrivenCar {
     }
 }
 
+/// The middle of four wheels.
+pub fn middle(wheels: [Vec3; 4]) -> Vec3 {
+    wheels.into_iter().sum::<Vec3>() / 4.0
+}
+
 /// What is wrong with where a file's wheels stand, against where the physics has them in the
-/// model's frame (`wheel_places`).
+/// file's frame (`wheel_places`).
 pub fn wheels_off(f: &ModelFile, want: [Vec3; 4]) -> Vec<String> {
     let at = WHEELS.map(|w| f.node(w).map_or(Vec3::ZERO, |n| n.at.translation));
-    let mean = |v: [Vec3; 4]| v.into_iter().sum::<Vec3>() / 4.0;
     // (Written so that a figure that is no number is off too.)
     let near = |d: Vec3| d.abs().to_array().iter().all(|x| *x <= WHEEL_OFF);
-    let shift = mean(at) - mean(want);
+    let shift = middle(at) - middle(want);
     if !near(shift) && (0..4).all(|i| near(at[i] - want[i] - shift)) {
-        // All four alike: the model's frame, or the body's height on its wheels, has moved.
-        let (a, w) = (mean(at), mean(want));
+        // All four alike: the origin is a wrong one, or the model has moved from under it.
+        let (a, w) = (middle(at), middle(want));
         return vec![format!(
-            "the middle of the wheels at x {:.3}, y {:.3}, z {:.3}, the game's model has it at \
-             x {:.3}, y {:.3}, z {:.3} (all four have moved alike)",
-            a.x, a.y, a.z, w.x, w.y, w.z
+            "the middle of the wheels at x {:.3}, y {:.3}, z {:.3}, the physics' at x {:.3}, \
+             y {:.3}, z {:.3} by the file's `{}` (all four are off alike)",
+            a.x,
+            a.y,
+            a.z,
+            w.x,
+            w.y,
+            w.z,
+            model_outline::ORIGIN
         )];
     }
     let mut bad = Vec::new();
@@ -896,19 +924,37 @@ pub fn wheels_off(f: &ModelFile, want: [Vec3; 4]) -> Vec<String> {
     bad
 }
 
-/// Where the file's extras say another thing than the game finds without them (Blender may
-/// drop them, and nothing here needs them).
-fn extras_said(f: &ModelFile, offset: Vec3) -> Vec<String> {
-    let mut said = Vec::new();
-    if let Some(o) = chassis_origin(f) {
-        let want = -offset;
-        let near = o.distance(want) <= EXTRAS_OFF;
-        if !near {
+/// What a car's file makes of its contact outline, for the start line: the body's box, in which a
+/// mirror or a plate counts when it is of the `body`, and the wings that count nowhere.
+fn contact_said(f: &ModelFile, s: &CarShape) -> Vec<String> {
+    let (b, y) = (s.pieces[0], s.piece_y[0]);
+    let mut said = vec![format!(
+        "its body touches things as a box {:.2} m long, {:.2} m wide, {:.2} to {:.2} m high",
+        b.1 - b.0,
+        b.3 - b.2,
+        y.0,
+        y.1
+    )];
+    for n in f.nodes.iter().filter(|n| n.name.starts_with("wing_")) {
+        let mark = n
+            .extras
+            .as_ref()
+            .and_then(|e| e.get(model_outline::CONTACT));
+        if mark.is_none() {
             said.push(format!(
-                "m7_chassis_origin says {o:.3}, the game's model {want:.3}: the game's counts"
+                "node \"{}\" has no `{}`: it touches nothing (\"corner\" puts it with its wheel)",
+                n.name,
+                model_outline::CONTACT
             ));
         }
     }
+    said
+}
+
+/// Where the file marks as hidden (`m7_hidden`) another part than the game hides when the car is
+/// put down. (Blender may drop the marks, and nothing here needs them.)
+fn hidden_said(f: &ModelFile) -> Vec<String> {
+    let mut said = Vec::new();
     let hidden = |n: &crate::models::Node| {
         let e = n.extras.as_ref()?;
         e.get("m7_hidden")?.as_bool()
@@ -943,7 +989,6 @@ impl DrivenCar {
         commands: &mut Commands,
         root: Entity,
         sim_car: &SimCar,
-        place: Option<Vec3>,
         look: Look,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
@@ -951,11 +996,7 @@ impl DrivenCar {
         let kind = self.kind;
         let (car, colour) = (&sim_car.car, look.paint);
         let pose = car.chassis_pose();
-        let centres = [0, 1, 2, 3].map(|i| {
-            let w = car.wheel_pose(i);
-            p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
-        });
-        let offset = place.or_else(|| frame(kind, centres)).unwrap_or(self.own_frame);
+        let offset = self.own_frame;
 
         let paint = self.paint.unwrap_or(PALETTE[colour % PALETTE.len()].1);
         let glass_tint = self.glass.tint;
@@ -1278,6 +1319,8 @@ impl DrivenCar {
             false => car_view::spawn_links,
         };
         links(commands, root, sim_car, meshes, materials, body);
+        #[cfg(test)]
+        commands.entity(root).insert(car_view::OwnFrame(offset));
     }
 }
 
@@ -1292,7 +1335,7 @@ mod tests {
     use crate::figure::tests as figure_tests;
     use crate::figure::{self, Dressed};
     use crate::figure_contract::End;
-    use crate::glb;
+    use crate::glb::{self, axes};
     use crate::model_export::driven_scene;
     use crate::model_extras::{DIAL_DEG, DIAL_VALUES, GATE, SEE_THROUGH};
     use crate::models::{linear, read};
@@ -1581,7 +1624,7 @@ mod tests {
             let n = kind.key();
             let s = driven_scene(kind);
             let mut app = from_file(kind, &s, paint);
-            let offset = car_view::assets_of(app.world()).offset;
+            let offset = car_view::own_frame_of(app.world());
             let w = app.world_mut();
             type Face = ([Vec3; 3], [f32; 4]);
             let faces = |m: &Mesh, place: &dyn Fn([f32; 3]) -> Vec3| -> Vec<Face> {
@@ -1619,7 +1662,8 @@ mod tests {
             let still = |n: &str| {
                 let starts = |with: &str| n == with || n.starts_with(&format!("{with}_"));
                 let parts = ["body", "glass", "cabin", "shift_lamp"];
-                !open(n) && (parts.into_iter().any(starts) || contract::attachment(n))
+                let on_body = what_is(n) == Some(Is::Body);
+                !open(n) && (parts.into_iter().any(starts) || on_body)
             };
             // The colour of a material as drawn: the paint's share of the paint.
             let colour_of = |m: &glb::Material| match contract::material(&m.name) {
@@ -1681,7 +1725,7 @@ mod tests {
             let (_, w) = all.iter().find(|(k, _)| k.contains("wheel 0")).unwrap();
             let pos = &w[0].mesh.as_ref().unwrap().pos;
             let drawn = pos.iter().map(|p| p[0].hypot(p[1])).fold(0.0, f32::max);
-            let offset = car_view::assets_of(app.world()).offset;
+            let offset = car_view::own_frame_of(app.world());
             let w = app.world_mut();
             let car = &w.resource::<SimRes>().0.cars[0].car;
             let tyre = car.params().tyre_front.radius as f32;
@@ -1707,7 +1751,7 @@ mod tests {
 
     /// An edit of the file is an edit of the car: a steering wheel moved in it turns about its
     /// new place, and a wheel's node turned with its mesh the other way is the same wheel. The
-    /// extras that say what the game finds itself are not needed; a needle's scale and the
+    /// marks of the hidden parts are not needed; the chassis' origin, a needle's scale and the
     /// lever's gate are.
     #[test]
     fn edits_and_missing_extras() {
@@ -1722,7 +1766,7 @@ mod tests {
         let mut s = driven_scene(kind);
         for says in s.nodes.iter_mut().filter_map(|n| n.extras.as_mut()) {
             let says = says.as_object_mut().unwrap();
-            says.retain(|k, _| k != "m7_chassis_origin" && k != "m7_hidden");
+            says.retain(|k, _| k != "m7_hidden");
         }
         let mut file = from_file(kind, &s, None);
         same_car(&mut whole, &mut file, true, "fewer extras");
@@ -1736,6 +1780,10 @@ mod tests {
             let said = made(kind, &s).err().expect("taken").to_string();
             assert!(said.contains(name) && said.contains(key), "{said}");
         }
+        let mut nowhere = s.clone();
+        nowhere.nodes[0].extras = None;
+        let said = made(kind, &nowhere).err().expect("taken").to_string();
+        assert!(said.contains(&model_outline::no_origin()), "{said}");
 
         let up = axes::vector([0.0, 0.05, 0.0]);
         let at = &mut node(&mut s, "steering_wheel").translation;
@@ -2095,28 +2143,108 @@ mod tests {
         }
     }
 
-    /// A car that is no kind of parked vehicle sits where its file says the chassis' origin is:
-    /// the lowest point of the tyres its first files were written with (facets on a radius of
-    /// 0.27 m, a corner straight down) is on the ground of the model's frame.
+    /// How far a wheel of the game's own files may be from the physics' [m]: a tenth of a
+    /// millimetre, as la Scheggia's frame was held (our own choice; measured: under 0.005 mm on
+    /// all six).
+    const OWN_MISS: f32 = 1e-4;
+
+    /// A car sits where its file says the chassis' origin is: the model and its origin moved
+    /// together are the same car. (Parked, it stands by the file's own frame: the parked kind is
+    /// refused.) An origin that is wrong by itself is found by the wheels.
     #[test]
-    fn a_car_that_is_not_parked_sits_where_its_file_says() {
-        let unparked = |k: &CarKind| k.def().body.vehicle().is_none();
-        for kind in CarKind::ALL.into_iter().filter(unparked) {
-            let (_, offset) = places(kind, &rest(kind));
-            assert_eq!((offset.x, offset.z), (0.0, 0.0), "{kind:?}");
-            let mut low = f32::INFINITY;
-            for (i, w) in rest(kind).wheels.iter().enumerate() {
-                let half = [0.19, 0.215][i / 2] / 2.0;
-                for z in [-half, half] {
-                    for k in 0..14 {
-                        let (s, c) = ((k as f32 + 0.5) / 14.0 * std::f32::consts::TAU).sin_cos();
-                        low = low.min(w.transform_point(Vec3::new(0.27 * c, 0.27 * s, z)).y);
-                    }
+    fn a_car_sits_where_its_file_says() {
+        let _lock = lock();
+        let up = 0.1;
+        for kind in CarKind::ALL {
+            let mut s = driven_scene(kind);
+            let (own, _) = made(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+            let miss = WHEELS.iter().zip(own.wheels).map(|(name, want)| {
+                let at = axes::vector_back(node(&mut s, name).translation);
+                (Vec3::from(at) - want).abs().max_element()
+            });
+            let miss = miss.fold(0.0, f32::max);
+            println!(
+                "{}: the frame at {:.4} m on the chassis, its wheels within {:.2} mm of the physics'",
+                kind.key(),
+                own.own_frame,
+                miss * 1e3
+            );
+            // (Closer than the 5 mm that a file is let through with.)
+            assert!(miss < OWN_MISS, "{kind:?}: {:.2} mm", miss * 1e3);
+            let origin = |s: &mut glb::Scene| {
+                let says = s.nodes[0].extras.as_mut().unwrap();
+                let y = &mut says[model_outline::ORIGIN][1];
+                *y = serde_json::json!(y.as_f64().unwrap() + f64::from(up));
+            };
+            let mut wrong = s.clone();
+            origin(&mut wrong);
+            let said = made(kind, &wrong).err().expect("taken").to_string();
+            assert!(said.contains("the middle of the wheels at"), "{said}");
+
+            for n in s.nodes.iter_mut().filter(|n| n.parent == Some(0)) {
+                n.translation[1] += up;
+            }
+            origin(&mut s);
+            let (moved, _) = made(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+            let by = own.own_frame - moved.own_frame;
+            assert!((by - up * Vec3::Y).length() < 1e-6, "{kind:?}: {by}");
+            let (a, b) = (&own.outlines[0], &moved.outlines[0]);
+            // (Each is rounded to the millimetre.)
+            let near = |a: f64, b: f64| (a - b).abs() < 0.0015;
+            for ((a, b), (ya, yb)) in
+                (a.pieces.iter().zip(&b.pieces)).zip(a.piece_y.iter().zip(&b.piece_y))
+            {
+                let same = near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3);
+                assert!(same && near(ya.0, yb.0) && near(ya.1, yb.1), "{kind:?}");
+            }
+            if let Some(parked) = kind.def().body.vehicle() {
+                let f = read("test.glb", &glb::write(&s), &contract::driven(kind)).unwrap();
+                let said = Parked::from_car(parked, &f, Some(moved.wheels));
+                let said = said.err().expect("taken").to_string();
+                assert!(said.contains("in the file's frame"), "{said}");
+            }
+        }
+    }
+
+    /// The physics' sill contact points of the bus and the four-door (the undersides under their
+    /// sill nodes, three a side) against the sills their files draw, on the settled car: within
+    /// 3 mm of the bus's. A known miss, held here so that it does not grow: the four-door's stand
+    /// 55 mm under the drawn ones.
+    #[test]
+    fn the_physics_sills_are_the_drawn_ones() {
+        for (kind, points, over) in [
+            (CarKind::Bus, ["B0", "C0", "D0"], 0.0),
+            (CarKind::Paciosa, ["BB", "SB", "SR"], 0.055),
+        ] {
+            let s = driven_scene(kind);
+            let low = glb::faces(&s, &|n| n == "body")
+                .into_iter()
+                .flat_map(|(_, t)| t)
+                .filter(|p| p.x.abs() < 0.9 && p.z.abs() > 0.5)
+                .fold(f32::MAX, |low, p| low.min(p.y));
+            let car = m7_physics::Car::new(kind.params());
+            let pose = car.chassis_pose();
+            let own = crate::models::own_car(kind).own_frame.y;
+            let drawn = pose.translation.vector.y + f64::from(own + low);
+            let def = &car.frame_model().def;
+            let mut seen = 0;
+            for (name, dy) in &car.params().body.contact.points {
+                if !points.contains(&name.as_str()) {
+                    continue;
+                }
+                for side in ["_l", "_r"] {
+                    let node = car.frame_nodes()[def.index(&format!("{name}{side}"))];
+                    let y = (pose * node).y + dy;
+                    let off = drawn - y - over;
+                    println!("{kind:?} {name}{side}: {y:.4} m, the drawn sill {drawn:.4} m");
+                    assert!(
+                        off.abs() < 0.003,
+                        "{kind:?} {name}{side}: {y} under {drawn}"
+                    );
+                    seen += 1;
                 }
             }
-            let at = offset.y;
-            println!("{kind:?}: the frame at {at:.7} m, by those tyres {low:.7} m");
-            assert!((at - low).abs() < 1e-4, "{kind:?}: {at} {low}");
+            assert_eq!(seen, 6, "{kind:?}");
         }
     }
 
@@ -3513,7 +3641,7 @@ mod tests {
         );
 
         // Each piece where the rule has it, in the model's frame on the chassis.
-        let offset = car_view::assets_of(app.world()).offset;
+        let offset = car_view::own_frame_of(app.world());
         let w = app.world_mut();
         let mut q = w.query_filtered::<&Transform, (With<BodyPart>, With<ChildOf>)>();
         let all: Vec<Vec3> = q.iter(w).map(|t| t.translation).collect();
@@ -3604,7 +3732,8 @@ mod tests {
         assert_eq!(seen(&mut app), [true, true], "a ghost's");
     }
 
-    /// Extras that disagree with what the game finds are said, and nothing else.
+    /// What a file says otherwise than the game has it (the view looking back, the hidden parts)
+    /// is said, and nothing else.
     #[test]
     fn extras_that_disagree_are_said() {
         let _lock = lock();
@@ -3631,15 +3760,13 @@ mod tests {
             far.contains("camera_back 50.0 mm from the driver's eye looking back"),
             "{far}"
         );
-        // (Extras of somebody else's, without the origin: nothing to say.)
-        s.nodes[0].extras = Some(serde_json::json!({ "other": 1 }));
+        // (Extras of somebody else's: nothing to say.)
+        s.nodes[0].extras.as_mut().unwrap()["other"] = serde_json::json!(1);
         let said = made(kind, &s).unwrap().1;
         assert!(!said.contains("m7_"), "{said}");
-        s.nodes[0].extras = Some(serde_json::json!({ "m7_chassis_origin": [1.0, 0.0, 0.0] }));
         node(&mut s, "cabin_open").extras = None;
         let said = made(kind, &s).unwrap().1;
         println!("{said}");
-        assert!(said.contains("m7_chassis_origin says"), "{said}");
         assert!(said.contains("m7_hidden on \"cabin_open\""), "{said}");
     }
 }

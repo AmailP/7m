@@ -644,6 +644,17 @@ pub fn scratch_home() -> std::path::PathBuf {
 
 pub fn run() -> bool {
     println!("7m self-test: physics + input shaping + contacts + cones, no rendering");
+    // The car models, first: the cars' contact outlines are measured from them. Every run draws
+    // them from the game's files, and a refused file stops a start, so a package's self-test
+    // reads them as a start does. (Its line comes last.)
+    let (cars, parked) = match crate::models::check_game_files() {
+        Ok(read) => read,
+        Err(e) => {
+            println!("  FAIL: a model file of the game's is refused: {e}");
+            println!("SELFTEST FAILED (1 failures)");
+            return false;
+        }
+    };
     let wall = Instant::now();
     // (The frozen figures: these lines stay the same when the game's are tuned.)
     let mut sim = Sim::with_settings(Settings::fixture());
@@ -893,14 +904,9 @@ pub fn run() -> bool {
             d.data.display()
         ));
     }
-    // The car models: every run draws them from the game's files, and a refused file stops a
-    // start, so a package's self-test reads them as a start does.
-    match crate::models::check_game_files() {
-        Ok((cars, parked)) => println!(
-            "  models: {cars} cars and {parked} parked kinds read from the game's files and checked"
-        ),
-        Err(e) => ck.fail(format!("a model file of the game's is refused: {e}")),
-    }
+    println!(
+        "  models: {cars} cars and {parked} parked kinds read from the game's files and checked"
+    );
     if ck.failures.is_empty() {
         println!("SELFTEST PASSED");
         true

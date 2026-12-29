@@ -17,6 +17,10 @@ say_gate([-9, 14.4, 9, -6, -9, -6, 9, 6, -9, 6])
 say_unshadowed("cabin", "cabin_trim")
 say_rod("shaft", body=(0, .355, .27), end=(0, -.22, 0), radius=.028)
 say_springs_hidden("wheel_fl", "wheel_fr")
+# What gives way, or only lies on the body, is a node of its own and does not count where the car touches things.
+# (The mirror is its head and its stalk.)
+apart("mirror_l", "none", (.905, -.667, .909), (.830, -.665, .873))
+apart("plate_front", "none", (0, -2.071, .420)); apart("plate_rear", "none", (0, 2.108, .700))
 # Halogen headlamps, assumed for the dearest engine of the range (both kinds of lamp are sold for such saloons):
 # the 1980s' measured beam, of lamps some years younger than hers.
 say_lamps("halogen-1985")

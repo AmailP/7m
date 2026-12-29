@@ -445,6 +445,12 @@ def main():
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))
+    # The wings stand off the tub beside the wheels: for what the car touches things with, each is of its wheel's corner. The
+    # rear ones stand still, in the body's frame.
+    say_contact("corner", "wing_fl", "wing_fr")
+    apart("wing_rl", "corner", (.644, 1.113, .426)); apart("wing_rr", "corner", (-.644, 1.113, .426))
+    # The exhaust, the silencer and its pipe, hangs beside the tub on the left alone and gives way: the outline is the tub's.
+    apart("tailpipe", "none", (.585, .050, .270), (.4575, -.645, .315))
     # Where the people sit: markers without a mesh, read by the game, which seats the figure of assets/models/people/
     # at the driver's (models/README.md, "The driver's place"). A seat marker is the hip point, 9 cm above the cushion and 13 cm ahead of the seat
     # back, turned as the trunk leans; `m7_outfit` names the figure's outfit. The hand markers are children of the

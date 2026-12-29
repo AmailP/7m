@@ -73,7 +73,7 @@ counter to 7000 rpm, red from 5700), the engine note, the cameras (a taller chas
 the cockpit view from the left-hand seat), the steering (the keyboard and stick ask for the
 same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so il
 Camoscio's slower rack takes longer from lock to lock), the setup drawer's rows and its
-setups, and the contact outline.
+setups, and what it touches walls and cones with: its body and wheels as they are drawn.
 
 La Piera's HUD speedometer reads to 120 km/h and its rev counter to 6000 rpm, red
 from 4700: the engine has no limiter, its valves float at about 5000 rpm and it gives

@@ -655,13 +655,7 @@ pub fn observe(sim: &crate::sim::Sim) -> Obs {
     let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
     let h = f.x.hypot(f.z).max(1e-9);
     let fwd = [f.x / h, f.z / h];
-    let nose_x = sim.cars[0]
-        .kind
-        .shape()
-        .pieces
-        .iter()
-        .map(|p| p.1)
-        .fold(f64::MIN, f64::max);
+    let nose_x = sim.cars[0].outline().nose();
     let p = [pose.translation.x, pose.translation.z];
     let v = sim.cars[0].car.velocity();
     Obs {

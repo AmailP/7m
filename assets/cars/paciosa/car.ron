@@ -357,7 +357,7 @@
                 // The sills' points are their undersides, 0.144 m off the road at the design ride height: the nodes are the sill
                 // sections' centres (0.22 m, 0.24 m at the rear arch), the undersides 75 and 95 mm below them. Assumed level with the
                 // lowest point under the crossmember (LI less 20 mm); no published ground clearance or sill height was found. The
-                // contact outline's sills are at this height.
+                // game's contact outline is measured from the drawn car, whose underside is higher.
                 points: [
                     ("FB", 0.0),
                     ("LI", -0.02), // sump: 20 mm below the lower arms' inner bushes, the lowest sprung point

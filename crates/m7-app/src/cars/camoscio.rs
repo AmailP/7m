@@ -3,7 +3,6 @@
 //! Its 4x4 lever comes from its parameters (`CarKind::has_transfer`).
 
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
-use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 
 mod selftest;
@@ -15,7 +14,6 @@ pub static DEF: CarDef = CarDef {
     engines: &[("0.97", "965 cc / 48 CV")],
     tyres: &["mud-and-snow", "road"],
     engine_hint: "\"0.97\", 965 cc / 48 CV",
-    shape: |_| &SHAPE,
     // A taller car: the chase camera a little further back and higher. The driver sits on
     // the left (left-hand drive), eyes about 1.17 m off the ground under the 1.46 m roof,
     // 0.5 m behind the windscreen's top and 0.6 m behind the steering wheel.
@@ -56,29 +54,4 @@ pub static DEF: CarDef = CarDef {
     tunable_ranges: &[("driveline.clutch_capacity", 60.0, 400.0)],
     options: &[],
     selftest: Some(selftest::cases),
-};
-
-/// Its contact outline (`contact`; chassis frame: origin mid-wheelbase, the wheelbase 2.17 m, tracks
-/// 1.254 / 1.258 m, 145-section tyres): the body is the whole box from bumper to bumper
-/// (overhangs 0.585 / 0.635 m), the body's width (1.485 m), from the sills (0.18 m off
-/// the ground) to the roof (1.46 m); the wheels sit inside it, so the wheel corners are
-/// only the tyres below the sills (where a low kerb or a step meets them first). Ahead
-/// of the front wheels the body's lower edge is its front apron's, 0.285 m off the
-/// ground (the drawn body's lowest point there, measured: `cones::tests`), the tyres'
-/// the ground.
-const SHAPE: CarShape = CarShape {
-    pieces: [
-        (-1.72, 1.67, -0.74, 0.74, 0.285),
-        (0.805, 1.365, -0.70, -0.555, 0.0),
-        (0.805, 1.365, 0.555, 0.70, 0.0),
-        (-1.365, -0.805, -0.70, -0.555, 0.0),
-        (-1.365, -0.805, 0.555, 0.70, 0.0),
-    ],
-    piece_y: [
-        (0.18, 1.40),
-        (0.0, 0.18),
-        (0.0, 0.18),
-        (0.0, 0.18),
-        (0.0, 0.18),
-    ],
 };

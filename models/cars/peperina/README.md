@@ -9,4 +9,4 @@ blender -b --python-exit-code 1 --python models/cars/peperina/build/001-build.py
 
 The faces it is known to leave open are listed as `KNOWN` in the script. The game reads the finished file as `cars/peperina.glb`, with `peperina` on its root.
 
-`build/002-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh peperina` runs it before the game's file is written.
+`build/002-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh peperina` runs it before the game's file is written. It also gives the mirrors nodes of their own, which touch nothing. She has no number plates.

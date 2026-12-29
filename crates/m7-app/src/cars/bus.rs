@@ -5,12 +5,10 @@
 //! of tyres; its one option is its paint.
 //!
 //! The drawn body is 4.28 m long, 1.75 m wide over the bumpers and 1.925 m high, as the
-//! physics. The contact outline below is the parked van's box: as long, 3 cm narrower and
-//! 1.5 cm higher (`tests::outline_is_the_drawn_body`).
+//! physics.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
-use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::params::Suspension;
 
@@ -23,7 +21,6 @@ pub static DEF: CarDef = CarDef {
     engines: &[("1.5", "1.5 flat four / 44 PS")],
     tyres: &["cross-ply"],
     engine_hint: "\"1.5\", 1.5 flat four / 44 PS",
-    shape: |_| shape(),
     // A tall box, 1.94 m to the roof: the chase camera further back and higher than the
     // other cars', looking at the waist, so the road ahead shows over the roof. The
     // driver sits on the left over the front axle, the eyes 1.62 m over the model's
@@ -64,7 +61,7 @@ pub static DEF: CarDef = CarDef {
     paint: None,
     // (The body's wheels are drawn at the physics' 7.00-14: 8 mm more diameter and 28 mm
     // more section than the parked van's.)
-    drawn_tyre: Some(|p| (p.tyre_front.radius as f32, TYRE_WIDTH as f32)),
+    drawn_tyre: Some(|p| (p.tyre_front.radius, TYRE_WIDTH)),
     // (The rear wheels it drives.)
     traction_axle: Axle::Rear,
     tunables,
@@ -203,153 +200,5 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
     ]
 }
 
-/// The outline's box in the chassis frame [m]: its overhangs from the axles (1.00 m in
-/// front, 0.88 m behind: the parked van's shell, `vehicles::spec`, and the physics'), its
-/// half width over the parked van's bumpers' ends, its sills (`vehicles::BUS_SILL`: 0.300 m
-/// off the road on the physics' wheels, where the physics has its sill contact points), the
-/// front lower edge (the parked van's front bumper's; the drawn body's floor is lower:
-/// `cones::tests`) and the parked van's roof over the model's ground, and the model's
-/// wheel-centre height.
-const OVERHANG: (f64, f64) = (1.00, 0.88);
-const HALF_WIDTH: f64 = 0.86;
-const SILL: f64 = crate::vehicles::BUS_SILL as f64;
-const FRONT: f64 = 0.40;
-const ROOF: f64 = 1.94;
-const MODEL_AXLE: f64 = 0.335;
-
-/// Its published length and width, and its tyres' section (7.00-14: 7.00 in) [m].
-#[cfg(test)]
-const LENGTH: f64 = 4.280;
-#[cfg(test)]
-const WIDTH: f64 = 1.750;
+/// Its tyres' section (7.00-14) [m].
 const TYRE_WIDTH: f64 = 7.00 * 0.0254;
-
-/// Its contact outline (`contact`; chassis frame: origin mid-wheelbase), from its physics
-/// (its file: wheelbase, tracks, the tyre's radius and section, the loaded
-/// wheel centres' heights) and the box above, held against the drawn body
-/// (`tests::outline_is_the_drawn_body`): the body is the whole box from bumper to bumper
-/// (4.28 m), 1.72 m wide, from the sills to the roof, moved by how much the physics' wheel
-/// centres sit below the model's (as the driven body is); the wheels sit inside it, so
-/// the wheel corners are only the tyres below the sills. Ahead of the front wheels the
-/// body's lower edge is its front bumper's (`FRONT`), the tyres' the ground. (The door
-/// mirrors stand 0.18 m out past the box on each side and are not in it, as on the other
-/// cars. Under the tail the engine hangs below the sills' height between the wheels:
-/// against walls, rails and other cars the box covers it; against the ground the physics
-/// has its own points there.)
-fn shape() -> &'static CarShape {
-    static SHAPE: std::sync::OnceLock<CarShape> = std::sync::OnceLock::new();
-    SHAPE.get_or_init(|| {
-        let p = CarKind::Bus.params();
-        let (r, hw) = (p.tyre_front.radius, 0.5 * TYRE_WIDTH);
-        let xa = 0.5 * p.wheelbase;
-        let (tf, tr) = (0.5 * p.track_front, 0.5 * p.track_rear);
-        let lift = lift();
-        let (sill, roof) = (SILL + lift, ROOF + lift);
-        CarShape {
-            pieces: [
-                (
-                    -xa - OVERHANG.1,
-                    xa + OVERHANG.0,
-                    -HALF_WIDTH,
-                    HALF_WIDTH,
-                    FRONT + lift,
-                ),
-                (xa - r, xa + r, -tf - hw, -tf + hw, 0.0),
-                (xa - r, xa + r, tf - hw, tf + hw, 0.0),
-                (-xa - r, -xa + r, -tr - hw, -tr + hw, 0.0),
-                (-xa - r, -xa + r, tr - hw, tr + hw, 0.0),
-            ],
-            piece_y: [
-                (sill, roof),
-                (0.0, sill),
-                (0.0, sill),
-                (0.0, sill),
-                (0.0, sill),
-            ],
-        }
-    })
-}
-
-/// How far the physics' wheel centres at rest sit over the model's [m] (negative: the
-/// driven body stands lower than a parked one, by the tyres' deflection).
-fn lift() -> f64 {
-    super::wheel_centres(&CarKind::Bus.params()) - MODEL_AXLE
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The contact outline against the drawn body, its file's: its box against the body's own
-    /// extents (the mirrors apart), and the sills at one height in the drawn body, the
-    /// outline and the physics (the physics' sill points within 3 mm of the drawn sills
-    /// on the settled bus). Two known misses, held here so that they do not grow: the outline
-    /// is 15 mm narrower than the body on each side and its roof is 15 mm higher.
-    #[test]
-    fn outline_is_the_drawn_body() {
-        let s = crate::glb::read(crate::model_files::car(CarKind::Bus));
-        let body = crate::glb::faces(&s, &|n| n == "body");
-        let drawn: Vec<[f32; 3]> = (body.iter())
-            .flat_map(|(_, t)| t.map(|p| p.to_array()))
-            .collect();
-        let sp = crate::vehicles::spec(VehicleKind::Berta);
-        let ext = |k: usize, keep: &dyn Fn(&[f32; 3]) -> bool| {
-            drawn
-                .iter()
-                .filter(|p| keep(p))
-                .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[k]), a.1.max(p[k])))
-        };
-        let (x, y) = (ext(0, &|_| true), ext(1, &|_| true));
-        // (The mirrors stand on the cab doors, above the waist.)
-        let z = ext(2, &|p| !(p[1] > 1.15 && p[0] > 1.4));
-        let mirrors = ext(2, &|_| true);
-        println!("driven bus: x {x:?}, y {y:?}, z {z:?} (with the mirrors {mirrors:?})");
-        let body = shape().pieces[0];
-        // The model's frame in the chassis frame: its axles on the physics'.
-        let dx = 0.5 * CarKind::Bus.params().wheelbase - sp.axle_x()[0] as f64;
-        assert!((body.1 - (x.1 as f64 + dx)).abs() < 0.012, "{body:?}");
-        assert!((body.0 - (x.0 as f64 + dx)).abs() < 0.012, "{body:?}");
-        let (wider, lower) = (0.015, 0.015);
-        assert!((body.3 + wider - z.1 as f64).abs() < 0.005, "{z:?}");
-        assert!((body.2 - wider - z.0 as f64).abs() < 0.005, "{z:?}");
-        assert!((ROOF - lower - y.1 as f64).abs() < 0.005, "{y:?}");
-        assert!((body.1 - body.0 - LENGTH).abs() < 0.001);
-        assert!((WIDTH - (body.3 - body.2) - 0.03).abs() < 0.001);
-        for w in &shape().pieces[1..] {
-            assert!(
-                w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3,
-                "{w:?}"
-            );
-        }
-        // The sills.
-        let sill = ext(1, &|p| p[0].abs() < 0.9 && p[2].abs() > 0.5).0;
-        assert!((SILL - sill as f64).abs() < 1e-3, "{sill}");
-        assert!((SILL + lift() - 0.300).abs() < 0.002, "{}", SILL + lift());
-        let car = m7_physics::Car::new(CarKind::Bus.params());
-        let pose = car.chassis_pose();
-        let offset = crate::models::own_car(CarKind::Bus).own_frame.y as f64;
-        let drawn = pose.translation.vector.y + offset + SILL;
-        let def = &car.frame_model().def;
-        let mut seen = 0;
-        for (name, dy) in &car.params().body.contact.points {
-            if !["B0", "C0", "D0"].contains(&name.as_str()) {
-                continue;
-            }
-            for side in ["_l", "_r"] {
-                let node = car.frame_nodes()[def.index(&format!("{name}{side}"))];
-                let y = (pose * node).y + dy;
-                println!(
-                    "{name}{side}: {:.1} mm over the road; the drawn sill {:.1} mm",
-                    y * 1e3,
-                    drawn * 1e3
-                );
-                assert!(
-                    (y - drawn).abs() < 0.003,
-                    "{name}{side}: {y} against {drawn}"
-                );
-                seen += 1;
-            }
-        }
-        assert_eq!(seen, 6);
-    }
-}

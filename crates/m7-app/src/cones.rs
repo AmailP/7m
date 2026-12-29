@@ -34,8 +34,8 @@ const CT_GROUND: f64 = 40.0;
 /// PVC cone against a steel or plastic bumper (estimate, no measured figure found), so
 /// the damping is kept, not set from a target. A harder hit folds the wall: that work
 /// is lost and the restitution falls towards nothing (measured, square hits: the cone
-/// leaves at 1.23-1.36 x the car's speed at 20 km/h, 0.95-1.21 x at 40, 1.00-1.02 x at
-/// 60 km/h where it is met low enough to be pushed ahead).
+/// leaves at 1.16-1.38 x the car's speed at 20 km/h, 0.92-1.20 x at 40, 0.76-1.02 x at
+/// 60 km/h, the bus's there at 0.53 x).
 const K_CAR: f64 = 3.0e4;
 const C_CAR: f64 = 150.0;
 /// PVC on painted steel or plastic (estimate: dry polymer-on-paint friction, 0.3-0.4).
@@ -459,8 +459,8 @@ struct Touch {
 /// piece's lower edges inside the cone's flank. Pieces are boxes in the chassis frame with
 /// vertical sides, up to their top (`piece_y.1`); their lower edge is `piece_y.0`, and
 /// ahead of the front wheels' front (the front wheel pieces' `x1`) the front lower edge,
-/// the fifth figure (`contact::CAR_PIECES`): a front apron above the sills, with a step
-/// down to the sills' level behind it.
+/// the fifth figure (`contact::CarShape::pieces`, the drawn nose's): a front apron above the
+/// sills, with a step down to the sills' level behind it.
 fn car_touches(
     car: &CarKin,
     base: Vector3<f64>,
@@ -604,94 +604,4 @@ fn edge_in_flank(
         }
     }
     best
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::cars::CarKind;
-    use crate::controls::shaping::RawInput;
-    use crate::sim::Sim;
-    use bevy::prelude::Vec3;
-    use m7_physics::nalgebra::Point3;
-
-    /// The lowest point of a car's drawn body ahead of its front wheels (the front wheel
-    /// pieces' front, `CarShape`) across the middle 0.8 m of its width (where a cone met
-    /// nose-on touches: wider than the cone's 0.34 m base, inside every car's wheel arches
-    /// and skirts), on the settled car with the body where `car_view` places it: in the
-    /// chassis frame and in the model's own frame [m].
-    pub(crate) fn drawn_front_edge(kind: CarKind) -> (f64, f64) {
-        let mut sim = Sim::new();
-        sim.set_car(0, kind);
-        for _ in 0..1500 {
-            sim.tick(&RawInput {
-                brake: 1.0,
-                ..Default::default()
-            });
-        }
-        let car = &sim.cars[0].car;
-        let pose = car.chassis_pose();
-        let centre = |i: usize| {
-            let p =
-                pose.inverse_transform_point(&Point3::from(car.wheel_pose(i).translation.vector));
-            Vec3::new(p.x as f32, p.y as f32, p.z as f32)
-        };
-        let on_wheels = |vk| {
-            let phys: Vec3 = (0..4).map(centre).sum::<Vec3>() / 4.0;
-            let model = crate::vehicles::spec(vk).wheel_centres();
-            let model: Vec3 = model.iter().sum::<Vec3>() / 4.0;
-            Vec3::new(phys.x - model.x, phys.y - model.y, 0.0)
-        };
-        let s = crate::glb::read(crate::model_files::car(kind));
-        let faces = crate::glb::faces(&s, &|n| n == "body");
-        let pos: Vec<Vec3> = faces.into_iter().flat_map(|(_, t)| t).collect();
-        // (The kind's wheels on the physics', or where its file says.)
-        let own = || crate::models::own_car(kind).own_frame;
-        let offset = kind.def().body.vehicle().map_or_else(own, on_wheels);
-        let shape = kind.shape();
-        let ahead = shape.pieces[1].1.max(shape.pieces[2].1) as f32;
-        let low = pos
-            .iter()
-            .map(|p| *p + offset)
-            .filter(|p| p.x > ahead && p.z.abs() < 0.4)
-            .fold(f32::MAX, |a, p| a.min(p.y));
-        (low as f64, (low - offset.y) as f64)
-    }
-
-    /// Each car's front lower edge (the fifth figure of its body piece) is its drawn
-    /// body's (`drawn_front_edge`), within 5 mm (the settled car against the figures the
-    /// outline is built from). Six are known misses, held here so that they do not grow: their
-    /// outlines are of bodies built in code, and the modelled bodies' edges are elsewhere. Il
-    /// Camoscio's is 45 mm higher (outline 0.285 m; 0.345 m in the file), la Scheggia's 9 mm
-    /// higher (outline 0.12 m; 0.140 m in the file, whose ground is 11 mm under the chassis'),
-    /// la Peperina's 15 mm higher (outline 0.169 m; 0.190 m in the file, 6 mm lower on the car),
-    /// la Piera's 78 mm higher (outline 0.225 m; 0.318 m in the file, the bumper's lower edge,
-    /// 15 mm lower on the car), la Paciosa's 50 mm lower (outline 0.399 m; 0.370 m in the file, the number plate's lower
-    /// edge, 21 mm lower on the car), il Bus's 86 mm lower (outline 0.386 m; 0.314 m in the
-    /// file, the floor's front edge behind the bumper, 14 mm lower on the car).
-    #[test]
-    fn front_lower_edges_are_the_drawn_bodies() {
-        let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut off = Vec::new();
-        for k in CarKind::ALL {
-            let (y, model) = drawn_front_edge(k);
-            let sh = k.shape();
-            eprintln!(
-                "{k:?}: drawn front lower edge {y:.3} m (model frame {model:.3}); outline {:.3}, \
-                 sills {:.3}",
-                sh.pieces[0].4, sh.piece_y[0].0
-            );
-            let higher = match k {
-                CarKind::Camoscio => 0.045,
-                CarKind::Scheggia => 0.009,
-                CarKind::Peperina => 0.015,
-                CarKind::Piera => 0.078,
-                CarKind::Paciosa => -0.050,
-                CarKind::Bus => -0.086,
-            };
-            if (sh.pieces[0].4 + higher - y).abs() > 0.005 {
-                off.push(format!("{k:?}: {:.3} vs drawn {y:.3}", sh.pieces[0].4));
-            }
-        }
-        assert!(off.is_empty(), "{off:#?}");
-    }
 }

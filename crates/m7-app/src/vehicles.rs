@@ -3322,8 +3322,8 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 //
 // The bus a player drives (`cars::bus`) is drawn from its model file; this is the body it has
 // in code, for the tests alone: the hash of its mesh is recorded, and the physics' skin points
-// and the contact outline were measured on it. It goes with the other builders and their hashes
-// (stage 4 of the cars from files). `BUS_SILL` is the contact outline's too, and stays.
+// were measured on it. It goes with the other builders and their hashes (stage 4 of the cars
+// from files).
 //
 // It is the parked van's shape and size, built again by a builder of its own for where it is
 // seen close: clear glass all round, the panes in rubber surrounds with rounded corners, a
@@ -3336,7 +3336,8 @@ fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
 /// deflection under the car). Basis: the physics' sill contact points
 /// (`assets/cars/bus/car.ron`: its sill nodes at 0.300 m, an estimate there); the parked
 /// van's sills are drawn at 0.24 m.
-pub const BUS_SILL: f32 = 0.314;
+#[cfg(test)]
+const BUS_SILL: f32 = 0.314;
 /// The bus's wheel arch radius [m] (the parked van's).
 #[cfg(test)]
 const BUS_ARCH: f32 = 0.39;
@@ -4297,8 +4298,8 @@ fn paciosa_shell() -> Body {
 /// road. Basis: assumed level with the lowest point under the front crossmember, 144 mm
 /// (no published ground clearance or sill height was found); the physics' sill contact
 /// points are at the same height by the same assumption
-/// (her file's `contact`; `cars::paciosa`'s test holds the two together).
-pub const PACIOSA_SILL: f32 = 0.165;
+/// (her file's `contact`).
+const PACIOSA_SILL: f32 = 0.165;
 
 /// The driven saloon's shell: the parked one's (`paciosa_shell`) with the sills at
 /// `PACIOSA_SILL`, the valances under the bumpers turned under (the lower edge rises from
@@ -4725,8 +4726,7 @@ fn paciosa_trim(b: &mut MeshBuilder, body: &Body) {
 /// The driven saloon as built in code, for the tests alone: the game draws her
 /// (`cars::paciosa`) from her model file, and the physics' skin points were measured on this
 /// body. It goes with the other builders and their hashes (stage 4 of the cars from files), and
-/// with it the `driven` half of `paciosa_with`, which only this asks for; `PACIOSA_SILL` is the
-/// contact outline's too, and stays.
+/// with it the `driven` half of `paciosa_with`, which only this asks for.
 ///
 /// The parked saloon's shell as a four-door on the physics' wheels, with its rigid rear axle
 /// and differential housing as a part of its own (`VehicleMesh::axle`), the propeller shaft

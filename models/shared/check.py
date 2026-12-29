@@ -21,7 +21,7 @@ COVER = 3e-3                 # [m] how far a frame has to reach over a pane that
 DEEP = .022                  # [m] and how far behind the frame's face such a pane may stand: il Camoscio's stand up to 20.3 mm behind
 STEP = .012                  # [m] between two lines of sight, at the car
 SEEN = 3                     # lines of sight from one eye that make a spot
-OUTER = ("body", "glass", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "mirror_l", "mirror_r", "trim_pinstripe", "trim_fogs", "roof_fabric")
+OUTER = ("body", "glass", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "mirror_l", "mirror_r", "plate_front", "plate_rear", "mudflap_fl", "mudflap_fr", "mudflap_rl", "mudflap_rr", "trim_pinstripe", "trim_fogs", "roof_fabric")
 
 def _soup(names):
     P, T, W = [], [], []

@@ -157,6 +157,7 @@ mod model_contract;
 mod model_export;
 mod model_extras;
 mod model_files;
+mod model_outline;
 mod models;
 mod tree_models;
 mod name_prompt;
@@ -594,6 +595,12 @@ fn run(args: Vec<String>) {
             .filter(|a| !a.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| paths::telemetry_file().display().to_string());
+        // (La Scheggia's, whichever car was driven: a recording does not say which. Her contact
+        // outline is her model's.)
+        if let Err(e) = models::install(models::source(&args).as_deref()) {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
         replay(&path, !args.iter().any(|a| a == "--raw"));
         return;
     }

@@ -5,7 +5,6 @@
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
-use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 
 mod selftest;
@@ -17,7 +16,6 @@ pub static DEF: CarDef = CarDef {
     engines: &[("0.5", "499.5 cc twin / 18 CV")],
     tyres: &["radial", "cross-ply"],
     engine_hint: "\"0.5\", 499.5 cc twin / 18 CV",
-    shape: |_| &SHAPE,
     // A very small car: the chase camera closer and lower. The driver sits on the left,
     // low and close to the screen: the eyes about 1.11 m off the ground under the 1.32 m
     // roof, 0.44 m behind the screen's top edge and 0.67 m behind its base (the file's
@@ -199,74 +197,4 @@ pub fn paint_by_name(name: &str) -> Option<usize> {
     crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS]
         .iter()
         .position(|(n, _)| *n == name.trim())
-}
-
-/// Its contact outline (`contact`; chassis frame: origin mid-wheelbase, the wheelbase 1.84 m, tracks 1.121 /
-/// 1.135 m, 125-section tyres of 0.255 m radius): the body is the whole box from bumper to
-/// bumper (2.97 m, overhangs 0.50 / 0.63 m), the body's width (1.32 m), from the sills
-/// (0.19 m off the ground) to the roof (1.32 m); the wheels sit inside it, so the wheel
-/// corners are only the tyres below the sills. Ahead of the front wheels the body's lower
-/// edge is a front apron's, 0.225 m off the ground, the tyres' the ground. (The outline was
-/// measured on a body built in code; where the drawn body's edges are elsewhere is held in
-/// this file's tests and in `cones::tests`.)
-const SHAPE: CarShape = CarShape {
-    pieces: [
-        (-1.55, 1.42, -0.66, 0.66, 0.225),
-        (0.665, 1.175, -0.625, -0.498, 0.0),
-        (0.665, 1.175, 0.498, 0.625, 0.0),
-        (-1.175, -0.665, -0.63, -0.505, 0.0),
-        (-1.175, -0.665, 0.505, 0.63, 0.0),
-    ],
-    piece_y: [
-        (0.19, 1.28),
-        (0.0, 0.19),
-        (0.0, 0.19),
-        (0.0, 0.19),
-        (0.0, 0.19),
-    ],
-};
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::math::Vec3;
-
-    /// The contact outline's box against the drawn body's extents, its file's, the one door
-    /// mirror apart: bumper to bumper, side to side and the roof, within 5 mm. Two known misses
-    /// under it, held here so that they do not grow: the drawn sills are 40 mm higher than the
-    /// outline's, and the floor under the engine is 20 mm lower.
-    #[test]
-    fn outline_is_the_drawn_body() {
-        let frame = crate::models::own_car(CarKind::Piera).own_frame;
-        let s = crate::glb::read(crate::model_files::car(CarKind::Piera));
-        let body = crate::glb::faces(&s, &|n| n == "body");
-        let all = body.into_iter().flat_map(|(_, t)| t).map(|p| p + frame);
-        let all: Vec<Vec3> = all.collect();
-        let (rear, front, left, right, _) = SHAPE.pieces[0];
-        let (sill, roof) = SHAPE.piece_y[0];
-        let over = |of: &dyn Fn(&Vec3) -> f32| all.iter().map(of).fold(f32::MIN, f32::max);
-        // (The mirror stands on the left door.)
-        let mirror = |p: &Vec3| p.z.abs() > 0.66 && (0.40..0.47).contains(&p.x);
-        let side = |s: f32| over(&|p| if mirror(p) { 0.0 } else { s * p.z });
-        let under = |of: &dyn Fn(&Vec3) -> bool| {
-            (all.iter().filter(|p| of(p))).fold(f32::MAX, |a, p| a.min(p.y))
-        };
-        let is = [
-            over(&|p| p.x),
-            over(&|p| -p.x),
-            side(1.0),
-            side(-1.0),
-            over(&|p| p.y),
-            under(&|p| p.x.abs() < 0.55 && p.z.abs() > 0.5),
-            under(&|_| true),
-        ];
-        let outline = [front, -rear, right, -left, roof, sill + 0.040, sill - 0.020];
-        println!(
-            "la Piera: ahead, behind, right, left, up, the sills, the floor: drawn {is:.3?}, with \
-             the misses {outline:.3?}"
-        );
-        for (is, want) in is.into_iter().zip(outline) {
-            assert!((is as f64 - want).abs() < 0.005, "{is} against {want}");
-        }
-    }
 }

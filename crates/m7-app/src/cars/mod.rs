@@ -99,8 +99,6 @@ pub struct CarDef {
     pub tyres: &'static [&'static str],
     /// Its engines as named in the message for an unknown code (`CarKind::engine`).
     pub engine_hint: &'static str,
-    /// The contact outline (`contact`) for the parameters fitted.
-    pub shape: fn(&CarParams) -> &'static CarShape,
     /// Where the cameras sit.
     pub camera: fn() -> CarCamera,
     /// The speedometer's full scale and its numbered step [km/h] (the rev counter's come
@@ -124,7 +122,7 @@ pub struct CarDef {
     pub paint: Option<usize>,
     /// The tyre its wheels are drawn as, (radius, section width) [m] (None: the vehicle
     /// model's wheels, which are the physics' size).
-    pub drawn_tyre: Option<fn(&CarParams) -> (f32, f32)>,
+    pub drawn_tyre: Option<fn(&CarParams) -> (f64, f64)>,
     /// The axle whose wheel spin the traction aid watches.
     pub traction_axle: Axle,
     /// The tunables only it has (`tuning::all` adds them after the common ones, in the
@@ -269,11 +267,6 @@ pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
     (2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs()).to_degrees()
 }
 
-/// The height of the wheel centres in a car's design [m], the mean of front and rear.
-pub(crate) fn wheel_centres(p: &CarParams) -> f64 {
-    0.5 * (p.front.suspension.wheel_centre().y + p.rear.suspension.wheel_centre().y)
-}
-
 impl CarKind {
     pub const ALL: [CarKind; 6] = [
         CarKind::Scheggia,
@@ -355,10 +348,23 @@ impl CarKind {
         })
     }
 
-    /// The contact outline (`contact`) on its default setup (`CarDef::shape` follows the
-    /// parameters fitted: the cup hatchback's tyres).
+    /// The contact outline (`contact`) with the parameters `p` fitted, measured from the file
+    /// the car is drawn from: this run's, or the game's own where none has been read (the
+    /// self-test, tests).
+    pub fn shape_on(self, p: &CarParams) -> &'static CarShape {
+        let drawn = crate::models::in_use().and_then(|m| m.car(self));
+        drawn.unwrap_or_else(|| crate::models::own_car(self)).outline(p)
+    }
+
+    /// The same on its default setup.
     pub fn shape(self) -> &'static CarShape {
-        (self.def().shape)(&self.params())
+        self.shape_on(&self.params())
+    }
+
+    /// The tyre its wheels are drawn as with the parameters `p` fitted (`CarDef::drawn_tyre`).
+    pub fn tyre_drawn(self, p: &CarParams) -> Option<(f32, f32)> {
+        let (radius, width) = (self.def().drawn_tyre?)(p);
+        Some((radius as f32, width as f32))
     }
 
     pub fn camera(self) -> CarCamera {
@@ -820,16 +826,6 @@ mod tests {
         assert!(p.engine.firing_deg.windows(2).all(|w| (w[1] - w[0] - 120.0).abs() < 1e-9), "{:?}", p.engine.firing_deg);
         assert!(matches!(k.def().traction_axle, Axle::Rear));
         assert!(k.camera().eye[2] < 0.0, "left-hand drive");
-        // Its contact outline: the wheels inside the body's box, the box as long as the
-        // drawn body (4.27 m; the physics' published length is 4.34 m).
-        let sh = (k.def().shape)(&p);
-        let body = sh.pieces[0];
-        assert!((body.1 - body.0 - 4.27).abs() < 0.005, "{body:?}");
-        assert!(((body.3 - body.2) as f64 - paciosa::WIDTH).abs() < 1e-6);
-        assert!((paciosa::LENGTH - (body.1 - body.0) as f64 - 0.07).abs() < 0.005);
-        for w in &sh.pieces[1..] {
-            assert!(w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3, "{w:?}");
-        }
         assert!(k.def().builtin_setups.is_empty());
         assert_eq!(k.setups_subdir(), Some("paciosa"));
     }

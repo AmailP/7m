@@ -232,7 +232,7 @@ impl Look {
     pub fn of(car: &SimCar) -> Look {
         Look {
             paint: car.kind.paint(),
-            tyre: car.kind.def().drawn_tyre.map(|f| f(car.car.params())),
+            tyre: car.kind.tyre_drawn(car.car.params()),
         }
     }
 }
@@ -464,8 +464,6 @@ fn sunroof_eased(open: f32) -> f32 {
 /// On a drawn car's root: what it was drawn from.
 #[derive(Component)]
 pub(crate) struct CarAssets {
-    /// The model's frame in the chassis frame.
-    pub(crate) offset: Vec3,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     /// The materials of the other parts (the cabin's, the figures'), see-through with the body.
@@ -587,6 +585,20 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
     app
 }
 
+/// On a drawn car's root, for the tests: the model's frame in the chassis frame.
+#[cfg(test)]
+#[derive(Component)]
+pub(crate) struct OwnFrame(pub(crate) Vec3);
+
+/// The model's frame in the chassis frame, of the one car drawn in `w`.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn own_frame_of(w: &World) -> Vec3 {
+    w.try_query::<&OwnFrame>()
+        .and_then(|mut q| q.single(w).ok())
+        .expect("one drawn car")
+        .0
+}
+
 /// What the one car drawn in `w` was drawn from.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn assets_of(w: &World) -> &CarAssets {
@@ -605,19 +617,15 @@ fn draw_sim_car(
     materials: &mut Assets<StandardMaterial>,
 ) {
     let car = &sim.cars[i];
-    let root = spawn_kind(commands, car, None, drawn.look(car), drawn.files, meshes, materials);
+    let root = spawn_kind(commands, car, drawn.look(car), drawn.files, meshes, materials);
     commands.entity(root).insert(SimCarOf(i));
 }
 
 /// Draw a car like `car` with this look, from its file among `files`: its root. (Without
-/// `files`, in tests, from the game's own file.) The model's frame goes where `car`'s wheels are
-/// now, or at `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as
-/// the driver's own does, and the driver's eye, which goes with it, stays).
-#[allow(clippy::too_many_arguments)]
+/// `files`, in tests, from the game's own file.)
 pub fn spawn_kind(
     commands: &mut Commands,
     car: &SimCar,
-    place: Option<Vec3>,
     look: Look,
     files: Option<&crate::models::Registry>,
     meshes: &mut Assets<Mesh>,
@@ -626,7 +634,7 @@ pub fn spawn_kind(
     let root = commands.spawn_empty().id();
     let given = files.and_then(|f| f.car(car.kind));
     let file = given.unwrap_or_else(|| crate::models::own_car(car.kind));
-    file.spawn(commands, root, car, place, look, meshes, materials);
+    file.spawn(commands, root, car, look, meshes, materials);
     let shown = Shown {
         view: live_view(car),
         lock_deg: lock_deg(car),
@@ -723,7 +731,7 @@ pub(crate) fn spawn_scheggia_links(
     materials: &mut Assets<StandardMaterial>,
     body: DrawnBody,
 ) {
-    let DrawnBody { offset, glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
+    let DrawnBody { glass_tint, body_mat, glass_mat, cabin_mats, .. } = body;
     // Suspension rods.
     let rod = meshes.add(unit_rod(6));
     let wishbone = materials.add(StandardMaterial {
@@ -771,7 +779,6 @@ pub(crate) fn spawn_scheggia_links(
     ));
 
     commands.entity(root).insert(CarAssets {
-        offset,
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
@@ -843,7 +850,6 @@ pub(crate) fn spawn_links(
         ));
     }
     commands.entity(root).insert(CarAssets {
-        offset,
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
@@ -1735,8 +1741,7 @@ mod tests {
         {
             let w = app.world_mut();
             let place = |name: &str| Vec3::from(crate::glb::axes::vector_back(node(name).translation));
-            let mut q = w.query::<&CarAssets>();
-            let offset = q.single(w).unwrap().offset;
+            let offset = own_frame_of(w);
             let mut q = w.query::<&SteeringWheelVis>();
             let hub = q.single(w).unwrap().centre;
             assert!((hub - place("steering_wheel") - offset).length() < 1e-6, "{hub:?}");
@@ -1940,7 +1945,7 @@ mod tests {
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = assets_of(w).offset;
+            let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
             // (The car table's eye, which stands in where no car is drawn, is the file's, on
@@ -2124,7 +2129,7 @@ mod tests {
                 .sum::<Vec3>()
                 / 4.0;
             let want = phys - model;
-            let o = assets_of(w).offset;
+            let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!(
                 (o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004,
@@ -2293,7 +2298,7 @@ mod tests {
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
-            let o = assets_of(w).offset;
+            let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
             assert!((o.x - want.x).abs() < 0.004 && (o.y - want.y).abs() < 0.004, "{o:?} {want:?}");
             // The body's height: the model's ground within 25 mm of the road under the

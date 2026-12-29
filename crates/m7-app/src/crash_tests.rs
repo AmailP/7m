@@ -74,6 +74,15 @@ pub struct CrashResult {
     pub contact_ms: f64,
     /// Final speed [km/h].
     pub final_kmh: f64,
+    /// When the car first runs along the barrier, by the way it travels and by the way it
+    /// points (`PARALLEL_DEG`): ms after the first contact, and its speed then [km/h].
+    /// None: never. Printed only.
+    pub travels_along: Option<(f64, f64)>,
+    pub points_along: Option<(f64, f64)>,
+    /// Which way it points when the run ends [deg from the barrier's line, positive: towards
+    /// the barrier], and whether it still touches the barrier then. Printed only.
+    pub final_heading_deg: f64,
+    pub touches_at_end: bool,
     /// Largest permanent car crush and guard-rail deflection [m], car mass [kg].
     pub crush: f64,
     pub rail_deflection: f64,
@@ -87,6 +96,10 @@ pub struct CrashResult {
     pub max_tilt_deg: f64,
     pub energy_gain: f64,
 }
+
+/// The car runs along the barrier from the first moment that it is turned towards it by no
+/// more than this [deg] (a choice: a moment that is easy to name, for the printed lines).
+const PARALLEL_DEG: f64 = 1.0;
 
 /// The real car (neutral, no inputs) on flat ground, moving at `kmh` with its heading at
 /// `angle_deg` to a straight barrier along world X at z = 0 (the car comes from z < 0).
@@ -192,7 +205,18 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
                 exit = Some(vg);
             }
         }
-        if first.is_some() {
+        if let Some(first) = first {
+            let ahead = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
+            let now = Some(((i - first) as f64 * DT * 1000.0, v.norm() * 3.6));
+            let along = |d: &Vector3<f64>| d.z.atan2(d.x).to_degrees() <= PARALLEL_DEG;
+            if res.travels_along.is_none() && along(&v) {
+                res.travels_along = now;
+            }
+            if res.points_along.is_none() && along(&ahead) {
+                res.points_along = now;
+            }
+            res.final_heading_deg = ahead.z.atan2(ahead.x).to_degrees();
+            res.touches_at_end = sim.cars[0].stats.active > 0;
             res.rebound_kmh = res.rebound_kmh.max(-v.z * 3.6);
         }
         assert!(sim.cars[0].car_is_finite(), "car state not finite");
@@ -251,6 +275,17 @@ pub fn show(name: &str, r: &CrashResult) {
     eprintln!(
         "{name}: impact {:.1} km/h | peak g raw {:.1} / ma10 {:.1} / CFC60 {:.1} / telemetry {:.1} | max force {:.0} kN ({:.2} of bound) | max depth {:.3} m | contact {:.0} ms | exit {:.1} km/h at {:+.1} deg | rebound {:.1} km/h | final {:.1} km/h | crush {:.3} m | rail {:.3} m | tilt {:.1} deg | energy gain {:.0} J | faults {} | mass {:.0} kg",
         r.impact_kmh, r.g_raw, r.g_ma10, r.g_cfc60, r.g_tele, r.max_force_kn, r.force_ratio, r.max_depth, r.contact_ms, r.exit_kmh, r.exit_angle_deg, r.rebound_kmh, r.final_kmh, r.crush, r.rail_deflection, r.max_tilt_deg, r.energy_gain, r.faults, r.mass
+    );
+    let when = |at: Option<(f64, f64)>| match at {
+        Some((ms, kmh)) => format!("{kmh:.1} km/h after {ms:.0} ms"),
+        None => "never".into(),
+    };
+    eprintln!(
+        "    along the barrier (within {PARALLEL_DEG} deg): travels {}, points {} | at the end points {:+.1} deg towards it, {}",
+        when(r.travels_along),
+        when(r.points_along),
+        r.final_heading_deg,
+        if r.touches_at_end { "touching it" } else { "clear of it" }
     );
 }
 

@@ -688,8 +688,8 @@ pub struct Parked {
     wheels: [Painted; 4],
     glass: Painted,
     /// What stands on the body (`contract::ATTACHMENTS`): drawn with it. What gives way (a
-    /// mirror, an aerial) is no part of the vehicle's size; what a trim adds is measured
-    /// with the body.
+    /// mirror, an aerial) is no part of the vehicle's size; what lies on its surface (a plate, a
+    /// trim's strip) is measured with the body.
     attached: Painted,
 }
 
@@ -718,6 +718,28 @@ fn kinds_wheels_off(kind: VehicleKind, f: &ModelFile) -> Vec<String> {
         }
     }
     bad
+}
+
+/// Where a car's file stands by its own frame when it is parked: `wheels`, its car's in that
+/// frame, against the kind's. (The kind's colliders keep to its figures, and the ground is the
+/// frame's.)
+fn frame_off(kind: VehicleKind, wheels: [Vec3; 4]) -> Option<String> {
+    let its = crate::model_car::middle(wheels);
+    let want = crate::model_car::middle(vehicles::spec(kind).wheel_centres());
+    let off = (its - want).abs();
+    // (Written so that a figure that is no number is off too.)
+    let near = off.x <= WHEEL_OFF && off.y <= WHEEL_OFF;
+    (!near).then(|| {
+        format!(
+            "the middle of the wheels at x {:.3}, y {:.3} in the file's frame, the parked {}'s is \
+             at x {:.3}, y {:.3}",
+            its.x,
+            its.y,
+            kind.name(),
+            want.x,
+            want.y
+        )
+    })
 }
 
 /// Whether the file has nodes for its door mirrors: then none is in its body.
@@ -761,9 +783,9 @@ impl Parked {
         if tris > budget {
             bad.push(format!("{tris} triangles, the kind's budget is {budget}"));
         }
-        // (What a trim adds does not give way: it is measured with the body, as in `unlike`.)
+        // (What lies on its surface does not give way: measured with the body, as in `unlike`.)
         let mut measured = made.bare(0, true);
-        joined(f, contract::trim).append_to(&mut measured.body, PALETTE[0].1);
+        joined(f, contract::measured).append_to(&mut measured.body, PALETTE[0].1);
         bad.extend(vehicles::size_faults(kind, &measured, !has_mirrors(f)));
         if bad.is_empty() {
             Ok(made)
@@ -959,7 +981,11 @@ impl Parked {
         wheels: Option<[Vec3; 4]>,
     ) -> Result<(Parked, String), ModelError> {
         let mut bad = match wheels {
-            Some(want) => crate::model_car::wheels_off(f, want),
+            Some(want) => {
+                let mut bad = crate::model_car::wheels_off(f, want);
+                bad.extend(frame_off(kind, want));
+                bad
+            }
             None => kinds_wheels_off(kind, f),
         };
         let parts = || {
@@ -1030,7 +1056,7 @@ impl Parked {
 
     /// Where the car is not the size of the kind's figures, or does not stand as they do: all
     /// of the figures, the kind's beside them. What gives way on the body and has a node of its
-    /// own (a mirror, an aerial) is no part of its size, and what a trim adds is; a mirror
+    /// own (a mirror, an aerial) is no part of its size, and what lies on it is; a mirror
     /// inside the body is looked for by its size (`MIRROR`) only in a file without mirror
     /// nodes.
     fn unlike(&self, kind: VehicleKind, f: &ModelFile) -> Option<String> {
@@ -1040,19 +1066,19 @@ impl Parked {
                 (lo.min(p), hi.max(p))
             })
         };
-        // (What a trim adds does not give way: it is measured with the body.)
-        let trim = f.nodes.iter().filter(|n| contract::trim(&n.name));
-        let trim: Vec<Vec3> = (trim
+        // (What lies on its surface does not give way: it is measured with the body.)
+        let lies_on = f.nodes.iter().filter(|n| contract::measured(&n.name));
+        let lies_on: Vec<Vec3> = (lies_on
             .flat_map(|n| n.mesh.pos.iter().map(|p| n.at.transform_point((*p).into()))))
         .collect();
         let every = self.wheels.iter().chain([&self.body, &self.glass]);
         let every = every.flat_map(|p| &p.pos).map(|p| Vec3::from(*p));
-        let (low, high) = bounds(&mut every.chain(trim.iter().copied()));
+        let (low, high) = bounds(&mut every.chain(lies_on.iter().copied()));
         let rest = self.wheels.iter().chain([&self.glass]);
         let rest = rest
             .flat_map(|p| &p.pos)
             .map(|p| Vec3::from(*p))
-            .chain(trim.iter().copied());
+            .chain(lies_on.iter().copied());
         let body = match has_mirrors(f) {
             true => self.body.pos.iter().map(|p| Vec3::from(*p)).collect(),
             false => without_mirrors(&self.body.pos, high.y - low.y),
@@ -1309,13 +1335,10 @@ fn load_each<T: Send>(
 /// Whether the lines of the files read are left out (the self-test, whose lines are its own).
 static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The game's own models read and checked as a run reads them, nothing printed: how many
+/// The game's own models read and checked as a run reads them (`own`): how many
 /// cars and parked kinds, or everything that is wrong with a file (`selftest`).
 pub fn check_game_files() -> Result<(usize, usize), String> {
-    QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
-    let read = built_in();
-    QUIET.store(false, std::sync::atomic::Ordering::Relaxed);
-    let models = read?;
+    let models = own()?;
     Ok((models.cars.len(), models.parked.len()))
 }
 
@@ -1345,8 +1368,8 @@ fn parked_from(
     });
     if let Some(full) = contract::full(kind, &nodes.unwrap_or_default()) {
         let f = read(name, bytes, &full)?;
-        let wheels = kind.car().map(crate::model_car::wheel_places);
-        return Parked::from_car(kind, &f, wheels);
+        let wheels = kind.car().map(|c| crate::model_car::wheel_places(c, &f));
+        return Parked::from_car(kind, &f, wheels.transpose()?);
     }
     let p = Parked::new(kind, &read(name, bytes, &contract::parked(kind))?)?;
     let mut said = format!("{} triangles", p.triangles());
@@ -1412,12 +1435,24 @@ pub fn built_in() -> Result<Registry, String> {
     registry(parked, cars, people, Vec::new())
 }
 
-/// A car from the game's own files where the run has installed none (tests, and the car the
-/// export puts down): all of them are read once and kept. The game's files are good or no run
-/// starts, so one that is refused here ends the run with its reason.
+/// `built_in`, read once and kept, nothing printed.
+fn own() -> Result<&'static Registry, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    static OWN: OnceLock<Result<Registry, String>> = OnceLock::new();
+    let read = OWN.get_or_init(|| {
+        QUIET.store(true, Relaxed);
+        let read = built_in();
+        QUIET.store(false, Relaxed);
+        read
+    });
+    read.as_ref().map_err(String::clone)
+}
+
+/// A car from the game's own files where the run has installed none (the self-test, tests, and
+/// the car the export puts down). The game's files are good or no run starts, so one that is
+/// refused here ends the run with its reason.
 pub(crate) fn own_car(kind: CarKind) -> &'static DrivenCar {
-    static OWN: OnceLock<Registry> = OnceLock::new();
-    let all = OWN.get_or_init(|| built_in().unwrap_or_else(|e| panic!("{e}")));
+    let all = own().unwrap_or_else(|e| panic!("{e}"));
     all.car(kind).expect("a file for every car")
 }
 
@@ -2507,7 +2542,10 @@ pub(crate) mod tests {
                 for wheels in [true, false] {
                     let got = p.vehicle(colour, wheels);
                     let mut want = [MeshBuilder::new(), MeshBuilder::new()];
-                    for n in &f.nodes {
+                    // (What stands on the body comes last, as in `Parked::vehicle`.)
+                    let (on_body, own): (Vec<_>, Vec<_>) =
+                        f.nodes.iter().partition(|n| contract::attachment(&n.name));
+                    for n in own.into_iter().chain(on_body) {
                         if !wheels && n.name.starts_with("wheel_") {
                             continue;
                         }
@@ -2730,8 +2768,10 @@ pub(crate) mod tests {
             edit(&mut s);
             as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).1
         };
-        // (Her file has its mirror in the body.)
-        let says = |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene(CarKind::Paciosa), edit);
+        // (A file without mirror nodes: hers without its own.)
+        let mut bare = driven_scene(CarKind::Paciosa);
+        glb::take_out(&mut bare, &|n| n.starts_with("mirror_"));
+        let says = |edit: &dyn Fn(&mut glb::Scene)| said(bare.clone(), edit);
         let plain = says(&|_| ());
         assert!(!plain.contains("figures"), "{plain}");
         let mirror = |s: &mut glb::Scene, side: f32| {
@@ -2766,21 +2806,9 @@ pub(crate) mod tests {
         assert!(said.contains("width without door mirrors 1.75"), "{said}");
 
         // With a node for them the mirrors are what it says: as far out as it likes, and a
-        // small piece high on the body is the body's. (Her own mirror, the one thing wider than
-        // the bumpers, taken out of the body.)
+        // small piece high on the body is the body's.
         let own = |edit: &dyn Fn(&mut glb::Scene)| {
             says(&|s| {
-                let mesh = node(s, "body").mesh.unwrap();
-                for p in &mut s.meshes[mesh].primitives {
-                    let faces = p.pos.chunks(3).zip(p.nor.chunks(3));
-                    let kept = faces.filter(|(t, _)| t.iter().all(|v| v[0].abs() < 0.851));
-                    let kept: Vec<_> = kept.collect();
-                    let (pos, nor) = (
-                        kept.iter().flat_map(|(t, _)| t.to_vec()).collect(),
-                        kept.iter().flat_map(|(_, n)| n.to_vec()).collect(),
-                    );
-                    (p.pos, p.nor) = (pos, nor);
-                }
                 add_part(s, "mirror_l", [-0.98, 0.93, 0.5], [-0.75, 1.05, 0.6]);
                 edit(s);
             })
