@@ -11,9 +11,9 @@
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
 # DIR holds the two folders osm/ and open/, or holds them in its v12/, and is the whole set to
-# be online; metadata/, what we chose for the game, goes with them where DIR has it. A brick the
-# bucket's lists hold and DIR's do not stops the run, and so does a file of metadata/: bake or
-# copy it into DIR first.
+# be online; metadata/, what we chose for the game, and overrides/, what is put over the bricks,
+# go with them where DIR has them. A brick the bucket's lists hold and DIR's do not stops the
+# run, and so does a file of metadata/ or of overrides/: bake or copy it into DIR first.
 #
 # Publishing: the folder is checked first (`7m --check-bricks DIR`, unless --no-check). The
 # bucket's keys under v12/ are listed, and no others: what an older format has beside it is
@@ -21,7 +21,8 @@
 # uploaded, objects first (levels 11, 9), and each is read back through the public address
 # and compared byte for byte, with its Cache-Control. Only when all of them, of both folders,
 # are there are the fixed names uploaded: the two licences, the files of metadata/ (its licence
-# and the starts and grounds), the lists, a cell's two together,
+# and the starts and grounds), those of overrides/ (its licence, and each part's files, then
+# the files.txt that names them), the lists, a cell's two together,
 # and the two indexes, last (those whose bytes or whose Cache-Control in the bucket differ),
 # read back through the S3 endpoint (a copy at the public address may be an older one). So no
 # list ever names a missing object, and a first set is there for a player when the last file,
@@ -151,10 +152,10 @@ s3() {
 }
 export -f s3
 
-# Whether a key has a fixed name (a list, an index, a licence, a file of metadata/): its bytes
+# Whether a key has a fixed name (a list, an index, a licence, a file of metadata/ or overrides/): its bytes
 # change when bricks are published, unlike an object named by its checksum.
 fixed_name() {
-  case "$1" in */5/*|*/metadata/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
+  case "$1" in */5/*|*/metadata/*|*/overrides/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
 }
 export -f fixed_name
 
@@ -275,12 +276,22 @@ for set in osm open; do
     printf '%s\t%s\n' "$VF/$found" "$root/$found"
   done < "$work/$set-rows"
 done > "$work/named"
+# The files a list of overrides/ names (m7_scene::overrides), by their paths in their part.
+overrides_named() { awk -F '\t' 'NF == 3 { print $1 }' "$1"; }
 { # the fixed names, in the order they go up (the game takes the regions from open/'s index)
   printf '%s\n' osm/LICENCE.txt open/LICENCE.txt
   if [ -d "$root/metadata" ]; then
     echo metadata/LICENCE.txt
     for d in starts grounds; do
       for f in "$root/metadata/$d"/*.json; do [ ! -f "$f" ] || echo "metadata/$d/${f##*/}"; done
+    done
+  fi
+  if [ -d "$root/overrides" ]; then
+    echo overrides/LICENCE.txt
+    for part in osm open ours; do
+      [ -d "$root/overrides/$part" ] || continue
+      [ ! -f "$root/overrides/$part/files.txt" ] || overrides_named "$root/overrides/$part/files.txt" | sed "s#^#overrides/$part/#"
+      echo "overrides/$part/files.txt"
     done
   fi
   sort -u "$work/osm-cells" "$work/open-cells" | while read -r cell; do
@@ -363,14 +374,22 @@ for set in osm open; do
   [ ! -s "$work/dropped" ] ||
     die "the bucket has $(wc -l < "$work/dropped" | tr -d ' ') objects of $set/ of cells this folder does not hold ($(head -n 3 "$work/dropped" | tr '\n' ';') ...): the folder has to be the whole set"
 done
-# (a file of metadata/ would stay online as it is, for places it may not fit any more)
+# (a file of metadata/ would stay online as it is, for places it may not fit any more; one of
+# overrides/ too, though no list names it)
 if [ "$public" = 0 ]; then
-  awk -v p="$VF/metadata/" 'index($1, p) == 1' "$held" > "$work/chosen"
+  awk -v m="$VF/metadata/" -v o="$VF/overrides/" 'index($1, m) == 1 || index($1, o) == 1' "$held" > "$work/chosen"
 elif [ -f "$work/online-cells" ]; then
   sort -u "$work/online-cells" | while read -r cell; do
     for d in starts grounds; do public_line "$VF/metadata/$d/$cell.json" || exit 1; done
   done > "$work/chosen" ||
     die "the public address does not answer for the files of metadata/"
+  public_line "$VF/overrides/LICENCE.txt" >> "$work/chosen" || die "the public address does not answer for overrides/"
+  for part in osm open ours; do
+    line=$(public_line "$VF/overrides/$part/files.txt") || die "the public address does not answer for overrides/"
+    [ -n "$line" ] || continue
+    fetch "$VF/overrides/$part/files.txt" "$work/list" || die "cannot fetch the list of overrides/$part"
+    { echo "$line"; overrides_named "$work/list" | sed "s#^#$VF/overrides/$part/#"; } >> "$work/chosen"
+  done
 else
   : > "$work/chosen"
 fi
@@ -406,7 +425,7 @@ while IFS=$'\t' read -r key f; do fixed "$key" "$f"; done < "$work/fixed-names" 
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the files of metadata/, the lists and the indexes"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licences, the files of metadata/ and overrides/, the lists and the indexes"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"
@@ -424,7 +443,7 @@ for level in 11 9; do
 done
 if [ -s "$work/fixed" ]; then
   tr '\t\n' '\0\0' < "$work/fixed" | xargs -0 -n 2 -P 1 bash -c 'put "$0" "$1"' > "$work/done" ||
-    die "a licence, a start, a list or an index did not go up (see above)"
-  echo "licences, starts, lists, indexes: $(count "$work/done") up and read back"
+    die "a licence, a start, an override, a list or an index did not go up (see above)"
+  echo "licences, starts, overrides, lists, indexes: $(count "$work/done") up and read back"
 fi
 echo "published $dir to $PUBLIC/$VF/"

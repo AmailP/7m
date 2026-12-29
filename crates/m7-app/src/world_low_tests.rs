@@ -99,7 +99,7 @@ where
 
 fn chunk_of(b: &Bricks, c: Cell, cut: bool) -> Chunk {
     let origin = crate::world_bake::build_origin(&b.frame, c);
-    let (at, whole) = whole_read(b.chunk(c, Kind::ChunkLow).unwrap(), origin, &c.token());
+    let (at, whole) = whole_read(b, b.chunk(c, Kind::ChunkLow).unwrap(), origin, &c.token());
     let flat = |bb: Aabb| {
         let (lo, hi) = (bb.min(), bb.max());
         [

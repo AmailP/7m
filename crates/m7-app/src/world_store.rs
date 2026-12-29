@@ -25,6 +25,7 @@
 
 use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
 use crate::world_bricks::Bricks;
+use m7_scene::overrides::{self, Listed, Part};
 use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
@@ -223,6 +224,54 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
         return f.get(rel);
     }
     std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
+}
+
+/// The files of the set's `overrides/`, each with its part, in the order of their names: a folder's as
+/// they lie there, a zip's by its own names, an address's by each part's `files.txt`. None where the set
+/// has no such folder. A file's size and checksum are its list's; both are 0 where only reading the file
+/// tells them (a folder, a zip). A file of another kind in a folder is passed over (`--check-bricks`
+/// names it).
+pub fn overrides_files(root: &Path) -> Result<Vec<(Part, Listed)>, String> {
+    let mut out = if let Some(z) = crate::world_fetch::zip(root) {
+        known_of(z?.names())
+    } else if let Some(f) = crate::world_fetch::fetched_at(root) {
+        let mut all = Vec::new();
+        for part in Part::ALL {
+            let rel = overrides::list_rel(part);
+            match f.get(&rel) {
+                Ok(b) => all.extend(overrides::list_of(&b).map_err(|e| format!("{rel}: {e}"))?.into_iter().map(|l| (part, l))),
+                Err(e) if crate::world_bricks::is_absent(&e) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        all
+    } else {
+        overrides_in(&root.join(overrides::FOLDER))
+    };
+    out.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
+    Ok(out)
+}
+
+/// Those of a folder `overrides/` on this disk, `dir`, whatever it is called, in the order of their names.
+pub fn overrides_in(dir: &Path) -> Vec<(Part, Listed)> {
+    let names: Vec<String> = crate::world_bricks::files_under(dir).into_iter().map(|f| format!("{}/{f}", overrides::FOLDER)).collect();
+    let mut out = known_of(names.iter().map(String::as_str));
+    out.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
+    out
+}
+
+/// The files of overrides among these names of a set's.
+fn known_of<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(Part, Listed)> {
+    names.filter_map(overrides::known).map(|(part, path)| (part, Listed { path, bytes: 0, sum: 0 })).collect()
+}
+
+/// One of them, whole: from an address, held to its list's size and checksum (`Fetcher::get`).
+pub fn read_override(root: &Path, part: Part, file: &Listed) -> Result<Vec<u8>, String> {
+    let rel = overrides::rel(part, &file.path);
+    if overrides::known(&rel).is_none() {
+        return Err(format!("{rel}: no name of a file of {}/", overrides::FOLDER));
+    }
+    read_object(root, &rel)
 }
 
 /// The mid or far object of cell `c`, built from its coarse cells.
@@ -982,6 +1031,37 @@ pub(crate) mod tests {
         for (k, c) in p.children(2).enumerate() {
             assert_eq!(child_index(p, c), k);
         }
+    }
+
+    /// The overrides of a set on this disk: the files that lie in a folder, whatever its lists say, and
+    /// those of a zip of it, the same.
+    #[test]
+    fn the_overrides_of_a_folder_and_of_a_zip_are_its_files() {
+        use m7_scene::overrides::{Listed, Part};
+        let dir = crate::world_bricks::tests::scratch("overrides-of");
+        let root = dir.join("v12");
+        crate::world_folders::made_up(&root);
+        let packed = |name: &str| {
+            m7_scene::brick_zip::pack(&root, &dir.join(name)).unwrap();
+            dir.join(name)
+        };
+        for set in [root.clone(), packed("bare.zip")] {
+            assert_eq!(overrides_files(&set).unwrap(), []);
+        }
+        for (rel, text) in [("ours/models/tree.glb", "a tree"), ("ours/files.txt", "a list of another day"), ("open/tower.ron", "()"), ("open/tower.ron~", "an editor's"), ("open/.tower.ron.swp", "an editor's"), ("notes.txt", "of no part"), ("LICENCE.txt", "a licence")] {
+            let at = root.join("overrides").join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        }
+        for set in [root.clone(), packed("with.zip")] {
+            let files = overrides_files(&set).unwrap();
+            assert_eq!(files.iter().map(|(p, f)| (*p, f.path.as_str())).collect::<Vec<_>>(), [(Part::Open, "tower.ron"), (Part::Ours, "models/tree.glb")]);
+            assert_eq!(read_override(&set, Part::Ours, &files[1].1).unwrap(), b"a tree");
+            // (a name made by hand that climbs out of its part, to a file that is there)
+            let out = Listed { path: "../open/tower.ron".into(), ..files[1].1.clone() };
+            assert!(read_override(&set, Part::Ours, &out).is_err());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A made-up brick (`world_folders::country`) read from its folder and from a zip of it: every object the

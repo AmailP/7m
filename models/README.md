@@ -62,9 +62,12 @@ la Codamozza and la Lepre the car's last script writes the file as the reader ta
 and la Scatoletta yet.
 
 The same script builds the trees from `trees/<key>/build/`, without a starting file, and
-keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`. The GLB has an empty root
-named by the key, with the mesh nodes `near` and `lighter` at the root's origin. The
-`m7_lighter` property on `near` names the lighter node. Tests read this file; the game does not yet.
+keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; after a change, write the lists of
+that folder again: `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. The GLB has an empty root
+named by the key, which is one of the game's kinds of tree, with the mesh nodes `near` and `lighter` at the root's
+origin. The `m7_lighter` property on `near` names the lighter node. The game draws every tree of that kind from the
+file where the scene bricks have it in their `overrides/` ("A kind of tree gets a model" in
+[docs/developing.md](../docs/developing.md)).
 
 `shared/` holds the steps the cars have in common: `helpers.py` the solids, cuts and counts,
 `start.py` opens the starting file, `people.py` seats the driver and `game.py` writes what the
@@ -106,7 +109,8 @@ The other landmarks are three buildings of the coast, an open canopy and a table
 
 What stands in a place of the world, or is to be drawn wherever the scene has its kind, lies in `assets/overrides/`,
 in the form of the [design note](../docs/superpowers/specs/2026-12-28-overrides-design.md): one part for each
-licence group, the models in its `models/`, the places' files beside that. The game does not read the folder yet.
+licence group, the models in its `models/`, the places' files beside that. From the folder, in a set of scene bricks or given with
+`--overrides`, the game draws the trees; the landmarks it does not draw yet.
 
 | Model | What | File | Its place | Licence group | Sources |
 |---|---|---|---|---|---|
