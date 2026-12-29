@@ -670,7 +670,7 @@ pub(crate) mod tests {
     }
 
     /// The height of the ground drawn by these triangles at a place, if it is in one (skirts, which stand upright, apart).
-    fn drawn_at(tris: &[[[f64; 3]; 3]], p: P2) -> Option<f64> {
+    pub(crate) fn drawn_at(tris: &[[[f64; 3]; 3]], p: P2) -> Option<f64> {
         tris.iter().find_map(|t| {
             let d = |a: [f64; 3], b: [f64; 3], q: P2| (b[0] - a[0]) * (q[1] - a[2]) - (b[2] - a[2]) * (q[0] - a[0]);
             let all = d(t[0], t[1], [t[2][0], t[2][2]]);
@@ -694,10 +694,10 @@ pub(crate) mod tests {
             (Bricks::open_uncached(&root).unwrap(), root)
         };
         let (near, r0) = open("far-near", "Ground");
-        assert_eq!(near.carries(c), Ok(0));
+        assert!(near.carries_nothing(c) && near.carries(c) == Ok(0));
         assert!(near.carried(c).unwrap().is_none() && near.distant(c).unwrap() == near.distant_in(c, &None, None).unwrap());
         let (b, r1) = open("far-always", "Ground, shown: Always");
-        assert_ne!(b.carries(c), Ok(0));
+        assert!(!b.carries_nothing(c) && b.carries(c) != Ok(0));
         let carried = b.carried(c).unwrap().unwrap();
         let (all, bare) = (patches(&b.distant(c).unwrap()), patches(&b.distant_in(c, &None, None).unwrap()));
         let m = middle(c);

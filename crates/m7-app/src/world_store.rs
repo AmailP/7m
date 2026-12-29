@@ -87,7 +87,8 @@ pub struct Distant {
     pub object: Arc<MeshObject>,
     /// The look its ground was coloured with (`world_bricks::stamp`).
     look: u64,
-    /// What it carries that is seen from far (`Bricks::carries`); None while that has not been asked. No object waits for it:
+    /// What it carries that is seen from far (`Bricks::carries`); None while that has not been asked, where the set's text files
+    /// say that something may be (`carries_nothing`). No object waits for it:
     /// the near ground is known by the middle objects, and a model may be long in coming.
     carries: Option<u64>,
     /// The overrides it is known to be of (`overrides::generation`, taken before they were asked): where that has moved,
@@ -316,7 +317,7 @@ pub fn read_override(root: &Path, part: Part, file: &Listed) -> Result<Vec<u8>, 
 fn read_distant(b: &Bricks, c: Cell) -> Result<Distant, String> {
     let of = crate::overrides::generation();
     let look = b.look();
-    let carries = (c.level != crate::world_bake::MID_LEVEL).then_some(0);
+    let carries = b.carries_nothing(c).then_some(0);
     Ok(Distant { object: Arc::new(b.distant_in(c, &look, None)?), look: crate::world_bricks::stamp(&look), carries, of })
 }
 
@@ -860,7 +861,8 @@ impl World {
         self.mids.read().unwrap().values().any(old) || self.fars.read().unwrap().iter().any(old)
     }
 
-    /// A new mid object, and after the overrides changed every mid and far object in memory, is looked at again, the nearest
+    /// A new mid object that may have something in it to be seen from far, and after the overrides changed every mid and far
+    /// object in memory, is looked at again, the nearest
     /// first, by a thread of their own, so that no tile waits for them; those that have another look by now, or something in
     /// them that is seen from far, are built anew, and each takes
     /// the place of the one there when it comes (`pump_round`). Here nothing is asked but whether the overrides moved: to

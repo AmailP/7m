@@ -576,6 +576,21 @@ impl Bricks {
         self.distant_in(c, &self.look(), self.carried(c)?.as_ref())
     }
 
+    /// Whether nothing is seen from far in middle object `c`, by the set's text files alone, which are read by the time it is
+    /// asked (its look comes with them): no model is asked for. False too where one of them did not answer yet.
+    pub(crate) fn carries_nothing(&self, c: Cell) -> bool {
+        if c.level != MID_LEVEL {
+            return true;
+        }
+        let reach = crate::landmark_models::REACH + world_bake::FINE_ROUND;
+        let b = world::grow(self.frame.bbox(c), reach);
+        let near = |at: [f64; 2]| {
+            let q = self.frame.local_of(m7_scene::s2cell::xyz_of_latlon(at[0], at[1]));
+            q[0] >= b[0] && q[0] <= b[1] && q[1] >= b[2] && q[1] <= b[3]
+        };
+        self.overrides().places.from_far().is_some_and(|all| !all.into_iter().any(near))
+    }
+
     /// What is seen from far in middle object `c` or comes near it: the parts, and which of its patches are on finer cells
     /// round them. It asks for the models. An error where one did not answer yet.
     fn from_far(&self, c: Cell) -> Result<(Vec<Arc<crate::landmarks::Planned>>, std::collections::BTreeSet<u64>), String> {
@@ -599,7 +614,9 @@ impl Bricks {
     }
 
     /// Tells what middle object `c` carries that is seen from far from what another does; 0 where it carries nothing. An error
-    /// where a model did not answer yet.
+    /// where a model did not answer yet. (By the parts' numbers in their region and in their models alone: the places and the
+    /// models are read once a run, so nothing else of them can change. Once they are read again while the game runs, this has
+    /// to take in what each place says and its model's checksum.)
     pub(crate) fn carries(&self, c: Cell) -> Result<u64, String> {
         use std::hash::{Hash, Hasher};
         let (all, _) = self.from_far(c)?;

@@ -242,6 +242,19 @@ impl Places {
             .collect()
     }
 
+    /// Where the parts stand that are to be seen from far (latitude, longitude); None while a text file did not answer.
+    pub(crate) fn from_far(&self) -> Option<Vec<[f64; 2]>> {
+        let parts = self
+            .files
+            .values()
+            .flat_map(|f| &f.1.places)
+            .flat_map(|p| &p.parts);
+        let far = parts.filter(|p| p.shown == placed::Shown::Always);
+        self.unanswered
+            .is_empty()
+            .then(|| far.map(|p| p.at).collect())
+    }
+
     /// The model `key` of a part, read when it is first asked for and kept. `Ok(None)`: it is not there or
     /// has a fault, which is said once. An error: it did not answer, and is asked for again next time, for a
     /// while (`PATIENCE`).

@@ -131,6 +131,11 @@ fn by_cell(maps: &[(Cell, Arc<Map>)]) -> Vec<(Cell, &Map)> {
 pub(crate) struct Measured(m7_open_format::Nodes);
 
 impl Measured {
+    #[cfg(test)]
+    pub fn of(nodes: m7_open_format::Nodes) -> Measured {
+        Measured(nodes)
+    }
+
     /// The height at a place of the frame [m above the sea], between the four nodes round it; NaN where one is missing.
     pub fn at(&self, p: [f64; 2]) -> f64 {
         let q = p.map(|v| v / m7_open_format::NODE);

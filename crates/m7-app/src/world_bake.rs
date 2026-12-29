@@ -497,6 +497,16 @@ impl<'a> Fine<'a> {
     }
 }
 
+/// The normal of a triangle in a picture, which has one: the mean of its corners', or its face's where they point so far
+/// apart that their mean says nothing or lies behind the face.
+fn one_normal(tri: &[[f64; 3]], corners: &[[f32; 3]]) -> bevy::math::Vec3 {
+    use bevy::math::{DVec3, Vec3};
+    let p = |k: usize| DVec3::from(tri[k]);
+    let face = (p(1) - p(0)).cross(p(2) - p(0)).normalize_or_zero().as_vec3();
+    let mean = corners.iter().map(|n| Vec3::from(*n)).sum::<Vec3>() / 3.0;
+    if mean.length() > 0.5 && mean.dot(face) > 0.0 { mean.normalize() } else { face }
+}
+
 impl Carried {
     /// The patch of cell `c`: its ground on finer cells where it is one of those, and the parts that come and go with it.
     fn patch(&self, land: &Land, f: &S2Frame, c: Cell, b: &mut MeshBuilder) {
@@ -508,8 +518,7 @@ impl Carried {
         }
         for s in self.parts.iter().filter(|p| p.0 == c.id()).map(|p| &p.1) {
             for (t, tri) in s.corners.chunks_exact(3).enumerate() {
-                // (a picture has one normal a triangle)
-                let n = (0..3).map(|k| bevy::math::Vec3::from(s.normals[3 * t + k])).sum::<bevy::math::Vec3>().normalize_or_zero();
+                let n = one_normal(tri, &s.normals[3 * t..3 * t + 3]);
                 for (k, p) in tri.iter().enumerate() {
                     let [x, z] = crate::meshes::to_f32(p[0], p[2]);
                     b.pos.push([x, p[1] as f32, z]);
@@ -1105,6 +1114,67 @@ mod tests {
             assert!(ea.len() >= 3, "{}", ea.len());
             assert_eq!(ea, eb, "lattice {cell} m: the two patches part along their edge");
         }
+    }
+
+    #[test]
+    fn a_triangle_whose_normals_part_has_its_faces() {
+        let tri = [[70_000.0, 5.0, 0.0], [70_000.0, 5.0, 2.0], [70_002.0, 5.0, 0.0]];
+        let up = [0.0, 1.0, 0.0];
+        let near = |n: [[f32; 3]; 3], want: [f32; 3]| (one_normal(&tri, &n) - bevy::math::Vec3::from(want)).length() < 1e-3;
+        assert!(near([up; 3], up) && near([[0.6, 0.8, 0.0], [0.6, 0.8, 0.0], [0.6, 0.8, 0.0]], [0.6, 0.8, 0.0]));
+        // (that add up to nothing, and that lie behind the face)
+        assert!(near([[1.0, 0.0, 0.0], [-0.5, 0.0, 0.866], [-0.5, 0.0, -0.866]], up) && near([[0.0, -1.0, 0.0]; 3], up));
+    }
+
+    /// Beside a patch on coarse cells the nodes of a finer one lie on the coarse ground as it is drawn, on its lattice's
+    /// triangles, also where that folds; away from it they are the measured heights.
+    #[test]
+    fn a_finer_patch_meets_the_coarse_ground_on_its_folds() {
+        let (t, at) = (m7_scene::geo::Tangent::cells(37.98, 14.23), [1000.0, 700.0]);
+        let (mut road, f) = crate::world_bricks::tests::made_up_area(t, at, 1200.0, false, (at, [1.0, 0.0], 100.0));
+        // (a coarse field that rises and falls from node to node both ways; the measured ground lies 30 m over it)
+        let hilly = |x: f64, z: f64| 200.0 + 25.0 * (x / 70.0).sin() + 18.0 * (z / 55.0).cos();
+        let scene = Arc::get_mut(&mut road.scene).unwrap();
+        let g = &mut scene.grid;
+        let far = &mut g.far;
+        for n in 0..far.h.len() {
+            far.h[n] = hilly(far.x0 + (n % far.nx) as f64 * far.cell, far.z0 + (n / far.nx) as f64 * far.cell) as f32;
+        }
+        let (x0, z0, nx, nz) = (g.fine.x0, g.fine.z0, g.fine.nx, g.fine.nz);
+        g.fine = m7_scene::lattice::Lattice::new(x0, z0, 2.0, nx, nz, m7_scene::format::GRID_TILE);
+        road.terrain = Arc::new(m7_scene::SceneTerrain::new(&road.scene));
+        let c = f.cell(at[0], at[1], CHUNK_LEVEL);
+        let bb = f.bbox(c).map(|v| (v / 2.0) as i64);
+        let nodes = m7_open_format::Nodes::of([bb[0] - 20, bb[2] - 20, bb[1] + 20, bb[3] + 20], |i, k| Some(((hilly(i as f64 * 2.0, k as f64 * 2.0) + 30.0) * 100.0).round() as i32));
+        let all = Carried { ground: crate::world_folders::Measured::of(nodes), fine: [c.id()].into(), parts: Vec::new() };
+        let land = Land::new(&road, MID_CELL, true);
+        let (mut coarse, mut finer) = (MeshBuilder::new(), MeshBuilder::new());
+        let tris = |b: &MeshBuilder| -> Vec<[[f64; 3]; 3]> { b.pos.chunks_exact(3).map(|t| [0, 1, 2].map(|k| [wx(t[k][0]), t[k][1] as f64, wz(t[k][2])])).collect() };
+        let _back = crate::meshes::origin_from(build_origin(&f, c));
+        land.patch(&f, c, &mut coarse);
+        all.patch(&land, &f, c, &mut finer);
+        let (coarse, finer) = (tris(&coarse), tris(&finer));
+        let beside: Vec<_> = c.neighbours().into_iter().flatten().map(|n| f.corners(n)).collect();
+        let (mut on, mut own, mut off_line) = (0, 0, 0.0f64);
+        for p in finer.iter().flatten() {
+            let q = [p[0], p[2]];
+            // (the lattice's nodes; a skirt's foot lies under one)
+            if q.iter().any(|v| (v / FINE_CELL).fract() != 0.0) {
+                continue;
+            }
+            let d = beside.iter().map(|k| crate::landmarks::off(q, k)).fold(f64::INFINITY, f64::min);
+            if d <= FINE_CELL {
+                let Some(want) = crate::landmarks::tests::drawn_at(&coarse, q) else { continue };
+                assert!((p[1] - want).abs() < 0.01, "{:.3} m from the coarse ground, {d:.1} m from its patch", p[1] - want);
+                off_line = off_line.max((want - hilly(q[0], q[1])).abs());
+                on += 1;
+            } else if d > SOFT {
+                assert!((p[1] - hilly(q[0], q[1]) - 30.0).abs() < 0.01, "{:.2}", p[1] - hilly(q[0], q[1]));
+                own += 1;
+            }
+        }
+        println!("{on} corners on the coarse ground, which is drawn up to {off_line:.1} m off its field there; {own} on the measured heights");
+        assert!(on > 200 && own > 1000 && off_line > 1.0);
     }
 
     /// At a cliff between two nodes of a distant ground its edge stands over the ground beside it, which
