@@ -76,6 +76,9 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   message that says what changes and why. Work in progress, corrections and a reviewer's
   findings are folded into the commit they belong to before the branch goes up. A branch's name
   says in plain words what the change does.
+- **Our own data files are RON.** A new file that we write by hand is RON. The reasons for
+  another format, and the older JSON files still to change, are in `docs/architecture.md`,
+  "The format of our data files".
 - Scripts and lists keep LF line endings. No new dependencies without a reason given.
   `cargo fmt` only on code you changed.
 

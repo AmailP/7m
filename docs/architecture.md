@@ -198,6 +198,24 @@ the d-pad of a wheel with 16 buttons or more never reaches the game on macOS. Th
 their next release: update the crate, delete the folder and the entry. What was changed, and why
 it is a copy, is in `vendor/gilrs-core/README-7m.md`; its licence texts are beside it.
 
+### The format of our data files
+
+A data file of our own is RON. It takes comments, so a figure has its basis beside it, and it
+writes a choice (`Tyres`, `Ground`) as the code names it. Another format has one of these reasons:
+
+- **The form is somebody else's:** OpenStreetMap's JSON for what we add to the map or take from
+  it, glTF, Cargo's TOML, the workflows' YAML.
+- **It is a long table:** TSV.
+- **A program writes it, or one in another language reads it:** JSON, as the Python scripts read
+  no RON.
+- **It is a player's own:** what the game saves for them (settings, setups, races, times) is
+  JSON, and the files they have go on being read.
+
+Written before this rule, in JSON without such a reason: `assets/challenges/`,
+`assets/controls/`, `assets/wheels/`, `assets/beams/`, `assets/metadata/`, `assets/lamps.json` and
+`assets/quality.json`. The first three share a reader with files of a player, so a change of
+format there goes on reading JSON too.
+
 ## 3. Components of the game
 
 The modules of `m7-app` fall into five groups. The simulation core in the middle imports
