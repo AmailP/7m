@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
+  splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
+  among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.
+- A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
+  houses of Milianni, with two splits. It has its own start box and its own best times.
+- A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
+  road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
+  way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the
+  long race stay valid. A copy of `coast.json` or of `list.json` from an earlier version: the first is not read any more (the log says so) and
+  the game's own is driven; what the second says of the coast run is left out.
+- Full screen: F11, the drawer's "Window" row or `--full-screen on`. The game opens
+  as you left it.
+- A note taken on a screenshot keeps the last minute you drove, a `.csv` beside its picture; `7m --replay` drives it again from where it began,
+  in the car it was driven in. A connected assistant hears of a new note at once (`wait_for_note`).
+- A timed run in a car model on trial (`--models`) is shown and not saved; the card says why.
+- The screen stays on while you drive or watch a replay (macOS, Windows and Linux).
+- The size the scene is drawn at is a setting: 720 to 2160 lines or the window's full size, in the drawer under "Graphics
+  quality" or with `--resolution`; the instruments stay sharp. By default the quality decides, and `high` now draws at most
+  3200x1800, enlarged on a larger window or screen.
 - The cars have lights: low and high beam (F), tail and stop lamps, and turn signals (comma and full stop)
   that stop by themselves after the bend. Two switches between the dials, LIGHTS and LOW/HIGH, and two green
   arrows do the same by mouse. Each car's own file says how its lamps shine: la Peperina has a beam measured on
@@ -12,10 +31,12 @@
   `--signal` start a run with them.
 - Night falls: after dusk it gets dark, with a weak moonlight. Until now the light stopped at the end of
   twilight. On `low`, where it was always midday, it is now midday until sunset, and the nights there take more of
-  the graphics unit than the days (how much is not measured).
+  the graphics unit than the days (how much is not measured). On `high` the moon's shadows are drawn to 140 m, the
+  sun's to 650 m. From dusk the lines at the top of the screen (car, tyres, frame rate) are light on a soft dark
+  ground, so they can be read.
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
-- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.4 km in all, and cones
+- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.5 km in all, and cones
   close the side streets all along, in the towns too, 902 of them (there were 102). The way into Cefalù by Via
   Giovanni Meli stays open through a gap of 3.3 m. Best times start afresh; those of the course before stay in the records.
 - The course map (Cmd-F, or Ctrl-F on Windows and Linux, and the setup drawer's **Course map** entry): the game holds still and a camera flies free over the scene, with
@@ -54,10 +75,12 @@
 - For developers: `mise.toml` has GDAL with its Python bindings, pinned in `mise.lock`, and `mise run made-up-area` writes
   the made-up area's files again. Its three height files are written once with that GDAL: the same heights, compressed otherwise.
 - Cypresses along the real roads are slender, tapering spindles instead of wide cones, where the scene bricks have their model.
+- Round trees along the real roads look as they did, but the lowest (up to 2.5 m) stand on a trunk instead of hanging over the ground, where the
+  scene bricks have their model.
 - For developers: a set of scene bricks may have a fourth folder, `overrides/`: source files the game puts over the bricks when it draws them, in three parts by
   licence group (`osm/`, `open/`, `ours/`), with no bake. It is written from `assets/overrides/` by `m7-overrides`, known to `--check-bricks`, the zip, the download and
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
-  the folder has of it. The first is the slender cypress, built by `models/build.sh`; the bricks published so far do not have the folder.
+  the folder has of it. The first are the slender cypress, the round tree and the olive, built by `models/build.sh` (no bricks have an olive to draw yet); the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is

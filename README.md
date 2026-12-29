@@ -29,7 +29,7 @@ stop lamps and turn signals.
 
 ![The low sun over the hills by the coast road at half past three in December](docs/img/tusa-sun.png)
 
-![Night in Cefalù on the low beam: la Paciosa's headlamps light the road, a zebra crossing and the house fronts, her tail lamps the asphalt behind her](docs/img/night-low.png)
+![Night in Riva del Garda on the low beam: la Paciosa's headlamps light the road, a zebra crossing and the house fronts, her tail lamps the asphalt behind her](docs/img/night-low.png)
 
 ![The high beam on the coast road: la Peperina lights the bend and the hillside above it](docs/img/night-high.png)
 
@@ -170,12 +170,14 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 ![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
 
 On the coast road a timed run goes from the restaurant on the Lampare beach at Castel di
-Tusa, through the village and along the SS113 into Cefalù's old town, 24.4 km with
+Tusa, through the village and along the SS113 into Cefalù's old town, 24.5 km with
 ten splits at named places on the way, and keeps records by car and by driver
-(`7m --scene world --at lampare`; see
-[the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
+(`7m --scene world --at lampare`); a short race of 6.7 km goes through the village to
+Milianni (`--at tusa-milianni`). A race is one file: put your own beside them (see
+[the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù) and
+[races of your own](docs/manual.md#races-of-your-own)).
 
-![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, the run's card above it (Lampare - Cefalù, 24.44 km, 10 splits) and the chequered flag beside it; the START board and the start gate rise once the start is pressed](docs/img/coast-run.png)
+![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, the run's card above it (Lampare - Cefalù, 24.46 km, 10 splits) and the chequered flag beside it; the START board and the start gate rise once the start is pressed](docs/img/coast-run.png)
 
 Every challenge is a row of the records pane (the drawer's **Records** entry), with **Go**
 to its start box, beside the chosen one's hall of fame by car or by driver and the splits
@@ -184,13 +186,19 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
-![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, the car as a blue dot, and the bricks on this disk as squares](docs/img/globe-challenges.png)
+![The globe 4 km over the coast at Castel di Tusa: the gold rings of the two races at their start boxes, with their names, the car as a blue dot in the village, and the online bricks as squares](docs/img/globe-challenges.png)
 
 Cmd-F (Ctrl-F on Windows and Linux) or the setup drawer opens the course map: a camera that flies free over the scene with the run's course drawn
 on it, to look at any part of it and pin notes there (see
 [the course map](docs/manual.md#the-course-map)).
 
 ![The course map over Cefalù: the coast run's course as a yellow line down the lane to the finish, the finish line with its kilometre, another way in in blue with its street's name, and the keys along the foot](docs/img/course-map.png)
+
+On the map, N makes a race of your own: click the start, the splits, the finish and the cones, and the game finds the way
+between them. T tries it, Cmd-S (Ctrl-S) saves it among your races (see
+[races of your own](docs/manual.md#races-of-your-own)).
+
+![The race editor over the coast road: the way found as a yellow line, a split across the road, three cones on a side road, and at the right the race's lines with their kilometres and the buttons to try and save it](docs/img/race-editor.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
 Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.

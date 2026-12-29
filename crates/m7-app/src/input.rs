@@ -314,7 +314,7 @@ pub(crate) const PAD_MAP: [(PadIn, Function); 19] = [
     (PadIn::Button(GamepadButton::RightThumb), Function::Neutral),
     // Start the timed run (stopped in a start box).
     (PadIn::Button(GamepadButton::DPadDown), Function::StartRun),
-    // Restart the timed run (circuit, yard, coast road).
+    // Restart the timed run (circuit, yard, a race).
     (PadIn::Button(GamepadButton::DPadUp), Function::RestartRun),
     // The car's own control (the roof, the 4x4 lever), as X.
     (PadIn::Button(GamepadButton::DPadLeft), Function::CarControl),

@@ -446,7 +446,7 @@ impl OffscreenTarget {
 }
 
 /// A road view's own image, on its 3D camera: drawn at the quality's render scale
-/// (`quality::Preset::pixel_cap`), shown scaled up to the view's size under the HUD, which
+/// (`quality::Preset::pixel_cap`, or the size the player chose), shown scaled up to the view's size under the HUD, which
 /// (with egui) stays at the window's resolution. `direct`: the camera draws straight into
 /// the window instead (`fit_view`; `None` before its first look).
 #[derive(Component, Clone)]
@@ -612,8 +612,8 @@ fn spawn_view(
 struct ViewImage;
 
 /// Keeps each 3D view's image at its HUD viewport's size scaled down to its share of the
-/// quality's pixel cap (same aspect; `views::share`). One view without a cap (`high`, or a
-/// view already within it) draws straight into the window (or the screenshot image) in the
+/// pixel cap, the quality's or the player's (`screen::SceneSize`; same aspect,
+/// `views::share`). One view without a cap, or already within it, draws straight into the window (or the screenshot image) in the
 /// HUD's viewport, as before render scaling: no extra pass. Several views always draw into
 /// their own images: Bevy's cameras on one target share one picture, and the passes over
 /// the whole of it (the exposure meter, the glow, the tone curve) would mix the views. The
@@ -621,6 +621,7 @@ struct ViewImage;
 #[allow(clippy::type_complexity)]
 fn fit_view(
     offscreen: Option<Res<OffscreenTarget>>,
+    screen: Option<Res<crate::screen::Screen>>,
     mut main: Query<
         (
             &ViewId,
@@ -650,7 +651,8 @@ fn fit_view(
         .filter_map(|(_, c, _)| c.physical_viewport_size())
         .map(px)
         .sum();
-    let cap = crate::quality::current().pixel_cap();
+    let level = crate::quality::current().pixel_cap();
+    let cap = screen.map_or(level, |s| s.scene.cap(level));
     for (id, mut hud, mut hud_msaa) in &mut huds {
         let Some(full) = hud.physical_viewport_size() else {
             continue;

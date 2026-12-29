@@ -30,6 +30,9 @@ fn log(msg: &str) {
 struct Sim {
     port: u16,
     conn: Option<(TcpStream, BufReader<TcpStream>)>,
+    /// The run of the game, and how many of its notes this client has been told of
+    /// (`wait_for_note`).
+    notes: (u64, u64),
 }
 
 impl Sim {
@@ -177,6 +180,13 @@ fn tools() -> Value {
             }, "required": ["text"], "additionalProperties": false},
         },
         {
+            "name": "wait_for_note",
+            "description": "Wait for the driver's next note (a screenshot with notes, I or F12, or a note dropped on the course map). Answers at once with the notes taken since the last call (the last 20 at most), else as soon as one is written, else after `seconds` with none: call again to go on waiting. Each has folder and files (.txt, .png, -pins.png with numbered pins, .csv with the last minute driven, for 7m --replay), one line per note with its pixel, ground point and text (a course map note has its .txt, its one picture and lines with its place on the course, street, latitude and longitude, and comes again when its words change), the car's state (as car_status) when it was taken, and the problems of writing its set, those of earlier notes of the visit too. The other tools wait while this one does.",
+            "inputSchema": {"type": "object", "properties": {
+                "seconds": {"type": "number", "minimum": 0, "maximum": 50, "default": 25}
+            }, "additionalProperties": false},
+        },
+        {
             "name": "show_try_card",
             "description": "Show the \"Try this\" card over the game (the card `7m --try-card` shows at the start): a subtitle and up to 8 short lines saying what to look at and which keys. It stays until the driver clicks it or presses Enter or Esc.",
             "inputSchema": {"type": "object", "properties": {
@@ -208,6 +218,7 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
         }
         "show_toast" => json!({"cmd": "toast"}),
         "show_try_card" => json!({"cmd": "try_card"}),
+        "wait_for_note" => json!({"cmd": "notes"}),
         _ => return None,
     };
     for k in ["text", "subtitle", "lines", "seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "name"] {
@@ -222,11 +233,47 @@ fn tool_result(text: String, is_error: bool) -> Value {
     json!({"content": [{"type": "text", "text": text}], "isError": is_error})
 }
 
+/// The notes in the game's answer that this client was not told of, `told` following: the run of
+/// the game (its process) and how many of its notes. None of them for an answer to be asked again,
+/// counted from the first: that of a game started since.
+fn is_new(told: &mut (u64, u64), answer: &Value) -> Option<bool> {
+    let n = |k: &str| answer.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let (run, count) = (n("run"), n("count"));
+    if run != told.0 {
+        let asked_from = told.1;
+        *told = (run, 0);
+        if asked_from > 0 {
+            return None;
+        }
+    }
+    let new = count > told.1;
+    told.1 = count;
+    Some(new)
+}
+
+/// Asks for the notes since the last ones told until there are some or the time is over.
+fn wait_for_note(sim: &mut Sim, args: &Value) -> Result<Value, String> {
+    let seconds = args.get("seconds").and_then(Value::as_f64).unwrap_or(25.0).clamp(0.0, 50.0);
+    let until = std::time::Instant::now() + Duration::from_secs_f64(seconds);
+    loop {
+        let answer = sim.request(&json!({"cmd": "notes", "since": sim.notes.1}))?;
+        if answer.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Ok(answer);
+        }
+        match is_new(&mut sim.notes, &answer) {
+            None => continue,
+            Some(new) if new || std::time::Instant::now() >= until => return Ok(answer),
+            Some(_) => std::thread::sleep(Duration::from_millis(500)),
+        }
+    }
+}
+
 fn call_tool(sim: &mut Sim, params: &Value) -> Result<Value, (i64, String)> {
     let name = params.get("name").and_then(Value::as_str).ok_or((-32602, "tools/call needs a tool name".to_string()))?;
     let args = params.get("arguments").cloned().unwrap_or(json!({}));
     let req = command_for(name, &args).ok_or((-32602, format!("unknown tool: {name}")))?;
-    Ok(match sim.request(&req) {
+    let answer = if name == "wait_for_note" { wait_for_note(sim, &args) } else { sim.request(&req) };
+    Ok(match answer {
         Err(msg) => tool_result(msg, true),
         Ok(mut resp) => {
             let ok = resp.get("ok").and_then(Value::as_bool).unwrap_or(false);
@@ -290,7 +337,7 @@ fn handle(sim: &mut Sim, msg: &Value) -> Option<Value> {
 fn main() {
     let port = std::env::var("M7_CONTROL_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(47777);
     log(&format!("relaying to 127.0.0.1:{port}"));
-    let mut sim = Sim { port, conn: None };
+    let mut sim = Sim { port, conn: None, notes: (0, 0) };
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().lines() {
@@ -308,5 +355,23 @@ fn main() {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_is_new_once() {
+        let mut told = (0, 0);
+        let n = |run: u64, count: u64| json!({"ok": true, "run": run, "count": count});
+        assert_eq!(is_new(&mut told, &n(7, 0)), Some(false));
+        assert_eq!(is_new(&mut told, &n(7, 1)), Some(true));
+        assert_eq!(is_new(&mut told, &n(7, 1)), Some(false));
+        assert_eq!(is_new(&mut told, &n(7, 3)), Some(true));
+        // The game started again, with a note already: asked again from its first.
+        assert_eq!(is_new(&mut told, &n(8, 1)), None);
+        assert_eq!(is_new(&mut told, &n(8, 1)), Some(true));
     }
 }

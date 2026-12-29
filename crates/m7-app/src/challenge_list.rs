@@ -1,11 +1,12 @@
-//! The list of every challenge (`assets/challenges/list.json`, the design note
-//! `docs/superpowers/specs/2026-12-21-challenge-files-design.md`): what stands of a
-//! challenge before it is accepted. Each entry names its challenge, its type and its
-//! ground, and places the two marks that stand at its start at all times: the start box
-//! painted on the ground (`start`: its middle and the run's way) and the start flag
-//! (`flag`: its pole and the way its cloth flies). Nothing of a challenge is baked into a
-//! scene or read from one, so a challenge is added by adding its file and its entry, with
-//! no rebake.
+//! The list of every challenge: what stands of a challenge before it is accepted. Each entry
+//! names its challenge, its type and its ground, and places the two marks that stand at its
+//! start at all times: the start box painted on the ground (`start`: its middle and the run's
+//! way) and the start flag (`flag`: its pole and the way its cloth flies). Nothing of a
+//! challenge is baked into a scene or read from one.
+//!
+//! A race on the roads is listed by its own file (`races`), with nothing else to write. The lot's
+//! challenges stand in `assets/challenges/list.json` (the design note
+//! `docs/superpowers/specs/2026-12-21-challenge-files-design.md`), or the player's copy of it.
 //!
 //! On the earth a point is a latitude and longitude [deg] and a heading a compass bearing
 //! (`heading_deg`); on the lot (`"ground": "lot"`) a point is the lot's metres (x, z) and a
@@ -177,10 +178,19 @@ fn own() -> Vec<Entry> {
 /// The user's copy of the list if there is one, else the game's own; `Err` names the
 /// user's file, the line and the field of what does not read.
 fn read_current() -> Result<Vec<Entry>, String> {
-    match crate::challenge_file::load("list") {
-        Some((file, text)) => read(&file, &text).map_err(|e| e.to_string()),
-        None => Ok(own()),
-    }
+    let all = match crate::challenge_file::load("list") {
+        Some((file, text)) => read(&file, &text).map_err(|e| e.to_string())?,
+        None => own(),
+    };
+    Ok(with_races(all))
+}
+
+/// The races before the challenges listed; an entry of a race's id is the race's own file's.
+fn with_races(listed: Vec<Entry>) -> Vec<Entry> {
+    let mut out: Vec<Entry> = crate::races::races().iter().map(|l| l.entry()).collect();
+    let rest: Vec<Entry> = listed.into_iter().filter(|e| out.iter().all(|r| r.id != e.id)).collect();
+    out.extend(rest);
+    out
 }
 
 /// The list the game draws from: the user's copy if there is one, else the game's own
@@ -188,12 +198,16 @@ fn read_current() -> Result<Vec<Entry>, String> {
 /// read is reported once, naming the file, the line and the field, and the game's own is
 /// used.
 pub fn list() -> Arc<Vec<Entry>> {
+    #[cfg(test)]
+    if crate::made_run::races().is_some() {
+        return Arc::new(with_races(own()));
+    }
     if let Some(l) = LIST.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return l.clone();
     }
     let l = Arc::new(read_current().unwrap_or_else(|e| {
         bevy::log::warn!("{e}; the game's own list is used");
-        own()
+        with_races(own())
     }));
     LIST.write()
         .unwrap_or_else(|e| e.into_inner())
@@ -220,12 +234,18 @@ fn moved() {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// A challenge's own file changed (`--watch-challenges`): what is built from it (the coast
-/// run's course, `road_course::for_world`) and from it with the list (the marks) is built
-/// again at its next asking.
+/// A challenge's own file changed (`--watch-challenges`): the list is put together again, and what
+/// is built from the file (a race's course, `road_course::for_world`) and from it with the list
+/// (the marks) is built again at its next asking.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
 pub fn file_moved() {
+    // (a test's own races are its thread's: the others' courses are not built again for them)
+    #[cfg(test)]
+    if crate::made_run::races().is_some() {
+        return crate::made_run::MOVES.set(crate::made_run::MOVES.get() + 1);
+    }
     FILE_GENERATION.fetch_add(1, Ordering::Relaxed);
+    *LIST.write().unwrap_or_else(|e| e.into_inner()) = None;
     moved();
 }
 
@@ -236,6 +256,9 @@ pub fn generation() -> u64 {
 
 /// How many times a challenge's own file has been read again (`file_moved`).
 pub fn file_generation() -> u64 {
+    #[cfg(test)]
+    return FILE_GENERATION.load(Ordering::Relaxed) + crate::made_run::MOVES.get();
+    #[cfg(not(test))]
     FILE_GENERATION.load(Ordering::Relaxed)
 }
 
@@ -270,6 +293,12 @@ pub fn world_marks(w: &crate::world_store::World, e: &Entry) -> Option<Marks> {
     e.marks(Some(&f))
 }
 
+/// The game's own list, for tests: whatever the user's folder holds.
+#[cfg(test)]
+pub fn games() -> Vec<Entry> {
+    with_races(own())
+}
+
 /// Where an entry lies, in a few words.
 pub fn where_text(e: &Entry) -> &str {
     if e.on_earth() { &e.ground } else { crate::scene::SceneId::Lot.label() }
@@ -296,39 +325,39 @@ mod tests {
         assert!(marks_in(away, &m7_open_format::frame_of(away)).iter().all(|m| off(m) > 0.01));
     }
 
+    /// The races and the lot's challenges are listed, each with its file; the keys their saved
+    /// times have are never renamed.
     #[test]
-    fn the_list_reads_and_keeps_the_saved_keys() {
-        let l = read("list.json", LIST).unwrap();
-        let ids: Vec<&str> = l.iter().map(|e| e.id.as_str()).collect();
-        // (The keys their saved times have: never renamed.)
+    fn the_list_has_every_challenge() {
+        let l = list();
         for k in ["coast", "yard", "circuit"] {
-            assert!(ids.contains(&k), "{k} in {ids:?}");
+            assert_eq!(l.iter().filter(|e| e.id == k).count(), 1, "{k}");
         }
-        for e in &l {
-            assert!(
-                crate::challenge_file::built_in(&e.id).is_some() || !e.on_earth(),
-                "{} has its file built in",
-                e.id
-            );
+        for e in l.iter() {
+            assert!(crate::challenge_file::built_in(&e.id).is_some(), "{} has its file built in", e.id);
+            assert_eq!(e.on_earth(), crate::races::races().iter().any(|r| r.race.id == e.id), "{}", e.id);
         }
+        // (a player's older copy of the list with a race in it: the race's own file counts)
+        let moved = |e: &Entry| Entry { name: "MOVED".into(), start: Spot { at: [0.0, 0.0], deg: 0.0 }, ..e.clone() };
+        assert_eq!(with_races(l.iter().filter(|e| e.on_earth()).map(moved).collect()), l[..l.len() - 2]);
     }
 
     #[test]
     fn a_broken_list_is_refused_at_its_field() {
         let cases = [
             (
-                "\"file\": \"coast.json\"",
+                "\"file\": \"circuit.json\"",
                 "\"file\": \"other.json\"",
                 "challenges[0].file",
             ),
             (
-                "\"heading_deg\": 176.557704",
-                "\"heading_deg\": \"south\"",
-                "challenges[0].start.heading_deg",
+                "\"yaw_deg\": -90.0",
+                "\"yaw_deg\": \"south\"",
+                "challenges[0].start.yaw_deg",
             ),
             (
+                "\"id\": \"yard\"",
                 "\"id\": \"circuit\"",
-                "\"id\": \"coast\"",
                 "challenges[1].id",
             ),
         ];
@@ -366,27 +395,29 @@ mod tests {
         }
     }
 
-    /// Where each entry lies, in the drawer's words: the lot's, the coast road's.
+    /// Where each entry lies, in the drawer's words: the lot's, a race's as its file says.
     #[test]
     fn entries_say_where_they_are() {
-        let l = read("list.json", LIST).unwrap();
+        let l = list();
         let at = |id: &str| where_text(l.iter().find(|e| e.id == id).unwrap());
         assert_eq!(at("yard"), "parking lot");
-        assert_eq!(at("coast"), "SS113 coast road");
+        for r in crate::races::races().iter() {
+            assert_eq!(at(&r.race.id), r.race.ground);
+        }
     }
 
     /// A lot entry's marks are its numbers as they are; an earth entry's go through the
     /// georeference, and a bearing due east is a yaw of 0 on a frame with north up.
     #[test]
     fn marks_in_a_scenes_metres() {
-        let l = read("list.json", LIST).unwrap();
+        let l = list();
         let yard = l.iter().find(|e| e.id == "yard").unwrap();
         let m = yard.marks(None).unwrap();
         assert_eq!(
             (m.box_at, m.box_yaw),
             (yard.start.at, yard.start.deg.to_radians())
         );
-        let coast = l.iter().find(|e| e.id == "coast").unwrap();
+        let coast = l.iter().find(|e| e.on_earth()).unwrap();
         assert!(
             coast.marks(None).is_none(),
             "an earth entry needs a georeference"

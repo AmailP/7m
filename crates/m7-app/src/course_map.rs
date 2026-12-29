@@ -18,11 +18,14 @@
 //!   (`text::shows`). A picture whose pins, words or numbers change is taken again from its own
 //!   view when the map is left. (A browser has no files: the set's text goes to the clipboard.)
 //!
+//! - **The race editor** (`editor`): a race made there by hand, in place of the notes while it is on.
+//!
 //! `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops those notes as clicks
 //! would, one after the other, each once the ground under it is read; an offscreen run ends
 //! when they are written (`notes::busy`), with an error if one had a problem (`failed`).
 
 pub mod draw;
+pub mod editor;
 pub mod goto;
 pub mod text;
 
@@ -278,18 +281,22 @@ struct Chart {
 
 impl Chart {
     fn of(course: Arc<Resolved>) -> Chart {
-        let key = crate::road_course::PLACE.key;
-        let list = crate::challenge_list::list();
-        let entry = list.iter().find(|e| e.id == key);
         let main = course.main_way();
         Chart {
-            id: key.to_string(),
-            name: entry.map_or(String::new(), |e| e.name.clone()),
+            id: course.place.key().to_string(),
+            name: course.place.label().to_string(),
             drawn: draw::Course::new(&course, &main),
             main,
             course,
             streets: BTreeMap::new(),
         }
+    }
+
+    /// The course of a race being made: its way alone.
+    fn making(course: Resolved) -> Chart {
+        let mut c = Chart::of(Arc::new(course));
+        c.drawn = c.drawn.way_alone();
+        c
     }
 
     /// Takes the names of the course's streets round `at` (x, z) whose ground is in memory.
@@ -450,6 +457,8 @@ pub struct CourseMap {
     used: BTreeSet<usize>,
     pins: usize,
     ids: u64,
+    /// The words each note had when it was told of over the control channel, by its id.
+    told: std::collections::HashMap<u64, String>,
     /// Files of no note any more, deleted once the set's text does not name them.
     gone: Vec<String>,
     /// Being left: the pictures to be taken again are, and then it closes; and then the game
@@ -475,6 +484,7 @@ pub struct CourseMap {
     /// A line for the player, and how long it stays [s].
     say: Option<(String, f64)>,
     script: Option<Script>,
+    race: editor::Editor,
 }
 
 impl Default for CourseMap {
@@ -507,6 +517,7 @@ impl Default for CourseMap {
             used: BTreeSet::new(),
             pins: 0,
             ids: 0,
+            told: default(),
             gone: Vec::new(),
             finishing: false,
             quitting: false,
@@ -524,6 +535,7 @@ impl Default for CourseMap {
             problems: Vec::new(),
             say: None,
             script: None,
+            race: default(),
         }
     }
 }
@@ -598,7 +610,7 @@ impl CourseMap {
 
     /// A text box has the keys.
     fn typing(&self) -> bool {
-        self.edit.is_some() || self.go.is_some()
+        self.edit.is_some() || self.go.is_some() || self.race.typing
     }
 
     fn goto(&mut self, aim: Aim) {
@@ -702,7 +714,7 @@ impl CourseMap {
         let height = ask.and_then(|a| a.height).unwrap_or(HEIGHT);
         let at = [car[0], car[2]];
         let by_car = self.chart.as_ref().and_then(|c| {
-            let near = c.course.locate(at).filter(|n| n.1 <= c.course.off_route);
+            let near = c.course.locate(at).filter(|n| n.1 <= crate::road_course::OFF_ROUTE);
             near.map(|n| n.0)
         });
         let m = match ask {
@@ -823,6 +835,12 @@ impl Plugin for CourseMapPlugin {
         };
         if self.open.is_some() {
             COMING.store(true, Ordering::SeqCst);
+            if let Ok(v) = std::env::var("M7_COURSE_MAP_RACE") {
+                if let Err(e) = map.read_race_script(&v) {
+                    eprintln!("7m: M7_COURSE_MAP_RACE: {e}");
+                    std::process::exit(2);
+                }
+            }
             if let Ok(v) = std::env::var("M7_COURSE_MAP_NOTES") {
                 match text::parse_script(&v) {
                     Ok(left) if !left.is_empty() => {
@@ -858,6 +876,7 @@ impl Plugin for CourseMapPlugin {
                     .after(crate::Stage::Camera)
                     .before(crate::snapshot::snapshot_system),
             )
+            .add_systems(Update, editor::note_try.after(crate::Stage::Physics))
             .add_systems(
                 EguiPrimaryContextPass,
                 // (After the "Try this" card: the keys are not the map's yet when it looks
@@ -971,20 +990,24 @@ fn apply_open(
         drawer.open = false;
         map.floor = car[1];
         map.fps = 0.0;
-        map.chart = crate::road_course::here(&sim.0).map(Chart::of);
+        crate::course_run::step_build(&mut runs, &sim.0);
+        map.chart = runs.race().cloned().map(Chart::of);
+        map.reopen_race(&sim.0, &runs);
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
             ..Head::default()
         };
-        // (One set a visit.)
+        // (One set a visit. The last one's notes whose pictures did not come are told of first.)
+        map.pending.clear();
+        map.picture = None;
+        map.tell_new(&sim.0);
         map.notes.clear();
         map.pics.clear();
         map.used.clear();
         map.pins = 0;
+        map.told.clear();
         map.gone.clear();
-        map.pending.clear();
-        map.picture = None;
         map.problems.clear();
         map.set = None;
         map.saved = false;
@@ -1004,6 +1027,7 @@ fn apply_open(
         flags.frozen = frozen;
         flags.help = help;
         drawer.open = open;
+        map.drop_race();
         map.edit = None;
         map.go = None;
         map.drag = false;
@@ -1034,6 +1058,11 @@ fn apply_open(
         }
     }
     crate::course_run::look_at(&mut runs, &mut sim.0, map.open);
+    if !map.open {
+        if let Err(why) = map.race.closed(&mut runs, &mut sim.0, time.elapsed_secs_f64()) {
+            ui.toast(why, time.elapsed_secs_f64() + PROBLEM_S);
+        }
+    }
     // (The engine takes the ranges of what casts from one camera of its choice for all of them,
     // and that may be one by the car, the minimap's: far from it no house had a shadow.)
     for (e, _) in cams.iter().filter(|c| *c.1 == ViewId::FIRST) {
@@ -1063,7 +1092,7 @@ fn fly(
     buttons: Res<ButtonInput<MouseButton>>,
     (motion, scroll): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
     time: Res<Time<Real>>,
-    sim: Res<crate::SimRes>,
+    (sim, runs): (Res<crate::SimRes>, Option<Res<crate::course_run::Runs>>),
     mut place: ResMut<crate::view_place::ViewPlace>,
     mut rate: ResMut<crate::PhysRate>,
     offscreen: Option<Res<OffscreenTarget>>,
@@ -1089,9 +1118,9 @@ fn fly(
     // The course again now and then: its file may be read again (`--watch-challenges`), and a
     // world's may be found once more of it is in memory.
     map.look += 1;
-    if map.look >= 60 {
+    if map.look >= 60 && !map.race.on {
         map.look = 0;
-        let here = crate::road_course::here(sim);
+        let here = runs.and_then(|r| r.race().cloned());
         let same = match (&here, &map.chart) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, &b.course),
             (None, None) => true,
@@ -1120,6 +1149,12 @@ fn fly(
     // no gamepad while something is typed; none while pictures are taken.)
     let hands = offscreen.is_none() && !holding;
     let typing = map.typing();
+    map.step_race(sim, &keys, hands && !typing);
+    // (With the command modifier a key is not the flying's: G alone is the same with it.)
+    if hands && !typing && bindings::keyboard().fixed_pressed(&keys, Function::MapGoTo) {
+        map.open_go(sim);
+    }
+    let typing = map.typing() || crate::keymap::cmd_held(&keys);
     let mut ask = Ask {
         factor: 1.0,
         ..Ask::default()
@@ -1137,11 +1172,8 @@ fn fly(
         };
         ask = asked(held, dt);
         ask.level = pressed(Function::MapLevel);
-        if pressed(Function::MapNote) {
+        if pressed(Function::MapNote) && !map.race.on {
             map.pin(sim);
-        }
-        if pressed(Function::MapGoTo) {
-            map.open_go(sim);
         }
         let jump = [
             (Function::MapPrevLine, Some(false)),
@@ -1423,6 +1455,46 @@ impl CourseMap {
         });
     }
 
+    /// Tells of the new notes over the control channel, with the car's state.
+    fn tell_new(&mut self, sim: &crate::sim::Sim) {
+        for mut note in self.untold() {
+            note["car"] = crate::control::status(sim);
+            notes::told(note);
+        }
+    }
+
+    /// The notes to tell of: those that are new or have new words, once no picture of theirs is
+    /// under way (a pin given words later has its own only when the flying is over: until then the
+    /// one it was in). As `notes` tells of a set, but for the car.
+    fn untold(&mut self) -> Vec<serde_json::Value> {
+        let Some((dir, base)) = self.set.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            let Some(pic) = n.pic else {
+                continue;
+            };
+            // (No picture is taken while the text cannot be written: that is among the problems.)
+            let coming = (self.saved && self.pending.contains(&pic))
+                || self.picture.as_ref().is_some_and(|p| p.pic == pic);
+            if coming || self.told.get(&n.id) == Some(&n.pin.text) {
+                continue;
+            }
+            let (lines, there) = text::alone(base, i, &self.notes, &self.pics);
+            let mut files = Vec::from_iter(self.saved.then(|| format!("{base}.txt")));
+            files.extend(there.map(|p| p.file(base)));
+            out.push(serde_json::json!({
+                "folder": dir.display().to_string(),
+                "files": files,
+                "notes": lines,
+                "problems": self.problems,
+            }));
+            self.told.insert(n.id, n.pin.text.clone());
+        }
+        out
+    }
+
     fn view_of(&self, pic: Pic) -> Option<&View> {
         self.pics.iter().find(|t| t.pic == pic).map(|t| &t.view)
     }
@@ -1661,6 +1733,7 @@ fn pictures(
             map.picture = Some(p);
         }
     }
+    map.tell_new(&sim.0);
     let busy = map.busy();
     if notes::MAP_BUSY.load(Ordering::SeqCst) != busy {
         notes::MAP_BUSY.store(busy, Ordering::SeqCst);
@@ -1759,7 +1832,7 @@ fn script(
         let (t, frames) = &mut *first;
         *t += time.delta_secs_f64();
         *frames += 1;
-        if map.settled(sim, *frames) || *t > GIVE_UP {
+        if (map.settled(sim, *frames) || *t > GIVE_UP) && !map.script_race(sim) {
             info!("course map: the first view after {t:.1} s, {frames} frames");
             COMING.store(false, Ordering::SeqCst);
         }
@@ -1988,6 +2061,13 @@ pub(crate) fn map_ui(
                     notes::paint_pin(&painter, *p, i + 1);
                 }
             }
+            if map.race.on {
+                editor::ui(ui, map, sim, &view, &lens, ppp, &painter, &catcher);
+                if map.go.is_some() {
+                    go_ui(ui, map, lens.rect, esc, clicked);
+                }
+                return;
+            }
             if let Some(kept) = closed {
                 if let Some(e) = map.edit.take().filter(|_| kept) {
                     map.keep(e.note, &e.buf);
@@ -2033,13 +2113,17 @@ pub(crate) fn map_ui(
     }
     let light = egui::Color32::from_rgb(242, 242, 247);
     let dim = egui::Color32::from_rgb(178, 182, 198);
-    let mut lines = vec![(
-        match &map.chart {
-            Some(c) => format!("{}  {:.2} km", c.name, c.course.length() / 1000.0),
-            None => "no course on this ground".into(),
-        },
-        crate::run_hud::GOLD,
-    )];
+    let mut lines = if map.race.on {
+        editor::head(map).to_vec()
+    } else {
+        vec![(
+            match &map.chart {
+                Some(c) => format!("{}  {:.2} km", c.name, c.course.length() / 1000.0),
+                None => "no course on this ground".into(),
+            },
+            crate::run_hud::GOLD,
+        )]
+    };
     lines.push((map.under.words.clone(), light));
     if let Some([lat, lon]) = map.under.place.as_ref().and_then(|p| p.latlon) {
         lines.push((format!("lat {lat:.6}  lon {lon:.6}"), dim));
@@ -2055,8 +2139,12 @@ pub(crate) fn map_ui(
     let corner = lens.rect.min + egui::vec2(12.0, 12.0);
     draw::plate(&painter, corner, egui::Align2::LEFT_TOP, &lines);
     let foot = lens.rect.center_bottom() - egui::vec2(0.0, 10.0);
-    let keys = [(keys_line(&wheel.keys), dim)];
-    draw::plate(&painter, foot, egui::Align2::CENTER_BOTTOM, &keys);
+    let keys = if map.race.on {
+        editor::foot(&painter, foot, lens.rect.width() - 24.0, map)
+    } else {
+        let keys: Vec<_> = keys_line(&wheel.keys).into_iter().map(|k| (k, dim)).collect();
+        draw::row(&painter, foot, egui::Align2::CENTER_BOTTOM, lens.rect.width() - 24.0, &keys).0
+    };
     let mut say = map.say.as_ref().filter(|_| !shooting).map(|s| s.0.clone());
     let asked = map.picture.as_ref().and_then(|p| p.asked);
     if map.finishing && asked.is_none() {
@@ -2071,7 +2159,7 @@ pub(crate) fn map_ui(
         say = Some(format!("{n} picture{s} being finished ({key} {does})"));
     }
     if let Some(s) = say {
-        let at = foot - egui::vec2(0.0, 40.0);
+        let at = keys.center_top() - egui::vec2(0.0, 8.0);
         draw::plate(&painter, at, egui::Align2::CENTER_BOTTOM, &[(s, light)]);
     }
     Ok(())
@@ -2169,8 +2257,8 @@ fn under_words(w: &text::Whereabouts) -> String {
     out.join("  |  ")
 }
 
-/// The keys, in one line.
-fn keys_line(map: &crate::keymap::KeyMap) -> String {
+/// The keys, each with its words.
+fn keys_line(map: &crate::keymap::KeyMap) -> Vec<String> {
     use crate::keymap::fixed_first as k;
     use Function as F;
     // (Four keys of one kind, the arrows, by the word they share.)
@@ -2184,7 +2272,7 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
     };
     let mut leave = map.caps(F::CourseMap);
     leave.push(k(F::Back));
-    [
+    vec![
         format!(
             "{} fly",
             all(&[F::MapForward, F::MapLeft, F::MapBack, F::MapRight])
@@ -2204,27 +2292,20 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
         format!("wheel, {} speed", k(F::MapFast)),
         "click note".into(),
         format!("{} go to", k(F::MapGoTo)),
+        format!("{} make a race", k(F::MapRace)),
         format!("{} lines", all(&[F::MapPrevLine, F::MapNextLine])),
         format!("{} start / finish", all(&[F::MapFirst, F::MapLast])),
         format!("{} leave", leave.join(" ")),
     ]
-    .join("   ")
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use m7_scene::geo::{Georef, Tangent};
-    use m7_scene::s2frame::S2Frame;
 
-    /// The game's own course from its file, in the metres of a world frame at its start.
+    /// The game's long race, on made-up streets.
     pub(crate) fn resolved() -> Resolved {
-        let key = crate::road_course::PLACE.key;
-        let text = crate::challenge_file::built_in(key).unwrap();
-        let v: serde_json::Value = serde_json::from_str(text).unwrap();
-        let at = |i: usize| v["start"]["box"]["at"][i].as_f64().unwrap();
-        let g = Georef::World(S2Frame::of(&Tangent::new(at(0), at(1))));
-        crate::road_course::place(&g, "its file", text, "test".into()).unwrap()
+        crate::road_course::made("coast")
     }
 
     #[test]
@@ -2884,6 +2965,40 @@ pub(crate) mod tests {
             m.land(*p, &view, text::marks(&m.notes, *p));
         }
         all
+    }
+
+    /// A note is told of once, when its picture is there, and again when it has new words.
+    #[test]
+    fn a_note_is_told_of_once() {
+        let dir = std::env::temp_dir().join(format!("m7-map-told-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut m = CourseMap { set: Some((dir.clone(), "shot-x".into())), ..default() };
+        m.add(pin_from([5.0, 100.0, 0.0], [5.0, 0.0, 0.0]));
+        assert!(m.untold().is_empty(), "its picture is still to come");
+        taken(&mut m);
+        let new = m.untold();
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0]["files"], serde_json::json!(["shot-x.txt", "shot-x-pins-1.png"]));
+        assert!(new[0]["notes"][0].as_str().unwrap().ends_with(text::BARE));
+        assert!(m.untold().is_empty());
+        m.keep(Ok(0), "a kerb is missing");
+        let new = m.untold();
+        assert_eq!(new[0]["files"][1], "shot-x-pins-1.png", "its own is taken at the end");
+        assert!(new[0]["notes"][0].as_str().unwrap().ends_with("a kerb is missing"));
+        assert!(m.untold().is_empty());
+        m.finish();
+        taken(&mut m);
+        assert!(m.untold().is_empty());
+
+        // The text cannot be written: told all the same, with no file and the problem.
+        m.set = Some((dir.join("shot-x.txt"), "shot-y".into()));
+        m.add(pin_from([5.0, 100.0, 0.0], [9.0, 0.0, 0.0]));
+        let new = m.untold();
+        assert!(!m.saved && new.len() == 1);
+        assert!(!new[0]["files"].to_string().contains(".txt"));
+        assert!(!new[0]["problems"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The set as its file has it: each note's picture, whether that file is there, and what its

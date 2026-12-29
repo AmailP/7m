@@ -10,7 +10,10 @@
 
 use crate::made::{cell, ground, joined, middle, tags, through, P2};
 use crate::scene::RoadScene;
-use m7_osm_format::{key, way, Brick, Place, Road, Stretch};
+use crate::challenges::Place;
+use crate::race_route::Streets;
+use crate::races::{Loaded, Races};
+use m7_osm_format::{key, way, Brick, Road, Stretch};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -30,11 +33,57 @@ const SPLITS: [(&str, P2, f64); 6] = [
     ("Vigna", [-300.0, 200.0], -1.0),
 ];
 
-thread_local!(static OPEN: Cell<bool> = const { Cell::new(false) });
+thread_local! {
+    static OPEN: Cell<bool> = const { Cell::new(false) };
+    static PUT: std::cell::RefCell<Option<Races>> = const { std::cell::RefCell::new(None) };
+    /// How many times this thread's races changed (`challenge_list::file_moved`).
+    pub(crate) static MOVES: Cell<u64> = const { Cell::new(0) };
+}
 
-/// The run's file, in place of the game's own for a test that has opened it (`road`).
-pub(crate) fn file() -> Option<(String, String)> {
-    OPEN.get().then(|| ("made up.json".to_string(), text().to_string()))
+/// `all` are the races there are, for this test's thread from now on.
+pub(crate) fn put(all: Races) {
+    PUT.set(Some(all));
+}
+
+/// The run's place in the table of timed places: a race of its own id, which no code names.
+pub(crate) fn place() -> Place {
+    Place::race("borgo-porto", "BORGO - PORTO")
+}
+
+/// The run alone as the races there are, in place of the game's own, for a test that has opened it
+/// (`road`).
+pub(crate) fn races() -> Option<Races> {
+    static ALL: OnceLock<Races> = OnceLock::new();
+    if let Some(all) = PUT.with_borrow(Clone::clone) {
+        return Some(all);
+    }
+    OPEN.get().then(|| ALL.get_or_init(|| Arc::new(vec![Arc::new(Loaded::read("made up.json", text()).unwrap())])).clone())
+}
+
+/// The streets from the start to the main road, where they come to it, and the ways in's streets.
+pub(crate) const CLIMB: [u64; 2] = [2, 3];
+const JOIN: P2 = [-1200.0, -600.0];
+pub(crate) const INS: [&[u64]; 2] = [&[4], &[5, 6, 4]];
+pub(crate) fn join() -> P2 {
+    let m = middle(cell());
+    [m[0] + JOIN[0], m[1] + JOIN[1]]
+}
+
+/// The main road's number past the second way in.
+const PAST_THE_FORK: u64 = 11;
+
+/// The place's streets, for its route.
+pub(crate) fn streets() -> Streets {
+    let mut s = Streets::default();
+    s.add(&map(), &(1..=PAST_THE_FORK).collect());
+    s
+}
+
+/// All of them, as the race editor reads them.
+pub(crate) fn every_street() -> Streets {
+    let mut s = Streets::default();
+    s.add_all(&map());
+    s
 }
 
 /// The main road's points, each 20 m.
@@ -74,9 +123,13 @@ fn map() -> Brick {
         r.ways = vec![Stretch { from: 0, id: id as u64, kind, tags: tags(&[(key::WIDTH, width)]) }];
         r
     };
-    let mut roads = vec![of(1, way::PRIMARY, 700, main_road())];
+    let mut main = of(1, way::PRIMARY, 700, main_road());
+    // (past the second way in the main road has another number, as a road's stretches have in the map)
+    let from = main_road().iter().position(|p| *p == [-700.0, 200.0]).unwrap() as _;
+    main.ways.push(Stretch { from, id: PAST_THE_FORK, ..main.ways[0].clone() });
+    let mut roads = vec![main];
     roads.extend(STREETS.map(|(id, a, b)| of(id, way::RESIDENTIAL, 500, street(a, b))));
-    let place = |n: &str, p: P2| Place { name: n.into(), kind: "village".into(), at: [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32) };
+    let place = |n: &str, p: P2| m7_osm_format::Place { name: n.into(), kind: "village".into(), at: [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32) };
     Brick { roads, places: vec![place(HAMLET, [0.0, -570.0])], ..Default::default() }
 }
 
@@ -115,49 +168,27 @@ fn course() -> serde_json::Value {
     let g = m7_scene::geo::Georef::World(m7_open_format::frame_of(cell()));
     let ll = |p: P2| g.latlon([m[0] + p[0], m[1] + p[1]]);
     let line = |pts: &[P2]| pts.iter().map(|p| ll(*p)).collect::<Vec<_>>();
-    let east = crate::challenge_file::yaw_bearing(&|x, z| g.latlon([x, z]), m[0], m[1], 0.0);
-    // (a leg from corner to corner, each stretch of it a street)
-    let leg = |name: &str, from: P2, streets: &[(u32, P2)]| {
-        let (mut pts, mut st, mut at) = (vec![from], Vec::new(), from);
-        for &(way, to) in streets {
-            let l = (to[0] - at[0]).hypot(to[1] - at[1]);
-            st.push(json!({"osm_way": way, "enter": ll(at), "leave": ll(to), "length_m": l}));
-            pts.push(to);
-            at = to;
-        }
-        json!({"name": name, "line": line(&pts), "streets": st})
+    // (`yaw`: a car's; 0 east, a quarter turn less south)
+    let heading = |p: P2, yaw: f64| crate::challenge_file::yaw_bearing(&|x, z| g.latlon([x, z]), m[0] + p[0], m[1] + p[1], yaw);
+    let split = |(name, p, way): (&str, P2, f64)| {
+        let yaw = if way > 0.0 { 0.0 } else { std::f64::consts::PI };
+        json!({"name": name, "cross": {"at": ll(p), "heading_deg": heading(p, yaw), "width_m": 18}})
     };
-    let end = [-1100.0, 350.0];
-    // (a line's first end is on the left of the way the run goes over it)
-    let gate = |(name, p, way): (&str, P2, f64)| {
-        json!({"name": name, "kind": "gate", "line": line(&[[p[0], p[1] - 9.0 * way], [p[0], p[1] + 9.0 * way]])})
-    };
+    let (box_at, clock, end) = ([-1295.0, -420.0], [-1280.0, -420.0], [-1100.0, 350.0]);
+    let finish = json!({"name": TOWNS[1], "cross": {
+        "at": ll(end), "heading_deg": heading(end, -std::f64::consts::FRAC_PI_2), "width_m": 10, "posts_m": [3.5, 3.5], "either_way": true
+    }});
     json!({
-        "id": "coast", "type": "race", "frame": "earth", "name": "BORGO - PORTO",
-        "rules": {"start": "line", "off_route_m": 60.0, "one_way": true},
-        "words": {"armed": "go when ready", "missed": ["SPLIT", "SPLITS"], "record": "COAST"},
+        "id": "borgo-porto", "type": "race", "frame": "earth", "name": "BORGO - PORTO",
         "start": {
             "name": START,
-            "box": {"at": ll([-1295.0, -420.0]), "heading_deg": east, "size_m": [6.0, 6.0]},
-            "line": line(&[[-1280.0, -425.0], [-1280.0, -415.0]]),
-            "posts": line(&[[-1280.0, -423.5], [-1280.0, -416.5]]),
-            "board": {"at": ll([-1292.0, -415.5]), "heading_deg": east}
+            "box": {"at": ll(box_at), "heading_deg": heading(box_at, 0.0)},
+            "clock": {"at": ll(clock), "heading_deg": heading(clock, 0.0), "width_m": 10, "posts_m": [3.5, 3.5]},
+            "board": {"at": ll([-1292.0, -415.5])}
         },
-        "legs": [
-            leg("the climb", [-1295.0, -420.0], &[(2, [-1200.0, -420.0]), (3, [-1200.0, -600.0])]),
-            {"name": "the main road", "line": line(&main_road()), "osm_ways": [1]}
-        ],
-        "ways_in": [
-            leg("the main road", [-1100.0, 200.0], &[(4, end)]),
-            leg("the old streets", [-700.0, 200.0], &[(5, [-700.0, 460.0]), (6, [-1100.0, 460.0]), (4, end)])
-        ],
-        "checkpoints": SPLITS.map(gate),
-        "finish": {
-            "name": TOWNS[1],
-            "line": line(&[[-1095.0, 350.0], [-1105.0, 350.0]]),
-            "posts": line(&[[-1096.5, 350.0], [-1103.5, 350.0]]),
-            "either_way": true
-        },
+        "steps": SPLITS.map(split).into_iter().chain([finish]).collect::<Vec<_>>(),
+        "ways": [1, PAST_THE_FORK, 2, 3, 4],
+        "ways_in": [{"name": "the old streets", "ways": [1, 4, 5, 6]}],
         "towns": [
             {"name": TOWNS[0], "from": "start", "to": ll([-700.0, -600.0]), "reach_m": 400.0},
             {"name": TOWNS[1], "from": ll([-700.0, 200.0]), "to": "finish", "reach_m": 400.0}
