@@ -1,0 +1,19 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "The map alone (busa/osm_extra.json): the outlines and lines it draws on the castle rock.",
+ "elements": [
+  {"type": "node", "id": -1, "lat": 45.921759, "lon": 10.887988, "tags": {"note": "the keep, which the map outlines as a ruin", "7m:replaced": "building"}},
+  {"type": "node", "id": -2, "lat": 45.922604, "lon": 10.888889, "tags": {"note": "the summit tower (Torre Renghera)", "7m:replaced": "building"}},
+  {"type": "node", "id": -3, "lat": 45.921705, "lon": 10.888428, "tags": {"note": "the palace, the western of its two outlines", "7m:replaced": "building"}},
+  {"type": "node", "id": -4, "lat": 45.921657, "lon": 10.888553, "tags": {"note": "the palace, the eastern of its two outlines", "7m:replaced": "building"}},
+  {"type": "way", "id": -5, "geometry": [{"lat": 45.922644, "lon": 10.888766}, {"lat": 45.922591, "lon": 10.888774}, {"lat": 45.922545, "lon": 10.88882}, {"lat": 45.922532, "lon": 10.888851}, {"lat": 45.922526, "lon": 10.888896}, {"lat": 45.922531, "lon": 10.88893}, {"lat": 45.922552, "lon": 10.888958}, {"lat": 45.922576, "lon": 10.888978}, {"lat": 45.9226, "lon": 10.888983}, {"lat": 45.922643, "lon": 10.888975}, {"lat": 45.922671, "lon": 10.888965}, {"lat": 45.922727, "lon": 10.888925}, {"lat": 45.922742, "lon": 10.888883}], "tags": {"note": "the ring round the summit, its east half", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -6, "geometry": [{"lat": 45.922742, "lon": 10.888883}, {"lat": 45.922744, "lon": 10.888846}, {"lat": 45.922714, "lon": 10.888811}, {"lat": 45.922696, "lon": 10.888799}, {"lat": 45.922671, "lon": 10.888779}, {"lat": 45.922644, "lon": 10.888766}, {"lat": 45.922645, "lon": 10.888744}, {"lat": 45.92264, "lon": 10.888717}, {"lat": 45.922621, "lon": 10.888674}, {"lat": 45.922565, "lon": 10.888591}, {"lat": 45.92233, "lon": 10.888318}, {"lat": 45.92221, "lon": 10.888157}, {"lat": 45.922146, "lon": 10.88807}, {"lat": 45.922084, "lon": 10.887987}], "tags": {"note": "the wall that climbs from the terraces to the ring, and on round the ring's west half; the rest of its way, down past the terraces, stays", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -7, "geometry": [{"lat": 45.92183, "lon": 10.887979}, {"lat": 45.921773, "lon": 10.887888}, {"lat": 45.921689, "lon": 10.887996}, {"lat": 45.921702, "lon": 10.888017}, {"lat": 45.921745, "lon": 10.888087}], "tags": {"note": "the keep's three walls round its outline", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -8, "geometry": [{"lat": 45.92183, "lon": 10.887979}, {"lat": 45.921773, "lon": 10.887888}], "tags": {"note": "the keep's north-west side, which another wall of the map runs along", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -9, "geometry": [{"lat": 45.921557, "lon": 10.888279}, {"lat": 45.921569, "lon": 10.888294}, {"lat": 45.921622, "lon": 10.888352}], "tags": {"note": "the ruin's corner west of the palace: the wall from it towards the north-east", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -10, "geometry": [{"lat": 45.921713, "lon": 10.888325}, {"lat": 45.921643, "lon": 10.888444}], "tags": {"note": "the palace, the south-west side of its western outline", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -11, "geometry": [{"lat": 45.921718, "lon": 10.888546}, {"lat": 45.921692, "lon": 10.888578}], "tags": {"note": "the palace, the north-east side of its eastern outline", "7m:replaced": "wall", "7m:within": "1"}},
+  {"type": "way", "id": -12, "geometry": [{"lat": 45.921692, "lon": 10.888578}, {"lat": 45.921664, "lon": 10.888611}, {"lat": 45.921671, "lon": 10.888628}, {"lat": 45.92169, "lon": 10.888658}], "tags": {"note": "the wall on the cliff's edge east of the palace, to its third corner", "7m:replaced": "wall", "7m:within": "1"}}
+ ]
+}

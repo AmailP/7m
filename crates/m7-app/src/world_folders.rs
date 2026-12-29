@@ -224,7 +224,7 @@ impl Folders {
     }
 
     /// The map of brick `c` as the bricks have it.
-    fn raw(&self, c: Cell) -> Result<Arc<Map>, String> {
+    pub(crate) fn raw(&self, c: Cell) -> Result<Arc<Map>, String> {
         held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 

@@ -211,5 +211,9 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/overrides/osm/tower.json");
         let all = of(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!((all.len(), &all[0].what), (1, &What::Building([47.1998381, -27.3526099])));
+        // And the castle's: four buildings and eight lines.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/overrides/osm/arco-castle.json");
+        let all = of(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!((all.len(), all.iter().filter(|t| matches!(t.what, What::Building(_))).count()), (12, 4));
     }
 }

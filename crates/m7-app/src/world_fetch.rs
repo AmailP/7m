@@ -1179,7 +1179,7 @@ mod tests {
         assert_eq!(std::fs::read(home.join(tree)).unwrap(), b"a tree", "kept");
         // Names that no list has are asked of no one.
         let f = fetcher(&server, &cache, BIG);
-        for no in ["overrides/ours/../x.ron", "overrides/ours/other.ron", "overrides/LICENCE.txt", "overrides/x.ron", "overrides/theirs/files.txt"] {
+        for no in ["overrides/ours/../x.ron", "overrides/ours/other.ron", "overrides/x.ron", "overrides/theirs/files.txt"] {
             assert!(f.get(no).is_err(), "{no}");
             assert_eq!(hits(no), 0, "{no}");
         }

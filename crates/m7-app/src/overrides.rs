@@ -288,7 +288,7 @@ impl Places {
 }
 
 /// What the set at `root` says of its places, read now: of the folder `given`, else of its own.
-fn places_for(given: Option<&Path>, root: &Path) -> (Places, Vec<String>) {
+pub(crate) fn places_for(given: Option<&Path>, root: &Path) -> (Places, Vec<String>) {
     // (a list that does not read is said with the trees' models, which ask for it too)
     let (files, list) = match given.map_or_else(|| overrides_files(root), |d| Ok(overrides_in(d))) {
         Ok(f) => (f, None),

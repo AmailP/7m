@@ -485,4 +485,79 @@ pub(crate) mod tests {
         assert_eq!((maps.borrow().len(), asked.lock().unwrap().len()), (1, before + 1));
         assert_eq!(r.told[0].home, cell());
     }
+
+    /// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): with its overrides the tower stands in the
+    /// place of the house it was made for, on the ground, with no tree and no parked car on it, and a car that runs into it
+    /// is stopped; without them the house is there.
+    #[test]
+    #[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_PLAIN"]
+    fn a_landmark_stands_in_the_made_up_village() {
+        use m7_physics::nalgebra::Vector3;
+        let area = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/expected.json");
+        let want: serde_json::Value = serde_json::from_slice(&std::fs::read(area).unwrap()).unwrap();
+        let want = &want["landmark"];
+        let at = [0, 1].map(|k| want["at"][k].as_f64().unwrap());
+        let (side, high) = (want["side"].as_f64().unwrap(), want["high"].as_f64().unwrap());
+        for (set, there) in [("M7_MADE_UP", true), ("M7_MADE_UP_PLAIN", false)] {
+            let root = std::path::PathBuf::from(std::env::var(set).expect(set));
+            let mut sim = crate::road_bricks_tests::in_world(&root, None);
+            let w = sim.world.clone().unwrap();
+            let foot = w.frame.local_of(xyz_of_latlon(at[0], at[1]));
+            assert!(w.read_round(foot, &mut sim.layout), "{set}");
+            let brick = w.frame.cell(foot[0], foot[1], crate::world_bricks::BRICK_LEVEL);
+            let full = crate::world_bricks::of(&root, brick).unwrap().full(brick).unwrap();
+            let houses = full.scene.buildings.iter().filter(|h| dist(foot, h.pts[0]) < 40.0 && off(foot, &h.pts) == 0.0).count();
+            assert_eq!((full.landmarks.len(), houses), if there { (1, 0) } else { (0, 1) }, "{set}");
+            if !there {
+                continue;
+            }
+            let tower = &full.landmarks[0];
+            let ground = m7_physics::Terrain::height(&*w.terrain, foot[0], foot[1]);
+            assert!((tower.at.foot[1] - ground).abs() < 0.05 && tower.part().solids[0].top == high);
+            let ring = &tower.plan.solids[0];
+            assert!((dist(ring[0], ring[1]) - side).abs() < 0.01);
+            assert!(full.scene.trees.iter().all(|t| off([t.p[0] as f64, t.p[2] as f64], ring) > 2.0));
+            assert!(full.parked.iter().all(|p| !meet(&p.corners(0.0), ring)));
+            // From 12 m off, at 10 m/s, from whichever side has nothing else in the way.
+            let raw = crate::controls::shaping::RawInput { direct_pedals: true, direct_steer: true, ..Default::default() };
+            let near = (0..8).map(|k| {
+                let yaw = k as f64 * std::f64::consts::FRAC_PI_4;
+                sim.teleport(0, [foot[0] - 12.0 * yaw.cos(), foot[1] + 12.0 * yaw.sin()], yaw);
+                sim.cars[0].car.set_motion(Vector3::new(10.0, 0.0, 0.0), Vector3::zeros());
+                (0..(2.0 / crate::sim::DT) as usize).fold(f64::INFINITY, |near, _| {
+                    sim.tick(&raw);
+                    let p = sim.cars[0].car.chassis_pose().translation;
+                    near.min(off([p.x, p.z], ring))
+                })
+            });
+            let near: Vec<f64> = near.collect();
+            println!("a car's middle came to {near:.2?} m of it");
+            assert!(near.iter().all(|n| *n > 0.5) && near.iter().any(|n| *n < 3.0));
+        }
+    }
+
+    /// Everything the overrides of the set of `M7_WORLD` say goes is there to go, near the landmark it goes for: those of
+    /// the folder `M7_LANDMARKS`, where it is set, else the set's own.
+    #[test]
+    #[ignore = "reads a set of bricks: M7_WORLD"]
+    fn every_selector_of_a_set_finds_its_thing() {
+        let root = crate::world_fetch::home().expect("M7_WORLD: a set of bricks");
+        let given = std::env::var_os("M7_LANDMARKS").map(std::path::PathBuf::from);
+        let (places, faults) = crate::overrides::places_for(given.as_deref(), &root);
+        assert_eq!((faults, places.check()), (Vec::new(), Vec::new()));
+        let places = Arc::new(places);
+        let (mut idle, mut looked) = (Vec::new(), 0);
+        for b in crate::world_bricks::regions(&root).unwrap().iter() {
+            let r = Region::of(b.cell, b.frame, places.clone());
+            // (of the region's own: what lies in the one beside it is that one's to find)
+            let own = r.goes.iter().filter(|s| b.frame.cell(s.pts[0][0], s.pts[0][1], b.cell.level) == b.cell).count();
+            looked += own;
+            println!("{}: {} parts, {own} things that go", b.cell.token(), r.told.len());
+            if own > 0 {
+                idle.extend(r.idle(&|c| b.two.raw(c)).unwrap());
+            }
+        }
+        assert!(looked > 0, "no landmark of these stands in the set");
+        assert!(idle.is_empty(), "nothing goes for:\n{}", idle.join("\n"));
+    }
 }

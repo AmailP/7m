@@ -2,7 +2,8 @@
 # Bake the made-up area (tools/made-up-area) with both bakers, once with its rule files and once with
 # rule files that hold no rule, join both and hold them to expected.json. The first set also gets the
 # village's start (tools/made-up-area/metadata) and the overrides of the repository
-# (assets/overrides), the second neither, and the game's check passes on both. The programs, the game's reader among
+# (assets/overrides) with the area's own among them, a tower in the place of a house
+# (tools/made-up-area/overrides); the second neither, and the game's check passes on both. The programs, the game's reader among
 # them, are built first and are the same files for both.
 #
 #   tools/test-made-up-area.sh
@@ -30,8 +31,12 @@ for set in told plain; do
   "$bin/m7-open" "$tmp/$set" "$at/open" "$lists/open.txt" "$lists/open-sources.ron" "$rules/open-rules.ron"
 done
 "$bin/m7-metadata" "$tmp/told" "$at/metadata"
-"$bin/m7-overrides" put assets/overrides "$tmp/told"
+cp -R assets/overrides "$tmp/overrides"
+cp -R "$at/overrides/." "$tmp/overrides"
+"$bin/m7-overrides" list "$tmp/overrides"
+"$bin/m7-overrides" put "$tmp/overrides" "$tmp/told"
 export M7_MADE_UP=$tmp/told M7_MADE_UP_PLAIN=$tmp/plain M7_HOME=$tmp/home
 for set in told plain; do "$bin/7m" --check-bricks "$tmp/$set"; done
 cargo test --release -p m7-scene --test paving -- --ignored an_area_of_files_alone
-cargo test --release -p m7-app -- --ignored a_place_starts_where_its_file_says
+cargo test --release -p m7-app -- --ignored a_place_starts_where_its_file_says a_landmark_stands_in_the_made_up_village
+M7_WORLD=$tmp/told cargo test --release -p m7-app -- --ignored every_selector_of_a_set_finds_its_thing

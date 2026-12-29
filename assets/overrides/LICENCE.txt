@@ -16,3 +16,11 @@ only where this set has something in it:
 
 No file holds anything of another part or names a file there. The game puts the parts and the
 bricks together when it draws, and stores nothing it makes that way.
+
+The files of open/ hold data from:
+
+- LiDAR PAT 2014 / 2018 (terrain model and first-return surface model): Provincia Autonoma di
+  Trento, Servizio Geologico, CC BY 4.0. https://siat.provincia.tn.it/geonetwork/
+  Modified: walls, towers and where they stand measured in it, for a model of a castle.
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
