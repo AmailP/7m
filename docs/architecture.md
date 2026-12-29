@@ -262,7 +262,8 @@ Points that hold the design together:
 
 - **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the
   drive's changes) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
-  its controller, contacts, crush, filters and faults), player 1's first. A method acting on
+  its controller, contacts, crush, filters and faults; `transfer_lever.rs`: when its 4x4 lever
+  moves, and the words for its places), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
   car. Bevy holds it as the `SimRes` resource. It moves in `Stage::Physics` alone; what the

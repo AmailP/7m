@@ -184,17 +184,18 @@ impl Run<'_> {
                 let (v2, g2, x2, ..) = self.full_throttle("launch");
                 self.sim.reset_to_start(0);
                 self.for_secs("idle", 1.0, |_| RawInput::default());
-                self.sim.cars[0].toggle_transfer();
+                let _ = crate::transfer_lever::ask(&mut self.sim.cars[0], m7_physics::TransferPlace::High4);
                 if !self.sim.cars[0].car.transfer_engaged() {
                     self.fail("launch", "the 4x4 lever did not engage".into());
                 }
                 let (v4, g4, x4, ..) = self.full_throttle("launch 4x4");
+                let drive = ["front", "rear"][self.sim.cars[0].car.params().drive.driven_axle];
                 println!(
-                    "  {label} launch: 3 s full throttle -> {:.1} km/h in gear {g2} (front drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
+                    "  {label} launch: 3 s full throttle -> {:.1} km/h in gear {g2} ({drive} drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
                     v2 * 3.6,
                     v4 * 3.6
                 );
-                self.sim.cars[0].toggle_transfer();
+                let _ = crate::transfer_lever::ask(&mut self.sim.cars[0], m7_physics::TransferPlace::High2);
                 if self.sim.cars[0].car.transfer_engaged() {
                     self.fail("launch", "the 4x4 lever did not come out".into());
                 }

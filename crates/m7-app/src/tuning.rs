@@ -550,7 +550,16 @@ fn build() -> Vec<Tunable> {
     v.push(f!(Group::AeroSteering, "Steering lag", "steering.lag", "s", 0.005, 0.15, "Driver hands/column lag between commanded and actual rack position.", p => p.steering.tau));
 
     // ---- Driveline ---------------------------------------------------------------------
-    v.push(f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive));
+    v.push(Tunable {
+        // (Both axles' of a car with a transfer case: with one of them longer they would fight each other in four-wheel drive.)
+        set: |p, v| {
+            if let Some(t) = &mut p.drive.transfer {
+                t.final_drive *= v / p.driveline.final_drive;
+            }
+            p.driveline.final_drive = v;
+        },
+        ..f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio, of both axles on a car with a 4x4 lever. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive)
+    });
     v.push(gear!("1st gear", "driveline.ratio_1", 1.5, 4.5, "1st gear ratio.", 0));
     v.push(gear!("2nd gear", "driveline.ratio_2", 1.0, 3.0, "2nd gear ratio.", 1));
     v.push(gear!("3rd gear", "driveline.ratio_3", 0.8, 2.2, "3rd gear ratio.", 2));
@@ -749,7 +758,7 @@ fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
         "front.caster_adjust_deg" => matches!(p.front.suspension, Suspension::DoubleWishbone(_)),
         "front.spring_rate" => !matches!(
             p.front.suspension,
-            Suspension::LeafAxle(_) | Suspension::TransverseLeaf(_)
+            Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::TransverseLeaf(_)
         ),
         "rear.spring_rate" => !matches!(p.rear.suspension, Suspension::LeafAxle(_)),
         "driveline.ratio_5" => p.driveline.ratios.len() >= 5,

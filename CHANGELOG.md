@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In a replay the 4X4 lamp shows where the lever was, on il Camoscio too. A recorded drive holds the lever's place, and `--replay` moves it. The control channel and the tuning server move the lever
+  with `set_transfer`, and `car_status` says its place (`transfer`) and the places it has (`transfer_places`).
+- The drawer's **Final drive** moves both axles' on a car with a 4x4 lever. On il Camoscio it moved the front's alone, and with
+  the lever in the axles then fought each other.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.

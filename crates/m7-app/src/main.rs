@@ -237,6 +237,7 @@ mod test_yard;
 mod test_yard_view;
 mod training;
 mod training_view;
+mod transfer_lever;
 mod touch;
 mod touch_menu;
 mod touch_view;
@@ -594,8 +595,7 @@ fn run(args: Vec<String>) {
             .filter(|a| !a.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| paths::telemetry_file().display().to_string());
-        // (La Scheggia's, whichever car was driven: a recording does not say which. Her contact
-        // outline is her model's.)
+        // (The models: a car's contact outline is measured from its own.)
         if let Err(e) = models::install(models::source(&args).as_deref()) {
             eprintln!("7m: {e}");
             std::process::exit(1);
@@ -1072,6 +1072,9 @@ fn run(args: Vec<String>) {
                 "--setup: loaded {name} ({})",
                 r["source"].as_str().unwrap_or("")
             );
+            if let Some(why) = r["transfer_not_moved"].as_str() {
+                warn!("--setup: {why}");
+            }
         } else {
             let e = r["error"].as_str().unwrap_or("error").to_string();
             let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
@@ -1729,6 +1732,7 @@ fn replayed(text: &str, aids: bool) -> Result<Replayed, String> {
                 gear = last_drive::put(&mut sim, &at, g, &raw)?;
                 (t_sim, started) = (t_row, started.or(Some(t_row)));
             }
+            sim.cars[0].car.set_transfer_place(at.lever);
             last = Some((t_row, at));
         }
         while gear < g {
@@ -1877,6 +1881,34 @@ mod recorder_tests {
             assert!((r.seconds - 8.0).abs() < 0.1 && driven > 20.0, "{driven} {}", r.seconds);
             assert!(apart < 1.0, "{kind:?}: {apart:.2} m apart after {driven:.0} m");
         }
+    }
+
+    /// The 4x4 lever is where it was, moved in the drive too: in the low range the same inputs
+    /// go less than half as far.
+    #[test]
+    fn the_transfer_lever_is_replayed() {
+        use m7_physics::TransferPlace::{High4, Low4};
+        let mut sim = transfer_lever::tests::low_range_sim();
+        let mut text = csv_header() + "\n";
+        sim.cars[0].car.set_transfer_place(Low4);
+        let mut in_low = 0.0;
+        for f in 0..360 {
+            if f == 180 {
+                in_low = sim.cars[0].car.velocity().norm();
+                sim.cars[0].car.set_transfer_place(High4);
+            }
+            let raw = RawInput { throttle: 0.4, direct_pedals: true, ..Default::default() };
+            text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        assert!(in_low > 1.0, "{in_low} m/s in the low range");
+        let apart = replayed(&text, false).unwrap().apart.unwrap();
+        // (Without the lever's column, as a recording of before it.)
+        let cut = |l: &str| l.rsplit_once(',').unwrap().0.to_string();
+        let without: String = text.lines().map(|l| cut(l) + "\n").collect();
+        let out = replayed(&without, false).unwrap().apart.unwrap();
+        println!("{apart:.2} m apart, {out:.2} m with the lever out");
+        assert!(apart < 1.0 && out > 3.0 * apart.max(0.5), "{apart} m apart, {out} m with the lever out");
     }
 
     /// The car reset where it stands, or put elsewhere, in the recorded minute is put there in

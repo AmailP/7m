@@ -64,7 +64,8 @@ pub mod ch {
     pub const ROAD: usize = 36;
     pub const STATION: usize = 37;
     pub const OFFSET: usize = 38;
-    pub const NCH: usize = 39;
+    pub const TRANSFER: usize = 39; // the 4x4 lever's place (`transfer_lever::index`), 0 without one
+    pub const NCH: usize = 40;
 }
 pub use ch::NCH;
 
@@ -245,7 +246,7 @@ pub fn mix(a: &Frame, b: &Frame, s: f32, o: [f64; 2]) -> View {
     let mut chs = [0f32; NCH];
     for i in 0..NCH {
         chs[i] = match i {
-            ch::GEAR | ch::CONTACT | ch::ROAD => {
+            ch::GEAR | ch::CONTACT | ch::ROAD | ch::TRANSFER => {
                 if s < 0.5 {
                     a.ch[i]
                 } else {
@@ -629,6 +630,9 @@ mod tests {
         fb.ch[ch::BETA] = -178.0;
         fa.chassis_q = a.to_array();
         fb.chassis_q = (-b).to_array();
+        // The 4x4 lever is in a place or in another, never between two.
+        (fa.ch[ch::TRANSFER], fb.ch[ch::TRANSFER]) = (2.0, 0.0);
+        assert_eq!([0.4, 0.6].map(|s| mix(&fa, &fb, s, O).ch[ch::TRANSFER]), [2.0, 0.0]);
         let v = mix(&fa, &fb, 0.5, O);
         assert!((v.ch[ch::BETA].abs() - 180.0).abs() < 1e-3);
         assert!(

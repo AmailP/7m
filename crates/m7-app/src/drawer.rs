@@ -1416,8 +1416,9 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
 }
 
 /// The car: one button per car; choosing one puts it where the old one stands (as the
-/// next-car key does) and saves the choice (`car.json`). The hatchback 4x4's lever is shown under it.
+/// next-car key does) and saves the choice (`car.json`). A 4x4 lever is shown under it.
 fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: bool, now: f64) {
+    use crate::transfer_lever as lever;
     ui.label(egui::RichText::new("Car").color(DIM));
     ui.horizontal(|ui| {
         for k in CarKind::all() {
@@ -1433,12 +1434,14 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
     if sim.cars[0].kind.has_transfer() {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("4x4 lever").size(12.0));
-            let on = sim.cars[0].car.transfer_engaged();
-            if ui.selectable_label(!on, "out (front drive)").clicked() && on {
-                sim.cars[0].toggle_transfer();
-            }
-            if ui.selectable_label(on, "in (four-wheel drive)").clicked() && !on {
-                sim.cars[0].toggle_transfer();
+            let places: Vec<_> = lever::places(&sim.cars[0]).collect();
+            for place in places {
+                let on = sim.cars[0].car.transfer_place() == place;
+                if ui.selectable_label(on, lever::name(&sim.cars[0], place)).clicked() && !on {
+                    if let Err(e) = lever::ask(&mut sim.cars[0], place) {
+                        model.set_message(e, now, true);
+                    }
+                }
             }
         });
     }

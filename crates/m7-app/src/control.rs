@@ -18,6 +18,7 @@ use crate::controls::figures::{self, GROUPS};
 use crate::data_file::sig;
 use crate::drivelog::CHANNELS;
 use crate::sim::Sim;
+use crate::transfer_lever as lever;
 use crate::tuning::{self, Tunable};
 use crate::SimRes;
 use bevy::prelude::*;
@@ -268,6 +269,8 @@ pub(crate) fn status(sim: &Sim) -> Value {
     });
     if sim.cars[0].kind.has_transfer() {
         v["four_wheel_drive"] = json!(sim.cars[0].car.transfer_engaged());
+        v["transfer"] = json!(lever::key(sim.cars[0].car.transfer_place()));
+        v["transfer_places"] = lever::places(&sim.cars[0]).map(lever::key).collect();
     }
     if let Some(set) = tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()) {
         v["tyres"] = json!(set.key());
@@ -666,6 +669,18 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             Ok(json!({"old": old, "new": set.key(), "car_kept_motion": kept}))
         }
 
+        // The 4x4 lever: a place's key, or true and false as `four_wheel_drive` gives them (4WD, 2WD).
+        "set_transfer" => {
+            let place = match req.get("place") {
+                Some(Value::Bool(on)) => lever::by_key(if *on { "4wd" } else { "2wd" })?,
+                _ => lever::by_key(str_arg(req, "place")?)?,
+            };
+            let old = lever::key(ctx.sim.cars[0].car.transfer_place());
+            lever::ask(&mut ctx.sim.cars[0], place)?;
+            ctx.toasts.push(format!("4x4 lever: {}", lever::name(&ctx.sim.cars[0], place)));
+            Ok(json!({"old": old, "new": lever::key(place)}))
+        }
+
         "save_setup" => {
             let name = str_arg(req, "name")?;
             valid_setup_name(name)?;
@@ -686,6 +701,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             if let Some(set) = tuning::tyres_of(kind, p) {
                 doc["tyres"] = json!(set.key());
             }
+            lever::save(&ctx.sim.cars[0], &mut doc);
             crate::store::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
             let path = dir.join(format!("{name}.json"));
             let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
@@ -698,10 +714,19 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             let name = str_arg(req, "name")?;
             let (text, source) = setup_text(&dir, kind, name)?;
             let (p, doc) = setup_from_json_for(kind, name, &text)?;
+            if ctx.sim.cars[0].car.has_low_range() {
+                lever::saved(&doc).map_err(|e| format!("setup '{name}': {e}"))?;
+            }
             let n = doc.get("values").and_then(Value::as_object).map_or(0, |m| m.len());
             let kept = apply(ctx, p)?;
             ctx.toasts.push(format!("setup loaded: {name} ({n} changes{})", if source == "built-in" { ", built-in" } else { "" }));
-            Ok(json!({"name": name, "source": source, "setup": doc, "car_kept_motion": kept}))
+            let mut done = json!({"name": name, "source": source, "setup": doc, "car_kept_motion": kept});
+            // (The values are in; the lever may have to wait for the car to stop.)
+            if let Err(e) = lever::load(&mut ctx.sim.cars[0], &doc) {
+                done["transfer_not_moved"] = json!(e);
+                ctx.toasts.push(e);
+            }
+            Ok(done)
         }
 
         "list_setups" => {
@@ -762,7 +787,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         other => Err(format!(
-            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, notes, try_card"
+            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, set_transfer, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, notes, try_card"
         )),
     }
 }
@@ -1212,6 +1237,48 @@ mod tests {
         handle(&mut ctx, &req)
     }
 
+    /// The 4x4 lever's three places by name, the old true and false, and the place in a saved setup.
+    #[test]
+    fn set_transfer_takes_three_places_and_the_old_two() {
+        let mut s = crate::transfer_lever::tests::low_range_sim();
+        let dir = tmpdir("transfer");
+        let mut run = |req: Value| call(&mut s, &dir, req);
+        for (place, key, on) in [
+            (json!("4wd_low"), "4wd_low", true),
+            (json!("4wd"), "4wd", true),
+            (json!(false), "2wd", false),
+            (json!(true), "4wd", true),
+            (json!("2wd"), "2wd", false),
+        ] {
+            let v = run(json!({"cmd": "set_transfer", "place": place}));
+            assert_eq!((v["ok"].as_bool(), v["new"].as_str()), (Some(true), Some(key)), "{v}");
+            let v = run(json!({"cmd": "status"}));
+            assert_eq!((v["transfer"].as_str(), v["four_wheel_drive"].as_bool()), (Some(key), Some(on)), "{v}");
+            assert_eq!(v["transfer_places"], json!(["2wd", "4wd", "4wd_low"]));
+            let v = run(json!({"cmd": "save_setup", "name": "lever"}));
+            assert_eq!(v["setup"]["transfer"], key, "{v}");
+        }
+        // A setup with a place that is none is refused whole.
+        crate::store::write(&dir.join("camoscio/odd.json"), r#"{"car": "camoscio", "transfer": "sideways", "values": {}}"#).unwrap();
+        let v = run(json!({"cmd": "load_setup", "name": "odd"}));
+        assert!(v["ok"] == false && v["error"].as_str().unwrap().contains("sideways"), "{v}");
+        assert_eq!(run(json!({"cmd": "status"}))["transfer_places"], json!(["2wd", "4wd", "4wd_low"]), "the car is as it was");
+        for bad in [json!("low"), json!(2), Value::Null] {
+            assert_eq!(run(json!({"cmd": "set_transfer", "place": bad}))["ok"], false);
+        }
+        // Two places on the hatchback 4x4, and its setups say nothing of the lever; none on the roadster.
+        s.set_car(0, CarKind::Scheggia);
+        s.set_car(0, CarKind::Camoscio);
+        let mut run = |req: Value| call(&mut s, &dir, req);
+        assert_eq!(run(json!({"cmd": "status"}))["transfer_places"], json!(["2wd", "4wd"]));
+        assert_eq!(run(json!({"cmd": "set_transfer", "place": "4wd_low"}))["ok"], false);
+        assert_eq!(run(json!({"cmd": "set_transfer", "place": true}))["ok"], true);
+        assert!(run(json!({"cmd": "save_setup", "name": "lever"}))["setup"].get("transfer").is_none());
+        s.set_car(0, CarKind::Scheggia);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "set_transfer", "place": true}))["ok"], false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The toast and card commands: text kept (cut at the limit), refused when empty.
     #[test]
     fn toast_and_try_card_commands() {
@@ -1507,27 +1574,27 @@ mod tests {
         assert_eq!(named, ["road", "drift"]);
         assert!(CarKind::ALL[1..].iter().all(|k| builtins(*k).is_empty()));
         let dir = tmpdir("builtins");
-        for (name, text) in builtins(CarKind::Scheggia) {
+        for (kind, (name, text)) in CarKind::ALL.into_iter().flat_map(|k| builtins(k).iter().map(move |b| (k, b))) {
             valid_setup_name(name).unwrap();
-            let (p, doc) = setup_from_json(name, text).unwrap_or_else(|e| panic!("{e}"));
+            let (p, doc) = setup_from_json_for(kind, name, text).unwrap_or_else(|e| panic!("{e}"));
             tuning::validate(&p).unwrap();
             let values = doc["values"].as_object().unwrap();
             assert!(!values.is_empty(), "{name} changes something");
             for (k, v) in values {
-                let t = tuning::find(k).unwrap_or_else(|| panic!("{name}: unknown tunable {k}"));
+                let t = tuning::find_on(kind, &p, k).unwrap_or_else(|| panic!("{name}: unknown tunable {k}"));
+                let (min, max) = tuning::range(t, kind);
                 let x = v.as_f64().unwrap();
                 assert!(
-                    x >= t.min && x <= t.max,
-                    "{name}: {k} = {x} outside [{}, {}]",
-                    t.min,
-                    t.max
+                    x >= min && x <= max,
+                    "{name}: {k} = {x} outside [{min}, {max}]"
                 );
                 assert!(
-                    differs(t, &p, &crate::cars::CarKind::Scheggia.params()),
+                    differs(t, &p, &kind.params()),
                     "{name}: {k} equals the default"
                 );
             }
             let mut s = sim();
+            s.set_car(0, kind);
             let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": name}));
             assert_eq!(v["ok"], true, "{name}: {v}");
             assert_eq!(v["source"], "built-in");

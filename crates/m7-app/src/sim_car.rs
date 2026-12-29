@@ -153,8 +153,9 @@ impl SimCar {
         crate::cars::options::follow(self);
     }
 
-    /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
-    /// rear drive is now engaged.
+    /// Move the 4x4 lever in or out whatever the car does, never to a low range (the driver's own
+    /// step is `transfer_lever::step`). Returns whether it is in now.
+    #[cfg(test)]
     pub fn toggle_transfer(&mut self) -> bool {
         if self.car.params().drive.transfer.is_some() {
             let on = !self.car.transfer_engaged();

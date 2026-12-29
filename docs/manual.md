@@ -1467,7 +1467,7 @@ driven street.)
 - Top line, in this order: the car's name; the engine (with its key where the car has
   more than one); what the car carries that matters while driving it, from the car's own
   list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
-  key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**); the input device;
+  key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**, or its place on a car with a low range); the input device;
   on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
   PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed
@@ -2028,7 +2028,7 @@ same button says 4x4 and moves the lever.
   touch; touch wins over a controller only while a thumb is on the steering half or a
   pedal.
 - While paused only MENU, HELP, CAM, PAUSE and ROOF show and work (the roof opens and
-  closes while paused; il Camoscio's lever, on the same button, does not); RESET comes back when
+  closes while paused; the 4x4 lever, on the same button, does not); RESET comes back when
   the game runs again (a paused car is not reset). If the system takes a finger (a
   swipe from the edge, a call, the app going to the background) its control lets go at
   once.

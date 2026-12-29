@@ -947,8 +947,8 @@ pub struct Status {
     /// The car's options that matter while driving it (`Role::status_word`), in the
     /// file's order: the word, the choice and a key's hint (the roof's).
     pub options: Vec<(&'static str, String, String)>,
-    /// The 4x4 lever, engaged or not (None: no transfer case).
-    pub transfer: Option<bool>,
+    /// What the line says of the 4x4 lever (None: no transfer case).
+    pub transfer: Option<&'static str>,
     /// The input in use (`input_label`) with the wheel's force feedback (" FFB on").
     pub input: String,
     /// The input aids (None: driving with a wheel, which has none).
@@ -1000,7 +1000,7 @@ pub fn car_status(
             String::new()
         },
         options,
-        transfer: c.kind.has_transfer().then(|| c.car.transfer_engaged()),
+        transfer: crate::transfer_lever::status_word(c),
         input: String::new(),
         aids: None,
         changed: vec![],
@@ -1065,7 +1065,7 @@ pub fn status_line(s: &Status) -> String {
     }
     // (On the PC the dash's 4X4 lamp shows the lever, `dash`.)
     if let (Some(t), true) = (s.transfer, s.touch) {
-        p.push(format!("4x4 {}", if t { "in" } else { "out" }));
+        p.push(t.to_string());
     }
     p.push(s.input.clone());
     // (On the PC the dash's lamp shows the aids, `dash`.)
@@ -1830,7 +1830,9 @@ mod tests {
             assert!(parts[1].starts_with(&sim.cars[0].car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
             assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
-            assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
+            let lever = crate::transfer_lever::status_word(&sim.cars[0]);
+            assert_eq!(k.has_transfer(), lever.is_some());
+            assert!(lever.is_none_or(|w| usual(k, true).contains(&format!("| {w} |"))), "{lever:?}");
             // (on the PC the aids are the dash's lamp)
             assert!(line.ends_with("| keyboard | H help"), "{line}");
             for o in k.options() {
@@ -1877,9 +1879,9 @@ mod tests {
         // A wheel has no aids: the item is left out.
         let wheel = Status { input: "wheel (G29) FFB on".into(), aids: None, ..base.clone() };
         assert_eq!(status_line(&wheel), "la Scheggia | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
-        let four = Status { transfer: Some(true), ..base.clone() };
+        let four = Status { transfer: Some("4x4 in"), ..base.clone() };
         assert!(!status_line(&four).contains("4x4"), "the dash's lamp shows it");
-        let four = Status { transfer: Some(false), touch: true, ..base.clone() };
+        let four = Status { transfer: Some("4x4 out"), touch: true, ..base.clone() };
         assert!(status_line(&four).contains("| 4x4 out |"));
         let opts = Status {
             options: vec![("tyres", "slick".into(), String::new()), ("roof", "open".into(), " (X)".into())],
