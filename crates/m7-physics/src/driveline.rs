@@ -69,7 +69,8 @@ pub struct FinalDrive {
 }
 
 /// Lever-selected part-time transfer: couples the other axle's final drive rigidly to the
-/// gearbox output (no centre differential).
+/// gearbox output (no centre differential). With a low range the lever has a third place
+/// ([`TransferPlace`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Transfer {
@@ -96,6 +97,32 @@ pub struct Transfer {
     pub freewheel_hubs: bool,
     /// Lever position when the car is built.
     pub engaged: bool,
+    /// The low range, if the transfer case has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_range: Option<LowRange>,
+}
+
+/// Reduction gears between the gearbox and both final drives, in use in
+/// [`TransferPlace::Low4`]. They are in the engine unit, which reacts their torque.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LowRange {
+    /// Speed in over speed out.
+    pub ratio: f64,
+    /// Mesh efficiency of the reduction, on top of the gearbox's and the final drive's.
+    pub efficiency: f64,
+}
+
+/// Where the transfer's lever is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TransferPlace {
+    /// The driven axle alone.
+    #[default]
+    High2,
+    /// Both axles, coupled rigidly.
+    High4,
+    /// Both axles, coupled rigidly, through the low range.
+    Low4,
 }
 
 /// Which wheels the engine drives and where the drive torques react.

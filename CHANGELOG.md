@@ -83,6 +83,10 @@
 - The credits on the help card are read from the scene bricks that are loaded, the map's and the ground's apart, so
   bricks of a new area bring their own. They stood in the game before. The last line points
   to `SCENE-LICENCE.md` for the game's own colours.
+- For developers: a car's file can give the car a steered live axle on leaf springs (`SteeredLeafAxle`: knuckles on
+  inclined pins, track rod, drag link and steering box), a transfer case with a low range (`low_range`) and power-assisted
+  steering (`assist`).
+  A knuckle can have a stop (`stop_deg`), and a leaf axle's leaves can resist its tilt by their own twist (`leaf_twist`).
 - A car driven fast into a wall is no longer thrown up it: a wheel that gets in behind the wall's face is pushed back
   out through the face, and the top of the wall is not ground under it.
 - A pole, a wall or a parked car pushes at the height of the body it meets: what stands above it, a cabin or a roll

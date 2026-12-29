@@ -686,7 +686,10 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
   the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
-  coordinate), `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates),
+  coordinate), `LeafAxle` (rigid axle on two longitudinal leaves, with the fixed eye ahead
+  of it or behind; 2 coordinates), `SteeredLeafAxle` (the same axle with steered wheels:
+  knuckles on inclined pins, a track rod, a drag link and a steering box on the frame; 2
+  coordinates),
   `TransverseLeaf` (a transverse leaf as lower locating member and spring, with upper
   wishbones; 1 coordinate per corner), `SemiTrailing` (an arm turning about the axis
   through two body pivots; 1 coordinate per corner), `TwistBeam` (two trailing arms
@@ -710,7 +713,8 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   optional lever-selected `Transfer` that couples the other axle's final drive rigidly
   (ratio of the two carriers' speeds, input-shaft axis, its own final drive and the
   ratio of that final drive, the propeller shaft's inertia, whether the other axle has
-  free-wheeling hubs; `Car::set_transfer`). The rotational solve handles rear, front and
+  free-wheeling hubs, and a low range if the case has one; the lever's places are
+  `TransferPlace`, set by `Car::set_transfer_place`, or by `Car::set_transfer` in or out). The rotational solve handles rear, front and
   coupled drive; the coupling is an unbounded constraint whose torque is the wind-up.
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
@@ -782,6 +786,18 @@ idle open final drive and their inertia (half the shaft's to each wheel) is adde
 axle's wheels; with free-wheeling hubs that inertia counts only while the lever is in. The driven axle's limited-slip lock is sized from the torque that actually
 reaches its carrier (gearbox output less what the transfer takes), not the full gearbox
 torque.
+
+A low range (`Transfer::low_range`: ratio and mesh efficiency) gives the lever a third place, `Low4`: both
+axles coupled, and the reduction between the gearbox and both final drives. It multiplies the ratio the clutch sees
+in every gear and in reverse, so the wheels' torque, the walking speed at idle, the rev match on a downshift and the
+input speed of a gearbox without synchromesh all follow from it, and the engine unit takes the
+reaction of the larger torque. The gears are taken as part of the engine unit and without inertia of their own. A car
+without one has the two places in and out; asked for `Low4` it goes to `High4`. The lever's place changes at once,
+at any speed: a real case wants the car nearly at rest for it, which is for the control that moves the lever to hold.
+
+Steering (`Steering`): a rack, or on an axle with knuckles the drop arm's ball along its arc. Optional power
+assistance (`SteeringAssist`) changes the torque the driver feels, not where the wheels go: the help grows with
+the square of the driver's own torque up to a limit.
 
 A plain trailing arm is a `SemiTrailing` with its axis square to the car.
 
@@ -924,8 +940,32 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   on the dampers (in heave); their rates are the parts' own, kept, so at the wheel the
   rubber is about 20 % stiffer than on the damper and the droop limit about 5 % softer.
   The droop limit's load goes to the leaf's eye and shackle hangers rather than to the
-  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. The final drive
+  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. When the axle
+  tilts, its leaves twist, clamped to it and held level at their eyes: `leaf_twist` is that moment per radian, a pair of
+  forces at the seats reacted at the hangers. Limit: a car whose file does not give it has leaves that twist freely, so it
+  leans more than it would; il Camoscio's rear axle is one. The final drive
   sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
+- **Steered leaf-sprung rigid axle (×1)** (`knuckle`): the axle above, with a knuckle at each end that turns about an
+  inclined pin fixed in the axle. The steering is solved from lengths: the box places the drop arm's ball, the
+  drag link's length sets the angle of the knuckle it holds, the track rod's length the other's. Each is where a circle
+  about the pin meets a sphere about the far ball, in closed form, so there is no iteration; within a degree of the
+  rod and arm in line the solve gives up and the car reports a linkage fault. Bump steer, roll steer and the wind-up's steer come out of
+  the drag link's length as the axle moves, the two wheels' different lock out of the arms' angles, and camber, the
+  wheel centre's way and the jacking out of the pin's lean. The wheels' loads act on the axle; what is left of them
+  about the two pins goes by the track rod to the knuckle with the drag link and by that link to the frame node
+  that carries the box, whose drop arm's share is the steering torque.
+  The lock is the drop arm's travel, or a stop between each knuckle and the axle (`stop_deg`, optional). Without one the
+  lock changes with the axle's place: hanging 100 mm, the test car's left lock grows to 38 degrees at the inner wheel. With
+  one, the first knuckle to meet its stop ends the steering at any place of the axle, and the drop arm then moves with the axle.
+  The driver holds the knuckles to the stop with just what the road asks; what the road itself pushes onto it the
+  axle carries, and the hands are light (the least they need: a harder pull only presses the stop). Stop and rods are rigid, so while
+  the road pushes towards the stop that load comes off the hands in one step as the stop is met and back as it is left: up to 17 Nm
+  at the test car's wheel without assistance, sliding sideways at 7 m/s. How far past the stop the steering is asked to go is told (`Telemetry::rack_past_stop`): a real steering
+  wheel ends there. A car whose rods do not reach at full lock, both ways, with its axle on its bump
+  stops and droop limits is refused when it is built.
+  Left out: friction in the box, the knuckles' inertia about their pins (so no shimmy) and their weight about them, play, friction and
+  stretch in the joints and rods, the drag link's moment about the box's node in the frame's flexing, the shift of the axle's mass centre as they turn, and the half shafts'
+  joints as anything but constant-velocity ones.
 - **Transverse leaf front corner (×2)**: the kingpin carrier is located by the upper
   wishbone (two links), the tie rod and the leaf's half as its kinematic equivalent: the
   leaf, mounted at two points `±c` on rubber-padded supports it can rotate on, bends
@@ -1555,6 +1595,16 @@ reaction torques plus the torques on the crank and the half shafts sum to zero, 
 front-drive car with the lever out and in (rear final drive in the axle) and la
 Scheggia, and that the propeller shaft's power (its torque times its speed) is positive
 and covers the rear half shafts' power, which a shaft torque of the wrong sense fails.
+
+`tests/steered_axle.rs` checks the steered live axle and the low range on a made-up open 4x4 whose car file is
+`tests/data/steered-axle.ron`: lock left and right, camber with lock and the wheel centre's place against the wheel turned about the
+pin by hand; the steer with one wheel raised 100 mm against the drag link's length; the front leaves as the rear
+ones turned round; energy with nothing damped, straight and at half lock, wheels still and spinning; self-centring and the
+assistance; the steering torque against the work of the tyres' forces, coasting, driven and braked; the stops on the knuckles, with the hands' work in the energy; the turning circle
+(11.56 m driven, a miss beside the real one's published 10.9); a lock out of the rods' reach refused; the push on the road and the walking speed in low against high; a gear change in low without synchromesh; the
+file's round trip and its faults. The unit tests of `knuckle` hold the knuckles' rates against differences of
+their angles and the linkage's forces to virtual work, and `low_range_reaches_every_part_of_the_driveline` in `car` the
+half shafts' torque to the overall ratio and the reactions to zero.
 
 `tests/piera.rs` checks la Piera the same way: rest state (mass, distribution,
 corner loads, ride height, clearance, torsional stiffness, CG height, yaw index), the leaf

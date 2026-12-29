@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, SteeredLeafAxle, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
 use serde::{Deserialize, Serialize};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
@@ -115,15 +115,52 @@ impl CoilOver {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Steering {
-    /// Rack displacement at full steering-wheel lock (`steer = ±1`) [m].
+    /// Rack displacement at full steering-wheel lock (`steer = ±1`) [m]. On an axle with
+    /// steering knuckles (`knuckle`) the "rack" here and below is the drop arm's ball, and its
+    /// displacement the way along its arc: the arm's length times its swing [rad].
     pub rack_travel: f64,
     /// Rack travel per steering-wheel radian [m/rad] (for steering torque). Its sign is
     /// the steering gear's: positive when the rack moves right (+Z) for a right turn of
     /// the steering wheel (steering arms ahead of the axle), negative when it moves left
-    /// (arms behind the axle, rack on the bulkhead side).
+    /// (arms behind the axle, rack on the bulkhead side). With a drop arm: its length over the
+    /// steering box's ratio.
     pub rack_per_rad: f64,
     /// Driver hands/column lag between commanded and actual rack position [s].
     pub tau: f64,
+    /// Power assistance (none: the driver's hands hold all of the torque).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assist: Option<SteeringAssist>,
+}
+
+/// Hydraulic power assistance. A valve opened by the driver's own torque (a torsion bar in
+/// the steering shaft) lets the pump's pressure help: the help grows with the square of the
+/// driver's torque, the usual shape of such a valve near its middle, until the pump's relief
+/// pressure, past which the driver holds the rest. It changes the torque in the hands, not
+/// where the wheels point: the steering's position is commanded.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SteeringAssist {
+    /// The most it helps, at the relief pressure [Nm at the steering wheel].
+    pub max: f64,
+    /// The driver's torque at which it gets there [Nm].
+    pub full_at: f64,
+}
+
+impl Steering {
+    /// The torque in the driver's hands [Nm] when the steering gear asks for `load` [Nm at
+    /// the steering wheel].
+    pub fn felt_torque(&self, load: f64) -> f64 {
+        let Some(a) = &self.assist else { return load };
+        let most = a.full_at + a.max;
+        let own = if load.abs() >= most {
+            load.abs() - a.max
+        } else {
+            // own + k own^2 = load, k = max / full_at^2
+            let k = a.max / (a.full_at * a.full_at);
+            2.0 * load.abs() / (1.0 + (1.0 + 4.0 * k * load.abs()).sqrt())
+        };
+        own.copysign(load)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

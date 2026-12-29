@@ -200,7 +200,7 @@ fn is_half(v: &f64) -> bool {
 }
 
 /// (Minus zero is written out: it is another number to the bit.)
-fn is_zero(v: &f64) -> bool {
+pub(crate) fn is_zero(v: &f64) -> bool {
     v.to_bits() == 0
 }
 
@@ -516,6 +516,30 @@ impl CarFile {
             if !(t.ratio > 0.0 && t.final_drive > 0.0 && t.shaft_inertia >= 0.0) {
                 bad.say(None, "drive: transfer: ratio and final_drive are above 0, shaft_inertia is not below".into());
             }
+            if t.low_range.is_some_and(|l| !(l.ratio > 0.0 && l.efficiency > 0.0 && l.efficiency <= 1.0)) {
+                bad.say(None, "drive: transfer: low_range: ratio is above 0, efficiency above 0 and at most 1".into());
+            }
+        }
+        if p.steering.assist.is_some_and(|a| !(a.max >= 0.0 && a.full_at > 0.0)) {
+            bad.say(None, "steering: assist: full_at is above 0, max is not below".into());
+        }
+        for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
+            if let Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(crate::axle::SteeredLeafAxle { axle: la, .. }) = &axle.suspension {
+                if !(la.leaf_twist >= 0.0 && la.leaf_twist.is_finite()) {
+                    bad.say(None, format!("{end} suspension: leaf_twist is not below 0"));
+                }
+                if la.leaf_twist > 0.0 && axle.anti_roll_bar != 0.0 {
+                    bad.say(None, format!("{end} suspension: leaf_twist and an anti_roll_bar are not taken together"));
+                }
+            }
+            if let Suspension::SteeredLeafAxle(s) = &axle.suspension {
+                if let Some(why) = s.knuckles.fault() {
+                    bad.say(None, format!("{end} suspension: knuckles: {why}"));
+                }
+                if end == "rear" && s.knuckles.stop_deg.is_some() {
+                    bad.say(None, "rear suspension: knuckles: stop_deg is for the axle that steers".into());
+                }
+            }
         }
         for (place, on) in self.mounts() {
             if !(3..=8).contains(&on.len()) {
@@ -584,7 +608,7 @@ impl CarFile {
         add("chassis: contact:", Named::Pair, c.contact.points.iter().map(|q| q.0.as_str()).chain(c.contact.skin.iter().map(|q| q.0.as_str())).collect());
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
             for (field, n) in axle.suspension.node_names() {
-                add(&format!("{end} suspension: {field}"), if field == "windup_node" { Named::One } else { Named::Pair }, vec![n]);
+                add(&format!("{end} suspension: {field}"), if matches!(field, "windup_node" | "box_node") { Named::One } else { Named::Pair }, vec![n]);
             }
         }
         for (place, on) in self.mounts() {
