@@ -39,44 +39,6 @@ pub(crate) const LAYER_VEHICLES: u8 = 15;
 /// Mesh layer of the vehicles' glass.
 pub(crate) const LAYER_VEHICLE_GLASS: u8 = 16;
 
-/// How often each kind is tried first (shares of a draw in 0..1, in this order). A long
-/// kind fits fewer spots than a short one and gives way to the next shorter in its
-/// `fallbacks`, so the tries lean to the long kinds; what ends up parked is about 35 %
-/// city cars, 20 % saloons, 20 % hatchbacks, 10 % sports saloons and 15 % vans.
-const KIND_TRY: [(VehicleKind, f64); 6] = [
-    // (a few: about the 6 of 236 the coast road had when they were placed apart)
-    (VehicleKind::Camoscio, 0.05),
-    (VehicleKind::Berta, 0.24),
-    (VehicleKind::Paciosa, 0.26),
-    (VehicleKind::Lepre, 0.17),
-    (VehicleKind::Codamozza, 0.16),
-    (VehicleKind::Piera, 0.12),
-];
-
-/// The kinds tried in turn where `kind` was drawn: itself, then shorter ones.
-fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
-    match kind {
-        VehicleKind::Berta => &[VehicleKind::Berta, VehicleKind::Piera],
-        VehicleKind::Paciosa => &[
-            VehicleKind::Paciosa,
-            VehicleKind::Codamozza,
-            VehicleKind::Piera,
-        ],
-        VehicleKind::Lepre => &[
-            VehicleKind::Lepre,
-            VehicleKind::Codamozza,
-            VehicleKind::Piera,
-        ],
-        VehicleKind::Codamozza => &[VehicleKind::Codamozza, VehicleKind::Piera],
-        VehicleKind::Camoscio => &[VehicleKind::Camoscio, VehicleKind::Piera],
-        VehicleKind::Peperina => &[VehicleKind::Peperina],
-        VehicleKind::Piera => &[VehicleKind::Piera],
-    }
-}
-
-/// Length of the shortest kind (the city car) [m]: kerbside slots are given by where a
-/// city car's centre would be; a longer vehicle keeps its rear end there and reaches on.
-const SHORTEST: f64 = 2.97;
 /// Steepest ground a vehicle is left on (grade along and across combined).
 pub const MAX_GRADE: f64 = 0.12;
 /// Most a vehicle's body pitches or rolls against the carriageway beside it (on a square:
@@ -119,8 +81,7 @@ impl Parked {
 
     /// What the contact needs of it (`world_store::tile_obstacles`).
     pub fn record(&self) -> m7_scene::format::ParkedRec {
-        let kind = VehicleKind::ALL.iter().position(|k| *k == self.kind).unwrap_or(0) as u8;
-        m7_scene::format::ParkedRec { kind, c: self.c, yaw: self.yaw }
+        m7_scene::format::ParkedRec { kind: self.kind.index() as u16, c: self.c, yaw: self.yaw }
     }
 }
 
@@ -275,10 +236,16 @@ struct Ctx<'a> {
     junctions: Vec<[f64; 2]>,
     placed: Vec<Parked>,
     placed_cells: HashMap<(i32, i32), Vec<usize>>,
+    /// The kinds parked at the roadside and how often each is tried first.
+    kinds: Vec<(VehicleKind, f64)>,
+    /// Length of the shortest of them (the city car) [m]: kerbside slots are given by where its
+    /// centre would be; a longer vehicle keeps its rear end there and reaches on.
+    shortest: f64,
 }
 
 impl<'a> Ctx<'a> {
     fn new(scene: &'a Scene, t: &'a SceneTerrain) -> Ctx<'a> {
+        let kinds = vehicles::at_the_roadside();
         let mut cx = Ctx {
             scene,
             t,
@@ -288,6 +255,8 @@ impl<'a> Ctx<'a> {
             junctions: Vec::new(),
             placed: Vec::new(),
             placed_cells: HashMap::new(),
+            shortest: kinds.iter().map(|(k, _)| k.folder().figures.size.0).fold(f64::INFINITY, f64::min),
+            kinds,
         };
         let add = |cx: &mut Ctx, a: [f64; 2], b: [f64; 2], r: f64| {
             let (c0, c1) = (
@@ -577,23 +546,15 @@ impl<'a> Ctx<'a> {
         self.placed.push(p);
     }
 
-    /// The kind first tried and the colour of a vehicle from a random stream (`KIND_TRY`;
-    /// the city car and the van in the classic colours, the later cars in any).
-    fn pick(r: &mut impl FnMut() -> f64) -> (VehicleKind, usize) {
-        let u = r();
-        let mut acc = 0.0;
-        let kind = KIND_TRY
-            .iter()
-            .find(|(_, share)| {
-                acc += share;
-                u < acc
-            })
-            .map_or(VehicleKind::Piera, |k| k.0);
-        let n = match kind {
-            VehicleKind::Piera | VehicleKind::Berta => vehicles::CLASSIC_COLOURS,
-            _ => PALETTE.len(),
-        };
-        (kind, ((r() * n as f64) as usize).min(n - 1))
+    /// The kind first tried and the colour of a vehicle from a random stream. How often a kind is
+    /// tried first is in its file (`cars::game::Roadside`): a long kind fits fewer spots than a short
+    /// one and gives way to the next shorter (`VehicleKind::or_instead`), so the tries lean to the
+    /// long kinds; with the game's own, what ends up parked is about 35 % city cars, 20 % saloons,
+    /// 20 % hatchbacks, 10 % sports saloons and 15 % vans.
+    fn pick(&self, r: &mut impl FnMut() -> f64) -> Option<(VehicleKind, usize)> {
+        let kind = vehicles::drawn(&self.kinds, r())?;
+        let n = kind.colours();
+        Some((kind, ((r() * n as f64) as usize).min(n - 1)))
     }
 
     /// Try to park beside road `ri` on `side` (+1 right of increasing s, -1 left) where a
@@ -606,8 +567,8 @@ impl<'a> Ctx<'a> {
         side: f64,
         r: &mut impl FnMut() -> f64,
     ) -> Option<f64> {
-        let (kind0, colour) = Self::pick(r);
-        self.try_kerb_as(ri, s, side, fallbacks(kind0), colour, r)
+        let (kind0, colour) = self.pick(r)?;
+        self.try_kerb_as(ri, s, side, &kind0.or_instead(), colour, r)
     }
 
     /// `try_kerb` for a vehicle of the first of `kinds` that fits, in palette colour
@@ -629,7 +590,7 @@ impl<'a> Ctx<'a> {
         for &kind in kinds {
             let d = kind.dims();
             let (len, w) = (d.x as f64, d.z as f64);
-            let s = s0 + 0.5 * (len - SHORTEST);
+            let s = s0 + 0.5 * (len - self.shortest);
             let Some((lo, hi)) = self.kerb_offset(ri, s, side, len, w, gap) else {
                 continue;
             };
@@ -1034,10 +995,12 @@ fn squares_pass(cx: &mut Ctx, built_up: &dyn Fn([f64; 2]) -> bool) {
             nrm = [-nrm[0], -nrm[1]];
         }
         let mut rr = cx.rng(3100, p[0], p[1]);
-        let (kind0, colour) = Ctx::pick(&mut rr);
+        let Some((kind0, colour)) = cx.pick(&mut rr) else {
+            return;
+        };
         let flip = rr() < 0.5;
         let jitter = (rr() - 0.5) * 2.0 * 3f64.to_radians();
-        for &kind in fallbacks(kind0) {
+        for kind in kind0.or_instead() {
             let w = kind.dims().z as f64;
             let off = br + 0.55 + 0.5 * w;
             let c = [foot[0] + nrm[0] * off, foot[1] + nrm[1] * off];
@@ -1058,24 +1021,16 @@ fn squares_pass(cx: &mut Ctx, built_up: &dyn Fn([f64; 2]) -> bool) {
     }
 }
 
-/// The vehicles' meshes in their local frames, per kind and colour (built once).
-fn meshes() -> &'static Vec<vehicles::VehicleMesh> {
-    static M: std::sync::OnceLock<Vec<vehicles::VehicleMesh>> = std::sync::OnceLock::new();
-    M.get_or_init(|| {
-        VehicleKind::ALL
-            .iter()
-            .flat_map(|&k| (0..PALETTE.len()).map(move |c| vehicles::build(k, c)))
-            .collect()
-    })
-}
-
-/// The built mesh of a vehicle of `kind` in palette colour `colour` (`meshes`).
+/// The mesh of a vehicle of `kind` in palette colour `colour`, in its local frame (every kind's in
+/// every colour is built once).
 pub(crate) fn mesh(kind: VehicleKind, colour: usize) -> &'static vehicles::VehicleMesh {
-    let k = VehicleKind::ALL
-        .iter()
-        .position(|&k| k == kind)
-        .unwrap_or(0);
-    &meshes()[k * PALETTE.len() + colour % PALETTE.len()]
+    static M: std::sync::OnceLock<Vec<vehicles::VehicleMesh>> = std::sync::OnceLock::new();
+    let all = M.get_or_init(|| {
+        VehicleKind::read()
+            .flat_map(|k| (0..PALETTE.len()).map(move |c| vehicles::build(k, c)))
+            .collect()
+    });
+    &all[kind.index() * PALETTE.len() + colour % PALETTE.len()]
 }
 
 /// A vehicle as `low` draws it: its body and its glass, in `vehicles::LOW_GLASS`, both into

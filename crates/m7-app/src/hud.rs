@@ -252,6 +252,9 @@ fn gauge(
     marker: impl Component,
 ) -> Entity {
     let (white, dim) = (WHITE, DIM);
+    // (A scale's end may come from another file than its step: no more numbers than a dial holds.)
+    let wider = (max / major / crate::cars::game::MOST_NUMBERS).max(1.0);
+    let (minor, major) = (minor * wider, major * wider);
     let angle = |v: f32| -45.0 + 270.0 * (v / max).clamp(0.0, 1.0);
     let mut face = gauge_face(p);
     face.with_children(|d| {
@@ -931,21 +934,21 @@ pub fn input_label(active: &str, touch: bool, overlay: bool) -> String {
     }
 }
 
-/// What the status line names, gathered from the car's descriptor, the sim and the input
-/// (`status_line` words it). Every car alike: what a car shows comes from its descriptor
+/// What the status line names, gathered from the car's file, the sim and the input
+/// (`status_line` words it). Every car alike: what a car shows comes from its file
 /// (its name, its engines, its options' roles, a transfer case).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
-    /// The car's name (`CarDef::label`).
+    /// The car's name (`CarKind::label`).
     pub car: &'static str,
     /// The engine fitted, and its key's hint where the car has more than one (" (E)").
     pub engine: String,
     pub engine_key: String,
     /// The car's options that matter while driving it (`Role::status_word`), in the
-    /// descriptor's order: the word, the choice and a key's hint (the roof's).
+    /// file's order: the word, the choice and a key's hint (the roof's).
     pub options: Vec<(&'static str, String, String)>,
-    /// The 4x4 lever, engaged or not (None: no transfer case).
-    pub transfer: Option<bool>,
+    /// What the line says of the 4x4 lever (None: no transfer case).
+    pub transfer: Option<&'static str>,
     /// The input in use (`input_label`) with the wheel's force feedback (" FFB on").
     pub input: String,
     /// The input aids (None: driving with a wheel, which has none).
@@ -960,7 +963,7 @@ pub struct Status {
     pub touch: bool,
 }
 
-/// The car's part of the status line, from its descriptor: its name, the engine (with
+/// The car's part of the status line, from its file: its name, the engine (with
 /// its key where it has more than one), the options that matter while driving it, the 4x4
 /// lever; `key` gives an action's key hint (" (L)"). The rest is left empty.
 pub fn car_status(
@@ -971,16 +974,15 @@ pub fn car_status(
     use crate::cars::options;
     let options = c
         .kind
-        .def()
-        .options
+        .options()
         .iter()
         .enumerate()
         .filter_map(|(i, o)| {
-            let word = o.role.status_word()?;
+            let word = o.does.status_word()?;
             let choice = options::current(c, i)?;
             let name = options::choices(c, i).into_iter().nth(choice)?.0;
             // (The roof moves on the car's own control.)
-            let k = if o.role == options::Role::Roof {
+            let k = if o.does == options::Role::Roof {
                 key(crate::controls::Function::CarControl)
             } else {
                 String::new()
@@ -998,7 +1000,7 @@ pub fn car_status(
             String::new()
         },
         options,
-        transfer: c.kind.has_transfer().then(|| c.car.transfer_engaged()),
+        transfer: crate::transfer_lever::status_word(c),
         input: String::new(),
         aids: None,
         changed: vec![],
@@ -1063,7 +1065,7 @@ pub fn status_line(s: &Status) -> String {
     }
     // (On the PC the dash's 4X4 lamp shows the lever, `dash`.)
     if let (Some(t), true) = (s.transfer, s.touch) {
-        p.push(format!("4x4 {}", if t { "in" } else { "out" }));
+        p.push(t.to_string());
     }
     p.push(s.input.clone());
     // (On the PC the dash's lamp shows the aids, `dash`.)
@@ -1825,14 +1827,16 @@ mod tests {
             let line = usual(k, false);
             let parts: Vec<&str> = line.split(" | ").collect();
             assert_eq!(parts[0], k.label(), "{line}");
-            assert!(parts[1].starts_with(sim.cars[0].car.params().engine.name), "{line}");
+            assert!(parts[1].starts_with(&sim.cars[0].car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
             assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
-            assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
+            let lever = crate::transfer_lever::status_word(&sim.cars[0]);
+            assert_eq!(k.has_transfer(), lever.is_some());
+            assert!(lever.is_none_or(|w| usual(k, true).contains(&format!("| {w} |"))), "{lever:?}");
             // (on the PC the aids are the dash's lamp)
             assert!(line.ends_with("| keyboard | H help"), "{line}");
-            for o in k.def().options {
-                if let Some(w) = o.role.status_word() {
+            for o in k.options() {
+                if let Some(w) = o.does.status_word() {
                     assert!(line.contains(&format!("| {w} ")), "{w} missing: {line}");
                 }
             }
@@ -1875,9 +1879,9 @@ mod tests {
         // A wheel has no aids: the item is left out.
         let wheel = Status { input: "wheel (G29) FFB on".into(), aids: None, ..base.clone() };
         assert_eq!(status_line(&wheel), "la Scheggia | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
-        let four = Status { transfer: Some(true), ..base.clone() };
+        let four = Status { transfer: Some("4x4 in"), ..base.clone() };
         assert!(!status_line(&four).contains("4x4"), "the dash's lamp shows it");
-        let four = Status { transfer: Some(false), touch: true, ..base.clone() };
+        let four = Status { transfer: Some("4x4 out"), touch: true, ..base.clone() };
         assert!(status_line(&four).contains("| 4x4 out |"));
         let opts = Status {
             options: vec![("tyres", "slick".into(), String::new()), ("roof", "open".into(), " (X)".into())],

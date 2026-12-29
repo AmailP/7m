@@ -325,7 +325,7 @@ fn index(layout: &mut Layout) {
 fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
     let mut v = Layout::road(&t.scene).obstacles;
     for p in &t.scene.world.parked {
-        if let Some(&k) = crate::vehicles::VehicleKind::ALL.get(p.kind as usize) {
+        if let Some(k) = crate::vehicles::VehicleKind::read().nth(p.kind.into()) {
             v.push(crate::vehicles::obstacle(k, p.c, p.yaw));
         }
     }

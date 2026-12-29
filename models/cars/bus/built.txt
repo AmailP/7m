@@ -1,12 +1,12 @@
 blender 5.3.1
-in   3184c2151b4239f56c17ed4928f3fe420a23fc5c28b9d728ba02af6a0555ae68  models/build.sh
-in   e72bafa7d00b28962f9833230dff4371ff96af313473d842e269a55cd5747ba9  models/cars/bus/build/001-build.py
-in   3baf217e0edcf9da4e7d85f3f1fa366a14e7912070e533a66f22d0062e983a8c  models/cars/bus/build/002-people.py
+in   609ed5467348e36ca8ee948f90b6f52751c7a7b7c143a9ff8d6c8486dce53f78  models/build.sh
+in   ba7d6182863bab336e8b70ca503e372a9ea6d72fdebf342da7ecd929766031c2  models/cars/bus/build/001-build.py
+in   ea80d29027c39b04a1bbe916e11763bf7bbee02ed4e0b4b54b4b867bfab30c81  models/cars/bus/build/002-people.py
 in   58d843e25ef4fd5031eec12b4d6c26a9942de0e64f9b9fb1d804705af789738f  models/cars/bus/start.glb
-in   3e65dc4bf8edd2550ab8e600dfd1dfd4c7efe99b09f256fe04ab69a761c02fb9  models/shared/check.py
+in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
-in   73ff0f1a1f70b72a79760da1bc8bea1ae4cec9c179670a6b6894e840421bd68a  models/shared/game.py
+in   d3b45239fd469ab1d4d13370f41a49298367e95b7c9ee58a277ccf0924076ebe  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
 in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  2ae61245e3d4ec627591ca1d8d025b0b4ececf8f20f68afb820e14d369dfa75c  assets/models/cars/bus.glb
+out  86a756ac806c9249d056d19ad32562c1bda30d2926a578f843bc9f009bdfa12f  assets/cars/bus/bus.glb

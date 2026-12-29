@@ -6,13 +6,14 @@
 //! mechanical energy no higher than at the start (plus `E_TOL`). Run with
 //! `cargo test --release -p m7-app impact_ -- --nocapture` to see the numbers.
 
+use crate::contact::CarShape;
 use crate::controls::shaping::RawInput;
 use crate::crash_tests::{crash, show, Barrier};
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
-use m7_physics::nalgebra::{UnitQuaternion, Vector3};
-use m7_physics::{Car, CarParams, Composite};
+use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
+use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
 const G: f64 = 9.80665;
@@ -63,9 +64,121 @@ fn tilt_deg(sim: &Sim) -> f64 {
         .to_degrees()
 }
 
+/// The last second of a run, tick by tick: for the line on a car that is still pushed.
+#[derive(Default)]
+struct Trail(std::collections::VecDeque<Moment>);
+
+struct Moment {
+    at: Vector3<f64>,
+    v: Vector3<f64>,
+    /// The total contact force [N], and the car's faces that take it: piece, face, force [N].
+    force: f64,
+    faces: Vec<(u8, u8, f64)>,
+}
+
+impl Trail {
+    /// Ticks kept (1 s), and those that the push is judged over (0.5 s).
+    const KEPT: usize = (1.0 / DT) as usize;
+    const JUDGED: usize = Self::KEPT / 2;
+
+    fn note(&mut self, sim: &Sim) {
+        if self.0.len() == Self::KEPT {
+            self.0.pop_front();
+        }
+        let car = &sim.cars[0];
+        let faces = car.contacts_debug().iter();
+        self.0.push_back(Moment {
+            at: car.car.chassis_pose().translation.vector,
+            v: car.car.velocity(),
+            force: car.stats.force,
+            faces: faces.map(|c| (c.piece, c.face, c.force.norm())).collect(),
+        });
+    }
+
+    /// What the car is doing at the end.
+    fn say(&self, sim: &Sim) -> String {
+        let (Some(first), Some(last)) = (self.0.front(), self.0.back()) else {
+            return "no tick".into();
+        };
+        let judged = || {
+            self.0
+                .iter()
+                .skip(self.0.len().saturating_sub(Self::JUDGED))
+        };
+        let n = judged().count() as f64;
+        let force = || judged().map(|m| m.force);
+        let low = force().fold(f64::INFINITY, f64::min);
+        let high = force().fold(0.0, f64::max);
+        let free = force().filter(|f| *f == 0.0).count();
+        let over: Vec<bool> = force().map(|f| f > PUSH).collect();
+        let turns = over.windows(2).filter(|w| w[0] != w[1]).count();
+        // Each face: its share of the ticks and its mean force over them.
+        let mut faces = std::collections::BTreeMap::<(u8, u8), (f64, f64)>::new();
+        for (p, f, force) in judged().flat_map(|m| &m.faces) {
+            let sum = faces.entry((*p, *f)).or_default();
+            *sum = (sum.0 + 1.0, sum.1 + force);
+        }
+        let piece = ["body", "fl", "fr", "rl", "rr", "upper body"];
+        let face = ["front", "rear", "right", "left", "top", "bottom"];
+        let faces: Vec<String> = (faces.iter())
+            .map(|(&(p, f), (ticks, sum))| {
+                format!(
+                    "{} {} {:.0} % of the ticks, {:.2} kN",
+                    piece[p as usize],
+                    face[f as usize],
+                    100.0 * ticks / n,
+                    sum / ticks / 1e3
+                )
+            })
+            .collect();
+        let up_down = judged().map(|m| m.at.y);
+        let (y0, y1) = up_down.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| {
+            (a.min(y), b.max(y))
+        });
+        let moved = last.at - first.at;
+        let turn = sim.cars[0].car.chassis_pose().rotation;
+        let (ahead, up, right) = (
+            turn * Vector3::x(),
+            turn * Vector3::y(),
+            turn * Vector3::z(),
+        );
+        let roll = (-right.y).atan2(up.y).to_degrees();
+        let pitch = ahead.y.clamp(-1.0, 1.0).asin().to_degrees();
+        format!(
+            "in its last {:.2} s: from {:.1} to {:.1} km/h, moved x {:+.2} z {:+.2} m | points {:.1} deg, travels {:.1} deg (from +x towards +z) | roll {roll:.1} pitch {pitch:.1} deg | push {:.2} kN; in the last {:.2} s {:.2} to {:.2}, mean {:.2} kN, none in {free} ticks, {turns} times across {:.0} kN | up and down {:.0} mm | {}",
+            self.0.len() as f64 * DT,
+            first.v.norm() * 3.6,
+            last.v.norm() * 3.6,
+            moved.x,
+            moved.z,
+            ahead.z.atan2(ahead.x).to_degrees(),
+            last.v.z.atan2(last.v.x).to_degrees(),
+            last.force / 1e3,
+            n * DT,
+            low / 1e3,
+            high / 1e3,
+            force().sum::<f64>() / n / 1e3,
+            PUSH / 1e3,
+            (y1 - y0) * 1e3,
+            faces.join(", ")
+        )
+    }
+}
+
 /// Run `secs` with inputs `raw(tick)`; stop early `quiet` s after the contact ended (when
 /// it has started) or when the car is at rest.
 fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) -> Run {
+    run_seen(sim, secs, quiet, raw, |_| ())
+}
+
+/// `run`, with `seen` called after every tick.
+fn run_seen(
+    sim: &mut Sim,
+    secs: f64,
+    quiet: f64,
+    raw: impl Fn(usize) -> RawInput,
+    mut seen: impl FnMut(&Sim),
+) -> Run {
     let mut r = Run {
         finite: true,
         ..Default::default()
@@ -78,6 +191,7 @@ fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) ->
     let mut i = 0;
     while i < n {
         sim.tick(&raw(i));
+        seen(sim);
         let v = sim.cars[0].car.velocity();
         r.raw_g = r.raw_g.max((v - v_prev).norm() / DT / G);
         v_prev = v;
@@ -118,6 +232,13 @@ fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) ->
     r
 }
 
+impl Run {
+    /// Whether an obstacle still pushes the car as the run ends, and it is not at rest.
+    fn still_pushed(&self) -> bool {
+        self.first_contact_kmh > 0.0 && self.end_kmh >= 2.0 && self.since_contact <= 0.0
+    }
+}
+
 /// The checks every run must pass.
 fn check(name: &str, r: &Run) {
     eprintln!(
@@ -146,7 +267,7 @@ fn check(name: &str, r: &Run) {
 /// A sim on flat ground at y = 0 with these obstacles; the car in neutral.
 fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
     sim.layout = Layout {
@@ -162,7 +283,19 @@ fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     sim
 }
 
-/// Put the car's chassis origin at `origin` (raised so no part of it is below the
+/// The box round all of an outline's pieces, in the chassis frame [m]: its lowest and its
+/// highest corner.
+fn extent(shape: &CarShape) -> [Vector3<f64>; 2] {
+    let pieces = || shape.pieces.iter().zip(&shape.piece_y);
+    let lo = pieces().map(|(b, y)| Vector3::new(b.0, y.0, b.2));
+    let hi = pieces().map(|(b, y)| Vector3::new(b.1, y.1, b.3));
+    [
+        lo.reduce(|a, b| a.inf(&b)).unwrap(),
+        hi.reduce(|a, b| a.sup(&b)).unwrap(),
+    ]
+}
+
+/// Put the car's chassis origin at `origin` (raised so no part of its outline is below the
 /// ground) with attitude `rot`, world velocity `v` and world angular velocity `w`.
 fn place(
     sim: &mut Sim,
@@ -171,12 +304,13 @@ fn place(
     v: Vector3<f64>,
     w: Vector3<f64>,
 ) {
+    let [lo, hi] = extent(sim.cars[0].outline());
     let low = (0..8)
         .map(|c| {
             (rot * Vector3::new(
-                if c & 1 != 0 { 1.72 } else { -1.43 },
-                if c & 2 != 0 { 1.05 } else { 0.0 },
-                if c & 4 != 0 { 0.8 } else { -0.8 },
+                if c & 1 != 0 { hi.x } else { lo.x },
+                if c & 2 != 0 { hi.y } else { lo.y },
+                if c & 4 != 0 { hi.z } else { lo.z },
             ))
             .y
         })
@@ -249,7 +383,7 @@ fn none(_: usize) -> RawInput {
 /// of the road's direction, where a guard rail stands 5 m from its middle over falling ground.
 fn beside_the_rail(road: &RoadScene, kmh: f64, angle: f64) -> Sim {
     let mut sim = Sim::on(road);
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
@@ -306,7 +440,7 @@ fn recorded(i: usize, k: f64) -> RawInput {
 /// The roadster in 4th gear on the middle line, 12 m before the first of the made-up road's two bends.
 fn before_the_bends(road: &RoadScene, kmh: f64) -> Sim {
     let mut sim = Sim::on(road);
-    let mut p = CarParams::scheggia();
+    let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
@@ -334,6 +468,201 @@ fn impact_out_of_a_bend_past_a_walls_end() {
         // (at the structures' plateaus)
         assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
     }
+}
+
+/// Every car into the end of a wall, a barrier and a rail, from its outermost wheel to its middle, and
+/// glancing along a wall and a rail to where they end: a corner that is crushed away lets the car on, but its
+/// body gets no deeper into what stood in front of it than it is crushed. (It did not before a corner had an end either: this
+/// guards that.)
+#[test]
+fn impact_walls_ends_for_every_car() {
+    use crate::cars::CarKind;
+    let mut worst = (0.0f64, String::new());
+    for kind in CarKind::ALL {
+        let mut its = (0.0f64, String::new());
+        for (what, ob) in [("wall", wall as fn(_, _) -> _), ("barrier", concrete as fn(_, _) -> _), ("rail", rail as fn(_, _) -> _)] {
+            for kmh in [50.0, 100.0, 150.0] {
+                for (over, deg) in [(0.05, 0.0f64), (0.15, 0.0), (0.25, 0.0), (0.4, 0.0), (0.8, 0.0), (0.2, 12.0), (0.2, -12.0)] {
+                    let mut sim = flat_sim(vec![ob([0.0, 0.0], [40.0, 0.0])]);
+                    sim.set_car(0, kind);
+                    // (Out of gear, as `flat_sim` has la Scheggia: first gear would have the engine far over
+                    // its limiter at these speeds, and it would drive the car on into the wall.)
+                    let mut p = kind.params();
+                    p.start_gear = 0;
+                    sim.cars[0].car = Car::new(p);
+                    sim.cars[0].car.set_terrain(sim.terrain.clone());
+                    let [_, hi] = extent(sim.cars[0].outline());
+                    // (`over`: how much of the car's width meets the end, 6 m on.)
+                    let yaw = yaw_q(deg.to_radians());
+                    let ahead = yaw * Vector3::x();
+                    let r = match ob([0.0; 2], [1.0; 2]).shape { Shape::Segment { r, .. } => r, _ => 0.0 };
+                    let at = Vector3::new(0.0, 0.0, over - r - hi.z) - ahead * (6.0 + hi.x);
+                    place(&mut sim, at, yaw, ahead * (kmh / 3.6), Vector3::zeros());
+                    let name = format!("{kind:?} at {kmh} km/h, {deg} deg, {over} m over a {what}'s end");
+                    let mut inside = 0.0f64;
+                    let r = run_seen(&mut sim, 2.0, 1.0, none, |sim| inside = inside.max(in_the_body(sim)));
+                    check(&name, &r);
+                    if inside > its.0 {
+                        its = (inside, name);
+                    }
+                }
+            }
+        }
+        eprintln!("deepest in its body, past its crush: {:.3} m, {}", its.0, its.1);
+        if its.0 > worst.0 {
+            worst = its;
+        }
+    }
+    assert!(worst.0 < 0.1, "{:.3} m: {}", worst.0, worst.1);
+}
+
+/// How deep a line obstacle's middle line is in the car's body, less what the body is crushed on each side and the most
+/// that a rail has given anywhere [m]. (A rail met end-on is pushed back along itself, all of it that the car comes
+/// to: its give at one place does not say so. For a rail the figure is so much the kinder. How far the body is
+/// crushed is not judged here, and the cabin's height is not looked at.)
+fn in_the_body(sim: &Sim) -> f64 {
+    let car = &sim.cars[0];
+    let (pose, shape) = (car.car.chassis_pose(), car.outline());
+    let (b, y, c) = (shape.pieces[0], shape.piece_y[0], &car.contact_state.crush[0]);
+    let mut deep = 0.0f64;
+    for o in &sim.layout.obstacles {
+        let Shape::Segment { a, b: e, y: oy, .. } = o.shape else { continue };
+        for k in 0..=400 {
+            let t = k as f64 / 400.0;
+            let p = Point3::new(a[0] + t * (e[0] - a[0]), 0.5 * (oy[0].max(0.0) + oy[1].min(1.0)), a[1] + t * (e[1] - a[1]));
+            let l = pose.inverse_transform_point(&p);
+            let far = [b.1 - c[0] - l.x, l.x - b.0 - c[1], b.3 - c[2] - l.z, l.z - b.2 - c[3], y.1 - c[4] - l.y, l.y - y.0 - c[5]];
+            deep = deep.max(far.into_iter().fold(f64::INFINITY, f64::min));
+        }
+    }
+    deep - crate::contact::max_rail_deflection(&sim.changes)
+}
+
+/// A car let go leaning against a barrier or a rail, or on her roof above it: her body's two boxes
+/// (`contact::Cut`) take her in turn and together, and she comes to rest without shaking. (With one
+/// box la Scheggia left the rail and came back 1129 times at 60 degrees; now 68 changes. Both
+/// limits are bands round what was measured: at most 83 changes and 0.34 m/s or rad/s. Not at 90
+/// degrees: there the tyres, on their sides on the ground, throw her up again with up to 2.6 kJ
+/// more than she fell with, no body contact there, and with one box as well.)
+#[test]
+fn impact_a_leaning_car_comes_to_rest() {
+    use crate::cars::CarKind;
+    for kind in [CarKind::Scheggia, CarKind::Paciosa] {
+        for (what, ob) in [
+            ("barrier", concrete([-60.0, 0.0], [60.0, 0.0])),
+            ("rail", rail([-60.0, 0.0], [60.0, 0.0])),
+        ] {
+            for deg in [60.0f64, 180.0] {
+                let mut sim = flat_sim(vec![ob]);
+                sim.set_car(0, kind);
+                let shape = sim.cars[0].outline();
+                assert!(shape.cut.is_some(), "{kind:?}");
+                let roll = roll_q(deg.to_radians());
+                let [lo, hi] = extent(shape);
+                let out = |y: f64, z: f64| (roll * Vector3::new(0.0, y, z)).z;
+                let side = [lo.y, hi.y]
+                    .into_iter()
+                    .flat_map(|y| [out(y, shape.pieces[0].2), out(y, shape.pieces[0].3)])
+                    .fold(f64::MIN, f64::max);
+                // (At 2 m/s from 0.45 m off its middle line, or dropped on it.)
+                let (at, v) = match deg == 180.0 {
+                    true => (Vector3::new(0.0, 2.4, 0.0), 0.0),
+                    false => (Vector3::new(0.0, 0.05, -side - 0.45), 2.0),
+                };
+                let still = Vector3::zeros();
+                place(&mut sim, at, roll, Vector3::new(0.0, 0.0, v), still);
+                let e0 = sim.cars[0].car.energy();
+                let (mut gain, mut changes, mut touched, mut late) = (0.0f64, 0, false, 0.0f64);
+                for i in 0..5000 {
+                    sim.tick(&RawInput::default());
+                    let s = &sim.cars[0];
+                    gain = gain.max(s.car.energy() - e0);
+                    let body = |c: &&crate::contact::ContactForce| {
+                        crate::contact::structure(c.piece as usize) == 0 && c.force != still
+                    };
+                    let now = s.contacts.iter().any(|c| body(&c));
+                    changes += u32::from(now != touched);
+                    touched = now;
+                    if i >= 4000 {
+                        let turn = s.car.angular_velocity().norm();
+                        late = late.max(s.car.velocity().norm()).max(turn);
+                    }
+                }
+                let name = format!("{kind:?} on a {what} at {deg} deg");
+                eprintln!("{name}: {changes} changes, {late:.2} at the end, +{gain:.0} J");
+                assert_eq!(sim.cars[0].faults, 0, "{name}");
+                assert!(gain <= E_TOL, "{name}: +{gain:.0} J");
+                assert!(changes < 120 && late < 0.6, "{name}: {changes}, {late:.2}");
+            }
+        }
+    }
+}
+
+// ---- Every car ---------------------------------------------------------------------------
+
+/// Every car of the game into what stands beside a road: a guard rail at 25 degrees, the end of a
+/// wall with one front corner, a pole and a wall square on, at 50 and 90 km/h. What `check` asks
+/// holds for each, no wall or pole pushes a car that moves on, and no rail speeds one up. All that
+/// fail are named, each by what it fails first.
+#[test]
+fn impact_every_car_into_rail_wall_and_pole() {
+    /// The most a car may gain along the rail after the hit [km/h] (a band: 0.2 at most was measured).
+    const GAINED: f64 = 1.0;
+    let (s, c) = 25f64.to_radians().sin_cos();
+    let pole = Obstacle { shape: Shape::Circle { c: [8.0, 0.0], r: 0.15 }, kind: ObstacleKind::Pole };
+    let hits = [
+        ("rail at 25 deg", rail([8.0 - 20.0 * c, -20.0 * s], [8.0 + 80.0 * c, 80.0 * s])),
+        ("a wall's end", wall([8.0, 0.65], [40.0, 0.65])),
+        ("pole", pole),
+        ("wall square on", wall([8.0, -6.0], [8.0, 6.0])),
+    ];
+    let mut wrong = Vec::new();
+    for kind in crate::cars::CarKind::all() {
+        for (what, ob) in hits {
+            for kmh in [50.0, 90.0] {
+                let mut sim = flat_sim(vec![ob]);
+                sim.set_car(0, kind);
+                // (Out of gear, as `flat_sim` has la Scheggia: at these speeds first gear would have the
+                // engine far over its limiter, and it would drive on into the wall.)
+                let mut p = kind.params();
+                p.start_gear = 0;
+                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car.set_terrain(sim.terrain.clone());
+                sim.teleport(0, [0.0, 0.0], 0.0);
+                run(&mut sim, 0.5, 0.5, none);
+                let pose = sim.cars[0].car.chassis_pose();
+                let still = Vector3::zeros();
+                place(&mut sim, pose.translation.vector, pose.rotation, Vector3::new(kmh / 3.6, 0.0, 0.0), still);
+                sim.cars[0].stats = Default::default();
+                let name = format!("{kind:?}, {what} at {kmh} km/h");
+                // How much faster she is than she was at her slowest since the hit: thrown back, or pushed on.
+                let (mut slowest, mut gained) = (f64::INFINITY, 0.0f64);
+                let r = run_seen(&mut sim, 4.0, 1.0, none, |sim| {
+                    let v = sim.cars[0].car.velocity().norm() * 3.6;
+                    if sim.cars[0].stats.active > 0 || slowest.is_finite() {
+                        slowest = slowest.min(v);
+                        gained = gained.max(v - slowest);
+                    }
+                });
+                eprintln!("{name}: {gained:.1} km/h gained since the slowest");
+                let held = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    check(&name, &r);
+                    assert!(r.first_contact_kmh > 0.8 * kmh, "{name}: met at {:.1} km/h", r.first_contact_kmh);
+                    // (Along a rail, with nobody at the wheel, she may be sliding on it still: that
+                    // slows her. Nothing speeds her up there.)
+                    if ob.kind == ObstacleKind::Rail {
+                        assert!(gained < GAINED, "{name}: {gained:.1} km/h gained along the rail");
+                    } else {
+                        assert!(r.end_kmh < 2.0 || r.since_contact > 0.2, "{name}: pushed {:.2} s before the end, at {:.1} km/h", r.since_contact, r.end_kmh);
+                    }
+                }));
+                if let Err(e) = held {
+                    wrong.push(e.downcast_ref::<String>().cloned().unwrap_or(name));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 // ---- The same kind of hit on flat ground ---------------------------------------------
@@ -401,6 +730,10 @@ fn impact_dropped_rolled_wedged_and_rail_end() {
         Vector3<f64>,
         Vector3<f64>,
     );
+    let [lo, hi] = extent(crate::cars::CarKind::Scheggia.shape());
+    // Across the rail its tail is on the concrete wall's side: 0.1 m clear of the wall's near
+    // face, so that it comes down on the rail alone.
+    let across = (1.4 + 0.12) - 0.1 + lo.x;
     let cases: Vec<Case> = vec![
         // Dropped flat from 1 m with the rail under its centre line / across it.
         (
@@ -412,15 +745,15 @@ fn impact_dropped_rolled_wedged_and_rail_end() {
         ),
         (
             "dropped across the rail",
-            Vector3::new(-20.0, 1.0, 0.0),
+            Vector3::new(-20.0, 1.0, across),
             yaw_q(1.5708),
             Vector3::zeros(),
             Vector3::zeros(),
         ),
-        // Upside down from 1.5 m across the rail.
+        // Upside down across the rail, its top 1.5 m up.
         (
             "dropped on its roof across the rail",
-            Vector3::new(-30.0, 1.5 + 1.05, 0.0),
+            Vector3::new(-30.0, 1.5 + hi.y, across),
             yaw_q(1.5708) * roll_q(3.1416),
             Vector3::zeros(),
             Vector3::zeros(),
@@ -584,7 +917,7 @@ fn impact_fuzz_random_high_energy() {
         .map_or(4, |n| n.get())
         .min(16);
     let t0 = std::time::Instant::now();
-    let results: Vec<(usize, String, Run)> = std::thread::scope(|sc| {
+    let results: Vec<(usize, String, Run, String)> = std::thread::scope(|sc| {
         let chunks: Vec<_> = cases.chunks(cases.len().div_ceil(threads)).collect();
         let handles: Vec<_> = chunks
             .into_iter()
@@ -594,8 +927,13 @@ fn impact_fuzz_random_high_energy() {
                     let mut sim = flat_sim(fuzz_obstacles());
                     for (k, u) in chunk {
                         let name = fuzz_setup(&mut sim, *k, u);
-                        let r = run(&mut sim, 4.0, 0.3, none);
-                        out.push((*k, name, r));
+                        let mut trail = Trail::default();
+                        let r = run_seen(&mut sim, 4.0, 0.3, none, |sim| trail.note(sim));
+                        let said = match r.still_pushed() {
+                            true => trail.say(&sim),
+                            false => String::new(),
+                        };
+                        out.push((*k, name, r, said));
                     }
                     out
                 })
@@ -609,7 +947,8 @@ fn impact_fuzz_random_high_energy() {
     let wall_s = t0.elapsed().as_secs_f64();
     let (mut worst_f, mut worst_g, mut worst_e, mut touched, mut rest_or_left) =
         ((0.0f64, 0), (0.0f64, 0), (f64::NEG_INFINITY, 0), 0, 0);
-    for (k, name, r) in &results {
+    let mut pushed = Vec::new();
+    for (k, name, r, said) in &results {
         assert!(r.finite && r.nan_resets == 0, "{name}: non-finite state");
         assert_eq!(r.faults, 0, "{name}: physics fault: {r:?}");
         assert!(
@@ -631,12 +970,12 @@ fn impact_fuzz_random_high_energy() {
             touched += 1;
             // At the end (4 s at most): no longer pushed by the obstacle (left it, or
             // rests or slides along it), or at rest.
-            assert!(
-                r.end_kmh < 2.0 || r.since_contact > 0.0,
-                "{name}: still pushed at {:.1} km/h",
-                r.end_kmh
-            );
-            rest_or_left += 1;
+            if r.still_pushed() {
+                let kmh = r.end_kmh;
+                pushed.push(format!("{name}: still pushed at {kmh:.1} km/h\n    {said}"));
+            } else {
+                rest_or_left += 1;
+            }
         }
         if r.peak_force > worst_f.0 {
             worst_f = (r.peak_force, *k);
@@ -648,6 +987,12 @@ fn impact_fuzz_random_high_energy() {
             worst_e = (r.energy_gain, *k);
         }
     }
+    assert!(
+        pushed.is_empty(),
+        "{} cases:\n{}",
+        pushed.len(),
+        pushed.join("\n")
+    );
     let name = |k: usize| {
         results
             .iter()

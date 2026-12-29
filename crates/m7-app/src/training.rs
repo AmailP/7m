@@ -1448,7 +1448,7 @@ mod tests {
     use crate::sim::{Sim, DT};
     use m7_physics::nalgebra::Point3;
 
-    const CARS: [(&str, CarKind, bool); 7] = [
+    const CARS: [(&str, CarKind, bool); 9] = [
         ("scheggia", CarKind::Scheggia, false),
         ("il Camoscio, lever out", CarKind::Camoscio, false),
         ("il Camoscio, lever in", CarKind::Camoscio, true),
@@ -1456,6 +1456,8 @@ mod tests {
         ("la Peperina", CarKind::Peperina, false),
         ("paciosa", CarKind::Paciosa, false),
         ("bus", CarKind::Bus, false),
+        ("la Gipippa, lever out", CarKind::Gipippa, false),
+        ("la Gipippa, lever in", CarKind::Gipippa, true),
     ];
 
     fn sim_for(kind: CarKind, lever: bool) -> Sim {

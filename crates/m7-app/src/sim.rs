@@ -361,7 +361,8 @@ impl Sim {
         if kind == sc.kind {
             return false;
         }
-        // (A car that keeps parts from one choice to the next comes with them.)
+        // (A car comes with who changes its gears, and with the parts it keeps.)
+        sc.shift_assist = crate::cars::options::assist_of(kind, sc);
         let mut p = crate::cars::options::kept_params(kind, sc);
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = sc.shift_assist;
@@ -971,7 +972,7 @@ impl Sim {
             msg += &format!("\n    at {:.3} {:.3} {:.3} force {:.1} {:.1} {:.1} kN depth {:.3} crush {:.3} deflection {:.3}", c.point.x, c.point.y, c.point.z, c.force.x / 1e3, c.force.y / 1e3, c.force.z / 1e3, c.depth, c.crush, c.deflection);
         }
         msg += &format!(
-            "\n  crush per piece (front, rear, right, left, top, bottom) {:?}",
+            "\n  crush (front, rear, right, left, top, bottom) of the body, the wheel corners fl fr rl rr, the body above its cut {:?}",
             sc.contact_state.crush
         );
         eprintln!("{msg}");
@@ -1002,9 +1003,7 @@ impl Sim {
         for &i in &live {
             let sc = &mut self.cars[i];
             controls.push(sc.shape_input(raw, self.aids));
-            // (The outline for the parameters fitted: the cup hatchback's follows its tyres.)
-            let shape = (sc.kind.def().shape)(sc.car.params());
-            let kin = CarKin::with_shape(&sc.car, shape);
+            let kin = CarKin::with_shape(&sc.car, sc.outline());
             resolve(
                 &kin,
                 &self.layout,
@@ -1444,8 +1443,8 @@ mod tests {
             past_fold: 0.0,
         };
         // The car's frame: x forward from the nose (the outline's foremost face), z across.
-        let shape = (kind.def().shape)(sim.cars[0].car.params());
-        let nose = shape.pieces.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+        let shape = sim.cars[0].outline();
+        let nose = shape.nose();
         let half_w = shape
             .pieces
             .iter()
@@ -1621,8 +1620,9 @@ mod tests {
     /// So is one held between two cars nose to nose, which touch it at every tick.
     #[test]
     fn a_cone_held_by_cars_is_written() {
-        let d = 1.8;
         let mut sim = Sim::new();
+        // (Each nose 8 cm short of the spot: inside the cone's base.)
+        let d = sim.cars[0].outline().nose() + 0.08;
         let p = sim.layout.cones[0];
         let second = SimCar::new(sim.cars[0].kind, sim.terrain.clone(), Settings::fixture());
         sim.cars.push(second);
@@ -1718,7 +1718,7 @@ mod tests {
     /// normal presses the cone down by sin 18.8 deg = 0.32 of the push, friction up the
     /// flank, 0.28, almost cancels it: `cones` module doc) and a cone tipping over about its
     /// rim raises no point of it; 0.2 m is also about the front lower edges' height
-    /// (`contact::CAR_PIECES`), so a cone under it has not flown over the bumper.
+    /// (`contact::CarShape`), so a cone under it has not flown over the bumper.
     #[test]
     fn a_square_hit_does_not_lift_the_cone() {
         for kind in [CarKind::Scheggia, CarKind::Piera] {
@@ -1739,7 +1739,7 @@ mod tests {
         let sim = Sim::new();
         let kin = crate::contact::CarKin::of(&sim.cars[0].car);
         let p = sim.cars[0].car.chassis_pose().translation.vector;
-        let ahead = kin.to_world(1.85, 0.0, 0.0); // 0.13 m in front of the nose
+        let ahead = kin.to_world(kin.shape.nose() + 0.13, 0.0, 0.0);
         for (what, at) in [
             ("touching", [ahead.x, ahead.z]),
             ("beside, apart", [p.x + 2.0, p.z + 1.6]),

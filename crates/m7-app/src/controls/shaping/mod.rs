@@ -27,13 +27,13 @@ use super::settings::Settings;
 use super::CarSide;
 use m7_physics::Controls;
 
-/// The lock the limits are calibrated on [deg] (`Hands::new`) for the tests in here, which
-/// name no car: the roadster's, as computed on macOS, Apple silicon. The game computes it
-/// (`cars::keys_base_lock_deg`, whose test holds the two together).
-#[cfg(test)]
-pub const TEST_BASE_LOCK_DEG: f64 = 24.70004945873819;
+/// The road wheels' angle at full lock [deg] on which the keys' limits and rates and the stick's
+/// flick are calibrated, for every car (`Hands::new`). It is la Scheggia's, 24.7 deg, with the
+/// last digits the physics gives it on macOS, Apple silicon, where the controls' parity record was
+/// made; a test of the cars holds the two together (`cars::tests`).
+pub const BASE_LOCK_DEG: f64 = 24.70004945873819;
 /// The roadster's steering wheel, lock to lock [deg], for the same tests (the car's own
-/// figure is its descriptor's, `cars::CarDef::wheel_turn`).
+/// figure is its file's, `CarKind::wheel_turn_deg`).
 #[cfg(test)]
 pub const TEST_WHEEL_TURN_DEG: f64 = 612.0;
 
@@ -226,7 +226,7 @@ mod tests {
     impl Default for Rig {
         fn default() -> Self {
             Rig {
-                hands: Hands::new(TEST_BASE_LOCK_DEG, Settings::fixture()),
+                hands: Hands::new(BASE_LOCK_DEG, Settings::fixture()),
                 aids: Aids::default(),
                 car: CarSide {
                     wheel_turn_deg: TEST_WHEEL_TURN_DEG,
@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn limits_are_road_wheel_angles_and_servo_slows_with_speed() {
         // The default rack's lock, the one the limits were calibrated on.
-        let lock = TEST_BASE_LOCK_DEG;
+        let lock = BASE_LOCK_DEG;
         // A long rack (the drift setup: 90 mm, 48 deg): full lock when parking, the same
         // road-wheel angles as the default from 50 km/h, keyboard and stick.
         let long = 48.2;
@@ -344,7 +344,7 @@ mod tests {
     /// its figures came from. (The game's own two may part.)
     #[test]
     fn the_flick_starts_from_the_keys_rates() {
-        let base = TEST_BASE_LOCK_DEG;
+        let base = BASE_LOCK_DEG;
         let set = Settings::fixture();
         let k = &set.controller.flick;
         for lock in [3.0, 20.0, 24.7, base, 33.0, 48.2] {
@@ -385,7 +385,7 @@ mod tests {
     /// (throttle, brake, handbrake) after 20 ms of `raw` on `settings`.
     fn after_20_ms(settings: Settings, raw: &RawInput) -> [f64; 3] {
         let mut s = Rig {
-            hands: Hands::new(TEST_BASE_LOCK_DEG, settings),
+            hands: Hands::new(BASE_LOCK_DEG, settings),
             ..Default::default()
         };
         let mut c = Controls::default();
@@ -444,7 +444,7 @@ mod tests {
     fn legacy_key(s: &mut Rig, raw: &RawInput, speed: f64, dt: f64) {
         let v = speed.abs();
         let lock = s.car.full_lock_deg.max(5.0);
-        let base = TEST_BASE_LOCK_DEG;
+        let base = BASE_LOCK_DEG;
         let keys = &Settings::fixture().keys;
         let limit = key_steer_limit(v, lock, base, keys);
         let scale = limit / key_steer_limit(v, base, base, keys);

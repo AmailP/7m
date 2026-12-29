@@ -62,10 +62,7 @@ fn drive(t: &Arc<SceneTerrain>, kind: CarKind, ri: usize, s0: f64) -> Felt {
         let rel = [tp[0] - cg.x, tp[1] - cg.z];
         let alpha = (rel[0] * -fh[1] + rel[1] * fh[0]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
         let delta = (2.0 * sim.cars[0].car.params().wheelbase * alpha.sin() / look).atan();
-        let full = match sim.cars[0].kind.def().autodrive_full_lock {
-            Some(f) => f(sim.cars[0].car.params()),
-            None => sim.cars[0].car.info().full_lock_deg.abs().to_radians(),
-        };
+        let full = sim.cars[0].kind.autodrive_full_lock(&sim.cars[0].car);
         let e = KMH / 3.6 - v;
         let raw = RawInput {
             steer: (delta / full).clamp(-1.0, 1.0),

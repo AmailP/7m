@@ -6,6 +6,7 @@ use crate::cars::CarKind;
 use crate::figure_contract::is_mark;
 use crate::model_extras::is_rod;
 use crate::vehicles::{VehicleKind, ROLE_COLOURS};
+use m7_physics::params::Suspension;
 
 /// The wheels, in the physics' order.
 pub const WHEELS: [&str; 4] = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"];
@@ -22,6 +23,8 @@ pub const MATT_SUFFIX: &str = "_matt";
 pub struct Contract {
     /// The one root's name: the kind's or the car's.
     pub root: &'static str,
+    /// Its root may have another name: a car's file that lies in a folder of another name.
+    pub any_root: bool,
     /// The parts it must have.
     pub parts: Vec<&'static str>,
     /// Those it may have beside them.
@@ -44,11 +47,12 @@ impl Contract {
 }
 
 /// What is fixed on the body and bends or breaks off before the body touches anything, and
-/// what a trim adds on its surface (`trim_`): a node of its own for each, on every model,
-/// driven and parked. Drawn with the body. What gives way is no part of the body's size; a
-/// trim's parts do not give way and are measured with it (`trim`). A name that ends in `_` takes a word after it that says which (`mirror_l`,
-/// `wiper_rear`); any of them may come again (`rack_bar_2`).
-pub const ATTACHMENTS: [(&str, &str); 7] = [
+/// what lies on its surface (a number plate, what a trim adds): a node of its own for each, on
+/// every model, driven and parked. Drawn with the body. What gives way is no part of the body's
+/// size; what lies on the surface is measured with it (`measured`). A name that ends in `_`
+/// takes a word after it that says which (`mirror_l`, `wiper_rear`); any of them may come again
+/// (`rack_bar_2`).
+pub const ATTACHMENTS: [(&str, &str); 9] = [
     ("mirror_", "a door mirror and its stalk"),
     ("wiper_", "a wiper, its arm and its blade"),
     ("aerial", "the radio's aerial"),
@@ -62,6 +66,8 @@ pub const ATTACHMENTS: [(&str, &str); 7] = [
         "trim_",
         "what a trim adds on the body: added lamps, a stripe, a strip along the side",
     ),
+    ("plate_", "a number plate"),
+    ("mudflap_", "a mudflap behind a wheel"),
 ];
 
 /// Whether this is a word that ends a name and says which: small letters, digits and `_`, a
@@ -86,9 +92,9 @@ fn is_place(name: &str) -> bool {
     is_mark(name) || is_rod(name) || crate::lamp_file::light(name).is_some()
 }
 
-/// Whether an attachment is a trim's part, by its name: measured with the body.
-pub fn trim(name: &str) -> bool {
-    name.starts_with("trim_") && attachment(name)
+/// Whether an attachment lies on the body's surface, by its name: it is measured with the body.
+pub fn measured(name: &str) -> bool {
+    (name.starts_with("trim_") || name.starts_with("plate_")) && attachment(name)
 }
 
 /// A name without the `_2`, `_3`, ... of a repeat. (Up to `_99`: longer numbers are shares
@@ -139,10 +145,11 @@ fn stands_still(name: &str) -> bool {
     matches!(name, "body" | "glass") || name.starts_with("cabin")
 }
 
-/// A parked vehicle's file.
+/// A parked vehicle's file. (`any_root`: the caller says, `models::parked_from`.)
 pub fn parked(kind: VehicleKind) -> Contract {
     Contract {
         root: kind.name(),
+        any_root: false,
         parts: parked_parts(),
         may: Vec::new(),
         repeats: Vec::new(),
@@ -160,7 +167,7 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     let own = parked(kind);
     let cars: Vec<CarKind> = match kind.car() {
         Some(car) => vec![car],
-        None => CarKind::ALL.to_vec(),
+        None => CarKind::all().collect(),
     };
     let mut all = Contract {
         may: Vec::new(),
@@ -182,9 +189,27 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     (more || cars_root.is_some()).then_some(all)
 }
 
+/// The parts a car's file can ask of its model (`cars::game::Model::needs`), each moved or lit by
+/// the code.
+pub const PARTS: [&str; 12] = [
+    "steering_wheel",
+    "needle_speed",
+    "needle_revs",
+    "gear_lever",
+    "transfer_lever",
+    "wing_fl",
+    "wing_fr",
+    "shift_lamp_1",
+    "shift_lamp_2",
+    "shift_lamp_3",
+    "shift_lamp_4",
+    "shift_lamp_5",
+];
+
 /// A driven car's file: the parts every car has, and each car's own.
 ///
-/// It needs what every car has and what code moves or shows and hides in this one. A cabin
+/// It needs what every car has, what its file asks (`cars::game::Model`) and what its physics and
+/// its options have code move or show and hide. A cabin
 /// that only stands there (`cabin`, and the dull `cabin_trim` of any cabin) may be there or
 /// not, on every car, and so may the markers of the figures in its seats
 /// (`figure_contract::mark`), which have no faces: that a car's own file has the driver's seat
@@ -193,37 +218,18 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
 pub fn driven(kind: CarKind) -> Contract {
     let mut parts = parked_parts();
     parts.push("camera_forward");
-    parts.extend(match kind {
-        CarKind::Scheggia => &["wing_fl", "wing_fr"][..],
-        CarKind::Camoscio => &["steering_wheel", "axle_rear"],
-        CarKind::Piera => &[
-            "steering_wheel",
-            "needle_speed",
-            "gear_lever",
-            "roof_fabric",
-            "roof_lining",
-            "cabin_closed",
-            "cabin_open",
-        ],
-        CarKind::Peperina => &[
-            "steering_wheel",
-            "needle_revs",
-            "gear_lever",
-            "shift_lamp_1",
-            "shift_lamp_2",
-            "shift_lamp_3",
-            "shift_lamp_4",
-            "shift_lamp_5",
-        ],
-        CarKind::Paciosa => &[
-            "steering_wheel",
-            "needle_speed",
-            "needle_revs",
-            "gear_lever",
-            "axle_rear",
-        ],
-        CarKind::Bus => &["steering_wheel", "needle_speed", "gear_lever"],
-    });
+    parts.extend(kind.game().model.needs.iter().map(String::as_str));
+    // (A rigid axle's housing is seen, and moves with its wheels.)
+    if matches!(kind.file().physics.front.suspension, Suspension::SteeredLeafAxle(_)) {
+        parts.push("axle_front");
+    }
+    if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_)) {
+        parts.push("axle_rear");
+    }
+    let roof = crate::cars::options::find(kind, crate::cars::options::Role::Roof).is_some();
+    if roof {
+        parts.extend(["roof_fabric", "roof_lining", "cabin_closed", "cabin_open"]);
+    }
     // The cabins; moving parts that not every car has (`model_car` turns them by what their
     // nodes say, `model_extras`); and the view looking back, where the game carries the
     // driver's eye itself.
@@ -236,12 +242,17 @@ pub fn driven(kind: CarKind) -> Contract {
         "gear_lever",
         "camera_back",
     ];
-    if kind == CarKind::Piera {
+    // (Its front wings turn with the wheels, its rear ones stand still on the body.)
+    if parts.contains(&"wing_fl") {
+        may.extend(["wing_rl", "wing_rr"]);
+    }
+    if roof {
         may.extend(["cabin_closed_trim", "cabin_open_trim"]);
     }
     let all = parts.iter().chain(&may).copied();
     Contract {
         root: kind.key(),
+        any_root: true,
         repeats: all.filter(|n| stands_still(n)).collect(),
         parts,
         may,
@@ -281,6 +292,7 @@ fn share(digits: &str) -> Option<f32> {
 
 /// The name of a share of the paint: the fewest digits (at least three) whose share `fits`.
 /// None: none does.
+#[cfg(test)]
 pub fn paint_name(near: f32, fits: impl Fn(f32) -> bool) -> Option<String> {
     if fits(1.0) {
         return Some(PAINT.into());
@@ -468,9 +480,12 @@ mod tests {
             "trim_fogs",
             "trim_pinstripe",
             "trim_side_strip_2",
+            "plate_front",
+            "mudflap_rl",
         ] {
             assert!(attachment(name), "{name}");
-            assert_eq!(trim(name), name.starts_with("trim_"), "{name}");
+            let lies_on = name.starts_with("trim_") || name.starts_with("plate_");
+            assert_eq!(measured(name), lies_on, "{name}");
             assert!(paciosa.knows(name) && parked.knows(name), "{name}");
         }
         for name in [
@@ -512,12 +527,16 @@ mod tests {
         }
     }
 
-    /// The table of kinds and cars is the one the driven cars' bodies say.
+    /// The cars that the parked kinds are when driven: the kind of the same folder, and the van the
+    /// bus, as its file says.
     #[test]
     fn a_kind_is_the_car_drawn_from_it() {
         for kind in VehicleKind::ALL {
-            let drawn = |c: &CarKind| c.prop().is_some_and(|(k, _)| k == kind);
-            assert_eq!(kind.car(), CarKind::ALL.into_iter().find(drawn), "{kind:?}");
+            let want = match kind {
+                VehicleKind::Berta => Some(CarKind::Bus),
+                _ => CarKind::parse(kind.name()),
+            };
+            assert_eq!(kind.car(), want, "{kind:?}");
         }
     }
 

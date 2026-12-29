@@ -13,4 +13,4 @@ Build il Camoscio, the hatchback 4x4, first: the driver's eye comes from its fin
 blender -b --python-exit-code 1 target/models/codamozza/codamozza.blend --python models/cars/codamozza/build/002-parked-export.py -- OUT.glb
 ```
 
-`002` writes that file, and `models/build.sh codamozza` puts it in `assets/models/parked/codamozza.glb`. The step goes when the game finds this car's whole file.
+`002` writes that file, and `models/build.sh codamozza` puts it in `assets/cars/codamozza/codamozza.glb`. The step goes when the game finds this car's whole file.

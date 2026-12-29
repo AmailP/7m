@@ -7,9 +7,8 @@
 #![allow(dead_code)]
 
 use super::{sideslip_deg, DT};
-use m7_physics::engine::EngineParams;
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{Car, CarFile, CarParams, Controls};
 use std::collections::VecDeque;
 
 /// Hand-wheel lock each side [deg] (612° lock to lock).
@@ -85,7 +84,10 @@ pub fn power_cases() -> Vec<Case> {
 pub fn params_for(base: &CarParams, c: &Case) -> CarParams {
     let mut p = base.clone();
     if c.eng == Eng::L16 {
-        p.engine = EngineParams::i4_1600();
+        // (An example's car, or la Scheggia, whom the tests drive.)
+        let key = std::env::var("CAR").unwrap_or("scheggia".into());
+        let of = CarFile::of_the_repository(&key);
+        p.engine = of.engine("1.6").unwrap_or_else(|| panic!("{key} has no engine \"1.6\"")).clone();
     }
     p.start_gear = c.gear;
     p

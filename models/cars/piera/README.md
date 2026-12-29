@@ -17,4 +17,4 @@ blender -b --python-exit-code 1 $T/piera.blend --python $K/build/004-export.py -
 blender -b --python-exit-code 1 $T/piera.blend --python $K/build/005-game-export.py -- OUT.glb
 ```
 
-`build/006-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh piera` runs it before the game's file is written.
+`build/006-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh piera` runs it before the game's file is written. It also gives the mirror and the rear number plate nodes of their own, which touch nothing; the front bumper's blade is of the body.

@@ -2,7 +2,8 @@
 # Build the cars, trees and landmarks from their sources with Blender.
 #
 #   models/build.sh [MODEL...]  build the named models (all of them without a name), and keep
-#                               the exported files in assets/ with their built.txt lists
+#                               the exported files in the game's folders (a car's its own,
+#                               assets/cars/<key>/) with their built.txt lists
 #   models/build.sh --check     build every model into target/models/ only, and say which file
 #                               of assets/ is not what its sources give now
 #   models/build.sh --open CAR  build CAR and open its finished .blend in Blender (the one with
@@ -17,7 +18,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
-ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
+ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta gipippa"
 TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
 LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-canopy table"
 MODELS="$ALL $TREES $LANDMARKS"
@@ -51,10 +52,8 @@ out_of() {
             echo "assets/overrides/ours/models/$1.glb"; return ;;
         models/landmarks/*) echo "assets/overrides/open/models/$1.glb"; return ;;
     esac
-    case $1 in
-        scheggia | camoscio | piera | peperina | paciosa | bus) echo "assets/models/cars/$1.glb" ;;
-        codamozza | lepre) echo "assets/models/parked/$1.glb" ;;
-    esac
+    # (A car of the game's has its folder there with a car.ron; the others are only built.)
+    [ ! -f "assets/cars/$1/car.ron" ] || echo "assets/cars/$1/$1.glb"
 }
 
 # The files a build reads beside its own build/ folder and models/shared/.
@@ -72,6 +71,7 @@ reads() {
         lepre | zeppa) echo "models/cars/paciosa/start.glb" ;;
         codamozza) echo "models/cars/codamozza/start.glb $(sources camoscio)" ;;
         scatoletta) echo "models/cars/codamozza/start.glb $(sources camoscio)" ;;
+        gipippa) return 0 ;;         # modelled from nothing
         *) echo "models/cars/$1/start.glb" ;;
     esac
 }
@@ -141,6 +141,9 @@ build() {
             b $T/zeppa.blend --python $K/build/002-export.py ;;
         scatoletta)
             b --python $K/build/001-build.py -- models/cars/codamozza/start.glb $T - ;;
+        gipippa)
+            b --python $K/build/001-build.py -- - $T -
+            b $T/gipippa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
     esac
     BUILT="$BUILT $KEY"
     echo "built $KEY in $T"

@@ -91,7 +91,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "car_status",
-            "description": format!("Live snapshot of the car: which car (scheggia, camoscio, piera, peperina, paciosa or bus; il Camoscio's 4x4 lever as four_wheel_drive; la Piera's gearbox without synchromesh as shift_assist, and shift_in_progress while it changes gear), engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
+            "description": format!("Live snapshot of the car: which car (the key of its folder; of a car with a 4x4 lever four_wheel_drive (true in 4wd and in 4wd_low), transfer, its place now, and transfer_places; of one whose gearbox has no synchromesh shift_assist, and shift_in_progress while it changes gear), engine and the engines it can have (key, name), its tyres and the sets it can have where there is a choice, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
             "inputSchema": empty,
         },
         {
@@ -112,7 +112,7 @@ fn tools() -> Value {
         },
         {
             "name": "list_tunables",
-            "description": "List the setup parameters you can change on the car being driven: name, current value, default, unit, allowed [min, max], and what it does (a car lists only what it has: il Camoscio has no limited-slip settings, caster shims or rear coil springs; la Piera and la Peperina have tyre pressures, tyre.front.pressure and tyre.rear.pressure in bar, their tyre sets changed with set_tyres; la Peperina has rear.beam_bar_mm, the bar welded in its twist beam; la Paciosa has tyre pressures too, its springs as front.coil_spring_rate and rear.coil_spring_rate, the rates at the springs themselves, and no rear camber or toe: a rigid axle; the bus has tyre pressures too, its torsion springs as front.torsion_rate and rear.torsion_rate, the rates at the bars in Nm/rad, and no coil spring rates or perch offsets). After the car's come the driver's figures, the same for every car: how the keys (keyboard.*, as keyboard.steer.reach_halves_at), the gamepad (controller.*), the wheel's handbrake (wheel.*) and the driving aids (aids.*) move the controls; they are the driver's, not the setup's. Filter by substring, e.g. 'tyre.rear', 'lsd', 'front.', 'damping', 'keyboard.', 'controller.'.",
+            "description": "List the setup parameters you can change on the car being driven: name, current value, default, unit, allowed [min, max], and what it does (a car lists only what it has, by its suspension, driveline and tyres: read the list before setting anything). After the car's come the driver's figures, the same for every car: how the keys (keyboard.*, as keyboard.steer.reach_halves_at), the gamepad (controller.*), the wheel's handbrake (wheel.*) and the driving aids (aids.*) move the controls; they are the driver's, not the setup's. Filter by substring, e.g. 'tyre.rear', 'lsd', 'front.', 'damping', 'keyboard.', 'controller.'.",
             "inputSchema": {"type": "object", "properties": {
                 "filter": {"type": "string", "description": "Substring of the tunable name."}
             }, "additionalProperties": false},
@@ -126,42 +126,49 @@ fn tools() -> Value {
         },
         {
             "name": "reset_setup",
-            "description": "Return every tunable of the car to its default setup (the driver's figures, keyboard.*, controller.*, wheel.* and aids.*, stay as they are: set each to its default). Keeps the current engine unless 'engine' is given (la Scheggia: \"2.0\" or \"1.6\"; il Camoscio: \"0.97\" only; la Piera: \"0.5\" only; la Peperina: \"1.6c\" or \"1.6f\"; la Paciosa: \"2.3v6\" only; the bus: \"1.5\" only).",
+            "description": "Return every tunable of the car to its default setup (the driver's figures, keyboard.*, controller.*, wheel.* and aids.*, stay as they are: set each to its default). Keeps the current engine unless 'engine' is given (a key of car_status's engines).",
             "inputSchema": {"type": "object", "properties": {
-                "engine": {"type": "string", "enum": ["2.0", "1.6", "0.97", "0.5", "1.6c", "1.6f", "2.3v6", "1.5"]}
+                "engine": {"type": "string"}
             }, "additionalProperties": false},
         },
         {
             "name": "set_engine",
-            "description": "Swap la Scheggia's engine while driving: \"2.0\" (2.0 l four-cylinder, 180 bhp, default) or \"1.6\" (1.6 l four-cylinder, 135 bhp). La Peperina: \"1.6c\" (cup engine, sealed intake, 130 bhp, default) or \"1.6f\" (free intake, 168 bhp); its engine and tyres, however changed (here, set_tyres, load_setup, reset_setup, the drawer or the engine key), are kept for the next time it is chosen and saved for the next run, as the drawer saves them. Il Camoscio, la Piera, la Paciosa and the bus have one engine each (refused).",
+            "description": "Swap the engine of the car being driven: a key of car_status's engines. A car that keeps its parts keeps the engine for the next time it is chosen, as the drawer does. A car with one engine refuses.",
             "inputSchema": {"type": "object", "properties": {
-                "engine": {"type": "string", "enum": ["2.0", "1.6", "1.6c", "1.6f"]}
+                "engine": {"type": "string"}
             }, "required": ["engine"], "additionalProperties": false},
         },
         {
             "name": "set_tyres",
-            "description": "Fit a set of tyres to la Piera or la Peperina while driving: la Piera \"radial\" (125 R 12, default) or \"cross-ply\" (125-12; less grip, peaking at a bigger slip angle). The pressures stay as they are; a saved setup keeps the set. La Peperina: \"slick\" (default) or \"road\" (treaded road tyres), each at its usual pressures; kept and saved for the next run, as the drawer does. The other cars have one set (refused).",
+            "description": "Fit a set of tyres to the car being driven: a key of car_status's tyre_sets. The reply names the old and the new set; a saved setup keeps the set. A car with one set refuses.",
             "inputSchema": {"type": "object", "properties": {
-                "tyres": {"type": "string", "enum": ["radial", "cross-ply", "slick", "road"]}
+                "tyres": {"type": "string"}
             }, "required": ["tyres"], "additionalProperties": false},
         },
         {
+            "name": "set_transfer",
+            "description": "Move the 4x4 lever of the car being driven: one of car_status's transfer_places (2wd, 4wd, and 4wd_low on a car with a low range), or true for 4wd and false for 2wd. The low range goes in and out only below 5 km/h with the clutch open; otherwise the lever stays and the error says why. A car without a lever refuses.",
+            "inputSchema": {"type": "object", "properties": {
+                "place": {"anyOf": [{"type": "string", "enum": ["2wd", "4wd", "4wd_low"]}, {"type": "boolean"}]}
+            }, "required": ["place"], "additionalProperties": false},
+        },
+        {
             "name": "save_setup",
-            "description": "Save the current setup (the car's values that differ from default, plus the engine; not the driver's figures) as <name>.json in the simulator's setups folder for the car being driven (il Camoscio's, la Piera's, la Peperina's, la Paciosa's and the bus's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
+            "description": "Save the current setup (the car's values that differ from default, plus the engine, and the 4x4 lever's place on a car with a low range; not the driver's figures) as <name>.json in the simulator's setups folder for the car being driven (the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"}
             }, "required": ["name"], "additionalProperties": false},
         },
         {
             "name": "load_setup",
-            "description": "Load a saved or built-in setup of the car being driven (a setup saved for another car is refused): starts from that car's default setup, then applies the saved engine and values. Built-ins (la Scheggia's; the other cars have none): 'road' (for the real-road scenes: rough asphalt, crests, verges, up to ~165 km/h, keyboard friendly) and 'drift' (the default with a longer steering rack for more lock and more caster, for starting and holding a slide on the pad); a saved setup of the same name wins.",
+            "description": "Load a saved or built-in setup of the car being driven (a setup saved for another car is refused): starts from that car's default setup, then applies the saved engine and values. list_setups names the built-in ones of this car and says what they are for; a saved setup of the same name wins.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"}
             }, "required": ["name"], "additionalProperties": false},
         },
         {
             "name": "list_setups",
-            "description": "Names of the saved and built-in setups ('builtin' lists those with no saved file of that name) and the folder saved setups are stored in.",
+            "description": "Names of the saved and built-in setups ('builtin' lists those with no saved file of that name, 'about' says what each of them is for) and the folder saved setups are stored in.",
             "inputSchema": empty,
         },
         {
@@ -209,6 +216,7 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
         "reset_setup" => json!({"cmd": "reset_setup"}),
         "set_engine" => json!({"cmd": "set_engine"}),
         "set_tyres" => json!({"cmd": "set_tyres"}),
+        "set_transfer" => json!({"cmd": "set_transfer"}),
         "save_setup" => json!({"cmd": "save_setup"}),
         "load_setup" => json!({"cmd": "load_setup"}),
         "list_setups" => json!({"cmd": "list_setups"}),
@@ -221,7 +229,7 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
         "wait_for_note" => json!({"cmd": "notes"}),
         _ => return None,
     };
-    for k in ["text", "subtitle", "lines", "seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "name"] {
+    for k in ["text", "subtitle", "lines", "seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "place", "name"] {
         if let Some(v) = a(k) {
             req[k] = v;
         }

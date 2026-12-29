@@ -4,7 +4,7 @@
 # Axes: nose to -Y, Z up, metres, +X the car's left (the driver's side). The origin and the nodes of the
 # wheels, the steering wheel, the needle, the lever and the camera stay exactly where the starting file has them.
 #
-# Lengths (the car's handbook, as in crates/m7-physics/src/cars/bus.rs): length 4.280, width 1.750, height 1.925,
+# Lengths (the car's handbook, as in assets/cars/bus/car.ron): length 4.280, width 1.750, height 1.925,
 # wheelbase 2.400, tracks 1.375 / 1.360, overhangs 1.00 / 0.88, tyres 7.00-14.
 # Shape (measured on a dimension drawing, read as proportions of its own dimension lines;
 # look checked against two photographs): the centreline profile of nose, roof and tail, the plan of the nose

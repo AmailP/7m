@@ -212,16 +212,14 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     let wb = sim.cars[0].car.params().wheelbase;
     // The body's outline in the car frame (x forward, z right), and its wheels.
     let (body, wheels, cg_up, rear_x) = {
-        let mut nodes = Vec::new();
-        sim.cars[0].car.deformed_nodes(1.0, &mut nodes);
         let inv = sim.cars[0].car.chassis_pose().inverse();
         // (relative to the CG, as the prediction moves it)
         let c0 = inv * sim.cars[0].car.cg_position();
-        // The contact model's car pieces (body, wheel corners: rectangles in the chassis
-        // frame), their outlines every 0.1 m (a post or a wall's end between two points is seen), relative to the CG.
-        let _ = nodes;
+        // The boxes of the car's contact outline (rectangles in the chassis frame), points on
+        // their edges every 0.1 m (a post or a wall's end between two points is seen), relative
+        // to the CG.
         let mut body = Vec::new();
-        for &(x0, x1, z0, z1, _) in crate::contact::CAR_PIECES.iter() {
+        for &(x0, x1, z0, z1, _) in sim.cars[0].outline().pieces.iter() {
             let (nx, nz) = (
                 ((x1 - x0) / 0.1).ceil() as usize,
                 ((z1 - z0) / 0.1).ceil() as usize,

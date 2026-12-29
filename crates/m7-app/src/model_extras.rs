@@ -53,6 +53,14 @@ const FAINTER: f32 = 0.15 / 0.62;
 /// drawn as rods (the car shows no such part: a strut inside the wing).
 pub const SPRINGS_HIDDEN: &str = "m7_springs_hidden";
 
+/// On the root: how the suspension's links look, where they are not all alike. Groups by any name,
+/// each a `LinkLook`; a link that no group names is drawn as every other car's.
+pub const LINKS: &str = "m7_links";
+
+/// On `roof_fabric` of a car whose roof opens: what the cloth is like (`cloth_roof::ClothRoof`, whose
+/// fields it has).
+pub const CLOTH: &str = "m7_cloth";
+
 /// The start of the name of a rod's node: a place without faces where a rod meets the body,
 /// `rod_` and a word. The rod goes from there to a part that moves.
 pub const ROD: &str = "rod_";
@@ -62,8 +70,9 @@ pub const TIED_TO: &str = "m7_tied_to";
 pub const TIED_AT: &str = "m7_tied_at";
 /// ... and the rod's radius [m].
 pub const RADIUS: &str = "m7_radius";
-/// What a rod may be tied to: the parts the game moves such rods with.
-pub const TIES: [&str; 1] = ["axle_rear"];
+/// What a rod may be tied to, the parts the game moves such rods with: the rigid axles, by their ends of the car (front,
+/// rear).
+pub const TIES: [&str; 2] = ["axle_front", "axle_rear"];
 /// The thickest a rod may be [m]. An assumption: four times the thickest there is (the
 /// saloon's propeller shaft, 0.028), to find a diameter in centimetres.
 const RADIUS_MOST: f32 = 0.112;
@@ -78,6 +87,8 @@ pub fn is_rod(name: &str) -> bool {
 pub struct Rod {
     /// Where it meets the body, in the model's frame.
     pub body: Vec3,
+    /// The axle it is tied to, in `TIES`.
+    pub to: usize,
     /// Where it ends, in the own frame of the node it is tied to (the game's axes).
     pub end: Vec3,
     /// Its radius [m].
@@ -152,30 +163,45 @@ pub fn lamp(n: &Node) -> Result<f32, String> {
     Ok(below)
 }
 
-/// A lever's gate: its lean forwards and to the right [rad] in reverse and in each gear.
+/// The gear lever's gate: its lean forwards and to the right [rad] in reverse and in each gear.
 pub fn gate(kind: CarKind, n: &Node) -> Result<Vec<(f32, f32)>, String> {
+    let gears = kind.dials().gears as usize;
+    leans(n, gears + 1, &format!("in reverse and in each of the car's {gears} gears"))
+}
+
+/// The 4x4 lever's: its lean in each of its places, two-wheel drive first, the low range last.
+pub fn transfer_gate(kind: CarKind, n: &Node) -> Result<Vec<(f32, f32)>, String> {
+    let places = match &kind.file().physics.drive.transfer {
+        None => return Err(format!("node \"{}\": the car has no transfer case", n.name)),
+        Some(t) if t.low_range.is_some() => 3,
+        Some(_) => 2,
+    };
+    leans(n, places, &format!("in each of its {places} places (two-wheel drive, four-wheel drive, its low range)"))
+}
+
+/// A lever's leans forwards and to the right [rad], one pair for each of its `count` places.
+fn leans(n: &Node, count: usize, places: &str) -> Result<Vec<(f32, f32)>, String> {
     let name = &n.name;
     let Some(v) = of(&n.extras, GATE) else {
         return Err(format!(
-            "node \"{name}\" has no `{GATE}`: give the node the lever's lean in each gear \
-             (degrees forwards and to the right, reverse first, then each gear; in Blender, \
-             export with Custom Properties on), or make the lever part of the cabin"
+            "node \"{name}\" has no `{GATE}`: give the node the lever's lean {places} \
+             (degrees forwards and to the right, in that order; in Blender, export with Custom \
+             Properties on), or make the lever part of the cabin"
         ));
     };
-    let gears = kind.dials().gears as usize;
     let largest = |d: &[f32]| d.iter().fold(0.0f32, |m, x| m.max(x.abs()));
     match numbers(v) {
         Some(d)
-            if d.len() == 2 * (gears + 1) && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
+            if d.len() == 2 * count && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
         {
             let lean = |p: &[f32]| (p[0].to_radians(), p[1].to_radians());
             Ok(d.chunks(2).map(lean).collect())
         }
         _ => Err(format!(
             "node \"{name}\": `{GATE}` is to be {} numbers of at most {GATE_MOST} degrees, the \
-             largest at least {GATE_LEAST}: the lever's lean forwards and to the right in \
-             reverse and in each of the car's {gears} gears; it is {v}",
-            2 * (gears + 1)
+             largest at least {GATE_LEAST}: the lever's lean forwards and to the right \
+             {places}; it is {v}",
+            2 * count
         )),
     }
 }
@@ -184,14 +210,15 @@ pub fn gate(kind: CarKind, n: &Node) -> Result<Vec<(f32, f32)>, String> {
 pub fn rod(f: &ModelFile, n: &Node) -> Result<Rod, String> {
     let name = &n.name;
     let to = of(&n.extras, TIED_TO).and_then(Value::as_str);
-    if !to.is_some_and(|to| TIES.contains(&to) && f.node(to).is_some()) {
+    let tie = to.and_then(|to| TIES.iter().position(|t| *t == to && f.node(to).is_some()));
+    let Some(tie) = tie else {
         return Err(format!(
             "node \"{name}\": `{TIED_TO}` is to name the part of the file that the rod is tied \
              to ({}); it is {}",
             TIES.join(", "),
             to.map_or("not there".into(), |to| format!("\"{to}\""))
         ));
-    }
+    };
     let end = just::<3>(n, TIED_AT, "the rod's end in that part's frame (x, y, z)")?;
     let [r] = just::<1>(n, RADIUS, "the rod's radius in metres")?;
     if !(r > 0.0 && r <= RADIUS_MOST) {
@@ -201,6 +228,7 @@ pub fn rod(f: &ModelFile, n: &Node) -> Result<Rod, String> {
     }
     Ok(Rod {
         body: n.at.translation,
+        to: tie,
         end: axes::vector_back(end).into(),
         r,
     })
@@ -237,6 +265,76 @@ pub fn springs_hidden(f: &ModelFile) -> Result<Vec<usize>, String> {
             WHEELS.join(", ")
         )
     })
+}
+
+/// Links of the suspension that look alike, or a tube between two wheels: round rods.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkLook {
+    /// The links, by their places among the physics' (`m7_physics::Car::links`).
+    #[serde(default)]
+    pub links: Vec<usize>,
+    /// Two wheels by their nodes' names, a space between: a tube from the one's middle to the
+    /// other's (a De Dion axle's).
+    #[serde(default)]
+    pub between: Option<String>,
+    /// [m]
+    pub radius: f32,
+    /// sRGB.
+    pub colour: [f32; 3],
+    #[serde(default)]
+    pub metallic: f32,
+    pub roughness: f32,
+}
+
+impl LinkLook {
+    /// The two wheels of a tube, in the physics' order.
+    pub fn wheels(&self) -> Option<[usize; 2]> {
+        let mut at = self.between.as_ref()?.split_whitespace().map(|name| WHEELS.iter().position(|w| *w == name));
+        let two = [at.next()??, at.next()??];
+        (at.next().is_none() && two[0] != two[1]).then_some(two)
+    }
+}
+
+/// The looks of the links; none: they are all alike.
+pub fn links(f: &ModelFile) -> Result<Vec<LinkLook>, String> {
+    let Some(v) = of(&f.extras, LINKS) else {
+        return Ok(Vec::new());
+    };
+    let wrong = |why: String| format!("the root's `{LINKS}`: {why}");
+    let groups: std::collections::BTreeMap<String, LinkLook> =
+        serde_json::from_value(v.clone()).map_err(|e| wrong(e.to_string()))?;
+    let mut seen = Vec::new();
+    for (name, g) in &groups {
+        let wrong = |why: &str| Err(wrong(format!("\"{name}\": {why}")));
+        if g.links.is_empty() != g.between.is_some() {
+            return wrong("it has `links` or `between`");
+        }
+        if g.between.is_some() && g.wheels().is_none() {
+            return wrong(&format!("`between` is two wheels, a space between them ({})", WHEELS.join(", ")));
+        }
+        if !(g.radius > 0.0 && g.radius <= RADIUS_MOST) {
+            return wrong(&format!("a radius of {} m", g.radius));
+        }
+        let shares = g.colour.iter().chain([&g.metallic, &g.roughness]);
+        if !shares.into_iter().all(|v| (0.0..=1.0).contains(v)) {
+            return wrong("its colour, `metallic` and `roughness` go from 0 to 1");
+        }
+        if g.links.iter().any(|l| seen.contains(l)) {
+            return wrong("a link that another group has");
+        }
+        seen.extend(&g.links);
+    }
+    Ok(groups.into_values().collect())
+}
+
+/// What the cloth of the node `n` is like.
+pub fn cloth(n: &Node) -> Result<crate::cloth_roof::ClothRoof, String> {
+    let wrong = |why: String| format!("node \"{}\": `{CLOTH}`: {why}", n.name);
+    let v = of(&n.extras, CLOTH).ok_or_else(|| wrong("it is not there: a roof that opens says what its cloth is like".into()))?;
+    let cloth: crate::cloth_roof::ClothRoof = serde_json::from_value(v.clone()).map_err(|e| wrong(e.to_string()))?;
+    cloth.check().map_err(wrong)?;
+    Ok(cloth)
 }
 
 /// The glass as the file's materials have it.
@@ -367,6 +465,21 @@ mod tests {
         assert!(e.contains("not there"), "{e}");
     }
 
+    /// The 4x4 lever has a lean for each place its car's transfer case has.
+    #[test]
+    fn a_transfer_lever_says_its_places() {
+        let said = |k: CarKind, v: Value| transfer_gate(k, &node("transfer_lever", json!({ GATE: v })));
+        let (two, three) = (json!([-3.5, 0, -10.5, 0]), json!([-3.5, 0, -10.5, 0, 10.5, 0]));
+        let g = said(CarKind::Gipippa, three.clone()).unwrap();
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[2], (10.5f32.to_radians(), 0.0));
+        assert_eq!(said(CarKind::Camoscio, two.clone()).unwrap().len(), 2);
+        for (k, v) in [(CarKind::Gipippa, two), (CarKind::Camoscio, three.clone()), (CarKind::Piera, three)] {
+            let e = said(k, v).unwrap_err();
+            assert!(e.contains("transfer_lever"), "{e}");
+        }
+    }
+
     #[test]
     fn a_rod_says_what_it_is_tied_to() {
         for (name, is) in [
@@ -386,6 +499,15 @@ mod tests {
         };
         let good = json!({ TIED_TO: "axle_rear", TIED_AT: [0.09, 0.0, 0.1], RADIUS: 0.022 });
         let r = said(good.clone(), true).unwrap();
+        assert_eq!(TIES[r.to], "axle_rear");
+        let f = file(
+            vec![
+                node("rod_shaft", json!({ TIED_TO: "axle_front", TIED_AT: [0.09, 0.0, 0.1], RADIUS: 0.022 })),
+                node("axle_front", json!({})),
+            ],
+            json!({}),
+        );
+        assert_eq!(TIES[rod(&f, &f.nodes[0]).unwrap().to], "axle_front");
         assert_eq!(r.body, Vec3::new(0.1, 0.2, 0.3));
         assert_eq!(r.end, Vec3::new(0.1, 0.0, -0.09));
         assert_eq!(r.r, 0.022);

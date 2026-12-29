@@ -550,7 +550,16 @@ fn build() -> Vec<Tunable> {
     v.push(f!(Group::AeroSteering, "Steering lag", "steering.lag", "s", 0.005, 0.15, "Driver hands/column lag between commanded and actual rack position.", p => p.steering.tau));
 
     // ---- Driveline ---------------------------------------------------------------------
-    v.push(f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive));
+    v.push(Tunable {
+        // (Both axles' of a car with a transfer case: with one of them longer they would fight each other in four-wheel drive.)
+        set: |p, v| {
+            if let Some(t) = &mut p.drive.transfer {
+                t.final_drive *= v / p.driveline.final_drive;
+            }
+            p.driveline.final_drive = v;
+        },
+        ..f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio, of both axles on a car with a 4x4 lever. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive)
+    });
     v.push(gear!("1st gear", "driveline.ratio_1", 1.5, 4.5, "1st gear ratio.", 0));
     v.push(gear!("2nd gear", "driveline.ratio_2", 1.0, 3.0, "2nd gear ratio.", 1));
     v.push(gear!("3rd gear", "driveline.ratio_3", 0.8, 2.2, "3rd gear ratio.", 2));
@@ -587,90 +596,40 @@ pub fn is_pressure(t: &Tunable) -> bool {
     t.unit == "bar"
 }
 
-/// A tyre whose radial rate is its inflation pressure's (`pressure_tunables`): the law a
-/// car's own pressures follow, in the car's own file.
-pub trait PressureLaw {
-    /// The pressure of this tyre [bar], read back from it.
-    fn pressure(t: &m7_physics::tyre::TyreParams) -> f64;
-    /// Inflate it to `bar`: everything the pressure sets in its model follows by the
-    /// law; the other tyre settings stay as they are.
-    fn inflate(t: &mut m7_physics::tyre::TyreParams, bar: f64);
-}
-
-/// The front and rear tyre pressures of a car whose tyres follow law `L` (a car's own
-/// tunables, `cars::CarDef::tunables`: the city car's, the cup hatchback's). A car with
-/// them has no radial rate of its own to set (`for_car`).
-pub fn pressure_tunables<L: PressureLaw>() -> Vec<Tunable> {
-    let pressure_desc = "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.";
-    vec![
-        Tunable {
-            name: "tyre.front.pressure",
-            label: "Pressure",
-            group: Group::TyresFront,
-            rebuild: false,
-            unit: "bar",
-            min: 0.8,
-            max: 2.4,
-            desc: pressure_desc,
-            get: |p| L::pressure(&p.tyre_front),
-            set: |p, v| L::inflate(&mut p.tyre_front, v),
-        },
-        Tunable {
-            name: "tyre.rear.pressure",
-            label: "Pressure",
-            group: Group::TyresRear,
-            rebuild: false,
-            unit: "bar",
-            min: 0.8,
-            max: 2.4,
-            desc: pressure_desc,
-            get: |p| L::pressure(&p.tyre_rear),
-            set: |p, v| L::inflate(&mut p.tyre_rear, v),
-        },
-    ]
-}
-
-/// A tyre set of a car that has a choice of them (`cars::CarDef::tyre_sets`): a fitted
+/// A tyre set of a car that has a choice of them (`cars::options::Role::Tyres`): a fitted
 /// part like the engine, chosen in the drawer and kept in a setup as `"tyres"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TyreChoice {
     pub kind: crate::cars::CarKind,
-    /// Its place in the car's list.
+    /// Its place in the car's file.
     pub index: usize,
 }
 
 impl TyreChoice {
-    fn sets(self) -> &'static crate::cars::TyreSets {
-        self.kind
-            .def()
-            .tyre_sets
-            .as_ref()
-            .expect("a tyre set of a car with a choice")
+    fn set(self) -> &'static m7_physics::car_file::TyreSet {
+        &self.kind.file().physics.tyres[self.index]
     }
 
     /// Its name in a setup file, `car.json` and on the control channel.
     pub fn key(self) -> &'static str {
-        self.sets().keys[self.index]
+        &self.set().key
     }
 
     /// Its name shown to the player.
     pub fn name(self) -> &'static str {
-        (self.sets().name)(self.index)
+        &self.set().name
     }
 }
 
-/// The tyre set on car `kind` with these parameters (None: a car with one set).
+/// The tyre set on car `kind` with these parameters (None: a car without a choice).
 pub fn tyres_of(kind: crate::cars::CarKind, p: &CarParams) -> Option<TyreChoice> {
-    let sets = kind.def().tyre_sets.as_ref()?;
-    Some(TyreChoice {
-        kind,
-        index: (sets.on)(p),
-    })
+    tyre_choices(kind).get(kind.file().fitted_tyres(p)).copied()
 }
 
-/// The sets car `kind` can wear (empty: one set).
+/// The sets car `kind` can wear, its file's (empty: it gives the player no choice).
 pub fn tyre_choices(kind: crate::cars::CarKind) -> Vec<TyreChoice> {
-    let n = kind.def().tyre_sets.as_ref().map_or(0, |s| s.keys.len());
+    let choice = crate::cars::options::find(kind, crate::cars::options::Role::Tyres).is_some();
+    let n = if choice { kind.file().physics.tyres.len() } else { 0 };
     (0..n).map(|index| TyreChoice { kind, index }).collect()
 }
 
@@ -683,11 +642,11 @@ pub fn tyres_by_key(kind: crate::cars::CarKind, key: &str) -> Option<TyreChoice>
 
 /// Fit a set to parameters of its car.
 pub fn fit_tyres(p: &mut CarParams, set: TyreChoice) {
-    (set.sets().fit)(p, set.index)
+    set.kind.file().fit_tyres(p, set.index)
 }
 
 /// Every tunable: the common ones (`registry`), then each car's own
-/// (`cars::CarDef::tunables`, in the table's order; two cars may have one of the same
+/// (`cars::game::Game::rows`, in the cars' order; two cars may have one of the same
 /// name, each its own).
 pub fn all() -> &'static [Tunable] {
     &tables().all
@@ -707,13 +666,20 @@ fn tables() -> &'static Tables {
         let mut all = build();
         let common = all.len();
         let mut owner = vec![None; common];
-        for kind in crate::cars::CarKind::ALL {
-            let own = (kind.def().tunables)();
+        for kind in crate::cars::CarKind::all() {
+            let own: Vec<Tunable> = kind.game().rows.iter().map(|r| r.tunable()).collect();
             owner.extend(own.iter().map(|_| Some(kind)));
             all.extend(own);
         }
         Tables { all, owner, common }
     })
+}
+
+/// The common tunables' names, for a car's file (`cars::game`), which is read before the cars
+/// are there.
+pub fn common_names() -> &'static [&'static str] {
+    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    NAMES.get_or_init(|| build().iter().map(|t| t.name).collect())
 }
 
 /// The tunables every car is described with (the roadster has them all); `all` adds those
@@ -759,7 +725,7 @@ pub fn find_on(kind: crate::cars::CarKind, p: &CarParams, name: &str) -> Option<
 /// rate is in the leaf), a gear only if the gearbox has it, the timings of a synchromesh
 /// change only with synchromesh, a radial rate only on a car without tyre pressures of
 /// its own (theirs is the pressure's), and none the car leaves out
-/// (`cars::CarDef::hidden_tunables`). The others are on every car. (`i`: its index in
+/// (`cars::game::Game::hidden_rows`). The others are on every car. (`i`: its index in
 /// `all`.)
 fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
     use m7_physics::driveline::DiffKind;
@@ -769,7 +735,7 @@ fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
         return owner == kind;
     }
     let t = &tables.all[i];
-    if kind.def().hidden_tunables.contains(&t.name) {
+    if kind.game().hidden_rows.iter().any(|n| n == t.name) {
         return false;
     }
     let lsd = |p: &CarParams| {
@@ -792,7 +758,7 @@ fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
         "front.caster_adjust_deg" => matches!(p.front.suspension, Suspension::DoubleWishbone(_)),
         "front.spring_rate" => !matches!(
             p.front.suspension,
-            Suspension::LeafAxle(_) | Suspension::TransverseLeaf(_)
+            Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::TransverseLeaf(_)
         ),
         "rear.spring_rate" => !matches!(p.rear.suspension, Suspension::LeafAxle(_)),
         "driveline.ratio_5" => p.driveline.ratios.len() >= 5,
@@ -816,12 +782,12 @@ pub fn for_car(
 }
 
 /// A tunable's allowed range on a car: the registry's, except where a car's own default
-/// lies outside it (`cars::CarDef::tunable_ranges`: the small hatchback's clutch).
+/// lies outside it (`cars::game::Game::ranges`).
 pub fn range(t: &Tunable, kind: crate::cars::CarKind) -> (f64, f64) {
-    kind.def()
-        .tunable_ranges
+    kind.game()
+        .ranges
         .iter()
-        .find(|(name, _, _)| *name == t.name)
+        .find(|(name, _, _)| name == t.name)
         .map_or((t.min, t.max), |&(_, min, max)| (min, max))
 }
 
@@ -899,7 +865,7 @@ mod tests {
     /// (tens of ms), a per-step change is a field swap (well under a millisecond).
     #[test]
     fn rebuild_flag_matches_physics() {
-        let mut car = m7_physics::Car::new(CarParams::scheggia());
+        let mut car = m7_physics::Car::new(crate::cars::CarKind::Scheggia.params());
         for t in registry() {
             let mut p = car.params().clone();
             let d = (t.get)(&p);
@@ -933,7 +899,7 @@ mod tests {
 
     #[test]
     fn defaults_within_range() {
-        let p = CarParams::scheggia();
+        let p = crate::cars::CarKind::Scheggia.params();
         for t in registry() {
             let v = (t.get)(&p);
             assert!(
@@ -997,12 +963,12 @@ mod tests {
     #[test]
     fn piera_tyre_pressures_and_set() {
         use crate::cars::CarKind;
-        use m7_physics::cars::piera as cc;
+        let sets = &CarKind::Piera.file().physics.tyres;
         let extra = ["tyre.front.pressure", "tyre.rear.pressure"];
         // (Every car's own come after the common ones: the city car's are its pressures,
         // the cup hatchback's its pressures and its rear beam's bar.)
         let own =
-            |k: CarKind| -> Vec<&str> { (k.def().tunables)().iter().map(|t| t.name).collect() };
+            |k: CarKind| -> Vec<&str> { k.game().rows.iter().map(|r| r.tunable().name).collect() };
         assert_eq!(own(CarKind::Piera), extra);
         assert_eq!(
             own(CarKind::Peperina),
@@ -1051,15 +1017,15 @@ mod tests {
         }
         let get = |p: &CarParams, n: &str| (find_on(CarKind::Piera, p, n).unwrap().get)(p);
         let set = |p: &mut CarParams, n: &str, v: f64| (find_on(CarKind::Piera, p, n).unwrap().set)(p, v);
-        assert!((get(&piera, "tyre.front.pressure") - cc::PRESSURE_FRONT).abs() < 1e-12);
-        assert!((get(&piera, "tyre.rear.pressure") - cc::PRESSURE_REAR).abs() < 1e-12);
+        assert!((get(&piera, "tyre.front.pressure") - 1.2).abs() < 1e-12);
+        assert!((get(&piera, "tyre.rear.pressure") - 1.6).abs() < 1e-12);
         let key = |p: &CarParams| tyres_of(CarKind::Piera, p).map(|s| s.key());
         assert_eq!(key(&piera), Some("radial"));
         assert_eq!(tyres_of(CarKind::Scheggia, &CarKind::Scheggia.params()), None);
-        assert_eq!(tyre_choices(CarKind::Piera).len(), cc::TyreSet::ALL.len());
+        assert_eq!(tyre_choices(CarKind::Piera).len(), 2);
         for set in tyre_choices(CarKind::Piera) {
             assert_eq!(tyres_by_key(CarKind::Piera, set.key()), Some(set));
-            assert_eq!(set.name(), cc::TyreSet::ALL[set.index].name());
+            assert_eq!(set.name(), sets[set.index].name);
         }
         assert_eq!(tyres_by_key(CarKind::Piera, "slicks"), None);
         let same = |a: &m7_physics::tyre::TyreParams, b: &m7_physics::tyre::TyreParams, what: &str| {
@@ -1079,7 +1045,7 @@ mod tests {
                 assert!((x - y).abs() <= 1e-9 * y.abs(), "{what}: {x} vs {y}");
             }
         };
-        for (i, tyre_set) in cc::TyreSet::ALL.into_iter().enumerate() {
+        for (i, tyre_set) in sets.iter().enumerate() {
             let choice = TyreChoice { kind: CarKind::Piera, index: i };
             for (pf, pr) in [(1.2, 1.6), (0.9, 2.2), (2.0, 1.0)] {
                 // Pressures first, then the set; and the set first, then the pressures.
@@ -1093,9 +1059,8 @@ mod tests {
                     if !set_first {
                         fit_tyres(&mut p, choice);
                     }
-                    let want = cc::params_with(tyre_set, pf, pr);
-                    same(&p.tyre_front, &want.tyre_front, "front");
-                    same(&p.tyre_rear, &want.tyre_rear, "rear");
+                    same(&p.tyre_front, &tyre_set.front.at_pressure(pf), "front");
+                    same(&p.tyre_rear, &tyre_set.rear.at_pressure(pr), "rear");
                     assert_eq!(tyres_of(CarKind::Piera, &p), Some(choice));
                     assert!((get(&p, "tyre.front.pressure") - pf).abs() < 1e-9);
                     assert!((get(&p, "tyre.rear.pressure") - pr).abs() < 1e-9);
@@ -1115,11 +1080,31 @@ mod tests {
         assert_eq!(p.tyre_rear.ky1, piera.tyre_rear.ky1);
     }
 
+    /// Whatever a player moves, a car stays on the tyres it is on: every tunable of every car with a
+    /// choice of tyres, on every set.
+    #[test]
+    fn no_tunable_changes_which_tyres_are_on() {
+        use crate::cars::CarKind;
+        for kind in CarKind::ALL {
+            for on in tyre_choices(kind) {
+                let mut p = kind.params();
+                fit_tyres(&mut p, on);
+                for (_, t) in for_car(kind, &p.clone()) {
+                    for x in [t.min, t.max] {
+                        let mut q = p.clone();
+                        (t.set)(&mut q, x);
+                        assert_eq!(tyres_of(kind, &q), Some(on), "{kind:?} on {}: {} at {x}", on.key(), t.name);
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn set_get_round_trip() {
         for t in registry() {
             for frac in [0.0, 0.37, 1.0] {
-                let mut p = CarParams::scheggia();
+                let mut p = crate::cars::CarKind::Scheggia.params();
                 let mut x = t.min + frac * (t.max - t.min);
                 if is_integer(t) {
                     x = x.round();
@@ -1134,7 +1119,7 @@ mod tests {
                     got
                 );
                 // Other entries are untouched, except the coupled brake pair.
-                let d = CarParams::scheggia();
+                let d = crate::cars::CarKind::Scheggia.params();
                 for o in registry() {
                     if o.name == t.name
                         || (o.name.starts_with("brakes.")
@@ -1155,6 +1140,36 @@ mod tests {
         }
     }
 
+    /// La Gipippa's drawer: her tyres' pressures as the manual gives them, no row that acts on nothing (her springs are leaves,
+    /// her axles rigid), and a final drive that moves both axles together, as on il Camoscio.
+    #[test]
+    fn gipippa_tunables() {
+        use crate::cars::CarKind;
+        let k = CarKind::Gipippa;
+        let mut p = k.params();
+        let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();
+        // (28 psi in the file's radial rate; the row says 1.93 bar.)
+        for n in ["tyre.front.pressure", "tyre.rear.pressure"] {
+            assert!(((t(&p, n).get)(&p) - 1.93).abs() < 1e-3, "{n}: {}", (t(&p, n).get)(&p));
+        }
+        let names: Vec<&str> = for_car(k, &p).map(|(_, t)| t.name).collect();
+        for n in ["front.spring_rate", "rear.spring_rate", "front.camber_deg", "rear.camber_deg", "rear.toe_in_deg", "lsd.preload"] {
+            assert!(!names.contains(&n), "{n} listed");
+        }
+        for n in ["front.toe_in_deg", "front.bump_damping", "brakes.bias", "driveline.ratio_5", "driveline.final_drive"] {
+            assert!(names.contains(&n), "{n} missing");
+        }
+        (t(&p, "driveline.final_drive").set)(&mut p, 2.73);
+        assert_eq!(p.driveline.final_drive, 2.73);
+        assert!((p.drive.transfer.as_ref().unwrap().final_drive - 2.73).abs() < 1e-12);
+        let c = CarKind::Camoscio;
+        let mut p = c.params();
+        let ratio = |p: &CarParams| p.drive.transfer.as_ref().unwrap().final_drive / p.driveline.final_drive;
+        let before = ratio(&p);
+        (find_on(c, &p, "driveline.final_drive").unwrap().set)(&mut p, 4.0);
+        assert!((ratio(&p) - before).abs() < 1e-12);
+    }
+
     /// The cup hatchback's tunables: its pressures read back what its default tyres are
     /// inflated to and a change round-trips; the bar in its twist beam reads the physics' diameter and
     /// a new diameter round-trips; changing tyre set changes the tyres' size; the list has
@@ -1164,13 +1179,12 @@ mod tests {
     #[test]
     fn peperina_tunables() {
         use crate::cars::CarKind;
-        use m7_physics::cars::peperina as ch;
         let mut p = CarKind::Peperina.params();
         let peperina = CarKind::Peperina;
         let t = |p: &CarParams, n: &str| find_on(peperina, p, n).unwrap();
         let get = |p: &CarParams, n: &str| (t(p, n).get)(p);
-        assert!((get(&p, "tyre.front.pressure") - ch::SLICK_PRESSURE).abs() < 1e-6);
-        assert!((get(&p, "rear.beam_bar_mm") - 1000.0 * ch::REAR_BAR).abs() < 1e-6);
+        assert!((get(&p, "tyre.front.pressure") - 1.9).abs() < 1e-6);
+        assert!((get(&p, "rear.beam_bar_mm") - 28.0).abs() < 1e-6);
         (t(&p, "tyre.rear.pressure").set)(&mut p, 1.6);
         assert!((get(&p, "tyre.rear.pressure") - 1.6).abs() < 1e-6);
         (t(&p, "rear.beam_bar_mm").set)(&mut p, 18.0);
@@ -1181,8 +1195,8 @@ mod tests {
         let r = p.tyre_front.radius;
         fit_tyres(&mut p, tyres_by_key(peperina, "road").unwrap());
         assert_eq!(tyres_of(peperina, &p).map(|s| s.key()), Some("road"));
-        assert!((p.tyre_front.radius - ch::ROAD_RADIUS).abs() < 1e-9 && p.tyre_front.radius != r);
-        assert!((get(&p, "tyre.front.pressure") - ch::ROAD_PRESSURE_FRONT).abs() < 1e-6);
+        assert!((p.tyre_front.radius - 0.29155).abs() < 1e-9 && p.tyre_front.radius != r);
+        assert!((get(&p, "tyre.front.pressure") - 2.1).abs() < 1e-6);
         let p = CarKind::Peperina.params();
         let names: Vec<&str> = for_car(peperina, &p).map(|(_, t)| t.name).collect();
         for n in ["tyre.front.pressure", "rear.beam_bar_mm", "brakes.bias", "driveline.final_drive"] {
@@ -1208,7 +1222,10 @@ mod tests {
     #[test]
     fn paciosa_tunables() {
         use crate::cars::CarKind;
-        use m7_physics::cars::paciosa as sa;
+        // The springs themselves [N/m] (275 lb/in as catalogued; 25 kN/m assumed) and what they come to
+        // at the units, through the lever ratios (the seat at 200 mm of the front arm's 326).
+        let springs = (275.0 * 175.127, 25_000.0);
+        let lever = 0.200 / 0.326;
         let k = CarKind::Paciosa;
         let p0 = k.params();
         let mut p = p0.clone();
@@ -1218,28 +1235,30 @@ mod tests {
         assert!((get(&p, "tyre.rear.pressure") - 2.0).abs() < 1e-9);
         (t(&p, "tyre.front.pressure").set)(&mut p, 2.2);
         assert!((get(&p, "tyre.front.pressure") - 2.2).abs() < 1e-9);
-        assert!((p.tyre_front.k_radial - sa::k_radial(2.2)).abs() < 1e-6);
+        assert!((p.tyre_front.k_radial - p0.tyre_front.k_radial * 2.2 / 1.8).abs() < 1e-6);
         // (Nothing else of the tyre follows the pressure: said in the tunable's text.)
         let mut q = p.clone();
         q.tyre_front.k_radial = p0.tyre_front.k_radial;
         assert_eq!(format!("{:?}", q.tyre_front), format!("{:?}", p0.tyre_front));
         assert!(t(&p, "tyre.front.pressure").desc.contains("radial rate only"));
         // The springs, at the spring.
-        assert!((get(&p, "front.coil_spring_rate") - sa::FRONT_SPRING).abs() < 1.0, "{}", get(&p, "front.coil_spring_rate"));
-        assert!((get(&p, "rear.coil_spring_rate") - sa::REAR_SPRING).abs() < 1.0, "{}", get(&p, "rear.coil_spring_rate"));
-        assert!((p.front_coilover.rate - sa::front_rate()).abs() < 1e-6 && (p.rear_coilover.rate - sa::rear_rate()).abs() < 1e-6);
+        assert!((get(&p, "front.coil_spring_rate") - springs.0).abs() < 1.0, "{}", get(&p, "front.coil_spring_rate"));
+        assert!((get(&p, "rear.coil_spring_rate") - springs.1).abs() < 1.0, "{}", get(&p, "rear.coil_spring_rate"));
+        let units = (p.front_coilover.rate, p.rear_coilover.rate);
+        let rear_lever = (units.1 / springs.1).sqrt();
+        assert!((units.0 - springs.0 * lever * lever).abs() < 1e-6);
         (t(&p, "rear.coil_spring_rate").set)(&mut p, 30e3);
         assert!((get(&p, "rear.coil_spring_rate") - 30e3).abs() < 1e-6);
-        assert!((p.rear_coilover.rate - sa::rear_rate() * 30e3 / sa::REAR_SPRING).abs() < 1e-6);
+        assert!((p.rear_coilover.rate - units.1 * 30e3 / springs.1).abs() < 1e-6);
         (t(&p, "front.coil_spring_rate").set)(&mut p, 60e3);
-        assert!((p.front_coilover.rate - sa::front_rate() * 60e3 / sa::FRONT_SPRING).abs() < 1e-6);
+        assert!((p.front_coilover.rate - units.0 * 60e3 / springs.0).abs() < 1e-6);
         validate(&p).unwrap();
         // The figures the texts give: the lever ratios and what the springs come to.
-        assert!((sa::FRONT_SPRING_LEVER - 0.61).abs() < 0.01 && (sa::rear_spring_lever() - 0.77).abs() < 0.01);
-        assert!((sa::front_rate() / 1e3 - 18.0).abs() < 0.5 && (sa::rear_rate() / 1e3 - 14.7).abs() < 0.2);
+        assert!((lever - 0.61).abs() < 0.01 && (rear_lever - 0.77).abs() < 0.01);
+        assert!((units.0 / 1e3 - 18.0).abs() < 0.5 && (units.1 / 1e3 - 14.7).abs() < 0.2);
         // Its own, in their order after the common ones, and how many it lists in all (the
         // drawer's rows), as `piera_tyre_pressures_and_set` pins the first four cars'.
-        let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
+        let own: Vec<&str> = k.game().rows.iter().map(|r| r.tunable().name).collect();
         assert_eq!(own, ["tyre.front.pressure", "tyre.rear.pressure", "front.coil_spring_rate", "rear.coil_spring_rate"]);
         let names: Vec<&str> = for_car(k, &p0).map(|(_, t)| t.name).collect();
         assert_eq!(names[names.len() - 4..], own[..], "its own come last");
@@ -1282,20 +1301,21 @@ mod tests {
     #[test]
     fn bus_tunables() {
         use crate::cars::CarKind;
-        use m7_physics::cars::bus as bu;
+        // The maker's 2.0 and 2.3 atmospheres of the old gauge unit (0.981 bar) and the springs' rates.
+        let (front, rear) = (2.0 * 0.981, 2.3 * 0.981);
         let k = CarKind::Bus;
         let p0 = k.params();
         let mut p = p0.clone();
         let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();
         let get = |p: &CarParams, n: &str| (t(p, n).get)(p);
-        assert!((get(&p, "tyre.front.pressure") - bu::PRESSURE_FRONT).abs() < 1e-9);
-        assert!((get(&p, "tyre.rear.pressure") - bu::PRESSURE_REAR).abs() < 1e-9);
+        assert!((get(&p, "tyre.front.pressure") - front).abs() < 1e-9);
+        assert!((get(&p, "tyre.rear.pressure") - rear).abs() < 1e-9);
         assert!(
-            (bu::PRESSURE_FRONT - 1.96).abs() < 0.005 && (bu::PRESSURE_REAR - 2.26).abs() < 0.005
+            (front - 1.96f64).abs() < 0.005 && (rear - 2.26f64).abs() < 0.005
         );
         (t(&p, "tyre.rear.pressure").set)(&mut p, 2.7);
         assert!((get(&p, "tyre.rear.pressure") - 2.7).abs() < 1e-9);
-        assert!((p.tyre_rear.k_radial - bu::k_radial(2.7)).abs() < 1e-6);
+        assert!((p.tyre_rear.k_radial - p0.tyre_rear.k_radial * 2.7 / rear).abs() < 1e-6);
         let mut q = p.clone();
         q.tyre_rear.k_radial = p0.tyre_rear.k_radial;
         assert_eq!(format!("{:?}", q.tyre_rear), format!("{:?}", p0.tyre_rear));
@@ -1303,23 +1323,24 @@ mod tests {
             .desc
             .contains("radial rate only"));
         // The torsion springs.
-        assert!((get(&p, "front.torsion_rate") - bu::front_torsion_rate()).abs() < 1e-9);
-        assert!((get(&p, "rear.torsion_rate") - bu::rear_torsion_rate()).abs() < 1e-9);
+        let (front, rear) = (get(&p, "front.torsion_rate"), get(&p, "rear.torsion_rate"));
+        assert_eq!(front, p0.front.twin_trailing_arm().unwrap().torsion_rate);
+        assert_eq!(rear, p0.rear.swing_axle().unwrap().torsion_rate);
         assert!(
-            (bu::front_torsion_rate() - 1539.0).abs() < 1.0,
+            (front - 1539.0).abs() < 1.0,
             "{}",
-            bu::front_torsion_rate()
+            front
         );
         assert!(
-            (bu::rear_torsion_rate() / 1e3 - 10.2).abs() < 0.1,
+            (rear / 1e3 - 10.2).abs() < 0.1,
             "{}",
-            bu::rear_torsion_rate()
+            rear
         );
         // (At the wheel, as the texts say: over the arm's length squared in front; behind,
         // over the plate's length squared and the wheel's motion ratio squared.)
-        assert!((bu::front_torsion_rate() / 0.28f64.powi(2) / 1e3 - 19.6).abs() < 0.1);
+        assert!((front / 0.28f64.powi(2) / 1e3 - 19.6).abs() < 0.1);
         assert!(
-            (bu::rear_torsion_rate() / 0.45f64.powi(2) / 1.28f64.powi(2) / 1e3 - 30.0).abs() < 1.5
+            (rear / 0.45f64.powi(2) / 1.28f64.powi(2) / 1e3 - 30.0).abs() < 1.5
         );
         (t(&p, "front.torsion_rate").set)(&mut p, 700.0);
         (t(&p, "rear.torsion_rate").set)(&mut p, 12e3);
@@ -1333,7 +1354,7 @@ mod tests {
         );
         validate(&p).unwrap();
         m7_physics::Car::new(p.clone());
-        let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
+        let own: Vec<&str> = k.game().rows.iter().map(|r| r.tunable().name).collect();
         assert_eq!(
             own,
             [

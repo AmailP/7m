@@ -1,40 +1,56 @@
-//! The city car (`CarParams::piera`): rest state, hardware, engine, performance against
+//! The city car (`assets/cars/piera/car.ron`): rest state, hardware, engine, performance against
 //! period figures, the gearbox without synchromesh, handling, suspension kinematics,
 //! energy and step cost. Every test prints its numbers (`-- --nocapture`); the
 //! tolerances are stated at each check.
 //!
-//! Period figures (see the car's module header for their sources and how reliable they
-//! are): kerb mass 470-520 kg, top speed 95 km/h, 0-80 km/h 28.6 s, turning circle 8.6 m.
+//! Period figures (see the car's file for their sources and how reliable they are): kerb
+//! mass 470-520 kg, top speed 95 km/h, 0-80 km/h 28.6 s, turning circle 8.6 m.
 //! Where no period figure was found, a check is a plausibility band and says so.
 
-use m7_physics::cars::piera as cc;
-use m7_physics::cars::piera::TyreSet;
-use m7_physics::driveline::ShiftPhase;
+use m7_physics::driveline::{handbrake_hw, ShiftPhase};
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::params::Suspension;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{springs, Car, CarFile, CarParams, Controls};
 
 mod built;
 mod once;
 use built::as_built;
 use once::once;
+use workings as wk;
 
 const DT: f64 = 0.001;
-const WB: f64 = cc::WHEELBASE;
+const WB: f64 = wk::WHEELBASE;
+/// The tyre sets' keys in the car's file; the radial is fitted.
+const RADIAL: &str = "radial";
+const CROSS_PLY: &str = "cross-ply";
+
+fn file() -> CarFile {
+    CarFile::of_the_repository("piera")
+}
+
+/// The car as its file has it.
+fn params() -> CarParams {
+    file().params()
+}
 
 /// The car as built (radials, the gearbox's shift assist on).
 fn car() -> Car {
-    Car::new(CarParams::piera())
+    Car::new(params())
 }
 
-fn car_on(set: TyreSet) -> Car {
-    Car::new(cc::params_with_tyres(set))
+fn car_on(set: &str) -> Car {
+    Car::new(file().params_on(set).unwrap())
+}
+
+/// The name of a tyre set in the car's file.
+fn name_of(set: &str) -> String {
+    file().tyre_set(set).unwrap().name.clone()
 }
 
 /// The car with the shift assist off: the lever does exactly what the driver does.
 fn car_unassisted() -> Car {
-    let mut p = CarParams::piera();
+    let mut p = params();
     p.driveline.crash_box.as_mut().unwrap().assist = false;
     Car::new(p)
 }
@@ -55,6 +71,11 @@ fn idle(car: &Car) -> bool {
 fn rest_corner_weights_ride_height_and_clearance() {
     let car = car();
     assert_eq!(car.fault(), None);
+    // The file's wheelbase and tyre radius are the ones worked with here.
+    assert_eq!(car.params().wheelbase, WB);
+    for t in [&car.params().tyre_front, &car.params().tyre_rear] {
+        assert!((t.radius - wk::TYRE_RADIUS).abs() < 1e-12, "{}", t.radius);
+    }
     let i = car.info();
     let t = car.telemetry();
     let total: f64 = t.wheels.iter().map(|w| w.fz).sum();
@@ -63,8 +84,8 @@ fn rest_corner_weights_ride_height_and_clearance() {
     println!("mass: total {:.1} kg (kerb 520 + driver 75), sprung {:.1}, unsprung {:.1}", i.total_mass, i.sprung_mass, i.unsprung_mass);
     // Without the driver (75 kg at x = -0.20 m, z = -0.27 m, see the frame): the kerb
     // distribution.
-    let m_k = i.total_mass - cc::DRIVER_MASS;
-    let x_k = (i.cg.x * i.total_mass - cc::DRIVER_MASS * -0.20) / m_k;
+    let m_k = i.total_mass - wk::DRIVER_MASS;
+    let x_k = (i.cg.x * i.total_mass - wk::DRIVER_MASS * -0.20) / m_k;
     let front_kerb = (WB / 2.0 + x_k) / WB;
     println!(
         "CG (whole car): x {:.3} y {:.3} z {:.3} m; sprung CG height {:.3} m; front share {:.1} % with the driver, {:.1} % at kerb; left share {:.1} %",
@@ -77,7 +98,7 @@ fn rest_corner_weights_ride_height_and_clearance() {
         100.0 * left
     );
     // Mass: kerb plus driver within 1 %.
-    assert!((i.total_mass / (cc::KERB_MASS + cc::DRIVER_MASS) - 1.0).abs() < 0.01, "{}", i.total_mass);
+    assert!((i.total_mass / (wk::KERB_MASS + wk::DRIVER_MASS) - 1.0).abs() < 0.01, "{}", i.total_mass);
     // No published distribution found; it follows from the component masses. Band for
     // a rear-engined car of this layout: 35-42 % front.
     assert!((0.35..0.42).contains(&front) && (0.35..0.42).contains(&front_kerb), "{front} {front_kerb}");
@@ -88,7 +109,7 @@ fn rest_corner_weights_ride_height_and_clearance() {
     }
     for w in 0..4 {
         let y = car.wheel_pose(w).translation.vector.y;
-        println!("  wheel {w}: centre {:.1} mm off the ground, tyre deflection {:.1} mm", 1e3 * y, 1e3 * (cc::TYRE_RADIUS - y));
+        println!("  wheel {w}: centre {:.1} mm off the ground, tyre deflection {:.1} mm", 1e3 * y, 1e3 * (wk::TYRE_RADIUS - y));
     }
     let oy = car.chassis_pose().translation.vector.y;
     println!("ride height: chassis origin {:+.1} mm from design", 1e3 * oy);
@@ -128,23 +149,29 @@ fn rest_corner_weights_ride_height_and_clearance() {
 
 #[test]
 fn springs_dampers_and_brakes_from_hardware() {
-    let p = CarParams::piera();
+    let p = params();
     let i = car().info().clone();
     let Suspension::TransverseLeaf(tl) = &p.front.suspension else { panic!() };
-    let a = cc::LOWER_JOINT.z - cc::LEAF_MOUNT;
+    let a = tl.lower_joint.z - wk::LEAF_MOUNT;
+    // The leaf's mounts are the frame's; its rates and pivot are those of its sizes.
+    let frame = &p.body.frame;
+    assert_eq!(frame.nodes[frame.index("LC_r")].z, wk::LEAF_MOUNT);
+    let (k_h, k_c) = springs::leaf_rates(wk::LEAF_COUNT, wk::LEAF_WIDTH, wk::LEAF_THICKNESS, a, wk::LEAF_MOUNT);
+    assert!((tl.leaf_rate - k_h).abs() < 1e-9 && (tl.leaf_coupling - k_c).abs() < 1e-9, "{k_h} {k_c}");
+    assert!((tl.pivot_fraction - springs::leaf_pivot_fraction(a, wk::LEAF_MOUNT)).abs() < 1e-12);
     // Static stress at the mounts: the eye's static load times the overhang over the
     // pack's section modulus.
     let f_eye = 0.5 * (i.design_loads[0] + i.design_loads[1]) - tl.mass * p.gravity;
-    let z_pack = cc::LEAF_COUNT * cc::LEAF_WIDTH * cc::LEAF_THICKNESS.powi(2) / 6.0;
+    let z_pack = wk::LEAF_COUNT * wk::LEAF_WIDTH * wk::LEAF_THICKNESS.powi(2) / 6.0;
     let stress = f_eye * a / z_pack;
     let roll = tl.leaf_rate + 2.0 * tl.leaf_coupling;
     println!(
         "front leaf: {} x {:.0} x {:.1} mm, overhang {:.0} mm, mounts ±{:.0} mm: heave rate {:.1} kN/m per eye, roll rate {:.1} kN/m ({:.2} x heave), coupling {:.1} kN/m; equivalent pivot {:.1} % of the way out",
-        cc::LEAF_COUNT,
-        1e3 * cc::LEAF_WIDTH,
-        1e3 * cc::LEAF_THICKNESS,
+        wk::LEAF_COUNT,
+        1e3 * wk::LEAF_WIDTH,
+        1e3 * wk::LEAF_THICKNESS,
         1e3 * a,
-        1e3 * cc::LEAF_MOUNT,
+        1e3 * wk::LEAF_MOUNT,
         tl.leaf_rate / 1e3,
         roll / 1e3,
         roll / tl.leaf_rate,
@@ -152,14 +179,14 @@ fn springs_dampers_and_brakes_from_hardware() {
         100.0 * tl.pivot_fraction
     );
     println!("  static load at the eye {f_eye:.0} N: stress at the mounts {:.0} MPa, static deflection {:.0} mm", stress / 1e6, 1e3 * f_eye / tl.leaf_rate);
-    // Sized for about 500 MPa static (the module says so): 430-570.
+    // Sized for about 500 MPa static (the car's file says so): 430-570.
     assert!((430e6..570e6).contains(&stress), "{stress}");
     // Two-point mounting: roll rate between 1 and 3 times the heave rate (pure cantilever
     // 1, a long centre span far more).
     assert!(roll > tl.leaf_rate && roll < 3.0 * tl.leaf_rate);
     let k_coil = p.rear_coilover.rate;
-    println!("rear coil: {:.0} mm wire, {:.0} mm outside, {} active coils: {:.1} kN/m", 1e3 * cc::COIL_WIRE, 1e3 * cc::COIL_OUTSIDE, cc::COIL_ACTIVE, k_coil / 1e3);
-    assert!((k_coil - cc::coil_rate(cc::COIL_WIRE, cc::COIL_OUTSIDE, cc::COIL_ACTIVE)).abs() < 1e-9);
+    println!("rear coil: {:.0} mm wire, {:.0} mm outside, {} active coils: {:.1} kN/m", 1e3 * wk::COIL_WIRE, 1e3 * wk::COIL_OUTSIDE, wk::COIL_ACTIVE, k_coil / 1e3);
+    assert!((k_coil - springs::coil_rate(wk::COIL_WIRE, wk::COIL_OUTSIDE, wk::COIL_ACTIVE)).abs() < 1e-9);
     println!(
         "motion ratios {:.3?}; wheel rates front {:.1} rear {:.1} kN/m; ride frequencies front {:.2} rear {:.2} Hz",
         i.motion_ratio,
@@ -171,7 +198,10 @@ fn springs_dampers_and_brakes_from_hardware() {
     // Ride frequencies: no figure found; 1.2-1.8 Hz (usual for small cars of the
     // period). They follow from the leaf stress and the assumed coil.
     assert!((1.2..1.8).contains(&i.ride_freq_hz[0]) && (1.2..1.8).contains(&i.ride_freq_hz[1]));
-    use cc::brake_hw as b;
+    use wk::brake_hw as b;
+    // The torques are the hardware's.
+    assert!((p.brakes.front_max - b::front_torque()).abs() < 1e-9 && (p.brakes.rear_max - b::rear_torque()).abs() < 1e-9);
+    assert!((p.brakes.handbrake_max - handbrake_hw::drum_torque(b::SHOE_FACTOR, b::DRUM_RADIUS)).abs() < 1e-9);
     println!(
         "brakes: line pressure {:.1} bar at {:.0} N pedal; torque per wheel front {:.0} rear {:.0} Nm (front share {:.1} %)",
         b::line_pressure() / 1e5,
@@ -195,7 +225,7 @@ fn springs_dampers_and_brakes_from_hardware() {
 
 #[test]
 fn engine_from_published_figures() {
-    let e = cc::engine();
+    let e = params().engine;
     // Net torque at the crank at wide-open throttle (the table's brake torque).
     let wot = |rpm: f64| e.torque(rpm * RPM_TO_RADS, 1.0, 1.0);
     let mut best = (0.0, 0.0);
@@ -217,14 +247,14 @@ fn engine_from_published_figures() {
     println!("peak power {:.2} kW at {:.0} rpm (published 13.24 kW at 4600), peak torque {:.1} Nm at {:.0} (published 31 Nm)", best.0, best.1, tq.0, tq.1);
     println!("cylinders {}, firing every {:?} deg over the cycle", e.cylinders, e.firing_deg);
     // Published peaks within 2 % (power) and 3 % (torque); power peak 4400-4800 rpm.
-    assert!((best.0 / cc::PEAK_POWER_KW - 1.0).abs() < 0.02, "{best:?}");
+    assert!((best.0 / wk::PEAK_POWER_KW - 1.0).abs() < 0.02, "{best:?}");
     assert!((4500.0..=4700.0).contains(&best.1));
-    // Beyond the power peak: falling clearly (the module's estimate: 95 % at 5000 rpm,
+    // Beyond the power peak: falling clearly (the file's estimate: 95 % at 5000 rpm,
     // 80 % at 5500 before the valve-float fade); the fade from 5000 to 5500 rpm.
     let p5000 = e.wot_torque(5000.0) * 5000.0 * RPM_TO_RADS / 1e3;
     println!("table power at 5000 rpm {p5000:.2} kW ({:.0} % of peak); valve-float fade from {:.0} to {:.0} rpm", 100.0 * p5000 / best.0, e.limiter_rpm, e.limiter_rpm + e.limiter_band);
     assert!(p5000 / best.0 < 0.97);
-    assert!((tq.0 / cc::PEAK_TORQUE_NM - 1.0).abs() < 0.03, "{tq:?}");
+    assert!((tq.0 / wk::PEAK_TORQUE_NM - 1.0).abs() < 0.03, "{tq:?}");
     assert_eq!(e.cylinders, 2);
     assert_eq!(e.firing_deg.len(), 2);
     // Closed throttle at 4600 rpm: the friction and pumping torque as a motoring mean
@@ -266,7 +296,7 @@ fn drive_flat_out(car: &mut Car, t_end: f64, mut each: impl FnMut(&Car, f64) -> 
     shifts
 }
 
-fn performance(set: TyreSet) -> (f64, f64) {
+fn performance(set: &str) -> (f64, f64) {
     let mut car = car_on(set);
     let mut t80 = None;
     let mut t50 = None;
@@ -282,8 +312,8 @@ fn performance(set: TyreSet) -> (f64, f64) {
     });
     let t80 = t80.expect("never reached 80 km/h");
     let p = car.params().clone();
-    let r = cc::TYRE_RADIUS - 0.012;
-    println!("{}: gear  ratio  km/h at 5000 rpm (kinematic, r = {r:.3} m)  change: rpm, km/h, time to engage", set.name());
+    let r = wk::TYRE_RADIUS - 0.012;
+    println!("{}: gear  ratio  km/h at 5000 rpm (kinematic, r = {r:.3} m)  change: rpm, km/h, time to engage", name_of(set));
     for g in 1..=4 {
         let v = 5000.0 * RPM_TO_RADS / p.driveline.overall_ratio(g).unwrap() * r * 3.6;
         let s = shifts.iter().find(|s| s.0 == g);
@@ -343,7 +373,7 @@ fn performance(set: TyreSet) -> (f64, f64) {
 
 #[test]
 fn acceleration_top_speed_and_gears() {
-    let (t80, top) = performance(cc::FITTED_TYRES);
+    let (t80, top) = performance(RADIAL);
     // 0-80 km/h: the database's 28.6 s is of unclear origin (the model is about 16 %
     // slower); the forum's period road test of the earlier car, 0-50 mph in 31 s, is
     // the firmer figure (printed against the model's). Regression band: within 20 % of
@@ -356,7 +386,7 @@ fn acceleration_top_speed_and_gears() {
 }
 
 /// Shortest stop from 80 km/h over constant pedals [m], and its pedal.
-fn braking(set: TyreSet) -> (f64, f64) {
+fn braking(set: &str) -> (f64, f64) {
     let mut best = (f64::INFINITY, 0.0);
     let mut car = car_on(set);
     for pedal in [0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
@@ -376,12 +406,12 @@ fn braking(set: TyreSet) -> (f64, f64) {
             t += DT;
         }
         let d = (car.cg_position() - x0).norm();
-        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", set.name(), if locked.is_empty() { String::new() } else { format!(", locked {locked:?}") });
+        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", name_of(set), if locked.is_empty() { String::new() } else { format!(", locked {locked:?}") });
         if d < best.0 {
             best = (d, pedal);
         }
     }
-    println!("{}: best stop from 80 km/h {:.1} m at pedal {:.1} (mean {:.2} g)", set.name(), best.0, best.1, (80.0f64 / 3.6).powi(2) / (2.0 * best.0 * 9.81));
+    println!("{}: best stop from 80 km/h {:.1} m at pedal {:.1} (mean {:.2} g)", name_of(set), best.0, best.1, (80.0f64 / 3.6).powi(2) / (2.0 * best.0 * 9.81));
     best
 }
 
@@ -389,7 +419,7 @@ fn braking(set: TyreSet) -> (f64, f64) {
 fn braking_from_80() {
     // No period figure found: plausibility band 25-42 m (about 0.6-1.0 g mean, drums,
     // no servo, no ABS).
-    let (d, _) = braking(cc::FITTED_TYRES);
+    let (d, _) = braking(RADIAL);
     assert!((25.0..42.0).contains(&d), "{d}");
 }
 
@@ -514,13 +544,13 @@ fn cornering_of(p: &CarParams, name: &str) -> (f64, f64, f64, f64) {
     (k, roll, ay_max, jack)
 }
 
-fn cornering(set: TyreSet) -> (f64, f64, f64, f64) {
-    cornering_of(&cc::params_with_tyres(set), set.name())
+fn cornering(set: &str) -> (f64, f64, f64, f64) {
+    cornering_of(&file().params_on(set).unwrap(), &name_of(set))
 }
 
 #[test]
 fn steady_state_cornering() {
-    let (k, roll, ay_max, jack) = cornering(cc::FITTED_TYRES);
+    let (k, roll, ay_max, jack) = cornering(RADIAL);
     // No period figures found. Regression bands around what the model gives now, not a
     // validation. The skidpad figures of period small cars (about 0.70-0.75 g) are a
     // cross-check the report compares with, not a target.
@@ -532,13 +562,26 @@ fn steady_state_cornering() {
 
 /// The balance with the factory pressures (1.2 / 1.6 bar), equal pressures (1.6 / 1.6)
 /// and the rear under-inflated (1.2 / 1.0): the low front pressure gives the understeer
-/// (cornering stiffness falls with pressure, `cc::cornering_pressure_factor`); a soft rear
-/// takes it away.
+/// (cornering stiffness falls with pressure, `tyre::GripLaw`); a soft rear takes it
+/// away.
 #[test]
 fn tyre_pressures_set_the_balance() {
+    // The file's tyres are at the factory pressures.
+    let (f, r) = (params().tyre_front.pressure().unwrap(), params().tyre_rear.pressure().unwrap());
+    assert!((f - 1.2).abs() < 1e-9 && (r - 1.6).abs() < 1e-9, "{f} {r}");
+    // What the file gives for them is what the pressure law works out afresh.
+    for t in [params().tyre_front, params().tyre_rear] {
+        let n = t.at_pressure(t.pressure().unwrap());
+        for (is, law) in [(t.ky1, n.ky1), (t.carcass_ky, n.carcass_ky), (t.rolling_resistance, n.rolling_resistance)] {
+            assert!((is / law - 1.0).abs() < 1e-12, "{is} {law}");
+        }
+    }
     let mut res = Vec::new();
     for (pf, pr, name) in [(1.2, 1.6, "factory 1.2 / 1.6 bar"), (1.6, 1.6, "equal 1.6 / 1.6 bar"), (1.2, 1.0, "rear under-inflated 1.2 / 1.0 bar")] {
-        let r = cornering_of(&cc::params_with(cc::FITTED_TYRES, pf, pr), name);
+        let mut p = params();
+        p.tyre_front = p.tyre_front.at_pressure(pf);
+        p.tyre_rear = p.tyre_rear.at_pressure(pr);
+        let r = cornering_of(&p, name);
         res.push((name, r.0, r.2));
     }
     println!("understeer gradient by pressures:");
@@ -550,10 +593,10 @@ fn tyre_pressures_set_the_balance() {
 
 #[test]
 fn cross_ply_tyres_for_comparison() {
-    let (k, roll, ay, jack) = cornering(TyreSet::CrossPly);
-    let (d, _) = braking(TyreSet::CrossPly);
-    println!("{}: understeer {k:.2} deg/g, roll {roll:.2} deg/g, limit {ay:.2} g, rear rise {jack:+.1} mm/g, stop from 80 {d:.1} m", TyreSet::CrossPly.name());
-    let (_, _, ay_r, _) = cornering(TyreSet::Radial);
+    let (k, roll, ay, jack) = cornering(CROSS_PLY);
+    let (d, _) = braking(CROSS_PLY);
+    println!("{}: understeer {k:.2} deg/g, roll {roll:.2} deg/g, limit {ay:.2} g, rear rise {jack:+.1} mm/g, stop from 80 {d:.1} m", name_of(CROSS_PLY));
+    let (_, _, ay_r, _) = cornering(RADIAL);
     // Lower grip on the cross-plies (they say so).
     assert!(ay < ay_r);
 }
@@ -605,7 +648,7 @@ fn steady_at(frac: f64, limit: f64) -> (Car, f64) {
 /// with the steering held. Prints yaw rate, curvature against the steady one and sideslip.
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, _, limit, _) = cornering(cc::FITTED_TYRES);
+    let (_, _, limit, _) = cornering(RADIAL);
     let (mut car, thr0) = steady_at(0.85, limit);
     assert!(car.telemetry().speed * car.telemetry().yaw_rate.abs() / 9.81 > 0.8 * limit);
     let tl = *car.telemetry();
@@ -710,7 +753,7 @@ fn steer_right_turns_right() {
 /// Undamped natural frequency of the body motion excited by a short force pair (front,
 /// rear) [Hz], from the zero crossings of its free motion over 4 s.
 fn body_frequency(front: f64, rear: f64, pitch: bool) -> f64 {
-    let mut p = CarParams::piera();
+    let mut p = params();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -768,7 +811,7 @@ fn camber_toe(p: &Isometry3<f64>, right: bool) -> (f64, f64) {
 /// travel (both wheels together): rows (travel, camber, toe, half-track change, roll
 /// centre height, jacking coefficient dz/dy of the contact point).
 fn heave_curve(car: &Car, axle: usize) -> Vec<(f64, f64, f64, f64, f64, f64)> {
-    let r = cc::TYRE_RADIUS - 0.016;
+    let r = wk::TYRE_RADIUS - 0.016;
     let w = 2 * axle + 1;
     let at = |s: f64| {
         let mut v = [0.0; 4];
@@ -858,13 +901,13 @@ fn suspension_kinematic_curves() {
     let turns = 2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs() / std::f64::consts::TAU;
     println!("full lock (right): road wheels {sl:+.1} / {sr:+.1} deg, turning circle {circle:.2} m (period: 8.6 m), {turns:.2} turns lock to lock");
     // Within 5 %.
-    assert!((circle / cc::TURNING_CIRCLE - 1.0).abs() < 0.05);
+    assert!((circle / wk::TURNING_CIRCLE - 1.0).abs() < 0.05);
 }
 
 /// A car with no damping and no friction anywhere it can be switched off, in free fall,
 /// rigid body (see the hatchback's test for why the flexing body is not checked).
 fn conservative(friction: f64) -> Car {
-    let mut p = CarParams::piera();
+    let mut p = params();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -1109,10 +1152,10 @@ fn step_cost_against_the_other_cars() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let road = run(Car::new(CarParams::scheggia()));
-    let camoscio = run(Car::new(CarParams::camoscio()));
+    let road = run(Car::new(CarFile::of_the_repository("scheggia").params()));
+    let camoscio = run(Car::new(CarFile::of_the_repository("camoscio").params()));
     let piera = run(car());
-    let mut p = CarParams::piera();
+    let mut p = params();
     p.n_flex = 0;
     let rigid = run(Car::new(p));
     println!("step cost: la Scheggia {road:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
@@ -1141,15 +1184,16 @@ fn rough_driving_stays_finite() {
 
 /// Both tyre sets' force curves at half, nominal and twice the nominal load: the radial's
 /// lateral peak at 8-12 degrees at the reference load (what its friction and cornering
-/// stiffness give, see `cc::radial_tyre`), its longitudinal peak at 10-15 % slip; the
+/// stiffness give, see the car's file), its longitudinal peak at 10-15 % slip; the
 /// cross-ply's later and gentler.
 #[test]
 fn tyre_curves_peak_where_period_tyres_do() {
     let loads = car().info().design_loads;
     let mut peaks = Vec::new();
-    for set in TyreSet::ALL {
-        let (tf, tr) = set.tyres();
-        println!("{}:", set.name());
+    let file = file();
+    for set in [RADIAL, CROSS_PLY].map(|key| file.tyre_set(key).unwrap()) {
+        let (tf, tr) = (&set.front, &set.rear);
+        println!("{}:", set.name);
         println!(
             "  cornering stiffness {:.0} N/deg at the static front load {:.0} N ({:.3}/deg), {:.0} N/deg at the static rear load {:.0} N ({:.3}/deg); radial rate front {:.0} rear {:.0} kN/m",
             tf.cornering_stiffness(loads[0]).to_radians(),
@@ -1186,7 +1230,7 @@ fn tyre_curves_peak_where_period_tyres_do() {
     }
     let (r, x) = (peaks[0], peaks[1]);
     // Load sensitivity between 900 and 3500 N (radial): 0.90-0.98 and 0.80-0.88.
-    let (t, _) = TyreSet::Radial.tyres();
+    let t = file.tyre_set(RADIAL).unwrap().front.clone();
     println!("radial peak lateral mu at 900 N {:.3}, at 3500 N {:.3}", t.mu_y(900.0, 0.0), t.mu_y(3500.0, 0.0));
     assert!((0.90..0.98).contains(&t.mu_y(900.0, 0.0)) && (0.80..0.88).contains(&t.mu_y(3500.0, 0.0)));
     assert!((8.0..12.0).contains(&r.0), "radial lateral peak {}", r.0);
@@ -1276,7 +1320,7 @@ fn crash_box_assist_refuses_over_revving_downshifts() {
     assert_eq!(car.telemetry().shift_refusal, 1);
     // 3 -> 2 started at 40 km/h (2nd's input 4630 rpm); a push of 2500 N on the body
     // makes the target pass 5000 rpm during the change.
-    let mut car = Car::new(CarParams::piera());
+    let mut car = Car::new(params());
     for _ in 0..2 {
         car.step(DT, &Controls { clutch: 1.0, shift_up: true, ..Default::default() });
         for _ in 0..3000 {
@@ -1346,7 +1390,7 @@ fn crash_box_lever_cancels_a_change() {
 /// neutral, clutch released, reported.
 #[test]
 fn crash_box_assist_gives_up_on_time() {
-    let mut p = CarParams::piera();
+    let mut p = params();
     p.driveline.crash_box.as_mut().unwrap().change_timeout = 0.4;
     let mut car = Car::new(p);
     car.set_motion(Vector3::new(6.0, 0.0, 0.0), Vector3::zeros());
@@ -1399,4 +1443,78 @@ fn crash_box_clutchless_change_when_revs_match() {
     println!("clutchless 2 -> 3 from {rpm0:.0} rpm: waited {wait:.2} s in neutral, third in mesh {} ms after the push, refusals {}", n + 1, car.gearbox().refusals);
     assert_eq!(car.gear(), 3);
     assert_eq!(car.gearbox().refusals, 0);
+}
+
+/// The published figures the tests hold the car to, and the sizes its springs and brakes are
+/// worked out from. (The words for the sources are those of the car's file.)
+mod workings {
+    /// Wheelbase [m] (database).
+    pub const WHEELBASE: f64 = 1.840;
+    /// Kerb mass [kg] (database, DIN) and the driver.
+    pub const KERB_MASS: f64 = 520.0;
+    pub const DRIVER_MASS: f64 = 75.0;
+    /// Unloaded tyre radius [m], 125 R 12 (82 series).
+    pub const TYRE_RADIUS: f64 = (12.0 * 25.4 + 2.0 * 0.82 * 125.0) / 2.0 * 1e-3;
+    /// Kerb-to-kerb turning circle [m] (database).
+    pub const TURNING_CIRCLE: f64 = 8.6;
+
+    /// Peak power 13.24 kW (18 CV DIN; its speed, 4600 rpm, is checked as a band) and peak
+    /// torque (database).
+    pub const PEAK_POWER_KW: f64 = 13.24;
+    pub const PEAK_TORQUE_NM: f64 = 31.0;
+
+    /// Front transverse leaf (assumed: no dimensions found): its mounts either side of the
+    /// centreline, its leaves [m].
+    pub const LEAF_MOUNT: f64 = 0.200;
+    pub const LEAF_WIDTH: f64 = 0.045;
+    pub const LEAF_COUNT: f64 = 3.0;
+    pub const LEAF_THICKNESS: f64 = 0.0045;
+
+    /// Rear coil (assumed): wire, outside diameter [m], active coils.
+    pub const COIL_WIRE: f64 = 0.011;
+    pub const COIL_OUTSIDE: f64 = 0.101;
+    pub const COIL_ACTIVE: f64 = 6.0;
+
+    /// Brake hardware: drums of 170 mm diameter with 170 × 31 mm shoes on all four wheels
+    /// (workshop figures, relayed); the hydraulics and the shoe factor assumed and flagged.
+    pub mod brake_hw {
+        /// Pedal force at full pedal [N]: a hard stop, unassisted (assumed).
+        pub const PEDAL_FORCE: f64 = 500.0;
+        /// Pedal lever ratio (assumed).
+        pub const PEDAL_RATIO: f64 = 4.5;
+        /// Master cylinder bore [m]: 3/4 in (assumed).
+        pub const MASTER_BORE: f64 = 0.01905;
+        /// Wheel cylinder bores [m]: 3/4 in front, 5/8 in rear (assumed).
+        pub const FRONT_CYLINDER: f64 = 0.01905;
+        pub const REAR_CYLINDER: f64 = 0.015875;
+        /// Drum radius [m] (170 mm diameter) and shoe width [m] (31 mm).
+        pub const DRUM_RADIUS: f64 = 0.085;
+        pub const SHOE_WIDTH: f64 = 0.031;
+        /// Lining arc per shoe [deg] (assumed, the usual 100-120 for small simplex drums).
+        pub const LINING_ARC_DEG: f64 = 110.0;
+        /// Mean lining pressure at a given drum torque [Pa], torque = μ p (w r θ) r per shoe
+        /// summed over two shoes (a check that the torques are within what a lining carries,
+        /// about 1-2 MPa in a hard stop), lining μ 0.38.
+        pub fn lining_pressure(torque: f64) -> f64 {
+            torque / (0.38 * SHOE_WIDTH * DRUM_RADIUS * DRUM_RADIUS * LINING_ARC_DEG.to_radians() * 2.0)
+        }
+        /// Brake factor of a leading-trailing shoe drum at lining mu 0.38 (drum torque over
+        /// shoe actuating force times drum radius), about 2.0 (textbook value; assumed).
+        pub const SHOE_FACTOR: f64 = 2.0;
+
+        fn area(d: f64) -> f64 {
+            std::f64::consts::PI / 4.0 * d * d
+        }
+        /// Line pressure at full pedal [Pa].
+        pub fn line_pressure() -> f64 {
+            PEDAL_FORCE * PEDAL_RATIO / area(MASTER_BORE)
+        }
+        /// Brake torque per wheel at full pedal [Nm]: shoe factor × p A × drum radius.
+        pub fn front_torque() -> f64 {
+            SHOE_FACTOR * line_pressure() * area(FRONT_CYLINDER) * DRUM_RADIUS
+        }
+        pub fn rear_torque() -> f64 {
+            SHOE_FACTOR * line_pressure() * area(REAR_CYLINDER) * DRUM_RADIUS
+        }
+    }
 }

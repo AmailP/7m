@@ -5,7 +5,7 @@ mod common;
 use built::as_built;
 use common::*;
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, CarParams, Controls};
+use m7_physics::{Car, CarFile, CarParams, Controls};
 
 #[test]
 fn car_at_rest_settles_carries_its_weight_and_stays_put() {
@@ -248,7 +248,7 @@ fn reverses() {
 #[test]
 fn flex_changes_diagonal_load_transfer() {
     let diag = |n_flex: usize| {
-        let mut p = CarParams::scheggia();
+        let mut p = CarFile::of_the_repository("scheggia").params();
         p.front_arb = 16_000.0;
         p.n_flex = n_flex;
         let mut car = Car::new(p);
@@ -442,7 +442,7 @@ fn understeer_gradient_is_mild_and_positive() {
 // ---- Pad-driver drivability regressions (2nd gear, stick at the app's full-stick lock) ----
 
 fn pad_ok(ev: PadEvent) {
-    let p = CarParams::scheggia();
+    let p = CarFile::of_the_repository("scheggia").params();
     for kmh in [40.0, 60.0] {
         let r = pad_run(&p, kmh, ev);
         assert!(
@@ -473,13 +473,13 @@ fn pad_abrupt_lift_does_not_spin() {
 fn pad_sustained_full_throttle_still_power_oversteers() {
     // The slide now builds over ~1.5 s from 5° to 30° (was 20° in 1.5 s before the
     // progressive LSD); at 40 km/h 1.5 s of full pedal gives ~11°, at 50 km/h ~10°.
-    let r = pad_run(&CarParams::scheggia(), 40.0, PadEvent::Full);
+    let r = pad_run(&CarFile::of_the_repository("scheggia").params(), 40.0, PadEvent::Full);
     assert!(r.peak_beta > 10.0, "1.5 s full throttle at the limit in 2nd: only {:.1} deg", r.peak_beta);
 }
 
 #[test]
 fn slide_recovers_hands_off_and_with_opposite_lock() {
-    let p = CarParams::scheggia();
+    let p = CarFile::of_the_repository("scheggia").params();
     let (hands_off, _) = slide_recovery(&p, 0.0);
     assert!(hands_off.is_some_and(|t| t < 1.5), "hands-off recovery {hands_off:?}");
     let (opp, _) = slide_recovery(&p, 1.0);

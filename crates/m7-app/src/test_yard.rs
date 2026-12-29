@@ -466,12 +466,12 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
 /// The farthest any car's nose reaches ahead of its reference point (the chassis frame's
 /// origin, which the guide's line follows) [m]: from each car's own contact outline, as
 /// the timing finds the nose (`course_run::observe`). A stop is placed for this nose, so
-/// a shorter car stops with its nose a little further back, still inside.
+/// a shorter car stops with its nose a little further back, still inside. (The game's own cars:
+/// a player's car more does not move the marks.)
 pub fn nose_reach() -> f64 {
-    crate::cars::CarKind::ALL
-        .iter()
-        .flat_map(|k| k.shape().pieces.iter().map(|p| p.1))
-        .fold(f64::MIN, f64::max)
+    let of = |extra: bool| crate::cars::CarKind::all().filter(move |k| k.folder().extra == extra).map(|k| k.shape().nose());
+    let farthest = |noses: &mut dyn Iterator<Item = f64>| noses.reduce(f64::max);
+    farthest(&mut of(false)).or_else(|| farthest(&mut of(true))).expect("a run has a car")
 }
 
 fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
@@ -830,12 +830,7 @@ mod tests {
                         let (st, d) = g.stops[0];
                         let (n0, f0) = (mid(near[0], near[1]), mid(far[0], far[1]));
                         for k in crate::cars::CarKind::ALL {
-                            let r = k
-                                .shape()
-                                .pieces
-                                .iter()
-                                .map(|p| p.1)
-                                .fold(f64::MIN, f64::max);
+                            let r = k.shape().nose();
                             let nose = [st[0] + d[0] * r, st[1] + d[1] * r];
                             let a = dot(sub(nose, n0), d);
                             assert!(
@@ -848,12 +843,7 @@ mod tests {
                         // Every car's nose short of the line, within the depth.
                         let (st, d) = g.stops[1];
                         for k in crate::cars::CarKind::ALL {
-                            let r = k
-                                .shape()
-                                .pieces
-                                .iter()
-                                .map(|p| p.1)
-                                .fold(f64::MIN, f64::max);
+                            let r = k.shape().nose();
                             let nose = [st[0] + d[0] * r, st[1] + d[1] * r];
                             let short = dot(sub(mid(a, b), nose), d);
                             assert!(

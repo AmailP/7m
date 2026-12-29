@@ -1,5 +1,5 @@
 //! Closed-loop drivability metrics (see tests/common/handling.rs).
-//! Run: `cargo run -p m7-physics --release --example handling [old|current]`
+//! Run: `CAR=<name> cargo run -p m7-physics --release --example handling [old|current]`
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -19,7 +19,7 @@ pub fn old() -> CarParams {
 
 /// The coordinator's defaults at the start of the tuning task (linear pedal map).
 pub fn current() -> CarParams {
-    let mut p = CarParams::scheggia();
+    let mut p = common::the_car();
     common::knobs::apply_in(&mut p, CURRENT);
     p.engine.throttle_flow_k = 0.0;
     p
@@ -36,7 +36,7 @@ fn main() {
         "current" => current(),
         "pac" => {
             // Combined-slip coefficients of a published MF (PAC2002) car-tyre data set.
-            let mut p = CarParams::scheggia();
+            let mut p = common::the_car();
             for t in [&mut p.tyre_front, &mut p.tyre_rear] {
                 t.rby1 = 7.1;
                 t.rby2 = 9.2;
@@ -45,7 +45,7 @@ fn main() {
             }
             p
         }
-        _ => CarParams::scheggia(),
+        _ => common::the_car(),
     };
     let p = match std::env::var("SPEC") {
         Ok(sp) => common::knobs::apply(&p, &sp),

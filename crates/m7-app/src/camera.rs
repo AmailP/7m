@@ -2157,7 +2157,7 @@ mod tests {
         assert!(at.rotation.angle_between(car.rotation * look) < 1e-3);
         let back = at.rotation * Vec3::NEG_Z;
         assert!(back.dot(car.rotation * Vec3::X) < -0.8, "{back:?}");
-        // The eye of the car as drawn before the car table's, forwards and back.
+        // The eye of the car as drawn before its `car.ron`'s, forwards and back.
         let drawn = crate::cars::CarCamera {
             eye: (Vec3::from_array(cc.eye) + Vec3::new(0.1, 0.2, 0.0)).to_array(),
             ..cc

@@ -1,12 +1,11 @@
 //! Random/local search of physical setup knobs against the clumsy-human grid.
-//! Run: `cargo run -p m7-physics --release --example csearch [iters] [seed]` (START env = spec)
+//! Run: `CAR=<name> cargo run -p m7-physics --release --example csearch [iters] [seed]` (START env = spec)
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use common::clumsy::*;
 use common::handling::balance;
 use common::knobs;
-use m7_physics::CarParams;
 
 /// (knob, lo, hi, anchor): plausible ranges for the 2.0 l car on road semi-slicks.
 const KNOBS: &[(&str, f64, f64, f64)] = &[
@@ -87,7 +86,7 @@ impl Rng {
 }
 
 fn eval(base: &str, x: &[f64]) -> (f64, String) {
-    let p = knobs::apply(&knobs::apply(&CarParams::scheggia(), base), &spec(x));
+    let p = knobs::apply(&knobs::apply(&common::the_car(), base), &spec(x));
     let (g, b) = std::thread::scope(|s| {
         let hb = s.spawn(|| balance(&p, 2, 15.0));
         let g = grid(&p);
