@@ -311,6 +311,10 @@ pub struct Runs {
     pub driver: String,
     /// The race under way: what it started with and what it met.
     live: Option<Live>,
+    /// Where the car went in the run of a race being made (`race_draft::ID`), a point each few metres; and
+    /// that of one finished, with the race's version, for the editor.
+    trace: Vec<[f64; 2]>,
+    pub tried: Option<(String, Vec<[f64; 2]>)>,
     /// Where the car is along the course of the race in hand [m from the start] (None off it).
     pub(crate) along: Option<f64>,
     /// The best of the race in hand of the car as it is now, and its record.
@@ -408,6 +412,8 @@ impl Runs {
             records: Records::default(),
             driver: road_records::DEFAULT_DRIVER.to_string(),
             live: None,
+            trace: Vec::new(),
+            tried: None,
             along: None,
             race_best: None,
             race_record: None,
@@ -920,6 +926,19 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
     let (k, run) = runs.run.as_ref()?;
     (matches!(run.phase, Phase::Ready | Phase::Armed) && run.speed() < courses::STOPPED)
         .then(|| runs.courses[*k].place)
+}
+
+/// Whether the race `id` was left for another: the car is away from its box, that one is in hand, and no run
+/// or result is held by a change of the races.
+pub fn left_for_another(runs: &Runs, sim: &crate::sim::Sim, id: &str) -> bool {
+    let p = sim.ground_place();
+    let away = |r: &std::sync::Arc<Resolved>| (p[0] - r.box_at.0[0]).hypot(p[1] - r.box_at.0[1]) > road_course::SHOW_NEAR;
+    runs.chosen.is_some_and(|c| c.key() != id) && scene_held(runs).is_none() && runs.races.iter().all(|r| r.place.key() != id || away(r))
+}
+
+/// The race in whose start box the car stands.
+pub fn race_at_box(runs: &Runs) -> Option<std::sync::Arc<crate::races::Loaded>> {
+    crate::races::race(start_pressed(runs).filter(|p| p.is_race())?)
 }
 
 /// Whether the car stands in a challenge's start box and its start has not been pressed: where
@@ -1535,6 +1554,12 @@ fn advance(
         }
         note_race_bests(runs, sim);
     }
+    if runs.live.is_some() && runs.race().is_some_and(|r| is_made(r)) {
+        let far = |p: &[f64; 2]| (p[0] - o.pos[0]).hypot(p[1] - o.pos[1]) >= TRACE_STEP;
+        if runs.trace.last().is_none_or(far) {
+            runs.trace.push(o.pos);
+        }
+    }
     if let Some(live) = runs.live.as_mut() {
         live.wall += frame.wall_dt;
         live.autodrive |= frame.autodrive;
@@ -1608,6 +1633,16 @@ fn advance(
     }
 }
 
+/// The points of a try's trace are this far apart [m] (a choice: some on every street of a block).
+const TRACE_STEP: f64 = 4.0;
+/// Why the finished run of a race being made is no record.
+const A_TRY: &str = "A TRY OF A RACE BEING MADE";
+
+/// Whether this is the race being made (`race_draft`).
+fn is_made(r: &Resolved) -> bool {
+    r.place.key() == crate::race_draft::ID
+}
+
 /// A race's events of one step: its start (the route hints out, what the run
 /// starts with noted), its splits (the readout's note and the gap to the reference run)
 /// and its finish (judged by `race_verdict`, noted in the records). Whether the records
@@ -1640,6 +1675,7 @@ fn race_events(
                 sim.put_out_hint_cones(&c.hints);
                 runs.note = None;
                 runs.split_gap = None;
+                runs.trace = vec![o.pos];
                 runs.live = Some(Live {
                     class: class_of(sim),
                     params: params_print(sim),
@@ -1705,7 +1741,12 @@ fn race_events(
                 let same = !live.changed;
                 let trial = runs.trial.then(|| results::ON_TRIAL.to_string());
                 let why = race_verdict(*skipped, live.autodrive, same, driving, live.wall);
-                let text = match why.or(trial) {
+                let made = is_made(&c);
+                if made && *skipped == 0 {
+                    runs.trace.push(o.pos);
+                    runs.tried = Some((c.version.clone(), std::mem::take(&mut runs.trace)));
+                }
+                let text = match why.or(trial).or(made.then(|| A_TRY.to_string())) {
                     Some(why) => {
                         format!(
                             "FINISH {}{pen}  NOT A RECORD: {why}",

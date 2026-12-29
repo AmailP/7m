@@ -19,8 +19,9 @@ gives that credit and says that the figures were adapted from the survey: places
 read from it and rounded to plain shapes. Each landmark's README lists what was read from it.
 
 The open canopy and the table (`landmarks/open-canopy/`, `landmarks/table/`, and their files in
-`assets/overrides/ours/`) are our own work and take nothing from a survey. So is the cypress (`trees/cypress/`), drawn by
-eye from a photograph of ours; its README says what it was held against.
+`assets/overrides/ours/`) are our own work and take nothing from a survey. So are the trees: the cypress
+(`trees/cypress/`), drawn by eye from a photograph of ours, and the round tree and the olive (`trees/round/`, `trees/olive/`), the shapes
+the game's code draws; their READMEs say what they were held against.
 
 The sizes the READMEs mark "photo" are our own measurements, licensed as our own work above. They were made
 on the aerial photo of 2019, which is not in the files. Credit for that photo: Ortofoto AGEA 2019; AGEA;

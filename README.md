@@ -172,7 +172,7 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 On the coast road a timed run goes from the restaurant on the Lampare beach at Castel di
 Tusa, through the village and along the SS113 into Cefalù's old town, 24.5 km with
 ten splits at named places on the way, and keeps records by car and by driver
-(`7m --scene world --at lampare`); a short race beside it takes the first 4.9 km, to
+(`7m --scene world --at lampare`); a short race of 6.7 km goes through the village to
 Milianni (`--at tusa-milianni`). A race is one file: put your own beside them (see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù) and
 [races of your own](docs/manual.md#races-of-your-own)).
@@ -186,13 +186,19 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
-![The globe 3 km over the coast at Castel di Tusa: the gold rings of the two races at their start boxes, with their names, the car as a blue dot, and the bricks on this disk as squares](docs/img/globe-challenges.png)
+![The globe 4 km over the coast at Castel di Tusa: the gold rings of the two races at their start boxes, with their names, the car as a blue dot in the village, and the online bricks as squares](docs/img/globe-challenges.png)
 
 Cmd-F (Ctrl-F on Windows and Linux) or the setup drawer opens the course map: a camera that flies free over the scene with the run's course drawn
 on it, to look at any part of it and pin notes there (see
 [the course map](docs/manual.md#the-course-map)).
 
 ![The course map over Cefalù: the coast run's course as a yellow line down the lane to the finish, the finish line with its kilometre, another way in in blue with its street's name, and the keys along the foot](docs/img/course-map.png)
+
+On the map, N makes a race of your own: click the start, the splits, the finish and the cones, and the game finds the way
+between them. T tries it, Cmd-S (Ctrl-S) saves it among your races (see
+[races of your own](docs/manual.md#races-of-your-own)).
+
+![The race editor over the coast road: the way found as a yellow line, a split across the road, three cones on a side road, and at the right the race's lines with their kilometres and the buttons to try and save it](docs/img/race-editor.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
 Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.

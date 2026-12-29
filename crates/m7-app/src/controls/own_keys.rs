@@ -464,7 +464,7 @@ mod tests {
             assert_eq!(keys.count(Function::CourseMap), map);
             assert_eq!(keys.count(Function::Lights), lights);
             assert_eq!(keys.binds(Function::Camera)[0], Some(K::KeyZ.into()));
-            assert_eq!((&v["revision"], &v["fixed"]), (&json!(4), &game.file["fixed"]));
+            assert_eq!((&v["revision"], &v["fixed"]), (&json!(5), &game.file["fixed"]));
         }
     }
 
@@ -519,7 +519,7 @@ mod tests {
         today.write(&mut mine, &keys);
 
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(5);
+            v["revision"] = json!(6);
             v["fixed"]["help"] = json!(["KeyH", "F1", "KeyZ"]);
         });
         let later = game(&later, None);
@@ -534,7 +534,7 @@ mod tests {
         let mut want = keys.clone();
         want.take_over(Function::Camera, 0, K::KeyC).unwrap();
         assert_eq!(read(&v, &later), want);
-        assert_eq!(v["revision"], json!(5));
+        assert_eq!(v["revision"], json!(6));
         let figures = |v: &Value| KeySettings::from_text("mine.json", &v.to_string()).unwrap();
         assert_eq!(figures(&v), figures(&mine));
         assert_eq!(figures(&v).steer.return_speed, 2.0);
@@ -549,7 +549,7 @@ mod tests {
 
         // Written by that later game's day, it is the player's mistake.
         let mut v = mine.clone();
-        v["revision"] = json!(5);
+        v["revision"] = json!(6);
         assert_eq!(later.bring_up(&mut v), Changes::default());
         let text = v.to_string();
         let file = DeviceFile::open("mine.json", &text, "keyboard").unwrap();
@@ -561,7 +561,7 @@ mod tests {
     #[test]
     fn a_key_left_out_is_out_of_the_variants_too() {
         let later = edited(KEYBOARD.text, |v| {
-            v["revision"] = json!(5);
+            v["revision"] = json!(6);
             v["reserved"] = json!(["F4-F10", "F13-F35", "Semicolon"]);
         });
         for variant in [None, Some("web")] {

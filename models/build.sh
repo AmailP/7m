@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa bus codamozza lepre zeppa scatoletta"
-TREES="cypress"
+TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
 LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-canopy table"
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
@@ -60,7 +60,7 @@ out_of() {
 # The files a build reads beside its own build/ folder and models/shared/.
 reads() {
     case $(dir_of "$1") in
-        models/trees/*) return 0 ;;    # a tree has no starting file
+        models/trees/*) ! grep -q 'tree\.py' "$(dir_of "$1")"/build/*.py || echo models/trees/tree.py; return 0 ;;    # no starting file
         models/landmarks/*)
             case $1 in
                 arco-castle) echo "models/landmarks/$1/rock.json" ;;

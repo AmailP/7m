@@ -239,6 +239,11 @@ fn moved() {
 /// (the marks) is built again at its next asking.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
 pub fn file_moved() {
+    // (a test's own races are its thread's: the others' courses are not built again for them)
+    #[cfg(test)]
+    if crate::made_run::races().is_some() {
+        return crate::made_run::MOVES.set(crate::made_run::MOVES.get() + 1);
+    }
     FILE_GENERATION.fetch_add(1, Ordering::Relaxed);
     *LIST.write().unwrap_or_else(|e| e.into_inner()) = None;
     moved();
@@ -251,6 +256,9 @@ pub fn generation() -> u64 {
 
 /// How many times a challenge's own file has been read again (`file_moved`).
 pub fn file_generation() -> u64 {
+    #[cfg(test)]
+    return FILE_GENERATION.load(Ordering::Relaxed) + crate::made_run::MOVES.get();
+    #[cfg(not(test))]
     FILE_GENERATION.load(Ordering::Relaxed)
 }
 

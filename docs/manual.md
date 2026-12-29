@@ -1141,10 +1141,10 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
 
 ### The short race: Castel di Tusa to Milianni
 
-The first 4.9 km of the coast road, for when the whole of it is too long: from Via Nazionale, the SS113 in Castel di
-Tusa, west to the houses of Milianni, with splits at Camping Lo Scoglio (1.72 km) and Galleria Tonnara
-(3.18 km). Its start box is on the road itself: **Go** in the records, `--at tusa-milianni`, or its ring on the
-globe. Everything else is as on the long race: the start, the resets, the cones (26), the records and the ghost, kept
+6.7 km, for when the whole of the coast road is too long: from the bridge east of Castel di Tusa along the SS113, through
+the village and west to the houses of Milianni, with splits at Camping Lo Scoglio (3.65 km) and Galleria Tonnara
+(5.01 km). Its start box is on the road itself: **Go** in the records, `--at tusa-milianni`, or its ring on the
+globe. Everything else is as on the long race: the start, the resets, the cones (104), the records and the ghost, kept
 apart from the long one's.
 
 The two races share the road. The box you stop in decides which one you drive: the course that appears, the cones and
@@ -1153,8 +1153,49 @@ one driven, also in the other's box: go back to the start (Cmd-R / Ctrl-R) to en
 
 ### Races of your own
 
+You make one in the game, on the [course map](#the-course-map), and drive it before you save it:
+
+1. Open the course map (Cmd-F / Ctrl-F) and press N. A list of the race opens at the right.
+2. Click the road where the race starts. The start box lies along the road, its line 6 m ahead of it. Drag as you click
+   to point it yourself.
+3. Click the splits, then press 3 and click the finish. The yellow line is the way the race goes: the shortest one along
+   the streets, with its kilometres. A split pulls it onto the streets you want. Lines turn with the way; **turn** in the list,
+   or a drag as you put one down, turns a line by hand, and it stays so.
+4. Cones (4) are the hints at the side streets: a click puts one, a drag a row of them, 1.8 m apart.
+5. Give it a name at the top of the list, and press T to **try it**. The map closes and the car stands in the start box: press the start and
+   drive. It is a run like any other, with its gates, splits and resets, but no record. The first time you finish it, the
+   streets you drove are the race's. A try you leave changes nothing,
+   and neither does a later one: to take other streets, put a split on them. The race being tried is in the records until you
+   next close the map without T (with no run under way), or go to another race.
+6. Back on the map, Cmd-S (Ctrl-S) **saves** it. It is at once in the records with **Go**, on the globe and on the road.
+
+| In the race editor | Keys and mouse |
+| --- | --- |
+| start, split, finish, cones | 1, 2, 3, 4, then click the road |
+| move a thing | drag it |
+| go to a line | click it in the list |
+| name the line chosen, take it (or a cone) away | Enter, Delete or Backspace |
+| undo | Cmd-Z (Ctrl-Z) |
+| try, save | T, Cmd-S (Ctrl-S) |
+| leave | N or Esc |
+
+The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time; each region of the world has its own. **New race**
+begins another; Cmd-Z brings the one before back, until the game closes or you open the editor in another region.
+
+To change a race of yours, stop in its start box, open the map and press N (or **Open** in the list, when another race is
+in hand). Move a line, the box or a cone and it is another version of the race: you try it to its finish again before you save, and
+its best times start afresh; the older times stay in the records under the version before. New names need no try. One of the game's races opens
+as a copy with a name and times of its own: the editor never changes the game's. A race's file that you edited by hand since it was opened
+in the editor is kept beside the new one, as `<id>.old`.
+
+If a try ends with "it does not go all the way you went", part of the way you took is on streets the race uses elsewhere as well:
+put a split on that part.
+
+The editor makes races from one place to another. Laps, areas, stops, several ways to one finish, and races on the parking
+lot are not in it; it needs a keyboard and a mouse, and a browser does not have it.
+
 A race is one file. Put a file with a race into the `challenges` folder (see
-[Where your files live](#where-your-files-live)) and it is there at the next start of the game: in the records with
+[Where your files live](#where-your-files-live)) and it is there at the next start of the game (one saved in the editor at once): in the records with
 **Go**, on the globe, with its start box, gates, splits, cones, best times and course map. A file with the name of one of
 the game's races is driven in its place; take it away and the game's own is back. The file has the
 points of the start, the splits and the finish with the way they are crossed, the cones, and the numbers of the streets
@@ -1227,7 +1268,7 @@ brought you to, wherever you have driven since. To leave the world scene, choose
 in the touch menu or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
 only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
-hold the coast road, the short race's in Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+hold the coast road, the short race's at the bridge east of Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
 scene, with the same start box, splits, finish, best times and ghosts; its marks and the
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
@@ -2092,6 +2133,7 @@ latitude and longitude; then the camera's height and speed. The keys are along t
 | the start / the finish | Home / End | d-pad up / down |
 | go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
 | a note | left click | A, under the cross-hair |
+| make or change a race ([Races of your own](#races-of-your-own)) | N | |
 | leave | Cmd-F (Ctrl-F) or Esc | B |
 
 Flying goes over the ground along the camera's heading, whichever way it looks; E and Q
@@ -2604,7 +2646,8 @@ grid instead of 0.5 m; the road surface in 2-sample sections where nothing chang
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km. On the real roads, where the scene bricks have a model of the cypress, cypresses
-have slender, tapering crowns in full detail and are narrow cones in the lighter one.
+have slender, tapering crowns in full detail and are narrow cones in the lighter one, and where they have a model of the
+round tree, even the lowest round trees stand on a trunk.
 
 The road scenes have towns to draw, and rules of their own for it. On `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
@@ -2695,6 +2738,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
 | races of your own, a file each, and your copy of one of the game's, read instead of it (`challenges/<id>.json`, for example `challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| the race you are making, one for each region of the world (`race-draft-<region>.json`); one that did not read is put aside beside it (`.damaged`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where the start boxes and flags on the lot stand), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |

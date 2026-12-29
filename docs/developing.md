@@ -263,7 +263,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. It takes the models of trees, of which there is one, the cypress's, and the landmarks with their places' files ("What stands in a place"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. It takes the models of trees, of which there are three, of the cypress, the round tree and the olive, and the landmarks with their places' files ("What stands in a place"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
   other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
@@ -272,7 +272,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   address are read once a run.
 - **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
   `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
-  tree is 1 m tall with its foot at the origin, in one material, whose colour is shaded from tree to tree as in code. Every tree of that kind in the set is drawn from it. (The olive
+  tree is 1 m tall with its foot at the origin. Its materials are `foliage_KIND`, whose colour is shaded from tree to tree as in code, and, where it has one, `trunk`, which is not shaded; a file with any other is refused. Every tree of that kind in the set is drawn from it. (The olive
   and scrub clumps that dress a hillside, `road_view::hill_cover`, are no trees of the set and stay in code.)
 - A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
   coast.zip` writes the bricks of `OUT_DIR` (or of its `v12/`) as a zip, and `M7_WORLD=coast.zip` or
@@ -321,6 +321,10 @@ map" says what a player sees.
   (`text::Taken::late`). One ended in the middle of a save can leave a
   `shot-STAMP….part.png` or a `shot-STAMP.txt.part`: no text names them, the game neither
   reads nor deletes those of earlier visits, and they can be thrown away.
+- `M7_COURSE_MAP_RACE="LAT,LON;...;LAT,LON;LAT,LON,LAT,LON"` with `--course-map` opens the race editor and puts down
+  a start, the splits and a finish at those points, as clicks do, and a row of cones for each four numbers; a
+  `--screenshot` waits for the race's way. It takes the place of the draft kept in that home folder: use a scratch
+  `M7_HOME`. A value of another form stops 7m, exit status 2.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round
@@ -1129,7 +1133,7 @@ Blender opens with nodes, pivots, materials and cameras; `--export-vehicle` and
   is (`model_files`), the driver's markers with it; its line says so.
 
 Separately, `models/build.sh` builds the tracked `assets/overrides/ours/models/<key>.glb` files of the trees from
-`models/trees/<key>/` and writes each tree's `built.txt`. The game reads them from a set of scene bricks, not
+`models/trees/<key>/` and writes each tree's `built.txt`; it finds the trees by their folders, so a new one changes no other model's list. The game reads them from a set of scene bricks, not
 from `--models` ("What is put over the bricks" above).
 
 Car conventions:
@@ -1972,7 +1976,19 @@ fingerprint of the file it was written for (`for`), so that a later change of th
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
 compared and lie within a fifth of a millimetre of the old ones.
 
-What this does not do yet: laps on the roads, tasks other than lines, and a new challenge on the lot from its file alone (its
+**The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
+its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines
+are there and which a hand turned, kept in `race-draft-<region>.json` in the data folder at every change. Its route is found on a
+thread beside the game at each change (`race_draft::lay`: the streets named stay while they lead from line to line, else the
+shortest way over all of them). A try takes it in under the id `draft`, which no file may have; the run notes where the car went
+(`course_run::Runs::tried`), and `race_draft::driven` finds the streets of that. A street's number is the whole street's: a way
+round between two crossings with the same street needs a split on it, and the editor says so. Saving (`races::save`) writes
+`challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file that is not
+the one the draft was opened from or saved as beside it, `<id>.old`. The race `draft` goes when the map is next closed
+without a try, or another race is gone to. A saved race has the points put down, the numbers of its streets and the player's words alone
+(`a_race_made_is_tried` holds it). No street's name is put in either: the start is "Start" until the player names it.
+
+What this does not do yet: laps on the roads (the file has no field for them; one would come beside `steps`), tasks other than lines, and a new challenge on the lot from its file alone (its
 ground, what stands on it and its walls are code: `AGENTS.md`, "Adding a challenge").
 
 Drafts are kept in
