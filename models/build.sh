@@ -8,6 +8,8 @@
 #                               of assets/ is not what its sources give now
 #   models/build.sh --open CAR  build CAR and open its finished .blend in Blender (the one with
 #                               the driver's markers, for a car that is driven)
+#   models/build.sh --identify FILE
+#                               say which model a .glb is and whether it is the one kept now
 #
 # Run it from anywhere; it works in the repository's root. What is built goes to
 # target/models/<key>/. built.txt, beside a model's scripts, lists the Blender that built it,
@@ -15,6 +17,7 @@
 # a test holds the lines to the files (`cargo test -p m7-app built_txt`). All the named models
 # are built first: if any step fails, neither the exports nor the lists are installed.
 set -eu
+FROM=$PWD
 cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
@@ -146,6 +149,8 @@ build() {
             b --python $K/build/001-build.py -- - $T -
             b $T/gipippa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
     esac
+    # What its card says, its key and its sources' fingerprint, into the finished file.
+    [ ! -f "$T/game.glb" ] || python3 models/shared/identity.py stamp "$K" "$T/game.glb" "$T/sources.txt"
     BUILT="$BUILT $KEY"
     echo "built $KEY in $T"
 }
@@ -165,6 +170,13 @@ keep() {
     mv "$K/built.txt.new" "$K/built.txt"
     echo "kept $OUT and $K/built.txt"
 }
+
+# (Before Blender is looked for: it takes none.)
+if [ "${1:-}" = --identify ]; then
+    [ $# -eq 2 ] || { echo "build.sh --identify FILE" >&2; exit 2; }
+    case $2 in /*) FILE=$2 ;; *) FILE=$FROM/$2 ;; esac
+    exec python3 models/shared/identity.py identify "$FILE"
+fi
 
 HAVE=$("$BLENDER" --version 2>/dev/null | sed -n '1s/^Blender //p' | cut -d' ' -f1)
 [ -n "$HAVE" ] || { echo "build.sh: no Blender found (set BLENDER to its path)" >&2; exit 1; }
@@ -188,7 +200,7 @@ case ${1:-} in
         # (With the driver's markers: the people step's, or the car's own where one script does all.)
         OPEN=target/models/$2/people.blend; [ -f "$OPEN" ] || OPEN=target/models/$2/$2.blend
         exec "$BLENDER" "$OPEN" ;;
-    -*) echo "build.sh: no option '$1' (--check, --open CAR)" >&2; exit 2 ;;
+    -*) echo "build.sh: no option '$1' (--check, --open CAR, --identify FILE)" >&2; exit 2 ;;
     *)
         [ $# -gt 0 ] || set -- $MODELS
         for c in "$@"; do known "$c"; done

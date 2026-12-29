@@ -1,11 +1,13 @@
 blender 5.3.1
-in   027fc13c4dbd7a378599d5eef4bd45e4c01e38e14a68dd84f822fadaa2e041db  models/build.sh
+in   251033f47390a5425c4a543487470ef34e54fa56a5ac21881ee1081a7ad0af38  models/build.sh
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 in   5a4639ce04361418945f366cabe7a7ad9c76a112b003ba46c0b24207327d21ad  models/trees/tree.py
 in   fe224325488b813361a45f9f01c6b23760789d85d7edd75c3030b382ac77667c  models/trees/umbrella-pine/build/001-build.py
-out  5263e5c871a534b15e20807bdd9ece79c453662d78c0285eb3bd9255a16d562c  assets/overrides/ours/models/umbrella-pine.glb
+card d5f84a7346b822491bb052813632a21a01af566465ce3d17102cd06d92b148c9  models/trees/umbrella-pine/README.md
+out  d053223e10a13278a4dc4ee68da371efe5e8f10f937a41af2ba21c488f4f61cf  assets/overrides/ours/models/umbrella-pine.glb

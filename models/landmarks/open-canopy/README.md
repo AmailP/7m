@@ -1,5 +1,10 @@
 # The open canopy by the restaurant on the beach
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Credit: Ortofoto AGEA 2019; AGEA; Regione Siciliana - S.I.T.R. (Sistema Informativo Territoriale Regionale), https://map.sitr.regione.sicilia.it
+- Measured from: our measurements on the aerial photo of 2019; our own drawing
+
 `models/build.sh open-canopy` builds it into `assets/overrides/ours/models/open-canopy.glb`. It is our own work: its
 sizes and its place are our own measurements on the aerial photo, and the rest is drawn by us.
 

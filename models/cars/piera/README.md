@@ -1,5 +1,9 @@
 # La Piera, the city car
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and a dimension drawing; our first model of her, built in code, for the greenhouse, the roof and the lamps' places; lamps' shapes, bumpers, louvres and hub caps by eye from photographs
+
 `start.glb` gives the cabin and its trim, the steering wheel, lever and needle, the roof rack, the nose guard, and the roof's linings and opening rim (about 3,300 of 7,214 triangles), where everything stands, and the materials.
 
 ```sh

@@ -1803,13 +1803,16 @@ models/build.sh                 # every car, tree and landmark; exports in asset
 models/build.sh piera lepre     # these cars only
 models/build.sh --check         # build all into target/models/ and say which file of assets/ differs
 models/build.sh --open paciosa  # build one and open its .blend
+models/build.sh --identify FILE # which model a .glb is, its licence, and whether it is the one kept now
 ```
 
 `models/cars/<car>/built.txt` is written by a build: the Blender that ran, every file the
 build depends on (`models/build.sh`, the car's scripts, all the shared steps, its starting
 file, and for la Codamozza il Camoscio's sources) and the file the game reads, each with its SHA-256. A test
 (`cargo test --profile quick -p m7-app built_txt`) holds its lines to the files, so a script changed without a
-new build fails, and so does a file changed by hand. `packaging/models.txt` lists the
+new build fails, and so does a file changed by hand. The build also writes into each finished file its licence, its key
+and its sources' fingerprint, from the card in the model's README ([Card and Identity](../models/README.md#card);
+`cargo test --profile quick -p m7-app model_cards`). `packaging/models.txt` lists the
 checksums of all of them, and a test holds it to them:
 
 ```sh

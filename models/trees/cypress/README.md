@@ -1,5 +1,9 @@
 # The slender cypress
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: by eye from a photograph of ours
+
 `models/build.sh cypress` builds [`build/001-build.py`](build/001-build.py) with Blender,
 without a starting file. It keeps `assets/overrides/ours/models/cypress.glb` and [`built.txt`](built.txt).
 The model is 1 m tall so it can be scaled to any tree height. Its foot is the origin; in

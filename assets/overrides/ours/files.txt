@@ -1,8 +1,8 @@
 # path, bytes, checksum (tabs between)
-models/cypress.glb	3876	8c04bf1a4ec2ad0d
-models/olive.glb	6420	17188d35a4f749a3
-models/open-canopy.glb	31344	c5f33e8c88f29012
-models/round.glb	6432	1ab93569f3a2fb78
-models/table.glb	12460	d305fc8bf42eb13a
-models/umbrella-pine.glb	6904	340d6018d71531b4
+models/cypress.glb	4028	fff561af67a4a0ab
+models/olive.glb	6572	871a620c19028dba
+models/open-canopy.glb	31648	1d0c881484120332
+models/round.glb	6584	e103369d7e607c19
+models/table.glb	12612	c347af52f9c3db89
+models/umbrella-pine.glb	7064	15e4f23ccaeb1f89
 open-canopy-and-tables.ron	2777	5286f04557760876

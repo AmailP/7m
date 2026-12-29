@@ -1,5 +1,5 @@
 blender 5.3.1
-in   027fc13c4dbd7a378599d5eef4bd45e4c01e38e14a68dd84f822fadaa2e041db  models/build.sh
+in   251033f47390a5425c4a543487470ef34e54fa56a5ac21881ee1081a7ad0af38  models/build.sh
 in   f37a01003955ddedbed00f25ded995095954576c92360df653924f5a389953f6  models/cars/bus/build/001-build.py
 in   26e85e4259daab6d90429b2a7727d151d7a94937ca1d42789ec94f38b77c21cd  models/cars/bus/build/002-people.py
 in   58d843e25ef4fd5031eec12b4d6c26a9942de0e64f9b9fb1d804705af789738f  models/cars/bus/start.glb
@@ -7,6 +7,8 @@ in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/sh
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  9803cfd286e49239bce4cacfd4e81a36c2aafb19dfb7f9c7427b90b37a820924  assets/cars/bus/bus.glb
+card 4f95937135458d0b243d2600a39473caa4cc11f26dedde1213725da4d4e7c42f  models/cars/bus/README.md
+out  2434bc1068600e70d6634d6d6774eecf464ad1acc09912bf3b9c62e421e65a69  assets/cars/bus/bus.glb

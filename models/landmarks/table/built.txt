@@ -1,11 +1,13 @@
 blender 5.3.1
-in   027fc13c4dbd7a378599d5eef4bd45e4c01e38e14a68dd84f822fadaa2e041db  models/build.sh
+in   251033f47390a5425c4a543487470ef34e54fa56a5ac21881ee1081a7ad0af38  models/build.sh
 in   a8944a50ac1698986fd89844f06287deeadcc6a9858c4230404d8382dc88cb61  models/landmarks/landmark.py
 in   b853cc10b91b8699d3045f9bc3b124db7445dbf9f6379b859041ea2fdf532999  models/landmarks/table/build/001-build.py
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  dc8b11ebe8e646b823efe8c3dbd78866c12426dd407182f637c2d872182018b4  assets/overrides/ours/models/table.glb
+card 1efe4512db1665832071a1a413414b5624bb351d42855733a1283b2dae49324d  models/landmarks/table/README.md
+out  cf2741984103b4dc04e3954ac7a30e65aaa7b32af684e5f7945f796078d58ec5  assets/overrides/ours/models/table.glb

@@ -1,5 +1,9 @@
 # La Lepre, the sports saloon
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and the proportions of our first model of her, built in code; provisional, no drawing used
+
 It takes materials from la Paciosa's `start.glb`, no shape. The shape is provisional: it was built without a drawing.
 
 ```sh

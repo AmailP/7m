@@ -33,6 +33,60 @@ says which. The plan is in
 | the olive | [`trees/olive`](trees/olive/README.md) |
 | the umbrella pine | [`trees/umbrella-pine`](trees/umbrella-pine/README.md) |
 
+## Card
+
+Every model's README opens, right under its title, with its card: a list, one line each, in this order.
+
+| Word | Says |
+|---|---|
+| `Licence` | `MIT OR Apache-2.0`, as the rest of the repository |
+| `Group` | `ours` or `open`: the licence group of what it was drawn from, which is also its folder in `assets/overrides/` for a tree or a landmark. One file holds one group |
+| `Credit` | a source whose licence or whose picture asks for a credit, in that source's own wording as [LICENCE.md](LICENCE.md) has it, a line each. `open` needs at least one |
+| `Measured from` | what its sizes come from, in a few words; the README below has the detail |
+
+```
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and a dimension drawing
+```
+
+## Identity
+
+A finished file says inside itself what it is, in the glTF `asset` block, written by the build's last step
+([shared/identity.py](shared/identity.py)):
+
+| Entry | Holds |
+|---|---|
+| `copyright` | the card's licence and its credits; a source under CC BY with its licence's address and the words that figures were adapted from it |
+| `extras.m7_model` | the model's key, the name of its folder here; no two models share one |
+| `extras.m7_sources` | the fingerprint of its sources: SHA-256 over the paths and checksums of its own scripts, the files they read and its card. `none` for a file that is its own source (the driver's figure, la Berta) |
+
+The build script and `shared/` are not in the fingerprint, so a change to those alone leaves a file the same, but
+for what it changes in the shape. `built.txt` lists them all, the card too (`card`).
+
+```sh
+models/build.sh --identify FILE
+```
+
+names the model of any `.glb`, its licence and its state. It takes no Blender:
+
+| State | Means |
+|---|---|
+| `current` | the file kept now, and a build would read today what its list says. A file that is its own source: the one kept |
+| `same sources, other shared tools` | the model's own sources and card are as they were; the build script or a shared step changed since, and which |
+| `same sources and tools, another build` | an older kept file whose sources are all as they are now |
+| `old` | kept now or once, in the commit it names, and its own sources changed since, and which; or its sources are those of a commit |
+| `same sources, but not the kept file` | the bytes are in no list, the fingerprint is today's: another build, other shared tools, or a file changed by hand; it does not say which |
+| `old or changed` | neither the bytes nor the fingerprint are known |
+| `built only` | a model whose finished file is not kept (la Zeppa, la Scatoletta) |
+| `not known` | the file says nothing of its sources and the history never kept it |
+
+A file from before the cards says no key: its root's name gives the model, and its bytes, looked for in the lists and in
+every `.glb` of the branch's history, say whether it is really that one. Where they are not found it says "perhaps",
+and gives no licence. It also says when there is no git history to look in, or only a part.
+`cargo test -p m7-app model_cards` holds every card to its form, its credits to LICENCE.md and every
+finished file to its card.
+
 ## Building a car
 
 With Blender 5.3.1, from [blender.org](https://download.blender.org/release/Blender5.3/) or from

@@ -1,5 +1,5 @@
 blender 5.3.1
-in   027fc13c4dbd7a378599d5eef4bd45e4c01e38e14a68dd84f822fadaa2e041db  models/build.sh
+in   251033f47390a5425c4a543487470ef34e54fa56a5ac21881ee1081a7ad0af38  models/build.sh
 in   205161308c6d53fd606108091bea59ab87693271e53c1c189f5ba0fbf400214f  models/cars/lepre/build/001-build.py
 in   cf60a605504e28fb38dbf4786468772f48e64685f98614642968ae52610386a8  models/cars/lepre/build/002-export.py
 in   073ff9fa1d021387cc74dfc7348531954e993fc4c023d87058caa867d7a8e767  models/cars/lepre/build/003-parked-export.py
@@ -8,6 +8,8 @@ in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/sh
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
 in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
 in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
-in   4f1cc589c769d3f48d73c1f3da5e590e908893fdf29a9329dcdb4520100502ef  models/shared/people.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-out  0f2f8cb16450e00ccc19cb417b092fd62db57e99d0be92deacef730edafb5a86  assets/cars/lepre/lepre.glb
+card 0810629e283bec51ed8dc9e79852445bdfba9255caf01bdab1a61434109dbbb1  models/cars/lepre/README.md
+out  8d89c039918aa630694761075c514ec9c2e2d2f03a7424c53cc272cea78dcfd9  assets/cars/lepre/lepre.glb

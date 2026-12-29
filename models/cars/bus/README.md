@@ -1,5 +1,9 @@
 # The bus
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: published dimensions and a dimension drawing, by its proportions; look checked against photographs
+
 `start.glb` gives the speedometer's dial and needle (176 of 2,460 triangles), where the wheels, the steering wheel and the driver's eye stand, and the materials.
 
 ```sh

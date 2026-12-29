@@ -1,5 +1,10 @@
 # The watch tower by the coast road
 
+- Licence: MIT OR Apache-2.0
+- Group: open
+- Credit: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0, https://gn.mase.gov.it
+- Measured from: the Ministry's lidar; our own drawing
+
 `models/build.sh selichente-tower` builds it. One part, `tower`: 185 triangles, 22 in the lighter version,
 two solid shapes (the leaning foot as a box of its widest size over the ground, the shaft).
 

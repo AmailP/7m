@@ -152,6 +152,8 @@ mod lot_record;
 mod meshes;
 mod minimap;
 mod model_car;
+#[cfg(test)]
+mod model_cards_tests;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
 mod model_contract;
 #[cfg(test)]

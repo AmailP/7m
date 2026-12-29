@@ -1,5 +1,9 @@
 # The table
 
+- Licence: MIT OR Apache-2.0
+- Group: ours
+- Measured from: our own drawing
+
 `models/build.sh table` builds a square table with its four stools into `assets/overrides/ours/models/table.glb`.
 It is one model for many places: a placement names it once for each.
 
