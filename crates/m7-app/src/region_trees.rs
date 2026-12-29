@@ -202,4 +202,40 @@ pub(crate) mod tests {
             std::fs::remove_dir_all(root).unwrap();
         }
     }
+
+    /// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): with its overrides the one tree of its heights is
+    /// an olive and the listed ones stand, each in every brick within whose margin it lies; without them it is round and alone.
+    #[test]
+    #[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_PLAIN"]
+    fn the_made_up_village_has_its_trees() {
+        let area = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/expected.json");
+        let want: serde_json::Value = serde_json::from_slice(&std::fs::read(area).unwrap()).unwrap();
+        let want = &want["trees"];
+        let at = |v: &serde_json::Value| [0, 1].map(|k| v[k].as_f64().unwrap());
+        let kind = |v: &serde_json::Value| m7_scene::format::tree_kind(v.as_str().unwrap()).unwrap();
+        let listed: Vec<(P2, f32, u8)> = want["list"].as_array().unwrap().iter().map(|t| (at(&t["at"]), t["height"].as_f64().unwrap() as f32, kind(&t["kind"]))).collect();
+        let level = crate::world_bricks::BRICK_LEVEL;
+        let homes: std::collections::BTreeSet<Cell> = listed.iter().map(|t| Cell::of_latlon(t.0[0], t.0[1], level)).collect();
+        assert_eq!(homes.len(), 2, "the grove lies over the line between two bricks");
+        for (set, there) in [("M7_MADE_UP", true), ("M7_MADE_UP_PLAIN", false)] {
+            let root = std::path::PathBuf::from(std::env::var(set).expect(set));
+            let near = |c: Cell, p: P2, by: f64| {
+                let b = crate::world_bricks::of(&root, c).unwrap();
+                let q = b.frame.local_of(xyz_of_latlon(p[0], p[1]));
+                let trees = b.full(c).unwrap().scene.trees.clone();
+                let near: Vec<_> = trees.into_iter().filter(|t| (t.p[0] as f64 - q[0]).hypot(t.p[2] as f64 - q[1]) < by).collect();
+                (near, join::known(c)(q))
+            };
+            let p = at(&want["olive"]);
+            let (one, _) = near(Cell::of_latlon(p[0], p[1], level), p, 4.0);
+            assert_eq!(one.iter().map(|t| t.kind).collect::<Vec<_>>(), [if there { 6 } else { 0 }], "{set}");
+            for (p, height, kind) in &listed {
+                for c in &homes {
+                    let (got, known) = near(*c, *p, 0.2);
+                    let want: &[(f32, u8)] = if there && known { &[(*height, *kind)] } else { &[] };
+                    assert_eq!(got.iter().map(|t| (t.height, t.kind)).collect::<Vec<_>>(), want, "{set}, {}", c.token());
+                }
+            }
+        }
+    }
 }
