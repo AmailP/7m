@@ -5150,10 +5150,12 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
     let jit = hash(k as i64, 77);
     let twist = jit * 3.0;
     if let Some(m) = tree_model(tr.kind) {
-        b.colour = shade(m.colour, 0.9 + 0.2 * jit);
         let turn = Quat::from_rotation_y(twist);
-        for t in if low_geometry() { &m.lighter } else { &m.near } {
-            let [p, q, r] = t.map(|p| base + turn * (Vec3::from(p) * h));
+        // (as far as the kind's own below)
+        let by = if matches!(tr.kind, 0 | 4) { 0.88 + 0.24 * jit } else { 0.9 + 0.2 * jit };
+        for f in if low_geometry() { &m.lighter } else { &m.near } {
+            b.colour = if f.shaded { shade(f.colour, by) } else { f.colour };
+            let [p, q, r] = f.at.map(|p| base + turn * (Vec3::from(p) * h));
             b.tri(p, q, r, None);
         }
         return;
@@ -5586,6 +5588,43 @@ mod tree_model_tests {
         // (shaded as the code's own is, by the same draw)
         let (code, model) = (drawn(None, true, 2).col[0], low.col[0]);
         assert!(code.iter().zip(model).all(|(a, b)| (a - b).abs() < 1e-3), "{code:?}, {model:?}");
+    }
+
+    /// The bits of what is drawn, folded.
+    fn fold(b: &MeshBuilder) -> u64 {
+        let words = b.pos.iter().flatten().chain(b.nor.iter().flatten()).chain(b.col.iter().flatten());
+        words.fold(0xcbf2_9ce4_8422_2325, |h: u64, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x0000_0100_0000_01b3))
+    }
+
+    /// The cypress's mesh as it was when a tree's file had one material alone (29 December 2026),
+    /// to the bit where it was recorded; elsewhere `a_cypress_is_drawn_from_its_model` holds it to 2 mm.
+    #[test]
+    fn the_cypress_is_drawn_as_before() {
+        let o = overrides::of(&overrides::tests::assets());
+        let now = [false, true].map(|low| fold(&drawn(Some(o.clone()), low, 2)));
+        assert!(!crate::near::EXACT_HERE || now == [0x6463_ca0d_9721_1af5, 0x80c9_2953_8c3c_ac13], "{now:#x?}");
+    }
+
+    /// The trunk is of one colour in every tree; the foliage goes from tree to tree, as far as the code's.
+    #[test]
+    fn only_the_foliage_is_shaded_from_tree_to_tree() {
+        for (kind, key, least, most) in [(0, "round", 0.88, 1.12), (4, "orchard", 0.88, 1.12), (6, "olive", 0.9, 1.1)] {
+            let o = Some(Arc::new(overrides::tests::one_of(kind, overrides::tests::trunked(key))));
+            let trees = [1, 2, 3].map(|k| {
+                let mut b = MeshBuilder::new();
+                let tr = Tree { p: [0.0; 3], height: HEIGHT, kind };
+                with_overrides(o.clone(), || Call::Tree { tr, k }.draw(&mut b));
+                b.col
+            });
+            let foliage = overrides::tests::FOLIAGE[1];
+            for (k, col) in (1..).zip(&trees) {
+                // (the first triangle is the trunk's)
+                assert_eq!(col[0], trees[0][0], "kind {kind}");
+                let by = least + (most - least) * hash(k, 77);
+                assert!((col[3][1] - foliage * by).abs() < 1e-3, "kind {kind}: {} for {}", col[3][1], foliage * by);
+            }
+            assert!(trees[0][3] != trees[1][3]);
+        }
     }
 
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.

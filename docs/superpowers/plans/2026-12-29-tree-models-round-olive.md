@@ -68,8 +68,8 @@ CHANGELOG and the design text, and Task 4 says how it is pictured all the same.
    0.243 of the height: at 2 m it hangs 0.39 m over the ground. The model's trunk closes that gap. Only
    the join's filler (`things.rs`, "Something flat stands in the lidar") gives such heights, 1.75 to 2.5 m. No
    second pair of nodes chosen by height: more file, more reader, for few trees. Task 4 pictures one of 2 m both ways.
-3. **The shade from tree to tree** keeps each kind's own spread: 0.88 + 0.24 jit for the round tree, 0.9 + 0.2 jit for the
-   others. It stays in `road_view::tree`, by the kind; a file does not say it.
+3. **The shade from tree to tree** keeps each kind's own spread: 0.88 + 0.24 jit for the round tree (and the orchard's, kind 4), 0.9 +
+   0.2 jit for the others. It stays in `road_view::tree`, by the kind; a file does not say it.
 4. **The trunk turns with the crown**; in code it does not. Not visible on a trunk of four sides.
 5. **The olive's trunk goes to 0.34 of the height**, not 0.30: without its cap, the lighter trunk's corners (0.0494) would
    stand at the crown's skin there (about 0.049 at 0.30). The part above 0.30 is inside the crown.

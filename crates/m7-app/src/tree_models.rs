@@ -23,13 +23,23 @@ pub(crate) const KINDS: [(&str, u8); 10] = [
     ("broom", 9),
 ];
 
-/// A kind's model, 1 m tall, its foot at the origin, in the game's axes.
-pub(crate) struct TreeModel {
-    pub near: Vec<[[f32; 3]; 3]>,
-    /// Drawn in its place at the mid detail.
-    pub lighter: Vec<[[f32; 3]; 3]>,
+/// The material of a tree's trunk. Its foliage's is `foliage_<key>`, and a tree has no other.
+const TRUNK: &str = "trunk";
+
+/// A triangle of a kind's model.
+pub(crate) struct Face {
+    pub at: [[f32; 3]; 3],
     /// sRGB, as `MeshBuilder::colour`.
     pub colour: [f32; 4],
+    /// Whether the colour is shaded from tree to tree (the foliage) or the same in all (the trunk).
+    pub shaded: bool,
+}
+
+/// A kind's model, 1 m tall, its foot at the origin, in the game's axes.
+pub(crate) struct TreeModel {
+    pub near: Vec<Face>,
+    /// Drawn in its place at the mid detail.
+    pub lighter: Vec<Face>,
 }
 
 /// A tree's file in the repository: in the folder a set of scene bricks gets as its `overrides/`.
@@ -62,23 +72,38 @@ pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<
     if says.and_then(|v| v.as_str()) != Some("lighter") {
         return fail("node \"near\": its m7_lighter does not name \"lighter\"");
     }
-    let [foliage] = f.materials.as_slice() else {
-        return fail("a tree has one material");
-    };
-    let shape = |n: &Node| -> Vec<[[f32; 3]; 3]> {
+    let foliage = format!("foliage_{key}");
+    if let Some(m) = f
+        .materials
+        .iter()
+        .find(|m| m.name != foliage && m.name != TRUNK)
+    {
+        return fail(&format!(
+            "material \"{}\": a tree has \"{foliage}\" and may have \"{TRUNK}\"",
+            m.name
+        ));
+    }
+    if !f.materials.iter().any(|m| m.name == foliage) {
+        return fail(&format!("no material \"{foliage}\""));
+    }
+    let shape = |n: &Node| -> Vec<Face> {
         let at = |p: &[f32; 3]| n.at.transform_point((*p).into()).to_array();
-        let corners = n.mesh.pos.chunks_exact(3);
-        corners.map(|t| [at(&t[0]), at(&t[1]), at(&t[2])]).collect()
+        let corners = n.mesh.pos.chunks_exact(3).zip(&n.mesh.material);
+        let face = |(t, of): (&[[f32; 3]], &usize)| {
+            let m = &f.materials[*of];
+            Face {
+                at: [at(&t[0]), at(&t[1]), at(&t[2])],
+                colour: models::srgb(m.colour),
+                shaded: m.name == foliage,
+            }
+        };
+        corners.map(face).collect()
     };
     let (near, lighter) = (shape(near), shape(lighter));
     if near.is_empty() || lighter.is_empty() {
         return fail("a shape with no triangles");
     }
-    Ok(TreeModel {
-        near,
-        lighter,
-        colour: models::srgb(foliage.colour),
-    })
+    Ok(TreeModel { near, lighter })
 }
 
 #[cfg(test)]
