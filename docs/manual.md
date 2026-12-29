@@ -515,14 +515,18 @@ heavy corner sink deepest, wide light ones float; la Gipippa on her big tyres ge
 furthest, then il Camoscio, both with the lever in. On soft dry sand only those two get along, with a light
 foot, up gentle slopes too; with her lever out la Gipippa makes about ten metres, la Piera crawls a few,
 the other cars (la Paciosa too) bog down.
-Keep to the firm wet sand near the water. La Peperina's slicks have no grooves to
+That is the deep sand of the off-road area's strip and ramps. A beach is easier: about 3 cm of loose
+sand over firm, damp sand. The tyres go through the loose sand and stand on the firm: every car pulls away, gets
+going again after spinning its wheels, and climbs a gentle slope. There, give it gas: with a light foot most cars
+do not get up a 10 % slope. It is still slippery sand: grip in bends is
+low and stops are long. La Peperina's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
 **Tyres**) it does about as well as il Camoscio with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
 The ground is dry; wet ground (grass turning to a soft wet loam, softer loam elsewhere,
-deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
+deep greasy mud in the wetlands, firm wet beaches) is in the physics but not yet in the game's
 settings.
 
 The railway beside the coast road (Castel di Tusa to Cefalù) can be driven on: the car

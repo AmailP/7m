@@ -1,6 +1,8 @@
 //! Ground for the tests to stand a car on: one or two materials, level or on a steady
 //! grade, and the script that drives it. What each material is (friction, soil,
-//! sound) is the scenes' own table (`m7_scene::Surface::ground`, `feel::of_surface`).
+//! sound) is the scenes' own table (`m7_scene::Surface::ground`, `feel::of_surface`), but
+//! for the loam and the dry sand (without a bottom, as the lot's strips), the mud and the
+//! loop's land.
 
 use crate::controls::shaping::RawInput;
 use crate::feel::Feel;
@@ -30,7 +32,11 @@ pub fn material(key: &str) -> (Ground, Feel) {
             (Ground::loose(g.mu_scale, SoilKind::SandyLoam.soil()), feel)
         }
         "wet-sand" => cover(Cover::Sand, Moisture::Wet),
-        "dry-sand" => cover(Cover::Sand, Moisture::Dry),
+        // Dry sand without a bottom, as on the lot's strip (a beach's is a thin layer).
+        "dry-sand" => {
+            let (g, feel) = cover(Cover::Sand, Moisture::Dry);
+            (Ground::loose(g.mu_scale, SoilKind::DrySand.soil()), feel)
+        }
         "clay" => cover(Cover::Wetland, Moisture::Dry),
         "deep-mud" => cover(Cover::Wetland, Moisture::Wet),
         // The same mud as a layer.
