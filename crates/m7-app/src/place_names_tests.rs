@@ -51,14 +51,20 @@ fn names() -> BTreeSet<String> {
     for p in std::fs::read_dir(root().join("assets/metadata/starts")).unwrap() {
         whole(&json(&p.unwrap().path())["starts"]);
     }
+    // A race on the roads is a file of its own beside the list, which has the lot's challenges alone:
+    // those stand on ground the game builds, and are named by it.
     let challenges = root().join("assets/challenges");
-    for c in json(&challenges.join("list.json"))["challenges"].as_array().unwrap() {
-        // (the lot's challenges stand on ground the game builds, and are named by it)
-        if c["ground"] != "lot" {
-            whole(c);
-            whole(&json(&challenges.join(c["file"].as_str().unwrap())));
+    let list = json(&challenges.join("list.json"));
+    let of_the_lot: Vec<&str> = list["challenges"].as_array().unwrap().iter().map(|c| c["file"].as_str().unwrap()).collect();
+    let mut races = 0;
+    for p in std::fs::read_dir(&challenges).unwrap().map(|e| e.unwrap()) {
+        let name = p.file_name().into_string().unwrap();
+        if name.ends_with(".json") && name != "list.json" && !of_the_lot.contains(&&*name) {
+            whole(&json(&p.path()));
+            races += 1;
         }
     }
+    assert!(races >= 2, "{races} races");
     if std::env::var_os("M7_WORLD").is_some() {
         let set = crate::world_fetch::home().expect("M7_WORLD: a set of bricks");
         found.extend(crate::scene::listed(&set).expect("its places").into_iter().map(|p| p.name));
