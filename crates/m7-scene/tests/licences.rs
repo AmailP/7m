@@ -130,15 +130,9 @@ fn each_set_credits_every_source_in_it() {
         }
     }
     for &(begins, credit, osm, open) in SOURCES {
-        let of: Vec<&String> = named
-            .iter()
-            .filter(|e| e.starts_with(&plain(begins)))
-            .collect();
+        let of: Vec<&String> = named.iter().filter(|e| e.starts_with(&plain(begins))).collect();
         if of.len() > 1 {
-            faults.push(format!(
-                "SCENE-LICENCE.md has {} entries of: {begins}",
-                of.len()
-            ));
+            faults.push(format!("SCENE-LICENCE.md has {} entries of: {begins}", of.len()));
         }
         let Some(&e) = of.first() else {
             faults.push(format!("SCENE-LICENCE.md no longer names: {begins}"));
