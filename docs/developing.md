@@ -112,7 +112,7 @@ Packages:
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
     `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
     `one_cars_marks_are_the_same_to_the_bit`, `the_lot_is_the_lot_of_today_to_the_bit`,
-    `the_files_are_the_export` and `the_shaping_is_calibrated_on_this_cars_full_lock`; and
+    `the_files_are_the_export` and `the_controls_are_calibrated_on_la_scheggias_lock`; and
     `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
     test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 5;
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
