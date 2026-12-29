@@ -1268,6 +1268,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
+    /// A places' file that an address gives late: its look comes with it, and what was drawn meanwhile is drawn anew.
+    #[test]
+    fn a_late_answer_moves_the_look() {
+        use crate::area_look::tests::{entry, square, text};
+        use crate::overrides;
+        let set = crate::landmarks::tests::country_with_mill("look-served", [150.0, 90.0], "Ground", &[]);
+        let hill = text(&[entry("a hill", "\"rock\": \"B9B4A8\"", 40.0, &square([0.0; 2], 100.0))]);
+        std::fs::create_dir_all(set.join("overrides/ours")).unwrap();
+        std::fs::write(set.join("overrides/ours/hill.ron"), hill).unwrap();
+        m7_scene::overrides::write_lists(&set.join("overrides")).unwrap();
+        let base = scratch("look-base");
+        std::fs::rename(&set, base.join(FOLDER)).unwrap();
+        let server = Server::serving(Some(base.clone()));
+        server.put("overrides/ours/hill.ron", &[Reply::Status(503)]);
+        let f = fetcher(&server, &scratch("look-late"), BIG);
+        let home = f.home();
+        beside(f);
+        assert_eq!(overrides::of(&home).look.stamp(), 0);
+        let before = overrides::generation();
+        assert!(overrides::places(&home).is_err());
+        assert_eq!(overrides::of(&home).look.stamp(), 0);
+        server.routes.lock().unwrap().clear();
+        assert_eq!(overrides::places(&home).unwrap().files.len(), 2);
+        assert!(overrides::of(&home).look.stamp() != 0 && overrides::generation() > before);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     fn copy(from: &std::path::Path, to: &std::path::Path) {
         for f in files(from) {
             std::fs::create_dir_all(to.join(&f).parent().unwrap()).unwrap();

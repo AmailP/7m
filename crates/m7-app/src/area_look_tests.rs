@@ -63,3 +63,96 @@ fn without_a_look_the_ground_is_as_it_was() {
     assert!(!EXACT_HERE || now == BEFORE, "{now:#x?}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A places' file of one area over the whole brick, with every kind of ground, the slopes' green and the steep earth in
+/// this colour, whole.
+fn all_of(rgb: &str) -> String {
+    use crate::area_look::tests::{entry, square, text};
+    let colours: Vec<String> = m7_scene::placed::Tone::ALL.iter().map(|t| format!("{:?}: {rgb:?}", t.name())).collect();
+    text(&[entry("all", &colours.join(", "), 0.0, &square([0.0; 2], 6000.0))])
+}
+
+/// Puts a file of our own part into the set at `root`.
+fn put(root: &Path, file: &str, text: &str) {
+    let ours = root.join("overrides/ours");
+    std::fs::create_dir_all(&ours).unwrap();
+    std::fs::write(ours.join(file), text).unwrap();
+}
+
+/// How many level triangles of the ground these pictures have, and how many of them in a shade of the channel `k` alone.
+/// (Under 150 m: over that the code dries every colour a little.)
+fn level(all: &[MeshObject], k: usize) -> [usize; 2] {
+    let ground = all.iter().flat_map(|o| o.parts.iter().filter(|p| p.group == 0));
+    let all = ground.flat_map(|p| p.nor.iter().zip(p.col.chunks(3)).zip(p.pos.chunks(3)));
+    let flat = all.filter(|((n, _), p)| n[1] as f32 > 0.9988 * 32767.0 && p[0][1] < 150.0);
+    flat.fold([0; 2], |[n, m], ((_, c), _)| {
+        let is = c.iter().all(|c| (0..3).all(|j| if j == k { c[j] >= 236 } else { c[j] == 0 }));
+        [n + 1, m + is as usize]
+    })
+}
+
+#[test]
+fn a_bricks_ground_has_the_areas_colour() {
+    let root = striped("look-red");
+    put(&root, "all.ron", &all_of("FF0000"));
+    let b = Bricks::open_uncached(&root).unwrap();
+    for low in [false, true] {
+        let [n, red] = level(&drawn_tile(&b, low), 0);
+        assert!(n > 1000 && red == n, "low {low}: {red} of {n}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A colour that changes is drawn without a new start, from the brick as it is joined and made ready; a tree's model
+/// that changes alone leaves the pictures as they are.
+#[test]
+fn a_changed_colour_is_drawn_without_a_new_start() {
+    let root = striped("look-changed");
+    put(&root, "all.ron", &all_of("FF0000"));
+    let b = Bricks::open_uncached(&root).unwrap();
+    let (first, ready) = (b.chunks(tile(&b), true).unwrap(), b.drawn(cell()).unwrap());
+    crate::overrides::tests::round_model(&root, [0.8, 0.0, 0.8, 1.0]);
+    assert_eq!(crate::overrides::look_again(&root), Ok(true));
+    assert!(Arc::ptr_eq(&first, &b.chunks(tile(&b), true).unwrap()), "a tree's model alone changed");
+    put(&root, "all.ron", &all_of("0000FF"));
+    assert_eq!(crate::overrides::look_again(&root), Ok(true));
+    let [n, blue] = level(&drawn_tile(&b, true), 2);
+    assert!(n > 1000 && blue == n, "{blue} of {n}");
+    assert!(Arc::ptr_eq(&ready, &b.drawn(cell()).unwrap()), "the brick was made ready again");
+    // (the pictures of before are let go)
+    assert!(b.chunks.lock().unwrap().iter().all(|h| !matches!(h.1.get(), Some(Ok(c)) if Arc::ptr_eq(c, &first))));
+    // And without the file it has the code's colours again.
+    std::fs::remove_file(root.join("overrides/ours/all.ron")).unwrap();
+    assert_eq!(crate::overrides::look_again(&root), Ok(true));
+    assert!(b.look().is_none());
+    assert!(!EXACT_HERE || colours(drawn_tile(&b, true).iter()) == BEFORE[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// What a thread builds that began under the look before is in no picture of the new one.
+#[test]
+fn a_square_begun_under_the_look_before_is_not_read() {
+    let root = striped("look-late-square");
+    put(&root, "all.ron", &all_of("FF0000"));
+    let b = Bricks::open_uncached(&root).unwrap();
+    let (d, c, red) = (b.drawn(cell()).unwrap(), tile(&b), b.look());
+    put(&root, "all.ron", &all_of("0000FF"));
+    assert_eq!(crate::overrides::look_again(&root), Ok(true));
+    b.drawing(&d, c, &red, |s| d.help(&b.frame, b.face, c, true, CHUNK_LEVEL, s, || false));
+    assert!(!d.squares.lock().unwrap().is_empty());
+    let [n, blue] = level(&drawn_tile(&b, true), 2);
+    assert!(n > 1000 && blue == n, "{blue} of {n}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A region none of the areas concerns has no look: nothing is asked as its ground is coloured.
+#[test]
+fn an_area_elsewhere_gives_a_region_no_look() {
+    use crate::area_look::tests::{entry, text};
+    let root = striped("look-elsewhere");
+    let far = [[10.0, 10.0], [10.0, 10.1], [10.1, 10.1]];
+    put(&root, "far.ron", &text(&[entry("far", "\"rock\": \"FF0000\"", 0.0, &far)]));
+    let b = Bricks::open_uncached(&root).unwrap();
+    assert!(b.look().is_none() && !b.overrides().look.is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}

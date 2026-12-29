@@ -1,11 +1,12 @@
 //! What is put over a set's bricks when they are drawn, read from the source files of its folder
 //! `overrides/` (`m7_scene::overrides`; docs/superpowers/specs/2026-12-28-overrides-design.md). In
-//! this stage: the models of the kinds of tree, `models/<kind>.glb`; and what stands in a place, with
-//! what of the map goes for it ([`Places`]). A file that does not read is
+//! this stage: the models of the kinds of tree, `models/<kind>.glb`; what stands in a place, with
+//! what of the map goes for it ([`Places`]); and the ground's colours by area (`area_look`), of the places' files too. A file that does not read is
 //! left out and named in the log, and what it is for is drawn as the code draws it. A folder on this disk
 //! is read again when a file of it changes (`overrides_watch`), and one given for the run
 //! (`--overrides DIR`) stands for every set's own.
 
+use crate::area_look::Areas;
 use crate::landmark_models::{landmark, Landmark};
 use crate::tree_models::{tree_model, TreeModel, KINDS};
 use crate::world_store::{overrides_files, overrides_in, read_override};
@@ -27,8 +28,24 @@ pub(crate) struct Overrides {
     pub sum: u64,
     /// What stands where, and what goes for it: one reading for the whole run (`look_again`).
     pub places: Arc<Places>,
+    /// How the ground looks by area.
+    pub look: Arc<Areas>,
+    /// What each places' file says of that, by its name in the set: one that stops reading keeps what it gave.
+    looks: Looks,
     /// The file each kind's model was read from: its name and its checksum.
     taken: BTreeMap<u8, String>,
+}
+
+type Looks = BTreeMap<String, Vec<placed::Look>>;
+
+impl Overrides {
+    /// Takes these looks in the place of its own.
+    fn look(&mut self, looks: Looks) {
+        self.look = Arc::new(Areas::of(
+            looks.iter().map(|(file, l)| (file.as_str(), &l[..])),
+        ));
+        self.looks = looks;
+    }
 }
 
 /// The kind of tree the file `path` of a part is the model of, with its key.
@@ -91,6 +108,7 @@ pub(crate) fn read_set(root: &Path) -> (Overrides, Vec<String>) {
     let (places, wrong) = places_for(None, root);
     faults.extend(wrong);
     faults.extend(places.check());
+    out.look(places.looks());
     out.places = Arc::new(places);
     (out, faults)
 }
@@ -215,6 +233,13 @@ impl Places {
         }
         out.get = Some(get);
         (out, faults)
+    }
+
+    /// What its files say of how the ground looks.
+    fn looks(&self) -> Looks {
+        let some = self.files.iter().filter(|f| !f.1 .1.look.is_empty());
+        some.map(|(name, f)| (name.clone(), f.1.look.clone()))
+            .collect()
     }
 
     /// The model `key` of a part, read when it is first asked for and kept. `Ok(None)`: it is not there or
@@ -347,6 +372,36 @@ fn read_for_over(
     }
 }
 
+/// What the places' files of the folder `given`, else of the set at `root`, say now of how the ground looks: of one that
+/// does not read, what it gave `before`. And every fault in them.
+fn looks_again(given: Option<&Path>, root: &Path, before: &Looks) -> (Looks, Vec<String>) {
+    // (a list that does not read is said with the trees' models, which ask for it too)
+    let files = match given.map_or_else(|| overrides_files(root), |d| Ok(overrides_in(d))) {
+        Ok(f) => f,
+        Err(_) => return (before.clone(), Vec::new()),
+    };
+    let (mut out, mut faults) = (Looks::new(), Vec::new());
+    for (part, file) in files.iter().filter(|f| place_file(f.0, &f.1.path)) {
+        let name = rel(*part, &file.path);
+        let bytes = match given {
+            Some(d) => std::fs::read(d.join(part.name()).join(&file.path)).map_err(|e| e.to_string()),
+            None => read_override(root, *part, file),
+        };
+        let text = bytes.and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
+        let look = match text.and_then(|t| placed::of(&t)) {
+            Ok(f) => Some(f.look),
+            Err(e) => {
+                faults.push(format!("{name}: {e}"));
+                before.get(&name).cloned()
+            }
+        };
+        if let Some(l) = look.filter(|l| !l.is_empty()) {
+            out.insert(name, l);
+        }
+    }
+    (out, faults)
+}
+
 // ---- The folder given for a run ----------------------------------------------------------
 
 /// The folder read in the place of every set's own: `--overrides DIR`, else `M7_OVERRIDES`.
@@ -458,6 +513,10 @@ pub(crate) fn of(root: &Path) -> Arc<Overrides> {
                 ("trees", f.trees.is_empty()),
                 ("ground", f.ground.is_empty()),
                 ("faces", f.faces.is_empty()),
+                (
+                    "kinds of ground by area",
+                    f.look.iter().all(|l| l.ground.is_none()),
+                ),
             ];
             let not: Vec<&str> = not.iter().filter(|s| !s.1).map(|s| s.0).collect();
             if !not.is_empty() {
@@ -467,6 +526,10 @@ pub(crate) fn of(root: &Path) -> Arc<Overrides> {
                     not.join(", ")
                 );
             }
+        }
+        made.look(places.looks());
+        if places.unanswered.is_empty() {
+            say_outside(root, &made.look);
         }
         made.places = Arc::new(places);
         Kept {
@@ -507,11 +570,34 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
         bevy::log::warn!("{}: {f}: left out", root.display());
     }
     let places = Arc::new(places);
-    kept.made = Arc::new(Overrides {
+    let mut made = Overrides {
         places: places.clone(),
         ..(*kept.made).clone()
-    });
+    };
+    made.look(places.looks());
+    say_outside(root, &made.look);
+    // (what was drawn before the answer came has the colours of before)
+    let other = made.look.stamp() != kept.made.look.stamp();
+    kept.made = Arc::new(made);
+    if other {
+        GENERATION.fetch_add(1, Ordering::Release);
+    }
     Ok(places)
+}
+
+/// Says which of the areas lie nowhere in the set at `root`, nor beside its ground.
+fn say_outside(root: &Path, look: &Areas) {
+    if look.is_empty() {
+        return;
+    }
+    let names = crate::world_folders::cells(root).map_or(Vec::new(), |c| look.outside(&c));
+    if !names.is_empty() {
+        bevy::log::info!(
+            "{}: nothing of the set lies in the areas {}",
+            root.display(),
+            names.join(", ")
+        );
+    }
 }
 
 /// Whether the folder the set's overrides were read from has changed since (never before they are read
@@ -524,7 +610,8 @@ pub fn changed(root: &Path) -> bool {
 }
 
 /// Those of the changed files that a place is made of. They are not taken in while the game runs: what is
-/// joined later would not agree with what was joined before. The next start reads them.
+/// joined later would not agree with what was joined before. The next start reads them. (A places' file in which nothing
+/// but the ground's colours changed is not one of them, nor one that does not read now: what it will say nobody knows.)
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the watch is native)
 pub fn late(root: &Path) -> Vec<String> {
     let slot = slot(root);
@@ -549,16 +636,30 @@ pub fn late(root: &Path) -> Vec<String> {
             .keys()
             .any(|m| m.0 == part && model_path(&m.1) == path)
     };
+    let dir = folder_of(root);
+    let waits = |name: &str, path: &str, part: Part| {
+        let read = |d: &PathBuf| std::fs::read_to_string(d.join(part.name()).join(path));
+        let now = match dir.as_ref().map(read) {
+            Some(Ok(t)) => placed::of(&t).ok(),
+            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => None,
+            _ => Some(placed::File::default()),
+        };
+        let first = k.made.places.files.get(name).map(|f| f.1.without_colours());
+        now.is_some_and(|f| f.without_colours() != first.unwrap_or_default())
+    };
     let is = |n: &String| {
         m7_scene::overrides::known(n).is_some_and(|(part, path)| {
-            place_file(part, &path) || taken_file(part, &path) || model(part, &path)
+            if place_file(part, &path) {
+                return waits(n, &path, part);
+            }
+            taken_file(part, &path) || model(part, &path)
         })
     };
     names.retain(is);
     names
 }
 
-/// Reads the folder's models of trees again. `Ok(true)`: what it says changed and was taken in; `Ok(false)`: the same;
+/// Reads the folder's models of trees and the ground's colours again. `Ok(true)`: what it says changed and was taken in; `Ok(false)`: the same;
 /// `Err`: a file does not read, and what was read of it before stays (the others are taken in all the
 /// same: `generation` says whether anything was).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the watch is native)
@@ -568,9 +669,13 @@ pub fn look_again(root: &Path) -> Result<bool, String> {
     // (the files as they are before the reading: one that is still being written is seen again)
     let seen = stamps(root);
     let before = slot.as_ref().map(|k| k.made.clone()).unwrap_or_default();
-    let (mut made, faults) = read_for_over(GIVEN.get().map(PathBuf::as_path), root, &before);
+    let given = GIVEN.get().map(PathBuf::as_path);
+    let (mut made, mut faults) = read_for_over(given, root, &before);
+    let (looks, wrong) = looks_again(given, root, &before.looks);
+    faults.extend(wrong);
+    made.look(looks);
     made.places = before.places.clone();
-    let other = made.sum != before.sum;
+    let other = made.sum != before.sum || made.look.stamp() != before.look.stamp();
     *slot = Some(Kept {
         seen,
         made: if other { Arc::new(made) } else { before },
@@ -1100,6 +1205,107 @@ pub(crate) mod tests {
         );
         assert_eq!(of(&root).trees.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A places' file with one area in this colour, a square `half` [m] to each side of the made-up brick's middle.
+    fn hill(rgb: &str, half: f64) -> String {
+        use crate::area_look::tests::{entry, square, text};
+        let ring = square([0.0; 2], half);
+        text(&[entry("a hill", &format!("\"rock\": {rgb:?}"), 40.0, &ring)])
+    }
+
+    /// A folder with these files under `overrides/`.
+    fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = crate::world_bricks::tests::scratch(name);
+        files.iter().for_each(|(rel, text)| save(&root, rel, text));
+        root
+    }
+
+    fn save(root: &Path, rel: &str, text: &str) {
+        let at = root.join("overrides").join(rel);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+
+    #[test]
+    fn a_sets_look_comes_with_its_places() {
+        let good = hill("B9B4A8", 100.0);
+        let root = folder("look-set", &[("ours/hill.ron", &good), ("open/mill.ron", PLACE)]);
+        let o = of(&root);
+        assert!(!o.look.is_empty() && o.look.stamp() != 0 && o.places.files.len() == 2);
+        assert_eq!(o.sum, 0, "the trees' alone");
+        // A fault in it is named once, and what is right beside it is taken.
+        save(&root, "ours/pale.ron", &good.replace("B9B4A8", "B9B4A"));
+        let (read, faults) = read_set(&root);
+        let of_it: Vec<_> = faults.iter().filter(|f| f.contains("overrides/ours/pale.ron")).collect();
+        assert!(of_it.len() == 1 && of_it[0].contains("\"B9B4A\" is no colour"), "{faults:?}");
+        assert_eq!(read.look.stamp(), o.look.stamp());
+        let none = folder("look-set-none", &[("open/mill.ron", PLACE)]);
+        assert_eq!((of(&none).look.is_empty(), of(&none).look.stamp()), (true, 0));
+        [root, none].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    }
+
+    /// While the game runs a colour is taken in, its area moved or a new one too, and is not said to wait for the next
+    /// start; what a place is made of waits, and so does a kind of ground.
+    #[test]
+    fn a_changed_colour_is_taken_in_and_a_changed_place_is_not() {
+        let first = hill("B9B4A8", 100.0);
+        let root = folder("look-colour", &[("ours/hill.ron", &first), ("open/mill.ron", PLACE)]);
+        of(&root);
+        // (as the watch does it: what is late is asked before the folder is read again)
+        let next = |what: &dyn Fn()| {
+            let (stamp, before) = (of(&root).look.stamp(), generation());
+            what();
+            assert!(changed(&root), "not seen");
+            let late = late(&root);
+            let said = look_again(&root);
+            assert!(!changed(&root), "seen twice");
+            let moved = of(&root).look.stamp() != stamp;
+            assert!(!moved || generation() > before);
+            (late, said, moved)
+        };
+        let taken = (Vec::<String>::new(), Ok(true), true);
+        let two = {
+            use crate::area_look::tests::{entry, square, text};
+            let of = |rgb: &str, half: f64| entry("a hill", rgb, 40.0, &square([0.0; 2], half));
+            text(&[of("\"rock\": \"B9B4A8\"", 100.0), of("\"hill\": \"112233\"", 20.0)])
+        };
+        for text in [hill("000000", 100.0), hill("000000", 120.0), two, first.replace("a test", "another test").replace("B9B4A8", "B9B4A7")] {
+            assert_eq!(next(&|| save(&root, "ours/hill.ron", &text)), taken, "{text}");
+        }
+        // A file of colours alone that comes, and goes again.
+        assert_eq!(next(&|| save(&root, "open/pale.ron", &hill("FFFFFF", 50.0))), taken);
+        assert_eq!(next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()), taken);
+        // What waits: a place turned, a kind of ground, a place's file that goes.
+        let waits = |name: &str| (vec![format!("overrides/{name}")], Ok(false), false);
+        assert_eq!(next(&|| save(&root, "open/mill.ron", &PLACE.replace("30.0", "31.0"))), waits("open/mill.ron"));
+        let yard = "(drawn_from: \"a test\", look: [(label: \"a yard\", ground: Rock, outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])";
+        assert_eq!(next(&|| save(&root, "ours/yard.ron", yard)), waits("ours/yard.ron"));
+        assert_eq!(next(&|| std::fs::remove_file(root.join("overrides/open/mill.ron")).unwrap()), waits("open/mill.ron"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_look_that_does_not_read_keeps_the_one_before() {
+        let (one, other) = (hill("B9B4A8", 100.0), hill("112233", 50.0));
+        let root = folder("look-broken", &[("ours/hill.ron", &one), ("ours/other.ron", &other)]);
+        let first = of(&root).look.stamp();
+        save(&root, "ours/hill.ron", &one[..one.len() / 2]);
+        assert_eq!(late(&root), Vec::<String>::new(), "it does not read: nobody knows what it will say");
+        let said = look_again(&root).unwrap_err();
+        assert!(said.contains("overrides/ours/hill.ron") && !said.contains("other.ron"), "{said}");
+        assert_eq!(of(&root).look.stamp(), first);
+        // The other file's colour changes meanwhile: taken in, the broken one's still there.
+        let dark = hill("000000", 50.0);
+        save(&root, "ours/other.ron", &dark);
+        assert!(look_again(&root).is_err());
+        let both = folder("look-broken-both", &[("ours/hill.ron", &one), ("ours/other.ron", &dark)]);
+        assert_eq!(of(&root).look.stamp(), of(&both).look.stamp());
+        // Whole again, with another colour.
+        save(&root, "ours/hill.ron", &hill("B9B4A7", 100.0));
+        assert_eq!(look_again(&root), Ok(true));
+        assert_ne!(of(&root).look.stamp(), of(&both).look.stamp());
+        [root, both].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
     }
 
     /// The colours of the kinds that have a model, by the kind.

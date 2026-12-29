@@ -21,6 +21,7 @@
 // (What the tools and the tests alone use is not in the web build.)
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+use crate::area_look::AreaLook;
 use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
 use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, FAR_LEVEL, MID_CELL, MID_LEVEL};
@@ -92,9 +93,14 @@ pub struct Drawn {
     road: RoadScene,
     sh: road_view::Shared,
     look: Arc<crate::scenery_view::Look>,
-    /// Per square, level of cells and detail (whether the mid one): the pieces of the brick's cells not yet taken, and the felt
+    /// Per square, level of cells, detail (whether the mid one) and look of the ground (`stamp`): the pieces of the brick's cells not yet taken, and the felt
     /// tiles that took theirs.
-    squares: Mutex<HashMap<(i32, i32, u8, bool), Arc<Mutex<Option<(world_bake::Pieces, BTreeSet<Cell>)>>>>>,
+    squares: Mutex<HashMap<(i32, i32, u8, bool, u64), Arc<Mutex<Option<(world_bake::Pieces, BTreeSet<Cell>)>>>>>,
+}
+
+/// Tells the look a picture's ground was coloured with from another; 0 for none.
+fn stamp(look: &Option<Arc<AreaLook>>) -> u64 {
+    look.as_ref().map_or(0, |l| l.stamp())
 }
 
 impl Drawn {
@@ -114,13 +120,13 @@ impl Drawn {
     /// `done`: threads that ask for one tile at the same time share its squares out this
     /// way. (A tile let go and asked for again while its brick is held is built by one:
     /// `pictures`.) `pictures` puts the pieces together in one order, whoever built them.
-    fn help(&self, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8, done: impl Fn() -> bool) {
+    fn help(&self, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8, look: u64, done: impl Fn() -> bool) {
         road_view::with_low(low, || {
             for (i, k) in Self::squares_in(f.bbox(c)) {
                 if done() {
                     return;
                 }
-                let slot = self.squares.lock().unwrap().entry((i, k, level, low)).or_default().clone();
+                let slot = self.squares.lock().unwrap().entry((i, k, level, low, look)).or_default().clone();
                 let Ok(mut sq) = slot.try_lock() else { continue };
                 if sq.is_none() {
                     *sq = Some((self.square(f, face, (i, k), level), BTreeSet::new()));
@@ -131,13 +137,13 @@ impl Drawn {
 
     /// The pictures of felt tile `c`'s cells of `level` (in this brick): their pieces from
     /// every square meeting it, merged in the bake's order (row by row), skirts added.
-    fn pictures(&self, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8) -> BTreeMap<(u32, u32), MeshObject> {
+    fn pictures(&self, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8, look: u64) -> BTreeMap<(u32, u32), MeshObject> {
         let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
         road_view::with_low(low, || {
             let mine = |cell: &(u32, u32)| (Cell { face, level, i: cell.0, j: cell.1 }).parent(TILE_LEVEL) == c;
             let mut pending: world_bake::Pieces = BTreeMap::new();
             for (i, k) in Self::squares_in(f.bbox(c)) {
-                let slot = self.squares.lock().unwrap().entry((i, k, level, low)).or_default().clone();
+                let slot = self.squares.lock().unwrap().entry((i, k, level, low, look)).or_default().clone();
                 let mut sq = slot.lock().unwrap();
                 if sq.as_ref().is_none_or(|(_, took)| took.contains(&c)) {
                     *sq = Some((self.square(f, face, (i, k), level), BTreeSet::new()));
@@ -189,7 +195,10 @@ pub struct Bricks {
     pub lot: Option<crate::lot_brick::Standing>,
     full: crate::world_folders::Held<Full>,
     drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
-    chunks: Mutex<Vec<((Cell, bool, u8), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
+    /// Its look, as last asked for: with the stamp it was made of (`look`).
+    area_look: Mutex<(u64, Option<Arc<AreaLook>>)>,
+    /// By the cell, the detail, the level they are cut in and the look of their ground (`stamp`).
+    chunks: Mutex<Vec<((Cell, bool, u8, u64), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
     /// The two folders it is joined from.
     pub(crate) two: crate::world_folders::Folders,
     /// Its directory and its seas put together from its headers (`directory_seas`), and
@@ -347,6 +356,7 @@ impl Bricks {
                 lot: None,
                 full: Mutex::default(),
                 drawn: Mutex::default(),
+                area_look: Mutex::default(),
                 chunks: Mutex::default(),
                 dir: Mutex::default(),
                 two,
@@ -384,6 +394,17 @@ impl Bricks {
     /// What is put over the set's bricks.
     pub fn overrides(&self) -> Arc<crate::overrides::Overrides> {
         crate::overrides::of(self.two.root())
+    }
+
+    /// How the ground looks by area in the region; None where no area of the set concerns it.
+    pub fn look(&self) -> Option<Arc<AreaLook>> {
+        let areas = self.overrides().look.clone();
+        let mut kept = self.area_look.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.0 != areas.stamp() {
+            let look = AreaLook::of(&areas, &self.frame, self.cell);
+            *kept = (areas.stamp(), (!look.is_empty()).then(|| Arc::new(look)));
+        }
+        kept.1.clone()
     }
 
     /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
@@ -496,13 +517,18 @@ impl Bricks {
 
     /// `chunks`, cut in cells of `level`.
     fn cells(&self, c: Cell, low: bool, level: u8) -> Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String> {
+        // (asked once: all of the picture is of one look, whatever is read again meanwhile. What was kept under another
+        // is let go; the brick made ready to draw has no colour of the ground, and stays)
+        let look = self.look();
+        let key = (c, low, level, stamp(&look));
         let slot = {
             let mut held = self.chunks.lock().unwrap();
-            match held.iter().find(|(k, _)| *k == (c, low, level)) {
+            held.retain(|h| h.0 .3 == key.3);
+            match held.iter().find(|(k, _)| *k == key) {
                 Some((_, s)) => s.clone(),
                 None => {
                     let s: Arc<OnceLock<_>> = Arc::default();
-                    held.push(((c, low, level), s.clone()));
+                    held.push((key, s.clone()));
                     if held.len() > CHUNKS_HELD {
                         held.remove(0);
                     }
@@ -513,14 +539,14 @@ impl Bricks {
         if slot.get().is_none() {
             // (another thread may be at this tile already: its squares are shared out first)
             match self.drawn(c.parent(BRICK_LEVEL)) {
-                Ok(d) => self.drawing(&d, c, || d.help(&self.frame, self.face, c, low, level, || slot.get().is_some())),
+                Ok(d) => self.drawing(&d, c, &look, |s| d.help(&self.frame, self.face, c, low, level, s, || slot.get().is_some())),
                 Err(e) => {
                     self.chunks.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
                     return Err(e);
                 }
             }
         }
-        let out = slot.get_or_init(|| self.build_cells(c, low, level).map(Arc::new)).clone();
+        let out = slot.get_or_init(|| self.build_cells(c, low, level, &look).map(Arc::new)).clone();
         // (a failure is not kept: asked again, it is tried again)
         if out.is_err() {
             self.chunks.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
@@ -530,19 +556,22 @@ impl Bricks {
 
     #[cfg(test)]
     pub fn build_chunks(&self, c: Cell, low: bool) -> Result<BTreeMap<(u32, u32), MeshObject>, String> {
-        self.build_cells(c, low, CHUNK_LEVEL)
+        self.build_cells(c, low, CHUNK_LEVEL, &self.look())
     }
 
     /// Runs `draw` as felt tile `c` of the brick `d` is drawn: from the brick's origin
     /// (one for all its tiles, so a square built for one serves its neighbours), with the
-    /// brick's look.
-    fn drawing<R>(&self, d: &Drawn, c: Cell, draw: impl FnOnce() -> R) -> R {
+    /// brick's look, and its ground in the colours of `look`, whose stamp `draw` is given.
+    fn drawing<R>(&self, d: &Drawn, c: Cell, look: &Option<Arc<AreaLook>>, draw: impl FnOnce(u64) -> R) -> R {
+        let of = stamp(look);
+        d.squares.lock().unwrap().retain(|k, _| k.4 == of);
+        let draw = || road_view::with_area_look(look.clone(), || draw(of));
         crate::meshes::with_origin(world_bake::build_origin(&self.frame, c), || crate::scenery_view::with_look(Some(d.look.clone()), draw))
     }
 
-    fn build_cells(&self, c: Cell, low: bool, level: u8) -> Result<BTreeMap<(u32, u32), MeshObject>, String> {
+    fn build_cells(&self, c: Cell, low: bool, level: u8, look: &Option<Arc<AreaLook>>) -> Result<BTreeMap<(u32, u32), MeshObject>, String> {
         let d = self.drawn(c.parent(BRICK_LEVEL))?;
-        Ok(self.drawing(&d, c, || d.pictures(&self.frame, self.face, c, low, level)))
+        Ok(self.drawing(&d, c, look, |s| d.pictures(&self.frame, self.face, c, low, level, s)))
     }
 
     /// Brick `b` made ready to draw, in either detail: its scene with the coarse
@@ -1009,17 +1038,17 @@ pub(crate) mod tests {
         let (f, q) = (m7_open_format::frame_of(crate::made::cell()), crate::made::middle(crate::made::cell()));
         let c = f.cell(q[0], q[1], TILE_LEVEL);
         for (low, level) in [(false, CHUNK_LEVEL), (true, CHUNK_LEVEL), (true, CHUNK_LEVEL + crate::place::LEVELS)] {
-            let one = Bricks::open_uncached(root).unwrap().build_cells(c, low, level).unwrap();
+            let one = Bricks::open_uncached(root).unwrap().build_cells(c, low, level, &None).unwrap();
             assert!(!one.is_empty());
             let several = Bricks::open_uncached(root).unwrap();
             let d = several.drawn(c.parent(BRICK_LEVEL)).unwrap();
             let all: Vec<_> = Drawn::squares_in(f.bbox(c)).collect();
             assert!(all.len() > 1);
-            let slot = |(i, k): (i32, i32)| d.squares.lock().unwrap().entry((i, k, level, low)).or_default().clone();
+            let slot = |(i, k): (i32, i32)| d.squares.lock().unwrap().entry((i, k, level, low, 0)).or_default().clone();
             {
                 let first = slot(all[0]);
                 let at_work = first.lock().unwrap();
-                several.drawing(&d, c, || d.help(&several.frame, several.face, c, low, level, || false));
+                several.drawing(&d, c, &None, |s| d.help(&several.frame, several.face, c, low, level, s, || false));
                 assert!(at_work.is_none() && all[1..].iter().all(|&q| slot(q).lock().unwrap().is_some()), "low {low}, level {level}: the others built");
             }
             for again in [false, true] {

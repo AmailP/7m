@@ -42,6 +42,7 @@
 | D11 | A place is looked up once: `AreaLook::at(p)` gives the weights of the areas there (`Tint`), and every colour of that triangle or node is taken from them. A distant node uses its own place for the nine samples of its footprint. | a triangle would ask seven times, a distant node some 39 |
 | D12 | A road's island (`gore_grass`) has the grass of the ground round it, so it is given its place too. | the spec: whatever asks the table for a kind's colour |
 | D13 | The module is `area_look.rs` and the thread-local's entrance `with_area_look`: `ground_look.rs` is the lot's asphalt, and `scenery_view::with_look` is taken. | names that exist |
+| D14 | An outline that reaches over more than 60 degrees of latitude or longitude is a fault of its file (one over the 180th meridian with it). | a region has it on a plane that touches the earth in its middle, where a corner a quarter of the way round has no place; found by the builder in Task 2 |
 
 ## Rulings from the builder's second reading (they overrule a task's text where the two differ)
 
