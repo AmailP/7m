@@ -113,6 +113,18 @@ struct Finding {
     done: Arc<Mutex<Option<Laid>>>,
 }
 
+/// A box waited for: whose, until when, and where the car was then (its scene and place): once it is
+/// elsewhere the player has gone on.
+struct Waiting {
+    e: crate::challenge_list::Entry,
+    until: f64,
+    scene: u32,
+    at: P2,
+}
+
+/// The car has gone on past this [m] (a choice: more than it settles).
+const GONE: f64 = 5.0;
+
 /// The editor, part of the map.
 #[derive(Default)]
 pub struct Editor {
@@ -139,7 +151,9 @@ pub struct Editor {
     /// The race to be tried, once the map is closed; and until when its box is waited for (online its streets
     /// are read first).
     trying: Option<Loaded>,
-    waiting: Option<(crate::challenge_list::Entry, f64)>,
+    waiting: Option<Waiting>,
+    /// A timed run is under way behind the map: saving would end it.
+    running: bool,
     /// The streets of a try being found, for the race of this version.
     matching: Option<(String, Arc<Mutex<Option<Matched>>>)>,
     /// A text box has the keys.
@@ -235,7 +249,14 @@ impl Editor {
         self.region = Some(region.into());
         self.changed();
         let path = self.file();
-        let Ok(text) = crate::store::read_to_string(&path) else { return Ok(None) };
+        let text = match crate::store::read_to_string(&path) {
+            Ok(text) => text,
+            Err(_) if !crate::store::exists(&path) => return Ok(None),
+            Err(e) => {
+                self.region = None;
+                return Err(format!("{}: {e}: the race kept there would be lost, so none is made", path.display()));
+            }
+        };
         self.draft = match Draft::read(&path.display().to_string(), &text) {
             Ok(d) => d,
             Err(e) => {
@@ -396,6 +417,10 @@ impl Editor {
 
     /// The streets of a try are in, or why they are not: what the player is told.
     fn take_streets(&mut self) -> Option<String> {
+        if self.hold.is_some() {
+            // (what is in the hand is a step from the race as it was)
+            return None;
+        }
         let ways = answer(&self.matching.as_ref()?.1)?;
         let (version, _) = self.matching.take()?;
         if self.draft.race.version_now() != version {
@@ -443,6 +468,9 @@ impl Editor {
     fn save(&mut self, chart: Option<&Chart>) -> Result<String, String> {
         if self.draft.race.name.is_empty() {
             return Err("give the race a name first, at the top of the list".into());
+        }
+        if self.running {
+            return Err("a timed run is under way: finish it, or go back to its start, then save".into());
         }
         let was = (self.draft.from.clone(), self.draft.own);
         let id = match &was {
@@ -540,9 +568,10 @@ impl CourseMap {
     }
 
     /// The map is opened, the editor with it if it was on: the course drawn is the race's.
-    /// `here`: the race in whose start box the car stands.
-    pub(super) fn reopen_race(&mut self, sim: &Sim, here: Option<Arc<Loaded>>) {
-        self.race.here = here.map(|l| l.race.id.clone());
+    pub(super) fn reopen_race(&mut self, sim: &Sim, runs: &crate::course_run::Runs) {
+        use crate::course_run::{race_at_box, scene_held, Held};
+        self.race.here = race_at_box(runs).map(|l| l.race.id.clone());
+        self.race.running = scene_held(runs) == Some(Held::Run);
         if std::mem::take(&mut self.race.on) {
             self.open_race(sim);
         }
@@ -698,11 +727,11 @@ impl CourseMap {
 
 impl Editor {
     /// The map closed. A race to be tried is one like the others from now on, its box, its lines and its cones
-    /// with it, and the car is put in its box; with none to be tried, the last one tried goes, unless it is being
-    /// driven: a start box is again the one of the race that is there.
+    /// with it, and the car is put in its box; with none to be tried, the last one tried goes, unless a run
+    /// or its result would go with it: a start box is again the one of the race that is there.
     pub(super) fn closed(&mut self, runs: &mut crate::course_run::Runs, sim: &mut Sim, now: f64) -> Result<(), String> {
         let Some(l) = self.trying.take() else {
-            if !crate::course_run::driving(runs, ID) {
+            if crate::course_run::scene_held(runs).is_none() {
                 end_try();
             }
             return Ok(());
@@ -713,7 +742,7 @@ impl Editor {
         let online = sim.world.as_ref().is_some_and(|w| crate::world_fetch::is_fetched(&w.root));
         match crate::course_run::go(runs, sim, &e) {
             Err(_) if online => {
-                self.waiting = Some((e, now + WAIT_BOX));
+                self.waiting = Some(Waiting { e, until: now + WAIT_BOX, scene: sim.scene_gen, at: sim.ground_place() });
                 Ok(())
             }
             done => done,
@@ -722,10 +751,14 @@ impl Editor {
 
     /// Goes to the box waited for, once it is there; `Err`: it did not come.
     fn go_on(&mut self, runs: &mut crate::course_run::Runs, sim: &mut Sim, now: f64) -> Result<(), String> {
-        let Some((e, until)) = self.waiting.take() else { return Ok(()) };
-        let done = crate::course_run::go(runs, sim, &e);
-        if done.is_err() && now < until {
-            self.waiting = Some((e, until));
+        let Some(w) = self.waiting.take() else { return Ok(()) };
+        let p = sim.ground_place();
+        if sim.scene_gen != w.scene || (p[0] - w.at[0]).hypot(p[1] - w.at[1]) > GONE || crate::course_run::scene_held(runs).is_some() {
+            return Err("the try is left: the car has gone on".into());
+        }
+        let done = crate::course_run::go(runs, sim, &w.e);
+        if done.is_err() && now < w.until {
+            self.waiting = Some(w);
             return Ok(());
         }
         done
@@ -752,7 +785,7 @@ pub(super) fn note_try(mut map: ResMut<CourseMap>, mut runs: ResMut<crate::cours
         return;
     }
     // (another race was gone to)
-    if !map.open && crate::course_run::other_in_hand(&runs, ID) {
+    if !map.open && crate::course_run::left_for_another(&runs, &sim.0, ID) {
         end_try();
     }
     if runs.tried.is_none() && map.race.matching.is_none() {
@@ -1187,6 +1220,25 @@ mod tests {
         r.here = Some("giro-d-epoca-try".into());
         r.open_here();
         assert!(r.draft.is_saved() && r.other_here().is_none());
+        // The try ends as the map closes, and the other races are the ones found before.
+        r.running = false;
+        let l = r.draft.whole("a try", ID, 600.0).unwrap();
+        r.trying = Some(l);
+        r.closed(&mut runs, &mut sim, 0.0).unwrap();
+        course_run::step_build(&mut runs, &sim);
+        let found = runs.races.clone();
+        assert_eq!(found.len(), 3);
+        r.closed(&mut runs, &mut sim, 0.0).unwrap();
+        course_run::step_build(&mut runs, &sim);
+        assert!(runs.races.len() == 2 && runs.races.iter().all(|r| found.iter().any(|f| Arc::ptr_eq(f, r))));
+        // A box waited for is let go once the car has gone on.
+        let e_ = crate::races::races()[0].entry();
+        r.waiting = Some(Waiting { e: e_, until: 60.0, scene: sim.scene_gen, at: at(5000.0, 0.0) });
+        assert!(r.go_on(&mut runs, &mut sim, 1.0).is_err() && r.waiting.is_none());
+        // No save under a run.
+        r.running = true;
+        assert!(r.save(Some(&chart)).unwrap_err().contains("under way"));
+        r.running = false;
         // Its file edited by hand since is kept beside it, whatever the game read meanwhile.
         let edited = std::fs::read_to_string(&file).unwrap() + "\n";
         std::fs::write(&file, &edited).unwrap();

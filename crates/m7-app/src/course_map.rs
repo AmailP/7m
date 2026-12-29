@@ -992,7 +992,7 @@ fn apply_open(
         map.fps = 0.0;
         crate::course_run::step_build(&mut runs, &sim.0);
         map.chart = runs.race().cloned().map(Chart::of);
-        map.reopen_race(&sim.0, crate::course_run::race_at_box(&runs));
+        map.reopen_race(&sim.0, &runs);
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),

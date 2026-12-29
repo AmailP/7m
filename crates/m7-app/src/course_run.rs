@@ -928,16 +928,12 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
         .then(|| runs.courses[*k].place)
 }
 
-/// Whether a run of the race `id` is under way or its start was pressed.
-pub fn driving(runs: &Runs, id: &str) -> bool {
-    let of = |k: usize| runs.courses[k].place.key() == id;
-    let on = |r: &Run| r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running);
-    runs.run.as_ref().is_some_and(|(k, r)| of(*k) && on(r))
-}
-
-/// Whether a race other than `id` is in hand.
-pub fn other_in_hand(runs: &Runs, id: &str) -> bool {
-    runs.chosen.is_some_and(|p| p.key() != id)
+/// Whether the race `id` was left for another: the car is away from its box, that one is in hand, and no run
+/// or result is held by a change of the races.
+pub fn left_for_another(runs: &Runs, sim: &crate::sim::Sim, id: &str) -> bool {
+    let p = sim.ground_place();
+    let away = |r: &std::sync::Arc<Resolved>| (p[0] - r.box_at.0[0]).hypot(p[1] - r.box_at.0[1]) > road_course::SHOW_NEAR;
+    runs.chosen.is_some_and(|c| c.key() != id) && scene_held(runs).is_none() && runs.races.iter().all(|r| r.place.key() != id || away(r))
 }
 
 /// The race in whose start box the car stands.

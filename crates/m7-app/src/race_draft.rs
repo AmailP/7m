@@ -346,7 +346,7 @@ impl Draft {
             race.towns.clear();
             race.ways_in.clear();
         }
-        Some(Making { race, turned: self.turned[..=steps].to_vec(), driven: self.is_driven() })
+        Some(Making { race, turned: self.turned[..=steps].to_vec(), driven: self.driven.as_ref().is_some_and(|d| d.1 == self.race.ways) })
     }
 
     /// Takes the headings and the streets of a route found for this draft (`lay`).
@@ -422,7 +422,8 @@ fn once(ways: &[u64]) -> Vec<u64> {
 pub struct Making {
     pub race: Race,
     turned: Vec<bool>,
-    /// Its streets were driven: they are not to give way to a shorter way while they lead there.
+    /// Its streets are ones that were driven, whatever else changed since: they are not to give way to a shorter
+    /// way while they lead from line to line.
     pub driven: bool,
 }
 

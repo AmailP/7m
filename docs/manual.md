@@ -1166,7 +1166,7 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
    drive. It is a run like any other, with its gates, splits and resets, but no record. The first time you finish it, the
    streets you drove are the race's. A try you leave changes nothing,
    and neither does a later one: to take other streets, put a split on them. The race being tried is in the records until you
-   next close the map without T, or go to another race.
+   next close the map without T (with no run under way), or go to another race.
 6. Back on the map, Cmd-S (Ctrl-S) **saves** it. It is at once in the records with **Go**, on the globe and on the road.
 
 | In the race editor | Keys and mouse |
@@ -1180,7 +1180,7 @@ You make one in the game, on the [course map](#the-course-map), and drive it bef
 | leave | N or Esc |
 
 The camera flies as on the map; clicks leave no notes while the editor is open. What you are making is kept when you leave the editor or the game, and is there the next time; each region of the world has its own. **New race**
-begins another; Cmd-Z brings the one before back, until the game closes.
+begins another; Cmd-Z brings the one before back, until the game closes or you open the editor in another region.
 
 To change a race of yours, stop in its start box, open the map and press N (or **Open** in the list, when another race is
 in hand). Move a line, the box or a cone and it is another version of the race: you try it to its finish again before you save, and
