@@ -2,4 +2,5 @@
 arco-castle.json	3951	11306f5f1e9b0c3e
 club-block.json	355	e39d82b76a988776
 lampare.json	493	385794a6f152feba
+steel-pyramid.json	263	ff942155199c1835
 tusa-castle.json	296	cb558d1da132103d

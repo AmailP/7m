@@ -1,0 +1,22 @@
+// Read by the game (m7_scene::placed): what is in it is drawn and solid there. Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Credit: models/LICENCE.md. Where the figures come from: models/landmarks/steel-pyramid/README.md.
+(
+    drawn_from: "The Ministry's lidar, for the ground; its corners measured by us on the aerial photo of 2019; the plan's margin our own.",
+    places: [
+        (
+            label: "the steel pyramid on the hill",
+            model: "steel-pyramid",
+            // The model's north is the grid's (EPSG:25833), 0.44 degrees west of true north here.
+            parts: [
+                (node: "pyramid", at: (37.999805, 14.278644), heading_deg: 359.56, seat: Ground, shown: Always),
+            ],
+            // Kept clear of trees: the solid shapes and 0.3 m round them.
+            plan: [
+                (37.9998551, 14.2785115), (37.9998532, 14.2785125), (37.9996722, 14.2787037), (37.9996714, 14.2787061),
+                (37.9996722, 14.2787085), (37.9996741, 14.2787095), (37.9998851, 14.2787346), (37.9998870, 14.2787336),
+                (37.9998878, 14.2787312), (37.9998579, 14.2785148), (37.9998571, 14.2785124),
+            ],
+        ),
+    ],
+)

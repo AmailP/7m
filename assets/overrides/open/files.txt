@@ -11,8 +11,10 @@ models/lampare-restaurant.glb	42476	c35f208a3f043586
 models/riverbed-sculpture.glb	82088	3d5e74137b603d18
 models/selichente-tower.glb	18808	3f96f0809047e965
 models/selichente-yard.glb	26688	6392c8a83addeace
+models/steel-pyramid.glb	10128	75cd670d33943574
 models/tusa-castle.glb	47264	c7b46e5a5680dda6
 riverbed-sculpture.ron	1250	01893b6094140e8a
 selichente-tower.ron	1038	4561272e131ca3d6
 selichente-yard.ron	1406	116cae0da7b7d8b8
+steel-pyramid.ron	1259	a790d507b76f585b
 tusa-castle.ron	1760	05ad7cbf1ba71be9

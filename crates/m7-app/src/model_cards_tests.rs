@@ -17,12 +17,13 @@ const MAP_2: &str =
     "Regione Siciliana - SITR, Carta Tecnica 1:2000, CC BY 4.0, https://www.sitr.regione.sicilia.it";
 
 /// The models that owe a credit, and to whom. Every other one owes none.
-const OWED: [(&str, &[&str]); 8] = [
+const OWED: [(&str, &[&str]); 9] = [
     ("arco-castle", &[PROVINCE]),
     ("tusa-castle", &[MINISTRY, PHOTO]),
     ("selichente-tower", &[MINISTRY]),
     ("lampare-restaurant", &[MINISTRY, PHOTO]),
     ("open-canopy", &[PHOTO]),
+    ("steel-pyramid", &[MINISTRY, PHOTO]),
     ("club-block", &[MAP_2, MINISTRY]),
     ("selichente-yard", &[MINISTRY, MAP_10, PHOTO]),
     ("riverbed-sculpture", &[MINISTRY]),

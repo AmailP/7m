@@ -21,6 +21,7 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
 | [`riverbed-sculpture`](riverbed-sculpture/README.md) | `slabs` | 708 / 352 | 7 |
 | [`selichente-yard`](selichente-yard/README.md) | `yard` | 182 / 42 | 7 |
 | [`club-block`](club-block/README.md) | `houses` | 1,092 / 71 | 7 |
+| [`steel-pyramid`](steel-pyramid/README.md) | `pyramid` | 37 / 3 | 5 |
 | [`open-canopy`](open-canopy/README.md) | `canopy` | 212 / 52 | 10 |
 | [`table`](table/README.md) | `set` | 62 / 18 | 5 |
 
@@ -38,7 +39,8 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
 
 Where each stands is said by the places' files, `assets/overrides/open/*.ron` and `assets/overrides/ours/*.ron`.
 The game reads them through `m7_scene::placed`. What of the map each takes the place of is said in `assets/overrides/osm/`:
-for Arco's castle, the castle of Castel di Tusa, the restaurant, the canopy and the block at the fork. The map has nothing where Torre Selichente stands.
+for Arco's castle, the castle of Castel di Tusa, the restaurant, the canopy, the block at the fork and the steel pyramid. The map has
+no building where Torre Selichente, its yard and the sculpture stand.
 
 `landmark.py` has what the scripts share beside `models/shared/helpers.py`, all but the one of Arco's castle: walls,
 roofs, battlements, broken wall tops, openings, the solid shapes and the export.
@@ -50,7 +52,7 @@ other READMEs mark every figure with one of these:
 
 - **lidar**: the Ministry's survey of 2008, first returns and ground, in cells of about 1.8 by 2.2 m (some repeat
   their neighbour). A height is good to a few decimetres, an edge to about a cell.
-- **photo**: our own measurement on the 2019 aerial photo, at 0.4 m a pixel (credit for the photo: Ortofoto AGEA 2019; AGEA;
+- **photo**: our own measurement on the 2019 aerial photo, at 0.4 m a pixel, at the pyramid 2 m (credit for the photo: Ortofoto AGEA 2019; AGEA;
   Regione Siciliana - S.I.T.R., Sistema Informativo Territoriale Regionale). It is used for what the lidar
   does not show. Where both show a size, the lidar's is taken, and the README gives the photo's for comparison.
 - **map**: an outline in the Region's technical map, 1:10,000 or 1:2,000 (credits: [`../LICENCE.md`](../LICENCE.md)).

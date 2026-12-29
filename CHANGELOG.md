@@ -140,10 +140,10 @@
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
   of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, Torre Selichente with its
-  yard, the sculpture in the riverbed and, in Cefalù, the block at the fork with the club stand as models of their own, solid. The
-  map's plain buildings there make room for them: `assets/overrides/osm/tusa-castle.json`, `lampare.json` and `club-block.json` say
-  which. The models come with the online bricks' next `overrides/`; until then `--overrides assets/overrides` shows them. The coast race's
-  row of cones ends at the club's wall.
+  yard, the sculpture in the riverbed, the steel pyramid on the hill and, in Cefalù, the block at the fork with the club stand as models
+  of their own, solid. The map's plain buildings there make room for them: `assets/overrides/osm/tusa-castle.json`, `lampare.json`,
+  `club-block.json` and `steel-pyramid.json` say which. The models come with the online bricks' next `overrides/`; until then
+  `--overrides assets/overrides` shows them. The coast race's row of cones ends at the club's wall.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
   read at the next start.
 - For developers: `--shots` draws its pictures also where the scene is drawn smaller than the picture, as on `low` above 1280x720: they were black.
@@ -155,7 +155,7 @@
 - For developers: `models/build.sh` builds Arco's castle as a tracked GLB, the first landmark, with the plain shapes a
   car is to hit and a lighter version of each part for far away.
 - For developers: `models/build.sh` builds the castle at Castel di Tusa, Torre Selichente, the beach restaurant, an
-  open canopy, a table, the sculpture in the riverbed, the yard beside the tower and the block at the fork in Cefalù as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
+  open canopy, a table, the sculpture in the riverbed, the yard beside the tower, the block at the fork in Cefalù and the steel pyramid on the hill as tracked GLBs in `assets/overrides/`, each with a lighter version and the plain shapes a car
   is to hit.
 - For developers: every placed model lies in `assets/overrides/`, in the part of its licence group, with the files that
   say where it stands; Arco's castle and the cypress moved there.
