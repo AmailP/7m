@@ -994,6 +994,77 @@ mod tests {
         assert!(!wv.settled_chunk(&(4, 4)), "never asked");
     }
 
+    /// What the views of the bricks and of their landmarks need to be shown.
+    fn seen(w: &mut World, sim: crate::sim::Sim) {
+        w.insert_resource(crate::SimRes(sim));
+        w.init_resource::<Time>();
+        w.init_resource::<Time<Real>>();
+        w.init_resource::<WorldView>();
+        w.init_resource::<crate::landmarks_view::LandmarksView>();
+        w.init_resource::<Assets<Mesh>>();
+        w.init_resource::<Assets<StandardMaterial>>();
+        w.init_resource::<Assets<Image>>();
+        w.init_resource::<crate::setts_view::Look>();
+        w.init_resource::<crate::telemetry::Rewind>();
+    }
+
+    /// How long a saved colour takes to show, near and far: printed, on a quiet machine, at Arco in a set of bricks at
+    /// `M7_LOOK_SET` whose folder `overrides/` may be written to (`ours/busa.ron` is changed and put back).
+    #[test]
+    #[ignore = "a timing: reads and changes a set of bricks: M7_LOOK_SET"]
+    fn how_long_a_saved_colour_takes() {
+        use crate::quality::Preset;
+        let root = std::path::PathBuf::from(std::env::var("M7_LOOK_SET").expect("M7_LOOK_SET"));
+        let file = root.join("overrides/ours/busa.ron");
+        let first = std::fs::read_to_string(&file).unwrap();
+        for (preset, rgb) in [(Preset::Low, "BEBCB5"), (Preset::High, "BEBCB6")] {
+            let _back = crate::quality::here(preset);
+            let mut w = World::new();
+            let mut sim = crate::road_bricks_tests::in_world(&root, None);
+            sim.place(0, "arco").unwrap();
+            crate::lot_brick::tests::settle(&mut sim);
+            let world = sim.world.clone().unwrap();
+            let p = sim.ground_place();
+            let mut layout = world.layout();
+            seen(&mut w, sim);
+            let mut frame = |w: &mut World| {
+                world.pump(p, &mut layout);
+                w.run_system_cached(show).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            };
+            // The seconds until each of these is so: the chunk under the car, those within 200 m, all near ones with their
+            // bricks, and what is seen from far.
+            let mut until = |w: &mut World, t0: Instant| -> [f64; 4] {
+                let mut at = [f64::NAN; 4];
+                while at.iter().any(|t| t.is_nan()) {
+                    assert!(t0.elapsed().as_secs() < 600);
+                    frame(w);
+                    let wv = w.resource::<WorldView>();
+                    let now = wv.gen.map_or(0, |g| g.2);
+                    let within = |r: f64| wv.chunks.iter().filter(|c| crate::world_store::dist_to(&world.frame, Cell { face: world.face, level: crate::world_bake::CHUNK_LEVEL, i: c.0 .0, j: c.0 .1 }, p) <= r).all(|c| c.1.of == now);
+                    let idle = wv.pending.is_empty() && wv.ready.is_empty() && wv.cuts.values().all(|c| c.done(wv.cuts_asked));
+                    let is = [within(0.0), within(200.0), within(1e4) && idle, !world.renewing()];
+                    for (t, _) in at.iter_mut().zip(is).filter(|(t, is)| *is && t.is_nan()) {
+                        *t = t0.elapsed().as_secs_f64();
+                    }
+                }
+                at
+            };
+            until(&mut w, Instant::now());
+            // (the first frames have nothing to wait for: until all that is wanted is there)
+            while !settled() {
+                until(&mut w, Instant::now());
+            }
+            std::fs::write(&file, first.replace("BEBCB4", rgb)).unwrap();
+            let t0 = Instant::now();
+            assert_eq!(crate::overrides::look_again(&root), Ok(true));
+            let read = t0.elapsed().as_secs_f64();
+            let [under, round, near, far] = until(&mut w, t0);
+            println!("{preset:?}: read again in {:.1} ms; the ground under the car after {under:.1} s, within 200 m after {round:.1} s, all of the near ground ({} chunks) after {near:.1} s, the far view after {far:.1} s", read * 1e3, w.resource::<WorldView>().shown());
+        }
+        std::fs::write(&file, first).unwrap();
+    }
+
     /// Another colour saved while the car stands still: the near ground, whole and in bricks, the middle and the far view have
     /// it, and in no frame between is anything gone that was shown: each is replaced when the new one is there. A landmark,
     /// which is shown with its chunk, stays too, the same one.
@@ -1015,17 +1086,8 @@ mod tests {
         let world = sim.world.clone().unwrap();
         let p = sim.ground_place();
         let mut layout = world.layout();
-        w.insert_resource(crate::SimRes(sim));
-        w.init_resource::<Time>();
-        w.init_resource::<Time<Real>>();
-        w.init_resource::<WorldView>();
+        seen(&mut w, sim);
         w.init_resource::<Watch>();
-        w.init_resource::<crate::landmarks_view::LandmarksView>();
-        w.init_resource::<Assets<Mesh>>();
-        w.init_resource::<Assets<StandardMaterial>>();
-        w.init_resource::<Assets<Image>>();
-        w.init_resource::<crate::setts_view::Look>();
-        w.init_resource::<crate::telemetry::Rewind>();
         let mut frame = |w: &mut World| {
             world.pump(p, &mut layout);
             w.run_system_cached(show).unwrap();

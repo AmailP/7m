@@ -264,7 +264,7 @@ fn the_made_up_meadow_is_blue() {
 
 /// What an area costs the building of pictures: printed, on a quiet machine, for the brick that holds `M7_AT` (latitude,
 /// longitude) of the set of `M7_WORLD`. Without a look, with the repository's places' files, and under an area of as many
-/// corners as an outline may have.
+/// corners as an outline may have: one far round the brick, and one whose outline runs to and fro through it.
 #[test]
 #[ignore = "a timing: reads a set of bricks: M7_WORLD, M7_AT"]
 fn what_an_area_costs() {
@@ -279,8 +279,12 @@ fn what_an_area_costs() {
     b.full(brick).unwrap();
     println!("the brick joined: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     let ours = crate::overrides::places_for(Some(&crate::overrides::tests::assets().join("overrides")), &root).0;
-    let ring: Vec<[f64; 2]> = (0..4096).map(|i| (i as f64 / 4096.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| [at[0] + 0.2 * s, at[1] + 0.3 * c]).collect();
-    let round = m7_scene::placed::of(&text(&[entry("round", "\"rock\": \"BEBCB4\", \"steep\": \"B9B5AA\", \"paved\": \"7C7875\"", 40.0, &ring)])).unwrap();
+    // (degrees of latitude to each side; a jagged ring goes in and out at every corner)
+    let ring = |r: &dyn Fn(usize) -> f64| {
+        let ring: Vec<[f64; 2]> = (0..4096).map(|i| (r(i), (i as f64 / 4096.0 * std::f64::consts::TAU).sin_cos())).map(|(r, (s, c))| [at[0] + r * s, at[1] + 1.4 * r * c]).collect();
+        m7_scene::placed::of(&text(&[entry("ring", "\"rock\": \"BEBCB4\", \"steep\": \"B9B5AA\", \"paved\": \"7C7875\"", 40.0, &ring)])).unwrap()
+    };
+    let (round, jagged) = (ring(&|_| 0.2), ring(&|i| if i % 2 == 0 { 0.017 } else { 0.006 }));
     let of = |a: Areas| {
         let t = Instant::now();
         let look = AreaLook::of(&a, &b.frame, b.cell);
@@ -290,7 +294,8 @@ fn what_an_area_costs() {
     let looks = [
         ("no look", None),
         ("the repository's", of(Areas::of(ours.files.iter().map(|(n, f)| (n.as_str(), &f.1.look[..]))))),
-        ("4,096 corners", of(Areas::of([("round", &round.look[..])]))),
+        ("4,096 corners round it", of(Areas::of([("round", &round.look[..])]))),
+        ("4,096 corners through it", of(Areas::of([("jagged", &jagged.look[..])]))),
     ];
     let d = b.drawn(brick).unwrap();
     let tiles: Vec<Cell> = brick.children(TILE_LEVEL - BRICK_LEVEL).collect();
