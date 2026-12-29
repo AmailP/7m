@@ -1,0 +1,23 @@
+// Read by the game (m7_scene::placed): what is in it is drawn and solid there. Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Credit: models/LICENCE.md. Where the figures come from: models/landmarks/selichente-yard/README.md.
+(
+    drawn_from: "The Region's technical map 1:10,000 and the Ministry's lidar; the walls' and the pergola's places measured by us on the aerial photo of 2019. The model's basis: its README.",
+    places: [
+        (
+            label: "the yard beside the watch tower",
+            model: "selichente-yard",
+            // The model's north is the grid's (EPSG:25833), 0.49 degrees west of true north here.
+            parts: [
+                (node: "yard", at: (38.014526, 14.208892), heading_deg: 359.51, seat: Ground, shown: Near),
+            ],
+            // Kept clear of trees: the solid shapes and 0.3 m round them.
+            plan: [
+                (38.0144276, 14.2089589), (38.0144271, 14.2089561), (38.0144445, 14.2088463), (38.0144461, 14.2088438),
+                (38.0144938, 14.2088178), (38.0144945, 14.2088175), (38.0145988, 14.2087996), (38.0146018, 14.2088021),
+                (38.0146390, 14.2089703), (38.0146371, 14.2089745), (38.0146341, 14.2089756), (38.0146338, 14.2089757),
+                (38.0144636, 14.2090133), (38.0144610, 14.2090121),
+            ],
+        ),
+    ],
+)

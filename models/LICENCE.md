@@ -11,12 +11,17 @@ The [castle's README](landmarks/arco-castle/README.md) describes the source and 
 for the model, skirt height sheet and survey lists. The model and its place's files are in `assets/overrides/open/`. No raw tiles or photographs are included.
 
 The landmarks of the coast sized on a survey (`landmarks/tusa-castle/`, `landmarks/selichente-tower/`,
-`landmarks/lampare-restaurant/`, `landmarks/riverbed-sculpture/`, and their files in `assets/overrides/open/`) are licensed the same and
+`landmarks/lampare-restaurant/`, `landmarks/riverbed-sculpture/`, `landmarks/selichente-yard/`, and their files in `assets/overrides/open/`) are licensed the same and
 carry one credit more, for the survey they are sized on: Ministero dell'Ambiente e della Sicurezza
 Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar),
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), <https://gn.mase.gov.it>. Whoever passes them on
 gives that credit and says that the figures were adapted from the survey: places, sizes and heights were
 read from it and rounded to plain shapes. Each landmark's README lists what was read from it.
+
+The outbuilding of `landmarks/selichente-yard/` has its outline from a public map, and one credit more: Regione
+Siciliana - SITR, Carta Tecnica Regionale 1:10.000, 2012-2013,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), <https://www.sitr.regione.sicilia.it>. The outline was
+read from it and rounded.
 
 The open canopy and the table (`landmarks/open-canopy/`, `landmarks/table/`, and their files in
 `assets/overrides/ours/`) are our own work and take nothing from a survey. So are the trees: the cypress

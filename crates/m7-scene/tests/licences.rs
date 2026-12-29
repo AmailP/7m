@@ -164,9 +164,9 @@ fn each_set_credits_every_source_in_it() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
-/// The files of `assets/overrides/open/` were read in these two surveys: whoever has the folder has
+/// The files of `assets/overrides/open/` were read in these two surveys and in the maps below: whoever has the folder has
 /// their credits, after the text every set's begins with. (Which survey a file was read in is said in
-/// `models/LICENCE.md`; a new survey is added here by hand.)
+/// `models/LICENCE.md`; a new survey or map is added here by hand.)
 #[test]
 fn the_overrides_credit_the_surveys_they_were_read_in() {
     let path = concat!(
@@ -182,5 +182,10 @@ fn the_overrides_credit_the_surveys_they_were_read_in() {
         let (_, credit, ..) = SOURCES.iter().find(|s| s.0.starts_with(survey)).unwrap();
         let lacks = missing(&entries, credit);
         assert!(lacks.is_empty(), "{survey}: lacks {lacks:?}");
+    }
+    for map in ["Carta Tecnica Regionale 1:10.000, 2012-2013"] {
+        let credit = ["Regione Siciliana - SITR", map, "CC BY 4.0", "https://www.sitr.regione.sicilia.it", "Modified:"];
+        let lacks = missing(&entries, &credit);
+        assert!(lacks.is_empty(), "{map}: lacks {lacks:?}");
     }
 }

@@ -19,6 +19,7 @@ solid, where a set of scene bricks has them. From far away nothing is drawn of t
 | [`selichente-tower`](selichente-tower/README.md) | `tower` | 185 / 22 | 2 |
 | [`lampare-restaurant`](lampare-restaurant/README.md) | `restaurant` | 359 / 88 | 6 |
 | [`riverbed-sculpture`](riverbed-sculpture/README.md) | `slabs` | 708 / 352 | 7 |
+| [`selichente-yard`](selichente-yard/README.md) | `yard` | 182 / 42 | 7 |
 | [`open-canopy`](open-canopy/README.md) | `canopy` | 212 / 52 | 10 |
 | [`table`](table/README.md) | `set` | 62 / 18 | 5 |
 
@@ -51,6 +52,7 @@ other READMEs mark every figure with one of these:
 - **photo**: our own measurement on the 2019 aerial photo, at 0.4 m a pixel (credit for the photo: Ortofoto AGEA 2019; AGEA;
   Regione Siciliana - S.I.T.R., Sistema Informativo Territoriale Regionale). It is used for what the lidar
   does not show. Where both show a size, the lidar's is taken, and the README gives the photo's for comparison.
+- **map**: an outline in the Region's technical map, 1:10,000 or 1:2,000 (credits: [`../LICENCE.md`](../LICENCE.md)).
 - **published**: a figure that descriptions of the place give.
 - **own**: drawn by us, by eye or by estimate. How many storeys, openings and roofs a building has, its
   colours and its broken edges were looked up in photos of the place; no size was read from them.
