@@ -5593,6 +5593,53 @@ blend of the ribbons' design heights rises more than 0.5 m per metre between nei
 cells, the patch smooths it over that distance (`junction::JUMP`), except on and within
 2 m of a main road's asphalt, whose surface stays as designed.
 
+### The ground's colours by area
+
+A place's file in a set's `overrides/` may give the ground its colours in an area (`area_look.rs`; the form is in
+[developing.md](developing.md#how-the-ground-looks-in-an-area), the reasons in
+[the note](superpowers/specs/2026-12-29-ground-look-design.md)). Elsewhere the ground has the code's colours, to the bit.
+
+- *What an area colours*: the kinds of ground (`cover_rgb`'s table, but for the sea's bed), the green of slopes (`HILL_GREEN`), the bare
+  earth of steep ground (`STEEP_EARTH`), and with `rock` the bare ground over the tree line. Near, from the middle and from far; the grass of an
+  island between ribbons too. Not roads, paved squares, verges, walls or trees, whose colours are their own.
+- *Seen only.* What a colour decides goes by the code's own: how much of a hillside a face is, a beach's wet band, the terraces. Grip and
+  soil go by the kind.
+- *How much of it*: none at the outline, all `fade_m` inside, by the shading's own smooth step; 40 m where a file says none, at most 2 km
+  (our choices). Of areas over each other the smaller is laid on last. A distant node is asked at its own place for all of its footprint.
+- *The edge is as fine as the ground's triangles*: 2 to 32 m near, 64 m from the middle, 256 m from far. So with `fade_m: 0` it is stepped.
+- *An outline's side is straight in the metres of its region*, a great circle on the earth. The check for sides that cross takes them straight in degrees:
+  in the middle of a side of 15 km from west to east the two lie some 4 m apart (an estimate).
+- *Near the outline alone the sides are asked.* A grid of at most 256 by 256 squares, 40 m or more each (our choices), lies over each area: most squares are
+  all out or all in, the others list the few sides that count there. The colours are those of a walk along the whole outline, to the bit
+  (`the_grid_gives_what_the_whole_outline_gives`).
+- *The Busa* (`assets/overrides/ours/busa.ron`): three colours that no season changes, by eye from the contributor's photographs of December 2026, in a box round
+  its bricks (our choice). The greens stay the code's. No photograph is in the repository.
+
+  | | the code's | the Busa's | held against |
+  |---|---|---|---|
+  | `rock` | `807D75` | `BEBCB4` | 24 December, 11:20 and 11:25: the cliff over Linfano in the sun, the cliffs of the valley's west side |
+  | `steep` | `8F8575` | `B9B5AA` | the same; the castle rock on 24 and 26 December |
+  | `paved` | `9E9C94` | `7C7875` | 26 December, 12:43 to 12:52: the old town's lanes, porphyry setts from wall to wall |
+
+  The rock was set beside the photographs from the same place and hour, in two rounds. The paving was judged beside the game's own setts more than beside the
+  photographs: the lanes lie in the shade at that hour.
+- *What it costs* (29 December 2026, Apple M5 Max, macOS 27.2.1, a build with `codegen-units=16`, nothing else run through the queue; `what_an_area_costs`: every picture of Arco's brick
+  one after the other on one thread, the mean of three rounds taken in turn):
+
+  | | the brick's pictures, `low` [ms] | `high` [ms] | a middle object [ms] | a far one [ms] | made once [ms] | kept [kB] |
+  |---|---:|---:|---:|---:|---:|---:|
+  | no area | 12,019 | 16,052 | 19 | 90 | | |
+  | the Busa's, 4 corners | 12,297 (+2.3 %) | 16,447 (+2.5 %) | 21 | 87 | 0.3 | 594 |
+  | 4,096 corners, far round the brick | 12,243 (+1.9 %) | 16,505 (+2.8 %) | 21 | 90 | 1.9 | 615 |
+  | 4,096 corners, to and fro through it | 12,353 (+2.8 %) | 16,553 (+3.1 %) | 20 | 88 | 6.3 | 1,206 |
+
+  Without the grid the second had taken 169 % more on `low` and 286 % on `high`. The triangles are the same in all four (7,902,245 and 17,527,011). A brick is joined without asking for an area. Peak
+  memory at Arco, two runs each at 1280x720: `high` 8.6 and 8.3 GB without the file, 8.3 and 8.0 with it; `low` 4.2 and 4.8 without, 4.9 and 4.8 with: no
+  difference beyond that between two runs. The pictures drawn are the same meshes in other colours, so no frame rate was taken.
+- *A colour saved while the game runs* (`how_long_a_saved_colour_takes`, the same day and machine, one run, the car standing at Arco) shows under the car after 0.9 s on `low` and 1.6 s on `high`, on all of the near
+  ground after 6.2 and 4.6 s, and from far after 1.3 s, with up to a second more until the change is seen. Until then the old colour stays: nothing shown goes before its
+  successor is there.
+
 ### Landmarks from files
 
 A set's `overrides/` may say that a building of ours stands in a place (`landmarks.rs`, `landmarks_view.rs`; the files' form is in

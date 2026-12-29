@@ -30,6 +30,7 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/world_store.rs", "open_round", WORLD),
     ("m7-app/world_store.rs", "pump_round", WORLD),
     ("m7-app/world_store.rs", "read_round", WORLD),
+    ("m7-app/world_store.rs", "renew", WORLD),
     ("m7-app/world_view.rs", "start", WORLD),
 ];
 

@@ -3,9 +3,10 @@
 //! change under a run. Native builds only.
 //!
 //! Once a second the names, the sizes and the modification times of the folder's files are compared
-//! with those of the last reading. What reads is taken in, and the chunks shown are read again
-//! (`world_view`, by `overrides::generation`). That holds for the trees' models: a place, its model or what
-//! goes for it is read at the next start (`overrides::late`). A file that does not read keeps what is there and is said
+//! with those of the last reading. What reads is taken in, and the chunks shown are read again, each staying until
+//! the new one is there (`world_view`, by `overrides::generation`); the ground from far is built again only where its
+//! colours changed (`World::renew`). That holds for the trees' models and for the ground's colours by area: a place, its
+//! model, what goes for it or a kind of ground is read at the next start (`overrides::late`). A file that does not read keeps what is there and is said
 //! once: it is tried again when the folder changes again.
 
 use crate::{overrides, SimRes};
@@ -16,11 +17,11 @@ pub fn install(app: &mut App) {
 }
 
 #[derive(Resource, Default)]
-struct Watch {
+pub(crate) struct Watch {
     next_look: f64,
 }
 
-fn watch(mut w: ResMut<Watch>, sim: Res<SimRes>, time: Res<Time<Real>>) {
+pub(crate) fn watch(mut w: ResMut<Watch>, sim: Res<SimRes>, time: Res<Time<Real>>) {
     let now = time.elapsed_secs_f64();
     let Some(world) = sim.0.world.as_ref().filter(|_| now >= w.next_look) else {
         return;
@@ -55,8 +56,8 @@ mod tests {
     /// How long a test waits for chunks on a busy machine before it fails [s].
     const WAIT_S: u64 = 60;
 
-    /// A model changed under a world that is driven: the chunks shown are read again and have the new
-    /// one; a file that breaks after that changes nothing.
+    /// A model changed under a world whose car stands still: the chunks shown are read again and have the new one, and
+    /// each stays shown until then; a file that breaks after that changes nothing.
     #[test]
     fn a_changed_model_is_drawn_while_the_game_runs() {
         let root = wooded("watched");
@@ -136,9 +137,15 @@ mod tests {
             drawn(&w) > 0 || overrides::generation() != before,
             "nothing changed, and the chunks went"
         );
+        // (all that is to be shown is, before the model changes)
+        until(&mut w, "the chunks are not all shown", &|w| {
+            w.resource::<WorldView>().all_shown()
+        });
+        let all = drawn(&w);
         round_model(&root, [0.0, 0.0, 0.8, 1.0]);
         look(&mut w);
         until(&mut w, "the second model is not drawn", &|w| {
+            assert_eq!(drawn(w), all, "a chunk went before the new one was there");
             count(w, &blue) > 0 && count(w, &red) == 0
         });
         std::fs::write(root.join("overrides/ours/models/round.glb"), "no model").unwrap();

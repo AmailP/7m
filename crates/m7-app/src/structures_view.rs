@@ -6,7 +6,7 @@
 //! at the road's own level); this module draws what carries or encloses it.
 
 use crate::meshes::MeshBuilder;
-use crate::road_view::{cover_blend, ground_colour, hash, shade, v3, Tiles};
+use crate::road_view::{blends, ground_colour, hash, shade, tint_at, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::shapes::DeckFrame;
 use m7_scene::format::{scenery, StructKind, Structure};
@@ -685,8 +685,13 @@ fn portal(
                 };
                 let (v00, v10, v11, v01) = (pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
                 let c = (v00 + v11) / 2.0;
+                let (x, z) = (crate::meshes::wx(c.x), crate::meshes::wz(c.z));
+                let tint = tint_at([x, z]);
+                let (base, shown) = blends(&scene.cover, x, z, &tint);
                 bld.colour = ground_colour(
-                    cover_blend(&scene.cover, crate::meshes::wx(c.x), crate::meshes::wz(c.z)),
+                    base,
+                    shown,
+                    &tint,
                     0.5,
                     c.y,
                     0.5,

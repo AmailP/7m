@@ -1,0 +1,14 @@
+// The look of the ground round Arco and Riva (docs/superpowers/specs/2026-12-29-ground-look-design.md). Each colour with
+// the photographs it was held against: docs/design.md, "The ground's colours by area".
+(
+    drawn_from: "By eye from our own photographs of December 2026: what no season changes.",
+    look: [
+        (
+            label: "the limestone and the paving of the Busa",
+            colours: { "rock": "BEBCB4", "steep": "B9B5AA", "paved": "7C7875" },
+            fade_m: 40.0,
+            // (a box round the bricks that have ground there: our choice)
+            outline: [(45.835, 10.745), (45.835, 10.985), (45.970, 10.985), (45.970, 10.745)],
+        ),
+    ],
+)

@@ -736,7 +736,7 @@ fn patch_surface(
                 // grass slivers on the lanes at the motorway junction)
                 let grass = in_gore && !(paved && !t.island_wedge(ox, oz));
                 bld.colour = if grass {
-                    crate::road_view::gore_grass(jit)
+                    crate::road_view::gore_grass(jit, &crate::road_view::tint_at([ox, oz]))
                 } else if paved {
                     asphalt
                 } else {

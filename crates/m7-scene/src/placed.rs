@@ -1,13 +1,15 @@
 //! What stands in one place, as a file of ours says it: landmarks and where their parts stand, trees
-//! given one by one, ground whose shape the far view keeps, faces of rock
+//! given one by one, ground whose shape the far view keeps, faces of rock, and how the ground looks in an area
 //! (docs/superpowers/specs/2026-12-28-overrides-design.md). A place's file is RON ([`of`]); the
 //! heights of the ground kept from far are a JSON file beside it ([`Far`]). Every fault is named, and
 //! of a file with one nothing is taken.
 //!
 //! Nothing calls this yet: the join and the game's world will, when a set of bricks has such files.
 
+use crate::Cover;
 use m7_cells::outline;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// What a part's zero stands on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -89,21 +91,240 @@ pub struct Faces {
     pub list: String,
 }
 
+/// What an area gives a colour to: the kinds of ground, and two colours of the shading of slopes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tone {
+    Sand,
+    Grass,
+    Scrub,
+    Trees,
+    Rock,
+    Paved,
+    Ballast,
+    Orchard,
+    Wetland,
+    Gravel,
+    /// The green of slopes.
+    Hill,
+    /// The bare earth of steep ground.
+    Steep,
+}
+
+impl Tone {
+    pub const ALL: [Tone; 12] = [Tone::Sand, Tone::Grass, Tone::Scrub, Tone::Trees, Tone::Rock, Tone::Paved, Tone::Ballast, Tone::Orchard, Tone::Wetland, Tone::Gravel, Tone::Hill, Tone::Steep];
+
+    /// As a file has it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tone::Sand => "sand",
+            Tone::Grass => "grass",
+            Tone::Scrub => "scrub",
+            Tone::Trees => "trees",
+            Tone::Rock => "rock",
+            Tone::Paved => "paved",
+            Tone::Ballast => "ballast",
+            Tone::Orchard => "orchard",
+            Tone::Wetland => "wetland",
+            Tone::Gravel => "gravel",
+            Tone::Hill => "hill",
+            Tone::Steep => "steep",
+        }
+    }
+
+    /// That of a kind of ground. The sea's bed has none: it is not the land's to colour.
+    pub fn of_cover(c: Cover) -> Option<Tone> {
+        Some(match c {
+            Cover::Sea => return None,
+            Cover::Sand => Tone::Sand,
+            Cover::Grass => Tone::Grass,
+            Cover::Scrub => Tone::Scrub,
+            Cover::Trees => Tone::Trees,
+            Cover::Rock => Tone::Rock,
+            Cover::Paved => Tone::Paved,
+            Cover::Ballast => Tone::Ballast,
+            Cover::Orchard => Tone::Orchard,
+            Cover::Wetland => Tone::Wetland,
+            Cover::Gravel => Tone::Gravel,
+        })
+    }
+}
+
+/// What a paved area is laid in: the surfaces a road has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Paving {
+    Asphalt,
+    Stone,
+    Gravel,
+}
+
+/// The kind of ground an area may be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Ground {
+    Sand,
+    Grass,
+    Scrub,
+    Trees,
+    Rock,
+    Orchard,
+    Wetland,
+    /// A river's bed.
+    Gravel,
+    Paved(Paving),
+}
+
+/// How the ground looks in an area: its colours, the kind of ground that lies there, or both.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub label: String,
+    /// sRGB.
+    pub colours: BTreeMap<Tone, [u8; 3]>,
+    /// How far inside the outline the colours are whole [m]: none of them at the outline.
+    pub fade_m: f64,
+    pub ground: Option<Ground>,
+    /// Corners in turn, latitude and longitude [deg].
+    pub outline: Vec<[f64; 2]>,
+}
+
+/// The fade of an area that gives none, and the longest one [m]. (Our choices: no line shows across a hillside; a
+/// longer one is a digit too many.)
+pub const FADE_M: f64 = 40.0;
+pub const FADE_MOST_M: f64 = 2000.0;
+/// The most corners of a look's outline. (Our choice: a coast or a ridge followed closely has fewer. What an outline of so many
+/// costs is in docs/design.md; the game counts its corners in 16 bits.)
+const CORNERS: usize = 4096;
+/// The most degrees of latitude or longitude it reaches over: a region has it on a plane that touches the earth in the
+/// region's middle, and from there a corner a quarter of the way round has no place on it. (Our choice, wider than
+/// any country the game is likely to have; an outline over the 180th meridian is refused with it.)
+const REACH_DEG: f64 = 60.0;
+
 /// A place's file.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct File {
     /// What its places, lines and values were drawn from.
-    #[serde(default)]
     pub drawn_from: String,
-    #[serde(default)]
     pub places: Vec<Place>,
-    #[serde(default)]
     pub trees: Vec<Trees>,
-    #[serde(default)]
     pub ground: Vec<Kept>,
-    #[serde(default)]
     pub faces: Vec<Faces>,
+    pub look: Vec<Look>,
+}
+
+impl File {
+    /// What it says beside the colours, which alone are taken in while the game runs: no look that has no kind of
+    /// ground, the others without their colours, and not what it was drawn from.
+    pub fn without_colours(&self) -> File {
+        let bare = |l: &Look| Look { colours: BTreeMap::new(), fade_m: FADE_M, ..l.clone() };
+        File { drawn_from: String::new(), look: self.look.iter().filter(|l| l.ground.is_some()).map(bare).collect(), ..self.clone() }
+    }
+}
+
+/// A place's file as it is written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename = "File")]
+struct Written {
+    #[serde(default)]
+    drawn_from: String,
+    #[serde(default)]
+    places: Vec<Place>,
+    #[serde(default)]
+    trees: Vec<Trees>,
+    #[serde(default)]
+    ground: Vec<Kept>,
+    #[serde(default)]
+    faces: Vec<Faces>,
+    #[serde(default)]
+    look: Vec<WrittenLook>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename = "Look")]
+struct WrittenLook {
+    label: String,
+    #[serde(default)]
+    colours: Pairs,
+    #[serde(default = "fade")]
+    fade_m: f64,
+    /// (written bare: RON asks for `Some(..)` round an `Option`)
+    #[serde(default, deserialize_with = "bare")]
+    ground: Option<Ground>,
+    outline: Vec<[f64; 2]>,
+}
+
+fn fade() -> f64 {
+    FADE_M
+}
+
+fn bare<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Ground>, D::Error> {
+    Ground::deserialize(d).map(Some)
+}
+
+/// A map's pairs in the order they are written, a name given twice among them.
+#[derive(Default)]
+struct Pairs(Vec<(String, String)>);
+
+impl<'de> Deserialize<'de> for Pairs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Pairs, D::Error> {
+        struct Read;
+        impl<'de> serde::de::Visitor<'de> for Read {
+            type Value = Pairs;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map of colours by the kind of ground")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Pairs, A::Error> {
+                let mut all = Vec::new();
+                while let Some(pair) = m.next_entry()? {
+                    all.push(pair);
+                }
+                Ok(Pairs(all))
+            }
+        }
+        d.deserialize_map(Read)
+    }
+}
+
+/// Six hex digits as a colour.
+fn colour(v: &str) -> Option<[u8; 3]> {
+    if v.len() != 6 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(v, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
+}
+
+impl WrittenLook {
+    /// What it says, and every fault in it; `name` is the entry's.
+    fn checked(self, name: &str) -> (Look, Vec<String>) {
+        let (mut colours, mut faults) = (BTreeMap::new(), Vec::new());
+        if self.colours.0.is_empty() && self.ground.is_none() {
+            faults.push("neither colours nor a kind of ground".to_string());
+        }
+        for (kind, value) in &self.colours.0 {
+            let tone = Tone::ALL.into_iter().find(|t| t.name() == kind);
+            if tone.is_none() {
+                faults.push(format!("{kind:?} is no kind of ground"));
+            }
+            let rgb = colour(value);
+            if rgb.is_none() {
+                faults.push(format!("{value:?} is no colour of six hex digits"));
+            }
+            if let (Some(tone), Some(rgb)) = (tone, rgb) {
+                if colours.insert(tone, rgb).is_some() {
+                    faults.push(format!("{kind:?} twice"));
+                }
+            }
+        }
+        if !(0.0..=FADE_MOST_M).contains(&self.fade_m) {
+            faults.push(format!("a fade of {} m, not between 0 and {FADE_MOST_M}", self.fade_m));
+        }
+        let n = self.outline.len();
+        let wide = |k: usize| self.outline.iter().map(|p| p[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |w, v| (w.0.min(v), w.1.max(v)));
+        let wide = [wide(0), wide(1)].map(|w| w.1 - w.0).into_iter().fold(0.0, f64::max);
+        let wrong = if n > CORNERS { Some(format!("{n} corners, at most {CORNERS}")) } else { outline_fault(&self.outline) };
+        let wrong = wrong.or((wide > REACH_DEG).then(|| format!("it reaches over {wide} degrees, at most {REACH_DEG}")));
+        faults.extend(wrong.map(|f| format!("its outline: {f}")));
+        let faults = faults.into_iter().map(|f| format!("{name}: {f}")).collect();
+        (Look { label: self.label, colours, fade_m: self.fade_m, ground: self.ground, outline: self.outline }, faults)
+    }
 }
 
 /// The heights above the sea a part may be seated at [m]. (Our choice: the lowest dry land is a lake's shore some 440 m
@@ -142,12 +363,18 @@ fn all(faults: Vec<String>) -> Result<(), String> {
 /// What a place's file says, or every fault in it, each with the entry it is in. (What the parser refuses, a field
 /// it does not know among it, is named alone, with its line: it reads no further.)
 pub fn of(text: &str) -> Result<File, String> {
-    let f: File = ron::from_str(text).map_err(|e| e.to_string())?;
+    let Written { drawn_from, places, trees, ground, faces, look } = ron::from_str(text).map_err(|e| e.to_string())?;
+    let checked = look.into_iter().enumerate().map(|(n, l)| {
+        let name = format!("look {} ({})", n + 1, l.label);
+        l.checked(&name)
+    });
+    let (look, wrong): (Vec<Look>, Vec<Vec<String>>) = checked.unzip();
+    let f = File { drawn_from, places, trees, ground, faces, look };
     let mut faults = Vec::new();
     if f.drawn_from.trim().is_empty() {
         faults.push(DRAWN_FROM.to_string());
     }
-    if f.places.is_empty() && f.trees.is_empty() && f.ground.is_empty() && f.faces.is_empty() {
+    if f.places.is_empty() && f.trees.is_empty() && f.ground.is_empty() && f.faces.is_empty() && f.look.is_empty() {
         faults.push("a file that says nothing".to_string());
     }
     for (n, p) in f.places.iter().enumerate() {
@@ -192,6 +419,7 @@ pub fn of(text: &str) -> Result<File, String> {
     for (n, l) in f.faces.iter().enumerate() {
         faults.extend(name_fault(&l.list, ".tsv").map(|f| format!("faces {} ({}): {f}", n + 1, l.label)));
     }
+    faults.extend(wrong.concat());
     all(faults).map(|()| f)
 }
 
@@ -393,6 +621,101 @@ mod tests {
         // Two at once, in two entries: both.
         let e = of(&GOOD.replace("30.0", "400.0").replace("grove.tsv", "grove.txt")).unwrap_err();
         assert!(e.starts_with("2 fault(s)") && e.contains("a heading of 400") && e.contains("grove.txt"), "{e}");
+    }
+
+    /// Two entries: colours, and a kind of ground.
+    const LOOK: &str = r#"(drawn_from: "made up", look: [
+        (label: "pale rock", colours: { "rock": "B9B4A8", "steep": "a9a294" }, fade_m: 0.0,
+         outline: [(45.86, 10.82), (45.86, 10.95), (45.97, 10.95), (45.97, 10.82)]),
+        (label: "a yard", ground: Paved(Asphalt),
+         outline: [(45.9170, 10.8850), (45.9170, 10.8853), (45.9172, 10.8853)]),
+    ])"#;
+
+    #[test]
+    fn a_look_is_read() {
+        let f = of(LOOK).unwrap();
+        assert_eq!(f.look.len(), 2);
+        assert_eq!(f.look[0].colours, [(Tone::Rock, [0xB9, 0xB4, 0xA8]), (Tone::Steep, [0xA9, 0xA2, 0x94])].into());
+        assert_eq!((f.look[0].fade_m, f.look[1].fade_m), (0.0, FADE_M));
+        assert_eq!((f.look[0].ground, f.look[1].ground), (None, Some(Ground::Paved(Paving::Asphalt))));
+        assert_eq!((f.look[0].outline[1], f.look[1].outline.len()), ([45.86, 10.95], 3));
+        assert!(f.look[1].colours.is_empty());
+        let both = of(&LOOK.replace("ground: Paved(Asphalt)", "ground: Wetland, colours: { \"hill\": \"102030\" }")).unwrap();
+        assert_eq!((both.look[1].ground, both.look[1].colours[&Tone::Hill]), (Some(Ground::Wetland), [0x10, 0x20, 0x30]));
+    }
+
+    #[test]
+    fn every_fault_of_a_look_is_named() {
+        let with = |entry: &str| of(&format!(r#"(drawn_from: "x", look: [{entry}])"#)).unwrap_err();
+        let ring = "outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)]";
+        let rock = r#"colours: { "rock": "B9B4A8" }"#;
+        for (entry, says) in [
+            (format!(r#"colours: {{ "sea": "000000" }}, {ring}"#), "\"sea\" is no kind of ground"),
+            (format!(r#"colours: {{ "rock": "B9B4A" }}, {ring}"#), "\"B9B4A\" is no colour"),
+            (format!(r#"colours: {{ "rock": "GGGGGG" }}, {ring}"#), "\"GGGGGG\" is no colour"),
+            (format!(r#"colours: {{ "rock": "+9B4A8" }}, {ring}"#), "\"+9B4A8\" is no colour"),
+            (ring.to_string(), "neither colours nor a kind of ground"),
+            (format!(r#"colours: {{ "rock": "B9B4A8", "rock": "000000" }}, {ring}"#), "\"rock\" twice"),
+            (format!("{rock}, fade_m: -1.0, {ring}"), "a fade of -1 m"),
+            (format!("{rock}, fade_m: 2000.5, {ring}"), "a fade of 2000.5 m"),
+            (format!("{rock}, fade_m: NaN, {ring}"), "a fade of NaN m"),
+            (format!("{rock}, outline: [(45.0, 10.0), (45.0, 10.1)]"), "its outline: an outline of 2 corners"),
+            (format!("{rock}, outline: [(45.0, 10.0), (45.1, 10.1), (45.1, 10.0), (45.0, 10.1)]"), "its outline: an outline that meets itself"),
+            (format!("{rock}, outline: [(-60.0, 10.0), (0.5, 10.0), (0.0, 20.0)]"), "its outline: it reaches over 60.5 degrees, at most 60"),
+            (format!("{rock}, outline: [(45.0, -179.0), (45.0, 179.0), (46.0, 179.0)]"), "its outline: it reaches over 358 degrees"),
+        ] {
+            let e = with(&format!(r#"(label: "a", {entry})"#));
+            assert!(e.starts_with("1 fault(s)") && e.contains("look 1 (a): ") && e.contains(says), "{entry}: {e}");
+        }
+        // (the parser's: a field it does not know, a surface that is none)
+        assert!(with(&format!(r#"(label: "a", colour: "B9B4A8", {ring})"#)).contains("colour"));
+        assert!(with(&format!(r#"(label: "a", ground: Paved(Mud), {ring})"#)).contains("Mud"));
+    }
+
+    #[test]
+    fn an_outline_of_a_look_has_a_most_of_corners() {
+        let ring = |n: usize| {
+            let at = |i: usize| (i as f64 / n as f64 * std::f64::consts::TAU).sin_cos();
+            let all: Vec<String> = (0..n).map(at).map(|(s, c)| format!("({:.7}, {:.7})", 45.0 + 0.1 * s, 10.0 + 0.1 * c)).collect();
+            format!(r#"(drawn_from: "x", look: [(label: "a", colours: {{ "rock": "B9B4A8" }}, outline: [{}])])"#, all.join(", "))
+        };
+        assert_eq!(of(&ring(CORNERS)).unwrap().look[0].outline.len(), 4096);
+        assert!(of(&ring(CORNERS + 1)).unwrap_err().contains("look 1 (a): its outline: 4097 corners, at most 4096"));
+    }
+
+    #[test]
+    fn a_file_with_a_look_alone_says_something() {
+        let ring = "outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)]";
+        assert!(of(&format!(r#"(drawn_from: "x", look: [(label: "a", colours: {{ "rock": "B9B4A8" }}, {ring})])"#)).is_ok());
+        assert!(of(r#"(drawn_from: "x", look: [])"#).unwrap_err().contains("says nothing"));
+    }
+
+    /// What is left of a file without its colours tells whether anything in it changed that is read at the next start.
+    #[test]
+    fn without_its_colours_a_file_is_what_else_it_says() {
+        let a = of(LOOK).unwrap();
+        for (was, is) in [("B9B4A8", "000000"), ("fade_m: 0.0", "fade_m: 7.0"), ("(45.86, 10.82)", "(45.85, 10.82)"), ("pale rock", "dark rock"), ("made up", "looked at"), ("look: [", "look: [(label: \"new\", colours: { \"hill\": \"102030\" }, outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)]),")] {
+            let b = of(&LOOK.replacen(was, is, 1)).unwrap();
+            assert_ne!(a, b);
+            assert_eq!(a.without_colours(), b.without_colours(), "{was}");
+        }
+        for (was, is) in [("Asphalt", "Stone"), ("a yard", "a square"), ("(45.9172, 10.8853)", "(45.9173, 10.8853)")] {
+            assert_ne!(a.without_colours(), of(&LOOK.replacen(was, is, 1)).unwrap().without_colours(), "{was}");
+        }
+        // (an entry with both keeps its ground, and a file of colours alone is an empty one)
+        let both = of(&LOOK.replace("ground: Paved(Asphalt)", "ground: Paved(Asphalt), fade_m: 3.0, colours: { \"hill\": \"102030\" }")).unwrap();
+        assert_eq!(both.without_colours(), a.without_colours());
+        assert_eq!(File { look: a.look[..1].to_vec(), ..a }.without_colours(), File::default());
+    }
+
+    #[test]
+    fn every_kind_of_ground_but_the_sea_has_a_name() {
+        use crate::Cover;
+        for c in Cover::ALL {
+            assert_eq!(Tone::of_cover(c).map(|t| t.name().to_string()), (c != Cover::Sea).then(|| format!("{c:?}").to_lowercase()));
+        }
+        assert_eq!(Tone::ALL.map(Tone::name)[10..], ["hill", "steep"]);
+        assert!(Tone::ALL.windows(2).all(|t| t[0] < t[1]));
     }
 
     /// The made-up area's landmark: its place, and the house of the map it takes the place of.
