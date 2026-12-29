@@ -175,10 +175,6 @@ fn named<'a>(text: &str, names: &'a BTreeSet<String>) -> Option<&'a String> {
     names.iter().find(|n| t.contains(&format!(" {n} ")))
 }
 
-/// What the code still holds of one place: the coast run's title, and the key its players' runs are saved
-/// under, which is never renamed.
-const KNOWN: [&str; 2] = ["LAMPARE - CEFALÙ", "tusa-cefalu"];
-
 #[test]
 fn no_place_is_named_in_the_running_code() {
     let names = names();
@@ -198,7 +194,7 @@ fn no_place_is_named_in_the_running_code() {
     let mut found = Vec::new();
     for (p, t) in read.iter().filter(|(p, _)| !for_tests.contains(p)) {
         for (line, text) in texts(t) {
-            if let Some(n) = named(&text, &names).filter(|_| !KNOWN.iter().any(|k| plain(k) == plain(&text))) {
+            if let Some(n) = named(&text, &names) {
                 found.push(format!("{}:{line}: {n}: {text}", p.strip_prefix(root().join("crates")).unwrap().display()));
             }
         }

@@ -462,9 +462,9 @@ Points that hold the design together:
   `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. The
   courses of the ground open are built in two parts, `course_run::lot_courses` (the lot
-  scene, the lot's deck in a world) and `course_run::earth_courses` (the coast run on its
-  road scene and in the world's region that holds it: `road_course` places the run file's
-  lines by latitude and longitude, measures along them, and asks `m7_scene::roads::Roads`
+  scene, the lot's deck in a world) and `road_course::here` (the races of the world's region that
+  holds them: `races` reads their files, `race_route` finds each one's way over the streets it names in the bricks, `road_course` places its
+  lines by latitude and longitude, measures along the way, and asks `m7_scene::roads::Roads`
   only near the car, so one course serves a pack and bricks still loading), into `Runs::courses`, and that one list decides what is offered of a
   challenge (`course_run::built`): its start box, flag, START board, minimap dot and
   arrow and its Go are there only for a course built on the ground, its ring on the globe
@@ -475,7 +475,7 @@ Points that hold the design together:
   box (`world::PlacedStart`: middle, turn, size, start line, START word, board, flag) on
   that ground's `course_view::Ground`: the box's outline, its line and word as a mesh of
   their own, then the flag, the board and the `StartSpot`. The places come from the
-  challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
+  challenges' files, not from the ground meshes: a race's from its file's box
   (`course_view::StartBox::placed`, drawn by `course_view::world_starts`), the loop's and the yard's middle and turn
   from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
   deck), their size and board from their files, `circuit.json` and `yard.json`. No chunk, brick or place mesh (`circuit_view`,
@@ -653,7 +653,7 @@ Points that hold the design together:
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
   on this disk, as squares of one colour. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks. The one road course is the coast road's; each record notes the scene it was set
+  builder of `world_bake`) and the distant views from the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
   on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks
   (`course_view::course_marks`, each line, sign, flag
   and post once its own ground is in memory; the start boxes by

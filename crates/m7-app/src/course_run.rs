@@ -1,36 +1,36 @@
-//! The timed runs on the circuit, in the yard and on the coast road, on the Bevy side:
+//! The timed runs on the circuit, in the yard and the races on the roads, on the Bevy side:
 //! watches the car after each physics step (`courses::Run`), says what the run HUD shows
 //! (`readout`, and the queue of pop-ups and cards, `HudEvent`; `run_hud` draws them),
-//! keeps the best times (`courses::Bests`; the coast road's records, `road_records`; both
+//! keeps the best times (`courses::Bests`; the races' records, `road_records`; both
 //! saved in game runs only) and a visit's laps on the loop (`laps::Session`), arms a run
-//! in the yard, on the loop or on the coast road from its start box (`start_pressed`
+//! in the yard, on the loop or on a road from its start box (`start_pressed`
 //! opens "Who's driving?", `name_prompt`; its answer arms the run, `answer`), restarts a run on its
 //! key, and has each place's cones out only for a run that was started (`cones_out`).
 //!
 //! Held outside the physics: it reads the car and the cones and never writes them, except
 //! on the restart key (which puts the car at the run's start and stands the cones up, as
 //! the back-to-start key does), on the reset key (on a place, to its safe spot,
-//! `reset_on_course`; on the coast road with the clock running, back on the course's
+//! `reset_on_course`; in a race with the clock running, back on the course's
 //! streets, `back_on_course`), at a lap's or run's start (the cones up again), when a
-//! place's cones come out or go (`sync_cones`) and when the coast road's route hints are
+//! place's cones come out or go (`sync_cones`) and when a race's route hints are
 //! put out or taken in. The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 //!
-//! The coast road's run starts as the loop's: stopped in its start box at Lampare, the
+//! A race starts as the loop's run: stopped in its start box, the
 //! start asks "Who's driving?", and the clock of the run so armed starts as the car
 //! crosses the start line (one way, `Course::one_way`). Its records are kept under the
 //! game's one driver's name (`Runs::driver`, `--driver`): the name "Who's driving?"
 //! asks for, also set in the records pane (`prompt_name`). Its fair-run
-//! rules (`coast_verdict`): a teleport (the back-to-start key among them), a new car or a
+//! rules (`race_verdict`): a teleport (the back-to-start key among them), a new car or a
 //! new scene ends the run. For the first three the readout says so and why for
-//! `ENDED_NOTE_S`; a new scene has no coast readout, and the log says why (on the lot a
+//! `ENDED_NOTE_S`; a new scene has no race readout, and the log says why (on the lot a
 //! run ends as before, without a word). The reset key does not end it: the car is put
 //! back on the course's own street where it last was on it, in the right-hand lane
 //! heading along the run, stopped, the clock goes on and `courses::ROAD_RESET_S` is
 //! added (`back_on_course`; no line counts across the move, `Run::road_reset`). Nor does
 //! leaving the route: a wrong turn costs the time it takes to come back, the readout says
 //! the car is off the route, and a split's line missed on the way makes the run no record
-//! (`coast_verdict`).
+//! (`race_verdict`).
 //! A finished run is a record only with every split passed, no autodrive, the car's
 //! parameters, options and road as at the start on every frame of the run (no setup
 //! change on the way), and the clock not slowed: sim time at least `SLOWED` of the real
@@ -60,7 +60,7 @@ pub const MAX_LOST: f64 = 3.0;
 /// to read at speed, gone before the next split).
 const SPLIT_NOTE_S: f64 = 8.0;
 const FINISH_NOTE_S: f64 = 12.0;
-/// How long the readout says that a coast run ended, and why [s] (a choice: long enough to
+/// How long the readout says that a race ended, and why [s] (a choice: long enough to
 /// notice after a crash or a menu, then the readout goes as before).
 pub const ENDED_NOTE_S: f64 = 30.0;
 /// Nearer the finish than this the readout calls the finish line and its distance [m] (a
@@ -71,7 +71,7 @@ pub const FINISH_CALL: f64 = 1500.0;
 /// puts the car on the nearest road point, within a car length or two along of where it
 /// stood; a hairpin's next leg is farther along than this).
 pub const RESET_ALONG: f64 = 30.0;
-/// The first words of the readout's note when a coast run ended without a finish.
+/// The first words of the readout's note when a race ended without a finish.
 pub const ENDED: &str = "RUN ENDED";
 
 pub struct CourseRunPlugin {
@@ -84,7 +84,7 @@ pub struct CourseRunPlugin {
     /// self-test, which never builds this plugin, read nothing: their results do not
     /// depend on the player's folder.
     pub read: bool,
-    /// `--driver` for this run (None: the saved name): the coast road's records.
+    /// `--driver` for this run (None: the saved name): the races' records.
     pub driver: Option<String>,
 }
 
@@ -213,7 +213,7 @@ impl Runs {
 }
 
 /// What a course sees of the car (`o`, in the scene's metres), in its own metres: a lot
-/// challenge's on the deck are the lot's (`Runs::own`), the coast run's the scene's.
+/// challenge's on the deck are the lot's (`Runs::own`), a race's the scene's.
 fn seen(runs: &Runs, k: usize, mut o: Obs) -> Obs {
     if on_lot(&runs.courses[k]) {
         o.pos = runs.own(o.pos);
@@ -234,15 +234,16 @@ fn lot_course_at(runs: &Runs, pos: [f64; 2]) -> Option<usize> {
 }
 
 /// What the courses were built for: the scene's generation, whether the lot's props were in
-/// its layout, and the reading of the challenge files.
-pub type Built = (u32, bool, u64);
+/// its layout, the reading of the challenge files, and how often a download's races have been found
+/// (`road_course::times_found`).
+pub type Built = (u32, bool, u64, u64);
 
 #[derive(Resource)]
 pub struct Runs {
     /// The course is looked at from above (`look_at`): its hint cones are out.
     looked_at: bool,
-    /// The coast run's first, where it is built: the lot's come after it as their brick is
-    /// read, and end no coast run.
+    /// The races' first, as `races` has them: the lot's come after them as their brick is
+    /// read, and end no race.
     pub courses: Vec<Course>,
     /// The run in the place the car is in.
     pub run: Option<(usize, Run)>,
@@ -289,10 +290,10 @@ pub struct Runs {
     pub last_name: Option<String>,
     /// Per course: whether its cones are out (`sync_cones`).
     shown: Vec<ConesShown>,
-    /// Sim time at the last step [s] (the fades and the coast road's notes are read
+    /// Sim time at the last step [s] (the fades and the races' notes are read
     /// against it).
     now: f64,
-    /// A line the coast road's readout shows for a while (a split, the finish, a run
+    /// A line a race's readout shows for a while (a split, the finish, a run
     /// ended): (text, until sim time).
     note: Option<(String, f64)>,
     /// What the courses were built for (a world scene's deck comes with its brick, after).
@@ -300,23 +301,26 @@ pub struct Runs {
     /// The lot at sea whose courses these are (the world scene's deck); none on the lot
     /// scene and on a road.
     pub deck: Option<OnDeck>,
-    /// The coast run on the ground open now (`road_course::here`; None where it is not built).
-    pub coast: Option<std::sync::Arc<Resolved>>,
-    /// The coast road's records and the driver's name they are kept under.
+    /// The races on the ground open now (`road_course::here`), each the course of its number.
+    pub races: Vec<std::sync::Arc<Resolved>>,
+    /// The race in hand (`race`): the one last gone to or followed. Where several races are driven
+    /// on one road, the start box the car comes to decides (`here_of`).
+    chosen: Option<Place>,
+    /// The races' records and the driver's name they are kept under.
     pub records: Records,
     pub driver: String,
-    /// The coast run under way: what it started with and what it met.
+    /// The race under way: what it started with and what it met.
     live: Option<Live>,
-    /// Where the car is along the coast course [m from the start] (None off it).
+    /// Where the car is along the course of the race in hand [m from the start] (None off it).
     pub(crate) along: Option<f64>,
-    /// The coast course's best of the car as it is now, and the course's record.
-    coast_best: Option<road_records::Record>,
-    coast_record: Option<road_records::Record>,
-    /// The gap to the reference run at the last split passed [s] (the coast road).
+    /// The best of the race in hand of the car as it is now, and its record.
+    race_best: Option<road_records::Record>,
+    race_record: Option<road_records::Record>,
+    /// The gap to the reference run at the last split passed [s] (a race).
     split_gap: Option<f64>,
-    /// How far the car is from the coast route when farther than `OFF_ROUTE` [m].
+    /// How far the car is from the race's route when farther than `OFF_ROUTE` [m].
     off_route: Option<f64>,
-    /// Where a coast run under way last had the car on the course's own streets
+    /// Where a race under way last had the car on the course's own streets
     /// (`road_course::Resolved::on_course`): the reset key puts it back there.
     last_on: Option<road_course::OnCourse>,
     /// The restart key's name for the readout (the key map's, set by `note_keys`).
@@ -328,9 +332,6 @@ pub struct Runs {
     /// The back-to-start key's name, for `held_text` (the key map's, set by `note_keys`;
     /// none on the touch layer, whose menu has the row).
     pub back_key: Option<String>,
-    /// The route hints' cones of the coast course (its file's `cones`): put out when a
-    /// run's clock starts, taken in when it stops.
-    hint_spots: Vec<[f64; 2]>,
 }
 
 /// A place's challenge cones, as `sync_cones` last left them.
@@ -345,7 +346,7 @@ enum ConesShown {
     Going(f64),
 }
 
-/// A coast run under way: the car's class and parameters at the start, the splits
+/// A race under way: the car's class and parameters at the start, the splits
 /// passed, the real time it took, what happened on the way.
 #[derive(Clone, Debug)]
 struct Live {
@@ -402,13 +403,14 @@ impl Runs {
             note: None,
             built: None,
             deck: None,
-            coast: None,
+            races: Vec::new(),
+            chosen: None,
             records: Records::default(),
             driver: road_records::DEFAULT_DRIVER.to_string(),
             live: None,
             along: None,
-            coast_best: None,
-            coast_record: None,
+            race_best: None,
+            race_record: None,
             split_gap: None,
             off_route: None,
             last_on: None,
@@ -416,7 +418,6 @@ impl Runs {
             reset_key: keys.first(crate::controls::Function::Reset),
             next_scene_key: keys.first(crate::controls::Function::NextScene),
             back_key: keys.first(crate::controls::Function::BackToStart),
-            hint_spots: Vec::new(),
         }
     }
 
@@ -432,56 +433,70 @@ impl Runs {
         self.last_on = None;
     }
 
-    /// Whether the run followed is the coast road's (with none followed: whether the coast
-    /// run is built here).
-    fn on_coast(&self) -> bool {
+    /// The race in hand on the ground open now: the one followed, else the one last gone to or
+    /// followed, else the first there; None where there is none.
+    pub fn race(&self) -> Option<&std::sync::Arc<Resolved>> {
+        let k = match &self.run {
+            Some((k, _)) if *k < self.races.len() => Some(*k),
+            _ => self.in_hand(),
+        };
+        self.races.get(k.unwrap_or(0))
+    }
+
+    /// The race in hand by its number, where it is one of the ground open now.
+    fn in_hand(&self) -> Option<usize> {
+        self.races.iter().position(|r| Some(r.place) == self.chosen)
+    }
+
+    /// Whether the run followed is a race's (with none followed: whether there is a race here).
+    fn on_race(&self) -> bool {
         match &self.run {
-            Some((k, _)) => self.courses[*k].place == Place::Coast,
-            None => self.coast.is_some(),
+            Some((k, _)) => self.courses[*k].place.is_race(),
+            None => !self.races.is_empty(),
         }
     }
 
-    /// The middle of the coast run's start line, where that is the run followed: where its
+    /// The middle of the start line of the race followed: where its
     /// ghosts set out (a lot course's are kept in its own metres, the same on any ground).
     pub fn sets_out(&self) -> Option<[f64; 2]> {
-        let [a, b] = self.coast.as_ref().filter(|_| self.on_coast())?.start_line;
+        let [a, b] = self.race().filter(|_| self.on_race())?.start_line;
         Some([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])])
     }
 
     /// Where the followed run's course is placed in the scene: the lot's on its deck.
     pub fn placed(&self) -> Option<crate::lot_brick::Placement> {
-        self.deck.as_ref().filter(|_| !self.on_coast()).map(|d| d.at)
+        self.deck.as_ref().filter(|_| !self.on_race()).map(|d| d.at)
     }
 
     /// The spot of the route hints' cone `i` (x, z).
     pub fn hint_spot(&self, i: usize) -> Option<[f64; 2]> {
-        self.hint_spots.get(i).copied()
+        self.race()?.hints.get(i).copied()
     }
 
     /// What a ghost of `sim`'s car in the place of the run is kept under (None: no run).
     pub fn ghost_key(&self, sim: &crate::sim::Sim) -> Option<crate::ghost::Key> {
-        let class = self.on_coast().then(|| class_of(sim));
+        let class = self.on_race().then(|| class_of(sim));
         self.key_of(sim.cars[0].kind.key(), class.as_ref())
     }
 
     /// As `ghost_key`, of the place's best run by any car (None: no best).
     pub fn place_best_key(&self) -> Option<crate::ghost::Key> {
-        if self.on_coast() {
-            let class = &self.coast_record.as_ref()?.class;
+        if self.on_race() {
+            let class = &self.race_record.as_ref()?.class;
             return self.key_of(&class.car, Some(class));
         }
         let place = self.courses[self.run.as_ref()?.0].place;
         self.key_of(&self.bests.record(place)?.0, None)
     }
 
-    /// The key for a car, on the coast road in its record's class.
+    /// The key for a car, in a race in its record's class.
     fn key_of(&self, car: &str, class: Option<&road_records::Class>) -> Option<crate::ghost::Key> {
         let course = &self.courses[self.run.as_ref()?.0];
         Some(crate::ghost::Key {
             place: course.place.key().into(),
             car: car.into(),
             class: class.map(class_words).unwrap_or_default(),
-            course: match self.coast.as_ref().filter(|_| course.place == Place::Coast) {
+            course: match self.races.iter().find(|r| r.place == course.place) {
                 Some(c) => c.version.clone(),
                 None => course.version(),
             },
@@ -514,7 +529,7 @@ impl Runs {
         })
     }
 
-    /// The driver's name from the drawer: used from now on for the coast road's records
+    /// The driver's name from the drawer: used from now on for the races' records
     /// and offered by the next "Who's driving?" (one name, one file), and saved (game
     /// runs).
     pub fn set_driver(&mut self, name: &str) -> Result<(), String> {
@@ -600,9 +615,9 @@ fn params_print(sim: &crate::sim::Sim) -> String {
     h.hex()
 }
 
-/// Why a finished coast run is not a record (None: it is one). `skipped`: splits never
+/// Why a finished race is not a record (None: it is one). `skipped`: splits never
 /// crossed; `clock`: its time [s].
-pub fn coast_verdict(
+pub fn race_verdict(
     skipped: u32,
     autodrive: bool,
     same_car: bool,
@@ -758,8 +773,8 @@ pub fn start_marker(runs: &Runs, place: Place) -> (f64, bool) {
 }
 
 /// How far a place's challenge is accepted (0..1): 0 before the start is pressed in its
-/// box; from then rising over `CONE_FADE_S`, while the run is being armed (the coast
-/// road's course builds up, `course_view::update_marks`); 1 while it is armed, under way
+/// box; from then rising over `CONE_FADE_S`, while the run is being armed (a
+/// race's course builds up, `course_view::update_marks`); 1 while it is armed, under way
 /// and finished; 0 again once the run is left.
 pub fn accepted(runs: &Runs, place: Place) -> f64 {
     let run = runs
@@ -786,7 +801,7 @@ pub enum Held {
 /// Whether the player's scene changes are held, and why (`input::choose_scene` asks, for
 /// the next-scene key, the touch menu's scene rows and Go to another scene): from the
 /// start pressed in the box (`Run::arming`) through armed and under way, and while the
-/// result shows: a finish card or a lap card, or on the coast road, which has no card, the
+/// result shows: a finish card or a lap card, or in a race, which has no card, the
 /// finish's line on the readout (`FINISH_NOTE_S`). A visit's summary holds nothing: it
 /// also comes after the run was left.
 pub fn scene_held(runs: &Runs) -> Option<Held> {
@@ -798,7 +813,7 @@ pub fn scene_held(runs: &Runs) -> Option<Held> {
     }) {
         return Some(Held::Run);
     }
-    // (A finished run's note is its finish line: only the coast road has notes.)
+    // (A finished run's note is its finish line: only a race has notes.)
     let line = run.is_some_and(|r| r.phase == Phase::Done)
         && runs.note.as_ref().is_some_and(|n| n.1 >= runs.now);
     // (With the cards queued and not yet taken by the run HUD.)
@@ -824,22 +839,22 @@ pub fn held_text(runs: &Runs, why: Held) -> String {
     }
 }
 
-/// The coast road's route hints' cones are out while its run is accepted (`accepted`)
+/// The route hints' cones of the race in hand are out while its run is accepted (`accepted`)
 /// and not yet over: put out fresh when the start is pressed, taken in at the finish
 /// (they are real cones on a road the car drives on) and when the run is left.
 /// (`M7_HINT_CONES=1` keeps them out with no run, for pictures; the course map has them out
 /// while it is open, `look_at`.)
 fn sync_hints(runs: &Runs, sim: &mut crate::sim::Sim) {
-    if runs.coast.is_none() || runs.hint_spots.is_empty() {
+    let Some(race) = runs.race().filter(|r| !r.hints.is_empty()) else {
         return;
-    }
+    };
     let done = runs
         .run
         .as_ref()
-        .is_some_and(|(k, r)| runs.courses[*k].place == Place::Coast && r.phase == Phase::Done);
-    let want = runs.looked_at || accepted(runs, Place::Coast) > 0.0 && !done;
+        .is_some_and(|(k, r)| runs.courses[*k].place == race.place && r.phase == Phase::Done);
+    let want = runs.looked_at || accepted(runs, race.place) > 0.0 && !done;
     if want && sim.hint_cones.is_empty() {
-        sim.put_out_hint_cones(&runs.hint_spots);
+        sim.put_out_hint_cones(&race.hints);
     } else if !want && !sim.hint_cones.is_empty() && !hint_cones_env() {
         sim.take_in_hint_cones();
     }
@@ -937,7 +952,7 @@ pub fn answer(runs: &mut Runs, name: Option<String>) -> bool {
     if !arm(runs, name.clone()) {
         return false;
     }
-    // (One driver's name: the coast road's records go under it too. Confirmed as offered,
+    // (One driver's name: the races' records go under it too. Confirmed as offered,
     // a longer name from the records pane stays whole: `prompt_name`.)
     if name.is_none() || name != prompt_name(&runs.driver) {
         runs.driver = road_records::clean_name(name.as_deref().unwrap_or(""));
@@ -953,19 +968,25 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     step_with(runs, sim, restart, Frame::default());
 }
 
-/// The courses of the ground the car is on: the coast road's where it is built
-/// (`earth_courses`), the lot's two (on the lot, or on its deck at sea once its brick is
+/// The courses of the ground the car is on: the races' found there (`road_course::here`), the lot's two (on the lot, or on its deck at sea once its brick is
 /// read: `OnDeck`), else none. What the scene before left goes with it: the run, its cones'
 /// state, the visit with no summary, and the cards on screen (once, if a run was seen:
 /// the pop-ups are gone within their 1.5 s). A lot whose brick was read since, or left,
 /// changes the lot's courses alone while no run of them is followed.
 fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     let key = built_key(sim);
-    let same_ground = runs.built.is_some_and(|b| (b.0, b.2) == (key.0, key.2));
-    if same_ground && runs.coast.is_some() && runs.on_coast() {
+    let races = road_course::here(sim);
+    let same = races.len() == runs.races.len() && races.iter().zip(&runs.races).all(|(a, b)| std::sync::Arc::ptr_eq(a, b));
+    let same_ground = same && runs.built.is_some_and(|b| (b.0, b.2) == (key.0, key.2));
+    if same_ground && runs.built.is_some_and(|b| b.1 == key.1) {
+        // (a download's races found, on another ground than this)
         runs.built = Some(key);
-        runs.courses.truncate(1);
-        runs.shown.truncate(1);
+        return;
+    }
+    if same_ground && !runs.races.is_empty() && runs.on_race() {
+        runs.built = Some(key);
+        runs.courses.truncate(runs.races.len());
+        runs.shown.truncate(runs.races.len());
         runs.was_on = None;
         add_lot_courses(runs, sim);
         return;
@@ -980,13 +1001,11 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     runs.was_on = None;
     runs.note = None;
     runs.live = None;
-    runs.coast = None;
-    runs.coast_best = None;
-    runs.coast_record = None;
+    runs.race_best = None;
+    runs.race_record = None;
     runs.split_gap = None;
     runs.along = None;
     runs.off_route = None;
-    runs.hint_spots.clear();
     runs.courses.clear();
     runs.shown.clear();
     runs.session = None;
@@ -998,18 +1017,21 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     if runs.last_tick.take().is_some() {
         runs.hud.push(HudEvent::Clear);
     }
-    // (Reported once, by `road_course::here`, when it does not fit.)
-    if let Some((course, r)) = earth_courses(sim) {
-        runs.courses.push(course);
-        runs.hint_spots = r.hints.clone();
-        info!(
-            "timed run: {} cones across the side roads while a run is going",
-            runs.hint_spots.len()
-        );
-        runs.coast = Some(r);
-        note_coast_bests(runs, sim);
-    }
+    // (One that does not fit is said once, by `road_course::here`.)
+    runs.courses.extend(races.iter().map(|r| road_course::course(r)));
+    runs.races = races;
+    note_race_bests(runs, sim);
     add_lot_courses(runs, sim);
+}
+
+/// The courses brought up to the ground open now (the course map opens before the next step).
+pub(crate) fn step_build(runs: &mut Runs, sim: &crate::sim::Sim) {
+    let key = built_key(sim);
+    // (A download's races found while a run is under way wait for its end.)
+    let only_found = runs.built.is_some_and(|b| (b.0, b.1, b.2) == (key.0, key.1, key.2));
+    if runs.built != Some(key) && !(only_found && scene_held(runs).is_some()) {
+        build_courses(runs, sim);
+    }
 }
 
 /// The lot's courses after those there (`lot_courses`).
@@ -1039,19 +1061,12 @@ fn lot_courses(sim: &crate::sim::Sim) -> Option<(Vec<Course>, Option<OnDeck>)> {
     ))
 }
 
-/// The runs on the earth's own ground open now: the coast run
-/// (`road_course::here`), its course and the run; none elsewhere.
-fn earth_courses(sim: &crate::sim::Sim) -> Option<(Course, std::sync::Arc<Resolved>)> {
-    let r = road_course::here(sim)?;
-    Some((road_course::course(&r), r))
-}
-
-/// The coast run and the roads it is driven on, when the courses built hold it.
-fn coast_on<'a>(
+/// The race in hand and the roads it is driven on, where there is one.
+fn race_on<'a>(
     runs: &'a Runs,
     sim: &'a crate::sim::Sim,
 ) -> Option<(&'a Resolved, &'a dyn m7_scene::roads::Roads)> {
-    Some((runs.coast.as_deref()?, sim.roads()?))
+    Some((runs.race()?, sim.roads()?))
 }
 
 /// One update after the physics (or a restart), with what the frame brings (the reset
@@ -1083,8 +1098,8 @@ pub fn no_run_text(e: &crate::challenge_list::Entry) -> String {
 
 /// Why the drawer's Go to `e` is not offered (None: it is). In a world of bricks Go stays
 /// in the world: the challenge's course must be built there (the lot's on its deck, from
-/// anywhere in a world with the lot; the coast run's in the region that holds it, which Go
-/// opens: `region_of`). On the lot scene its own challenges ask the same; for one on the
+/// anywhere in a world with the lot; a race's found in the region open now, or in the region that
+/// holds it, which Go opens: `region_of`). On the lot scene its own challenges ask the same; for one on the
 /// earth Go opens the world. A timed run holding the scene is `go`'s to say (`scene_held`).
 pub fn go_refused(
     runs: &Runs,
@@ -1095,41 +1110,41 @@ pub fn go_refused(
         return Some(no_run_text(e));
     };
     if sim.world.is_some() || !e.on_earth() {
-        let there = built(runs, place)
-            || sim.world.as_ref().is_some_and(|w| region_of(w, place).is_some());
+        let found = |w: &crate::world_store::World| match region_of(w, place) {
+            Some(a) if place.is_race() && a == w.area => road_course::for_world(w).iter().any(|r| r.place == place),
+            region => region.is_some(),
+        };
+        let there = built(runs, place) || sim.world.as_ref().is_some_and(|w| found(w));
         return (!there).then(|| no_run_text(e));
     }
     place.def().lot.is_some().then(|| no_run_text(e))
 }
 
 /// The region of a world of bricks that holds `place`'s run, the open one before the others,
-/// its ground in memory or not: the coast run's (`road_course::region`), the lot's
+/// its ground in memory or not: a race's (`road_course::region`), the lot's
 /// challenges' (`lot_brick::region`).
 fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
     match place.def().lot {
         Some(_) => crate::lot_brick::region(w),
-        None => road_course::region(w),
+        None => road_course::region(w, &*crate::races::race(place)?),
     }
 }
 
-/// The places on the earth whose course a world of bricks builds (`earth_courses` there).
-const WORLD_EARTH: &[Place] = &[Place::Coast];
-
 /// Whether the world of bricks `w` builds the course of a list entry on the earth
-/// (`WORLD_EARTH`): one of its regions holds the whole run (`road_course::region`: bricks of
+/// (a race's): one of its regions holds the whole run (`road_course::region`: bricks of
 /// its start alone do not). G's stops and an `--at` with a challenge's name land in that
 /// world, so they are judged by it, not by the ground open now.
 pub fn world_builds(e: &crate::challenge_list::Entry, w: &crate::world_store::World) -> bool {
     e.on_earth()
-        && place_of(e).is_some_and(|p| WORLD_EARTH.contains(&p))
-        && road_course::region(w).is_some()
+        && place_of(e).is_some_and(|p| p.is_race() && region_of(w, p).is_some())
 }
 
 /// The places whose course the bricks of a folder build, by its `areas` (as `world_builds`
 /// of a world opened from it): what the globe's rings are judged by, whose dive lands on the
 /// side it shows whatever ground the car is on.
 pub fn built_in(areas: &[crate::world_store::AreaFrame]) -> Vec<Place> {
-    WORLD_EARTH.iter().copied().filter(|_| road_course::region_of(areas).is_some()).collect()
+    let races = crate::races::races();
+    races.iter().filter(|l| road_course::region_of(areas, "", l).is_some()).map(|l| l.place).collect()
 }
 
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
@@ -1189,6 +1204,10 @@ pub fn go(
     sim.take_in_hint_cones();
     sim.put_in_box(0, m.box_at, m.box_yaw)?;
     sim.reset_cones();
+    if let Some(p) = place_of(e).filter(|p| p.is_race()) {
+        runs.chosen = Some(p);
+        note_race_bests(runs, sim);
+    }
     Ok(())
 }
 
@@ -1223,13 +1242,14 @@ pub fn marks_here(
 /// The timed place of a list entry (`challenge_list`: its id is the place's key), if the
 /// game runs it: none for an entry with a box and no course yet.
 pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
-    Place::ALL.into_iter().find(|p| p.key() == e.id)
+    let race = || crate::races::races().iter().find(|l| l.race.id == e.id).map(|l| l.place);
+    Place::LOT.into_iter().find(|p| p.key() == e.id).or_else(race)
 }
 
 /// What the courses are built for (`Runs::built`).
 fn built_key(sim: &crate::sim::Sim) -> Built {
     let files = crate::challenge_list::file_generation();
-    (sim.scene_gen, sim.layout.lot_props.is_some(), files)
+    (sim.scene_gen, sim.layout.lot_props.is_some(), files, road_course::times_found())
 }
 
 /// A car put down this far from where the run put it was moved on the way [m]: half a car's
@@ -1237,12 +1257,13 @@ fn built_key(sim: &crate::sim::Sim) -> Built {
 const LANDED: f64 = 2.5;
 
 fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
-    if runs.built != Some(built_key(sim)) {
-        build_courses(runs, sim);
+    let before = runs.built;
+    step_build(runs, sim);
+    if runs.built != before {
         // (debug and pictures: `M7_HINT_CONES=1` puts the route hints out with no run
         // going)
-        if hint_cones_env() {
-            sim.put_out_hint_cones(&runs.hint_spots);
+        if let Some(r) = runs.race().filter(|_| hint_cones_env()) {
+            sim.put_out_hint_cones(&r.hints);
         }
     }
     if runs.courses.is_empty() {
@@ -1258,7 +1279,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         return;
     }
     let o = observe(sim);
-    let coast = runs.on_coast();
+    let coast = runs.on_race();
     let stamp = (sim.cars[0].resets, sim.cars[0].car_gen, sim.scene_gen);
     if runs.was_on.is_some_and(|w| w.1 != stamp) {
         runs.was_on = None;
@@ -1272,18 +1293,18 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         reset_on_course(runs, sim, o.pos);
         return;
     }
-    // On the coast road: how far along the course, and whether on the route at all.
-    // (All ground but the lot's challenges' is the coast run's place: off the route it goes
+    // In a race: how far along the course, and whether on the route at all.
+    // (All ground but the lot's challenges' is a race's place: off the route it goes
     // on.)
     runs.along = None;
     runs.off_route = None;
     // (On the start's streets, the route or a way in to the finish, whichever is
     // nearer; in a town any of its streets will do, `road_course::Town`.)
-    let at = runs.coast.as_ref().and_then(|c| {
+    let at = runs.race().and_then(|c| {
         let (m, d) = c.locate(o.pos)?;
         Some((
             m,
-            (d > c.off_route && c.town_at(o.pos).is_none()).then_some(d),
+            (d > road_course::OFF_ROUTE && c.town_at(o.pos).is_none()).then_some(d),
         ))
     });
     if let Some((m, off)) = at {
@@ -1297,13 +1318,13 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
             .as_ref()
             .map(|r| r.0)
             .or_else(|| here_of(runs, o.pos));
-        let coast = k.is_some_and(|k| runs.courses[k].place == Place::Coast);
+        let coast = k.is_some_and(|k| runs.courses[k].place.is_race());
         if let Some(k) = k {
             // The cards showing go; the visit's laps are summed up once.
             runs.hud.push(HudEvent::Clear);
             end_visit(runs);
             let (p, yaw) = runs.courses[k].home;
-            if let Some((_, roads)) = coast_on(runs, sim).filter(|_| coast) {
+            if let Some((_, roads)) = race_on(runs, sim).filter(|_| coast) {
                 let level = roads.height(p[0], p[1]).unwrap_or(f64::INFINITY);
                 sim.teleport_level(0, p, yaw, level);
             } else {
@@ -1340,7 +1361,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
             };
             sync_cones(runs, sim, o.pos);
             if coast {
-                note_coast_bests(runs, sim);
+                note_race_bests(runs, sim);
             }
             runs.was_on = None;
         }
@@ -1358,7 +1379,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         return;
     }
     // A teleport, a reset or a new car ends the run (the restart key starts a new one);
-    // on the coast road a reset in place does not (`coast_reset`): with the clock running
+    // in a race a reset in place does not (`race_reset`): with the clock running
     // it puts the car back on the course where it last was on it, at a penalty
     // (`back_on_course`).
     let prev = runs.last_tick.replace(key);
@@ -1373,7 +1394,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     // (How many presses of the reset key: several while paused are one move, each its
     // own penalty.)
     let presses = prev.filter(|_| coast && moved).map_or(0, |l| {
-        coast_reset(
+        race_reset(
             key.1.wrapping_sub(l.1),
             key.4.wrapping_sub(l.4),
             l.2 != key.2 || l.3 != key.3,
@@ -1392,7 +1413,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
         return;
     }
     if running && !moved {
-        if let Some(on) = coast_on(runs, sim).and_then(|(c, r)| c.on_course(r, o.pos)) {
+        if let Some(on) = race_on(runs, sim).and_then(|(c, r)| c.on_course(r, o.pos)) {
             runs.last_on = Some(on);
         }
     }
@@ -1421,10 +1442,26 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     sync_cones(runs, sim, o.pos);
 }
 
-/// The course the car is in: the lot's challenge whose ground it is on, else the coast run's,
-/// whose place is all the rest.
+/// The course the car is in: the lot's challenge whose ground it is on, else a race, whose place is
+/// all the rest: the one whose start box is nearest, if the car is by it (`road_course::SHOW_NEAR`;
+/// the one in hand where races start in one box), else the one in hand, else the one that starts
+/// nearest.
 fn here_of(runs: &Runs, pos: [f64; 2]) -> Option<usize> {
-    lot_course_at(runs, pos).or_else(|| runs.courses.iter().position(|c| c.place == Place::Coast))
+    if let Some(k) = lot_course_at(runs, pos) {
+        return Some(k);
+    }
+    let hand = runs.in_hand();
+    let off = |k: usize| {
+        let b = runs.races[k].box_at.0;
+        (pos[0] - b[0]).hypot(pos[1] - b[1])
+    };
+    let near = (0..runs.races.len()).min_by(|&a, &b| {
+        // (one box: the race in hand)
+        let first = |k: usize| u8::from(Some(k) != hand);
+        let (da, db) = (off(a), off(b));
+        if (da - db).abs() < 0.01 { first(a).cmp(&first(b)) } else { da.total_cmp(&db) }
+    })?;
+    if off(near) <= road_course::SHOW_NEAR { Some(near) } else { hand.or(Some(near)) }
 }
 
 /// The run followed and updated for one observation (`step_with`). `prev`: the tick seen
@@ -1438,23 +1475,29 @@ fn advance(
     last_pos: Option<[f64; 2]>,
     frame: Frame,
 ) {
-    let coast = runs.on_coast();
+    let coast = runs.on_race();
     let now = runs.run.as_ref().map(|r| r.0);
     let busy = runs
         .run
         .as_ref()
         .is_some_and(|r| r.1.phase == Phase::Running);
-    // (A coast run under way goes on wherever it is driven.)
-    let here = match coast && busy && !jumped {
-        true => now,
-        false => here_of(runs, o.pos),
+    // (A race under way goes on wherever it is driven; one armed, or finished with its time still
+    // on the readout, is not taken for another whose start box it passes.)
+    let here = here_of(runs, o.pos).map(|k| (k, k < runs.races.len()));
+    let kept = runs.run.as_ref().is_some_and(|(_, r)| {
+        r.arming.is_some() || r.phase == Phase::Armed || r.phase == Phase::Done && runs.note.is_some()
+    });
+    let here = match here {
+        _ if coast && busy && !jumped => now,
+        Some((_, true)) if coast && kept && !jumped => now,
+        h => h.map(|h| h.0),
     };
     if jumped {
         // Back to the start, a reset or a new car: the cards showing (a yard finish card
         // up to 20 s) go at once, before any summary this queues, which then shows.
         runs.hud.push(HudEvent::Clear);
     }
-    // Why a coast run under way ends here (None: it goes on).
+    // Why a race under way ends here (None: it goes on).
     let ended = (coast && busy && jumped).then(|| {
         // (The back-to-start key puts the car at the run's start or the scene's, both
         // before the start line.)
@@ -1487,7 +1530,10 @@ fn advance(
         // the visit's laps are summed up.
         end_visit(runs);
         runs.run = next.and_then(|k| new_run(runs, k));
-        note_coast_bests(runs, sim);
+        if let Some(k) = next.filter(|k| *k < runs.races.len()) {
+            runs.chosen = Some(runs.races[k].place);
+        }
+        note_race_bests(runs, sim);
     }
     if let Some(live) = runs.live.as_mut() {
         live.wall += frame.wall_dt;
@@ -1509,7 +1555,7 @@ fn advance(
         return;
     };
     let course = &runs.courses[k];
-    let coast = course.place == Place::Coast;
+    let coast = course.place.is_race();
     let mut cones = std::mem::take(&mut runs.cones);
     cone_states(sim, course, at, &mut cones);
     let events = run.update(course, own, &cones);
@@ -1522,7 +1568,7 @@ fn advance(
     }
     runs.cones = cones;
     if coast {
-        if coast_events(runs, sim, &events, o, frame) && runs.persist {
+        if race_events(runs, sim, &events, o, frame) && runs.persist {
             if let Err(e) = runs.records.save(&Records::file()) {
                 warn!("{e}");
             }
@@ -1540,7 +1586,7 @@ fn advance(
         let driver = run.entrant.as_ref().and_then(|e| e.name.as_deref());
         // (The last step is the finish: the total.)
         let splits = run.last_splits.split_last().map_or(Vec::new(), |(_, s)| s.to_vec());
-        // (As on the coast road, a car changed on the way is no one car's run.)
+        // (As in a race, a car changed on the way is no one car's run.)
         let now = class_of(sim);
         let driven = runs.driven.as_ref().filter(|d| {
             !runs.trial && (&d.car, &d.fit, &d.road) == (&now.car, &now.fit, &now.road)
@@ -1562,11 +1608,11 @@ fn advance(
     }
 }
 
-/// The coast run's events of one step: its start (the route hints out, what the run
+/// A race's events of one step: its start (the route hints out, what the run
 /// starts with noted), its splits (the readout's note and the gap to the reference run)
-/// and its finish (judged by `coast_verdict`, noted in the records). Whether the records
+/// and its finish (judged by `race_verdict`, noted in the records). Whether the records
 /// changed (to save).
-fn coast_events(
+fn race_events(
     runs: &mut Runs,
     sim: &mut crate::sim::Sim,
     events: &[Event],
@@ -1576,7 +1622,7 @@ fn coast_events(
     if events.is_empty() {
         return false;
     }
-    let Some(c) = runs.coast.clone() else {
+    let Some(c) = runs.race().cloned() else {
         return false;
     };
     let mut save = false;
@@ -1591,7 +1637,7 @@ fn coast_events(
                     c.splits.len(),
                     sim.cars[0].kind.label()
                 );
-                sim.put_out_hint_cones(&runs.hint_spots);
+                sim.put_out_hint_cones(&c.hints);
                 runs.note = None;
                 runs.split_gap = None;
                 runs.live = Some(Live {
@@ -1618,8 +1664,8 @@ fn coast_events(
                 };
                 let gap = runs
                     .records
-                    .reference(&live.class, &c.version, &c.start.name)
-                    .and_then(|r| road_records::split_gap(r, &c.start.name, &sp));
+                    .reference(&live.class, &c.runs_key, &c.version, &c.start.name)
+                    .and_then(|r| road_records::split_gap(r, &c.version, &c.start.name, &sp));
                 let mut text = format!("{}  {}", p.name.to_uppercase(), courses::clock_text(*time));
                 if let Some(g) = gap {
                     text += &format!("  {}", road_records::gap_text(g));
@@ -1658,7 +1704,7 @@ fn coast_events(
                 };
                 let same = !live.changed;
                 let trial = runs.trial.then(|| results::ON_TRIAL.to_string());
-                let why = coast_verdict(*skipped, live.autodrive, same, driving, live.wall);
+                let why = race_verdict(*skipped, live.autodrive, same, driving, live.wall);
                 let text = match why.or(trial) {
                     Some(why) => {
                         format!(
@@ -1680,7 +1726,7 @@ fn coast_events(
                         let date = road_records::today();
                         save |= runs.records.note_course(&c, &date);
                         let n = runs.records.note_run(road_records::Record {
-                            course: road_course::RUNS_KEY.to_string(),
+                            course: c.runs_key.clone(),
                             start: c.start.name.clone(),
                             version: c.version.clone(),
                             scene: c.scene.clone(),
@@ -1713,16 +1759,16 @@ fn coast_events(
         }
     }
     if save {
-        note_coast_bests(runs, sim);
+        note_race_bests(runs, sim);
     }
     save
 }
 
 /// How many presses of the reset key the car's move since the last tick was, when it was
-/// only resets in place, which a coast run goes on across (0: something else, or none):
+/// only resets in place, which a race goes on across (0: something else, or none):
 /// `resets` teleports and resets, `in_place` resets in place among them, `new_gen` a new
 /// car or scene.
-pub fn coast_reset(resets: u32, in_place: u32, new_gen: bool) -> u32 {
+pub fn race_reset(resets: u32, in_place: u32, new_gen: bool) -> u32 {
     if resets > 0 && resets == in_place && !new_gen {
         in_place
     } else {
@@ -1730,7 +1776,7 @@ pub fn coast_reset(resets: u32, in_place: u32, new_gen: bool) -> u32 {
     }
 }
 
-/// `presses` resets of a coast run (`Run::road_reset`): `courses::ROAD_RESET_S` and a
+/// `presses` resets of a race (`Run::road_reset`): `courses::ROAD_RESET_S` and a
 /// pop-up each while its clock runs. Whether any was charged.
 fn road_resets(hud: &mut Vec<HudEvent>, run: &mut Run, presses: u32) -> bool {
     let mut charged = false;
@@ -1743,7 +1789,7 @@ fn road_resets(hud: &mut Vec<HudEvent>, run: &mut Run, presses: u32) -> bool {
     charged
 }
 
-/// The reset key during a coast run under way: the car back on the course's street
+/// The reset key during a race under way: the car back on the course's street
 /// where it last was on it (`Runs::last_on`), in the right-hand lane heading along the
 /// run (`Roads::lane`), stopped; `courses::ROAD_RESET_S` on the clock for each of the
 /// key's `presses` (several while paused), which goes on. The move crosses no line.
@@ -1755,7 +1801,7 @@ fn back_on_course(
 ) {
     let (p, yaw, level) = spot.lane;
     sim.teleport_level(0, p, yaw, level);
-    runs.along = runs.coast.as_ref().and_then(|c| c.locate(p)).map(|(m, _)| m);
+    runs.along = runs.race().and_then(|c| c.locate(p)).map(|(m, _)| m);
     runs.off_route = None;
     if let Some((_, run)) = runs.run.as_mut() {
         road_resets(&mut runs.hud, run, presses);
@@ -1780,31 +1826,29 @@ fn back_on_course(
     ));
 }
 
-/// Along the coast course at `p` without a jump (`road_course::Resolved::steady_along`).
+/// Along the course of the race in hand at `p` without a jump (`road_course::Resolved::steady_along`).
 fn steady_at(runs: &Runs, p: Option<[f64; 2]>) -> Option<f64> {
-    runs.coast.as_ref()?.steady_along(p?)
+    runs.race()?.steady_along(p?)
 }
 
-/// Along the coast course at `p` [m] (0 off it).
+/// Along the course of the race in hand at `p` [m] (0 off it).
 fn along_at(runs: &Runs, p: Option<[f64; 2]>) -> f64 {
-    let at = runs.coast.as_ref().zip(p).and_then(|(c, p)| c.locate(p));
+    let at = runs.race().zip(p).and_then(|(c, p)| c.locate(p));
     at.map_or(0.0, |(m, _)| m)
 }
 
-/// The coast course's best for the car as it is now (its class) and the course's record
-/// across the classes, on the course as it is now: for the readout.
-fn note_coast_bests(runs: &mut Runs, sim: &crate::sim::Sim) {
-    let Some(c) = runs.coast.as_ref() else {
-        runs.coast_best = None;
-        runs.coast_record = None;
+/// The best of the race in hand for the car as it is now (its class) and its record
+/// across the classes, on its course as it is now: for the readout.
+fn note_race_bests(runs: &mut Runs, sim: &crate::sim::Sim) {
+    let Some(c) = runs.race().cloned() else {
+        runs.race_best = None;
+        runs.race_record = None;
         return;
     };
-    runs.coast_best = runs.records.best(&class_of(sim), &c.version).cloned();
-    runs.coast_record = runs
+    runs.race_best = runs.records.best(&class_of(sim), &c.runs_key, &c.version).cloned();
+    runs.race_record = runs
         .records
-        .runs
-        .iter()
-        .filter(|r| r.version == c.version)
+        .on(&c.runs_key, &c.version)
         .min_by(|a, b| a.time.total_cmp(&b.time))
         .cloned();
 }
@@ -1898,7 +1942,7 @@ pub fn take_events(runs: &mut Runs, events: Vec<Event>, car: &str) -> bool {
                 }
             }
             Event::Penalty(p) => runs.hud.push(HudEvent::Penalty(p)),
-            // (The coast road's splits: `coast_events`.)
+            // (A race's splits: `race_events`.)
             Event::Passed { .. } => {}
             Event::Reached(_) if runs.trial => {}
             Event::Reached(st) => save |= runs.bests.note_reached(place, car, st),
@@ -2039,7 +2083,7 @@ pub(crate) fn update_runs(
 }
 
 /// The first keys of the functions the runs' texts name, as the Keyboard tab has them, for
-/// the coast road's readout, the records pane and a scene change held (`held_text`).
+/// a race's readout, the records pane and a scene change held (`held_text`).
 fn note_keys(
     mut runs: ResMut<Runs>,
     wheel: Option<Res<crate::wheel::WheelState>>,
@@ -2095,7 +2139,7 @@ pub struct Readout {
     pub car_best: Option<String>,
     /// The place's record across the cars.
     pub record: Option<String>,
-    /// Lines under what to do (the coast road's: off the route, a split's time, the
+    /// Lines under what to do (a race's: off the route, a split's time, the
     /// finish, a run ended and how to start again); none elsewhere.
     pub notes: Vec<String>,
 }
@@ -2143,8 +2187,8 @@ pub fn ready_hint(key: Option<&str>, touch: bool) -> String {
 pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option<Readout> {
     let (k, run) = runs.run.as_ref()?;
     let c = &runs.courses[*k];
-    if c.place == Place::Coast {
-        return coast_readout(runs, run, key, touch);
+    if c.place.is_race() {
+        return race_readout(runs, run, key, touch);
     }
     let row = runs.bests.get(c.place, car);
     let running = run.phase == Phase::Running;
@@ -2201,7 +2245,7 @@ fn distance_text(m: f64) -> String {
     }
 }
 
-/// A coast record as a readout line: "car best  21:04.3 · Mia · la Piera · 17 Dec".
+/// A race's record as a readout line: "car best  21:04.3 · Mia · la Piera · 17 Dec".
 fn record_line(label: &str, r: &road_records::Record) -> String {
     format!(
         "{label:<10}{}",
@@ -2215,25 +2259,20 @@ fn record_line(label: &str, r: &road_records::Record) -> String {
     )
 }
 
-/// The coast road's readout: before a start only at the start box (as the loop's on the
+/// A race's readout: before a start only at the start box (as the loop's on the
 /// loop: what to do there, the course under it), then all the way.
-fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Option<Readout> {
-    let c = runs.coast.as_ref()?;
+fn race_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Option<Readout> {
+    let c = runs.race()?;
     let along = runs.along?;
     let note = runs.note.as_ref().filter(|n| n.1 >= runs.now).map(|n| &n.0);
     let mut notes = Vec::new();
     // (The clock: driving time plus the resets' penalties so far.)
     let mut clock = run.total();
     // At the start box: within `SHOW_NEAR` of its middle.
-    let at_box = runs
-        .courses
-        .first()
-        .zip(runs.last_pos)
-        .is_some_and(|(k, p)| {
-            let b = k.start_box;
-            let m = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
-            (p[0] - m[0]).hypot(p[1] - m[1]) <= road_course::SHOW_NEAR
-        });
+    let at_box = runs.last_pos.is_some_and(|p| {
+        let m = c.box_at.0;
+        (p[0] - m[0]).hypot(p[1] - m[1]) <= road_course::SHOW_NEAR
+    });
     let course = || {
         format!(
             "{:.2} km, {} splits, start line at {}",
@@ -2251,7 +2290,7 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
             notes.push(course());
             ready_hint(key, touch)
         }
-        Phase::Armed => format!("{}: {}", name(), Place::Coast.def().armed),
+        Phase::Armed => format!("{}: {}", name(), c.place.def().armed),
         // Near the box (again, after a finish: back at the start).
         Phase::Idle | Phase::Done if at_box => {
             notes.push(course());
@@ -2299,7 +2338,7 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
         notes.insert(
             0,
             format!(
-                "OFF THE ROUTE ({}): back to the coast road, or {reset} (+{:.0} s)",
+                "OFF THE ROUTE ({}): back to the course, or {reset} (+{:.0} s)",
                 distance_text(d),
                 courses::ROAD_RESET_S
             ),
@@ -2310,7 +2349,7 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
         notes.push(n.clone());
     }
     Some(Readout {
-        place: Place::Coast.label(),
+        place: c.place.label(),
         lap: None,
         clock: courses::clock_text(clock),
         gap: runs.split_gap.filter(|_| run.phase == Phase::Running),
@@ -2320,8 +2359,8 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
         },
         state,
         notes,
-        car_best: runs.coast_best.as_ref().map(|r| record_line("car best", r)),
-        record: runs.coast_record.as_ref().map(|r| record_line("record", r)),
+        car_best: runs.race_best.as_ref().map(|r| record_line("car best", r)),
+        record: runs.race_record.as_ref().map(|r| record_line("record", r)),
     })
 }
 
@@ -2813,11 +2852,7 @@ mod tests {
 
     /// The game's list of challenges, as the binary carries it.
     fn the_list() -> Vec<crate::challenge_list::Entry> {
-        crate::challenge_list::read(
-            "list.json",
-            include_str!("../../../assets/challenges/list.json"),
-        )
-        .unwrap()
+        crate::challenge_list::games()
     }
 
     /// The drawer's Go in the lot: the car in the yard's start box (where the list puts
@@ -3601,10 +3636,13 @@ mod tests {
         let mut r = runs();
         run_for(&mut r, &mut sim, 0.05);
         r.hud.push(HudEvent::Penalty(Penalty::Cone));
+        // (as if the ground had changed)
+        r.built = None;
         build_courses(&mut r, &sim);
         assert_eq!(r.hud, [HudEvent::Clear]);
         assert!(r.run.is_none() && r.session.is_none());
         r.hud.clear();
+        r.built = None;
         build_courses(&mut r, &sim);
         assert!(r.hud.is_empty(), "once");
         let mut fresh = runs();

@@ -1982,6 +1982,10 @@ fn spawn_lot_marks(
     spawned
 }
 
+/// How far the list's start box may lie from its course's before it is reported [m] (a choice: a box
+/// moved by hand).
+const LIST_BOX_OFF: f64 = 0.5;
+
 /// A lot challenge's start as placed (`PlacedStart`), in the scene's metres by `at`: the
 /// box's middle and the run's way, and the flag, from its entry in the list (`m`); the
 /// box's size from its course (`course.start_box`) and the START board
@@ -2003,7 +2007,7 @@ pub(crate) fn lot_start(
     let sb = course.start_box;
     let judged = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
     let off = (judged[0] - m.box_at[0]).hypot(judged[1] - m.box_at[1]);
-    let mid_at = if off > crate::course_view::LIST_BOX_OFF {
+    let mid_at = if off > LIST_BOX_OFF {
         warn!(
             "the list's start box for {} is {off:.1} m off its course's, which is judged: \
              drawn where it is judged",
@@ -2615,14 +2619,15 @@ fn update_start_marks(
         &Mesh3d,
     )>,
     cams: Query<&GlobalTransform, With<MainCamera>>,
-    // Per place (`challenges::Place::ALL`'s order): how much shows, how lively the flag
+    // Per place (`challenges::Place::index`): how much shows, how lively the flag
     // is and how far its run is accepted, all eased (0..1).
     mut eased: Local<Vec<[f32; 3]>>,
 ) {
     use crate::challenges::Place;
     let dt = time.delta_secs();
-    eased.resize(Place::ALL.len(), [0.0; 3]);
-    for (k, place) in Place::ALL.into_iter().enumerate() {
+    let places = Place::all();
+    eased.resize(places.len(), [0.0; 3]);
+    for (k, place) in places.into_iter().enumerate() {
         let (level, ready) = crate::course_run::start_marker(&runs, place);
         let accepted = crate::course_run::accepted(&runs, place) as f32;
         let want = [level as f32, if ready { 1.0 } else { 0.0 }, accepted];
@@ -2632,12 +2637,11 @@ fn update_start_marks(
         }
     }
     for (mut mark, mut t, mut vis, seen, mesh) in &mut q {
-        // (`ALL` is in the enum's order: a place's index there is its own.)
-        let Some(&[level, ready, accepted]) = eased.get(mark.place as usize) else {
+        let Some(&[level, ready, accepted]) = eased.get(mark.place.index()) else {
             continue;
         };
         let (level, ready) = match mark.part {
-            Part::Board if mark.place == Place::Coast => (accepted, ready),
+            Part::Board if mark.place.is_race() => (accepted, ready),
             _ => (level, ready),
         };
         let v = if level > 0.003 {
@@ -3248,7 +3252,7 @@ mod tests {
                     &mut c,
                     &mut m,
                     &mut mat,
-                    Place::Coast,
+                    Place::race("coast", "A RACE"),
                     mid,
                     board,
                     flag,
@@ -3366,10 +3370,8 @@ mod tests {
     /// placed on the deck at sea; `coast.json`'s box for the coast run's), and its size
     /// within 1 mm (the lot's: the box's reach along x and z, its corners', against
     /// `Course::start_box`, the size's source until `circuit.json` and `yard.json` give
-    /// it; the coast's: the file's `size_m`, which must be `road_course::BOX_SIDE`
-    /// square, `road_course::from_file`).
+    /// it; a race's: `road_course::BOX_SIDE` square, `race_file`).
     fn boxes_off(paints: &[PlacedStart], runs: &crate::course_run::Runs) -> Vec<String> {
-        use crate::courses::Place;
         let list = crate::challenge_list::list();
         let mut off = Vec::new();
         for c in &runs.courses {
@@ -3379,11 +3381,8 @@ mod tests {
                 off.push(format!("{key}: {} boxes drawn for its course", mine.len()));
                 continue;
             };
-            let (mid, size_off) = if c.place == Place::Coast {
-                let Some(r) = runs.coast.as_ref() else {
-                    off.push(format!("{key}: built with no run file"));
-                    continue;
-                };
+            let (mid, size_off) = if c.place.is_race() {
+                let r = runs.races.iter().find(|r| r.place == c.place).expect("a race's course is its race's");
                 let s = crate::road_course::BOX_SIDE;
                 (r.box_at.0, (p.size[0] - s).abs().max((p.size[1] - s).abs()))
             } else {
@@ -3441,7 +3440,9 @@ mod tests {
     fn every_ground_draws_the_starts_of_its_built_courses() {
         type Open = fn() -> Option<crate::sim::Sim>;
         let lot: &[&str] = &["circuit", "yard"];
-        let coast: &[&str] = &["coast"];
+        let races = crate::races::races();
+        let coast: Vec<&str> = races.iter().map(|l| l.place.key()).collect();
+        let coast = coast.as_slice();
         let rows: [(&str, Open, &[&str], &[&str]); 3] = [
             ("the lot scene", || Some(crate::sim::Sim::new()), lot, coast),
             (
@@ -3462,7 +3463,7 @@ mod tests {
                 || {
                     std::env::var_os("M7_WORLD")?;
                     let mut s = crate::road_bricks_tests::on_the_coast()?;
-                    let at = crate::road_course::here(&s).expect("the coast run").box_at.0;
+                    let at = crate::road_course::here(&s).first().expect("a race").box_at.0;
                     s.world.clone()?.read_round(at, &mut s.layout);
                     Some(s)
                 },

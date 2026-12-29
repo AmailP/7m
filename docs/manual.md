@@ -992,7 +992,7 @@ to the lot's wall.
 On the coast road, in the world scene (`--scene world --at lampare`, or **Go** in the records), there is a timed run from the restaurant on
 the Lampare, the fishing beach below the castle at Castel di Tusa, through the village
 to the SS113, west along it to Cefalù and through the town to Via Vittorio
-Emanuele by the shore: 24.4 km with ten splits on the way.
+Emanuele by the shore: 24.5 km with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
@@ -1084,7 +1084,7 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   | 22.01 | Contrada San Cosimo | the scene's hamlet |
   | 22.40 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
   | 23.51 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
-  | 24.44 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
+  | 24.46 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
   The splits are about 2 km apart (1.45 to 2.77 km; 2.42 km from the last to the
   finish). Other named places were left out
@@ -1094,26 +1094,17 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   in the map: each is called after the named place beside it. The holiday village in the
   map lies west of Cefalù, past the finish, so it is not a split.
 - **The course is a file**: the start, the splits, the finish, the gates and the cones
-  are read from `coast.json`, every point a place on the earth, and put on the scene's
-  roads when the scene loads. The start box and the flag are placed from the list of
-  challenges, `list.json`, so nothing of the run is in the scene itself, and the parked
-  cars keep clear of the start. The box and the flag stand only when the run's file fits
-  the scene, as the run does: a box with no run is not drawn. A challenge added to your
-  copy of the list is listed in the records pane, its Go greyed until it has a run; the
-  coast run's own box stays where its file has it. The game brings its own copy; a copy in `challenges/`, beside
-  the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
-  read instead, so a split or the finish moved there shows at the next start. A file the
-  game cannot use (a field missing, a line off its street) is named in the log with the
-  line and the field, and the scene then has no timed run. Each course has a **version**,
+  are read from `coast.json`, every point a place on the earth; the way between them the game finds on the
+  roads of the scene, by the streets the file names. See [Races of your own](#races-of-your-own). Each course has a **version**,
   and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
   notes. The course through Via Stazione with its 902 cones is a new one again: times set on the course before it
-  stay in the pane under that one. A copy you have edited is a new course, with its
+  stay in the pane under that one. A copy whose course you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
-  `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
+  `Cmd-Y / D-pad up: back to the start box`); a new scene has no race readout, and the log says
   why. R does not: with the clock going it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
   heading along the run (on a divided road on the carriageway that goes the run's way, also when you strayed onto
@@ -1135,9 +1126,7 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
   or wet).
   Runs of different set-ups are listed apart, never compared. A total compares only with
-  totals on the same course version; a split compares with a record's split of the same
-  name while its distance from the start is the same within 5 m, so after a rebake that
-  moves only the finish the splits before it still compare.
+  totals on the same course version, and a split with that record's split of the same name.
 - **The records pane** (the drawer's Records entry) has the driver's name at its top (Player until you
   type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
   the one name of the game: the name last given to **Who's driving?** shows here, and a name typed here is the one the next prompt offers (Player,
@@ -1150,6 +1139,30 @@ Emanuele by the shore: 24.4 km with ten splits on the way.
   kept beside it as `road_records.damaged-1.json` (then `-2`, ...) and the records start
   empty, so nothing in it is overwritten.
 
+### The short race: Castel di Tusa to Milianni
+
+The first 4.9 km of the coast road, for when the whole of it is too long: from Via Nazionale, the SS113 in Castel di
+Tusa, west to the houses of Milianni, with splits at Camping Lo Scoglio (1.72 km) and Galleria Tonnara
+(3.18 km). Its start box is on the road itself: **Go** in the records, `--at tusa-milianni`, or its ring on the
+globe. Everything else is as on the long race: the start, the resets, the cones (26), the records and the ghost, kept
+apart from the long one's.
+
+The two races share the road. The box you stop in decides which one you drive: the course that appears, the cones and
+the readout are that race's, and the lines of the other count for nothing. A race under way stays the
+one driven, also in the other's box: go back to the start (Cmd-R / Ctrl-R) to end it, then start the other.
+
+### Races of your own
+
+A race is one file. Put a file with a race into the `challenges` folder (see
+[Where your files live](#where-your-files-live)) and it is there at the next start of the game: in the records with
+**Go**, on the globe, with its start box, gates, splits, cones, best times and course map. A file with the name of one of
+the game's races is driven in its place; take it away and the game's own is back. The file has the
+points of the start, the splits and the finish with the way they are crossed, the cones, and the numbers of the streets
+the race takes; the game finds the way along them. How to write one is in the
+[developer notes](developing.md#the-races-files). A file the game cannot use (a field missing, a line off its street) is
+named in the log with the line and the field, and that race is not offered. A race needs its whole road in the scene:
+where it is not, its Go is grey.
+
 ## Where you start
 
 The game starts at the scene's own start: the west end of the parking lot, or the
@@ -1161,7 +1174,7 @@ town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
-coast road `lampare` is the timed run's start box. `7m
+coast road `lampare` is the long race's start box and `tusa-milianni` the short one's. `7m
 --help` lists the names each scene knows (not those of bricks read from an address).
 
 The Busa, the plain at the head of Lake Garda, is in the world scene too, still in the
@@ -1212,7 +1225,7 @@ brought you to, wherever you have driven since. To leave the world scene, choose
 in the touch menu or start the game again. Hamlets are
 not on G's way; the globe and `--at` reach them. A challenge's start box and flag stand
 only where its run is: the lot's on its deck, the coast run's at Lampare where the bricks
-hold the coast road. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
+hold the coast road, the short race's in Castel di Tusa. The [coast run](#the-coast-road-lampare-to-cefalù) is the one of its own
 scene, with the same start box, splits, finish, best times and ghosts; its marks and the
 hint cones come with the ground they stand on. **Go** on it in the records pane, `--at
 lampare`, the restart key and R reach ground that is not loaded yet: the car waits for it,
@@ -2174,7 +2187,7 @@ Go is greyed where the challenge has no run on the ground you are on, its reason
 when you point at it and under the table if you press it, for example "LAMPARE - CEFALÙ:
 no run on this ground yet": a "box only" entry everywhere, and in the world scene every
 challenge whose run its bricks do not hold (the Scrub Loop and the Test Yard are there
-when they include the lot's deck, the coast run when they include the whole coast road). From the world scene Go never
+when they include the lot's deck, a race when they include its whole road). From the world scene Go never
 opens another scene. The
 row chosen at first is the challenge whose box is nearest you on the ground you are on,
 else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
@@ -2678,9 +2691,9 @@ passes: their cost on a real graphics card has not been measured yet.
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
-| your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| races of your own, a file each, and your copy of one of the game's, read instead of it (`challenges/<id>.json`, for example `challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copies of the Scrub Loop's and the Test Yard's courses, read instead of the game's; one that moves a cone counts from the next launch (`challenges/circuit.json`, `challenges/yard.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
-| your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| your copy of the list of challenges (where the start boxes and flags on the lot stand), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |

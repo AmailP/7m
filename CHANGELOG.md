@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A short race, TUSA - MILIANNI: the first 4.9 km of the coast road, with two splits. It has its own start box, on the
+  SS113 in Castel di Tusa, and its own best times.
+- A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
+  road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
+  way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the
+  long race stay valid. A copy of `coast.json` or of `list.json` from an earlier version: the first is not read any more (the log says so) and
+  the game's own is driven; what the second says of the coast run is left out.
 - Full screen: F11, the drawer's "Window" row or `--full-screen on`. The game opens
   as you left it.
 - A note taken on a screenshot keeps the last minute you drove, a `.csv` beside its picture; `7m --replay` drives it again from where it began,
@@ -26,7 +33,7 @@
   ground, so they can be read.
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
-- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.4 km in all, and cones
+- The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.5 km in all, and cones
   close the side streets all along, in the towns too, 902 of them (there were 102). The way into Cefalù by Via
   Giovanni Meli stays open through a gap of 3.3 m. Best times start afresh; those of the course before stay in the records.
 - The course map (Cmd-F, or Ctrl-F on Windows and Linux, and the setup drawer's **Course map** entry): the game holds still and a camera flies free over the scene, with

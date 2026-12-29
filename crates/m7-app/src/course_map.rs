@@ -278,13 +278,10 @@ struct Chart {
 
 impl Chart {
     fn of(course: Arc<Resolved>) -> Chart {
-        let key = crate::road_course::PLACE.key;
-        let list = crate::challenge_list::list();
-        let entry = list.iter().find(|e| e.id == key);
         let main = course.main_way();
         Chart {
-            id: key.to_string(),
-            name: entry.map_or(String::new(), |e| e.name.clone()),
+            id: course.place.key().to_string(),
+            name: course.place.label().to_string(),
             drawn: draw::Course::new(&course, &main),
             main,
             course,
@@ -705,7 +702,7 @@ impl CourseMap {
         let height = ask.and_then(|a| a.height).unwrap_or(HEIGHT);
         let at = [car[0], car[2]];
         let by_car = self.chart.as_ref().and_then(|c| {
-            let near = c.course.locate(at).filter(|n| n.1 <= c.course.off_route);
+            let near = c.course.locate(at).filter(|n| n.1 <= crate::road_course::OFF_ROUTE);
             near.map(|n| n.0)
         });
         let m = match ask {
@@ -974,7 +971,8 @@ fn apply_open(
         drawer.open = false;
         map.floor = car[1];
         map.fps = 0.0;
-        map.chart = crate::road_course::here(&sim.0).map(Chart::of);
+        crate::course_run::step_build(&mut runs, &sim.0);
+        map.chart = runs.race().cloned().map(Chart::of);
         map.head = Head {
             scene: sim.0.scene.key().to_string(),
             quality: gfx.map_or(String::new(), |g| g.label()),
@@ -1068,7 +1066,7 @@ fn fly(
     buttons: Res<ButtonInput<MouseButton>>,
     (motion, scroll): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
     time: Res<Time<Real>>,
-    sim: Res<crate::SimRes>,
+    (sim, runs): (Res<crate::SimRes>, Option<Res<crate::course_run::Runs>>),
     mut place: ResMut<crate::view_place::ViewPlace>,
     mut rate: ResMut<crate::PhysRate>,
     offscreen: Option<Res<OffscreenTarget>>,
@@ -1096,7 +1094,7 @@ fn fly(
     map.look += 1;
     if map.look >= 60 {
         map.look = 0;
-        let here = crate::road_course::here(sim);
+        let here = runs.and_then(|r| r.race().cloned());
         let same = match (&here, &map.chart) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, &b.course),
             (None, None) => true,
@@ -2260,17 +2258,10 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use m7_scene::geo::{Georef, Tangent};
-    use m7_scene::s2frame::S2Frame;
 
-    /// The game's own course from its file, in the metres of a world frame at its start.
+    /// The game's long race, on made-up streets.
     pub(crate) fn resolved() -> Resolved {
-        let key = crate::road_course::PLACE.key;
-        let text = crate::challenge_file::built_in(key).unwrap();
-        let v: serde_json::Value = serde_json::from_str(text).unwrap();
-        let at = |i: usize| v["start"]["box"]["at"][i].as_f64().unwrap();
-        let g = Georef::World(S2Frame::of(&Tangent::new(at(0), at(1))));
-        crate::road_course::place(&g, "its file", text, "test".into()).unwrap()
+        crate::road_course::made("coast")
     }
 
     #[test]

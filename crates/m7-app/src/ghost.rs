@@ -1162,12 +1162,7 @@ mod tests {
     fn a_players_older_files_are_read_as_ever() {
         use crate::challenges::Place;
         // The versions of today: the coast road's by its file, the circuit's by its course.
-        let coast = {
-            let to = |lat: f64, lon: f64| [(lon - 14.1) * 87_800.0, (38.0 - lat) * 111_000.0];
-            let text = include_str!("../../../assets/challenges/coast.json");
-            let c = crate::challenge_file::read("coast.json", text, Some(&to)).unwrap();
-            c.same_as.first().cloned().unwrap_or(c.version)
-        };
+        let coast = crate::races::named("coast").unwrap().race.version.clone();
         let sim = crate::sim::Sim::new();
         let mut runs = Runs::for_tests();
         crate::course_run::step(&mut runs, &mut { sim }, false);
@@ -1204,7 +1199,7 @@ mod tests {
             "name": "Ann", "date": "2026-12-16"}, "cup-hatchback": {"best_s": 66.0, "furthest": 4}, "peperina": {"best_s": null, "furthest": 2}}}"#;
         runs.bests = crate::courses::Bests::load(&file("best_times.json", times));
 
-        let list = crate::challenge_list::read("list.json", include_str!("../../../assets/challenges/list.json")).unwrap();
+        let list = crate::challenge_list::list();
         let mut shown = Vec::new();
         for id in ["coast", "yard", "circuit"] {
             let e = list.iter().find(|e| e.id == id).unwrap();
