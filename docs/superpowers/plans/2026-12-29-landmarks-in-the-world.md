@@ -496,69 +496,99 @@ impl Layout { pub fn withdraw(&mut self, i: u32); }               // out of the 
 
 ## Change B: from far
 
-How the middle view works, as read: each mid object is one brick (level 11) of ground on a 64 m
-lattice, drawn to 5,120 m, stored as patches by chunk (level 15). `world_view` leaves out a patch
-whose chunk is shown and lowers all of it for the earth's curve. So triangles put into the right
-patch need no change in the view at all.
+Rewritten on 29 December 2026, after the ground's colours (#206) changed how the distant ground is kept, and after the
+user chose the ground by pictures. The tasks 10 to 12 this plan had before stand in its history.
 
-### Task 10: Ground kept from far
+**What is built.** A part that its place's file calls `shown: Always` is seen as far as the middle view reaches, 5,120 m, on
+ground fine enough to carry it.
 
-**Files:** `overrides.rs`, `landmarks.rs`, `world_bake.rs`, `world_bricks.rs`; the sheet's move.
+**How the middle view works, as read.** A middle object is one brick (level 11) of ground on a 64 m lattice, kept as patches by
+chunk (level 15). `world_view` leaves out a patch whose chunk is shown and lowers the rest for the earth's curve. Since #206 an
+object in memory (`world_store::Distant`) knows what it was made with, and a thread of its own (`World::renew`) makes it again
+and puts it in the place of the one there.
 
-**Interfaces:** `Places::kept: BTreeMap<String, Far>`, by the sheet's name in the set, read with the text
-files when the region opens (only a sheet's own corners say where it lies; Arco's file has 14 KB);
-`Region::kept: Vec<Sheet>`, `Sheet { corners: Vec<[f64; 3]>, columns: usize, rows: usize }` in the
-frame; `world_bake::Land` gains `kept: &'a [Sheet]`; `Land::look(x, z, y, slope)`, the colour that
-`Land::node` works out today.
+**Decided**
 
-- A mid object's patches get the sheet's triangles, clipped to each patch (`clip`), coloured as the
-  ground there. **The coarse ground stays beneath and beside it**: the sheet's outer rows are sunk
-  (its README), so it comes out of the coarse slope. Arco's has 3,534 triangles.
-- **Risk, to be judged by eye:** where the coarse ground lies higher than the sheet it covers it. If
-  that shows, the coarse cells are cut away along the sheet's outline, which needs a sheet whose rim is
-  not sunk.
-- **Looked at beside it, once:** the same patches on 16 m cells from the far field already in memory,
-  without any sheet. It cannot hold an upright cliff, but if the picture is as good, no place needs a
-  sheet. That is the owner's to decide.
+- **The parts go into the patches.** A landmark is drawn near exactly when the chunk under its foot is shown, and the patch of that
+  chunk is left out exactly then. So the lighter triangles in that patch are drawn once at every distance, with no entity and no
+  draw of their own. A patch holds one normal a triangle and one culled material: no lighter version has a surface seen
+  from both sides, and Arco's smooth ones (70 triangles) are shaded flat.
+- **The ground is the brick's own, on 8 m cells** in every patch within 30 m of such a part (the user's choice of 29 December,
+  from pictures at 510, 850, 1,600 and 2,900 m, beside the surveyed sheet and 16 m cells). The heights are the measured ones of the
+  brick, so a place needs no file and no survey. `kept_from_far` is read and checked as before, and not built.
+- **Ground and parts are one step**: on the 64 m ground alone the castle hangs in the air by tens of metres.
+- **The loaders wait for none of it.** A middle object lists its tiles, so one that waited for a model would hold back the near ground.
+  Each is made as today, and looked at again by the renewal's thread. A model that never answers costs nothing: the object of before stays.
+- **Nothing else changes.** Without a part `Always` every distant object is the same to the bit. No obstacle is added.
 
-- [ ] Tests, seen to fail: `the_sheet_is_in_the_patches_it_crosses` (area kept, no triangle outside its
-  patch, none in a mid object it does not reach); without a sheet `distant` gives the same bits.
-- [ ] The code; the 1.6 km picture, the three ways side by side; commit.
+**Measured on the throwaway build** (Arco's middle object, M5 Max): 36,770 triangles today, 44,892 so; the mesh made again on the main
+thread in 0.9 ms (median) both ways; 20 to 40 ms to make, and 57 to 71 ms to read the brick's heights, on another thread.
 
-### Task 11: The parts from far
+### Task 10: The brick's measured heights, and a patch on finer cells
 
-**Files:** `world_folders.rs`, `landmarks.rs`, `world_store.rs`, `landmarks_view.rs`.
+**Files:** `world_folders.rs`, `world_bake.rs`.
 
-**Interfaces:** `Folders::measured(&self, p: [f64; 2]) -> Result<Option<f64>, String>`, the brick's own
-measured heights between four nodes; `World::from_far(&self) -> Vec<Arc<Standing>>`.
+**Interfaces:** `Folders::measured(&self, c: Cell) -> Result<Option<Measured>, String>`; `Measured::at(x, z) -> f64`, between four nodes,
+NaN where one is missing. `Land` gains `fine: Option<&Measured>`, asked before the far field.
 
-- A part `Always` stands on `measured` until its brick is joined. The two differ only where the join
-  changes the ground (beside a road, under a house). The height is read with the mid object, on a
-  loader thread, and kept. **Not known:** what that costs; the castle's brick has a ground record of
-  3.2 MB, packed. It is measured before anything is built on it.
-- **A part may jump** when its brick is joined, by as much as the join moved the ground under its foot.
-  That is only beside a road or a house that was seated.
-- Its model is read when the mid object of its brick is first built, within 6 km of the car.
-- Drawn with `drawn(true)` while the mid object of its brick is shown and the chunk under its foot is
-  not, lowered for the curve as the ground is, casting no shadow. So a landmark ends at 5,120 m, where
-  the ground becomes 256 m cells (my call).
+- A patch on finer cells has its skirts reach below the coarse ground beside it, so no gap shows between the two.
+- **Its border is softened.** In the pictures from 2.9 km a straight edge shows where the fine patches end. Towards a coarse patch the last
+  32 m go over into the coarse lattice's heights and colours (our choice). If that spoils a crag that is cut there, it is reported and shown.
 
-- [ ] Tests, seen to fail: `a_part_is_drawn_once_at_every_distance` (near, far, never both, and none
-  beyond the mid objects); `measured_is_the_bricks_own_height`; `low_counts_the_landmarks` with
-  the lighter ones (`Always`, in reach of the middle view); if A2 is in, its test with a part seen from far.
-- [ ] The code; tests; commit.
+- [ ] Tests, seen to fail: `measured_is_the_bricks_own_height`; `a_fine_patch_leaves_no_gap_beside_a_coarse_one`, on a made-up cliff;
+  `distant_ground_without_a_far_part_is_as_before`, to the bit.
 
-### Task 12: Arco from far, and the documents
+### Task 11: The parts in their patches
 
-- Pictures from all three photographs' places on `low`, `medium` and `high`; one drive from 5 km to the
-  gate in steps, to see the change from far to near. No wall may hang in the air.
-- Arco's five feet: the measured height against the joined ground, printed; a jump of more than 0.1 m is
-  reported with its cause.
-- Triangles, with the lighter castle's share of `low`'s most, memory and the mid object's building time,
-  with and without; the frame rate with the user's word.
-- The documents of Task 8 again, for what is seen from far.
+**Files:** `landmarks.rs`, `placed.rs`, `world_bricks.rs`, `world_store.rs`.
 
-- [ ] Pictures; measures; documents; review; then the full round, main merged.
+**Interfaces:** `Region::from_far(&self, b: Cell) -> Result<Vec<Arc<Planned>>, String>`, the parts `Always` whose foot lies in brick `b`;
+`Bricks::far_of(&self, c: Cell) -> Result<FarOf, String>`, their triangles by chunk, the patches that get finer cells, and a stamp;
+`Bricks::distant_in(c, look, &FarOf)`; `Distant` gains `far: Option<u64>`, None while nobody has asked.
+
+- A part with `seat: Ground` stands on `measured` until its brick is joined. Arco's stand as near by to 2 cm, but for the long wall, 14 cm
+  lower. A difference of more than 10 cm is said in the log when the brick is joined.
+- `World::renew` also takes the objects whose `far` is None. `Found::Same` answers for a look and a stamp that have not moved.
+- `shown: Always` leaves the list of what is not used yet.
+
+- [ ] Tests, seen to fail: `a_part_is_drawn_once_at_every_distance` (near, far, never both, none beyond the middle view);
+  `a_part_called_near_is_not_in_the_distant_ground`; `the_near_ground_does_not_wait_for_a_far_part` (a model that does not answer: the
+  tiles come, the object stays, and has the part once it answers); `low_counts_the_landmarks`, from far too; the made-up area's tower `Always`.
+
+### Task 12: The near parts under one chunk as one mesh
+
+**File:** `landmarks_view.rs`. A step of its own: it answers the 151 mesh draws of 150 that change A brought to `low`.
+
+- The parts whose feet lie in one chunk are one entity, and one more where something of them is seen from both sides.
+- **Measured before and after**, or dropped and said: mesh draws on `low` at Arco, the slowest frame (`--bench`, on the user's word), the
+  shadows by picture.
+
+- [ ] Tests, seen to fail: `parts_under_one_chunk_are_one_mesh`; the parts come and go with their chunk as before.
+
+### Task 13: Looked at and measured; the documents
+
+- Pictures at 510, 850, 1,600 and 2,900 m on `low`, `medium` and `high`; a drive from 5 km to the gate in steps, to see the change from
+  far to near. No wall may hang.
+- With and without: triangles at `low`'s most, the slowest frame on that drive, memory, the time until the castle is there.
+- The coast, on its published bricks (`~/data/7m/bricks/online-coast-2026-12-29`, read only): the castle and Torre Selichente called `Always` in a
+  copy of the folder, looked at. In the repository `shown` stays the owner's to write; the pull request suggests the two.
+- **Found on the real bricks:** `a_brick_is_the_same_whatever_its_places_are_called` compares a set with a renamed copy that has no
+  overrides, so the castle's brick differs. The copy takes them along.
+- The documents: `architecture.md`, `developing.md`, `design.md`, `manual.md`, `models/README.md` and the castle's, the overrides note (as
+  built, and that `kept_from_far` is not needed so far), `CHANGELOG.md`, a picture.
+
+- [ ] Pictures; measures; documents; review by a second reader; then the full round, main merged.
+
+## Put off: change A2, a place edited while it is driven
+
+The user put it off on 29 December 2026. What Task 9 above says of its aim stands. What the code has changed since:
+
+- `overrides::late` and `look_again` are the colours' too now; a place is taken in where `made.places = before.places` stands.
+- `WorldView::let_go` is not needed: a chunk shown stays until its successor is there. But `Shown.of` is one number for the whole world; a
+  brick needs a stamp of its own, or every chunk is read again.
+- `Folders::landmarks` has to be replaceable, and the caches of joined bricks need the stamp in their key.
+- `Layout::withdraw` can lean on `Layout::moved` (#205).
+- A parked car that was pushed holds its obstacle's number. Proposed: it stays where it is, and one that is no longer parked goes with its drawing.
 
 ## Not found out, and said so
 
